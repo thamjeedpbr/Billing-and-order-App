@@ -7,6 +7,7 @@ import { listProducts } from "./products";
 import { listExpenses } from "./expenses";
 import { stockReport, listStockDocs } from "./inventory";
 import { listUsers } from "./users";
+import { listSales } from "./sales";
 
 /** One page of rows for the infinite-scroll grids. Filters are bound on the server page; the client only asks for `page`. */
 export async function purchasesPage(q: Parameters<typeof listPurchases>[1], page: number) {
@@ -29,4 +30,7 @@ export async function stockDocsPage(type: "stock_adjustment" | "stock_transfer",
 }
 export async function usersPage(q: Parameters<typeof listUsers>[1], page: number) {
   const s = await requirePermission("user.view"); const r = await listUsers(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
+}
+export async function salesPage(q: Parameters<typeof listSales>[1], page: number) {
+  const s = await requirePermission("sale.view_own"); const r = await listSales(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
 }

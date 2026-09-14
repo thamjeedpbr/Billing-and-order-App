@@ -4,8 +4,12 @@ import { Card, PageHeader, Stat } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
 import { getDb, schema } from "@/lib/db/client";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { salesKpis } from "@/lib/services/sales";
+import { fmt } from "@/components/documents/money";
 
 const SHORTCUTS = [
+  { href: "/pos", label: "Sell (POS)", perm: "pos.access", icon: "pos" },
+  { href: "/sales", label: "Sales", perm: "sale.view_own", icon: "invoice" },
   { href: "/contacts/customers", label: "Customers", perm: "contact.customer.view_all", icon: "users" },
   { href: "/contacts/suppliers", label: "Suppliers", perm: "contact.supplier.view_all", icon: "truck" },
   { href: "/products", label: "Products", perm: "product.view", icon: "box" },
@@ -19,16 +23,16 @@ export default async function Dashboard() {
   const s = await requireSession();
   const db = await getDb(); const bid = s.business!.id;
   const count = async (t: typeof schema.contacts | typeof schema.products, extra?: ReturnType<typeof eq>) => Number((await db.select({ n: sql<number>`count(*)` }).from(t).where(and(eq(t.businessId, bid), isNull(t.deletedAt), eq(t.isActive, true), extra)))[0]?.n ?? 0);
-  const [customers, suppliers, products, kitchen] = await Promise.all([
+  const [customers, suppliers, products, kitchen, sales] = await Promise.all([
     count(schema.contacts, or(eq(schema.contacts.kind, "customer"), eq(schema.contacts.kind, "both")) as never),
     count(schema.contacts, or(eq(schema.contacts.kind, "supplier"), eq(schema.contacts.kind, "both")) as never),
-    count(schema.products), count(schema.products, eq(schema.products.requiresProcessing, true)),
+    count(schema.products), count(schema.products, eq(schema.products.requiresProcessing, true)), salesKpis(s),
   ]);
   return (
     <div>
       <PageHeader title="Dashboard" subtitle={s.business?.name} />
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Today's sales" value="—" hint="Phase 3" />
+        <Stat label="Today's sales" value={fmt(sales.today, s.business!.currencySymbol)} hint={`${sales.todayCount} bills · receivable ${fmt(sales.due, s.business!.currencySymbol)}`} href="/sales" tone="green" />
         <Stat label="Customers" value={customers} href="/contacts/customers" tone="blue" />
         <Stat label="Suppliers" value={suppliers} href="/contacts/suppliers" tone="blue" />
         <Stat label="Products" value={products} hint={kitchen ? `${kitchen} via kitchen` : undefined} href="/products" tone="green" />

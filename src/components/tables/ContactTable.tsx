@@ -19,7 +19,7 @@ export function ContactTable({ initial, loadMore, sort, sortLink, empty, kind, c
     { key: "status", label: "Status", render: (r) => r.isActive ? <Badge tone="green">active</Badge> : <Badge tone="red">inactive</Badge> },
     { key: "act", label: "Actions", className: "act w-56 !py-0.5 text-right", render: (r) => <RowActions items={[
       { kind: "link", icon: "eye", title: "View", href: `/contacts/${r.id}` },
-      ...(kind === "customer" ? [{ kind: "soon", icon: "pos", title: "New sale" } as const] : can.purchase ? [{ kind: "link", icon: "truck", title: "New purchase", href: `/purchases/new?supplier=${r.id}`, tone: "green" } as const] : []),
+      ...(kind === "customer" ? [{ kind: "link", icon: "pos", title: "New sale", href: `/pos?customer=${r.id}`, tone: "green" } as const] : can.purchase ? [{ kind: "link", icon: "truck", title: "New purchase", href: `/purchases/new?supplier=${r.id}`, tone: "green" } as const] : []),
       { kind: "soon", icon: "cash", title: kind === "customer" ? "Receive payment" : "Pay supplier" },
       { kind: "soon", icon: "doc", title: "Statement" },
       { kind: "soon", icon: "share", title: "Share on WhatsApp" },
