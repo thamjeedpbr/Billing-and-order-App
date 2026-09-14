@@ -1,0 +1,131 @@
+import { and, asc, desc, eq, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
+import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
+import { z, type ZodObject, type ZodRawShape } from "zod";
+import { getDb } from "@/lib/db/client";
+import { requirePermission, type Session } from "@/lib/auth/session";
+import { auditLogs } from "@/lib/db/schema";
+import type { ActionResult } from "@/lib/validation/common";
+import { ForbiddenError, UnauthenticatedError } from "@/lib/auth/session";
+
+/**
+ * Config-driven CRUD for "simple" tenant tables (name-ish rows: units, brands, categories, tax components, …).
+ * A table qualifies when it has `id`, `business_id`, optional `deleted_at`. Anything with lines, stock or money
+ * effects gets its own service instead.
+ */
+export type FieldType = "text" | "textarea" | "number" | "checkbox" | "select" | "date";
+export type FieldDef = {
+  name: string; label: string; type: FieldType; required?: boolean; hint?: string;
+  options?: Array<{ value: string; label: string }> | ((session: Session) => Promise<Array<{ value: string; label: string }>>);
+  placeholder?: string; step?: string;
+};
+export type ColumnDef = { key: string; label: string; render?: (row: Record<string, unknown>) => string; align?: "left" | "right" };
+
+export type SimpleCrudConfig = {
+  key: string;                 // route segment / audit entity
+  title: string; singular: string;
+  table: PgTable & { id: PgColumn; businessId: PgColumn; deletedAt?: PgColumn };
+  permissions: { view: string; create: string; update: string; delete: string };
+  schema: ZodObject<ZodRawShape>;
+  fields: FieldDef[];
+  columns: ColumnDef[];
+  searchColumns: PgColumn[];
+  orderBy?: { column: PgColumn; dir?: "asc" | "desc" };
+  /** hook to transform validated input before insert/update (e.g. derive display names) */
+  beforeSave?: (input: Record<string, unknown>, session: Session) => Record<string, unknown>;
+  pageSize?: number;
+};
+
+export type ListResult = { rows: Record<string, unknown>[]; total: number; page: number; pageSize: number };
+
+export async function listSimple(cfg: SimpleCrudConfig, session: Session, q: { search?: string; page?: number }): Promise<ListResult> {
+  const db = await getDb();
+  const page = Math.max(1, q.page ?? 1); const pageSize = cfg.pageSize ?? 25;
+  const conds: SQL[] = [eq(cfg.table.businessId, session.business!.id)];
+  if (cfg.table.deletedAt) conds.push(isNull(cfg.table.deletedAt));
+  if (q.search && cfg.searchColumns.length) conds.push(or(...cfg.searchColumns.map((c) => ilike(c, `%${q.search}%`)))!);
+  const where = and(...conds);
+  const order = cfg.orderBy ? (cfg.orderBy.dir === "desc" ? desc(cfg.orderBy.column) : asc(cfg.orderBy.column)) : asc(cfg.table.id);
+  const rows = await db.select().from(cfg.table).where(where).orderBy(order).limit(pageSize).offset((page - 1) * pageSize);
+  const cnt = await db.select({ n: sql<number>`count(*)` }).from(cfg.table).where(where);
+  return { rows: rows as Record<string, unknown>[], total: Number(cnt[0]?.n ?? 0), page, pageSize };
+}
+
+export async function getSimple(cfg: SimpleCrudConfig, session: Session, id: number) {
+  const db = await getDb();
+  const [row] = await db.select().from(cfg.table).where(and(eq(cfg.table.id, id), eq(cfg.table.businessId, session.business!.id))).limit(1);
+  return (row as Record<string, unknown> | undefined) ?? null;
+}
+
+function wrap<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
+  return fn().then((data) => ({ ok: true as const, data })).catch((e) => {
+    if (e instanceof UnauthenticatedError) return { ok: false as const, error: { code: "UNAUTHENTICATED" as const, message: "Please sign in." } };
+    if (e instanceof ForbiddenError) return { ok: false as const, error: { code: "FORBIDDEN" as const, message: `You need permission: ${e.permission}` } };
+    const msg = e instanceof Error ? e.message : String(e);
+    if (/duplicate key|unique/i.test(msg)) return { ok: false as const, error: { code: "CONFLICT" as const, message: "A record with the same name/code already exists." } };
+    console.error(e);
+    return { ok: false as const, error: { code: "INTERNAL" as const, message: "Something went wrong. Try again." } };
+  });
+}
+
+function parse(cfg: SimpleCrudConfig, raw: unknown): ActionResult<Record<string, unknown>> {
+  const r = cfg.schema.safeParse(raw);
+  if (r.success) return { ok: true, data: r.data as Record<string, unknown> };
+  const fieldErrors: Record<string, string[]> = {};
+  for (const i of r.error.issues) (fieldErrors[i.path.join(".")] ??= []).push(i.message);
+  return { ok: false, error: { code: "VALIDATION", message: "Please check the highlighted fields.", fieldErrors } };
+}
+
+export async function createSimple(cfg: SimpleCrudConfig, raw: unknown): Promise<ActionResult<{ id: number }>> {
+  const parsed = parse(cfg, raw); if (!parsed.ok) return parsed;
+  return wrap(async () => {
+    const session = await requirePermission(cfg.permissions.create);
+    const db = await getDb();
+    const values = { ...(cfg.beforeSave ? cfg.beforeSave(parsed.data, session) : parsed.data), businessId: session.business!.id };
+    const [row] = await db.insert(cfg.table).values(values as never).returning({ id: cfg.table.id });
+    const id = Number((row as { id: unknown }).id);
+    await db.insert(auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "created", changes: values });
+    return { id };
+  });
+}
+
+export async function updateSimple(cfg: SimpleCrudConfig, id: number, raw: unknown): Promise<ActionResult<{ id: number }>> {
+  const parsed = parse(cfg, raw); if (!parsed.ok) return parsed;
+  return wrap(async () => {
+    const session = await requirePermission(cfg.permissions.update);
+    const db = await getDb();
+    const values = { ...(cfg.beforeSave ? cfg.beforeSave(parsed.data, session) : parsed.data), updatedAt: new Date() };
+    await db.update(cfg.table).set(values as never).where(and(eq(cfg.table.id, id), eq(cfg.table.businessId, session.business!.id)));
+    await db.insert(auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "updated", changes: values });
+    return { id };
+  });
+}
+
+export async function deleteSimple(cfg: SimpleCrudConfig, id: number): Promise<ActionResult<{ id: number }>> {
+  return wrap(async () => {
+    const session = await requirePermission(cfg.permissions.delete);
+    const db = await getDb();
+    const where = and(eq(cfg.table.id, id), eq(cfg.table.businessId, session.business!.id));
+    if (cfg.table.deletedAt) await db.update(cfg.table).set({ deletedAt: new Date() } as never).where(where);
+    else await db.delete(cfg.table).where(where);
+    await db.insert(auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "deleted" });
+    return { id };
+  });
+}
+
+/** Build a Zod schema from field defs when a custom one isn't needed. */
+export function schemaFromFields(fields: FieldDef[]) {
+  const shape: Record<string, z.ZodTypeAny> = {};
+  for (const f of fields) {
+    let s: z.ZodTypeAny;
+    switch (f.type) {
+      case "number": s = z.coerce.number(); break;
+      case "checkbox": s = z.preprocess((v) => v === "on" || v === true || v === "true", z.boolean()); break;
+      case "date": s = z.string().min(1); break;
+      default: s = z.string().trim();
+    }
+    if (f.required && f.type !== "checkbox") s = f.type === "number" ? (s as z.ZodNumber) : (s as z.ZodString).min(1, "Required");
+    else if (f.type !== "checkbox") s = z.preprocess((v) => (v === "" ? null : v), s.nullable());
+    shape[f.name] = s;
+  }
+  return z.object(shape) as unknown as ZodObject<ZodRawShape>;
+}

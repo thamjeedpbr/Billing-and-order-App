@@ -1,0 +1,44 @@
+"use client";
+import { useActionState, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { Alert, Button, Checkbox, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
+import type { FieldDef } from "@/lib/crud/simple";
+import type { FormState } from "@/lib/crud/actions";
+
+type Resolved = Omit<FieldDef, "options"> & { options?: Array<{ value: string; label: string }> };
+
+export function SimpleForm({ action, fields, initial, title, path }: {
+  action: (prev: FormState, fd: FormData) => Promise<FormState>;
+  fields: Resolved[]; initial: Record<string, unknown> | null; title: string; path: string;
+}) {
+  const [state, formAction, pending] = useActionState(action, null);
+  const router = useRouter();
+  useEffect(() => { if (state?.ok) router.push(path); }, [state, router, path]);
+  const err = state && !state.ok ? state.error : null;
+  const val = (n: string) => { const v = initial?.[n]; return v === null || v === undefined ? "" : String(v); };
+  return (
+    <form action={formAction} className="flex flex-col gap-4">
+      <h2 className="text-lg font-bold">{title}</h2>
+      {err && err.code !== "VALIDATION" && <Alert>{err.message}</Alert>}
+      {fields.map((f) => (
+        f.type === "checkbox" ? (
+          <Checkbox key={f.name} name={f.name} label={f.label} defaultChecked={Boolean(initial?.[f.name])} />
+        ) : (
+          <Field key={f.name} label={f.label} required={f.required} hint={f.hint} error={err?.fieldErrors?.[f.name]}>
+            {f.type === "textarea" ? <Textarea name={f.name} defaultValue={val(f.name)} rows={3} />
+              : f.type === "select" ? (
+                <Select name={f.name} defaultValue={val(f.name)} required={f.required}>
+                  <option value="">—</option>
+                  {(f.options ?? []).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </Select>)
+              : <Input name={f.name} type={f.type === "number" ? "number" : f.type === "date" ? "date" : "text"} step={f.step ?? (f.type === "number" ? "any" : undefined)} defaultValue={val(f.name)} required={f.required} placeholder={f.placeholder} inputMode={f.type === "number" ? "decimal" : undefined} />}
+          </Field>
+        )
+      ))}
+      <div className="flex gap-2 pt-2">
+        <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save"}</Button>
+        <LinkButton href={path} variant="secondary">Cancel</LinkButton>
+      </div>
+    </form>
+  );
+}
