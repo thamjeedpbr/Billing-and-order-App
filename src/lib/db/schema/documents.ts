@@ -190,3 +190,20 @@ export const paymentAllocations = pgTable("payment_allocations", {
   documentId: fk("document_id").notNull().references(() => documents.id),
   amount: numeric("amount", money).notNull(),
 }, (t) => [primaryKey({ columns: [t.paymentId, t.documentId] }), check("payment_alloc_amount_chk", sql`amount > 0`)]);
+
+// ---------- modules/payments.md §4: cash register (POS payments carry cash_register_id; totals are derived from payments) ----------
+export const cashRegisters = pgTable("cash_registers", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  locationId: fk("location_id").notNull().references(() => locations.id),
+  userId: fk("user_id").notNull().references(() => users.id),
+  status: text("status").notNull().default("open"),                  // open | closed
+  openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
+  openingAmount: numeric("opening_amount", money).notNull().default("0"),
+  closedAt: timestamp("closed_at", { withTimezone: true }),
+  closingAmount: numeric("closing_amount", money),
+  expectedAmount: numeric("expected_amount", money),
+  denominations: jsonb("denominations").$type<Record<string, number>>(),
+  closingNote: text("closing_note"),
+  summary: jsonb("summary").$type<Record<string, unknown>>(),        // frozen totals by method at close
+}, (t) => [index("cash_registers_user_idx").on(t.userId, t.status), index("cash_registers_loc_idx").on(t.locationId, t.openedAt)]);

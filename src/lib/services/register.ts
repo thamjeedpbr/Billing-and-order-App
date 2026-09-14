@@ -1,0 +1,62 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import Decimal from "decimal.js";
+import { getDb } from "@/lib/db/client";
+import * as s from "@/lib/db/schema";
+import { action, AppError } from "@/lib/actions";
+import { can, type Session } from "@/lib/auth/session";
+import type { Tx } from "./stock";
+
+/** modules/payments.md §4 — one open register per cashier; POS payments carry cash_register_id; totals derived from payments. */
+export async function openRegisterFor(tx: Tx, userId: number) {
+  return (await tx.select().from(s.cashRegisters).where(and(eq(s.cashRegisters.userId, userId), eq(s.cashRegisters.status, "open"))).orderBy(desc(s.cashRegisters.id)).limit(1))[0] ?? null;
+}
+export async function registerTotals(tx: Tx, registerId: number) {
+  const byMethod = await tx.execute<{ method: string; kind: string; is_cash: boolean; received: string; refunded: string; count: number }>(sql`
+    select pm.name as method, pm.kind, pm.is_cash, coalesce(sum(p.amount) filter (where p.direction = 'in'), 0) as received, coalesce(sum(p.amount) filter (where p.direction = 'out'), 0) as refunded, count(*) filter (where p.direction = 'in') as count
+    from payments p join payment_methods pm on pm.id = p.payment_method_id where p.cash_register_id = ${registerId} and p.deleted_at is null group by 1,2,3, pm.sort_order order by pm.sort_order`);
+  const sales = await tx.execute<{ n: number; total: string }>(sql`select count(*) as n, coalesce(sum(grand_total), 0) as total from documents where type = 'sale' and status = 'final' and (meta->>'registerId')::bigint = ${registerId}`);
+  const cashIn = byMethod.filter((m) => m.is_cash).reduce((a, m) => a.plus(m.received).minus(m.refunded), new Decimal(0));
+  return { byMethod: [...byMethod], sales: Number(sales[0]?.n ?? 0), salesTotal: sales[0]?.total ?? "0", cashNet: cashIn.toFixed(2) };
+}
+
+export const openRegister = action({
+  schema: z.object({ locationId: z.coerce.number().int(), openingAmount: z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0)) }), permission: "cash_register.open",
+  run: async (input, session) => {
+    const db = await getDb(); const bid = session.business!.id;
+    if (!can(session, "location.access_all") && !session.locationIds.includes(input.locationId)) throw new AppError("No access to this location", "locationId");
+    if (await openRegisterFor(db, session.user.id)) throw new AppError("You already have an open register");
+    const [r] = await db.insert(s.cashRegisters).values({ businessId: bid, locationId: input.locationId, userId: session.user.id, openingAmount: String(input.openingAmount) }).returning({ id: s.cashRegisters.id });
+    await db.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "cash_register", entityId: r!.id, action: "opened", changes: { openingAmount: input.openingAmount } });
+    revalidatePath("/pos"); revalidatePath("/register");
+    return { id: r!.id };
+  },
+});
+export const closeRegister = action({
+  schema: z.object({ id: z.coerce.number().int(), closingAmount: z.coerce.number().min(0), note: z.string().trim().nullable().default(null), denominations: z.record(z.string(), z.coerce.number()).nullable().default(null) }), permission: "cash_register.close",
+  run: async (input, session) => {
+    const db = await getDb(); const bid = session.business!.id;
+    return db.transaction(async (tx) => {
+      const r = await tx.query.cashRegisters.findFirst({ where: and(eq(s.cashRegisters.id, input.id), eq(s.cashRegisters.businessId, bid)) });
+      if (!r || r.status !== "open") throw new AppError("Register not open");
+      if (r.userId !== session.user.id && !can(session, "cash_register.view_all")) throw new AppError("Not your register");
+      const t = await registerTotals(tx, r.id);
+      const expected = new Decimal(r.openingAmount).plus(t.cashNet);
+      await tx.update(s.cashRegisters).set({ status: "closed", closedAt: new Date(), closingAmount: String(input.closingAmount), expectedAmount: expected.toFixed(2), denominations: input.denominations, closingNote: input.note, summary: t as unknown as Record<string, unknown> }).where(eq(s.cashRegisters.id, r.id));
+      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "cash_register", entityId: r.id, action: "closed", changes: { expected: expected.toFixed(2), counted: input.closingAmount, variance: new Decimal(input.closingAmount).minus(expected).toFixed(2) } });
+      revalidatePath("/pos"); revalidatePath("/register");
+      return { id: r.id, expected: expected.toFixed(2), variance: new Decimal(input.closingAmount).minus(expected).toFixed(2) };
+    });
+  },
+});
+export async function currentRegister(session: Session) {
+  const db = await getDb(); const r = await openRegisterFor(db, session.user.id);
+  if (!r) return null; return { ...r, totals: await registerTotals(db, r.id) };
+}
+export async function registerHistory(session: Session, limit = 30) {
+  const db = await getDb(); const bid = session.business!.id;
+  const conds = [eq(s.cashRegisters.businessId, bid)]; if (!can(session, "cash_register.view_all")) conds.push(eq(s.cashRegisters.userId, session.user.id));
+  return db.select({ r: s.cashRegisters, user: s.users.firstName, location: s.locations.name }).from(s.cashRegisters).innerJoin(s.users, eq(s.users.id, s.cashRegisters.userId)).innerJoin(s.locations, eq(s.locations.id, s.cashRegisters.locationId)).where(and(...conds)).orderBy(desc(s.cashRegisters.id)).limit(limit);
+}

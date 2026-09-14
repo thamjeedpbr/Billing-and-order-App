@@ -8,6 +8,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/pos", label: "Sell (POS)", perm: "pos.access", icon: "pos" },
     { href: "/sales/orders", label: "Sales orders", perm: "sales_order.view_all", icon: "orders", soon: true },
     { href: "/sales", label: "Sales", perm: "sale.view_own", icon: "invoice" },
+    { href: "/register", label: "Cash register", perm: "cash_register.view_own", icon: "cash" },
     { href: "/sales/returns", label: "Sales returns", perm: "sale_return.view_all", icon: "returns", soon: true },
     { href: "/contacts/customers", label: "Customers", perm: "contact.customer.view_all", icon: "users" },
   ]},

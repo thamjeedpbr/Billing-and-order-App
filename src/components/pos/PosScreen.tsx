@@ -23,7 +23,7 @@ function lineMath(l: Line) {
   return { inc, exc, total: inc.mul(l.quantity), tax: inc.minus(exc).mul(l.quantity) };
 }
 
-export function PosScreen({ catalog, parked, locationId, locationName, sym, can, defaultPriceGroupId, roundToWhole, initialCustomer }: { initialCustomer: Customer | null; catalog: Catalog; parked: Parked; locationId: number; locationName: string; sym: string; can: { discount: boolean; editPrice: boolean; credit: boolean; park: boolean; changePriceGroup: boolean }; defaultPriceGroupId: number | null; roundToWhole: boolean }) {
+export function PosScreen({ catalog, parked, locationId, locationName, sym, can, defaultPriceGroupId, roundToWhole, initialCustomer, register, requireRegister }: { register: { id: number; openedAt: string; cash: string; sales: number } | null; requireRegister: boolean; initialCustomer: Customer | null; catalog: Catalog; parked: Parked; locationId: number; locationName: string; sym: string; can: { discount: boolean; editPrice: boolean; credit: boolean; park: boolean; changePriceGroup: boolean }; defaultPriceGroupId: number | null; roundToWhole: boolean }) {
   const router = useRouter();
   const [lines, setLines] = useState<Line[]>([]);
   const [customer, setCustomer] = useState<Customer | null>(initialCustomer);
@@ -117,7 +117,7 @@ export function PosScreen({ catalog, parked, locationId, locationName, sym, can,
   );
 
   const cart = (
-    <aside className="flex w-[420px] shrink-0 flex-col bg-white">
+    <aside className="flex w-[clamp(300px,38%,420px)] shrink-0 flex-col bg-white">
       <div className="flex items-center gap-2 border-b border-line p-2">
         <button onClick={() => setCustOpen(true)} className="flex min-w-0 flex-1 items-center gap-2 rounded-md border border-line px-2.5 py-1.5 text-left hover:bg-zebra">
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[12px] font-bold text-brand-2">{(customer?.name ?? "W")[0]}</span>
@@ -163,6 +163,7 @@ export function PosScreen({ catalog, parked, locationId, locationName, sym, can,
       <header className="flex h-10 shrink-0 items-center gap-3 border-b border-line bg-white px-3 shadow-[var(--shadow)]">
         <span className="text-[14px] font-semibold tracking-tight">Sell</span><span className="text-[12px] text-ink-soft">{locationName}</span>
         {draftId && <Badge tone="amber">resumed parked bill #{draftId}</Badge>}
+        <a href="/register" className="ml-2 inline-flex items-center gap-1.5 rounded-md border border-line px-2 py-0.5 text-[12px] hover:bg-zebra" title="Cash register">{register ? <><span className="h-1.5 w-1.5 rounded-full bg-accent" />Register #{register.id} · {register.sales} bills · drawer {fmt(register.cash, sym)}</> : <><span className="h-1.5 w-1.5 rounded-full bg-red-500" />{requireRegister ? "Register closed — open to bill" : "No register open"}</>}</a>
         <span className="flex-1" />
         <span className="hidden gap-3 text-[11px] text-ink-soft xl:flex"><span><Kbd>F3</Kbd> Search</span><span><Kbd>F4</Kbd> Customer</span><span><Kbd>F6</Kbd> Park</span><span><Kbd>F9</Kbd> Pay</span><span><Kbd>Esc</Kbd> Clear</span></span>
       </header>

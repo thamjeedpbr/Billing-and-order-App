@@ -10,6 +10,7 @@ import { can, type Session } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
 import { computeLine, computeTotals, insertDocument, insertLines, parseLinesForm, refreshPaid, taxContextFor, type LineInput } from "./documents";
 import { issueStock, lotsForLine, receiveStock, reverseDocumentStock, type Tx } from "./stock";
+import { openRegisterFor } from "./register";
 
 /**
  * modules/sales.md — direct sales (POS + invoice). draft → final; cancelled. Stock (FIFO/FEFO) and payments move on final.
@@ -84,14 +85,14 @@ async function postStock(tx: Tx, session: Session, docId: number, lineIds: numbe
   }
 }
 
-async function postPayments(tx: Tx, session: Session, docId: number, header: { locationId: number; contactId: number }, payments: SaleInput["payments"], grandTotal: string, at: Date) {
+async function postPayments(tx: Tx, session: Session, docId: number, header: { locationId: number; contactId: number }, payments: SaleInput["payments"], grandTotal: string, at: Date, registerId: number | null) {
   const bid = session.business!.id; let change = new Decimal(0);
   let remaining = new Decimal(grandTotal);
   const kinds = payments.length ? await tx.select({ id: s.paymentMethods.id, kind: s.paymentMethods.kind }).from(s.paymentMethods).where(inArray(s.paymentMethods.id, payments.map((p) => p.paymentMethodId))) : [];
   for (const p of payments) {
     if (kinds.find((k) => k.id === p.paymentMethodId)?.kind === "credit") continue;   // 'Credit' = on account, not money
     const amt = Decimal.min(new Decimal(p.amount), remaining); if (amt.lte(0)) continue;
-    const [pay] = await tx.insert(s.payments).values({ businessId: bid, locationId: header.locationId, contactId: header.contactId, direction: "in", paymentMethodId: p.paymentMethodId, accountId: p.accountId, amount: amt.toString(), paidAt: at, referenceNo: p.referenceNo, createdBy: session.user.id }).returning({ id: s.payments.id });
+    const [pay] = await tx.insert(s.payments).values({ businessId: bid, locationId: header.locationId, contactId: header.contactId, direction: "in", paymentMethodId: p.paymentMethodId, accountId: p.accountId, amount: amt.toString(), paidAt: at, referenceNo: p.referenceNo, cashRegisterId: registerId, createdBy: session.user.id }).returning({ id: s.payments.id });
     await tx.insert(s.paymentAllocations).values({ paymentId: pay!.id, documentId: docId, amount: amt.toString() });
     remaining = remaining.minus(amt);
     if (p.tendered != null && new Decimal(p.tendered).gt(p.amount)) change = change.plus(new Decimal(p.tendered).minus(p.amount));
@@ -139,8 +140,12 @@ export const saveSale = action({
       }
       let change = "0.00", dueOut = totals.grandTotal;
       if (input.status === "final") {
+        const reg = input.subType === "pos" ? await openRegisterFor(tx, session.user.id) : null;
+        const requireReg = ((session.business!.settings as Record<string, unknown>)?.pos as Record<string, unknown> | undefined)?.require_register === true;
+        if (input.subType === "pos" && requireReg && !reg) throw new AppError("Open your cash register before billing", undefined, "CONFLICT");
+        if (reg) await tx.update(s.documents).set({ meta: sql`meta || ${JSON.stringify({ registerId: reg.id })}::jsonb` }).where(eq(s.documents.id, docId));
         await postStock(tx, session, docId, lineIds, lines, input, at);
-        const pr = await postPayments(tx, session, docId, { locationId: input.locationId, contactId: header.contactId }, input.payments, totals.grandTotal, at);
+        const pr = await postPayments(tx, session, docId, { locationId: input.locationId, contactId: header.contactId }, input.payments, totals.grandTotal, at, reg?.id ?? null);
         change = pr.change; dueOut = pr.due;
       }
       await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: docId, action: input.status === "final" ? "finalised" : input.id ? "draft_updated" : "draft_created", changes: { docNo, grandTotal: totals.grandTotal } });
