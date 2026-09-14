@@ -8,7 +8,7 @@
   "observability": { "enabled": true },
   // Free tier (docs/11): no Queues, no Browser Rendering. Add them when moving to Workers Paid (docs/10).
   "hyperdrive": [
-    { "binding": "HYPERDRIVE", "id": "REPLACE_WITH_HYPERDRIVE_ID", "localConnectionString": "postgresql://postgres:postgres@127.0.0.1:54322/postgres" }
+    { "binding": "HYPERDRIVE", "id": "REPLACE_WITH_HYPERDRIVE_ID", "localConnectionString": "postgresql://postgres:postgres@127.0.0.1:54322/postgres" // local `supabase start`; cloud dev uses DATABASE_URL from .env.local }
   ],
   "r2_buckets": [
     { "binding": "R2", "bucket_name": "billing-app-files" },
@@ -18,5 +18,11 @@
     // light job runner every minute; daily Supabase keep-alive 02:30 IST (docs/12)
     "crons": ["* * * * *", "0 21 * * *"]
   },
-  "vars": { "APP_URL": "https://billing.example.com" }
+  "vars": {
+    "APP_URL": "https://billing-and-order-app.REPLACE_ACCOUNT_SUBDOMAIN.workers.dev",
+    "NEXT_PUBLIC_SUPABASE_URL": "https://hyrlguuvnttkrtsiryse.supabase.co",
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY": "REPLACE_WITH_ANON_KEY"
+    // Secrets (never in this file): SUPABASE_SERVICE_ROLE_KEY, JOB_RUNNER_SECRET, DATABASE_DIRECT_URL (build-time only)
+    //   → Cloudflare dashboard → Workers → billing-and-order-app → Settings → Variables and Secrets
+  }
 }
