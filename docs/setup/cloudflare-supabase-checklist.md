@@ -12,9 +12,12 @@ The Worker is already connected to this repo through **Workers Builds** (account
 7. Database → **Cron** (pg_cron): add `release-stuck-jobs` every 5 min → `select release_stuck_jobs();`. The heavy Edge Function runner comes with Phase 1 jobs (docs/12 §5).
 
 ## B. Cloudflare (once)
+
+**Current state (2026-09-14):** `wrangler.jsonc` deploys *without* Hyperdrive/R2 (both commented out) so the Worker can go live before those are added; DB connection comes from a `DATABASE_URL` Worker secret (pooler URI). Bundle is ~2.6 MiB gzip (limit 3 MiB on free) — `resvg.wasm` from Next's OG-image support is the big item; trim later.
+
 1. 🔑 **Hyperdrive** → Create → origin = Supabase *pooler* host, port 6543, database `postgres`, user `postgres.hyrlguuvnttkrtsiryse`, your DB password → copy the Hyperdrive **ID** into `wrangler.jsonc` → `hyperdrive[0].id` (replace `REPLACE_WITH_HYPERDRIVE_ID`). Commit.
-2. **R2** → create buckets `billing-app-files` and `billing-app-cache` (names as in `wrangler.jsonc`).
-3. Worker → **Settings → Variables and Secrets**:
+2. 🔑 **R2** → first click **"Add R2 subscription to my account"** (free 10 GB; billing terms), then create buckets `billing-app-files` and `billing-app-cache` (names as in `wrangler.jsonc`).
+3. 🔑 Worker → **Settings → Variables and Secrets** → add secret **`DATABASE_URL`** = `postgresql://postgres.hyrlguuvnttkrtsiryse:<PASSWORD>@aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres` (needed until Hyperdrive is on). Then:
    - Variables (plain): none needed beyond `wrangler.jsonc` vars, but set `APP_URL` to the real `*.workers.dev` URL (or custom domain) and `NEXT_PUBLIC_SUPABASE_ANON_KEY` if you prefer the dashboard over the file.
    - 🔑 Secrets: `SUPABASE_SERVICE_ROLE_KEY`, `JOB_RUNNER_SECRET` (any long random string).
 4. Worker → **Settings → Build** (Workers Builds): ✅ build command set to `pnpm run cf:build`, deploy `npx wrangler deploy`, build variables `NEXT_PUBLIC_SUPABASE_URL` + `NEXT_PUBLIC_SUPABASE_ANON_KEY` added. Once `DATABASE_DIRECT_URL` is added as a build secret, change the build command to:

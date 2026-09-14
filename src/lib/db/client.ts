@@ -8,7 +8,9 @@ async function connectionString(): Promise<string> {
   if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
   const { getCloudflareContext } = await import("@opennextjs/cloudflare");
   const { env } = await getCloudflareContext({ async: true });
-  return env.HYPERDRIVE.connectionString;
+  if (env.HYPERDRIVE) return env.HYPERDRIVE.connectionString;
+  if (env.DATABASE_URL) return env.DATABASE_URL;
+  throw new Error("No database configured: set the DATABASE_URL secret or a HYPERDRIVE binding");
 }
 
 let _db: ReturnType<typeof drizzle<typeof schema>> | undefined;
