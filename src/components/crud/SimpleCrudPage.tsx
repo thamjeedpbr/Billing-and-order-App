@@ -3,13 +3,13 @@ import { requirePermission, can } from "@/lib/auth/session";
 import { getCrudConfig } from "@/lib/crud/registry";
 import { getSimple, listSimple } from "@/lib/crud/simple";
 import { saveSimpleAction } from "@/lib/crud/actions";
-import { Button, Card, EmptyState, Input, LinkButton, PageHeader } from "@/components/ui";
+import { Button, EmptyState, Input, LinkButton, PageHeader, Pager, Toolbar, Window } from "@/components/ui";
 import { SimpleForm } from "./SimpleForm";
 import { DeleteButton } from "./DeleteButton";
 
 export type SP = Promise<Record<string, string | string[] | undefined>>;
 
-/** One page = list + (optional) create/edit panel driven by ?new=1 / ?edit=<id>. */
+/** One page = grid + (optional) editor window driven by ?new=1 / ?edit=<id>. F2 new, F3 search, Esc close. */
 export async function SimpleCrudPage({ cfgKey, path, searchParams }: { cfgKey: string; path: string; searchParams: SP }) {
   const cfg = getCrudConfig(cfgKey);
   const session = await requirePermission(cfg.permissions.view);
@@ -28,27 +28,28 @@ export async function SimpleCrudPage({ cfgKey, path, searchParams }: { cfgKey: s
   const pages = Math.max(1, Math.ceil(list.total / list.pageSize));
 
   return (
-    <div className={showForm ? "grid gap-6 lg:grid-cols-[1fr_380px]" : ""}>
+    <div className={showForm ? "grid gap-4 lg:grid-cols-[1fr_400px]" : ""}>
       <div>
-        <PageHeader title={cfg.title} subtitle={`${list.total} total`} actions={canCreate && <LinkButton href={`${path}?new=1`} variant="primary">+ New {cfg.singular}</LinkButton>} />
-        <form className="mb-3 flex gap-2"><Input name="q" defaultValue={q} placeholder={`Search ${cfg.title.toLowerCase()}…`} /><Button type="submit" variant="secondary">Search</Button></form>
+        <PageHeader title={cfg.title} subtitle={`${list.total} records`} actions={canCreate && <LinkButton href={`${path}?new=1`} variant="primary" hotkey="F2" data-hotkey="new">New {cfg.singular}</LinkButton>} />
+        <Toolbar>
+          <form className="flex gap-1.5"><Input name="q" defaultValue={q} placeholder={`Search ${cfg.title.toLowerCase()}…`} className="!w-72" data-hotkey="search" /><Button type="submit" variant="secondary" hotkey="F3">Find</Button>{q && <LinkButton href={path} variant="ghost">Clear</LinkButton>}</form>
+        </Toolbar>
         {list.rows.length === 0 ? (
           <EmptyState title={q ? "No matches" : `No ${cfg.title.toLowerCase()} yet`} action={canCreate && !q ? <LinkButton href={`${path}?new=1`} variant="primary">Add the first {cfg.singular}</LinkButton> : undefined} />
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-stone-200 bg-white">
-            <table className="w-full text-sm">
-              <thead className="bg-stone-50 text-left text-xs uppercase tracking-wide text-stone-500">
-                <tr>{cfg.columns.map((c) => <th key={c.key} className={`px-4 py-3 ${c.align === "right" ? "text-right" : ""}`}>{c.label}</th>)}<th className="px-4 py-3" /></tr>
-              </thead>
+          <div className="overflow-auto rounded-[3px] border border-line bg-white">
+            <table className="dt">
+              <thead><tr><th className="w-10 num">#</th>{cfg.columns.map((c) => <th key={c.key} className={c.align === "right" ? "num" : ""}>{c.label}</th>)}<th className="w-28" /></tr></thead>
               <tbody>
-                {list.rows.map((row) => {
+                {list.rows.map((row, i) => {
                   const id = Number(row.id);
                   const label = String(row[cfg.columns[0]!.key] ?? id);
                   return (
-                    <tr key={id} className="border-t border-stone-100 hover:bg-stone-50">
-                      {cfg.columns.map((c) => <td key={c.key} className={`px-4 py-3 ${c.align === "right" ? "text-right tabular-nums" : ""}`}>{c.render ? c.render(row) : fmt(row[c.key])}</td>)}
-                      <td className="px-2 py-2 text-right whitespace-nowrap">
-                        {canUpdate && <Link href={`${path}?edit=${id}`} className="min-h-11 rounded-lg px-3 py-2 text-sm font-semibold text-green-800 hover:bg-green-50">Edit</Link>}
+                    <tr key={id} data-selected={editId === id}>
+                      <td className="num text-ink-soft">{(list.page - 1) * list.pageSize + i + 1}</td>
+                      {cfg.columns.map((c, ci) => <td key={c.key} className={c.align === "right" ? "num" : ""}>{ci === 0 && canUpdate ? <Link href={`${path}?edit=${id}`} className="font-medium text-brand hover:underline">{c.render ? c.render(row) : fmt(row[c.key])}</Link> : c.render ? c.render(row) : fmt(row[c.key])}</td>)}
+                      <td className="whitespace-nowrap !py-0.5 text-right">
+                        {canUpdate && <Link href={`${path}?edit=${id}`} className="rounded-[3px] px-2 py-1 text-[12px] font-semibold text-brand hover:bg-sel">Edit</Link>}
                         {canDelete && !row.isSystem && !row.isDefault && <DeleteButton cfgKey={cfgKey} id={id} path={path} label={label} />}
                       </td>
                     </tr>
@@ -56,19 +57,11 @@ export async function SimpleCrudPage({ cfgKey, path, searchParams }: { cfgKey: s
                 })}
               </tbody>
             </table>
-            {pages > 1 && (
-              <div className="flex items-center justify-between border-t border-stone-100 px-4 py-2 text-sm text-stone-600">
-                <span>Page {list.page} of {pages}</span>
-                <div className="flex gap-2">
-                  {list.page > 1 && <Link className="rounded-lg border px-3 py-1.5" href={`${path}?q=${encodeURIComponent(q)}&page=${list.page - 1}`}>Previous</Link>}
-                  {list.page < pages && <Link className="rounded-lg border px-3 py-1.5" href={`${path}?q=${encodeURIComponent(q)}&page=${list.page + 1}`}>Next</Link>}
-                </div>
-              </div>
-            )}
+            <Pager page={list.page} pages={pages} href={(p) => `${path}?q=${encodeURIComponent(q)}&page=${p}`} />
           </div>
         )}
       </div>
-      {showForm && <Card><SimpleForm action={action} fields={fields} initial={initial} title={initial ? `Edit ${cfg.singular}` : `New ${cfg.singular}`} path={path} /></Card>}
+      {showForm && <Window title={initial ? `Edit ${cfg.singular}` : `New ${cfg.singular}`} onCloseHref={path} className="self-start lg:sticky lg:top-0"><SimpleForm action={action} fields={fields} initial={initial} path={path} /></Window>}
     </div>
   );
 }

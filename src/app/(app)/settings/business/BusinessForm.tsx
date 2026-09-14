@@ -17,8 +17,8 @@ export function BusinessForm({ b }: { b: Record<string, unknown> & { enabledModu
   const err = state && !state.ok ? state.error : null;
   const v = (k: string) => (b[k] == null ? "" : String(b[k]));
   return (
-    <form action={formAction} className="grid gap-5 lg:grid-cols-2">
-      <Card className="flex flex-col gap-4">
+    <form action={formAction} data-hotkey-form className="grid gap-3 lg:grid-cols-2">
+      <Card className="flex flex-col gap-3">
         <h2 className="font-bold">Identity</h2>
         {state?.ok && <Alert tone="success">Saved.</Alert>}
         {err && <Alert>{err.message}</Alert>}
@@ -42,7 +42,7 @@ export function BusinessForm({ b }: { b: Record<string, unknown> & { enabledModu
           <Field label="Date format"><Input name="dateFormat" defaultValue={v("dateFormat")} /></Field>
         </div>
       </Card>
-      <Card className="flex flex-col gap-4">
+      <Card className="flex flex-col gap-3">
         <h2 className="font-bold">Selling & stock</h2>
         <Field label="Entered selling prices are"><Select name="sellPriceTax" defaultValue={v("sellPriceTax")}><option value="inclusive">Inclusive of tax</option><option value="exclusive">Exclusive of tax</option></Select></Field>
         <Field label="Default profit %"><Input type="number" step="any" name="defaultProfitPercent" defaultValue={v("defaultProfitPercent")} /></Field>
@@ -51,9 +51,9 @@ export function BusinessForm({ b }: { b: Record<string, unknown> & { enabledModu
         <Checkbox name="enableProductExpiry" label="Track product expiry" defaultChecked={Boolean(b.enableProductExpiry)} />
         <Field label="Allow editing finalised sales for (days)"><Input type="number" name="transactionEditDays" defaultValue={v("transactionEditDays")} /></Field>
         <h2 className="mt-2 font-bold">Modules</h2>
-        <p className="text-sm text-stone-500">Switched-off modules disappear from menus and permissions.</p>
+        <p className="text-[12px] text-ink-soft">Switched-off modules disappear from menus and permissions.</p>
         {MODULES.map((m) => <Checkbox key={m.key} name={`module_${m.key}`} label={`${m.label} — ${m.desc}`} defaultChecked={Boolean(b.enabledModules?.[m.key])} />)}
-        <div className="pt-2"><Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save settings"}</Button></div>
+        <div className="pt-2"><Button type="submit" disabled={pending} hotkey="Ctrl+S">{pending ? "Saving…" : "Save settings"}</Button></div>
       </Card>
     </form>
   );

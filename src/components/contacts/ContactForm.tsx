@@ -22,9 +22,9 @@ export function ContactForm({ id, initial, defaultKind, customerGroups, priceGro
   const isCustomer = kind !== "supplier";
 
   return (
-    <form action={formAction} className="grid gap-5 lg:grid-cols-2">
+    <form action={formAction} data-hotkey-form className="grid gap-3 lg:grid-cols-2">
       {err && <div className="lg:col-span-2"><Alert>{err.message}</Alert></div>}
-      <Card className="flex flex-col gap-4">
+      <Card className="flex flex-col gap-3">
         <h2 className="font-bold">Who</h2>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Type"><Select name="kind" value={kind} onChange={(e) => setKind(e.target.value)}><option value="customer">Customer</option><option value="supplier">Supplier</option><option value="both">Customer & supplier</option></Select></Field>
@@ -52,8 +52,8 @@ export function ContactForm({ id, initial, defaultKind, customerGroups, priceGro
         <Checkbox name="whatsappOptOut" label="Do not send WhatsApp messages" defaultChecked={Boolean(initial?.whatsappOptOut)} />
       </Card>
 
-      <div className="flex flex-col gap-5">
-        <Card className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
+        <Card className="flex flex-col gap-3">
           <h2 className="font-bold">Terms & money</h2>
           {isCustomer && <div className="grid grid-cols-2 gap-3">
             <Field label="Customer group"><Select name="customerGroupId" defaultValue={v("customerGroupId")}><option value="">—</option>{customerGroups.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select></Field>
@@ -78,8 +78,8 @@ export function ContactForm({ id, initial, defaultKind, customerGroups, priceGro
           {!sameAsBilling && <><h2 className="font-bold">Shipping / delivery address</h2><AddressFields prefix="shipping" addr={shipping} /></>}
         </Card>
         <div className="flex gap-2">
-          <Button type="submit" disabled={pending}>{pending ? "Saving…" : id ? "Save changes" : "Create contact"}</Button>
-          <LinkButton href={backTo} variant="secondary">Cancel</LinkButton>
+          <Button type="submit" disabled={pending} hotkey="Ctrl+S">{pending ? "Saving…" : id ? "Save changes" : "Create contact"}</Button>
+          <LinkButton href={backTo} variant="secondary" hotkey="Esc" data-hotkey="cancel">Cancel</LinkButton>
         </div>
       </div>
     </form>

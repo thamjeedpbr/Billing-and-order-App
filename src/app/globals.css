@@ -1,26 +1,69 @@
 @import "tailwindcss";
 
+/* Desktop-application look: compact, flat, grid lines, keyboard-first. Always light (billing counters). */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light;
+  --bg: #eceff3;          /* window background */
+  --panel: #ffffff;
+  --line: #cfd6de;
+  --line-soft: #e4e8ee;
+  --ink: #1b2430;
+  --ink-soft: #5b6775;
+  --brand: #1f4e79;       /* title bar navy */
+  --brand-2: #2a6db0;
+  --accent: #0f7b3e;      /* primary action green */
+  --sel: #dbe9f9;         /* selected row */
+  --zebra: #f6f8fa;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-app: var(--bg);
+  --color-panel: var(--panel);
+  --color-line: var(--line);
+  --color-line-soft: var(--line-soft);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-brand: var(--brand);
+  --color-brand-2: var(--brand-2);
+  --color-accent: var(--accent);
+  --color-sel: var(--sel);
+  --color-zebra: var(--zebra);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
+html { font-size: 13px; }
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
+* { scrollbar-width: thin; }
+::selection { background: var(--sel); }
+
+/* Data grid */
+.dt { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.dt thead th {
+  position: sticky; top: 0; z-index: 1;
+  background: #f1f4f8; color: var(--ink-soft);
+  font-weight: 600; text-align: left; white-space: nowrap;
+  padding: 6px 10px; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line-soft);
+}
+.dt tbody td { padding: 5px 10px; border-bottom: 1px solid var(--line-soft); border-right: 1px solid var(--line-soft); vertical-align: middle; }
+.dt thead th:last-child, .dt tbody td:last-child { border-right: 0; }
+.dt tbody tr:nth-child(even) td { background: var(--zebra); }
+.dt tbody tr:hover td { background: #eef4fb; }
+.dt tbody tr[data-selected="true"] td { background: var(--sel); }
+.dt .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Group box (fieldset look) */
+.gbox { border: 1px solid var(--line); background: var(--panel); border-radius: 3px; padding: 12px 14px 14px; }
+.gbox > h2:first-child, .gbox > .gbox-title { margin: -12px -14px 10px; padding: 5px 12px; background: #f1f4f8; border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-soft); }
+
+/* Keycap */
+.kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid #b9c2cc; border-bottom-width: 2px; border-radius: 3px; background: #fff; font: 600 10.5px/16px ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink-soft); text-align: center; }
+
+/* Menu dropdown */
+.menu { position: absolute; top: 100%; left: 0; min-width: 220px; z-index: 40; background: #fff; border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(0,0,0,.14); padding: 4px 0; }
+.menu a, .menu span { display: flex; justify-content: space-between; gap: 16px; padding: 5px 14px; white-space: nowrap; }
+.menu a:hover { background: var(--sel); }
+.menu span { color: #9aa5b1; }

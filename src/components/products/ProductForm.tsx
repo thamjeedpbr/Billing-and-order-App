@@ -28,10 +28,10 @@ export function ProductForm({ id, initial, opts }: { id: number | null; initial:
   const fe = (k: string) => err?.fieldErrors?.[k];
 
   return (
-    <form action={formAction} className="grid gap-5 lg:grid-cols-[1fr_360px]">
+    <form action={formAction} data-hotkey-form className="grid gap-3 lg:grid-cols-[1fr_360px]">
       {err && <div className="lg:col-span-2"><Alert>{err.message}</Alert></div>}
-      <div className="flex flex-col gap-5">
-        <Card className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
+        <Card className="flex flex-col gap-3">
           <h2 className="font-bold">Basics</h2>
           <div className="grid grid-cols-[1fr_180px] gap-3">
             <Field label="Product name" required error={fe("name")}><Input name="name" defaultValue={v("name")} autoFocus /></Field>
@@ -61,18 +61,17 @@ export function ProductForm({ id, initial, opts }: { id: number | null; initial:
           </div>
           {fe("variations") && <Alert>{fe("variations")!.join(", ")}</Alert>}
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="text-left text-xs uppercase text-stone-500"><tr>
+            <table className="dt">
+              <thead><tr>
                 {type === "variable" && <th className="py-1 pr-2">{attrName}</th>}
                 <th className="py-1 pr-2">SKU</th><th className="py-1 pr-2">Barcode</th><th className="py-1 pr-2 text-right">Purchase (exc)</th><th className="py-1 pr-2 text-right">Sell (inc)</th>
                 {opts.priceGroups.map((g) => <th key={g.id} className="py-1 pr-2 text-right">{g.name}</th>)}{type === "variable" && <th />}
               </tr></thead>
               <tbody>
                 {vars.map((x, i) => (
-                  <tr key={i} className="border-t border-stone-100">
-                    <input type="hidden" name={`variations[${i}].id`} value={x.id ?? ""} />
-                    {type === "variable" ? <td className="py-1 pr-2"><Input name={`variations[${i}].attributeValues[${attrName}]`} value={x.attributeValues[attrName] ?? ""} onChange={(e) => setVar(i, { attributeValues: { [attrName]: e.target.value }, name: e.target.value })} placeholder="XL" /><input type="hidden" name={`variations[${i}].name`} value={x.name} /></td> : <input type="hidden" name={`variations[${i}].name`} value="DEFAULT" />}
-                    <td className="py-1 pr-2"><Input name={`variations[${i}].sku`} value={x.sku} onChange={(e) => setVar(i, { sku: e.target.value })} placeholder="auto" /></td>
+                  <tr key={i} className="border-t border-line-soft">
+                    {type === "variable" ? <td className="py-1 pr-2"><Input name={`variations[${i}].attributeValues[${attrName}]`} value={x.attributeValues[attrName] ?? ""} onChange={(e) => setVar(i, { attributeValues: { [attrName]: e.target.value }, name: e.target.value })} placeholder="XL" /><input type="hidden" name={`variations[${i}].name`} value={x.name} /></td> : null}
+                    <td className="py-1 pr-2"><input type="hidden" name={`variations[${i}].id`} value={x.id ?? ""} />{type !== "variable" && <input type="hidden" name={`variations[${i}].name`} value="DEFAULT" />}<Input name={`variations[${i}].sku`} value={x.sku} onChange={(e) => setVar(i, { sku: e.target.value })} placeholder="auto" /></td>
                     <td className="py-1 pr-2"><Input name={`variations[${i}].barcode`} value={x.barcode} onChange={(e) => setVar(i, { barcode: e.target.value })} /></td>
                     <td className="py-1 pr-2"><Input type="number" step="any" inputMode="decimal" className="text-right" name={`variations[${i}].purchasePriceExc`} value={x.purchasePriceExc} onChange={(e) => setVar(i, { purchasePriceExc: e.target.value })} /></td>
                     <td className="py-1 pr-2"><Input type="number" step="any" inputMode="decimal" className="text-right" name={`variations[${i}].sellPriceInc`} value={x.sellPriceInc} onChange={(e) => setVar(i, { sellPriceInc: e.target.value })} /></td>
@@ -83,11 +82,11 @@ export function ProductForm({ id, initial, opts }: { id: number | null; initial:
               </tbody>
             </table>
           </div>
-          <p className="text-xs text-stone-500">Selling prices include tax. Price-group columns override the default sell price for customers on that group.</p>
+          <p className="text-[11.5px] text-ink-soft">Selling prices include tax. Price-group columns override the default sell price for customers on that group.</p>
         </Card>
       </div>
 
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-3">
         <Card className="flex flex-col gap-3">
           <h2 className="font-bold">Stock</h2>
           <Checkbox name="manageStock" label="Track stock for this product" checked={manageStock} onChange={(e) => setManageStock(e.target.checked)} />
@@ -113,7 +112,7 @@ export function ProductForm({ id, initial, opts }: { id: number | null; initial:
             <Field label="Packing charge"><Input type="number" step="any" name="packingCharge" defaultValue={v("packingCharge")} /></Field>
           </>}
         </Card>
-        <div className="flex gap-2"><Button type="submit" disabled={pending}>{pending ? "Saving…" : id ? "Save changes" : "Create product"}</Button><LinkButton href={id ? `/products/${id}` : "/products"} variant="secondary">Cancel</LinkButton></div>
+        <div className="flex gap-2"><Button type="submit" disabled={pending} hotkey="Ctrl+S">{pending ? "Saving…" : id ? "Save changes" : "Create product"}</Button><LinkButton href={id ? `/products/${id}` : "/products"} variant="secondary" hotkey="Esc" data-hotkey="cancel">Cancel</LinkButton></div>
       </div>
     </form>
   );

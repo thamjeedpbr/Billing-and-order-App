@@ -7,9 +7,9 @@ import type { FormState } from "@/lib/crud/actions";
 
 type Resolved = Omit<FieldDef, "options"> & { options?: Array<{ value: string; label: string }> };
 
-export function SimpleForm({ action, fields, initial, title, path }: {
+export function SimpleForm({ action, fields, initial, path }: {
   action: (prev: FormState, fd: FormData) => Promise<FormState>;
-  fields: Resolved[]; initial: Record<string, unknown> | null; title: string; path: string;
+  fields: Resolved[]; initial: Record<string, unknown> | null; path: string;
 }) {
   const [state, formAction, pending] = useActionState(action, null);
   const router = useRouter();
@@ -17,8 +17,7 @@ export function SimpleForm({ action, fields, initial, title, path }: {
   const err = state && !state.ok ? state.error : null;
   const val = (n: string) => { const v = initial?.[n]; return v === null || v === undefined ? "" : String(v); };
   return (
-    <form action={formAction} className="flex flex-col gap-4">
-      <h2 className="text-lg font-bold">{title}</h2>
+    <form action={formAction} data-hotkey-form className="flex flex-col gap-2.5" autoFocus>
       {err && err.code !== "VALIDATION" && <Alert>{err.message}</Alert>}
       {fields.map((f) => (
         f.type === "checkbox" ? (
@@ -35,9 +34,9 @@ export function SimpleForm({ action, fields, initial, title, path }: {
           </Field>
         )
       ))}
-      <div className="flex gap-2 pt-2">
-        <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save"}</Button>
-        <LinkButton href={path} variant="secondary">Cancel</LinkButton>
+      <div className="flex gap-1.5 border-t border-line-soft pt-3">
+        <Button type="submit" disabled={pending} hotkey="Ctrl+S">{pending ? "Saving…" : "Save"}</Button>
+        <LinkButton href={path} variant="secondary" hotkey="Esc">Cancel</LinkButton>
       </div>
     </form>
   );

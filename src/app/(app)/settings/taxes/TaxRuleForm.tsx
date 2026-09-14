@@ -13,8 +13,7 @@ export function TaxRuleForm({ categories, initial, categoryId }: { categories: A
   const err = state && !state.ok ? state.error : null;
   const comps = initial ? initial.components.map((c) => `${c.component}:${c.rate}`).join(", ") : "";
   return (
-    <form action={formAction} className="flex flex-col gap-4">
-      <h2 className="text-lg font-bold">{initial ? "Edit rule" : "New tax rule"}</h2>
+    <form action={formAction} data-hotkey-form className="flex flex-col gap-3">
       {err && err.code !== "VALIDATION" && <Alert>{err.message}</Alert>}
       <input type="hidden" name="id" value={initial?.id ?? ""} />
       <Field label="Tax category" required error={err?.fieldErrors?.taxCategoryId}>
@@ -37,8 +36,8 @@ export function TaxRuleForm({ categories, initial, categoryId }: { categories: A
       <Field label="Priority" hint="Higher wins when several rules match"><Input type="number" name="priority" defaultValue={initial?.priority ?? 0} /></Field>
       <Checkbox name="isActive" label="Active" defaultChecked={initial?.isActive ?? true} />
       <div className="flex gap-2 pt-2">
-        <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save rule"}</Button>
-        <LinkButton href="/settings/taxes" variant="secondary">Cancel</LinkButton>
+        <Button type="submit" disabled={pending} hotkey="Ctrl+S">{pending ? "Saving…" : "Save rule"}</Button>
+        <LinkButton href="/settings/taxes" variant="secondary" hotkey="Esc" data-hotkey="cancel">Cancel</LinkButton>
         {initial && <button type="button" className="ml-auto text-sm font-semibold text-red-700" onClick={async () => { if (confirm("Delete this rule?")) { await deleteTaxRule(initial.id); router.push("/settings/taxes"); router.refresh(); } }}>Delete</button>}
       </div>
     </form>

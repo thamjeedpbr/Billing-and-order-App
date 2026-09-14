@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { listContacts } from "@/lib/services/contacts";
 import { requirePermission, can } from "@/lib/auth/session";
-import { Badge, Button, EmptyState, Input, LinkButton, PageHeader } from "@/components/ui";
+import { Badge, Button, EmptyState, Input, LinkButton, PageHeader, Pager, Toolbar } from "@/components/ui";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 
 export async function ContactList({ kind, searchParams }: { kind: "customer" | "supplier"; searchParams: SP }) {
@@ -14,27 +14,28 @@ export async function ContactList({ kind, searchParams }: { kind: "customer" | "
   const canCreate = can(session, kind === "supplier" ? "contact.supplier.create" : "contact.customer.create");
   return (
     <div>
-      <PageHeader title={title} subtitle={`${list.total} total`} actions={canCreate && <LinkButton href={`/contacts/new?kind=${kind}`} variant="primary">+ New {kind}</LinkButton>} />
-      <form className="mb-3 flex gap-2"><Input name="q" defaultValue={q} placeholder="Search name, mobile, code, GSTIN…" /><Button type="submit" variant="secondary">Search</Button></form>
+      <PageHeader title={title} subtitle={`${list.total} records`} actions={canCreate && <LinkButton href={`/contacts/new?kind=${kind}`} variant="primary" hotkey="F2" data-hotkey="new">New {kind}</LinkButton>} />
+      <Toolbar><form className="flex gap-1.5"><Input name="q" defaultValue={q} placeholder="Search name, mobile, code, GSTIN…" className="!w-80" data-hotkey="search" /><Button type="submit" variant="secondary" hotkey="F3">Find</Button>{q && <LinkButton href={path} variant="ghost">Clear</LinkButton>}</form></Toolbar>
       {list.rows.length === 0 ? <EmptyState title={q ? "No matches" : `No ${title.toLowerCase()} yet`} action={canCreate && !q ? <LinkButton href={`/contacts/new?kind=${kind}`} variant="primary">Add the first {kind}</LinkButton> : undefined} /> : (
-        <div className="overflow-x-auto rounded-xl border border-stone-200 bg-white">
-          <table className="w-full text-sm">
-            <thead className="bg-stone-50 text-left text-xs uppercase tracking-wide text-stone-500"><tr><th className="px-4 py-3">Code</th><th className="px-4 py-3">Name</th><th className="px-4 py-3">Mobile</th><th className="px-4 py-3">GSTIN</th><th className="px-4 py-3">Type</th><th className="px-4 py-3 text-right">Opening</th><th className="px-4 py-3">Status</th></tr></thead>
+        <div className="overflow-auto rounded-[3px] border border-line bg-white">
+          <table className="dt">
+            <thead><tr><th className="w-10 num">#</th><th>Code</th><th>Name</th><th>Mobile</th><th>GSTIN</th><th>Type</th><th className="num">Opening</th><th>Status</th></tr></thead>
             <tbody>
-              {list.rows.map((c) => (
-                <tr key={c.id} className="border-t border-stone-100 hover:bg-stone-50">
-                  <td className="px-4 py-3 font-mono text-xs">{c.code}</td>
-                  <td className="px-4 py-3"><Link href={`/contacts/${c.id}`} className="font-medium text-green-900 hover:underline">{c.displayName}</Link>{c.isDefault && <Badge tone="blue">walk-in</Badge>}</td>
-                  <td className="px-4 py-3 tabular-nums">{c.mobile}</td>
-                  <td className="px-4 py-3 font-mono text-xs">{c.taxNumber ?? "—"}</td>
-                  <td className="px-4 py-3">{c.kind === "both" ? <Badge tone="amber">both</Badge> : <Badge>{c.kind}</Badge>}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{Number(c.openingBalance) ? `${Number(c.openingBalance).toLocaleString("en-IN")} ${c.openingBalanceType === "payable" ? "(we owe)" : ""}` : "—"}</td>
-                  <td className="px-4 py-3">{c.isActive ? <Badge tone="green">active</Badge> : <Badge tone="red">inactive</Badge>}</td>
+              {list.rows.map((c, i) => (
+                <tr key={c.id}>
+                  <td className="num text-ink-soft">{(list.page - 1) * list.pageSize + i + 1}</td>
+                  <td className="font-mono text-[12px]">{c.code}</td>
+                  <td><Link href={`/contacts/${c.id}`} className="font-medium text-brand hover:underline">{c.displayName}</Link>{c.isDefault && <> <Badge tone="blue">walk-in</Badge></>}</td>
+                  <td className="tabular-nums">{c.mobile}</td>
+                  <td className="font-mono text-[12px]">{c.taxNumber ?? "—"}</td>
+                  <td>{c.kind === "both" ? <Badge tone="amber">both</Badge> : <Badge>{c.kind}</Badge>}</td>
+                  <td className="num">{Number(c.openingBalance) ? `${Number(c.openingBalance).toLocaleString("en-IN")} ${c.openingBalanceType === "payable" ? "(we owe)" : ""}` : "—"}</td>
+                  <td>{c.isActive ? <Badge tone="green">active</Badge> : <Badge tone="red">inactive</Badge>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          {pages > 1 && <div className="flex items-center justify-between border-t px-4 py-2 text-sm"><span>Page {list.page} of {pages}</span><div className="flex gap-2">{list.page > 1 && <Link className="rounded-lg border px-3 py-1.5" href={`${path}?q=${encodeURIComponent(q)}&page=${list.page - 1}`}>Previous</Link>}{list.page < pages && <Link className="rounded-lg border px-3 py-1.5" href={`${path}?q=${encodeURIComponent(q)}&page=${list.page + 1}`}>Next</Link>}</div></div>}
+          <Pager page={list.page} pages={pages} href={(p) => `${path}?q=${encodeURIComponent(q)}&page=${p}`} />
         </div>
       )}
     </div>

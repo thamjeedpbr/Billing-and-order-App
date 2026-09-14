@@ -37,13 +37,13 @@ export default async function SettingsHome() {
   return (
     <div>
       <PageHeader title="Settings" />
-      <div className="grid gap-5 md:grid-cols-2">
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {GROUPS.map((g) => (
           <Card key={g.title}>
-            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-stone-500">{g.title}</h2>
-            <ul className="divide-y divide-stone-100">
+            <h2>{g.title}</h2>
+            <ul className="divide-y divide-line-soft">
               {g.items.filter((i) => can(s, i.perm)).map((i) => (
-                <li key={i.href}><Link href={i.href} className="block py-3 hover:bg-stone-50"><div className="font-medium">{i.label}</div>{i.desc && <div className="text-sm text-stone-500">{i.desc}</div>}</Link></li>
+                <li key={i.href}><Link href={i.href} className="-mx-2 block rounded-[3px] px-2 py-1.5 hover:bg-sel"><div className="font-medium text-brand">{i.label}</div>{i.desc && <div className="text-[11.5px] text-ink-soft">{i.desc}</div>}</Link></li>
               ))}
             </ul>
           </Card>
