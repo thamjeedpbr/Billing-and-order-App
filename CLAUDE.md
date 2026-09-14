@@ -11,6 +11,13 @@ Next.js (App Router) on **Cloudflare Workers** via `@opennextjs/cloudflare`, **S
 - Document numbers: `nextNumber()` inside the same transaction (row lock). Never compute numbers in JS.
 - Background work: `enqueue()` → `jobs` table; light jobs run in the Worker cron, heavy in the Supabase Edge Function (docs/12).
 - Staff-facing words on the POS: Send, Bill, Cancel, Park. Never "document", "invoice type", "sales order" on the tablet.
+- User-facing service errors: `throw new AppError(message, field?)` (`src/lib/errors.ts`) — the `action()` wrapper maps it to a field error / CONFLICT; anything else becomes "Something went wrong".
+- Stock moves only via `src/lib/services/stock.ts` (`receiveStock` / `issueStock` / `reverseDocumentStock`) inside the document's transaction; never update `stock_levels`/`stock_layers` directly.
+- Workers runtime: `getDb()` is per request (sockets can't cross requests). Never cache a DB client or any I/O object at module scope.
+- Lists: server-render page 1, then `InfiniteTable` + a `*Page` server action in `list-actions.ts`; filters/sort live in the URL (`lib/list-params.ts`). Stream KPIs/grid with `<Suspense>` so the header shows immediately.
+- Screens: lists = `PageHeader` + `Toolbar` + grid; create/edit = `EditorLayout` (side panel + footer Save); detail = `RecordHeader`; short forms = `Modal`. Hotkeys: F2 new, F3 search, Ctrl+S save, Esc cancel; POS adds F4/F6/F9.
+- Printable/public pages live under `src/app/(print)` (no app chrome); `/s/[token]` is public and skipped by the auth proxy.
+- Status of what is built: `docs/17-implementation-status.md` — update it in the same commit as a phase milestone.
 
 ## Commands
 `pnpm dev` · `pnpm typecheck` · `pnpm test` · `pnpm build` (OpenNext bundle; `build:next` = plain Next build) · `pnpm db:generate` / `db:migrate` / `db:seed` / `db:seed:users` (demo logins) · `pnpm cf:preview` (Workers runtime) · `pnpm cf:deploy`

@@ -17,4 +17,4 @@ pnpm dev                              # http://localhost:3000
 Preview in the Workers runtime: `pnpm cf:preview`. Deploy: `pnpm cf:deploy` (or push to `main` — see `.github/workflows/ci.yml`).
 
 ## Status
-Phase 0 scaffold (docs/08): tenant/auth/RBAC/jobs schema, Supabase Auth login, permission registry + default roles, numbering service, jobs queue, app shell, health/cron routes, CI. Phase 1 (master data) next.
+See [`docs/17-implementation-status.md`](docs/17-implementation-status.md). Phases 0–2 complete; Phase 3 (sales & POS) core complete — POS, invoices, returns, customer ledger/statements, cash register. Next: sales orders + kitchen stations (3c).

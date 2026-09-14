@@ -1,0 +1,53 @@
+# 17 — Implementation status
+
+Living page: what is **built and verified**, what is designed but not built, and where the code lives. Update with every phase commit. Specs stay authoritative in `modules/*.md`; this page only tracks delivery. Last update: **2026-09-14**.
+
+Live: https://billing-and-order-app.adamclientdata1.workers.dev (Cloudflare Workers + Supabase Mumbai, Hyperdrive `billing-db`). Demo logins: `pnpm db:seed:users` → `owner@demo.local` … `viewer@demo.local` / `Demo@12345`.
+
+## By phase (docs/08)
+
+| Phase | Status | Notes |
+|---|---|---|
+| 0 Foundation | ✅ done | tenant/auth/RBAC (344 keys, 7 roles), jobs table + cron, numbering, app shell, CI, Workers deploy |
+| 1 Master data | ✅ done | business/locations/tax engine/units/brands/categories/attributes/warranties/price groups/customer groups/payment methods+accounts/expense categories; contacts (+addresses, "also a supplier/customer"); products (single/variable, price-group columns, kitchen flags); users & roles screens with per-user overrides |
+| 2 Inventory & purchases | ✅ done | stock engine (ledger, FIFO/FEFO layers = batches, allocations, reversal), purchases (order → receive with batch/expiry/landed cost → pay → return), stock/history/batches screens, adjustments (reasons), transfers (send → receive with discrepancies), opening stock, expenses |
+| 3 Sales & POS | 🟡 core done | POS (tiles, cart, customer, park, pay: cash/UPI/card/split/credit, receipt), sales list/view/cancel/receive payment, sales returns, contact ledger + receive/pay dues + public statement link, cash register. **Not yet:** non-POS invoice editor/quotations, sales-returns list page, drafts list |
+| 3b Manufacturing | ⬜ | recipes / production (modules/manufacturing.md) |
+| 3c Sales orders & kitchen | ⬜ next | stations, KDS, weigh-and-bill, tokens, KOT printing, order types/delivery (modules/sales-orders.md, kitchen-orders.md) |
+| 3d Sharing & lanes | 🟡 partial | statement magic link + WhatsApp click-to-chat done; templates, share logs, PDF, lanes not started |
+| 3e Commissions / wallets / serials | ⬜ | |
+| 4 Reports & dashboard | ⬜ | dashboard has live counts + today's sales only |
+| 5 Polish & launch | ⬜ | GST reports, offline-lite POS, print agent, migration from aipos, tests |
+
+## Where things live
+
+| Area | Service (`src/lib/services`) | Screens (`src/app/(app)`) |
+|---|---|---|
+| Auth / RBAC | `auth/session.ts` (1-query session), `auth/permissions.ts`, `roles.ts`, `users.ts` | `settings/users`, `settings/roles` |
+| Masters (generic CRUD) | `crud/simple.ts` + `crud/configs` | `settings/*`, `products/{units,brands,categories,attributes,warranties,price-groups}`, `contacts/groups`, `payments/*` |
+| Tax engine | `tax.ts`, `tax-rules.ts` | `settings/taxes*` |
+| Contacts | `contacts.ts`, `ledger.ts` (ledger, settle, public token) | `contacts/*`, public `/s/[token]` |
+| Products | `products.ts` | `products/*` |
+| Documents core | `documents.ts` (line/total maths, insert, paid refresh, form parsing) | — |
+| Stock engine | `stock.ts` (receiveStock / issueStock / reverseDocumentStock / lotsForLine) | — |
+| Purchases | `purchases.ts` (+ returns), `purchase-options.ts` | `purchases/*` |
+| Inventory | `inventory.ts` | `inventory/{stock,history,batches,adjustments,transfers,opening-stock}` |
+| Expenses | `expenses.ts` | `expenses/*` |
+| Sales / POS | `sales.ts` (saveSale, cancel, payments, returns, POS catalog, customers) | `pos`, `sales/*`, print `/print/sales/[id]` |
+| Cash register | `register.ts` | `register` |
+| Lists (infinite scroll) | `list-actions.ts` (one page per grid) | `components/tables/*` + `components/ui/InfiniteTable.tsx` |
+
+## UI building blocks (see docs/16 §Desktop UI conventions)
+`AppShell` (title bar · menu bar · sidebar · status bar · hotkeys · progress bar) · `EditorLayout` + `SideSection` (create/edit workspace) · `RecordHeader` (detail pages) · `InfiniteTable` (server-paged grids) · `RowActions` · `Modal` / `ConfirmDialog` · `toast()` · `SearchBox`/`Segmented`/`Stat`/skeletons.
+
+## Data & ops facts
+- Migrations: `drizzle/0000…0003` + `drizzle/custom/*.sql` (functions, RLS, type/status check) applied by `pnpm db:seed`.
+- Workers runtime: DB client is created **per request** (`src/lib/db/client.ts`); Hyperdrive binding preferred over `DATABASE_URL`.
+- Build: `pnpm build` = `opennextjs-cloudflare build` with `buildCommand` pinned to `next build` (never chain both — it recurses).
+- Deploy: Cloudflare Workers Builds on push to `main`; GitHub Actions deploy job is secrets-gated (skips unless `CLOUDFLARE_API_TOKEN`/`ACCOUNT_ID` exist).
+
+## Known gaps / follow-ups
+- POS: no scale integration yet (weight typed), no customer display, no KOT (3c).
+- Purchase/sale PDFs and email/WhatsApp *sending* (3d); only click-to-chat links today.
+- Reports module (Phase 4); dashboard widgets.
+- `pos.require_register`, `pos.round_to_whole`, `pos.allow_overselling` are read from `businesses.settings` but have no settings UI yet.

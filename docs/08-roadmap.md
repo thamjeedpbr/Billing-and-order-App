@@ -1,5 +1,7 @@
 # 08 — Roadmap
 
+> Delivery status is tracked in [17-implementation-status.md](17-implementation-status.md) (Phases 0–2 ✅, Phase 3 core ✅ as of 2026-09-14).
+
 ## Phase 0 — Foundation (week 1–2)
 - Repo, Next.js 15 + `@opennextjs/cloudflare`, TS strict, Tailwind, shadcn, Drizzle, Supabase project (Mumbai) + local `supabase start`, Hyperdrive, R2, Queues, Supabase Auth + RBAC + RLS, GitHub Actions deploy (doc 10), app shell, ⌘K, DataTable component, NumberInput/Combobox/DateRange components, seed script.
 - Tables: businesses, locations, users, roles, permissions, sessions, audit_logs, number_sequences, custom_field_definitions.
