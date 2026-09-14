@@ -21,8 +21,8 @@ The Worker is already connected to this repo through **Workers Builds** (account
 3. 🔑 Worker → **Settings → Variables and Secrets** → add secret **`DATABASE_URL`** = `postgresql://postgres.fnxzwjmfzivafrkojgxu:<PASSWORD>@aws-0-ap-south-1.pooler.supabase.com:6543/postgres` (needed until Hyperdrive is on). Then:
    - Variables (plain): none needed beyond `wrangler.jsonc` vars, but set `APP_URL` to the real `*.workers.dev` URL (or custom domain) and `NEXT_PUBLIC_SUPABASE_ANON_KEY` if you prefer the dashboard over the file.
    - 🔑 Secrets: `SUPABASE_SERVICE_ROLE_KEY`, `JOB_RUNNER_SECRET` (any long random string).
-4. Worker → **Settings → Build** (Workers Builds): ✅ build command set to `pnpm run cf:build`, deploy `npx wrangler deploy`, build variables `NEXT_PUBLIC_SUPABASE_URL` + `NEXT_PUBLIC_SUPABASE_ANON_KEY` added. Once `DATABASE_DIRECT_URL` is added as a build secret, change the build command to:
-   - Build command: `pnpm run db:migrate && pnpm run cf:build`
+4. Worker → **Settings → Build** (Workers Builds): ✅ build command `pnpm run build` (= `opennextjs-cloudflare build`, which runs `next build` once — see open-next.config.ts `buildCommand`; **never** put `opennextjs-cloudflare build` inside the `build` script together with `next build`, it recurses forever), deploy `npx wrangler deploy`, build variables `NEXT_PUBLIC_SUPABASE_URL` + `NEXT_PUBLIC_SUPABASE_ANON_KEY` added. Once `DATABASE_DIRECT_URL` is added as a build secret, change the build command to:
+   - Build command: `pnpm run db:migrate && pnpm run build`
    - Deploy command: `pnpm exec wrangler deploy`
    - Root directory: `/` · Node version: 22 (add a `.node-version` file or set in build settings)
    - 🔑 Build variables/secrets: `DATABASE_DIRECT_URL` (direct 5432 URI with password) — used only by `db:migrate` during the build; `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (needed at build time by Next).

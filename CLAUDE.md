@@ -13,4 +13,4 @@ Next.js (App Router) on **Cloudflare Workers** via `@opennextjs/cloudflare`, **S
 - Staff-facing words on the POS: Send, Bill, Cancel, Park. Never "document", "invoice type", "sales order" on the tablet.
 
 ## Commands
-`pnpm dev` · `pnpm typecheck` · `pnpm test` · `pnpm db:generate` / `db:migrate` / `db:seed` / `db:seed:users` (demo logins) · `pnpm cf:preview` (Workers runtime) · `pnpm cf:deploy`
+`pnpm dev` · `pnpm typecheck` · `pnpm test` · `pnpm build` (OpenNext bundle; `build:next` = plain Next build) · `pnpm db:generate` / `db:migrate` / `db:seed` / `db:seed:users` (demo logins) · `pnpm cf:preview` (Workers runtime) · `pnpm cf:deploy`
