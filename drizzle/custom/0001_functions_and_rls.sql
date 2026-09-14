@@ -1,0 +1,48 @@
+-- Applied after drizzle migrations (pnpm db:migrate runs drizzle-kit, then this file via scripts/seed.ts or psql).
+-- docs/12 §2 — job claiming (Laravel "reserve")
+create or replace function claim_jobs(p_class text, p_worker text, p_limit int default 5, p_lock_seconds int default 300)
+returns setof jobs language sql as $$
+  with picked as (
+    select id from jobs
+    where status = 'queued' and class = p_class and run_after <= now()
+    order by priority, run_after
+    for update skip locked
+    limit p_limit
+  )
+  update jobs j set status = 'running', locked_at = now(), locked_by = p_worker,
+                    attempts = attempts + 1, started_at = coalesce(started_at, now())
+  from picked where j.id = picked.id
+  returning j.*;
+$$;
+
+create or replace function release_stuck_jobs() returns void language sql as $$
+  update jobs set status = case when attempts >= max_attempts then 'failed' else 'queued' end,
+                  locked_at = null, locked_by = null, last_error = coalesce(last_error, 'lock expired')
+  where status = 'running' and locked_at < now() - interval '10 minutes';
+$$;
+
+-- docs/10 §3 — RLS for non-Worker clients (KDS tablets, print agent, mobile). The Worker uses the service role.
+create or replace function current_business_id() returns bigint language sql stable as $$
+  select nullif(coalesce(current_setting('request.jwt.claims', true)::jsonb -> 'app_metadata' ->> 'business_id', ''), '')::bigint
+$$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['businesses','locations','users','roles','number_sequences','custom_field_definitions','audit_logs','jobs'] loop
+    execute format('alter table %I enable row level security', t);
+    execute format('drop policy if exists tenant_isolation on %I', t);
+    if t = 'businesses' then
+      execute 'create policy tenant_isolation on businesses using (id = current_business_id())';
+    else
+      execute format('create policy tenant_isolation on %I using (business_id = current_business_id())', t);
+    end if;
+  end loop;
+end $$;
+
+-- Realtime publication for the jobs table (progress bars) — docs/12
+do $$ begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    begin execute 'alter publication supabase_realtime add table jobs'; exception when duplicate_object then null; end;
+  end if;
+end $$;

@@ -1,0 +1,63 @@
+/**
+ * Permission registry — the single source of truth (modules/permissions-roles.md).
+ * Seeded into `permissions` on deploy. Keys are `module.action`.
+ * Phase 0 registers the core modules; later phases append to this file.
+ */
+export type PermissionDef = { key: string; label: string; group?: string; dangerous?: boolean };
+
+const def = (module: string, actions: Array<string | [string, { dangerous?: boolean; group?: string; label?: string }]>): PermissionDef[] =>
+  actions.map((a) => {
+    const [action, opts] = typeof a === "string" ? [a, {}] : a;
+    return { key: `${module}.${action}`, label: opts.label ?? `${module} ${action.replace(/[._]/g, " ")}`, group: opts.group, dangerous: opts.dangerous };
+  });
+
+export const PERMISSIONS: PermissionDef[] = [
+  ...def("dashboard", ["view", "widget.kpis", "widget.revenue", "widget.credit", "widget.dues", "widget.stock", "widget.recent", "widget.top", "widget.system"]),
+  ...def("location", ["access_all", "switch"]),
+  ...def("contact", [
+    "customer.view_all", "customer.view_own", "customer.create", "customer.update", ["customer.delete", { dangerous: true }], "customer.deactivate",
+    "supplier.view_all", "supplier.view_own", "supplier.create", "supplier.update", ["supplier.delete", { dangerous: true }],
+    "groups.manage", "import", "export", "view_ledger", "share_statement", "send_reminder", "view_documents", "manage_documents",
+    "wallet_view", "wallet_adjust", "set_credit_limit", "set_opening_balance", "assign_users", "rotate_public_link", "export_statement",
+  ]),
+  ...def("product", ["view", "create", "update", ["delete", { dangerous: true }], "deactivate", "view_purchase_price", "view_stock_value", "edit_prices", "opening_stock", "import", "export", "bulk_edit", "labels", "serials.view", "serials.manage", "attributes.manage", "brands.manage", "categories.manage", "units.manage", "warranties.manage"]),
+  ...def("pricing", ["price_groups.manage", "price_groups.edit_prices", "price_groups.bulk_update", "price_groups.import_export", "access_default_price", "discounts.manage"]),
+  ...def("purchase", ["view_all", "view_own", "create", "update", ["delete", { dangerous: true }], ["cancel", { dangerous: true }], "update_status", "receive", "receive_partial", ["revert_receipt", { dangerous: true }], "add_payment", "edit_payment", ["delete_payment", { dangerous: true }], "view_attachments", "import_lines", "return.view", "return.create", "return.update", ["return.delete", { dangerous: true }]]),
+  ...def("sale", ["view_all", "view_own", "create", "update", ["delete", { dangerous: true }], ["cancel", { dangerous: true }], "duplicate", "edit_invoice_number", "edit_date", "edit_price", "edit_discount", "choose_batch", "sell_below_cost", "credit_sale", "credit_limit_override", "finalise_without_kitchen_confirmation", "add_payment", "edit_payment", ["delete_payment", { dangerous: true }], "print", "download_pdf", "share", "view_profit_on_sale", "draft.view_all", "draft.view_own", "draft.create", "draft.update", "draft.delete", "quotation.view_all", "quotation.view_own", "quotation.create", "quotation.update", "quotation.delete", "quotation.convert", "return.view", "return.create", "return.update", ["return.delete", { dangerous: true }], "return.refund_cash", "import", "export"]),
+  ...def("sales_order", ["view_all", "view_own", "create", "confirm", "update", ["cancel", { dangerous: true }], "edit_promised_time", "change_station", "reserve_override", "produce", "create_invoice"]),
+  ...def("pos", ["access", "express_checkout", "card", "multi_pay", "credit", "draft", "suspend", "recall", "discount", "edit_price", "change_price_group", "change_customer", "void_line", "reprint", "recent_sales", "open_drawer", "customer_display"]),
+  ...def("cash_register", ["open", "close", "view_own", "view_all", "edit_closing", "report"]),
+  ...def("payment", ["view_all", "view_own", "create", "update", ["delete", { dangerous: true }], "pay_contact_due", "apply_advance", "refund", "refund_override", "refund_other_method", "view_card_details", "attachments"]),
+  ...def("account", ["view", "create", "update", "close", "deposit", "withdraw", "transfer", "edit_transaction", ["delete_transaction", { dangerous: true }], "link_payment", "methods.manage", "types.manage", "reports"]),
+  ...def("stock", ["view", "view_all_locations", "adjust.view", "adjust.create", "adjust.update", "adjust.finalise", "adjust.approve", ["adjust.cancel", { dangerous: true }], ["adjust.delete", { dangerous: true }], "adjust.edit_cost", "adjust.reasons.manage", "count.create", "count.post", "transfer.view", "transfer.create", "transfer.update", "transfer.send", "transfer.receive", ["transfer.cancel", { dangerous: true }], ["transfer.delete", { dangerous: true }], "transfer.view_in_transit", "opening.create", "opening.edit", "opening.import", "opening.view_value", "history", "batches.view", "expiry.manage", "recompute"]),
+  ...def("expense", ["view_all", "view_own", "create", "create_own", "update", ["delete", { dangerous: true }], ["cancel", { dangerous: true }], "approve", "pay", "categories.manage", "recurring.manage", "import", "report"]),
+  ...def("manufacturing", ["recipe.view", "recipe.create", "recipe.update", ["recipe.delete", { dangerous: true }], "recipe.view_cost", "recipe.update_product_price", "production.view_all", "production.view_own", "production.create", "production.update", "production.finalise", ["production.cancel", { dangerous: true }], ["production.delete", { dangerous: true }], "production.edit_ingredient_qty", "production.print", "report", "settings"]),
+  ...def("kitchen", ["send", "cancel_sent", "cancel_after_prep", "cancel_reasons.manage", "change_order_type", "edit_promised_time", "choose_station", "reassign_station", "reassign_in_progress", "void_after_send", "orders.view", "orders.mark_served", "orders.reprint", "kds.access", "kds.void", "edit_quantity", "confirm_from_counter", "reconfirm", "confirm_outside_tolerance", "use_scale", "manual_weight", "call_token", "queue_screen.access", "stations.manage", "tables.manage", "modifiers.manage", "report", "settings"]),
+  ...def("delivery", ["assign_rider", "update_status", "view_own", "view_all", "zones.manage", "collect_cod", "cancel_in_transit"]),
+  ...def("printer", ["manage", "agents.manage", "test_print", "view_queue", "retry_jobs", "scales.manage", "scales.test"]),
+  ...def("report", ["sales", "sales_items", "purchases", "stock", "stock_value", "contacts", "ledger", "ageing_receivable", "ageing_payable", "payments", "day_book", "cash_book", "bank_book", "cash_flow", "register", "tax", "gst_sales", "gst_purchase", "profit_loss", "expenses", "production", "kitchen", "activity_log", "export", "view_all_locations"]),
+  ...def("settings", ["business", "locations", "taxes", "numbering", "templates", "messages", "custom_fields", "modules", "labels", "payment_methods", "notifications", "whatsapp_api", "backup", "import_export", "jobs.view", "jobs.retry", "audit_log.view", "approval_rules", "devices"]),
+  ...def("user", ["view", "create", "update", ["delete", { dangerous: true }], "deactivate", "reset_password", "assign_roles", "assign_locations", "assign_price_groups", "set_overrides", "set_commission", ["impersonate", { dangerous: true }]]),
+  ...def("role", ["view", "create", "update", ["delete", { dangerous: true }], "clone"]),
+];
+
+export const PERMISSION_KEYS = new Set(PERMISSIONS.map((p) => p.key));
+
+/** Module gate: a permission is effective only when its module is enabled for the business. Core modules are always on. */
+export const CORE_MODULES = new Set(["dashboard", "location", "contact", "product", "pricing", "purchase", "sale", "sales_order", "pos", "cash_register", "payment", "account", "stock", "expense", "report", "settings", "user", "role"]);
+export const OPTIONAL_MODULES = ["manufacturing", "kitchen", "delivery", "printer", "lanes", "commissions"] as const;
+
+/** Default roles (modules/permissions-roles.md). Admin gets everything (handled in code). */
+export const DEFAULT_ROLES: Record<string, (k: string) => boolean> = {
+  Admin: () => true,
+  Manager: (k) => !k.startsWith("user.") && !k.startsWith("role.") && k !== "settings.business" && !/\.(delete|cancel)$/.test(k),
+  Cashier: (k) =>
+    k.startsWith("pos.") || k.startsWith("sales_order.") || k.startsWith("cash_register.") ||
+    ["sale.create", "sale.view_own", "sale.print", "sale.share", "sale.draft.create", "sale.draft.view_own", "sale.add_payment",
+     "kitchen.send", "kitchen.cancel_sent", "kitchen.cancel_after_prep", "kitchen.confirm_from_counter", "kitchen.choose_station", "kitchen.edit_promised_time",
+     "payment.create", "payment.view_own", "payment.refund", "contact.customer.view_all", "contact.customer.create", "product.view", "dashboard.view"].includes(k),
+  Cutter: (k) => ["kitchen.kds.access", "kitchen.edit_quantity", "kitchen.use_scale", "kitchen.manual_weight", "kitchen.call_token", "kitchen.orders.view"].includes(k),
+  "Store keeper": (k) => k.startsWith("purchase.") || k.startsWith("stock.") || k.startsWith("product.") || k.startsWith("contact.supplier.") || ["report.stock", "report.purchases", "dashboard.view"].includes(k),
+  Accountant: (k) => k.startsWith("payment.") || k.startsWith("account.") || k.startsWith("expense.") || k.startsWith("report.") || ["contact.view_ledger", "contact.share_statement", "contact.export_statement", "dashboard.view"].includes(k),
+  Viewer: (k) => /\.view(_all|_own)?$/.test(k) || k.startsWith("report."),
+};

@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "billing-and-order-app",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2025-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "observability": { "enabled": true },
+  // Free tier (docs/11): no Queues, no Browser Rendering. Add them when moving to Workers Paid (docs/10).
+  "hyperdrive": [
+    { "binding": "HYPERDRIVE", "id": "REPLACE_WITH_HYPERDRIVE_ID", "localConnectionString": "postgresql://postgres:postgres@127.0.0.1:54322/postgres" }
+  ],
+  "r2_buckets": [
+    { "binding": "R2", "bucket_name": "billing-app-files" },
+    { "binding": "NEXT_INC_CACHE_R2_BUCKET", "bucket_name": "billing-app-cache" }
+  ],
+  "triggers": {
+    // light job runner every minute; daily Supabase keep-alive 02:30 IST (docs/12)
+    "crons": ["* * * * *", "0 21 * * *"]
+  },
+  "vars": { "APP_URL": "https://billing.example.com" }
+}

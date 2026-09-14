@@ -1,0 +1,102 @@
+import { pgTable, text, boolean, smallint, integer, jsonb, timestamp, numeric, char, uniqueIndex } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { id, fk, timestamps, softDelete, pct } from "./_shared";
+
+// docs/03 §1 — tenant
+export const businesses = pgTable("businesses", {
+  id: id(),
+  name: text("name").notNull(),
+  currencyCode: char("currency_code", { length: 3 }).notNull().default("INR"),
+  currencySymbol: text("currency_symbol").notNull().default("₹"),
+  currencyPlacement: text("currency_placement").notNull().default("before"),
+  currencyPrecision: smallint("currency_precision").notNull().default(2),
+  quantityPrecision: smallint("quantity_precision").notNull().default(2),
+  timeZone: text("time_zone").notNull().default("Asia/Kolkata"),
+  dateFormat: text("date_format").notNull().default("dd/MM/yyyy"),
+  fyStartMonth: smallint("fy_start_month").notNull().default(4),
+  taxLabel1: text("tax_label_1"),
+  taxNumber1: text("tax_number_1"),
+  taxLabel2: text("tax_label_2"),
+  taxNumber2: text("tax_number_2"),
+  sellPriceTax: text("sell_price_tax").notNull().default("inclusive"),
+  defaultProfitPercent: numeric("default_profit_percent", pct).notNull().default("0"),
+  costingMethod: text("costing_method").notNull().default("fifo"),
+  skuPrefix: text("sku_prefix"),
+  enableProductExpiry: boolean("enable_product_expiry").notNull().default(false),
+  stopSellingBeforeDays: integer("stop_selling_before_days").notNull().default(0),
+  transactionEditDays: integer("transaction_edit_days").notNull().default(30),
+  logoUrl: text("logo_url"),
+  // module toggles + all jsonb settings (docs/03, modules/settings.md)
+  enabledModules: jsonb("enabled_modules").notNull().default(sql`'{}'::jsonb`).$type<Record<string, boolean>>(),
+  settings: jsonb("settings").notNull().default(sql`'{}'::jsonb`).$type<Record<string, unknown>>(),
+  isActive: boolean("is_active").notNull().default(true),
+  ...timestamps,
+});
+
+export const locations = pgTable("locations", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  code: text("code"),
+  name: text("name").notNull(),
+  addressLine1: text("address_line_1"),
+  addressLine2: text("address_line_2"),
+  city: text("city"),
+  state: text("state"),
+  stateCode: text("state_code"),
+  country: text("country"),
+  zipCode: text("zip_code"),
+  mobile: text("mobile"),
+  email: text("email"),
+  website: text("website"),
+  invoiceSchemeId: fk("invoice_scheme_id"),
+  defaultPriceGroupId: fk("default_price_group_id"),
+  defaultStationId: fk("default_station_id"),
+  stationAutoBalance: boolean("station_auto_balance").notNull().default(false),
+  defaultPaymentAccounts: jsonb("default_payment_accounts").notNull().default(sql`'{}'::jsonb`),
+  receiptPrinter: jsonb("receipt_printer").notNull().default(sql`'{}'::jsonb`),
+  isActive: boolean("is_active").notNull().default(true),
+  customFields: jsonb("custom_fields").notNull().default(sql`'{}'::jsonb`),
+  ...timestamps,
+  ...softDelete,
+});
+
+// docs/03 §8 — race-safe document numbering
+export const numberSequences = pgTable("number_sequences", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  locationId: fk("location_id").references(() => locations.id),
+  docType: text("doc_type").notNull(),
+  name: text("name").notNull(),
+  prefix: text("prefix").notNull().default(""),
+  pattern: text("pattern").notNull().default("{prefix}{seq}"),
+  seqPadding: smallint("seq_padding").notNull().default(4),
+  nextNumber: integer("next_number").notNull().default(1),
+  resetPeriod: text("reset_period").notNull().default("never"), // never | yearly | fy | monthly | daily
+  lastResetKey: text("last_reset_key"),
+  isDefault: boolean("is_default").notNull().default(false),
+});
+
+export const customFieldDefinitions = pgTable("custom_field_definitions", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  entity: text("entity").notNull(),
+  key: text("key").notNull(),
+  label: text("label").notNull(),
+  fieldType: text("field_type").notNull().default("text"),
+  options: jsonb("options"),
+  isRequired: boolean("is_required").notNull().default(false),
+  showOnInvoice: boolean("show_on_invoice").notNull().default(false),
+  sortOrder: integer("sort_order").notNull().default(0),
+}, (t) => [uniqueIndex("custom_field_defs_uq").on(t.businessId, t.entity, t.key)]);
+
+export const auditLogs = pgTable("audit_logs", {
+  id: id(),
+  businessId: fk("business_id").notNull(),
+  userId: fk("user_id"),
+  entity: text("entity").notNull(),
+  entityId: fk("entity_id").notNull(),
+  action: text("action").notNull(),
+  changes: jsonb("changes"),
+  ip: text("ip"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
