@@ -1,0 +1,192 @@
+import { pgTable, text, boolean, integer, numeric, jsonb, date, timestamp, uniqueIndex, index, primaryKey, check } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { id, fk, timestamps, money, qty, pct } from "./_shared";
+import { businesses, locations } from "./tenant";
+import { contacts } from "./contacts";
+import { products, variations } from "./products";
+import { units, taxCategories, priceGroups, customerGroups, expenseCategories, paymentMethods, paymentAccounts } from "./master";
+import { users } from "./auth";
+
+export type OtherCharge = { label: string; amount: string };
+export type TaxComponentAmt = { component: string; rate: number; amount: string };
+
+// ---------- docs/03 §5: one slim header + one unified line table for every commercial document ----------
+export const documents = pgTable("documents", {
+  id: id(),
+  publicId: text("public_id").notNull().unique(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  locationId: fk("location_id").references(() => locations.id),
+  type: text("type").notNull(),            // sale | sale_return | quotation | sales_order | purchase | purchase_return | stock_adjustment | stock_transfer | opening_stock | production | expense | opening_balance
+  status: text("status").notNull(),        // per-type list in docs/03 (checked in service layer + documents_type_status_chk)
+  subType: text("sub_type"),
+  contactId: fk("contact_id").references(() => contacts.id),
+  customerGroupId: fk("customer_group_id").references(() => customerGroups.id),
+  priceGroupId: fk("price_group_id").references(() => priceGroups.id),
+  docNo: text("doc_no"),
+  referenceNo: text("reference_no"),
+  docDate: timestamp("doc_date", { withTimezone: true }).notNull(),
+  dueDate: date("due_date"),
+  expectedAt: date("expected_at"),         // purchases: expected delivery; transfers: expected arrival
+  parentId: fk("parent_id"),
+  // money
+  subtotal: numeric("subtotal", money).notNull().default("0"),           // Σ line_total (inc line tax)
+  discountType: text("discount_type"), discountValue: numeric("discount_value", money).notNull().default("0"),
+  discountAmount: numeric("discount_amount", money).notNull().default("0"),
+  taxAmount: numeric("tax_amount", money).notNull().default("0"),        // Σ line tax (+ order-level tax)
+  taxBreakup: jsonb("tax_breakup").notNull().default(sql`'[]'::jsonb`).$type<TaxComponentAmt[]>(),
+  shippingCharges: numeric("shipping_charges", money).notNull().default("0"),
+  otherCharges: jsonb("other_charges").notNull().default(sql`'[]'::jsonb`).$type<OtherCharge[]>(),
+  roundOff: numeric("round_off", money).notNull().default("0"),
+  grandTotal: numeric("grand_total", money).notNull().default("0"),
+  paidTotal: numeric("paid_total", money).notNull().default("0"),
+  paymentStatus: text("payment_status").notNull().default("due"),        // paid | partial | due
+  // misc
+  expenseCategoryId: fk("expense_category_id").references(() => expenseCategories.id),
+  expenseForUserId: fk("expense_for_user_id").references(() => users.id),
+  notes: text("notes"), staffNote: text("staff_note"), attachmentUrl: text("attachment_url"),
+  customFields: jsonb("custom_fields").notNull().default(sql`'{}'::jsonb`).$type<Record<string, unknown>>(),
+  meta: jsonb("meta").notNull().default(sql`'{}'::jsonb`).$type<Record<string, unknown>>(),
+  createdBy: fk("created_by").notNull().references(() => users.id),
+  finalisedAt: timestamp("finalised_at", { withTimezone: true }),
+  cancelledAt: timestamp("cancelled_at", { withTimezone: true }), cancelledReason: text("cancelled_reason"),
+  ...timestamps,
+}, (t) => [
+  uniqueIndex("documents_docno_uq").on(t.businessId, t.type, t.docNo).where(sql`doc_no is not null`),
+  index("documents_list_idx").on(t.businessId, t.type, t.status, t.docDate),
+  index("documents_contact_idx").on(t.contactId, t.docDate),
+  index("documents_location_idx").on(t.locationId, t.docDate),
+  index("documents_parent_idx").on(t.parentId),
+]);
+
+export const documentLines = pgTable("document_lines", {
+  id: id(),
+  documentId: fk("document_id").notNull().references(() => documents.id, { onDelete: "cascade" }),
+  lineNo: integer("line_no").notNull(),
+  productId: fk("product_id").notNull().references(() => products.id),
+  variationId: fk("variation_id").notNull().references(() => variations.id),
+  parentLineId: fk("parent_line_id"),
+  description: text("description"),
+  quantity: numeric("quantity", qty).notNull(),                  // in the line unit; base qty = quantity * unit_multiplier
+  quantityOrdered: numeric("quantity_ordered", qty),             // purchases: ordered vs received (quantity)
+  unitId: fk("unit_id").references(() => units.id),
+  unitMultiplier: numeric("unit_multiplier", qty).notNull().default("1"),
+  unitPriceBeforeDiscount: numeric("unit_price_before_discount", money).notNull().default("0"),
+  lineDiscountType: text("line_discount_type"), lineDiscountValue: numeric("line_discount_value", money).notNull().default("0"),
+  unitPriceExc: numeric("unit_price_exc", money).notNull().default("0"),
+  taxCategoryId: fk("tax_category_id").references(() => taxCategories.id),
+  taxRate: numeric("tax_rate", pct).notNull().default("0"),
+  unitTax: numeric("unit_tax", money).notNull().default("0"),
+  taxBreakup: jsonb("tax_breakup").notNull().default(sql`'[]'::jsonb`).$type<TaxComponentAmt[]>(),
+  unitPriceInc: numeric("unit_price_inc", money).notNull().default("0"),
+  lineTotal: numeric("line_total", money).notNull().default("0"),  // quantity * unit_price_inc
+  sellPriceInc: numeric("sell_price_inc", money),                // purchases: optional new selling price
+  // batch / expiry (the purchase/opening/adjustment-in/transfer line becomes the stock layer)
+  lotNumber: text("lot_number"), mfgDate: date("mfg_date"), expiryDate: date("expiry_date"),
+  quantityReturned: numeric("quantity_returned", qty).notNull().default("0"),
+  quantityReceived: numeric("quantity_received", qty),
+  layerId: fk("layer_id"),
+  sourceLineId: fk("source_line_id"),
+  quantityFulfilled: numeric("quantity_fulfilled", qty).notNull().default("0"),
+  serialNumbers: text("serial_numbers").array(),
+  note: text("note"),
+}, (t) => [
+  uniqueIndex("document_lines_no_uq").on(t.documentId, t.lineNo),
+  index("document_lines_variation_idx").on(t.variationId),
+  index("document_lines_document_idx").on(t.documentId),
+]);
+
+// ---------- docs/03 §6: append-only stock ledger + cached levels + FIFO/FEFO cost layers ----------
+export const stockMovements = pgTable("stock_movements", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  locationId: fk("location_id").notNull().references(() => locations.id),
+  variationId: fk("variation_id").notNull().references(() => variations.id),
+  productId: fk("product_id").notNull().references(() => products.id),
+  type: text("type").notNull(),            // purchase | purchase_return | sale | sale_return | adjustment_in | adjustment_out | transfer_in | transfer_out | opening | production_in | production_out
+  quantity: numeric("quantity", qty).notNull(),   // +in / -out, base unit
+  unitCost: numeric("unit_cost", money),
+  documentId: fk("document_id").references(() => documents.id),
+  documentLineId: fk("document_line_id").references(() => documentLines.id),
+  movedAt: timestamp("moved_at", { withTimezone: true }).notNull(),
+  createdBy: fk("created_by").references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("stock_movements_var_loc_idx").on(t.variationId, t.locationId, t.movedAt), index("stock_movements_doc_idx").on(t.documentId)]);
+
+export const stockLevels = pgTable("stock_levels", {
+  variationId: fk("variation_id").notNull().references(() => variations.id, { onDelete: "cascade" }),
+  locationId: fk("location_id").notNull().references(() => locations.id, { onDelete: "cascade" }),
+  productId: fk("product_id").notNull().references(() => products.id),
+  qtyOnHand: numeric("qty_on_hand", qty).notNull().default("0"),
+  qtyReserved: numeric("qty_reserved", qty).notNull().default("0"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.variationId, t.locationId] })]);
+
+export const stockLayers = pgTable("stock_layers", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  locationId: fk("location_id").notNull().references(() => locations.id),
+  variationId: fk("variation_id").notNull().references(() => variations.id),
+  productId: fk("product_id").notNull().references(() => products.id),
+  sourceLineId: fk("source_line_id").references(() => documentLines.id),
+  sourceDocumentId: fk("source_document_id").references(() => documents.id),
+  receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
+  unitCost: numeric("unit_cost", money).notNull(),
+  qtyIn: numeric("qty_in", qty).notNull(),
+  qtyRemaining: numeric("qty_remaining", qty).notNull(),
+  lotNumber: text("lot_number"), mfgDate: date("mfg_date"), expiryDate: date("expiry_date"),
+  notResalable: boolean("not_resalable").notNull().default(false),
+}, (t) => [
+  index("stock_layers_lot_idx").on(t.variationId, t.locationId, t.lotNumber),
+  index("stock_layers_fifo_idx").on(t.variationId, t.locationId, t.receivedAt).where(sql`qty_remaining > 0`),
+  index("stock_layers_expiry_idx").on(t.expiryDate).where(sql`qty_remaining > 0 and expiry_date is not null`),
+  check("stock_layers_remaining_chk", sql`qty_remaining >= 0`),
+]);
+
+export const stockLayerAllocations = pgTable("stock_layer_allocations", {
+  id: id(),
+  layerId: fk("layer_id").notNull().references(() => stockLayers.id),
+  documentLineId: fk("document_line_id").notNull().references(() => documentLines.id),
+  quantity: numeric("quantity", qty).notNull(),
+  unitCost: numeric("unit_cost", money).notNull(),               // frozen for COGS / loss value
+  qtyReturned: numeric("qty_returned", qty).notNull().default("0"),
+}, (t) => [index("stock_layer_alloc_line_idx").on(t.documentLineId), index("stock_layer_alloc_layer_idx").on(t.layerId)]);
+
+export const stockAdjustmentReasons = pgTable("stock_adjustment_reasons", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  code: text("code").notNull(), name: text("name").notNull(),
+  direction: text("direction").notNull().default("out"),       // out | in | both
+  category: text("category").notNull().default("normal"),      // normal (real loss) | abnormal (count correction)
+  requiresNote: boolean("requires_note").notNull().default(false),
+  expenseCategoryId: fk("expense_category_id").references(() => expenseCategories.id),
+  isSystem: boolean("is_system").notNull().default(false),
+  isActive: boolean("is_active").notNull().default(true),
+  sortOrder: integer("sort_order").notNull().default(0),
+}, (t) => [uniqueIndex("stock_adj_reasons_code_uq").on(t.businessId, t.code)]);
+
+// ---------- docs/03 §7: payments + allocations ----------
+export const payments = pgTable("payments", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  locationId: fk("location_id").references(() => locations.id),
+  contactId: fk("contact_id").references(() => contacts.id),
+  direction: text("direction").notNull(),                       // in (received) | out (paid)
+  paymentMethodId: fk("payment_method_id").notNull().references(() => paymentMethods.id),
+  accountId: fk("account_id").references(() => paymentAccounts.id),
+  amount: numeric("amount", money).notNull(),
+  paidAt: timestamp("paid_at", { withTimezone: true }).notNull(),
+  referenceNo: text("reference_no"),
+  note: text("note"), attachmentUrl: text("attachment_url"),
+  isChangeReturn: boolean("is_change_return").notNull().default(false),
+  isRefund: boolean("is_refund").notNull().default(false), refundOfPaymentId: fk("refund_of_payment_id"),
+  cashRegisterId: fk("cash_register_id"),
+  createdBy: fk("created_by").notNull().references(() => users.id),
+  ...timestamps,
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+}, (t) => [index("payments_contact_idx").on(t.contactId, t.paidAt), check("payments_amount_chk", sql`amount > 0`)]);
+
+export const paymentAllocations = pgTable("payment_allocations", {
+  paymentId: fk("payment_id").notNull().references(() => payments.id, { onDelete: "cascade" }),
+  documentId: fk("document_id").notNull().references(() => documents.id),
+  amount: numeric("amount", money).notNull(),
+}, (t) => [primaryKey({ columns: [t.paymentId, t.documentId] }), check("payment_alloc_amount_chk", sql`amount > 0`)]);

@@ -86,4 +86,14 @@ export async function seedBusinessDefaults(db: Db, businessId: number) {
   // Walk-in customer
   const walkIn = await db.query.contacts.findFirst({ where: and(eq(s.contacts.businessId, businessId), eq(s.contacts.isDefault, true)) });
   if (!walkIn) await db.insert(s.contacts).values({ businessId, kind: "customer", firstName: "Walk-in", displayName: "Walk-in customer", mobile: "0000000000", isDefault: true, code: "WALKIN" });
+
+  // Stock adjustment reasons (modules/inventory.md §Stock adjustments)
+  const REASONS: Array<[string, string, "out" | "in" | "both", "normal" | "abnormal", boolean]> = [
+    ["damaged", "Damaged", "out", "normal", false], ["expired", "Expired", "out", "normal", false], ["theft", "Theft", "out", "normal", true], ["lost", "Lost", "out", "normal", true],
+    ["sample_free", "Sample / free", "out", "normal", false], ["own_use", "Own use", "out", "normal", false], ["wastage_kitchen", "Kitchen wastage", "out", "normal", false], ["wastage_production", "Production wastage", "out", "normal", false],
+    ["count_correction", "Stock count correction", "both", "abnormal", false], ["found", "Found", "in", "abnormal", false], ["returned_not_resalable", "Returned – not resalable", "out", "normal", false], ["write_off", "Write off", "out", "normal", true], ["other", "Other", "both", "normal", true],
+  ];
+  for (const [i, [code, name, direction, category, requiresNote]] of REASONS.entries()) {
+    await db.insert(s.stockAdjustmentReasons).values({ businessId, code, name, direction, category, requiresNote, isSystem: true, sortOrder: i }).onConflictDoNothing();
+  }
 }

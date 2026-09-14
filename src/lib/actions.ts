@@ -1,11 +1,8 @@
 import type { ZodType } from "zod";
 import { requirePermission, ForbiddenError, UnauthenticatedError, type Session } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
-
-/** Throw from a service to show a message (optionally against one field) instead of the generic "Something went wrong". */
-export class AppError extends Error {
-  constructor(message: string, public field?: string) { super(message); }
-}
+import { AppError } from "@/lib/errors";
+export { AppError };
 
 /**
  * docs/05 — wrapper for every server action: parse (Zod) → permission → service → typed result. Never throws to the client.
@@ -24,7 +21,7 @@ export function action<I, O>(opts: { schema: ZodType<I>; permission: string; run
     } catch (e) {
       if (e instanceof UnauthenticatedError) return { ok: false, error: { code: "UNAUTHENTICATED", message: "Please sign in." } };
       if (e instanceof ForbiddenError) return { ok: false, error: { code: "FORBIDDEN", message: `You need permission: ${e.permission}` } };
-      if (e instanceof AppError) return { ok: false, error: e.field ? { code: "VALIDATION", message: e.message, fieldErrors: { [e.field]: [e.message] } } : { code: "CONFLICT", message: e.message } };
+      if (e instanceof AppError) return { ok: false, error: e.field ? { code: "VALIDATION", message: e.message, fieldErrors: { [e.field]: [e.message] } } : { code: (e.code as "STOCK" | undefined) ?? "CONFLICT", message: e.message } };
       console.error(e);
       return { ok: false, error: { code: "INTERNAL", message: "Something went wrong. Try again." } };
     }
