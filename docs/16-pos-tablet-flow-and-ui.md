@@ -165,6 +165,7 @@ Mock-up: `docs/mockups/counter-and-cutting-station.html` (also at https://claude
 
 Reference: classic desktop billing software + Quikpair's desktop views (`DocumentTitleBar`, `DocumentMoneyPanel`, `SaleSidePanel`, `SaleCreate` workspace).
 
+- **Look** — Inter + JetBrains Mono (self-hosted via next/font); one brand blue for navigation/primary, green only for money/confirm, red for danger; 6 px radius, hairline shadows, 120 ms transitions.
 - **Shell** — title bar (business ▸ location, clock, user menu) → menu bar with dropdowns + **"+ New"** quick-create → grouped sidebar with icons → status bar (user · role · location · hotkey legend).
 - **Hotkeys** — `F2` new, `F3`/`/` search, `Ctrl+S` save, `Esc` cancel/back. Transaction screens will add `F4` customer, `F8` draft/pay, `F9` complete (Quikpair convention).
 - **Lists** — toolbar: search box (magnifier + F3 hint) · segmented quick filters (Active/Inactive/All, Kitchen/Weighed) · primary action; grid with row numbers, grid lines, zebra, sticky header; pager footer.

@@ -11,7 +11,7 @@ export default async function RolesPage() {
   return (
     <div>
       <PageHeader title="Roles & permissions" subtitle={`${roles.length} roles · ${PERMISSION_KEYS.size} permissions`} actions={can(session, "role.create") && <LinkButton href="/settings/roles/new" variant="primary" hotkey="F2" data-hotkey="new">New role</LinkButton>} />
-      <div className="overflow-auto rounded-[3px] border border-line bg-white">
+      <div className="overflow-auto rounded-md border border-line bg-white">
         <table className="dt">
           <thead><tr><th className="w-10 num">#</th><th>Role</th><th>Description</th><th className="num">Permissions</th><th className="num">Users</th><th>Flags</th><th className="w-40" /></tr></thead>
           <tbody>

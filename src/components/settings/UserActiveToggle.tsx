@@ -9,6 +9,6 @@ export function UserActiveToggle({ id, active, disabled }: { id: number; active:
   return (
     <button disabled={pending || disabled} title={disabled ? "You cannot deactivate yourself" : undefined}
       onClick={() => start(async () => { const r = await setUserActive({ id, active: !active }); if (r.ok) { toast(active ? "User deactivated" : "User activated"); router.refresh(); } else toast(r.error.message, "error"); })}
-      className={`rounded-[3px] px-2 py-1 text-[12px] font-semibold hover:bg-sel disabled:opacity-40 ${active ? "text-amber-700" : "text-green-800"}`}>{active ? "Deactivate" : "Activate"}</button>
+      className={`rounded-md px-2 py-1 text-[12px] font-semibold hover:bg-sel disabled:opacity-40 ${active ? "text-amber-700" : "text-green-700"}`}>{active ? "Deactivate" : "Activate"}</button>
   );
 }

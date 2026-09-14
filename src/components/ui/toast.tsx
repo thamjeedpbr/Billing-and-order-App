@@ -21,7 +21,7 @@ export function ToastHost() {
   return (
     <div className="pointer-events-none fixed right-4 top-10 z-[100] flex w-80 flex-col gap-2">
       {items.map((t) => (
-        <div key={t.id} className={`pointer-events-auto flex items-start gap-2 rounded-[3px] border-l-4 bg-white px-3 py-2 text-[13px] shadow-[0_6px_20px_rgba(0,0,0,.18)] ${t.tone === "success" ? "border-accent" : t.tone === "error" ? "border-red-600" : "border-brand-2"}`}>
+        <div key={t.id} className={`pointer-events-auto flex items-start gap-2 rounded-lg border border-line border-l-4 bg-white px-3 py-2.5 text-[13px] shadow-[0_8px_24px_rgba(16,24,40,.16)] ${t.tone === "success" ? "border-l-accent" : t.tone === "error" ? "border-l-red-600" : "border-l-brand"}`}>
           <span className="font-bold">{t.tone === "success" ? "✓" : t.tone === "error" ? "✕" : "i"}</span>
           <span className="flex-1">{t.text}</span>
           <button onClick={() => setItems((x) => x.filter((i) => i.id !== t.id))} className="text-ink-soft hover:text-ink" aria-label="Dismiss">✕</button>

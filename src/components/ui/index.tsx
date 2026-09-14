@@ -4,12 +4,13 @@ import type { ComponentProps, ReactNode } from "react";
 // Desktop-application primitives: compact (30px controls), flat, 3px radius, keyboard hints. Tailwind only.
 const cx = (...c: Array<string | false | undefined | null>) => c.filter(Boolean).join(" ");
 
-const BTN = "inline-flex h-[30px] items-center justify-center gap-1.5 rounded-[3px] border px-3 text-[13px] font-semibold whitespace-nowrap disabled:opacity-50 active:translate-y-px";
+const BTN = "inline-flex h-[30px] items-center justify-center gap-1.5 rounded-md border px-3 text-[13px] font-semibold whitespace-nowrap shadow-[0_1px_1px_rgba(16,24,40,.05)] disabled:opacity-50 disabled:shadow-none active:translate-y-px";
 const VARIANTS = {
-  primary: "border-accent bg-accent text-white hover:bg-[#0c6a35]",
-  secondary: "border-line bg-gradient-to-b from-white to-[#f1f4f8] text-ink hover:from-[#f7f9fb] hover:to-[#e9eef4]",
-  danger: "border-[#b3261e] bg-[#c62828] text-white hover:bg-[#b3261e]",
-  ghost: "border-transparent text-ink hover:bg-sel",
+  primary: "border-brand-2 bg-brand text-white hover:bg-brand-2",
+  money: "border-[#166534] bg-accent text-white hover:bg-[#166534]",
+  secondary: "border-line bg-white text-ink hover:bg-zebra hover:border-[#c7ccd4]",
+  danger: "border-[#b91c1c] bg-[#dc2626] text-white hover:bg-[#b91c1c]",
+  ghost: "border-transparent text-ink shadow-none hover:bg-sel",
 };
 export type Variant = keyof typeof VARIANTS;
 
@@ -22,12 +23,12 @@ export function LinkButton({ variant = "secondary", hotkey, className, children,
   return <Link {...p} className={cx(BTN, VARIANTS[variant], className)}>{children}{hotkey && <Kbd>{hotkey}</Kbd>}</Link>;
 }
 
-const CTRL = "h-[30px] w-full rounded-[3px] border border-line bg-white px-2 text-[13px] text-ink focus:border-brand-2 focus:outline-none focus:ring-2 focus:ring-brand-2/25 disabled:bg-[#f1f4f8]";
+const CTRL = "h-[30px] w-full rounded-md border border-line bg-white px-2.5 text-[13px] text-ink shadow-[inset_0_1px_1px_rgba(16,24,40,.04)] placeholder:text-[#9ca3af] hover:border-[#c7ccd4] focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-zebra disabled:text-ink-soft";
 export function Input(p: ComponentProps<"input">) { return <input {...p} className={cx(CTRL, p.className)} />; }
 export function Textarea(p: ComponentProps<"textarea">) { return <textarea {...p} className={cx(CTRL, "h-auto py-1.5", p.className)} />; }
 export function Select(p: ComponentProps<"select">) { return <select {...p} className={cx(CTRL, "pr-6", p.className)} />; }
 export function Checkbox({ label, ...p }: ComponentProps<"input"> & { label: string }) {
-  return <label className="flex h-[30px] items-center gap-2 text-[13px]"><input type="checkbox" {...p} className="h-4 w-4 rounded-[2px] border-line accent-brand-2" />{label}</label>;
+  return <label className="flex h-[30px] items-center gap-2 text-[13px]"><input type="checkbox" {...p} className="h-4 w-4 rounded border-line accent-brand" />{label}</label>;
 }
 export function Field({ label, error, hint, children, required }: { label: string; error?: string[]; hint?: string; children: ReactNode; required?: boolean }) {
   return (
@@ -45,10 +46,10 @@ export function Card({ children, className }: { children: ReactNode; className?:
 /** Window-style panel with a title bar (for side editors / dialogs). */
 export function Window({ title, onCloseHref, children, className }: { title: string; onCloseHref?: string; children: ReactNode; className?: string }) {
   return (
-    <section className={cx("flex flex-col rounded-[3px] border border-line bg-white shadow-[0_4px_16px_rgba(0,0,0,.10)]", className)}>
-      <header className="flex h-7 items-center justify-between bg-brand px-3 text-[12.5px] font-semibold text-white">
+    <section className={cx("flex flex-col rounded-md border border-line bg-white shadow-[0_8px_24px_rgba(16,24,40,.12)]", className)}>
+      <header className="flex h-8 items-center justify-between rounded-t-md border-b border-line bg-zebra px-3 text-[12.5px] font-semibold text-ink">
         <span>{title}</span>
-        {onCloseHref && <Link href={onCloseHref} data-hotkey="cancel" className="rounded px-1.5 hover:bg-white/20" aria-label="Close">✕</Link>}
+        {onCloseHref && <Link href={onCloseHref} data-hotkey="cancel" className="rounded px-1.5 text-ink-soft hover:bg-line-soft hover:text-ink" aria-label="Close">✕</Link>}
       </header>
       <div className="p-3">{children}</div>
     </section>
@@ -56,15 +57,15 @@ export function Window({ title, onCloseHref, children, className }: { title: str
 }
 
 export function Badge({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "green" | "amber" | "red" | "blue" }) {
-  const t = { neutral: "bg-[#eef1f5] text-ink-soft", green: "bg-green-100 text-green-800", amber: "bg-amber-100 text-amber-800", red: "bg-red-100 text-red-800", blue: "bg-blue-100 text-blue-800" }[tone];
-  return <span className={cx("inline-flex rounded-[2px] px-1.5 py-px text-[11px] font-semibold uppercase tracking-wide", t)}>{children}</span>;
+  const t = { neutral: "bg-[#f1f3f6] text-ink-soft ring-[#e3e6eb]", green: "bg-green-50 text-green-700 ring-green-200", amber: "bg-amber-50 text-amber-700 ring-amber-200", red: "bg-red-50 text-red-700 ring-red-200", blue: "bg-brand-soft text-brand-2 ring-[#cdd9ff]" }[tone];
+  return <span className={cx("inline-flex items-center gap-1 rounded-full px-2 py-px text-[11px] font-semibold ring-1 ring-inset", t)}><span className="h-1.5 w-1.5 rounded-full bg-current opacity-70" />{children}</span>;
 }
 
 /** Page toolbar: title on the left, actions on the right, thin rule underneath — like a desktop form's command bar. */
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
   return (
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
-      <div className="flex items-baseline gap-2"><h1 className="text-[17px] font-bold text-ink">{title}</h1>{subtitle && <span className="text-[12px] text-ink-soft">{subtitle}</span>}</div>
+      <div className="flex items-baseline gap-2"><h1 className="text-[18px] font-semibold tracking-tight text-ink">{title}</h1>{subtitle && <span className="text-[12px] text-ink-soft">{subtitle}</span>}</div>
       <div className="flex gap-1.5">{actions}</div>
     </div>
   );
@@ -72,16 +73,16 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 export function Toolbar({ children }: { children: ReactNode }) { return <div className="mb-2 flex flex-wrap items-center gap-1.5">{children}</div>; }
 
 export function EmptyState({ title, hint, action }: { title: string; hint?: string; action?: ReactNode }) {
-  return <div className="rounded-[3px] border border-dashed border-line bg-white p-8 text-center"><p className="font-semibold text-ink">{title}</p>{hint && <p className="mt-1 text-[12px] text-ink-soft">{hint}</p>}{action && <div className="mt-3 flex justify-center">{action}</div>}</div>;
+  return <div className="rounded-md border border-dashed border-line bg-white p-10 text-center"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.4} className="mx-auto mb-3 h-10 w-10 text-[#c7ccd4]"><path strokeLinecap="round" strokeLinejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z" /></svg><p className="font-semibold text-ink">{title}</p>{hint && <p className="mt-1 text-[12px] text-ink-soft">{hint}</p>}{action && <div className="mt-3 flex justify-center">{action}</div>}</div>;
 }
 export function Alert({ tone = "error", children }: { tone?: "error" | "success" | "info"; children: ReactNode }) {
-  const t = { error: "bg-red-50 text-red-800 border-red-300", success: "bg-green-50 text-green-800 border-green-300", info: "bg-blue-50 text-blue-800 border-blue-300" }[tone];
-  return <div className={cx("rounded-[3px] border-l-4 border p-2 text-[13px]", t)}>{children}</div>;
+  const t = { error: "bg-red-50 text-red-800 border-red-200", success: "bg-green-50 text-green-700 border-green-200", info: "bg-brand-soft text-brand-2 border-[#cdd9ff]" }[tone];
+  return <div className={cx("rounded-md border px-3 py-2 text-[13px]", t)}>{children}</div>;
 }
 export function Pager({ page, pages, href }: { page: number; pages: number; href: (p: number) => string }) {
   if (pages <= 1) return null;
   return (
-    <div className="flex items-center justify-between border-t border-line-soft bg-[#f7f9fb] px-3 py-1 text-[12px] text-ink-soft">
+    <div className="flex items-center justify-between border-t border-line-soft bg-zebra px-3 py-1.5 text-[12px] text-ink-soft">
       <span>Page {page} of {pages}</span>
       <div className="flex gap-1">{page > 1 && <LinkButton href={href(page - 1)} className="!h-6 !px-2 !text-[12px]">‹ Prev</LinkButton>}{page < pages && <LinkButton href={href(page + 1)} className="!h-6 !px-2 !text-[12px]">Next ›</LinkButton>}</div>
     </div>
@@ -94,7 +95,7 @@ export function SearchBox({ name = "q", defaultValue, placeholder, className, hi
     <div className={cx("relative", className)}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft"><path strokeLinecap="round" strokeLinejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" /></svg>
       <input name={name} defaultValue={defaultValue} placeholder={placeholder} data-hotkey="search" className={cx(CTRL, "pl-7 pr-9")} />
-      <span className="kbd pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2">F3</span>
+      <span className="kbd pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 opacity-70">F3</span>
       {hidden && Object.entries(hidden).map(([k, v]) => v ? <input key={k} type="hidden" name={k} value={v} /> : null)}
     </div>
   );
@@ -102,11 +103,11 @@ export function SearchBox({ name = "q", defaultValue, placeholder, className, hi
 
 /** Segmented quick filter (Quikpair-style) driven by URL search params. */
 export function Segmented({ options, value, href }: { options: Array<{ value: string; label: string; tone?: "green" | "red" | "amber" | "blue" }>; value: string; href: (v: string) => string }) {
-  const tone = { green: "text-green-800", red: "text-red-700", amber: "text-amber-700", blue: "text-blue-700" };
+  const tone = { green: "text-green-700", red: "text-red-700", amber: "text-amber-700", blue: "text-blue-700" };
   return (
-    <div className="inline-flex h-[30px] items-center rounded-[3px] border border-line bg-[#eef1f5] p-0.5">
+    <div className="inline-flex h-[30px] items-center rounded-md border border-line bg-[#eef1f5] p-0.5">
       {options.map((o) => (
-        <Link key={o.value} href={href(o.value)} className={cx("rounded-[2px] px-2.5 py-1 text-[12px] font-semibold", value === o.value ? cx("bg-white shadow-sm", o.tone ? tone[o.tone] : "text-brand") : "text-ink-soft hover:text-ink")}>{o.label}</Link>
+        <Link key={o.value} href={href(o.value)} className={cx("rounded px-2.5 py-1 text-[12px] font-semibold", value === o.value ? cx("bg-white shadow-sm", o.tone ? tone[o.tone] : "text-brand-2") : "text-ink-soft hover:text-ink")}>{o.label}</Link>
       ))}
     </div>
   );
@@ -115,16 +116,16 @@ export function Segmented({ options, value, href }: { options: Array<{ value: st
 /** Desktop document/record header: back · title · meta · status pills · action toolbar (Quikpair DocumentTitleBar pattern). */
 export function RecordHeader({ backHref, title, code, meta, pills, actions }: { backHref: string; title: ReactNode; code?: string; meta?: ReactNode; pills?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="mb-3 rounded-[3px] border border-line bg-white">
+    <div className="mb-3 rounded-md border border-line bg-white shadow-[var(--shadow)]">
       <div className="flex h-11 items-center gap-3 border-b border-line-soft px-3">
-        <Link href={backHref} data-hotkey="cancel" className="-ml-1 rounded-[3px] p-1 text-ink-soft hover:bg-sel hover:text-ink" title="Back (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-4 w-4"><path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" /></svg></Link>
-        <h1 className="truncate text-[16px] font-bold text-ink">{title}</h1>
+        <Link href={backHref} data-hotkey="cancel" className="-ml-1 rounded-md p-1 text-ink-soft hover:bg-sel hover:text-ink" title="Back (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-4 w-4"><path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" /></svg></Link>
+        <h1 className="truncate text-[16px] font-semibold tracking-tight text-ink">{title}</h1>
         {code && <span className="font-mono text-[12px] text-ink-soft">{code}</span>}
         {meta && <span className="text-[12px] text-ink-soft">· {meta}</span>}
         <span className="flex-1" />
         <span className="flex gap-1">{pills}</span>
       </div>
-      {actions && <div className="flex items-center gap-1 bg-[#f7f9fb] px-2 py-1">{actions}</div>}
+      {actions && <div className="flex items-center gap-1 rounded-b-md bg-zebra px-2 py-1.5">{actions}</div>}
     </div>
   );
 }
@@ -133,6 +134,12 @@ export function RecordHeader({ backHref, title, code, meta, pills, actions }: { 
 export function Stat({ label, value, hint, href, tone = "neutral" }: { label: string; value: ReactNode; hint?: string; href?: string; tone?: "neutral" | "green" | "amber" | "red" | "blue" }) {
   const t = { neutral: "text-ink", green: "text-green-700", amber: "text-amber-700", red: "text-red-700", blue: "text-brand-2" }[tone];
   const body = <><div className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">{label}</div><div className={cx("mt-1 text-[22px] font-bold leading-none tabular-nums", t)}>{value}</div>{hint && <div className="mt-1 text-[11.5px] text-ink-soft">{hint}</div>}</>;
-  const cls = "block rounded-[3px] border border-line bg-white px-4 py-3";
+  const cls = "block rounded-md border border-line bg-white px-4 py-3 shadow-[var(--shadow)]";
   return href ? <Link href={href} className={cx(cls, "hover:border-brand-2 hover:bg-sel/40")}>{body}</Link> : <div className={cls}>{body}</div>;
+}
+
+/** Sortable column header. `sort` is the current "col" or "-col"; href builds the link for the next state. */
+export function SortTh({ col, label, sort, href, className }: { col: string; label: string; sort: string; href: (s: string) => string; className?: string }) {
+  const active = sort === col || sort === `-${col}`; const desc = sort === `-${col}`;
+  return <th className={className}><Link href={href(active && !desc ? `-${col}` : col)} className={active ? "!text-brand-2" : ""}>{label}<span className={active ? "" : "opacity-30"}>{active && desc ? "▼" : "▲"}</span></Link></th>;
 }

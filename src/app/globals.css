@@ -1,19 +1,23 @@
 @import "tailwindcss";
 
-/* Desktop-application look: compact, flat, grid lines, keyboard-first. Always light (billing counters). */
+/* Hybrid desktop UI: native-app structure (menu bar, status bar, hotkeys, dense grids) with modern styling.
+   One brand colour (blue) for navigation/primary; green is reserved for money/confirm actions; red for danger. Always light. */
 :root {
   color-scheme: light;
-  --bg: #eceff3;          /* window background */
+  --bg: #f3f4f6;
   --panel: #ffffff;
-  --line: #cfd6de;
-  --line-soft: #e4e8ee;
-  --ink: #1b2430;
-  --ink-soft: #5b6775;
-  --brand: #1f4e79;       /* title bar navy */
-  --brand-2: #2a6db0;
-  --accent: #0f7b3e;      /* primary action green */
-  --sel: #dbe9f9;         /* selected row */
-  --zebra: #f6f8fa;
+  --line: #d9dee5;
+  --line-soft: #e9edf2;
+  --ink: #111827;
+  --ink-soft: #6b7280;
+  --brand: #2f5cff;        /* primary */
+  --brand-2: #1f45d1;      /* hover / active */
+  --brand-soft: #eaf0ff;   /* selected / tint */
+  --title: #0f172a;        /* title bar */
+  --accent: #15803d;       /* money / confirm */
+  --sel: #eaf0ff;
+  --zebra: #f8fafc;
+  --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .08);
 }
 
 @theme inline {
@@ -25,46 +29,50 @@
   --color-ink-soft: var(--ink-soft);
   --color-brand: var(--brand);
   --color-brand-2: var(--brand-2);
+  --color-brand-soft: var(--brand-soft);
+  --color-title: var(--title);
   --color-accent: var(--accent);
   --color-sel: var(--sel);
   --color-zebra: var(--zebra);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: var(--font-mono), ui-monospace, "SF Mono", Menlo, monospace;
 }
 
 html { font-size: 13px; }
-body {
-  background: var(--bg);
-  color: var(--ink);
-  font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
-  -webkit-font-smoothing: antialiased;
-}
-* { scrollbar-width: thin; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); font-feature-settings: "cv11", "ss01", "tnum"; letter-spacing: -0.005em; }
+* { scrollbar-width: thin; scrollbar-color: #c7ccd4 transparent; }
 ::selection { background: var(--sel); }
+a, button { transition: background-color .12s ease, color .12s ease, border-color .12s ease, box-shadow .12s ease; }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; border-radius: 4px; }
 
 /* Data grid */
 .dt { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
 .dt thead th {
-  position: sticky; top: 0; z-index: 1;
-  background: #f1f4f8; color: var(--ink-soft);
-  font-weight: 600; text-align: left; white-space: nowrap;
-  padding: 6px 10px; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line-soft);
+  position: sticky; top: 0; z-index: 1; background: #f8fafc; color: var(--ink-soft);
+  font-weight: 600; font-size: 11.5px; letter-spacing: .02em; text-transform: uppercase; text-align: left; white-space: nowrap;
+  padding: 7px 10px; border-bottom: 1px solid var(--line);
 }
-.dt tbody td { padding: 5px 10px; border-bottom: 1px solid var(--line-soft); border-right: 1px solid var(--line-soft); vertical-align: middle; }
-.dt thead th:last-child, .dt tbody td:last-child { border-right: 0; }
+.dt thead th a { color: inherit; display: inline-flex; gap: 4px; align-items: center; }
+.dt thead th a:hover { color: var(--ink); }
+.dt tbody td { padding: 6px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+.dt tbody tr:last-child td { border-bottom: 0; }
 .dt tbody tr:nth-child(even) td { background: var(--zebra); }
-.dt tbody tr:hover td { background: #eef4fb; }
-.dt tbody tr[data-selected="true"] td { background: var(--sel); }
+.dt tbody tr:hover td { background: var(--brand-soft); }
+.dt tbody tr[data-selected="true"] td { background: var(--sel); box-shadow: inset 2px 0 0 var(--brand); }
+.dt tbody tr[data-href] { cursor: pointer; }
 .dt .num { text-align: right; font-variant-numeric: tabular-nums; }
 
-/* Group box (fieldset look) */
-.gbox { border: 1px solid var(--line); background: var(--panel); border-radius: 3px; padding: 12px 14px 14px; }
-.gbox > h2:first-child, .gbox > .gbox-title { margin: -12px -14px 10px; padding: 5px 12px; background: #f1f4f8; border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-soft); }
+/* Group box */
+.gbox { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 12px 14px 14px; box-shadow: var(--shadow); }
+.gbox > h2:first-child, .gbox > .gbox-title { margin: -12px -14px 10px; padding: 6px 12px; background: #f8fafc; border-bottom: 1px solid var(--line-soft); border-radius: 6px 6px 0 0; font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-soft); }
 
 /* Keycap */
-.kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid #b9c2cc; border-bottom-width: 2px; border-radius: 3px; background: #fff; font: 600 10.5px/16px ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink-soft); text-align: center; }
+.kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid #d1d5db; border-bottom-width: 2px; border-radius: 4px; background: #fff; font: 600 10.5px/16px var(--font-mono); color: var(--ink-soft); text-align: center; }
 
-/* Menu dropdown */
-.menu { position: absolute; top: 100%; left: 0; min-width: 220px; z-index: 40; background: #fff; border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(0,0,0,.14); padding: 4px 0; }
-.menu a, .menu span { display: flex; justify-content: space-between; gap: 16px; padding: 5px 14px; white-space: nowrap; }
+/* Menus */
+.menu { position: absolute; top: calc(100% + 2px); left: 0; min-width: 224px; z-index: 40; background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 24px rgba(16, 24, 40, .14); padding: 4px; animation: pop .1s ease-out; }
 .menu.menu-right { left: auto; right: 0; }
-.menu a:hover { background: var(--sel); }
-.menu span { color: #9aa5b1; }
+.menu a, .menu span { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 6px 10px; border-radius: 4px; white-space: nowrap; }
+.menu a:hover { background: var(--brand-soft); color: var(--brand-2); }
+.menu span { color: #9ca3af; }
+@keyframes pop { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }

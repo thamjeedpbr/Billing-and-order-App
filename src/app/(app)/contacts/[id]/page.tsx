@@ -29,7 +29,7 @@ export default async function ContactDetail({ params }: { params: Promise<{ id: 
           </dl>
           <h2 className="mb-2 mt-5 font-bold">Addresses</h2>
           {c.addresses.length === 0 ? <p className="text-[12px] text-ink-soft">No address saved.</p> : c.addresses.map((a) => (
-            <div key={a.id} className="mb-2 rounded-[3px] border border-line-soft bg-zebra p-2 text-[12.5px]"><span className="font-semibold">{a.label}</span> · {[a.line1, a.line2, a.city, a.state, a.zipCode].filter(Boolean).join(", ") || "—"}{a.stateCode ? ` · state ${a.stateCode}` : ""}</div>
+            <div key={a.id} className="mb-2 rounded-md border border-line-soft bg-zebra p-2 text-[12.5px]"><span className="font-semibold">{a.label}</span> · {[a.line1, a.line2, a.city, a.state, a.zipCode].filter(Boolean).join(", ") || "—"}{a.stateCode ? ` · state ${a.stateCode}` : ""}</div>
           ))}
         </Card>
         <Card>

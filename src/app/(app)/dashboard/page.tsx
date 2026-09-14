@@ -1,17 +1,18 @@
 import Link from "next/link";
 import { requireSession, can } from "@/lib/auth/session";
 import { Card, PageHeader, Stat } from "@/components/ui";
+import { Icon } from "@/components/shell/icons";
 import { getDb, schema } from "@/lib/db/client";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 
 const SHORTCUTS = [
-  { href: "/contacts/customers", label: "Customers", perm: "contact.customer.view_all", icon: "👤" },
-  { href: "/contacts/suppliers", label: "Suppliers", perm: "contact.supplier.view_all", icon: "🏭" },
-  { href: "/products", label: "Products", perm: "product.view", icon: "📦" },
-  { href: "/products/price-groups", label: "Price groups", perm: "pricing.price_groups.manage", icon: "🏷️" },
-  { href: "/payments/accounts", label: "Payment accounts", perm: "account.view", icon: "🏦" },
-  { href: "/settings/taxes", label: "Taxes", perm: "settings.taxes", icon: "🧾" },
-  { href: "/settings", label: "Settings", perm: "settings.business", icon: "⚙️" },
+  { href: "/contacts/customers", label: "Customers", perm: "contact.customer.view_all", icon: "users" },
+  { href: "/contacts/suppliers", label: "Suppliers", perm: "contact.supplier.view_all", icon: "truck" },
+  { href: "/products", label: "Products", perm: "product.view", icon: "box" },
+  { href: "/products/price-groups", label: "Price groups", perm: "pricing.price_groups.manage", icon: "tag" },
+  { href: "/payments/accounts", label: "Payment accounts", perm: "account.view", icon: "bank" },
+  { href: "/settings/taxes", label: "Taxes", perm: "settings.taxes", icon: "percent" },
+  { href: "/settings", label: "Settings", perm: "settings.business", icon: "cog" },
 ];
 
 export default async function Dashboard() {
@@ -37,8 +38,8 @@ export default async function Dashboard() {
           <h2>Quick access</h2>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
             {SHORTCUTS.filter((x) => can(s, x.perm)).map((x) => (
-              <Link key={x.href} href={x.href} className="flex h-20 flex-col items-center justify-center gap-1 rounded-[3px] border border-line bg-gradient-to-b from-white to-[#f1f4f8] hover:border-brand-2 hover:bg-sel">
-                <span className="text-2xl">{x.icon}</span><span className="text-[12.5px] font-semibold">{x.label}</span>
+              <Link key={x.href} href={x.href} className="group flex h-20 flex-col items-center justify-center gap-1.5 rounded-md border border-line bg-white hover:border-brand hover:bg-brand-soft">
+                <span className="flex h-8 w-8 items-center justify-center rounded-md bg-brand-soft text-brand-2 group-hover:bg-white"><Icon name={x.icon} className="h-4.5 w-4.5" /></span><span className="text-[12.5px] font-medium">{x.label}</span>
               </Link>
             ))}
           </div>

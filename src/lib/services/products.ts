@@ -1,6 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { and, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
@@ -126,7 +127,7 @@ export async function productFormAction(id: number | null, _prev: ActionResult<{
 }
 
 // ---------- queries ----------
-export async function listProducts(session: Session, q: { search?: string; page?: number; pageSize?: number; categoryId?: number; status?: "active" | "inactive" | "all"; flag?: "kitchen" | "weight" }) {
+export async function listProducts(session: Session, q: { search?: string; page?: number; pageSize?: number; categoryId?: number; status?: "active" | "inactive" | "all"; flag?: "kitchen" | "weight"; sort?: string }) {
   const db = await getDb();
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;
   const conds = [eq(s.products.businessId, session.business!.id), isNull(s.products.deletedAt)];
@@ -144,7 +145,7 @@ export async function listProducts(session: Session, q: { search?: string; page?
   }).from(s.products)
     .leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.categories, eq(s.categories.id, s.products.categoryId))
     .leftJoin(s.brands, eq(s.brands.id, s.products.brandId)).leftJoin(s.taxCategories, eq(s.taxCategories.id, s.products.taxCategoryId))
-    .where(where).orderBy(desc(s.products.id)).limit(pageSize).offset((page - 1) * pageSize);
+    .where(where).orderBy((q.sort?.startsWith("-") || !q.sort ? desc : asc)(({ name: s.products.name, sku: s.products.sku, category: s.categories.name, id: s.products.id } as Record<string, PgColumn>)[(q.sort ?? "-id").replace(/^-/, "")] ?? s.products.id)).limit(pageSize).offset((page - 1) * pageSize);
   const cnt = await db.select({ n: sql<number>`count(*)` }).from(s.products).where(where);
   return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
 }

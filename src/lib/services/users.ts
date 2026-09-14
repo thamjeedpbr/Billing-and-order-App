@@ -1,6 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { and, eq, isNull, sql, ilike, or, desc } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
 import { getDb } from "@/lib/db/client";
@@ -124,7 +125,7 @@ export const setUserActive = action({
 });
 
 // ---------- queries ----------
-export async function listUsers(session: Session, q: { search?: string; status?: "active" | "inactive" | "all"; page?: number; pageSize?: number }) {
+export async function listUsers(session: Session, q: { search?: string; status?: "active" | "inactive" | "all"; page?: number; pageSize?: number; sort?: string }) {
   const db = await getDb(); const bid = session.business!.id;
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;
   const conds = [eq(s.users.businessId, bid), isNull(s.users.deletedAt)];
@@ -136,7 +137,7 @@ export async function listUsers(session: Session, q: { search?: string; status?:
     isActive: s.users.isActive, allowLogin: s.users.allowLogin, lastLoginAt: s.users.lastLoginAt, defaultLocation: s.locations.name,
     roles: sql<string>`(select string_agg(r.name, ', ' order by r.name) from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = ${s.users.id})`,
     locations: sql<number>`(select count(*) from user_locations ul where ul.user_id = ${s.users.id})`,
-  }).from(s.users).leftJoin(s.locations, eq(s.locations.id, s.users.defaultLocationId)).where(where).orderBy(desc(s.users.id)).limit(pageSize).offset((page - 1) * pageSize);
+  }).from(s.users).leftJoin(s.locations, eq(s.locations.id, s.users.defaultLocationId)).where(where).orderBy((q.sort?.startsWith("-") || !q.sort ? desc : asc)(({ name: s.users.firstName, username: s.users.username, email: s.users.email, id: s.users.id } as Record<string, PgColumn>)[(q.sort ?? "-id").replace(/^-/, "")] ?? s.users.id)).limit(pageSize).offset((page - 1) * pageSize);
   const cnt = await db.select({ n: sql<number>`count(*)` }).from(s.users).where(where);
   return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
 }

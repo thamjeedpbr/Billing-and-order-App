@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { and, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action } from "@/lib/actions";
@@ -95,7 +95,7 @@ export async function contactFormAction(id: number | null, _prev: ActionResult<{
 }
 
 // ---------- queries (not actions) ----------
-export async function listContacts(session: Session, q: { kind?: "customer" | "supplier"; search?: string; page?: number; pageSize?: number; status?: "active" | "inactive" | "all" }) {
+export async function listContacts(session: Session, q: { kind?: "customer" | "supplier"; search?: string; page?: number; pageSize?: number; status?: "active" | "inactive" | "all"; sort?: string }) {
   const db = await getDb();
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;
   const conds = [eq(s.contacts.businessId, session.business!.id), isNull(s.contacts.deletedAt)];
@@ -103,7 +103,9 @@ export async function listContacts(session: Session, q: { kind?: "customer" | "s
   if (q.status && q.status !== "all") conds.push(eq(s.contacts.isActive, q.status === "active"));
   if (q.search) conds.push(or(ilike(s.contacts.displayName, `%${q.search}%`), ilike(s.contacts.mobile, `%${q.search}%`), ilike(s.contacts.code, `%${q.search}%`), ilike(s.contacts.taxNumber, `%${q.search}%`))!);
   const where = and(...conds);
-  const rows = await db.select().from(s.contacts).where(where).orderBy(desc(s.contacts.id)).limit(pageSize).offset((page - 1) * pageSize);
+  const SORT = { name: s.contacts.displayName, code: s.contacts.code, mobile: s.contacts.mobile, opening: s.contacts.openingBalance, id: s.contacts.id } as const;
+  const key = (q.sort ?? "-id").replace(/^-/, "") as keyof typeof SORT; const col = SORT[key] ?? s.contacts.id;
+  const rows = await db.select().from(s.contacts).where(where).orderBy(q.sort?.startsWith("-") || !q.sort ? desc(col) : asc(col)).limit(pageSize).offset((page - 1) * pageSize);
   const cnt = await db.select({ n: sql<number>`count(*)` }).from(s.contacts).where(where);
   return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
 }

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { listContacts } from "@/lib/services/contacts";
 import { requirePermission, can } from "@/lib/auth/session";
-import { Badge, Button, EmptyState, LinkButton, PageHeader, Pager, SearchBox, Segmented, Toolbar } from "@/components/ui";
+import { Badge, Button, EmptyState, LinkButton, PageHeader, Pager, SearchBox, Segmented, SortTh, Toolbar } from "@/components/ui";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 
 export async function ContactList({ kind, searchParams }: { kind: "customer" | "supplier"; searchParams: SP }) {
@@ -9,10 +9,11 @@ export async function ContactList({ kind, searchParams }: { kind: "customer" | "
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q : ""; const page = Number(sp.page ?? 1) || 1;
   const status = (typeof sp.status === "string" ? sp.status : "active") as "active" | "inactive" | "all";
-  const list = await listContacts(session, { kind, search: q, page, status });
+  const sort = typeof sp.sort === "string" ? sp.sort : "-id";
+  const list = await listContacts(session, { kind, search: q, page, status, sort });
   const title = kind === "supplier" ? "Suppliers" : "Customers"; const path = `/contacts/${kind}s`;
   const pages = Math.max(1, Math.ceil(list.total / list.pageSize));
-  const link = (o: Record<string, string | number | undefined>) => { const u = new URLSearchParams(); Object.entries({ q, status, page: 1, ...o }).forEach(([k, v]) => { if (v && v !== "" && !(k === "page" && v === 1) && !(k === "status" && v === "active")) u.set(k, String(v)); }); const qs = u.toString(); return qs ? `${path}?${qs}` : path; };
+  const link = (o: Record<string, string | number | undefined>) => { const u = new URLSearchParams(); Object.entries({ q, status, sort, page: 1, ...o }).forEach(([k, v]) => { if (v && v !== "" && !(k === "page" && v === 1) && !(k === "status" && v === "active") && !(k === "sort" && v === "-id")) u.set(k, String(v)); }); const qs = u.toString(); return qs ? `${path}?${qs}` : path; };
   const canCreate = can(session, kind === "supplier" ? "contact.supplier.create" : "contact.customer.create");
   return (
     <div>
@@ -22,12 +23,12 @@ export async function ContactList({ kind, searchParams }: { kind: "customer" | "
         <span className="ml-auto" /><Segmented value={status} href={(v) => link({ status: v })} options={[{ value: "active", label: "Active", tone: "green" }, { value: "inactive", label: "Inactive", tone: "red" }, { value: "all", label: "All" }]} />
       </Toolbar>
       {list.rows.length === 0 ? <EmptyState title={q ? "No matches" : `No ${title.toLowerCase()} yet`} action={canCreate && !q ? <LinkButton href={`/contacts/new?kind=${kind}`} variant="primary">Add the first {kind}</LinkButton> : undefined} /> : (
-        <div className="overflow-auto rounded-[3px] border border-line bg-white">
+        <div className="overflow-auto rounded-md border border-line bg-white">
           <table className="dt">
-            <thead><tr><th className="w-10 num">#</th><th>Code</th><th>Name</th><th>Mobile</th><th>GSTIN</th><th>Type</th><th className="num">Opening</th><th>Status</th></tr></thead>
+            <thead><tr><th className="w-10 num">#</th><SortTh col="code" label="Code" sort={sort} href={(v) => link({ sort: v })} /><SortTh col="name" label="Name" sort={sort} href={(v) => link({ sort: v })} /><SortTh col="mobile" label="Mobile" sort={sort} href={(v) => link({ sort: v })} /><th>GSTIN</th><th>Type</th><SortTh col="opening" label="Opening" sort={sort} href={(v) => link({ sort: v })} className="num" /><th>Status</th></tr></thead>
             <tbody>
               {list.rows.map((c, i) => (
-                <tr key={c.id}>
+                <tr key={c.id} data-href={`/contacts/${c.id}`}>
                   <td className="num text-ink-soft">{(list.page - 1) * list.pageSize + i + 1}</td>
                   <td className="font-mono text-[12px]">{c.code}</td>
                   <td><Link href={`/contacts/${c.id}`} className="font-medium text-brand hover:underline">{c.displayName}</Link>{c.isDefault && <> <Badge tone="blue">walk-in</Badge></>}</td>

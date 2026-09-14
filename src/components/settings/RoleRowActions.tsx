@@ -8,7 +8,7 @@ import { toast } from "@/components/ui/toast";
 
 export function RoleRowActions({ id, name, isSystem, users, can }: { id: number; name: string; isSystem: boolean; users: number; can: { update: boolean; clone: boolean; delete: boolean } }) {
   const [pending, start] = useTransition(); const [open, setOpen] = useState(false); const router = useRouter();
-  const btn = "rounded-[3px] px-2 py-1 text-[12px] font-semibold hover:bg-sel";
+  const btn = "rounded-md px-2 py-1 text-[12px] font-semibold hover:bg-sel";
   return (
     <span className="whitespace-nowrap">
       {can.update && !isSystem && <Link href={`/settings/roles/${id}`} className={`${btn} text-brand`}>Edit</Link>}
