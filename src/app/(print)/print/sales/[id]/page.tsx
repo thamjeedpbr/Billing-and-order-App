@@ -3,6 +3,7 @@ import { requirePermission } from "@/lib/auth/session";
 import { getSale } from "@/lib/services/sales";
 import { fmt } from "@/components/documents/money";
 import { ReceiptAutoPrint } from "./print";
+import { fmtDateTime } from "@/lib/format";
 
 /** 80 mm thermal receipt (modules/sales.md §POS specifics). Opens in a small window from POS / invoice view and auto-prints. */
 export default async function Receipt({ params }: { params: Promise<{ id: string }> }) {
@@ -21,7 +22,7 @@ export default async function Receipt({ params }: { params: Promise<{ id: string
       <hr />
       <table><tbody>
         <tr><td>Bill</td><td className="r b">{sale.docNo}</td></tr>
-        <tr><td>Date</td><td className="r">{new Date(sale.docDate).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })}</td></tr>
+        <tr><td>Date</td><td className="r">{fmtDateTime(sale.docDate)}</td></tr>
         {sale.customer && !sale.customer.isDefault && <tr><td>Customer</td><td className="r">{sale.customer.displayName}{sale.customer.mobile ? ` ${sale.customer.mobile}` : ""}</td></tr>}
         <tr><td>Cashier</td><td className="r">{sale.createdByName}</td></tr>
       </tbody></table>

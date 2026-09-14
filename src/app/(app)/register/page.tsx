@@ -4,6 +4,7 @@ import { inventoryOptions } from "@/lib/services/inventory";
 import { Badge, PageHeader } from "@/components/ui";
 import { OpenRegisterCard, RegisterSummary } from "@/components/pos/RegisterPanel";
 import { fmt } from "@/components/documents/money";
+import { fmtDateTime } from "@/lib/format";
 
 export default async function RegisterPage() {
   const session = await requirePermission("cash_register.view_own");
@@ -17,7 +18,7 @@ export default async function RegisterPage() {
       <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
         <table className="dt"><thead><tr><th>#</th><th>Cashier</th><th>Location</th><th>Opened</th><th>Closed</th><th className="num">Opening</th><th className="num">Sales</th><th className="num">Expected</th><th className="num">Counted</th><th className="num">Variance</th><th>Status</th></tr></thead><tbody>
           {history.map(({ r, user, location }) => { const v = r.closingAmount != null && r.expectedAmount != null ? Number(r.closingAmount) - Number(r.expectedAmount) : null; const sm = r.summary as { salesTotal?: string } | null; return (
-            <tr key={r.id}><td className="tabular-nums">{r.id}</td><td>{user}</td><td>{location}</td><td className="tabular-nums">{new Date(r.openedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</td><td className="tabular-nums">{r.closedAt ? new Date(r.closedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "—"}</td>
+            <tr key={r.id}><td className="tabular-nums">{r.id}</td><td>{user}</td><td>{location}</td><td className="tabular-nums">{fmtDateTime(r.openedAt)}</td><td className="tabular-nums">{r.closedAt ? fmtDateTime(r.closedAt) : "—"}</td>
               <td className="num">{fmt(r.openingAmount, sym)}</td><td className="num">{sm?.salesTotal ? fmt(sm.salesTotal, sym) : "—"}</td><td className="num">{r.expectedAmount ? fmt(r.expectedAmount, sym) : "—"}</td><td className="num">{r.closingAmount ? fmt(r.closingAmount, sym) : "—"}</td>
               <td className={`num ${v == null ? "" : Math.abs(v) < 0.5 ? "text-accent" : "text-red-700"}`}>{v == null ? "—" : `${v >= 0 ? "+" : "−"}${fmt(Math.abs(v), sym)}`}</td><td>{r.status === "open" ? <Badge tone="green">open</Badge> : <Badge>closed</Badge>}{r.closingNote && <div className="text-[11px] text-ink-soft">{r.closingNote}</div>}</td></tr>); })}
           {history.length === 0 && <tr><td colSpan={11} className="py-6 text-center text-ink-soft">No registers yet.</td></tr>}

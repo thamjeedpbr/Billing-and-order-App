@@ -6,6 +6,7 @@ import type { NavGroup, QUICK_NEW } from "./nav";
 import { Icon } from "./icons";
 import { ToastHost } from "@/components/ui/toast";
 import { NavigationProgress } from "./NavigationProgress";
+import { fmtDateTime } from "@/lib/format";
 
 type Quick = (typeof QUICK_NEW)[number];
 type Props = { nav: NavGroup[]; quickNew: Quick[]; business: string; location: string; user: string; roles: string; signOut: () => Promise<void>; children: React.ReactNode };
@@ -150,7 +151,7 @@ function Sidebar({ nav, path }: { nav: NavGroup[]; path: string }) {
 function Clock({ className }: { className?: string }) {
   const [now, setNow] = useState<string>("");
   useEffect(() => {
-    const tick = () => setNow(new Date().toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }));
+    const tick = () => setNow(fmtDateTime(new Date()));
     tick(); const t = setInterval(tick, 15000); return () => clearInterval(t);
   }, []);
   return <span className={className}>{now}</span>;

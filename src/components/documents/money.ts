@@ -19,6 +19,7 @@ export function totalsMath(lines: EditLine[], h: { discountType: string; discoun
   const grand = subtotal.minus(discount).plus(D(h.shippingCharges)).plus(other).toDecimalPlaces(2);
   return { subtotal, tax, discount, other, grand };
 }
-export const fmt = (v: Decimal | string | number, sym = "₹") => `${sym}${D(v as string).toNumber().toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+import { money } from "@/lib/format";
+export const fmt = (v: Decimal | string | number, sym = "₹") => money(D(v as string).toNumber(), sym);
 /** Local "now" for datetime-local inputs. */
 export const nowLocal = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };

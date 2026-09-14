@@ -38,7 +38,7 @@ export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, 
       <table className="dt">
         <thead><tr>{columns.map((c) => {
           const active = c.sort && sort && (sort === c.sort || sort === `-${c.sort}`); const desc = sort === `-${c.sort}`;
-          return <th key={c.key} className={[c.align === "right" ? "num" : "", c.className ?? ""].join(" ")}>{c.sort && sortLink ? <Link href={sortLink.replace("__SORT__", encodeURIComponent(active && !desc ? `-${c.sort}` : c.sort))} className={active ? "!text-brand-2" : ""}>{c.label}<span className={active ? "" : "opacity-30"}>{active && desc ? "▼" : "▲"}</span></Link> : c.label}</th>;
+          return <th key={c.key} className={[c.align === "right" ? "num" : "", c.className ?? ""].join(" ")}>{c.sort && sortLink ? <Link prefetch={false} href={sortLink.replace("__SORT__", encodeURIComponent(active && !desc ? `-${c.sort}` : c.sort))} className={active ? "!text-brand-2" : ""}>{c.label}<span className={active ? "" : "opacity-30"}>{active && desc ? "▼" : "▲"}</span></Link> : c.label}</th>;
         })}</tr></thead>
         <tbody>
           {rows.length === 0 && <tr><td colSpan={columns.length} className="!p-0">{empty ?? <div className="py-10 text-center text-ink-soft">Nothing here yet.</div>}</td></tr>}
@@ -46,7 +46,7 @@ export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, 
         </tbody>
       </table>
       <div ref={sentinel} className="flex items-center justify-between border-t border-line-soft bg-zebra px-3 py-1.5 text-[12px] text-ink-soft">
-        <span>Showing {rows.length.toLocaleString("en-IN")} of {total.toLocaleString("en-IN")}</span>
+        <span>Showing {rows.length} of {total}</span>
         {loading ? <span className="flex items-center gap-2"><span className="h-3 w-3 animate-spin rounded-full border-2 border-line border-t-brand" />Loading more…</span>
           : error ? <button onClick={() => void more()} className="text-red-700 hover:underline">{error} — retry</button>
           : hasMore ? <button onClick={() => void more()} className="text-brand hover:underline">Load more</button> : rows.length > 0 ? <span>End of list</span> : null}

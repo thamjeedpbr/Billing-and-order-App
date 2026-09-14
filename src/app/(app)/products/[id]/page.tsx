@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { requirePermission, can } from "@/lib/auth/session";
 import { getProduct, productFormOptions } from "@/lib/services/products";
 import { Badge, Card, LinkButton, RecordHeader } from "@/components/ui";
+import { num2 } from "@/lib/format";
 
 export default async function ProductDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -10,7 +11,7 @@ export default async function ProductDetail({ params }: { params: Promise<{ id: 
   if (!p) notFound();
   const opts = await productFormOptions(session.business!.id);
   const sym = session.business!.currencySymbol;
-  const m = (v: string | number | null | undefined) => (v == null || v === "" ? "—" : `${sym}${Number(v).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`);
+  const m = (v: string | number | null | undefined) => (v == null || v === "" ? "—" : `${sym}${num2(v)}`);
   const showCost = can(session, "product.view_purchase_price");
   return (
     <div>

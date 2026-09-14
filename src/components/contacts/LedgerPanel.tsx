@@ -8,6 +8,7 @@ import { Badge, Button, Field, Input, Select } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { fmt, nowLocal } from "@/components/documents/money";
 import { Modal } from "@/components/ui/Modal";
+import { fmtDate } from "@/lib/format";
 
 type Opt = { id: number; name: string };
 const HREF: Record<string, string> = { sale: "/sales/", sale_return: "/sales/", purchase: "/purchases/", purchase_return: "/purchases/" };
@@ -22,9 +23,9 @@ export function LedgerTable({ rows, opening, sym, kind }: { rows: LedgerRow[]; o
           <tr><td colSpan={6} className="font-medium text-ink-soft">Opening balance</td><td className="num font-semibold">{fmt(opening, sym)}</td></tr>
           {rows.map((r, i) => (
             <tr key={i}>
-              <td className="tabular-nums">{new Date(r.at).toLocaleDateString("en-IN")}</td>
+              <td className="tabular-nums">{fmtDate(r.at)}</td>
               <td><Badge tone={r.kind === "payment" ? "green" : r.kind.endsWith("_return") || r.kind === "refund" ? "amber" : "neutral"}>{LABEL[r.kind] ?? r.kind}</Badge></td>
-              <td>{r.docId && HREF[r.kind] ? <Link href={`${HREF[r.kind]}${r.docId}`} className="font-mono text-brand hover:underline">{r.ref}</Link> : <span className="font-mono">{r.ref ?? "—"}</span>}</td>
+              <td>{r.docId && HREF[r.kind] ? <Link prefetch={false} href={`${HREF[r.kind]}${r.docId}`} className="font-mono text-brand hover:underline">{r.ref}</Link> : <span className="font-mono">{r.ref ?? "—"}</span>}</td>
               <td className="text-ink-soft">{r.method ?? r.note ?? ""}</td>
               <td className="num">{r.debit && fmt(r.debit, sym)}</td><td className="num text-green-700">{r.credit && fmt(r.credit, sym)}</td>
               <td className={`num font-semibold ${Number(r.balance) > 0 ? "text-amber-700" : ""}`}>{fmt(r.balance, sym)}</td>

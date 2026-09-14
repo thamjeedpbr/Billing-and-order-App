@@ -7,6 +7,7 @@ import { StockTable } from "@/components/tables/StockTable";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 import { fmt } from "@/components/documents/money";
 import { linker, str, num, PAGE_SIZE } from "@/lib/list-params";
+import { qty } from "@/lib/format";
 
 export default async function StockPage({ searchParams }: { searchParams: SP }) {
   const session = await requirePermission("stock.view");
@@ -31,7 +32,7 @@ async function Body({ session, params, q, filter, loc, link }: { session: Sessio
   const [o, r] = await Promise.all([inventoryOptions(session), stockReport(session, { ...params, page: 1, pageSize: PAGE_SIZE })]);
   const sym = o.sym; const showValue = can(session, "stock.opening.view_value") || can(session, "product.view_purchase_price");
   return (<>
-    <div className="mb-3 grid grid-cols-3 gap-3"><Stat label="Units on hand" value={Number(r.totals.qty).toLocaleString("en-IN")} />{showValue && <Stat label="Stock value (cost)" value={fmt(r.totals.value, sym)} tone="blue" />}<Stat label="Stock value (sale)" value={fmt(r.totals.sale, sym)} tone="green" hint={showValue ? `potential margin ${fmt(Number(r.totals.sale) - Number(r.totals.value), sym)}` : undefined} /></div>
+    <div className="mb-3 grid grid-cols-3 gap-3"><Stat label="Units on hand" value={qty(r.totals.qty)} />{showValue && <Stat label="Stock value (cost)" value={fmt(r.totals.value, sym)} tone="blue" />}<Stat label="Stock value (sale)" value={fmt(r.totals.sale, sym)} tone="green" hint={showValue ? `potential margin ${fmt(Number(r.totals.sale) - Number(r.totals.value), sym)}` : undefined} /></div>
     <Toolbar>
       <form className="flex gap-1.5"><SearchBox defaultValue={q} placeholder="Search product or SKU…" className="w-72" hidden={{ filter: filter !== "all" ? filter : undefined }} /><Select name="loc" defaultValue={loc ?? ""} className="!w-48"><option value="">All locations</option>{o.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select><Button type="submit" variant="secondary">Find</Button>{(q || loc) && <LinkButton href={link({ q: "", loc: "" })} variant="ghost">Clear</LinkButton>}</form>
       <span className="ml-auto" />

@@ -10,6 +10,7 @@ import { LedgerTable, SettleForm, ShareStatement } from "@/components/contacts/L
 import { fmt } from "@/components/documents/money";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 import { linker, str } from "@/lib/list-params";
+import { fmtDate } from "@/lib/format";
 
 export default async function ContactDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   const { id } = await params; const sp = await searchParams;
@@ -35,7 +36,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
         </>} />
       {ledger && <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label={side === "customer" ? "Balance due from customer" : "Balance we owe"} value={fmt(closing, sym)} tone={closing > 0 ? "amber" : "green"} hint={closing < 0 ? `${fmt(-closing, sym)} advance on account` : undefined} />
-        <Stat label="Open documents" value={open.length} hint={open.length ? `oldest ${new Date(open[0]!.docDate).toLocaleDateString("en-IN")}` : "all settled"} />
+        <Stat label="Open documents" value={open.length} hint={open.length ? `oldest ${fmtDate(open[0]!.docDate)}` : "all settled"} />
         <Stat label="Credit limit" value={c.creditLimit ? fmt(c.creditLimit, sym) : "—"} hint={c.creditLimit && closing > 0 ? `${fmt(Number(c.creditLimit) - closing, sym)} left` : undefined} />
         <Stat label="Pay terms" value={c.payTermNumber ? `${c.payTermNumber} ${c.payTermUnit}` : "—"} />
       </div>}

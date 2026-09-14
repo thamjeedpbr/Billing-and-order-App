@@ -5,6 +5,7 @@ import { receiveTransferFormAction } from "@/lib/services/inventory";
 import { Alert, Button, Input, LinkButton, Select } from "@/components/ui";
 import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { toast } from "@/components/ui/toast";
+import { fmtDate } from "@/lib/format";
 
 type L = { lineId: number; lineNo: number; name: string; sku: string; unit: string; sent: string; lot: string | null; expiry: string | null };
 export function ReceiveTransferForm({ id, docNo, from, to, lines: init }: { id: number; docNo: string; from: string; to: string; lines: L[] }) {
@@ -28,7 +29,7 @@ export function ReceiveTransferForm({ id, docNo, from, to, lines: init }: { id: 
               <tr key={l.lineId} data-selected={Number(l.qty) < Number(l.sent)}>
                 <td className="num text-ink-soft">{l.lineNo}<input type="hidden" name={`lines[${i}].lineId`} value={l.lineId} /></td>
                 <td><div className="font-medium">{l.name}</div><div className="font-mono text-[11px] text-ink-soft">{l.sku} · {l.unit}</div></td>
-                <td className="font-mono text-[12px]">{l.lot ?? "—"}</td><td className="tabular-nums">{l.expiry ? new Date(l.expiry).toLocaleDateString("en-IN") : "—"}</td>
+                <td className="font-mono text-[12px]">{l.lot ?? "—"}</td><td className="tabular-nums">{l.expiry ? fmtDate(l.expiry) : "—"}</td>
                 <td className="num">{Number(l.sent)}</td>
                 <td><Input name={`lines[${i}].quantity`} value={l.qty} onChange={(e) => set(i, { qty: e.target.value })} className="h-[28px] !px-1.5 text-right font-semibold tabular-nums" inputMode="decimal" onFocus={(e) => e.target.select()} /></td>
                 <td><Select name={`lines[${i}].reason`} value={l.reason} onChange={(e) => set(i, { reason: e.target.value })} className="!h-[28px] !px-1" disabled={Number(l.qty) >= Number(l.sent)}><option value="">—</option><option value="short">Short</option><option value="damaged">Damaged</option><option value="expired">Expired</option></Select></td>

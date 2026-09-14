@@ -8,6 +8,7 @@ import { Badge, Card, LinkButton, RecordHeader } from "@/components/ui";
 import { PurchasePaymentForm, DeletePaymentButton } from "@/components/purchases/PaymentForm";
 import { PurchaseStatusActions } from "@/components/purchases/StatusActions";
 import { fmt } from "@/components/documents/money";
+import { fmtDateTime, fmtDate } from "@/lib/format";
 
 const STATUS_TONE: Record<string, "neutral" | "green" | "amber" | "red" | "blue"> = { ordered: "blue", partially_received: "amber", received: "green", cancelled: "red" };
 
@@ -22,7 +23,7 @@ export default async function PurchaseView({ params }: { params: Promise<{ id: s
   const receipts = (p.meta.receipts as Array<{ at: string; lines: Array<{ lineId: number; quantity: number; lotNumber: string | null }> }> | undefined) ?? [];
   return (
     <div>
-      <RecordHeader backHref="/purchases" title={p.docNo ?? `Purchase #${p.id}`} meta={<>{p.supplier?.displayName} · {p.location?.name} · {new Date(p.docDate).toLocaleDateString("en-IN")}{p.referenceNo && ` · ref ${p.referenceNo}`}</>}
+      <RecordHeader backHref="/purchases" title={p.docNo ?? `Purchase #${p.id}`} meta={<>{p.supplier?.displayName} · {p.location?.name} · {fmtDate(p.docDate)}{p.referenceNo && ` · ref ${p.referenceNo}`}</>}
         pills={<><Badge tone={STATUS_TONE[p.status] ?? "neutral"}>{p.status.replace("_", " ")}</Badge><Badge tone={p.paymentStatus === "paid" ? "green" : p.paymentStatus === "partial" ? "amber" : "red"}>{p.paymentStatus}</Badge></>}
         actions={<>
           {open && can(session, "purchase.receive") && <LinkButton href={`/purchases/${p.id}/receive`} variant="money" hotkey="F2" data-hotkey="new">Receive goods</LinkButton>}
@@ -46,12 +47,12 @@ export default async function PurchaseView({ params }: { params: Promise<{ id: s
                   <td className="num text-ink-soft">{Number(r.l.lineDiscountValue) ? `${Number(r.l.lineDiscountValue)}${r.l.lineDiscountType === "percentage" ? "%" : ""}` : "—"}</td>
                   <td className="text-ink-soft">{r.taxCategory ?? "—"}</td>
                   <td className="num font-semibold">{fmt(r.l.lineTotal, sym)}</td>
-                  <td className="font-mono text-[12px]">{r.l.lotNumber ?? "—"}</td><td className="tabular-nums">{r.l.expiryDate ? new Date(r.l.expiryDate).toLocaleDateString("en-IN") : "—"}</td>
+                  <td className="font-mono text-[12px]">{r.l.lotNumber ?? "—"}</td><td className="tabular-nums">{r.l.expiryDate ? fmtDate(r.l.expiryDate) : "—"}</td>
                 </tr>))}</tbody>
             </table>
           </div>
-          {receipts.length > 0 && <Card><h2>Receipts</h2><ul className="text-[12.5px]">{receipts.map((r, i) => <li key={i} className="flex gap-3 py-1"><span className="tabular-nums text-ink-soft">{new Date(r.at).toLocaleString("en-IN")}</span><span>{r.lines.length} line(s): {r.lines.map((l) => `${l.quantity}${l.lotNumber ? ` (${l.lotNumber})` : ""}`).join(", ")}</span></li>)}</ul></Card>}
-          {returns.length > 0 && <Card><h2>Returns</h2><ul className="text-[12.5px]">{returns.map((r) => <li key={r.d.id} className="flex gap-3 py-1"><span className="font-mono font-semibold">{r.d.docNo}</span><span className="tabular-nums text-ink-soft">{new Date(r.d.docDate).toLocaleDateString("en-IN")}</span><span className="flex-1">{Number(r.lines)} line(s){r.d.referenceNo ? ` · CN ${r.d.referenceNo}` : ""}{r.d.paymentStatus === "paid" ? " · refunded" : ""}</span><span className="font-semibold tabular-nums">{fmt(r.d.grandTotal, sym)}</span></li>)}</ul></Card>}
+          {receipts.length > 0 && <Card><h2>Receipts</h2><ul className="text-[12.5px]">{receipts.map((r, i) => <li key={i} className="flex gap-3 py-1"><span className="tabular-nums text-ink-soft">{fmtDateTime(r.at)}</span><span>{r.lines.length} line(s): {r.lines.map((l) => `${l.quantity}${l.lotNumber ? ` (${l.lotNumber})` : ""}`).join(", ")}</span></li>)}</ul></Card>}
+          {returns.length > 0 && <Card><h2>Returns</h2><ul className="text-[12.5px]">{returns.map((r) => <li key={r.d.id} className="flex gap-3 py-1"><span className="font-mono font-semibold">{r.d.docNo}</span><span className="tabular-nums text-ink-soft">{fmtDate(r.d.docDate)}</span><span className="flex-1">{Number(r.lines)} line(s){r.d.referenceNo ? ` · CN ${r.d.referenceNo}` : ""}{r.d.paymentStatus === "paid" ? " · refunded" : ""}</span><span className="font-semibold tabular-nums">{fmt(r.d.grandTotal, sym)}</span></li>)}</ul></Card>}
           {p.notes && <Card><h2>Notes</h2><p className="text-[13px] whitespace-pre-wrap">{p.notes}</p></Card>}
         </div>
         <div className="flex flex-col gap-3">
@@ -71,8 +72,8 @@ export default async function PurchaseView({ params }: { params: Promise<{ id: s
             <div className="flex items-end justify-between border-t border-line bg-zebra px-3 py-2"><span className="text-[12.5px] font-semibold text-ink-soft">{due > 0 ? "Balance due" : "Settled"}</span><span className={`text-[22px] font-semibold leading-none tabular-nums ${due > 0 ? "text-amber-700" : "text-accent"}`}>{fmt(Math.max(due, 0), sym)}</span></div>
             {p.status !== "cancelled" && can(session, "purchase.add_payment") && <div className="p-3"><PurchasePaymentForm id={p.id} due={due} methods={o.methods} accounts={o.accounts} sym={sym} /></div>}
           </div>
-          {p.payments.length > 0 && <Card><h2>Payments</h2><ul className="divide-y divide-line-soft text-[12.5px]">{p.payments.map((x) => <li key={x.p.id} className="flex items-center gap-2 py-1.5"><span className="tabular-nums text-ink-soft">{new Date(x.p.paidAt).toLocaleDateString("en-IN")}</span><span className="flex-1">{x.method}{x.account ? ` · ${x.account}` : ""}{x.p.referenceNo ? ` · ${x.p.referenceNo}` : ""}</span><span className="font-semibold tabular-nums">{fmt(x.amount, sym)}</span>{can(session, "purchase.delete_payment") && <DeletePaymentButton paymentId={x.p.id} />}</li>)}</ul></Card>}
-          <Card><h2>Details</h2><dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]"><dt className="text-ink-soft">Supplier</dt><dd><Link href={`/contacts/${p.contactId}`} className="text-brand hover:underline">{p.supplier?.displayName}</Link></dd><dt className="text-ink-soft">Expected</dt><dd>{p.expectedAt ? new Date(p.expectedAt).toLocaleDateString("en-IN") : "—"}</dd><dt className="text-ink-soft">Created by</dt><dd>{p.createdByName}</dd><dt className="text-ink-soft">Created</dt><dd>{new Date(p.createdAt).toLocaleString("en-IN")}</dd></dl></Card>
+          {p.payments.length > 0 && <Card><h2>Payments</h2><ul className="divide-y divide-line-soft text-[12.5px]">{p.payments.map((x) => <li key={x.p.id} className="flex items-center gap-2 py-1.5"><span className="tabular-nums text-ink-soft">{fmtDate(x.p.paidAt)}</span><span className="flex-1">{x.method}{x.account ? ` · ${x.account}` : ""}{x.p.referenceNo ? ` · ${x.p.referenceNo}` : ""}</span><span className="font-semibold tabular-nums">{fmt(x.amount, sym)}</span>{can(session, "purchase.delete_payment") && <DeletePaymentButton paymentId={x.p.id} />}</li>)}</ul></Card>}
+          <Card><h2>Details</h2><dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]"><dt className="text-ink-soft">Supplier</dt><dd><Link href={`/contacts/${p.contactId}`} className="text-brand hover:underline">{p.supplier?.displayName}</Link></dd><dt className="text-ink-soft">Expected</dt><dd>{p.expectedAt ? fmtDate(p.expectedAt) : "—"}</dd><dt className="text-ink-soft">Created by</dt><dd>{p.createdByName}</dd><dt className="text-ink-soft">Created</dt><dd>{fmtDateTime(p.createdAt)}</dd></dl></Card>
         </div>
       </div>
     </div>

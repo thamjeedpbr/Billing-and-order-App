@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { layersFor } from "@/lib/services/inventory";
 import { Select } from "@/components/ui";
+import { fmtDate } from "@/lib/format";
 
 /** Batch (layer) dropdown for stock-out lines: FEFO auto or a specific batch. */
 export function BatchPicker({ variationId, locationId, name, value, onChange }: { variationId: number; locationId: number | null; name: string; value: string; onChange: (v: string) => void }) {
@@ -12,7 +13,7 @@ export function BatchPicker({ variationId, locationId, name, value, onChange }: 
     <div className="flex flex-col">
       <Select name={name} value={value} onChange={(e) => onChange(e.target.value)} className="!h-[28px] !px-1">
         <option value="">Auto (FEFO/FIFO) · {avail} avail</option>
-        {layers.map((l) => <option key={l.id} value={l.id}>{l.lotNumber ?? `#${l.id}`}{l.expiryDate ? ` · exp ${new Date(l.expiryDate).toLocaleDateString("en-IN")}` : ""} · {Number(l.qty)} left</option>)}
+        {layers.map((l) => <option key={l.id} value={l.id}>{l.lotNumber ?? `#${l.id}`}{l.expiryDate ? ` · exp ${fmtDate(l.expiryDate)}` : ""} · {Number(l.qty)} left</option>)}
       </Select>
     </div>
   );

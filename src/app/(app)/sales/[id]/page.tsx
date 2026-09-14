@@ -7,6 +7,7 @@ import { purchaseFormOptions } from "@/lib/services/purchase-options";
 import { Badge, Card, LinkButton, RecordHeader } from "@/components/ui";
 import { SalePayForm, CancelSaleButton, PrintButton } from "@/components/sales/SaleActions";
 import { fmt } from "@/components/documents/money";
+import { fmtDateTime, fmtDate } from "@/lib/format";
 
 export default async function SaleView({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -17,7 +18,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
   const payTone = sale.paymentStatus === "paid" ? "green" : sale.paymentStatus === "partial" ? "amber" : "red";
   return (
     <div>
-      <RecordHeader backHref="/sales" title={sale.docNo ?? `Draft #${sale.id}`} meta={<>{sale.customer?.displayName} · {sale.location?.name} · {new Date(sale.docDate).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</>}
+      <RecordHeader backHref="/sales" title={sale.docNo ?? `Draft #${sale.id}`} meta={<>{sale.customer?.displayName} · {sale.location?.name} · {fmtDateTime(sale.docDate)}</>}
         pills={<>{sale.status === "cancelled" ? <Badge tone="red">cancelled</Badge> : sale.status === "draft" ? <Badge>draft</Badge> : <Badge tone={payTone}>{sale.paymentStatus}</Badge>}<Badge tone="blue">{sale.subType ?? "invoice"}</Badge></>}
         actions={<>
           {sale.status === "final" && <PrintButton id={sale.id} />}
@@ -38,7 +39,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
                   <td className="text-ink-soft">{Number(r.l.taxRate) ? `${Number(r.l.taxRate)}%` : "—"}</td><td className="num font-semibold">{fmt(r.l.lineTotal, sym)}</td><td className="font-mono text-[12px]">{r.l.lotNumber ?? "—"}</td></tr>))}</tbody>
             </table>
           </div>
-          {sale.returns.length > 0 && <Card><h2>Returns</h2><ul className="text-[12.5px]">{sale.returns.map((r) => <li key={r.id} className="flex gap-3 py-1"><span className="font-mono font-semibold">{r.docNo}</span><span className="tabular-nums text-ink-soft">{new Date(r.docDate).toLocaleDateString("en-IN")}</span><span className="flex-1">{r.paymentStatus === "paid" ? "refunded" : "credit note"}</span><span className="font-semibold tabular-nums">{fmt(r.grandTotal, sym)}</span></li>)}</ul></Card>}
+          {sale.returns.length > 0 && <Card><h2>Returns</h2><ul className="text-[12.5px]">{sale.returns.map((r) => <li key={r.id} className="flex gap-3 py-1"><span className="font-mono font-semibold">{r.docNo}</span><span className="tabular-nums text-ink-soft">{fmtDate(r.docDate)}</span><span className="flex-1">{r.paymentStatus === "paid" ? "refunded" : "credit note"}</span><span className="font-semibold tabular-nums">{fmt(r.grandTotal, sym)}</span></li>)}</ul></Card>}
           {sale.notes && <Card><h2>Notes</h2><p className="whitespace-pre-wrap text-[13px]">{sale.notes}</p></Card>}
         </div>
         <div className="flex flex-col gap-3">
@@ -57,8 +58,8 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
             <div className="flex items-end justify-between border-t border-line bg-zebra px-3 py-2"><span className="text-[12.5px] font-semibold text-ink-soft">{due > 0.005 ? "Balance due" : "Settled"}</span><span className={`text-[22px] font-semibold leading-none tabular-nums ${due > 0.005 ? "text-amber-700" : "text-accent"}`}>{fmt(Math.max(due, 0), sym)}</span></div>
             {sale.status === "final" && can(session, "sale.add_payment") && <div className="p-3"><SalePayForm id={sale.id} due={due} methods={o.methods} accounts={o.accounts} sym={sym} /></div>}
           </div>
-          {sale.payments.length > 0 && <Card><h2>Payments</h2><ul className="divide-y divide-line-soft text-[12.5px]">{sale.payments.map((x) => <li key={x.p.id} className="flex items-center gap-2 py-1.5"><span className="tabular-nums text-ink-soft">{new Date(x.p.paidAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</span><span className="flex-1">{x.method}{x.account ? ` · ${x.account}` : ""}{x.p.referenceNo ? ` · ${x.p.referenceNo}` : ""}</span><span className="font-semibold tabular-nums">{fmt(x.amount, sym)}</span></li>)}</ul></Card>}
-          <Card><h2>Details</h2><dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]"><dt className="text-ink-soft">Customer</dt><dd><Link href={`/contacts/${sale.contactId}`} className="text-brand hover:underline">{sale.customer?.displayName}</Link>{sale.customer?.mobile && sale.customer.mobile !== "0000000000" && ` · ${sale.customer.mobile}`}</dd><dt className="text-ink-soft">Billed by</dt><dd>{sale.createdByName}</dd><dt className="text-ink-soft">Created</dt><dd>{new Date(sale.createdAt).toLocaleString("en-IN")}</dd></dl></Card>
+          {sale.payments.length > 0 && <Card><h2>Payments</h2><ul className="divide-y divide-line-soft text-[12.5px]">{sale.payments.map((x) => <li key={x.p.id} className="flex items-center gap-2 py-1.5"><span className="tabular-nums text-ink-soft">{fmtDateTime(x.p.paidAt)}</span><span className="flex-1">{x.method}{x.account ? ` · ${x.account}` : ""}{x.p.referenceNo ? ` · ${x.p.referenceNo}` : ""}</span><span className="font-semibold tabular-nums">{fmt(x.amount, sym)}</span></li>)}</ul></Card>}
+          <Card><h2>Details</h2><dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]"><dt className="text-ink-soft">Customer</dt><dd><Link href={`/contacts/${sale.contactId}`} className="text-brand hover:underline">{sale.customer?.displayName}</Link>{sale.customer?.mobile && sale.customer.mobile !== "0000000000" && ` · ${sale.customer.mobile}`}</dd><dt className="text-ink-soft">Billed by</dt><dd>{sale.createdByName}</dd><dt className="text-ink-soft">Created</dt><dd>{fmtDateTime(sale.createdAt)}</dd></dl></Card>
         </div>
       </div>
     </div>

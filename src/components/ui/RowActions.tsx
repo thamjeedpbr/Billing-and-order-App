@@ -21,7 +21,7 @@ export function RowActions({ items }: { items: RowAction[] }) {
 function One({ a }: { a: RowAction }) {
   const [open, setOpen] = useState(false); const [pending, start] = useTransition(); const router = useRouter();
   if (a.kind === "soon") return <span className={`${base} cursor-not-allowed opacity-35`} title={`${a.title} — coming soon`}><Icon name={a.icon} /></span>;
-  if (a.kind === "link") return <Link href={a.href} title={a.title} className={`${base} ${TONE[a.tone ?? "brand"]}`}><Icon name={a.icon} /></Link>;
+  if (a.kind === "link") return <Link prefetch={false} href={a.href} title={a.title} className={`${base} ${TONE[a.tone ?? "brand"]}`}><Icon name={a.icon} /></Link>;
   const go = () => start(async () => { const r = await a.run(); setOpen(false); if (r.ok) { if (a.done) toast(a.done); router.refresh(); } else toast(r.error?.message ?? "Failed", "error"); });
   return (<>
     <button type="button" title={a.title} disabled={pending} onClick={() => (a.confirm ? setOpen(true) : go())} className={`${base} ${TONE[a.tone ?? "brand"]} disabled:opacity-40`}><Icon name={a.icon} /></button>

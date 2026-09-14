@@ -4,6 +4,7 @@ import { batchReport, inventoryOptions } from "@/lib/services/inventory";
 import { Badge, Button, EmptyState, PageHeader, SearchBox, Segmented, Select, Toolbar } from "@/components/ui";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 import { fmt } from "@/components/documents/money";
+import { fmtDate } from "@/lib/format";
 
 const daysUntil = (d: string) => Math.ceil((new Date(d).getTime() - new Date().getTime()) / 86400000);
 
@@ -31,8 +32,8 @@ export default async function BatchesPage({ searchParams }: { searchParams: SP }
               <tr key={r.l.id}>
                 <td><Link href={`/inventory/history?variation=${r.l.variationId}&loc=${r.l.locationId}`} className="font-medium text-brand hover:underline">{r.name}</Link>{r.variation !== "DEFAULT" && ` · ${r.variation}`}<div className="font-mono text-[11px] text-ink-soft">{r.sku}</div></td>
                 <td className="font-mono font-semibold">{r.l.lotNumber ?? <span className="text-ink-soft">—</span>}</td><td>{r.location}</td>
-                <td className="tabular-nums">{new Date(r.l.receivedAt).toLocaleDateString("en-IN")}</td><td className="font-mono text-[12px]">{r.docNo ?? r.docType ?? "—"}</td>
-                <td className="tabular-nums">{r.l.mfgDate ? new Date(r.l.mfgDate).toLocaleDateString("en-IN") : "—"}</td><td className="tabular-nums">{r.l.expiryDate ? new Date(r.l.expiryDate).toLocaleDateString("en-IN") : "—"}</td>
+                <td className="tabular-nums">{fmtDate(r.l.receivedAt)}</td><td className="font-mono text-[12px]">{r.docNo ?? r.docType ?? "—"}</td>
+                <td className="tabular-nums">{r.l.mfgDate ? fmtDate(r.l.mfgDate) : "—"}</td><td className="tabular-nums">{r.l.expiryDate ? fmtDate(r.l.expiryDate) : "—"}</td>
                 <td className="num">{days == null ? "—" : days < 0 ? <Badge tone="red">expired</Badge> : days <= 7 ? <Badge tone="amber">{days}d</Badge> : `${days}d`}</td>
                 <td className="num text-ink-soft">{Number(r.l.qtyIn)}</td><td className="num font-semibold">{Number(r.l.qtyRemaining)} {r.unit}</td>
                 {showCost && <><td className="num">{fmt(r.l.unitCost, o.sym)}</td><td className="num">{fmt(Number(r.l.qtyRemaining) * Number(r.l.unitCost), o.sym)}</td></>}

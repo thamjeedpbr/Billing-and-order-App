@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { getDb, schema as s } from "@/lib/db/client";
 import { contactByToken, contactLedger } from "@/lib/services/ledger";
 import { fmt } from "@/components/documents/money";
+import { fmtDateTime, fmtDate } from "@/lib/format";
 
 /** Public statement (magic link) — modules/contacts.md §Sharing. Read-only, no login; token is a 26-char ULID. */
 export const dynamic = "force-dynamic";
@@ -27,10 +28,10 @@ export default async function PublicStatement({ params }: { params: Promise<{ to
           <thead><tr className="border-b border-line text-left text-[11px] uppercase tracking-wider text-ink-soft"><th className="py-1.5">Date</th><th>Particulars</th><th className="text-right">Debit</th><th className="text-right">Credit</th><th className="text-right">Balance</th></tr></thead>
           <tbody>
             <tr className="border-b border-line-soft"><td className="py-1.5" colSpan={4}>Opening balance</td><td className="text-right tabular-nums">{fmt(ledger.opening, sym)}</td></tr>
-            {ledger.rows.map((r, i) => <tr key={i} className="border-b border-line-soft"><td className="py-1.5 tabular-nums">{new Date(r.at).toLocaleDateString("en-IN")}</td><td>{({ sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund" } as Record<string, string>)[r.kind] ?? r.kind}{r.ref ? ` ${r.ref}` : ""}{r.method ? ` · ${r.method}` : ""}</td><td className="text-right tabular-nums">{r.debit && fmt(r.debit, sym)}</td><td className="text-right tabular-nums text-green-700">{r.credit && fmt(r.credit, sym)}</td><td className="text-right font-semibold tabular-nums">{fmt(r.balance, sym)}</td></tr>)}
+            {ledger.rows.map((r, i) => <tr key={i} className="border-b border-line-soft"><td className="py-1.5 tabular-nums">{fmtDate(r.at)}</td><td>{({ sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund" } as Record<string, string>)[r.kind] ?? r.kind}{r.ref ? ` ${r.ref}` : ""}{r.method ? ` · ${r.method}` : ""}</td><td className="text-right tabular-nums">{r.debit && fmt(r.debit, sym)}</td><td className="text-right tabular-nums text-green-700">{r.credit && fmt(r.credit, sym)}</td><td className="text-right font-semibold tabular-nums">{fmt(r.balance, sym)}</td></tr>)}
           </tbody>
         </table>
-        <p className="mt-6 text-center text-[11px] text-ink-soft">Generated {new Date().toLocaleString("en-IN")} · This is a system-generated statement from {b?.name}.</p>
+        <p className="mt-6 text-center text-[11px] text-ink-soft">Generated {fmtDateTime(new Date())} · This is a system-generated statement from {b?.name}.</p>
       </div>
     </div>
   );

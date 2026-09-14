@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { searchVariationsAction } from "@/lib/services/purchases";
 import { Kbd } from "@/components/ui";
+import { qty } from "@/lib/format";
 
 export type PickedVariation = Awaited<ReturnType<typeof searchVariationsAction>>[number];
 
@@ -35,7 +36,7 @@ export function ProductPicker({ onPick, autoFocus, placeholder = "Search product
             <li key={r.variationId} onMouseDown={() => pick(r)} onMouseEnter={() => setHi(i)} className={`flex cursor-pointer items-center gap-3 px-3 py-1.5 ${i === hi ? "bg-brand-soft" : ""}`}>
               <span className="flex-1"><span className="font-medium">{r.name}</span>{r.variation !== "DEFAULT" && <span className="text-ink-soft"> · {r.variation}</span>}<span className="ml-2 font-mono text-[11px] text-ink-soft">{r.sku}</span></span>
               <span className="text-[11.5px] text-ink-soft">{r.unit}</span>
-              <span className="w-24 text-right tabular-nums">₹{Number(r.purchasePriceExc).toLocaleString("en-IN")}</span>
+              <span className="w-24 text-right tabular-nums">₹{qty(r.purchasePriceExc)}</span>
             </li>
           ))}
         </ul>

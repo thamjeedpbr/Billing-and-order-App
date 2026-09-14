@@ -4,13 +4,14 @@ import { Badge } from "@/components/ui";
 import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTable";
 import { fmt } from "@/components/documents/money";
 import type { salesPage } from "@/lib/services/list-actions";
+import { fmtDateTime } from "@/lib/format";
 
 type Row = Awaited<ReturnType<typeof salesPage>>["rows"][number];
 const PAY: Record<string, "green" | "amber" | "red"> = { paid: "green", partial: "amber", due: "red" };
 export function SaleTable({ initial, loadMore, sort, sortLink, sym, empty }: { initial: Page<Row>; loadMore: (page: number) => Promise<{ rows: Row[]; total: number }>; sort: string; sortLink: string; sym: string; empty: React.ReactNode }) {
   const cols: Col<Row>[] = [
-    { key: "date", label: "Date", sort: "date", render: (r) => <span className="tabular-nums">{new Date(r.docDate).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</span> },
-    { key: "no", label: "Invoice", sort: "id", render: (r) => <Link href={`/sales/${r.id}`} className="font-mono font-semibold text-brand hover:underline">{r.docNo ?? `draft #${r.id}`}</Link> },
+    { key: "date", label: "Date", sort: "date", render: (r) => <span className="tabular-nums">{fmtDateTime(r.docDate)}</span> },
+    { key: "no", label: "Invoice", sort: "id", render: (r) => <Link prefetch={false} href={`/sales/${r.id}`} className="font-mono font-semibold text-brand hover:underline">{r.docNo ?? `draft #${r.id}`}</Link> },
     { key: "cust", label: "Customer", sort: "customer", render: (r) => <><span className="font-medium">{r.customer}</span>{r.mobile && r.mobile !== "0000000000" && <div className="text-[11px] tabular-nums text-ink-soft">{r.mobile}</div>}</> },
     { key: "loc", label: "Location", render: (r) => r.location },
     { key: "type", label: "Type", render: (r) => <Badge tone={r.subType === "pos" ? "blue" : "neutral"}>{r.subType ?? "invoice"}</Badge> },

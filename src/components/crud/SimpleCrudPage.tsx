@@ -6,6 +6,7 @@ import { saveSimpleAction } from "@/lib/crud/actions";
 import { Button, EmptyState, LinkButton, PageHeader, Pager, SearchBox, Toolbar, Window } from "@/components/ui";
 import { SimpleForm } from "./SimpleForm";
 import { DeleteButton } from "./DeleteButton";
+import { fmtDate } from "@/lib/format";
 
 export type SP = Promise<Record<string, string | string[] | undefined>>;
 
@@ -69,6 +70,6 @@ export async function SimpleCrudPage({ cfgKey, path, searchParams }: { cfgKey: s
 function fmt(v: unknown): string {
   if (v === null || v === undefined || v === "") return "—";
   if (typeof v === "boolean") return v ? "Yes" : "No";
-  if (v instanceof Date) return v.toLocaleDateString("en-IN");
+  if (v instanceof Date) return fmtDate(v);
   return String(v);
 }

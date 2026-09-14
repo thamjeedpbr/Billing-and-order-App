@@ -7,6 +7,7 @@ import { stockHistory, inventoryOptions } from "@/lib/services/inventory";
 import { Badge, RecordHeader, Select, Button } from "@/components/ui";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 import { fmt } from "@/components/documents/money";
+import { fmtDateTime, qty } from "@/lib/format";
 
 const DOC_HREF: Record<string, (id: number) => string> = { purchase: (id) => `/purchases/${id}`, stock_adjustment: (id) => `/inventory/adjustments/${id}`, opening_stock: (id) => `/inventory/adjustments/${id}`, stock_transfer: (id) => `/inventory/transfers/${id}` };
 const TYPE_TONE: Record<string, "green" | "red" | "blue" | "amber" | "neutral"> = { purchase: "green", opening: "green", adjustment_in: "green", transfer_in: "green", sale_return: "green", sale: "red", adjustment_out: "red", transfer_out: "amber", purchase_return: "red" };
@@ -30,13 +31,13 @@ export default async function HistoryPage({ searchParams }: { searchParams: SP }
           <tbody>{rows.length === 0 && <tr><td colSpan={10} className="py-8 text-center text-ink-soft">No movements yet.</td></tr>}
             {rows.map((r) => { const q = Number(r.m.quantity); const href = r.docType && r.m.documentId ? DOC_HREF[r.docType]?.(r.m.documentId) : null; return (
               <tr key={r.m.id}>
-                <td className="tabular-nums">{new Date(r.m.movedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</td>
+                <td className="tabular-nums">{fmtDateTime(r.m.movedAt)}</td>
                 <td><Badge tone={TYPE_TONE[r.m.type] ?? "neutral"}>{r.m.type.replace("_", " ")}</Badge></td>
                 <td>{href ? <Link href={href} className="font-mono text-brand hover:underline">{r.docNo}</Link> : <span className="font-mono">{r.docNo ?? "—"}</span>}</td>
                 <td>{r.location}</td><td className="font-mono text-[12px]">{r.lot ?? "—"}</td>
-                <td className="num text-green-700">{q > 0 ? q.toLocaleString("en-IN") : ""}</td><td className="num text-red-700">{q < 0 ? (-q).toLocaleString("en-IN") : ""}</td>
+                <td className="num text-green-700">{q > 0 ? qty(q) : ""}</td><td className="num text-red-700">{q < 0 ? qty(-q) : ""}</td>
                 <td className="num text-ink-soft">{r.m.unitCost ? fmt(r.m.unitCost, o.sym) : "—"}</td>
-                <td className="num font-semibold">{Number(r.balance).toLocaleString("en-IN")} {v.unit}</td><td className="text-ink-soft">{r.by}</td>
+                <td className="num font-semibold">{qty(r.balance)} {v.unit}</td><td className="text-ink-soft">{r.by}</td>
               </tr>); })}</tbody>
         </table>
       </div>
