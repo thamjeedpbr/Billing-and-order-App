@@ -87,7 +87,9 @@ async function postStock(tx: Tx, session: Session, docId: number, lineIds: numbe
 async function postPayments(tx: Tx, session: Session, docId: number, header: { locationId: number; contactId: number }, payments: SaleInput["payments"], grandTotal: string, at: Date) {
   const bid = session.business!.id; let change = new Decimal(0);
   let remaining = new Decimal(grandTotal);
+  const kinds = payments.length ? await tx.select({ id: s.paymentMethods.id, kind: s.paymentMethods.kind }).from(s.paymentMethods).where(inArray(s.paymentMethods.id, payments.map((p) => p.paymentMethodId))) : [];
   for (const p of payments) {
+    if (kinds.find((k) => k.id === p.paymentMethodId)?.kind === "credit") continue;   // 'Credit' = on account, not money
     const amt = Decimal.min(new Decimal(p.amount), remaining); if (amt.lte(0)) continue;
     const [pay] = await tx.insert(s.payments).values({ businessId: bid, locationId: header.locationId, contactId: header.contactId, direction: "in", paymentMethodId: p.paymentMethodId, accountId: p.accountId, amount: amt.toString(), paidAt: at, referenceNo: p.referenceNo, createdBy: session.user.id }).returning({ id: s.payments.id });
     await tx.insert(s.paymentAllocations).values({ paymentId: pay!.id, documentId: docId, amount: amt.toString() });
@@ -306,13 +308,15 @@ export async function posCatalog(session: Session, locationId: number) {
 export async function searchCustomersAction(q: string) {
   const { requireSession } = await import("@/lib/auth/session"); const session = await requireSession(); const db = await getDb(); const bid = session.business!.id;
   const term = `%${q.trim()}%`;
-  const rows = await db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, code: s.contacts.code, isDefault: s.contacts.isDefault, priceGroupId: s.contacts.priceGroupId, customerGroupId: s.contacts.customerGroupId, creditLimit: s.contacts.creditLimit, groupPriceGroupId: s.customerGroups.priceGroupId, groupDiscount: s.customerGroups.discountPercent })
+  // one round trip: the outstanding balance is a correlated subquery (same formula as customerOutstanding)
+  return db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, code: s.contacts.code, isDefault: s.contacts.isDefault, priceGroupId: s.contacts.priceGroupId, customerGroupId: s.contacts.customerGroupId, creditLimit: s.contacts.creditLimit, groupPriceGroupId: s.customerGroups.priceGroupId, groupDiscount: s.customerGroups.discountPercent,
+    due: sql<string>`case when ${s.contacts.isDefault} then '0' else round(
+      (case when ${s.contacts.openingBalanceType} = 'receivable' then ${s.contacts.openingBalance} else -${s.contacts.openingBalance} end)
+      + coalesce((select sum(grand_total - paid_total) from documents d where d.contact_id = ${s.contacts.id} and d.type = 'sale' and d.status = 'final'), 0)
+      - coalesce((select sum(grand_total - paid_total) from documents d where d.contact_id = ${s.contacts.id} and d.type = 'sale_return' and d.status = 'final'), 0), 2)::text end` })
     .from(s.contacts).leftJoin(s.customerGroups, eq(s.customerGroups.id, s.contacts.customerGroupId))
     .where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isActive, true), or(eq(s.contacts.kind, "customer"), eq(s.contacts.kind, "both")), q.trim() ? or(ilike(s.contacts.displayName, term), ilike(s.contacts.mobile, term), ilike(s.contacts.code, term))! : undefined))
     .orderBy(desc(s.contacts.isDefault), s.contacts.displayName).limit(12);
-  const out = [] as Array<(typeof rows)[number] & { due: string }>;
-  for (const r of rows) out.push({ ...r, due: r.isDefault ? "0" : (await customerOutstanding(db, r.id)).toFixed(2) });
-  return out;
 }
 export async function quickAddCustomerAction(input: { name: string; mobile: string }) {
   const { createContact } = await import("./contacts");

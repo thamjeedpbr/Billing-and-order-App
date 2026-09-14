@@ -5,6 +5,7 @@ import { addSalePayment, cancelSale } from "@/lib/services/sales";
 import { Button, Field, Input, Select } from "@/components/ui";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { toast } from "@/components/ui/toast";
+import { Modal } from "@/components/ui/Modal";
 import { nowLocal } from "@/components/documents/money";
 
 type Opt = { id: number; name: string };
@@ -13,7 +14,7 @@ export function SalePayForm({ id, due, methods, accounts, sym }: { id: number; d
   if (due <= 0.005) return null;
   if (!open) return <Button variant="money" onClick={() => setOpen(true)} hotkey="F8">Receive payment</Button>;
   return (
-    <form className="flex flex-col gap-2 rounded-md border border-line bg-zebra p-3" onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); start(async () => { const r = await addSalePayment({ id, amount: fd.get("amount"), paymentMethodId: fd.get("paymentMethodId"), accountId: fd.get("accountId") || null, paidAt: fd.get("paidAt"), referenceNo: fd.get("referenceNo") || null }); if (r.ok) { toast(`Received ${sym}${fd.get("amount")}`); setOpen(false); router.refresh(); } else toast(r.error.message, "error"); }); }}>
+    <Modal title="Receive payment" onClose={() => setOpen(false)}><form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); start(async () => { const r = await addSalePayment({ id, amount: fd.get("amount"), paymentMethodId: fd.get("paymentMethodId"), accountId: fd.get("accountId") || null, paidAt: fd.get("paidAt"), referenceNo: fd.get("referenceNo") || null }); if (r.ok) { toast(`Received ${sym}${fd.get("amount")}`); setOpen(false); router.refresh(); } else toast(r.error.message, "error"); }); }}>
       <div className="grid grid-cols-2 gap-2">
         <Field label="Amount" required><Input name="amount" defaultValue={due.toFixed(2)} inputMode="decimal" className="text-right font-semibold tabular-nums" autoFocus /></Field>
         <Field label="Received on" required><Input type="datetime-local" name="paidAt" defaultValue={now} /></Field>
@@ -22,7 +23,7 @@ export function SalePayForm({ id, due, methods, accounts, sym }: { id: number; d
         <Field label="Reference"><Input name="referenceNo" /></Field>
       </div>
       <div className="flex justify-end gap-1.5"><Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancel</Button><Button type="submit" variant="money" disabled={pending}>Record</Button></div>
-    </form>
+    </form></Modal>
   );
 }
 export function CancelSaleButton({ id }: { id: number }) {

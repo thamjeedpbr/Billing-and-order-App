@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { addPurchasePayment, deletePayment } from "@/lib/services/purchases";
 import { Button, Field, Input, Select } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
+import { Modal } from "@/components/ui/Modal";
 import { nowLocal } from "@/components/documents/money";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
@@ -15,7 +16,7 @@ export function PurchasePaymentForm({ id, due, methods, accounts, sym }: { id: n
   if (due <= 0) return null;
   if (!open) return <Button variant="money" onClick={() => setOpen(true)} hotkey="F8" data-hotkey="pay">Pay supplier</Button>;
   return (
-    <form className="flex flex-col gap-2 rounded-md border border-line bg-zebra p-3" onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); start(async () => {
+    <Modal title="Pay supplier" onClose={() => setOpen(false)}><form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); start(async () => {
       const r = await addPurchasePayment({ id, amount: fd.get("amount"), paymentMethodId: fd.get("paymentMethodId"), accountId: fd.get("accountId") || null, paidAt: fd.get("paidAt"), referenceNo: fd.get("referenceNo") || null, note: fd.get("note") || null });
       if (r.ok) { toast(`Payment of ${sym}${amount} recorded`); setOpen(false); router.refresh(); } else setErr(r.error.message); }); }}>
       {err && <p className="text-[12px] text-red-700">{err}</p>}
@@ -28,7 +29,7 @@ export function PurchasePaymentForm({ id, due, methods, accounts, sym }: { id: n
         <Field label="Note"><Input name="note" /></Field>
       </div>
       <div className="flex justify-end gap-1.5"><Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancel</Button><Button type="submit" variant="money" disabled={pending}>{pending ? "Saving…" : "Record payment"}</Button></div>
-    </form>
+    </form></Modal>
   );
 }
 

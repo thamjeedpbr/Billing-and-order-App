@@ -212,7 +212,10 @@ function PaySheet({ total, sym, methods, customer, canCredit, busy, onClose, onC
   const paid = pays.reduce((a, p) => a.plus(D(p.amount)), new Decimal(0)); const due = Decimal.max(D(total).minus(paid), 0);
   const cash = pays.find((p) => p.paymentMethodId === cashId); const change = cash && D(cash.tendered).gt(cash.amount) ? D(cash.tendered).minus(cash.amount) : new Decimal(0);
   const set = (k: string, p: Partial<Pay>) => setPays((ps) => ps.map((x) => (x.key === k ? { ...x, ...p } : x)));
-  const one = (methodId: number) => setPays([{ key: "1", paymentMethodId: methodId, accountId: null, amount: total, tendered: "", referenceNo: "" }]);
+  const isCredit = (id: number) => methods.find((m) => m.id === id)?.kind === "credit";
+  // "Credit" is not money: bill on account (no payment row), allowed only for a named customer with the permission.
+  const one = (methodId: number) => setPays(isCredit(methodId) ? [] : [{ key: "1", paymentMethodId: methodId, accountId: null, amount: total, tendered: "", referenceNo: "" }]);
+  const creditMode = pays.length === 0;
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Enter" && !(e.target as HTMLElement).closest("button")) { e.preventDefault(); if (!busy && (due.lte(0.005) || (customer && canCredit))) onConfirm(pays); } }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [pays, due, busy, customer, canCredit, onConfirm]);
   const quick = [100, 200, 500, 1000, 2000].filter((v) => v >= Number(total) || v === 2000);
@@ -220,19 +223,20 @@ function PaySheet({ total, sym, methods, customer, canCredit, busy, onClose, onC
     <Sheet title="Collect payment" onClose={onClose}>
       <div className="mb-3 flex items-end justify-between rounded-md bg-zebra px-4 py-3"><span className="text-[12px] font-semibold uppercase tracking-wider text-ink-soft">To collect</span><span className="text-[34px] font-bold leading-none tabular-nums">{fmt(total, sym)}</span></div>
       <div className="mb-3 grid grid-cols-4 gap-1.5">
-        {methods.map((m) => <Button key={m.id} variant={pays.length === 1 && pays[0]!.paymentMethodId === m.id ? "primary" : "secondary"} className="!h-10" onClick={() => one(m.id)}>{m.name}</Button>)}
+        {methods.filter((m) => m.kind !== "credit" || (customer && canCredit)).map((m) => <Button key={m.id} variant={(m.kind === "credit" ? creditMode : pays.length === 1 && pays[0]!.paymentMethodId === m.id) ? "primary" : "secondary"} className="!h-10" onClick={() => one(m.id)}>{m.name}</Button>)}
         <Button variant={pays.length > 1 ? "primary" : "secondary"} className="!h-10" onClick={() => setPays((ps) => [...ps, { key: String(Date.now()), paymentMethodId: methods.find((m) => m.id !== ps[0]?.paymentMethodId)?.id ?? cashId, accountId: null, amount: due.toFixed(2), tendered: "", referenceNo: "" }])}>Split</Button>
       </div>
       <div className="flex flex-col gap-2">
         {pays.map((p) => { const m = methods.find((x) => x.id === p.paymentMethodId); return (
           <div key={p.key} className="grid grid-cols-[1fr_110px_1fr_28px] items-end gap-2 rounded-md border border-line p-2">
-            <label className="text-[11px] text-ink-soft">Method<Select value={p.paymentMethodId} onChange={(e) => set(p.key, { paymentMethodId: Number(e.target.value) })} className="!h-8">{methods.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select></label>
+            <label className="text-[11px] text-ink-soft">Method<Select value={p.paymentMethodId} onChange={(e) => set(p.key, { paymentMethodId: Number(e.target.value) })} className="!h-8">{methods.filter((x) => x.kind !== "credit").map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select></label>
             <label className="text-[11px] text-ink-soft">Amount<Input value={p.amount} onChange={(e) => set(p.key, { amount: e.target.value })} inputMode="decimal" className="!h-8 text-right font-semibold tabular-nums" onFocus={(e) => e.target.select()} /></label>
             {m?.kind === "cash" ? <label className="text-[11px] text-ink-soft">Tendered<Input ref={ref} autoFocus value={p.tendered} onChange={(e) => set(p.key, { tendered: e.target.value })} inputMode="decimal" placeholder="exact" className="!h-8 text-right tabular-nums" onFocus={(e) => e.target.select()} /></label>
               : <label className="text-[11px] text-ink-soft">{m?.kind === "card" ? "Last 4 / ref" : "Reference"}<Input value={p.referenceNo} onChange={(e) => set(p.key, { referenceNo: e.target.value })} className="!h-8" /></label>}
             <button onClick={() => setPays((ps) => (ps.length > 1 ? ps.filter((x) => x.key !== p.key) : ps))} className="h-8 rounded text-ink-soft hover:bg-red-50 hover:text-red-700" disabled={pays.length === 1}>✕</button>
           </div>); })}
       </div>
+      {creditMode && <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-[13px] text-amber-800">Whole amount goes on the account of <b>{customer?.name}</b>. {Number(customer?.due) > 0 && <>Current due {fmt(customer!.due, sym)}.</>}</div>}
       {cash && <div className="mt-2 flex flex-wrap gap-1.5">{quick.map((v) => <Button key={v} variant="secondary" className="!h-8" onClick={() => set(cash.key, { tendered: String(v) })}>{sym}{v}</Button>)}<Button variant="secondary" className="!h-8" onClick={() => set(cash.key, { tendered: cash.amount })}>Exact</Button></div>}
       <div className="mt-3 grid grid-cols-2 gap-3 text-[13px]">
         <div className="rounded-md bg-zebra px-3 py-2"><div className="text-[11px] uppercase tracking-wider text-ink-soft">Change</div><div className="text-[20px] font-bold tabular-nums text-accent">{fmt(change, sym)}</div></div>
