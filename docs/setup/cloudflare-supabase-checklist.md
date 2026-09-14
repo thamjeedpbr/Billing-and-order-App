@@ -9,6 +9,7 @@ The Worker is already connected to this repo through **Workers Builds** (account
 4. Authentication → Providers: Email enabled; disable public sign-ups (admins create users). Optional: Phone/OTP later.
 5. Run from this repo: `pnpm db:migrate` then `pnpm db:seed` (creates permissions, demo business, roles, sequences, RLS, `claim_jobs()`).
 6. Authentication → Users → **Add user** (your email/password). Copy its UUID → `SEED_ADMIN_AUTH_USER_ID=<uuid> pnpm db:seed` → you are Admin of the demo business. Set the user's **app_metadata** to `{"business_id": 1}` (Users → … → edit) so RLS/Realtime clients work later.
+   - Shortcut for testing: `pnpm db:seed:users` creates 7 demo logins (`owner@demo.local` … `viewer@demo.local`, one per default role, password `Demo@12345`; override with `SEED_DUMMY_PASSWORD` / `SEED_DUMMY_DOMAIN`). Dev/demo projects only — never on production.
 7. Database → **Cron** (pg_cron): add `release-stuck-jobs` every 5 min → `select release_stuck_jobs();`. The heavy Edge Function runner comes with Phase 1 jobs (docs/12 §5).
 
 ## B. Cloudflare (once)

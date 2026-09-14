@@ -11,6 +11,7 @@ pnpm install
 cp .env.example .env.local            # fill Supabase keys
 pnpm dlx supabase start               # local Postgres/Auth (see supabase/config.md)
 pnpm db:generate && pnpm db:migrate && pnpm db:seed
+pnpm db:seed:users   # demo logins owner/manager/cashier/cutter/store/accounts/viewer @demo.local, password Demo@12345 (dev only)
 pnpm dev                              # http://localhost:3000
 ```
 Preview in the Workers runtime: `pnpm cf:preview`. Deploy: `pnpm cf:deploy` (or push to `main` — see `.github/workflows/ci.yml`).
