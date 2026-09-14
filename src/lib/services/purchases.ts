@@ -9,7 +9,7 @@ import { action, AppError } from "@/lib/actions";
 import { can, type Session } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
 import { computeLine, computeTotals, insertDocument, insertLines, parseLinesForm, refreshPaid, taxContextFor, type LineInput } from "./documents";
-import { receiveStock, reverseDocumentStock } from "./stock";
+import { issueStock, receiveStock, reverseDocumentStock } from "./stock";
 
 /**
  * modules/purchases.md — ONE purchase document: ordered → (partially_received) → received; cancelled.
@@ -293,4 +293,63 @@ export async function searchVariationsAction(q: string) {
   const { requireSession } = await import("@/lib/auth/session");
   const session = await requireSession();
   return searchVariations(session, q);
+}
+
+// ---------- purchase return (debit note) against a received purchase ----------
+const returnSchema = z.object({
+  purchaseId: z.coerce.number().int(), docDate: z.string().min(1), referenceNo: z.string().trim().nullable().default(null), notes: z.string().trim().nullable().default(null),
+  lines: z.array(z.object({ lineId: z.coerce.number().int(), quantity: z.coerce.number().min(0), note: z.string().trim().nullable().default(null) })),
+  refundNow: z.boolean().default(false), paymentMethodId: optInt, accountId: optInt,
+});
+export const createPurchaseReturn = action({
+  schema: returnSchema, permission: "purchase.return.create",
+  run: async (input, session) => {
+    const db = await getDb(); const bid = session.business!.id;
+    return db.transaction(async (tx) => {
+      const doc = await tx.query.documents.findFirst({ where: and(eq(s.documents.id, input.purchaseId), eq(s.documents.businessId, bid), eq(s.documents.type, "purchase")) });
+      if (!doc) throw new AppError("Purchase not found");
+      if (doc.status !== "received" && doc.status !== "partially_received") throw new AppError("Only received purchases can be returned");
+      const lines = await tx.select().from(s.documentLines).where(eq(s.documentLines.documentId, doc.id));
+      const at = new Date(input.docDate); if (input.docDate.length <= 10) { const n = new Date(); at.setHours(n.getHours(), n.getMinutes(), n.getSeconds(), 0); }
+      const computed: import("./documents").ComputedLine[] = []; const stockOps: Array<{ line: typeof lines[number]; qty: Decimal }> = [];
+      let n = 1;
+      for (const inp of input.lines) {
+        const l = lines.find((x) => x.id === inp.lineId); const qty = new Decimal(inp.quantity);
+        if (!l || qty.lte(0)) continue;
+        const returnable = new Decimal(l.quantityReceived ?? 0).minus(l.quantityReturned);
+        if (qty.gt(returnable)) throw new AppError(`Line ${l.lineNo}: only ${returnable} can be returned`);
+        computed.push({ lineNo: n++, variationId: l.variationId, description: null, note: inp.note, unitId: l.unitId, quantity: qty.toString(), unitPriceBeforeDiscount: l.unitPriceBeforeDiscount, lineDiscountType: l.lineDiscountType as "fixed" | "percentage" | null, lineDiscountValue: l.lineDiscountValue,
+          unitPriceExc: l.unitPriceExc, taxCategoryId: l.taxCategoryId, taxRate: l.taxRate, unitTax: l.unitTax, taxBreakup: l.taxBreakup.map((c) => ({ ...c, amount: new Decimal(c.amount).div(l.quantity).mul(qty).toDecimalPlaces(4).toString() })),
+          unitPriceInc: l.unitPriceInc, lineTotal: qty.mul(l.unitPriceInc).toDecimalPlaces(4).toString(), lineTax: qty.mul(l.unitTax).toDecimalPlaces(4).toString(), lineExc: qty.mul(l.unitPriceExc).toDecimalPlaces(4).toString(),
+          lotNumber: l.lotNumber, mfgDate: l.mfgDate, expiryDate: l.expiryDate, sellPriceInc: null });
+        stockOps.push({ line: l, qty });
+      }
+      if (!computed.length) throw new AppError("Enter a quantity on at least one line");
+      const totals = computeTotals(computed, {});
+      const ret = await insertDocument(tx, session, { type: "purchase_return", status: "final", docType: "purchase_return", header: { locationId: doc.locationId, contactId: doc.contactId, parentId: doc.id, docDate: at, referenceNo: input.referenceNo, notes: input.notes, finalisedAt: at }, lines: computed, totals });
+      for (const [i, op] of stockOps.entries()) {
+        const layer = (await tx.select({ id: s.stockLayers.id }).from(s.stockLayers).where(eq(s.stockLayers.sourceLineId, op.line.id)))[0];
+        await tx.update(s.documentLines).set({ sourceLineId: op.line.id, layerId: layer?.id ?? null }).where(eq(s.documentLines.id, ret.lineIds[i]!));
+        await issueStock(tx, { businessId: bid, locationId: doc.locationId!, variationId: op.line.variationId, productId: op.line.productId, type: "purchase_return", qty: op.qty.toString(), layerId: layer?.id ?? null, documentId: ret.id, documentLineId: ret.lineIds[i]!, movedAt: at, createdBy: session.user.id });
+        await tx.update(s.documentLines).set({ quantityReturned: new Decimal(op.line.quantityReturned).plus(op.qty).toString() }).where(eq(s.documentLines.id, op.line.id));
+      }
+      if (input.refundNow) {
+        if (!input.paymentMethodId) throw new AppError("Pick how the refund was received", "paymentMethodId");
+        const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: doc.locationId, contactId: doc.contactId, direction: "in", paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: totals.grandTotal, paidAt: at, isRefund: true, note: `Refund for ${ret.docNo}`, createdBy: session.user.id }).returning({ id: s.payments.id });
+        await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: ret.id, amount: totals.grandTotal });
+        await refreshPaid(tx, ret.id);
+      }
+      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "purchase_return", entityId: ret.id, action: "created", changes: { purchase: doc.id, total: totals.grandTotal } });
+      revalidatePath(`/purchases/${doc.id}`); revalidatePath("/purchases"); revalidatePath("/inventory/stock");
+      return { id: ret.id, docNo: ret.docNo };
+    });
+  },
+});
+export async function purchaseReturnFormAction(purchaseId: number, _prev: ActionResult<{ id: number; docNo: string | null }> | null, fd: FormData): Promise<ActionResult<{ id: number; docNo: string | null }>> {
+  const { lines } = parseLinesForm(fd);
+  return createPurchaseReturn({ purchaseId, docDate: fd.get("docDate"), referenceNo: fd.get("referenceNo") || null, notes: fd.get("notes") || null, lines: lines.map((l) => ({ lineId: l.lineId, quantity: l.quantity || 0, note: l.note || null })), refundNow: fd.get("refundNow") === "on", paymentMethodId: fd.get("paymentMethodId") || null, accountId: fd.get("accountId") || null });
+}
+export async function purchaseReturns(session: Session, purchaseId: number) {
+  const db = await getDb();
+  return db.select({ d: s.documents, lines: sql<number>`(select count(*) from document_lines dl where dl.document_id = ${s.documents.id})` }).from(s.documents).where(and(eq(s.documents.businessId, session.business!.id), eq(s.documents.type, "purchase_return"), eq(s.documents.parentId, purchaseId), sql`${s.documents.status} <> 'cancelled'`)).orderBy(desc(s.documents.id));
 }

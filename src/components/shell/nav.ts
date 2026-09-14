@@ -25,7 +25,7 @@ export const NAV_GROUPS: NavGroup[] = [
   ]},
   { title: "Accounts", items: [
     { href: "/payments/accounts", label: "Payment accounts", perm: "account.view", icon: "bank" },
-    { href: "/expenses", label: "Expenses", perm: "expense.view_all", icon: "expense", soon: true },
+    { href: "/expenses", label: "Expenses", perm: "expense.view_own", icon: "expense" },
   ]},
   { title: "Reports", items: [{ href: "/reports", label: "Reports", perm: "report.sales", icon: "chart", soon: true }] },
   { title: "Settings", items: [
@@ -46,5 +46,5 @@ export const QUICK_NEW: Array<{ href: string; label: string; perm: string; icon:
   { href: "/contacts/new?kind=customer", label: "Customer", perm: "contact.customer.create", icon: "users", desc: "Person or business you sell to" },
   { href: "/contacts/new?kind=supplier", label: "Supplier", perm: "contact.supplier.create", icon: "truck", desc: "Who you buy from" },
   { href: "/products/new", label: "Product", perm: "product.create", icon: "box", desc: "Item, with prices and tax" },
-  { href: "/expenses/new", label: "Expense", perm: "expense.create", icon: "expense", desc: "", soon: true },
+  { href: "/expenses/new", label: "Expense", perm: "expense.create", icon: "expense", desc: "Rent, salary, transport…" },
 ];

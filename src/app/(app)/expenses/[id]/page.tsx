@@ -1,0 +1,25 @@
+import { notFound } from "next/navigation";
+import { requirePermission, can } from "@/lib/auth/session";
+import { getExpense, expenseOptions } from "@/lib/services/expenses";
+import { Badge, Card, RecordHeader } from "@/components/ui";
+import { ExpensePayForm, CancelExpenseButton } from "@/components/expenses/ExpenseActions";
+import { fmt } from "@/components/documents/money";
+
+export default async function ExpenseView({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const session = await requirePermission("expense.view_own");
+  const e = await getExpense(session, Number(id));
+  if (!e) notFound();
+  const o = await expenseOptions(session); const due = Number(e.grandTotal) - Number(e.paidTotal);
+  return (
+    <div>
+      <RecordHeader backHref="/expenses" title={`${e.category?.name ?? "Expense"} · ${fmt(e.grandTotal, o.sym)}`} code={e.docNo ?? undefined} meta={<>{e.location?.name} · {new Date(e.docDate).toLocaleDateString("en-IN")}{e.referenceNo && ` · ref ${e.referenceNo}`}</>}
+        pills={e.status === "cancelled" ? <Badge tone="red">cancelled</Badge> : <Badge tone={e.paymentStatus === "paid" ? "green" : e.paymentStatus === "partial" ? "amber" : "red"}>{e.paymentStatus}</Badge>}
+        actions={e.status !== "cancelled" ? <>{can(session, "expense.pay") && <ExpensePayForm id={e.id} due={due} methods={o.methods} accounts={o.accounts} />}{can(session, "expense.cancel") && <CancelExpenseButton id={e.id} />}</> : undefined} />
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Card><h2>Details</h2><dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[13px]"><dt className="text-ink-soft">Amount</dt><dd className="tabular-nums">{fmt(Number(e.grandTotal) - Number(e.taxAmount), o.sym)}</dd><dt className="text-ink-soft">Tax</dt><dd className="tabular-nums">{fmt(e.taxAmount, o.sym)}</dd><dt className="text-ink-soft">Total</dt><dd className="font-semibold tabular-nums">{fmt(e.grandTotal, o.sym)}</dd><dt className="text-ink-soft">Paid</dt><dd className="tabular-nums">{fmt(e.paidTotal, o.sym)}</dd><dt className="text-ink-soft">Paid to</dt><dd>{e.contact?.displayName ?? "—"}</dd><dt className="text-ink-soft">Notes</dt><dd className="whitespace-pre-wrap">{e.notes ?? "—"}</dd><dt className="text-ink-soft">Created by</dt><dd>{e.createdByName} · {new Date(e.createdAt).toLocaleString("en-IN")}</dd></dl></Card>
+        <Card><h2>Payments</h2>{e.payments.length === 0 ? <p className="text-[12.5px] text-ink-soft">Unpaid.</p> : <ul className="divide-y divide-line-soft text-[12.5px]">{e.payments.map((x) => <li key={x.p.id} className="flex gap-2 py-1.5"><span className="tabular-nums text-ink-soft">{new Date(x.p.paidAt).toLocaleDateString("en-IN")}</span><span className="flex-1">{x.method}{x.account ? ` · ${x.account}` : ""}{x.p.referenceNo ? ` · ${x.p.referenceNo}` : ""}</span><span className="font-semibold tabular-nums">{fmt(x.amount, o.sym)}</span></li>)}</ul>}</Card>
+      </div>
+    </div>
+  );
+}

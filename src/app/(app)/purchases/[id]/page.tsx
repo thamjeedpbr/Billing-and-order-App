@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Fragment } from "react";
 import { notFound } from "next/navigation";
 import { requirePermission, can } from "@/lib/auth/session";
-import { getPurchase } from "@/lib/services/purchases";
+import { getPurchase, purchaseReturns } from "@/lib/services/purchases";
 import { purchaseFormOptions } from "@/lib/services/purchase-options";
 import { Badge, Card, LinkButton, RecordHeader } from "@/components/ui";
 import { PurchasePaymentForm, DeletePaymentButton } from "@/components/purchases/PaymentForm";
@@ -17,7 +17,9 @@ export default async function PurchaseView({ params }: { params: Promise<{ id: s
   const p = await getPurchase(session, Number(id));
   if (!p) notFound();
   const o = await purchaseFormOptions(session);
-  const sym = o.sym; const due = Number(p.grandTotal) - Number(p.paidTotal);
+  const returns = await purchaseReturns(session, p.id);
+  const returned = returns.reduce((a, r) => a + Number(r.d.grandTotal), 0);
+  const sym = o.sym; const due = Number(p.grandTotal) - Number(p.paidTotal) - returned;
   const open = p.status === "ordered" || p.status === "partially_received";
   const receipts = (p.meta.receipts as Array<{ at: string; lines: Array<{ lineId: number; quantity: number; lotNumber: string | null }> }> | undefined) ?? [];
   return (
@@ -27,6 +29,7 @@ export default async function PurchaseView({ params }: { params: Promise<{ id: s
         actions={<>
           {open && can(session, "purchase.receive") && <LinkButton href={`/purchases/${p.id}/receive`} variant="money" hotkey="F2" data-hotkey="new">Receive goods</LinkButton>}
           {p.status === "ordered" && can(session, "purchase.update") && <LinkButton href={`/purchases/${p.id}/edit`}>Edit</LinkButton>}
+          {(p.status === "received" || p.status === "partially_received") && can(session, "purchase.return.create") && <LinkButton href={`/purchases/${p.id}/return`}>Return to supplier</LinkButton>}
           <LinkButton variant="ghost" href="#" aria-disabled title="Phase 4">Print PO</LinkButton>
           {can(session, "purchase.update_status") && <PurchaseStatusActions id={p.id} status={p.status} canCancel={can(session, "purchase.delete")} />}
         </>} />
@@ -40,7 +43,7 @@ export default async function PurchaseView({ params }: { params: Promise<{ id: s
                   <td className="num text-ink-soft">{r.l.lineNo}</td>
                   <td><Link href={`/products/${r.l.productId}`} className="font-medium text-brand hover:underline">{r.productName}</Link>{r.variationName !== "DEFAULT" && <span className="text-ink-soft"> · {r.variationName}</span>}<div className="font-mono text-[11px] text-ink-soft">{r.sku}</div></td>
                   <td className="num">{Number(r.l.quantityOrdered ?? r.l.quantity)} {r.unit}</td>
-                  <td className={`num ${r.l.quantityReceived && Number(r.l.quantityReceived) < Number(r.l.quantityOrdered ?? r.l.quantity) ? "text-amber-700" : ""}`}>{r.l.quantityReceived ? Number(r.l.quantityReceived) : "—"}</td>
+                  <td className={`num ${r.l.quantityReceived && Number(r.l.quantityReceived) < Number(r.l.quantityOrdered ?? r.l.quantity) ? "text-amber-700" : ""}`}>{r.l.quantityReceived ? Number(r.l.quantityReceived) : "—"}{Number(r.l.quantityReturned) > 0 && <div className="text-[10.5px] text-ink-soft">−{Number(r.l.quantityReturned)} returned</div>}</td>
                   <td className="num">{fmt(r.l.unitPriceExc, sym)}</td>
                   <td className="num text-ink-soft">{Number(r.l.lineDiscountValue) ? `${Number(r.l.lineDiscountValue)}${r.l.lineDiscountType === "percentage" ? "%" : ""}` : "—"}</td>
                   <td className="text-ink-soft">{r.taxCategory ?? "—"}</td>
@@ -50,6 +53,7 @@ export default async function PurchaseView({ params }: { params: Promise<{ id: s
             </table>
           </div>
           {receipts.length > 0 && <Card><h2>Receipts</h2><ul className="text-[12.5px]">{receipts.map((r, i) => <li key={i} className="flex gap-3 py-1"><span className="tabular-nums text-ink-soft">{new Date(r.at).toLocaleString("en-IN")}</span><span>{r.lines.length} line(s): {r.lines.map((l) => `${l.quantity}${l.lotNumber ? ` (${l.lotNumber})` : ""}`).join(", ")}</span></li>)}</ul></Card>}
+          {returns.length > 0 && <Card><h2>Returns</h2><ul className="text-[12.5px]">{returns.map((r) => <li key={r.d.id} className="flex gap-3 py-1"><span className="font-mono font-semibold">{r.d.docNo}</span><span className="tabular-nums text-ink-soft">{new Date(r.d.docDate).toLocaleDateString("en-IN")}</span><span className="flex-1">{Number(r.lines)} line(s){r.d.referenceNo ? ` · CN ${r.d.referenceNo}` : ""}{r.d.paymentStatus === "paid" ? " · refunded" : ""}</span><span className="font-semibold tabular-nums">{fmt(r.d.grandTotal, sym)}</span></li>)}</ul></Card>}
           {p.notes && <Card><h2>Notes</h2><p className="text-[13px] whitespace-pre-wrap">{p.notes}</p></Card>}
         </div>
         <div className="flex flex-col gap-3">
@@ -63,6 +67,7 @@ export default async function PurchaseView({ params }: { params: Promise<{ id: s
               {Number(p.shippingCharges) > 0 && <><dt className="text-ink-soft">Shipping</dt><dd className="text-right tabular-nums">{fmt(p.shippingCharges, sym)}</dd></>}
               {p.otherCharges.map((c, i) => <Fragment key={i}><dt className="text-ink-soft">{c.label}</dt><dd className="text-right tabular-nums">{fmt(c.amount, sym)}</dd></Fragment>)}
               <dt className="border-t border-line-soft pt-1 font-semibold">Grand total</dt><dd className="border-t border-line-soft pt-1 text-right font-semibold tabular-nums">{fmt(p.grandTotal, sym)}</dd>
+              {returned > 0 && <><dt className="text-ink-soft">Returned (debit notes)</dt><dd className="text-right tabular-nums text-green-700">−{fmt(returned, sym)}</dd></>}
               <dt className="text-ink-soft">Paid</dt><dd className="text-right tabular-nums">{fmt(p.paidTotal, sym)}</dd>
             </dl>
             <div className="flex items-end justify-between border-t border-line bg-zebra px-3 py-2"><span className="text-[12.5px] font-semibold text-ink-soft">{due > 0 ? "Balance due" : "Settled"}</span><span className={`text-[22px] font-semibold leading-none tabular-nums ${due > 0 ? "text-amber-700" : "text-accent"}`}>{fmt(Math.max(due, 0), sym)}</span></div>
