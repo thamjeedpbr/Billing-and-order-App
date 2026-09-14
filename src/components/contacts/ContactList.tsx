@@ -22,7 +22,7 @@ export async function ContactList({ kind, searchParams }: { kind: "customer" | "
         <form className="flex gap-1.5"><SearchBox defaultValue={q} placeholder="Search name, mobile, code, GSTIN…" className="w-80" hidden={{ status: status !== "active" ? status : undefined }} /><Button type="submit" variant="secondary">Find</Button>{q && <LinkButton href={link({ q: "" })} variant="ghost">Clear</LinkButton>}</form>
         <span className="ml-auto" /><Segmented value={status} href={(v) => link({ status: v })} options={[{ value: "active", label: "Active", tone: "green" }, { value: "inactive", label: "Inactive", tone: "red" }, { value: "all", label: "All" }]} />
       </Toolbar>
-      <ContactTable initial={list} loadMore={contactsPage.bind(null, params)} sort={sort} sortLink={link({ sort: "__SORT__" })}
+      <ContactTable initial={list} loadMore={contactsPage.bind(null, params)} sort={sort} sortLink={link({ sort: "__SORT__" })} kind={kind} can={{ update: can(session, kind === "supplier" ? "contact.supplier.update" : "contact.customer.update"), deactivate: can(session, "contact.customer.deactivate"), purchase: can(session, "purchase.create") }}
         empty={<EmptyState title={q ? "No matches" : `No ${title.toLowerCase()} yet`} action={canCreate && !q ? <LinkButton href={`/contacts/new?kind=${kind}`} variant="primary">Add the first {kind}</LinkButton> : undefined} />} />
     </div>
   );

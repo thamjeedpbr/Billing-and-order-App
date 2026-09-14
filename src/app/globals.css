@@ -76,3 +76,9 @@ a, button { transition: background-color .12s ease, color .12s ease, border-colo
 .menu a:hover { background: var(--brand-soft); color: var(--brand-2); }
 .menu span { color: #9ca3af; }
 @keyframes pop { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+
+/* Sticky actions column on wide grids */
+.dt th.act, .dt td.act { position: sticky; right: 0; background: #fff; box-shadow: -1px 0 0 var(--line-soft); }
+.dt thead th.act { background: #f8fafc; z-index: 2; }
+.dt tbody tr:nth-child(even) td.act { background: var(--zebra); }
+.dt tbody tr:hover td.act { background: var(--brand-soft); }

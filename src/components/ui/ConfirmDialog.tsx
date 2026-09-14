@@ -9,7 +9,7 @@ export function ConfirmDialog({ open, title, message, confirmLabel = "Delete", d
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { const d = ref.current; if (!d) return; if (open && !d.open) d.showModal(); if (!open && d.open) d.close(); }, [open]);
   return (
-    <dialog ref={ref} onClose={onCancel} onKeyDown={(e) => e.stopPropagation()} className="w-[380px] rounded-lg border border-line bg-white p-0 text-ink shadow-[0_16px_48px_rgba(16,24,40,.28)] backdrop:bg-[#0f172a]/40">
+    <dialog ref={ref} onClose={onCancel} onKeyDown={(e) => e.stopPropagation()} className="m-auto w-[380px] rounded-lg border border-line bg-white p-0 text-ink shadow-[0_16px_48px_rgba(16,24,40,.28)] backdrop:bg-[#0f172a]/40">
       <header className="flex h-9 items-center border-b border-line-soft px-4 text-[13px] font-semibold">{title}</header>
       <form method="dialog" onSubmit={(e) => { e.preventDefault(); onConfirm(); }} className="p-4">
         <p className="mb-4 text-[13px]">{message}</p>
