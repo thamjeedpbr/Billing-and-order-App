@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "./schema";
@@ -13,13 +14,27 @@ async function connectionString(): Promise<string> {
   throw new Error("No database configured: set the DATABASE_URL secret or a HYPERDRIVE binding");
 }
 
-let _db: ReturnType<typeof drizzle<typeof schema>> | undefined;
+const isWorkers = typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers";
+
+function make() {
+  // Workers: sockets belong to the request that opened them, so one client per request (max 1, short idle);
+  // Node (dev/scripts): a small shared pool is fine.
+  const client = postgres(process.env.DATABASE_URL ?? "", { prepare: false, max: isWorkers ? 1 : 5, idle_timeout: isWorkers ? 5 : 20, connect_timeout: 10 });
+  return drizzle(client, { schema, casing: "snake_case" });
+}
+async function makeAsync() {
+  const client = postgres(await connectionString(), { prepare: false, max: isWorkers ? 1 : 5, idle_timeout: isWorkers ? 5 : 20, connect_timeout: 10 });
+  return drizzle(client, { schema, casing: "snake_case" });
+}
+
+let _shared: ReturnType<typeof make> | undefined;
+/** Per-request on Workers (React cache() memoises within one render/request); process-wide singleton elsewhere. */
+const perRequest = cache(() => makeAsync());
 
 export async function getDb() {
-  if (_db) return _db;
-  const client = postgres(await connectionString(), { prepare: false, max: 5, idle_timeout: 20 });
-  _db = drizzle(client, { schema, casing: "snake_case" });
-  return _db;
+  if (isWorkers) return perRequest();
+  if (!_shared) _shared = process.env.DATABASE_URL ? make() : await makeAsync();
+  return _shared;
 }
 
 export type Db = Awaited<ReturnType<typeof getDb>>;

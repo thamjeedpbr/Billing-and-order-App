@@ -47,3 +47,4 @@ next-env.d.ts
 drizzle/meta/_journal.json.bak
 
 .DS_Store
+.dev.vars
