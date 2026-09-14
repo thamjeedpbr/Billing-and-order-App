@@ -10,6 +10,8 @@
 		"directory": ".open-next/assets",
 		"binding": "ASSETS"
 	},
+	// Smart Placement: run near the database (Supabase ap-south-1) instead of at the visitor's edge — fewer long DB round trips.
+	"placement": { "mode": "smart" },
 	"observability": {
 		"enabled": true
 	},

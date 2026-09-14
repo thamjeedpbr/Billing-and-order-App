@@ -46,6 +46,10 @@ Live: https://billing-and-order-app.adamclientdata1.workers.dev (Cloudflare Work
 - Build: `pnpm build` = `opennextjs-cloudflare build` with `buildCommand` pinned to `next build` (never chain both — it recurses).
 - Deploy: Cloudflare Workers Builds on push to `main`; GitHub Actions deploy job is secrets-gated (skips unless `CLOUDFLARE_API_TOKEN`/`ACCOUNT_ID` exist).
 
+## Runtime limits (measured 2026-09-14)
+- Warm request: 5–130 ms CPU. **First request on an isolate: 700–1,600 ms CPU** (Next.js route chunk evaluation) → sporadic **error 1102** on the Workers **Free** plan (10 ms CPU). Not fixable in app code; **Workers Paid ($5/mo, 30 s CPU)** removes it. Smart Placement enabled to cut DB round-trip wall time.
+- Intl formatters are cached (`src/lib/format.ts`); grid links don't prefetch.
+
 ## Known gaps / follow-ups
 - POS: no scale integration yet (weight typed), no customer display, no KOT (3c).
 - Purchase/sale PDFs and email/WhatsApp *sending* (3d); only click-to-chat links today.
