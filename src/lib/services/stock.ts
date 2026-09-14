@@ -113,3 +113,9 @@ export async function recomputeLevels(db: Tx, businessId: number) {
     , upd as (update stock_levels l set qty_on_hand = a.q, updated_at = now() from actual a where a.variation_id = l.variation_id and a.location_id = l.location_id and l.qty_on_hand <> a.q returning l.variation_id, l.location_id, a.q actual, l.qty_on_hand cached)
     select * from upd`);
 }
+
+/** Batch numbers consumed by an out-line (comma-joined) — for showing on adjustment/transfer/sale lines. */
+export async function lotsForLine(tx: Tx, documentLineId: number) {
+  const rows = await tx.execute<{ lot: string | null; expiry: string | null }>(sql`select distinct sl.lot_number lot, sl.expiry_date expiry from stock_layer_allocations a join stock_layers sl on sl.id = a.layer_id where a.document_line_id = ${documentLineId} order by 1`);
+  return { lotNumber: rows.map((r) => r.lot).filter(Boolean).join(", ") || null, expiryDate: rows.length === 1 ? rows[0]!.expiry : null };
+}

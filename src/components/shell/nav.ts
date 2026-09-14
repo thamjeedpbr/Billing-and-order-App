@@ -18,9 +18,9 @@ export const NAV_GROUPS: NavGroup[] = [
   ]},
   { title: "Inventory", items: [
     { href: "/products", label: "Products", perm: "product.view", icon: "box" },
-    { href: "/inventory/stock", label: "Stock", perm: "stock.view", icon: "stock", soon: true },
-    { href: "/inventory/adjustments", label: "Adjustments", perm: "stock.adjust", icon: "adjust", soon: true },
-    { href: "/inventory/transfers", label: "Transfers", perm: "stock.transfer", icon: "transfer", soon: true },
+    { href: "/inventory/stock", label: "Stock", perm: "stock.view", icon: "stock" },
+    { href: "/inventory/adjustments", label: "Adjustments", perm: "stock.adjust.view", icon: "adjust" },
+    { href: "/inventory/transfers", label: "Transfers", perm: "stock.transfer.view", icon: "transfer" },
     { href: "/products/price-groups", label: "Price groups", perm: "pricing.price_groups.manage", icon: "tag" },
   ]},
   { title: "Accounts", items: [

@@ -55,7 +55,8 @@ async function buildPurchase(tx: Parameters<typeof computeLine>[0], session: Ses
   const lines = []; let n = 1;
   for (const l of input.lines) lines.push(await computeLine(tx, ctx, l as LineInput, n++));
   const totals = computeTotals(lines, { discountType: input.discountType, discountValue: input.discountValue, shippingCharges: input.shippingCharges, otherCharges: input.otherCharges });
-  const header = { locationId: input.locationId, contactId: input.contactId, docDate: new Date(input.docDate), expectedAt: input.expectedAt || null, referenceNo: input.referenceNo, notes: input.notes };
+  const dd = new Date(input.docDate); if (input.docDate.length <= 10) { const n = new Date(); dd.setHours(n.getHours(), n.getMinutes(), n.getSeconds(), 0); }
+  const header = { locationId: input.locationId, contactId: input.contactId, docDate: dd, expectedAt: input.expectedAt || null, referenceNo: input.referenceNo, notes: input.notes };
   return { lines, totals, header };
 }
 

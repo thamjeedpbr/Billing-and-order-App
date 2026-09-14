@@ -1,0 +1,337 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { and, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import { z } from "zod";
+import Decimal from "decimal.js";
+import { ulid } from "ulid";
+import { getDb } from "@/lib/db/client";
+import * as s from "@/lib/db/schema";
+import { action, AppError } from "@/lib/actions";
+import { can, type Session } from "@/lib/auth/session";
+import type { ActionResult } from "@/lib/validation/common";
+import { nextNumber } from "./numbering";
+import { parseLinesForm } from "./documents";
+import { availableLayers, issueStock, lotsForLine, receiveStock, reverseDocumentStock, type Tx } from "./stock";
+
+/** modules/inventory.md — stock view, history, adjustments (reasons, batches), transfers (send/receive), opening stock. */
+/** A date-only input becomes "that date at the current time" so same-day documents order correctly. */
+const atDate = (d: string) => { const x = new Date(d); if (d.length <= 10) { const n = new Date(); x.setHours(n.getHours(), n.getMinutes(), n.getSeconds(), 0); } return x; };
+const locFilter = (session: Session) => (can(session, "location.access_all") ? undefined : inArray(s.stockLevels.locationId, session.locationIds.length ? session.locationIds : [-1]));
+const assertLoc = (session: Session, locationId: number) => { if (!can(session, "location.access_all") && !session.locationIds.includes(locationId)) throw new AppError("No access to this location", "locationId"); };
+async function newDoc(tx: Tx, session: Session, type: string, status: string, docType: string, fields: Partial<typeof s.documents.$inferInsert>) {
+  const bid = session.business!.id;
+  const docNo = await nextNumber(tx as never, { businessId: bid, locationId: fields.locationId ?? null, docType, fyStartMonth: session.business!.fyStartMonth ?? 4 });
+  const [d] = await tx.insert(s.documents).values({ publicId: ulid(), businessId: bid, type, status, docNo, docDate: new Date(), createdBy: session.user.id, ...fields }).returning({ id: s.documents.id });
+  return { id: d!.id, docNo };
+}
+async function addLine(tx: Tx, documentId: number, lineNo: number, variationId: number, qty: string, unitCost: string, extra: Partial<typeof s.documentLines.$inferInsert> = {}) {
+  const v = (await tx.select({ productId: s.variations.productId }).from(s.variations).where(eq(s.variations.id, variationId)))[0];
+  if (!v) throw new AppError(`Unknown product on line ${lineNo}`);
+  const [l] = await tx.insert(s.documentLines).values({ documentId, lineNo, productId: v.productId, variationId, quantity: qty, unitPriceExc: unitCost, unitPriceInc: unitCost, lineTotal: new Decimal(qty).mul(unitCost).toDecimalPlaces(4).toString(), ...extra }).returning({ id: s.documentLines.id });
+  return { id: l!.id, productId: v.productId };
+}
+
+// ---------- stock view ----------
+export async function stockReport(session: Session, q: { search?: string; locationId?: number | null; filter?: "all" | "low" | "out" | "instock"; page?: number; pageSize?: number; categoryId?: number }) {
+  const db = await getDb(); const bid = session.business!.id;
+  const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 50;
+  const conds = [eq(s.products.businessId, bid), isNull(s.products.deletedAt), isNull(s.variations.deletedAt), eq(s.products.manageStock, true)];
+  if (q.locationId) conds.push(eq(s.stockLevels.locationId, q.locationId));
+  const lf = locFilter(session); if (lf) conds.push(lf);
+  if (q.categoryId) conds.push(eq(s.products.categoryId, q.categoryId));
+  if (q.search) conds.push(or(ilike(s.products.name, `%${q.search}%`), ilike(s.variations.sku, `%${q.search}%`))!);
+  if (q.filter === "low") conds.push(sql`${s.stockLevels.qtyOnHand} > 0 and ${s.products.alertQuantity} is not null and ${s.stockLevels.qtyOnHand} <= ${s.products.alertQuantity}`);
+  if (q.filter === "out") conds.push(sql`${s.stockLevels.qtyOnHand} <= 0`);
+  if (q.filter === "instock") conds.push(sql`${s.stockLevels.qtyOnHand} > 0`);
+  const where = and(...conds);
+  const base = db.select({
+    variationId: s.variations.id, productId: s.products.id, name: s.products.name, variation: s.variations.name, sku: s.variations.sku, unit: s.units.shortName, category: s.categories.name,
+    locationId: s.stockLevels.locationId, location: s.locations.name, qty: s.stockLevels.qtyOnHand, reserved: s.stockLevels.qtyReserved, alertQty: s.products.alertQuantity, sellPriceInc: s.variations.sellPriceInc,
+    costValue: sql<string>`coalesce((select sum(qty_remaining * unit_cost) from stock_layers sl where sl.variation_id = ${s.variations.id} and sl.location_id = ${s.stockLevels.locationId} and qty_remaining > 0), 0)`,
+    layerQty: sql<string>`coalesce((select sum(qty_remaining) from stock_layers sl where sl.variation_id = ${s.variations.id} and sl.location_id = ${s.stockLevels.locationId} and qty_remaining > 0), 0)`,
+    nearestExpiry: sql<string | null>`(select min(expiry_date) from stock_layers sl where sl.variation_id = ${s.variations.id} and sl.location_id = ${s.stockLevels.locationId} and qty_remaining > 0)`,
+  }).from(s.stockLevels).innerJoin(s.variations, eq(s.variations.id, s.stockLevels.variationId)).innerJoin(s.products, eq(s.products.id, s.stockLevels.productId))
+    .innerJoin(s.locations, eq(s.locations.id, s.stockLevels.locationId)).leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.categories, eq(s.categories.id, s.products.categoryId)).where(where);
+  const rows = await base.orderBy(s.products.name, s.variations.id, s.locations.id).limit(pageSize).offset((page - 1) * pageSize);
+  const tot = await db.select({ n: sql<number>`count(*)`, qty: sql<string>`coalesce(sum(${s.stockLevels.qtyOnHand}), 0)`, value: sql<string>`coalesce(sum((select sum(qty_remaining * unit_cost) from stock_layers sl where sl.variation_id = ${s.variations.id} and sl.location_id = ${s.stockLevels.locationId} and qty_remaining > 0)), 0)`, sale: sql<string>`coalesce(sum(${s.stockLevels.qtyOnHand} * ${s.variations.sellPriceInc}), 0)` })
+    .from(s.stockLevels).innerJoin(s.variations, eq(s.variations.id, s.stockLevels.variationId)).innerJoin(s.products, eq(s.products.id, s.stockLevels.productId)).where(where);
+  return { rows, total: Number(tot[0]?.n ?? 0), page, pageSize, totals: { qty: tot[0]!.qty, value: tot[0]!.value, sale: tot[0]!.sale } };
+}
+
+export async function stockHistory(session: Session, q: { variationId: number; locationId?: number | null; limit?: number }) {
+  const db = await getDb(); const bid = session.business!.id;
+  const conds = [eq(s.stockMovements.businessId, bid), eq(s.stockMovements.variationId, q.variationId)];
+  if (q.locationId) conds.push(eq(s.stockMovements.locationId, q.locationId));
+  const lf = can(session, "location.access_all") ? undefined : inArray(s.stockMovements.locationId, session.locationIds.length ? session.locationIds : [-1]); if (lf) conds.push(lf);
+  const rows = await db.select({ m: s.stockMovements, docNo: s.documents.docNo, docType: s.documents.type, location: s.locations.name, by: s.users.firstName, lot: s.documentLines.lotNumber })
+    .from(s.stockMovements).leftJoin(s.documents, eq(s.documents.id, s.stockMovements.documentId)).leftJoin(s.documentLines, eq(s.documentLines.id, s.stockMovements.documentLineId)).leftJoin(s.locations, eq(s.locations.id, s.stockMovements.locationId)).leftJoin(s.users, eq(s.users.id, s.stockMovements.createdBy))
+    .where(and(...conds)).orderBy(s.stockMovements.movedAt, s.stockMovements.id).limit(q.limit ?? 500);
+  let bal = new Decimal(0);
+  return rows.map((r) => { bal = bal.plus(r.m.quantity); return { ...r, balance: bal.toString() }; }).reverse();
+}
+
+export async function batchReport(session: Session, q: { search?: string; locationId?: number | null; expiringDays?: number | null; onlyWithStock?: boolean }) {
+  const db = await getDb(); const bid = session.business!.id;
+  const conds = [eq(s.stockLayers.businessId, bid)];
+  if (q.onlyWithStock !== false) conds.push(sql`${s.stockLayers.qtyRemaining} > 0`);
+  if (q.locationId) conds.push(eq(s.stockLayers.locationId, q.locationId));
+  if (!can(session, "location.access_all")) conds.push(inArray(s.stockLayers.locationId, session.locationIds.length ? session.locationIds : [-1]));
+  if (q.search) conds.push(or(ilike(s.products.name, `%${q.search}%`), ilike(s.variations.sku, `%${q.search}%`), ilike(s.stockLayers.lotNumber, `%${q.search}%`))!);
+  if (q.expiringDays != null) conds.push(sql`${s.stockLayers.expiryDate} is not null and ${s.stockLayers.expiryDate} <= current_date + ${q.expiringDays}::int`);
+  return db.select({ l: s.stockLayers, name: s.products.name, variation: s.variations.name, sku: s.variations.sku, unit: s.units.shortName, location: s.locations.name, docNo: s.documents.docNo, docType: s.documents.type })
+    .from(s.stockLayers).innerJoin(s.variations, eq(s.variations.id, s.stockLayers.variationId)).innerJoin(s.products, eq(s.products.id, s.stockLayers.productId)).innerJoin(s.locations, eq(s.locations.id, s.stockLayers.locationId))
+    .leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.documents, eq(s.documents.id, s.stockLayers.sourceDocumentId))
+    .where(and(...conds)).orderBy(sql`${s.stockLayers.expiryDate} nulls last`, s.stockLayers.receivedAt).limit(500);
+}
+
+export async function layersFor(variationId: number, locationId: number) {
+  const { requireSession } = await import("@/lib/auth/session"); const session = await requireSession(); assertLoc(session, locationId);
+  const db = await getDb();
+  return (await availableLayers(db, variationId, locationId)).map((l) => ({ id: Number(l.id), lotNumber: l.lot_number, expiryDate: l.expiry_date, qty: l.qty_remaining, unitCost: l.unit_cost }));
+}
+
+// ---------- adjustments ----------
+const adjSchema = z.object({
+  locationId: z.coerce.number().int(), reasonId: z.coerce.number().int(), docDate: z.string().min(1), referenceNo: z.string().trim().nullable().default(null), notes: z.string().trim().nullable().default(null),
+  amountRecovered: z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0)).default(0),
+  lines: z.array(z.object({ variationId: z.coerce.number().int(), direction: z.enum(["out", "in"]), quantity: z.coerce.number().positive("Qty must be > 0"), layerId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()), unitCost: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().min(0).nullable()), lotNumber: z.string().trim().nullable().default(null), expiryDate: z.string().nullable().default(null), note: z.string().trim().nullable().default(null) })).min(1, "Add at least one line"),
+});
+export const createAdjustment = action({
+  schema: adjSchema, permission: "stock.adjust.create",
+  run: async (input, session) => {
+    const db = await getDb(); const bid = session.business!.id; assertLoc(session, input.locationId);
+    return db.transaction(async (tx) => {
+      const reason = await tx.query.stockAdjustmentReasons.findFirst({ where: and(eq(s.stockAdjustmentReasons.id, input.reasonId), eq(s.stockAdjustmentReasons.businessId, bid)) });
+      if (!reason) throw new AppError("Pick a reason", "reasonId");
+      if (reason.requiresNote && !input.notes) throw new AppError(`Reason "${reason.name}" needs a note`, "notes");
+      const at = atDate(input.docDate);
+      const doc = await newDoc(tx, session, "stock_adjustment", "final", "stock_adjustment", { locationId: input.locationId, docDate: at, referenceNo: input.referenceNo, notes: input.notes, finalisedAt: at, meta: { reasonId: reason.id, reasonCode: reason.code, category: reason.category, amountRecovered: input.amountRecovered } });
+      let total = new Decimal(0), n = 1;
+      for (const l of input.lines) {
+        if (reason.direction !== "both" && reason.direction !== l.direction) throw new AppError(`Reason "${reason.name}" only allows stock ${reason.direction}`);
+        const qty = String(l.quantity);
+        if (l.direction === "out") {
+          const line = await addLine(tx, doc.id, n, l.variationId, `-${qty}`, "0", { layerId: l.layerId, note: l.note });
+          const r = await issueStock(tx, { businessId: bid, locationId: input.locationId, variationId: l.variationId, productId: line.productId, type: "adjustment_out", qty, layerId: l.layerId, documentId: doc.id, documentLineId: line.id, movedAt: at, createdBy: session.user.id });
+          await tx.update(s.documentLines).set({ unitPriceExc: r.unitCost, unitPriceInc: r.unitCost, lineTotal: r.totalCost, ...(await lotsForLine(tx, line.id)) }).where(eq(s.documentLines.id, line.id));
+          total = total.plus(r.totalCost);
+        } else {
+          if (l.unitCost != null && !can(session, "stock.adjust.edit_cost") && l.unitCost > 0) { /* allowed: default cost is the last purchase price; we accept it */ }
+          const last = (await tx.select({ c: s.variations.purchasePriceExc }).from(s.variations).where(eq(s.variations.id, l.variationId)))[0];
+          const cost = l.unitCost != null ? String(l.unitCost) : (last?.c ?? "0");
+          const line = await addLine(tx, doc.id, n, l.variationId, qty, cost, { lotNumber: l.lotNumber, expiryDate: l.expiryDate || null, note: l.note });
+          await receiveStock(tx, { businessId: bid, locationId: input.locationId, variationId: l.variationId, productId: line.productId, type: "adjustment_in", qty, unitCost: cost, documentId: doc.id, documentLineId: line.id, movedAt: at, createdBy: session.user.id, batch: { lotNumber: l.lotNumber, expiryDate: l.expiryDate || null } });
+          total = total.plus(new Decimal(qty).mul(cost));
+        }
+        n++;
+      }
+      await tx.update(s.documents).set({ subtotal: total.toString(), grandTotal: total.toString() }).where(eq(s.documents.id, doc.id));
+      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "stock_adjustment", entityId: doc.id, action: "created", changes: { reason: reason.code, value: total.toString() } });
+      return { id: doc.id, docNo: doc.docNo };
+    });
+  },
+});
+export async function adjustmentFormAction(_prev: ActionResult<{ id: number; docNo: string }> | null, fd: FormData): Promise<ActionResult<{ id: number; docNo: string }>> {
+  const { lines } = parseLinesForm(fd);
+  const res = await createAdjustment({ locationId: fd.get("locationId"), reasonId: fd.get("reasonId"), docDate: fd.get("docDate"), referenceNo: fd.get("referenceNo") || null, notes: fd.get("notes") || null, amountRecovered: fd.get("amountRecovered"),
+    lines: lines.map((l) => ({ variationId: l.variationId, direction: l.direction || "out", quantity: l.quantity, layerId: l.layerId || null, unitCost: l.unitCost || null, lotNumber: l.lotNumber || null, expiryDate: l.expiryDate || null, note: l.note || null })) });
+  if (res.ok) { revalidatePath("/inventory/adjustments"); revalidatePath("/inventory/stock"); }
+  return res;
+}
+export const cancelAdjustment = action({
+  schema: z.object({ id: z.coerce.number().int() }), permission: "stock.adjust.cancel",
+  run: async ({ id }, session) => {
+    const db = await getDb(); const bid = session.business!.id;
+    return db.transaction(async (tx) => {
+      const d = await tx.query.documents.findFirst({ where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "stock_adjustment")) });
+      if (!d || d.status === "cancelled") throw new AppError("Not found or already cancelled");
+      await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
+      await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date() }).where(eq(s.documents.id, id));
+      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "stock_adjustment", entityId: id, action: "cancelled" });
+      revalidatePath("/inventory/adjustments"); revalidatePath("/inventory/stock");
+      return { ok: true };
+    });
+  },
+});
+
+// ---------- opening stock ----------
+const openSchema = z.object({
+  docDate: z.string().min(1), notes: z.string().trim().nullable().default(null),
+  lines: z.array(z.object({ variationId: z.coerce.number().int(), locationId: z.coerce.number().int(), quantity: z.coerce.number().positive(), unitCost: z.coerce.number().min(0), lotNumber: z.string().trim().nullable().default(null), mfgDate: z.string().nullable().default(null), expiryDate: z.string().nullable().default(null) })).min(1, "Add at least one line"),
+});
+export const createOpeningStock = action({
+  schema: openSchema, permission: "stock.opening.create",
+  run: async (input, session) => {
+    const db = await getDb(); const bid = session.business!.id;
+    return db.transaction(async (tx) => {
+      const at = atDate(input.docDate);
+      const byLoc = new Map<number, typeof input.lines>(); for (const l of input.lines) { assertLoc(session, l.locationId); byLoc.set(l.locationId, [...(byLoc.get(l.locationId) ?? []), l]); }
+      const out: Array<{ id: number; docNo: string }> = [];
+      for (const [locationId, lines] of byLoc) {
+        const doc = await newDoc(tx, session, "opening_stock", "final", "stock_adjustment", { locationId, docDate: at, notes: input.notes, finalisedAt: at, meta: { kind: "opening" } });
+        let total = new Decimal(0), n = 1;
+        for (const l of lines) {
+          const qty = String(l.quantity), cost = String(l.unitCost);
+          const line = await addLine(tx, doc.id, n++, l.variationId, qty, cost, { lotNumber: l.lotNumber, mfgDate: l.mfgDate || null, expiryDate: l.expiryDate || null });
+          await receiveStock(tx, { businessId: bid, locationId, variationId: l.variationId, productId: line.productId, type: "opening", qty, unitCost: cost, documentId: doc.id, documentLineId: line.id, movedAt: at, createdBy: session.user.id, batch: { lotNumber: l.lotNumber, mfgDate: l.mfgDate || null, expiryDate: l.expiryDate || null } });
+          total = total.plus(new Decimal(qty).mul(cost));
+        }
+        await tx.update(s.documents).set({ subtotal: total.toString(), grandTotal: total.toString() }).where(eq(s.documents.id, doc.id));
+        await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "opening_stock", entityId: doc.id, action: "created", changes: { value: total.toString() } });
+        out.push(doc);
+      }
+      return { docs: out };
+    });
+  },
+});
+export async function openingStockFormAction(_prev: ActionResult<{ docs: Array<{ id: number; docNo: string }> }> | null, fd: FormData): Promise<ActionResult<{ docs: Array<{ id: number; docNo: string }> }>> {
+  const { lines } = parseLinesForm(fd);
+  const res = await createOpeningStock({ docDate: fd.get("docDate"), notes: fd.get("notes") || null, lines: lines.filter((l) => Number(l.quantity) > 0).map((l) => ({ variationId: l.variationId, locationId: l.locationId, quantity: l.quantity, unitCost: l.unitCost || 0, lotNumber: l.lotNumber || null, mfgDate: l.mfgDate || null, expiryDate: l.expiryDate || null })) });
+  if (res.ok) { revalidatePath("/inventory/stock"); revalidatePath("/inventory/adjustments"); }
+  return res;
+}
+
+// ---------- transfers ----------
+const trSchema = z.object({
+  fromLocationId: z.coerce.number().int(), toLocationId: z.coerce.number().int(), docDate: z.string().min(1), expectedAt: z.string().nullable().default(null), referenceNo: z.string().trim().nullable().default(null), notes: z.string().trim().nullable().default(null),
+  shippingCharges: z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0)).default(0), send: z.boolean().default(true),
+  lines: z.array(z.object({ variationId: z.coerce.number().int(), quantity: z.coerce.number().positive(), layerId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()), note: z.string().trim().nullable().default(null) })).min(1, "Add at least one line"),
+});
+export const createTransfer = action({
+  schema: trSchema, permission: "stock.transfer.create",
+  run: async (input, session) => {
+    const db = await getDb(); const bid = session.business!.id; assertLoc(session, input.fromLocationId);
+    if (input.fromLocationId === input.toLocationId) throw new AppError("From and To must differ", "toLocationId");
+    if (input.send && !can(session, "stock.transfer.send")) throw new AppError("You need permission: stock.transfer.send");
+    return db.transaction(async (tx) => {
+      const at = atDate(input.docDate);
+      const doc = await newDoc(tx, session, "stock_transfer", input.send ? "in_transit" : "draft", "stock_transfer", { locationId: input.fromLocationId, docDate: at, expectedAt: input.expectedAt || null, referenceNo: input.referenceNo, notes: input.notes, shippingCharges: String(input.shippingCharges), meta: { toLocationId: input.toLocationId, sentAt: input.send ? at.toISOString() : null } });
+      let total = new Decimal(0), n = 1;
+      for (const l of input.lines) {
+        const qty = String(l.quantity);
+        const line = await addLine(tx, doc.id, n++, l.variationId, qty, "0", { layerId: l.layerId, note: l.note });
+        if (input.send) {
+          const r = await issueStock(tx, { businessId: bid, locationId: input.fromLocationId, variationId: l.variationId, productId: line.productId, type: "transfer_out", qty, layerId: l.layerId, documentId: doc.id, documentLineId: line.id, movedAt: at, createdBy: session.user.id });
+          await tx.update(s.documentLines).set({ unitPriceExc: r.unitCost, unitPriceInc: r.unitCost, lineTotal: r.totalCost, ...(await lotsForLine(tx, line.id)) }).where(eq(s.documentLines.id, line.id));
+          total = total.plus(r.totalCost);
+        }
+      }
+      await tx.update(s.documents).set({ subtotal: total.toString(), grandTotal: total.toString() }).where(eq(s.documents.id, doc.id));
+      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "stock_transfer", entityId: doc.id, action: input.send ? "sent" : "created" });
+      return { id: doc.id, docNo: doc.docNo };
+    });
+  },
+});
+export async function transferFormAction(_prev: ActionResult<{ id: number; docNo: string }> | null, fd: FormData): Promise<ActionResult<{ id: number; docNo: string }>> {
+  const { lines } = parseLinesForm(fd);
+  const res = await createTransfer({ fromLocationId: fd.get("fromLocationId"), toLocationId: fd.get("toLocationId"), docDate: fd.get("docDate"), expectedAt: fd.get("expectedAt") || null, referenceNo: fd.get("referenceNo") || null, notes: fd.get("notes") || null, shippingCharges: fd.get("shippingCharges"), send: fd.get("send") !== "draft",
+    lines: lines.map((l) => ({ variationId: l.variationId, quantity: l.quantity, layerId: l.layerId || null, note: l.note || null })) });
+  if (res.ok) { revalidatePath("/inventory/transfers"); revalidatePath("/inventory/stock"); }
+  return res;
+}
+
+/** Send a draft transfer (stock out at source). */
+export const sendTransfer = action({
+  schema: z.object({ id: z.coerce.number().int() }), permission: "stock.transfer.send",
+  run: async ({ id }, session) => {
+    const db = await getDb(); const bid = session.business!.id;
+    return db.transaction(async (tx) => {
+      const d = await tx.query.documents.findFirst({ where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "stock_transfer")) });
+      if (!d || d.status !== "draft") throw new AppError("Only draft transfers can be sent");
+      const lines = await tx.select().from(s.documentLines).where(eq(s.documentLines.documentId, id));
+      const at = new Date(); let total = new Decimal(0);
+      for (const l of lines) {
+        const r = await issueStock(tx, { businessId: bid, locationId: d.locationId!, variationId: l.variationId, productId: l.productId, type: "transfer_out", qty: l.quantity, layerId: l.layerId, documentId: id, documentLineId: l.id, movedAt: at, createdBy: session.user.id });
+        await tx.update(s.documentLines).set({ unitPriceExc: r.unitCost, unitPriceInc: r.unitCost, lineTotal: r.totalCost, ...(await lotsForLine(tx, l.id)) }).where(eq(s.documentLines.id, l.id)); total = total.plus(r.totalCost);
+      }
+      await tx.update(s.documents).set({ status: "in_transit", subtotal: total.toString(), grandTotal: total.toString(), meta: { ...d.meta, sentAt: at.toISOString() }, updatedAt: at }).where(eq(s.documents.id, id));
+      revalidatePath("/inventory/transfers"); revalidatePath(`/inventory/transfers/${id}`); revalidatePath("/inventory/stock");
+      return { ok: true };
+    });
+  },
+});
+
+/** Receive at destination: new layers with the same batch/expiry/cost (+ shipping share). Shortages become discrepancies (stock stays out). */
+export const receiveTransfer = action({
+  schema: z.object({ id: z.coerce.number().int(), lines: z.array(z.object({ lineId: z.coerce.number().int(), quantity: z.coerce.number().min(0), reason: z.string().trim().nullable().default(null) })) }), permission: "stock.transfer.receive",
+  run: async (input, session) => {
+    const db = await getDb(); const bid = session.business!.id;
+    return db.transaction(async (tx) => {
+      const d = await tx.query.documents.findFirst({ where: and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "stock_transfer")) });
+      if (!d || d.status !== "in_transit") throw new AppError("Transfer is not in transit");
+      const toLoc = Number(d.meta.toLocationId); assertLoc(session, toLoc);
+      const lines = await tx.select().from(s.documentLines).where(eq(s.documentLines.documentId, input.id));
+      const at = new Date(); const ship = new Decimal(d.shippingCharges); const sub = new Decimal(d.subtotal);
+      const discrepancies: Array<{ lineId: number; sent: string; received: number; reason: string | null }> = [];
+      for (const l of lines) {
+        const inp = input.lines.find((x) => x.lineId === l.id); const recv = new Decimal(inp?.quantity ?? l.quantity);
+        if (recv.gt(l.quantity)) throw new AppError(`Line ${l.lineNo}: received more than sent`);
+        if (recv.lt(l.quantity)) discrepancies.push({ lineId: l.id, sent: l.quantity, received: recv.toNumber(), reason: inp?.reason ?? null });
+        if (recv.lte(0)) { await tx.update(s.documentLines).set({ quantityReceived: "0" }).where(eq(s.documentLines.id, l.id)); continue; }
+        // batch identity travels: take lot/expiry from the allocated source layer(s) (first one)
+        const src = (await tx.execute<{ lot_number: string | null; mfg_date: string | null; expiry_date: string | null }>(sql`select sl.lot_number, sl.mfg_date, sl.expiry_date from stock_layer_allocations a join stock_layers sl on sl.id = a.layer_id where a.document_line_id = ${l.id} order by a.id limit 1`))[0];
+        const share = ship.gt(0) && sub.gt(0) ? ship.mul(l.lineTotal).div(sub).div(l.quantity) : new Decimal(0);
+        await receiveStock(tx, { businessId: bid, locationId: toLoc, variationId: l.variationId, productId: l.productId, type: "transfer_in", qty: recv.toString(), unitCost: new Decimal(l.unitPriceExc).plus(share).toString(), documentId: input.id, documentLineId: l.id, movedAt: at, createdBy: session.user.id, batch: { lotNumber: src?.lot_number, mfgDate: src?.mfg_date, expiryDate: src?.expiry_date } });
+        await tx.update(s.documentLines).set({ quantityReceived: recv.toString(), lotNumber: src?.lot_number ?? null, expiryDate: src?.expiry_date ?? null }).where(eq(s.documentLines.id, l.id));
+      }
+      await tx.update(s.documents).set({ status: discrepancies.length ? "partially_received" : "received", finalisedAt: at, meta: { ...d.meta, receivedAt: at.toISOString(), receivedBy: session.user.id, discrepancies }, updatedAt: at }).where(eq(s.documents.id, input.id));
+      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "stock_transfer", entityId: input.id, action: "received", changes: { discrepancies } });
+      revalidatePath("/inventory/transfers"); revalidatePath(`/inventory/transfers/${input.id}`); revalidatePath("/inventory/stock");
+      return { ok: true };
+    });
+  },
+});
+export async function receiveTransferFormAction(id: number, _prev: ActionResult<{ ok: boolean }> | null, fd: FormData): Promise<ActionResult<{ ok: boolean }>> {
+  const { lines } = parseLinesForm(fd);
+  return receiveTransfer({ id, lines: lines.map((l) => ({ lineId: l.lineId, quantity: l.quantity, reason: l.reason || null })) });
+}
+export const cancelTransfer = action({
+  schema: z.object({ id: z.coerce.number().int() }), permission: "stock.transfer.cancel",
+  run: async ({ id }, session) => {
+    const db = await getDb(); const bid = session.business!.id;
+    return db.transaction(async (tx) => {
+      const d = await tx.query.documents.findFirst({ where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "stock_transfer")) });
+      if (!d || d.status === "cancelled") throw new AppError("Not found");
+      if (d.status === "received" || d.status === "partially_received") throw new AppError("Received transfers cannot be cancelled — create a reverse transfer");
+      if (d.status === "in_transit") await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
+      await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date() }).where(eq(s.documents.id, id));
+      revalidatePath("/inventory/transfers"); revalidatePath(`/inventory/transfers/${id}`); revalidatePath("/inventory/stock");
+      return { ok: true };
+    });
+  },
+});
+
+// ---------- lists ----------
+export async function listStockDocs(session: Session, type: "stock_adjustment" | "stock_transfer" | "opening_stock", q: { page?: number; status?: string; search?: string }) {
+  const db = await getDb(); const bid = session.business!.id; const page = Math.max(1, q.page ?? 1), pageSize = 25;
+  const conds = [eq(s.documents.businessId, bid), eq(s.documents.type, type)];
+  if (q.status && q.status !== "all") conds.push(eq(s.documents.status, q.status));
+  if (q.search) conds.push(or(ilike(s.documents.docNo, `%${q.search}%`), ilike(s.documents.referenceNo, `%${q.search}%`))!);
+  if (!can(session, "location.access_all")) conds.push(or(inArray(s.documents.locationId, session.locationIds.length ? session.locationIds : [-1]), sql`(${s.documents.meta}->>'toLocationId')::bigint in ${session.locationIds.length ? session.locationIds : [-1]}`)!);
+  const where = and(...conds);
+  const rows = await db.select({ d: s.documents, location: s.locations.name, by: s.users.firstName, lines: sql<number>`(select count(*) from document_lines dl where dl.document_id = ${s.documents.id})`, reason: s.stockAdjustmentReasons.name,
+    toLocation: sql<string | null>`(select name from locations where id = (${s.documents.meta}->>'toLocationId')::bigint)` })
+    .from(s.documents).leftJoin(s.locations, eq(s.locations.id, s.documents.locationId)).leftJoin(s.users, eq(s.users.id, s.documents.createdBy))
+    .leftJoin(s.stockAdjustmentReasons, sql`${s.stockAdjustmentReasons.id} = (${s.documents.meta}->>'reasonId')::bigint`)
+    .where(where).orderBy(desc(s.documents.id)).limit(pageSize).offset((page - 1) * pageSize);
+  const cnt = await db.select({ n: sql<number>`count(*)` }).from(s.documents).where(where);
+  return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
+}
+export async function getStockDoc(session: Session, id: number) {
+  const db = await getDb(); const bid = session.business!.id;
+  const d = await db.query.documents.findFirst({ where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid), inArray(s.documents.type, ["stock_adjustment", "stock_transfer", "opening_stock"])) });
+  if (!d) return null;
+  const lines = await db.select({ l: s.documentLines, name: s.products.name, variation: s.variations.name, sku: s.variations.sku, unit: s.units.shortName })
+    .from(s.documentLines).innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).innerJoin(s.variations, eq(s.variations.id, s.documentLines.variationId)).leftJoin(s.units, eq(s.units.id, s.products.unitId)).where(eq(s.documentLines.documentId, id)).orderBy(s.documentLines.lineNo);
+  const location = d.locationId ? await db.query.locations.findFirst({ where: eq(s.locations.id, d.locationId) }) : null;
+  const toLocation = d.meta.toLocationId ? await db.query.locations.findFirst({ where: eq(s.locations.id, Number(d.meta.toLocationId)) }) : null;
+  const reason = d.meta.reasonId ? await db.query.stockAdjustmentReasons.findFirst({ where: eq(s.stockAdjustmentReasons.id, Number(d.meta.reasonId)) }) : null;
+  const by = await db.query.users.findFirst({ where: eq(s.users.id, d.createdBy) });
+  return { ...d, lines, location, toLocation, reason, createdByName: by ? `${by.firstName} ${by.lastName ?? ""}`.trim() : "" };
+}
+export async function inventoryOptions(session: Session) {
+  const db = await getDb(); const bid = session.business!.id;
+  const locs = await db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt))).orderBy(s.locations.id);
+  const reasons = await db.select().from(s.stockAdjustmentReasons).where(and(eq(s.stockAdjustmentReasons.businessId, bid), eq(s.stockAdjustmentReasons.isActive, true))).orderBy(s.stockAdjustmentReasons.sortOrder);
+  return { allLocations: locs, locations: can(session, "location.access_all") ? locs : locs.filter((l) => session.locationIds.includes(l.id)), reasons, defaultLocationId: session.user.defaultLocationId ?? locs[0]?.id ?? null, sym: session.business!.currencySymbol };
+}
