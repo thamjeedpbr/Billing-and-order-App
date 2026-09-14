@@ -3,7 +3,7 @@ import { getSession, can, supabaseServer } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db/client";
 import { eq } from "drizzle-orm";
 import { AppShell } from "@/components/shell/AppShell";
-import { NAV_GROUPS } from "@/components/shell/nav";
+import { NAV_GROUPS, QUICK_NEW } from "@/components/shell/nav";
 
 async function signOut() { "use server"; const sb = await supabaseServer(); await sb.auth.signOut(); redirect("/login"); }
 
@@ -14,8 +14,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const loc = s.user.defaultLocationId ? await db.query.locations.findFirst({ where: eq(schema.locations.id, s.user.defaultLocationId) }) : null;
   const roleRows = await db.select({ name: schema.roles.name }).from(schema.userRoles).innerJoin(schema.roles, eq(schema.roles.id, schema.userRoles.roleId)).where(eq(schema.userRoles.userId, s.user.id));
   const nav = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => can(s, i.perm)) })).filter((g) => g.items.length);
+  const quickNew = QUICK_NEW.filter((q) => can(s, q.perm));
   return (
-    <AppShell nav={nav} business={s.business?.name ?? "Billing App"} location={loc?.name ?? "No location"} user={`${s.user.firstName} ${s.user.lastName ?? ""}`.trim()} roles={roleRows.map((r) => r.name).join(", ") || "—"} signOut={signOut}>
+    <AppShell nav={nav} quickNew={quickNew} business={s.business?.name ?? "Billing App"} location={loc?.name ?? "No location"} user={`${s.user.firstName} ${s.user.lastName ?? ""}`.trim()} roles={roleRows.map((r) => r.name).join(", ") || "—"} signOut={signOut}>
       {children}
     </AppShell>
   );

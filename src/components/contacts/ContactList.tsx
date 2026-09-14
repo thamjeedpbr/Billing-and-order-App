@@ -1,21 +1,26 @@
 import Link from "next/link";
 import { listContacts } from "@/lib/services/contacts";
 import { requirePermission, can } from "@/lib/auth/session";
-import { Badge, Button, EmptyState, Input, LinkButton, PageHeader, Pager, Toolbar } from "@/components/ui";
+import { Badge, Button, EmptyState, LinkButton, PageHeader, Pager, SearchBox, Segmented, Toolbar } from "@/components/ui";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 
 export async function ContactList({ kind, searchParams }: { kind: "customer" | "supplier"; searchParams: SP }) {
   const session = await requirePermission(kind === "supplier" ? "contact.supplier.view_all" : "contact.customer.view_all");
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q : ""; const page = Number(sp.page ?? 1) || 1;
-  const list = await listContacts(session, { kind, search: q, page });
+  const status = (typeof sp.status === "string" ? sp.status : "active") as "active" | "inactive" | "all";
+  const list = await listContacts(session, { kind, search: q, page, status });
   const title = kind === "supplier" ? "Suppliers" : "Customers"; const path = `/contacts/${kind}s`;
   const pages = Math.max(1, Math.ceil(list.total / list.pageSize));
+  const link = (o: Record<string, string | number | undefined>) => { const u = new URLSearchParams(); Object.entries({ q, status, page: 1, ...o }).forEach(([k, v]) => { if (v && v !== "" && !(k === "page" && v === 1) && !(k === "status" && v === "active")) u.set(k, String(v)); }); const qs = u.toString(); return qs ? `${path}?${qs}` : path; };
   const canCreate = can(session, kind === "supplier" ? "contact.supplier.create" : "contact.customer.create");
   return (
     <div>
       <PageHeader title={title} subtitle={`${list.total} records`} actions={canCreate && <LinkButton href={`/contacts/new?kind=${kind}`} variant="primary" hotkey="F2" data-hotkey="new">New {kind}</LinkButton>} />
-      <Toolbar><form className="flex gap-1.5"><Input name="q" defaultValue={q} placeholder="Search name, mobile, code, GSTIN…" className="!w-80" data-hotkey="search" /><Button type="submit" variant="secondary" hotkey="F3">Find</Button>{q && <LinkButton href={path} variant="ghost">Clear</LinkButton>}</form></Toolbar>
+      <Toolbar>
+        <form className="flex gap-1.5"><SearchBox defaultValue={q} placeholder="Search name, mobile, code, GSTIN…" className="w-80" hidden={{ status: status !== "active" ? status : undefined }} /><Button type="submit" variant="secondary">Find</Button>{q && <LinkButton href={link({ q: "" })} variant="ghost">Clear</LinkButton>}</form>
+        <span className="ml-auto" /><Segmented value={status} href={(v) => link({ status: v })} options={[{ value: "active", label: "Active", tone: "green" }, { value: "inactive", label: "Inactive", tone: "red" }, { value: "all", label: "All" }]} />
+      </Toolbar>
       {list.rows.length === 0 ? <EmptyState title={q ? "No matches" : `No ${title.toLowerCase()} yet`} action={canCreate && !q ? <LinkButton href={`/contacts/new?kind=${kind}`} variant="primary">Add the first {kind}</LinkButton> : undefined} /> : (
         <div className="overflow-auto rounded-[3px] border border-line bg-white">
           <table className="dt">
@@ -35,7 +40,7 @@ export async function ContactList({ kind, searchParams }: { kind: "customer" | "
               ))}
             </tbody>
           </table>
-          <Pager page={list.page} pages={pages} href={(p) => `${path}?q=${encodeURIComponent(q)}&page=${p}`} />
+          <Pager page={list.page} pages={pages} href={(p) => link({ page: p })} />
         </div>
       )}
     </div>

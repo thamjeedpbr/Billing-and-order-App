@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { requirePermission } from "@/lib/auth/session";
 import { getContact } from "@/lib/services/contacts";
-import { Badge, Card, LinkButton, PageHeader } from "@/components/ui";
+import { Badge, Card, LinkButton, RecordHeader } from "@/components/ui";
 
 export default async function ContactDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -11,7 +11,9 @@ export default async function ContactDetail({ params }: { params: Promise<{ id: 
   const money = (v: string | number | null) => v == null ? "—" : `${session.business!.currencySymbol}${Number(v).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
   return (
     <div>
-      <PageHeader title={c.displayName} subtitle={`${c.code ?? ""} · ${c.kind}`} actions={<><LinkButton href={`/contacts/${c.id}/edit`} variant="primary">Edit</LinkButton><LinkButton href={c.kind === "supplier" ? "/contacts/suppliers" : "/contacts/customers"}>Back</LinkButton></>} />
+      <RecordHeader backHref={c.kind === "supplier" ? "/contacts/suppliers" : "/contacts/customers"} title={c.displayName} code={c.code ?? undefined} meta={<>{c.kind}{c.mobile ? ` · ${c.mobile}` : ""}</>}
+        pills={<>{c.isDefault && <Badge tone="blue">walk-in</Badge>}{c.isActive ? <Badge tone="green">active</Badge> : <Badge tone="red">inactive</Badge>}<Badge>{c.gstType}</Badge></>}
+        actions={<><LinkButton href={`/contacts/${c.id}/edit`} variant="primary" hotkey="F2" data-hotkey="new">Edit</LinkButton><LinkButton variant="ghost" href="#" aria-disabled title="Phase 3">Statement</LinkButton><LinkButton variant="ghost" href="#" aria-disabled title="Phase 3">Receive payment</LinkButton></>} />
       <div className="grid gap-3 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <h2 className="mb-3 font-bold">Details</h2>

@@ -160,3 +160,15 @@ Mock-up: `docs/mockups/counter-and-cutting-station.html` (also at https://claude
 
 ## D. Settings that keep it simple (defaults for a counter)
 `default_order_type = takeaway`, `ready_by_minutes = 10`, `station_auto_balance = on`, `billing_mode = counter_confirms`, `settle_tolerance = ₹5`, `confirm_from_counter = allowed`, `cancel_after_prep = cashier`, `reserve_stock = off`, `print_kot = station printer`, `print_bill = counter printer`, `customer_display = on`.
+
+## Desktop UI conventions (implemented Phase 1, 2026-09-14)
+
+Reference: classic desktop billing software + Quikpair's desktop views (`DocumentTitleBar`, `DocumentMoneyPanel`, `SaleSidePanel`, `SaleCreate` workspace).
+
+- **Shell** — title bar (business ▸ location, clock, user menu) → menu bar with dropdowns + **"+ New"** quick-create → grouped sidebar with icons → status bar (user · role · location · hotkey legend).
+- **Hotkeys** — `F2` new, `F3`/`/` search, `Ctrl+S` save, `Esc` cancel/back. Transaction screens will add `F4` customer, `F8` draft/pay, `F9` complete (Quikpair convention).
+- **Lists** — toolbar: search box (magnifier + F3 hint) · segmented quick filters (Active/Inactive/All, Kitchen/Weighed) · primary action; grid with row numbers, grid lines, zebra, sticky header; pager footer.
+- **Record page** — `RecordHeader`: back · title · code · meta · status pills · action toolbar (future: Statement, Receive payment, Stock history, Print label).
+- **Editor page** — `EditorLayout`: full-height workspace; header strip (back · title · hints); scrolling main with group boxes; fixed 360 px right panel of `SideSection`s (status, stock, kitchen / terms & money) ending in a footer with **Cancel | Save** (Ctrl+S).
+- **Transactions (Phase 2–3)** — same `EditorLayout`: main = line-items grid (scan/search row on top, qty ± , per-line tax); side = party card (F4) · dates · charges ledger (subtotal, discount %/₹ toggle, tax, round-off) · notes; footer = grand total (large) + `Save draft F8` / `Complete F9`. View page adds a money panel: charges → grand total → paid/returned → **balance due** + Pay button.
+- **Feedback** — toasts (top-right, 3 s; errors 6 s), `<dialog>` confirms (Enter/Esc), route-level skeleton while loading.

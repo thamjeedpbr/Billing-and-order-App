@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { requireSession, can } from "@/lib/auth/session";
-import { Card, PageHeader } from "@/components/ui";
+import { Card, PageHeader, Stat } from "@/components/ui";
+import { getDb, schema } from "@/lib/db/client";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
 
 const SHORTCUTS = [
   { href: "/contacts/customers", label: "Customers", perm: "contact.customer.view_all", icon: "👤" },
@@ -14,9 +16,22 @@ const SHORTCUTS = [
 
 export default async function Dashboard() {
   const s = await requireSession();
+  const db = await getDb(); const bid = s.business!.id;
+  const count = async (t: typeof schema.contacts | typeof schema.products, extra?: ReturnType<typeof eq>) => Number((await db.select({ n: sql<number>`count(*)` }).from(t).where(and(eq(t.businessId, bid), isNull(t.deletedAt), eq(t.isActive, true), extra)))[0]?.n ?? 0);
+  const [customers, suppliers, products, kitchen] = await Promise.all([
+    count(schema.contacts, or(eq(schema.contacts.kind, "customer"), eq(schema.contacts.kind, "both")) as never),
+    count(schema.contacts, or(eq(schema.contacts.kind, "supplier"), eq(schema.contacts.kind, "both")) as never),
+    count(schema.products), count(schema.products, eq(schema.products.requiresProcessing, true)),
+  ]);
   return (
     <div>
       <PageHeader title="Dashboard" subtitle={s.business?.name} />
+      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Today's sales" value="—" hint="Phase 3" />
+        <Stat label="Customers" value={customers} href="/contacts/customers" tone="blue" />
+        <Stat label="Suppliers" value={suppliers} href="/contacts/suppliers" tone="blue" />
+        <Stat label="Products" value={products} hint={kitchen ? `${kitchen} via kitchen` : undefined} href="/products" tone="green" />
+      </div>
       <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
         <Card>
           <h2>Quick access</h2>

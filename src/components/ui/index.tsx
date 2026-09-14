@@ -87,3 +87,52 @@ export function Pager({ page, pages, href }: { page: number; pages: number; href
     </div>
   );
 }
+
+/** Search box with a magnifier and the F3 hint; submits the surrounding <form> via GET. */
+export function SearchBox({ name = "q", defaultValue, placeholder, className, hidden }: { name?: string; defaultValue?: string; placeholder?: string; className?: string; hidden?: Record<string, string | undefined> }) {
+  return (
+    <div className={cx("relative", className)}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft"><path strokeLinecap="round" strokeLinejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" /></svg>
+      <input name={name} defaultValue={defaultValue} placeholder={placeholder} data-hotkey="search" className={cx(CTRL, "pl-7 pr-9")} />
+      <span className="kbd pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2">F3</span>
+      {hidden && Object.entries(hidden).map(([k, v]) => v ? <input key={k} type="hidden" name={k} value={v} /> : null)}
+    </div>
+  );
+}
+
+/** Segmented quick filter (Quikpair-style) driven by URL search params. */
+export function Segmented({ options, value, href }: { options: Array<{ value: string; label: string; tone?: "green" | "red" | "amber" | "blue" }>; value: string; href: (v: string) => string }) {
+  const tone = { green: "text-green-800", red: "text-red-700", amber: "text-amber-700", blue: "text-blue-700" };
+  return (
+    <div className="inline-flex h-[30px] items-center rounded-[3px] border border-line bg-[#eef1f5] p-0.5">
+      {options.map((o) => (
+        <Link key={o.value} href={href(o.value)} className={cx("rounded-[2px] px-2.5 py-1 text-[12px] font-semibold", value === o.value ? cx("bg-white shadow-sm", o.tone ? tone[o.tone] : "text-brand") : "text-ink-soft hover:text-ink")}>{o.label}</Link>
+      ))}
+    </div>
+  );
+}
+
+/** Desktop document/record header: back · title · meta · status pills · action toolbar (Quikpair DocumentTitleBar pattern). */
+export function RecordHeader({ backHref, title, code, meta, pills, actions }: { backHref: string; title: ReactNode; code?: string; meta?: ReactNode; pills?: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="mb-3 rounded-[3px] border border-line bg-white">
+      <div className="flex h-11 items-center gap-3 border-b border-line-soft px-3">
+        <Link href={backHref} data-hotkey="cancel" className="-ml-1 rounded-[3px] p-1 text-ink-soft hover:bg-sel hover:text-ink" title="Back (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-4 w-4"><path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" /></svg></Link>
+        <h1 className="truncate text-[16px] font-bold text-ink">{title}</h1>
+        {code && <span className="font-mono text-[12px] text-ink-soft">{code}</span>}
+        {meta && <span className="text-[12px] text-ink-soft">· {meta}</span>}
+        <span className="flex-1" />
+        <span className="flex gap-1">{pills}</span>
+      </div>
+      {actions && <div className="flex items-center gap-1 bg-[#f7f9fb] px-2 py-1">{actions}</div>}
+    </div>
+  );
+}
+
+/** KPI tile for dashboards. */
+export function Stat({ label, value, hint, href, tone = "neutral" }: { label: string; value: ReactNode; hint?: string; href?: string; tone?: "neutral" | "green" | "amber" | "red" | "blue" }) {
+  const t = { neutral: "text-ink", green: "text-green-700", amber: "text-amber-700", red: "text-red-700", blue: "text-brand-2" }[tone];
+  const body = <><div className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">{label}</div><div className={cx("mt-1 text-[22px] font-bold leading-none tabular-nums", t)}>{value}</div>{hint && <div className="mt-1 text-[11.5px] text-ink-soft">{hint}</div>}</>;
+  const cls = "block rounded-[3px] border border-line bg-white px-4 py-3";
+  return href ? <Link href={href} className={cx(cls, "hover:border-brand-2 hover:bg-sel/40")}>{body}</Link> : <div className={cls}>{body}</div>;
+}

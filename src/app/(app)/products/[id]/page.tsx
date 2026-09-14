@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { requirePermission, can } from "@/lib/auth/session";
 import { getProduct, productFormOptions } from "@/lib/services/products";
-import { Badge, Card, LinkButton, PageHeader } from "@/components/ui";
+import { Badge, Card, LinkButton, RecordHeader } from "@/components/ui";
 
 export default async function ProductDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -14,7 +14,9 @@ export default async function ProductDetail({ params }: { params: Promise<{ id: 
   const showCost = can(session, "product.view_purchase_price");
   return (
     <div>
-      <PageHeader title={p.name} subtitle={`${p.sku} · ${opts.units.find((u) => u.id === p.unitId)?.shortName ?? ""}`} actions={<>{can(session, "product.update") && <LinkButton href={`/products/${p.id}/edit`} variant="primary">Edit</LinkButton>}<LinkButton href="/products">Back</LinkButton></>} />
+      <RecordHeader backHref="/products" title={p.name} code={p.sku ?? undefined} meta={<>{opts.units.find((u) => u.id === p.unitId)?.shortName ?? ""}{p.type === "variable" ? " · variable" : ""}</>}
+        pills={<>{p.requiresProcessing && <Badge tone="amber">✂ {p.processingType}</Badge>}{p.soldByWeight && <Badge tone="blue">weight</Badge>}{p.isActive ? <Badge tone="green">active</Badge> : <Badge tone="red">inactive</Badge>}</>}
+        actions={<>{can(session, "product.update") && <LinkButton href={`/products/${p.id}/edit`} variant="primary" hotkey="F2" data-hotkey="new">Edit</LinkButton>}<LinkButton variant="ghost" href="#" aria-disabled title="Phase 2">Stock history</LinkButton><LinkButton variant="ghost" href="#" aria-disabled title="Phase 2">Print label</LinkButton></>} />
       <div className="grid gap-3 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <h2 className="mb-3 font-bold">Variations & prices</h2>

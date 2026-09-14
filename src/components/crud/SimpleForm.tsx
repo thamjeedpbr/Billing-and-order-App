@@ -1,6 +1,7 @@
 "use client";
 import { useActionState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "@/components/ui/toast";
 import { Alert, Button, Checkbox, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
 import type { FieldDef } from "@/lib/crud/simple";
 import type { FormState } from "@/lib/crud/actions";
@@ -13,8 +14,9 @@ export function SimpleForm({ action, fields, initial, path }: {
 }) {
   const [state, formAction, pending] = useActionState(action, null);
   const router = useRouter();
-  useEffect(() => { if (state?.ok) router.push(path); }, [state, router, path]);
+  useEffect(() => { if (state?.ok) { toast("Saved"); router.push(path); } }, [state, router, path]);
   const err = state && !state.ok ? state.error : null;
+  useEffect(() => { if (err && err.code !== "VALIDATION") toast(err.message, "error"); }, [err]);
   const val = (n: string) => { const v = initial?.[n]; return v === null || v === undefined ? "" : String(v); };
   return (
     <form action={formAction} data-hotkey-form className="flex flex-col gap-2.5" autoFocus>

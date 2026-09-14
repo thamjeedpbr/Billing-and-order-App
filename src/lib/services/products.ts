@@ -126,12 +126,15 @@ export async function productFormAction(id: number | null, _prev: ActionResult<{
 }
 
 // ---------- queries ----------
-export async function listProducts(session: Session, q: { search?: string; page?: number; pageSize?: number; categoryId?: number }) {
+export async function listProducts(session: Session, q: { search?: string; page?: number; pageSize?: number; categoryId?: number; status?: "active" | "inactive" | "all"; flag?: "kitchen" | "weight" }) {
   const db = await getDb();
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;
   const conds = [eq(s.products.businessId, session.business!.id), isNull(s.products.deletedAt)];
   if (q.search) conds.push(or(ilike(s.products.name, `%${q.search}%`), ilike(s.products.sku, `%${q.search}%`), ilike(s.products.hsnCode, `%${q.search}%`))!);
   if (q.categoryId) conds.push(eq(s.products.categoryId, q.categoryId));
+  if (q.status && q.status !== "all") conds.push(eq(s.products.isActive, q.status === "active"));
+  if (q.flag === "kitchen") conds.push(eq(s.products.requiresProcessing, true));
+  if (q.flag === "weight") conds.push(eq(s.products.soldByWeight, true));
   const where = and(...conds);
   const rows = await db.select({
     id: s.products.id, name: s.products.name, sku: s.products.sku, type: s.products.type, isActive: s.products.isActive, requiresProcessing: s.products.requiresProcessing, soldByWeight: s.products.soldByWeight,

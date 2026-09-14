@@ -1,8 +1,10 @@
 "use client";
 import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "@/components/ui/toast";
 import { contactFormAction } from "@/lib/services/contacts";
 import { Alert, Button, Card, Checkbox, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
+import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 
 type Opt = { value: string; label: string };
 type Addr = { label: string; line1?: string | null; line2?: string | null; landmark?: string | null; city?: string | null; state?: string | null; stateCode?: string | null; country?: string | null; zipCode?: string | null } | null;
@@ -11,8 +13,9 @@ export type ContactInitial = Record<string, unknown> & { addresses?: Array<Addr 
 export function ContactForm({ id, initial, defaultKind, customerGroups, priceGroups, backTo }: { id: number | null; initial: ContactInitial | null; defaultKind: "customer" | "supplier"; customerGroups: Opt[]; priceGroups: Opt[]; backTo: string }) {
   const [state, formAction, pending] = useActionState(contactFormAction.bind(null, id), null);
   const router = useRouter();
-  useEffect(() => { if (state?.ok) router.push(id ? `/contacts/${id}` : `/contacts/${state.data.id}`); }, [state, router, id]);
+  useEffect(() => { if (state?.ok) { toast(id ? "Contact updated" : "Contact created"); router.push(id ? `/contacts/${id}` : `/contacts/${state.data.id}`); } }, [state, router, id]);
   const err = state && !state.ok ? state.error : null;
+  useEffect(() => { if (err && err.code !== "VALIDATION") toast(err.message, "error"); }, [err]);
   const v = (k: string) => (initial?.[k] == null ? "" : String(initial[k]));
   const [entityType, setEntityType] = useState<string>(v("entityType") || "individual");
   const [kind, setKind] = useState<string>(v("kind") || defaultKind);
@@ -22,8 +25,33 @@ export function ContactForm({ id, initial, defaultKind, customerGroups, priceGro
   const isCustomer = kind !== "supplier";
 
   return (
-    <form action={formAction} data-hotkey-form className="grid gap-3 lg:grid-cols-2">
-      {err && <div className="lg:col-span-2"><Alert>{err.message}</Alert></div>}
+    <form action={formAction} data-hotkey-form className="contents">
+    <EditorLayout backHref={backTo} title={id ? "Edit contact" : kind === "supplier" ? "New supplier" : "New customer"} subtitle={id ? v("displayName") || undefined : "Mobile is the only required field"} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
+      side={<>
+        <SideSection title="Terms & money">
+          {isCustomer && <div className="grid grid-cols-2 gap-2">
+            <Field label="Customer group"><Select name="customerGroupId" defaultValue={v("customerGroupId")}><option value="">—</option>{customerGroups.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select></Field>
+            <Field label="Price group" hint="Overrides the group's price group"><Select name="priceGroupId" defaultValue={v("priceGroupId")}><option value="">—</option>{priceGroups.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select></Field>
+          </div>}
+          <div className="grid grid-cols-3 gap-2">
+            <Field label="Pay term"><Input type="number" name="payTermNumber" defaultValue={v("payTermNumber")} /></Field>
+            <Field label="Unit"><Select name="payTermUnit" defaultValue={v("payTermUnit")}><option value="">—</option><option value="days">Days</option><option value="months">Months</option></Select></Field>
+            {isCustomer && <Field label="Credit limit"><Input type="number" step="any" name="creditLimit" defaultValue={v("creditLimit")} /></Field>}
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <Field label="Opening balance"><Input type="number" step="any" name="openingBalance" defaultValue={v("openingBalance") || "0"} /></Field>
+            <Field label="They owe / we owe"><Select name="openingBalanceType" defaultValue={v("openingBalanceType") || (isCustomer ? "receivable" : "payable")}><option value="receivable">They owe us</option><option value="payable">We owe them</option></Select></Field>
+            <Field label="As of"><Input type="date" name="openingDate" defaultValue={v("openingDate")} /></Field>
+          </div>
+          <Field label="Date of birth"><Input type="date" name="dob" defaultValue={v("dob")} /></Field>
+        </SideSection>
+        <SideSection title="Preferences">
+          <Checkbox name="whatsappOptOut" label="Do not send WhatsApp messages" defaultChecked={Boolean(initial?.whatsappOptOut)} />
+        </SideSection>
+      </>}
+      footer={<div className="grid grid-cols-5 gap-2"><LinkButton href={backTo} variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton><Button type="submit" disabled={pending} hotkey="Ctrl+S" className="col-span-3">{pending ? "Saving…" : id ? "Save changes" : "Create contact"}</Button></div>}>
+      {err && <div className="mb-3"><Alert>{err.message}</Alert></div>}
+      <div className="grid gap-3 xl:grid-cols-2">
       <Card className="flex flex-col gap-3">
         <h2 className="font-bold">Who</h2>
         <div className="grid grid-cols-2 gap-3">
@@ -49,39 +77,15 @@ export function ContactForm({ id, initial, defaultKind, customerGroups, priceGro
           <Field label="GST status"><Select name="gstType" defaultValue={v("gstType") || "unregistered"}><option value="unregistered">Unregistered</option><option value="regular">Regular</option><option value="composition">Composition</option><option value="export">Export</option><option value="sez">SEZ</option></Select></Field>
         </div>
         <Field label="Notes"><Textarea name="notes" defaultValue={v("notes")} rows={2} /></Field>
-        <Checkbox name="whatsappOptOut" label="Do not send WhatsApp messages" defaultChecked={Boolean(initial?.whatsappOptOut)} />
       </Card>
-
-      <div className="flex flex-col gap-3">
-        <Card className="flex flex-col gap-3">
-          <h2 className="font-bold">Terms & money</h2>
-          {isCustomer && <div className="grid grid-cols-2 gap-3">
-            <Field label="Customer group"><Select name="customerGroupId" defaultValue={v("customerGroupId")}><option value="">—</option>{customerGroups.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select></Field>
-            <Field label="Price group" hint="Overrides the group's price group"><Select name="priceGroupId" defaultValue={v("priceGroupId")}><option value="">—</option>{priceGroups.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select></Field>
-          </div>}
-          <div className="grid grid-cols-3 gap-3">
-            <Field label="Pay term"><Input type="number" name="payTermNumber" defaultValue={v("payTermNumber")} /></Field>
-            <Field label="Unit"><Select name="payTermUnit" defaultValue={v("payTermUnit")}><option value="">—</option><option value="days">Days</option><option value="months">Months</option></Select></Field>
-            {isCustomer && <Field label="Credit limit"><Input type="number" step="any" name="creditLimit" defaultValue={v("creditLimit")} /></Field>}
-          </div>
-          <div className="grid grid-cols-3 gap-3">
-            <Field label="Opening balance"><Input type="number" step="any" name="openingBalance" defaultValue={v("openingBalance") || "0"} /></Field>
-            <Field label="They owe / we owe"><Select name="openingBalanceType" defaultValue={v("openingBalanceType") || (isCustomer ? "receivable" : "payable")}><option value="receivable">They owe us</option><option value="payable">We owe them</option></Select></Field>
-            <Field label="As of"><Input type="date" name="openingDate" defaultValue={v("openingDate")} /></Field>
-          </div>
-          <Field label="Date of birth"><Input type="date" name="dob" defaultValue={v("dob")} /></Field>
-        </Card>
         <Card className="flex flex-col gap-3">
           <h2 className="font-bold">Billing address</h2>
           <AddressFields prefix="billing" addr={billing} />
           <Checkbox name="shipping.sameAsBilling" label="Shipping address same as billing" checked={sameAsBilling} onChange={(e) => setSame(e.target.checked)} />
           {!sameAsBilling && <><h2 className="font-bold">Shipping / delivery address</h2><AddressFields prefix="shipping" addr={shipping} /></>}
         </Card>
-        <div className="flex gap-2">
-          <Button type="submit" disabled={pending} hotkey="Ctrl+S">{pending ? "Saving…" : id ? "Save changes" : "Create contact"}</Button>
-          <LinkButton href={backTo} variant="secondary" hotkey="Esc" data-hotkey="cancel">Cancel</LinkButton>
-        </div>
       </div>
+    </EditorLayout>
     </form>
   );
 }

@@ -1,8 +1,10 @@
 "use client";
 import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "@/components/ui/toast";
 import { productFormAction } from "@/lib/services/products";
 import { Alert, Button, Card, Checkbox, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
+import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 
 type Opts = Awaited<ReturnType<typeof import("@/lib/services/products").productFormOptions>>;
 type Var = { id: number | null; name: string; sku: string; attributeValues: Record<string, string>; purchasePriceExc: string; sellPriceInc: string; barcode: string; groupPrices: Record<string, string> };
@@ -11,8 +13,9 @@ const blankVar = (): Var => ({ id: null, name: "", sku: "", attributeValues: {},
 export function ProductForm({ id, initial, opts }: { id: number | null; initial: (Record<string, unknown> & { variations?: Array<Record<string, unknown>> }) | null; opts: Opts }) {
   const [state, formAction, pending] = useActionState(productFormAction.bind(null, id), null);
   const router = useRouter();
-  useEffect(() => { if (state?.ok) router.push(`/products/${state.data.id}`); }, [state, router]);
+  useEffect(() => { if (state?.ok) { toast(id ? "Product updated" : "Product created"); router.push(`/products/${state.data.id}`); } }, [state, router, id]);
   const err = state && !state.ok ? state.error : null;
+  useEffect(() => { if (err && err.code !== "VALIDATION") toast(err.message, "error"); }, [err]);
   const v = (k: string) => (initial?.[k] == null ? "" : String(initial[k]));
   const b = (k: string) => Boolean(initial?.[k]);
   const [type, setType] = useState<string>(v("type") || "single");
@@ -28,8 +31,34 @@ export function ProductForm({ id, initial, opts }: { id: number | null; initial:
   const fe = (k: string) => err?.fieldErrors?.[k];
 
   return (
-    <form action={formAction} data-hotkey-form className="grid gap-3 lg:grid-cols-[1fr_360px]">
-      {err && <div className="lg:col-span-2"><Alert>{err.message}</Alert></div>}
+    <form action={formAction} data-hotkey-form className="contents">
+    <EditorLayout backHref={id ? `/products/${id}` : "/products"} title={id ? `Edit product` : "New product"} subtitle={id ? v("name") : "Item, prices and tax"} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
+      side={<>
+        <SideSection title="Status">
+          <Checkbox name="isActive" label="Active" defaultChecked={initial ? b("isActive") : true} />
+          <Checkbox name="notForSelling" label="Not for selling (raw material)" defaultChecked={b("notForSelling")} />
+          <Checkbox name="soldByWeight" label="Sold by weight (scale)" defaultChecked={b("soldByWeight")} />
+        </SideSection>
+        <SideSection title="Stock">
+          <Checkbox name="manageStock" label="Track stock for this product" checked={manageStock} onChange={(e) => setManageStock(e.target.checked)} />
+          {manageStock && <>
+            <div className="grid grid-cols-3 gap-2"><Field label="Alert at"><Input type="number" step="any" name="alertQuantity" defaultValue={v("alertQuantity")} /></Field><Field label="Reorder level"><Input type="number" step="any" name="reorderLevel" defaultValue={v("reorderLevel")} /></Field><Field label="Reorder qty"><Input type="number" step="any" name="reorderQuantity" defaultValue={v("reorderQuantity")} /></Field></div>
+            <Checkbox name="trackBatches" label="Batch numbers on purchase" defaultChecked={b("trackBatches")} />
+            <Checkbox name="trackExpiry" label="Expiry dates" defaultChecked={b("trackExpiry")} />
+            <div className="grid grid-cols-2 gap-2"><Field label="Shelf life"><Input type="number" name="expiryPeriod" defaultValue={v("expiryPeriod")} /></Field><Field label="Unit"><Select name="expiryPeriodUnit" defaultValue={v("expiryPeriodUnit")}><option value="">—</option><option value="days">Days</option><option value="months">Months</option></Select></Field></div>
+          </>}
+        </SideSection>
+        <SideSection title="Kitchen / cutting">
+          <Checkbox name="requiresProcessing" label="Goes through a cutting/kitchen station" checked={processing} onChange={(e) => setProcessing(e.target.checked)} />
+          {processing && <>
+            <div className="grid grid-cols-2 gap-2"><Field label="Process"><Select name="processingType" defaultValue={v("processingType") || "cutting"}><option value="cutting">Cutting</option><option value="cooking">Cooking</option><option value="packing">Packing</option></Select></Field><Field label="Prep time (min)"><Input type="number" name="preparationTimeMinutes" defaultValue={v("preparationTimeMinutes")} /></Field></div>
+            <Checkbox name="qtyEditableInKitchen" label="Station enters actual quantity (weigh-and-bill)" defaultChecked={initial ? b("qtyEditableInKitchen") : true} />
+            <div className="grid grid-cols-2 gap-2"><Field label="Tolerance %" hint="Beyond this a supervisor confirms"><Input type="number" step="any" name="kitchenQtyTolerancePercent" defaultValue={v("kitchenQtyTolerancePercent") || "20"} /></Field><Field label="Packing charge"><Input type="number" step="any" name="packingCharge" defaultValue={v("packingCharge")} /></Field></div>
+          </>}
+        </SideSection>
+      </>}
+      footer={<div className="grid grid-cols-5 gap-2"><LinkButton href={id ? `/products/${id}` : "/products"} variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton><Button type="submit" disabled={pending} hotkey="Ctrl+S" className="col-span-3">{pending ? "Saving…" : id ? "Save changes" : "Create product"}</Button></div>}>
+      {err && <div className="mb-3"><Alert>{err.message}</Alert></div>}
       <div className="flex flex-col gap-3">
         <Card className="flex flex-col gap-3">
           <h2 className="font-bold">Basics</h2>
@@ -86,34 +115,7 @@ export function ProductForm({ id, initial, opts }: { id: number | null; initial:
         </Card>
       </div>
 
-      <div className="flex flex-col gap-3">
-        <Card className="flex flex-col gap-3">
-          <h2 className="font-bold">Stock</h2>
-          <Checkbox name="manageStock" label="Track stock for this product" checked={manageStock} onChange={(e) => setManageStock(e.target.checked)} />
-          {manageStock && <>
-            <Field label="Low-stock alert at"><Input type="number" step="any" name="alertQuantity" defaultValue={v("alertQuantity")} /></Field>
-            <div className="grid grid-cols-2 gap-3"><Field label="Reorder level"><Input type="number" step="any" name="reorderLevel" defaultValue={v("reorderLevel")} /></Field><Field label="Reorder qty"><Input type="number" step="any" name="reorderQuantity" defaultValue={v("reorderQuantity")} /></Field></div>
-            <Checkbox name="trackBatches" label="Batch numbers on purchase" defaultChecked={b("trackBatches")} />
-            <Checkbox name="trackExpiry" label="Expiry dates" defaultChecked={b("trackExpiry")} />
-            <div className="grid grid-cols-2 gap-3"><Field label="Shelf life"><Input type="number" name="expiryPeriod" defaultValue={v("expiryPeriod")} /></Field><Field label="Unit"><Select name="expiryPeriodUnit" defaultValue={v("expiryPeriodUnit")}><option value="">—</option><option value="days">Days</option><option value="months">Months</option></Select></Field></div>
-          </>}
-          <Checkbox name="soldByWeight" label="Sold by weight (scale)" defaultChecked={b("soldByWeight")} />
-          <Checkbox name="notForSelling" label="Not for selling (raw material)" defaultChecked={b("notForSelling")} />
-          <Checkbox name="isActive" label="Active" defaultChecked={initial ? b("isActive") : true} />
-        </Card>
-        <Card className="flex flex-col gap-3">
-          <h2 className="font-bold">Kitchen / cutting</h2>
-          <Checkbox name="requiresProcessing" label="Must go through a cutting/kitchen station before billing" checked={processing} onChange={(e) => setProcessing(e.target.checked)} />
-          {processing && <>
-            <Field label="Process"><Select name="processingType" defaultValue={v("processingType") || "cutting"}><option value="cutting">Cutting</option><option value="cooking">Cooking</option><option value="packing">Packing</option></Select></Field>
-            <Field label="Preparation time (min)"><Input type="number" name="preparationTimeMinutes" defaultValue={v("preparationTimeMinutes")} /></Field>
-            <Checkbox name="qtyEditableInKitchen" label="Station enters the actual quantity (weigh-and-bill)" defaultChecked={initial ? b("qtyEditableInKitchen") : true} />
-            <Field label="Quantity tolerance %" hint="Beyond this a supervisor must confirm"><Input type="number" step="any" name="kitchenQtyTolerancePercent" defaultValue={v("kitchenQtyTolerancePercent") || "20"} /></Field>
-            <Field label="Packing charge"><Input type="number" step="any" name="packingCharge" defaultValue={v("packingCharge")} /></Field>
-          </>}
-        </Card>
-        <div className="flex gap-2"><Button type="submit" disabled={pending} hotkey="Ctrl+S">{pending ? "Saving…" : id ? "Save changes" : "Create product"}</Button><LinkButton href={id ? `/products/${id}` : "/products"} variant="secondary" hotkey="Esc" data-hotkey="cancel">Cancel</LinkButton></div>
-      </div>
+    </EditorLayout>
     </form>
   );
 }

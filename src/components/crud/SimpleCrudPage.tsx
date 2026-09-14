@@ -3,7 +3,7 @@ import { requirePermission, can } from "@/lib/auth/session";
 import { getCrudConfig } from "@/lib/crud/registry";
 import { getSimple, listSimple } from "@/lib/crud/simple";
 import { saveSimpleAction } from "@/lib/crud/actions";
-import { Button, EmptyState, Input, LinkButton, PageHeader, Pager, Toolbar, Window } from "@/components/ui";
+import { Button, EmptyState, LinkButton, PageHeader, Pager, SearchBox, Toolbar, Window } from "@/components/ui";
 import { SimpleForm } from "./SimpleForm";
 import { DeleteButton } from "./DeleteButton";
 
@@ -32,7 +32,7 @@ export async function SimpleCrudPage({ cfgKey, path, searchParams }: { cfgKey: s
       <div>
         <PageHeader title={cfg.title} subtitle={`${list.total} records`} actions={canCreate && <LinkButton href={`${path}?new=1`} variant="primary" hotkey="F2" data-hotkey="new">New {cfg.singular}</LinkButton>} />
         <Toolbar>
-          <form className="flex gap-1.5"><Input name="q" defaultValue={q} placeholder={`Search ${cfg.title.toLowerCase()}…`} className="!w-72" data-hotkey="search" /><Button type="submit" variant="secondary" hotkey="F3">Find</Button>{q && <LinkButton href={path} variant="ghost">Clear</LinkButton>}</form>
+          <form className="flex gap-1.5"><SearchBox defaultValue={q} placeholder={`Search ${cfg.title.toLowerCase()}…`} className="w-72" /><Button type="submit" variant="secondary">Find</Button>{q && <LinkButton href={path} variant="ghost">Clear</LinkButton>}</form>
         </Toolbar>
         {list.rows.length === 0 ? (
           <EmptyState title={q ? "No matches" : `No ${cfg.title.toLowerCase()} yet`} action={canCreate && !q ? <LinkButton href={`${path}?new=1`} variant="primary">Add the first {cfg.singular}</LinkButton> : undefined} />

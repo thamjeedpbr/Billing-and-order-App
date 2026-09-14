@@ -95,11 +95,12 @@ export async function contactFormAction(id: number | null, _prev: ActionResult<{
 }
 
 // ---------- queries (not actions) ----------
-export async function listContacts(session: Session, q: { kind?: "customer" | "supplier"; search?: string; page?: number; pageSize?: number }) {
+export async function listContacts(session: Session, q: { kind?: "customer" | "supplier"; search?: string; page?: number; pageSize?: number; status?: "active" | "inactive" | "all" }) {
   const db = await getDb();
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;
   const conds = [eq(s.contacts.businessId, session.business!.id), isNull(s.contacts.deletedAt)];
   if (q.kind) conds.push(or(eq(s.contacts.kind, q.kind), eq(s.contacts.kind, "both"))!);
+  if (q.status && q.status !== "all") conds.push(eq(s.contacts.isActive, q.status === "active"));
   if (q.search) conds.push(or(ilike(s.contacts.displayName, `%${q.search}%`), ilike(s.contacts.mobile, `%${q.search}%`), ilike(s.contacts.code, `%${q.search}%`), ilike(s.contacts.taxNumber, `%${q.search}%`))!);
   const where = and(...conds);
   const rows = await db.select().from(s.contacts).where(where).orderBy(desc(s.contacts.id)).limit(pageSize).offset((page - 1) * pageSize);
