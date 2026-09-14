@@ -18,7 +18,10 @@ export function ContactForm({ id, initial, defaultKind, customerGroups, priceGro
   useEffect(() => { if (err && err.code !== "VALIDATION") toast(err.message, "error"); }, [err]);
   const v = (k: string) => (initial?.[k] == null ? "" : String(initial[k]));
   const [entityType, setEntityType] = useState<string>(v("entityType") || "individual");
-  const [kind, setKind] = useState<string>(v("kind") || defaultKind);
+  // Primary role comes from where the user started (Customers or Suppliers); "also a …" upgrades it to "both".
+  const primary = v("kind") === "both" ? defaultKind : ((v("kind") || defaultKind) as "customer" | "supplier");
+  const [also, setAlso] = useState(v("kind") === "both");
+  const kind = also ? "both" : primary;
   const billing = initial?.addresses?.find((a) => a.isDefaultBilling) ?? null;
   const shipping = initial?.addresses?.find((a) => a.label === "Shipping") ?? null;
   const [sameAsBilling, setSame] = useState(!shipping);
@@ -55,7 +58,7 @@ export function ContactForm({ id, initial, defaultKind, customerGroups, priceGro
       <Card className="flex flex-col gap-3">
         <h2 className="font-bold">Who</h2>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Type"><Select name="kind" value={kind} onChange={(e) => setKind(e.target.value)}><option value="customer">Customer</option><option value="supplier">Supplier</option><option value="both">Customer & supplier</option></Select></Field>
+          <Field label="Type"><div className="flex h-[30px] items-center gap-3"><input type="hidden" name="kind" value={kind} /><span className="font-semibold capitalize">{primary}</span><Checkbox name="_also" label={primary === "customer" ? "Also a supplier" : "Also a customer"} checked={also} onChange={(e) => setAlso(e.target.checked)} /></div></Field>
           <Field label="Entity"><Select name="entityType" value={entityType} onChange={(e) => setEntityType(e.target.value)}><option value="individual">Individual</option><option value="business">Business</option></Select></Field>
         </div>
         {entityType === "business" && <Field label="Business name" required error={err?.fieldErrors?.businessName}><Input name="businessName" defaultValue={v("businessName")} /></Field>}

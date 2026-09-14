@@ -1,0 +1,89 @@
+"use client";
+import { useActionState, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { userFormAction } from "@/lib/services/users";
+import { Alert, Button, Card, Checkbox, Field, Input, LinkButton, Select } from "@/components/ui";
+import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
+import { toast } from "@/components/ui/toast";
+import { PermissionMatrix } from "./PermissionMatrix";
+import type { PermissionDef } from "@/lib/auth/permissions";
+
+type Opt = { id: number; name: string };
+export type UserInitial = Record<string, unknown> & { roleIds: number[]; locationIds: number[]; overrides: Array<{ key: string; effect: string }> };
+
+export function UserForm({ id, initial, roles, locations, rolePerms, defs, modules, isSelf }: {
+  id: number | null; initial: UserInitial | null; roles: Array<Opt & { isSystem: boolean; isDefaultForNewUsers: boolean }>; locations: Opt[];
+  rolePerms: Record<number, string[]>; defs: PermissionDef[]; modules: string[]; isSelf: boolean;
+}) {
+  const [state, formAction, pending] = useActionState(userFormAction.bind(null, id), null);
+  const router = useRouter();
+  useEffect(() => { if (state?.ok) { toast(id ? "User updated" : "User created — they can sign in now"); router.push("/settings/users"); } }, [state, router, id]);
+  const err = state && !state.ok ? state.error : null;
+  useEffect(() => { if (err && err.code !== "VALIDATION") toast(err.message, "error"); }, [err]);
+  const v = (k: string) => (initial?.[k] == null ? "" : String(initial[k]));
+  const b = (k: string, d = false) => (initial ? Boolean(initial[k]) : d);
+  const [roleIds, setRoleIds] = useState<number[]>(initial?.roleIds ?? roles.filter((r) => r.isDefaultForNewUsers).map((r) => r.id));
+  const [showOverrides, setShowOverrides] = useState((initial?.overrides.length ?? 0) > 0);
+  const [showPw, setShowPw] = useState(!id);
+  const inherited = useMemo(() => { const s = new Set<string>(); roleIds.forEach((r) => (roles.find((x) => x.id === r)?.isSystem ? defs.forEach((d) => s.add(d.key)) : rolePerms[r]?.forEach((k) => s.add(k)))); return s; }, [roleIds, roles, rolePerms, defs]);
+  const overrideInit = Object.fromEntries((initial?.overrides ?? []).map((o) => [o.key, o.effect as "allow" | "deny"]));
+
+  return (
+    <form action={formAction} data-hotkey-form className="contents">
+      <EditorLayout backHref="/settings/users" title={id ? "Edit user" : "New user"} subtitle={id ? `${v("firstName")} ${v("lastName")}`.trim() : "Staff login, roles and locations"} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
+        side={<>
+          <SideSection title="Roles">
+            {roles.map((r) => <Checkbox key={r.id} name="roleIds" value={r.id} label={r.name + (r.isSystem ? " (all permissions)" : "")} checked={roleIds.includes(r.id)} onChange={(e) => setRoleIds((x) => (e.target.checked ? [...x, r.id] : x.filter((i) => i !== r.id)))} />)}
+            {!roles.length && <p className="text-[12px] text-ink-soft">No roles yet.</p>}
+          </SideSection>
+          <SideSection title="Locations">
+            {locations.map((l) => <Checkbox key={l.id} name="locationIds" value={l.id} label={l.name} defaultChecked={initial ? initial.locationIds.includes(l.id) : locations.length === 1} />)}
+            <Field label="Default location"><Select name="defaultLocationId" defaultValue={v("defaultLocationId") || (locations.length === 1 ? String(locations[0]!.id) : "")}><option value="">—</option>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
+          </SideSection>
+          <SideSection title="Limits">
+            <div className="grid grid-cols-2 gap-2"><Field label="Max discount %"><Input type="number" step="any" name="maxSalesDiscountPercent" defaultValue={v("maxSalesDiscountPercent")} /></Field><Field label="Max refund"><Input type="number" step="any" name="maxRefundAmount" defaultValue={v("maxRefundAmount")} /></Field></div>
+            <Checkbox name="isCommissionAgent" label="Commission agent" defaultChecked={b("isCommissionAgent")} />
+          </SideSection>
+          <SideSection title="Status">
+            <Checkbox name="isActive" label="Active" defaultChecked={b("isActive", true)} disabled={isSelf} />
+            <Checkbox name="allowLogin" label="Allow login" defaultChecked={b("allowLogin", true)} disabled={isSelf} />
+            {isSelf && <p className="text-[11.5px] text-ink-soft">You cannot lock yourself out.</p>}
+            {isSelf && <><input type="hidden" name="isActive" value="on" /><input type="hidden" name="allowLogin" value="on" /></>}
+          </SideSection>
+        </>}
+        footer={<div className="grid grid-cols-5 gap-2"><LinkButton href="/settings/users" variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton><Button type="submit" disabled={pending} hotkey="Ctrl+S" className="col-span-3">{pending ? "Saving…" : id ? "Save changes" : "Create user"}</Button></div>}>
+        {err && <div className="mb-3"><Alert>{err.message}</Alert></div>}
+        <div className="flex flex-col gap-3">
+          <Card className="flex flex-col gap-3">
+            <h2>Person</h2>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="First name" required error={err?.fieldErrors?.firstName}><Input name="firstName" defaultValue={v("firstName")} autoFocus /></Field>
+              <Field label="Last name"><Input name="lastName" defaultValue={v("lastName")} /></Field>
+            </div>
+            <div className="grid grid-cols-3 gap-3">
+              <Field label="Mobile"><Input name="mobile" inputMode="tel" defaultValue={v("mobile")} /></Field>
+              <Field label="Language"><Select name="language" defaultValue={v("language") || "en"}><option value="en">English</option><option value="ml">Malayalam</option><option value="hi">Hindi</option></Select></Field>
+            </div>
+          </Card>
+          <Card className="flex flex-col gap-3">
+            <h2>Login</h2>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Username" required hint="Shown on bills and reports" error={err?.fieldErrors?.username}><Input name="username" defaultValue={v("username")} autoCapitalize="none" /></Field>
+              <Field label="Email (sign-in)" required error={err?.fieldErrors?.email}><Input name="email" type="email" defaultValue={v("email")} autoComplete="off" /></Field>
+            </div>
+            {showPw ? (
+              <Field label={id ? "New password" : "Password"} required={!id} hint="Min 8 characters. Share it with the staff member; they can change it later." error={err?.fieldErrors?.password}><Input name="password" type="text" autoComplete="new-password" className="!w-72 font-mono" /></Field>
+            ) : (
+              <div><Button type="button" variant="secondary" onClick={() => setShowPw(true)}>Reset password…</Button></div>
+            )}
+          </Card>
+          <Card className="flex flex-col gap-2">
+            <h2>Permission overrides</h2>
+            <p className="text-[12px] text-ink-soft">Roles decide what this user can do. Overrides add (allow) or remove (deny) single permissions on top — use sparingly.</p>
+            {showOverrides ? <PermissionMatrix defs={defs} mode="override" initial={overrideInit} inherited={inherited} modules={new Set(modules)} /> : <div><Button type="button" variant="secondary" onClick={() => setShowOverrides(true)}>Add overrides…</Button></div>}
+          </Card>
+        </div>
+      </EditorLayout>
+    </form>
+  );
+}

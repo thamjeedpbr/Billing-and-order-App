@@ -33,8 +33,8 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/settings/business", label: "Business profile", perm: "settings.business", icon: "building" },
     { href: "/settings/locations", label: "Locations", perm: "settings.locations", icon: "pin" },
     { href: "/settings/taxes", label: "Taxes", perm: "settings.taxes", icon: "percent" },
-    { href: "/settings/users", label: "Users", perm: "user.view", icon: "user", soon: true },
-    { href: "/settings/roles", label: "Roles", perm: "role.view", icon: "shield", soon: true },
+    { href: "/settings/users", label: "Users", perm: "user.view", icon: "user" },
+    { href: "/settings/roles", label: "Roles", perm: "role.view", icon: "shield" },
   ]},
 ];
 

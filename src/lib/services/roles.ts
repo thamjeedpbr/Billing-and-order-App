@@ -1,0 +1,107 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
+import { getDb } from "@/lib/db/client";
+import * as s from "@/lib/db/schema";
+import { action, AppError } from "@/lib/actions";
+import { PERMISSION_KEYS } from "@/lib/auth/permissions";
+import type { Session } from "@/lib/auth/session";
+import type { ActionResult } from "@/lib/validation/common";
+
+// modules/permissions-roles.md — roles are per business; Admin (is_system) always has everything and cannot be edited/deleted.
+const schema = z.object({
+  name: z.string().trim().min(1, "Required").max(60),
+  description: z.string().trim().nullable(),
+  isDefaultForNewUsers: z.preprocess((v) => v === "on" || v === true, z.boolean()),
+  permissions: z.array(z.string()).transform((a) => a.filter((k) => PERMISSION_KEYS.has(k))),
+});
+
+async function writeRole(session: Session, id: number | null, input: z.infer<typeof schema>) {
+  const db = await getDb(); const bid = session.business!.id;
+  const dup = await db.query.roles.findFirst({ where: and(eq(s.roles.businessId, bid), eq(s.roles.name, input.name), isNull(s.roles.deletedAt), id ? sql`id <> ${id}` : undefined) });
+  if (dup) throw new AppError("A role with this name already exists", "name");
+  return db.transaction(async (tx) => {
+    let roleId = id;
+    if (roleId) {
+      const r = await tx.query.roles.findFirst({ where: and(eq(s.roles.id, roleId), eq(s.roles.businessId, bid)) });
+      if (!r) throw new AppError("Role not found");
+      if (r.isSystem) throw new AppError("The Admin role cannot be edited");
+      await tx.update(s.roles).set({ name: input.name, description: input.description, isDefaultForNewUsers: input.isDefaultForNewUsers, updatedAt: new Date() }).where(eq(s.roles.id, roleId));
+      await tx.delete(s.rolePermissions).where(eq(s.rolePermissions.roleId, roleId));
+    } else {
+      const ins = await tx.insert(s.roles).values({ businessId: bid, name: input.name, description: input.description, isDefaultForNewUsers: input.isDefaultForNewUsers }).returning({ id: s.roles.id });
+      roleId = ins[0]!.id;
+    }
+    if (input.isDefaultForNewUsers) await tx.update(s.roles).set({ isDefaultForNewUsers: false }).where(and(eq(s.roles.businessId, bid), sql`id <> ${roleId}`));
+    if (input.permissions.length) await tx.insert(s.rolePermissions).values(input.permissions.map((k) => ({ roleId: roleId!, permissionKey: k })));
+    await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "role", entityId: roleId!, action: id ? "updated" : "created", changes: { name: input.name, permissions: input.permissions.length } });
+    return { id: roleId! };
+  });
+}
+
+export const createRole = action({ schema, permission: "role.create", run: (i, sess) => writeRole(sess, null, i) });
+export const updateRoleAction = action({ schema: schema.extend({ id: z.coerce.number().int() }), permission: "role.update", run: ({ id, ...i }, sess) => writeRole(sess, id, i) });
+
+export async function roleFormAction(id: number | null, _prev: ActionResult<{ id: number }> | null, fd: FormData): Promise<ActionResult<{ id: number }>> {
+  const input = { name: fd.get("name"), description: fd.get("description") || null, isDefaultForNewUsers: fd.get("isDefaultForNewUsers"), permissions: fd.getAll("permissions").map(String) };
+  const res = id ? await updateRoleAction({ ...input, id }) : await createRole(input);
+  if (res.ok) { revalidatePath("/settings/roles"); revalidatePath("/", "layout"); }
+  return res;
+}
+
+export const deleteRole = action({
+  schema: z.object({ id: z.coerce.number().int() }), permission: "role.delete",
+  run: async ({ id }, session) => {
+    const db = await getDb();
+    const r = await db.query.roles.findFirst({ where: and(eq(s.roles.id, id), eq(s.roles.businessId, session.business!.id), isNull(s.roles.deletedAt)) });
+    if (!r) throw new AppError("Not found");
+    if (r.isSystem) throw new AppError("System role");
+    const cnt = await db.select({ n: sql<number>`count(*)` }).from(s.userRoles).where(eq(s.userRoles.roleId, id));
+    const n = Number(cnt[0]?.n ?? 0);
+    if (n > 0) return { ok: false as const, reason: `${n} user(s) still have this role` };
+    await db.update(s.roles).set({ deletedAt: new Date() }).where(eq(s.roles.id, id));
+    await db.insert(s.auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: "role", entityId: id, action: "deleted" });
+    revalidatePath("/settings/roles");
+    return { ok: true as const };
+  },
+});
+
+export const cloneRole = action({
+  schema: z.object({ id: z.coerce.number().int() }), permission: "role.clone",
+  run: async ({ id }, session) => {
+    const db = await getDb(); const bid = session.business!.id;
+    const r = await db.query.roles.findFirst({ where: and(eq(s.roles.id, id), eq(s.roles.businessId, bid), isNull(s.roles.deletedAt)) });
+    if (!r) throw new AppError("Not found");
+    const keys = r.isSystem ? [...PERMISSION_KEYS] : (await db.select({ k: s.rolePermissions.permissionKey }).from(s.rolePermissions).where(eq(s.rolePermissions.roleId, id))).map((x) => x.k);
+    let name = `${r.name} (copy)`; let n = 2;
+    while (await db.query.roles.findFirst({ where: and(eq(s.roles.businessId, bid), eq(s.roles.name, name), isNull(s.roles.deletedAt)) })) name = `${r.name} (copy ${n++})`;
+    const res = await writeRole(session, null, { name, description: r.description, isDefaultForNewUsers: false, permissions: keys });
+    revalidatePath("/settings/roles");
+    return res;
+  },
+});
+
+// ---------- queries ----------
+export async function listRoles(session: Session) {
+  const db = await getDb(); const bid = session.business!.id;
+  const rows = await db.select({
+    id: s.roles.id, name: s.roles.name, description: s.roles.description, isSystem: s.roles.isSystem, isDefaultForNewUsers: s.roles.isDefaultForNewUsers,
+    users: sql<number>`(select count(*) from user_roles ur join users u on u.id = ur.user_id where ur.role_id = ${s.roles.id} and u.deleted_at is null)`,
+    perms: sql<number>`(select count(*) from role_permissions rp where rp.role_id = ${s.roles.id})`,
+  }).from(s.roles).where(and(eq(s.roles.businessId, bid), isNull(s.roles.deletedAt))).orderBy(s.roles.id);
+  return rows.map((r) => ({ ...r, users: Number(r.users), perms: r.isSystem ? PERMISSION_KEYS.size : Number(r.perms) }));
+}
+export async function getRole(session: Session, id: number) {
+  const db = await getDb();
+  const r = await db.query.roles.findFirst({ where: and(eq(s.roles.id, id), eq(s.roles.businessId, session.business!.id), isNull(s.roles.deletedAt)) });
+  if (!r) return null;
+  const perms = (await db.select({ k: s.rolePermissions.permissionKey }).from(s.rolePermissions).where(eq(s.rolePermissions.roleId, id))).map((x) => x.k);
+  return { ...r, permissions: perms };
+}
+export async function rolesForUsers(session: Session, userIds: number[]) {
+  if (!userIds.length) return new Map<number, string[]>();
+  const db = await getDb();
+  const rows = await db.select({ userId: s.userRoles.userId, name: s.roles.name }).from(s.userRoles).innerJoin(s.roles, eq(s.roles.id, s.userRoles.roleId)).where(inArray(s.userRoles.userId, userIds));
+  const m = new Map<number, string[]>(); rows.forEach((r) => m.set(r.userId, [...(m.get(r.userId) ?? []), r.name])); return m;
+}
