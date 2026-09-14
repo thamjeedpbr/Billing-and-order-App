@@ -92,7 +92,7 @@ export const cancelExpense = action({
 });
 
 export async function listExpenses(session: Session, q: { search?: string; categoryId?: number | null; status?: string; from?: string; to?: string; page?: number }) {
-  const db = await getDb(); const bid = session.business!.id; const page = Math.max(1, q.page ?? 1), pageSize = 25;
+  const db = await getDb(); const bid = session.business!.id; const page = Math.max(1, q.page ?? 1), pageSize = 30;
   const conds = [eq(s.documents.businessId, bid), eq(s.documents.type, "expense")];
   if (!can(session, "expense.view_all")) conds.push(eq(s.documents.createdBy, session.user.id));
   if (!can(session, "location.access_all")) conds.push(inArray(s.documents.locationId, session.locationIds.length ? session.locationIds : [-1]));

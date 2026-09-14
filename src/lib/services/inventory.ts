@@ -303,7 +303,7 @@ export const cancelTransfer = action({
 
 // ---------- lists ----------
 export async function listStockDocs(session: Session, type: "stock_adjustment" | "stock_transfer" | "opening_stock", q: { page?: number; status?: string; search?: string }) {
-  const db = await getDb(); const bid = session.business!.id; const page = Math.max(1, q.page ?? 1), pageSize = 25;
+  const db = await getDb(); const bid = session.business!.id; const page = Math.max(1, q.page ?? 1), pageSize = 30;
   const conds = [eq(s.documents.businessId, bid), eq(s.documents.type, type)];
   if (q.status && q.status !== "all") conds.push(eq(s.documents.status, q.status));
   if (q.search) conds.push(or(ilike(s.documents.docNo, `%${q.search}%`), ilike(s.documents.referenceNo, `%${q.search}%`))!);

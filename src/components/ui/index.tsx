@@ -70,7 +70,8 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
     </div>
   );
 }
-export function Toolbar({ children }: { children: ReactNode }) { return <div className="mb-2 flex flex-wrap items-center gap-1.5">{children}</div>; }
+/** Sticky under the page header while a long grid scrolls (Quikpair floating search bar). */
+export function Toolbar({ children }: { children: ReactNode }) { return <div className="sticky top-0 z-10 -mx-1 mb-2 flex flex-wrap items-center gap-1.5 rounded-md border border-line/60 bg-app/85 px-1 py-1 backdrop-blur">{children}</div>; }
 
 export function EmptyState({ title, hint, action }: { title: string; hint?: string; action?: ReactNode }) {
   return <div className="rounded-md border border-dashed border-line bg-white p-10 text-center"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.4} className="mx-auto mb-3 h-10 w-10 text-[#c7ccd4]"><path strokeLinecap="round" strokeLinejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z" /></svg><p className="font-semibold text-ink">{title}</p>{hint && <p className="mt-1 text-[12px] text-ink-soft">{hint}</p>}{action && <div className="mt-3 flex justify-center">{action}</div>}</div>;
