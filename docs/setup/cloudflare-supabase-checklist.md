@@ -3,8 +3,8 @@
 The Worker is already connected to this repo through **Workers Builds** (account `3d02d83e…`, service `billing-and-order-app`). Everything below is what remains; items marked 🔑 involve a secret and must be done by you.
 
 ## A. Supabase (once)
-1. 🔑 Dashboard → **Connect** → copy the *Transaction pooler* URI (port 6543) and *Direct connection* URI (5432); paste into `.env.local` as `DATABASE_URL` / `DATABASE_DIRECT_URL` (replace `[PASSWORD]`; confirm the pooler region host).
-2. 🔑 Project Settings → **API keys** → copy `anon` (publishable) into `NEXT_PUBLIC_SUPABASE_ANON_KEY` (in `.env.local` **and** `wrangler.jsonc` vars — it is public) and `service_role` into `.env.local` only.
+1. 🔑 Pooler host is `aws-0-ap-northeast-1.pooler.supabase.com:6543` (user `postgres.hyrlguuvnttkrtsiryse`), direct is `db.hyrlguuvnttkrtsiryse.supabase.co:5432` — already in `.env.example`; only `[PASSWORD]` is missing in `.env.local`. ⚠️ Project region is **Tokyo (ap-northeast-1)**, not Mumbai: fine for now (~90 ms), but if you want Mumbai, recreate the project in `ap-south-1` *before* any data goes in.
+2. ✅ Publishable key `sb_publishable_…` is already in `.env.example`, `wrangler.jsonc` and the Cloudflare build variables. 🔑 Copy the **secret key** (`sb_secret_…`, Project Settings → API keys → Secret keys) into `.env.local` as `SUPABASE_SERVICE_ROLE_KEY` and into the Worker as a secret.
 3. Database → **Extensions**: enable `pg_trgm`, `pg_cron`, `pg_net`, `pgcrypto`.
 4. Authentication → Providers: Email enabled; disable public sign-ups (admins create users). Optional: Phone/OTP later.
 5. Run from this repo: `pnpm db:migrate` then `pnpm db:seed` (creates permissions, demo business, roles, sequences, RLS, `claim_jobs()`).
@@ -17,8 +17,8 @@ The Worker is already connected to this repo through **Workers Builds** (account
 3. Worker → **Settings → Variables and Secrets**:
    - Variables (plain): none needed beyond `wrangler.jsonc` vars, but set `APP_URL` to the real `*.workers.dev` URL (or custom domain) and `NEXT_PUBLIC_SUPABASE_ANON_KEY` if you prefer the dashboard over the file.
    - 🔑 Secrets: `SUPABASE_SERVICE_ROLE_KEY`, `JOB_RUNNER_SECRET` (any long random string).
-4. Worker → **Settings → Build** (Workers Builds):
-   - Build command: `pnpm install --frozen-lockfile && pnpm db:migrate && pnpm cf:build`
+4. Worker → **Settings → Build** (Workers Builds): ✅ build command set to `pnpm run cf:build`, deploy `npx wrangler deploy`, build variables `NEXT_PUBLIC_SUPABASE_URL` + `NEXT_PUBLIC_SUPABASE_ANON_KEY` added. Once `DATABASE_DIRECT_URL` is added as a build secret, change the build command to:
+   - Build command: `pnpm run db:migrate && pnpm run cf:build`
    - Deploy command: `pnpm exec wrangler deploy`
    - Root directory: `/` · Node version: 22 (add a `.node-version` file or set in build settings)
    - 🔑 Build variables/secrets: `DATABASE_DIRECT_URL` (direct 5432 URI with password) — used only by `db:migrate` during the build; `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (needed at build time by Next).

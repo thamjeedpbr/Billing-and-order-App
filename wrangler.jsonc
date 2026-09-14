@@ -19,9 +19,9 @@
     "crons": ["* * * * *", "0 21 * * *"]
   },
   "vars": {
-    "APP_URL": "https://billing-and-order-app.REPLACE_ACCOUNT_SUBDOMAIN.workers.dev",
+    "APP_URL": "https://billing-and-order-app.adamclientdata1.workers.dev",
     "NEXT_PUBLIC_SUPABASE_URL": "https://hyrlguuvnttkrtsiryse.supabase.co",
-    "NEXT_PUBLIC_SUPABASE_ANON_KEY": "REPLACE_WITH_ANON_KEY"
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_DAxsH-3BF4Ms5jyK1X08vw_WKpqpyhq"
     // Secrets (never in this file): SUPABASE_SERVICE_ROLE_KEY, JOB_RUNNER_SECRET, DATABASE_DIRECT_URL (build-time only)
     //   → Cloudflare dashboard → Workers → billing-and-order-app → Settings → Variables and Secrets
   }
