@@ -1,0 +1,38 @@
+# NextPOS — Product & Technical Documentation
+
+A ground-up rebuild of a POS / inventory / billing application in **Next.js + PostgreSQL**, using the existing Laravel application at `~/Herd/aipos` (UltimatePOS) as the functional reference.
+
+The goal is **not** to clone UltimatePOS. The goal is to keep the proven business model (contacts, products, purchases, sales, returns, pricing groups, reports) while fixing its structural problems (one 150-column `transactions` table, `custom_field1..20` columns, mutable stock counters, jQuery-era UI) and delivering a fast, keyboard-first, modern UI.
+
+## Document index
+
+| # | File | What it covers |
+|---|------|----------------|
+| 00 | [00-feature-overview.md](00-feature-overview.md) | **Start here** — plain-language list of every feature and how it works |
+| 01 | [01-product-vision.md](01-product-vision.md) | Who it's for, scope, module list, what we keep / drop / add vs the reference |
+| 02 | [02-architecture-tech-stack.md](02-architecture-tech-stack.md) | Next.js App Router architecture, ORM, auth, folder layout, hosting |
+| 03 | [03-database-schema.md](03-database-schema.md) | Full PostgreSQL DDL with rationale, mapped from the reference DB |
+| 04 | [04-ui-ux-guidelines.md](04-ui-ux-guidelines.md) | *(Deferred — UI will be designed separately. Kept as notes only.)* |
+| 05 | [05-api-and-server-actions.md](05-api-and-server-actions.md) | Route map, server actions, validation, error model, pagination |
+| 06 | [06-business-rules.md](06-business-rules.md) | Pricing resolution, tax, stock/FIFO, payment status, numbering, returns |
+| 07 | [07-improvements-over-reference.md](07-improvements-over-reference.md) | Every suggested change vs UltimatePOS, with reasons |
+| 08 | [08-roadmap.md](08-roadmap.md) | Phased build plan (MVP → v1 → v2) |
+| 09 | [09-reference-mapping.md](09-reference-mapping.md) | UltimatePOS table/route → NextPOS table/route map |
+| 10 | [10-hosting-cloudflare-supabase.md](10-hosting-cloudflare-supabase.md) | Deployment on Cloudflare Workers (OpenNext) + Supabase: DB via Hyperdrive, Auth, RLS, Realtime, R2, Queues, pg_cron, PDF, CI, costs |
+| 11 | [11-free-tier-deployment.md](11-free-tier-deployment.md) | Running on Cloudflare Free + Supabase Free: limits, workarounds (bundle size, 10 ms CPU, no Queues, PDFs, pausing), when to upgrade |
+| 12 | [12-job-runner-supabase-edge-functions.md](12-job-runner-supabase-edge-functions.md) | Laravel-style `jobs` table with two runners: Cloudflare Cron (light) + Supabase Edge Function (heavy), pg_cron/webhook triggers, chunking, retries, upgrade path to Queues |
+| 13 | [13-business-readiness-gaps.md](13-business-readiness-gaps.md) | What still blocks a live business: India GST gaps, offline POS, print agent, migration, backups, tests — with recommended phase and a go-live minimum |
+| 14 | [14-ideas-from-quikpair.md](14-ideas-from-quikpair.md) | Everything adopted from Quikpair (lanes, sharing, commissions, wallets, account books, serials, dashboard, module toggles…) and design lessons |
+| 15 | [15-example-chicken-stall.md](15-example-chicken-stall.md) | Worked example: one day in a chicken stall — how orders, kitchen, scale, delivery, credit, cancellations and closing fit together with minimum taps; industry presets |
+| 16 | [16-pos-tablet-flow-and-ui.md](16-pos-tablet-flow-and-ui.md) | Sales/sales-order flow cross-check (5 gaps fixed), the simplified rules, and the **tablet POS UI plan** (orders board, sell screen, bill sheet, cancel sheet, design rules) |
+| — | [mockups/](mockups/) | Clickable HTML mock-ups (open in a browser): counter tablet + cutting station |
+| — | [modules/](modules/) | One spec per module: contacts, products, pricing, purchases, sales, returns, inventory, payments, **expenses**, **manufacturing**, **kitchen-orders (KDS / auto-print)**, **tax-and-invoice-templates (dynamic tax rules, admin-editable templates)**, **lanes-field-sales (van sales / collection routes)**, **sales-orders (order → fulfil → invoice, reservation)**, **commissions**, **dashboard**, **permissions-roles (authoritative permission catalogue, roles, users, scopes)**, reports, settings — WhatsApp statement/document sharing and message templates live inside **contacts.md** |
+
+## Reference application facts (from `~/Herd/aipos`)
+
+Second reference: **Quikpair** (`~/Herd/Quikpair/Quikpair-Frontend`, Vue 3 SPA for repair shops) — source of the **Lanes** (van-sales routes) and **WhatsApp statement sharing / message templates** ideas.
+
+- Laravel 9, PHP 8, MySQL DB `aipos` (127.0.0.1:3306), nWidart modules.
+- Core tables in use: `contacts`, `products`, `variations`, `product_variations`, `variation_location_details` (stock), `variation_group_prices` + `selling_price_groups` (pricing groups), `customer_groups`, `transactions` (one table for sell / purchase / returns / expenses / stock adjustment / opening stock …), `purchase_lines`, `transaction_sell_lines`, `transaction_sell_lines_purchase_lines` (FIFO mapping), `transaction_payments`, `tax_rates`, `units`, `brands`, `categories`, `invoice_schemes`, `business`, `business_locations`, `users`/`roles`/`permissions`.
+- Transaction types found in live data: `sell`, `purchase`, `sell_return`, `purchase_return` (via `return_parent_id`), `purchase_order`, `opening_stock`, `stock_adjustment`, `expense`, `opening_balance`, `ledger_discount`, `production_purchase` + `production_sell` (Manufacturing module — **rebuilt** as `production`), restaurant kitchen flow (`is_kitchen_order`, `res_order_status`, `printers`) — **rebuilt partially** as the Kitchen Orders module; repair/HRM/etc. not rebuilt.
+- Sale statuses: `draft`, `final`; sub-status `quotation`, `proforma`. Purchase statuses: `ordered`, `pending`, `received`. Payment statuses: `paid`, `partial`, `due`.

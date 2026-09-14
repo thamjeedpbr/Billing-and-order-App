@@ -1,0 +1,56 @@
+# Module — Settings, Users, Roles
+
+Reference: `BusinessController`, `BusinessLocationController`, `TaxRateController`, `InvoiceSchemeController`, `InvoiceLayoutController`, `ManageUserController`, `RoleController`.
+
+## Business settings (tabs)
+- **Business**: name, logo, currency & placement, precision, timezone, date/time format, FY start month, tax labels/numbers (GSTIN), default sales tax, default profit %, costing method, transaction edit days.
+- **Products**: SKU prefix, enable brands/categories/sub-categories/price-tax/racks/rows/positions/lot numbers/sub-units/expiry (+ stop selling before N days), default unit, update price from purchase.
+- **Sales**: default discount, round-off rule, allow overselling, enable credit sales, commission agent mode, min margin, invoice notes default, quotation/proforma enable, shipping statuses, order-level other charges labels.
+- **POS**: express checkout, keyboard shortcuts map, disable pay/draft/quotation/suspend buttons per role, show recent transactions, customer display, print automatically, default payment accounts, denominations for register.
+- **Purchases**: enable purchase status, foreign currency purchases, landed cost.
+- **Notifications**: email/SMS/WhatsApp templates for new sale, payment received, payment reminder, quotation.
+- **Custom fields**: per entity definitions.
+- **Labels**: rename "Customer/Supplier/Invoice" etc. (reference `custom_labels`).
+- **Data**: import/export, backup download, migrate from UltimatePOS.
+
+## Locations
+List/new: code, name, address, contact, invoice scheme, sale invoice layout, default price group, default payment accounts per method, printer settings, featured products for POS, active.
+
+## Taxes (dynamic)
+Components (CGST/SGST/IGST/CESS…), tax categories (GST 5/12/18/28, Exempt), **rules** by supply type / customer type / location / date with a scenario tester, rate-change wizard. Interstate IGST is handled by rules from v1. See modules/tax-and-invoice-templates.md.
+
+## Invoice numbering
+Sequences per doc type/location: prefix, pattern, padding, start, reset period; preview of next number.
+
+## Document templates (dynamic)
+Unlimited admin-editable Liquid/HTML templates per document type and output (A4/A5/thermal/label/ESC-POS), built-ins to duplicate, settings toggles, live preview, versions with rollback, assignment per location × doc type × output. See modules/tax-and-invoice-templates.md Part 2.
+
+## Devices
+**Token queue screens** (scope by station/order type, TTL, announce/TTS languages, names on/off, ticker), **POS terminals** (counter name, default station, receipt printer, scale, customer display on/off + PIN + idle media + UPI QR + rating prompt), printers, print agents, **weighing scales** (connection type, protocol profile, port settings, unit, decimals, station/counter assignment, test screen with raw frames), weighing-barcode format (aipos `weighing_scale_setting`), customer displays.
+
+## Payment methods & accounts
+See modules/payments.md — business-defined payment methods (cash/UPI/card/cheque/custom), account types, accounts, default account per location per method.
+
+## Sales commission agents
+Reference `sales_cmsn_agnt` modes: commission agent = logged-in user / any selected user / dedicated agents (`users.is_commission_agent`, `commission_percent`). Sale stores `commission_agent_id`; report "Sales representative" totals sales, commission (% of sale exc. tax, or per-product % in v1.5), expenses (`expense_for`), and payments collected.
+
+## Notification templates
+Email / SMS / WhatsApp templates for: new sale, payment received, payment reminder, new quotation, purchase order to supplier, payment paid to supplier — same `message_templates` table (modules/contacts.md §Sharing) with `channel` column; auto-send toggles per event per location.
+
+## Industry presets (onboarding)
+"Meat / fish counter", "Grocery / retail", "Wholesale distributor", "Manufacturer", "Restaurant counter": each preset = module toggles + default settings + default roles + sample products; chosen at business creation, changeable later. See 15-example-chicken-stall.md.
+
+## Modules (enable/disable per business)
+`businesses.enabled_modules jsonb` — e.g. `{manufacturing: true, kitchen: false, lanes: true, commissions: true}`. Disabled module → its menu, routes and **permissions** are hidden/denied (Quikpair: permission check = module enabled AND role has permission). Adding a module = registry entry + permissions seed + default-role grant (checklist in doc 14).
+
+## Login & security
+Email/password (Supabase Auth); optional **phone OTP** login and **forgot password via WhatsApp OTP** (Quikpair) using the Cloud API — v1.5; session/device list; rate limiting.
+
+## Users & roles
+See **modules/permissions-roles.md** for the full model, permission catalogue, default roles, scopes and screens.
+- Users: name, username, email, mobile, password, roles, locations allowed, default location, commission %, max discount %, allow login, active, service PIN (POS quick switch, v1.5).
+- Roles: permission matrix grouped by module with "select all" per group; defaults: Admin, Cashier, Sales, Purchase, Accountant, Viewer.
+- Own-data restrictions: `*.view_own` variants.
+
+## Audit
+Every settings change logged to `audit_logs`.

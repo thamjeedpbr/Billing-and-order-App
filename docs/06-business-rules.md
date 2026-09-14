@@ -1,0 +1,146 @@
+# 06 — Business Rules
+
+Extracted from the reference (`app/Utils/ProductUtil.php`, `TransactionUtil.php`) and cleaned.
+
+## 1. Price resolution (selling price for a line)
+
+Order of precedence, first hit wins:
+
+1. **Manual override** by cashier (needs `sale.edit_price`; cannot go below cost if `settings.min_price = cost`).
+2. **Contact's own price group** (`contacts.price_group_id`).
+3. **Customer group's price group** (`customer_groups.price_group_id`).
+4. **Price group chosen on the sale** (POS dropdown / `documents.price_group_id`).
+5. **Location default price group** (`locations.default_price_group_id`).
+6. **Variation default** `sell_price_inc`.
+
+Within a price group (`variation_prices`):
+- `price_type = fixed` → `value` is the price **inc. tax**.
+- `price_type = percentage` → price_inc = `sell_price_inc × (1 − value/100)` (reference: `calc_percentage`). Negative value = markup.
+- Missing row → fall through to next level.
+
+Then **customer group discount** (`customer_groups.discount_percent`) applies as an order-level percentage discount if the group has no price group (reference behaviour: either, not both).
+
+Then **scheduled discounts** (`discounts`): active by date, matching location, and (brand OR category OR explicit variation), optionally restricted to a price group; highest `priority` wins; applied as a line discount with `discount_id` recorded.
+
+Tax exclusive price: `price_exc = price_inc / (1 + rate/100)`. Store both on the line.
+
+## 2. Tax
+> Resolution is rule-based — see modules/tax-and-invoice-templates.md Part 1 (components, categories, rules by supply type/customer type/date; breakup stored per line in `document_line_taxes`). The notes below remain valid for inclusive/exclusive math and rounding.
+
+- Product-level tax (`products.tax_id`, `tax_mode`). Group tax = sum of members (CGST 9 + SGST 9 = 18). Report tax by member for GST reports.
+- Order-level tax (`documents.tax_id`) applies on `subtotal − discount`.
+- If business `sell_price_tax = inclusive`, entered prices are inc. tax; else exc. tax. The line always stores both.
+- Rounding: per line to 4 dp, grand total rounded to `currency_precision` with `round_off` stored (Indian practice: round to nearest rupee optional setting).
+
+## 3. Totals
+```
+line_total     = qty × unit_price_inc
+subtotal       = Σ line_total
+discount_amount= type=fixed ? value : subtotal × value/100
+taxable        = subtotal − discount_amount
+tax_amount     = taxable × order_tax_rate/100
+grand_total    = round(taxable + tax_amount + shipping + Σ other_charges) ; round_off = grand_total − unrounded
+```
+
+## 4. Stock
+- Only products with `manage_stock = true` create stock movements.
+- Quantities are converted to the **base unit** using `document_lines.unit_multiplier` before writing movements/levels.
+- Inbound (`purchase received`, `opening`, `adjustment_in`, `transfer_in`): insert movement (+qty), update level, **create a stock layer** with unit_cost = purchase price exc. tax (+ proportional share of other charges if `settings.landed_cost = true`).
+- **Sale return**: insert movement (+qty) and **restore the original layers** the sale consumed, last-consumed first (increment their `qty_remaining`, write negative allocation rows against the return line referencing the same layers). The sale's COGS falls by exactly the cost of the returned units; FIFO order is preserved. If the original layer was deleted/edited, fall back to a new layer at the allocation's frozen cost.
+- Outbound (`sale final`, `adjustment_out`, `transfer_out`, `purchase_return`): insert movement (−qty), update level, **allocate FIFO** from open layers ordered by `received_at` (reference: `mapPurchaseSell`) — or by `expiry_date` first if product expiry is enabled (FEFO). Purchase return allocates from the specific purchase's layer.
+- Overselling: blocked unless `settings.pos.allow_overselling`. If allowed, a negative-cost placeholder allocation is created and back-filled when the next purchase arrives (reference: `adjustStockOverSelling`).
+- Expired stock: if `enable_product_expiry` and `on_expiry = stop_selling`, POS search hides layers past expiry − `stop_selling_before_days`.
+- Editing/cancelling a document reverses its movements and allocations (insert opposite movements; restore `qty_remaining`), never deletes ledger rows.
+- Nightly job: recompute `stock_levels` from `stock_movements`; log drift to `audit_logs`.
+
+**Worked example (FIFO)**
+```
+Day 1 purchase 5 @ ₹10  → L1 (remaining 5)          stock value 50
+Day 2 purchase 2 @ ₹12  → L2 (remaining 2)          stock value 74
+Sell 6 @ ₹15            → alloc L1×5@10 + L2×1@12    COGS 62, revenue 90, profit 28 ; L1=0, L2=1
+Return 2 from that sale → restore L2 +1 (@12), L1 +1 (@10)   COGS 40, profit 20 ; stock value 34
+Purchase-return 1 to supplier against Day-2 bill → from L2 @12 ; supplier due −12 ; L2=1
+```
+Stock value report = Σ(layer.qty_remaining × layer.unit_cost). Profit reports read frozen allocations, never the latest purchase price. Editing a purchase price rewrites that layer's `unit_cost` and re-derives affected sales' COGS.
+
+## 5. Purchase flow & status transitions
+One `purchase` document: `ordered` (PO, no stock) → **receive/approve** → `received` (stock in with batch/expiry per line; partial receipts allowed → `partially_received`). Optional `pending` (bill before goods) if enabled. Reverting a receipt reverses stock (blocked if consumed). The separate `purchase_order` document type and `purchase_requisition` exist only when the optional approval add-ons are switched on (purchases.md, Optional add-ons).
+
+## 6. Sale flow
+- `draft` → `final` (assigns invoice number, stock out, payments). Drafts use a separate `draft` sequence.
+- `quotation` (`sub_type quotation` → `proforma`) → **Convert to invoice** creates a new `sale` with `parent_id`; quotation marked `final`.
+- Suspended sale = draft with `meta.suspended = true` (shown in POS side sheet).
+- Credit limit: on finalising with unpaid balance, if `contact.credit_limit` set and `customer_due + this_due > credit_limit` → error `CREDIT_LIMIT` (override with permission `sale.credit_override`).
+- Editing a final sale allowed within `transaction_edit_days` unless returns exist against it.
+
+## 7. Payments & status
+```
+paid_total     = Σ payment_allocations.amount for the document
+payment_status = paid_total >= grand_total ? 'paid' : paid_total > 0 ? 'partial' : 'due'
+```
+- POS payments create a `payment` + allocation in the same tx; change returned creates a second `payment` with `is_change_return = true` (reference: `is_return`).
+- **Pay contact due**: create one payment, auto-allocate to that contact's open documents oldest-first (FIFO); remainder stays unallocated as advance and shows in ledger as credit. (Reference: `payContact` with `parent_id` child payments.)
+- Deleting a payment removes allocations → status recomputed.
+- Due date = `doc_date + pay_term` (contact's terms, overridable per document). "Overdue" filter uses it.
+
+## 8. Returns
+- **Sale return**: pick invoice → lines pre-filled with `max = quantity − quantity_returned` → creates `sale_return` with `parent_id`, `sub`-lines referencing `source_line_id`; stock **in** at original cost; `quantity_returned` incremented; refund recorded as payment `direction = out` to the customer, or left as credit note (unallocated negative due) to offset future invoices.
+- **Purchase return**: against a purchase (lines limited to qty remaining in that purchase's layer) or **combined/free** (any product, no parent — reference `CombinedPurchaseReturnController`). Stock out from the specific layer; supplier due reduced.
+
+## 9. Document numbering
+Pattern tokens `{prefix}{yyyy}{yy}{mm}{fy}{seq}`; `fy` = "2025-26" style computed from `fy_start_month`. `reset_period` decides when `next_number` returns to 1 (key stored in `last_reset_key`). Sequence row is locked (`for update`) within the document transaction; numbers are never reused, cancelled documents keep their number.
+
+## 10. Contact statement (ledger)
+Rows = union of final documents and payments with the sign rules in modules/contacts.md §Statement (sale = debit, credit note = credit, refund = debit, payment received = credit, one row per grouped payment; purchase = credit, debit note = debit, payment made = debit). Opening balance carried forward for any window; wallet shown separately, never netted; closing balance = `contact_balances` due. Public magic link per contact (permanent, rotatable, throttled) plus scoped expiring links; PDF/Excel/WhatsApp.
+
+## 11. Multi-location
+Every document has `location_id`. Users see only `user_locations` unless `location.access.all`. Stock transfer = pair of documents: `stock_transfer` at source (status final, movements out) and receipt at destination (movements in), `meta.to_location_id`, optional transfer charges.
+
+## 11a. Stock adjustments
+- Every adjustment has a **reason** (configurable) that fixes direction, normal/abnormal category, note/photo/approval requirements and the P&L head.
+- Out-lines consume specific batches/layers (FEFO default, manual pick) and freeze the cost; in-lines create a new layer with the entered batch/expiry/cost.
+- Physical counts post a single `count_correction` adjustment after review.
+
+## 10b. Purchase requisitions (optional add-on, off by default)
+- No stock or money effect; approval chain from `approval_rules` by value/location/category (auto-approve below threshold); approved lines convert to POs (by supplier) or to transfer requests; `quantity_fulfilled` counts **received** purchases; closes when all approved qty received or remaining cancelled.
+
+## 11b. Stock transfer requests
+- A request has no stock effect; approval (full/partial/substitute/redirect to another source) is by the source location or a central approver; transfers created from a request carry `parent_id` and keep `quantity_fulfilled`; the request closes when all approved quantities are received.
+
+## 11c. Stock transfers
+- Send: `transfer_out` per batch/layer at the source (FEFO/FIFO or manual batch pick); goods held in an in-transit bucket.
+- Receive: `transfer_in` creates destination layers with the **same batch, expiry and unit cost** (+ optional transfer-charge share); partial receipts leave the rest in transit; discrepancies are adjustments with reasons.
+- Cancel before receipt restores the source layers. `transfer.auto_receive` merges send+receive.
+
+## 12. Units & sub-units
+Product base unit = `products.unit_id`. Sub-units are `units` with `base_unit_id` = base and a multiplier. Line stores `unit_id` + `unit_multiplier`; stock always in base unit. Prices in the price list are per base unit; UI shows converted price for the selected sub-unit.
+
+## 12a. Sales orders & reservation
+- Anything not sold straight off the shelf is a **Sales Order** first (`draft → confirmed → in_progress → ready → invoiced → delivered/served → completed`). With `reserve_stock` on, confirm increases `qty_reserved`; available = on_hand − reserved; released on cancel/invoice/expiry. Invoices created from an order carry `parent_id` and use the confirmed quantities.
+
+## 12b. Kitchen fulfilment — confirmation before invoicing
+- Cancelling a prepared/confirmed kitchen line needs only the cashier's `kitchen.cancel_after_prep`; one dialog asks which product (from recipes that use the ordered item as ingredient) and how much; the system posts a **stock_conversion** (ordered raw item out, chosen products in, cost-neutral) so the cut goods are sellable stock; write-off is an explicit tick, gated only by value.
+- A sales order is a *kitchen order* if `is_kitchen_order` or any line's product/category is `requires_processing`; it can take a prepayment.
+- Kitchen lines carry `ordered_quantity`; the station may set the actual `quantity` if the product is `qty_editable_in_kitchen`, within tolerance (product → station → location default) or with `kitchen.confirm_outside_tolerance`.
+- `finalise` is refused while any kitchen line is not `ready`/`voided` (`KITCHEN_PENDING` error) unless `sale.finalise_without_kitchen_confirmation`.
+- Stock, tax, totals and COGS are computed from the **confirmed** quantities at finalise; ordered quantities are kept for the variance report.
+- Every kitchen order has `promised_at` (default now + location minutes, or longest product prep time); editable; advance orders are fired to the KDS at `promised_at − lead time`.
+- Direct (non-kitchen) sales are unaffected.
+
+## 13. Manufacturing / production
+```
+scaled_qty_i     = recipe_qty_i × produce_qty / recipe.output_quantity
+gross_qty_i      = scaled_qty_i × (1 + ingredient_waste_%/100)          -- consumed from stock
+ingredients_cost = Σ FIFO allocation cost of gross_qty_i
+production_cost  = fixed | ingredients_cost × % | per_unit × produce_qty
+batch_cost       = ingredients_cost + production_cost
+for each output o (primary + by-products):
+  share_o        = manual % | sale_value_o / Σ sale_value | 100 % primary / 0 % others
+  good_qty_o     = actual_qty_o − wasted_qty_o
+  unit_cost_o    = batch_cost × share_o / good_qty_o        -- rounding remainder → primary output
+```
+- Σ share = 100 % is validated; an output with `good_qty = 0` gets no cost (its share is redistributed to the others proportionally) and no stock layer.
+- Finalise is blocked if any ingredient is short at the location (unless `settings.manufacturing.allow_negative`). Draft has no stock effect.
+- Each output is added as its own FIFO layer at `unit_cost_o` with its own lot/expiry; ingredients consumed FIFO/FEFO.
+- Optional: update finished product's purchase price to `unit_cost` on finalise.
+- Editing/cancelling a finalised production reverses both ingredient and output movements (blocked if output layer already partially sold — must return/adjust first).

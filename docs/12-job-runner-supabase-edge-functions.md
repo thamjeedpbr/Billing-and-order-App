@@ -1,0 +1,173 @@
+# 12 — Job Runner: `jobs` table + Cloudflare Cron + Supabase Edge Functions
+
+Laravel-style database queue (`dispatch()` → `queue:work`) rebuilt for Cloudflare Free + Supabase. Cloudflare **Queues** is paid-only; Cloudflare gives **5 Cron Triggers** free, Supabase gives **pg_cron**, **Database Webhooks** and **Edge Functions** (Deno, ~2 s CPU/invocation on free, 500k invocations/month).
+
+## 1. Design
+
+```
+App (Worker) ── enqueue() ──▶ jobs table ◀── claim/run ── ┬─ Cloudflare Cron (1/min): LIGHT jobs (≤10 ms CPU)
+                                                          └─ Supabase Edge Function `job-runner`: HEAVY jobs
+                                                               triggered by pg_cron (1/min) + DB webhook on insert
+```
+
+- **One table, two runners.** Each job `kind` is tagged `light` or `heavy`; each runner only claims its class.
+- **Light** (Worker cron): mark overdue invoices, refresh small caches, send one WhatsApp/email message, generate a KOT reprint, purge old rows.
+- **Heavy** (Edge Function): CSV/Excel imports, bulk price updates, Excel/PDF exports, ledger PDFs, bulk WhatsApp reminders, nightly stock recompute drift check, backups trigger.
+- Either runner can be switched to **Cloudflare Queues** later: `enqueue()` is the only producer API.
+
+## 2. Table
+
+```sql
+create type job_status as enum ('queued','running','done','failed','cancelled');
+create table jobs (
+  id            bigint generated always as identity primary key,
+  business_id   bigint references businesses(id),
+  kind          text not null,                       -- 'import_products', 'export_report', 'send_whatsapp', ...
+  class         text not null default 'heavy',       -- 'light' | 'heavy'
+  payload       jsonb not null default '{}',
+  progress      jsonb not null default '{}',         -- {done: 1500, total: 20000, cursor: '...'}
+  status        job_status not null default 'queued',
+  priority      smallint not null default 5,         -- 1 = highest
+  attempts      int not null default 0,
+  max_attempts  int not null default 3,
+  run_after     timestamptz not null default now(),
+  locked_at     timestamptz, locked_by text,
+  last_error    text,
+  result        jsonb,                               -- {file_url: ...} etc.
+  idempotency_key text,
+  created_by    bigint references users(id),
+  created_at    timestamptz not null default now(), started_at timestamptz, finished_at timestamptz
+);
+create index jobs_claim_idx on jobs (class, priority, run_after) where status = 'queued';
+create unique index jobs_idem_uq on jobs (idempotency_key) where idempotency_key is not null;
+
+-- Claim N jobs atomically (Laravel's "reserve")
+create or replace function claim_jobs(p_class text, p_worker text, p_limit int default 5, p_lock_seconds int default 300)
+returns setof jobs language sql as $$
+  with picked as (
+    select id from jobs
+    where status = 'queued' and class = p_class and run_after <= now()
+    order by priority, run_after
+    for update skip locked
+    limit p_limit
+  )
+  update jobs j set status = 'running', locked_at = now(), locked_by = p_worker,
+                    attempts = attempts + 1, started_at = coalesce(started_at, now())
+  from picked where j.id = picked.id
+  returning j.*;
+$$;
+
+-- Release stuck jobs (worker died) — run by pg_cron every 5 min
+create or replace function release_stuck_jobs() returns void language sql as $$
+  update jobs set status = case when attempts >= max_attempts then 'failed' else 'queued' end,
+                  locked_at = null, locked_by = null,
+                  last_error = coalesce(last_error, 'lock expired')
+  where status = 'running' and locked_at < now() - interval '10 minutes';
+$$;
+
+-- Realtime: enable so the UI can show progress bars
+alter publication supabase_realtime add table jobs;
+```
+
+Job lifecycle helpers used by both runners: `complete(id, result)`, `fail(id, error)` → if `attempts < max_attempts` set `queued` with `run_after = now() + (30s × 2^attempts)` (exponential backoff), else `failed`. `requeue(id, progress)` → keeps `attempts`, sets `queued`, `run_after = now()` (used for chunked jobs).
+
+## 3. Producer (app side)
+
+```ts
+// lib/jobs/queue.ts
+export async function enqueue(kind: JobKind, payload: object, opts?: { businessId?: number; priority?: number; runAfter?: Date; idempotencyKey?: string; userId?: number }) {
+  const cls = JOB_REGISTRY[kind].class;            // 'light' | 'heavy'
+  if (env.JOBS_QUEUE) {                            // Cloudflare Queues binding present (paid) → use it
+    await env.JOBS_QUEUE.send({ kind, payload, ...opts });
+    return;
+  }
+  await db.insert(jobs).values({ kind, class: cls, payload, ...opts }).onConflictDoNothing();
+}
+```
+`JOB_REGISTRY` maps `kind → { class, handler }` so both runners share the same handler code (published as a small internal package `@nextpos/jobs` used by the Worker and the Edge Function).
+
+## 4. Runner A — Cloudflare Cron (light jobs)
+
+```ts
+// worker scheduled() via OpenNext custom worker wrapper
+export default {
+  ...openNextHandler,
+  async scheduled(event, env, ctx) {
+    if (event.cron === '* * * * *') ctx.waitUntil(runLightJobs(env));
+    if (event.cron === '30 20 * * *') ctx.waitUntil(fetch(`${env.APP_URL}/api/health`)); // keep Supabase awake
+  },
+};
+async function runLightJobs(env) {
+  const claimed = await sql`select * from claim_jobs('light', ${'cf-cron'}, 5, 120)`;
+  for (const job of claimed) {
+    try { const r = await JOB_REGISTRY[job.kind].handler(job, env); await complete(job.id, r); }
+    catch (e) { await fail(job.id, String(e)); }
+  }
+}
+```
+Rules: ≤ 5 jobs per tick, each handler must finish in a few ms of CPU (network waits are free). If a light job grows, reclassify it as heavy.
+
+## 5. Runner B — Supabase Edge Function `job-runner` (heavy jobs)
+
+`supabase/functions/job-runner/index.ts` (Deno):
+```ts
+import { createClient } from 'npm:@supabase/supabase-js@2';
+import { JOB_REGISTRY, complete, fail, requeue } from '../_shared/jobs.ts';
+
+Deno.serve(async (req) => {
+  if (req.headers.get('authorization') !== `Bearer ${Deno.env.get('JOB_RUNNER_SECRET')}`) return new Response('forbidden', { status: 403 });
+  const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+  const { data: claimed } = await sb.rpc('claim_jobs', { p_class: 'heavy', p_worker: 'edge', p_limit: 2, p_lock_seconds: 300 });
+  const started = Date.now();
+  for (const job of claimed ?? []) {
+    try {
+      // handler processes ONE chunk (e.g. 1,000 rows), returns {done:true,result} or {done:false,progress}
+      const out = await JOB_REGISTRY[job.kind].handler(job, { sb, r2: r2Client(), budgetMs: 20_000 - (Date.now() - started) });
+      out.done ? await complete(sb, job.id, out.result) : await requeue(sb, job.id, out.progress);
+    } catch (e) { await fail(sb, job.id, String(e)); }
+  }
+  return Response.json({ ran: claimed?.length ?? 0 });
+});
+```
+Chunking keeps each invocation well inside Edge Function limits (wall-clock ~150 s free / CPU ~2 s): a 20k-row import runs as ~20 invocations, progress visible in `jobs.progress` via Realtime.
+
+**Triggering the Edge Function**
+1. **pg_cron every minute** (steady drain):
+   ```sql
+   select cron.schedule('job-runner-heavy', '* * * * *', $$
+     select net.http_post(
+       url := 'https://<project>.functions.supabase.co/job-runner',
+       headers := jsonb_build_object('Authorization','Bearer <JOB_RUNNER_SECRET>','Content-Type','application/json'),
+       body := '{}'::jsonb);
+   $$);
+   select cron.schedule('release-stuck-jobs', '*/5 * * * *', $$ select release_stuck_jobs(); $$);
+   ```
+   (`pg_net` extension must be enabled.)
+2. **Database Webhook on `insert into jobs where class = 'heavy'`** → same URL, for near-instant start instead of waiting up to 60 s. Both can coexist; `claim_jobs` makes double-triggers harmless.
+3. Manual/ops: `supabase functions invoke job-runner` or a "Run now" button in the app that POSTs with the secret.
+
+Edge Function secrets: `supabase secrets set JOB_RUNNER_SECRET=... R2_ACCESS_KEY=... R2_SECRET=... WHATSAPP_TOKEN=... RESEND_API_KEY=...`.
+
+## 6. Job kinds (initial registry)
+
+| kind | class | handler summary | result |
+|---|---|---|---|
+| `import_contacts`, `import_products`, `import_opening_stock`, `import_price_list` | heavy | read CSV from R2 in 1,000-row chunks, validate with Zod, upsert, collect row errors into `imports.errors` | `{ok_rows, error_rows, errors_file_url}` |
+| `bulk_price_update` | heavy | apply % / fixed change to filtered variations per price group | counts |
+| `export_report` | heavy | run report SQL page by page, build XLSX with SheetJS, upload to R2 | `{file_url, expires_at}` |
+| `render_pdf` (invoice / ledger / batch sheet) | heavy | HTML → PDF: Browser Rendering if available, else `pdfmake` in Deno | `{file_url}` |
+| `send_whatsapp`, `send_email` | light (single) / heavy (bulk reminders) | Meta Cloud API / Resend | provider id |
+| `payment_reminders_daily` | heavy | find overdue invoices → enqueue `send_whatsapp` per customer | count |
+| `mark_overdue` | light | `update documents set … where due_date < today` | count |
+| `stock_recompute_check` | heavy | recompute `stock_levels` from `stock_movements`, write drift to `audit_logs` | drift count |
+| `purge_old_rows` | light | print_jobs > 30 d, kitchen_events > 90 d, jobs done > 14 d | counts |
+| `daily_summary_refresh` | light | `refresh materialized view concurrently daily_sales_summary` | — |
+| `backup_pg_dump` | — | not a job: GitHub Actions cron `pg_dump → R2` (Edge Functions can't run pg_dump) | — |
+
+## 7. Observability & UI
+- `/settings/jobs` page: queued/running/failed counts, retry/cancel buttons, per-job progress from Realtime.
+- Failed jobs after `max_attempts` raise an in-app notification to admins; `last_error` shown.
+- Edge Function logs in Supabase dashboard; Worker cron logs in Workers Logs.
+
+## 8. Upgrade path
+Workers Paid → add `[[queues.producers]]`/`[[queues.consumers]]`; `enqueue()` detects the binding and stops writing to `jobs` for new jobs; the Queue consumer calls the **same** `JOB_REGISTRY` handlers (with the full 30 s+ CPU, so chunking becomes optional). Edge Function runner can stay for anything you prefer to run close to the DB.

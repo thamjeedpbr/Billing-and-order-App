@@ -1,0 +1,115 @@
+# Module — Permissions, Roles & Users (Access Control)
+
+Reference: aipos (Spatie permissions: `permissions`, `roles`, `role_has_permissions`, `model_has_roles`; ~200 permission names incl. `location.N`, `selling_price_group.N`, `view_own` variants, POS `disable_*` flags) and Quikpair (`module.action` naming, module-gated permissions, role clone, `create-admin`, per-user permission overrides).
+
+## Model
+- **Permission** = one action in one module, key `module.action` (e.g. `sale.create`). Seeded from a registry in code; the app never lets users invent keys, only assign them.
+- **Role** = named set of permissions, per business (Admin, Cashier, Sales rep, Store keeper, Accountant, Kitchen, Viewer… and any custom). Created/edited/cloned/deleted in the app.
+- **User** → one or more roles (permissions union) + optional **per-user overrides** (grant/deny a single permission without making a new role) + **location scope** (which locations) + **data scope** modifiers (own-only).
+- **Module gate**: a permission is effective only if its module is enabled for the business (`businesses.enabled_modules`).
+- **Owner/Admin** role is system-created, has everything, cannot be deleted; at least one active admin must remain.
+- Every server action calls `can(user, 'sale.create', { locationId, ownerId })`; the UI hides what the user can't do, but the **server is the authority**.
+
+```sql
+create table permissions (                -- seeded, global
+  key text primary key,                   -- 'sale.create'
+  module text not null,                   -- 'sale'
+  action text not null,                   -- 'create'
+  label text not null, description text,
+  group_label text,                       -- UI grouping inside a module
+  is_dangerous boolean not null default false,   -- delete/cancel/override → highlighted
+  sort_order int not null default 0
+);
+create table roles (
+  id bigint generated always as identity primary key,
+  business_id bigint not null references businesses(id),
+  name text not null, description text,
+  is_system boolean not null default false,        -- Admin
+  is_default_for_new_users boolean not null default false,
+  created_at timestamptz not null default now(), updated_at timestamptz, deleted_at timestamptz
+);
+create unique index roles_name_uq on roles (business_id, name) where deleted_at is null;
+create table role_permissions (role_id bigint references roles(id) on delete cascade, permission_key text references permissions(key) on delete cascade, primary key (role_id, permission_key));
+create table user_roles (user_id bigint references users(id) on delete cascade, role_id bigint references roles(id) on delete cascade, primary key (user_id, role_id));
+create table user_permission_overrides (            -- Quikpair per-user permissions
+  user_id bigint references users(id) on delete cascade,
+  permission_key text references permissions(key) on delete cascade,
+  effect text not null,                            -- allow | deny  (deny wins)
+  primary key (user_id, permission_key)
+);
+create table user_locations (user_id bigint references users(id) on delete cascade, location_id bigint references locations(id) on delete cascade, primary key (user_id, location_id));
+create table user_price_groups (user_id bigint references users(id) on delete cascade, price_group_id bigint references price_groups(id) on delete cascade, primary key (user_id, price_group_id));
+-- users: is_active, allow_login, default_location_id, max_sales_discount_percent, is_commission_agent, service_pin (hashed)
+create table auth_audit (id bigint generated always as identity primary key, user_id bigint, event text, ip text, user_agent text, at timestamptz default now());
+```
+Effective check: `deny override → false; allow override → true; else any role has key` **and** module enabled **and** (location scoped? user has location or `location.access_all`) **and** (own-only variant? record.created_by = user).
+
+Claims for RLS/Realtime (KDS, print agent, mobile): `app_metadata = { business_id, role_ids, location_ids }`; permission keys are checked server-side, not put in the JWT (too many).
+
+## Permission catalogue (seeded)
+
+Naming: `module.action`; `*_own` = only records the user created / is assigned to; `*_all` = everyone's.
+
+| Module | Permissions |
+|---|---|
+| **dashboard** | `view`, `widget.kpis`, `widget.revenue`, `widget.credit`, `widget.dues`, `widget.stock`, `widget.recent`, `widget.top`, `widget.production`, `widget.kitchen`, `widget.lanes`, `widget.register`, `widget.system` |
+| **location** | `access_all` (else limited to `user_locations`), `switch` |
+| **contact** | `customer.view_all`, `customer.view_own`, `customer.create`, `customer.update`, `customer.delete`, `customer.deactivate`, `supplier.view_all`, `supplier.view_own`, `supplier.create`, `supplier.update`, `supplier.delete`, `groups.manage`, `import`, `export`, `view_ledger`, `share_statement`, `send_reminder`, `view_documents`, `manage_documents`, `wallet_view`, `wallet_adjust`, `set_credit_limit`, `set_opening_balance`, `assign_users` |
+| **product** | `view`, `create`, `update`, `delete`, `deactivate`, `view_purchase_price`, `view_stock_value`, `edit_prices`, `opening_stock`, `import`, `export`, `bulk_edit`, `labels`, `serials.view`, `serials.manage`, `attributes.manage`, `brands.manage`, `categories.manage`, `units.manage`, `warranties.manage` |
+| **pricing** | `price_groups.manage`, `price_groups.edit_prices`, `price_groups.bulk_update`, `price_groups.import_export`, `price_group.access.{id}` (dynamic; POS/sale may use this group), `access_default_price`, `discounts.manage` |
+| **purchase** | `view_all`, `view_own`, `create`, `update`, `delete`, `cancel`, `update_status`, `receive` (approve goods receipt → stock), `receive_partial`, `revert_receipt`, `add_payment`, `edit_payment`, `delete_payment`, `view_attachments`, `import_lines`, `order.view_all`, `order.view_own`, `order.create`, `order.update`, `order.delete`, `order.convert`, `return.view`, `return.create`, `return.update`, `return.delete`, `requisition.view_own_location`, `requisition.view_all`, `requisition.create`, `requisition.submit`, `requisition.approve`, `requisition.reject`, `requisition.convert_to_po`, `requisition.cancel` |
+| **sale** | `view_all`, `view_own`, `create`, `update`, `delete`, `cancel`, `duplicate`, `edit_invoice_number`, `edit_date`, `edit_price`, `edit_discount`, `choose_batch`, `max_discount_percent` (value on user), `sell_below_cost`, `credit_sale`, `credit_limit_override`, `finalise_without_kitchen_confirmation`, `add_payment`, `edit_payment`, `delete_payment`, `print`, `download_pdf`, `share`, `view_profit_on_sale`, `draft.view_all`, `draft.view_own`, `draft.create`, `draft.update`, `draft.delete`, `quotation.view_all`, `quotation.view_own`, `quotation.create`, `quotation.update`, `quotation.delete`, `quotation.convert`, `order.*` (sales orders), `return.view`, `return.create`, `return.update`, `return.delete`, `return.refund_cash`, `order.view_all`, `order.view_own`, `order.create`, `order.confirm`, `order.update`, `order.cancel`, `order.edit_promised_time`, `order.change_station`, `order.reserve_override`, `order.produce`, `order.create_invoice`, `shipments.view`, `shipments.update`, `import`, `export`, `view_commission_agent_sales`, `filter.paid_only`, `filter.due_only`, `filter.partial_only`, `filter.overdue_only` (aipos view_*_sells_only) |
+| **pos** | `access`, `express_checkout`, `card`, `multi_pay`, `credit`, `draft`, `quotation`, `suspend`, `recall`, `discount`, `edit_price`, `edit_quantity_below_stock` (if overselling allowed), `change_price_group`, `change_customer`, `void_line`, `reprint`, `recent_sales`, `open_drawer`, `customer_display` (open/pair the counter-facing screen), `disable_pay_checkout` (aipos negative flags become positive permissions) |
+| **cash_register** | `open`, `close`, `view_own`, `view_all`, `edit_closing`, `report` |
+| **payment** | `view_all`, `view_own`, `create`, `update`, `delete`, `pay_contact_due`, `apply_advance`, `refund` (up to user's max_refund_amount), `refund_override`, `refund_other_method`, `view_card_details`, `attachments` |
+| **account** | `view`, `create`, `update`, `close`, `deposit`, `withdraw`, `transfer`, `edit_transaction`, `delete_transaction`, `link_payment`, `methods.manage`, `types.manage`, `reports` (cash flow, books, balance sheet, trial balance) |
+| **stock** | `view`, `view_all_locations`, `adjust.view`, `adjust.create`, `adjust.update`, `adjust.finalise`, `adjust.approve`, `adjust.cancel`, `adjust.delete`, `adjust.edit_cost`, `adjust.reasons.manage`, `count.create`, `count.post`, `transfer.view`, `transfer.create`, `transfer.update`, `transfer.send`, `transfer.receive`, `transfer.cancel`, `transfer.delete`, `transfer.view_in_transit`, `transfer_request.view_own_location`, `transfer_request.view_all`, `transfer_request.create`, `transfer_request.submit`, `transfer_request.approve`, `transfer_request.reject`, `transfer_request.fulfil`, `transfer_request.cancel`, `opening.create`, `opening.edit`, `opening.import`, `opening.view_value`, `history`, `batches.view`, `expiry.manage`, `recompute` |
+| **expense** | `view_all`, `view_own`, `create`, `create_own`, `update`, `delete`, `cancel`, `approve`, `pay`, `categories.manage`, `recurring.manage`, `import`, `report` |
+| **manufacturing** | `recipe.view`, `recipe.create`, `recipe.update`, `recipe.delete`, `recipe.view_cost`, `recipe.update_product_price`, `production.view_all`, `production.view_own`, `production.create`, `production.update`, `production.finalise`, `production.cancel`, `production.delete`, `production.edit_ingredient_qty`, `production.print`, `report`, `settings` |
+| **kitchen** | `send`, `cancel_sent`, `cancel_after_prep`, `cancel_reasons.manage`, `change_order_type`, `edit_promised_time`, `choose_station`, `reassign_station`, `reassign_in_progress`, `void_after_send`, `orders.view`, `orders.mark_served`, `orders.reprint`, `kds.access` (device), `kds.void`, `edit_quantity`, `confirm_from_counter`, `reconfirm`, `confirm_outside_tolerance`, `use_scale`, `manual_weight`, `call_token`, `queue_screen.access`, `stations.manage`, `tables.manage`, `modifiers.manage`, `report`, `settings` |
+| **delivery** | `assign_rider`, `update_status`, `view_own`, `view_all`, `zones.manage`, `collect_cod`, `cancel_in_transit` |
+| **printer / devices** | `manage`, `agents.manage`, `test_print`, `view_queue`, `retry_jobs`, `scales.manage`, `scales.test` |
+| **lane** | `view`, `view_assigned_only`, `manage`, `assign_reps`, `set_default`, `trip.start`, `trip.end`, `trip.view_own`, `trip.view_all`, `trip.edit`, `nearby_customers`, `reports.own`, `reports.all`, `dashboard_widget` |
+| **commission** | `rules.manage`, `view_own`, `view_all`, `payout`, `recalculate` |
+| **report** | one key per report: `sales`, `sales_items`, `sales_grouped`, `trending`, `customer_groups`, `sales_rep`, `purchases`, `purchase_items`, `purchase_sale`, `stock`, `stock_details`, `stock_value`, `stock_adjustment`, `stock_expiry`, `lots`, `stock_history`, `stock_ageing`, `low_stock`, `contacts`, `ledger`, `ageing_receivable`, `ageing_payable`, `sell_payments`, `purchase_payments`, `payment_account`, `day_book`, `cash_book`, `bank_book`, `cash_flow`, `balance_sheet`, `trial_balance`, `register`, `tax`, `gst_sales`, `gst_purchase`, `gstr1`, `gstr3b`, `profit_loss`, `profit_by`, `expenses`, `production`, `ingredient_consumption`, `yield`, `kitchen`, `lanes`, `commission`, `activity_log`, `export` (Excel/PDF buttons), `view_all_locations` |
+| **settings** | `approval_rules`, `business`, `locations`, `taxes`, `numbering`, `templates`, `messages`, `custom_fields`, `modules`, `labels`, `payment_methods`, `notifications`, `whatsapp_api`, `backup`, `import_export`, `jobs.view`, `jobs.retry`, `audit_log.view` |
+| **user** | `view`, `create`, `update`, `delete`, `deactivate`, `reset_password`, `assign_roles`, `assign_locations`, `assign_price_groups`, `set_overrides`, `set_commission`, `impersonate` (admin support, logged) |
+| **role** | `view`, `create`, `update`, `delete`, `clone` |
+| **tax** | `manage_components`, `manage_categories`, `manage_rules`, `rate_change` |
+
+Dynamic keys (`price_group.access.{id}`) are generated when the entity is created and removed when it is deleted (aipos pattern), shown under their module.
+
+## Default roles (seeded per business, editable)
+| Role | Gets |
+|---|---|
+| **Admin** (system) | everything |
+| **Manager** | everything except user/role management, settings.business, delete/cancel finalised docs |
+| **Cashier** | pos.*, sale.create/view_own/print/share/draft/suspend, sales_order.*, kitchen.send/cancel_sent/**cancel_after_prep**/confirm_from_counter, payment.create (own), payment.refund (≤ limit), cash_register.open/close/view_own, contact.customer.view_all/create, product.view (no purchase price), dashboard.view |
+| **Sales rep** | sale.* (own), quotation.*, contact.customer.view_own/create/update, share_statement, lane.trip.*, lane.reports.own, commission.view_own, report.ledger (own contacts) |
+| **Purchase / Store keeper** | purchase.*, stock.*, product.* (incl. purchase price), contact.supplier.*, report.stock*, report.purchases |
+| **Production** | manufacturing.* except settings, stock.view, product.view |
+| **Kitchen** | kitchen.kds.access, kitchen.orders.* |
+| **Accountant** | payment.view_all, account.*, expense.*, report.* (all finance/tax), contact.view_ledger, share_statement, export |
+| **Viewer / Auditor** | view_* everything, report.* , no create/update/delete |
+
+## Scopes & modifiers
+- **Location**: user sees/creates only in `user_locations` unless `location.access_all`; `report.view_all_locations` for cross-location reports.
+- **Own-only**: `*.view_own` restricts lists and detail pages to `created_by = user` (sales, purchases, expenses, contacts via `user_contact_access`, trips via `lane_reps`).
+- **Value limits** on the user: `max_sales_discount_percent`, `max_credit_sale_amount` (new), `max_refund_amount`, `price_groups` allowed.
+- **Time**: `allow_login`, `is_active`, optional login hours/days (v1.5), `transaction_edit_days` (business) applies unless `sale.update_anytime`.
+- **Service PIN** (aipos `service_staff_pin`): quick user switch on a shared POS/KDS terminal without full login — PIN → short-lived session.
+
+## In-app screens (feature level)
+- **Roles**: list; create/edit with the permission matrix grouped by module → group, "select all" per module/group, dangerous permissions highlighted, search; **clone role**; show users in role; delete blocked if users assigned.
+- **Users**: create (name, username, email, mobile, password/invite link, roles, locations, default location, price groups, limits, commission flag, PIN), activate/deactivate, reset password, **per-user overrides** tab (allow/deny single keys with reason), login history (`auth_audit`), sessions.
+- **Permission audit**: "who can do X" search; changes to roles/overrides written to `audit_logs`.
+- **Module toggles** hide whole modules (and their permissions) from the matrix.
+
+## Enforcement rules for developers
+1. Every server action/route: `requirePermission(key, ctx)` before any DB work; throws `FORBIDDEN` with the key (shown in UI as "You need permission: sale.cancel").
+2. Lists apply scope filters in SQL (location, own-only), never post-filter.
+3. Permission registry is code (`lib/auth/permissions.ts`), seeded to `permissions` on deploy; tests assert every registered key is referenced by at least one action and every action references a registered key.
+4. Cache the user's effective permission set per request (and in KV for 60 s) — checked hundreds of times per page.
+
+## Explicitly not included
+ZATCA (KSA e-invoicing), WooCommerce sync, Repair module, HRM/Essentials (attendance, leave, payroll), Projects, CRM, Asset management, Restaurant floor/bookings (kitchen flow kept), Rent, Used devices. Their permissions are not seeded.

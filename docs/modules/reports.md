@@ -1,0 +1,75 @@
+# Module — Reports
+
+All reports: date range presets, location filter, export Excel/PDF, print, shareable URL with filters, permission per group. Built as SQL (views/CTEs), returning `{columns, rows, totals}` to a shared ReportTable component (sortable, sticky totals, drill-down links).
+
+Reference: `ReportController` (routes `/reports/*`).
+
+| Group | Report | Ref route | Columns / notes |
+|---|---|---|---|
+| **Sales** | Sales report (invoice-wise) | `sale-report` | date, invoice, customer, location, status, total, paid, due, payment methods, agent; filters customer group, agent, payment status |
+| | Sales by item (item-wise sell) | `product-sell-report` | product, variation, customer, invoice, qty, unit price, discount, tax, subtotal; grouped variant by product/category/brand (`product-sell-grouped-report`, `product-sell-grouped-by`) |
+| | Item sell with purchase (profit per line) | `product-sell-report-with-purchase`, `items-report` | sale line ↔ FIFO layer: purchase ref, cost, sale price, profit |
+| | Trending products | `trending-products` | top N by qty/value, chart, filters category/brand/unit |
+| | Customer group sales | `customer-group` | group, total sell |
+| | Sales representative | `sales-representative-report` | per user: total sales, expenses, commission |
+| | Quotations & drafts summary | new | conversion rate |
+| | Sales returns | new | |
+| **Purchases** | Purchase report | `purchase-report` | date, ref, supplier, status, total, paid, due |
+| | Purchase by item | `product-purchase-report` | product, supplier, ref, qty, adjusted, cost, subtotal |
+| | Purchase returns | new | |
+| | Purchase requisitions: open by location/age/value, approval turnaround, requisition→PO→receipt lead time, requested vs approved vs received | new | |
+| **Purchase & Sale summary** | Purchase & Sale | `purchase-sell` | totals: purchase, purchase inc tax, returns, due; sales, returns, due; net difference |
+| **Stock** | Stock report | `stock-report` | per variation/location: qty, cost value, sale value, potential profit, sold, transferred, adjusted; totals |
+| | Stock details / product stock details | `stock-details`, `product-stock-details` | |
+| | Stock value (cost vs sale) | `get-stock-value`, `get-stock-by-sell-price` | dashboard cards |
+| | Stock adjustment report | `stock-adjustment-report` | by reason / category (normal vs abnormal) / location / batch / user, value, recovered; wastage trend |
+| | Stock count variance | new | counted vs expected by rack/category, shrinkage % |
+| | Stock expiry | `stock-expiry` | layer, expiry, days left, qty; action remove |
+| | Batch-wise stock (lot report) | `lot-report` | product · batch · mfg · expiry · days left · qty · value · sold/returned from batch |
+| | Transfer requests: open by location/age, fulfilment time, approved vs received, rejections | new | |
+| | Stock transfers / in-transit / discrepancies | `stock-transfers` | by status, location pair, batch |
+| | Batch traceability | new | batch → purchases, sales (invoice/customer), transfers, adjustments |
+| | Stock history (ledger) | `products/stock-history` | movements with running balance |
+| | Opening/closing stock (by date) | `get-opening-stock` | |
+| | Opening stock value by location/category; products without opening stock | new | go-live reconciliation |
+| | Low stock | new | |
+| | **Stock ageing** (Quikpair) | `stock-aging` | qty & value by age bucket of FIFO layers (0–30/31–90/91–180/180+ days), slow movers |
+| **Contacts** | Customer & supplier summary | `customer-supplier` | contact, total purchase, total sell, opening balance, due, return due |
+| | Contact ledger | `contacts/ledger` | statement with running balance, PDF |
+| | Receivables ageing (0–30/31–60/61–90/90+) | new | |
+| | Payables ageing | new | |
+| **Payments** | **Day book** (Quikpair) | `account-books/day-book` | all receipts & payments per day, grouped, net flow |
+| | **Cash book / Bank book** | `account-books/cash-book`, `bank-book` | per account, opening/closing, running balance |
+| | Held totals (customer advances / supplier credits) | new | wallet balances |
+| | Sell payment report | `sell-payment-report` | payment, invoice, method, account, amount |
+| | Purchase payment report | `purchase-payment-report` | |
+| | Payment account report | `account/payment-account-report` | all payments by account/method/contact/document |
+| | Account ledger / statement | `account/{id}` | running balance, export |
+| | **Cash flow** | `account/cash-flow` | per account: opening, inflows, outflows, closing by day/week/month |
+| | **Balance sheet (simple)** | `account/balance-sheet` | accounts + receivables + stock vs payables |
+| | **Trial balance (simple)** | `account/trial-balance` | Σ debits = Σ credits sanity view |
+| | Unlinked payments, method-wise collection | new | |
+| | Cash register report | `register-report` | per register: user, open/close, totals by method, variance |
+| **Tax** | Tax report (input vs output) | `tax-report`, `tax-details` | output tax (sales), input tax (purchases), expense tax, net |
+| | GST sales (by rate / HSN) | `gst-sales-report` | taxable value, CGST, SGST, IGST per invoice/line; HSN summary |
+| | GST purchase | `gst-purchase-report` | |
+| **Profit** | Profit / Loss | `profit-loss` | opening stock, closing stock, purchases, sales, returns, expenses, gross profit, net profit, by location |
+| | Profit by product / category / brand / customer / invoice / date / location / agent | `get-profit/{by}` | tabs |
+| **Manufacturing** | Production report | `manufacturing/report` | product, batches, produced qty, cost, avg unit cost, sold qty/value, remaining, profit |
+| | Ingredient consumption | new | raw material, qty used, cost by period/product |
+| | Production variance (recipe vs actual) | new | waste analysis |
+| **Lanes** | Lane / rep collection report | Quikpair `/api/lanes/{id}/report` | sales, collected by method/account, stops visited/skipped, by lane/rep/customer |
+| | Customer visit history / not visited in N days | new | |
+| **Staff** | Staff commission report (Quikpair) | `commission/*` | earned by basis, reversed, payouts, pending per user; drill to entries |
+| **Contacts (sharing)** | Share log & reminder effectiveness | new | shares by channel, reminders sent vs paid within 7 days |
+| **Kitchen / delivery** | Sales by order type; delivery report (zone, rider, on-time, COD reconciliation) | new | |
+| **Kitchen** | Kitchen performance | `restaurant` (none) | avg sent→ready per station/product/hour, late tickets, voids after send, tickets/hour |
+| | Order type mix / table turnover | new | |
+| **Expenses** | Expense report | `expense-report` | by category, by user |
+| **Activity** | Activity log | `activity-log` | who did what, when, diff |
+| **Dashboard** | Sales last 30 days, last FY monthly, top products, dues lists, stock alerts | `home/*` | |
+
+## Report engine notes
+- Each report = `lib/services/reports/<name>.ts` exporting `run(filters): Promise<ReportResult>` + a Zod filter schema; page component reads filters from URL.
+- Heavy reports (P&L, stock value at date) use `daily_sales_summary` and `stock_movements` window queries; consider materialised views refreshed every 15 min.
+- Excel export via job if > 20k rows (email/download link when ready).

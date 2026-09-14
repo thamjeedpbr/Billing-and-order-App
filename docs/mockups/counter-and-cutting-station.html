@@ -1,0 +1,302 @@
+<title>NextPOS Counter & Cutting Screens</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;900&family=Roboto+Mono:wght@500;700&display=swap">
+<style>
+  :root{
+    --bg:#F3F5F2; --panel:#FFFFFF; --ink:#16241C; --muted:#5E6B63; --line:#D6DDD8;
+    --go:#1E7A3B; --go-ink:#FFFFFF; --stop:#C4322B; --stop-ink:#FFFFFF;
+    --wait:#2F5FA8; --new:#F2B300; --new-soft:#FFF4CC; --ready-soft:#DFF3E5; --focus:#1E7A3B;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:Rubik,system-ui,sans-serif;font-size:18px;line-height:1.35}
+  h1,h2,h3{margin:0;text-wrap:balance}
+  .top{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 24px;background:var(--ink);color:#fff}
+  .top h1{font-size:20px;font-weight:700;letter-spacing:.2px}
+  .top .note{font-size:14px;opacity:.75}
+  .tabs{display:flex;gap:8px}
+  .tab{border:2px solid rgba(255,255,255,.35);background:transparent;color:#fff;padding:10px 18px;border-radius:10px;font:inherit;font-weight:700;font-size:16px;cursor:pointer}
+  .tab[aria-selected="true"]{background:#fff;color:var(--ink);border-color:#fff}
+  .screen{display:none;padding:20px 24px 32px}
+  .screen.on{display:block}
+  .frame{background:var(--panel);border:1px solid var(--line);border-radius:18px;overflow:hidden;max-width:1180px;margin:0 auto;box-shadow:0 8px 30px rgba(22,36,28,.08)}
+  .bar{display:flex;align-items:center;justify-content:space-between;padding:12px 20px;border-bottom:1px solid var(--line);font-size:15px;color:var(--muted)}
+  .bar b{color:var(--ink)}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--go);margin-right:6px;vertical-align:middle}
+  .split{display:grid;grid-template-columns:380px 1fr;min-height:560px}
+  .split.cashier{grid-template-columns:1fr 400px;transition:grid-template-columns .25s}
+  .split.cashier.hidepend{grid-template-columns:1fr 0px}
+  .split.cashier.hidepend .pend{display:none}
+  .pendtoggle{border:2px solid var(--wait);background:#fff;color:var(--wait);font:inherit;font-weight:700;font-size:15px;padding:8px 14px;border-radius:10px;cursor:pointer}
+  .pendtoggle b{background:var(--new);color:#3A2B00;border-radius:999px;padding:1px 8px;margin-left:6px}
+  .search{display:flex;gap:10px}
+  .search input{flex:1;font:inherit;font-size:18px;padding:12px 14px;border:2px solid var(--line);border-radius:12px;min-width:0}
+  .search button{font:inherit;font-weight:700;padding:0 16px;border-radius:12px;border:2px solid var(--line);background:#fff;cursor:pointer}
+  .tile .sku{font-family:'Roboto Mono',monospace;font-size:12px;color:var(--muted);letter-spacing:.04em}
+  .sheet{position:fixed;inset:0;background:rgba(22,36,28,.45);display:none;align-items:center;justify-content:center;padding:20px}
+  .sheet.on{display:flex}
+  .sheet .box{background:#fff;border-radius:20px;width:min(560px,100%);padding:22px 24px;display:flex;flex-direction:column;gap:14px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+  .sheet .box h3{font-size:22px}
+  .sheet .box .sku{font-family:'Roboto Mono',monospace;color:var(--muted);font-size:14px}
+  .stations{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:15px;color:var(--muted)}
+  .stations button{font:inherit;font-size:16px;padding:10px 14px;border-radius:999px;border:2px solid var(--line);background:#fff;cursor:pointer}
+  .stations button.pick{border-color:var(--wait);color:var(--wait);font-weight:700}
+  .units{display:flex;gap:8px}
+  .units button{font:inherit;font-size:16px;padding:8px 14px;border-radius:999px;border:2px solid var(--line);background:#fff;cursor:pointer}
+  .units button.pick{border-color:var(--go);color:var(--go);font-weight:700}
+  /* order list */
+  .list{border-right:1px solid var(--line);display:flex;flex-direction:column}
+  .list h2{font-size:14px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:14px 18px 8px}
+  .row{display:grid;grid-template-columns:76px 1fr auto;align-items:center;gap:12px;padding:14px 18px;border-top:1px solid var(--line);cursor:pointer;min-height:76px}
+  .row:hover{background:#F6F8F5}
+  .row.sel{background:#EEF5F0;box-shadow:inset 5px 0 0 var(--go)}
+  .tok{font-family:"Roboto Mono",monospace;font-weight:700;font-size:30px;letter-spacing:.02em;font-variant-numeric:tabular-nums}
+  .item{font-weight:500}
+  .sub{font-size:14px;color:var(--muted)}
+  .pill{font-size:13px;font-weight:700;padding:5px 10px;border-radius:999px;white-space:nowrap}
+  .p-wait{background:#E7EEF9;color:var(--wait)}
+  .p-weighed{background:var(--new-soft);color:#7A5A00}
+  .p-ready{background:var(--ready-soft);color:var(--go)}
+  .p-done{background:#E9ECEA;color:var(--muted)}
+  .readybtn{border:2px solid var(--go);background:#fff;color:var(--go);font:inherit;font-weight:700;font-size:15px;padding:9px 12px;border-radius:10px;cursor:pointer}
+  .readybtn:disabled{opacity:.35;cursor:default}
+  /* weigh panel */
+  .weigh{display:flex;flex-direction:column;padding:26px 32px;gap:18px}
+  .weigh .head{display:flex;align-items:baseline;justify-content:space-between;gap:16px}
+  .weigh .head .tok{font-size:64px;line-height:1}
+  .weigh .head .what{font-size:26px;font-weight:700}
+  .weigh .head .ask{font-size:18px;color:var(--muted)}
+  .scale{display:flex;align-items:center;gap:16px;background:#F6F8F5;border:1px solid var(--line);border-radius:14px;padding:12px 18px;font-size:16px;color:var(--muted)}
+  .scale b{font-family:"Roboto Mono",monospace;font-size:22px;color:var(--ink)}
+  .kg{display:flex;align-items:center;gap:14px;border:3px solid var(--focus);border-radius:18px;padding:10px 22px;background:#fff}
+  .kg input{flex:1;border:0;outline:0;font-family:"Roboto Mono",monospace;font-weight:700;font-size:72px;width:100%;min-width:0;color:var(--ink);background:transparent;font-variant-numeric:tabular-nums}
+  .kg span{font-size:34px;font-weight:700;color:var(--muted)}
+  .keys{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  .keys button{font:inherit;font-family:"Roboto Mono",monospace;font-weight:700;font-size:30px;padding:16px 0;border-radius:14px;border:1px solid var(--line);background:#fff;cursor:pointer;min-height:68px}
+  .keys button:active{background:#EEF5F0}
+  .keys .chip{font-family:Rubik,sans-serif;font-size:20px;background:#F6F8F5}
+  .actions{display:grid;grid-template-columns:1fr 2fr;gap:14px;margin-top:auto}
+  .btn{font:inherit;font-weight:900;font-size:26px;letter-spacing:.02em;padding:22px;border-radius:16px;border:0;cursor:pointer;min-height:84px}
+  .btn.go{background:var(--go);color:var(--go-ink)}
+  .btn.stop{background:var(--stop);color:var(--stop-ink)}
+  .btn:focus-visible,.tab:focus-visible,.readybtn:focus-visible,.bill:focus-visible{outline:4px solid #F2B300;outline-offset:2px}
+  .reason{display:none;gap:8px;flex-wrap:wrap;align-items:center;font-size:16px;color:var(--muted)}
+  .reason.on{display:flex}
+  .reason button{font:inherit;font-size:16px;padding:8px 12px;border-radius:999px;border:1px solid var(--line);background:#fff;cursor:pointer}
+  .reason button.pick{border-color:var(--stop);color:var(--stop);font-weight:700}
+  /* cashier */
+  .sell{padding:22px 26px;display:flex;flex-direction:column;gap:16px;border-right:1px solid var(--line)}
+  .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  .tile{font:inherit;text-align:left;border:1px solid var(--line);border-radius:14px;padding:16px 14px;min-height:96px;background:#fff;display:flex;flex-direction:column;justify-content:space-between;cursor:pointer;font-weight:500}
+  .tile small{color:var(--muted);font-size:14px}
+  .tile .cut{font-size:12px;font-weight:700;color:#7A5A00;background:var(--new-soft);padding:2px 8px;border-radius:999px;align-self:flex-start}
+  .cart{border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+  .cart .l{display:flex;justify-content:space-between}
+  .cartbtns{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:6px}
+  .cartbtns .btn{font-size:20px;min-height:66px;padding:14px}
+  .btn.park{background:#E9ECEA;color:var(--ink)}
+  .btn.send{background:var(--wait);color:#fff}
+  /* pending bills panel */
+  .pend{display:flex;flex-direction:column}
+  .pend h2{font-size:14px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:14px 18px 8px;display:flex;justify-content:space-between}
+  .bill{display:grid;grid-template-columns:70px 1fr;gap:6px 12px;padding:14px 18px;border-top:1px solid var(--line);text-align:left;background:#fff;border-left:0;border-right:0;border-bottom:0;font:inherit;cursor:pointer;width:100%}
+  .bill .tok{font-size:28px;grid-row:span 2}
+  .bill .amt{font-family:"Roboto Mono",monospace;font-weight:700;font-size:20px}
+  .bill .st{font-size:14px;color:var(--muted)}
+  .bill.new{background:var(--new-soft);animation:blink 1.1s ease-in-out 4}
+  .bill.new .amt{color:#7A5A00}
+  .bill.wait{color:var(--muted)}
+  .bill .collect{grid-column:2;justify-self:start;background:var(--go);color:#fff;font-weight:900;font-size:17px;padding:10px 16px;border-radius:10px}
+  @keyframes blink{0%,100%{background:var(--new-soft)}50%{background:#FFE58F}}
+  @media (prefers-reduced-motion:reduce){.bill.new{animation:none}}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 18px;border-radius:12px;font-size:16px;display:none}
+  .toast.on{display:block}
+  .legend{max-width:1180px;margin:14px auto 0;font-size:14px;color:var(--muted);display:flex;gap:18px;flex-wrap:wrap}
+  @media (max-width:900px){.split,.split.cashier{grid-template-columns:1fr}.list{border-right:0;border-bottom:1px solid var(--line)}.tiles{grid-template-columns:repeat(2,1fr)}}
+</style>
+
+<div class="top">
+  <div><h1>NextPOS — chicken stall screens</h1><div class="note">Clickable mock-up. Cashier: tap a product tile → quantity → Add. Station: type the weight → Submit → it lights up in Pending bills (toggle the panel with the button).</div></div>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" aria-selected="true" data-s="station">Cutting station</button>
+    <button class="tab" role="tab" aria-selected="false" data-s="cashier">Cashier (tablet)</button>
+  </div>
+</div>
+
+<!-- ================= CUTTING STATION ================= -->
+<section class="screen on" id="station">
+  <div class="frame">
+    <div class="bar"><span><span class="dot"></span><b>Cutting 1</b> · scale connected · printer OK</span><span>Thu 14 Sep · 11:42</span></div>
+    <div class="split">
+      <div class="list">
+        <h2>Orders — oldest first</h2>
+        <div id="rows"></div>
+      </div>
+      <div class="weigh" id="weigh"></div>
+    </div>
+  </div>
+  <div class="legend">
+    <span><b>Blue</b> = waiting to be cut</span><span><b>Yellow</b> = weight entered (cashier can bill now)</span><span><b>Green</b> = marked ready</span><span>Submit = green, Cancel = red. After Submit the next order opens by itself.</span>
+  </div>
+</section>
+
+<!-- ================= CASHIER ================= -->
+<section class="screen" id="cashier">
+  <div class="frame">
+    <div class="bar"><span><span class="dot"></span><b>Counter 1</b> · register open · printer OK · customer display on</span><span style="display:flex;gap:12px;align-items:center">Cutting 1: <b id="q1">3</b> · Cutting 2: <b>2</b> <button class="pendtoggle" id="pendtoggle">Pending bills<b id="pbadge">2</b></button></span></div>
+    <div class="split cashier" id="cashsplit">
+      <div class="sell">
+        <div class="search"><input placeholder="Search name, SKU or scan barcode…  e.g. CHK-CC" aria-label="Search products"><button>▦ Chicken</button><button>Eggs</button><button>Masala</button><button>All</button></div>
+        <div class="tiles">
+          <button class="tile" data-p="CHK-CC|Chicken curry cut|260|kg|cut"><span class="cut">✂ cutting</span><div>Chicken curry cut<br><small>₹260 / kg</small></div><span class="sku">CHK-CC</span></button>
+          <button class="tile" data-p="CHK-BR|Chicken breast|390|kg|cut"><span class="cut">✂ cutting</span><div>Chicken breast<br><small>₹390 / kg</small></div><span class="sku">CHK-BR</span></button>
+          <button class="tile" data-p="CHK-SK|Chicken skinless|290|kg|cut"><span class="cut">✂ cutting</span><div>Chicken skinless<br><small>₹290 / kg</small></div><span class="sku">CHK-SK</span></button>
+          <button class="tile" data-p="CHK-LV|Liver|180|kg|cut"><span class="cut">✂ cutting</span><div>Liver<br><small>₹180 / kg</small></div><span class="sku">CHK-LV</span></button>
+          <button class="tile" data-p="EGG-12|Eggs (dozen)|72|doz|"><span></span><div>Eggs (dozen)<br><small>₹72 · 40 left</small></div><span class="sku">EGG-12</span></button>
+          <button class="tile" data-p="MSL-CK|Chicken masala|45|pkt|"><span></span><div>Chicken masala<br><small>₹45 · 18 left</small></div><span class="sku">MSL-CK</span></button>
+          <button class="tile" data-p="CHK-BR-R|Breast — ready cut|390|kg|"><span></span><div>Breast — ready cut<br><small>₹390 / kg · 1.05 kg</small></div><span class="sku">CHK-BR-R</span></button>
+          <button class="tile" data-p="CHK-BN|Bones|40|kg|"><span></span><div>Bones<br><small>₹40 / kg</small></div><span class="sku">CHK-BN</span></button>
+        </div>
+        <div class="cart">
+          <div class="l"><b>Walk-in</b><span class="sub">Takeaway · ready by 11:52 · Cutting 1 (auto)</span></div>
+          <div id="cartlines"><div class="l"><span>Chicken curry cut <span class="sub">2 kg · Cutting 1</span></span><span>₹520</span></div>
+          <div class="l"><span>Eggs (dozen) <span class="sub">1</span></span><span>₹72</span></div></div>
+          <div class="l" style="border-top:1px solid var(--line);padding-top:8px"><b>Total (estimate)</b><b id="carttotal">₹592</b></div>
+          <div class="cartbtns"><button class="btn park">Park</button><button class="btn send">Send</button><button class="btn go">Send &amp; Pay</button></div>
+        </div>
+      </div>
+      <div class="pend">
+        <h2><span>Pending bills</span><span id="pcount"></span></h2>
+        <div id="bills"></div>
+      </div>
+    </div>
+  </div>
+  <div class="legend">
+    <span><b>Yellow blinking</b> = kitchen just entered the weight</span><span>Tap <b>Collect</b> once → bill printed, order marked delivered</span><span>Grey = still at the cutting station</span>
+  </div>
+</section>
+
+<div class="sheet" id="qsheet"><div class="box">
+  <div><h3 id="qname">Chicken curry cut</h3><div class="sku" id="qsku">CHK-CC · ₹260 / kg</div></div>
+  <div class="units" id="qunits"><button class="pick" data-u="kg">kg</button><button data-u="pcs">pieces</button><button data-u="half">half bird</button></div>
+  <div class="kg"><input id="qin" inputmode="decimal" value="2" aria-label="Quantity"><span id="qunit">kg</span></div>
+  <div class="keys">
+    <button data-q="7">7</button><button data-q="8">8</button><button data-q="9">9</button><button class="chip" data-q="chip:0.5">½</button>
+    <button data-q="4">4</button><button data-q="5">5</button><button data-q="6">6</button><button class="chip" data-q="chip:1">1</button>
+    <button data-q="1">1</button><button data-q="2">2</button><button data-q="3">3</button><button class="chip" data-q="chip:2">2</button>
+    <button data-q=".">.</button><button data-q="0">0</button><button data-q="bs">⌫</button><button class="chip" data-q="clr">Clear</button>
+  </div>
+  <div class="stations" id="qstations">Cutting station: <button class="pick" data-st="auto">Auto (Cutting 1)</button><button data-st="C1">Cutting 1</button><button data-st="C2">Cutting 2</button></div>
+  <div class="actions" style="margin-top:4px"><button class="btn stop" id="qclose" style="font-size:20px;min-height:66px">Back</button><button class="btn go" id="qadd" style="font-size:20px;min-height:66px">Add to order</button></div>
+</div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+  const orders = [
+    {tok:'012', item:'Chicken curry cut', ask:'2 kg', kg:null, price:260, name:'Rekha · 98470 12345', st:'wait'},
+    {tok:'013', item:'Chicken breast', ask:'1 pc (≈1 kg)', kg:null, price:390, name:'Walk-in', st:'wait'},
+    {tok:'014', item:'Chicken skinless', ask:'25 kg', kg:null, price:290, name:'Hotel Mariya · credit', st:'wait'},
+    {tok:'011', item:'Chicken curry cut', ask:'1.5 kg', kg:1.62, price:260, name:'Walk-in', st:'weighed'},
+    {tok:'010', item:'Liver', ask:'0.5 kg', kg:0.54, price:180, name:'Anas (delivery)', st:'ready'},
+  ];
+  let sel = 0, buf = '', cancelMode = false, reason = '';
+  const $ = s => document.querySelector(s);
+
+  function pill(st){ return {wait:['p-wait','Waiting'],weighed:['p-weighed','Weighed'],ready:['p-ready','Ready'],done:['p-done','Billed'],cancel:['p-done','Cancelled']}[st]; }
+
+  function renderRows(){
+    const order = [...orders].map((o,i)=>({o,i})).sort((a,b)=>({wait:0,weighed:1,ready:2,done:3,cancel:3}[a.o.st]-{wait:0,weighed:1,ready:2,done:3,cancel:3}[b.o.st]));
+    $('#rows').innerHTML = order.map(({o,i})=>{
+      const [c,t]=pill(o.st);
+      const right = (o.st==='weighed') ? `<button class="readybtn" data-ready="${i}">Ready ✓</button>` : `<span class="pill ${c}">${t}</span>`;
+      return `<div class="row ${i===sel?'sel':''}" data-i="${i}">
+        <div class="tok">${o.tok}</div>
+        <div><div class="item">${o.item}</div><div class="sub">${o.ask}${o.kg?` → <b>${o.kg.toFixed(2)} kg</b>`:''} · ${o.name.split(' ·')[0]}</div></div>
+        <div>${right}</div></div>`;
+    }).join('');
+    $('#q1').textContent = orders.filter(o=>o.st==='wait').length;
+  }
+
+  function renderWeigh(){
+    const o = orders[sel];
+    if(o.st==='done'||o.st==='cancel'){ $('#weigh').innerHTML = `<div class="head"><div class="tok">${o.tok}</div><div class="what">${o.item}</div></div><p class="sub">This order is ${o.st==='done'?'billed':'cancelled'}. Pick another from the list.</p>`; return; }
+    const val = buf || (o.kg!=null ? o.kg.toFixed(2) : '');
+    $('#weigh').innerHTML = `
+      <div class="head"><div class="tok">${o.tok}</div><div><div class="what">${o.item}</div><div class="ask">Customer asked: <b>${o.ask}</b> · ${o.name}</div></div></div>
+      <div class="scale">⚖️ Scale reads <b>2.14 kg</b> (stable) <button class="readybtn" id="useScale" style="margin-left:auto">Use scale weight</button></div>
+      <div class="kg"><input id="kgin" inputmode="decimal" value="${val}" placeholder="0.00" aria-label="Weight in kg"><span>kg</span></div>
+      <div class="keys">
+        <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button><button class="chip" data-k="chip:0.5">½ kg</button>
+        <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button><button class="chip" data-k="chip:1">1 kg</button>
+        <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button><button class="chip" data-k="chip:2">2 kg</button>
+        <button data-k=".">.</button><button data-k="0">0</button><button data-k="bs">⌫</button><button class="chip" data-k="clr">Clear</button>
+      </div>
+      <div class="reason ${cancelMode?'on':''}" id="reason">Reason (optional):
+        ${['Customer left','Changed mind','Out of stock','Wrong item'].map(r=>`<button data-r="${r}" class="${reason===r?'pick':''}">${r}</button>`).join('')}
+        <button data-r="__go" style="background:var(--stop);color:#fff;border-color:var(--stop);font-weight:700">Confirm cancel</button>
+      </div>
+      <div class="actions"><button class="btn stop" id="cancel">${cancelMode?'Back':'Cancel'}</button><button class="btn go" id="submit">${o.st==='wait'?'Submit weight':'Save weight'}</button></div>`;
+  }
+
+  function toast(m){ const t=$('#toast'); t.textContent=m; t.classList.add('on'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('on'),2200); }
+
+  function nextWaiting(){ const i = orders.findIndex(o=>o.st==='wait'); return i<0 ? sel : i; }
+
+  document.addEventListener('click', e=>{
+    const t = e.target.closest('[data-i],[data-k],[data-r],[data-ready],[data-s],#submit,#cancel,#useScale,[data-b]');
+    if(!t) return;
+    if(t.dataset.s){ document.querySelectorAll('.tab').forEach(b=>b.setAttribute('aria-selected', b===t)); document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on', s.id===t.dataset.s)); return; }
+    if(t.dataset.i!==undefined){ sel=+t.dataset.i; buf=''; cancelMode=false; reason=''; renderRows(); renderWeigh(); return; }
+    if(t.dataset.ready!==undefined){ orders[+t.dataset.ready].st='ready'; renderRows(); renderBills(); toast('Marked ready — token shown on the board'); return; }
+    if(t.dataset.k){ const k=t.dataset.k;
+      if(k==='bs') buf=buf.slice(0,-1); else if(k==='clr') buf=''; else if(k.startsWith('chip:')) buf=k.slice(5); else if(k==='.'){ if(!buf.includes('.')) buf=(buf||'0')+'.'; } else buf+=k;
+      $('#kgin').value=buf; return; }
+    if(t.id==='useScale'){ buf='2.14'; $('#kgin').value=buf; return; }
+    if(t.id==='submit'){ const v=parseFloat($('#kgin').value); if(!(v>0)){ toast('Enter the weight first'); return; }
+      const o=orders[sel]; const was=o.st; o.kg=v; if(o.st==='wait') o.st='weighed'; o.fresh=true; buf='';
+      toast(was==='wait'?`Token ${o.tok}: ${v.toFixed(2)} kg sent to the counter`:`Token ${o.tok}: weight updated to ${v.toFixed(2)} kg`);
+      if(was==='wait') sel=nextWaiting(); renderRows(); renderWeigh(); renderBills(); return; }
+    if(t.id==='cancel'){ cancelMode=!cancelMode; reason=''; renderWeigh(); return; }
+    if(t.dataset.r){ if(t.dataset.r==='__go'){ const o=orders[sel]; o.st='cancel'; o.reason=reason; cancelMode=false; toast(`Token ${o.tok} cancelled${reason?' — '+reason:''} → counter asked "add cut goods to stock?"`); sel=nextWaiting(); renderRows(); renderWeigh(); renderBills(); } else { reason=t.dataset.r; renderWeigh(); } return; }
+    if(t.dataset.b!==undefined){ const o=orders[+t.dataset.b]; o.st='done'; o.fresh=false; toast(`Token ${o.tok}: ₹${Math.round(o.kg*o.price)} collected · bill printed · marked delivered`); renderBills(); renderRows(); return; }
+  });
+
+  function renderBills(){
+    const list = orders.filter(o=>o.st!=='cancel');
+    const rank = {weighed:0,ready:0,wait:1,done:2};
+    list.sort((a,b)=>rank[a.st]-rank[b.st]);
+    $('#bills').innerHTML = list.map(o=>{
+      const i = orders.indexOf(o);
+      if(o.st==='done') return `<div class="bill wait"><div class="tok">${o.tok}</div><div>${o.item} · ${o.kg.toFixed(2)} kg</div><div class="st">Billed · ₹${Math.round(o.kg*o.price)} · delivered</div></div>`;
+      if(o.st==='wait') return `<div class="bill wait"><div class="tok">${o.tok}</div><div>${o.item} · ${o.ask}</div><div class="st">At Cutting 1 · ${o.name.split(' ·')[0]}</div></div>`;
+      return `<button class="bill ${o.fresh?'new':''}"><div class="tok">${o.tok}</div><div>${o.item} · <b>${o.kg.toFixed(2)} kg</b> <span class="st">(asked ${o.ask})</span></div><div class="st">${o.name} · ${o.st==='ready'?'ready':'weighed'}</div><div class="amt" style="grid-column:2">₹${Math.round(o.kg*o.price)}</div><span class="collect" data-b="${i}">Collect ₹${Math.round(o.kg*o.price)} &amp; print</span></button>`;
+    }).join('');
+    const n=list.filter(o=>o.st==='weighed'||o.st==='ready').length; $('#pcount').textContent = n + ' to collect'; $('#pbadge').textContent=n;
+  }
+  // pending panel toggle
+  $('#pendtoggle').addEventListener('click', ()=>{ $('#cashsplit').classList.toggle('hidepend'); });
+  // product tiles → qty sheet
+  let cur=null, qbuf='', qunit='kg', qst='auto';
+  document.querySelectorAll('.tile').forEach(t=>t.addEventListener('click', ()=>{
+    const [sku,name,price,unit,cut]=t.dataset.p.split('|'); cur={sku,name,price:+price,unit,cut:!!cut};
+    qbuf = unit==='kg' ? '1' : '1'; qunit = unit; qst='auto';
+    $('#qname').textContent=name; $('#qsku').textContent=`${sku} · ₹${price} / ${unit}`; $('#qin').value=qbuf; $('#qunit').textContent=qunit;
+    $('#qunits').style.display = cur.cut ? 'flex' : 'none'; $('#qstations').style.display = cur.cut ? 'flex' : 'none';
+    document.querySelectorAll('#qunits button').forEach(b=>b.classList.toggle('pick', b.dataset.u===qunit));
+    document.querySelectorAll('#qstations button').forEach(b=>b.classList.toggle('pick', b.dataset.st==='auto'));
+    $('#qsheet').classList.add('on');
+  }));
+  $('#qsheet').addEventListener('click', e=>{
+    const t=e.target.closest('[data-q],[data-u],[data-st],#qclose,#qadd'); if(!t) return;
+    if(t.dataset.q){ const k=t.dataset.q; if(k==='bs') qbuf=qbuf.slice(0,-1); else if(k==='clr') qbuf=''; else if(k.startsWith('chip:')) qbuf=k.slice(5); else if(k==='.'){ if(!qbuf.includes('.')) qbuf=(qbuf||'0')+'.'; } else qbuf+=k; $('#qin').value=qbuf; return; }
+    if(t.dataset.u){ qunit=t.dataset.u; $('#qunit').textContent=qunit==='pcs'?'pcs':qunit==='half'?'half':'kg'; document.querySelectorAll('#qunits button').forEach(b=>b.classList.toggle('pick', b===t)); return; }
+    if(t.dataset.st){ qst=t.dataset.st; document.querySelectorAll('#qstations button').forEach(b=>b.classList.toggle('pick', b===t)); return; }
+    if(t.id==='qclose'){ $('#qsheet').classList.remove('on'); return; }
+    if(t.id==='qadd'){ const q=parseFloat($('#qin').value)||0; if(!q){ toast('Enter a quantity'); return; }
+      const est = qunit==='kg' ? q*cur.price : qunit==='pcs' ? q*cur.price*1.1 : q*cur.price*0.6;
+      const stLabel = cur.cut ? ' · ' + (qst==='auto'?'Cutting 1 (auto)':qst==='C1'?'Cutting 1':'Cutting 2') : '';
+      $('#cartlines').insertAdjacentHTML('beforeend', `<div class="l"><span>${cur.name} <span class="sub">${q} ${qunit==='half'?'half':qunit}${stLabel}</span></span><span>₹${Math.round(est)}</span></div>`);
+      const tot = [...document.querySelectorAll('#cartlines .l > span:last-child')].reduce((a,el)=>a+parseInt(el.textContent.replace(/[^\d]/g,''))||0,0);
+      $('#carttotal').textContent='₹'+tot; $('#qsheet').classList.remove('on'); toast(`${cur.name} added${cur.cut?' — will go to the cutting station':''}`); }
+  });
+  orders[3].fresh = true;
+  renderRows(); renderWeigh(); renderBills();
+</script>

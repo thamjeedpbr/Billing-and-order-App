@@ -1,0 +1,49 @@
+# Module — Expenses
+
+Reference: UltimatePOS `ExpenseController`, `transactions.type = 'expense'` (fields `expense_category_id`, `expense_sub_category_id`, `expense_for` (staff), `tax_id`, `document`, `is_recurring`, `recur_*`, `additional_notes`), `expense_categories` (parent/child, code), payments via `transaction_payments`, reports `expense-report`, `sales-representative-total-expense`. Quikpair: expenses with status workflow (`useExpenseStatus`), payment accounts.
+
+## Purpose
+Record money going out that is not a purchase of stock: rent, salaries, electricity, transport, fuel for the van, packing material, marketing, bank charges, etc. Feeds P&L, cash/bank account ledgers, register close, GST input (where applicable), and staff/lane reports.
+
+## Features
+1. **Expense entry** — date, location, category → sub-category, amount, tax (input GST via the tax engine, optional), payee (free text or a supplier contact), **expense for** (staff user — e.g. fuel advance to a rep; feeds rep reports), **lane/trip** (van running cost), reference no, notes, attachment (bill photo/PDF), payment: paid now (method + account) / unpaid (payable) / partial.
+2. **Categories** — two-level tree with codes (e.g. `ADM-RENT`), active flag, optional mapping to an accounting head for Tally export.
+3. **Recurring expenses** — interval (days/weeks/months/years), repetitions or end date, auto-create as *draft* or *final* on schedule (job runner), stop/pause.
+4. **Approval workflow (optional, per business setting)** — draft → submitted → approved/rejected → paid; approvers and value thresholds from the shared `approval_rules` table (purchases.md §Requisitions); staff can submit their own (`expense.add_own`), approvers approve (`expense.approve`).
+5. **Payments** — same `payments` + `payment_allocations` as purchases (direction `out`); unpaid expenses show in payables ageing; pay several expenses of one payee at once.
+6. **Register link** — cash expenses paid from the POS drawer during an open register reduce expected cash at close (reference `cash_register_transactions` type `expense`).
+7. **Imports / bulk** — CSV import (date, category, amount, account, note); duplicate detection by (date, amount, payee).
+8. **Reports** — Expense report by category / sub-category / location / month / user / payee; expense vs budget (v1.5: `expense_budgets` per category per month); expenses in P&L; input-tax report; rep expense total (lanes).
+
+## Data model (uses existing tables)
+```sql
+-- documents: type='expense', status final|draft|cancelled (+ 'submitted'|'approved'|'rejected' when approvals on),
+--   contact_id = payee (optional), expense_category_id, expense_for_user_id, lane_id/trip_id, tax via document_line_taxes on a single pseudo-line or order-level,
+--   grand_total, paid_total, payment_status, attachment_url, notes
+alter table documents add column expense_sub_category_id bigint references expense_categories(id);
+alter table documents add column payee_name text;                       -- when no contact
+alter table documents add column approval_status text;                  -- null | submitted | approved | rejected
+alter table documents add column approved_by bigint references users(id), add column approved_at timestamptz;
+alter table documents add column is_recurring boolean not null default false,
+                      add column recur_interval int, add column recur_unit text,      -- days|weeks|months|years
+                      add column recur_repetitions int, add column recur_until date,
+                      add column recur_parent_id bigint references documents(id), add column recur_next_at date, add column recur_stopped_at timestamptz;
+alter table expense_categories add column is_active boolean not null default true, add column accounting_code text;
+-- expense lines (optional itemisation: e.g. one bill with rent + maintenance): document_lines with product_id null
+alter table document_lines alter column product_id drop not null, alter column variation_id drop not null;
+alter table document_lines add column expense_category_id bigint references expense_categories(id);
+```
+Doc-type/status check constraint extended: `expense` → `draft, submitted, approved, rejected, final, cancelled`.
+
+## Rules
+- Only `final` (and `approved`→`final`) expenses hit P&L and account ledgers.
+- Recurring: job `recurring_expenses_daily` creates the next occurrence when `recur_next_at <= today`, links `recur_parent_id`, advances `recur_next_at`; stops after repetitions/until.
+- Cancelling a paid expense requires deleting/re-allocating its payments (permission `payment.delete`).
+- Expense paid from register → `payments.cash_register_id` set; register close subtracts.
+- Tax: expense with GST input → `document_line_taxes` rows; appears in input-tax and GSTR-3B ITC summary (flag `itc_eligible`).
+
+## Permissions
+`expense.view_all | view_own | add | add_own | edit | delete | approve | pay | categories.manage | report`.
+
+## Services
+`expenses.ts`: createExpense, updateExpense, submit/approve/reject, cancel, createRecurring/stopRecurring, runRecurring (job), importCsv, expenseReport(filters).

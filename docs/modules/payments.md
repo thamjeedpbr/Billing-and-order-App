@@ -1,0 +1,105 @@
+# Module — Payments, Payment Methods, Payment Accounts, Cash Register
+
+Reference (aipos): `TransactionPaymentController`, `AccountController` (+ `AccountReportsController`: balance sheet, trial balance, cash flow, payment account report, link account), `AccountTypeController`, `CashRegisterController`; tables `transaction_payments`, `payment_types` (business-defined methods: name, is_cash, is_online, active, position), `accounts` (name, account_number, account_type_id, note, is_closed), `account_types` (parent/child), `account_transactions` (type debit/credit, sub_type opening_balance/fund_transfer/deposit, linked to payment or transfer), `cash_registers`, `cash_register_transactions`; `Util::payment_types()` (cash, card, cheque, bank_transfer, other, custom_pay_1..7, advance) with labels from `business.custom_labels`.
+
+## 1. Payment methods (how money moves)
+Business-defined list, not a fixed enum (reference: hard-coded 5 + `custom_pay_1..7` + `payment_types` table → we merge into one table).
+
+```sql
+create table payment_methods (
+  id bigint generated always as identity primary key,
+  business_id bigint not null references businesses(id),
+  name text not null,                        -- 'Cash', 'UPI', 'Card', 'Cheque', 'Bank transfer', 'Credit', 'Swiggy payout' ...
+  code text not null,                        -- stable key: cash | card | upi | cheque | bank_transfer | credit | other | custom
+  kind text not null default 'other',        -- cash | card | upi | bank | cheque | wallet | credit | other   (drives register & report grouping)
+  is_cash boolean not null default false,    -- counts in cash register drawer
+  requires_reference boolean not null default false,   -- cheque no / UTR / card txn id
+  reference_label text,                      -- 'UTR', 'Cheque no.'
+  allowed_in_pos boolean not null default true,
+  allowed_in_purchase boolean not null default true,
+  is_system boolean not null default false,  -- seeded rows can't be deleted, only deactivated
+  is_active boolean not null default true,
+  sort_order int not null default 0,
+  options jsonb not null default '{}',       -- {charge_percent: 1.5} for card MDR, {gateway: 'razorpay'} ...
+  deleted_at timestamptz
+);
+create unique index payment_methods_code_uq on payment_methods (business_id, code) where deleted_at is null;
+-- payments.method (enum) → payments.payment_method_id bigint references payment_methods(id)
+-- location default account per method: locations.default_payment_accounts jsonb {"<method_id>": <account_id>}
+```
+Seeded per business: Cash (is_cash), Card, UPI, Bank transfer, Cheque, Credit (customer credit/advance applied), Other. Admin adds more (wallets, aggregator payouts, "Credit card EMI"). Per-method defaults: account, whether it opens in POS keypad, position in the POS payment modal. `advance` in the reference is not a method — it is a payment with no allocation (see §3).
+
+## 2. Payment accounts (where money sits) — reference `accounts`
+```sql
+create table account_types (                 -- reference: account_types (2-level)
+  id bigint generated always as identity primary key,
+  business_id bigint not null references businesses(id),
+  parent_id bigint references account_types(id),
+  name text not null,                        -- Cash, Bank, In hand, Petty cash, Wallet, Payment gateway
+  deleted_at timestamptz
+);
+create table payment_accounts (
+  id bigint generated always as identity primary key,
+  business_id bigint not null references businesses(id),
+  location_id bigint references locations(id),        -- null = shared across locations
+  name text not null, account_number text, bank_name text, ifsc text, upi_id text,
+  account_type_id bigint references account_types(id),
+  opening_balance numeric(18,4) not null default 0, opening_date date,
+  note text,
+  is_closed boolean not null default false,
+  created_by bigint references users(id),
+  created_at timestamptz not null default now(), updated_at timestamptz, deleted_at timestamptz
+);
+create table account_transactions (          -- reference: account_transactions (the account ledger)
+  id bigint generated always as identity primary key,
+  business_id bigint not null references businesses(id),
+  account_id bigint not null references payment_accounts(id),
+  type text not null,                        -- debit (money in) | credit (money out)
+  sub_type text not null,                    -- opening_balance | payment | fund_transfer | deposit | withdrawal | adjustment | bank_charge | interest
+  amount numeric(18,4) not null,
+  operation_date timestamptz not null,
+  payment_id bigint references payments(id),             -- when sub_type = payment
+  transfer_id bigint,                                     -- pairs the two legs of a fund transfer
+  reference_no text, note text,
+  created_by bigint references users(id),
+  created_at timestamptz not null default now(), deleted_at timestamptz
+);
+create index account_transactions_acc_idx on account_transactions (account_id, operation_date);
+```
+Every `payment` writes one `account_transactions` row automatically (in = debit, out = credit) — keeps the account ledger append-only and reconcilable. Balance = opening + Σ debit − Σ credit.
+
+Features (all from the reference): list accounts with balance; **activate / close**; **deposit** (money in from outside: owner capital, loan, cash from safe); **withdrawal**; **fund transfer** between accounts (two legs, one `transfer_id`); edit/delete a manual account transaction (permission `account.edit_transaction`, `account.delete_transaction`); **link a payment to an account** after the fact (reference `link-account`) — "unlinked payments" list; account ledger with running balance; **bank reconciliation** (new, v1.5: mark transactions reconciled against a statement upload).
+
+## 3. Payments & allocations
+- `payments` (direction in/out, `payment_method_id`, `account_id`, amount, paid_at, reference, note, attachment, register id) + `payment_allocations` (many invoices per payment). Unallocated remainder = **advance**; "Apply advance" on the contact's open invoices (reference `is_advance` + `payment_for`).
+- Add payment from sale/purchase/expense/contact; **pay contact due** auto-allocates oldest first (reference `pay-contact-due` with child payments); **change returned** at POS = payment with `is_change_return`.
+- Edit/delete payment recomputes document `paid_total`/status and rewrites its `account_transactions` row.
+- **Refunds**: `payments` with `is_refund`, `refund_of_payment_id`, direction out; limits per user (`max_refund_amount`), `payment.refund_override` for supervisors, original-method rule, refund slip, register impact; used by cancelled orders, sales returns and deposit returns.
+- Card details (last 4, type, holder), cheque no. + cheque status (issued/cleared/bounced, v1.5), UTR for UPI/bank.
+- Payment links (public `/s/[token]` with UPI intent/QR; gateway later) — reference `/pay/{token}`, `paid_through_link`, `gateway`.
+- **Import payments** CSV (v1.5).
+
+## 4. Cash register
+Open (opening cash) → all POS payments by `is_cash` methods tagged to the register → close: expected per method vs counted (denominations), variance, note; expenses paid from drawer subtract; **register report** per user/date (totals by method, refunds, expenses, opening/closing) — reference `register-report`, `cash_register_transactions` (we derive from `payments.cash_register_id` instead of a separate table).
+
+## 5. Reports (reference names)
+| Report | Reference | Content |
+|---|---|---|
+| Payment account report | `account/payment-account-report` | all payments in a period with account, method, contact, document; filter account/method; totals |
+| Account ledger / statement | `account/{id}` | opening, debits, credits, running balance, export |
+| **Cash flow** | `account/cash-flow` | per account per period: opening, inflows by sub_type/method, outflows, closing; daily/weekly/monthly |
+| **Balance sheet (simple)** | `account/balance-sheet` | assets = account balances + receivables + stock value; liabilities = payables; equity = difference — a management view, not a statutory one |
+| **Trial balance (simple)** | `account/trial-balance` | account balances, receivables, payables, capital/deposits — sanity check that Σ debits = Σ credits |
+| Sell payment report / Purchase payment report | `reports/sell-payment-report`, `purchase-payment-report` | payments by customer/supplier, method, invoice |
+| Cash register report | `reports/register-report` | |
+| Unlinked payments | new | payments with no account (should be zero) |
+| Method-wise collection | new | by method / day / location (feeds lanes & KDS reports) |
+
+## 6. Settings
+Payment methods (add/edit/order/activate), account types, accounts, default account per location per method, register denominations, allow "Credit" method in POS (needs `sale.credit`), MDR/charge % per method (auto-expense, v1.5).
+
+## 7. Permissions
+`payment.view|create|update|delete`, `payment.pay_contact_due`, `account.view|create|update|close|deposit|transfer|edit_transaction|delete_transaction|link`, `payment_method.manage`, `cash_register.open|close|view|view_all`, `report.accounts`.
+
+## Reference mapping
+`payment_types` + hard-coded methods + `custom_labels.payments` → `payment_methods`; `accounts` → `payment_accounts`; `account_types` → `account_types`; `account_transactions` → `account_transactions` (kept as the account ledger, now auto-written from payments); `transaction_payments` → `payments` + `payment_allocations`; `cash_register_transactions` → derived from `payments`; `AccountReportsController` reports → §5.

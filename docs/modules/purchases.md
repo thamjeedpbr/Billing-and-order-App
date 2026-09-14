@@ -1,0 +1,125 @@
+# Module — Purchases, Purchase Orders, Purchase Returns
+
+Reference: `PurchaseController`, `PurchaseOrderController`, `PurchaseReturnController`, `CombinedPurchaseReturnController`, `purchase_lines`.
+
+## The default flow (simple — one document)
+
+```
+Create Purchase Order  ──▶  status: ordered      (no stock, no money; printable/sendable PO to supplier)
+        │  goods arrive
+        ▼
+Receive / Approve receipt ──▶  status: received  (enter actual qty, batch no., mfg/expiry per line → stock IN, FIFO cost layers created)
+        │
+        ▼
+Record the supplier bill & payments any time (paid / partial / due)
+```
+- It is **one `purchase` document** whose status moves `ordered → received` (exactly like aipos's purchase with status *ordered / pending / received*). No separate PO + purchase pair.
+- **Ordered**: header (supplier, date, expected date, reference, location, terms, notes, attachment) + lines (product, qty, unit, price, discount, tax). Printable/WhatsApp-able as a **Purchase Order**. Editable freely. Zero stock effect.
+- **Receive (approve)**: `purchase.receive` permission. The receiver sees each ordered line and enters **received qty** (default = ordered), **batch no.**, **mfg date**, **expiry date** (mandatory for tracked products), rack, serials, and can add a line the supplier sent extra or short-receive. On confirm → status `received`, stock movements + one cost layer per line/batch; short/over quantities kept on the line (`quantity_ordered` vs `quantity`) for the supplier report. **Partial receiving** (`partially_received`): receive some lines now, the rest later → each receive is logged; the document is `received` when all done or the remainder is cancelled.
+- **Pending** (optional, aipos): bill received but goods not yet — money only, no stock. Enable per business if you need it; otherwise the status list is just ordered → received.
+- **Bill & payment**: the supplier's invoice number/date and the payments can be added at ordered or received stage; the due appears in payables on `received` (setting: or on bill entry).
+- Batch/expiry therefore lives on the **purchase line at receive time** (see inventory.md §Batch & expiry) — the same line becomes the stock layer; nothing extra to fill in elsewhere.
+- Going back `received → ordered` reverses stock (blocked if any of that batch is already sold).
+
+## Screens
+- **/purchases** — table: Date · No. · Supplier · Location · Status (ordered / partially received / received / cancelled) · Payment status · Grand total · Paid · Due · Added by. Filters: supplier, status, payment status, location, date, expected-date overdue. Row actions: View, Edit, **Receive**, Add payment, Return, Print PO/GRN, Cancel. KPIs: open POs value, due, count.
+- **/purchases/new** — header: Supplier (combobox + quick add, shows due & pay terms) · Expected date · Supplier reference · Date · Location · Pay term · Attach quotation/bill · Currency & exchange rate (if enabled). Lines: Product (search by name/SKU/barcode; quick add) · Qty · Unit · Unit cost (exc/inc linked) · Discount % · Tax · Line total · **Selling price** (optional, updates product) · Profit %. Footer: discount, order tax, shipping, other charges (labelled), grand total. Buttons: Save (ordered) · Save & print PO · Save & receive now (goods already here — asks batch/expiry immediately).
+- **/purchases/[id]/receive** — receive screen: per line ordered qty · **received qty** · **batch no.** (auto/free, suggests existing) · **mfg** · **expiry** (auto from shelf life) · rack · serials · note; add extra line; "Receive all as ordered" shortcut; scan barcode to jump to a line; confirm → stock in. Prints **GRN** (goods received note) with batches.
+- **/purchases/[id]** — tabs Overview · Receipts (each receive event) · Payments · Returns · Activity; actions as above.
+- **/purchases/returns** — list; **/purchases/[id]/return** (against purchase: lines limited to returnable qty) and **/purchases/returns/new** (combined return: any supplier, any product, current cost).
+## Rules
+- Stock & layers only on receive (`received` / each partial receipt). Reverting a receipt is blocked if any of its batch is consumed.
+- Editing a received purchase: price changes rewrite that layer's cost (re-derives COGS of sales from it); qty reduction blocked below consumed qty; batch/expiry editable while unconsumed.
+- Supplier due = grand_total − paid_total; purchase return reduces supplier due (allocation of return as negative, or refund payment `direction = in`).
+- Purchase in foreign currency: line prices stored in business currency after `exchange_rate`; original kept in `meta`.
+- Landed cost option spreads shipping/other charges over lines by value.
+
+## Permissions
+`purchase.view|view_own|create|update|delete|update_status|payments`, `purchase_order.*`, `purchase_return.*`.
+
+---
+
+# Optional add-ons (OFF by default — enable per business when needed)
+
+These exist in the design for larger multi-branch set-ups. A single business that just orders and receives never sees them.
+
+## A. Purchase order approval before sending (setting `purchase.po_approval = on`)
+
+Reference aipos POs go straight to `ordered` with no approval. NextPOS adds an approval gate using the shared `approval_rules` (entity `purchase_order`).
+
+**Flow**
+```
+Purchase user                      Approver(s)                              Supplier
+──────────────                     ───────────                              ────────
+Create PO (draft) ──▶ Submit ──▶   Review: lines, prices vs last price /     Send (email / WhatsApp / print)
+                                   price list, supplier terms & dues,         ◀── only allowed when status = approved
+                                   budget, requisition link
+                                   Approve · Approve with changes ·
+                                   Reject (reason) · Return for edits
+                                       │
+                                   status = approved ──▶ Send ──▶ status = ordered (sent_at, sent_via)
+                                                                 ──▶ supplier acknowledges (optional) ──▶ partially received / completed
+```
+- **Statuses**: `draft → pending_approval → approved | rejected | returned → ordered (sent) → partially_received → completed | cancelled`. Editing an *approved* PO (price/qty/lines) resets it to `pending_approval` unless the change is within the "minor change" tolerance in settings (e.g. ±2 % value, delivery date only).
+- **Rules** (`approval_rules`, entity `purchase_order`): by **PO value** thresholds, by location, by supplier (new supplier or supplier over credit → always approve), by category; multi-level (buyer → manager → owner); **auto-approve** below a value or when created from an already-approved requisition with no price/qty increase; SLA reminders; delegate approver (out of office).
+- **What the approver sees**: line prices vs last 3 purchase prices and the supplier's price list (highlight increases), quantity vs requisition/reorder need, supplier outstanding & pay terms, open POs with the same supplier, budget usage for the category/month, attachments (quotation from supplier), comments thread.
+- **Sending**: "Send to supplier" button enabled only on `approved`; records `sent_at`, `sent_via` (email/WhatsApp/print/manual), the PDF snapshot sent (R2) and the message log (share_logs); supplier public link lets them **acknowledge** and enter an expected date (optional, `supplier_ack_at`).
+- **Receiving against an unapproved PO is blocked**; goods received without a PO must be a direct purchase (permission `purchase.create_without_po` if the business enforces PO-only buying — setting `purchase.require_po`).
+- **Audit & reports**: approval chain stored in `meta.approval_chain`; reports: POs awaiting approval by age/approver, approval turnaround, price increases approved, PO value by supplier/period, PO → receipt lead time.
+
+**Data**: `documents` type `purchase_order` statuses as above; `approval_status`, `approved_by`, `approved_at` (already on documents), `meta.approval_chain`, `sent_at`, `sent_via`, `supplier_ack_at`; `po_comments` via `document_comments (document_id, user_id, body, created_at)` (also used by requisitions/expenses).
+
+**Permissions**: `purchase.order.submit`, `purchase.order.approve`, `purchase.order.reject`, `purchase.order.send`, `purchase.order.edit_after_approval`, `purchase.create_without_po`, `settings.approval_rules`.
+
+## B. Purchase requisitions from locations with approval (setting `purchase.requisitions = on`)
+
+Reference aipos `PurchaseRequisitionController` (`purchase_requisition` transactions with `required_by`, statuses ordered/partial/completed, lines converted into POs via `purchase_requisition_ids` / `purchase_requisition_line_id`) — no approval step there; NextPOS adds approval, budgets and better sourcing.
+
+**Flow**
+```
+Branch / store keeper                Approver (manager / purchase head)            Purchase team
+──────────────────────               ───────────────────────────────────          ───────────────────
+Create requisition (draft)  ──▶      Review: item, qty, current stock at the       Convert approved lines into
+  lines: item, qty, unit,             location, other locations' stock, last        one or more POs (grouped by
+  required-by date, priority,         purchase price/supplier, est. value            supplier), or into a transfer
+  reason, preferred supplier            │                                            request if another location
+Submit ─────────────────────▶       Approve (full / partial / change qty /          has stock
+                                     suggest transfer instead) · Reject (reason)     │
+                                     · Return for changes                        PO → purchase received
+                                                                                   ▶ requisition lines fulfilled
+```
+- **Statuses**: `draft → submitted → approved | partially_approved | rejected | returned → in_procurement (PO created) → partially_fulfilled | fulfilled → closed | cancelled`.
+- **Approval rules** (settings): approver = location manager and/or business purchase approver; **value thresholds** (≤ ₹5,000 auto-approve, ≤ ₹50,000 manager, above → owner) — multi-level chain; per-category approvers optional; SLA reminder if not actioned in N hours.
+- **Sourcing help** for the approver: current stock & sales velocity (last 30/90 days) at the requesting location, stock in other locations (→ "convert to transfer request"), last 3 purchase prices & suppliers, open POs for the item, estimated total value; **budget check** against expense/purchase budget per category/month (v1.5).
+- **Conversion**: "Create PO" picks approved lines (select all / by supplier), pre-fills the PO with supplier, prices (last price or price list), required-by; multiple POs from one requisition; a PO line keeps `source_line_id` → requisition line; `quantity_fulfilled` updated when the purchase is **received**, not when the PO is placed (aipos tracks at PO). Remaining qty can be re-sourced or cancelled.
+- **Auto-requisition** (optional): nightly job proposes a draft requisition per location from low-stock items (reorder level & reorder qty per product/location) for the store keeper to review.
+- **Notifications**: submitted → approvers; approved/rejected/returned → requester; PO placed / received → requester; overdue required-by → both.
+- **Reports**: open requisitions by location/age/value, approval turnaround, requisition → PO → receipt lead time, rejected lines, requested vs approved vs received, requisitions by category.
+
+**Data**
+```sql
+-- documents type 'purchase_requisition': location_id = requesting location, status as above, promised_at = required_by,
+--   meta: {priority, reason, preferred_supplier_id, approval_chain: [{level, user_id, status, at, note}], estimated_value}
+-- document_lines: quantity = requested; quantity_approved; quantity_fulfilled (from received purchases); unit_price_exc = estimated price;
+--   preferred_supplier_id; reject_reason; converted_to = 'po' | 'transfer_request'
+alter table document_lines add column preferred_supplier_id bigint references contacts(id), add column converted_to text;
+alter table products add column reorder_level numeric(18,4), add column reorder_quantity numeric(18,4);   -- per product (per-location overrides in product_locations)
+alter table product_locations add column reorder_level numeric(18,4), add column reorder_quantity numeric(18,4);
+create table approval_rules (                                   -- shared with expenses / transfer requests
+  id bigint generated always as identity primary key,
+  business_id bigint not null references businesses(id),
+  entity text not null,                                         -- purchase_requisition | expense | stock_transfer_request | purchase_order
+  location_id bigint references locations(id),                  -- null = all
+  category_id bigint,                                           -- optional scope
+  min_value numeric(18,4) not null default 0, max_value numeric(18,4),
+  level smallint not null default 1,
+  approver_role_id bigint references roles(id), approver_user_id bigint references users(id),
+  auto_approve boolean not null default false,
+  sla_hours int, is_active boolean not null default true
+);
+```
+`purchase_requisition` added to `doc_type`; PO lines/purchase lines link via `source_line_id`.
+
+**Permissions**: `purchase.requisition.view_own_location`, `view_all`, `create`, `submit`, `approve`, `reject`, `convert_to_po`, `cancel`, `settings`, `settings.approval_rules`.
+
+
