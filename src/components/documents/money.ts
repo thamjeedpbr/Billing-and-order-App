@@ -1,0 +1,24 @@
+import Decimal from "decimal.js";
+/** Client-side preview maths — mirrors lib/services/documents.ts (server is authoritative). */
+export type EditLine = { key: string; variationId: number; name: string; sku: string; unit: string; quantity: string; unitPrice: string; priceMode: "inclusive" | "exclusive"; discountType: "" | "fixed" | "percentage"; discountValue: string; taxCategoryId: string; taxRate: number; sellPriceInc: string; note: string; trackBatches: boolean; trackExpiry: boolean };
+const D = (v: string | number | null | undefined) => { try { return new Decimal(v === "" || v == null ? 0 : v); } catch { return new Decimal(0); } };
+export function lineMath(l: EditLine) {
+  const qty = D(l.quantity), before = D(l.unitPrice);
+  const disc = l.discountType === "percentage" ? before.mul(D(l.discountValue)).div(100) : D(l.discountValue);
+  const after = Decimal.max(before.minus(disc), 0);
+  const rate = D(l.taxRate).div(100);
+  const exc = l.priceMode === "inclusive" ? after.div(rate.plus(1)) : after;
+  const inc = exc.mul(rate.plus(1));
+  return { exc, inc, tax: inc.minus(exc).mul(qty), total: inc.mul(qty), excTotal: exc.mul(qty) };
+}
+export function totalsMath(lines: EditLine[], h: { discountType: string; discountValue: string; shippingCharges: string; other: Array<{ label: string; amount: string }> }) {
+  const subtotal = lines.reduce((a, l) => a.plus(lineMath(l).total), new Decimal(0));
+  const tax = lines.reduce((a, l) => a.plus(lineMath(l).tax), new Decimal(0));
+  const discount = h.discountType === "percentage" ? subtotal.mul(D(h.discountValue)).div(100) : D(h.discountValue);
+  const other = h.other.reduce((a, c) => a.plus(D(c.amount)), new Decimal(0));
+  const grand = subtotal.minus(discount).plus(D(h.shippingCharges)).plus(other).toDecimalPlaces(2);
+  return { subtotal, tax, discount, other, grand };
+}
+export const fmt = (v: Decimal | string | number, sym = "₹") => `${sym}${D(v as string).toNumber().toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/** Local "now" for datetime-local inputs. */
+export const nowLocal = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };

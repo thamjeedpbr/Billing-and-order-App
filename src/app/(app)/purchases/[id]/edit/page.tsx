@@ -1,0 +1,20 @@
+import { notFound, redirect } from "next/navigation";
+import { requirePermission } from "@/lib/auth/session";
+import { getPurchase } from "@/lib/services/purchases";
+import { purchaseFormOptions } from "@/lib/services/purchase-options";
+import { PurchaseForm } from "@/components/purchases/PurchaseForm";
+
+export default async function EditPurchase({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const session = await requirePermission("purchase.update");
+  const p = await getPurchase(session, Number(id));
+  if (!p) notFound();
+  if (p.status !== "ordered") redirect(`/purchases/${p.id}`);
+  const o = await purchaseFormOptions(session);
+  const initial = {
+    id: p.id, contactId: p.contactId, locationId: p.locationId, docDate: new Date(p.docDate).toISOString().slice(0, 10), expectedAt: p.expectedAt, referenceNo: p.referenceNo, notes: p.notes,
+    discountType: p.discountType, discountValue: p.discountValue, shippingCharges: p.shippingCharges, otherCharges: p.otherCharges,
+    lines: p.lines.map((r) => ({ key: String(r.l.id), variationId: r.l.variationId, name: r.productName + (r.variationName !== "DEFAULT" ? ` · ${r.variationName}` : ""), sku: r.sku, unit: r.unit ?? "", quantity: String(Number(r.l.quantity)), unitPrice: String(Number(r.l.unitPriceBeforeDiscount)), priceMode: "exclusive" as const, discountType: (r.l.lineDiscountType ?? "") as "" | "fixed" | "percentage", discountValue: String(Number(r.l.lineDiscountValue)), taxCategoryId: r.l.taxCategoryId ? String(r.l.taxCategoryId) : "", taxRate: Number(r.l.taxRate), sellPriceInc: r.l.sellPriceInc ? String(Number(r.l.sellPriceInc)) : "", note: r.l.note ?? "", trackBatches: r.trackBatches, trackExpiry: r.trackExpiry })),
+  };
+  return <PurchaseForm initial={initial} {...o} />;
+}

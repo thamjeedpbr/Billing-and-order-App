@@ -12,7 +12,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/contacts/customers", label: "Customers", perm: "contact.customer.view_all", icon: "users" },
   ]},
   { title: "Purchases", items: [
-    { href: "/purchases", label: "Purchases", perm: "purchase.view_all", icon: "truck", soon: true },
+    { href: "/purchases", label: "Purchases", perm: "purchase.view_all", icon: "truck" },
     { href: "/purchases/returns", label: "Purchase returns", perm: "purchase_return.view_all", icon: "returns", soon: true },
     { href: "/contacts/suppliers", label: "Suppliers", perm: "contact.supplier.view_all", icon: "truck" },
   ]},
@@ -42,7 +42,7 @@ export const NAV_GROUPS: NavGroup[] = [
 export const QUICK_NEW: Array<{ href: string; label: string; perm: string; icon: string; desc: string; soon?: boolean }> = [
   { href: "/pos", label: "Sale", perm: "pos.access", icon: "pos", desc: "Bill at the counter", soon: true },
   { href: "/sales/orders/new", label: "Sales order", perm: "sales_order.create", icon: "orders", desc: "Kitchen / delivery order", soon: true },
-  { href: "/purchases/new", label: "Purchase", perm: "purchase.create", icon: "truck", desc: "Receive stock from a supplier", soon: true },
+  { href: "/purchases/new", label: "Purchase", perm: "purchase.create", icon: "truck", desc: "Order / receive stock from a supplier" },
   { href: "/contacts/new?kind=customer", label: "Customer", perm: "contact.customer.create", icon: "users", desc: "Person or business you sell to" },
   { href: "/contacts/new?kind=supplier", label: "Supplier", perm: "contact.supplier.create", icon: "truck", desc: "Who you buy from" },
   { href: "/products/new", label: "Product", perm: "product.create", icon: "box", desc: "Item, with prices and tax" },
