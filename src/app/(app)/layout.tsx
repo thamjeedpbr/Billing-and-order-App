@@ -9,10 +9,12 @@ const NAV: Array<{ href: string; label: string; perm: string }> = [
   { href: "/dashboard", label: "Dashboard", perm: "dashboard.view" },
   { href: "/pos", label: "Sell", perm: "pos.access" },
   { href: "/sales/orders", label: "Orders", perm: "sales_order.view_all" },
-  { href: "/contacts/customers", label: "Contacts", perm: "contact.customer.view_all" },
+  { href: "/contacts/customers", label: "Customers", perm: "contact.customer.view_all" },
+  { href: "/contacts/suppliers", label: "Suppliers", perm: "contact.supplier.view_all" },
   { href: "/products", label: "Products", perm: "product.view" },
   { href: "/purchases", label: "Purchases", perm: "purchase.view_all" },
   { href: "/inventory/stock", label: "Inventory", perm: "stock.view" },
+  { href: "/payments/accounts", label: "Accounts", perm: "account.view" },
   { href: "/reports", label: "Reports", perm: "report.sales" },
   { href: "/settings", label: "Settings", perm: "settings.business" },
 ];

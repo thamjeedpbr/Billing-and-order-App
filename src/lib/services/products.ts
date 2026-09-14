@@ -1,0 +1,170 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { and, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import Decimal from "decimal.js";
+import { getDb } from "@/lib/db/client";
+import * as s from "@/lib/db/schema";
+import { requirePermission, type Session } from "@/lib/auth/session";
+import { productSchema, type ProductInput, type VariationInput } from "@/lib/validation/products";
+import type { ActionResult } from "@/lib/validation/common";
+import { rulesForCategory, pickRule } from "./tax";
+
+function fail(parsedErr: { issues: Array<{ path: PropertyKey[]; message: string }> }): ActionResult<never> {
+  const fieldErrors: Record<string, string[]> = {};
+  for (const i of parsedErr.issues) (fieldErrors[i.path.join(".")] ??= []).push(i.message);
+  return { ok: false, error: { code: "VALIDATION", message: "Please check the highlighted fields.", fieldErrors } };
+}
+
+async function nextSku(businessId: number, prefix: string | null) {
+  const db = await getDb();
+  const r = await db.execute<{ n: number }>(sql`select coalesce(max(id),0)::int as n from products where business_id = ${businessId}`);
+  return `${prefix ?? "P"}${String((r[0]?.n ?? 0) + 1).padStart(5, "0")}`;
+}
+
+/** Total nominal tax rate for a category (intra-state rule) — used to derive exc/inc prices for storage. */
+async function nominalRate(businessId: number, taxCategoryId: number | null) {
+  if (!taxCategoryId) return 0;
+  const db = await getDb();
+  const rules = await rulesForCategory(db, businessId, taxCategoryId);
+  const r = pickRule(rules, { supplyType: "intra_state", customerType: "unregistered", locationId: null, date: new Date().toISOString().slice(0, 10) });
+  return r ? r.components.reduce((a, c) => a + c.rate, 0) : 0;
+}
+
+function derivePrices(v: VariationInput, rate: number) {
+  const f = new Decimal(1).plus(new Decimal(rate).div(100));
+  const sellInc = new Decimal(v.sellPriceInc), purExc = new Decimal(v.purchasePriceExc);
+  const sellExc = sellInc.div(f), purInc = purExc.mul(f);
+  const profit = purExc.gt(0) ? sellExc.minus(purExc).div(purExc).mul(100) : new Decimal(0);
+  return { purchasePriceExc: purExc.toFixed(4), purchasePriceInc: purInc.toFixed(4), sellPriceExc: sellExc.toFixed(4), sellPriceInc: sellInc.toFixed(4), profitPercent: profit.toFixed(4) };
+}
+
+function toRow(i: ProductInput) {
+  const n = (v: number | null) => (v == null ? null : String(v));
+  return {
+    name: i.name, type: i.type, unitId: i.unitId, orderUnit: i.orderUnit, brandId: i.brandId, categoryId: i.categoryId, subCategoryId: i.subCategoryId,
+    taxCategoryId: i.taxCategoryId, taxMode: i.taxMode, hsnCode: i.hsnCode, manageStock: i.manageStock, alertQuantity: n(i.alertQuantity),
+    trackBatches: i.trackBatches, trackExpiry: i.trackExpiry, expiryPeriod: i.expiryPeriod, expiryPeriodUnit: i.expiryPeriodUnit,
+    soldByWeight: i.soldByWeight, requiresProcessing: i.requiresProcessing, processingType: i.processingType, preparationTimeMinutes: i.preparationTimeMinutes,
+    qtyEditableInKitchen: i.qtyEditableInKitchen, kitchenQtyTolerancePercent: n(i.kitchenQtyTolerancePercent), packingCharge: n(i.packingCharge),
+    reorderLevel: n(i.reorderLevel), reorderQuantity: n(i.reorderQuantity), notForSelling: i.notForSelling, isActive: i.isActive, description: i.description,
+  };
+}
+
+async function saveVariations(session: Session, productId: number, productSku: string, input: ProductInput, rate: number, existingIds: number[]) {
+  const db = await getDb();
+  const bid = session.business!.id;
+  const keep: number[] = [];
+  for (const [idx, v] of input.variations.entries()) {
+    const prices = derivePrices(v, rate);
+    const sku = v.sku || (input.type === "single" ? productSku : `${productSku}-${idx + 1}`);
+    const values = { name: input.type === "single" ? "DEFAULT" : v.name || Object.values(v.attributeValues).join(" / ") || `V${idx + 1}`, sku, attributeValues: v.attributeValues, barcode: v.barcode, ...prices, updatedAt: new Date() };
+    let id = v.id && existingIds.includes(v.id) ? v.id : null;
+    if (id) await db.update(s.variations).set(values).where(eq(s.variations.id, id));
+    else { const [r] = await db.insert(s.variations).values({ ...values, businessId: bid, productId }).returning({ id: s.variations.id }); id = r!.id; }
+    keep.push(id);
+    // price-group prices
+    await db.delete(s.variationPrices).where(eq(s.variationPrices.variationId, id));
+    const gp = Object.entries(v.groupPrices).filter(([, p]) => p != null).map(([g, p]) => ({ variationId: id!, priceGroupId: Number(g), priceType: "fixed", value: String(p) }));
+    if (gp.length) await db.insert(s.variationPrices).values(gp);
+  }
+  const remove = existingIds.filter((id) => !keep.includes(id));
+  if (remove.length) await db.update(s.variations).set({ deletedAt: new Date() }).where(inArray(s.variations.id, remove));
+}
+
+export async function createProduct(raw: unknown): Promise<ActionResult<{ id: number }>> {
+  const parsed = productSchema.safeParse(raw); if (!parsed.success) return fail(parsed.error);
+  const session = await requirePermission("product.create");
+  const db = await getDb(); const bid = session.business!.id; const input = parsed.data;
+  try {
+    const sku = input.sku || (await nextSku(bid, session.business!.skuPrefix));
+    const [p] = await db.insert(s.products).values({ ...toRow(input), sku, businessId: bid, createdBy: session.user.id }).returning({ id: s.products.id });
+    await saveVariations(session, p!.id, sku, input, await nominalRate(bid, input.taxCategoryId), []);
+    await db.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "product", entityId: p!.id, action: "created" });
+    revalidatePath("/products");
+    return { ok: true, data: { id: p!.id } };
+  } catch (e) { return dbError(e); }
+}
+
+export async function updateProduct(id: number, raw: unknown): Promise<ActionResult<{ id: number }>> {
+  const parsed = productSchema.safeParse(raw); if (!parsed.success) return fail(parsed.error);
+  const session = await requirePermission("product.update");
+  const db = await getDb(); const bid = session.business!.id; const input = parsed.data;
+  try {
+    const [existing] = await db.select().from(s.products).where(and(eq(s.products.id, id), eq(s.products.businessId, bid))).limit(1);
+    if (!existing) return { ok: false, error: { code: "NOT_FOUND", message: "Product not found" } };
+    const sku = input.sku || existing.sku;
+    await db.update(s.products).set({ ...toRow(input), sku, updatedAt: new Date() }).where(eq(s.products.id, id));
+    const ex = await db.select({ id: s.variations.id }).from(s.variations).where(and(eq(s.variations.productId, id), isNull(s.variations.deletedAt)));
+    await saveVariations(session, id, sku, input, await nominalRate(bid, input.taxCategoryId), ex.map((r) => r.id));
+    await db.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "product", entityId: id, action: "updated" });
+    revalidatePath("/products"); revalidatePath(`/products/${id}`);
+    return { ok: true, data: { id } };
+  } catch (e) { return dbError(e); }
+}
+
+function dbError(e: unknown): ActionResult<never> {
+  const msg = e instanceof Error ? e.message : String(e);
+  if (/variations_sku_uq|products_sku_uq/.test(msg)) return { ok: false, error: { code: "CONFLICT", message: "That SKU is already used by another product/variation." } };
+  console.error(e);
+  return { ok: false, error: { code: "INTERNAL", message: "Something went wrong. Try again." } };
+}
+
+/** Parse the product form (flat FormData with variations[i].field and variations[i].groupPrices[gid]). */
+export async function productFormAction(id: number | null, _prev: ActionResult<{ id: number }> | null, fd: FormData) {
+  const o: Record<string, unknown> = {}; const vars: Record<number, Record<string, unknown>> = {};
+  for (const [k, v] of fd.entries()) {
+    const m = k.match(/^variations\[(\d+)\]\.(.+)$/);
+    if (!m) { o[k] = v; continue; }
+    const i = Number(m[1]); const key = m[2]!; vars[i] ??= { attributeValues: {}, groupPrices: {} };
+    const gp = key.match(/^groupPrices\[(\d+)\]$/); const av = key.match(/^attributeValues\[(.+)\]$/);
+    if (gp) (vars[i]!.groupPrices as Record<string, unknown>)[gp[1]!] = v;
+    else if (av) (vars[i]!.attributeValues as Record<string, unknown>)[av[1]!] = v;
+    else vars[i]![key] = v;
+  }
+  o.variations = Object.keys(vars).sort((a, b) => Number(a) - Number(b)).map((k) => vars[Number(k)]);
+  return id ? updateProduct(id, o) : createProduct(o);
+}
+
+// ---------- queries ----------
+export async function listProducts(session: Session, q: { search?: string; page?: number; pageSize?: number; categoryId?: number }) {
+  const db = await getDb();
+  const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;
+  const conds = [eq(s.products.businessId, session.business!.id), isNull(s.products.deletedAt)];
+  if (q.search) conds.push(or(ilike(s.products.name, `%${q.search}%`), ilike(s.products.sku, `%${q.search}%`), ilike(s.products.hsnCode, `%${q.search}%`))!);
+  if (q.categoryId) conds.push(eq(s.products.categoryId, q.categoryId));
+  const where = and(...conds);
+  const rows = await db.select({
+    id: s.products.id, name: s.products.name, sku: s.products.sku, type: s.products.type, isActive: s.products.isActive, requiresProcessing: s.products.requiresProcessing, soldByWeight: s.products.soldByWeight,
+    unit: s.units.shortName, category: s.categories.name, brand: s.brands.name, taxCategory: s.taxCategories.name,
+    sellPrice: sql<string>`(select min(sell_price_inc) from variations v where v.product_id = ${s.products.id} and v.deleted_at is null)`,
+    variationCount: sql<number>`(select count(*) from variations v where v.product_id = ${s.products.id} and v.deleted_at is null)`,
+  }).from(s.products)
+    .leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.categories, eq(s.categories.id, s.products.categoryId))
+    .leftJoin(s.brands, eq(s.brands.id, s.products.brandId)).leftJoin(s.taxCategories, eq(s.taxCategories.id, s.products.taxCategoryId))
+    .where(where).orderBy(desc(s.products.id)).limit(pageSize).offset((page - 1) * pageSize);
+  const cnt = await db.select({ n: sql<number>`count(*)` }).from(s.products).where(where);
+  return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
+}
+
+export async function getProduct(session: Session, id: number) {
+  const db = await getDb();
+  const [p] = await db.select().from(s.products).where(and(eq(s.products.id, id), eq(s.products.businessId, session.business!.id))).limit(1);
+  if (!p) return null;
+  const vars = await db.select().from(s.variations).where(and(eq(s.variations.productId, id), isNull(s.variations.deletedAt))).orderBy(s.variations.id);
+  const prices = vars.length ? await db.select().from(s.variationPrices).where(inArray(s.variationPrices.variationId, vars.map((v) => v.id))) : [];
+  return { ...p, variations: vars.map((v) => ({ ...v, groupPrices: Object.fromEntries(prices.filter((x) => x.variationId === v.id).map((x) => [String(x.priceGroupId), x.value])) })) };
+}
+
+export async function productFormOptions(businessId: number) {
+  const db = await getDb();
+  const bid = businessId;
+  const [units, brands, categories, taxCats, priceGroups, attrs] = await Promise.all([
+    db.select({ id: s.units.id, name: s.units.name, shortName: s.units.shortName }).from(s.units).where(and(eq(s.units.businessId, bid), isNull(s.units.deletedAt))),
+    db.select({ id: s.brands.id, name: s.brands.name }).from(s.brands).where(and(eq(s.brands.businessId, bid), isNull(s.brands.deletedAt))),
+    db.select({ id: s.categories.id, name: s.categories.name, parentId: s.categories.parentId }).from(s.categories).where(and(eq(s.categories.businessId, bid), isNull(s.categories.deletedAt))),
+    db.select({ id: s.taxCategories.id, name: s.taxCategories.name }).from(s.taxCategories).where(and(eq(s.taxCategories.businessId, bid), isNull(s.taxCategories.deletedAt), eq(s.taxCategories.isActive, true))),
+    db.select({ id: s.priceGroups.id, name: s.priceGroups.name }).from(s.priceGroups).where(and(eq(s.priceGroups.businessId, bid), isNull(s.priceGroups.deletedAt), eq(s.priceGroups.isActive, true))),
+    db.select({ id: s.attributeSets.id, name: s.attributeSets.name }).from(s.attributeSets).where(eq(s.attributeSets.businessId, bid)),
+  ]);
+  return { units, brands, categories, taxCats, priceGroups, attrs };
+}

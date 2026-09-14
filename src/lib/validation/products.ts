@@ -1,0 +1,48 @@
+import { z } from "zod";
+
+const optStr = z.preprocess((v) => (v === "" || v == null ? null : String(v).trim()), z.string().nullable());
+const optInt = z.preprocess((v) => (v === "" || v == null ? null : Number(v)), z.number().int().nullable());
+const optNum = z.preprocess((v) => (v === "" || v == null ? null : Number(v)), z.number().nullable());
+const num0 = z.preprocess((v) => (v === "" || v == null ? 0 : Number(v)), z.number().min(0));
+const bool = z.preprocess((v) => v === "on" || v === true || v === "true", z.boolean());
+
+export const variationInputSchema = z.object({
+  id: optInt,
+  name: z.string().trim().default("DEFAULT"),
+  sku: optStr,
+  attributeValues: z.record(z.string(), z.string()).default({}),
+  purchasePriceExc: num0,
+  sellPriceInc: num0,
+  barcode: optStr,
+  groupPrices: z.record(z.string(), z.preprocess((v) => (v === "" || v == null ? null : Number(v)), z.number().min(0).nullable())).default({}), // priceGroupId → price inc tax
+});
+
+export const productSchema = z.object({
+  name: z.string().trim().min(1, "Required"),
+  type: z.enum(["single", "variable"]).default("single"),
+  sku: optStr,
+  unitId: z.coerce.number().int().positive("Unit is required"),
+  orderUnit: optStr,
+  brandId: optInt, categoryId: optInt, subCategoryId: optInt,
+  taxCategoryId: optInt,
+  taxMode: z.enum(["inclusive", "exclusive"]).default("inclusive"),
+  hsnCode: optStr,
+  manageStock: bool,
+  alertQuantity: optNum,
+  trackBatches: bool, trackExpiry: bool,
+  expiryPeriod: optInt, expiryPeriodUnit: z.preprocess((v) => (v === "" ? null : v), z.enum(["days", "months"]).nullable()),
+  soldByWeight: bool,
+  requiresProcessing: bool,
+  processingType: z.preprocess((v) => (v === "" ? null : v), z.enum(["cutting", "cooking", "packing"]).nullable()),
+  preparationTimeMinutes: optInt,
+  qtyEditableInKitchen: bool,
+  kitchenQtyTolerancePercent: optNum,
+  packingCharge: optNum,
+  reorderLevel: optNum, reorderQuantity: optNum,
+  notForSelling: bool,
+  isActive: bool,
+  description: optStr,
+  variations: z.array(variationInputSchema).min(1, "At least one variation"),
+});
+export type ProductInput = z.infer<typeof productSchema>;
+export type VariationInput = z.infer<typeof variationInputSchema>;
