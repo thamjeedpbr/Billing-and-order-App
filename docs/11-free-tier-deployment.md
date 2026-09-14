@@ -44,6 +44,8 @@ Goal: run NextPOS end-to-end at **₹0/month** for development, demos and pilot 
 5. Ship static assets (images, fonts) through the `[assets]` directory, not the bundle.
 6. If still over after all that → Workers Paid is the answer; don't fight it further.
 
+**Measured (2026-09-14, Phase 1):** 2.84 MiB gzip unminified → **2.50 MiB with `"minify": true` in wrangler.jsonc**. Next 16's app-page runtime embeds the OG-image engine (satori + resvg.wasm ≈ 0.5 MiB gzip) and cannot be traced out; `outputFileTracingExcludes` has no effect under OpenNext. Headroom ≈ 0.5 MiB; app code itself is small. If the limit is hit → Workers Paid.
+
 ### 2.2 CPU time (10 ms)
 - I/O waiting (DB, R2, fetch) is **not** counted, only JS execution. So: push aggregation into **SQL views** (`sale_line_profit`, `stock_report`, `daily_sales_summary`) and return small result sets.
 - Paginate every list at **25 rows**; no "show all"; no server-side rendering of > 200 rows.
