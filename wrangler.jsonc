@@ -1,26 +1,37 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "billing-and-order-app",
-  "main": ".open-next/worker.js",
-  "compatibility_date": "2025-09-01",
-  "compatibility_flags": ["nodejs_compat"],
-  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
-  "observability": { "enabled": true },
-  "minify": true,
-  // Keep dashboard-managed variables/secrets (DATABASE_URL etc.) on every deploy instead of replacing them with this file's vars
-  "keep_vars": true,
-  // DB: DATABASE_URL secret (Supabase pooler). Files: Supabase Storage (src/lib/files/storage.ts) — no R2.
-  // Optional later: Hyperdrive (connection pooling at the edge) — create in the dashboard, then:
-  // "hyperdrive": [ { "binding": "HYPERDRIVE", "id": "<id>", "localConnectionString": "postgresql://postgres:postgres@127.0.0.1:54322/postgres" } ],
-  "triggers": {
-    // light job runner every minute; daily Supabase keep-alive 02:30 IST (docs/12)
-    "crons": ["* * * * *", "0 21 * * *"]
-  },
-  "vars": {
-    "APP_URL": "https://billing-and-order-app.adamclientdata1.workers.dev",
-    "NEXT_PUBLIC_SUPABASE_URL": "https://fnxzwjmfzivafrkojgxu.supabase.co",
-    "NEXT_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_khsew-jrsI-rt8451BDQuQ_ik4A5fzU"
-    // Secrets (dashboard → Settings → Variables and Secrets): DATABASE_URL (pooler URI with password),
-    // SUPABASE_SERVICE_ROLE_KEY, JOB_RUNNER_SECRET
-  }
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "billing-and-order-app",
+	"main": ".open-next/worker.js",
+	"compatibility_date": "2025-09-01",
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	"assets": {
+		"directory": ".open-next/assets",
+		"binding": "ASSETS"
+	},
+	"observability": {
+		"enabled": true
+	},
+	"minify": true,
+	// Keep dashboard-managed variables/secrets (DATABASE_URL etc.) on every deploy instead of replacing them with this file's vars
+	"keep_vars": true,
+	// DB: DATABASE_URL secret (Supabase pooler). Files: Supabase Storage (src/lib/files/storage.ts) — no R2.
+	"triggers": {
+		// light job runner every minute; daily Supabase keep-alive 02:30 IST (docs/12)
+		"crons": [
+			"* * * * *",
+			"0 21 * * *"
+		]
+	},
+	"vars": {
+		"APP_URL": "https://billing-and-order-app.adamclientdata1.workers.dev",
+		"NEXT_PUBLIC_SUPABASE_URL": "https://fnxzwjmfzivafrkojgxu.supabase.co",
+		"NEXT_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_khsew-jrsI-rt8451BDQuQ_ik4A5fzU"
+		// Secrets (dashboard → Settings → Variables and Secrets): DATABASE_URL (pooler URI with password),
+		// SUPABASE_SERVICE_ROLE_KEY, JOB_RUNNER_SECRET
+	},
+	// Hyperdrive "billing-db": pooled connection to the Supabase session pooler (5432). The app prefers this over DATABASE_URL.
+	// `wrangler dev` reads localConnectionString from the HYPERDRIVE_LOCAL_CONNECTION_STRING env var (.dev.vars) so no password lives here.
+	"hyperdrive": [{ "binding": "HYPERDRIVE", "id": "b7b436ed4c5a4be29f35bb9f1a50fcc3" }]
 }

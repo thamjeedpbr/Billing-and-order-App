@@ -1,8 +1,9 @@
 import type { NextConfig } from "next";
 import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 
-// Makes Cloudflare bindings (Hyperdrive, R2) available in `next dev` via getCloudflareContext().
-initOpenNextCloudflareForDev();
+// Makes Cloudflare bindings available in `next dev` via getCloudflareContext(). Only in dev: with a Hyperdrive
+// binding present it demands a local connection string and would abort `next build` (CI / Workers Builds).
+if (process.env.NODE_ENV === "development") void initOpenNextCloudflareForDev();
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,

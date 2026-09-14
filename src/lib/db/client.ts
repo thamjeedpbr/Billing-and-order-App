@@ -3,18 +3,20 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "./schema";
 
+const isWorkers = typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers";
+
 // docs/10 §1: on Cloudflare the connection string comes from the Hyperdrive binding (Supabase pooler, transaction mode → prepare:false).
 // Locally / in scripts it comes from DATABASE_URL.
 async function connectionString(): Promise<string> {
+  if (isWorkers) {
+    const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+    const { env } = await getCloudflareContext({ async: true });
+    if (env.HYPERDRIVE) return env.HYPERDRIVE.connectionString;   // pooled at the edge (docs/10 §1)
+    if (env.DATABASE_URL) return env.DATABASE_URL;
+  }
   if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
-  const { getCloudflareContext } = await import("@opennextjs/cloudflare");
-  const { env } = await getCloudflareContext({ async: true });
-  if (env.HYPERDRIVE) return env.HYPERDRIVE.connectionString;
-  if (env.DATABASE_URL) return env.DATABASE_URL;
   throw new Error("No database configured: set the DATABASE_URL secret or a HYPERDRIVE binding");
 }
-
-const isWorkers = typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers";
 
 function make() {
   // Workers: sockets belong to the request that opened them, so one client per request (max 1, short idle);

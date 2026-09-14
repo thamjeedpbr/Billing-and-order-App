@@ -37,3 +37,8 @@ The Worker is already connected to this repo through **Workers Builds** (account
 
 ## D. Verify
 `curl https://<worker>.workers.dev/api/health` → `{"ok":true,"db":"up"}` · open `/login` → sign in with the user from A6 → Dashboard shows your permission count.
+
+## Hyperdrive (done 2026-09-14)
+- Config `billing-db` (id `b7b436ed4c5a4be29f35bb9f1a50fcc3`) → Supabase **session pooler, port 5432**; bound as `HYPERDRIVE` in wrangler.jsonc. The app prefers it over the `DATABASE_URL` secret (`src/lib/db/client.ts`), which can now be removed from the Worker.
+- Local Workers runtime (`wrangler dev` / `pnpm cf:preview`) needs `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=<DATABASE_DIRECT_URL>` in the shell; `next dev` keeps using `.env.local`.
+- `initOpenNextCloudflareForDev()` runs only in development, otherwise `next build` aborts asking for that local string.
