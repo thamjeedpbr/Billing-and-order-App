@@ -19,9 +19,9 @@
 | PDF / print | HTML receipts via browser/print agent; **Cloudflare Browser Rendering** for A4 PDFs → R2 | Thermal 58/80 mm + A4 |
 | Excel | **SheetJS (`xlsx`)** — pure JS, Workers-safe | Import & export |
 | Background jobs | **Cloudflare Queues** (+ Cron Triggers) and **Supabase pg_cron** for SQL-only jobs | PDF, exports, imports, WhatsApp/email; nightly stock recompute |
-| File storage | **Cloudflare R2** (S3 API) + Cloudflare Images | Product images, attachments, PDFs, exports |
+| File storage | **Supabase Storage** (private buckets, signed URLs; 1 GB free) — R2 only if it outgrows | Product images, attachments, PDFs, exports |
 | Real-time | **Supabase Realtime** (Postgres changes + broadcast) | KDS, print agent, token display |
-| Caching | Next.js/OpenNext incremental cache on R2/KV | Keep infra minimal |
+| Caching | none persistent (all pages dynamic); Cache API/KV later if needed | Keep infra minimal |
 | Testing | Vitest (unit), Playwright (e2e POS flow) | |
 | Hosting | **Cloudflare Workers via `@opennextjs/cloudflare`** + **Supabase** (decided) | Full plan in doc 10 |
 | Observability | Workers Logs + `@sentry/cloudflare` + `audit_logs` table | |

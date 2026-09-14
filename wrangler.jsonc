@@ -8,16 +8,9 @@
   "observability": { "enabled": true },
   // Keep dashboard-managed variables/secrets (DATABASE_URL etc.) on every deploy instead of replacing them with this file's vars
   "keep_vars": true,
-  // ---- Step 1 (now): deployable without paid/secret-dependent bindings. DB comes from the DATABASE_URL secret. ----
-  // ---- Step 2: after adding the R2 subscription + Hyperdrive config in the dashboard, uncomment these and
-  //             re-enable r2IncrementalCache in open-next.config.ts (docs/setup/cloudflare-supabase-checklist.md) ----
-  // "hyperdrive": [
-  //   { "binding": "HYPERDRIVE", "id": "REPLACE_WITH_HYPERDRIVE_ID", "localConnectionString": "postgresql://postgres:postgres@127.0.0.1:54322/postgres" }
-  // ],
-  // "r2_buckets": [
-  //   { "binding": "R2", "bucket_name": "billing-app-files" },
-  //   { "binding": "NEXT_INC_CACHE_R2_BUCKET", "bucket_name": "billing-app-cache" }
-  // ],
+  // DB: DATABASE_URL secret (Supabase pooler). Files: Supabase Storage (src/lib/files/storage.ts) — no R2.
+  // Optional later: Hyperdrive (connection pooling at the edge) — create in the dashboard, then:
+  // "hyperdrive": [ { "binding": "HYPERDRIVE", "id": "<id>", "localConnectionString": "postgresql://postgres:postgres@127.0.0.1:54322/postgres" } ],
   "triggers": {
     // light job runner every minute; daily Supabase keep-alive 02:30 IST (docs/12)
     "crons": ["* * * * *", "0 21 * * *"]

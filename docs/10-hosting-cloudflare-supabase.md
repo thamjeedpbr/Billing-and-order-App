@@ -12,7 +12,7 @@ Target: **Next.js on Cloudflare Workers** (via OpenNext) + **Supabase** (Postgre
 | ORM | Drizzle + `postgres` (postgres.js) driver, `prepare: false` | Transaction-mode pooler does not support prepared statements |
 | Auth | **Supabase Auth** (email/password, optional OTP/magic link, phone OTP later) | `@supabase/ssr` for cookies in Next.js; our `users` table = profile keyed by `auth.users.id` |
 | Multi-tenant security | `business_id` on every table + **Postgres RLS** using a JWT claim (`app_metadata.business_id`) | Defense-in-depth; service layer still scopes every query |
-| Files (product images, attachments, PDFs, exports) | **Cloudflare R2** (S3-compatible) via Worker binding | Zero egress fees; Supabase Storage is an acceptable alternative if you want one vendor |
+| Files (product images, attachments, PDFs, exports) | **Supabase Storage** (decided): private buckets, server-side uploads, signed URLs | Single vendor, 1 GB free; R2 if it outgrows |
 | Real-time (KDS, print agent, token display, POS order badges) | **Supabase Realtime** (Postgres Changes on `kitchen_tickets`, `print_jobs`, `document_lines`; Broadcast for ephemeral events) | Removes the need for SSE/WebSockets on Workers |
 | Background jobs (PDF, Excel export, imports, WhatsApp sends) | `jobs` table + **Cloudflare Cron** (light) + **Supabase Edge Function** (heavy) — doc 12; **Cloudflare Queues** once on Workers Paid | Same handlers on both |
 | Scheduled jobs (nightly stock recompute, drift report, token reset, summary refresh) | **Supabase `pg_cron`** for pure-SQL jobs; **Cloudflare Cron Triggers** for jobs that need app code | |

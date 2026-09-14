@@ -1,8 +1,6 @@
 // Bindings declared in wrangler.jsonc, typed for getCloudflareContext().env
 interface CloudflareEnv {
   HYPERDRIVE?: Hyperdrive;          // present after Step 2 (see wrangler.jsonc)
-  R2?: R2Bucket;
-  NEXT_INC_CACHE_R2_BUCKET?: R2Bucket;
   ASSETS: Fetcher;
   APP_URL: string;
   NEXT_PUBLIC_SUPABASE_URL: string;
