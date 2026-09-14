@@ -32,6 +32,7 @@
 		// SUPABASE_SERVICE_ROLE_KEY, JOB_RUNNER_SECRET
 	},
 	// Hyperdrive "billing-db": pooled connection to the Supabase session pooler (5432). The app prefers this over DATABASE_URL.
-	// `wrangler dev` reads localConnectionString from the HYPERDRIVE_LOCAL_CONNECTION_STRING env var (.dev.vars) so no password lives here.
-	"hyperdrive": [{ "binding": "HYPERDRIVE", "id": "b7b436ed4c5a4be29f35bb9f1a50fcc3" }]
+	// localConnectionString is a placeholder: wrangler/OpenNext demand one even for `deploy` (never connected there).
+	// For `wrangler dev` override it with CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=<real url> in the shell.
+	"hyperdrive": [{ "binding": "HYPERDRIVE", "id": "b7b436ed4c5a4be29f35bb9f1a50fcc3", "localConnectionString": "postgresql://postgres:postgres@127.0.0.1:5432/postgres" }]
 }
