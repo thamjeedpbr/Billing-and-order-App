@@ -1,0 +1,63 @@
+import { pgTable, text, boolean, integer, numeric, jsonb, date, primaryKey, uniqueIndex, index } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { id, fk, timestamps, softDelete, money } from "./_shared";
+import { businesses } from "./tenant";
+import { users } from "./auth";
+import { customerGroups, priceGroups } from "./master";
+
+// modules/contacts.md
+export const contacts = pgTable("contacts", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  kind: text("kind").notNull(),                         // customer | supplier | both
+  entityType: text("entity_type").notNull().default("individual"), // individual | business
+  code: text("code"),
+  businessName: text("business_name"),
+  prefix: text("prefix"),
+  firstName: text("first_name"),
+  lastName: text("last_name"),
+  displayName: text("display_name").notNull(),          // maintained by the service (business name or full name)
+  email: text("email"),
+  mobile: text("mobile").notNull(),
+  alternateNumber: text("alternate_number"),
+  landline: text("landline"),
+  taxNumber: text("tax_number"),                        // GSTIN
+  gstType: text("gst_type").notNull().default("unregistered"), // regular | composition | unregistered | export | sez
+  dob: date("dob"),
+  customerGroupId: fk("customer_group_id").references(() => customerGroups.id),
+  priceGroupId: fk("price_group_id").references(() => priceGroups.id),
+  payTermNumber: integer("pay_term_number"),
+  payTermUnit: text("pay_term_unit"),                   // days | months
+  creditLimit: numeric("credit_limit", money),
+  openingBalance: numeric("opening_balance", money).notNull().default("0"),
+  openingBalanceType: text("opening_balance_type").notNull().default("receivable"),
+  openingDate: date("opening_date"),
+  isDefault: boolean("is_default").notNull().default(false),  // walk-in customer
+  isActive: boolean("is_active").notNull().default(true),
+  whatsappOptOut: boolean("whatsapp_opt_out").notNull().default(false),
+  publicToken: text("public_token").unique(),
+  notes: text("notes"),
+  customFields: jsonb("custom_fields").notNull().default(sql`'{}'::jsonb`).$type<Record<string, unknown>>(),
+  createdBy: fk("created_by").references(() => users.id),
+  ...timestamps, ...softDelete,
+}, (t) => [
+  uniqueIndex("contacts_code_uq").on(t.businessId, t.code).where(sql`deleted_at is null and code is not null`),
+  index("contacts_business_kind_idx").on(t.businessId, t.kind),
+  index("contacts_mobile_idx").on(t.businessId, t.mobile),
+]);
+
+export const contactAddresses = pgTable("contact_addresses", {
+  id: id(),
+  contactId: fk("contact_id").notNull().references(() => contacts.id, { onDelete: "cascade" }),
+  label: text("label").notNull().default("Billing"),
+  line1: text("line_1"), line2: text("line_2"), landmark: text("landmark"),
+  city: text("city"), state: text("state"), stateCode: text("state_code"), country: text("country"), zipCode: text("zip_code"),
+  latitude: numeric("latitude", { precision: 10, scale: 7 }), longitude: numeric("longitude", { precision: 10, scale: 7 }),
+  isDefaultBilling: boolean("is_default_billing").notNull().default(false),
+  isDefaultShipping: boolean("is_default_shipping").notNull().default(false),
+});
+
+export const userContactAccess = pgTable("user_contact_access", {
+  userId: fk("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  contactId: fk("contact_id").notNull().references(() => contacts.id, { onDelete: "cascade" }),
+}, (t) => [primaryKey({ columns: [t.userId, t.contactId] })]);

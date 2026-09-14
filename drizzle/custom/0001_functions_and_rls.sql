@@ -46,3 +46,19 @@ do $$ begin
     begin execute 'alter publication supabase_realtime add table jobs'; exception when duplicate_object then null; end;
   end if;
 end $$;
+
+-- Phase 1 tenant tables → RLS (idempotent; re-run via pnpm db:seed)
+do $$
+declare t text;
+begin
+  foreach t in array array['tax_components','tax_categories','tax_rules','units','brands','categories','price_groups','customer_groups',
+                           'payment_methods','account_types','payment_accounts','expense_categories','warranties','contacts','attribute_sets','products','variations'] loop
+    execute format('alter table %I enable row level security', t);
+    execute format('drop policy if exists tenant_isolation on %I', t);
+    execute format('create policy tenant_isolation on %I using (business_id = current_business_id())', t);
+  end loop;
+end $$;
+-- search helpers
+create extension if not exists pg_trgm;
+create index if not exists products_name_trgm_idx on products using gin (name gin_trgm_ops);
+create index if not exists contacts_name_trgm_idx on contacts using gin (display_name gin_trgm_ops);

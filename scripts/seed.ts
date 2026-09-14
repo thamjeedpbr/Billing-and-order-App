@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { eq, sql } from "drizzle-orm";
 import * as schema from "../src/lib/db/schema";
 import { PERMISSIONS, DEFAULT_ROLES } from "../src/lib/auth/permissions";
+import { seedBusinessDefaults } from "../src/lib/services/seed-defaults";
 
 /**
  * pnpm db:seed — idempotent. Applies custom SQL (functions, RLS), seeds the permission registry,
@@ -45,6 +46,8 @@ async function main() {
       resetPeriod: docType === "token" ? "daily" : "fy",
     });
   }
+
+  await seedBusinessDefaults(db as never, b.id);
 
   for (const [name, pick] of Object.entries(DEFAULT_ROLES)) {
     let role = await db.query.roles.findFirst({ where: sql`business_id = ${b.id} and name = ${name} and deleted_at is null` });

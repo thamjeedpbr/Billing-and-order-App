@@ -1,0 +1,89 @@
+import { and, eq, sql } from "drizzle-orm";
+import type { Db } from "@/lib/db/client";
+import * as s from "@/lib/db/schema";
+
+/**
+ * Master-data defaults for a new business (idempotent). Called by scripts/seed.ts and by business onboarding.
+ * India GST preset: components CGST/SGST/IGST/CESS, categories 0/5/12/18/28 + Exempt, rules intra/inter/export.
+ */
+export async function seedBusinessDefaults(db: Db, businessId: number) {
+  // Payment methods (modules/payments.md §1)
+  const methods = [
+    { code: "cash", name: "Cash", kind: "cash", isCash: true, sortOrder: 1 },
+    { code: "upi", name: "UPI", kind: "upi", requiresReference: true, referenceLabel: "UTR / Txn ID", sortOrder: 2 },
+    { code: "card", name: "Card", kind: "card", requiresReference: false, sortOrder: 3 },
+    { code: "bank_transfer", name: "Bank transfer", kind: "bank", requiresReference: true, referenceLabel: "UTR", sortOrder: 4 },
+    { code: "cheque", name: "Cheque", kind: "cheque", requiresReference: true, referenceLabel: "Cheque no.", sortOrder: 5 },
+    { code: "credit", name: "Credit (pay later)", kind: "credit", allowedInPurchase: false, sortOrder: 6 },
+    { code: "other", name: "Other", kind: "other", sortOrder: 9 },
+  ];
+  for (const m of methods) {
+    const exists = await db.query.paymentMethods.findFirst({ where: and(eq(s.paymentMethods.businessId, businessId), eq(s.paymentMethods.code, m.code)) });
+    if (!exists) await db.insert(s.paymentMethods).values({ businessId, isSystem: true, ...m });
+  }
+
+  // Account types + a cash drawer
+  let cashType = await db.query.accountTypes.findFirst({ where: and(eq(s.accountTypes.businessId, businessId), eq(s.accountTypes.name, "Cash")) });
+  if (!cashType) [cashType] = await db.insert(s.accountTypes).values({ businessId, name: "Cash" }).returning();
+  const bankType = await db.query.accountTypes.findFirst({ where: and(eq(s.accountTypes.businessId, businessId), eq(s.accountTypes.name, "Bank")) });
+  if (!bankType) await db.insert(s.accountTypes).values({ businessId, name: "Bank" });
+  const drawer = await db.query.paymentAccounts.findFirst({ where: and(eq(s.paymentAccounts.businessId, businessId), eq(s.paymentAccounts.name, "Cash drawer")) });
+  if (!drawer) await db.insert(s.paymentAccounts).values({ businessId, name: "Cash drawer", accountTypeId: cashType!.id });
+
+  // Units
+  const unitRows = [
+    { name: "Piece", shortName: "pcs", allowDecimal: false },
+    { name: "Kilogram", shortName: "kg", allowDecimal: true },
+    { name: "Gram", shortName: "g", allowDecimal: true },
+    { name: "Litre", shortName: "L", allowDecimal: true },
+    { name: "Dozen", shortName: "doz", allowDecimal: false },
+    { name: "Box", shortName: "box", allowDecimal: false },
+  ];
+  for (const u of unitRows) {
+    const exists = await db.query.units.findFirst({ where: and(eq(s.units.businessId, businessId), eq(s.units.shortName, u.shortName)) });
+    if (!exists) await db.insert(s.units).values({ businessId, ...u });
+  }
+
+  // Tax: components, categories, rules (GST)
+  const comps = [["CGST", "Central GST"], ["SGST", "State GST"], ["IGST", "Integrated GST"], ["CESS", "Cess"]] as const;
+  for (const [code, name] of comps) {
+    const exists = await db.query.taxComponents.findFirst({ where: and(eq(s.taxComponents.businessId, businessId), eq(s.taxComponents.code, code)) });
+    if (!exists) await db.insert(s.taxComponents).values({ businessId, code, name });
+  }
+  for (const rate of [0, 5, 12, 18, 28]) {
+    const name = rate === 0 ? "GST 0% (Nil)" : `GST ${rate}%`;
+    let cat = await db.query.taxCategories.findFirst({ where: and(eq(s.taxCategories.businessId, businessId), eq(s.taxCategories.name, name)) });
+    if (!cat) [cat] = await db.insert(s.taxCategories).values({ businessId, name, nominalRate: String(rate) }).returning();
+    const rules = await db.select({ n: sql<number>`count(*)` }).from(s.taxRules).where(eq(s.taxRules.taxCategoryId, cat!.id));
+    if (Number(rules[0]?.n ?? 0) === 0) {
+      await db.insert(s.taxRules).values([
+        { businessId, taxCategoryId: cat!.id, name: `${name} intra-state`, supplyType: "intra_state", components: [{ component: "CGST", rate: rate / 2 }, { component: "SGST", rate: rate / 2 }] },
+        { businessId, taxCategoryId: cat!.id, name: `${name} inter-state`, supplyType: "inter_state", components: [{ component: "IGST", rate }] },
+        { businessId, taxCategoryId: cat!.id, name: `${name} export/SEZ`, supplyType: "export", components: [] },
+      ]);
+    }
+  }
+  const exempt = await db.query.taxCategories.findFirst({ where: and(eq(s.taxCategories.businessId, businessId), eq(s.taxCategories.name, "Exempt")) });
+  if (!exempt) {
+    const [c] = await db.insert(s.taxCategories).values({ businessId, name: "Exempt", nominalRate: "0" }).returning();
+    await db.insert(s.taxRules).values({ businessId, taxCategoryId: c!.id, name: "Exempt", components: [] });
+  }
+
+  // Expense categories
+  for (const name of ["Rent", "Salaries & wages", "Electricity", "Transport & fuel", "Packing material", "Marketing", "Bank charges", "Repairs & maintenance", "Staff commission", "Miscellaneous"]) {
+    const exists = await db.query.expenseCategories.findFirst({ where: and(eq(s.expenseCategories.businessId, businessId), eq(s.expenseCategories.name, name)) });
+    if (!exists) await db.insert(s.expenseCategories).values({ businessId, name });
+  }
+
+  // Price groups + customer group
+  let retail = await db.query.priceGroups.findFirst({ where: and(eq(s.priceGroups.businessId, businessId), eq(s.priceGroups.name, "Retail")) });
+  if (!retail) [retail] = await db.insert(s.priceGroups).values({ businessId, name: "Retail", description: "Default counter price" }).returning();
+  const wholesale = await db.query.priceGroups.findFirst({ where: and(eq(s.priceGroups.businessId, businessId), eq(s.priceGroups.name, "Wholesale")) });
+  if (!wholesale) await db.insert(s.priceGroups).values({ businessId, name: "Wholesale" });
+  const cg = await db.query.customerGroups.findFirst({ where: and(eq(s.customerGroups.businessId, businessId), eq(s.customerGroups.name, "Regular")) });
+  if (!cg) await db.insert(s.customerGroups).values({ businessId, name: "Regular", priceGroupId: retail!.id });
+
+  // Walk-in customer
+  const walkIn = await db.query.contacts.findFirst({ where: and(eq(s.contacts.businessId, businessId), eq(s.contacts.isDefault, true)) });
+  if (!walkIn) await db.insert(s.contacts).values({ businessId, kind: "customer", firstName: "Walk-in", displayName: "Walk-in customer", mobile: "0000000000", isDefault: true, code: "WALKIN" });
+}

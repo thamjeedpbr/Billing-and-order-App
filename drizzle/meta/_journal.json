@@ -8,6 +8,13 @@
       "when": 1789356787388,
       "tag": "0000_amazing_paladin",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1789360370566,
+      "tag": "0001_gray_lizard",
+      "breakpoints": true
     }
   ]
 }
