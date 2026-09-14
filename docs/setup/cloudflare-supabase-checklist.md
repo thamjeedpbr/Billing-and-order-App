@@ -1,9 +1,9 @@
-# Setup checklist — Supabase `hyrlguuvnttkrtsiryse` + Cloudflare Worker `billing-and-order-app`
+# Setup checklist — Supabase `fnxzwjmfzivafrkojgxu` + Cloudflare Worker `billing-and-order-app`
 
 The Worker is already connected to this repo through **Workers Builds** (account `3d02d83e…`, service `billing-and-order-app`). Everything below is what remains; items marked 🔑 involve a secret and must be done by you.
 
 ## A. Supabase (once)
-1. 🔑 Pooler host is `aws-0-ap-northeast-1.pooler.supabase.com:6543` (user `postgres.hyrlguuvnttkrtsiryse`), direct is `db.hyrlguuvnttkrtsiryse.supabase.co:5432` — already in `.env.example`; only `[PASSWORD]` is missing in `.env.local`. ⚠️ Project region is **Tokyo (ap-northeast-1)**, not Mumbai: fine for now (~90 ms), but if you want Mumbai, recreate the project in `ap-south-1` *before* any data goes in.
+1. 🔑 Pooler host is `aws-0-ap-south-1.pooler.supabase.com:6543` (user `postgres.fnxzwjmfzivafrkojgxu`), migrations use the **session pooler** `aws-0-ap-south-1.pooler.supabase.com:5432` (the direct `db.<ref>` host is IPv6-only) — already in `.env.example`; only `[PASSWORD]` is missing in `.env.local`. ✅ Project region is **Mumbai (ap-south-1)** (recreated 2026-09-14; the old Tokyo project `hyrlguuvnttkrtsiryse` is to be deleted).
 2. ✅ Publishable key `sb_publishable_…` is already in `.env.example`, `wrangler.jsonc` and the Cloudflare build variables. 🔑 Copy the **secret key** (`sb_secret_…`, Project Settings → API keys → Secret keys) into `.env.local` as `SUPABASE_SERVICE_ROLE_KEY` and into the Worker as a secret.
 3. Database → **Extensions**: enable `pg_trgm`, `pg_cron`, `pg_net`, `pgcrypto`.
 4. Authentication → Providers: Email enabled; disable public sign-ups (admins create users). Optional: Phone/OTP later.
@@ -15,9 +15,9 @@ The Worker is already connected to this repo through **Workers Builds** (account
 
 **Current state (2026-09-14):** `wrangler.jsonc` deploys *without* Hyperdrive/R2 (both commented out) so the Worker can go live before those are added; DB connection comes from a `DATABASE_URL` Worker secret (pooler URI). Bundle is ~2.6 MiB gzip (limit 3 MiB on free) — `resvg.wasm` from Next's OG-image support is the big item; trim later.
 
-1. 🔑 **Hyperdrive** → Create → origin = Supabase *pooler* host, port 6543, database `postgres`, user `postgres.hyrlguuvnttkrtsiryse`, your DB password → copy the Hyperdrive **ID** into `wrangler.jsonc` → `hyperdrive[0].id` (replace `REPLACE_WITH_HYPERDRIVE_ID`). Commit.
+1. 🔑 **Hyperdrive** → Create → origin = Supabase *pooler* host, port 6543, database `postgres`, user `postgres.fnxzwjmfzivafrkojgxu`, your DB password → copy the Hyperdrive **ID** into `wrangler.jsonc` → `hyperdrive[0].id` (replace `REPLACE_WITH_HYPERDRIVE_ID`). Commit.
 2. 🔑 **R2** → first click **"Add R2 subscription to my account"** (free 10 GB; billing terms), then create buckets `billing-app-files` and `billing-app-cache` (names as in `wrangler.jsonc`).
-3. 🔑 Worker → **Settings → Variables and Secrets** → add secret **`DATABASE_URL`** = `postgresql://postgres.hyrlguuvnttkrtsiryse:<PASSWORD>@aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres` (needed until Hyperdrive is on). Then:
+3. 🔑 Worker → **Settings → Variables and Secrets** → add secret **`DATABASE_URL`** = `postgresql://postgres.fnxzwjmfzivafrkojgxu:<PASSWORD>@aws-0-ap-south-1.pooler.supabase.com:6543/postgres` (needed until Hyperdrive is on). Then:
    - Variables (plain): none needed beyond `wrangler.jsonc` vars, but set `APP_URL` to the real `*.workers.dev` URL (or custom domain) and `NEXT_PUBLIC_SUPABASE_ANON_KEY` if you prefer the dashboard over the file.
    - 🔑 Secrets: `SUPABASE_SERVICE_ROLE_KEY`, `JOB_RUNNER_SECRET` (any long random string).
 4. Worker → **Settings → Build** (Workers Builds): ✅ build command set to `pnpm run cf:build`, deploy `npx wrangler deploy`, build variables `NEXT_PUBLIC_SUPABASE_URL` + `NEXT_PUBLIC_SUPABASE_ANON_KEY` added. Once `DATABASE_DIRECT_URL` is added as a build secret, change the build command to:

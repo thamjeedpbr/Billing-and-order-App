@@ -1,4 +1,4 @@
-import "dotenv/config";
+import "./src/lib/env/load";
 import { defineConfig } from "drizzle-kit";
 
 export default defineConfig({

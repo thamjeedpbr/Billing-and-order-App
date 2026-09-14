@@ -1,4 +1,4 @@
-import "dotenv/config";
+import "../src/lib/env/load";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
