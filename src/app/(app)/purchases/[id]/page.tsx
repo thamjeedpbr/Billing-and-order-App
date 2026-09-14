@@ -14,10 +14,8 @@ const STATUS_TONE: Record<string, "neutral" | "green" | "amber" | "red" | "blue"
 export default async function PurchaseView({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requirePermission("purchase.view_all");
-  const p = await getPurchase(session, Number(id));
+  const [p, o, returns] = await Promise.all([getPurchase(session, Number(id)), purchaseFormOptions(session), purchaseReturns(session, Number(id))]);
   if (!p) notFound();
-  const o = await purchaseFormOptions(session);
-  const returns = await purchaseReturns(session, p.id);
   const returned = returns.reduce((a, r) => a + Number(r.d.grandTotal), 0);
   const sym = o.sym; const due = Number(p.grandTotal) - Number(p.paidTotal) - returned;
   const open = p.status === "ordered" || p.status === "partially_received";

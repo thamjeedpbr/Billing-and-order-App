@@ -144,3 +144,16 @@ export function SortTh({ col, label, sort, href, className }: { col: string; lab
   const active = sort === col || sort === `-${col}`; const desc = sort === `-${col}`;
   return <th className={className}><Link href={href(active && !desc ? `-${col}` : col)} className={active ? "!text-brand-2" : ""}>{label}<span className={active ? "" : "opacity-30"}>{active && desc ? "▼" : "▲"}</span></Link></th>;
 }
+
+/** Skeletons for streamed sections (Suspense fallbacks). */
+export function TableSkeleton({ rows = 8, cols = 6 }: { rows?: number; cols?: number }) {
+  return (
+    <div className="animate-pulse overflow-hidden rounded-md border border-line bg-white">
+      <div className="flex gap-4 border-b border-line bg-zebra px-3 py-2">{Array.from({ length: cols }).map((_, i) => <div key={i} className="h-3 flex-1 rounded bg-line-soft" />)}</div>
+      {Array.from({ length: rows }).map((_, i) => <div key={i} className="flex gap-4 border-b border-line-soft px-3 py-2.5 last:border-0">{Array.from({ length: cols }).map((_, j) => <div key={j} className={cx("h-3 flex-1 rounded bg-line-soft", j === 1 && "flex-[2]")} />)}</div>)}
+    </div>
+  );
+}
+export function StatsSkeleton({ n = 3 }: { n?: number }) {
+  return <div className={cx("mb-3 grid gap-3 animate-pulse", n === 4 ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-3")}>{Array.from({ length: n }).map((_, i) => <div key={i} className="h-[74px] rounded-md border border-line bg-white" />)}</div>;
+}

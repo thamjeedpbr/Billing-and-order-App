@@ -5,11 +5,14 @@ import type { Session } from "@/lib/auth/session";
 
 export async function purchaseFormOptions(session: Session) {
   const db = await getDb(); const bid = session.business!.id;
-  const suppliers = (await db.select({ id: s.contacts.id, name: s.contacts.displayName }).from(s.contacts).where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isActive, true), or(eq(s.contacts.kind, "supplier"), eq(s.contacts.kind, "both")))).orderBy(s.contacts.displayName));
-  const locs = await db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt))).orderBy(s.locations.id);
+  const [suppliers, locs, taxCatsRaw, methods, accounts] = await Promise.all([
+    db.select({ id: s.contacts.id, name: s.contacts.displayName }).from(s.contacts).where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isActive, true), or(eq(s.contacts.kind, "supplier"), eq(s.contacts.kind, "both")))).orderBy(s.contacts.displayName),
+    db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt))).orderBy(s.locations.id),
+    db.select({ id: s.taxCategories.id, name: s.taxCategories.name, rate: s.taxCategories.nominalRate }).from(s.taxCategories).where(and(eq(s.taxCategories.businessId, bid), isNull(s.taxCategories.deletedAt), eq(s.taxCategories.isActive, true))).orderBy(s.taxCategories.name),
+    db.select({ id: s.paymentMethods.id, name: s.paymentMethods.name }).from(s.paymentMethods).where(and(eq(s.paymentMethods.businessId, bid), isNull(s.paymentMethods.deletedAt), eq(s.paymentMethods.isActive, true))).orderBy(s.paymentMethods.sortOrder),
+    db.select({ id: s.paymentAccounts.id, name: s.paymentAccounts.name }).from(s.paymentAccounts).where(and(eq(s.paymentAccounts.businessId, bid), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false))).orderBy(s.paymentAccounts.name),
+  ]);
   const locations = session.permissions.has("location.access_all") ? locs : locs.filter((l) => session.locationIds.includes(l.id));
-  const taxCats = (await db.select({ id: s.taxCategories.id, name: s.taxCategories.name, rate: s.taxCategories.nominalRate }).from(s.taxCategories).where(and(eq(s.taxCategories.businessId, bid), isNull(s.taxCategories.deletedAt), eq(s.taxCategories.isActive, true))).orderBy(s.taxCategories.name)).map((c) => ({ ...c, rate: Number(c.rate) }));
-  const methods = await db.select({ id: s.paymentMethods.id, name: s.paymentMethods.name }).from(s.paymentMethods).where(and(eq(s.paymentMethods.businessId, bid), isNull(s.paymentMethods.deletedAt), eq(s.paymentMethods.isActive, true))).orderBy(s.paymentMethods.sortOrder);
-  const accounts = await db.select({ id: s.paymentAccounts.id, name: s.paymentAccounts.name }).from(s.paymentAccounts).where(and(eq(s.paymentAccounts.businessId, bid), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false))).orderBy(s.paymentAccounts.name);
+  const taxCats = taxCatsRaw.map((c) => ({ ...c, rate: Number(c.rate) }));
   return { suppliers, locations, taxCats, methods, accounts, defaultLocationId: session.user.defaultLocationId ?? locations[0]?.id ?? null, sym: session.business!.currencySymbol };
 }

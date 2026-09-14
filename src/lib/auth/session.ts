@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
-import { eq, inArray } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db/client";
 import { CORE_MODULES, PERMISSION_KEYS } from "./permissions";
 
@@ -29,32 +29,41 @@ export async function supabaseServer() {
   });
 }
 
-/** Resolve the app user + effective permissions once per request (modules/permissions-roles.md §Effective check). */
+/**
+ * Resolve the app user + effective permissions once per request (modules/permissions-roles.md §Effective check).
+ * One round trip: user + business + roles + role permissions + overrides + locations come back as JSON columns.
+ */
 export const getSession = cache(async (): Promise<Session | null> => {
   const sb = await supabaseServer();
   const { data: { user: authUser } } = await sb.auth.getUser();
   if (!authUser) return null;
   const db = await getDb();
-  const user = await db.query.users.findFirst({ where: eq(schema.users.authUserId, authUser.id) });
-  if (!user || !user.isActive || !user.allowLogin) return null;
-  const business = user.businessId ? (await db.query.businesses.findFirst({ where: eq(schema.businesses.id, user.businessId) })) ?? null : null;
-
-  const roleRows = await db.select({ roleId: schema.userRoles.roleId, name: schema.roles.name, isSystem: schema.roles.isSystem })
-    .from(schema.userRoles).innerJoin(schema.roles, eq(schema.roles.id, schema.userRoles.roleId)).where(eq(schema.userRoles.userId, user.id));
-  const isAdmin = user.isSuperAdmin || roleRows.some((r) => r.isSystem);
-  const perms = new Set<string>();
-  if (isAdmin) PERMISSION_KEYS.forEach((k) => perms.add(k));
-  else if (roleRows.length) {
-    const rows = await db.select({ key: schema.rolePermissions.permissionKey }).from(schema.rolePermissions)
-      .where(inArray(schema.rolePermissions.roleId, roleRows.map((r) => r.roleId)));
-    rows.forEach((r) => perms.add(r.key));
-  }
-  const overrides = await db.select().from(schema.userPermissionOverrides).where(eq(schema.userPermissionOverrides.userId, user.id));
+  const rows = await db.execute<{ user: Session["user"]; business: Session["business"]; roles: Array<{ roleId: number; isSystem: boolean }>; perms: string[]; overrides: Array<{ key: string; effect: string }>; locs: number[] }>(sql`
+    select row_to_json(u.*) as "user",
+           (select row_to_json(b.*) from businesses b where b.id = u.business_id) as business,
+           coalesce((select json_agg(json_build_object('roleId', r.id, 'isSystem', r.is_system)) from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = u.id), '[]') as roles,
+           coalesce((select json_agg(distinct rp.permission_key) from user_roles ur join role_permissions rp on rp.role_id = ur.role_id where ur.user_id = u.id), '[]') as perms,
+           coalesce((select json_agg(json_build_object('key', o.permission_key, 'effect', o.effect)) from user_permission_overrides o where o.user_id = u.id), '[]') as overrides,
+           coalesce((select json_agg(ul.location_id) from user_locations ul where ul.user_id = u.id), '[]') as locs
+    from users u where u.auth_user_id = ${authUser.id} and u.deleted_at is null limit 1`);
+  const r = rows[0];
+  if (!r) return null;
+  const user = camel(r.user as unknown as Record<string, unknown>) as Session["user"];
+  if (!user.isActive || !user.allowLogin) return null;
+  const business = r.business ? (camel(r.business as unknown as Record<string, unknown>) as Session["business"]) : null;
+  const isAdmin = user.isSuperAdmin || r.roles.some((x) => x.isSystem);
+  const perms = new Set<string>(isAdmin ? PERMISSION_KEYS : r.perms);
   const denied = new Set<string>();
-  overrides.forEach((o) => (o.effect === "deny" ? denied.add(o.permissionKey) : perms.add(o.permissionKey)));
-  const locs = await db.select({ id: schema.userLocations.locationId }).from(schema.userLocations).where(eq(schema.userLocations.userId, user.id));
-  return { user, business, permissions: perms, denied, locationIds: locs.map((l) => l.id) };
+  r.overrides.forEach((o) => (o.effect === "deny" ? denied.add(o.key) : perms.add(o.key)));
+  return { user, business, permissions: perms, denied, locationIds: r.locs.map(Number) };
 });
+
+/** row_to_json gives snake_case columns; the rest of the app expects Drizzle's camelCase rows. */
+function camel(row: Record<string, unknown>) {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(row)) out[k.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase())] = v;
+  return out;
+}
 
 export function can(session: Session, key: string, ctx?: { locationId?: number }): boolean {
   if (session.denied.has(key)) return false;

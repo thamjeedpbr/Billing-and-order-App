@@ -1,10 +1,11 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { NavGroup, QUICK_NEW } from "./nav";
 import { Icon } from "./icons";
 import { ToastHost } from "@/components/ui/toast";
+import { NavigationProgress } from "./NavigationProgress";
 
 type Quick = (typeof QUICK_NEW)[number];
 type Props = { nav: NavGroup[]; quickNew: Quick[]; business: string; location: string; user: string; roles: string; signOut: () => Promise<void>; children: React.ReactNode };
@@ -36,6 +37,7 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
       </div>
       <Hotkeys />
       <ToastHost />
+      <Suspense fallback={null}><NavigationProgress /></Suspense>
     </div>
   );
 }

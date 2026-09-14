@@ -236,6 +236,13 @@ export const deletePayment = action({
 });
 
 // ---------- queries ----------
+export async function purchaseKpis(session: Session) {
+  const db = await getDb(); const bid = session.business!.id;
+  const kpi = await db.select({ open: sql<string>`coalesce(sum(grand_total) filter (where status in ('ordered','partially_received')), 0)`, due: sql<string>`coalesce(sum(grand_total - paid_total) filter (where status <> 'cancelled'), 0)`, openCount: sql<number>`count(*) filter (where status in ('ordered','partially_received'))` })
+    .from(s.documents).where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "purchase")));
+  return { open: kpi[0]!.open, due: kpi[0]!.due, openCount: Number(kpi[0]!.openCount) };
+}
+
 export async function listPurchases(session: Session, q: { search?: string; status?: string; payment?: string; page?: number; pageSize?: number; sort?: string; contactId?: number }) {
   const db = await getDb(); const bid = session.business!.id;
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;
@@ -255,26 +262,26 @@ export async function listPurchases(session: Session, q: { search?: string; stat
   }).from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).leftJoin(s.locations, eq(s.locations.id, s.documents.locationId))
     .where(where).orderBy(q.sort?.startsWith("-") || !q.sort ? desc(col) : asc(col)).limit(pageSize).offset((page - 1) * pageSize);
   const cnt = await db.select({ n: sql<number>`count(*)` }).from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).where(where);
-  const kpi = await db.select({ open: sql<string>`coalesce(sum(grand_total) filter (where status in ('ordered','partially_received')), 0)`, due: sql<string>`coalesce(sum(grand_total - paid_total) filter (where status <> 'cancelled'), 0)`, openCount: sql<number>`count(*) filter (where status in ('ordered','partially_received'))` })
-    .from(s.documents).where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "purchase")));
-  return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize, kpi: { open: kpi[0]!.open, due: kpi[0]!.due, openCount: Number(kpi[0]!.openCount) } };
+  return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
 }
 
 export async function getPurchase(session: Session, id: number) {
   const db = await getDb(); const bid = session.business!.id;
   const doc = await db.query.documents.findFirst({ where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "purchase")) });
   if (!doc) return null;
-  const lines = await db.select({ l: s.documentLines, productName: s.products.name, variationName: s.variations.name, sku: s.variations.sku, unit: s.units.shortName, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry, taxCategory: s.taxCategories.name, currentSell: s.variations.sellPriceInc })
-    .from(s.documentLines).innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).innerJoin(s.variations, eq(s.variations.id, s.documentLines.variationId))
-    .leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.taxCategories, eq(s.taxCategories.id, s.documentLines.taxCategoryId))
-    .where(eq(s.documentLines.documentId, id)).orderBy(s.documentLines.lineNo);
-  const supplier = doc.contactId ? await db.query.contacts.findFirst({ where: eq(s.contacts.id, doc.contactId) }) : null;
-  const location = doc.locationId ? await db.query.locations.findFirst({ where: eq(s.locations.id, doc.locationId) }) : null;
-  const pays = await db.select({ p: s.payments, method: s.paymentMethods.name, account: s.paymentAccounts.name, amount: s.paymentAllocations.amount, by: s.users.firstName })
-    .from(s.paymentAllocations).innerJoin(s.payments, eq(s.payments.id, s.paymentAllocations.paymentId)).leftJoin(s.paymentMethods, eq(s.paymentMethods.id, s.payments.paymentMethodId)).leftJoin(s.paymentAccounts, eq(s.paymentAccounts.id, s.payments.accountId)).leftJoin(s.users, eq(s.users.id, s.payments.createdBy))
-    .where(and(eq(s.paymentAllocations.documentId, id), isNull(s.payments.deletedAt))).orderBy(desc(s.payments.paidAt));
-  const createdBy = await db.query.users.findFirst({ where: eq(s.users.id, doc.createdBy) });
-  return { ...doc, lines, supplier, location, payments: pays, createdByName: createdBy ? `${createdBy.firstName} ${createdBy.lastName ?? ""}`.trim() : "" };
+  const [lines, supplier, location, pays, createdBy] = await Promise.all([
+    db.select({ l: s.documentLines, productName: s.products.name, variationName: s.variations.name, sku: s.variations.sku, unit: s.units.shortName, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry, taxCategory: s.taxCategories.name, currentSell: s.variations.sellPriceInc })
+      .from(s.documentLines).innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).innerJoin(s.variations, eq(s.variations.id, s.documentLines.variationId))
+      .leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.taxCategories, eq(s.taxCategories.id, s.documentLines.taxCategoryId))
+      .where(eq(s.documentLines.documentId, id)).orderBy(s.documentLines.lineNo),
+    doc.contactId ? db.query.contacts.findFirst({ where: eq(s.contacts.id, doc.contactId) }) : Promise.resolve(null),
+    doc.locationId ? db.query.locations.findFirst({ where: eq(s.locations.id, doc.locationId) }) : Promise.resolve(null),
+    db.select({ p: s.payments, method: s.paymentMethods.name, account: s.paymentAccounts.name, amount: s.paymentAllocations.amount, by: s.users.firstName })
+      .from(s.paymentAllocations).innerJoin(s.payments, eq(s.payments.id, s.paymentAllocations.paymentId)).leftJoin(s.paymentMethods, eq(s.paymentMethods.id, s.payments.paymentMethodId)).leftJoin(s.paymentAccounts, eq(s.paymentAccounts.id, s.payments.accountId)).leftJoin(s.users, eq(s.users.id, s.payments.createdBy))
+      .where(and(eq(s.paymentAllocations.documentId, id), isNull(s.payments.deletedAt))).orderBy(desc(s.payments.paidAt)),
+    db.query.users.findFirst({ where: eq(s.users.id, doc.createdBy) }),
+  ]);
+  return { ...doc, lines, supplier: supplier ?? null, location: location ?? null, payments: pays, createdByName: createdBy ? `${createdBy.firstName} ${createdBy.lastName ?? ""}`.trim() : "" };
 }
 
 /** Product search for line editors: variations with the fields a purchase/sale line needs. */

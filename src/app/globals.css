@@ -82,3 +82,8 @@ a, button { transition: background-color .12s ease, color .12s ease, border-colo
 .dt thead th.act { background: #f8fafc; z-index: 2; }
 .dt tbody tr:nth-child(even) td.act { background: var(--zebra); }
 .dt tbody tr:hover td.act { background: var(--brand-soft); }
+
+/* Navigation progress bar */
+.nav-progress { background: linear-gradient(90deg, var(--brand), #7aa2ff); transform-origin: left; animation: navgrow 6s cubic-bezier(.1,.7,.2,1) forwards; box-shadow: 0 0 8px rgba(47,92,255,.6); }
+.nav-progress-done { background: var(--brand); transform: scaleX(1); opacity: 0; transition: opacity .25s ease; }
+@keyframes navgrow { 0% { transform: scaleX(0); } 15% { transform: scaleX(.35); } 50% { transform: scaleX(.7); } 100% { transform: scaleX(.92); } }

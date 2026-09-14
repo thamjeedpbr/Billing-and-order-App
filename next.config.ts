@@ -9,6 +9,8 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   experimental: {
     optimizePackageImports: ["lucide-react", "date-fns"],
+    // App-like router cache: revisiting a screen within 60 s is instant; data refreshes on the next visit / after mutations (revalidatePath).
+    staleTimes: { dynamic: 60, static: 300 },
   },
   // Keep the Cloudflare Worker under the free-tier 3 MiB gzip limit (docs/11 §2.1): drop Next's OG-image engine
   // (resvg/yoga wasm, unused — we render PDFs elsewhere), the "experimental" duplicate runtimes and the pages-router runtime.
