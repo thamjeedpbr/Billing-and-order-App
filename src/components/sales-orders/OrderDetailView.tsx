@@ -1,0 +1,311 @@
+"use client";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { Badge, Button, Card, Input, LinkButton, PageHeader, Select } from "@/components/ui";
+import { toast } from "@/components/ui/toast";
+import { fmt } from "@/components/documents/money";
+import { confirmLineQtyAction } from "@/lib/services/kitchen-actions";
+import { confirmOrder, cancelOrder, invoiceFromOrder } from "@/lib/services/sales-orders";
+
+type Order = Awaited<ReturnType<typeof import("@/lib/services/sales-orders").getSalesOrder>> extends infer T
+  ? NonNullable<T>
+  : never;
+
+export function OrderDetailView({
+  order,
+  sym,
+  canConfirmCounter,
+  canInvoice,
+  canCancel,
+}: {
+  order: Order;
+  sym: string;
+  canConfirmCounter: boolean;
+  canInvoice: boolean;
+  canCancel: boolean;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [editingQty, setEditingQty] = useState<{ [lineId: number]: string }>({});
+  const [confirmReason, setConfirmReason] = useState<{ [lineId: number]: string }>({});
+
+  const isReady = order.status === "ready";
+  const isOpen = order.status === "draft" || order.status === "confirmed";
+
+  const handleConfirmQty = async (ticketLineId: number, lineId: number, defaultQty: string) => {
+    const qty = editingQty[lineId] || defaultQty;
+    if (!qty || Number(qty) <= 0) {
+      toast("Enter a valid quantity", "error");
+      return;
+    }
+    setBusy(true);
+    const res = await confirmLineQtyAction({
+      ticketLineId,
+      actualQty: qty,
+      reason: confirmReason[lineId] || "Counter confirmation",
+      confirmedFrom: "counter",
+    });
+    setBusy(false);
+    if (res.ok) {
+      toast("Quantity confirmed from counter");
+      router.refresh();
+    } else {
+      toast("Failed to confirm quantity", "error");
+    }
+  };
+
+  const handleCreateInvoice = async () => {
+    setBusy(true);
+    const res = await invoiceFromOrder({
+      orderId: order.id,
+      payments: [],
+    });
+    setBusy(false);
+    if (res.ok) {
+      toast("Invoice created successfully");
+      router.push(`/sales/${res.data.id}`);
+    } else {
+      toast(res.error.message, "error");
+    }
+  };
+
+  const handleConfirmOrder = async () => {
+    setBusy(true);
+    const res = await confirmOrder({ id: order.id });
+    setBusy(false);
+    if (res.ok) {
+      toast("Order confirmed and sent to kitchen");
+      router.refresh();
+    } else {
+      toast(res.error.message, "error");
+    }
+  };
+
+  const handleCancel = async () => {
+    const reason = prompt("Enter cancellation reason:");
+    if (!reason?.trim()) return;
+    setBusy(true);
+    const res = await cancelOrder({ id: order.id, reason: reason.trim() });
+    setBusy(false);
+    if (res.ok) {
+      toast("Order cancelled");
+      router.refresh();
+    } else {
+      toast(res.error.message, "error");
+    }
+  };
+
+  // Find ticket line for a document line
+  const findTicketLine = (docLineId: number) => {
+    for (const t of order.tickets) {
+      const tl = t.lines.find((l) => l.documentLineId === docLineId);
+      if (tl) return tl;
+    }
+    return null;
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        title={`Token #${order.tokenNo ?? order.id} — ${order.docNo ?? `Order #${order.id}`}`}
+        subtitle={`Created on ${new Date(order.createdAt).toLocaleDateString()} at ${new Date(order.createdAt).toLocaleTimeString()}`}
+        actions={
+          <div className="flex items-center gap-2">
+            <Badge
+              tone={
+                order.status === "ready"
+                  ? "green"
+                  : order.status === "confirmed"
+                  ? "blue"
+                  : order.status === "invoiced"
+                  ? "neutral"
+                  : order.status === "cancelled"
+                  ? "red"
+                  : "amber"
+              }
+            >
+              {order.status}
+            </Badge>
+            <LinkButton href="/sales/orders" variant="secondary">
+              ← Back to orders
+            </LinkButton>
+            {order.status === "draft" && (
+              <Button variant="primary" disabled={busy} onClick={handleConfirmOrder}>
+                Send to Kitchen
+              </Button>
+            )}
+            {(order.status === "ready" || (order.status === "confirmed" && canInvoice)) && (
+              <Button variant="money" disabled={busy} onClick={handleCreateInvoice}>
+                Create Invoice / Finalize Bill
+              </Button>
+            )}
+            {isOpen && canCancel && (
+              <Button variant="danger" disabled={busy} onClick={handleCancel}>
+                Cancel Order
+              </Button>
+            )}
+          </div>
+        }
+      />
+
+      {/* Overview cards */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Card className="p-3">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Customer</div>
+          <div className="mt-1 font-semibold text-sm">{order.customer?.displayName ?? "Walk-in customer"}</div>
+          {order.customer?.mobile && <div className="text-xs text-ink-soft">{order.customer.mobile}</div>}
+        </Card>
+
+        <Card className="p-3">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Order Type & Station</div>
+          <div className="mt-1 font-semibold text-sm capitalize">
+            {order.orderType ? order.orderType.replace("_", " ") : "Direct Takeaway"}
+          </div>
+          <div className="text-xs text-ink-soft">Location: {order.location?.name ?? "Default"}</div>
+        </Card>
+
+        <Card className="p-3">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Kitchen Status</div>
+          <div className="mt-1">
+            <Badge tone={order.kitchenStatus === "ready" ? "green" : order.kitchenStatus === "preparing" ? "amber" : "blue"}>
+              {order.kitchenStatus ?? "Not sent"}
+            </Badge>
+          </div>
+          {order.promisedAt && (
+            <div className="mt-1 text-xs text-ink-soft">
+              Promised: {new Date(order.promisedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+            </div>
+          )}
+        </Card>
+
+        <Card className="p-3">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Total Amount</div>
+          <div className="mt-1 text-xl font-bold tabular-nums text-brand">{fmt(order.grandTotal, sym)}</div>
+          {Number(order.paidTotal) > 0 && (
+            <div className="text-xs text-green-700">Advance paid: {fmt(order.paidTotal, sym)}</div>
+          )}
+        </Card>
+      </div>
+
+      {/* Tickets & stations breakdown */}
+      {order.tickets.length > 0 && (
+        <Card className="p-4">
+          <h2 className="text-sm font-bold uppercase tracking-wider text-ink-soft mb-3">Kitchen Tickets ({order.tickets.length})</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {order.tickets.map((t) => (
+              <div key={t.id} className="rounded-lg border border-line bg-zebra/40 p-3 text-xs">
+                <div className="flex items-center justify-between font-bold mb-2">
+                  <span
+                    className="rounded px-1.5 py-0.5 text-[11px] text-white"
+                    style={{ backgroundColor: t.stationColor || "#e11d48" }}
+                  >
+                    {t.stationName}
+                  </span>
+                  <Badge tone={t.status === "ready" || t.status === "served" ? "green" : t.status === "preparing" ? "amber" : "blue"}>
+                    {t.status}
+                  </Badge>
+                </div>
+                <div className="text-ink-soft">
+                  Ticket #{t.ticketNo} · {t.lines.length} item(s) · {new Date(t.createdAt).toLocaleTimeString()}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      {/* Order Lines & Counter Confirmation */}
+      <Card className="overflow-hidden">
+        <div className="p-3 border-b border-line bg-zebra/30 flex items-center justify-between">
+          <h2 className="font-bold text-sm">Order Items</h2>
+          {canConfirmCounter && (
+            <span className="text-xs text-emerald-700 font-medium">
+              ✓ Counter quantity confirmation enabled
+            </span>
+          )}
+        </div>
+
+        <table className="dt">
+          <thead>
+            <tr>
+              <th className="w-10">#</th>
+              <th>Item</th>
+              <th className="w-28">Ordered Qty</th>
+              <th className="w-44">Actual Qty (Weigh-and-bill)</th>
+              <th className="text-center w-28">Station Status</th>
+              <th className="text-right w-24">Unit Price</th>
+              <th className="text-right w-28">Line Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {order.lines.map((l) => {
+              const tl = findTicketLine(l.id);
+              const isLineConfirmed = tl?.status === "ready" || tl?.status === "served";
+
+              return (
+                <tr key={l.id} className={isLineConfirmed ? "bg-green-50/30" : ""}>
+                  <td className="text-ink-soft">{l.lineNo}</td>
+                  <td>
+                    <div className="font-semibold text-[13px]">{l.productName}</div>
+                    {l.variationName !== "DEFAULT" && <div className="text-[11px] text-ink-soft">{l.variationName}</div>}
+                    {l.kitchenNote && <div className="text-[11px] text-amber-700 italic">Note: {l.kitchenNote}</div>}
+                  </td>
+                  <td className="font-medium text-[13px] tabular-nums">
+                    {Number(l.orderedQuantity ?? l.quantity)} {l.unit}
+                  </td>
+                  <td>
+                    {tl && l.qtyEditableInKitchen && !isLineConfirmed && canConfirmCounter ? (
+                      <div className="flex items-center gap-1.5">
+                        <Input
+                          type="number"
+                          step="any"
+                          defaultValue={String(Number(l.quantity))}
+                          onChange={(e) => setEditingQty({ ...editingQty, [l.id]: e.target.value })}
+                          className="!h-7 !w-20 text-right font-mono text-xs tabular-nums"
+                        />
+                        <span className="text-xs text-ink-soft">{l.unit}</span>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          className="!h-7 !px-2 !text-xs font-bold text-emerald-700"
+                          disabled={busy}
+                          onClick={() => handleConfirmQty(tl.id, l.id, String(Number(l.quantity)))}
+                        >
+                          Confirm
+                        </Button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1">
+                        <span className="font-semibold tabular-nums text-[13px]">
+                          {Number(tl?.confirmedQty ?? l.quantity)} {l.unit}
+                        </span>
+                        {tl?.confirmedQty && <span className="text-xs text-emerald-600 font-bold">✓</span>}
+                        {tl?.confirmedFrom && (
+                          <span className="text-[10px] text-ink-soft uppercase tracking-wider">
+                            ({tl.confirmedFrom})
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </td>
+                  <td className="text-center">
+                    {tl ? (
+                      <Badge tone={tl.status === "ready" || tl.status === "served" ? "green" : tl.status === "preparing" ? "amber" : "blue"}>
+                        {tl.status}
+                      </Badge>
+                    ) : (
+                      <span className="text-xs text-ink-soft">Standard item</span>
+                    )}
+                  </td>
+                  <td className="text-right tabular-nums text-[13px]">{fmt(l.unitPriceInc, sym)}</td>
+                  <td className="text-right font-semibold tabular-nums text-[13px]">{fmt(l.lineTotal, sym)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </Card>
+    </div>
+  );
+}

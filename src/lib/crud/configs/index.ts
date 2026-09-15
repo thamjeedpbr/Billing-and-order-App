@@ -174,5 +174,82 @@ export const attributeSets = simple({
   columns: [{ key: "name", label: "Name" }], searchColumns: [s.attributeSets.name],
 });
 
+export const kitchenStations = simple({
+  key: "kitchen-stations", title: "Kitchen stations", singular: "station", table: s.kitchenStations,
+  permissions: { view: "kitchen.stations.manage", create: "kitchen.stations.manage", update: "kitchen.stations.manage", delete: "kitchen.stations.manage" },
+  fields: [
+    { name: "name", label: "Station name", type: "text", required: true, placeholder: "Cutting station 1" },
+    { name: "code", label: "Code", type: "text", placeholder: "CUT1" },
+    { name: "locationId", label: "Location", type: "select", required: true, options: opts(s.locations) },
+    { name: "color", label: "Badge colour", type: "text", placeholder: "#e11d48" },
+    { name: "hasDisplay", label: "Has KDS screen display", type: "checkbox" },
+    { name: "displayPin", label: "Device PIN (for KDS login)", type: "text", placeholder: "1234" },
+    { name: "capacityOpenTickets", label: "Capacity hint (open tickets)", type: "number", hint: "Used for auto-balancing orders" },
+    { name: "sortOrder", label: "Sort order", type: "number" },
+    { name: "isActive", label: "Active", type: "checkbox" },
+  ],
+  schema: z.object({
+    name: z.string().trim().min(1),
+    code: z.string().trim().nullable().default(null),
+    locationId: z.coerce.number().int(),
+    color: z.string().trim().nullable().default(null),
+    hasDisplay: z.boolean().default(true),
+    displayPin: z.string().trim().nullable().default(null),
+    capacityOpenTickets: nullableInt,
+    sortOrder: z.preprocess((v) => (v === "" ? 0 : v), z.coerce.number().int()),
+    isActive: z.boolean().default(true),
+  }),
+  columns: [
+    { key: "name", label: "Name" },
+    { key: "code", label: "Code" },
+    { key: "hasDisplay", label: "Display" },
+    { key: "status", label: "Status" },
+    { key: "sortOrder", label: "Order", align: "right" },
+    { key: "isActive", label: "Active" },
+  ],
+  searchColumns: [s.kitchenStations.name, s.kitchenStations.code],
+  orderBy: { column: s.kitchenStations.sortOrder },
+});
+
+export const printers = simple({
+  key: "printers", title: "Printers", singular: "printer", table: s.printers,
+  permissions: { view: "printer.manage", create: "printer.manage", update: "printer.manage", delete: "printer.manage" },
+  fields: [
+    { name: "name", label: "Printer name", type: "text", required: true, placeholder: "Kitchen printer 1" },
+    { name: "locationId", label: "Location", type: "select", options: opts(s.locations) },
+    { name: "connection", label: "Connection type", type: "select", options: [{ value: "network", label: "Network (Ethernet / WiFi)" }, { value: "agent_usb", label: "USB via Print Agent" }, { value: "browser", label: "Browser dialog" }] },
+    { name: "ipAddress", label: "IP address", type: "text", placeholder: "192.168.1.100", hint: "For network printers (port 9100 default)" },
+    { name: "port", label: "Port", type: "number", placeholder: "9100" },
+    { name: "paperWidthMm", label: "Paper width (mm)", type: "number", placeholder: "80" },
+    { name: "charsPerLine", label: "Characters per line", type: "number", placeholder: "48" },
+    { name: "profile", label: "Command profile", type: "select", options: [{ value: "escpos", label: "ESC/POS (Standard thermal)" }, { value: "star", label: "Star Line mode" }, { value: "text", label: "Plain text" }] },
+    { name: "cut", label: "Auto cut paper", type: "checkbox" },
+    { name: "buzzer", label: "Beep / buzzer on print", type: "checkbox" },
+    { name: "isActive", label: "Active", type: "checkbox" },
+  ],
+  schema: z.object({
+    name: z.string().trim().min(1),
+    locationId: nullableInt,
+    connection: z.enum(["network", "agent_usb", "browser"]).default("network"),
+    ipAddress: z.string().trim().nullable().default(null),
+    port: z.preprocess((v) => (v === "" ? 9100 : v), z.coerce.number().int()),
+    paperWidthMm: z.preprocess((v) => (v === "" ? 80 : v), z.coerce.number().int()),
+    charsPerLine: z.preprocess((v) => (v === "" ? 48 : v), z.coerce.number().int()),
+    profile: z.enum(["escpos", "star", "text"]).default("escpos"),
+    cut: z.boolean().default(true),
+    buzzer: z.boolean().default(false),
+    isActive: z.boolean().default(true),
+  }),
+  columns: [
+    { key: "name", label: "Name" },
+    { key: "connection", label: "Connection" },
+    { key: "ipAddress", label: "IP / Target" },
+    { key: "paperWidthMm", label: "Paper", render: (r) => `${r.paperWidthMm ?? 80}mm` },
+    { key: "isActive", label: "Active" },
+  ],
+  searchColumns: [s.printers.name, s.printers.ipAddress],
+  orderBy: { column: s.printers.name },
+});
+
 // keep FieldDef type referenced for consumers
 export type { FieldDef };

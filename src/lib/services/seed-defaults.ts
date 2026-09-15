@@ -96,4 +96,19 @@ export async function seedBusinessDefaults(db: Db, businessId: number) {
   for (const [i, [code, name, direction, category, requiresNote]] of REASONS.entries()) {
     await db.insert(s.stockAdjustmentReasons).values({ businessId, code, name, direction, category, requiresNote, isSystem: true, sortOrder: i }).onConflictDoNothing();
   }
+
+  // Kitchen cancel reasons (modules/kitchen-orders.md §4d)
+  const CANCEL_REASONS = [
+    { code: "customer_left", name: "Customer left", isStaffError: false, requiresNote: false },
+    { code: "customer_changed_mind", name: "Customer changed mind", isStaffError: false, requiresNote: false },
+    { code: "out_of_stock", name: "Out of stock", isStaffError: false, requiresNote: false },
+    { code: "wrong_item", name: "Wrong item entered", isStaffError: true, requiresNote: false },
+    { code: "too_late", name: "Too late / delay", isStaffError: true, requiresNote: false },
+    { code: "quality_issue", name: "Quality issue", isStaffError: true, requiresNote: false },
+    { code: "duplicate", name: "Duplicate order", isStaffError: true, requiresNote: false },
+    { code: "other", name: "Other", isStaffError: false, requiresNote: true },
+  ];
+  for (const [i, r] of CANCEL_REASONS.entries()) {
+    await db.insert(s.kitchenCancelReasons).values({ businessId, ...r, sortOrder: i }).onConflictDoNothing();
+  }
 }

@@ -13,7 +13,7 @@ Live: https://billing-and-order-app.adamclientdata1.workers.dev (Cloudflare Work
 | 2 Inventory & purchases | ✅ done | stock engine (ledger, FIFO/FEFO layers = batches, allocations, reversal), purchases (order → receive with batch/expiry/landed cost → pay → return), stock/history/batches screens, adjustments (reasons), transfers (send → receive with discrepancies), opening stock, expenses |
 | 3 Sales & POS | 🟡 core done | POS (tiles, cart, customer, park, pay: cash/UPI/card/split/credit, receipt), sales list/view/cancel/receive payment, sales returns, contact ledger + receive/pay dues + public statement link, cash register. **Not yet:** non-POS invoice editor/quotations, sales-returns list page, drafts list |
 | 3b Manufacturing | ⬜ | recipes / production (modules/manufacturing.md) |
-| 3c Sales orders & kitchen | ⬜ next | stations, KDS, weigh-and-bill, tokens, KOT printing, order types/delivery (modules/sales-orders.md, kitchen-orders.md) |
+| 3c Sales orders & kitchen | 🟡 3c-1 done | stations CRUD (`settings/kitchen-stations`), kitchen schema (stations, scopes, tickets, ticket lines, events, printers, print jobs, agents, tables, zones, screens, cancel reasons), services (`kitchen.ts`, `sales-orders.ts`, `print.ts`), KOT/bill plain-text renderers, product station assignment. Next: 3c-2 POS order mode & kitchen send |
 | 3d Sharing & lanes | 🟡 partial | statement magic link + WhatsApp click-to-chat done; templates, share logs, PDF, lanes not started |
 | 3e Commissions / wallets / serials | ⬜ | |
 | 4 Reports & dashboard | ⬜ | dashboard has live counts + today's sales only |
@@ -35,6 +35,7 @@ Live: https://billing-and-order-app.adamclientdata1.workers.dev (Cloudflare Work
 | Expenses | `expenses.ts` | `expenses/*` |
 | Sales / POS | `sales.ts` (saveSale, cancel, payments, returns, POS catalog, customers) | `pos`, `sales/*`, print `/print/sales/[id]` |
 | Cash register | `register.ts` | `register` |
+| Kitchen & Orders | `kitchen.ts` (resolve station, sendToKitchen, confirm qty, status rollup, token), `sales-orders.ts` (create, confirm, cancel, invoiceFromOrder), `print.ts` (job queue, KOT/bill formatters), `kitchen-actions.ts` (KDS actions) | `settings/kitchen-stations`, `settings/printers`, `sales/orders`, `kds/[stationId]`, `queue/[locationId]` |
 | Lists (infinite scroll) | `list-actions.ts` (one page per grid) | `components/tables/*` + `components/ui/InfiniteTable.tsx` |
 
 ## UI building blocks (see docs/16 §Desktop UI conventions)
@@ -51,7 +52,7 @@ Live: https://billing-and-order-app.adamclientdata1.workers.dev (Cloudflare Work
 - Intl formatters are cached (`src/lib/format.ts`); grid links don't prefetch.
 
 ## Known gaps / follow-ups
-- POS: no scale integration yet (weight typed), no customer display, no KOT (3c).
+- POS: no scale integration yet (weight typed), no customer display. KOT & KDS implemented in Phase 3c.
 - Purchase/sale PDFs and email/WhatsApp *sending* (3d); only click-to-chat links today.
 - Reports module (Phase 4); dashboard widgets.
 - `pos.require_register`, `pos.round_to_whole`, `pos.allow_overselling` are read from `businesses.settings` but have no settings UI yet.

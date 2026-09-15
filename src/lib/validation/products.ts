@@ -34,6 +34,7 @@ export const productSchema = z.object({
   soldByWeight: bool,
   requiresProcessing: bool,
   processingType: z.preprocess((v) => (v === "" ? null : v), z.enum(["cutting", "cooking", "packing"]).nullable()),
+  processingStationId: optInt,
   preparationTimeMinutes: optInt,
   qtyEditableInKitchen: bool,
   kitchenQtyTolerancePercent: optNum,

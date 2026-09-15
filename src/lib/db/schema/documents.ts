@@ -1,4 +1,4 @@
-import { pgTable, text, boolean, integer, numeric, jsonb, date, timestamp, uniqueIndex, index, primaryKey, check } from "drizzle-orm/pg-core";
+import { pgTable, text, boolean, integer, numeric, jsonb, date, timestamp, uniqueIndex, index, primaryKey, check, smallint } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { id, fk, timestamps, money, qty, pct } from "./_shared";
 import { businesses, locations } from "./tenant";
@@ -46,6 +46,24 @@ export const documents = pgTable("documents", {
   notes: text("notes"), staffNote: text("staff_note"), attachmentUrl: text("attachment_url"),
   customFields: jsonb("custom_fields").notNull().default(sql`'{}'::jsonb`).$type<Record<string, unknown>>(),
   meta: jsonb("meta").notNull().default(sql`'{}'::jsonb`).$type<Record<string, unknown>>(),
+  orderType: text("order_type"),
+  covers: smallint("covers"),
+  deliveryAddress: jsonb("delivery_address").$type<{line1?:string;line2?:string;landmark?:string;city?:string;pincode?:string;lat?:number;lng?:number;phone?:string;contactName?:string}>(),
+  deliveryZoneId: fk("delivery_zone_id"),
+  deliveryCharge: numeric("delivery_charge", money).notNull().default("0"),
+  packingCharge: numeric("packing_charge", money).notNull().default("0"),
+  deliveryStatus: text("delivery_status"),
+  deliveryPersonId: fk("delivery_person_id"),
+  deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+  deliveryNote: text("delivery_note"),
+  source: text("source"),
+  promisedAt: timestamp("promised_at", { withTimezone: true }),
+  stationId: fk("station_id"),
+  isKitchenOrder: boolean("is_kitchen_order").notNull().default(false),
+  tableId: fk("table_id"),
+  tokenNo: text("token_no"),
+  waiterId: fk("waiter_id"),
+  kitchenStatus: text("kitchen_status"),
   createdBy: fk("created_by").notNull().references(() => users.id),
   finalisedAt: timestamp("finalised_at", { withTimezone: true }),
   cancelledAt: timestamp("cancelled_at", { withTimezone: true }), cancelledReason: text("cancelled_reason"),
@@ -89,6 +107,10 @@ export const documentLines = pgTable("document_lines", {
   quantityFulfilled: numeric("quantity_fulfilled", qty).notNull().default("0"),
   serialNumbers: text("serial_numbers").array(),
   note: text("note"),
+  isKitchenItem: boolean("is_kitchen_item").notNull().default(false),
+  orderedQuantity: numeric("ordered_quantity", qty),
+  modifiers: jsonb("modifiers").default(sql`'[]'::jsonb`).$type<Array<{optionId?:number;name:string;price:string}>>(),
+  kitchenNote: text("kitchen_note"),
 }, (t) => [
   uniqueIndex("document_lines_no_uq").on(t.documentId, t.lineNo),
   index("document_lines_variation_idx").on(t.variationId),

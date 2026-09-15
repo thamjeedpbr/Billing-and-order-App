@@ -45,7 +45,7 @@ function toRow(i: ProductInput) {
     name: i.name, type: i.type, unitId: i.unitId, orderUnit: i.orderUnit, brandId: i.brandId, categoryId: i.categoryId, subCategoryId: i.subCategoryId,
     taxCategoryId: i.taxCategoryId, taxMode: i.taxMode, hsnCode: i.hsnCode, manageStock: i.manageStock, alertQuantity: n(i.alertQuantity),
     trackBatches: i.trackBatches, trackExpiry: i.trackExpiry, expiryPeriod: i.expiryPeriod, expiryPeriodUnit: i.expiryPeriodUnit,
-    soldByWeight: i.soldByWeight, requiresProcessing: i.requiresProcessing, processingType: i.processingType, preparationTimeMinutes: i.preparationTimeMinutes,
+    soldByWeight: i.soldByWeight, requiresProcessing: i.requiresProcessing, processingType: i.processingType, processingStationId: i.processingStationId, preparationTimeMinutes: i.preparationTimeMinutes,
     qtyEditableInKitchen: i.qtyEditableInKitchen, kitchenQtyTolerancePercent: n(i.kitchenQtyTolerancePercent), packingCharge: n(i.packingCharge),
     reorderLevel: n(i.reorderLevel), reorderQuantity: n(i.reorderQuantity), notForSelling: i.notForSelling, isActive: i.isActive, description: i.description,
   };
@@ -162,13 +162,14 @@ export async function getProduct(session: Session, id: number) {
 export async function productFormOptions(businessId: number) {
   const db = await getDb();
   const bid = businessId;
-  const [units, brands, categories, taxCats, priceGroups, attrs] = await Promise.all([
+  const [units, brands, categories, taxCats, priceGroups, attrs, stations] = await Promise.all([
     db.select({ id: s.units.id, name: s.units.name, shortName: s.units.shortName }).from(s.units).where(and(eq(s.units.businessId, bid), isNull(s.units.deletedAt))),
     db.select({ id: s.brands.id, name: s.brands.name }).from(s.brands).where(and(eq(s.brands.businessId, bid), isNull(s.brands.deletedAt))),
     db.select({ id: s.categories.id, name: s.categories.name, parentId: s.categories.parentId }).from(s.categories).where(and(eq(s.categories.businessId, bid), isNull(s.categories.deletedAt))),
     db.select({ id: s.taxCategories.id, name: s.taxCategories.name }).from(s.taxCategories).where(and(eq(s.taxCategories.businessId, bid), isNull(s.taxCategories.deletedAt), eq(s.taxCategories.isActive, true))),
     db.select({ id: s.priceGroups.id, name: s.priceGroups.name }).from(s.priceGroups).where(and(eq(s.priceGroups.businessId, bid), isNull(s.priceGroups.deletedAt), eq(s.priceGroups.isActive, true))),
     db.select({ id: s.attributeSets.id, name: s.attributeSets.name }).from(s.attributeSets).where(eq(s.attributeSets.businessId, bid)),
+    db.select({ id: s.kitchenStations.id, name: s.kitchenStations.name }).from(s.kitchenStations).where(and(eq(s.kitchenStations.businessId, bid), isNull(s.kitchenStations.deletedAt), eq(s.kitchenStations.isActive, true))),
   ]);
-  return { units, brands, categories, taxCats, priceGroups, attrs };
+  return { units, brands, categories, taxCats, priceGroups, attrs, stations };
 }

@@ -6,6 +6,8 @@ const GROUPS: Array<{ title: string; items: Array<{ href: string; label: string;
   { title: "Business", items: [
     { href: "/settings/business", label: "Business profile", perm: "settings.business", desc: "Name, currency, GSTIN, financial year, costing" },
     { href: "/settings/locations", label: "Locations", perm: "settings.locations", desc: "Shops, godowns, counters" },
+    { href: "/settings/kitchen-stations", label: "Kitchen stations", perm: "kitchen.stations.manage", desc: "Cutting stations, KDS displays, prep counters" },
+    { href: "/settings/printers", label: "Printers", perm: "printer.manage", desc: "Thermal receipt & KOT printers (network, USB)" },
   ]},
   { title: "Tax", items: [
     { href: "/settings/taxes", label: "Tax categories & rules", perm: "settings.taxes", desc: "GST 5/12/18/28, intra/inter-state rules" },

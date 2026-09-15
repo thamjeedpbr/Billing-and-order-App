@@ -52,6 +52,7 @@ export function ProductForm({ id, initial, opts }: { id: number | null; initial:
           <Checkbox name="requiresProcessing" label="Goes through a cutting/kitchen station" checked={processing} onChange={(e) => setProcessing(e.target.checked)} />
           {processing && <>
             <div className="grid grid-cols-2 gap-2"><Field label="Process"><Select name="processingType" defaultValue={v("processingType") || "cutting"}><option value="cutting">Cutting</option><option value="cooking">Cooking</option><option value="packing">Packing</option></Select></Field><Field label="Prep time (min)"><Input type="number" name="preparationTimeMinutes" defaultValue={v("preparationTimeMinutes")} /></Field></div>
+            <Field label="Default kitchen station"><Select name="processingStationId" defaultValue={v("processingStationId")}><option value="">Auto-resolve</option>{opts.stations?.map((st) => <option key={st.id} value={st.id}>{st.name}</option>)}</Select></Field>
             <Checkbox name="qtyEditableInKitchen" label="Station enters actual quantity (weigh-and-bill)" defaultChecked={initial ? b("qtyEditableInKitchen") : true} />
             <div className="grid grid-cols-2 gap-2"><Field label="Tolerance %" hint="Beyond this a supervisor confirms"><Input type="number" step="any" name="kitchenQtyTolerancePercent" defaultValue={v("kitchenQtyTolerancePercent") || "20"} /></Field><Field label="Packing charge"><Input type="number" step="any" name="packingCharge" defaultValue={v("packingCharge")} /></Field></div>
           </>}
