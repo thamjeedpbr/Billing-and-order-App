@@ -1,6 +1,6 @@
 import { pgTable, text, boolean, integer, numeric, jsonb, timestamp, smallint, uniqueIndex, index } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { id, fk, timestamps, softDelete, money, qty } from "./_shared";
+import { id, fk, softDelete, money, qty } from "./_shared";
 import { businesses, locations } from "./tenant";
 import { users } from "./auth";
 import { products } from "./products";

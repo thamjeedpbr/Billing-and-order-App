@@ -1,8 +1,7 @@
-import { sql, eq, and, inArray } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import Decimal from "decimal.js";
 import type { Tx } from "./stock";
 import { AppError } from "@/lib/errors";
-import * as s from "@/lib/db/schema";
 import { nextNumber } from "./numbering";
 
 const D = (v: string | number | Decimal | null | undefined) => new Decimal(v ?? 0);
@@ -255,7 +254,7 @@ export async function confirmLineQuantity(tx: Tx, opts: {
   await rollUpKitchenStatus(tx, t.document_id);
 }
 
-export async function voidKitchenLines(tx: Tx, lineIds: number[], reason: string, userId: number, _businessId: number): Promise<void> {
+export async function voidKitchenLines(tx: Tx, lineIds: number[], reason: string, userId: number): Promise<void> {
   if (!lineIds.length) return;
   const lines = await tx.execute<{ id: number; document_line_id: number; ticket_id: number }>(sql`
     select tl.id, tl.document_line_id, tl.ticket_id

@@ -5,9 +5,7 @@ import { listSalesOrders, salesOrdersKpis } from "@/lib/services/sales-orders";
 import {
   Badge,
   Button,
-  Card,
   EmptyState,
-  Input,
   LinkButton,
   PageHeader,
   SearchBox,

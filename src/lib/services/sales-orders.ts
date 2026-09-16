@@ -2,13 +2,11 @@
 import { revalidatePath } from "next/cache";
 import { and, eq, sql, inArray, asc, desc, isNull, or, ilike } from "drizzle-orm";
 import { z } from "zod";
-import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { can, type Session } from "@/lib/auth/session";
 import { computeLine, computeTotals, insertDocument, taxContextFor, type LineInput, refreshPaid } from "./documents";
-import { reverseDocumentStock } from "./stock";
 import { nextToken, sendToKitchen, voidKitchenLines, checkAllReady } from "./kitchen";
 
 const num = z.preprocess((v) => (v === "" || v == null ? "0" : v), z.coerce.number());
@@ -29,6 +27,7 @@ const salesOrderSchema = z.object({
   priceGroupId: optInt,
   orderType: z.enum(["dine_in", "takeaway", "delivery"]).nullable().default(null),
   promisedAt: z.string().nullable().default(null),
+  promisedMins: z.coerce.number().optional(),
   stationId: optInt,
   tableId: optInt,
   covers: optInt,
@@ -64,11 +63,17 @@ export const createSalesOrder = action({
         tokenNo = await nextToken(tx, bid, input.locationId);
       }
 
+      const resolvedPromisedAt = input.promisedAt
+        ? new Date(input.promisedAt)
+        : input.promisedMins
+          ? new Date(Date.now() + input.promisedMins * 60000)
+          : null;
+
       const d = await insertDocument(tx, session, {
         type: 'sales_order', status: input.status, docType: 'sales_order',
         header: {
           locationId: input.locationId, contactId, orderType: input.orderType,
-          promisedAt: input.promisedAt ? new Date(input.promisedAt) : null,
+          promisedAt: resolvedPromisedAt,
           stationId: input.stationId, tableId: input.tableId, covers: input.covers,
           notes: input.notes, staffNote: input.staffNote, tokenNo,
           isKitchenOrder: lines.some(l => l.isKitchenItem)
@@ -137,7 +142,7 @@ export const cancelOrder = action({
           .innerJoin(s.documentLines, eq(s.documentLines.id, s.kitchenTicketLines.documentLineId))
           .where(eq(s.documentLines.documentId, id));
         if (lines.length) {
-          await voidKitchenLines(tx, lines.map(l => l.id), reason, session.user.id, bid);
+          await voidKitchenLines(tx, lines.map(l => l.id), reason, session.user.id);
         }
       }
 
@@ -345,7 +350,7 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
     customerMobile: s.contacts.mobile,
     location: s.locations.name,
     lineCount: sql<number>`(select count(*) from document_lines dl where dl.document_id = ${s.documents.id})`,
-    itemsSummary: sql<string>`(select string_agg(p.name || ' (' || dl.quantity || ')', ', ') from document_lines dl join products p on p.id = dl.product_id where dl.document_id = ${s.documents.id})`,
+    itemsSummary: sql<string>`(select string_agg(concat(p.name, ' (', dl.quantity, ')'), ', ') from document_lines dl join products p on p.id = dl.product_id where dl.document_id = ${s.documents.id})`,
   })
   .from(s.documents)
   .leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId))

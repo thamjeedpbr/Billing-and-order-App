@@ -1,6 +1,5 @@
 import { sql } from "drizzle-orm";
 import type { Tx } from "./stock";
-import Decimal from "decimal.js";
 
 export async function enqueueJob(tx: Tx, opts: {
   businessId: number; locationId: number; printerId: number;
@@ -113,7 +112,9 @@ export function renderKot(ticket: {
         for (const m of mods) {
           lines.push(`      + ${m.name}`);
         }
-      } catch (e) { }
+      } catch {
+        // ignore malformed modifiers JSON
+      }
     }
     
     if (l.note) {

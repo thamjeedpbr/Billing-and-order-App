@@ -1,8 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
-import { Badge, Button, Card, Input, LinkButton, PageHeader, Select } from "@/components/ui";
+import { Badge, Button, Card, Input, LinkButton, PageHeader } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { confirmLineQtyAction } from "@/lib/services/kitchen-actions";
@@ -28,9 +27,7 @@ export function OrderDetailView({
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [editingQty, setEditingQty] = useState<{ [lineId: number]: string }>({});
-  const [confirmReason, setConfirmReason] = useState<{ [lineId: number]: string }>({});
 
-  const isReady = order.status === "ready";
   const isOpen = order.status === "draft" || order.status === "confirmed";
 
   const handleConfirmQty = async (ticketLineId: number, lineId: number, defaultQty: string) => {
@@ -43,7 +40,7 @@ export function OrderDetailView({
     const res = await confirmLineQtyAction({
       ticketLineId,
       actualQty: qty,
-      reason: confirmReason[lineId] || "Counter confirmation",
+      reason: "Counter confirmation",
       confirmedFrom: "counter",
     });
     setBusy(false);

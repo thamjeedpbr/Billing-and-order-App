@@ -168,7 +168,7 @@ export function PosScreen({
   const total = roundToWhole ? raw.toDecimalPlaces(0) : raw.toDecimalPlaces(2);
 
   // ----- actions -----
-  const clear = () => {
+  const clear = useCallback(() => {
     setLines([]);
     setCustomer(null);
     setDraftId(null);
@@ -176,22 +176,21 @@ export function PosScreen({
     setDiscountValue("");
     setPayOpen(false);
     setOrderType(null);
-  };
+  }, []);
 
-  const submit = async (status: "draft" | "final", payments: Pay[]) => {
+  const handleSubmit = async (status: "draft" | "final", payments: Pay[]) => {
     if (!lines.length) return;
     setBusy(true);
 
     if (isKitchenCart && status === "final") {
       // Kitchen order with advance payments or direct send
-      const promisedAt = new Date(Date.now() + promisedMins * 60000).toISOString();
       const r = await createSalesOrder({
         status: "confirmed",
         locationId,
         contactId: customer?.id ?? null,
         priceGroupId,
         orderType: orderType ?? "takeaway",
-        promisedAt,
+        promisedMins,
         stationId,
         tableId: null,
         covers: null,
@@ -317,6 +316,11 @@ export function PosScreen({
     setDone(null);
   };
 
+  const handleSubmitRef = useRef(handleSubmit);
+  useEffect(() => {
+    handleSubmitRef.current = handleSubmit;
+  });
+
   // ----- hotkeys -----
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -329,7 +333,7 @@ export function PosScreen({
         setCustOpen(true);
       } else if (e.key === "F6") {
         e.preventDefault();
-        if (can.park && lines.length) void submit("draft", []);
+        if (can.park && lines.length) void handleSubmitRef.current("draft", []);
       } else if (e.key === "F3") {
         e.preventDefault();
         searchRef.current?.focus();
@@ -340,7 +344,7 @@ export function PosScreen({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [lines.length, payOpen, custOpen, settleOrder, can.park, draftId, customer, priceGroupId, discountType, discountValue, isKitchenCart]);
+  }, [lines.length, payOpen, custOpen, settleOrder, can.park, clear]);
 
   const topCats = catalog.categories.filter((c) => !c.parentId);
 
@@ -622,7 +626,7 @@ export function PosScreen({
         {/* Buttons: Send / Send & Pay / Park / Pay */}
         <div className="mt-3 grid grid-cols-5 gap-2">
           {can.park ? (
-            <Button variant="secondary" className="col-span-1 !h-11" disabled={!lines.length || busy} onClick={() => void submit("draft", [])} hotkey="F6" title="Park cart">
+            <Button variant="secondary" className="col-span-1 !h-11" disabled={!lines.length || busy} onClick={() => void handleSubmit("draft", [])} hotkey="F6" title="Park cart">
               Park
             </Button>
           ) : (
@@ -635,7 +639,7 @@ export function PosScreen({
                 variant="primary"
                 className="col-span-2 !h-11 !text-[14px]"
                 disabled={!lines.length || busy}
-                onClick={() => void submit("final", [])}
+                onClick={() => void handleSubmit("final", [])}
               >
                 Send
               </Button>
@@ -720,7 +724,7 @@ export function PosScreen({
           busy={busy}
           title={isKitchenCart ? "Send & Pay (Advance)" : "Collect payment"}
           onClose={() => setPayOpen(false)}
-          onConfirm={(pays) => void submit("final", pays)}
+          onConfirm={(pays) => void handleSubmit("final", pays)}
         />
       )}
       {settleOrder && (

@@ -2,7 +2,6 @@
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { AppError } from "@/lib/errors";
 import { getSession } from "@/lib/auth/session";
 import {
   getKdsTickets,
@@ -100,14 +99,13 @@ export async function confirmLineQtyAction(opts: {
   return { ok: true };
 }
 
-export async function voidLineAction(lineId: number, reason: string, actor = "KDS") {
+export async function voidLineAction(lineId: number, reason: string) {
   const db = await getDb();
   const session = await getSession();
   const userId = session?.user?.id ?? 1;
-  const bid = session?.business?.id ?? 1;
 
   await db.transaction(async (tx) => {
-    await voidKitchenLines(tx, [lineId], reason, userId, bid);
+    await voidKitchenLines(tx, [lineId], reason, userId);
   });
   return { ok: true };
 }

@@ -8,7 +8,7 @@ import {
   recallLastBumpedAction,
   verifyStationPinAction,
 } from "@/lib/services/kitchen-actions";
-import { Badge, Button, Input } from "@/components/ui";
+import { Button, Input } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 
 type Ticket = Awaited<ReturnType<typeof getKdsDataAction>>["data"] extends (infer T)[] ? T : never;
@@ -25,24 +25,19 @@ export function KdsScreen({
     escalationMinutes: number[];
   };
 }) {
-  const [unlocked, setUnlocked] = useState(!station.requiresPin);
+  const [unlocked, setUnlocked] = useState(() => {
+    if (!station.requiresPin) return true;
+    if (typeof window === "undefined") return false;
+    return sessionStorage.getItem(`kds_unlocked_${station.id}`) === "true";
+  });
   const [pin, setPin] = useState("");
   const [pinError, setPinError] = useState("");
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [loading, setLoading] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [lastSync, setLastSync] = useState<Date>(new Date());
   const [editingQty, setEditingQty] = useState<{ [lineId: number]: string }>({});
 
   const knownTicketIds = useRef<Set<number>>(new Set());
-
-  // Check session storage for PIN unlock
-  useEffect(() => {
-    if (station.requiresPin && typeof window !== "undefined") {
-      const saved = sessionStorage.getItem(`kds_unlocked_${station.id}`);
-      if (saved === "true") setUnlocked(true);
-    }
-  }, [station]);
 
   const playChime = useCallback(() => {
     if (!soundEnabled) return;
@@ -79,7 +74,6 @@ export function KdsScreen({
         playChime();
       }
       setTickets(res.data);
-      setLastSync(new Date());
     }
     setLoading(false);
   }, [station.id, playChime]);
@@ -87,11 +81,16 @@ export function KdsScreen({
   // Initial load & 3-second polling interval
   useEffect(() => {
     if (!unlocked) return;
-    void poll();
+    const timeout = setTimeout(() => {
+      void poll();
+    }, 0);
     const timer = setInterval(() => {
       void poll();
     }, 3000);
-    return () => clearInterval(timer);
+    return () => {
+      clearTimeout(timeout);
+      clearInterval(timer);
+    };
   }, [unlocked, poll]);
 
   const handleUnlock = async (e: React.FormEvent) => {
@@ -321,7 +320,7 @@ function KdsTicketCard({
         )}
         {ticket.notes && (
           <div className="mt-1 text-xs italic opacity-90 border-t border-white/10 pt-1">
-            "{ticket.notes}"
+            &ldquo;{ticket.notes}&rdquo;
           </div>
         )}
       </div>
