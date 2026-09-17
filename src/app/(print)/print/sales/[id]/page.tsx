@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { requirePermission } from "@/lib/auth/session";
 import { getSale } from "@/lib/services/sales";
+import { getSalesOrder } from "@/lib/services/sales-orders";
 import { fmt } from "@/components/documents/money";
 import { ReceiptAutoPrint } from "./print";
 import { fmtDateTime } from "@/lib/format";
@@ -9,16 +10,65 @@ import { fmtDateTime } from "@/lib/format";
 export default async function Receipt({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requirePermission("sale.print");
-  const sale = await getSale(session, Number(id));
-  if (!sale || sale.status !== "final") notFound();
-  const b = session.business!; const sym = b.currencySymbol;
+  const b = session.business!;
+  const sym = b.currencySymbol;
   const settings = (b.settings as Record<string, Record<string, string>> | null)?.receipt ?? {};
+
+  const sale = await getSale(session, Number(id));
+  if (!sale || sale.status !== "final") {
+    const order = await getSalesOrder(session, Number(id));
+    if (order) {
+      return (
+        <div className="receipt mx-auto bg-white p-3 font-mono text-[12px] leading-tight text-black" style={{ width: "72mm" }}>
+          <style>{`@media print { @page { size: 80mm auto; margin: 3mm; } body { background: #fff; } .no-print { display: none } } .receipt table { width: 100%; border-collapse: collapse } .receipt td { padding: 1px 0; vertical-align: top } .r { text-align: right } .c { text-align: center } .b { font-weight: 700 } hr { border: 0; border-top: 1px dashed #000; margin: 4px 0 }`}</style>
+          <div className="c b" style={{ fontSize: 15 }}>{b.name}</div>
+          {order.location && <div className="c">{order.location.name}</div>}
+          <hr />
+          <div className="c b" style={{ fontSize: 24, padding: "4px 0" }}>TOKEN #{order.tokenNo ?? order.id}</div>
+          <div className="c text-[11px] uppercase tracking-wider">{order.orderType?.replace("_", " ") ?? "ORDER"}</div>
+          <hr />
+          <table><tbody>
+            <tr><td>Order #</td><td className="r b">{order.docNo}</td></tr>
+            <tr><td>Date</td><td className="r">{fmtDateTime(order.docDate)}</td></tr>
+            {order.customer && !order.customer.isDefault && <tr><td>Customer</td><td className="r">{order.customer.displayName}</td></tr>}
+          </tbody></table>
+          <hr />
+          <table><thead><tr><td className="b">Item</td><td className="r b">Qty</td><td className="r b">Amt</td></tr></thead><tbody>
+            {order.lines.map((l) => (
+              <tr key={l.id}>
+                <td style={{ width: "60%" }}>{l.productName}{l.variationName !== "DEFAULT" ? ` ${l.variationName}` : ""}{l.kitchenNote ? ` (${l.kitchenNote})` : ""}</td>
+                <td className="r">{Number(l.quantity)}{l.unit ? ` ${l.unit}` : ""}</td>
+                <td className="r">{fmt(l.lineTotal, sym)}</td>
+              </tr>
+            ))}
+          </tbody></table>
+          <hr />
+          <table><tbody>
+            <tr><td className="b" style={{ fontSize: 15 }}>TOTAL</td><td className="r b" style={{ fontSize: 15 }}>{fmt(order.grandTotal, sym)}</td></tr>
+            {Number(order.paidTotal) > 0 && <tr><td>Advance paid</td><td className="r">{fmt(order.paidTotal, sym)}</td></tr>}
+            {Number(order.grandTotal) - Number(order.paidTotal) > 0.005 && <tr><td className="b">Balance due</td><td className="r b">{fmt(Number(order.grandTotal) - Number(order.paidTotal), sym)}</td></tr>}
+          </tbody></table>
+          <hr />
+          <div className="c">Please present this token at the counter</div>
+          <ReceiptAutoPrint />
+        </div>
+      );
+    }
+    notFound();
+  }
   return (
     <div className="receipt mx-auto bg-white p-3 font-mono text-[12px] leading-tight text-black" style={{ width: "72mm" }}>
       <style>{`@media print { @page { size: 80mm auto; margin: 3mm; } body { background: #fff; } .no-print { display: none } } .receipt table { width: 100%; border-collapse: collapse } .receipt td { padding: 1px 0; vertical-align: top } .r { text-align: right } .c { text-align: center } .b { font-weight: 700 } hr { border: 0; border-top: 1px dashed #000; margin: 4px 0 }`}</style>
       <div className="c b" style={{ fontSize: 15 }}>{b.name}</div>
       {sale.location && <div className="c">{[sale.location.name, sale.location.city, sale.location.mobile].filter(Boolean).join(" · ")}</div>}
       {b.taxNumber1 && <div className="c">{b.taxLabel1 ?? "GSTIN"}: {b.taxNumber1}</div>}
+      {sale.tokenNo && (
+        <>
+          <hr />
+          <div className="c b" style={{ fontSize: 22, padding: "2px 0" }}>TOKEN #{sale.tokenNo}</div>
+          {sale.orderType && <div className="c text-[11px] uppercase tracking-wider">{sale.orderType.replace("_", " ")}</div>}
+        </>
+      )}
       <hr />
       <table><tbody>
         <tr><td>Bill</td><td className="r b">{sale.docNo}</td></tr>

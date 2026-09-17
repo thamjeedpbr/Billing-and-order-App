@@ -24,7 +24,7 @@ export const documents = pgTable("documents", {
   priceGroupId: fk("price_group_id").references(() => priceGroups.id),
   docNo: text("doc_no"),
   referenceNo: text("reference_no"),
-  docDate: timestamp("doc_date", { withTimezone: true }).notNull(),
+  docDate: timestamp("doc_date", { withTimezone: true }).notNull().defaultNow(),
   dueDate: date("due_date"),
   expectedAt: date("expected_at"),         // purchases: expected delivery; transfers: expected arrival
   parentId: fk("parent_id"),
@@ -111,6 +111,12 @@ export const documentLines = pgTable("document_lines", {
   orderedQuantity: numeric("ordered_quantity", qty),
   modifiers: jsonb("modifiers").default(sql`'[]'::jsonb`).$type<Array<{optionId?:number;name:string;price:string}>>(),
   kitchenNote: text("kitchen_note"),
+  // manufacturing (production)
+  isOutput: boolean("is_output").notNull().default(false),
+  expectedQty: numeric("expected_qty", qty),
+  wastedQty: numeric("wasted_qty", qty).notNull().default("0"),
+  costSharePercent: numeric("cost_share_percent", pct),
+  recipeGroupId: fk("recipe_group_id"),
 }, (t) => [
   uniqueIndex("document_lines_no_uq").on(t.documentId, t.lineNo),
   index("document_lines_variation_idx").on(t.variationId),

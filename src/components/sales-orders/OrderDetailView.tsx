@@ -5,7 +5,7 @@ import { Badge, Button, Card, Input, LinkButton, PageHeader } from "@/components
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { confirmLineQtyAction } from "@/lib/services/kitchen-actions";
-import { confirmOrder, cancelOrder, invoiceFromOrder } from "@/lib/services/sales-orders";
+import { confirmOrder, cancelOrder, invoiceFromOrder, deliverOrder } from "@/lib/services/sales-orders";
 
 type Order = Awaited<ReturnType<typeof import("@/lib/services/sales-orders").getSalesOrder>> extends infer T
   ? NonNullable<T>
@@ -29,6 +29,8 @@ export function OrderDetailView({
   const [editingQty, setEditingQty] = useState<{ [lineId: number]: string }>({});
 
   const isOpen = order.status === "draft" || order.status === "confirmed";
+  const due = Math.max(0, Number(order.grandTotal) - Number(order.paidTotal));
+  const isPaidInFull = due <= 0.005;
 
   const handleConfirmQty = async (ticketLineId: number, lineId: number, defaultQty: string) => {
     const qty = editingQty[lineId] || defaultQty;
@@ -49,6 +51,18 @@ export function OrderDetailView({
       router.refresh();
     } else {
       toast("Failed to confirm quantity", "error");
+    }
+  };
+
+  const handleDeliver = async () => {
+    setBusy(true);
+    const res = await deliverOrder({ orderId: order.id });
+    setBusy(false);
+    if (res.ok) {
+      toast("Order delivered and finalized successfully");
+      router.push(`/sales/${res.data.id}`);
+    } else {
+      toast(res.error.message, "error");
     }
   };
 
@@ -133,9 +147,21 @@ export function OrderDetailView({
               </Button>
             )}
             {(order.status === "ready" || (order.status === "confirmed" && canInvoice)) && (
-              <Button variant="money" disabled={busy} onClick={handleCreateInvoice}>
-                Create Invoice / Finalize Bill
-              </Button>
+              isPaidInFull ? (
+                <Button
+                  variant="money"
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center gap-1.5"
+                  disabled={busy}
+                  onClick={handleDeliver}
+                >
+                  <span>✓</span>
+                  <span>Delivered</span>
+                </Button>
+              ) : (
+                <Button variant="money" disabled={busy} onClick={handleCreateInvoice}>
+                  Create Invoice / Finalize Bill
+                </Button>
+              )
             )}
             {isOpen && canCancel && (
               <Button variant="danger" disabled={busy} onClick={handleCancel}>

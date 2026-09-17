@@ -1,6 +1,19 @@
 import { sql } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
 
+const DEFAULT_SEQUENCES: Record<string, { prefix: string; pattern: string; seqPadding: number; resetPeriod: string }> = {
+  sale: { prefix: "INV-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  sales_order: { prefix: "SO-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  purchase: { prefix: "PUR-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  sale_return: { prefix: "CN-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  purchase_return: { prefix: "DN-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  stock_adjustment: { prefix: "ADJ-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  stock_transfer: { prefix: "TR-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  production: { prefix: "PR-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  expense: { prefix: "EXP-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  token: { prefix: "", pattern: "{seq}", seqPadding: 3, resetPeriod: "daily" },
+};
+
 /**
  * docs/03 §8 + docs/06 §9 — race-safe document numbers.
  * Call INSIDE the document's DB transaction. Locks the sequence row, handles period reset, returns the formatted number.
@@ -8,13 +21,35 @@ import type { Db } from "@/lib/db/client";
  */
 export async function nextNumber(tx: Db, opts: { businessId: number; locationId?: number | null; docType: string; now?: Date; fyStartMonth?: number }): Promise<string> {
   const now = opts.now ?? new Date();
-  const rows = await tx.execute<{ id: number; prefix: string; pattern: string; seq_padding: number; next_number: number; reset_period: string; last_reset_key: string | null }>(sql`
+  let rows = await tx.execute<{ id: number; prefix: string; pattern: string; seq_padding: number; next_number: number; reset_period: string; last_reset_key: string | null }>(sql`
     select id, prefix, pattern, seq_padding, next_number, reset_period, last_reset_key
     from number_sequences
     where business_id = ${opts.businessId} and doc_type = ${opts.docType}
       and (location_id = ${opts.locationId ?? null} or location_id is null)
     order by location_id nulls last, is_default desc
     limit 1 for update`);
+
+  if (!rows[0]) {
+    const def = DEFAULT_SEQUENCES[opts.docType] ?? {
+      prefix: `${opts.docType.toUpperCase().slice(0, 3)}-`,
+      pattern: "{prefix}{fy}-{seq}",
+      seqPadding: 4,
+      resetPeriod: "fy",
+    };
+    await tx.execute(sql`
+      insert into number_sequences (business_id, location_id, doc_type, name, prefix, pattern, seq_padding, next_number, reset_period, is_default)
+      values (${opts.businessId}, ${opts.locationId ?? null}, ${opts.docType}, ${opts.docType}, ${def.prefix}, ${def.pattern}, ${def.seqPadding}, 1, ${def.resetPeriod}, true)
+      on conflict do nothing
+    `);
+    rows = await tx.execute<{ id: number; prefix: string; pattern: string; seq_padding: number; next_number: number; reset_period: string; last_reset_key: string | null }>(sql`
+      select id, prefix, pattern, seq_padding, next_number, reset_period, last_reset_key
+      from number_sequences
+      where business_id = ${opts.businessId} and doc_type = ${opts.docType}
+        and (location_id = ${opts.locationId ?? null} or location_id is null)
+      order by location_id nulls last, is_default desc
+      limit 1 for update`);
+  }
+
   const seq = rows[0];
   if (!seq) throw new Error(`No number sequence for ${opts.docType}`);
 

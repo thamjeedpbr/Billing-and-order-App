@@ -12,13 +12,15 @@ import { ForbiddenError, UnauthenticatedError } from "@/lib/auth/session";
  * A table qualifies when it has `id`, `business_id`, optional `deleted_at`. Anything with lines, stock or money
  * effects gets its own service instead.
  */
+import type { ReactNode } from "react";
+
 export type FieldType = "text" | "textarea" | "number" | "checkbox" | "select" | "date";
 export type FieldDef = {
   name: string; label: string; type: FieldType; required?: boolean; hint?: string;
   options?: Array<{ value: string; label: string }> | ((session: Session) => Promise<Array<{ value: string; label: string }>>);
   placeholder?: string; step?: string;
 };
-export type ColumnDef = { key: string; label: string; render?: (row: Record<string, unknown>) => string; align?: "left" | "right" };
+export type ColumnDef = { key: string; label: string; render?: (row: Record<string, unknown>) => ReactNode; align?: "left" | "right" };
 
 export type SimpleCrudConfig = {
   key: string;                 // route segment / audit entity
@@ -32,6 +34,7 @@ export type SimpleCrudConfig = {
   orderBy?: { column: PgColumn; dir?: "asc" | "desc" };
   /** hook to transform validated input before insert/update (e.g. derive display names) */
   beforeSave?: (input: Record<string, unknown>, session: Session) => Record<string, unknown>;
+  rowActions?: (row: Record<string, unknown>, session: Session) => ReactNode;
   pageSize?: number;
 };
 

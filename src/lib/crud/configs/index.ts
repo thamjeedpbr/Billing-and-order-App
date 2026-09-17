@@ -97,6 +97,8 @@ export const paymentMethods = simple({
     { name: "name", label: "Name", type: "text", required: true },
     { name: "code", label: "Code", type: "text", required: true, hint: "Stable key, e.g. gpay_wallet" },
     { name: "kind", label: "Kind", type: "select", required: true, options: ["cash", "card", "upi", "bank", "cheque", "wallet", "credit", "other"].map((k) => ({ value: k, label: k })) },
+    { name: "accountTypeId", label: "Account type", type: "select", options: opts(s.accountTypes), hint: "Accounts of this type can be used with this method" },
+    { name: "defaultAccountId", label: "Default payment account", type: "select", options: opts(s.paymentAccounts), hint: "Payments with this method deposit into this account" },
     { name: "isCash", label: "Counts as cash in the register", type: "checkbox" },
     { name: "requiresReference", label: "Requires a reference number", type: "checkbox" },
     { name: "referenceLabel", label: "Reference label", type: "text", placeholder: "UTR" },
@@ -105,7 +107,7 @@ export const paymentMethods = simple({
     { name: "sortOrder", label: "Sort order", type: "number" },
     { name: "isActive", label: "Active", type: "checkbox" },
   ],
-  schema: z.object({ name: z.string().trim().min(1), code: z.string().trim().min(1).regex(/^[a-z0-9_]+$/, "lowercase letters, digits, underscore"), kind: z.string().min(1), isCash: z.boolean(), requiresReference: z.boolean(), referenceLabel: z.string().nullable(), allowedInPos: z.boolean(), allowedInPurchase: z.boolean(), sortOrder: z.preprocess((v) => (v === "" ? 0 : v), z.coerce.number().int()), isActive: z.boolean() }),
+  schema: z.object({ name: z.string().trim().min(1), code: z.string().trim().min(1).regex(/^[a-z0-9_]+$/, "lowercase letters, digits, underscore"), kind: z.string().min(1), accountTypeId: nullableInt, defaultAccountId: nullableInt, isCash: z.boolean(), requiresReference: z.boolean(), referenceLabel: z.string().nullable(), allowedInPos: z.boolean(), allowedInPurchase: z.boolean(), sortOrder: z.preprocess((v) => (v === "" ? 0 : v), z.coerce.number().int()), isActive: z.boolean() }),
   columns: [{ key: "name", label: "Name" }, { key: "code", label: "Code" }, { key: "kind", label: "Kind" }, { key: "isCash", label: "Cash" }, { key: "allowedInPos", label: "POS" }, { key: "isActive", label: "Active" }],
   searchColumns: [s.paymentMethods.name, s.paymentMethods.code], orderBy: { column: s.paymentMethods.sortOrder },
 });

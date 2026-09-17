@@ -50,6 +50,11 @@ export async function SimpleCrudPage({ cfgKey, path, searchParams }: { cfgKey: s
                       <td className="num text-ink-soft">{(list.page - 1) * list.pageSize + i + 1}</td>
                       {cfg.columns.map((c, ci) => <td key={c.key} className={c.align === "right" ? "num" : ""}>{ci === 0 && canUpdate ? <Link href={`${path}?edit=${id}`} className="font-medium text-brand hover:underline">{c.render ? c.render(row) : fmt(row[c.key])}</Link> : c.render ? c.render(row) : fmt(row[c.key])}</td>)}
                       <td className="whitespace-nowrap !py-0.5 text-right">
+                        {cfgKey === "payment-accounts" && (
+                          <Link href={`/payments/accounts/${id}`} className="mr-1.5 rounded-md px-2 py-1 text-[12px] font-semibold text-emerald-700 hover:bg-emerald-50">
+                            Statement
+                          </Link>
+                        )}
                         {canUpdate && <Link href={`${path}?edit=${id}`} className="rounded-md px-2 py-1 text-[12px] font-semibold text-brand hover:bg-sel">Edit</Link>}
                         {canDelete && !row.isSystem && !row.isDefault && <DeleteButton cfgKey={cfgKey} id={id} path={path} label={label} />}
                       </td>

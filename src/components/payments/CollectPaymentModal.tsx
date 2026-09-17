@@ -1,0 +1,657 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import Decimal from "decimal.js";
+import { Button, Input, Select } from "@/components/ui";
+import { fmt } from "@/components/documents/money";
+
+const D = (v: string | number | null | undefined | Decimal) => {
+  if (v instanceof Decimal) return v;
+  if (v === "" || v == null) return new Decimal(0);
+  try {
+    const d = new Decimal(v);
+    return d.isNaN() ? new Decimal(0) : d;
+  } catch {
+    return new Decimal(0);
+  }
+};
+
+export type PaymentMethodOption = {
+  id: number;
+  name: string;
+  kind: string;
+  code?: string | null;
+  defaultAccountId?: number | null;
+  accountTypeId?: number | null;
+};
+
+export type PaymentAccountOption = {
+  id: number;
+  name: string;
+  accountTypeId?: number | null;
+  accountTypeName?: string | null;
+};
+
+export function getAccountsForMethod(
+  method: PaymentMethodOption,
+  accounts: PaymentAccountOption[]
+): PaymentAccountOption[] {
+  return accounts.filter((acc) => {
+    if (method.defaultAccountId && acc.id === method.defaultAccountId) return true;
+    if (method.accountTypeId && acc.accountTypeId && acc.accountTypeId === method.accountTypeId) return true;
+
+    const accType = (acc.accountTypeName || "").toLowerCase();
+    const accName = (acc.name || "").toLowerCase();
+    const mKind = (method.kind || "").toLowerCase();
+    const mName = (method.name || "").toLowerCase();
+
+    if (mKind === "cash" || mName === "cash") {
+      return accType === "cash" || accName.includes("cash") || accName.includes("drawer");
+    }
+    if (mKind === "upi" || mName === "upi") {
+      return (
+        accType === "upi" ||
+        accType === "gpay" ||
+        accType === "wallet" ||
+        accType === "phonepe" ||
+        accType === "paytm" ||
+        accName.includes("upi") ||
+        accName.includes("gpay") ||
+        accName.includes("qr")
+      );
+    }
+    if (mKind === "card") {
+      return (
+        accType === "bank" ||
+        accType === "card" ||
+        accType === "current" ||
+        accName.includes("card") ||
+        accName.includes("pos") ||
+        accName.includes("bank")
+      );
+    }
+    if (mKind === "bank" || mKind === "bank_transfer") {
+      return (
+        accType === "bank" ||
+        accType === "current" ||
+        accType === "savings" ||
+        accName.includes("bank") ||
+        accName.includes("a/c") ||
+        accName.includes("account")
+      );
+    }
+    if (mKind === "cheque") {
+      return accType === "bank" || accName.includes("bank");
+    }
+    return accType === mKind || accType === mName;
+  });
+}
+
+export type PaymentLineItem = {
+  key: string;
+  paymentMethodId: number;
+  accountId: number | null;
+  amount: string;
+  tendered: string;
+  referenceNo: string;
+};
+
+export type PaymentCustomerInfo = {
+  id?: number;
+  name: string;
+  mobile?: string | null;
+  isDefault?: boolean;
+  due?: string | null;
+  [key: string]: unknown;
+};
+
+export interface CollectPaymentModalProps {
+  title?: string;
+  subtitle?: string;
+  total: string | number;
+  sym: string;
+  methods: PaymentMethodOption[];
+  accounts: PaymentAccountOption[];
+  customer?: PaymentCustomerInfo | null;
+  canCredit?: boolean;
+  busy?: boolean;
+  confirmLabel?: string;
+  zIndex?: string;
+  onClose: () => void;
+  onConfirm: (payments: PaymentLineItem[]) => void;
+  onRequestCustomer?: () => void;
+}
+
+export function CollectPaymentModal({
+  title = "Collect Payment",
+  subtitle,
+  total,
+  sym,
+  methods,
+  accounts,
+  customer = null,
+  canCredit = true,
+  busy = false,
+  confirmLabel,
+  zIndex = "z-[150]",
+  onClose,
+  onConfirm,
+  onRequestCustomer,
+}: CollectPaymentModalProps) {
+  const totalStr = typeof total === "number" ? total.toFixed(2) : String(total);
+
+  const isCreditMethod = (mid: number) => {
+    const m = methods.find((x) => x.id === mid);
+    return m?.kind === "credit" || m?.code === "credit";
+  };
+
+  const creditMethod = methods.find((m) => m.kind === "credit" || m.code === "credit");
+
+  const getAccId = (mid: number) => {
+    const m = methods.find((x) => x.id === mid);
+    if (m?.defaultAccountId) return m.defaultAccountId;
+    if (!m) return accounts[0]?.id ?? null;
+    const matching = getAccountsForMethod(m, accounts);
+    return matching[0]?.id ?? accounts[0]?.id ?? null;
+  };
+
+  const cashId = methods.find((m) => m.kind === "cash")?.id ?? methods[0]?.id ?? 0;
+
+  // Filter methods: Cash is always available, Credit is available if canCredit,
+  // other methods (UPI, Card, Bank) ONLY appear if there is at least one active account related to them.
+  const visibleMethods = useMemo(() => {
+    return methods.filter((m) => {
+      if (m.kind === "credit") return canCredit;
+      if (m.kind === "cash") return true;
+      const matching = getAccountsForMethod(m, accounts);
+      return matching.length > 0;
+    });
+  }, [methods, accounts, canCredit]);
+
+  const [pays, setPays] = useState<PaymentLineItem[]>([
+    {
+      key: "1",
+      paymentMethodId: cashId,
+      accountId: getAccId(cashId),
+      amount: totalStr,
+      tendered: "",
+      referenceNo: "",
+    },
+  ]);
+
+  const paidMoney = pays
+    .filter((p) => !isCreditMethod(p.paymentMethodId))
+    .reduce((a, p) => a.plus(D(p.amount)), new Decimal(0));
+
+  const creditInLanes = pays
+    .filter((p) => isCreditMethod(p.paymentMethodId))
+    .reduce((a, p) => a.plus(D(p.amount)), new Decimal(0));
+
+  // The remaining due amount to be allocated
+  const remainingDue = Decimal.max(D(totalStr).minus(paidMoney).minus(creditInLanes), 0);
+
+  // Total credit amount going to customer ledger
+  const totalCredit = creditInLanes.plus(remainingDue);
+
+  const cash = pays.find((p) => p.paymentMethodId === cashId);
+  const change =
+    cash && D(cash.tendered).gt(D(cash.amount))
+      ? D(cash.tendered).minus(D(cash.amount))
+      : new Decimal(0);
+
+  const set = (k: string, p: Partial<PaymentLineItem>) =>
+    setPays((ps) => ps.map((x) => (x.key === k ? { ...x, ...p } : x)));
+
+  const ref = useRef<HTMLInputElement>(null);
+
+  const one = (methodId: number) => {
+    if (isCreditMethod(methodId)) {
+      if (!customer || customer.isDefault) {
+        if (onRequestCustomer) {
+          onRequestCustomer();
+          return;
+        }
+      }
+      setPays([
+        {
+          key: "1",
+          paymentMethodId: methodId,
+          accountId: null,
+          amount: totalStr,
+          tendered: "",
+          referenceNo: "",
+        },
+      ]);
+    } else {
+      setPays([
+        {
+          key: "1",
+          paymentMethodId: methodId,
+          accountId: getAccId(methodId),
+          amount: totalStr,
+          tendered: "",
+          referenceNo: "",
+        },
+      ]);
+    }
+  };
+
+  // Add a new payment lane with remaining amount prefilled and next method selected automatically
+  const addLane = () => {
+    const usedMethodIds = new Set(pays.map((p) => p.paymentMethodId));
+    const nonCredit = visibleMethods.filter((m) => m.kind !== "credit");
+    let nextMethod = nonCredit.find((m) => !usedMethodIds.has(m.id));
+    if (!nextMethod) {
+      const lastMid = pays[pays.length - 1]?.paymentMethodId;
+      nextMethod = nonCredit.find((m) => m.id !== lastMid) ?? nonCredit[0] ?? methods[0];
+    }
+    const nextMid = nextMethod?.id ?? cashId;
+    const rem = remainingDue.gt(0) ? remainingDue.toFixed(2) : "0.00";
+
+    setPays((ps) => [
+      ...ps,
+      {
+        key: String(Date.now()),
+        paymentMethodId: nextMid,
+        accountId: getAccId(nextMid),
+        amount: rem,
+        tendered: "",
+        referenceNo: "",
+      },
+    ]);
+  };
+
+  const handleConfirm = () => {
+    if (busy) return;
+    if (totalCredit.gt(0.005) && (!customer || customer.isDefault)) {
+      if (onRequestCustomer) onRequestCustomer();
+      return;
+    }
+    // Only actual monetary payments are submitted
+    const monetaryPays = pays.filter(
+      (p) => !isCreditMethod(p.paymentMethodId) && D(p.amount).gt(0)
+    );
+    onConfirm(monetaryPays);
+  };
+
+  const handleConfirmRef = useRef(handleConfirm);
+  useEffect(() => {
+    handleConfirmRef.current = handleConfirm;
+  });
+
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+        return;
+      }
+      if (e.key === "Enter" && !(e.target as HTMLElement).closest("button")) {
+        e.preventDefault();
+        handleConfirmRef.current();
+      }
+    };
+    window.addEventListener("keydown", k, true);
+    return () => window.removeEventListener("keydown", k, true);
+  }, [onClose]);
+
+  const quick = [100, 200, 500, 1000, 2000].filter((v) => v >= Number(totalStr) || v === 2000);
+
+  return (
+    <div
+      className={`fixed inset-0 ${zIndex} flex items-center justify-center bg-title/40 p-4`}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-[660px] max-w-[95vw] max-h-[92vh] overflow-auto rounded-lg border border-line bg-white shadow-[0_16px_48px_rgba(16,24,40,.3)]">
+        <header className="flex h-11 items-center justify-between border-b border-line-soft px-4 text-[14px] font-semibold">
+          <span>{title}</span>
+          <button onClick={onClose} className="rounded px-2 py-1 text-ink-soft hover:bg-zebra">
+            ✕
+          </button>
+        </header>
+
+        <div className="p-4">
+          {subtitle && (
+            <div className="-mt-1 mb-3 rounded-md bg-zebra px-3 py-2 text-[12.5px] font-medium text-ink-soft">
+              {subtitle}
+            </div>
+          )}
+
+          {/* Amount to collect banner */}
+          <div className="mb-3 flex items-end justify-between rounded-md bg-zebra px-4 py-3">
+            <span className="text-[12px] font-semibold uppercase tracking-wider text-ink-soft">To collect</span>
+            <span className="text-[34px] font-bold leading-none tabular-nums">{fmt(totalStr, sym)}</span>
+          </div>
+
+          {/* Quick Payment Method Buttons (Single Click Presets) */}
+          <div className="mb-3 grid grid-cols-3 gap-1.5 sm:grid-cols-4">
+            {visibleMethods.map((m) => {
+              const isSelected =
+                pays.length === 1 && pays[0]!.paymentMethodId === m.id;
+              return (
+                <Button
+                  key={m.id}
+                  type="button"
+                  variant={isSelected ? "primary" : "secondary"}
+                  className="!h-10 font-medium"
+                  onClick={() => one(m.id)}
+                >
+                  {m.name}
+                </Button>
+              );
+            })}
+          </div>
+
+          {/* Payment Lines */}
+          <div className="flex flex-col gap-2">
+            {pays.map((p) => {
+              const isLaneCredit = isCreditMethod(p.paymentMethodId);
+              const m = methods.find((x) => x.id === p.paymentMethodId);
+              const relevantAccs = m ? getAccountsForMethod(m, accounts) : accounts;
+              const list = relevantAccs.length > 0 ? relevantAccs : accounts;
+
+              return (
+                <div
+                  key={p.key}
+                  className={`grid items-end gap-2 rounded-md border p-2 transition-colors ${
+                    isLaneCredit
+                      ? "border-amber-300 bg-amber-50/60"
+                      : "border-line bg-surface"
+                  } grid-cols-[1.1fr_1.1fr_95px_1fr_auto]`}
+                >
+                  {/* Method */}
+                  <label className="text-[11px] text-ink-soft">
+                    Method
+                    <Select
+                      value={p.paymentMethodId}
+                      onChange={(e) => {
+                        const mid = Number(e.target.value);
+                        set(p.key, {
+                          paymentMethodId: mid,
+                          accountId: isCreditMethod(mid) ? null : getAccId(mid),
+                        });
+                      }}
+                      className="!h-8"
+                    >
+                      {visibleMethods.map((x) => (
+                        <option key={x.id} value={x.id}>
+                          {x.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+
+                  {/* Account / Credit indicator */}
+                  <label className="text-[11px] text-ink-soft">
+                    {isLaneCredit ? "Credit Account" : "Account"}
+                    {isLaneCredit ? (
+                      <div className="flex h-8 items-center rounded border border-amber-200 bg-amber-50 px-2 text-[11px] font-medium text-amber-900">
+                        Customer credit account
+                      </div>
+                    ) : (
+                      <Select
+                        value={p.accountId ?? ""}
+                        onChange={(e) => {
+                          set(p.key, { accountId: e.target.value ? Number(e.target.value) : null });
+                        }}
+                        className="!h-8 text-[12px]"
+                      >
+                        <option value="">Default account</option>
+                        {list.map((acc) => (
+                          <option key={acc.id} value={acc.id}>
+                            {acc.name} {acc.accountTypeName ? `(${acc.accountTypeName})` : ""}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+                  </label>
+
+                  {/* Amount */}
+                  <label className="text-[11px] text-ink-soft">
+                    Amount
+                    <Input
+                      value={p.amount}
+                      onChange={(e) => set(p.key, { amount: e.target.value })}
+                      inputMode="decimal"
+                      className="!h-8 text-right font-semibold tabular-nums"
+                      onFocus={(e) => e.target.select()}
+                    />
+                  </label>
+
+                  {/* Tendered or Reference */}
+                  {isLaneCredit ? (
+                    <label className="text-[11px] text-ink-soft">
+                      Note / Memo
+                      <Input
+                        value={p.referenceNo}
+                        onChange={(e) => set(p.key, { referenceNo: e.target.value })}
+                        className="!h-8 text-[12px]"
+                        placeholder="Credit memo"
+                      />
+                    </label>
+                  ) : m?.kind === "cash" ? (
+                    <label className="text-[11px] text-ink-soft">
+                      Tendered
+                      <Input
+                        ref={ref}
+                        autoFocus
+                        value={p.tendered}
+                        onChange={(e) => set(p.key, { tendered: e.target.value })}
+                        inputMode="decimal"
+                        placeholder="exact"
+                        className="!h-8 text-right tabular-nums"
+                        onFocus={(e) => e.target.select()}
+                      />
+                    </label>
+                  ) : (
+                    <label className="text-[11px] text-ink-soft">
+                      {m?.kind === "card" ? "Last 4 / ref" : "Reference #"}
+                      <Input
+                        value={p.referenceNo}
+                        onChange={(e) => set(p.key, { referenceNo: e.target.value })}
+                        className="!h-8 text-[12px]"
+                        placeholder={m?.kind === "upi" ? "UTR / Txn ID" : "Ref"}
+                      />
+                    </label>
+                  )}
+
+                  {/* Lane action buttons: [+] to split / add lane, [✕] to remove lane */}
+                  <div className="flex items-center gap-1 pb-[1px]">
+                    <button
+                      type="button"
+                      title="Add another payment lane"
+                      onClick={addLane}
+                      className="flex h-8 w-8 items-center justify-center rounded border border-line bg-zebra text-[15px] font-bold text-ink hover:border-brand hover:bg-brand/10 hover:text-brand transition-colors"
+                    >
+                      +
+                    </button>
+                    {pays.length > 1 && (
+                      <button
+                        type="button"
+                        title="Remove payment lane"
+                        onClick={() => setPays((ps) => ps.filter((x) => x.key !== p.key))}
+                        className="flex h-8 w-8 items-center justify-center rounded text-ink-soft hover:bg-red-50 hover:text-red-700 transition-colors"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Quick Mark Remaining as Credit Button */}
+          {remainingDue.gt(0.005) && canCredit && (
+            <div className="mt-1 flex items-center justify-between gap-2 px-1 text-[12px]">
+              <span className="text-amber-800 font-medium">
+                Remaining balance: <b>{fmt(remainingDue, sym)}</b>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!creditMethod) return;
+                  setPays((ps) => [
+                    ...ps,
+                    {
+                      key: String(Date.now()),
+                      paymentMethodId: creditMethod.id,
+                      accountId: null,
+                      amount: remainingDue.toFixed(2),
+                      tendered: "",
+                      referenceNo: "",
+                    },
+                  ]);
+                }}
+                className="rounded border border-dashed border-amber-300 bg-amber-50 px-2.5 py-1 text-[11.5px] font-semibold text-amber-900 hover:bg-amber-100 transition-colors"
+              >
+                + Mark remaining {fmt(remainingDue, sym)} as Credit
+              </button>
+            </div>
+          )}
+
+          {/* Credit Information / Warning */}
+          {totalCredit.gt(0.005) && (
+            <div className="mt-2.5 rounded-md border border-amber-200 bg-amber-50 p-3 text-[13px] text-amber-800">
+              {customer && !customer.isDefault ? (
+                <>
+                  {paidMoney.gt(0) && (
+                    <span>Collecting <b>{fmt(paidMoney, sym)}</b> now. </span>
+                  )}
+                  <b>{fmt(totalCredit, sym)}</b> goes on credit account of <b>{customer.name}</b>.
+                  {Number(customer.due) > 0 && (
+                    <> Current outstanding due: {fmt(customer.due ?? 0, sym)}.</>
+                  )}
+                </>
+              ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <span>
+                    Walk-in customers cannot buy on credit. Select or add a customer to bill <b>{fmt(totalCredit, sym)}</b> on credit:
+                  </span>
+                  {onRequestCustomer && (
+                    <Button
+                      type="button"
+                      variant="primary"
+                      className="!h-8 !text-xs font-semibold whitespace-nowrap"
+                      onClick={onRequestCustomer}
+                    >
+                      Select / Add Customer
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Quick Cash Presets (only shown if Cash is one of the lanes) */}
+          {cash && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {quick.map((v) => (
+                <Button
+                  key={v}
+                  type="button"
+                  variant="secondary"
+                  className="!h-8"
+                  onClick={() => set(cash.key, { tendered: String(v) })}
+                >
+                  {sym}{v}
+                </Button>
+              ))}
+              <Button
+                type="button"
+                variant="secondary"
+                className="!h-8"
+                onClick={() => set(cash.key, { tendered: cash.amount })}
+              >
+                Exact
+              </Button>
+            </div>
+          )}
+
+          {/* Change & Due Summary */}
+          <div className="mt-3 grid grid-cols-2 gap-3 text-[13px]">
+            <div className="rounded-md bg-zebra px-3 py-2">
+              <div className="text-[11px] uppercase tracking-wider text-ink-soft">
+                {change.gt(0) ? "Change" : "Collected Now"}
+              </div>
+              <div className="text-[20px] font-bold tabular-nums text-accent">
+                {change.gt(0) ? fmt(change, sym) : fmt(paidMoney, sym)}
+              </div>
+            </div>
+            <div
+              className={`rounded-md px-3 py-2 ${
+                totalCredit.gt(0.005) ? "border border-amber-200 bg-amber-50" : "bg-zebra"
+              }`}
+            >
+              <div className="text-[11px] uppercase tracking-wider text-ink-soft">
+                {totalCredit.gt(0.005) ? "Balance on Credit" : "Balance"}
+              </div>
+              <div
+                className={`text-[20px] font-bold tabular-nums ${
+                  totalCredit.gt(0.005) ? "text-amber-700" : ""
+                }`}
+              >
+                {fmt(totalCredit, sym)}
+              </div>
+              {totalCredit.gt(0.005) && (
+                <div className="text-[11px] text-amber-800">
+                  {customer && !customer.isDefault
+                    ? canCredit
+                      ? `Credit sale to ${customer.name}`
+                      : "You cannot make credit sales"
+                    : "Pick a customer for a credit sale"}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Walk-in Credit prompt if partial payment left */}
+          {totalCredit.gt(0.005) && (!customer || customer.isDefault) && (
+            <div className="mt-2.5 flex items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 p-2.5 text-[12px] text-amber-900">
+              <div>
+                <span className="block font-semibold">Walk-in customers must pay in full</span>
+                <span className="text-[11px] text-amber-800">Select or add a customer to bill on credit.</span>
+              </div>
+              {onRequestCustomer && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="!h-8 !text-xs font-semibold whitespace-nowrap border-amber-300 text-amber-900 hover:bg-amber-100"
+                  onClick={onRequestCustomer}
+                >
+                  + Select / Add Customer
+                </Button>
+              )}
+            </div>
+          )}
+
+          {/* Action Buttons */}
+          <div className="mt-4 grid grid-cols-5 gap-2">
+            <Button type="button" variant="secondary" className="col-span-2 !h-11" onClick={onClose} hotkey="Esc">
+              Back
+            </Button>
+            <Button
+              type="button"
+              variant="money"
+              className="col-span-3 !h-11 !text-[15px]"
+              disabled={busy || (totalCredit.gt(0.005) && !(customer && !customer.isDefault && canCredit))}
+              onClick={handleConfirm}
+              hotkey="Enter"
+            >
+              {busy
+                ? "Saving…"
+                : confirmLabel ??
+                  (totalCredit.gt(0.005)
+                    ? paidMoney.gt(0.005)
+                      ? `Collect ${fmt(paidMoney, sym)} & Credit ${fmt(totalCredit, sym)}`
+                      : "Bill on credit"
+                    : "Bill & print")}
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

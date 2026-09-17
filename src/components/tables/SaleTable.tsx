@@ -14,7 +14,7 @@ export function SaleTable({ initial, loadMore, sort, sortLink, sym, empty }: { i
     { key: "no", label: "Invoice", sort: "id", render: (r) => <Link prefetch={false} href={`/sales/${r.id}`} className="font-mono font-semibold text-brand hover:underline">{r.docNo ?? `draft #${r.id}`}</Link> },
     { key: "cust", label: "Customer", sort: "customer", render: (r) => <><span className="font-medium">{r.customer}</span>{r.mobile && r.mobile !== "0000000000" && <div className="text-[11px] tabular-nums text-ink-soft">{r.mobile}</div>}</> },
     { key: "loc", label: "Location", render: (r) => r.location },
-    { key: "type", label: "Type", render: (r) => <Badge tone={r.subType === "pos" ? "blue" : "neutral"}>{r.subType ?? "invoice"}</Badge> },
+    { key: "type", label: "Channel", render: (r) => <Badge tone={r.subType === "pos" ? "blue" : "neutral"}>{r.subType === "pos" ? "🖥️ POS" : "📄 Table"}</Badge> },
     { key: "lines", label: "Items", align: "right", render: (r) => Number(r.lineCount) },
     { key: "total", label: "Total", sort: "total", align: "right", render: (r) => <span className="font-semibold">{fmt(r.grandTotal, sym)}</span> },
     { key: "paid", label: "Paid", align: "right", render: (r) => fmt(r.paidTotal, sym) },

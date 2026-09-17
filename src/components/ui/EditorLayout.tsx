@@ -6,8 +6,8 @@ import type { ReactNode } from "react";
  * header strip (back · title · hints) → [scrolling main | fixed side panel with sections + footer actions].
  * Wrap in <form className="contents"> so the footer buttons submit the form.
  */
-export function EditorLayout({ backHref, title, subtitle, hints, side, footer, children }: {
-  backHref: string; title: string; subtitle?: ReactNode; hints?: Array<[string, string]>; side: ReactNode; footer: ReactNode; children: ReactNode;
+export function EditorLayout({ backHref, title, subtitle, hints, side, footer, children, actions }: {
+  backHref: string; title: string; subtitle?: ReactNode; hints?: Array<[string, string]>; side: ReactNode; footer: ReactNode; children: ReactNode; actions?: ReactNode;
 }) {
   return (
     <div className="-m-4 flex h-[calc(100%+2rem)] min-h-0 flex-col">
@@ -17,6 +17,7 @@ export function EditorLayout({ backHref, title, subtitle, hints, side, footer, c
         </Link>
         <div className="min-w-0"><h1 className="truncate text-[15px] font-semibold leading-tight tracking-tight">{title}</h1>{subtitle && <p className="text-[11.5px] leading-tight text-ink-soft">{subtitle}</p>}</div>
         <span className="flex-1" />
+        {actions && <div className="flex items-center gap-2">{actions}</div>}
         {hints && <span className="hidden gap-3 text-[11px] text-ink-soft xl:flex">{hints.map(([k, l]) => <span key={k}><span className="kbd">{k}</span> {l}</span>)}</span>}
       </header>
       <div className="flex min-h-0 flex-1">

@@ -48,7 +48,10 @@ export async function resolveLineTax(db: Db, args: { businessId: number; taxCate
   if (!args.taxCategoryId) return breakup(args.price, args.taxMode, []);
   const rules = await rulesForCategory(db, args.businessId, args.taxCategoryId);
   const rule = pickRule(rules, { supplyType: args.supplyType, customerType: args.customerType, locationId: args.locationId, date: args.date ?? new Date().toISOString().slice(0, 10) });
-  if (!rule) throw new Error(`No tax rule for category ${args.taxCategoryId} / ${args.supplyType}`);
+  if (!rule) {
+    if (rules.length) return breakup(args.price, args.taxMode, rules[0]!.components);
+    return breakup(args.price, args.taxMode, []);
+  }
   return breakup(args.price, args.taxMode, rule.components);
 }
 // silence unused imports in some TS configs

@@ -42,21 +42,30 @@ export async function resolveStation(tx: Tx, opts: {
     order by (select count(*) from kitchen_tickets kt where kt.station_id = ks.id and kt.status in ('sent','preparing','ready')) asc, ks.sort_order asc, ks.id asc
     limit 1
   `);
-  if (!stations[0]) throw new AppError("No active kitchen stations found for this location");
-  return stations[0].id;
+  if (stations[0]) return stations[0].id;
+
+  const [existing] = await tx.execute<{ id: number }>(sql`
+    select id from kitchen_stations
+    where business_id = ${opts.businessId} and location_id = ${opts.locationId} and deleted_at is null
+    limit 1
+  `);
+  if (existing) {
+    await tx.execute(sql`update kitchen_stations set is_active = true where id = ${existing.id}`);
+    return existing.id;
+  }
+
+  const [created] = await tx.execute<{ id: number }>(sql`
+    insert into kitchen_stations (business_id, location_id, name, code, color, has_display, is_active)
+    values (${opts.businessId}, ${opts.locationId}, 'Main Kitchen', 'K1', '#f59e0b', true, true)
+    on conflict (business_id, location_id, name) where deleted_at is null
+    do update set is_active = true
+    returning id
+  `);
+  return created?.id ?? 1;
 }
 
 export async function nextToken(tx: Tx, businessId: number, locationId: number): Promise<string> {
-  try {
-    return await nextNumber(tx as never, { businessId, locationId, docType: 'token' });
-  } catch {
-    await tx.execute(sql`
-      insert into number_sequences (business_id, location_id, doc_type, name, prefix, pattern, seq_padding, next_number, reset_period, is_default)
-      values (${businessId}, ${locationId}, 'token', 'Token', '', '{seq}', 3, 1, 'daily', true)
-      on conflict do nothing
-    `);
-    return await nextNumber(tx as never, { businessId, locationId, docType: 'token' });
-  }
+  return await nextNumber(tx as never, { businessId, locationId, docType: 'token' });
 }
 
 export function resolvePromisedAt(locationSettings: Record<string, unknown>, lines: Array<{ preparationTimeMinutes: number | null }>): Date {
@@ -148,7 +157,7 @@ export async function updateLineStatus(tx: Tx, lineIds: number[], status: 'prepa
   const lines = await tx.execute<{ id: number; status: string; ticket_id: number; document_line_id: number }>(sql`
     select tl.id, tl.status, tl.ticket_id, tl.document_line_id
     from kitchen_ticket_lines tl
-    where tl.id = any(${lineIds})
+    where tl.id in ${lineIds}
   `);
 
   const validFrom: Record<string, string[]> = {
@@ -259,7 +268,7 @@ export async function voidKitchenLines(tx: Tx, lineIds: number[], reason: string
   const lines = await tx.execute<{ id: number; document_line_id: number; ticket_id: number }>(sql`
     select tl.id, tl.document_line_id, tl.ticket_id
     from kitchen_ticket_lines tl
-    where tl.id = any(${lineIds})
+    where tl.id in ${lineIds}
   `);
 
   const docIds = new Set<number>();
@@ -416,7 +425,7 @@ export async function getKdsTickets(tx: Tx, stationId: number) {
     join products p on p.id = dl.product_id
     join variations v on v.id = dl.variation_id
     left join units u on u.id = dl.unit_id
-    where ktl.ticket_id = any(${ticketIds})
+    where ktl.ticket_id in ${ticketIds}
       and ktl.status not in ('voided', 'moved')
     order by ktl.id asc
   `);

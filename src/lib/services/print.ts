@@ -20,14 +20,14 @@ export async function claimJobs(tx: Tx, agentId: number, printerIds: number[]): 
   if (!printerIds.length) return [];
   const jobs = await tx.execute<{ id: number; printer_id: number; payload: string; kind: string }>(sql`
     select id, printer_id, payload, kind from print_jobs
-    where printer_id = any(${printerIds}) and status = 'queued'
+    where printer_id in ${printerIds} and status = 'queued'
     order by id asc
     for update skip locked
   `);
   
   if (jobs.length) {
     const ids = jobs.map(j => j.id);
-    await tx.execute(sql`update print_jobs set status = 'sent' where id = any(${ids})`);
+    await tx.execute(sql`update print_jobs set status = 'sent' where id in ${ids}`);
   }
   
   return jobs.map(j => ({ id: j.id, printerId: j.printer_id, payload: j.payload, kind: j.kind }));

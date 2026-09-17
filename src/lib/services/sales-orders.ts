@@ -45,7 +45,29 @@ export const createSalesOrder = action({
     const db = await getDb();
     const bid = session.business!.id;
     return db.transaction(async (tx) => {
-      const contactId = input.contactId ?? (await tx.query.contacts.findFirst({ where: and(eq(s.contacts.businessId, bid), eq(s.contacts.isDefault, true)) }))!.id;
+      let contactId = input.contactId;
+      if (!contactId) {
+        const def = await tx.query.contacts.findFirst({ where: and(eq(s.contacts.businessId, bid), eq(s.contacts.isDefault, true)) });
+        if (def) {
+          contactId = def.id;
+        } else {
+          const anyCust = await tx.query.contacts.findFirst({ where: eq(s.contacts.businessId, bid) });
+          if (anyCust) {
+            contactId = anyCust.id;
+          } else {
+            const [created] = await tx.insert(s.contacts).values({
+              businessId: bid,
+              kind: "customer",
+              firstName: "Walk-in",
+              displayName: "Walk-in customer",
+              mobile: "0000000000",
+              isDefault: true,
+              code: "WALKIN",
+            }).returning({ id: s.contacts.id });
+            contactId = created!.id;
+          }
+        }
+      }
       const at = new Date();
       const ctx = await taxContextFor(tx, bid, input.locationId, contactId, at.toISOString().slice(0, 10));
       
@@ -73,6 +95,7 @@ export const createSalesOrder = action({
         type: 'sales_order', status: input.status, docType: 'sales_order',
         header: {
           locationId: input.locationId, contactId, orderType: input.orderType,
+          docDate: at,
           promisedAt: resolvedPromisedAt,
           stationId: input.stationId, tableId: input.tableId, covers: input.covers,
           notes: input.notes, staffNote: input.staffNote, tokenNo,
@@ -82,10 +105,13 @@ export const createSalesOrder = action({
       });
 
       if (input.status === 'confirmed' && input.payments.length > 0) {
+        const methodRows = await tx.select({ id: s.paymentMethods.id, defaultAccountId: s.paymentMethods.defaultAccountId }).from(s.paymentMethods).where(inArray(s.paymentMethods.id, input.payments.map((p) => p.paymentMethodId)));
         for (const p of input.payments) {
+          const m = methodRows.find((k) => k.id === p.paymentMethodId);
+          const accountId = p.accountId ?? m?.defaultAccountId ?? null;
           const [pay] = await tx.insert(s.payments).values({
             businessId: bid, locationId: input.locationId, contactId, direction: 'in',
-            paymentMethodId: p.paymentMethodId, accountId: p.accountId, amount: p.amount.toString(),
+            paymentMethodId: p.paymentMethodId, accountId, amount: p.amount.toString(),
             paidAt: at, referenceNo: p.referenceNo, createdBy: session.user.id
           }).returning({ id: s.payments.id });
           await tx.insert(s.paymentAllocations).values({ paymentId: pay!.id, documentId: d.id, amount: p.amount.toString() });
@@ -97,7 +123,7 @@ export const createSalesOrder = action({
         await sendToKitchen(tx, d.id, bid, input.locationId, session.user.id);
       }
 
-      revalidatePath("/sales-orders");
+      revalidatePath("/sales/orders");
       revalidatePath("/pos");
       return { id: d.id, docNo: d.docNo, tokenNo };
     });
@@ -120,8 +146,8 @@ export const confirmOrder = action({
         await sendToKitchen(tx, d.id, bid, d.locationId!, session.user.id);
       }
 
-      revalidatePath("/sales-orders");
-      revalidatePath(`/sales-orders/${id}`);
+      revalidatePath("/sales/orders");
+      revalidatePath(`/sales/orders/${id}`);
       return { ok: true };
     });
   }
@@ -129,91 +155,188 @@ export const confirmOrder = action({
 
 export const cancelOrder = action({
   schema: z.object({ id: z.coerce.number().int(), reason: z.string().trim().min(1) }),
-  permission: 'sales_order.cancel',
+  permission: 'pos.access',
   run: async ({ id, reason }, session) => {
+    if (!can(session, 'sales_order.cancel') && !can(session, 'pos.access') && !can(session, 'kitchen.cancel_sent')) {
+      throw new AppError("You do not have permission to cancel this order");
+    }
     const db = await getDb();
     const bid = session.business!.id;
     return db.transaction(async (tx) => {
       const d = await tx.query.documents.findFirst({ where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid)) });
       if (!d || d.status === 'cancelled') throw new AppError("Order not found or already cancelled");
+      if (d.status === 'invoiced') throw new AppError("Cannot cancel an already completed / invoiced order");
 
-      if (d.status === 'confirmed' && d.isKitchenOrder) {
-        const lines = await tx.select({ id: s.kitchenTicketLines.id }).from(s.kitchenTicketLines)
-          .innerJoin(s.documentLines, eq(s.documentLines.id, s.kitchenTicketLines.documentLineId))
-          .where(eq(s.documentLines.documentId, id));
-        if (lines.length) {
-          await voidKitchenLines(tx, lines.map(l => l.id), reason, session.user.id);
-        }
+      const lines = await tx.select({ id: s.kitchenTicketLines.id }).from(s.kitchenTicketLines)
+        .innerJoin(s.documentLines, eq(s.documentLines.id, s.kitchenTicketLines.documentLineId))
+        .where(eq(s.documentLines.documentId, id));
+      if (lines.length) {
+        await voidKitchenLines(tx, lines.map(l => l.id), reason, session.user.id);
       }
 
-      await tx.update(s.documents).set({ status: 'cancelled', cancelledAt: new Date(), cancelledReason: reason }).where(eq(s.documents.id, id));
+      await tx.update(s.kitchenTickets)
+        .set({ status: 'voided' })
+        .where(and(eq(s.kitchenTickets.documentId, id), sql`${s.kitchenTickets.status} != 'served'`));
 
-      revalidatePath("/sales-orders");
-      revalidatePath(`/sales-orders/${id}`);
+      // Void any payments and allocations associated with this order
+      const allocs = await tx.select({ paymentId: s.paymentAllocations.paymentId }).from(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, id));
+      await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, id));
+      if (allocs.length) {
+        await tx.update(s.payments).set({ deletedAt: new Date() }).where(inArray(s.payments.id, allocs.map((a) => a.paymentId)));
+      }
+
+      await tx.update(s.documents).set({
+        status: 'cancelled',
+        kitchenStatus: 'voided',
+        paidTotal: '0',
+        paymentStatus: 'due',
+        cancelledAt: new Date(),
+        cancelledReason: reason,
+      }).where(eq(s.documents.id, id));
+
+      revalidatePath("/sales/orders");
+      revalidatePath(`/sales/orders/${id}`);
+      revalidatePath("/pos");
+      revalidatePath("/payments/accounts");
+      revalidatePath("/register");
       return { ok: true };
     });
   }
 });
 
+async function internalInvoiceFromOrder(
+  { orderId, contactId, payments }: { orderId: number; contactId?: number; payments: Array<{ paymentMethodId: number; accountId?: number | null; amount: number; referenceNo?: string | null; tendered?: number | null }> },
+  session: Session
+) {
+  const db = await getDb();
+  const bid = session.business!.id;
+  const d = await db.query.documents.findFirst({ where: and(eq(s.documents.id, orderId), eq(s.documents.businessId, bid)) });
+  if (!d || (d.status !== 'confirmed' && d.status !== 'ready')) throw new AppError("Order not found or not ready for invoicing");
+
+  if (d.isKitchenOrder) {
+    const ready = await checkAllReady(db, orderId);
+    if (!ready && !can(session, "sale.finalise_without_kitchen_confirmation")) {
+      throw new AppError("Some kitchen items are not ready yet");
+    }
+  }
+
+  const lines = await db.select().from(s.documentLines).where(eq(s.documentLines.documentId, orderId));
+  const advancePaid = Number(d.paidTotal || 0);
+
+  const { saveSale } = await import("./sales");
+  
+  const targetContactId = contactId ?? d.contactId;
+
+  const invoiceData = {
+    status: "final" as const,
+    subType: "invoice" as const,
+    contactId: targetContactId,
+    locationId: d.locationId!,
+    priceGroupId: d.priceGroupId,
+    orderType: (d.orderType as "dine_in" | "takeaway" | "delivery" | null) ?? null,
+    tableId: d.tableId,
+    covers: d.covers,
+    stationId: d.stationId,
+    staffNote: d.staffNote,
+    discountType: (d.discountType as "fixed" | "percentage" | null) ?? null,
+    discountValue: Number(d.discountValue),
+    shippingCharges: Number(d.shippingCharges),
+    advancePaid,
+    lines: lines.map(l => ({
+      variationId: l.variationId,
+      quantity: Number(l.quantity),
+      unitPrice: Number(l.unitPriceBeforeDiscount),
+      priceMode: "inclusive" as const,
+      discountType: (l.lineDiscountType as "fixed" | "percentage" | null) ?? null,
+      discountValue: Number(l.lineDiscountValue),
+      taxCategoryId: l.taxCategoryId,
+      note: l.kitchenNote || l.note || null,
+      isKitchenItem: l.isKitchenItem ?? false,
+      kitchenNote: l.kitchenNote || null,
+    })),
+    payments: payments
+  };
+
+  const result = await saveSale(invoiceData);
+  if (!result.ok) {
+    throw new AppError(result.error.message);
+  }
+
+  // Transfer advance payment allocations from the order to the finalized invoice
+  if (advancePaid > 0) {
+    await db.update(s.paymentAllocations)
+      .set({ documentId: result.data.id })
+      .where(eq(s.paymentAllocations.documentId, orderId));
+    await refreshPaid(db, result.data.id);
+  }
+
+  await db.update(s.documents).set({
+    status: 'invoiced',
+    deliveryStatus: 'delivered',
+    deliveredAt: new Date(),
+    parentId: result.data.id,
+    ...(contactId ? { contactId } : {})
+  }).where(eq(s.documents.id, orderId));
+
+  // Mark kitchen tickets & lines as served
+  await db.execute(sql`
+    update kitchen_ticket_lines set status = 'served', served_at = now()
+    where ticket_id in (select id from kitchen_tickets where document_id = ${orderId})
+      and status in ('sent', 'preparing', 'ready')
+  `);
+  await db.execute(sql`
+    update kitchen_tickets set status = 'served', bumped_at = now()
+    where document_id = ${orderId} and status in ('sent', 'preparing', 'ready')
+  `);
+
+  revalidatePath("/sales/orders");
+  revalidatePath(`/sales/orders/${orderId}`);
+  revalidatePath("/pos");
+  return result.data;
+}
+
 export const invoiceFromOrder = action({
-  schema: z.object({ orderId: z.coerce.number().int(), payments: z.array(paymentSchema) }),
+  schema: z.object({
+    orderId: z.coerce.number().int(),
+    contactId: z.coerce.number().int().optional(),
+    payments: z.array(paymentSchema),
+  }),
   permission: 'sales_order.create_invoice',
-  run: async ({ orderId, payments }, session) => {
+  run: async (input, session) => {
+    return internalInvoiceFromOrder(input, session);
+  },
+});
+
+export const deliverOrder = action({
+  schema: z.object({
+    orderId: z.coerce.number().int(),
+  }),
+  permission: 'sales_order.confirm',
+  run: async ({ orderId }, session) => {
     const db = await getDb();
     const bid = session.business!.id;
-    const d = await db.query.documents.findFirst({ where: and(eq(s.documents.id, orderId), eq(s.documents.businessId, bid)) });
-    if (!d || (d.status !== 'confirmed' && d.status !== 'ready')) throw new AppError("Order not found or not ready for invoicing");
-
-    if (d.isKitchenOrder) {
-      const ready = await checkAllReady(db, orderId);
-      if (!ready && !can(session, "sale.finalise_without_kitchen_confirmation")) {
-        throw new AppError("Some kitchen items are not ready yet");
-      }
+    const d = await db.query.documents.findFirst({
+      where: and(eq(s.documents.id, orderId), eq(s.documents.businessId, bid)),
+    });
+    if (!d || d.status === "invoiced" || d.status === "cancelled") {
+      throw new AppError("Order not found or already completed");
+    }
+    const due = Math.max(0, Number(d.grandTotal) - Number(d.paidTotal));
+    if (due > 0.005) {
+      throw new AppError(`Order has an unpaid balance of ${due.toFixed(2)}. Please collect payment before delivering.`);
     }
 
-    const lines = await db.select().from(s.documentLines).where(eq(s.documentLines.documentId, orderId));
-
-    const { saveSale } = await import("./sales");
-    
-    const invoiceData = {
-      status: "final" as const,
-      subType: "invoice" as const,
-      contactId: d.contactId,
-      locationId: d.locationId!,
-      priceGroupId: d.priceGroupId,
-      discountType: (d.discountType as "fixed" | "percentage" | null) ?? null,
-      discountValue: Number(d.discountValue),
-      shippingCharges: Number(d.shippingCharges),
-      lines: lines.map(l => ({
-        variationId: l.variationId,
-        quantity: Number(l.quantity),
-        unitPrice: Number(l.unitPriceBeforeDiscount),
-        priceMode: "inclusive" as const,
-        discountType: (l.lineDiscountType as "fixed" | "percentage" | null) ?? null,
-        discountValue: Number(l.lineDiscountValue),
-        taxCategoryId: l.taxCategoryId,
-        note: l.kitchenNote || l.note || null,
-      })),
-      payments: payments
-    };
-
-    const result = await saveSale(invoiceData);
-    if (!result.ok) {
-      throw new AppError(result.error.message);
-    }
-
-    await db.update(s.documents).set({ status: 'invoiced', parentId: result.data.id }).where(eq(s.documents.id, orderId));
-
-    revalidatePath("/sales-orders");
-    revalidatePath("/pos");
-    return result.data;
-  }
+    // When already paid, finalize bill and mark delivered with 0 additional payments
+    return internalInvoiceFromOrder({ orderId, payments: [] }, session);
+  },
 });
 
 export async function pendingOrders(session: Session, locationId: number) {
   const db = await getDb();
   return db.select({
     id: s.documents.id,
+    contactId: s.documents.contactId,
+    docNo: s.documents.docNo,
     tokenNo: s.documents.tokenNo,
     orderType: s.documents.orderType,
     status: s.documents.status,
@@ -222,8 +345,10 @@ export async function pendingOrders(session: Session, locationId: number) {
     grandTotal: s.documents.grandTotal,
     paidTotal: s.documents.paidTotal,
     customer: s.contacts.displayName,
+    mobile: s.contacts.mobile,
     createdAt: s.documents.createdAt,
     lines: sql<number>`(select count(*) from document_lines dl where dl.document_id = ${s.documents.id})`,
+    itemsSummary: sql<string>`(select string_agg(concat(p.name, ' (', dl.quantity, ')'), ', ') from document_lines dl join products p on p.id = dl.product_id where dl.document_id = ${s.documents.id})`,
   })
   .from(s.documents)
   .leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId))
@@ -239,6 +364,12 @@ export async function pendingOrders(session: Session, locationId: number) {
     desc(s.documents.id)
   )
   .limit(30);
+}
+
+export async function getPendingOrdersAction(locationId: number) {
+  const { requireSession } = await import("@/lib/auth/session");
+  const session = await requireSession();
+  return pendingOrders(session, locationId);
 }
 
 export async function listKitchenStations(session: Session, locationId: number) {

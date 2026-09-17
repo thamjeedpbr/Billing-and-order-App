@@ -25,10 +25,22 @@ export async function seedBusinessDefaults(db: Db, businessId: number) {
   // Account types + a cash drawer
   let cashType = await db.query.accountTypes.findFirst({ where: and(eq(s.accountTypes.businessId, businessId), eq(s.accountTypes.name, "Cash")) });
   if (!cashType) [cashType] = await db.insert(s.accountTypes).values({ businessId, name: "Cash" }).returning();
-  const bankType = await db.query.accountTypes.findFirst({ where: and(eq(s.accountTypes.businessId, businessId), eq(s.accountTypes.name, "Bank")) });
-  if (!bankType) await db.insert(s.accountTypes).values({ businessId, name: "Bank" });
-  const drawer = await db.query.paymentAccounts.findFirst({ where: and(eq(s.paymentAccounts.businessId, businessId), eq(s.paymentAccounts.name, "Cash drawer")) });
-  if (!drawer) await db.insert(s.paymentAccounts).values({ businessId, name: "Cash drawer", accountTypeId: cashType!.id });
+  let bankType = await db.query.accountTypes.findFirst({ where: and(eq(s.accountTypes.businessId, businessId), eq(s.accountTypes.name, "Bank")) });
+  if (!bankType) [bankType] = await db.insert(s.accountTypes).values({ businessId, name: "Bank" }).returning();
+  let drawer = await db.query.paymentAccounts.findFirst({ where: and(eq(s.paymentAccounts.businessId, businessId), eq(s.paymentAccounts.name, "Cash drawer")) });
+  if (!drawer) [drawer] = await db.insert(s.paymentAccounts).values({ businessId, name: "Cash drawer", accountTypeId: cashType!.id }).returning();
+
+  // Link Cash payment method defaultAccountId to drawer.id and accountTypeId to cashType.id
+  await db.update(s.paymentMethods)
+    .set({ defaultAccountId: drawer!.id, accountTypeId: cashType!.id })
+    .where(and(eq(s.paymentMethods.businessId, businessId), eq(s.paymentMethods.code, "cash")));
+
+  // Link bank-related methods to Bank account type
+  if (bankType) {
+    await db.update(s.paymentMethods)
+      .set({ accountTypeId: bankType.id })
+      .where(and(eq(s.paymentMethods.businessId, businessId), sql`${s.paymentMethods.code} IN ('bank_transfer', 'card', 'cheque')`, sql`${s.paymentMethods.accountTypeId} IS NULL`));
+  }
 
   // Units
   const unitRows = [
@@ -111,4 +123,36 @@ export async function seedBusinessDefaults(db: Db, businessId: number) {
   for (const [i, r] of CANCEL_REASONS.entries()) {
     await db.insert(s.kitchenCancelReasons).values({ businessId, ...r, sortOrder: i }).onConflictDoNothing();
   }
+
+  // Number sequences
+  const DOC_TYPES = [
+    { docType: "sale", prefix: "INV-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+    { docType: "sales_order", prefix: "SO-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+    { docType: "purchase", prefix: "PUR-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+    { docType: "sale_return", prefix: "CN-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+    { docType: "purchase_return", prefix: "DN-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+    { docType: "stock_adjustment", prefix: "ADJ-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+    { docType: "stock_transfer", prefix: "TR-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+    { docType: "production", prefix: "PR-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+    { docType: "expense", prefix: "EXP-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+    { docType: "token", prefix: "", pattern: "{seq}", seqPadding: 3, resetPeriod: "daily" },
+  ];
+  for (const dt of DOC_TYPES) {
+    const exists = await db.query.numberSequences.findFirst({
+      where: and(eq(s.numberSequences.businessId, businessId), eq(s.numberSequences.docType, dt.docType))
+    });
+    if (!exists) {
+      await db.insert(s.numberSequences).values({
+        businessId,
+        docType: dt.docType,
+        name: dt.docType,
+        isDefault: true,
+        prefix: dt.prefix,
+        pattern: dt.pattern,
+        seqPadding: dt.seqPadding,
+        resetPeriod: dt.resetPeriod,
+      }).onConflictDoNothing();
+    }
+  }
 }
+

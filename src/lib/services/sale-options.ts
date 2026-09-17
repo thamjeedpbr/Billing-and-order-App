@@ -1,0 +1,108 @@
+import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { getDb } from "@/lib/db/client";
+import * as s from "@/lib/db/schema";
+import type { Session } from "@/lib/auth/session";
+
+export type CustomerOption = {
+  id: number;
+  name: string;
+  mobile: string | null;
+  isDefault: boolean;
+  creditLimit: string | null;
+  due: string;
+};
+
+export async function saleFormOptions(session: Session) {
+  const db = await getDb();
+  const bid = session.business!.id;
+  const [customers, locs, taxCatsRaw, methods, accounts, priceGroups, walkIn] = await Promise.all([
+    db
+      .select({
+        id: s.contacts.id,
+        name: s.contacts.displayName,
+        mobile: s.contacts.mobile,
+        isDefault: s.contacts.isDefault,
+        creditLimit: s.contacts.creditLimit,
+        due: sql<string>`case when ${s.contacts.isDefault} then '0' else round(
+          (case when ${s.contacts.openingBalanceType} = 'receivable' then ${s.contacts.openingBalance} else -${s.contacts.openingBalance} end)
+          + coalesce((select sum(grand_total - paid_total) from documents d where d.contact_id = ${s.contacts.id} and d.type = 'sale' and d.status = 'final'), 0)
+          - coalesce((select sum(grand_total - paid_total) from documents d where d.contact_id = ${s.contacts.id} and d.type = 'sale_return' and d.status = 'final'), 0), 2)::text end`,
+      })
+      .from(s.contacts)
+      .where(
+        and(
+          eq(s.contacts.businessId, bid),
+          isNull(s.contacts.deletedAt),
+          eq(s.contacts.isActive, true),
+          or(eq(s.contacts.kind, "customer"), eq(s.contacts.kind, "both"))
+        )
+      )
+      .orderBy(s.contacts.displayName),
+
+    db
+      .select({ id: s.locations.id, name: s.locations.name })
+      .from(s.locations)
+      .where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt)))
+      .orderBy(s.locations.id),
+
+    db
+      .select({ id: s.taxCategories.id, name: s.taxCategories.name, rate: s.taxCategories.nominalRate })
+      .from(s.taxCategories)
+      .where(and(eq(s.taxCategories.businessId, bid), isNull(s.taxCategories.deletedAt), eq(s.taxCategories.isActive, true)))
+      .orderBy(s.taxCategories.name),
+
+    db
+      .select({
+        id: s.paymentMethods.id,
+        name: s.paymentMethods.name,
+        kind: s.paymentMethods.kind,
+        code: s.paymentMethods.code,
+        defaultAccountId: s.paymentMethods.defaultAccountId,
+        accountTypeId: s.paymentMethods.accountTypeId,
+      })
+      .from(s.paymentMethods)
+      .where(and(eq(s.paymentMethods.businessId, bid), isNull(s.paymentMethods.deletedAt), eq(s.paymentMethods.isActive, true)))
+      .orderBy(s.paymentMethods.sortOrder),
+
+    db
+      .select({
+        id: s.paymentAccounts.id,
+        name: s.paymentAccounts.name,
+        accountTypeId: s.paymentAccounts.accountTypeId,
+        accountTypeName: s.accountTypes.name,
+      })
+      .from(s.paymentAccounts)
+      .leftJoin(s.accountTypes, eq(s.accountTypes.id, s.paymentAccounts.accountTypeId))
+      .where(and(eq(s.paymentAccounts.businessId, bid), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false)))
+      .orderBy(s.paymentAccounts.name),
+
+    db
+      .select({ id: s.priceGroups.id, name: s.priceGroups.name })
+      .from(s.priceGroups)
+      .where(and(eq(s.priceGroups.businessId, bid), isNull(s.priceGroups.deletedAt)))
+      .orderBy(s.priceGroups.id),
+
+    db
+      .select({ id: s.contacts.id })
+      .from(s.contacts)
+      .where(and(eq(s.contacts.businessId, bid), eq(s.contacts.isDefault, true)))
+      .limit(1),
+  ]);
+
+  const locations = session.permissions.has("location.access_all")
+    ? locs
+    : locs.filter((l) => session.locationIds.includes(l.id));
+  const taxCats = taxCatsRaw.map((c) => ({ ...c, rate: Number(c.rate) }));
+
+  return {
+    customers,
+    locations,
+    taxCats,
+    methods,
+    accounts,
+    priceGroups,
+    defaultLocationId: session.user.defaultLocationId ?? locations[0]?.id ?? null,
+    walkInId: walkIn[0]?.id ?? null,
+    sym: session.business!.currencySymbol,
+  };
+}

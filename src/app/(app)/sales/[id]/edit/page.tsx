@@ -1,0 +1,54 @@
+import { notFound } from "next/navigation";
+import { requirePermission } from "@/lib/auth/session";
+import { getSale } from "@/lib/services/sales";
+import { saleFormOptions } from "@/lib/services/sale-options";
+import { SaleForm, type SaleInitial } from "@/components/sales/SaleForm";
+
+export default async function EditSalePage({ params }: { params: Promise<{ id: string }> }) {
+  const session = await requirePermission("sale.create");
+  const { id } = await params;
+  const [sale, o] = await Promise.all([
+    getSale(session, Number(id)),
+    saleFormOptions(session),
+  ]);
+
+  if (!sale || sale.status !== "draft") {
+    notFound();
+  }
+
+  const initial: SaleInitial = {
+    id: sale.id,
+    subType: sale.subType,
+    source: sale.source,
+    contactId: sale.contactId,
+    locationId: sale.locationId,
+    priceGroupId: sale.priceGroupId,
+    docDate: sale.docDate ? new Date(sale.docDate).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10),
+    referenceNo: sale.referenceNo,
+    notes: sale.notes,
+    discountType: sale.discountType,
+    discountValue: sale.discountValue ?? "0",
+    shippingCharges: sale.shippingCharges ?? "0",
+    otherCharges: (sale.otherCharges as Array<{ label: string; amount: string }>) ?? [],
+    lines: sale.lines.map((r) => ({
+      key: `${r.l.variationId}-${r.l.id}`,
+      variationId: r.l.variationId,
+      name: r.productName + (r.variationName !== "DEFAULT" ? ` · ${r.variationName}` : ""),
+      sku: r.sku,
+      unit: r.unit ?? "",
+      quantity: String(r.l.quantity),
+      unitPrice: String(r.l.unitPriceBeforeDiscount),
+      priceMode: (r.l.unitPriceBeforeDiscount === r.l.unitPriceInc ? "inclusive" : "exclusive") as "inclusive" | "exclusive",
+      discountType: (r.l.lineDiscountType as "" | "fixed" | "percentage") ?? "",
+      discountValue: String(r.l.lineDiscountValue ?? "0"),
+      taxCategoryId: r.l.taxCategoryId ? String(r.l.taxCategoryId) : "",
+      taxRate: Number(r.l.taxRate ?? 0),
+      sellPriceInc: String(r.l.unitPriceInc),
+      note: r.l.note ?? "",
+      trackBatches: false,
+      trackExpiry: false,
+    })),
+  };
+
+  return <SaleForm initial={initial} {...o} />;
+}

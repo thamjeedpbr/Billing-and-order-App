@@ -2,28 +2,89 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { addSalePayment, cancelSale } from "@/lib/services/sales";
-import { Button, Field, Input, Select } from "@/components/ui";
+import { Button } from "@/components/ui";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { toast } from "@/components/ui/toast";
-import { Modal } from "@/components/ui/Modal";
-import { nowLocal } from "@/components/documents/money";
 
-type Opt = { id: number; name: string };
-export function SalePayForm({ id, due, methods, accounts, sym }: { id: number; due: number; methods: Opt[]; accounts: Opt[]; sym: string }) {
-  const [open, setOpen] = useState(false); const [pending, start] = useTransition(); const router = useRouter(); const [now] = useState(nowLocal);
+import {
+  CollectPaymentModal,
+  type PaymentMethodOption,
+  type PaymentAccountOption,
+  type PaymentCustomerInfo,
+  type PaymentLineItem,
+} from "@/components/payments/CollectPaymentModal";
+
+export function SalePayForm({
+  id,
+  due,
+  methods,
+  accounts,
+  customer,
+  sym,
+}: {
+  id: number;
+  due: number;
+  methods: PaymentMethodOption[];
+  accounts: PaymentAccountOption[];
+  customer?: PaymentCustomerInfo | null;
+  sym: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pending, start] = useTransition();
+  const router = useRouter();
+
   if (due <= 0.005) return null;
-  if (!open) return <Button variant="money" onClick={() => setOpen(true)} hotkey="F8">Receive payment</Button>;
+  if (!open) {
+    return (
+      <Button variant="money" onClick={() => setOpen(true)} hotkey="F8">
+        Receive payment
+      </Button>
+    );
+  }
+
   return (
-    <Modal title="Receive payment" onClose={() => setOpen(false)}><form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); start(async () => { const r = await addSalePayment({ id, amount: fd.get("amount"), paymentMethodId: fd.get("paymentMethodId"), accountId: fd.get("accountId") || null, paidAt: fd.get("paidAt"), referenceNo: fd.get("referenceNo") || null }); if (r.ok) { toast(`Received ${sym}${fd.get("amount")}`); setOpen(false); router.refresh(); } else toast(r.error.message, "error"); }); }}>
-      <div className="grid grid-cols-2 gap-2">
-        <Field label="Amount" required><Input name="amount" defaultValue={due.toFixed(2)} inputMode="decimal" className="text-right font-semibold tabular-nums" autoFocus /></Field>
-        <Field label="Received on" required><Input type="datetime-local" name="paidAt" defaultValue={now} /></Field>
-        <Field label="Method" required><Select name="paymentMethodId" required>{methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field>
-        <Field label="Into account"><Select name="accountId"><option value="">—</option>{accounts.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field>
-        <Field label="Reference"><Input name="referenceNo" /></Field>
-      </div>
-      <div className="flex justify-end gap-1.5"><Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancel</Button><Button type="submit" variant="money" disabled={pending}>Record</Button></div>
-    </form></Modal>
+    <CollectPaymentModal
+      title={`Receive Payment — Invoice #${id}`}
+      total={due.toFixed(2)}
+      sym={sym}
+      methods={methods}
+      accounts={accounts}
+      customer={customer}
+      canCredit={false}
+      busy={pending}
+      confirmLabel="Record Payment"
+      onClose={() => setOpen(false)}
+      onConfirm={(pays: PaymentLineItem[]) => {
+        start(async () => {
+          const nowStr = new Date().toISOString();
+          let hadError = false;
+          let count = 0;
+          for (const p of pays) {
+            if (Number(p.amount) > 0) {
+              const r = await addSalePayment({
+                id,
+                amount: Number(p.amount),
+                paymentMethodId: p.paymentMethodId,
+                accountId: p.accountId ?? null,
+                paidAt: nowStr,
+                referenceNo: p.referenceNo || null,
+              });
+              if (!r.ok) {
+                toast(r.error.message, "error");
+                hadError = true;
+                break;
+              }
+              count++;
+            }
+          }
+          if (!hadError && count > 0) {
+            toast("Payment recorded successfully");
+            setOpen(false);
+            router.refresh();
+          }
+        });
+      }}
+    />
   );
 }
 export function CancelSaleButton({ id }: { id: number }) {

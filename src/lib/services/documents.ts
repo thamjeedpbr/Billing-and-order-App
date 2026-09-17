@@ -1,4 +1,4 @@
-import { sql, eq, and } from "drizzle-orm";
+import { sql, eq, and, inArray } from "drizzle-orm";
 import Decimal from "decimal.js";
 import { ulid } from "ulid";
 import * as s from "@/lib/db/schema";
@@ -81,14 +81,15 @@ export async function taxContextFor(tx: Tx, businessId: number, locationId: numb
 export async function insertDocument(tx: Tx, session: Session, args: { type: string; status: string; docType?: string; header: Record<string, unknown>; lines: ComputedLine[]; totals: ReturnType<typeof computeTotals>; docNo?: string | null }) {
   const bid = session.business!.id;
   const docNo = args.docNo ?? (args.docType ? await nextNumber(tx as never, { businessId: bid, locationId: (args.header.locationId as number | null) ?? null, docType: args.docType, fyStartMonth: session.business!.fyStartMonth ?? 4 }) : null);
-  const [doc] = await tx.insert(s.documents).values({ publicId: ulid(), businessId: bid, type: args.type, status: args.status, docNo, createdBy: session.user.id, ...args.totals, ...(args.header as object) } as typeof s.documents.$inferInsert).returning({ id: s.documents.id });
+  const docDate = (args.header.docDate as Date | null | undefined) ?? new Date();
+  const [doc] = await tx.insert(s.documents).values({ publicId: ulid(), businessId: bid, type: args.type, status: args.status, docNo, docDate, createdBy: session.user.id, ...args.totals, ...(args.header as object) } as typeof s.documents.$inferInsert).returning({ id: s.documents.id });
   const ids = await insertLines(tx, doc!.id, args.lines);
   return { id: doc!.id, docNo, lineIds: ids };
 }
 
 export async function insertLines(tx: Tx, documentId: number, lines: ComputedLine[]) {
   if (!lines.length) return [] as number[];
-  const varRows = await tx.select({ id: s.variations.id, productId: s.variations.productId }).from(s.variations).where(sql`${s.variations.id} in ${lines.map((l) => l.variationId)}`);
+  const varRows = await tx.select({ id: s.variations.id, productId: s.variations.productId }).from(s.variations).where(inArray(s.variations.id, lines.map((l) => l.variationId)));
   const pmap = new Map(varRows.map((v) => [v.id, v.productId]));
   const rows = await tx.insert(s.documentLines).values(lines.map((l) => {
     const productId = pmap.get(l.variationId); if (!productId) throw new AppError(`Unknown product on line ${l.lineNo}`);

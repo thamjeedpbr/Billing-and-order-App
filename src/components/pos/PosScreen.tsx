@@ -1,15 +1,17 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import Decimal from "decimal.js";
-import { saveSale, searchCustomersAction, quickAddCustomerAction, loadDraftAction, deleteDraftAction } from "@/lib/services/sales";
-import { createSalesOrder, invoiceFromOrder } from "@/lib/services/sales-orders";
+import { saveSale, searchCustomersAction, quickAddCustomerAction, loadDraftAction, deleteDraftAction, getParkedSalesAction } from "@/lib/services/sales";
+import { createSalesOrder, invoiceFromOrder, getPendingOrdersAction, cancelOrder, deliverOrder } from "@/lib/services/sales-orders";
 import type { posCatalog, parkedSales } from "@/lib/services/sales";
 import type { pendingOrders, listKitchenStations } from "@/lib/services/sales-orders";
 import { Badge, Button, Input, Kbd, Select } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { Icon } from "@/components/shell/icons";
 import { fmt } from "@/components/documents/money";
+import { CollectPaymentModal, type PaymentLineItem } from "@/components/payments/CollectPaymentModal";
 
 type Catalog = Awaited<ReturnType<typeof posCatalog>>;
 type Item = Catalog["items"][number];
@@ -33,7 +35,7 @@ type Line = {
   requiresProcessing: boolean;
   note: string;
 };
-type Pay = { key: string; paymentMethodId: number; accountId: number | null; amount: string; tendered: string; referenceNo: string };
+type Pay = PaymentLineItem;
 
 const D = (v: number | string) => new Decimal(v || 0);
 function lineMath(l: Line) {
@@ -56,12 +58,14 @@ export function PosScreen({
   defaultPriceGroupId,
   roundToWhole,
   initialCustomer,
+  initialDraftId,
   register,
   requireRegister,
 }: {
   register: { id: number; openedAt: string; cash: string; sales: number } | null;
   requireRegister: boolean;
   initialCustomer: Customer | null;
+  initialDraftId?: number | null;
   catalog: Catalog;
   parked: Parked;
   pendingOrders?: Pending;
@@ -80,14 +84,22 @@ export function PosScreen({
     initialCustomer ? initialCustomer.priceGroupId ?? initialCustomer.groupPriceGroupId ?? defaultPriceGroupId : defaultPriceGroupId
   );
   const [draftId, setDraftId] = useState<number | null>(null);
+  const [draftOrigin, setDraftOrigin] = useState<string | null>(null);
   const [discountType, setDiscountType] = useState<"" | "fixed" | "percentage">("");
   const [discountValue, setDiscountValue] = useState("");
   const [cat, setCat] = useState<number | null>(null);
   const [q, setQ] = useState("");
   const [payOpen, setPayOpen] = useState(false);
+  const [submitMode, setSubmitMode] = useState<"sale" | "advance_order">("sale");
   const [custOpen, setCustOpen] = useState(false);
+  const [creditFlow, setCreditFlow] = useState<
+    | { type: "pos"; pays: Pay[]; mode?: "sale" | "advance_order" }
+    | { type: "parked"; bill: Parked[number] }
+    | { type: "order"; order: Pending[number] }
+    | null
+  >(null);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<{ id: number; docNo: string | null; change: string; total: string; tokenNo?: string | null } | null>(null);
+  const [done, setDone] = useState<{ id: number; docNo: string | null; change: string; total: string; tokenNo?: string | null; isOrder?: boolean } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   // Kitchen & Order Mode state
@@ -95,6 +107,36 @@ export function PosScreen({
   const [promisedMins, setPromisedMins] = useState<number>(10);
   const [stationId, setStationId] = useState<number | null>(stations[0]?.id ?? null);
   const [settleOrder, setSettleOrder] = useState<Pending[number] | null>(null);
+  const [settleParked, setSettleParked] = useState<Parked[number] | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<"parked" | "orders">("parked");
+  const [parkedOverride, setParkedOverride] = useState<{ forParked: Parked; current: Parked } | null>(null);
+  const parkedList = parkedOverride && parkedOverride.forParked === parked ? parkedOverride.current : parked;
+
+  const [ordersOverride, setOrdersOverride] = useState<{ forOrders: Pending; current: Pending } | null>(null);
+  const ordersList = ordersOverride && ordersOverride.forOrders === pendingOrders ? ordersOverride.current : pendingOrders;
+
+  const refreshParked = useCallback(async () => {
+    try {
+      const fresh = await getParkedSalesAction(locationId);
+      setParkedOverride({ forParked: parked, current: fresh });
+    } catch {
+      // ignore
+    }
+  }, [locationId, parked]);
+
+  const refreshOrders = useCallback(async () => {
+    try {
+      const fresh = await getPendingOrdersAction(locationId);
+      setOrdersOverride({ forOrders: pendingOrders, current: fresh });
+    } catch {
+      // ignore
+    }
+  }, [locationId, pendingOrders]);
+
+  const refreshAll = useCallback(async () => {
+    await Promise.all([refreshParked(), refreshOrders()]);
+  }, [refreshParked, refreshOrders]);
 
   const isKitchenCart = lines.some((l) => l.requiresProcessing) || orderType != null;
 
@@ -172,22 +214,31 @@ export function PosScreen({
     setLines([]);
     setCustomer(null);
     setDraftId(null);
+    setDraftOrigin(null);
     setDiscountType("");
     setDiscountValue("");
     setPayOpen(false);
+    setSubmitMode("sale");
     setOrderType(null);
   }, []);
 
-  const handleSubmit = async (status: "draft" | "final", payments: Pay[]) => {
+  const handleSubmit = async (
+    status: "draft" | "final",
+    payments: Pay[],
+    overrideContactId?: number | null,
+    mode: "sale" | "advance_order" = submitMode
+  ) => {
     if (!lines.length) return;
     setBusy(true);
 
-    if (isKitchenCart && status === "final") {
+    const activeContactId = overrideContactId !== undefined ? overrideContactId : (customer?.id ?? null);
+
+    if (mode === "advance_order" && status === "final") {
       // Kitchen order with advance payments or direct send
       const r = await createSalesOrder({
         status: "confirmed",
         locationId,
-        contactId: customer?.id ?? null,
+        contactId: activeContactId,
         priceGroupId,
         orderType: orderType ?? "takeaway",
         promisedMins,
@@ -207,7 +258,7 @@ export function PosScreen({
           discountType: l.discountType || null,
           discountValue: l.discountValue,
           taxCategoryId: l.taxCategoryId,
-          isKitchenItem: l.requiresProcessing,
+          isKitchenItem: l.requiresProcessing || orderType != null,
           kitchenNote: l.note || null,
         })),
         payments: payments
@@ -222,22 +273,36 @@ export function PosScreen({
       });
       setBusy(false);
       if (!r.ok) {
-        toast(r.error.message, "error");
+        if (r.error.message.includes("Walk-in customers must pay in full")) {
+          toast("Walk-in customers must pay in full. Select or add a customer to bill on credit.", "info");
+          setCreditFlow({ type: "pos", pays: payments, mode: "advance_order" });
+          setCustOpen(true);
+          return;
+        }
+        let msg = r.error.message;
+        if ("fieldErrors" in r.error && r.error.fieldErrors) {
+          const details = Object.entries(r.error.fieldErrors)
+            .map(([k, v]) => `${k}: ${(v as string[]).join(", ")}`)
+            .join("; ");
+          if (details) msg = `${msg} (${details})`;
+        }
+        console.error("createSalesOrder error:", r.error);
+        toast(msg, "error");
         return;
       }
       toast(`Order sent to kitchen · Token #${r.data.tokenNo ?? r.data.id}`);
-      setDone({ id: r.data.id, docNo: r.data.docNo, change: "0.00", total: total.toFixed(2), tokenNo: r.data.tokenNo });
+      setDone({ id: r.data.id, docNo: r.data.docNo, change: "0.00", total: total.toFixed(2), tokenNo: r.data.tokenNo, isOrder: true });
       clear();
       router.refresh();
       return;
     }
 
-    // Direct sale (standard POS)
+    // Direct sale (standard POS or completed kitchen sale)
     const r = await saveSale({
       id: draftId,
       status,
       subType: "pos",
-      contactId: customer?.id ?? null,
+      contactId: activeContactId,
       locationId,
       priceGroupId,
       docDate: null,
@@ -247,8 +312,16 @@ export function PosScreen({
       discountValue: Number(discountValue || 0),
       shippingCharges: 0,
       otherCharges: [],
+      orderType: orderType ?? null,
+      stationId: stationId ?? null,
+      tableId: null,
+      covers: null,
+      promisedMins: promisedMins ?? null,
+      staffNote: null,
       lines: lines.map((l) => ({
         variationId: l.variationId,
+        name: l.name || null,
+        description: l.name || null,
         quantity: l.quantity,
         unitPrice: l.unitPrice,
         priceMode: "inclusive",
@@ -257,6 +330,8 @@ export function PosScreen({
         taxCategoryId: l.taxCategoryId,
         layerId: null,
         note: l.note || null,
+        isKitchenItem: l.requiresProcessing || orderType != null,
+        kitchenNote: l.note || null,
       })),
       payments: payments
         .filter((p) => Number(p.amount) > 0)
@@ -270,6 +345,12 @@ export function PosScreen({
     });
     setBusy(false);
     if (!r.ok) {
+      if (r.error.message.includes("Walk-in customers must pay in full")) {
+        toast("Walk-in customers must pay in full. Select or add a customer to bill on credit.", "info");
+        setCreditFlow({ type: "pos", pays: payments, mode: "sale" });
+        setCustOpen(true);
+        return;
+      }
       toast(r.error.message, "error");
       return;
     }
@@ -279,7 +360,14 @@ export function PosScreen({
       router.refresh();
       return;
     }
-    setDone({ id: r.data.id, docNo: r.data.docNo, change: r.data.change, total: r.data.grandTotal });
+    setDone({
+      id: r.data.id,
+      docNo: r.data.docNo,
+      change: r.data.change,
+      total: r.data.grandTotal,
+      tokenNo: (r.data as { tokenNo?: string | null }).tokenNo ?? null,
+      isOrder: false,
+    });
     clear();
     router.refresh();
   };
@@ -288,6 +376,7 @@ export function PosScreen({
     const d = await loadDraftAction(id);
     if (!d) return toast("Draft no longer exists", "error");
     setDraftId(d.id);
+    setDraftOrigin(d.source ?? d.subType ?? "pos");
     setPriceGroupId(d.priceGroupId ?? defaultPriceGroupId);
     setDiscountType((d.discountType as "" | "fixed" | "percentage") ?? "");
     setDiscountValue(Number(d.discountValue) ? String(Number(d.discountValue)) : "");
@@ -314,11 +403,349 @@ export function PosScreen({
       setCustomer(c && !c.isDefault ? c : null);
     }
     setDone(null);
+    setDrawerOpen(false);
+    toast(`Resumed ${d.subType === "invoice" ? "table invoice draft" : "bill"} #${id}`);
   };
 
-  const handleSubmitRef = useRef(handleSubmit);
   useEffect(() => {
-    handleSubmitRef.current = handleSubmit;
+    if (initialDraftId) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      void resume(initialDraftId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialDraftId]);
+
+  const handleParkClick = async () => {
+    if (lines.length > 0) {
+      if (!can.park) {
+        toast("You do not have permission to park bills", "error");
+        return;
+      }
+      await handleSubmit("draft", []);
+      toast("Cart parked");
+      await refreshParked();
+      setDrawerTab("parked");
+      setDrawerOpen(true);
+    } else {
+      setDrawerTab("parked");
+      setDrawerOpen(true);
+    }
+  };
+
+  const handleDirectCredit = async () => {
+    if (!lines.length) return;
+    if (!can.credit) {
+      toast("You do not have permission for credit sales", "error");
+      return;
+    }
+    if (!customer || customer.isDefault) {
+      toast("Walk-in customers must pay in full. Select or add a customer to bill on credit.", "info");
+      setCreditFlow({ type: "pos", pays: [], mode: "sale" });
+      setCustOpen(true);
+      return;
+    }
+    await handleSubmit("final", [], customer.id, "sale");
+  };
+
+  const handleDiscard = async (id: number) => {
+    if (!confirm(`Discard parked bill #${id}?`)) return;
+    await deleteDraftAction(id);
+    toast(`Bill #${id} discarded`);
+    await refreshParked();
+    router.refresh();
+  };
+
+  const handlePayParked = (p: Parked[number]) => {
+    setDrawerOpen(false);
+    setSettleParked(p);
+  };
+
+  const handleQuickCashParked = async (p: Parked[number]) => {
+    if (!confirm(`Settle bill #${p.id} (${fmt(p.grandTotal, sym)}) with Cash now?`)) return;
+    const cashMethod = catalog.methods.find((m) => m.kind === "cash") ?? catalog.methods[0];
+    if (!cashMethod) return toast("No cash payment method configured", "error");
+    setBusy(true);
+    const d = await loadDraftAction(p.id);
+    if (!d) {
+      setBusy(false);
+      return toast("Parked bill no longer exists", "error");
+    }
+    const r = await saveSale({
+      id: d.id,
+      status: "final",
+      subType: "pos",
+      contactId: d.contactId,
+      locationId,
+      priceGroupId: d.priceGroupId,
+      discountType: (d.discountType as "fixed" | "percentage") || null,
+      discountValue: Number(d.discountValue || 0),
+      lines: d.lines.map((l) => ({
+        variationId: l.variationId,
+        quantity: l.quantity,
+        unitPrice: l.unitPrice,
+        priceMode: "inclusive",
+        discountType: (l.discountType as "fixed" | "percentage") || null,
+        discountValue: l.discountValue,
+        taxCategoryId: l.taxCategoryId,
+        note: l.note || null,
+      })),
+      payments: [
+        {
+          paymentMethodId: cashMethod.id,
+          accountId: cashMethod.defaultAccountId ?? null,
+          amount: Number(p.grandTotal),
+          tendered: null,
+          referenceNo: null,
+        },
+      ],
+    });
+    setBusy(false);
+    if (!r.ok) return toast(r.error.message, "error");
+    toast(`Bill #${r.data.docNo ?? r.data.id} finalized with Cash!`);
+    setDrawerOpen(false);
+    setDone({
+      id: r.data.id,
+      docNo: r.data.docNo,
+      change: "0.00",
+      total: r.data.grandTotal,
+    });
+    await refreshParked();
+    router.refresh();
+  };
+
+  const finalizeCreditParked = async (p: Parked[number], c: Customer) => {
+    setBusy(true);
+    const d = await loadDraftAction(p.id);
+    if (!d) {
+      setBusy(false);
+      toast("Parked bill no longer exists", "error");
+      return;
+    }
+    const r = await saveSale({
+      id: d.id,
+      status: "final",
+      subType: "pos",
+      contactId: c.id,
+      locationId,
+      priceGroupId: d.priceGroupId,
+      discountType: (d.discountType as "fixed" | "percentage") || null,
+      discountValue: Number(d.discountValue || 0),
+      lines: d.lines.map((l) => ({
+        variationId: l.variationId,
+        quantity: l.quantity,
+        unitPrice: l.unitPrice,
+        priceMode: "inclusive",
+        discountType: (l.discountType as "fixed" | "percentage") || null,
+        discountValue: l.discountValue,
+        taxCategoryId: l.taxCategoryId,
+        note: l.note || null,
+      })),
+      payments: [],
+    });
+    setBusy(false);
+    if (!r.ok) {
+      toast(r.error.message, "error");
+      return;
+    }
+    toast(`Bill #${r.data.docNo ?? r.data.id} marked as Credit to ${c.name}!`);
+    setDrawerOpen(false);
+    setDone({
+      id: r.data.id,
+      docNo: r.data.docNo,
+      change: "0.00",
+      total: r.data.grandTotal,
+    });
+    await refreshParked();
+    router.refresh();
+  };
+
+  const handleCreditParked = async (p: Parked[number]) => {
+    if (!can.credit) {
+      toast("You do not have permission for credit sales", "error");
+      return;
+    }
+    const isWalkIn = !p.customer || p.customer.toLowerCase().includes("walk-in") || !p.contactId;
+    if (isWalkIn) {
+      toast("Walk-in customers must pay in full. Select or add a customer to bill on credit.", "info");
+      setCreditFlow({ type: "parked", bill: p });
+      setCustOpen(true);
+      return;
+    }
+    if (!confirm(`Mark parked bill #${p.id} (${fmt(p.grandTotal, sym)}) as Credit to ${p.customer}?`)) return;
+    const dummyCust: Customer = {
+      id: p.contactId!,
+      name: p.customer!,
+      mobile: "",
+      code: null,
+      isDefault: false,
+      priceGroupId: null,
+      customerGroupId: null,
+      creditLimit: null,
+      groupPriceGroupId: null,
+      groupDiscount: null,
+      due: "0",
+    };
+    await finalizeCreditParked(p, dummyCust);
+  };
+
+  const handlePayOrder = (o: Pending[number]) => {
+    setDrawerOpen(false);
+    setSettleOrder(o);
+  };
+
+  const handleQuickCashOrder = async (o: Pending[number]) => {
+    const balance = Decimal.max(D(o.grandTotal).minus(D(o.paidTotal)), 0);
+    const label = o.tokenNo ? `Token #${o.tokenNo}` : `Order #${o.id}`;
+    if (!confirm(`Settle ${label} (${fmt(balance.toString(), sym)} due) with Cash now?`)) return;
+    const cashMethod = catalog.methods.find((m) => m.kind === "cash") ?? catalog.methods[0];
+    if (!cashMethod && balance.gt(0.005)) return toast("No cash payment method configured", "error");
+    setBusy(true);
+    const r = await invoiceFromOrder({
+      orderId: o.id,
+      payments: balance.gt(0.005) && cashMethod ? [
+        {
+          paymentMethodId: cashMethod.id,
+          accountId: cashMethod.defaultAccountId ?? null,
+          amount: Number(balance.toFixed(2)),
+          tendered: null,
+          referenceNo: null,
+        }
+      ] : []
+    });
+    setBusy(false);
+    if (!r.ok) return toast(r.error.message, "error");
+    toast(`${label} finalized with Cash!`);
+    setDrawerOpen(false);
+    setDone({
+      id: r.data.id,
+      docNo: r.data.docNo,
+      change: "0.00",
+      total: r.data.grandTotal,
+      tokenNo: o.tokenNo,
+    });
+    await refreshAll();
+    router.refresh();
+  };
+
+  const handleDeliverOrder = async (o: Pending[number]) => {
+    const label = o.tokenNo ? `Token #${o.tokenNo}` : `Order #${o.id}`;
+    if (!confirm(`Mark ${label} as Delivered and complete?`)) return;
+    setBusy(true);
+    const r = await deliverOrder({ orderId: o.id });
+    setBusy(false);
+    if (!r.ok) return toast(r.error.message, "error");
+    toast(`${label} marked as Delivered!`);
+    setDrawerOpen(false);
+    setDone({
+      id: r.data.id,
+      docNo: r.data.docNo,
+      change: "0.00",
+      total: r.data.grandTotal,
+      tokenNo: o.tokenNo,
+      isOrder: false,
+    });
+    await refreshAll();
+    router.refresh();
+  };
+
+  const handleCompleteDoneOrder = async (orderId: number) => {
+    setBusy(true);
+    const r = await deliverOrder({ orderId });
+    setBusy(false);
+    if (!r.ok) {
+      toast(r.error.message, "error");
+      return;
+    }
+    const label = done?.tokenNo ? `Token #${done.tokenNo}` : `Order #${orderId}`;
+    toast(`${label} completed and delivered!`);
+    setDone({
+      id: r.data.id,
+      docNo: r.data.docNo,
+      change: "0.00",
+      total: r.data.grandTotal,
+      tokenNo: done?.tokenNo,
+      isOrder: false,
+    });
+    await refreshAll();
+    router.refresh();
+  };
+
+  const finalizeCreditOrder = async (o: Pending[number], c: Customer) => {
+    const label = o.tokenNo ? `Token #${o.tokenNo}` : `Order #${o.id}`;
+    setBusy(true);
+    const r = await invoiceFromOrder({
+      orderId: o.id,
+      contactId: c.id,
+      payments: [],
+    });
+    setBusy(false);
+    if (!r.ok) {
+      toast(r.error.message, "error");
+      return;
+    }
+    toast(`${label} marked as Credit to ${c.name}!`);
+    setDrawerOpen(false);
+    setDone({
+      id: r.data.id,
+      docNo: r.data.docNo,
+      change: "0.00",
+      total: r.data.grandTotal,
+      tokenNo: o.tokenNo,
+    });
+    await refreshAll();
+    router.refresh();
+  };
+
+  const handleCreditOrder = async (o: Pending[number]) => {
+    if (!can.credit) {
+      toast("You do not have permission for credit sales", "error");
+      return;
+    }
+    const isWalkIn = !o.customer || o.customer.toLowerCase().includes("walk-in") || !o.contactId;
+    if (isWalkIn) {
+      toast("Walk-in customers must pay in full. Select or add a customer to bill on credit.", "info");
+      setCreditFlow({ type: "order", order: o });
+      setCustOpen(true);
+      return;
+    }
+    const balance = Decimal.max(D(o.grandTotal).minus(D(o.paidTotal)), 0);
+    const label = o.tokenNo ? `Token #${o.tokenNo}` : `Order #${o.id}`;
+    if (!confirm(`Mark ${label} (${fmt(balance.toString(), sym)} balance) as Credit to ${o.customer}?`)) return;
+    const dummyCust: Customer = {
+      id: o.contactId!,
+      name: o.customer!,
+      mobile: o.mobile ?? "",
+      code: null,
+      isDefault: false,
+      priceGroupId: null,
+      customerGroupId: null,
+      creditLimit: null,
+      groupPriceGroupId: null,
+      groupDiscount: null,
+      due: "0",
+    };
+    await finalizeCreditOrder(o, dummyCust);
+  };
+
+  const handleCancelOrder = async (o: Pending[number]) => {
+    const label = o.tokenNo ? `Token #${o.tokenNo}` : `Order #${o.id}`;
+    if (!confirm(`Cancel ${label}? This will void kitchen tickets and remove this order.`)) return;
+    setBusy(true);
+    const r = await cancelOrder({ id: o.id, reason: "Cancelled by cashier in POS" });
+    setBusy(false);
+    if (!r.ok) return toast(r.error.message, "error");
+    toast(`${label} cancelled`);
+    setOrdersOverride((prev) => {
+      const base = prev && prev.forOrders === pendingOrders ? prev.current : pendingOrders;
+      return { forOrders: pendingOrders, current: base.filter((x) => x.id !== o.id) };
+    });
+    await refreshOrders();
+    router.refresh();
+  };
+
+  const handleParkClickRef = useRef(handleParkClick);
+  useEffect(() => {
+    handleParkClickRef.current = handleParkClick;
   });
 
   // ----- hotkeys -----
@@ -327,13 +754,16 @@ export function PosScreen({
       if (document.querySelector("dialog[open]")) return;
       if (e.key === "F9") {
         e.preventDefault();
-        if (lines.length) setPayOpen(true);
+        if (lines.length) {
+          setSubmitMode("sale");
+          setPayOpen(true);
+        }
       } else if (e.key === "F4") {
         e.preventDefault();
         setCustOpen(true);
       } else if (e.key === "F6") {
         e.preventDefault();
-        if (can.park && lines.length) void handleSubmitRef.current("draft", []);
+        void handleParkClickRef.current();
       } else if (e.key === "F3") {
         e.preventDefault();
         searchRef.current?.focus();
@@ -344,7 +774,7 @@ export function PosScreen({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [lines.length, payOpen, custOpen, settleOrder, can.park, clear]);
+  }, [lines.length, payOpen, custOpen, settleOrder, clear]);
 
   const topCats = catalog.categories.filter((c) => !c.parentId);
 
@@ -373,7 +803,17 @@ export function PosScreen({
             <Kbd>F3</Kbd>
           </span>
         </div>
-        <div className="text-[12px] text-ink-soft">{items.length} items</div>
+        <div className="flex items-center gap-2">
+          <span className="text-[12px] text-ink-soft">{items.length} items</span>
+          <Link
+            href={draftId ? `/sales/${draftId}/edit` : "/sales/new"}
+            className="flex items-center gap-1.5 rounded-md border border-line bg-zinc-50 px-2.5 py-1 text-xs font-medium text-ink transition hover:border-brand hover:bg-brand-soft hover:text-brand"
+            title={draftId ? "Open and edit this draft in Table Invoice" : "Switch to detailed table invoice entry"}
+          >
+            <span className="text-[13px]">📄</span>
+            <span>{draftId ? "Edit in Table" : "Table invoice"}</span>
+          </Link>
+        </div>
       </div>
       <div className="flex gap-1 overflow-x-auto border-b border-line bg-white px-3 py-1.5">
         <button onClick={() => setCat(null)} className={`shrink-0 rounded-full px-3 py-1 text-[12.5px] font-medium ${cat == null ? "bg-brand text-white" : "bg-zebra hover:bg-line-soft"}`}>
@@ -623,48 +1063,159 @@ export function PosScreen({
           <span className="text-[30px] font-bold leading-none tabular-nums text-ink">{fmt(total, sym)}</span>
         </div>
 
-        {/* Buttons: Send / Send & Pay / Park / Pay */}
-        <div className="mt-3 grid grid-cols-5 gap-2">
-          {can.park ? (
-            <Button variant="secondary" className="col-span-1 !h-11" disabled={!lines.length || busy} onClick={() => void handleSubmit("draft", [])} hotkey="F6" title="Park cart">
-              Park
-            </Button>
-          ) : (
-            <span className="col-span-1" />
-          )}
-
-          {isKitchenCart ? (
-            <>
+        {/* Buttons: Park / Credit / Pay or Send */}
+        {isKitchenCart ? (
+          <div className="mt-3 flex flex-col gap-1.5">
+            {/* Row 1: Kitchen Order Actions (KOT / Advance Order) */}
+            <div className="grid grid-cols-5 gap-1.5">
+              {can.park ? (
+                <Button
+                  variant="secondary"
+                  className="col-span-1 !h-10 !px-1 flex flex-col items-center justify-center leading-none"
+                  disabled={busy}
+                  onClick={handleParkClick}
+                  hotkey="F6"
+                  title="Park cart or view parked bills (F6)"
+                >
+                  <span className="text-[11px] font-bold">Park</span>
+                  {parkedList.length > 0 && (
+                    <span className="mt-0.5 rounded-full bg-amber-200 px-1.5 text-[9px] font-extrabold text-amber-900">
+                      {parkedList.length}
+                    </span>
+                  )}
+                </Button>
+              ) : (
+                <span className="col-span-1" />
+              )}
               <Button
                 variant="primary"
-                className="col-span-2 !h-11 !text-[14px]"
+                className="col-span-2 !h-10 !text-[13px] font-medium"
                 disabled={!lines.length || busy}
-                onClick={() => void handleSubmit("final", [])}
+                onClick={() => void handleSubmit("final", [], undefined, "advance_order")}
+                title="Send kitchen items to stations without collecting payment (dine-in / pay later)"
               >
-                Send
+                Send (KOT)
               </Button>
               <Button
-                variant="money"
-                className="col-span-2 !h-11 !text-[14px]"
+                variant="secondary"
+                className="col-span-2 !h-10 !text-[13px] font-medium border-line"
                 disabled={!lines.length || busy}
-                onClick={() => setPayOpen(true)}
-                hotkey="F9"
+                onClick={() => {
+                  setSubmitMode("advance_order");
+                  setPayOpen(true);
+                }}
+                title="Send to kitchen & collect advance payment (advance booking / order)"
               >
                 Send & Pay
               </Button>
-            </>
-          ) : (
-            <Button
-              variant="money"
-              className="col-span-4 !h-11 !text-[15px]"
-              disabled={!lines.length || busy}
-              onClick={() => setPayOpen(true)}
-              hotkey="F9"
-            >
-              Pay {fmt(total, sym)}
-            </Button>
-          )}
-        </div>
+            </div>
+
+            {/* Row 2: Direct Final Sale Actions (Complete Sale Immediately) */}
+            <div className="grid grid-cols-5 gap-1.5">
+              {can.credit ? (
+                <>
+                  <Button
+                    variant="secondary"
+                    className="col-span-2 !h-11 !text-[13px] font-bold border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 transition"
+                    disabled={!lines.length || busy}
+                    onClick={handleDirectCredit}
+                    title={customer && !customer.isDefault ? `Bill directly on credit to ${customer.name}` : "Bill on credit (select customer)"}
+                  >
+                    Credit
+                  </Button>
+                  <Button
+                    variant="money"
+                    className="col-span-3 !h-11 !text-[14px] font-bold"
+                    disabled={!lines.length || busy}
+                    onClick={() => {
+                      setSubmitMode("sale");
+                      setPayOpen(true);
+                    }}
+                    hotkey="F9"
+                    title="Collect payment, complete sale immediately and send to kitchen"
+                  >
+                    Pay {fmt(total, sym)}
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  variant="money"
+                  className="col-span-5 !h-11 !text-[15px] font-bold"
+                  disabled={!lines.length || busy}
+                  onClick={() => {
+                    setSubmitMode("sale");
+                    setPayOpen(true);
+                  }}
+                  hotkey="F9"
+                  title="Collect payment, complete sale immediately and send to kitchen"
+                >
+                  Pay {fmt(total, sym)}
+                </Button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="mt-3 grid grid-cols-5 gap-2">
+            {can.park ? (
+              <Button
+                variant="secondary"
+                className="col-span-1 !h-11 !px-1 flex flex-col items-center justify-center leading-none"
+                disabled={busy}
+                onClick={handleParkClick}
+                hotkey="F6"
+                title="Park cart or view parked bills (F6)"
+              >
+                <span className="text-[12px] font-bold">Park</span>
+                {parkedList.length > 0 && (
+                  <span className="mt-0.5 rounded-full bg-amber-200 px-1.5 text-[10px] font-extrabold text-amber-900">
+                    {parkedList.length}
+                  </span>
+                )}
+              </Button>
+            ) : (
+              <span className="col-span-1" />
+            )}
+
+            {can.credit ? (
+              <>
+                <Button
+                  variant="secondary"
+                  className="col-span-2 !h-11 !text-[12.5px] font-bold border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 transition"
+                  disabled={!lines.length || busy}
+                  onClick={handleDirectCredit}
+                  title={customer && !customer.isDefault ? `Bill directly on credit to ${customer.name}` : "Bill on credit (select customer)"}
+                >
+                  Credit
+                </Button>
+                <Button
+                  variant="money"
+                  className="col-span-2 !h-11 !text-[14px]"
+                  disabled={!lines.length || busy}
+                  onClick={() => {
+                    setSubmitMode("sale");
+                    setPayOpen(true);
+                  }}
+                  hotkey="F9"
+                >
+                  Pay {fmt(total, sym)}
+                </Button>
+              </>
+            ) : (
+              <Button
+                variant="money"
+                className="col-span-4 !h-11 !text-[15px]"
+                disabled={!lines.length || busy}
+                onClick={() => {
+                  setSubmitMode("sale");
+                  setPayOpen(true);
+                }}
+                hotkey="F9"
+              >
+                Pay {fmt(total, sym)}
+              </Button>
+            )}
+          </div>
+        )}
       </div>
     </aside>
   );
@@ -674,8 +1225,67 @@ export function PosScreen({
       <header className="flex h-10 shrink-0 items-center gap-3 border-b border-line bg-white px-3 shadow-[var(--shadow)]">
         <span className="text-[14px] font-semibold tracking-tight">Sell</span>
         <span className="text-[12px] text-ink-soft">{locationName}</span>
-        {draftId && <Badge tone="amber">resumed parked bill #{draftId}</Badge>}
-        <a href="/register" className="ml-2 inline-flex items-center gap-1.5 rounded-md border border-line px-2 py-0.5 text-[12px] hover:bg-zebra" title="Cash register">
+        {draftId && (
+          <div className="flex items-center gap-1.5">
+            <Badge tone="amber">
+              {draftOrigin === "invoice" ? "📄 Table Draft" : "🖥️ POS Draft"} #{draftId}
+            </Badge>
+            <Link
+              href={`/sales/${draftId}/edit`}
+              className="text-[11px] font-medium text-brand hover:underline"
+              title="Open and edit this draft in Table Invoice"
+            >
+              Open in Table ↗
+            </Link>
+          </div>
+        )}
+        {can.park && (
+          <button
+            type="button"
+            onClick={() => {
+              setDrawerTab("parked");
+              setDrawerOpen(true);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-[12px] font-semibold transition ${
+              parkedList.length > 0
+                ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                : "border-line bg-white text-ink-soft hover:bg-zebra hover:text-ink"
+            }`}
+            title="View all parked sales"
+          >
+            <span>Parked</span>
+            <span
+              className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
+                parkedList.length > 0 ? "bg-amber-200 text-amber-950" : "bg-zinc-200 text-zinc-700"
+              }`}
+            >
+              {parkedList.length}
+            </span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            setDrawerTab("orders");
+            setDrawerOpen(true);
+          }}
+          className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-[12px] font-semibold transition ${
+            ordersList.length > 0
+              ? "border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100"
+              : "border-line bg-white text-ink-soft hover:bg-zebra hover:text-ink"
+          }`}
+          title="View kitchen & sales orders"
+        >
+          <span>Orders</span>
+          <span
+            className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
+              ordersList.length > 0 ? "bg-sky-200 text-sky-950" : "bg-zinc-200 text-zinc-700"
+            }`}
+          >
+            {ordersList.length}
+          </span>
+        </button>
+        <a href="/register" className="ml-1 inline-flex items-center gap-1.5 rounded-md border border-line px-2 py-0.5 text-[12px] hover:bg-zebra" title="Cash register">
           {register ? (
             <>
               <span className="h-1.5 w-1.5 rounded-full bg-accent" />
@@ -693,7 +1303,7 @@ export function PosScreen({
           <span><Kbd>F3</Kbd> Search</span>
           <span><Kbd>F4</Kbd> Customer</span>
           <span><Kbd>F6</Kbd> Park</span>
-          <span><Kbd>F9</Kbd> {isKitchenCart ? "Send & Pay" : "Pay"}</span>
+          <span><Kbd>F9</Kbd> Pay</span>
           <span><Kbd>Esc</Kbd> Clear</span>
         </span>
       </header>
@@ -701,30 +1311,29 @@ export function PosScreen({
         {mainCatalog}
         {cart}
       </div>
-      {custOpen && (
-        <CustomerSheet
-          current={customer}
-          onClose={() => setCustOpen(false)}
-          onPick={(c) => {
-            setCustomer(c && !c.isDefault ? c : null);
-            if (c && !c.isDefault) setPriceGroupId(c.priceGroupId ?? c.groupPriceGroupId ?? defaultPriceGroupId);
-            else setPriceGroupId(defaultPriceGroupId);
-            setCustOpen(false);
-          }}
-          sym={sym}
-        />
-      )}
       {payOpen && (
         <PaySheet
           total={total.toFixed(2)}
           sym={sym}
           methods={catalog.methods}
+          accounts={catalog.accounts}
           customer={customer}
           canCredit={can.credit}
           busy={busy}
-          title={isKitchenCart ? "Send & Pay (Advance)" : "Collect payment"}
+          title={
+            submitMode === "advance_order"
+              ? "Send & Pay (Advance Order)"
+              : isKitchenCart
+                ? "Collect Payment & Complete Sale"
+                : "Collect payment"
+          }
           onClose={() => setPayOpen(false)}
-          onConfirm={(pays) => void handleSubmit("final", pays)}
+          onRequestCustomer={() => {
+            setPayOpen(false);
+            setCreditFlow({ type: "pos", pays: [], mode: submitMode });
+            setCustOpen(true);
+          }}
+          onConfirm={(pays) => void handleSubmit("final", pays, undefined, submitMode)}
         />
       )}
       {settleOrder && (
@@ -732,9 +1341,16 @@ export function PosScreen({
           order={settleOrder}
           sym={sym}
           methods={catalog.methods}
+          accounts={catalog.accounts}
           canCredit={can.credit}
           busy={busy}
           onClose={() => setSettleOrder(null)}
+          onRequestCustomer={() => {
+            const cur = settleOrder;
+            setSettleOrder(null);
+            setCreditFlow({ type: "order", order: cur });
+            setCustOpen(true);
+          }}
           onConfirm={async (pays) => {
             setBusy(true);
             const r = await invoiceFromOrder({
@@ -751,6 +1367,14 @@ export function PosScreen({
             });
             setBusy(false);
             if (!r.ok) {
+              if (r.error.message.includes("Walk-in customers must pay in full")) {
+                toast("Walk-in customers must pay in full. Select or add a customer to bill on credit.", "info");
+                const cur = settleOrder;
+                setSettleOrder(null);
+                setCreditFlow({ type: "order", order: cur });
+                setCustOpen(true);
+                return;
+              }
               toast(r.error.message, "error");
               return;
             }
@@ -767,12 +1391,187 @@ export function PosScreen({
           }}
         />
       )}
-      {done && <DoneSheet done={done} sym={sym} onNew={() => { setDone(null); searchRef.current?.focus(); }} />}
+      {settleParked && (
+        <PaySheet
+          total={settleParked.grandTotal}
+          sym={sym}
+          methods={catalog.methods}
+          accounts={catalog.accounts}
+          customer={
+            settleParked.customer && !settleParked.customer.toLowerCase().includes("walk-in")
+              ? {
+                  id: settleParked.contactId ?? 0,
+                  name: settleParked.customer,
+                  mobile: "",
+                  code: null,
+                  isDefault: false,
+                  priceGroupId: null,
+                  customerGroupId: null,
+                  creditLimit: null,
+                  groupPriceGroupId: null,
+                  groupDiscount: null,
+                  due: "0",
+                }
+              : null
+          }
+          canCredit={can.credit}
+          busy={busy}
+          title={`Collect Payment · Bill #${settleParked.id}`}
+          subtitle={`Parked Bill #${settleParked.id} · Customer: ${settleParked.customer ?? "Walk-in"}`}
+          onClose={() => setSettleParked(null)}
+          onRequestCustomer={() => {
+            const cur = settleParked;
+            setSettleParked(null);
+            setCreditFlow({ type: "parked", bill: cur });
+            setCustOpen(true);
+          }}
+          onConfirm={async (pays) => {
+            setBusy(true);
+            const d = await loadDraftAction(settleParked.id);
+            if (!d) {
+              setBusy(false);
+              toast("Parked bill no longer exists", "error");
+              setSettleParked(null);
+              return;
+            }
+            const r = await saveSale({
+              id: d.id,
+              status: "final",
+              subType: "pos",
+              contactId: d.contactId,
+              locationId,
+              priceGroupId: d.priceGroupId,
+              discountType: (d.discountType as "fixed" | "percentage") || null,
+              discountValue: Number(d.discountValue || 0),
+              lines: d.lines.map((l) => ({
+                variationId: l.variationId,
+                quantity: l.quantity,
+                unitPrice: l.unitPrice,
+                priceMode: "inclusive",
+                discountType: (l.discountType as "fixed" | "percentage") || null,
+                discountValue: l.discountValue,
+                taxCategoryId: l.taxCategoryId,
+                note: l.note || null,
+              })),
+              payments: pays
+                .filter((p) => Number(p.amount) > 0)
+                .map((p) => ({
+                  paymentMethodId: p.paymentMethodId,
+                  accountId: p.accountId,
+                  amount: Number(p.amount),
+                  referenceNo: p.referenceNo || null,
+                  tendered: p.tendered ? Number(p.tendered) : null,
+                })),
+            });
+            setBusy(false);
+            if (!r.ok) {
+              toast(r.error.message, "error");
+              return;
+            }
+            toast(`Bill #${r.data.docNo ?? r.data.id} finalized!`);
+            setSettleParked(null);
+            setDone({
+              id: r.data.id,
+              docNo: r.data.docNo,
+              change: r.data.change ?? "0.00",
+              total: r.data.grandTotal,
+            });
+            await refreshParked();
+            router.refresh();
+          }}
+        />
+      )}
+      {drawerOpen && (
+        <BillsAndOrdersSheet
+          activeTab={drawerTab}
+          onTabChange={setDrawerTab}
+          parked={parkedList}
+          orders={ordersList}
+          sym={sym}
+          canCredit={can.credit}
+          onClose={() => setDrawerOpen(false)}
+          onResumeParked={(id) => void resume(id)}
+          onDiscardParked={(id) => void handleDiscard(id)}
+          onPayParked={handlePayParked}
+          onQuickCashParked={(p) => void handleQuickCashParked(p)}
+          onCreditParked={(p) => void handleCreditParked(p)}
+          onSettleOrder={handlePayOrder}
+          onQuickCashOrder={(o) => void handleQuickCashOrder(o)}
+          onCreditOrder={(o) => void handleCreditOrder(o)}
+          onCancelOrder={(o) => void handleCancelOrder(o)}
+          onDeliverOrder={(o) => void handleDeliverOrder(o)}
+        />
+      )}
+      {custOpen && (
+        <CustomerSheet
+          current={customer}
+          title={creditFlow ? "Select Customer for Credit" : "Customer"}
+          promptMessage={
+            creditFlow
+              ? "Walk-in customers must pay in full. Select or add a customer to bill on credit."
+              : undefined
+          }
+          onClose={() => {
+            setCustOpen(false);
+            setCreditFlow(null);
+          }}
+          onPick={async (c) => {
+            setCustOpen(false);
+            const chosen = c && !c.isDefault ? c : null;
+            if (chosen) {
+              setCustomer(chosen);
+              setPriceGroupId(chosen.priceGroupId ?? chosen.groupPriceGroupId ?? defaultPriceGroupId);
+            } else {
+              setCustomer(null);
+              setPriceGroupId(defaultPriceGroupId);
+            }
+            if (creditFlow) {
+              const flow = creditFlow;
+              setCreditFlow(null);
+              if (!chosen) {
+                toast("Walk-in customers must pay in full. Select or add a customer to bill on credit.", "error");
+                return;
+              }
+              if (flow.type === "pos") {
+                await handleSubmit("final", flow.pays, chosen.id, flow.mode ?? "sale");
+              } else if (flow.type === "parked") {
+                await finalizeCreditParked(flow.bill, chosen);
+              } else if (flow.type === "order") {
+                await finalizeCreditOrder(flow.order, chosen);
+              }
+            }
+          }}
+          sym={sym}
+        />
+      )}
+      {done && (
+        <DoneSheet
+          done={done}
+          sym={sym}
+          onNew={() => {
+            setDone(null);
+            searchRef.current?.focus();
+          }}
+          onCompleteOrder={handleCompleteDoneOrder}
+        />
+      )}
     </div>
   );
 }
 
-function Sheet({ title, children, onClose, width = "w-[520px]" }: { title: string; children: React.ReactNode; onClose: () => void; width?: string }) {
+function Sheet({
+  title,
+  children,
+  onClose,
+  width = "w-[520px]",
+  zIndex = "z-[150]",
+}: {
+  title: string;
+  children: React.ReactNode;
+  onClose: () => void;
+  width?: string;
+  zIndex?: string;
+}) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -784,7 +1583,12 @@ function Sheet({ title, children, onClose, width = "w-[520px]" }: { title: strin
     return () => window.removeEventListener("keydown", k, true);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-[150] flex items-center justify-center bg-title/40 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div
+      className={`fixed inset-0 ${zIndex} flex items-center justify-center bg-title/40 p-4`}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div className={`${width} max-h-[92vh] overflow-auto rounded-lg border border-line bg-white shadow-[0_16px_48px_rgba(16,24,40,.3)]`}>
         <header className="flex h-10 items-center justify-between border-b border-line-soft px-4 text-[14px] font-semibold">
           {title}
@@ -796,7 +1600,23 @@ function Sheet({ title, children, onClose, width = "w-[520px]" }: { title: strin
   );
 }
 
-function CustomerSheet({ current, onClose, onPick, sym }: { current: Customer | null; onClose: () => void; onPick: (c: Customer | null) => void; sym: string }) {
+function CustomerSheet({
+  current,
+  onClose,
+  onPick,
+  sym,
+  title = "Customer",
+  promptMessage,
+  zIndex = "z-[200]",
+}: {
+  current: Customer | null;
+  onClose: () => void;
+  onPick: (c: Customer | null) => void;
+  sym: string;
+  title?: string;
+  promptMessage?: string;
+  zIndex?: string;
+}) {
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<Customer[]>([]);
   const [adding, setAdding] = useState(false);
@@ -814,19 +1634,24 @@ function CustomerSheet({ current, onClose, onPick, sym }: { current: Customer | 
     };
   }, [q]);
   return (
-    <Sheet title="Customer" onClose={onClose}>
+    <Sheet title={title} onClose={onClose} zIndex={zIndex}>
+      {promptMessage && (
+        <div className="mb-3 rounded-md border border-amber-200 bg-amber-50 p-2.5 text-[12.5px] text-amber-900 font-medium">
+          {promptMessage}
+        </div>
+      )}
       <Input
         autoFocus
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        placeholder="Mobile number or name…"
+        placeholder="Search mobile number or name…"
         inputMode="tel"
         className="!h-10 mb-2 !text-[14px]"
         onKeyDown={(e) => {
           if (e.key === "Enter" && rows[0]) onPick(rows[0]);
         }}
       />
-      <ul className="max-h-72 divide-y divide-line-soft overflow-auto rounded-md border border-line">
+      <ul className="max-h-64 divide-y divide-line-soft overflow-auto rounded-md border border-line">
         {rows.map((c) => (
           <li key={c.id}>
             <button
@@ -848,282 +1673,184 @@ function CustomerSheet({ current, onClose, onPick, sym }: { current: Customer | 
             </button>
           </li>
         ))}
-        {rows.length === 0 && <li className="px-3 py-3 text-[12.5px] text-ink-soft">No match.</li>}
+        {rows.length === 0 && (
+          <li className="px-3 py-3 text-[12.5px] text-ink-soft">
+            {q.trim() ? "No matching customer found. Add them with just name & mobile below." : "No customers yet."}
+          </li>
+        )}
       </ul>
       {!adding ? (
-        <button
-          onClick={() => {
-            setAdding(true);
-            if (/^\d{6,}$/.test(q)) setMobile(q);
-            else setName(q);
-          }}
-          className="mt-2 text-[12.5px] font-medium text-brand hover:underline"
-        >
-          + New customer
-        </button>
+        <div className="mt-3 flex items-center justify-between border-t border-line-soft pt-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              setAdding(true);
+              if (/^\d{6,}$/.test(q.trim())) {
+                setMobile(q.trim());
+                setName("");
+              } else {
+                setName(q.trim());
+                setMobile("");
+              }
+            }}
+            className="text-[13px] font-semibold text-brand hover:underline"
+          >
+            + New customer {q.trim() ? `"${q.trim()}"` : ""}
+          </button>
+          <span className="text-[11px] text-ink-soft">Just name &amp; mobile</span>
+        </div>
       ) : (
         <form
-          className="mt-3 flex items-end gap-2 rounded-md border border-line bg-zebra p-2"
+          className="mt-3 rounded-md border border-line bg-zebra p-3"
           onSubmit={async (e) => {
             e.preventDefault();
-            const r = await quickAddCustomerAction({ name, mobile });
-            if (!r.ok) return toast(r.error.message, "error");
-            const c = (await searchCustomersAction(mobile)).find((x) => x.id === r.data.id);
-            if (c) onPick(c);
+            const trimmedMobile = mobile.trim();
+            const trimmedName = name.trim();
+            if (trimmedMobile.length < 6) {
+              return toast("Mobile number must be at least 6 digits", "error");
+            }
+            if (!trimmedName) {
+              return toast("Customer name is required", "error");
+            }
+            const r = await quickAddCustomerAction({ name: trimmedName, mobile: trimmedMobile });
+            if (!r.ok) {
+              const msg = r.error.fieldErrors
+                ? Object.values(r.error.fieldErrors).flat().join(", ")
+                : r.error.message;
+              return toast(msg || "Could not add customer", "error");
+            }
+            const found = await searchCustomersAction(trimmedMobile);
+            const c = found.find((x) => x.id === r.data.id) ?? {
+              id: r.data.id,
+              name: trimmedName,
+              mobile: trimmedMobile,
+              code: null,
+              isDefault: false,
+              priceGroupId: null,
+              customerGroupId: null,
+              creditLimit: null,
+              groupPriceGroupId: null,
+              groupDiscount: null,
+              due: "0",
+            };
+            onPick(c);
+            toast(`Customer "${trimmedName}" created and selected`);
           }}
         >
-          <label className="flex-1 text-[11.5px] text-ink-soft">
-            Name
-            <Input value={name} onChange={(e) => setName(e.target.value)} required />
-          </label>
-          <label className="flex-1 text-[11.5px] text-ink-soft">
-            Mobile
-            <Input value={mobile} onChange={(e) => setMobile(e.target.value)} inputMode="tel" required />
-          </label>
-          <Button type="submit">Add</Button>
+          <div className="mb-2 text-xs font-semibold text-ink">Add New Customer (Name &amp; Mobile)</div>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="text-[11.5px] text-ink-soft">
+              Name
+              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Customer name" required autoFocus />
+            </label>
+            <label className="text-[11.5px] text-ink-soft">
+              Mobile
+              <Input value={mobile} onChange={(e) => setMobile(e.target.value)} placeholder="Mobile no." inputMode="tel" required />
+            </label>
+          </div>
+          <div className="mt-2.5 flex items-center justify-end gap-2">
+            <Button type="button" variant="secondary" className="!h-8 !text-xs" onClick={() => setAdding(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" className="!h-8 !text-xs font-semibold">
+              Add Customer
+            </Button>
+          </div>
         </form>
       )}
     </Sheet>
   );
 }
 
-function PaySheet({
-  total,
-  sym,
-  methods,
-  customer,
-  canCredit,
-  busy,
-  title = "Collect payment",
-  onClose,
-  onConfirm,
-}: {
-  total: string;
-  sym: string;
-  methods: Catalog["methods"];
-  customer: Customer | null;
-  canCredit: boolean;
-  busy: boolean;
-  title?: string;
-  onClose: () => void;
-  onConfirm: (p: Pay[]) => void;
-}) {
-  const cashId = methods.find((m) => m.kind === "cash")?.id ?? methods[0]?.id ?? 0;
-  const [pays, setPays] = useState<Pay[]>([{ key: "1", paymentMethodId: cashId, accountId: null, amount: total, tendered: "", referenceNo: "" }]);
-  const paid = pays.reduce((a, p) => a.plus(D(p.amount)), new Decimal(0));
-  const due = Decimal.max(D(total).minus(paid), 0);
-  const cash = pays.find((p) => p.paymentMethodId === cashId);
-  const change = cash && D(cash.tendered).gt(cash.amount) ? D(cash.tendered).minus(cash.amount) : new Decimal(0);
-  const set = (k: string, p: Partial<Pay>) => setPays((ps) => ps.map((x) => (x.key === k ? { ...x, ...p } : x)));
-  const isCredit = (id: number) => methods.find((m) => m.id === id)?.kind === "credit";
-
-  const one = (methodId: number) => setPays(isCredit(methodId) ? [] : [{ key: "1", paymentMethodId: methodId, accountId: null, amount: total, tendered: "", referenceNo: "" }]);
-  const creditMode = pays.length === 0;
-  const ref = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => {
-      if (e.key === "Enter" && !(e.target as HTMLElement).closest("button")) {
-        e.preventDefault();
-        if (!busy && (due.lte(0.005) || (customer && canCredit))) onConfirm(pays);
-      }
-    };
-    window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
-  }, [pays, due, busy, customer, canCredit, onConfirm]);
-
-  const quick = [100, 200, 500, 1000, 2000].filter((v) => v >= Number(total) || v === 2000);
-
-  return (
-    <Sheet title={title} onClose={onClose}>
-      <div className="mb-3 flex items-end justify-between rounded-md bg-zebra px-4 py-3">
-        <span className="text-[12px] font-semibold uppercase tracking-wider text-ink-soft">To collect</span>
-        <span className="text-[34px] font-bold leading-none tabular-nums">{fmt(total, sym)}</span>
-      </div>
-      <div className="mb-3 grid grid-cols-4 gap-1.5">
-        {methods
-          .filter((m) => m.kind !== "credit" || (customer && canCredit))
-          .map((m) => (
-            <Button
-              key={m.id}
-              variant={(m.kind === "credit" ? creditMode : pays.length === 1 && pays[0]!.paymentMethodId === m.id) ? "primary" : "secondary"}
-              className="!h-10"
-              onClick={() => one(m.id)}
-            >
-              {m.name}
-            </Button>
-          ))}
-        <Button
-          variant={pays.length > 1 ? "primary" : "secondary"}
-          className="!h-10"
-          onClick={() =>
-            setPays((ps) => [
-              ...ps,
-              {
-                key: String(Date.now()),
-                paymentMethodId: methods.find((m) => m.id !== ps[0]?.paymentMethodId)?.id ?? cashId,
-                accountId: null,
-                amount: due.toFixed(2),
-                tendered: "",
-                referenceNo: "",
-              },
-            ])
-          }
-        >
-          Split
-        </Button>
-      </div>
-      <div className="flex flex-col gap-2">
-        {pays.map((p) => {
-          const m = methods.find((x) => x.id === p.paymentMethodId);
-          return (
-            <div key={p.key} className="grid grid-cols-[1fr_110px_1fr_28px] items-end gap-2 rounded-md border border-line p-2">
-              <label className="text-[11px] text-ink-soft">
-                Method
-                <Select value={p.paymentMethodId} onChange={(e) => set(p.key, { paymentMethodId: Number(e.target.value) })} className="!h-8">
-                  {methods
-                    .filter((x) => x.kind !== "credit")
-                    .map((x) => (
-                      <option key={x.id} value={x.id}>
-                        {x.name}
-                      </option>
-                    ))}
-                </Select>
-              </label>
-              <label className="text-[11px] text-ink-soft">
-                Amount
-                <Input value={p.amount} onChange={(e) => set(p.key, { amount: e.target.value })} inputMode="decimal" className="!h-8 text-right font-semibold tabular-nums" onFocus={(e) => e.target.select()} />
-              </label>
-              {m?.kind === "cash" ? (
-                <label className="text-[11px] text-ink-soft">
-                  Tendered
-                  <Input ref={ref} autoFocus value={p.tendered} onChange={(e) => set(p.key, { tendered: e.target.value })} inputMode="decimal" placeholder="exact" className="!h-8 text-right tabular-nums" onFocus={(e) => e.target.select()} />
-                </label>
-              ) : (
-                <label className="text-[11px] text-ink-soft">
-                  {m?.kind === "card" ? "Last 4 / ref" : "Reference"}
-                  <Input value={p.referenceNo} onChange={(e) => set(p.key, { referenceNo: e.target.value })} className="!h-8" />
-                </label>
-              )}
-              <button onClick={() => setPays((ps) => (ps.length > 1 ? ps.filter((x) => x.key !== p.key) : ps))} className="h-8 rounded text-ink-soft hover:bg-red-50 hover:text-red-700" disabled={pays.length === 1}>
-                ✕
-              </button>
-            </div>
-          );
-        })}
-      </div>
-      {creditMode && (
-        <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-[13px] text-amber-800">
-          Whole amount goes on the account of <b>{customer?.name}</b>. {Number(customer?.due) > 0 && <>Current due {fmt(customer!.due, sym)}.</>}
-        </div>
-      )}
-      {cash && (
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {quick.map((v) => (
-            <Button key={v} variant="secondary" className="!h-8" onClick={() => set(cash.key, { tendered: String(v) })}>
-              {sym}{v}
-            </Button>
-          ))}
-          <Button variant="secondary" className="!h-8" onClick={() => set(cash.key, { tendered: cash.amount })}>
-            Exact
-          </Button>
-        </div>
-      )}
-      <div className="mt-3 grid grid-cols-2 gap-3 text-[13px]">
-        <div className="rounded-md bg-zebra px-3 py-2">
-          <div className="text-[11px] uppercase tracking-wider text-ink-soft">Change</div>
-          <div className="text-[20px] font-bold tabular-nums text-accent">{fmt(change, sym)}</div>
-        </div>
-        <div className={`rounded-md px-3 py-2 ${due.gt(0.005) ? "bg-amber-50" : "bg-zebra"}`}>
-          <div className="text-[11px] uppercase tracking-wider text-ink-soft">{due.gt(0.005) ? "Left as credit" : "Balance"}</div>
-          <div className={`text-[20px] font-bold tabular-nums ${due.gt(0.005) ? "text-amber-700" : ""}`}>{fmt(due, sym)}</div>
-          {due.gt(0.005) && (
-            <div className="text-[11px] text-amber-800">
-              {customer ? (canCredit ? `Credit sale to ${customer.name}` : "You cannot make credit sales") : "Pick a customer for a credit sale"}
-            </div>
-          )}
-        </div>
-      </div>
-      <div className="mt-4 grid grid-cols-5 gap-2">
-        <Button variant="secondary" className="col-span-2 !h-11" onClick={onClose} hotkey="Esc">
-          Back
-        </Button>
-        <Button
-          variant="money"
-          className="col-span-3 !h-11 !text-[15px]"
-          disabled={busy || (due.gt(0.005) && !(customer && canCredit))}
-          onClick={() => onConfirm(pays)}
-          hotkey="Enter"
-        >
-          {busy ? "Saving…" : due.gt(0.005) ? "Bill on credit" : "Bill & print"}
-        </Button>
-      </div>
-    </Sheet>
-  );
-}
+const PaySheet = CollectPaymentModal;
 
 function SettleOrderSheet({
   order,
   sym,
   methods,
+  accounts,
   canCredit,
   busy,
   onClose,
   onConfirm,
+  onRequestCustomer,
 }: {
   order: Pending[number];
   sym: string;
   methods: Catalog["methods"];
+  accounts: Catalog["accounts"];
   canCredit: boolean;
   busy: boolean;
   onClose: () => void;
   onConfirm: (payments: Pay[]) => void;
+  onRequestCustomer?: () => void;
 }) {
   const balance = Decimal.max(D(order.grandTotal).minus(D(order.paidTotal)), 0);
+  const isWalkIn = !order.customer || order.customer.toLowerCase().includes("walk-in") || !order.contactId;
+
+  if (balance.lte(0.005)) {
+    return (
+      <Sheet title={`Collect & Bill — Token #${order.tokenNo ?? order.id}`} onClose={onClose} width="w-[520px]">
+        <div className="mb-3 rounded-md bg-zebra p-3 text-[13px]">
+          <div className="flex justify-between font-semibold">
+            <span>Customer: {order.customer ?? "Walk-in"}</span>
+            <span className="font-mono">Token #${order.tokenNo ?? order.id}</span>
+          </div>
+          <div className="mt-2 flex justify-between text-ink-soft">
+            <span>Order total:</span>
+            <span className="tabular-nums font-semibold text-ink">{fmt(order.grandTotal, sym)}</span>
+          </div>
+          {Number(order.paidTotal) > 0 && (
+            <div className="flex justify-between text-green-700">
+              <span>Advance already paid:</span>
+              <span className="tabular-nums">−{fmt(order.paidTotal, sym)}</span>
+            </div>
+          )}
+        </div>
+        <div className="mb-4 rounded-md border border-green-200 bg-green-50 p-3 text-[13px] text-green-800">
+          ✓ Order is already fully prepaid. Click <b>Finalize bill</b> to print the receipt and mark it invoiced.
+        </div>
+        <div className="grid grid-cols-5 gap-2">
+          <Button variant="secondary" className="col-span-2 !h-11" onClick={onClose}>Cancel</Button>
+          <Button variant="money" className="col-span-3 !h-11 font-bold" disabled={busy} onClick={() => onConfirm([])}>
+            {busy ? "Finalizing…" : "Finalize bill & print"}
+          </Button>
+        </div>
+      </Sheet>
+    );
+  }
+
   return (
-    <Sheet title={`Collect & Bill — Token #${order.tokenNo ?? order.id}`} onClose={onClose}>
-      <div className="mb-3 rounded-md bg-zebra p-3 text-[13px]">
-        <div className="flex justify-between font-semibold">
-          <span>Customer: {order.customer ?? "Walk-in"}</span>
-          <span className="font-mono">Token #{order.tokenNo ?? order.id}</span>
-        </div>
-        <div className="mt-2 flex justify-between text-ink-soft">
-          <span>Order total:</span>
-          <span className="tabular-nums font-semibold text-ink">{fmt(order.grandTotal, sym)}</span>
-        </div>
-        {Number(order.paidTotal) > 0 && (
-          <div className="flex justify-between text-green-700">
-            <span>Advance already paid:</span>
-            <span className="tabular-nums">−{fmt(order.paidTotal, sym)}</span>
-          </div>
-        )}
-      </div>
-      {balance.lte(0.005) ? (
-        <div>
-          <div className="rounded-md border border-green-200 bg-green-50 p-3 text-[13px] text-green-800 mb-4">
-            ✓ Order is already fully prepaid. Click <b>Finalize bill</b> to print the receipt and mark it invoiced.
-          </div>
-          <div className="grid grid-cols-5 gap-2">
-            <Button variant="secondary" className="col-span-2 !h-11" onClick={onClose}>Cancel</Button>
-            <Button variant="money" className="col-span-3 !h-11 font-bold" disabled={busy} onClick={() => onConfirm([])}>
-              {busy ? "Finalizing…" : "Finalize bill & print"}
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <PaySheet
-          total={balance.toFixed(2)}
-          sym={sym}
-          methods={methods}
-          customer={null}
-          canCredit={canCredit}
-          busy={busy}
-          title={`Collect balance (${fmt(balance.toString(), sym)})`}
-          onClose={onClose}
-          onConfirm={onConfirm}
-        />
-      )}
-    </Sheet>
+    <PaySheet
+      total={balance.toFixed(2)}
+      sym={sym}
+      methods={methods}
+      accounts={accounts}
+      customer={
+        !isWalkIn
+          ? {
+              id: order.contactId ?? 0,
+              name: order.customer!,
+              mobile: order.mobile ?? "",
+              code: null,
+              isDefault: false,
+              priceGroupId: null,
+              customerGroupId: null,
+              creditLimit: null,
+              groupPriceGroupId: null,
+              groupDiscount: null,
+              due: "0",
+            }
+          : null
+      }
+      canCredit={canCredit}
+      busy={busy}
+      title={`Collect balance — Token #${order.tokenNo ?? order.id}`}
+      subtitle={`Order Total: ${fmt(order.grandTotal, sym)}${Number(order.paidTotal) > 0 ? ` · Advance paid: ${fmt(order.paidTotal, sym)}` : ""} · Customer: ${order.customer ?? "Walk-in"}`}
+      onClose={onClose}
+      onRequestCustomer={onRequestCustomer}
+      onConfirm={onConfirm}
+    />
   );
 }
 
@@ -1131,24 +1858,31 @@ function DoneSheet({
   done,
   sym,
   onNew,
+  onCompleteOrder,
 }: {
-  done: { id: number; docNo: string | null; change: string; total: string; tokenNo?: string | null };
+  done: { id: number; docNo: string | null; change: string; total: string; tokenNo?: string | null; isOrder?: boolean };
   sym: string;
   onNew: () => void;
+  onCompleteOrder?: (orderId: number) => Promise<void>;
 }) {
+  const [completing, setCompleting] = useState(false);
+
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (e.key === "Enter" || e.key === "Escape") {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onNew();
+      } else if (e.key === "Enter" && !done.isOrder) {
         e.preventDefault();
         onNew();
       }
     };
     window.addEventListener("keydown", k, true);
     return () => window.removeEventListener("keydown", k, true);
-  }, [onNew]);
+  }, [onNew, done.isOrder]);
 
   return (
-    <Sheet title={done.tokenNo ? `Order Token #${done.tokenNo}` : "Sale complete"} onClose={onNew} width="w-[420px]">
+    <Sheet title={done.tokenNo ? `Order Token #${done.tokenNo}` : "Sale complete"} onClose={onNew} width="w-[420px]" zIndex="z-[210]">
       <div className="text-center">
         <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-green-50 text-2xl text-accent">✓</div>
         {done.tokenNo ? (
@@ -1166,17 +1900,495 @@ function DoneSheet({
           </div>
         )}
       </div>
-      <div className="mt-4 grid grid-cols-3 gap-2">
+
+      {done.isOrder && onCompleteOrder && (
+        <div className="mt-4">
+          <Button
+            variant="money"
+            className="w-full py-2.5 text-[15px] font-bold shadow-sm"
+            disabled={completing}
+            onClick={async () => {
+              setCompleting(true);
+              try {
+                await onCompleteOrder(done.id);
+              } finally {
+                setCompleting(false);
+              }
+            }}
+          >
+            {completing ? "Completing order..." : "✓ Complete Order"}
+          </Button>
+        </div>
+      )}
+
+      <div className="mt-3 grid grid-cols-3 gap-2">
         <Button variant="secondary" onClick={() => window.open(`/print/sales/${done.id}`, "_blank", "width=420,height=700")}>
           Print
         </Button>
-        <Button variant="secondary" onClick={() => window.open(`/sales/${done.id}`, "_self")}>
-          View
+        <Button
+          variant="secondary"
+          onClick={() => {
+            const url = done.isOrder ? `/sales/orders/${done.id}` : `/sales/${done.id}`;
+            window.open(url, "_self");
+          }}
+        >
+          {done.isOrder ? "View order" : "View"}
         </Button>
-        <Button onClick={onNew} hotkey="Enter">
+        <Button onClick={onNew} hotkey={done.isOrder ? undefined : "Enter"}>
           New sale
         </Button>
       </div>
+    </Sheet>
+  );
+}
+
+function BillsAndOrdersSheet({
+  activeTab,
+  onTabChange,
+  parked,
+  orders,
+  sym,
+  canCredit,
+  onClose,
+  onResumeParked,
+  onDiscardParked,
+  onPayParked,
+  onQuickCashParked,
+  onCreditParked,
+  onSettleOrder,
+  onQuickCashOrder,
+  onCreditOrder,
+  onCancelOrder,
+  onDeliverOrder,
+}: {
+  activeTab: "parked" | "orders";
+  onTabChange: (tab: "parked" | "orders") => void;
+  parked: Parked;
+  orders: Pending;
+  sym: string;
+  canCredit: boolean;
+  onClose: () => void;
+  onResumeParked: (id: number) => void;
+  onDiscardParked: (id: number) => void;
+  onPayParked: (p: Parked[number]) => void;
+  onQuickCashParked: (p: Parked[number]) => void;
+  onCreditParked: (p: Parked[number]) => void;
+  onSettleOrder: (o: Pending[number]) => void;
+  onQuickCashOrder: (o: Pending[number]) => void;
+  onCreditOrder: (o: Pending[number]) => void;
+  onCancelOrder: (o: Pending[number]) => void;
+  onDeliverOrder: (o: Pending[number]) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const q = search.trim().toLowerCase();
+
+  const filteredParked = useMemo(() => {
+    if (!q) return parked;
+    return parked.filter((p) => {
+      const name = (p.customer ?? "").toLowerCase();
+      const idStr = String(p.id);
+      const items = (p.itemsSummary ?? "").toLowerCase();
+      return name.includes(q) || idStr.includes(q) || items.includes(q);
+    });
+  }, [parked, q]);
+
+  const filteredOrders = useMemo(() => {
+    if (!q) return orders;
+    return orders.filter((o) => {
+      const name = (o.customer ?? "").toLowerCase();
+      const mob = (o.mobile ?? "").toLowerCase();
+      const token = (o.tokenNo ?? "").toLowerCase();
+      const doc = (o.docNo ?? "").toLowerCase();
+      const idStr = String(o.id);
+      const items = (o.itemsSummary ?? "").toLowerCase();
+      return (
+        name.includes(q) ||
+        mob.includes(q) ||
+        token.includes(q) ||
+        doc.includes(q) ||
+        idStr.includes(q) ||
+        items.includes(q)
+      );
+    });
+  }, [orders, q]);
+
+  return (
+    <Sheet
+      title={activeTab === "parked" ? `Parked Bills (${parked.length})` : `Kitchen Orders (${orders.length})`}
+      onClose={onClose}
+      width="w-[620px]"
+    >
+      {/* Top Segmented Tabs & Search */}
+      <div className="flex items-center justify-between gap-2 border-b border-line pb-3 mb-3">
+        <div className="flex items-center rounded-lg bg-zinc-100 p-1">
+          <button
+            type="button"
+            onClick={() => onTabChange("parked")}
+            className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+              activeTab === "parked"
+                ? "bg-white text-ink shadow-sm"
+                : "text-ink-soft hover:text-ink"
+            }`}
+          >
+            <span>Parked Bills</span>
+            <span
+              className={`inline-flex items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                activeTab === "parked" ? "bg-amber-100 text-amber-900" : "bg-zinc-200 text-zinc-600"
+              }`}
+            >
+              {parked.length}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onTabChange("orders")}
+            className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+              activeTab === "orders"
+                ? "bg-white text-ink shadow-sm"
+                : "text-ink-soft hover:text-ink"
+            }`}
+          >
+            <span>Kitchen &amp; Orders</span>
+            <span
+              className={`inline-flex items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                activeTab === "orders" ? "bg-brand-soft text-brand-2" : "bg-zinc-200 text-zinc-600"
+              }`}
+            >
+              {orders.length}
+            </span>
+          </button>
+        </div>
+
+        {/* Quick Search */}
+        <div className="relative flex-1 max-w-[200px]">
+          <input
+            type="text"
+            placeholder="Search..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full rounded-md border border-line bg-white px-2.5 py-1 text-xs text-ink placeholder:text-ink-soft/60 focus:border-brand focus:outline-none"
+          />
+          {search && (
+            <button
+              onClick={() => setSearch("")}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-ink-soft hover:text-ink"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Tab 1: Parked Bills */}
+      {activeTab === "parked" && (
+        <>
+          {filteredParked.length === 0 ? (
+            <div className="py-12 text-center text-ink-soft">
+              <div className="mb-2 text-xl font-bold text-ink">
+                {search ? "No matching parked bills" : "No parked bills"}
+              </div>
+              <p className="text-[13px]">
+                {search
+                  ? "Try adjusting your search keywords."
+                  : "When a customer needs time, click \u201cPark\u201d to save their cart and serve the next person."}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3 max-h-[68vh] overflow-y-auto pr-1">
+              {filteredParked.map((p) => {
+                const items = p.itemsSummary ? p.itemsSummary.split(", ") : [];
+                const timeStr = p.createdAt
+                  ? new Date(p.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+                  : "";
+                return (
+                  <div
+                    key={p.id}
+                    className="rounded-lg border border-line bg-white p-3.5 shadow-sm transition hover:border-brand hover:shadow-md"
+                  >
+                    <div className="flex items-start justify-between gap-3 border-b border-line-soft pb-2.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-soft text-[12px] font-bold text-brand-2">
+                            {(p.customer ?? "W")[0]}
+                          </span>
+                          <div>
+                            <div className="font-semibold text-[14px] text-ink truncate">
+                              {p.customer ?? "Walk-in customer"}
+                            </div>
+                            <div className="flex items-center gap-2 text-[11px] text-ink-soft">
+                              <span className="font-mono font-medium">#{p.id}</span>
+                              {timeStr && (
+                                <>
+                                  <span>·</span>
+                                  <span>{timeStr}</span>
+                                </>
+                              )}
+                              <span>·</span>
+                              <span className="font-medium text-ink">
+                                {p.lines} {p.lines === 1 ? "item" : "items"}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-right flex flex-col items-end gap-1">
+                        <div className="text-[18px] font-bold tabular-nums text-brand-2">
+                          {fmt(p.grandTotal, sym)}
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <Badge tone="amber">Parked</Badge>
+                          <Badge tone={p.subType === "pos" || p.source === "pos" ? "blue" : "neutral"}>
+                            {p.subType === "pos" || p.source === "pos" ? "🖥️ POS" : "📄 Table"}
+                          </Badge>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Items list preview as badges */}
+                    {items.length > 0 && (
+                      <div className="my-2.5 flex flex-wrap gap-1.5">
+                        {items.map((item, idx) => (
+                          <span
+                            key={idx}
+                            className="inline-flex items-center rounded-md bg-zinc-100 px-2 py-0.5 text-[11.5px] font-medium text-zinc-800"
+                          >
+                            {item}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="mt-2.5 flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-line-soft">
+                      <Button
+                        variant="secondary"
+                        className="!h-8 !text-[12px] text-red-600 hover:bg-red-50 hover:text-red-700"
+                        onClick={() => onDiscardParked(p.id)}
+                      >
+                        Discard
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        className="!h-8 !text-[12px] px-2.5"
+                        onClick={() => onResumeParked(p.id)}
+                      >
+                        Resume in POS
+                      </Button>
+                      <Link
+                        href={`/sales/${p.id}/edit`}
+                        className="!h-8 !text-[12px] px-2.5 inline-flex items-center justify-center rounded-md border border-line bg-white hover:bg-zinc-50 text-ink font-medium transition"
+                        title="Edit this draft in Table Invoice"
+                      >
+                        📄 Edit in Table
+                      </Link>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="!h-8 !text-[12px] px-2.5 font-medium border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+                        onClick={() => onQuickCashParked(p)}
+                      >
+                        Quick Cash
+                      </Button>
+                      {canCredit && (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          className="!h-8 !text-[12px] px-2.5 font-medium border-amber-300 text-amber-900 hover:bg-amber-50"
+                          onClick={() => onCreditParked(p)}
+                          title={p.customer ? `Mark as credit to ${p.customer}` : "Mark as credit (requires customer)"}
+                        >
+                          Credit
+                        </Button>
+                      )}
+                      <Button
+                        variant="money"
+                        className="!h-8 !text-[12.5px] px-3 font-semibold"
+                        onClick={() => onPayParked(p)}
+                      >
+                        Collect Payment ({fmt(p.grandTotal, sym)})
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Tab 2: Kitchen & Orders */}
+      {activeTab === "orders" && (
+        <>
+          {filteredOrders.length === 0 ? (
+            <div className="py-12 text-center text-ink-soft">
+              <div className="mb-2 text-xl font-bold text-ink">
+                {search ? "No matching orders" : "No active kitchen orders"}
+              </div>
+              <p className="text-[13px]">
+                {search
+                  ? "Try adjusting your search keywords."
+                  : "Confirmed orders sent to the kitchen will show up here for live tracking and settlement."}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3 max-h-[68vh] overflow-y-auto pr-1">
+              {filteredOrders.map((o) => {
+                const isReady = o.status === "ready" || o.kitchenStatus === "ready";
+                const isCooking = o.kitchenStatus === "preparing";
+                const items = o.itemsSummary ? o.itemsSummary.split(", ") : [];
+                const timeStr = o.createdAt
+                  ? new Date(o.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+                  : "";
+                const grand = Number(o.grandTotal ?? 0);
+                const paid = Number(o.paidTotal ?? 0);
+                const due = Math.max(0, grand - paid);
+
+                return (
+                  <div
+                    key={o.id}
+                    className={`rounded-lg border p-3.5 shadow-sm transition hover:shadow-md ${
+                      isReady
+                        ? "border-emerald-300 bg-emerald-50/20"
+                        : "border-line bg-white hover:border-brand"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3 border-b border-line-soft pb-2.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`flex h-8 items-center justify-center rounded-lg px-2 text-[13px] font-black tracking-tight ${
+                              isReady
+                                ? "bg-emerald-600 text-white"
+                                : "bg-brand text-white"
+                            }`}
+                          >
+                            {o.tokenNo ? `#${o.tokenNo}` : `SO-${o.id}`}
+                          </span>
+                          <div>
+                            <div className="font-semibold text-[14px] text-ink truncate flex items-center gap-1.5">
+                              <span>{o.customer ?? "Walk-in customer"}</span>
+                              {o.mobile && (
+                                <span className="text-[11px] font-normal text-ink-soft">
+                                  ({o.mobile})
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 text-[11px] text-ink-soft">
+                              {o.docNo && <span className="font-mono">{o.docNo}</span>}
+                              {timeStr && (
+                                <>
+                                  <span>·</span>
+                                  <span>{timeStr}</span>
+                                </>
+                              )}
+                              <span>·</span>
+                              <span className="font-medium text-ink">
+                                {o.lines} {o.lines === 1 ? "item" : "items"}
+                              </span>
+                              {o.orderType && (
+                                <>
+                                  <span>·</span>
+                                  <span className="capitalize font-medium text-brand-2">
+                                    {o.orderType.replace("_", " ")}
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="text-right">
+                        <div className="text-[18px] font-bold tabular-nums text-brand-2">
+                          {fmt(o.grandTotal, sym)}
+                        </div>
+                        <div className="flex items-center justify-end gap-1.5 mt-0.5">
+                          {paid > 0 && due > 0 && (
+                            <span className="text-[10.5px] font-semibold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded">
+                              Due: {fmt(due, sym)}
+                            </span>
+                          )}
+                          {due <= 0.005 && paid > 0 && (
+                            <span className="text-[10.5px] font-bold text-emerald-700 bg-emerald-100/80 px-1.5 py-0.5 rounded">
+                              ✓ Paid
+                            </span>
+                          )}
+                          <Badge tone={isReady ? "green" : isCooking ? "amber" : "blue"}>
+                            {isReady ? "Ready" : isCooking ? "Cooking" : "In Kitchen"}
+                          </Badge>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Items chips preview */}
+                    {items.length > 0 && (
+                      <div className="my-2.5 flex flex-wrap gap-1.5">
+                        {items.map((item, idx) => (
+                          <span
+                            key={idx}
+                            className="inline-flex items-center rounded-md bg-zinc-100 px-2 py-0.5 text-[11.5px] font-medium text-zinc-800"
+                          >
+                            {item}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="mt-2.5 flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-line-soft">
+                      <Button
+                        variant="secondary"
+                        className="!h-8 !text-[12px] text-red-600 hover:bg-red-50 hover:text-red-700"
+                        onClick={() => onCancelOrder(o)}
+                      >
+                        Cancel
+                      </Button>
+                      {due <= 0.005 ? (
+                        <Button
+                          variant="money"
+                          className="!h-8 !text-[12.5px] px-4 font-bold bg-emerald-600 hover:bg-emerald-700 text-white border-none shadow-sm flex items-center gap-1.5"
+                          onClick={() => onDeliverOrder(o)}
+                          title="Order is already paid in full. Handover and complete order."
+                        >
+                          <span className="text-base leading-none">✓</span>
+                          <span>Delivered</span>
+                        </Button>
+                      ) : (
+                        <>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            className="!h-8 !text-[12px] px-2.5 font-medium border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+                            onClick={() => onQuickCashOrder(o)}
+                          >
+                            Quick Cash
+                          </Button>
+                          {canCredit && (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              className="!h-8 !text-[12px] px-2.5 font-medium border-amber-300 text-amber-900 hover:bg-amber-50"
+                              onClick={() => onCreditOrder(o)}
+                              title={o.customer ? `Mark as credit to ${o.customer}` : "Mark as credit (requires customer)"}
+                            >
+                              Credit
+                            </Button>
+                          )}
+                          <Button
+                            variant="money"
+                            className="!h-8 !text-[12.5px] px-3 font-semibold"
+                            onClick={() => onSettleOrder(o)}
+                          >
+                            {isReady ? "Collect & Settle" : "Collect & Bill"} ({fmt(due, sym)})
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
     </Sheet>
   );
 }

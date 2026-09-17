@@ -1,6 +1,6 @@
 import Decimal from "decimal.js";
 /** Client-side preview maths — mirrors lib/services/documents.ts (server is authoritative). */
-export type EditLine = { key: string; variationId: number; name: string; sku: string; unit: string; quantity: string; unitPrice: string; priceMode: "inclusive" | "exclusive"; discountType: "" | "fixed" | "percentage"; discountValue: string; taxCategoryId: string; taxRate: number; sellPriceInc: string; note: string; trackBatches: boolean; trackExpiry: boolean };
+export type EditLine = { key: string; variationId: number; name: string; sku: string; unit: string; quantity: string; unitPrice: string; priceMode: "inclusive" | "exclusive"; discountType: "" | "fixed" | "percentage"; discountValue: string; taxCategoryId: string; taxRate: number; sellPriceInc: string; note: string; trackBatches: boolean; trackExpiry: boolean; isCustom?: boolean; description?: string };
 const D = (v: string | number | null | undefined) => { try { return new Decimal(v === "" || v == null ? 0 : v); } catch { return new Decimal(0); } };
 export function lineMath(l: EditLine) {
   const qty = D(l.quantity), before = D(l.unitPrice);

@@ -86,6 +86,13 @@ export const customerGroups = pgTable("customer_groups", {
 }, (t) => [uniqueIndex("customer_groups_name_uq").on(t.businessId, t.name).where(notDeleted)]);
 
 // ---------- Payment methods & accounts (modules/payments.md §1–2) ----------
+export const accountTypes = pgTable("account_types", {
+  ...tenant,
+  parentId: fk("parent_id"),
+  name: text("name").notNull(),
+  ...softDelete,
+});
+
 export const paymentMethods = pgTable("payment_methods", {
   ...tenant,
   name: text("name").notNull(),
@@ -99,16 +106,11 @@ export const paymentMethods = pgTable("payment_methods", {
   isSystem: boolean("is_system").notNull().default(false),
   isActive: boolean("is_active").notNull().default(true),
   sortOrder: integer("sort_order").notNull().default(0),
+  defaultAccountId: fk("default_account_id").references(() => paymentAccounts.id),
+  accountTypeId: fk("account_type_id").references(() => accountTypes.id),
   options: jsonb("options").notNull().default(sql`'{}'::jsonb`),
   ...softDelete,
 }, (t) => [uniqueIndex("payment_methods_code_uq").on(t.businessId, t.code).where(notDeleted)]);
-
-export const accountTypes = pgTable("account_types", {
-  ...tenant,
-  parentId: fk("parent_id"),
-  name: text("name").notNull(),
-  ...softDelete,
-});
 
 export const paymentAccounts = pgTable("payment_accounts", {
   ...tenant,

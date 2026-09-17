@@ -16,7 +16,24 @@ export default async function SalesPage({ searchParams }: { searchParams: SP }) 
   const link = linker("/sales", { q, status, payment, sort, from, to }, { status: "all", payment: "all", sort: "-id" });
   return (
     <div>
-      <PageHeader title="Sales" actions={<><LinkButton href="/sales?status=draft">Drafts</LinkButton>{can(session, "pos.access") && <LinkButton href="/pos" variant="money" hotkey="F2" data-hotkey="new">Sell (POS)</LinkButton>}</>} />
+      <PageHeader
+        title="Sales"
+        actions={
+          <>
+            <LinkButton href="/sales?status=draft">Drafts</LinkButton>
+            {can(session, "sale.create") && (
+              <LinkButton href="/sales/new" variant="primary" hotkey="F2" data-hotkey="new">
+                + New sale invoice
+              </LinkButton>
+            )}
+            {can(session, "pos.access") && (
+              <LinkButton href="/pos" variant="money">
+                Sell (POS)
+              </LinkButton>
+            )}
+          </>
+        }
+      />
       <Suspense fallback={<StatsSkeleton n={4} />}><Kpis session={session} link={link} /></Suspense>
       <Toolbar>
         <form className="flex flex-wrap gap-1.5"><SearchBox defaultValue={q} placeholder="Invoice no., customer, mobile…" className="w-72" hidden={{ status: status !== "all" ? status : undefined, payment: payment !== "all" ? payment : undefined }} /><Input type="date" name="from" defaultValue={from} className="!w-36" /><Input type="date" name="to" defaultValue={to} className="!w-36" /><Button type="submit" variant="secondary">Find</Button>{(q || from || to) && <LinkButton href={link({ q: "", from: "", to: "" })} variant="ghost">Clear</LinkButton>}</form>
