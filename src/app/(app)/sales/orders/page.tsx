@@ -155,7 +155,9 @@ async function OrdersGrid({
         </thead>
         <tbody>
           {list.rows.map((r) => {
-            const isReady = r.status === "ready";
+            const isSale = r.type === "sale"; // paid at POS first, then cut — lives in the sales list, shown here for the kitchen view
+            const href = isSale ? `/sales/${r.id}` : `/sales/orders/${r.id}`;
+            const isReady = r.status === "ready" || (isSale && r.kitchenStatus === "ready");
             return (
               <tr key={r.id} className={isReady ? "bg-green-50/50" : ""}>
                 <td>
@@ -164,9 +166,9 @@ async function OrdersGrid({
                   </span>
                 </td>
                 <td>
-                  <Link href={`/sales/orders/${r.id}`} className="font-semibold text-brand hover:underline">
+                  <Link href={href} className="font-semibold text-brand hover:underline">
                     {r.docNo ?? `#${r.id}`}
-                  </Link>
+                  </Link>{isSale && <span className="ml-1 rounded bg-sky-100 px-1 text-[10px] font-semibold text-sky-800">PAID</span>}
                   <div className="text-[11px] text-ink-soft">
                     {r.createdAt ? new Date(r.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—"}
                   </div>
@@ -197,7 +199,9 @@ async function OrdersGrid({
                 <td className="text-center">
                   <Badge
                     tone={
-                      r.status === "ready"
+                      isSale
+                        ? (r.status === "cancelled" ? "red" : "neutral")
+                        : r.status === "ready"
                         ? "green"
                         : r.status === "confirmed"
                         ? "blue"
@@ -208,7 +212,7 @@ async function OrdersGrid({
                         : "amber"
                     }
                   >
-                    {r.status}
+                    {isSale ? (r.status === "final" ? "paid" : r.status) : r.status}
                   </Badge>
                 </td>
                 <td className="text-right font-semibold tabular-nums text-[13px]">
@@ -216,7 +220,7 @@ async function OrdersGrid({
                 </td>
                 <td className="text-right">
                   <div className="flex items-center justify-end gap-1">
-                    <LinkButton href={`/sales/orders/${r.id}`} variant="secondary" className="!h-7 !px-2 !text-xs">
+                    <LinkButton href={href} variant="secondary" className="!h-7 !px-2 !text-xs">
                       View
                     </LinkButton>
                   </div>

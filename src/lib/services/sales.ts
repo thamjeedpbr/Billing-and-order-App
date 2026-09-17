@@ -52,6 +52,8 @@ const saleSchema = z.object({
   promisedMins: optInt,
   staffNote: z.string().trim().nullable().default(null),
   advancePaid: num.pipe(z.number().min(0)).default(0),
+  /** Invoice raised from a sales order: reuse its token and kitchen state — never a second KOT / token. */
+  fromOrder: z.object({ id: z.number().int(), tokenNo: z.string().nullable(), kitchenStatus: z.string().nullable() }).nullable().default(null),
 });
 export type SaleInput = z.infer<typeof saleSchema>;
 
@@ -254,8 +256,8 @@ export const saveSale = action({
         if (pct.gt(maxDisc)) throw new AppError(`Discount above your limit of ${maxDisc}%`, "discountValue");
       }
 
-      let tokenNo: string | null = null;
-      if (input.status === "final" && isKitchenOrder) {
+      let tokenNo: string | null = input.fromOrder?.tokenNo ?? null;
+      if (input.status === "final" && isKitchenOrder && !input.fromOrder) {
         tokenNo = await nextToken(tx, bid, input.locationId);
       }
 
@@ -287,6 +289,7 @@ export const saveSale = action({
           header: {
             ...header,
             tokenNo,
+            ...(input.fromOrder ? { parentId: input.fromOrder.id, kitchenStatus: input.fromOrder.kitchenStatus } : {}),
             finalisedAt: input.status === "final" ? at : null
           },
           lines,
@@ -304,7 +307,7 @@ export const saveSale = action({
         const pr = await postPayments(tx, session, docId, { locationId: input.locationId, contactId: header.contactId }, input.payments, totals.grandTotal, at, reg?.id ?? null, input.advancePaid);
         change = pr.change; dueOut = pr.due;
 
-        if (isKitchenOrder) {
+        if (isKitchenOrder && !input.fromOrder) {
           await sendToKitchen(tx, docId, bid, input.locationId, session.user.id);
         }
       }

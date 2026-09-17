@@ -242,6 +242,7 @@ async function internalInvoiceFromOrder(
     discountValue: Number(d.discountValue),
     shippingCharges: Number(d.shippingCharges),
     advancePaid,
+    fromOrder: { id: d.id, tokenNo: d.tokenNo, kitchenStatus: d.kitchenStatus },
     lines: lines.map(l => ({
       variationId: l.variationId,
       quantity: Number(l.quantity),
@@ -418,13 +419,14 @@ export async function salesOrdersKpis(session: Session) {
   const db = await getDb();
   const bid = session.business!.id;
   const r = await db.select({
-    open: sql<number>`count(*) filter (where status in ('draft', 'confirmed'))`,
-    ready: sql<number>`count(*) filter (where status = 'ready')`,
-    invoicedToday: sql<number>`count(*) filter (where status = 'invoiced' and updated_at >= date_trunc('day', now()))`,
-    totalOpenAmt: sql<string>`coalesce(sum(grand_total) filter (where status in ('draft', 'confirmed', 'ready')), 0)`,
+    // Kitchen orders = sales orders + direct POS sales that went to a station (type 'sale', is_kitchen_order)
+    open: sql<number>`count(*) filter (where (type = 'sales_order' and status in ('draft', 'confirmed')) or (type = 'sale' and status = 'final' and kitchen_status in ('sent', 'preparing')))`,
+    ready: sql<number>`count(*) filter (where (type = 'sales_order' and status = 'ready') or (type = 'sale' and status = 'final' and kitchen_status = 'ready'))`,
+    invoicedToday: sql<number>`count(*) filter (where ((type = 'sales_order' and status = 'invoiced') or type = 'sale') and updated_at >= date_trunc('day', now()))`,
+    totalOpenAmt: sql<string>`coalesce(sum(grand_total) filter (where type = 'sales_order' and status in ('draft', 'confirmed', 'ready')), 0)`,
   })
   .from(s.documents)
-  .where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "sales_order")));
+  .where(and(eq(s.documents.businessId, bid), KITCHEN_OR_ORDER));
 
   return {
     open: Number(r[0]?.open ?? 0),
@@ -434,15 +436,22 @@ export async function salesOrdersKpis(session: Session) {
   };
 }
 
+/** Orders board scope: sales orders, plus POS sales that were sent to the kitchen (paid first, cut after). */
+const KITCHEN_OR_ORDER = sql`(${s.documents.type} = 'sales_order' or (${s.documents.type} = 'sale' and ${s.documents.isKitchenOrder} and ${s.documents.status} <> 'draft' and ${s.documents.parentId} is null))`;
+
 export async function listSalesOrders(session: Session, q: { search?: string; status?: string; orderType?: string; page?: number; pageSize?: number }) {
   const db = await getDb();
   const bid = session.business!.id;
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 30;
-  const conds = [eq(s.documents.businessId, bid), eq(s.documents.type, "sales_order")];
+  const conds = [eq(s.documents.businessId, bid), KITCHEN_OR_ORDER];
 
   if (q.status && q.status !== "all") {
     if (q.status === "open") {
-      conds.push(inArray(s.documents.status, ["draft", "confirmed"]));
+      conds.push(sql`((${s.documents.type} = 'sales_order' and ${s.documents.status} in ('draft', 'confirmed')) or (${s.documents.type} = 'sale' and ${s.documents.kitchenStatus} in ('sent', 'preparing')))`);
+    } else if (q.status === "ready") {
+      conds.push(sql`((${s.documents.type} = 'sales_order' and ${s.documents.status} = 'ready') or (${s.documents.type} = 'sale' and ${s.documents.kitchenStatus} = 'ready'))`);
+    } else if (q.status === "invoiced") {
+      conds.push(sql`((${s.documents.type} = 'sales_order' and ${s.documents.status} = 'invoiced') or (${s.documents.type} = 'sale' and ${s.documents.status} = 'final'))`);
     } else {
       conds.push(eq(s.documents.status, q.status));
     }
@@ -459,6 +468,7 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
 
   const rows = await db.select({
     id: s.documents.id,
+    type: s.documents.type,
     docNo: s.documents.docNo,
     tokenNo: s.documents.tokenNo,
     docDate: s.documents.docDate,
@@ -480,7 +490,9 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
   .leftJoin(s.locations, eq(s.locations.id, s.documents.locationId))
   .where(where)
   .orderBy(
-    sql`case when ${s.documents.status} = 'ready' then 0 when ${s.documents.status} = 'confirmed' then 1 when ${s.documents.status} = 'draft' then 2 else 3 end`,
+    sql`case when ${s.documents.status} = 'ready' or (${s.documents.type} = 'sale' and ${s.documents.kitchenStatus} = 'ready') then 0
+             when ${s.documents.status} = 'confirmed' or (${s.documents.type} = 'sale' and ${s.documents.kitchenStatus} in ('sent','preparing')) then 1
+             when ${s.documents.status} = 'draft' then 2 else 3 end`,
     desc(s.documents.id)
   )
   .limit(pageSize)
