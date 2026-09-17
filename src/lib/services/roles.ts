@@ -6,7 +6,7 @@ import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { PERMISSION_KEYS } from "@/lib/auth/permissions";
-import type { Session } from "@/lib/auth/session";
+import { assertServerSession, type Session } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
 
 // modules/permissions-roles.md — roles are per business; Admin (is_system) always has everything and cannot be edited/deleted.
@@ -84,6 +84,7 @@ export const cloneRole = action({
 
 // ---------- queries ----------
 export async function listRoles(session: Session) {
+  assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const rows = await db.select({
     id: s.roles.id, name: s.roles.name, description: s.roles.description, isSystem: s.roles.isSystem, isDefaultForNewUsers: s.roles.isDefaultForNewUsers,
@@ -93,6 +94,7 @@ export async function listRoles(session: Session) {
   return rows.map((r) => ({ ...r, users: Number(r.users), perms: r.isSystem ? PERMISSION_KEYS.size : Number(r.perms) }));
 }
 export async function getRole(session: Session, id: number) {
+  assertServerSession(session);
   const db = await getDb();
   const r = await db.query.roles.findFirst({ where: and(eq(s.roles.id, id), eq(s.roles.businessId, session.business!.id), isNull(s.roles.deletedAt)) });
   if (!r) return null;
@@ -100,6 +102,7 @@ export async function getRole(session: Session, id: number) {
   return { ...r, permissions: perms };
 }
 export async function rolesForUsers(session: Session, userIds: number[]) {
+  assertServerSession(session);
   if (!userIds.length) return new Map<number, string[]>();
   const db = await getDb();
   const rows = await db.select({ userId: s.userRoles.userId, name: s.roles.name }).from(s.userRoles).innerJoin(s.roles, eq(s.roles.id, s.userRoles.roleId)).where(inArray(s.userRoles.userId, userIds));

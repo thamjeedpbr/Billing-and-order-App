@@ -33,6 +33,17 @@ export async function supabaseServer() {
  * Resolve the app user + effective permissions once per request (modules/permissions-roles.md §Effective check).
  * One round trip: user + business + roles + role permissions + overrides + locations come back as JSON columns.
  */
+/**
+ * Sessions built by getSession(). Exports of "use server" files are callable from the browser, so a helper that takes
+ * `session` as an argument must not trust a caller-supplied object — see assertServerSession.
+ */
+const issued = new WeakSet<Session>();
+
+/** Throw unless `session` came from getSession() in this process (a forged object sent from the browser never does). */
+export function assertServerSession(session: Session): void {
+  if (!session || typeof session !== "object" || !issued.has(session)) throw new UnauthenticatedError();
+}
+
 export const getSession = cache(async (): Promise<Session | null> => {
   const sb = await supabaseServer();
   const { data: { user: authUser } } = await sb.auth.getUser();
@@ -55,7 +66,9 @@ export const getSession = cache(async (): Promise<Session | null> => {
   const perms = new Set<string>(isAdmin ? PERMISSION_KEYS : r.perms);
   const denied = new Set<string>();
   r.overrides.forEach((o) => (o.effect === "deny" ? denied.add(o.key) : perms.add(o.key)));
-  return { user, business, permissions: perms, denied, locationIds: r.locs.map(Number) };
+  const session: Session = { user, business, permissions: perms, denied, locationIds: r.locs.map(Number) };
+  issued.add(session);
+  return session;
 });
 
 /** row_to_json gives snake_case columns; the rest of the app expects Drizzle's camelCase rows. */

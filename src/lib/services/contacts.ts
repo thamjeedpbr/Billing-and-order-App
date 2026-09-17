@@ -4,7 +4,7 @@ import { and, asc, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action } from "@/lib/actions";
-import { requirePermission, type Session } from "@/lib/auth/session";
+import { requirePermission, type Session, assertServerSession } from "@/lib/auth/session";
 import { contactSchema, type ContactInput } from "@/lib/validation/contacts";
 import type { ActionResult } from "@/lib/validation/common";
 import { ulid } from "ulid";
@@ -96,6 +96,7 @@ export async function contactFormAction(id: number | null, _prev: ActionResult<{
 
 // ---------- queries (not actions) ----------
 export async function listContacts(session: Session, q: { kind?: "customer" | "supplier"; search?: string; page?: number; pageSize?: number; status?: "active" | "inactive" | "all"; sort?: string }) {
+  assertServerSession(session);
   const db = await getDb();
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;
   const conds = [eq(s.contacts.businessId, session.business!.id), isNull(s.contacts.deletedAt)];
@@ -111,6 +112,7 @@ export async function listContacts(session: Session, q: { kind?: "customer" | "s
 }
 
 export async function getContact(session: Session, id: number) {
+  assertServerSession(session);
   const db = await getDb();
   const [c] = await db.select().from(s.contacts).where(and(eq(s.contacts.id, id), eq(s.contacts.businessId, session.business!.id))).limit(1);
   if (!c) return null;

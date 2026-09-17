@@ -5,7 +5,7 @@ import type { PgColumn } from "drizzle-orm/pg-core";
 import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
-import { requirePermission, type Session } from "@/lib/auth/session";
+import { requirePermission, type Session, assertServerSession } from "@/lib/auth/session";
 import { productSchema, type ProductInput, type VariationInput } from "@/lib/validation/products";
 import type { ActionResult } from "@/lib/validation/common";
 import { rulesForCategory, pickRule } from "./tax";
@@ -128,6 +128,7 @@ export async function productFormAction(id: number | null, _prev: ActionResult<{
 
 // ---------- queries ----------
 export async function listProducts(session: Session, q: { search?: string; page?: number; pageSize?: number; categoryId?: number; status?: "active" | "inactive" | "all"; flag?: "kitchen" | "weight"; sort?: string }) {
+  assertServerSession(session);
   const db = await getDb();
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;
   const conds = [eq(s.products.businessId, session.business!.id), isNull(s.products.deletedAt)];
@@ -151,6 +152,7 @@ export async function listProducts(session: Session, q: { search?: string; page?
 }
 
 export async function getProduct(session: Session, id: number) {
+  assertServerSession(session);
   const db = await getDb();
   const [p] = await db.select().from(s.products).where(and(eq(s.products.id, id), eq(s.products.businessId, session.business!.id))).limit(1);
   if (!p) return null;

@@ -8,7 +8,7 @@ import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { PERMISSION_KEYS } from "@/lib/auth/permissions";
-import type { Session } from "@/lib/auth/session";
+import { assertServerSession, type Session } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
 
 /**
@@ -126,6 +126,7 @@ export const setUserActive = action({
 
 // ---------- queries ----------
 export async function listUsers(session: Session, q: { search?: string; status?: "active" | "inactive" | "all"; page?: number; pageSize?: number; sort?: string }) {
+  assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;
   const conds = [eq(s.users.businessId, bid), isNull(s.users.deletedAt)];
@@ -142,6 +143,7 @@ export async function listUsers(session: Session, q: { search?: string; status?:
   return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
 }
 export async function getUser(session: Session, id: number) {
+  assertServerSession(session);
   const db = await getDb();
   const u = await db.query.users.findFirst({ where: and(eq(s.users.id, id), eq(s.users.businessId, session.business!.id), isNull(s.users.deletedAt)) });
   if (!u) return null;
@@ -151,6 +153,7 @@ export async function getUser(session: Session, id: number) {
   return { ...u, roleIds, locationIds, overrides };
 }
 export async function userFormOptions(session: Session) {
+  assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const roles = await db.select({ id: s.roles.id, name: s.roles.name, isSystem: s.roles.isSystem, isDefaultForNewUsers: s.roles.isDefaultForNewUsers }).from(s.roles).where(and(eq(s.roles.businessId, bid), isNull(s.roles.deletedAt))).orderBy(s.roles.id);
   const locations = await db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt))).orderBy(s.locations.id);

@@ -69,7 +69,11 @@ export function KdsScreen({ station, user }: { station: Station; user?: User | n
     if (r.ok) { setUnlocked(true); sessionStorage.setItem(`kds_unlocked_${station.id}`, "true"); } else setPinError(r.error || "Incorrect PIN");
   };
   const recall = async () => { const r = await recallLastBumpedAction(station.id); if (r.ok) { toast("Last cleared order is back"); void poll(); } else toast(r.error || "Nothing to recall", "error"); };
-  const clearTicket = async (id: number) => { await bumpTicketAction(id); setTickets((ts) => ts.filter((t) => t.id !== id)); setSelectedId(null); toast("Order cleared from this station"); };
+  const clearTicket = async (id: number) => {
+    const r = await bumpTicketAction(id);
+    if (!r.ok) { toast(r.error, "error"); void poll(); return; }
+    setTickets((ts) => ts.filter((t) => t.id !== id)); setSelectedId(null); toast("Order cleared from this station");
+  };
 
   if (!unlocked) return (
     <div className="flex min-h-screen items-center justify-center bg-zinc-950 p-4 text-white">
@@ -186,15 +190,23 @@ function WorkArea({ ticket, canVoid, onChanged, onClear }: { ticket: Ticket; can
     const v = qty[l.id] ?? String(n(l.quantity));
     if (!v || Number(v) <= 0) return toast("Enter the weight first", "error");
     setBusy(l.id);
-    try { await confirmLineQtyAction({ ticketLineId: l.id, actualQty: v }); toast(`${l.productName}: ${v} ${l.unit} — cutting`); setReweigh(null); onChanged(); }
-    catch (e) { toast(e instanceof Error ? e.message : "Could not confirm", "error"); }
+    try {
+      const r = await confirmLineQtyAction({ ticketLineId: l.id, actualQty: v });
+      if (!r.ok) { toast(r.error, "error"); return; }
+      toast(`${l.productName}: ${v} ${l.unit} — cutting`); setReweigh(null); onChanged();
+    }
+    catch { toast("Could not confirm", "error"); }
     finally { setBusy(null); }
   };
-  const markDone = async (l: Line) => { setBusy(l.id); try { await updateLineStatusAction(l.id, "ready"); onChanged(); } finally { setBusy(null); } };
+  const markDone = async (l: Line) => { setBusy(l.id); try { const r = await updateLineStatusAction(l.id, "ready"); if (!r.ok) toast(r.error, "error"); onChanged(); } finally { setBusy(null); } };
   const doCancel = async () => {
     if (!cancel) return; setBusy(cancel.id);
-    try { await voidLineAction(cancel.id, "Cancelled at station"); toast(`${cancel.productName} cancelled — counter notified`); setCancel(null); onChanged(); }
-    catch (e) { toast(e instanceof Error ? e.message : "Could not cancel", "error"); }
+    try {
+      const r = await voidLineAction(cancel.id, "Cancelled at station");
+      if (!r.ok) { toast(r.error, "error"); setCancel(null); return; }
+      toast(`${cancel.productName} cancelled — counter notified`); setCancel(null); onChanged();
+    }
+    catch { toast("Could not cancel", "error"); }
     finally { setBusy(null); }
   };
   const readScale = async (l: Line) => {

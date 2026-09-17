@@ -2,13 +2,16 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { getQueueTokensAction } from "@/lib/services/sales-orders";
 
-type QueueData = Awaited<ReturnType<typeof getQueueTokensAction>>;
+type QueueData = NonNullable<Awaited<ReturnType<typeof getQueueTokensAction>>>;
 
 export function TokenQueueScreen({
   locationId,
+  queueKey,
   initialData,
 }: {
   locationId: number;
+  /** signed key from the display link */
+  queueKey: string;
   initialData: QueueData;
 }) {
   const [data, setData] = useState<QueueData>(initialData);
@@ -41,7 +44,7 @@ export function TokenQueueScreen({
   // Poll every 3 seconds
   useEffect(() => {
     const poll = async () => {
-      const res = await getQueueTokensAction(locationId);
+      const res = await getQueueTokensAction(locationId, queueKey).catch(() => null);
       if (res) {
         for (const r of res.ready) {
           if (!knownReady.current.has(r.tokenNo)) {
@@ -55,7 +58,7 @@ export function TokenQueueScreen({
 
     const interval = setInterval(poll, 3000);
     return () => clearInterval(interval);
-  }, [locationId, speakToken]);
+  }, [locationId, queueKey, speakToken]);
 
   return (
     <div className="flex h-screen flex-col bg-zinc-950 font-sans text-white">

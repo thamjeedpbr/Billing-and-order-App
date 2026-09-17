@@ -8,7 +8,7 @@ import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action } from "@/lib/actions";
 import { AppError } from "@/lib/errors";
-import { can, ForbiddenError, type Session } from "@/lib/auth/session";
+import { can, ForbiddenError, type Session, assertServerSession } from "@/lib/auth/session";
 import { issueStock, receiveStock, reverseDocumentStock, type Tx } from "./stock";
 import { nextNumber } from "./numbering";
 import { ulid } from "ulid";
@@ -273,6 +273,7 @@ export const deleteRecipe = action({
 });
 
 export async function listRecipes(session: Session, filters: { search?: string; productId?: number } = {}) {
+  assertServerSession(session);
   const db = await getDb();
   const bid = session.business!.id;
 
@@ -734,6 +735,7 @@ export const cancelProduction = action({
 });
 
 export async function listProductions(session: Session, filters: { page?: number; pageSize?: number; search?: string; status?: string; locationId?: number } = {}) {
+  assertServerSession(session);
   const db = await getDb();
   const bid = session.business!.id;
   const page = Math.max(1, filters.page ?? 1), pageSize = filters.pageSize ?? 30;
@@ -868,6 +870,7 @@ export async function getProduction(id: number, session: Session) {
 // ==========================================
 
 export async function manufacturingOptions(session: Session) {
+  assertServerSession(session);
   const db = await getDb();
   const bid = session.business!.id;
   const locs = await db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt))).orderBy(s.locations.id);

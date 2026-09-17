@@ -7,7 +7,7 @@ import { ulid } from "ulid";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
-import { can, type Session } from "@/lib/auth/session";
+import { can, type Session, assertServerSession } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
 import { nextNumber } from "./numbering";
 import { refreshPaid } from "./documents";
@@ -92,6 +92,7 @@ export const cancelExpense = action({
 });
 
 export async function listExpenses(session: Session, q: { search?: string; categoryId?: number | null; status?: string; from?: string; to?: string; page?: number }) {
+  assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id; const page = Math.max(1, q.page ?? 1), pageSize = 30;
   const conds = [eq(s.documents.businessId, bid), eq(s.documents.type, "expense")];
   if (!can(session, "expense.view_all")) conds.push(eq(s.documents.createdBy, session.user.id));
@@ -112,6 +113,7 @@ export async function listExpenses(session: Session, q: { search?: string; categ
   return { rows, total: Number(agg[0]?.n ?? 0), page, pageSize, kpi: { total: agg[0]!.total, due: agg[0]!.due, month: month[0]!.v } };
 }
 export async function getExpense(session: Session, id: number) {
+  assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const d = await db.query.documents.findFirst({ where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "expense")) });
   if (!d) return null;
@@ -125,6 +127,7 @@ export async function getExpense(session: Session, id: number) {
   return { ...d, category, location, contact, payments: pays, createdByName: by ? `${by.firstName} ${by.lastName ?? ""}`.trim() : "" };
 }
 export async function expenseOptions(session: Session) {
+  assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const categories = await db.select({ id: s.expenseCategories.id, name: s.expenseCategories.name }).from(s.expenseCategories).where(and(eq(s.expenseCategories.businessId, bid), isNull(s.expenseCategories.deletedAt), eq(s.expenseCategories.isActive, true))).orderBy(s.expenseCategories.name);
   const locs = await db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt))).orderBy(s.locations.id);

@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { requirePermission, can, type Session } from "@/lib/auth/session";
-import { listSalesOrders, salesOrdersKpis } from "@/lib/services/sales-orders";
+import { listSalesOrders, queueKeyFor, salesOrdersKpis } from "@/lib/services/sales-orders";
 import {
   Badge,
   Button,
@@ -18,7 +18,10 @@ import {
 import type { SP } from "@/components/crud/SimpleCrudPage";
 import { fmt } from "@/components/documents/money";
 import { DeliverButton } from "@/components/sales-orders/DeliverButton";
+import { QueueLinkCard } from "@/components/sales-orders/QueueLinkCard";
 import { linker, str, PAGE_SIZE } from "@/lib/list-params";
+import { getDb, schema } from "@/lib/db/client";
+import { and, eq, isNull } from "drizzle-orm";
 
 export default async function SalesOrdersPage({ searchParams }: { searchParams: SP }) {
   const session = await requirePermission("sales_order.view_all");
@@ -30,6 +33,15 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
 
   const params = { search: q, status, orderType, page, pageSize: PAGE_SIZE };
   const link = linker("/sales/orders", { q, status, type: orderType }, { status: "active", type: "all" });
+
+  // Fetch locations for queue display links
+  const db = await getDb();
+  const bid = session.business!.id;
+  const locationRows = await db.select({ id: schema.locations.id, name: schema.locations.name })
+    .from(schema.locations)
+    .where(and(eq(schema.locations.businessId, bid), isNull(schema.locations.deletedAt)))
+    .orderBy(schema.locations.id);
+  const locations = await Promise.all(locationRows.map(async (l) => ({ ...l, path: `/queue/${l.id}?k=${await queueKeyFor(session, l.id)}` })));
 
   return (
     <div>
@@ -97,6 +109,10 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
       <Suspense key={JSON.stringify(params)} fallback={<TableSkeleton cols={8} />}>
         <OrdersGrid session={session} params={params} />
       </Suspense>
+
+      <div className="mt-6">
+        <QueueLinkCard locations={locations} />
+      </div>
     </div>
   );
 }

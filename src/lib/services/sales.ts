@@ -6,336 +6,41 @@ import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
-import { can, type Session } from "@/lib/auth/session";
+import { can, type Session, assertServerSession } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
-import { computeLine, computeTotals, insertDocument, insertLines, parseLinesForm, refreshPaid, taxContextFor, type LineInput } from "./documents";
-import { issueStock, lotsForLine, receiveStock, reverseDocumentStock, type Tx } from "./stock";
-import { openRegisterFor } from "./register";
-import { nextToken, sendToKitchen } from "./kitchen";
+import { computeTotals, insertDocument, parseLinesForm, refreshPaid } from "./documents";
+import { receiveStock } from "./stock";
+import { voidOrderTickets } from "./kitchen";
+import { cancelSaleTx, paymentMethodsFor, saleSchema, saveSaleTx } from "./sale-post";
+
+const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
 
 /**
  * modules/sales.md — direct sales (POS + invoice). draft → final; cancelled. Stock (FIFO/FEFO) and payments move on final.
- * Sales orders / kitchen (sales-orders.md) come in Phase 3c and reuse createSale for the final bill.
+ * The posting itself lives in sale-post.ts so a sales order can be invoiced inside its own locked transaction.
  */
-const num = z.preprocess((v) => (v === "" || v == null ? "0" : v), z.coerce.number());
-const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
-const lineSchema = z.object({
-  variationId: z.coerce.number().int(), quantity: z.coerce.number().positive("Qty must be > 0"),
-  unitPrice: num.pipe(z.number().min(0)), priceMode: z.enum(["inclusive", "exclusive"]).default("inclusive"),
-  discountType: z.enum(["fixed", "percentage"]).nullable().default(null), discountValue: num.pipe(z.number().min(0)).default(0),
-  taxCategoryId: optInt, layerId: optInt,
-  description: z.string().trim().nullable().default(null),
-  name: z.string().trim().nullable().default(null),
-  note: z.string().trim().nullable().default(null),
-  isKitchenItem: z.boolean().default(false),
-  kitchenNote: z.string().trim().nullable().default(null),
-});
-const paymentSchema = z.object({ paymentMethodId: z.coerce.number().int(), accountId: optInt, amount: z.coerce.number().positive(), referenceNo: z.string().trim().nullable().default(null), tendered: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().nullable()) });
-const saleSchema = z.object({
-  id: optInt,                                            // existing draft to finalise / update
-  status: z.enum(["draft", "final"]),
-  subType: z.enum(["pos", "invoice"]).default("pos"),
-  contactId: optInt,                                     // null = walk-in
-  locationId: z.coerce.number({ message: "Pick a location" }).int(),
-  priceGroupId: optInt,
-  docDate: z.string().nullable().default(null),
-  referenceNo: z.string().trim().nullable().default(null), notes: z.string().trim().nullable().default(null),
-  discountType: z.enum(["fixed", "percentage"]).nullable().default(null), discountValue: num.pipe(z.number().min(0)).default(0),
-  shippingCharges: num.pipe(z.number().min(0)).default(0),
-  otherCharges: z.array(z.object({ label: z.string().trim(), amount: num.pipe(z.number().min(0)) })).default([]),
-  lines: z.array(lineSchema).min(1, "Add at least one item"),
-  payments: z.array(paymentSchema).default([]),
-  orderType: z.enum(["dine_in", "takeaway", "delivery"]).nullable().default(null),
-  stationId: optInt,
-  tableId: optInt,
-  covers: optInt,
-  promisedMins: optInt,
-  staffNote: z.string().trim().nullable().default(null),
-  advancePaid: num.pipe(z.number().min(0)).default(0),
-  /** Invoice raised from a sales order: reuse its token and kitchen state — never a second KOT / token. */
-  fromOrder: z.object({ id: z.number().int(), tokenNo: z.string().nullable(), kitchenStatus: z.string().nullable() }).nullable().default(null),
-});
-export type SaleInput = z.infer<typeof saleSchema>;
-
-/** Customer's open balance: opening (receivable) + final sales − payments − sale returns (credit notes). */
-export async function customerOutstanding(tx: Tx, contactId: number) {
-  const r = await tx.execute<{ due: string }>(sql`
-    select coalesce((select case when opening_balance_type = 'receivable' then opening_balance else -opening_balance end from contacts where id = ${contactId}), 0)
-         + coalesce((select sum(grand_total - paid_total) from documents where contact_id = ${contactId} and type = 'sale' and status = 'final'), 0)
-         - coalesce((select sum(grand_total - paid_total) from documents where contact_id = ${contactId} and type = 'sale_return' and status = 'final'), 0) as due`);
-  return new Decimal(r[0]?.due ?? 0);
-}
-
-async function walkInId(tx: Tx, bid: number) {
-  const w = (await tx.select({ id: s.contacts.id }).from(s.contacts).where(and(eq(s.contacts.businessId, bid), eq(s.contacts.isDefault, true))))[0];
-  if (!w) throw new AppError("No walk-in customer configured");
-  return w.id;
-}
-
-export async function getOrCreateCustomProduct(tx: Tx, businessId: number) {
-  const customSku = `CUSTOM-${businessId}`;
-  const existing = await tx
-    .select({
-      productId: s.products.id,
-      variationId: s.variations.id,
-    })
-    .from(s.products)
-    .innerJoin(s.variations, eq(s.variations.productId, s.products.id))
-    .where(
-      and(
-        eq(s.products.businessId, businessId),
-        eq(s.products.sku, customSku),
-        isNull(s.products.deletedAt)
-      )
-    )
-    .limit(1);
-
-  if (existing[0]) return existing[0];
-
-  let unit = (
-    await tx
-      .select({ id: s.units.id })
-      .from(s.units)
-      .where(and(eq(s.units.businessId, businessId), isNull(s.units.deletedAt)))
-      .limit(1)
-  )[0];
-
-  if (!unit) {
-    const [newUnit] = await tx
-      .insert(s.units)
-      .values({
-        businessId,
-        name: "Piece",
-        shortName: "pc",
-        allowDecimal: true,
-      })
-      .returning({ id: s.units.id });
-    unit = newUnit!;
-  }
-
-  const [prod] = await tx
-    .insert(s.products)
-    .values({
-      businessId,
-      name: "Custom Item",
-      sku: customSku,
-      unitId: unit.id,
-      type: "single",
-      manageStock: false,
-      notForSelling: false,
-      isActive: true,
-    })
-    .returning({ id: s.products.id });
-
-  const [variation] = await tx
-    .insert(s.variations)
-    .values({
-      businessId,
-      productId: prod!.id,
-      name: "DEFAULT",
-      sku: `CUSTOM-VAR-${businessId}`,
-      sellPriceInc: "0",
-      sellPriceExc: "0",
-      purchasePriceExc: "0",
-      purchasePriceInc: "0",
-      profitPercent: "0",
-      isActive: true,
-    })
-    .returning({ id: s.variations.id });
-
-  return { productId: prod!.id, variationId: variation!.id };
-}
-
-async function buildSale(tx: Tx, session: Session, input: SaleInput) {
-  const bid = session.business!.id;
-  if (!can(session, "location.access_all") && !session.locationIds.includes(input.locationId)) throw new AppError("No access to this location", "locationId");
-  const contactId = input.contactId ?? (await walkInId(tx, bid));
-  const contact = (await tx.select().from(s.contacts).where(and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt))))[0];
-  if (!contact || contact.kind === "supplier") throw new AppError("Pick a customer", "contactId");
-  const at = input.docDate ? new Date(input.docDate) : new Date(); if (input.docDate && input.docDate.length <= 10) { const n = new Date(); at.setHours(n.getHours(), n.getMinutes(), n.getSeconds(), 0); }
-  const ctx = await taxContextFor(tx, bid, input.locationId, contactId, at.toISOString().slice(0, 10));
-  const lines = []; let n = 1;
-  for (const l of input.lines) {
-    let varId = l.variationId;
-    let desc = l.description || l.name || null;
-    if (!varId || varId === 0) {
-      const custom = await getOrCreateCustomProduct(tx, bid);
-      varId = custom.variationId;
-      desc = desc || "Custom Item";
-    }
-    const computed = await computeLine(tx, ctx, { ...l, variationId: varId, description: desc, priceMode: l.priceMode } as LineInput, n++);
-    lines.push({
-      ...computed,
-      isKitchenItem: l.isKitchenItem ?? false,
-      kitchenNote: l.kitchenNote ?? null,
-      note: l.note ?? null,
-    });
-  }
-  const roundToWhole = ((session.business!.settings as Record<string, unknown>)?.pos as Record<string, unknown> | undefined)?.round_to_whole === true;
-  const totals = computeTotals(lines, { discountType: input.discountType, discountValue: input.discountValue, shippingCharges: input.shippingCharges, otherCharges: input.otherCharges, roundToWhole });
-  
-  const isKitchenOrder = lines.some((l) => (l as Record<string, unknown>).isKitchenItem) || input.orderType != null;
-  const promisedAt = input.promisedMins ? new Date(at.getTime() + input.promisedMins * 60000) : null;
-
-  const header = {
-    locationId: input.locationId,
-    contactId,
-    customerGroupId: contact.customerGroupId,
-    priceGroupId: input.priceGroupId ?? contact.priceGroupId,
-    subType: input.subType,
-    source: input.subType === "pos" ? "pos" : "invoice",
-    docDate: at,
-    referenceNo: input.referenceNo,
-    notes: input.notes,
-    orderType: input.orderType ?? null,
-    stationId: input.stationId ?? null,
-    tableId: input.tableId ?? null,
-    covers: input.covers ?? null,
-    isKitchenOrder,
-    promisedAt,
-    staffNote: input.staffNote ?? null,
-  };
-  return { lines, totals, header, contact, at, isKitchenOrder };
-}
-
-async function postStock(tx: Tx, session: Session, docId: number, lineIds: number[], lines: Awaited<ReturnType<typeof buildSale>>["lines"], input: SaleInput, at: Date) {
-  const bid = session.business!.id;
-  const allowNegative = ((session.business!.settings as Record<string, unknown>)?.pos as Record<string, unknown> | undefined)?.allow_overselling !== false; // default on (Settings → Business → POS & billing)
-  const vars = await tx.select({ id: s.variations.id, productId: s.variations.productId, manageStock: s.products.manageStock }).from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId)).where(inArray(s.variations.id, lines.map((l) => l.variationId)));
-  for (const [i, l] of lines.entries()) {
-    const v = vars.find((x) => x.id === l.variationId)!; if (!v.manageStock) continue;
-    const r = await issueStock(tx, { businessId: bid, locationId: input.locationId, variationId: l.variationId, productId: v.productId, type: "sale", qty: l.quantity, layerId: input.lines[i]?.layerId ?? null, documentId: docId, documentLineId: lineIds[i]!, movedAt: at, createdBy: session.user.id, allowNegative, skipExpired: true });
-    await tx.update(s.documentLines).set({ ...(await lotsForLine(tx, lineIds[i]!)), note: l.note ?? null }).where(eq(s.documentLines.id, lineIds[i]!));
-    void r;
-  }
-}
-
-async function postPayments(tx: Tx, session: Session, docId: number, header: { locationId: number; contactId: number }, payments: SaleInput["payments"], grandTotal: string, at: Date, registerId: number | null, advancePaid = 0) {
-  const bid = session.business!.id; let change = new Decimal(0);
-  let remaining = Decimal.max(new Decimal(grandTotal).minus(advancePaid), 0);
-  const methodRows = payments.length ? await tx.select({ id: s.paymentMethods.id, kind: s.paymentMethods.kind, defaultAccountId: s.paymentMethods.defaultAccountId }).from(s.paymentMethods).where(inArray(s.paymentMethods.id, payments.map((p) => p.paymentMethodId))) : [];
-  for (const p of payments) {
-    const m = methodRows.find((k) => k.id === p.paymentMethodId);
-    if (m?.kind === "credit") continue;   // 'Credit' = on account, not money
-    const amt = Decimal.min(new Decimal(p.amount), remaining); if (amt.lte(0)) continue;
-    const accountId = p.accountId ?? m?.defaultAccountId ?? null;
-    const [pay] = await tx.insert(s.payments).values({ businessId: bid, locationId: header.locationId, contactId: header.contactId, direction: "in", paymentMethodId: p.paymentMethodId, accountId, amount: amt.toString(), paidAt: at, referenceNo: p.referenceNo, cashRegisterId: registerId, createdBy: session.user.id }).returning({ id: s.payments.id });
-    await tx.insert(s.paymentAllocations).values({ paymentId: pay!.id, documentId: docId, amount: amt.toString() });
-    remaining = remaining.minus(amt);
-    if (p.tendered != null && new Decimal(p.tendered).gt(p.amount)) change = change.plus(new Decimal(p.tendered).minus(p.amount));
-  }
-  await refreshPaid(tx, docId);
-  return { change: change.toFixed(2), due: remaining.toFixed(2) };
-}
-
 export const saveSale = action({
   schema: saleSchema, permission: "sale.create",
   run: async (input, session) => {
-    const db = await getDb(); const bid = session.business!.id;
+    const db = await getDb();
     if (input.subType === "pos" && !can(session, "pos.access")) throw new AppError("You need permission: pos.access");
-    return db.transaction(async (tx) => {
-      const { lines, totals, header, contact, at, isKitchenOrder } = await buildSale(tx, session, input);
-      const methodRows = input.payments.length ? await tx.select({ id: s.paymentMethods.id, kind: s.paymentMethods.kind }).from(s.paymentMethods).where(inArray(s.paymentMethods.id, input.payments.map((p) => p.paymentMethodId))) : [];
-      const paying = input.payments.reduce((a, p) => {
-        const m = methodRows.find((k) => k.id === p.paymentMethodId);
-        return m?.kind === "credit" ? a : a.plus(p.amount);
-      }, new Decimal(input.advancePaid || 0));
-      const due = Decimal.max(new Decimal(totals.grandTotal).minus(paying), 0);
-      if (input.status === "final" && due.gt(0.005)) {
-        if (contact.isDefault) throw new AppError("Walk-in customers must pay in full", "payments");
-        if (!can(session, "sale.credit_sale")) throw new AppError("You need permission: sale.credit_sale (credit sale)");
-        if (contact.creditLimit != null && !can(session, "sale.credit_limit_override")) {
-          const outstanding = await customerOutstanding(tx, contact.id);
-          if (outstanding.plus(due).gt(contact.creditLimit)) throw new AppError(`Credit limit exceeded: outstanding ${outstanding.toFixed(2)} + this ${due.toFixed(2)} > limit ${Number(contact.creditLimit).toFixed(2)}`, undefined, "CREDIT_LIMIT");
-        }
-      }
-      // discount guard per user
-      const maxDisc = session.user.maxSalesDiscountPercent != null ? Number(session.user.maxSalesDiscountPercent) : null;
-      if (maxDisc != null && !can(session, "sale.edit_discount")) {
-        const pct = new Decimal(totals.subtotal).gt(0) ? new Decimal(totals.discountAmount).div(totals.subtotal).mul(100) : new Decimal(0);
-        if (pct.gt(maxDisc)) throw new AppError(`Discount above your limit of ${maxDisc}%`, "discountValue");
-      }
-
-      let tokenNo: string | null = input.fromOrder?.tokenNo ?? null;
-      if (input.status === "final" && isKitchenOrder && !input.fromOrder) {
-        tokenNo = await nextToken(tx, bid, input.locationId);
-      }
-
-      let docId: number; let docNo: string | null; let lineIds: number[];
-      if (input.id) {
-        const existing = await tx.query.documents.findFirst({ where: and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale")) });
-        if (!existing || existing.status !== "draft") throw new AppError("Only drafts can be changed");
-        await tx.delete(s.documentLines).where(eq(s.documentLines.documentId, input.id));
-        docId = input.id;
-        docNo = input.status === "final" ? await (await import("./numbering")).nextNumber(tx as never, { businessId: bid, locationId: input.locationId, docType: "sale", fyStartMonth: session.business!.fyStartMonth ?? 4 }) : existing.docNo;
-        const originalSource = existing.source ?? (existing.subType === "pos" ? "pos" : "invoice");
-        await tx.update(s.documents).set({
-          ...header,
-          ...totals,
-          source: originalSource,
-          subType: input.subType,
-          status: input.status,
-          tokenNo: tokenNo ?? existing.tokenNo,
-          docNo,
-          finalisedAt: input.status === "final" ? at : null,
-          updatedAt: new Date()
-        }).where(eq(s.documents.id, docId));
-        lineIds = await insertLines(tx, docId, lines);
-      } else {
-        const d = await insertDocument(tx, session, {
-          type: "sale",
-          status: input.status,
-          docType: input.status === "final" ? "sale" : undefined,
-          header: {
-            ...header,
-            tokenNo,
-            ...(input.fromOrder ? { parentId: input.fromOrder.id, kitchenStatus: input.fromOrder.kitchenStatus } : {}),
-            finalisedAt: input.status === "final" ? at : null
-          },
-          lines,
-          totals
-        });
-        docId = d.id; docNo = d.docNo; lineIds = d.lineIds;
-      }
-      let change = "0.00", dueOut = totals.grandTotal;
-      if (input.status === "final") {
-        const reg = input.subType === "pos" ? await openRegisterFor(tx, session.user.id) : null;
-        const requireReg = ((session.business!.settings as Record<string, unknown>)?.pos as Record<string, unknown> | undefined)?.require_register === true;
-        if (input.subType === "pos" && requireReg && !reg) throw new AppError("Open your cash register before billing", undefined, "CONFLICT");
-        if (reg) await tx.update(s.documents).set({ meta: sql`meta || ${JSON.stringify({ registerId: reg.id })}::jsonb` }).where(eq(s.documents.id, docId));
-        await postStock(tx, session, docId, lineIds, lines, input, at);
-        const pr = await postPayments(tx, session, docId, { locationId: input.locationId, contactId: header.contactId }, input.payments, totals.grandTotal, at, reg?.id ?? null, input.advancePaid);
-        change = pr.change; dueOut = pr.due;
-
-        if (isKitchenOrder && !input.fromOrder) {
-          await sendToKitchen(tx, docId, bid, input.locationId, session.user.id);
-        }
-      }
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: docId, action: input.status === "final" ? "finalised" : input.id ? "draft_updated" : "draft_created", changes: { docNo, grandTotal: totals.grandTotal } });
-      revalidatePath("/sales"); revalidatePath("/pos"); revalidatePath("/inventory/stock");
-      return { id: docId, docNo, grandTotal: totals.grandTotal, change, due: dueOut, status: input.status, tokenNo };
-    });
+    const res = await db.transaction((tx) => saveSaleTx(tx, session, input));
+    revalidatePath("/sales"); revalidatePath("/pos"); revalidatePath("/inventory/stock");
+    return res;
   },
 });
 
 export const cancelSale = action({
   schema: z.object({ id: z.coerce.number().int(), reason: z.string().trim().nullable().default(null) }), permission: "sale.cancel",
   run: async ({ id, reason }, session) => {
-    const db = await getDb(); const bid = session.business!.id;
-    return db.transaction(async (tx) => {
-      const d = await tx.query.documents.findFirst({ where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale")) });
-      if (!d || d.status === "cancelled") throw new AppError("Not found or already cancelled");
-      const ret = await tx.select({ n: sql<number>`count(*)` }).from(s.documents).where(and(eq(s.documents.parentId, id), eq(s.documents.type, "sale_return"), sql`status <> 'cancelled'`));
-      if (Number(ret[0]?.n) > 0) throw new AppError("This invoice has returns — cancel those first");
-      if (d.status === "final") await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
-      const allocs = await tx.select({ paymentId: s.paymentAllocations.paymentId }).from(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, id));
-      await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, id));
-      if (allocs.length) await tx.update(s.payments).set({ deletedAt: new Date() }).where(inArray(s.payments.id, allocs.map((a) => a.paymentId)));
-      await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date(), cancelledReason: reason, paidTotal: "0", paymentStatus: "due" }).where(eq(s.documents.id, id));
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: id, action: "cancelled", changes: { reason, refunded: allocs.length } });
-      revalidatePath("/sales"); revalidatePath(`/sales/${id}`); revalidatePath("/inventory/stock");
-      return { ok: true };
+    const db = await getDb();
+    await db.transaction(async (tx) => {
+      const d = await cancelSaleTx(tx, session, id, reason);
+      // A cancelled kitchen sale must also leave the station screens.
+      if (d.isKitchenOrder) await voidOrderTickets(tx, id, reason ?? "Sale cancelled", session.user.id);
     });
+    revalidatePath("/sales"); revalidatePath(`/sales/${id}`); revalidatePath("/inventory/stock"); revalidatePath("/sales/orders");
+    return { ok: true };
   },
 });
 
@@ -346,6 +51,7 @@ export const addSalePayment = action({
     return db.transaction(async (tx) => {
       const d = await tx.query.documents.findFirst({ where: and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale"), eq(s.documents.status, "final")) });
       if (!d) throw new AppError("Invoice not found");
+      await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: input.amount, referenceNo: null, tendered: null }]);
       const due = new Decimal(d.grandTotal).minus(d.paidTotal); if (new Decimal(input.amount).gt(due.plus(0.005))) throw new AppError(`Amount exceeds due (${due.toFixed(2)})`, "amount");
       const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: d.locationId, contactId: d.contactId, direction: "in", paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: String(input.amount), paidAt: new Date(input.paidAt), referenceNo: input.referenceNo, createdBy: session.user.id }).returning({ id: s.payments.id });
       await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: d.id, amount: String(input.amount) });
@@ -503,6 +209,7 @@ export async function saleFormAction(
 
 // ---------- queries ----------
 export async function salesKpis(session: Session) {
+  assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const r = await db.select({
     today: sql<string>`coalesce(sum(grand_total) filter (where status = 'final' and doc_date >= date_trunc('day', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata'), 0)`,
@@ -514,6 +221,7 @@ export async function salesKpis(session: Session) {
   return { today: r[0]!.today, todayCount: Number(r[0]!.todayCount), month: r[0]!.month, due: r[0]!.due, drafts: Number(r[0]!.drafts) };
 }
 export async function listSales(session: Session, q: { search?: string; status?: string; payment?: string; page?: number; pageSize?: number; sort?: string; contactId?: number; from?: string; to?: string }) {
+  assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id; const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 30;
   const conds = [eq(s.documents.businessId, bid), eq(s.documents.type, "sale")];
   if (!can(session, "sale.view_all")) conds.push(eq(s.documents.createdBy, session.user.id));
@@ -534,6 +242,7 @@ export async function listSales(session: Session, q: { search?: string; status?:
   return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
 }
 export async function getSale(session: Session, id: number) {
+  assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const d = await db.query.documents.findFirst({ where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale")) });
   if (!d) return null;
@@ -557,6 +266,7 @@ export async function getSale(session: Session, id: number) {
 
 /** Everything the POS needs in one go: sellable products with prices/stock at the location, categories, methods, customers count. */
 export async function posCatalog(session: Session, locationId: number) {
+  assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const [items, categories, methods, accounts, priceGroups] = await Promise.all([
     db.select({ variationId: s.variations.id, productId: s.products.id, name: s.products.name, variation: s.variations.name, sku: s.variations.sku, barcode: s.variations.barcode, unit: s.units.shortName, categoryId: s.products.categoryId, image: s.products.imageUrl,
@@ -601,6 +311,7 @@ export async function quickAddCustomerAction(input: { name: string; mobile: stri
   });
 }
 export async function parkedSales(session: Session, locationId: number) {
+  assertServerSession(session);
   const db = await getDb();
   return db.select({
     id: s.documents.id,

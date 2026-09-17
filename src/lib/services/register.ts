@@ -6,7 +6,7 @@ import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
-import { can, type Session } from "@/lib/auth/session";
+import { can, type Session, assertServerSession } from "@/lib/auth/session";
 import type { Tx } from "./stock";
 
 /** modules/payments.md §4 — one open register per cashier; POS payments carry cash_register_id; totals derived from payments. */
@@ -52,10 +52,12 @@ export const closeRegister = action({
   },
 });
 export async function currentRegister(session: Session) {
+  assertServerSession(session);
   const db = await getDb(); const r = await openRegisterFor(db, session.user.id);
   if (!r) return null; return { ...r, totals: await registerTotals(db, r.id) };
 }
 export async function registerHistory(session: Session, limit = 30) {
+  assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const conds = [eq(s.cashRegisters.businessId, bid)]; if (!can(session, "cash_register.view_all")) conds.push(eq(s.cashRegisters.userId, session.user.id));
   return db.select({ r: s.cashRegisters, user: s.users.firstName, location: s.locations.name }).from(s.cashRegisters).innerJoin(s.users, eq(s.users.id, s.cashRegisters.userId)).innerJoin(s.locations, eq(s.locations.id, s.cashRegisters.locationId)).where(and(...conds)).orderBy(desc(s.cashRegisters.id)).limit(limit);

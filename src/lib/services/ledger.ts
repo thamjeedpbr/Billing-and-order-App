@@ -7,7 +7,7 @@ import { ulid } from "ulid";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
-import type { Session } from "@/lib/auth/session";
+import { assertServerSession, type Session } from "@/lib/auth/session";
 import { refreshPaid } from "./documents";
 import type { Tx } from "./stock";
 
@@ -54,6 +54,7 @@ async function openDocs(tx: Tx, contactId: number, type: "sale" | "purchase") {
     .from(s.documents).where(and(eq(s.documents.contactId, contactId), eq(s.documents.type, type), eq(s.documents.status, "final"), sql`${s.documents.grandTotal} - ${s.documents.paidTotal} > 0.005`)).orderBy(s.documents.docDate, s.documents.id);
 }
 export async function openDocsFor(session: Session, contactId: number, type: "sale" | "purchase") {
+  assertServerSession(session);
   const db = await getDb(); const c = await db.query.contacts.findFirst({ where: and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, session.business!.id)) });
   if (!c) return []; return openDocs(db, contactId, type);
 }

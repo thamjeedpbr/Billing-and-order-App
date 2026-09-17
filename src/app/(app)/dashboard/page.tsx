@@ -21,6 +21,7 @@ const SHORTCUTS = [
   { href: "/settings", label: "Settings", perm: "settings.business", icon: "cog" },
   { href: "/sales/orders", label: "Kitchen orders", perm: "sales_order.view_all", icon: "orders" },
   { href: "/kds", label: "Kitchen display", perm: "kitchen.kds.access", icon: "adjust" },
+  { href: "/sales/orders", label: "Queue display", perm: "sales_order.view_all", icon: "tv" },
   { href: "/manufacturing/productions", label: "Productions", perm: "manufacturing.production.view_all", icon: "adjust" },
 ];
 

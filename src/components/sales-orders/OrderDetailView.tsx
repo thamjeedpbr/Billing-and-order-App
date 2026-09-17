@@ -50,13 +50,15 @@ export function OrderDetailView({
       toast("Quantity confirmed from counter");
       router.refresh();
     } else {
-      toast("Failed to confirm quantity", "error");
+      toast(res.error || "Failed to confirm quantity", "error");
     }
   };
 
   const handleDeliver = async () => {
+    const kitchenDone = order.kitchenStatus == null || order.kitchenStatus === "ready" || order.kitchenStatus === "served";
+    if (!kitchenDone && !confirm("Kitchen is still working on this order. Deliver it anyway?\n\nIt will be removed from the kitchen screen and billed at the current weight.")) return;
     setBusy(true);
-    const res = await deliverOrder({ orderId: order.id });
+    const res = await deliverOrder({ orderId: order.id, forceKitchen: !kitchenDone });
     setBusy(false);
     if (res.ok) {
       toast("Order delivered and finalized successfully");

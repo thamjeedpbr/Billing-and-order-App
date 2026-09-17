@@ -7,7 +7,7 @@ import { ulid } from "ulid";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
-import { can, type Session } from "@/lib/auth/session";
+import { can, type Session, assertServerSession } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
 import { nextNumber } from "./numbering";
 import { parseLinesForm } from "./documents";
@@ -33,6 +33,7 @@ async function addLine(tx: Tx, documentId: number, lineNo: number, variationId: 
 
 // ---------- stock view ----------
 export async function stockReport(session: Session, q: { search?: string; locationId?: number | null; filter?: "all" | "low" | "out" | "instock"; page?: number; pageSize?: number; categoryId?: number }) {
+  assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 50;
   const conds = [eq(s.products.businessId, bid), isNull(s.products.deletedAt), isNull(s.variations.deletedAt), eq(s.products.manageStock, true)];
@@ -59,6 +60,7 @@ export async function stockReport(session: Session, q: { search?: string; locati
 }
 
 export async function stockHistory(session: Session, q: { variationId: number; locationId?: number | null; limit?: number }) {
+  assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const conds = [eq(s.stockMovements.businessId, bid), eq(s.stockMovements.variationId, q.variationId)];
   if (q.locationId) conds.push(eq(s.stockMovements.locationId, q.locationId));
@@ -71,6 +73,7 @@ export async function stockHistory(session: Session, q: { variationId: number; l
 }
 
 export async function batchReport(session: Session, q: { search?: string; locationId?: number | null; expiringDays?: number | null; onlyWithStock?: boolean }) {
+  assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const conds = [eq(s.stockLayers.businessId, bid)];
   if (q.onlyWithStock !== false) conds.push(sql`${s.stockLayers.qtyRemaining} > 0`);
@@ -303,6 +306,7 @@ export const cancelTransfer = action({
 
 // ---------- lists ----------
 export async function listStockDocs(session: Session, type: "stock_adjustment" | "stock_transfer" | "opening_stock", q: { page?: number; status?: string; search?: string }) {
+  assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id; const page = Math.max(1, q.page ?? 1), pageSize = 30;
   const conds = [eq(s.documents.businessId, bid), eq(s.documents.type, type)];
   if (q.status && q.status !== "all") conds.push(eq(s.documents.status, q.status));
@@ -318,6 +322,7 @@ export async function listStockDocs(session: Session, type: "stock_adjustment" |
   return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
 }
 export async function getStockDoc(session: Session, id: number) {
+  assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const d = await db.query.documents.findFirst({ where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid), inArray(s.documents.type, ["stock_adjustment", "stock_transfer", "opening_stock"])) });
   if (!d) return null;
@@ -330,6 +335,7 @@ export async function getStockDoc(session: Session, id: number) {
   return { ...d, lines, location, toLocation, reason, createdByName: by ? `${by.firstName} ${by.lastName ?? ""}`.trim() : "" };
 }
 export async function inventoryOptions(session: Session) {
+  assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const locs = await db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt))).orderBy(s.locations.id);
   const reasons = await db.select().from(s.stockAdjustmentReasons).where(and(eq(s.stockAdjustmentReasons.businessId, bid), eq(s.stockAdjustmentReasons.isActive, true))).orderBy(s.stockAdjustmentReasons.sortOrder);

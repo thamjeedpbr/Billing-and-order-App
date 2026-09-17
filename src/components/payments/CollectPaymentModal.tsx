@@ -119,7 +119,11 @@ export interface CollectPaymentModalProps {
   zIndex?: string;
   onClose: () => void;
   onConfirm: (payments: PaymentLineItem[]) => void;
-  onRequestCustomer?: () => void;
+  /** Credit needs a named customer; `complete` = the request came from the complete button. */
+  onRequestCustomer?: (opts?: { complete?: boolean }) => void;
+  /** Shows a second action: pay and hand the order over now (delivered). */
+  onConfirmComplete?: (payments: PaymentLineItem[]) => void;
+  completeLabel?: string;
 }
 
 export function CollectPaymentModal({
@@ -137,6 +141,8 @@ export function CollectPaymentModal({
   onClose,
   onConfirm,
   onRequestCustomer,
+  onConfirmComplete,
+  completeLabel = "✓ Pay & complete — hand over now",
 }: CollectPaymentModalProps) {
   const totalStr = typeof total === "number" ? total.toFixed(2) : String(total);
 
@@ -261,17 +267,18 @@ export function CollectPaymentModal({
     ]);
   };
 
-  const handleConfirm = () => {
+  const handleConfirm = (complete = false) => {
     if (busy) return;
     if (totalCredit.gt(0.005) && (!customer || customer.isDefault)) {
-      if (onRequestCustomer) onRequestCustomer();
+      if (onRequestCustomer) onRequestCustomer({ complete });
       return;
     }
     // Only actual monetary payments are submitted
     const monetaryPays = pays.filter(
       (p) => !isCreditMethod(p.paymentMethodId) && D(p.amount).gt(0)
     );
-    onConfirm(monetaryPays);
+    if (complete && onConfirmComplete) onConfirmComplete(monetaryPays);
+    else onConfirm(monetaryPays);
   };
 
   const handleConfirmRef = useRef(handleConfirm);
@@ -535,7 +542,7 @@ export function CollectPaymentModal({
                       type="button"
                       variant="primary"
                       className="!h-8 !text-xs font-semibold whitespace-nowrap"
-                      onClick={onRequestCustomer}
+                      onClick={() => onRequestCustomer()}
                     >
                       Select / Add Customer
                     </Button>
@@ -619,7 +626,7 @@ export function CollectPaymentModal({
                   type="button"
                   variant="secondary"
                   className="!h-8 !text-xs font-semibold whitespace-nowrap border-amber-300 text-amber-900 hover:bg-amber-100"
-                  onClick={onRequestCustomer}
+                  onClick={() => onRequestCustomer()}
                 >
                   + Select / Add Customer
                 </Button>
@@ -627,8 +634,21 @@ export function CollectPaymentModal({
             </div>
           )}
 
+          {onConfirmComplete && (
+            <Button
+              type="button"
+              variant="secondary"
+              className="mt-4 !h-11 w-full !border-green-300 !bg-green-50 !text-[14px] font-bold !text-green-800 hover:!bg-green-100"
+              disabled={busy || (totalCredit.gt(0.005) && !(customer && !customer.isDefault && canCredit))}
+              onClick={() => handleConfirm(true)}
+              title="Bill it and mark it delivered now — nothing is sent to the kitchen"
+            >
+              {busy ? "Saving…" : completeLabel}
+            </Button>
+          )}
+
           {/* Action Buttons */}
-          <div className="mt-4 grid grid-cols-5 gap-2">
+          <div className={`${onConfirmComplete ? "mt-2" : "mt-4"} grid grid-cols-5 gap-2`}>
             <Button type="button" variant="secondary" className="col-span-2 !h-11" onClick={onClose} hotkey="Esc">
               Back
             </Button>
@@ -637,7 +657,7 @@ export function CollectPaymentModal({
               variant="money"
               className="col-span-3 !h-11 !text-[15px]"
               disabled={busy || (totalCredit.gt(0.005) && !(customer && !customer.isDefault && canCredit))}
-              onClick={handleConfirm}
+              onClick={() => handleConfirm()}
               hotkey="Enter"
             >
               {busy

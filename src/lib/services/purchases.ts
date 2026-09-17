@@ -6,7 +6,7 @@ import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
-import { can, type Session } from "@/lib/auth/session";
+import { can, type Session, assertServerSession } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
 import { computeLine, computeTotals, insertDocument, insertLines, parseLinesForm, refreshPaid, taxContextFor, type LineInput } from "./documents";
 import { issueStock, receiveStock, reverseDocumentStock } from "./stock";
@@ -237,6 +237,7 @@ export const deletePayment = action({
 
 // ---------- queries ----------
 export async function purchaseKpis(session: Session) {
+  assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const kpi = await db.select({ open: sql<string>`coalesce(sum(grand_total) filter (where status in ('ordered','partially_received')), 0)`, due: sql<string>`coalesce(sum(grand_total - paid_total) filter (where status <> 'cancelled'), 0)`, openCount: sql<number>`count(*) filter (where status in ('ordered','partially_received'))` })
     .from(s.documents).where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "purchase")));
@@ -244,6 +245,7 @@ export async function purchaseKpis(session: Session) {
 }
 
 export async function listPurchases(session: Session, q: { search?: string; status?: string; payment?: string; page?: number; pageSize?: number; sort?: string; contactId?: number }) {
+  assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;
   const conds = [eq(s.documents.businessId, bid), eq(s.documents.type, "purchase")];
@@ -266,6 +268,7 @@ export async function listPurchases(session: Session, q: { search?: string; stat
 }
 
 export async function getPurchase(session: Session, id: number) {
+  assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const doc = await db.query.documents.findFirst({ where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "purchase")) });
   if (!doc) return null;
@@ -286,6 +289,7 @@ export async function getPurchase(session: Session, id: number) {
 
 /** Product search for line editors: variations with the fields a purchase/sale line needs. */
 export async function searchVariations(session: Session, q: string, limit = 15) {
+  assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const term = `%${q.trim()}%`;
   return db.select({
@@ -357,6 +361,7 @@ export async function purchaseReturnFormAction(purchaseId: number, _prev: Action
   return createPurchaseReturn({ purchaseId, docDate: fd.get("docDate"), referenceNo: fd.get("referenceNo") || null, notes: fd.get("notes") || null, lines: lines.map((l) => ({ lineId: l.lineId, quantity: l.quantity || 0, note: l.note || null })), refundNow: fd.get("refundNow") === "on", paymentMethodId: fd.get("paymentMethodId") || null, accountId: fd.get("accountId") || null });
 }
 export async function purchaseReturns(session: Session, purchaseId: number) {
+  assertServerSession(session);
   const db = await getDb();
   return db.select({ d: s.documents, lines: sql<number>`(select count(*) from document_lines dl where dl.document_id = ${s.documents.id})` }).from(s.documents).where(and(eq(s.documents.businessId, session.business!.id), eq(s.documents.type, "purchase_return"), eq(s.documents.parentId, purchaseId), sql`${s.documents.status} <> 'cancelled'`)).orderBy(desc(s.documents.id));
 }
