@@ -117,6 +117,8 @@ export function PosScreen({
   const settleOrder = settle?.order ?? null;
   const [settleParked, setSettleParked] = useState<Parked[number] | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  /** Phones / small tablets (< md) show one pane at a time: the product grid or the cart. */
+  const [mobilePane, setMobilePane] = useState<"products" | "cart">("products");
   const [drawerTab, setDrawerTab] = useState<"parked" | "orders">("parked");
   const [parkedOverride, setParkedOverride] = useState<{ forParked: Parked; current: Parked } | null>(null);
   const parkedList = parkedOverride && parkedOverride.forParked === parked ? parkedOverride.current : parked;
@@ -227,6 +229,7 @@ export function PosScreen({
     setDiscountValue("");
     setPayOpen(false);
     setOrderType(null);
+    setMobilePane("products");
   }, []);
 
   const handleSubmit = async (
@@ -238,6 +241,7 @@ export function PosScreen({
     deliverNow = false
   ) => {
     if (!lines.length) return;
+    const hasKitchenItems = lines.some((l) => l.requiresProcessing);
     setBusy(true);
 
     const activeContactId = overrideContactId !== undefined ? overrideContactId : (customer?.id ?? null);
@@ -375,9 +379,10 @@ export function PosScreen({
       docNo: r.data.docNo,
       change: r.data.change,
       total: r.data.grandTotal,
-      tokenNo: (r.data as { tokenNo?: string | null }).tokenNo ?? null,
+      tokenNo: r.data.tokenNo ?? null,
       isOrder: false,
       delivered: deliverNow,
+      ...saleHandOver(r.data, !hasKitchenItems),
     });
     if (deliverNow) toast("Order completed and delivered");
     clear();
@@ -521,6 +526,7 @@ export function PosScreen({
       change: "0.00",
       total: r.data.grandTotal,
       tokenNo: r.data.tokenNo ?? null,
+      ...saleHandOver(r.data, false),
     });
     await refreshParked();
     router.refresh();
@@ -568,6 +574,7 @@ export function PosScreen({
       change: "0.00",
       total: r.data.grandTotal,
       tokenNo: r.data.tokenNo ?? null,
+      ...saleHandOver(r.data, false),
     });
     await refreshParked();
     router.refresh();
@@ -850,7 +857,7 @@ export function PosScreen({
   const topCats = catalog.categories.filter((c) => !c.parentId);
 
   const mainCatalog = (
-    <section className="flex min-w-0 flex-1 flex-col border-r border-line bg-app">
+    <section className={`${mobilePane === "products" ? "flex" : "hidden"} min-w-0 flex-1 flex-col border-line bg-app md:flex md:border-r`}>
       <div className="flex items-center gap-2 border-b border-line bg-white px-3 py-2">
         <div className="relative flex-1">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft">
@@ -867,7 +874,8 @@ export function PosScreen({
               }
             }}
             autoFocus
-            placeholder="Search or scan barcode… (Enter adds the first match)"
+            placeholder="Search or scan barcode…"
+            title="Search or scan barcode — Enter adds the first match"
             className="h-10 w-full rounded-md border border-line bg-white pl-8 pr-12 text-[14px] focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
           />
           <span className="absolute right-2 top-1/2 -translate-y-1/2">
@@ -875,14 +883,14 @@ export function PosScreen({
           </span>
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-[12px] text-ink-soft">{items.length} items</span>
+          <span className="hidden text-[12px] text-ink-soft sm:inline">{items.length} items</span>
           <Link
             href={draftId ? `/sales/${draftId}/edit` : "/sales/new"}
             className="flex items-center gap-1.5 rounded-md border border-line bg-zinc-50 px-2.5 py-1 text-xs font-medium text-ink transition hover:border-brand hover:bg-brand-soft hover:text-brand"
             title={draftId ? "Open and edit this draft in Table Invoice" : "Switch to detailed table invoice entry"}
           >
             <span className="text-[13px]">📄</span>
-            <span>{draftId ? "Edit in Table" : "Table invoice"}</span>
+            <span className="hidden sm:inline">{draftId ? "Edit in Table" : "Table invoice"}</span>
           </Link>
         </div>
       </div>
@@ -928,7 +936,7 @@ export function PosScreen({
   );
 
   const cart = (
-    <aside className="flex w-[clamp(320px,40%,440px)] shrink-0 flex-col bg-white">
+    <aside className={`${mobilePane === "cart" ? "flex" : "hidden"} w-full min-w-0 flex-col bg-white md:flex md:w-[clamp(300px,40%,440px)] md:shrink-0`}>
       {/* Customer + Price group header */}
       <div className="flex items-center gap-2 border-b border-line p-2">
         <button onClick={() => setCustOpen(true)} className="flex min-w-0 flex-1 items-center gap-2 rounded-md border border-line px-2.5 py-1.5 text-left hover:bg-zebra">
@@ -1273,10 +1281,10 @@ export function PosScreen({
   );
 
   return (
-    <div className="-m-4 flex h-[calc(100%+2rem)] min-h-0 flex-col">
-      <header className="flex h-10 shrink-0 items-center gap-3 border-b border-line bg-white px-3 shadow-[var(--shadow)]">
+    <div className="-m-2 flex h-[calc(100%+1rem)] min-h-0 flex-col sm:-m-4 sm:h-[calc(100%+2rem)]">
+      <header className="flex h-10 shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-line bg-white px-3 shadow-[var(--shadow)] sm:gap-3">
         <span className="text-[14px] font-semibold tracking-tight">Sell</span>
-        <span className="text-[12px] text-ink-soft">{locationName}</span>
+        <span className="hidden text-[12px] text-ink-soft sm:inline">{locationName}</span>
         {draftId && (
           <div className="flex items-center gap-1.5">
             <Badge tone="amber">
@@ -1341,12 +1349,14 @@ export function PosScreen({
           {register ? (
             <>
               <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-              Register #{register.id} · {register.sales} bills · drawer {fmt(register.cash, sym)}
+              <span className="sm:hidden">#{register.id}</span>
+              <span className="hidden sm:inline">Register #{register.id} · {register.sales} bills · drawer {fmt(register.cash, sym)}</span>
             </>
           ) : (
             <>
               <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
-              {requireRegister ? "Register closed — open to bill" : "No register open"}
+              <span className="sm:hidden">Register</span>
+              <span className="hidden sm:inline">{requireRegister ? "Register closed — open to bill" : "No register open"}</span>
             </>
           )}
         </a>
@@ -1363,6 +1373,16 @@ export function PosScreen({
         {mainCatalog}
         {cart}
       </div>
+      {/* Phones: switch between products and cart */}
+      <nav className="grid shrink-0 grid-cols-2 border-t border-line bg-white md:hidden">
+        <button type="button" onClick={() => setMobilePane("products")} className={`h-12 text-[14px] font-semibold ${mobilePane === "products" ? "bg-brand-soft text-brand-2" : "text-ink-soft"}`}>
+          Products
+        </button>
+        <button type="button" onClick={() => setMobilePane("cart")} className={`flex h-12 items-center justify-center gap-2 text-[14px] font-semibold ${mobilePane === "cart" ? "bg-brand-soft text-brand-2" : "text-ink-soft"}`}>
+          Cart
+          {lines.length > 0 && <span className="rounded-full bg-brand px-2 py-0.5 text-[12px] text-white tabular-nums">{lines.length} · {fmt(total, sym)}</span>}
+        </button>
+      </nav>
       {payOpen && (
         <PaySheet
           total={total.toFixed(2)}
@@ -1538,6 +1558,7 @@ export function PosScreen({
               change: r.data.change ?? "0.00",
               total: r.data.grandTotal,
               tokenNo: r.data.tokenNo ?? null,
+              ...saleHandOver(r.data, false),
             });
             await refreshParked();
             router.refresh();
@@ -1929,6 +1950,11 @@ type Done = {
   kitchenDone?: boolean;
   delivered?: boolean;
 };
+
+/** Paid POS sale with a token (kitchen / order type): it can be handed over from the receipt popup too. */
+function saleHandOver(r: { id: number; tokenNo?: string | null }, kitchenDone: boolean): Pick<Done, "deliverOrderId" | "kitchenDone"> {
+  return r.tokenNo ? { deliverOrderId: r.id, kitchenDone } : {};
+}
 
 /** Delivery info for the receipt popup after billing an order from the Orders list. */
 function handOver(o: Pending[number]): Pick<Done, "deliverOrderId" | "kitchenDone"> {

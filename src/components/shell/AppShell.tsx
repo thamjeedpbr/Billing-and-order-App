@@ -14,27 +14,36 @@ type Props = { nav: NavGroup[]; quickNew: Quick[]; business: string; location: s
 /** Native-app frame: title bar → menu bar → [sidebar | work area] → status bar. */
 export function AppShell({ nav, quickNew, business, location, user, roles, signOut, children }: Props) {
   const path = usePathname();
-  const [sidebar, setSidebar] = useState(true);
+  // null = automatic: open on desktop (lg+), closed on tablets/phones; the ☰ button sets it explicitly.
+  const [sidebar, setSidebar] = useState<boolean | null>(null);
+  const toggleSidebar = () => setSidebar((s) => !(s ?? window.matchMedia("(min-width: 1024px)").matches));
+  // On small screens the sidebar is an overlay: close it after picking a page.
+  const closeIfOverlay = () => { if (!window.matchMedia("(min-width: 1024px)").matches) setSidebar(null); };
   return (
     <div className="flex h-screen flex-col overflow-hidden">
       <div className="flex h-9 shrink-0 items-center gap-3 bg-title px-3 text-[12.5px] text-white">
         <span className="flex items-center gap-2 font-semibold tracking-tight"><span className="flex h-5 w-5 items-center justify-center rounded bg-brand text-[11px] font-bold">B</span>Billing &amp; Order</span>
         <span className="h-4 w-px bg-white/20" />
-        <span className="truncate text-white/85">{business}</span>
-        <span className="text-white/35">/</span>
+        <span className="hidden truncate text-white/85 sm:inline">{business}</span>
+        <span className="hidden text-white/35 sm:inline">/</span>
         <span className="flex items-center gap-1 truncate text-white/85"><Icon name="pin" className="h-3.5 w-3.5 text-white/60" />{location}</span>
-        <Clock className="ml-auto text-white/60 tabular-nums" />
+        <Clock className="ml-auto hidden text-white/60 tabular-nums sm:inline" />
         <UserMenu user={user} roles={roles} signOut={signOut} />
       </div>
-      <MenuBar nav={nav} quickNew={quickNew} onToggleSidebar={() => setSidebar((s) => !s)} />
-      <div className="flex min-h-0 flex-1">
-        {sidebar && <Sidebar nav={nav} path={path} />}
-        <main className="min-w-0 flex-1 overflow-auto p-4">{children}</main>
+      <MenuBar nav={nav} quickNew={quickNew} onToggleSidebar={toggleSidebar} />
+      <div className="relative flex min-h-0 flex-1">
+        {sidebar !== false && (
+          <div className={`${sidebar === null ? "hidden lg:flex" : "flex"} max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 max-lg:shadow-xl`} onClick={(e) => { if ((e.target as HTMLElement).closest("a")) closeIfOverlay(); }}>
+            <Sidebar nav={nav} path={path} />
+          </div>
+        )}
+        {sidebar && <button aria-label="Close menu" className="absolute inset-0 z-30 bg-black/20 lg:hidden" onClick={() => setSidebar(null)} />}
+        <main className="min-w-0 flex-1 overflow-auto p-2 sm:p-4">{children}</main>
       </div>
       <div className="flex h-6 shrink-0 items-center gap-4 border-t border-line bg-white px-3 text-[11.5px] text-ink-soft">
         <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-accent" /><b className="font-semibold text-ink">{user}</b> · {roles}</span>
         <span>{location}</span>
-        <span className="ml-auto flex gap-3"><Hint k="F2">New</Hint><Hint k="F3">Search</Hint><Hint k="Ctrl+S">Save</Hint><Hint k="Esc">Cancel</Hint></span>
+        <span className="ml-auto hidden gap-3 md:flex"><Hint k="F2">New</Hint><Hint k="F3">Search</Hint><Hint k="Ctrl+S">Save</Hint><Hint k="Esc">Cancel</Hint></span>
       </div>
       <Hotkeys />
       <ToastHost />
@@ -84,7 +93,8 @@ function MenuBar({ nav, quickNew, onToggleSidebar }: { nav: NavGroup[]; quickNew
     <div ref={ref} className="flex h-8 shrink-0 items-stretch border-b border-line bg-white px-1 select-none">
       <button onClick={onToggleSidebar} title="Toggle sidebar" className="my-1 rounded px-2 text-ink-soft hover:bg-sel hover:text-ink">☰</button>
       {nav.map((g) => (
-        <div key={g.title} className="relative flex">
+        // Phones: the same links live in the ☰ sidebar (dropdowns can't scroll sideways).
+        <div key={g.title} className="relative hidden md:flex">
           <button onClick={() => setOpen(open === g.title ? null : g.title)} onMouseEnter={() => open && setOpen(g.title)}
             className={`my-1 rounded px-2.5 text-[12.5px] font-medium ${open === g.title ? "bg-brand-soft text-brand-2" : "text-ink hover:bg-zebra"}`}>{g.title}</button>
           {open === g.title && (
