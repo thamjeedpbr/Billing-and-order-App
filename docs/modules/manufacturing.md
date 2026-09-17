@@ -26,6 +26,8 @@ Turn raw materials (ingredients) into finished products. A **recipe / bill of ma
 | **Nested production ("make sub-assemblies first")** | v2 | Auto-creating Recipe A's production when Recipe B is short of copra. In v1 the shortage check just tells you "copra short by 40 kg — produce or purchase". |
 | **Recipe versioning** | v1 (light) | Editing a recipe changes future productions only; every production stores `meta.recipe_snapshot`, so old batches keep their ingredient list/costs. |
 
+**Production without a recipe (ad-hoc)** — v1: the production form works with the recipe field empty; the operator adds inputs and outputs directly (one-off repacking, cutting a carcass, trial batches). Same stock/cost engine; `documents.meta.recipe_id` is null and the list shows "ad-hoc". Cost split between several ad-hoc outputs is entered as manual % (single output = 100 %).
+
 Selecting a recipe on a production order: search by **recipe name** or by **output product** (shows all recipes producing it, default first) or by **ingredient** ("what can I make with this?").
 
 ## Cost formula (reference `getRecipeTotal` / `getProductionCost`)

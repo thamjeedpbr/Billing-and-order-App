@@ -6,3 +6,4 @@ export * from "./contacts";
 export * from "./products";
 export * from "./documents";
 export * from "./kitchen";
+export * from "./manufacturing";

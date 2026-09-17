@@ -1,6 +1,6 @@
 # 17 — Implementation status
 
-Living page: what is **built and verified**, what is designed but not built, and where the code lives. Update with every phase commit. Specs stay authoritative in `modules/*.md`; this page only tracks delivery. Last update: **2026-09-14**.
+Living page: what is **built and verified**, what is designed but not built, and where the code lives. Update with every phase commit. Specs stay authoritative in `modules/*.md`; this page only tracks delivery. Last update: **2026-09-17**.
 
 Live: https://billing-and-order-app.adamclientdata1.workers.dev (Cloudflare Workers + Supabase Mumbai, Hyperdrive `billing-db`). Demo logins: `pnpm db:seed:users` → `owner@demo.local` … `viewer@demo.local` / `Demo@12345`.
 
@@ -12,7 +12,7 @@ Live: https://billing-and-order-app.adamclientdata1.workers.dev (Cloudflare Work
 | 1 Master data | ✅ done | business/locations/tax engine/units/brands/categories/attributes/warranties/price groups/customer groups/payment methods+accounts/expense categories; contacts (+addresses, "also a supplier/customer"); products (single/variable, price-group columns, kitchen flags); users & roles screens with per-user overrides |
 | 2 Inventory & purchases | ✅ done | stock engine (ledger, FIFO/FEFO layers = batches, allocations, reversal), purchases (order → receive with batch/expiry/landed cost → pay → return), stock/history/batches screens, adjustments (reasons), transfers (send → receive with discrepancies), opening stock, expenses |
 | 3 Sales & POS | 🟡 core done | POS (tiles, cart, customer, park, pay: cash/UPI/card/split/credit, receipt), sales list/view/cancel/receive payment, sales returns, contact ledger + receive/pay dues + public statement link, cash register. **Not yet:** non-POS invoice editor/quotations, sales-returns list page, drafts list |
-| 3b Manufacturing | ⬜ | recipes / production (modules/manufacturing.md) |
+| 3b Manufacturing | ✅ v1 done | recipes/BOM (multi-output, by-products, cost shares manual / by sale value / primary-only, ingredient groups, waste %, live cost preview, recursive cycle check, default recipe per product, duplicate), productions (from a recipe with batch multiplier **or ad-hoc — pick inputs and outputs directly**, draft → finalise, FIFO ingredient cost + production overhead → per-output unit cost with rounding remainder on the primary, actual yield / wasted, lot + expiry per output, stock shortage check per location, cancel = full reversal). Module toggle in Business settings. **Not yet:** production report / yield report, batch sheet print, auto-update product purchase price, product page "Produced by / Used in" tab, make-to-order link |
 | 3c Sales orders & kitchen | 🟡 3c-1 done | stations CRUD (`settings/kitchen-stations`), kitchen schema (stations, scopes, tickets, ticket lines, events, printers, print jobs, agents, tables, zones, screens, cancel reasons), services (`kitchen.ts`, `sales-orders.ts`, `print.ts`), KOT/bill plain-text renderers, product station assignment. Next: 3c-2 POS order mode & kitchen send |
 | 3d Sharing & lanes | 🟡 partial | statement magic link + WhatsApp click-to-chat done; templates, share logs, PDF, lanes not started |
 | 3e Commissions / wallets / serials | ⬜ | |
@@ -36,6 +36,7 @@ Live: https://billing-and-order-app.adamclientdata1.workers.dev (Cloudflare Work
 | Sales / POS | `sales.ts` (saveSale, cancel, payments, returns, POS catalog, customers) | `pos`, `sales/*`, print `/print/sales/[id]` |
 | Cash register | `register.ts` | `register` |
 | Kitchen & Orders | `kitchen.ts` (resolve station, sendToKitchen, confirm qty, status rollup, token), `sales-orders.ts` (create, confirm, cancel, invoiceFromOrder), `print.ts` (job queue, KOT/bill formatters), `kitchen-actions.ts` (KDS actions) | `settings/kitchen-stations`, `settings/printers`, `sales/orders`, `kds/[stationId]`, `queue/[locationId]` |
+| Manufacturing | `manufacturing.ts` (saveRecipe, listRecipes, getRecipe(+ForProduction), saveProduction, cancelProduction, listProductions, getProduction, manufacturingOptions, client loaders), `manufacturing-cost.ts` (allocateBatchCost, unit-tested) | `manufacturing/recipes`, `manufacturing/recipes/{new,[id]}`, `manufacturing/productions`, `manufacturing/productions/{new,[id],[id]/edit}` |
 | Lists (infinite scroll) | `list-actions.ts` (one page per grid) | `components/tables/*` + `components/ui/InfiniteTable.tsx` |
 
 ## UI building blocks (see docs/16 §Desktop UI conventions)

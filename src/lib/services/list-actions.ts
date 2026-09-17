@@ -1,4 +1,5 @@
 "use server";
+import { listProductions } from "./manufacturing";
 import { requireSession, requirePermission } from "@/lib/auth/session";
 import { PAGE_SIZE } from "@/lib/list-params";
 import { listPurchases } from "./purchases";
@@ -33,4 +34,7 @@ export async function usersPage(q: Parameters<typeof listUsers>[1], page: number
 }
 export async function salesPage(q: Parameters<typeof listSales>[1], page: number) {
   const s = await requirePermission("sale.view_own"); const r = await listSales(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
+}
+export async function productionsPage(q: Parameters<typeof listProductions>[1], page: number) {
+  const s = await requirePermission("manufacturing.production.view_all"); const r = await listProductions(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
 }

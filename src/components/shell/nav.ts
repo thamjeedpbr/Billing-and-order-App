@@ -6,8 +6,9 @@ export const NAV_GROUPS: NavGroup[] = [
   { title: "Home", items: [{ href: "/dashboard", label: "Dashboard", perm: "dashboard.view", icon: "home" }] },
   { title: "Sales", items: [
     { href: "/pos", label: "Sell (POS)", perm: "pos.access", icon: "pos" },
+    { href: "/sales/new", label: "Sale invoice", perm: "sale.create", icon: "invoice" },
+    { href: "/sales", label: "Sales list", perm: "sale.view_own", icon: "invoice" },
     { href: "/sales/orders", label: "Sales orders", perm: "sales_order.view_all", icon: "orders" },
-    { href: "/sales", label: "Sales", perm: "sale.view_own", icon: "invoice" },
     { href: "/register", label: "Cash register", perm: "cash_register.view_own", icon: "cash" },
     { href: "/sales/returns", label: "Sales returns", perm: "sale_return.view_all", icon: "returns", soon: true },
     { href: "/contacts/customers", label: "Customers", perm: "contact.customer.view_all", icon: "users" },
@@ -23,6 +24,10 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/inventory/adjustments", label: "Adjustments", perm: "stock.adjust.view", icon: "adjust" },
     { href: "/inventory/transfers", label: "Transfers", perm: "stock.transfer.view", icon: "transfer" },
     { href: "/products/price-groups", label: "Price groups", perm: "pricing.price_groups.manage", icon: "tag" },
+  ]},
+  { title: "Manufacturing", items: [
+    { href: "/manufacturing/productions", label: "Productions", perm: "manufacturing.production.view_all", icon: "adjust" },
+    { href: "/manufacturing/recipes", label: "Recipes (BOM)", perm: "manufacturing.recipe.view", icon: "box" },
   ]},
   { title: "Accounts", items: [
     { href: "/payments/accounts", label: "Payment accounts", perm: "account.view", icon: "bank" },
@@ -41,11 +46,13 @@ export const NAV_GROUPS: NavGroup[] = [
 
 /** "+ New" quick-create menu (Quikpair-style). Filtered by permission in the layout. */
 export const QUICK_NEW: Array<{ href: string; label: string; perm: string; icon: string; desc: string; soon?: boolean }> = [
-  { href: "/pos", label: "Sale", perm: "pos.access", icon: "pos", desc: "Bill at the counter" },
+  { href: "/pos", label: "Sale (POS)", perm: "pos.access", icon: "pos", desc: "Bill at the counter" },
+  { href: "/sales/new", label: "Sale invoice", perm: "sale.create", icon: "invoice", desc: "Detailed table-view invoice" },
   { href: "/sales/orders/new", label: "Sales order", perm: "sales_order.create", icon: "orders", desc: "Kitchen / delivery order", soon: true },
   { href: "/purchases/new", label: "Purchase", perm: "purchase.create", icon: "truck", desc: "Order / receive stock from a supplier" },
   { href: "/contacts/new?kind=customer", label: "Customer", perm: "contact.customer.create", icon: "users", desc: "Person or business you sell to" },
   { href: "/contacts/new?kind=supplier", label: "Supplier", perm: "contact.supplier.create", icon: "truck", desc: "Who you buy from" },
   { href: "/products/new", label: "Product", perm: "product.create", icon: "box", desc: "Item, with prices and tax" },
   { href: "/expenses/new", label: "Expense", perm: "expense.create", icon: "expense", desc: "Rent, salary, transport…" },
+  { href: "/manufacturing/productions/new", label: "Production", perm: "manufacturing.production.create", icon: "adjust", desc: "Turn raw materials into finished goods" },
 ];

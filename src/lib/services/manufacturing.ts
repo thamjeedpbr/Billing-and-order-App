@@ -1,0 +1,901 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { and, desc, eq, ilike, inArray, isNull, sql } from "drizzle-orm";
+import Decimal from "decimal.js";
+import { z } from "zod";
+import { getDb } from "@/lib/db/client";
+import * as s from "@/lib/db/schema";
+import { action } from "@/lib/actions";
+import { AppError } from "@/lib/errors";
+import { can, ForbiddenError, type Session } from "@/lib/auth/session";
+import { issueStock, receiveStock, reverseDocumentStock, type Tx } from "./stock";
+import { nextNumber } from "./numbering";
+import { ulid } from "ulid";
+import { allocateBatchCost } from "./manufacturing-cost";
+
+const D = (v: string | number | Decimal | null | undefined) => new Decimal(v ?? 0);
+const s4 = (v: Decimal) => v.toDecimalPlaces(4).toString();
+
+
+// ==========================================
+// RECIPES (BOM)
+// ==========================================
+
+const recipeSchema = z.object({
+  id: z.coerce.number().int().optional().nullable(),
+  name: z.string().trim().min(1, "Recipe name is required"),
+  costAllocation: z.enum(["manual_percent", "by_sale_value", "primary_only"]).default("manual_percent"),
+  productionCostType: z.enum(["fixed", "percentage", "per_unit"]).default("fixed"),
+  productionCost: z.coerce.number().min(0).default(0),
+  instructions: z.string().trim().optional().nullable(),
+  isActive: z.boolean().default(true),
+  outputs: z.array(z.object({
+    productId: z.coerce.number().int(),
+    variationId: z.coerce.number().int(),
+    quantity: z.coerce.number().positive("Batch output quantity must be greater than 0"),
+    unitId: z.coerce.number().int().optional().nullable(),
+    unitMultiplier: z.coerce.number().positive().default(1),
+    costSharePercent: z.coerce.number().min(0).max(100).default(100),
+    isPrimary: z.boolean().default(false),
+    isDefaultForVariation: z.boolean().default(false),
+  })).min(1, "At least one output product is required"),
+  ingredientGroups: z.array(z.object({
+    id: z.coerce.number().int().optional().nullable(),
+    name: z.string().trim().min(1),
+    description: z.string().trim().optional().nullable(),
+  })).default([]),
+  ingredients: z.array(z.object({
+    groupId: z.coerce.number().int().optional().nullable(),
+    productId: z.coerce.number().int(),
+    variationId: z.coerce.number().int(),
+    quantity: z.coerce.number().positive("Ingredient quantity must be greater than 0"),
+    unitId: z.coerce.number().int().optional().nullable(),
+    unitMultiplier: z.coerce.number().positive().default(1),
+    wastePercent: z.coerce.number().min(0).max(100).default(0),
+  })).min(1, "At least one raw ingredient is required"),
+});
+
+export const saveRecipe = action({
+  schema: recipeSchema,
+  permission: "manufacturing.recipe.view",
+  run: async (input, session) => {
+    const db = await getDb();
+    const bid = session.business!.id;
+    const need = input.id ? "manufacturing.recipe.update" : "manufacturing.recipe.create";
+    if (!can(session, need)) throw new ForbiddenError(need);
+
+    // Check primary output
+    const primaryOutputs = input.outputs.filter((o) => o.isPrimary);
+    if (primaryOutputs.length === 0) {
+      input.outputs[0]!.isPrimary = true;
+    } else if (primaryOutputs.length > 1) {
+      throw new AppError("Only one primary output can be selected");
+    }
+
+    // Cost allocation validation
+    if (input.costAllocation === "manual_percent") {
+      const sumShare = input.outputs.reduce((a, b) => a + Number(b.costSharePercent || 0), 0);
+      if (Math.abs(sumShare - 100) > 0.05) {
+        throw new AppError(`Cost share percentages must total 100% (currently ${sumShare.toFixed(2)}%)`);
+      }
+    } else if (input.costAllocation === "primary_only") {
+      input.outputs.forEach((o) => {
+        o.costSharePercent = o.isPrimary ? 100 : 0;
+      });
+    }
+
+    // Cycle check: output variations cannot be used as ingredients in the same recipe
+    const outputVarIds = new Set(input.outputs.map((o) => o.variationId));
+    for (const ing of input.ingredients) {
+      if (outputVarIds.has(ing.variationId)) {
+        throw new AppError("Direct cycle detected: an output product cannot be used as an ingredient in the same recipe");
+      }
+    }
+
+    // Indirect cycle: does any ingredient derive (through other recipes) from one of our outputs?
+    const ingVarIds = input.ingredients.map((i) => i.variationId);
+    const cyc = await db.execute<{ variation_id: number; name: string }>(sql`
+      with recursive chain(variation_id) as (
+        select unnest(${sql.raw(`array[${[...outputVarIds].join(",")}]::bigint[]`)})
+        union
+        select ri.variation_id from chain c
+          join recipe_outputs ro on ro.variation_id = c.variation_id
+          join recipes r on r.id = ro.recipe_id and r.deleted_at is null ${input.id ? sql`and r.id <> ${input.id}` : sql``}
+          join recipe_ingredients ri on ri.recipe_id = ro.recipe_id)
+      select c.variation_id, p.name from chain c join variations v on v.id = c.variation_id join products p on p.id = v.product_id
+      where c.variation_id in ${ingVarIds} limit 1`);
+    if (cyc[0]) throw new AppError(`Cycle detected: "${cyc[0].name}" is made (through another recipe) from this recipe's outputs`);
+
+    // Preview costs calculation
+    const allVarIds = [...new Set([...input.outputs.map((o) => o.variationId), ...input.ingredients.map((i) => i.variationId)])];
+    const varRows = allVarIds.length
+      ? await db.select({ id: s.variations.id, purchasePriceExc: s.variations.purchasePriceExc, sellPriceInc: s.variations.sellPriceInc, manageStock: s.products.manageStock, productName: s.products.name })
+          .from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId))
+          .where(and(eq(s.variations.businessId, bid), inArray(s.variations.id, allVarIds)))
+      : [];
+    const varMap = new Map(varRows.map((v) => [v.id, v]));
+    for (const id of allVarIds) if (!varMap.has(id)) throw new AppError("Unknown product on recipe");
+    for (const ing of input.ingredients) {
+      if (!varMap.get(ing.variationId)!.manageStock) throw new AppError(`"${varMap.get(ing.variationId)!.productName}" does not track stock — it cannot be an ingredient`);
+    }
+
+    // If costAllocation is by_sale_value, compute cost share based on sell value
+    if (input.costAllocation === "by_sale_value") {
+      let totalVal = new Decimal(0);
+      const vals = input.outputs.map((o) => {
+        const p = D(varMap.get(o.variationId)?.sellPriceInc || 0);
+        const v = p.mul(o.quantity);
+        totalVal = totalVal.plus(v);
+        return v;
+      });
+      if (totalVal.gt(0)) {
+        input.outputs.forEach((o, idx) => {
+          o.costSharePercent = vals[idx]!.div(totalVal).mul(100).toDecimalPlaces(2).toNumber();
+        });
+      } else {
+        input.outputs.forEach((o) => {
+          o.costSharePercent = o.isPrimary ? 100 : 0;
+        });
+      }
+    }
+
+    let ingredientsCost = new Decimal(0);
+    for (const ing of input.ingredients) {
+      const p = D(varMap.get(ing.variationId)?.purchasePriceExc || 0);
+      const grossQty = D(ing.quantity).mul(1 + Number(ing.wastePercent || 0) / 100);
+      ingredientsCost = ingredientsCost.plus(grossQty.mul(p));
+    }
+
+    let productionCost = new Decimal(0);
+    if (input.productionCostType === "fixed") {
+      productionCost = D(input.productionCost);
+    } else if (input.productionCostType === "percentage") {
+      productionCost = ingredientsCost.mul(D(input.productionCost)).div(100);
+    } else if (input.productionCostType === "per_unit") {
+      const pri = input.outputs.find((o) => o.isPrimary) || input.outputs[0];
+      productionCost = D(input.productionCost).mul(pri?.quantity || 1);
+    }
+    const batchCost = ingredientsCost.plus(productionCost);
+
+    return db.transaction(async (tx) => {
+      let recipeId = input.id;
+      if (recipeId) {
+        const existing = await tx.query.recipes.findFirst({
+          where: and(eq(s.recipes.id, recipeId), eq(s.recipes.businessId, bid), isNull(s.recipes.deletedAt)),
+        });
+        if (!existing) throw new AppError("Recipe not found");
+
+        await tx.update(s.recipes).set({
+          name: input.name,
+          costAllocation: input.costAllocation,
+          productionCostType: input.productionCostType,
+          productionCost: s4(D(input.productionCost)),
+          ingredientsCost: s4(ingredientsCost),
+          batchCost: s4(batchCost),
+          instructions: input.instructions || null,
+          isActive: input.isActive,
+          updatedAt: new Date(),
+        }).where(eq(s.recipes.id, recipeId));
+
+        // Delete old relations
+        await tx.delete(s.recipeOutputs).where(eq(s.recipeOutputs.recipeId, recipeId));
+        await tx.delete(s.recipeIngredients).where(eq(s.recipeIngredients.recipeId, recipeId));
+        await tx.delete(s.recipeIngredientGroups).where(eq(s.recipeIngredientGroups.recipeId, recipeId));
+      } else {
+        const [r] = await tx.insert(s.recipes).values({
+          businessId: bid,
+          name: input.name,
+          costAllocation: input.costAllocation,
+          productionCostType: input.productionCostType,
+          productionCost: s4(D(input.productionCost)),
+          ingredientsCost: s4(ingredientsCost),
+          batchCost: s4(batchCost),
+          instructions: input.instructions || null,
+          isActive: input.isActive,
+          createdBy: session.user.id,
+        }).returning({ id: s.recipes.id });
+        recipeId = r!.id;
+      }
+
+      // Insert Outputs (only one recipe may be the default for a given variation)
+      const defaults = input.outputs.filter((o) => o.isDefaultForVariation).map((o) => o.variationId);
+      if (defaults.length) {
+        await tx.update(s.recipeOutputs).set({ isDefaultForVariation: false })
+          .where(and(inArray(s.recipeOutputs.variationId, defaults), sql`${s.recipeOutputs.recipeId} in (select id from recipes where business_id = ${bid})`));
+      }
+      for (let i = 0; i < input.outputs.length; i++) {
+        const o = input.outputs[i]!;
+        await tx.insert(s.recipeOutputs).values({
+          recipeId,
+          productId: o.productId,
+          variationId: o.variationId,
+          quantity: s4(D(o.quantity)),
+          unitId: o.unitId || null,
+          unitMultiplier: s4(D(o.unitMultiplier)),
+          costSharePercent: s4(D(o.costSharePercent)),
+          isPrimary: o.isPrimary,
+          isDefaultForVariation: o.isDefaultForVariation,
+          sortOrder: i,
+        });
+      }
+
+      // Insert Groups
+      const groupMap = new Map<number, number>(); // client temp id -> inserted id
+      for (let i = 0; i < input.ingredientGroups.length; i++) {
+        const g = input.ingredientGroups[i]!;
+        const [inserted] = await tx.insert(s.recipeIngredientGroups).values({
+          recipeId,
+          name: g.name,
+          description: g.description || null,
+          sortOrder: i,
+        }).returning({ id: s.recipeIngredientGroups.id });
+        if (g.id != null) {
+          groupMap.set(g.id, inserted!.id);
+        }
+      }
+
+      // Insert Ingredients
+      for (let i = 0; i < input.ingredients.length; i++) {
+        const ing = input.ingredients[i]!;
+        const realGroupId = ing.groupId != null ? (groupMap.get(ing.groupId) ?? ing.groupId) : null;
+        await tx.insert(s.recipeIngredients).values({
+          recipeId,
+          groupId: realGroupId,
+          productId: ing.productId,
+          variationId: ing.variationId,
+          quantity: s4(D(ing.quantity)),
+          unitId: ing.unitId || null,
+          unitMultiplier: s4(D(ing.unitMultiplier)),
+          wastePercent: s4(D(ing.wastePercent)),
+          sortOrder: i,
+        });
+      }
+
+      revalidatePath("/manufacturing/recipes");
+      return { id: recipeId, name: input.name };
+    });
+  },
+});
+
+export const deleteRecipe = action({
+  schema: z.object({ id: z.coerce.number().int() }),
+  permission: "manufacturing.recipe.delete",
+  run: async ({ id }, session) => {
+    const db = await getDb();
+    const bid = session.business!.id;
+    await db.update(s.recipes).set({ deletedAt: new Date() }).where(
+      and(eq(s.recipes.id, id), eq(s.recipes.businessId, bid))
+    );
+    revalidatePath("/manufacturing/recipes");
+    return { ok: true };
+  },
+});
+
+export async function listRecipes(session: Session, filters: { search?: string; productId?: number } = {}) {
+  const db = await getDb();
+  const bid = session.business!.id;
+
+  const conds = [eq(s.recipes.businessId, bid), isNull(s.recipes.deletedAt)];
+  if (filters.search?.trim()) {
+    conds.push(ilike(s.recipes.name, `%${filters.search.trim()}%`));
+  }
+
+  const recipeList = await db.select().from(s.recipes).where(and(...conds)).orderBy(desc(s.recipes.id));
+  if (!recipeList.length) return [];
+
+  const recipeIds = recipeList.map((r) => r.id);
+
+  // Fetch primary outputs and counts
+  const outputs = await db.select({
+    recipeId: s.recipeOutputs.recipeId,
+    productId: s.recipeOutputs.productId,
+    variationId: s.recipeOutputs.variationId,
+    quantity: s.recipeOutputs.quantity,
+    costSharePercent: s.recipeOutputs.costSharePercent,
+    isPrimary: s.recipeOutputs.isPrimary,
+    productName: s.products.name,
+    variationName: s.variations.name,
+    unit: s.units.shortName,
+  })
+    .from(s.recipeOutputs)
+    .innerJoin(s.products, eq(s.products.id, s.recipeOutputs.productId))
+    .innerJoin(s.variations, eq(s.variations.id, s.recipeOutputs.variationId))
+    .leftJoin(s.units, eq(s.units.id, s.products.unitId))
+    .where(inArray(s.recipeOutputs.recipeId, recipeIds));
+
+  const ingredientsCount = await db.select({
+    recipeId: s.recipeIngredients.recipeId,
+    count: sql<number>`count(*)`,
+  })
+    .from(s.recipeIngredients)
+    .where(inArray(s.recipeIngredients.recipeId, recipeIds))
+    .groupBy(s.recipeIngredients.recipeId);
+
+  const ingMap = new Map(ingredientsCount.map((i) => [i.recipeId, Number(i.count)]));
+  const outGroup = new Map<number, typeof outputs>();
+  outputs.forEach((o) => {
+    const list = outGroup.get(o.recipeId) || [];
+    list.push(o);
+    outGroup.set(o.recipeId, list);
+  });
+
+  return recipeList.map((r) => {
+    const outs = outGroup.get(r.id) || [];
+    const primary = outs.find((o) => o.isPrimary) || outs[0] || null;
+    return {
+      ...r,
+      primaryOutput: primary
+        ? {
+            productName: primary.productName,
+            variationName: primary.variationName !== "DEFAULT" ? primary.variationName : "",
+            quantity: primary.quantity,
+            costSharePercent: primary.costSharePercent,
+            unit: primary.unit || "",
+          }
+        : null,
+      byProductsCount: Math.max(0, outs.length - 1),
+      ingredientsCount: ingMap.get(r.id) || 0,
+    };
+  });
+}
+
+export async function getRecipe(id: number, session: Session) {
+  const db = await getDb();
+  const bid = session.business!.id;
+
+  const recipe = await db.query.recipes.findFirst({
+    where: and(eq(s.recipes.id, id), eq(s.recipes.businessId, bid), isNull(s.recipes.deletedAt)),
+  });
+  if (!recipe) return null;
+
+  const [outputs, groups, ingredients] = await Promise.all([
+    db.select({
+      id: s.recipeOutputs.id,
+      productId: s.recipeOutputs.productId,
+      variationId: s.recipeOutputs.variationId,
+      quantity: s.recipeOutputs.quantity,
+      unitId: s.recipeOutputs.unitId,
+      unitMultiplier: s.recipeOutputs.unitMultiplier,
+      costSharePercent: s.recipeOutputs.costSharePercent,
+      isPrimary: s.recipeOutputs.isPrimary,
+      isDefaultForVariation: s.recipeOutputs.isDefaultForVariation,
+      productName: s.products.name,
+      variationName: s.variations.name,
+      unit: s.units.shortName,
+      sellPriceInc: s.variations.sellPriceInc,
+      purchasePriceExc: s.variations.purchasePriceExc,
+    })
+      .from(s.recipeOutputs)
+      .innerJoin(s.products, eq(s.products.id, s.recipeOutputs.productId))
+      .innerJoin(s.variations, eq(s.variations.id, s.recipeOutputs.variationId))
+      .leftJoin(s.units, eq(s.units.id, s.products.unitId))
+      .where(eq(s.recipeOutputs.recipeId, id))
+      .orderBy(desc(s.recipeOutputs.isPrimary), s.recipeOutputs.sortOrder),
+
+    db.select().from(s.recipeIngredientGroups).where(eq(s.recipeIngredientGroups.recipeId, id)).orderBy(s.recipeIngredientGroups.sortOrder),
+
+    db.select({
+      id: s.recipeIngredients.id,
+      groupId: s.recipeIngredients.groupId,
+      productId: s.recipeIngredients.productId,
+      variationId: s.recipeIngredients.variationId,
+      quantity: s.recipeIngredients.quantity,
+      unitId: s.recipeIngredients.unitId,
+      unitMultiplier: s.recipeIngredients.unitMultiplier,
+      wastePercent: s.recipeIngredients.wastePercent,
+      productName: s.products.name,
+      variationName: s.variations.name,
+      unit: s.units.shortName,
+      purchasePriceExc: s.variations.purchasePriceExc,
+    })
+      .from(s.recipeIngredients)
+      .innerJoin(s.products, eq(s.products.id, s.recipeIngredients.productId))
+      .innerJoin(s.variations, eq(s.variations.id, s.recipeIngredients.variationId))
+      .leftJoin(s.units, eq(s.units.id, s.products.unitId))
+      .where(eq(s.recipeIngredients.recipeId, id))
+      .orderBy(s.recipeIngredients.sortOrder),
+  ]);
+
+  return { ...recipe, outputs, groups, ingredients };
+}
+
+export async function getRecipeForProduction(recipeId: number, locationId: number, session: Session) {
+  const r = await getRecipe(recipeId, session);
+  if (!r) return null;
+
+  const db = await getDb();
+  const varIds = r.ingredients.map((i) => i.variationId);
+  const stockRows = varIds.length
+    ? await db.select({ variationId: s.stockLevels.variationId, qtyOnHand: s.stockLevels.qtyOnHand })
+        .from(s.stockLevels)
+        .where(and(eq(s.stockLevels.locationId, locationId), inArray(s.stockLevels.variationId, varIds)))
+    : [];
+
+  const stockMap = new Map(stockRows.map((s) => [s.variationId, Number(s.qtyOnHand)]));
+
+  return {
+    ...r,
+    ingredients: r.ingredients.map((i) => ({
+      ...i,
+      stockOnHand: stockMap.get(i.variationId) ?? 0,
+    })),
+  };
+}
+
+// ==========================================
+// PRODUCTION ORDERS
+// ==========================================
+
+const productionSchema = z.object({
+  id: z.coerce.number().int().optional().nullable(),
+  status: z.enum(["draft", "final"]).default("final"),
+  locationId: z.coerce.number().int(),
+  docDate: z.string().optional().nullable(),
+  recipeId: z.coerce.number().int().optional().nullable(), // null = ad-hoc production (inputs/outputs picked directly)
+  batchMultiplier: z.coerce.number().positive().default(1),
+  productionCostType: z.enum(["fixed", "percentage", "per_unit"]).default("fixed"),
+  productionCost: z.coerce.number().min(0).default(0),
+  notes: z.string().trim().optional().nullable(),
+  outputs: z.array(z.object({
+    productId: z.coerce.number().int(),
+    variationId: z.coerce.number().int(),
+    expectedQty: z.coerce.number().min(0),
+    quantity: z.coerce.number().min(0), // good qty produced
+    wastedQty: z.coerce.number().min(0).default(0),
+    costSharePercent: z.coerce.number().min(0).max(100).default(100),
+    isPrimary: z.boolean().default(false),
+    lotNumber: z.string().trim().optional().nullable(),
+    mfgDate: z.string().optional().nullable(),
+    expiryDate: z.string().optional().nullable(),
+  })).min(1, "At least one output is required"),
+  ingredients: z.array(z.object({
+    productId: z.coerce.number().int(),
+    variationId: z.coerce.number().int(),
+    quantity: z.coerce.number().positive("Ingredient quantity must be greater than 0"), // gross qty consumed
+    wastePercent: z.coerce.number().min(0).max(100).default(0),
+    recipeGroupId: z.coerce.number().int().optional().nullable(),
+    note: z.string().trim().optional().nullable(),
+  })).min(1, "At least one ingredient is required"),
+});
+
+export const saveProduction = action({
+  schema: productionSchema,
+  permission: "manufacturing.production.create",
+  run: async (input, session) => {
+    const db = await getDb();
+    const bid = session.business!.id;
+
+    if (!can(session, "location.access_all") && !session.locationIds.includes(input.locationId)) {
+      throw new AppError("No access to this location", "locationId");
+    }
+
+    const recipe = input.recipeId ? await getRecipe(input.recipeId, session) : null;
+    if (input.recipeId && !recipe) throw new AppError("Selected recipe not found");
+
+    // Product checks (needed for ad-hoc productions; cheap for recipe-based ones too)
+    const varIds = [...new Set([...input.outputs, ...input.ingredients].map((l) => l.variationId))];
+    const varRows = await db.select({ id: s.variations.id, name: s.products.name, manageStock: s.products.manageStock })
+      .from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId))
+      .where(and(eq(s.variations.businessId, bid), inArray(s.variations.id, varIds)));
+    const names = new Map(varRows.map((v) => [v.id, v]));
+    for (const id of varIds) if (!names.has(id)) throw new AppError("Unknown product on production");
+    for (const l of [...input.outputs, ...input.ingredients]) if (!names.get(l.variationId)!.manageStock) throw new AppError(`"${names.get(l.variationId)!.name}" does not track stock`);
+    const outSet = new Set(input.outputs.map((o) => o.variationId));
+    if (input.ingredients.some((i) => outSet.has(i.variationId))) throw new AppError("The same product cannot be both an input and an output");
+    if (input.outputs.filter((o) => o.isPrimary).length > 1) throw new AppError("Only one primary output");
+    if (!input.outputs.some((o) => o.isPrimary)) input.outputs[0]!.isPrimary = true;
+    const shareSum = input.outputs.reduce((a, o) => a + Number(o.costSharePercent || 0), 0);
+    if (input.outputs.length === 1) input.outputs[0]!.costSharePercent = 100;
+    else if (Math.abs(shareSum - 100) > 0.05) throw new AppError(`Cost share percentages must total 100% (currently ${shareSum.toFixed(2)}%)`);
+    if (input.status === "final" && !input.outputs.some((o) => o.quantity > 0)) throw new AppError("Enter the actual quantity produced for at least one output");
+    const costAllocation = recipe?.costAllocation ?? "manual_percent";
+
+    const at = input.docDate ? new Date(input.docDate) : new Date();
+    if (input.docDate && input.docDate.length <= 10) {
+      const n = new Date();
+      at.setHours(n.getHours(), n.getMinutes(), n.getSeconds(), 0);
+    }
+
+    return db.transaction(async (tx) => {
+      let docId = input.id;
+      let docNo: string | null = null;
+
+      if (docId) {
+        const existing = await tx.query.documents.findFirst({
+          where: and(eq(s.documents.id, docId), eq(s.documents.businessId, bid), eq(s.documents.type, "production")),
+        });
+        if (!existing || existing.status !== "draft") {
+          throw new AppError("Only draft productions can be modified");
+        }
+        await tx.delete(s.documentLines).where(eq(s.documentLines.documentId, docId));
+        docNo = input.status === "final"
+          ? await nextNumber(tx as never, { businessId: bid, locationId: input.locationId, docType: "production", fyStartMonth: session.business!.fyStartMonth ?? 4 })
+          : existing.docNo;
+        await tx.update(s.documents).set({
+          locationId: input.locationId, docDate: at, notes: input.notes || null, status: input.status, docNo, updatedAt: new Date(),
+          meta: { ...(existing.meta as object ?? {}), recipeId: input.recipeId ?? null, recipeName: recipe?.name ?? null, batchMultiplier: input.batchMultiplier, productionCostType: input.productionCostType, productionCost: input.productionCost, costAllocation },
+        }).where(eq(s.documents.id, docId));
+      } else {
+        docNo = input.status === "final"
+          ? await nextNumber(tx as never, { businessId: bid, locationId: input.locationId, docType: "production", fyStartMonth: session.business!.fyStartMonth ?? 4 })
+          : null;
+
+        const [created] = await tx.insert(s.documents).values({
+          publicId: ulid(),
+          businessId: bid,
+          locationId: input.locationId,
+          type: "production",
+          status: input.status,
+          docNo,
+          docDate: at,
+          notes: input.notes || null,
+          createdBy: session.user.id,
+          finalisedAt: input.status === "final" ? at : null,
+          meta: {
+            recipeId: input.recipeId ?? null,
+            recipeName: recipe?.name ?? null,
+            batchMultiplier: input.batchMultiplier,
+            productionCostType: input.productionCostType,
+            productionCost: input.productionCost,
+            costAllocation,
+          },
+        }).returning({ id: s.documents.id });
+        docId = created!.id;
+      }
+
+      // First pass: Insert documentLines so we have line IDs for stock movements
+      let lineNo = 1;
+      const insertedOutputLines: Array<{ id: number; output: typeof input.outputs[number] }> = [];
+      for (const o of input.outputs) {
+        const [line] = await tx.insert(s.documentLines).values({
+          documentId: docId!,
+          lineNo: lineNo++,
+          productId: o.productId,
+          variationId: o.variationId,
+          quantity: s4(D(o.quantity)), // actual good qty
+          expectedQty: s4(D(o.expectedQty)),
+          wastedQty: s4(D(o.wastedQty)),
+          costSharePercent: s4(D(o.costSharePercent)),
+          isOutput: true,
+          lotNumber: o.lotNumber || null,
+          mfgDate: o.mfgDate || null,
+          expiryDate: o.expiryDate || null,
+        }).returning({ id: s.documentLines.id });
+        insertedOutputLines.push({ id: line!.id, output: o });
+      }
+
+      const insertedIngLines: Array<{ id: number; ing: typeof input.ingredients[number] }> = [];
+      for (const ing of input.ingredients) {
+        const [line] = await tx.insert(s.documentLines).values({
+          documentId: docId!,
+          lineNo: lineNo++,
+          productId: ing.productId,
+          variationId: ing.variationId,
+          quantity: s4(D(ing.quantity)),
+          isOutput: false,
+          recipeGroupId: ing.recipeGroupId || null,
+          note: ing.note || null,
+        }).returning({ id: s.documentLines.id });
+        insertedIngLines.push({ id: line!.id, ing });
+      }
+
+      // Stock and Cost calculations
+      let totalIngredientCost = new Decimal(0);
+
+      if (input.status === "final") {
+        // Issue ingredients via FIFO
+        for (const { id: lineId, ing } of insertedIngLines) {
+          const ingName = names.get(ing.variationId)!.name;
+          const move = await issueStock(tx, {
+            businessId: bid,
+            locationId: input.locationId,
+            variationId: ing.variationId,
+            productId: ing.productId,
+            documentId: docId!,
+            documentLineId: lineId,
+            type: "production_out",
+            qty: ing.quantity,
+            movedAt: at,
+            createdBy: session.user.id,
+          }).catch((e: unknown) => {
+            if (e instanceof AppError && e.code === "STOCK") throw new AppError(`${ingName}: ${e.message}`, undefined, "STOCK");
+            throw e;
+          });
+          const lineCost = D(move.totalCost);
+          totalIngredientCost = totalIngredientCost.plus(lineCost);
+          // update line unit cost and line total
+          await tx.update(s.documentLines).set({
+            unitPriceExc: move.unitCost,
+            unitPriceInc: move.unitCost,
+            lineTotal: s4(lineCost),
+          }).where(eq(s.documentLines.id, lineId));
+        }
+
+        // Calculate production overhead cost
+        let extraCost = new Decimal(0);
+        if (input.productionCostType === "fixed") {
+          extraCost = D(input.productionCost);
+        } else if (input.productionCostType === "percentage") {
+          extraCost = totalIngredientCost.mul(D(input.productionCost)).div(100);
+        } else if (input.productionCostType === "per_unit") {
+          const pri = input.outputs.find((o) => o.isPrimary) || input.outputs[0];
+          extraCost = D(input.productionCost).mul(pri?.quantity || 1);
+        }
+
+        const batchCost = totalIngredientCost.plus(extraCost);
+
+        // Receive outputs into stock — Σ allocated = batch cost, rounding remainder on the primary
+        const allocated = allocateBatchCost(insertedOutputLines.map((x) => x.output), batchCost);
+        for (const [idx, { id: lineId, output }] of insertedOutputLines.entries()) {
+          const goodQty = D(output.quantity);
+          const allocatedCost = allocated[idx]!;
+          const unitCost = goodQty.gt(0) ? allocatedCost.div(goodQty) : new Decimal(0);
+
+          if (goodQty.gt(0)) {
+            await receiveStock(tx, {
+              businessId: bid,
+              locationId: input.locationId,
+              variationId: output.variationId,
+              productId: output.productId,
+              documentId: docId!,
+              documentLineId: lineId,
+              type: "production_in",
+              qty: goodQty.toString(),
+              unitCost: s4(unitCost),
+              batch: {
+                lotNumber: output.lotNumber || null,
+                mfgDate: output.mfgDate || null,
+                expiryDate: output.expiryDate || null,
+              },
+              receivedAt: at,
+              movedAt: at,
+              createdBy: session.user.id,
+            });
+          }
+
+          await tx.update(s.documentLines).set({
+            unitPriceExc: s4(unitCost),
+            unitPriceInc: s4(unitCost),
+            lineTotal: s4(allocatedCost),
+          }).where(eq(s.documentLines.id, lineId));
+        }
+
+        // Update document grand total with batch cost
+        await tx.update(s.documents).set({
+          grandTotal: s4(batchCost),
+          subtotal: s4(batchCost),
+          status: "final",
+          docNo,
+          finalisedAt: at,
+          updatedAt: new Date(),
+        }).where(eq(s.documents.id, docId!));
+      }
+
+      await tx.insert(s.auditLogs).values({
+        businessId: bid,
+        userId: session.user.id,
+        entity: "production",
+        entityId: docId!,
+        action: input.status === "final" ? "finalised" : "draft_created",
+        changes: { docNo, recipe: recipe?.name ?? null, multiplier: input.batchMultiplier },
+      });
+
+      revalidatePath("/manufacturing/productions");
+      revalidatePath("/inventory/stock");
+      return { id: docId!, docNo };
+    });
+  },
+});
+
+export const cancelProduction = action({
+  schema: z.object({ id: z.coerce.number().int(), reason: z.string().trim().optional() }),
+  permission: "manufacturing.production.cancel",
+  run: async ({ id, reason }, session) => {
+    const db = await getDb();
+    const bid = session.business!.id;
+
+    return db.transaction(async (tx) => {
+      const doc = await tx.query.documents.findFirst({
+        where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "production")),
+      });
+      if (!doc) throw new AppError("Production order not found");
+      if (doc.status === "cancelled") throw new AppError("Already cancelled");
+
+      if (doc.status === "final") {
+        await reverseDocumentStock(tx, doc.id, {
+          businessId: bid,
+          createdBy: session.user.id,
+          at: new Date(),
+        });
+      }
+
+      await tx.update(s.documents).set({
+        status: "cancelled",
+        cancelledAt: new Date(),
+        cancelledReason: reason || null,
+        updatedAt: new Date(),
+      }).where(eq(s.documents.id, id));
+
+      await tx.insert(s.auditLogs).values({
+        businessId: bid,
+        userId: session.user.id,
+        entity: "production",
+        entityId: id,
+        action: "cancelled",
+        changes: { reason },
+      });
+
+      revalidatePath("/manufacturing/productions");
+      revalidatePath("/inventory/stock");
+      return { ok: true };
+    });
+  },
+});
+
+export async function listProductions(session: Session, filters: { page?: number; pageSize?: number; search?: string; status?: string; locationId?: number } = {}) {
+  const db = await getDb();
+  const bid = session.business!.id;
+  const page = Math.max(1, filters.page ?? 1), pageSize = filters.pageSize ?? 30;
+
+  const conds = [eq(s.documents.businessId, bid), eq(s.documents.type, "production")];
+  if (filters.status && filters.status !== "all") {
+    conds.push(eq(s.documents.status, filters.status));
+  }
+  if (filters.locationId) {
+    conds.push(eq(s.documents.locationId, filters.locationId));
+  }
+  if (filters.search?.trim()) {
+    conds.push(ilike(s.documents.docNo, `%${filters.search.trim()}%`));
+  }
+
+  const docs = await db.select({
+    id: s.documents.id,
+    docNo: s.documents.docNo,
+    docDate: s.documents.docDate,
+    status: s.documents.status,
+    grandTotal: s.documents.grandTotal,
+    locationName: s.locations.name,
+    createdBy: s.users.firstName,
+    meta: s.documents.meta,
+  })
+    .from(s.documents)
+    .leftJoin(s.locations, eq(s.locations.id, s.documents.locationId))
+    .leftJoin(s.users, eq(s.users.id, s.documents.createdBy))
+    .where(and(...conds))
+    .orderBy(desc(s.documents.id))
+    .limit(pageSize)
+    .offset((page - 1) * pageSize);
+  const [tot] = await db.select({ n: sql<number>`count(*)` }).from(s.documents).where(and(...conds));
+  const total = Number(tot?.n ?? 0);
+  if (!docs.length) return { rows: [], total, page, pageSize };
+
+  const docIds = docs.map((d) => d.id);
+  const outputLines = await db.select({
+    documentId: s.documentLines.documentId,
+    productName: s.products.name,
+    variationName: s.variations.name,
+    unit: s.units.shortName,
+    quantity: s.documentLines.quantity,
+    expectedQty: s.documentLines.expectedQty,
+    wastedQty: s.documentLines.wastedQty,
+    unitCost: s.documentLines.unitPriceExc,
+    isPrimary: sql<boolean>`${s.documentLines.lineNo} = 1`,
+  })
+    .from(s.documentLines)
+    .innerJoin(s.products, eq(s.products.id, s.documentLines.productId))
+    .innerJoin(s.variations, eq(s.variations.id, s.documentLines.variationId))
+    .leftJoin(s.units, eq(s.units.id, s.products.unitId))
+    .where(and(inArray(s.documentLines.documentId, docIds), eq(s.documentLines.isOutput, true)));
+
+  const lineMap = new Map<number, typeof outputLines>();
+  outputLines.forEach((l) => {
+    const list = lineMap.get(l.documentId) || [];
+    list.push(l);
+    lineMap.set(l.documentId, list);
+  });
+
+  const rows = docs.map((d) => {
+    const lines = lineMap.get(d.id) || [];
+    const primary = lines[0] || null;
+    return {
+      ...d,
+      primaryOutput: primary
+        ? {
+            name: `${primary.productName}${primary.variationName !== "DEFAULT" ? ` · ${primary.variationName}` : ""}`,
+            quantity: primary.quantity,
+            expectedQty: primary.expectedQty,
+            wastedQty: primary.wastedQty,
+            unitCost: primary.unitCost,
+            unit: primary.unit || "",
+          }
+        : null,
+      byProductsCount: Math.max(0, lines.length - 1),
+    };
+  });
+  return { rows, total, page, pageSize };
+}
+
+export async function getProduction(id: number, session: Session) {
+  const db = await getDb();
+  const bid = session.business!.id;
+
+  const [row] = await db.select({ d: s.documents, locationName: s.locations.name, createdByName: s.users.firstName })
+    .from(s.documents).leftJoin(s.locations, eq(s.locations.id, s.documents.locationId)).leftJoin(s.users, eq(s.users.id, s.documents.createdBy))
+    .where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "production")));
+  if (!row) return null;
+  const doc = { ...row.d, locationName: row.locationName, createdByName: row.createdByName };
+
+  const lines = await db.select({
+    id: s.documentLines.id,
+    lineNo: s.documentLines.lineNo,
+    productId: s.documentLines.productId,
+    variationId: s.documentLines.variationId,
+    productName: s.products.name,
+    variationName: s.variations.name,
+    unit: s.units.shortName,
+    isOutput: s.documentLines.isOutput,
+    quantity: s.documentLines.quantity,
+    expectedQty: s.documentLines.expectedQty,
+    wastedQty: s.documentLines.wastedQty,
+    costSharePercent: s.documentLines.costSharePercent,
+    unitPriceExc: s.documentLines.unitPriceExc,
+    lineTotal: s.documentLines.lineTotal,
+    lotNumber: s.documentLines.lotNumber,
+    mfgDate: s.documentLines.mfgDate,
+    expiryDate: s.documentLines.expiryDate,
+    note: s.documentLines.note,
+  })
+    .from(s.documentLines)
+    .innerJoin(s.products, eq(s.products.id, s.documentLines.productId))
+    .innerJoin(s.variations, eq(s.variations.id, s.documentLines.variationId))
+    .leftJoin(s.units, eq(s.units.id, s.products.unitId))
+    .where(eq(s.documentLines.documentId, id))
+    .orderBy(s.documentLines.lineNo);
+
+  const outputs = lines.filter((l) => l.isOutput);
+  const ingredients = lines.filter((l) => !l.isOutput);
+
+  return {
+    ...doc,
+    outputs,
+    ingredients,
+  };
+}
+
+// ==========================================
+// OPTIONS / CLIENT LOADERS
+// ==========================================
+
+export async function manufacturingOptions(session: Session) {
+  const db = await getDb();
+  const bid = session.business!.id;
+  const locs = await db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt))).orderBy(s.locations.id);
+  const recipes = await db.select({ id: s.recipes.id, name: s.recipes.name, batchCost: s.recipes.batchCost, productionCostType: s.recipes.productionCostType, productionCost: s.recipes.productionCost })
+    .from(s.recipes).where(and(eq(s.recipes.businessId, bid), eq(s.recipes.isActive, true), isNull(s.recipes.deletedAt))).orderBy(s.recipes.name);
+  return {
+    locations: can(session, "location.access_all") ? locs : locs.filter((l) => session.locationIds.includes(l.id)),
+    defaultLocationId: session.user.defaultLocationId ?? locs[0]?.id ?? null,
+    recipes,
+    sym: session.business!.currencySymbol,
+  };
+}
+
+/** Client loader for the production form: recipe lines + stock on hand at the chosen location. */
+export async function recipeForProductionAction(recipeId: number, locationId: number) {
+  const { requireSession } = await import("@/lib/auth/session");
+  const session = await requireSession();
+  return getRecipeForProduction(recipeId, locationId, session);
+}
+
+/** Client loader: stock on hand for a set of variations at a location (ad-hoc production shortage hints). */
+export async function stockOnHandAction(variationIds: number[], locationId: number) {
+  const { requireSession } = await import("@/lib/auth/session");
+  const session = await requireSession();
+  if (!variationIds.length) return {} as Record<number, number>;
+  const db = await getDb();
+  const rows = await db.select({ variationId: s.stockLevels.variationId, q: s.stockLevels.qtyOnHand }).from(s.stockLevels)
+    .innerJoin(s.locations, eq(s.locations.id, s.stockLevels.locationId))
+    .where(and(eq(s.locations.businessId, session.business!.id), eq(s.stockLevels.locationId, locationId), inArray(s.stockLevels.variationId, variationIds)));
+  return Object.fromEntries(rows.map((r) => [r.variationId, Number(r.q)])) as Record<number, number>;
+}
