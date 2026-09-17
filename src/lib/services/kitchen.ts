@@ -237,10 +237,15 @@ export async function confirmLineQuantity(tx: Tx, opts: {
   `);
   if (!tl) throw new AppError("Ticket line not found");
 
-  const [t] = await tx.execute<{ document_id: number }>(sql`select document_id from kitchen_tickets where id = ${tl.ticket_id}`);
+  const [t] = await tx.execute<{ document_id: number; order_status: string; ordered: string }>(sql`
+    select kt.document_id, d.status as order_status, dl.quantity as ordered from kitchen_tickets kt
+    join documents d on d.id = kt.document_id join document_lines dl on dl.id = ${tl.document_line_id} where kt.id = ${tl.ticket_id}`);
   if (!t) throw new AppError("Ticket not found");
 
   const qty = s4(D(opts.actualQty));
+  if ((t.order_status === 'invoiced' || t.order_status === 'partially_invoiced') && !D(qty).eq(D(t.ordered))) {
+    throw new AppError(`Already billed for ${D(t.ordered).toString()} — the weight can't be changed now. Confirm as is, or ask the counter to cancel and rebill.`);
+  }
 
   await tx.execute(sql`
     update kitchen_ticket_lines
@@ -397,11 +402,12 @@ export async function getKdsTickets(tx: Tx, stationId: number) {
     token_no: string | null;
     order_type: string | null;
     doc_notes: string | null;
+    order_status: string;
     customer_name: string | null;
   }>(sql`
     select 
       kt.id, kt.ticket_no, kt.kind, kt.status, kt.created_at::text, kt.bumped_at::text, kt.fire_at::text,
-      d.id as document_id, d.token_no, d.order_type, d.notes as doc_notes,
+      d.id as document_id, d.token_no, d.order_type, d.notes as doc_notes, d.status as order_status,
       c.display_name as customer_name
     from kitchen_tickets kt
     join documents d on d.id = kt.document_id
@@ -466,6 +472,8 @@ export async function getKdsTickets(tx: Tx, stationId: number) {
     orderType: t.order_type,
     notes: t.doc_notes,
     customerName: t.customer_name,
+    orderStatus: t.order_status,
+    paid: t.order_status === 'invoiced' || t.order_status === 'partially_invoiced', // billed already → weights locked
     lines: (linesByTicket.get(t.id) ?? []).map((l) => ({
       id: l.id,
       documentLineId: l.document_line_id,

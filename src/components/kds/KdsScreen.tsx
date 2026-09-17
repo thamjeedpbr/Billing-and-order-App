@@ -138,7 +138,7 @@ function QueueCard({ ticket, index, active, escalation, onClick }: { ticket: Tic
   return (
     <button onClick={onClick} className={`mb-2 w-full rounded-lg border p-2.5 text-left transition ${tone} ${active ? "ring-2 ring-sky-400" : "hover:border-zinc-600"}`}>
       <div className="flex items-baseline justify-between">
-        <span className="text-2xl font-black tracking-tight">#{ticket.tokenNo ?? ticket.ticketNo}</span>
+        <span className="text-2xl font-black tracking-tight">#{ticket.tokenNo ?? ticket.ticketNo}{ticket.paid && <span className="ml-2 align-middle rounded bg-sky-600 px-1.5 py-0.5 text-[10px] font-bold uppercase">Paid</span>}</span>
         <span className="font-mono text-xs text-zinc-300">{String(mins).padStart(2, "0")}:{String(secs % 60).padStart(2, "0")}</span>
       </div>
       <div className="mt-0.5 flex items-center justify-between text-[11px] text-zinc-400">
@@ -161,7 +161,7 @@ function WorkArea({ ticket, canVoid, onChanged, onClear }: { ticket: Ticket; can
   const allDone = ticket.lines.every(lineDone);
   // Keypad target: the line being weighed (tap an item to switch); defaults to the first pending weighable item.
   const [activeId, setActiveId] = useState<number | null>(null);
-  const pending = ticket.lines.filter((l) => !lineDone(l) && l.qtyEditable);
+  const pending = ticket.lines.filter((l) => !lineDone(l) && l.qtyEditable && !ticket.paid);
   const active = pending.find((l) => l.id === activeId) ?? pending[0] ?? null;
   const keyPress = (k: string) => {
     if (!active) return;
@@ -204,7 +204,7 @@ function WorkArea({ ticket, canVoid, onChanged, onClear }: { ticket: Ticket; can
     <div className="mx-auto flex max-w-4xl flex-col gap-4 p-5">
       <div className="flex items-end justify-between gap-4 border-b border-zinc-800 pb-3">
         <div>
-          <div className="flex items-baseline gap-3"><span className="text-5xl font-black tracking-tight">#{ticket.tokenNo ?? ticket.ticketNo}</span><span className="rounded bg-zinc-800 px-2 py-0.5 text-xs font-bold uppercase tracking-wider">{ticket.orderType?.replace("_", " ") ?? "order"}</span>{ticket.kind !== "new" && <span className="rounded bg-amber-500 px-2 py-0.5 text-xs font-bold uppercase text-black">{ticket.kind}</span>}</div>
+          <div className="flex items-baseline gap-3"><span className="text-5xl font-black tracking-tight">#{ticket.tokenNo ?? ticket.ticketNo}</span><span className="rounded bg-zinc-800 px-2 py-0.5 text-xs font-bold uppercase tracking-wider">{ticket.orderType?.replace("_", " ") ?? "order"}</span>{ticket.kind !== "new" && <span className="rounded bg-amber-500 px-2 py-0.5 text-xs font-bold uppercase text-black">{ticket.kind}</span>}{ticket.paid && <span className="rounded bg-sky-600 px-2 py-0.5 text-xs font-bold uppercase" title="Billed at the counter already — quantities are locked">Paid</span>}</div>
           <div className="mt-1 text-sm text-zinc-400">{ticket.customerName ?? "Walk-in customer"} · ordered {fmtTime(ticket.createdAt)}</div>
           {ticket.notes && <div className="mt-1 text-sm italic text-amber-300">“{ticket.notes}”</div>}
         </div>
@@ -228,7 +228,7 @@ function WorkArea({ ticket, canVoid, onChanged, onClear }: { ticket: Ticket; can
                 </div>
                 {!done && (
                   <div className="flex flex-wrap items-center gap-2">
-                    {l.qtyEditable ? (<>
+                    {l.qtyEditable && !ticket.paid ? (<>
                       <div className="flex items-center rounded-lg border border-zinc-600 bg-zinc-950 focus-within:border-sky-400">
                         <input type="number" step="any" inputMode="decimal" value={qty[l.id] ?? ""} placeholder={String(n(l.quantity))} onChange={(e) => onWeight(l, e.target.value)} onFocus={(e) => e.target.select()} className="h-14 w-36 bg-transparent px-3 text-right font-mono text-3xl font-bold text-white outline-none" />
                         <span className="pr-3 text-sm text-zinc-400">{l.unit}</span>

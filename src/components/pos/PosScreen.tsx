@@ -744,6 +744,21 @@ export function PosScreen({
     router.refresh();
   };
 
+  // Keep the pending-orders panel live: poll every 5 s while the tab is visible and tell the cashier when the
+  // kitchen finishes an order (kitchen-orders.md §5 — no Realtime yet, polling like the KDS).
+  const refreshOrdersRef = useRef(refreshOrders);
+  useEffect(() => { refreshOrdersRef.current = refreshOrders; });
+  const readyTokens = useRef<Set<number>>(new Set(pendingOrders.filter((p) => p.status === "ready").map((p) => p.id)));
+  useEffect(() => {
+    const t = setInterval(() => { if (document.visibilityState === "visible") void refreshOrdersRef.current(); }, 5000);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => {
+    for (const p of pendingOrders) {
+      if (p.status === "ready" && !readyTokens.current.has(p.id)) { readyTokens.current.add(p.id); toast(`Token #${p.tokenNo ?? p.id} is ready — ${fmt(p.grandTotal, sym)} to collect`); }
+    }
+  }, [pendingOrders, sym]);
+
   const handleParkClickRef = useRef(handleParkClick);
   useEffect(() => {
     handleParkClickRef.current = handleParkClick;

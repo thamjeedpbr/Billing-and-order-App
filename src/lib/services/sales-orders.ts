@@ -278,16 +278,8 @@ async function internalInvoiceFromOrder(
     ...(contactId ? { contactId } : {})
   }).where(eq(s.documents.id, orderId));
 
-  // Mark kitchen tickets & lines as served
-  await db.execute(sql`
-    update kitchen_ticket_lines set status = 'served', served_at = now()
-    where ticket_id in (select id from kitchen_tickets where document_id = ${orderId})
-      and status in ('sent', 'preparing', 'ready')
-  `);
-  await db.execute(sql`
-    update kitchen_tickets set status = 'served', bumped_at = now()
-    where document_id = ${orderId} and status in ('sent', 'preparing', 'ready')
-  `);
+  // Billing does not clear the station screen: the cutter finishes and presses Done (or the item is cancelled).
+  // Paying before cutting only locks the quantities (KDS shows "PAID", confirm without changing weight).
 
   revalidatePath("/sales/orders");
   revalidatePath(`/sales/orders/${orderId}`);
