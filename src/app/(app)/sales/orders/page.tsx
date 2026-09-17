@@ -17,18 +17,19 @@ import {
 } from "@/components/ui";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 import { fmt } from "@/components/documents/money";
+import { DeliverButton } from "@/components/sales-orders/DeliverButton";
 import { linker, str, PAGE_SIZE } from "@/lib/list-params";
 
 export default async function SalesOrdersPage({ searchParams }: { searchParams: SP }) {
   const session = await requirePermission("sales_order.view_all");
   const sp = await searchParams;
   const q = str(sp, "q");
-  const status = str(sp, "status", "all");
+  const status = str(sp, "status", "active");
   const orderType = str(sp, "type", "all");
   const page = Number(sp.page ?? 1) || 1;
 
   const params = { search: q, status, orderType, page, pageSize: PAGE_SIZE };
-  const link = linker("/sales/orders", { q, status, type: orderType }, { status: "all", type: "all" });
+  const link = linker("/sales/orders", { q, status, type: orderType }, { status: "active", type: "all" });
 
   return (
     <div>
@@ -82,11 +83,13 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
           value={status}
           href={(v) => link({ status: v })}
           options={[
-            { value: "all", label: "All" },
-            { value: "open", label: "Open", tone: "blue" },
+            { value: "active", label: "Active", tone: "amber" },
+            { value: "open", label: "In kitchen", tone: "blue" },
             { value: "ready", label: "Ready", tone: "green" },
-            { value: "invoiced", label: "Invoiced" },
+            { value: "to_deliver", label: "To deliver", tone: "green" },
+            { value: "delivered", label: "Delivered" },
             { value: "cancelled", label: "Cancelled", tone: "red" },
+            { value: "all", label: "All" },
           ]}
         />
       </Toolbar>
@@ -105,8 +108,8 @@ async function Kpis({ session, link }: { session: Session; link: (p: Record<stri
     <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Stat label="Open orders" value={k.open} hint="In preparation" href={link({ status: "open" })} tone="blue" />
       <Stat label="Ready to invoice" value={k.ready} hint="Kitchen finished" href={link({ status: "ready" })} tone="green" />
-      <Stat label="Invoiced today" value={k.invoicedToday} href={link({ status: "invoiced" })} />
-      <Stat label="Active order value" value={fmt(k.totalOpenAmt, sym)} tone="amber" />
+      <Stat label="To deliver" value={k.toDeliver} hint="Billed & ready — hand over" href={link({ status: "to_deliver" })} tone="amber" />
+      <Stat label="Invoiced today" value={k.invoicedToday} hint={`Open value ${fmt(k.totalOpenAmt, sym)}`} href={link({ status: "invoiced" })} />
     </div>
   );
 }
@@ -120,11 +123,12 @@ async function OrdersGrid({
 }) {
   const list = await listSalesOrders(session, params);
   const sym = session.business!.currencySymbol;
+  const canDeliver = can(session, "kitchen.orders.mark_served");
 
   if (list.rows.length === 0) {
     return (
       <EmptyState
-        title={params.search ? "No orders found" : "No sales orders yet"}
+        title={params.search ? "No orders found" : params.status === "active" ? "Nothing pending — every order is delivered" : "No orders here"}
         hint="Take a new order from POS."
         action={
           can(session, "pos.access") ? (
@@ -149,8 +153,9 @@ async function OrdersGrid({
             <th>Items</th>
             <th className="text-center">Kitchen status</th>
             <th className="text-center">Order status</th>
+            <th className="text-center">Delivery</th>
             <th className="text-right">Total</th>
-            <th className="w-28 text-right">Action</th>
+            <th className="w-44 text-right">Action</th>
           </tr>
         </thead>
         <tbody>
@@ -215,11 +220,15 @@ async function OrdersGrid({
                     {isSale ? (r.status === "final" ? "paid" : r.status) : r.status}
                   </Badge>
                 </td>
+                <td className="text-center">
+                  {r.deliveryStatus === "delivered" ? <Badge tone="neutral">delivered</Badge> : r.canDeliver ? <Badge tone="green">to deliver</Badge> : <span className="text-[11px] text-ink-soft">{isSale ? "cutting" : r.status === "invoiced" ? "cutting" : "unbilled"}</span>}
+                </td>
                 <td className="text-right font-semibold tabular-nums text-[13px]">
                   {fmt(r.grandTotal, sym)}
                 </td>
                 <td className="text-right">
                   <div className="flex items-center justify-end gap-1">
+                    {r.canDeliver && canDeliver && <DeliverButton id={r.id} token={r.tokenNo ?? String(r.id)} />}
                     <LinkButton href={href} variant="secondary" className="!h-7 !px-2 !text-xs">
                       View
                     </LinkButton>

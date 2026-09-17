@@ -415,6 +415,14 @@ export async function getOrderDetailsAction(id: number) {
   return { ...d, lines };
 }
 
+/** Billed = the customer has an invoice: a final POS sale, or a sales order that has been invoiced. */
+const BILLED = sql`((${s.documents.type} = 'sale' and ${s.documents.status} = 'final') or (${s.documents.type} = 'sales_order' and ${s.documents.status} = 'invoiced'))`;
+/** Kitchen finished (or nothing needed cooking): ready / served, or no kitchen lines at all. */
+const KITCHEN_DONE = sql`(${s.documents.kitchenStatus} in ('ready', 'served') or ${s.documents.kitchenStatus} is null)`;
+const DELIVERED = sql`${s.documents.deliveryStatus} = 'delivered'`;
+/** Orders board scope: sales orders, plus POS sales that were sent to the kitchen (paid first, cut after). */
+const KITCHEN_OR_ORDER = sql`(${s.documents.type} = 'sales_order' or (${s.documents.type} = 'sale' and ${s.documents.isKitchenOrder} and ${s.documents.status} <> 'draft' and ${s.documents.parentId} is null))`;
+
 export async function salesOrdersKpis(session: Session) {
   const db = await getDb();
   const bid = session.business!.id;
@@ -423,6 +431,7 @@ export async function salesOrdersKpis(session: Session) {
     open: sql<number>`count(*) filter (where (type = 'sales_order' and status in ('draft', 'confirmed')) or (type = 'sale' and status = 'final' and kitchen_status in ('sent', 'preparing')))`,
     ready: sql<number>`count(*) filter (where (type = 'sales_order' and status = 'ready') or (type = 'sale' and status = 'final' and kitchen_status = 'ready'))`,
     invoicedToday: sql<number>`count(*) filter (where ((type = 'sales_order' and status = 'invoiced') or type = 'sale') and updated_at >= date_trunc('day', now()))`,
+    toDeliver: sql<number>`count(*) filter (where ${BILLED} and ${KITCHEN_DONE} and (${DELIVERED}) is not true and status <> 'cancelled')`,
     totalOpenAmt: sql<string>`coalesce(sum(grand_total) filter (where type = 'sales_order' and status in ('draft', 'confirmed', 'ready')), 0)`,
   })
   .from(s.documents)
@@ -432,12 +441,33 @@ export async function salesOrdersKpis(session: Session) {
     open: Number(r[0]?.open ?? 0),
     ready: Number(r[0]?.ready ?? 0),
     invoicedToday: Number(r[0]?.invoicedToday ?? 0),
+    toDeliver: Number(r[0]?.toDeliver ?? 0),
     totalOpenAmt: r[0]?.totalOpenAmt ?? "0",
   };
 }
 
-/** Orders board scope: sales orders, plus POS sales that were sent to the kitchen (paid first, cut after). */
-const KITCHEN_OR_ORDER = sql`(${s.documents.type} = 'sales_order' or (${s.documents.type} = 'sale' and ${s.documents.isKitchenOrder} and ${s.documents.status} <> 'draft' and ${s.documents.parentId} is null))`;
+
+/** Hand the finished, billed order to the customer — the last step on the orders board (kitchen-orders.md §5). */
+export const markDelivered = action({
+  schema: z.object({ id: z.coerce.number().int() }),
+  permission: "kitchen.orders.mark_served",
+  run: async ({ id }, session) => {
+    const db = await getDb();
+    const bid = session.business!.id;
+    const d = await db.query.documents.findFirst({ where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid)) });
+    if (!d || d.status === "cancelled") throw new AppError("Order not found");
+    if (d.deliveryStatus === "delivered") throw new AppError("Already delivered");
+    const billed = (d.type === "sale" && d.status === "final") || (d.type === "sales_order" && d.status === "invoiced");
+    if (!billed) throw new AppError("Bill the order first (collect balance), then mark it delivered");
+    if (d.kitchenStatus && !["ready", "served"].includes(d.kitchenStatus)) throw new AppError("The kitchen has not finished this order yet");
+    await db.update(s.documents).set({ deliveryStatus: "delivered", deliveredAt: new Date(), updatedAt: new Date() }).where(eq(s.documents.id, id));
+    if (d.parentId) await db.update(s.documents).set({ deliveryStatus: "delivered", deliveredAt: new Date() }).where(eq(s.documents.id, d.parentId));
+    await db.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: d.type, entityId: id, action: "delivered" });
+    revalidatePath("/sales/orders"); revalidatePath("/pos");
+    return { ok: true };
+  },
+});
+
 
 export async function listSalesOrders(session: Session, q: { search?: string; status?: string; orderType?: string; page?: number; pageSize?: number }) {
   const db = await getDb();
@@ -446,7 +476,14 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
   const conds = [eq(s.documents.businessId, bid), KITCHEN_OR_ORDER];
 
   if (q.status && q.status !== "all") {
-    if (q.status === "open") {
+    if (q.status === "active") {
+      // everything still owed to a customer: not delivered, not cancelled
+      conds.push(sql`(${DELIVERED}) is not true and ${s.documents.status} <> 'cancelled'`);
+    } else if (q.status === "to_deliver") {
+      conds.push(sql`${BILLED} and ${KITCHEN_DONE} and (${DELIVERED}) is not true`);
+    } else if (q.status === "delivered") {
+      conds.push(DELIVERED);
+    } else if (q.status === "open") {
       conds.push(sql`((${s.documents.type} = 'sales_order' and ${s.documents.status} in ('draft', 'confirmed')) or (${s.documents.type} = 'sale' and ${s.documents.kitchenStatus} in ('sent', 'preparing')))`);
     } else if (q.status === "ready") {
       conds.push(sql`((${s.documents.type} = 'sales_order' and ${s.documents.status} = 'ready') or (${s.documents.type} = 'sale' and ${s.documents.kitchenStatus} = 'ready'))`);
@@ -469,6 +506,9 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
   const rows = await db.select({
     id: s.documents.id,
     type: s.documents.type,
+    deliveryStatus: s.documents.deliveryStatus,
+    deliveredAt: s.documents.deliveredAt,
+    canDeliver: sql<boolean>`${BILLED} and ${KITCHEN_DONE} and (${DELIVERED}) is not true`,
     docNo: s.documents.docNo,
     tokenNo: s.documents.tokenNo,
     docDate: s.documents.docDate,
