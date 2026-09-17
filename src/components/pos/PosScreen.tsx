@@ -13,7 +13,7 @@ import { Icon } from "@/components/shell/icons";
 import { fmt } from "@/components/documents/money";
 import { CollectPaymentModal, type PaymentLineItem } from "@/components/payments/CollectPaymentModal";
 import { isBilled, isKitchenDone } from "@/lib/orders";
-import { useLiveUpdates } from "@/lib/live-client";
+import { useCoalesced, useLiveUpdates } from "@/lib/live-client";
 import type { LiveChannel } from "@/lib/live";
 
 type Catalog = Awaited<ReturnType<typeof posCatalog>>;
@@ -133,14 +133,14 @@ export function PosScreen({
     }
   }, [locationId, parked]);
 
-  const refreshOrders = useCallback(async () => {
+  const refreshOrders = useCoalesced(async () => {
     try {
       const fresh = await getPendingOrdersAction(locationId);
       setOrdersOverride({ forOrders: pendingOrders, current: fresh });
     } catch {
       // ignore
     }
-  }, [locationId, pendingOrders]);
+  });
 
   const refreshAll = useCallback(async () => {
     await Promise.all([refreshParked(), refreshOrders()]);

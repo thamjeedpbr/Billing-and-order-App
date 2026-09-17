@@ -7,7 +7,7 @@ import { Button, Input } from "@/components/ui";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { toast } from "@/components/ui/toast";
 import { useScale } from "./useScale";
-import { useLiveUpdates } from "@/lib/live-client";
+import { useCoalesced, useLiveUpdates } from "@/lib/live-client";
 import type { LiveChannel } from "@/lib/live";
 
 type Ticket = Awaited<ReturnType<typeof getKdsDataAction>>["data"] extends (infer T)[] ? T : never;
@@ -44,7 +44,7 @@ export function KdsScreen({ station, user }: { station: Station; user?: User | n
     try { const ctx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)(); const o = ctx.createOscillator(); const g = ctx.createGain(); o.connect(g); g.connect(ctx.destination); o.type = "sine"; o.frequency.setValueAtTime(880, ctx.currentTime); o.frequency.setValueAtTime(1175, ctx.currentTime + 0.15); g.gain.setValueAtTime(0.3, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.4); o.start(); o.stop(ctx.currentTime + 0.4); } catch { /* before user gesture */ }
   }, [soundEnabled]);
 
-  const poll = useCallback(async () => {
+  const fetchTickets = useCallback(async () => {
     const res = await getKdsDataAction(station.id);
     setDenied(res.ok ? null : (res as { error?: string }).error ?? "Not allowed");
     if (res.ok && res.data) {
@@ -57,6 +57,8 @@ export function KdsScreen({ station, user }: { station: Station; user?: User | n
     }
     setLoading(false);
   }, [station.id, chime]);
+  // Own action refresh + live ping for the same change → one request.
+  const poll = useCoalesced(fetchTickets);
 
   useEffect(() => {
     if (!unlocked) return;

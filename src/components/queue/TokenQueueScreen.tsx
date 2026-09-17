@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, useRef, useCallback } from "react";
 import { getQueueTokensAction } from "@/lib/services/sales-orders";
-import { useLiveUpdates } from "@/lib/live-client";
+import { useCoalesced, useLiveUpdates } from "@/lib/live-client";
 
 type QueueData = NonNullable<Awaited<ReturnType<typeof getQueueTokensAction>>>;
 
@@ -43,7 +43,7 @@ export function TokenQueueScreen({
   }, []);
 
   // Refetch only when an order at this location changes (live ping), not on a timer.
-  const refresh = useCallback(async () => {
+  const refresh = useCoalesced(async () => {
     const res = await getQueueTokensAction(locationId, queueKey).catch(() => null);
     if (!res) return;
     for (const r of res.ready) {
@@ -53,7 +53,7 @@ export function TokenQueueScreen({
       }
     }
     setData(res);
-  }, [locationId, queueKey, speakToken]);
+  });
   useLiveUpdates(initialData.topic, () => void refresh());
 
   return (

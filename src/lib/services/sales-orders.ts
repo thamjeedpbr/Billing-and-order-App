@@ -391,10 +391,13 @@ export const deliverOrder = action({
   },
 });
 
+/** Item count + "Name (qty), …" for an order in one pass over its lines. */
+const ITEMS = sql<{ n: number; s: string | null }>`(select json_build_object('n', count(*), 's', string_agg(concat(p.name, ' (', dl.quantity, ')'), ', ' order by dl.line_no)) from document_lines dl join products p on p.id = dl.product_id where dl.document_id = ${s.documents.id})`;
+
 export async function pendingOrders(session: Session, locationId: number) {
   assertServerSession(session);
   const db = await getDb();
-  return db.select({
+  const rows = await db.select({
     id: s.documents.id,
     type: s.documents.type,
     deliveryStatus: s.documents.deliveryStatus,
@@ -412,8 +415,7 @@ export async function pendingOrders(session: Session, locationId: number) {
     customer: s.contacts.displayName,
     mobile: s.contacts.mobile,
     createdAt: s.documents.createdAt,
-    lines: sql<number>`(select count(*) from document_lines dl where dl.document_id = ${s.documents.id})`,
-    itemsSummary: sql<string>`(select string_agg(concat(p.name, ' (', dl.quantity, ')'), ', ') from document_lines dl join products p on p.id = dl.product_id where dl.document_id = ${s.documents.id})`,
+    items: ITEMS,
   })
   .from(s.documents)
   .leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId))
@@ -432,6 +434,7 @@ export async function pendingOrders(session: Session, locationId: number) {
     desc(s.documents.id)
   )
   .limit(50);
+  return rows.map(({ items, ...r }) => ({ ...r, lines: Number(items?.n ?? 0), itemsSummary: items?.s ?? null }));
 }
 
 export async function getPendingOrdersAction(locationId: number) {
@@ -592,8 +595,7 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
     customer: s.contacts.displayName,
     customerMobile: s.contacts.mobile,
     location: s.locations.name,
-    lineCount: sql<number>`(select count(*) from document_lines dl where dl.document_id = ${s.documents.id})`,
-    itemsSummary: sql<string>`(select string_agg(concat(p.name, ' (', dl.quantity, ')'), ', ') from document_lines dl join products p on p.id = dl.product_id where dl.document_id = ${s.documents.id})`,
+    items: ITEMS,
   })
   .from(s.documents)
   .leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId))
@@ -613,7 +615,7 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
     .leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId))
     .where(where);
 
-  return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
+  return { rows: rows.map(({ items, ...r }) => ({ ...r, lineCount: Number(items?.n ?? 0), itemsSummary: items?.s ?? null })), total: Number(cnt[0]?.n ?? 0), page, pageSize };
 }
 
 export async function getSalesOrder(session: Session, id: number) {

@@ -10,6 +10,6 @@ export function LiveRefresh({ topics }: { topics: LiveChannel[] }) {
 }
 
 function Topic({ topic, onChange }: { topic: LiveChannel; onChange: () => void }) {
-  useLiveUpdates(topic, onChange, 60000);
+  useLiveUpdates(topic, onChange);
   return null;
 }

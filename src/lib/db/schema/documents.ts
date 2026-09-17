@@ -74,6 +74,9 @@ export const documents = pgTable("documents", {
   index("documents_contact_idx").on(t.contactId, t.docDate),
   index("documents_location_idx").on(t.locationId, t.docDate),
   index("documents_parent_idx").on(t.parentId),
+  // POS pending panel, orders board, queue display: open (undelivered) orders / kitchen sales per location.
+  index("documents_open_orders_idx").on(t.locationId, t.id)
+    .where(sql`type in ('sales_order', 'sale') and status <> 'cancelled' and delivery_status is distinct from 'delivered'`),
 ]);
 
 export const documentLines = pgTable("document_lines", {
@@ -211,13 +214,21 @@ export const payments = pgTable("payments", {
   createdBy: fk("created_by").notNull().references(() => users.id),
   ...timestamps,
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
-}, (t) => [index("payments_contact_idx").on(t.contactId, t.paidAt), check("payments_amount_chk", sql`amount > 0`)]);
+}, (t) => [
+  index("payments_contact_idx").on(t.contactId, t.paidAt),
+  index("payments_register_idx").on(t.cashRegisterId).where(sql`cash_register_id is not null`),
+  check("payments_amount_chk", sql`amount > 0`),
+]);
 
 export const paymentAllocations = pgTable("payment_allocations", {
   paymentId: fk("payment_id").notNull().references(() => payments.id, { onDelete: "cascade" }),
   documentId: fk("document_id").notNull().references(() => documents.id),
   amount: numeric("amount", money).notNull(),
-}, (t) => [primaryKey({ columns: [t.paymentId, t.documentId] }), check("payment_alloc_amount_chk", sql`amount > 0`)]);
+}, (t) => [
+  primaryKey({ columns: [t.paymentId, t.documentId] }),
+  index("payment_allocations_document_idx").on(t.documentId), // paid_total refresh, payments per bill
+  check("payment_alloc_amount_chk", sql`amount > 0`),
+]);
 
 // ---------- modules/payments.md §4: cash register (POS payments carry cash_register_id; totals are derived from payments) ----------
 export const cashRegisters = pgTable("cash_registers", {

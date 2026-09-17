@@ -97,7 +97,8 @@ export const kitchenTickets = pgTable("kitchen_tickets", {
   bumpedAt: timestamp("bumped_at", { withTimezone: true }),
   bumpedBy: text("bumped_by"),
 }, (t) => [
-  index("kitchen_tickets_station_status_idx").on(t.stationId, t.status).where(sql`status in ('sent','preparing','ready')`)
+  index("kitchen_tickets_station_status_idx").on(t.stationId, t.status).where(sql`status in ('sent','preparing','ready')`),
+  index("kitchen_tickets_document_idx").on(t.documentId), // kitchen status roll-up, cancel / complete an order
 ]);
 
 export const kitchenTicketLines = pgTable("kitchen_ticket_lines", {
@@ -121,7 +122,8 @@ export const kitchenTicketLines = pgTable("kitchen_ticket_lines", {
   voidReason: text("void_reason"),
 }, (t) => [
   index("kitchen_ticket_lines_station_status_idx").on(t.stationId, t.status).where(sql`status in ('sent','preparing','ready')`),
-  index("kitchen_ticket_lines_doc_line_idx").on(t.documentLineId)
+  index("kitchen_ticket_lines_doc_line_idx").on(t.documentLineId),
+  index("kitchen_ticket_lines_ticket_idx").on(t.ticketId), // ticket roll-up, KDS lines per ticket
 ]);
 
 export const kitchenEvents = pgTable("kitchen_events", {
