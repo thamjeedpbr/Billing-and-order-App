@@ -189,7 +189,7 @@ async function buildSale(tx: Tx, session: Session, input: SaleInput) {
   const roundToWhole = roundToWholeFor(session);
   const totals = computeTotals(lines, { discountType: input.discountType, discountValue: input.discountValue, shippingCharges: input.shippingCharges, otherCharges: input.otherCharges, roundToWhole });
   
-  const isKitchenOrder = lines.some((l) => (l as Record<string, unknown>).isKitchenItem) || input.orderType != null;
+  const isKitchenOrder = lines.some((l) => l.isKitchenItem) || input.orderType != null;
   const promisedAt = input.promisedMins ? new Date(at.getTime() + input.promisedMins * 60000) : null;
 
   const header = {
@@ -219,14 +219,13 @@ async function postStock(tx: Tx, session: Session, docId: number, lineIds: numbe
   const vars = await tx.select({ id: s.variations.id, productId: s.variations.productId, manageStock: s.products.manageStock }).from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId)).where(inArray(s.variations.id, lines.map((l) => l.variationId)));
   for (const [i, l] of lines.entries()) {
     const v = vars.find((x) => x.id === l.variationId)!; if (!v.manageStock) continue;
-    const r = await issueStock(tx, { businessId: bid, locationId: input.locationId, variationId: l.variationId, productId: v.productId, type: "sale", qty: l.quantity, layerId: input.lines[i]?.layerId ?? null, documentId: docId, documentLineId: lineIds[i]!, movedAt: at, createdBy: session.user.id, allowNegative, skipExpired: true });
+    await issueStock(tx, { businessId: bid, locationId: input.locationId, variationId: l.variationId, productId: v.productId, type: "sale", qty: l.quantity, layerId: input.lines[i]?.layerId ?? null, documentId: docId, documentLineId: lineIds[i]!, movedAt: at, createdBy: session.user.id, allowNegative, skipExpired: true });
     await tx.update(s.documentLines).set({ ...(await lotsForLine(tx, lineIds[i]!)), note: l.note ?? null }).where(eq(s.documentLines.id, lineIds[i]!));
-    void r;
   }
 }
 
 /** Payment methods / accounts must belong to this business (ids come from the client). */
-async function methodsFor(tx: Tx, bid: number, payments: SaleInput["payments"]) {
+export async function paymentMethodsFor(tx: Tx, bid: number, payments: SaleInput["payments"]) {
   if (!payments.length) return [];
   const rows = await tx.select({ id: s.paymentMethods.id, kind: s.paymentMethods.kind, defaultAccountId: s.paymentMethods.defaultAccountId }).from(s.paymentMethods)
     .where(and(eq(s.paymentMethods.businessId, bid), inArray(s.paymentMethods.id, payments.map((p) => p.paymentMethodId))));
@@ -238,9 +237,11 @@ async function methodsFor(tx: Tx, bid: number, payments: SaleInput["payments"]) 
   }
   return rows;
 }
-export { methodsFor as paymentMethodsFor };
-
-async function postPayments(tx: Tx, session: Session, docId: number, header: { locationId: number; contactId: number }, payments: SaleInput["payments"], methodRows: Awaited<ReturnType<typeof methodsFor>>, grandTotal: string, at: Date, registerId: number | null, advancePaid = 0) {
+/**
+ * Record money received against a document: 'credit' methods are skipped, each payment is capped at what is still due
+ * (total − advance), refreshes paid_total. Returns change to give and the amount still due.
+ */
+export async function postPayments(tx: Tx, session: Session, docId: number, header: { locationId: number; contactId: number }, payments: SaleInput["payments"], methodRows: Awaited<ReturnType<typeof paymentMethodsFor>>, grandTotal: string, at: Date, registerId: number | null, advancePaid = 0) {
   const bid = session.business!.id; let change = new Decimal(0);
   let remaining = Decimal.max(new Decimal(grandTotal).minus(advancePaid), 0);
   for (const p of payments) {
@@ -261,7 +262,7 @@ async function postPayments(tx: Tx, session: Session, docId: number, header: { l
 export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput) {
   const bid = session.business!.id;
   const { lines, totals, header, contact, at, isKitchenOrder } = await buildSale(tx, session, input);
-  const methodRows = await methodsFor(tx, bid, input.payments);
+  const methodRows = await paymentMethodsFor(tx, bid, input.payments);
   const paying = input.payments.reduce((a, p) => {
     const m = methodRows.find((k) => k.id === p.paymentMethodId);
     return m?.kind === "credit" ? a : a.plus(p.amount);
@@ -287,6 +288,14 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput) {
     tokenNo = await nextToken(tx, bid, input.locationId);
   }
 
+  // Counter money (POS sale or an order billed at the counter) belongs to the cashier's open register.
+  const final = input.status === "final";
+  const counter = input.subType === "pos" || input.fromOrder != null;
+  const reg = final && counter ? await openRegisterFor(tx, session.user.id) : null;
+  if (final && counter && !reg && posSetting(session, "require_register") === true) throw new AppError("Open your cash register before billing", undefined, "CONFLICT");
+  const registerId = reg?.id ?? null;
+  const delivered = final && input.deliverNow ? { deliveryStatus: "delivered", deliveredAt: at } : {};
+
   let docId: number; let docNo: string | null; let lineIds: number[];
   if (input.id) {
     // Row lock: two "Bill" taps on the same parked sale must not both post stock and payments.
@@ -305,7 +314,9 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput) {
       tokenNo: tokenNo ?? existing.tokenNo,
       docNo,
       finalisedAt: input.status === "final" ? at : null,
-      updatedAt: new Date()
+      updatedAt: new Date(),
+      ...delivered,
+      ...(reg ? { meta: sql`${s.documents.meta} || ${JSON.stringify({ registerId: reg.id })}::jsonb` } : {}),
     }).where(and(eq(s.documents.id, docId), eq(s.documents.status, "draft")));
     lineIds = await insertLines(tx, docId, lines);
   } else {
@@ -317,31 +328,21 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput) {
         ...header,
         tokenNo,
         ...(input.fromOrder ? { parentId: input.fromOrder.id, kitchenStatus: input.fromOrder.kitchenStatus } : {}),
-        finalisedAt: input.status === "final" ? at : null
+        finalisedAt: input.status === "final" ? at : null,
+        ...delivered,
+        ...(reg ? { meta: { registerId: reg.id } } : {}),
       },
       lines,
       totals
     });
     docId = d.id; docNo = d.docNo; lineIds = d.lineIds;
   }
-  let change = "0.00", dueOut = totals.grandTotal, registerId: number | null = null;
-  if (input.status === "final") {
-    // Counter money (POS sale or an order billed at the counter) belongs to the cashier's open register.
-    const counter = input.subType === "pos" || input.fromOrder != null;
-    const reg = counter ? await openRegisterFor(tx, session.user.id) : null;
-    const requireReg = posSetting(session, "require_register") === true;
-    if (counter && requireReg && !reg) throw new AppError("Open your cash register before billing", undefined, "CONFLICT");
-    registerId = reg?.id ?? null;
-    if (reg) await tx.update(s.documents).set({ meta: sql`meta || ${JSON.stringify({ registerId: reg.id })}::jsonb` }).where(eq(s.documents.id, docId));
+  let change = "0.00", dueOut = totals.grandTotal;
+  if (final) {
     await postStock(tx, session, docId, lineIds, lines, input, at);
     const pr = await postPayments(tx, session, docId, { locationId: input.locationId, contactId: header.contactId }, input.payments, methodRows, totals.grandTotal, at, registerId, input.advancePaid);
     change = pr.change; dueOut = pr.due;
-
-    if (input.deliverNow) {
-      await tx.update(s.documents).set({ deliveryStatus: "delivered", deliveredAt: at }).where(eq(s.documents.id, docId));
-    } else if (isKitchenOrder && !input.fromOrder) {
-      await sendToKitchen(tx, docId, bid, input.locationId, session.user.id);
-    }
+    if (isKitchenOrder && !input.fromOrder && !input.deliverNow) await sendToKitchen(tx, docId, bid, input.locationId, session.user.id);
   }
   await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: docId, action: input.status === "final" ? "finalised" : input.id ? "draft_updated" : "draft_created", changes: { docNo, grandTotal: totals.grandTotal } });
   return { id: docId, docNo, grandTotal: totals.grandTotal, change, due: dueOut, status: input.status, tokenNo, registerId, contactId: header.contactId };
@@ -355,10 +356,15 @@ export async function cancelSaleTx(tx: Tx, session: Session, id: number, reason:
   const ret = await tx.select({ n: sql<number>`count(*)` }).from(s.documents).where(and(eq(s.documents.parentId, id), eq(s.documents.type, "sale_return"), sql`status <> 'cancelled'`));
   if (Number(ret[0]?.n) > 0) throw new AppError("This invoice has returns — cancel those first");
   if (d.status === "final") await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
-  const allocs = await tx.select({ paymentId: s.paymentAllocations.paymentId }).from(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, id));
-  await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, id));
-  if (allocs.length) await tx.update(s.payments).set({ deletedAt: new Date() }).where(inArray(s.payments.id, allocs.map((a) => a.paymentId)));
+  const refunded = await voidDocumentPayments(tx, id);
   await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date(), cancelledReason: reason, paidTotal: "0", paymentStatus: "due" }).where(eq(s.documents.id, id));
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: id, action: "cancelled", changes: { reason, refunded: allocs.length } });
+  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: id, action: "cancelled", changes: { reason, refunded } });
   return d;
+}
+
+/** Cancel money on a document: allocations removed, their payments soft-deleted. Returns how many were voided. */
+export async function voidDocumentPayments(tx: Tx, documentId: number): Promise<number> {
+  const allocs = await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, documentId)).returning({ paymentId: s.paymentAllocations.paymentId });
+  if (allocs.length) await tx.update(s.payments).set({ deletedAt: new Date() }).where(inArray(s.payments.id, allocs.map((a) => a.paymentId)));
+  return allocs.length;
 }

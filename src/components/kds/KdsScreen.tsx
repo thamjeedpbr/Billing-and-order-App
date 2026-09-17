@@ -7,6 +7,8 @@ import { Button, Input } from "@/components/ui";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { toast } from "@/components/ui/toast";
 import { useScale } from "./useScale";
+import { useLiveUpdates } from "@/lib/live-client";
+import type { LiveChannel } from "@/lib/live";
 
 type Ticket = Awaited<ReturnType<typeof getKdsDataAction>>["data"] extends (infer T)[] ? T : never;
 type Line = Ticket["lines"][number];
@@ -33,6 +35,7 @@ export function KdsScreen({ station, user }: { station: Station; user?: User | n
   const [denied, setDenied] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [topic, setTopic] = useState<LiveChannel | null>(null);
   const known = useRef<Set<number>>(new Set());
   const first = useRef(true);
 
@@ -45,6 +48,7 @@ export function KdsScreen({ station, user }: { station: Station; user?: User | n
     const res = await getKdsDataAction(station.id);
     setDenied(res.ok ? null : (res as { error?: string }).error ?? "Not allowed");
     if (res.ok && res.data) {
+      setTopic((cur) => (cur?.topic === res.topic?.topic ? cur : res.topic));
       let fresh = false;
       for (const t of res.data) if (!known.current.has(t.id)) { known.current.add(t.id); fresh = true; }
       if (fresh && !first.current) chime();
@@ -56,9 +60,11 @@ export function KdsScreen({ station, user }: { station: Station; user?: User | n
 
   useEffect(() => {
     if (!unlocked) return;
-    const t0 = setTimeout(() => void poll(), 0); const t = setInterval(() => void poll(), 3000);
-    return () => { clearTimeout(t0); clearInterval(t); };
+    const t0 = setTimeout(() => void poll(), 0);
+    return () => clearTimeout(t0);
   }, [unlocked, poll]);
+  // After the first load: refetch only when the counter / another station changes something at this location.
+  useLiveUpdates(unlocked ? topic : null, () => void poll());
 
   // Keep a valid selection: the chosen ticket, else the oldest open one.
   const selected = useMemo(() => tickets.find((t) => t.id === selectedId) ?? tickets[0] ?? null, [tickets, selectedId]);

@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
-import { sql } from "drizzle-orm";
-import { getDb } from "@/lib/db/client";
+import { and, eq } from "drizzle-orm";
+import { getDb, schema } from "@/lib/db/client";
 import { getQueueTokensAction, queueKeyFor } from "@/lib/services/sales-orders";
 import { can, getSession } from "@/lib/auth/session";
 import { TokenQueueScreen } from "@/components/queue/TokenQueueScreen";
@@ -23,11 +23,10 @@ export default async function TokenQueuePage({
   let data = key ? await getQueueTokensAction(locId, key) : null;
   if (!data) {
     const session = await getSession();
-    const allowed = session && can(session, "kitchen.queue_screen.access") && (can(session, "location.access_all") || session.locationIds.includes(locId));
-    if (allowed) {
+    if (session?.business && can(session, "kitchen.queue_screen.access", { locationId: locId })) {
       const db = await getDb();
-      const [loc] = await db.execute<{ business_id: number }>(sql`select business_id from locations where id = ${locId}`);
-      if (loc && Number(loc.business_id) === session.business?.id) { key = await queueKeyFor(session, locId); data = await getQueueTokensAction(locId, key); }
+      const own = await db.query.locations.findFirst({ columns: { id: true }, where: and(eq(schema.locations.id, locId), eq(schema.locations.businessId, session.business.id)) });
+      if (own) { key = await queueKeyFor(session, locId); data = await getQueueTokensAction(locId, key); }
     }
   }
   if (!data) notFound();

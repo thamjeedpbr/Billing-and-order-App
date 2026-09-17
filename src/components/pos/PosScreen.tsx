@@ -12,6 +12,9 @@ import { toast } from "@/components/ui/toast";
 import { Icon } from "@/components/shell/icons";
 import { fmt } from "@/components/documents/money";
 import { CollectPaymentModal, type PaymentLineItem } from "@/components/payments/CollectPaymentModal";
+import { isBilled, isKitchenDone } from "@/lib/orders";
+import { useLiveUpdates } from "@/lib/live-client";
+import type { LiveChannel } from "@/lib/live";
 
 type Catalog = Awaited<ReturnType<typeof posCatalog>>;
 type Item = Catalog["items"][number];
@@ -58,6 +61,7 @@ export function PosScreen({
   can,
   defaultPriceGroupId,
   roundToWhole,
+  liveTopic,
   initialCustomer,
   initialDraftId,
   register,
@@ -65,6 +69,8 @@ export function PosScreen({
 }: {
   register: { id: number; openedAt: string; cash: string; sales: number } | null;
   requireRegister: boolean;
+  /** Live-update channel for this location (lib/live.ts). */
+  liveTopic: LiveChannel;
   initialCustomer: Customer | null;
   initialDraftId?: number | null;
   catalog: Catalog;
@@ -91,7 +97,6 @@ export function PosScreen({
   const [cat, setCat] = useState<number | null>(null);
   const [q, setQ] = useState("");
   const [payOpen, setPayOpen] = useState(false);
-  const [submitMode, setSubmitMode] = useState<"sale" | "advance_order">("sale");
   const [custOpen, setCustOpen] = useState(false);
   const [creditFlow, setCreditFlow] = useState<
     | { type: "pos"; pays: Pay[]; mode?: "sale" | "advance_order"; complete?: boolean }
@@ -107,11 +112,9 @@ export function PosScreen({
   const [orderType, setOrderType] = useState<"dine_in" | "takeaway" | "delivery" | null>(null);
   const [promisedMins, setPromisedMins] = useState<number>(10);
   const [stationId, setStationId] = useState<number | null>(stations[0]?.id ?? null);
-  const [settleOrder, setSettleOrder] = useState<Pending[number] | null>(null);
-  /** The open settle sheet came from "Complete order": deliver once paid. */
-  const [settleDeliver, setSettleDeliver] = useState(false);
-  /** …and close the kitchen side even if the station hasn't finished. */
-  const [settleForce, setSettleForce] = useState(false);
+  /** Collect-balance sheet: `deliver` = opened from "Complete order" (hand over once paid), `force` = kitchen not finished. */
+  const [settle, setSettle] = useState<{ order: Pending[number]; deliver: boolean; force: boolean } | null>(null);
+  const settleOrder = settle?.order ?? null;
   const [settleParked, setSettleParked] = useState<Parked[number] | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<"parked" | "orders">("parked");
@@ -223,7 +226,6 @@ export function PosScreen({
     setDiscountType("");
     setDiscountValue("");
     setPayOpen(false);
-    setSubmitMode("sale");
     setOrderType(null);
   }, []);
 
@@ -231,7 +233,7 @@ export function PosScreen({
     status: "draft" | "final",
     payments: Pay[],
     overrideContactId?: number | null,
-    mode: "sale" | "advance_order" = submitMode,
+    mode: "sale" | "advance_order" = "sale",
     /** Pay & complete: bill as a direct sale and mark it delivered now (no kitchen ticket). */
     deliverNow = false
   ) => {
@@ -602,9 +604,7 @@ export function PosScreen({
 
   const handlePayOrder = (o: Pending[number]) => {
     setDrawerOpen(false);
-    setSettleDeliver(false);
-    setSettleForce(false);
-    setSettleOrder(o);
+    setSettle({ order: o, deliver: false, force: false });
   };
 
   const handleQuickCashOrder = async (o: Pending[number]) => {
@@ -644,7 +644,7 @@ export function PosScreen({
 
   const handleDeliverOrder = async (o: Pending[number]) => {
     const label = o.tokenNo ? `Token #${o.tokenNo}` : `Order #${o.id}`;
-    const kitchenDone = o.kitchenStatus == null || o.kitchenStatus === "ready" || o.kitchenStatus === "served";
+    const kitchenDone = isKitchenDone(o.kitchenStatus);
     const question = kitchenDone
       ? `Mark ${label} as Delivered and complete?`
       : `Kitchen is still working on ${label}. Deliver it anyway?\n\nIt will be removed from the kitchen screen and billed at the current weight.`;
@@ -690,18 +690,16 @@ export function PosScreen({
     const o = fresh?.find((x) => x.id === orderId);
     const label = done?.tokenNo ? `Token #${done.tokenNo}` : `Order #${orderId}`;
     if (!o) return toast(`${label} is no longer open`, "error");
-    const kitchenDone = o.kitchenStatus == null || o.kitchenStatus === "ready" || o.kitchenStatus === "served";
+    const kitchenDone = isKitchenDone(o.kitchenStatus);
     // Counter override: complete now; open items are handed over as they are and leave the station screen.
     if (!kitchenDone && !confirm(`Kitchen is still working on ${label}. Complete it anyway?\n\nIt will be removed from the kitchen screen and billed at the current weight.`)) return;
     const force = !kitchenDone;
 
     const balance = Decimal.max(D(o.grandTotal).minus(D(o.paidTotal)), 0);
-    const billed = o.status === "invoiced" || (o.type === "sale" && o.status === "final");
+    const billed = isBilled(o.type, o.status);
     if (balance.gt(0.005) && !billed) {
       setDone(null);
-      setSettleDeliver(true);
-      setSettleForce(force);
-      setSettleOrder(o);
+      setSettle({ order: o, deliver: true, force });
       return;
     }
 
@@ -734,7 +732,7 @@ export function PosScreen({
       contactId: c.id,
       payments: [],
       markDelivered: deliver,
-      forceKitchen: deliver && force,
+      forceKitchen: force,
     });
     setBusy(false);
     if (!r.ok) {
@@ -789,7 +787,7 @@ export function PosScreen({
 
   const handleCancelOrder = async (o: Pending[number]) => {
     const label = o.tokenNo ? `Token #${o.tokenNo}` : `Order #${o.id}`;
-    const billed = o.status === "invoiced" || (o.type === "sale" && o.status === "final");
+    const billed = isBilled(o.type, o.status);
     if (!confirm(billed
       ? `Cancel the bill for ${label}? Stock goes back, its payments are voided (give the money back) and kitchen tickets are removed.`
       : `Cancel ${label}? This will void kitchen tickets and remove this order.`)) return;
@@ -808,13 +806,9 @@ export function PosScreen({
 
   // Keep the pending-orders panel live: poll every 5 s while the tab is visible and tell the cashier when the
   // kitchen finishes an order (kitchen-orders.md §5 — no Realtime yet, polling like the KDS).
-  const refreshOrdersRef = useRef(refreshOrders);
-  useEffect(() => { refreshOrdersRef.current = refreshOrders; });
+  // Orders list refreshes when the kitchen / another counter changes something at this location (live ping).
+  useLiveUpdates(liveTopic, () => void refreshOrders());
   const readyTokens = useRef<Set<number>>(new Set(pendingOrders.filter((p) => p.status === "ready").map((p) => p.id)));
-  useEffect(() => {
-    const t = setInterval(() => { if (document.visibilityState === "visible") void refreshOrdersRef.current(); }, 5000);
-    return () => clearInterval(t);
-  }, []);
   useEffect(() => {
     for (const p of ordersList) {
       if ((p.status === "ready" || p.kitchenStatus === "ready") && !readyTokens.current.has(p.id)) { readyTokens.current.add(p.id); toast(`Token #${p.tokenNo ?? p.id} is ready — ${fmt(p.grandTotal, sym)} to collect`); }
@@ -833,7 +827,6 @@ export function PosScreen({
       if (e.key === "F9") {
         e.preventDefault();
         if (lines.length) {
-          setSubmitMode("sale");
           setPayOpen(true);
         }
       } else if (e.key === "F4") {
@@ -1067,7 +1060,7 @@ export function PosScreen({
                   return (
                     <button
                       key={p.id}
-                      onClick={() => ((p.status === "invoiced" || (p.type === "sale" && p.status === "final")) ? void handleDeliverOrder(p) : handlePayOrder(p))}
+                      onClick={() => (isBilled(p.type, p.status) ? void handleDeliverOrder(p) : handlePayOrder(p))}
                       className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[12px] text-left transition hover:scale-[1.02] ${
                         isReady ? "border-green-300 bg-green-50 text-green-900 font-bold" : "border-line bg-zebra text-ink"
                       }`}
@@ -1193,7 +1186,6 @@ export function PosScreen({
                     className="col-span-3 !h-11 !text-[14px] font-bold"
                     disabled={!lines.length || busy}
                     onClick={() => {
-                      setSubmitMode("sale");
                       setPayOpen(true);
                     }}
                     hotkey="F9"
@@ -1208,7 +1200,6 @@ export function PosScreen({
                   className="col-span-5 !h-11 !text-[15px] font-bold"
                   disabled={!lines.length || busy}
                   onClick={() => {
-                    setSubmitMode("sale");
                     setPayOpen(true);
                   }}
                   hotkey="F9"
@@ -1255,7 +1246,6 @@ export function PosScreen({
                   className="col-span-2 !h-11 !text-[14px]"
                   disabled={!lines.length || busy}
                   onClick={() => {
-                    setSubmitMode("sale");
                     setPayOpen(true);
                   }}
                   hotkey="F9"
@@ -1269,7 +1259,6 @@ export function PosScreen({
                 className="col-span-4 !h-11 !text-[15px]"
                 disabled={!lines.length || busy}
                 onClick={() => {
-                  setSubmitMode("sale");
                   setPayOpen(true);
                 }}
                 hotkey="F9"
@@ -1391,13 +1380,13 @@ export function PosScreen({
           onClose={() => setPayOpen(false)}
           onRequestCustomer={(opts) => {
             setPayOpen(false);
-            setCreditFlow({ type: "pos", pays: [], mode: submitMode, complete: opts?.complete });
+            setCreditFlow({ type: "pos", pays: [], mode: "sale", complete: opts?.complete });
             setCustOpen(true);
           }}
-          onConfirm={(pays) => void handleSubmit("final", pays, undefined, submitMode)}
+          onConfirm={(pays) => void handleSubmit("final", pays)}
           onConfirmComplete={
-            submitMode === "advance_order" || isKitchenCart
-              ? (pays) => void handleSubmit("final", pays, undefined, submitMode, true)
+            isKitchenCart
+              ? (pays) => void handleSubmit("final", pays, undefined, "sale", true)
               : undefined
           }
         />
@@ -1410,20 +1399,20 @@ export function PosScreen({
           accounts={catalog.accounts}
           canCredit={can.credit}
           busy={busy}
-          deliver={settleDeliver}
-          onClose={() => setSettleOrder(null)}
+          deliver={settle!.deliver}
+          onClose={() => setSettle(null)}
           onRequestCustomer={() => {
             const cur = settleOrder;
-            setSettleOrder(null);
-            setCreditFlow({ type: "order", order: cur, deliver: settleDeliver, force: settleForce });
+            setSettle(null);
+            setCreditFlow({ type: "order", order: cur, deliver: settle!.deliver, force: settle!.force });
             setCustOpen(true);
           }}
           onConfirm={async (pays) => {
             setBusy(true);
             const r = await invoiceFromOrder({
               orderId: settleOrder.id,
-              markDelivered: settleDeliver,
-              forceKitchen: settleDeliver && settleForce,
+              markDelivered: settle!.deliver,
+              forceKitchen: settle!.force,
               payments: pays
                 .filter((p) => Number(p.amount) > 0)
                 .map((p) => ({
@@ -1439,18 +1428,18 @@ export function PosScreen({
               if (r.error.message.includes("Walk-in customers must pay in full")) {
                 toast("Walk-in customers must pay in full. Select or add a customer to bill on credit.", "info");
                 const cur = settleOrder;
-                setSettleOrder(null);
-                setCreditFlow({ type: "order", order: cur, deliver: settleDeliver, force: settleForce });
+                setSettle(null);
+                setCreditFlow({ type: "order", order: cur, deliver: settle!.deliver, force: settle!.force });
                 setCustOpen(true);
                 return;
               }
               toast(r.error.message, "error");
               return;
             }
-            toast(settleDeliver
+            toast(settle!.deliver
               ? `Token #${settleOrder.tokenNo ?? settleOrder.id} paid and delivered`
               : `Bill finalized for Token #${settleOrder.tokenNo ?? settleOrder.id}`);
-            setSettleOrder(null);
+            setSettle(null);
             setDone({
               id: r.data.id,
               docNo: r.data.docNo,
@@ -1458,9 +1447,8 @@ export function PosScreen({
               total: r.data.grandTotal,
               tokenNo: settleOrder.tokenNo,
               ...handOver(settleOrder),
-              delivered: settleDeliver,
+              delivered: settle!.deliver,
             });
-            await refreshAll();
             router.refresh();
           }}
         />
@@ -1944,7 +1932,7 @@ type Done = {
 
 /** Delivery info for the receipt popup after billing an order from the Orders list. */
 function handOver(o: Pending[number]): Pick<Done, "deliverOrderId" | "kitchenDone"> {
-  return { deliverOrderId: o.id, kitchenDone: o.kitchenStatus == null || o.kitchenStatus === "ready" || o.kitchenStatus === "served" };
+  return { deliverOrderId: o.id, kitchenDone: isKitchenDone(o.kitchenStatus) };
 }
 
 function DoneSheet({
@@ -2368,7 +2356,7 @@ function BillsAndOrdersSheet({
                 const grand = Number(o.grandTotal ?? 0);
                 const paid = Number(o.paidTotal ?? 0);
                 const due = Math.max(0, grand - paid);
-                const isBilled = o.status === "invoiced" || (o.type === "sale" && o.status === "final") || due <= 0.005;
+                const settled = isBilled(o.type, o.status) || due <= 0.005;
 
                 return (
                   <div
@@ -2469,7 +2457,7 @@ function BillsAndOrdersSheet({
                       >
                         Cancel
                       </Button>
-                      {isBilled ? (
+                      {settled ? (
                         <Button
                           variant="money"
                           className="!h-8 !text-[12.5px] px-4 font-bold bg-emerald-600 hover:bg-emerald-700 text-white border-none shadow-sm flex items-center gap-1.5"

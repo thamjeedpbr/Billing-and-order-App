@@ -12,6 +12,7 @@ import { computeTotals, insertDocument, parseLinesForm, refreshPaid } from "./do
 import { receiveStock } from "./stock";
 import { voidOrderTickets } from "./kitchen";
 import { cancelSaleTx, paymentMethodsFor, saleSchema, saveSaleTx } from "./sale-post";
+import { notifyLocation } from "@/lib/live";
 
 const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
 
@@ -25,6 +26,7 @@ export const saveSale = action({
     const db = await getDb();
     if (input.subType === "pos" && !can(session, "pos.access")) throw new AppError("You need permission: pos.access");
     const res = await db.transaction((tx) => saveSaleTx(tx, session, input));
+    if (res.tokenNo) await notifyLocation(input.locationId); // kitchen sale: stations, board and queue refresh
     revalidatePath("/sales"); revalidatePath("/pos"); revalidatePath("/inventory/stock");
     return res;
   },
@@ -34,11 +36,13 @@ export const cancelSale = action({
   schema: z.object({ id: z.coerce.number().int(), reason: z.string().trim().nullable().default(null) }), permission: "sale.cancel",
   run: async ({ id, reason }, session) => {
     const db = await getDb();
-    await db.transaction(async (tx) => {
+    const d = await db.transaction(async (tx) => {
       const d = await cancelSaleTx(tx, session, id, reason);
       // A cancelled kitchen sale must also leave the station screens.
       if (d.isKitchenOrder) await voidOrderTickets(tx, id, reason ?? "Sale cancelled", session.user.id);
+      return d;
     });
+    if (d.isKitchenOrder) await notifyLocation(d.locationId);
     revalidatePath("/sales"); revalidatePath(`/sales/${id}`); revalidatePath("/inventory/stock"); revalidatePath("/sales/orders");
     return { ok: true };
   },

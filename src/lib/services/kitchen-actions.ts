@@ -3,9 +3,10 @@ import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
-import { can, getSession } from "@/lib/auth/session";
+import { actorName, can, getSession } from "@/lib/auth/session";
 import { sign, verify } from "@/lib/auth/signing";
 import { AppError } from "@/lib/errors";
+import { liveTopic, notifyLocation } from "@/lib/live";
 import {
   getKdsTickets,
   updateLineStatus,
@@ -26,26 +27,26 @@ type Result<T = undefined> = { ok: true; data?: T } | { ok: false; error: string
 /** KDS actions return errors instead of throwing (thrown messages are hidden in production builds). */
 async function safely<T>(fn: () => Promise<T>): Promise<Result<T>> {
   try { return { ok: true, data: await fn() }; }
-  catch (e) { return { ok: false, error: e instanceof AppError || (e instanceof Error && e.message.startsWith("Not allowed")) ? e.message : e instanceof Error && e.message === "Station not found" ? e.message : "Something went wrong" }; }
+  catch (e) { return { ok: false, error: e instanceof AppError ? e.message : "Something went wrong" }; }
 }
 
 /**
  * Who may act on a station's tickets: a signed-in user with `kitchen.kds.access` in the same business,
  * or a device that unlocked the station with its PIN. Throws otherwise — every KDS action goes through here.
  */
-async function kdsGuard(stationId: number): Promise<{ businessId: number; actor: string; userId: number | null; session: Awaited<ReturnType<typeof getSession>> }> {
+async function kdsGuard(stationId: number): Promise<{ businessId: number; locationId: number; actor: string; userId: number | null; session: Awaited<ReturnType<typeof getSession>> }> {
   const db = await getDb();
   const station = await db.query.kitchenStations.findFirst({ where: and(eq(s.kitchenStations.id, stationId), isNull(s.kitchenStations.deletedAt)) });
-  if (!station) throw new Error("Station not found");
+  if (!station) throw new AppError("Station not found");
   const session = await getSession();
   if (session && session.business?.id === station.businessId && can(session, "kitchen.kds.access")) {
-    return { businessId: station.businessId, actor: `${session.user.firstName} ${session.user.lastName ?? ""}`.trim(), userId: session.user.id, session };
+    return { businessId: station.businessId, locationId: station.locationId, actor: actorName(session), userId: session.user.id, session };
   }
   if (station.displayPin) {
     const jar = await cookies();
-    if (await verify("kds-pin", `${stationId}:${station.displayPin}`, jar.get(`kds_${stationId}`)?.value)) return { businessId: station.businessId, actor: `KDS ${station.code ?? station.name}`, userId: null, session: null };
+    if (await verify("kds-pin", `${stationId}:${station.displayPin}`, jar.get(`kds_${stationId}`)?.value)) return { businessId: station.businessId, locationId: station.locationId, actor: `KDS ${station.code ?? station.name}`, userId: null, session: null };
   }
-  throw new Error("Not allowed: sign in with a kitchen user or unlock the station with its PIN");
+  throw new AppError("Not allowed: sign in with a kitchen user or unlock the station with its PIN");
 }
 
 /** Station of a ticket line / ticket — so line-level actions can be guarded by station. */
@@ -99,11 +100,13 @@ export async function verifyStationPinAction(stationId: number, pin: string) {
   return { ok: true };
 }
 
+/** Tickets for the station plus the live-update topic (handed out only after the guard passes). */
 export async function getKdsDataAction(stationId: number) {
-  try { await kdsGuard(stationId); } catch (e) { return { ok: false as const, error: e instanceof Error ? e.message : "Not allowed", data: [] as Awaited<ReturnType<typeof getKdsTickets>> }; }
+  let g;
+  try { g = await kdsGuard(stationId); } catch (e) { return { ok: false as const, error: e instanceof Error ? e.message : "Not allowed", data: [] as Awaited<ReturnType<typeof getKdsTickets>>, topic: null }; }
   const db = await getDb();
-  const tickets = await getKdsTickets(db, stationId);
-  return { ok: true, data: tickets };
+  const [tickets, topic] = await Promise.all([getKdsTickets(db, stationId), liveTopic(g.locationId)]);
+  return { ok: true, data: tickets, topic };
 }
 
 /** Actor shown in the kitchen log: the signed-in user, or the device plus the name the cutter typed. */
@@ -116,6 +119,7 @@ export async function updateLineStatusAction(lineId: number, status: "preparing"
     const g = await kdsGuard(await stationOfLine(lineId));
     const db = await getDb();
     await db.transaction((tx) => updateLineStatus(tx, [lineId], status, actorOf(g, actor)));
+    await notifyLocation(g.locationId);
   });
 }
 
@@ -124,6 +128,7 @@ export async function bumpTicketAction(ticketId: number, actor = "KDS") {
     const g = await kdsGuard(await stationOfTicket(ticketId));
     const db = await getDb();
     await db.transaction((tx) => bumpTicket(tx, ticketId, actorOf(g, actor)));
+    await notifyLocation(g.locationId);
   });
 }
 
@@ -150,6 +155,7 @@ export async function confirmLineQtyAction(opts: {
       businessId: g.businessId,
       allowOutsideTolerance: g.session != null && can(g.session, "kitchen.confirm_outside_tolerance"),
     }));
+    await notifyLocation(g.locationId);
   });
 }
 
@@ -160,16 +166,16 @@ export async function voidLineAction(lineId: number, reason: string) {
     if (!session || session.business?.id !== g.businessId || !can(session, "kitchen.kds.void")) throw new AppError("Cancelling needs a signed-in user with kitchen.kds.void");
     const db = await getDb();
     await db.transaction((tx) => voidKitchenLines(tx, [lineId], String(reason ?? "").slice(0, 200) || "Cancelled", session.user.id, g.businessId));
+    await notifyLocation(g.locationId);
   });
 }
 
 export async function recallLastBumpedAction(stationId: number) {
   const db = await getDb();
   try {
-    await kdsGuard(stationId);
-    const id = await db.transaction(async (tx) => {
-      return await recallLastBumped(tx, stationId);
-    });
+    const g = await kdsGuard(stationId);
+    const id = await db.transaction((tx) => recallLastBumped(tx, stationId));
+    await notifyLocation(g.locationId);
     return { ok: true, data: { ticketId: id } };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };

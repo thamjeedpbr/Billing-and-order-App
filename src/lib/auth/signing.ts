@@ -11,10 +11,17 @@ function secret(): string {
   return "dev-only-signing-secret";
 }
 
+const enc = new TextEncoder();
+// Imported once per secret — a CryptoKey is not per-request I/O (safe at module scope on Workers).
+let cached: { secret: string; key: Promise<CryptoKey> } | null = null;
+function hmacKey(): Promise<CryptoKey> {
+  const k = secret();
+  if (cached?.secret !== k) cached = { secret: k, key: crypto.subtle.importKey("raw", enc.encode(k), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]) };
+  return cached.key;
+}
+
 export async function sign(purpose: string, value: string): Promise<string> {
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey("raw", enc.encode(secret()), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const mac = await crypto.subtle.sign("HMAC", key, enc.encode(`${purpose}:${value}`));
+  const mac = await crypto.subtle.sign("HMAC", await hmacKey(), enc.encode(`${purpose}:${value}`));
   return Array.from(new Uint8Array(mac)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 

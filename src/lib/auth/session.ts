@@ -86,6 +86,9 @@ export function can(session: Session, key: string, ctx?: { locationId?: number }
   return session.permissions.has(key);
 }
 
+/** "First Last" of the signed-in user, for logs and kitchen events. */
+export const actorName = (session: Session) => `${session.user.firstName} ${session.user.lastName ?? ""}`.trim();
+
 export async function requireSession(): Promise<Session> {
   const s = await getSession();
   if (!s) throw new UnauthenticatedError();

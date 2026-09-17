@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState, useRef, useCallback } from "react";
 import { getQueueTokensAction } from "@/lib/services/sales-orders";
+import { useLiveUpdates } from "@/lib/live-client";
 
 type QueueData = NonNullable<Awaited<ReturnType<typeof getQueueTokensAction>>>;
 
@@ -41,24 +42,19 @@ export function TokenQueueScreen({
     }
   }, []);
 
-  // Poll every 3 seconds
-  useEffect(() => {
-    const poll = async () => {
-      const res = await getQueueTokensAction(locationId, queueKey).catch(() => null);
-      if (res) {
-        for (const r of res.ready) {
-          if (!knownReady.current.has(r.tokenNo)) {
-            knownReady.current.add(r.tokenNo);
-            speakToken(r.tokenNo);
-          }
-        }
-        setData(res);
+  // Refetch only when an order at this location changes (live ping), not on a timer.
+  const refresh = useCallback(async () => {
+    const res = await getQueueTokensAction(locationId, queueKey).catch(() => null);
+    if (!res) return;
+    for (const r of res.ready) {
+      if (!knownReady.current.has(r.tokenNo)) {
+        knownReady.current.add(r.tokenNo);
+        speakToken(r.tokenNo);
       }
-    };
-
-    const interval = setInterval(poll, 3000);
-    return () => clearInterval(interval);
+    }
+    setData(res);
   }, [locationId, queueKey, speakToken]);
+  useLiveUpdates(initialData.topic, () => void refresh());
 
   return (
     <div className="flex h-screen flex-col bg-zinc-950 font-sans text-white">

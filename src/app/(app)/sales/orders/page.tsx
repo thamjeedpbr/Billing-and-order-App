@@ -19,6 +19,8 @@ import type { SP } from "@/components/crud/SimpleCrudPage";
 import { fmt } from "@/components/documents/money";
 import { DeliverButton } from "@/components/sales-orders/DeliverButton";
 import { QueueLinkCard } from "@/components/sales-orders/QueueLinkCard";
+import { LiveRefresh } from "@/components/sales-orders/LiveRefresh";
+import { liveTopic } from "@/lib/live";
 import { linker, str, PAGE_SIZE } from "@/lib/list-params";
 import { getDb, schema } from "@/lib/db/client";
 import { and, eq, isNull } from "drizzle-orm";
@@ -41,10 +43,14 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
     .from(schema.locations)
     .where(and(eq(schema.locations.businessId, bid), isNull(schema.locations.deletedAt)))
     .orderBy(schema.locations.id);
-  const locations = await Promise.all(locationRows.map(async (l) => ({ ...l, path: `/queue/${l.id}?k=${await queueKeyFor(session, l.id)}` })));
+  const [locations, topics] = await Promise.all([
+    Promise.all(locationRows.map(async (l) => ({ ...l, path: `/queue/${l.id}?k=${await queueKeyFor(session, l.id)}` }))),
+    Promise.all(locationRows.map((l) => liveTopic(l.id))),
+  ]);
 
   return (
     <div>
+      <LiveRefresh topics={topics} />
       <PageHeader
         title="Sales Orders"
         subtitle="Kitchen, dine-in, takeaway & delivery orders"

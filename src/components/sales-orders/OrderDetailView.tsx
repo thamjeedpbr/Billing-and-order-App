@@ -6,6 +6,7 @@ import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { confirmLineQtyAction } from "@/lib/services/kitchen-actions";
 import { confirmOrder, cancelOrder, invoiceFromOrder, deliverOrder } from "@/lib/services/sales-orders";
+import { isKitchenDone } from "@/lib/orders";
 
 type Order = Awaited<ReturnType<typeof import("@/lib/services/sales-orders").getSalesOrder>> extends infer T
   ? NonNullable<T>
@@ -55,7 +56,7 @@ export function OrderDetailView({
   };
 
   const handleDeliver = async () => {
-    const kitchenDone = order.kitchenStatus == null || order.kitchenStatus === "ready" || order.kitchenStatus === "served";
+    const kitchenDone = isKitchenDone(order.kitchenStatus);
     if (!kitchenDone && !confirm("Kitchen is still working on this order. Deliver it anyway?\n\nIt will be removed from the kitchen screen and billed at the current weight.")) return;
     setBusy(true);
     const res = await deliverOrder({ orderId: order.id, forceKitchen: !kitchenDone });

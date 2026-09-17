@@ -1,0 +1,43 @@
+import "server-only";
+import { sign } from "@/lib/auth/signing";
+
+/**
+ * Live order updates (kitchen ↔ counter ↔ queue display) over Supabase Realtime broadcast.
+ * The server pushes a data-free "changed" ping per location after a commit; screens then refetch through their own
+ * authorised actions. The topic carries an HMAC so it can't be guessed from the location id.
+ */
+async function topicFor(locationId: number): Promise<string> {
+  return `orders-${locationId}-${(await sign("live", String(locationId))).slice(0, 32)}`;
+}
+
+/** What a screen needs to listen (all public values; passed as props so the browser build needs no env vars). */
+export type LiveChannel = { topic: string; url: string; key: string };
+export async function liveTopic(locationId: number): Promise<LiveChannel> {
+  return { topic: await topicFor(locationId), url: process.env.NEXT_PUBLIC_SUPABASE_URL ?? "", key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "" };
+}
+
+const isWorkers = typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers";
+
+async function send(locationId: number) {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return;
+  const headers: Record<string, string> = { apikey: key, "Content-Type": "application/json" };
+  if (key.startsWith("eyJ")) headers.Authorization = `Bearer ${key}`; // legacy JWT service key
+  try {
+    await fetch(`${url}/realtime/v1/api/broadcast`, {
+      method: "POST", headers, signal: AbortSignal.timeout(3000),
+      body: JSON.stringify({ messages: [{ topic: await topicFor(locationId), event: "changed", payload: {} }] }),
+    });
+  } catch { /* screens re-sync on reconnect / focus */ }
+}
+
+/** Tell every screen of this location that orders changed. Call after the transaction commits; never blocks the response. */
+export async function notifyLocation(locationId: number | null | undefined): Promise<void> {
+  if (!locationId) return;
+  const p = send(Number(locationId));
+  if (isWorkers) {
+    const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+    const { ctx } = await getCloudflareContext({ async: true });
+    ctx.waitUntil(p);
+  }
+}
