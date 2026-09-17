@@ -229,6 +229,8 @@ export async function recomputeOrderTotals(tx: Tx, documentId: number): Promise<
 export async function confirmLineQuantity(tx: Tx, opts: {
   ticketLineId: number; actualQty: string; actor: string; reason?: string;
   confirmedFrom: 'station' | 'counter'; businessId: number;
+  /** station flow: weight confirmed → 'preparing' (cutting), then Complete → 'ready'; counter confirm goes straight to 'ready'. */
+  thenStatus?: 'preparing' | 'ready';
 }): Promise<void> {
   const [tl] = await tx.execute<{ id: number; document_line_id: number; ticket_id: number }>(sql`
     select tl.id, tl.document_line_id, tl.ticket_id
@@ -237,13 +239,14 @@ export async function confirmLineQuantity(tx: Tx, opts: {
   `);
   if (!tl) throw new AppError("Ticket line not found");
 
-  const [t] = await tx.execute<{ document_id: number; order_status: string; ordered: string }>(sql`
-    select kt.document_id, d.status as order_status, dl.quantity as ordered from kitchen_tickets kt
+  const [t] = await tx.execute<{ document_id: number; order_status: string; order_type: string; ordered: string }>(sql`
+    select kt.document_id, d.status as order_status, d.type as order_type, dl.quantity as ordered from kitchen_tickets kt
     join documents d on d.id = kt.document_id join document_lines dl on dl.id = ${tl.document_line_id} where kt.id = ${tl.ticket_id}`);
   if (!t) throw new AppError("Ticket not found");
 
   const qty = s4(D(opts.actualQty));
-  if ((t.order_status === 'invoiced' || t.order_status === 'partially_invoiced') && !D(qty).eq(D(t.ordered))) {
+  const billed = t.order_status === 'invoiced' || t.order_status === 'partially_invoiced' || (t.order_type === 'sale' && t.order_status === 'final');
+  if (billed && !D(qty).eq(D(t.ordered))) {
     throw new AppError(`Already billed for ${D(t.ordered).toString()} — the weight can't be changed now. Confirm as is, or ask the counter to cancel and rebill.`);
   }
 
@@ -251,8 +254,10 @@ export async function confirmLineQuantity(tx: Tx, opts: {
     update kitchen_ticket_lines
     set confirmed_qty = ${qty}, confirmed_by = ${opts.actor}, confirmed_at = now(),
         confirm_reason = ${opts.reason ?? null}, confirmed_from = ${opts.confirmedFrom},
-        status = 'ready', ready_at = now()
-    where id = ${opts.ticketLineId}
+        status = ${opts.thenStatus ?? 'preparing'},
+        preparing_at = coalesce(preparing_at, now()),
+        ready_at = case when ${opts.thenStatus ?? 'preparing'} = 'ready' then now() else ready_at end
+    where id = ${opts.ticketLineId} and status not in ('voided','moved','served')
   `);
 
   await tx.execute(sql`
@@ -403,11 +408,12 @@ export async function getKdsTickets(tx: Tx, stationId: number) {
     order_type: string | null;
     doc_notes: string | null;
     order_status: string;
+    doc_type: string;
     customer_name: string | null;
   }>(sql`
     select 
       kt.id, kt.ticket_no, kt.kind, kt.status, kt.created_at::text, kt.bumped_at::text, kt.fire_at::text,
-      d.id as document_id, d.token_no, d.order_type, d.notes as doc_notes, d.status as order_status,
+      d.id as document_id, d.token_no, d.order_type, d.notes as doc_notes, d.status as order_status, d.type as doc_type,
       c.display_name as customer_name
     from kitchen_tickets kt
     join documents d on d.id = kt.document_id
@@ -473,7 +479,7 @@ export async function getKdsTickets(tx: Tx, stationId: number) {
     notes: t.doc_notes,
     customerName: t.customer_name,
     orderStatus: t.order_status,
-    paid: t.order_status === 'invoiced' || t.order_status === 'partially_invoiced', // billed already → weights locked
+    paid: t.order_status === 'invoiced' || t.order_status === 'partially_invoiced' || (t.doc_type === 'sale' && t.order_status === 'final'), // billed already → weights locked
     lines: (linesByTicket.get(t.id) ?? []).map((l) => ({
       id: l.id,
       documentLineId: l.document_line_id,

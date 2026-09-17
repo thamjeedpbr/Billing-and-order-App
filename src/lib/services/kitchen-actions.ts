@@ -132,6 +132,7 @@ export async function confirmLineQtyAction(opts: {
       actor: finalActor,
       reason: opts.reason,
       confirmedFrom: opts.confirmedFrom ?? "station",
+      thenStatus: (opts.confirmedFrom ?? "station") === "counter" ? "ready" : "preparing",
       businessId: bid,
     });
   });

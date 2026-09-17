@@ -15,6 +15,8 @@ type Station = { id: number; name: string; code: string | null; color: string | 
 
 const fmtTime = (iso: string) => { const d = new Date(iso); const today = d.toDateString() === new Date().toDateString(); return d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) + (today ? "" : ` · ${d.toLocaleDateString("en-IN", { day: "2-digit", month: "short" })}`); };
 const lineDone = (l: Line) => l.status === "ready" || l.status === "served" || l.status === "voided";
+/** Weight confirmed, cutting in progress — waiting for "Complete". */
+const lineWeighed = (l: Line) => l.status === "preparing" && l.confirmedQty != null;
 const n = (v: string | number | null | undefined) => Number(v ?? 0);
 
 /**
@@ -146,7 +148,7 @@ function QueueCard({ ticket, index, active, escalation, onClick }: { ticket: Tic
         <span className="tabular-nums">{fmtTime(ticket.createdAt)}</span>
       </div>
       <div className="mt-1 truncate text-xs text-zinc-300">{ticket.lines.map((l) => `${n(l.quantity)} ${l.unit} ${l.productName}`).join(" · ")}</div>
-      <div className="mt-1 text-[11px] font-semibold text-zinc-400">{done}/{total} done{ticket.customerName ? ` · ${ticket.customerName}` : ""}</div>
+      <div className="mt-1 text-[11px] font-semibold text-zinc-400">{done}/{total} ready{ticket.lines.some(lineWeighed) ? " · cutting" : ""}{ticket.customerName ? ` · ${ticket.customerName}` : ""}</div>
     </button>
   );
 }
@@ -161,8 +163,10 @@ function WorkArea({ ticket, canVoid, onChanged, onClear }: { ticket: Ticket; can
   const allDone = ticket.lines.every(lineDone);
   // Keypad target: the line being weighed (tap an item to switch); defaults to the first pending weighable item.
   const [activeId, setActiveId] = useState<number | null>(null);
-  const pending = ticket.lines.filter((l) => !lineDone(l) && l.qtyEditable && !ticket.paid);
-  const active = pending.find((l) => l.id === activeId) ?? pending[0] ?? null;
+  const pending = ticket.lines.filter((l) => !lineDone(l) && !lineWeighed(l) && l.qtyEditable && !ticket.paid);
+  const [reweigh, setReweigh] = useState<number | null>(null); // weighed line being corrected
+  const reweighLine = ticket.lines.find((l) => l.id === reweigh && lineWeighed(l)) ?? null;
+  const active = reweighLine ?? pending.find((l) => l.id === activeId) ?? pending[0] ?? null;
   const keyPress = (k: string) => {
     if (!active) return;
     const cur = qty[active.id] ?? "";
@@ -182,7 +186,7 @@ function WorkArea({ ticket, canVoid, onChanged, onClear }: { ticket: Ticket; can
     const v = qty[l.id] ?? String(n(l.quantity));
     if (!v || Number(v) <= 0) return toast("Enter the weight first", "error");
     setBusy(l.id);
-    try { await confirmLineQtyAction({ ticketLineId: l.id, actualQty: v }); toast(`${l.productName}: ${v} ${l.unit} confirmed`); onChanged(); }
+    try { await confirmLineQtyAction({ ticketLineId: l.id, actualQty: v }); toast(`${l.productName}: ${v} ${l.unit} — cutting`); setReweigh(null); onChanged(); }
     catch (e) { toast(e instanceof Error ? e.message : "Could not confirm", "error"); }
     finally { setBusy(null); }
   };
@@ -218,25 +222,33 @@ function WorkArea({ ticket, canVoid, onChanged, onClear }: { ticket: Ticket; can
         {ticket.lines.map((l) => {
           const done = lineDone(l); const voided = l.status === "voided";
           return (
-            <div key={l.id} onClick={() => !done && l.qtyEditable && setActiveId(l.id)} className={`rounded-xl border p-4 ${active?.id === l.id ? "ring-2 ring-sky-400 " : ""}${voided ? "border-zinc-800 bg-zinc-900/40 opacity-60" : done ? "border-emerald-800 bg-emerald-950/30" : l.status === "preparing" ? "border-amber-700 bg-zinc-900" : "border-zinc-700 bg-zinc-900"}`}>
+            <div key={l.id} onClick={() => !done && !lineWeighed(l) && l.qtyEditable && setActiveId(l.id)} className={`rounded-xl border p-4 ${active?.id === l.id ? "ring-2 ring-sky-400 " : ""}${voided ? "border-zinc-800 bg-zinc-900/40 opacity-60" : done ? "border-emerald-800 bg-emerald-950/30" : l.status === "preparing" ? "border-amber-700 bg-zinc-900" : "border-zinc-700 bg-zinc-900"}`}>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <div className="min-w-0 flex-1">
                   <div className={`text-2xl font-bold leading-tight ${voided ? "line-through" : ""}`}>{l.productName}{l.variationName && <span className="text-base font-normal text-zinc-400"> · {l.variationName}</span>}</div>
                   <div className="mt-0.5 text-sm text-zinc-400">Ordered <b className="text-amber-300">{n(l.quantity)} {l.unit}</b>{l.kitchenNote && <span className="ml-2 rounded bg-amber-950/60 px-1.5 py-0.5 text-amber-300">Note: {l.kitchenNote}</span>}</div>
-                  {done && !voided && <div className="mt-1 text-sm font-semibold text-emerald-400">✓ Done{l.confirmedQty ? ` — ${n(l.confirmedQty)} ${l.unit}` : ""}</div>}
+                  {done && !voided && <div className="mt-1 text-sm font-semibold text-emerald-400">✓ Ready to deliver{l.confirmedQty ? ` — ${n(l.confirmedQty)} ${l.unit}` : ""}</div>}
+                  {lineWeighed(l) && !done && <div className="mt-1 text-sm font-semibold text-amber-300">⚖ Weighed {n(l.confirmedQty)} {l.unit} — in process</div>}
                   {voided && <div className="mt-1 text-sm font-semibold text-zinc-400">Cancelled</div>}
                 </div>
-                {!done && (
+                {!done && lineWeighed(l) && reweigh !== l.id && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button disabled={busy === l.id} onClick={() => void markDone(l)} className="h-14 rounded-lg bg-emerald-600 px-6 text-base font-bold text-white hover:bg-emerald-500 disabled:opacity-50">✓ Complete</button>
+                    {l.qtyEditable && !ticket.paid && <button onClick={() => { setReweigh(l.id); setQty((q) => ({ ...q, [l.id]: String(n(l.confirmedQty)) })); }} className="h-14 rounded-lg border border-zinc-600 bg-zinc-800 px-3 text-sm font-semibold hover:bg-zinc-700">Change weight</button>}
+                    {canVoid && <button disabled={busy === l.id} onClick={() => setCancel(l)} className="h-14 rounded-lg border border-red-900 bg-red-950/40 px-3 text-sm font-semibold text-red-300 hover:bg-red-900/50">✕ Cancel item</button>}
+                  </div>
+                )}
+                {!done && (!lineWeighed(l) || reweigh === l.id) && (
                   <div className="flex flex-wrap items-center gap-2">
                     {l.qtyEditable && !ticket.paid ? (<>
                       <div className="flex items-center rounded-lg border border-zinc-600 bg-zinc-950 focus-within:border-sky-400">
-                        <input type="number" step="any" inputMode="decimal" value={qty[l.id] ?? ""} placeholder={String(n(l.quantity))} onChange={(e) => onWeight(l, e.target.value)} onFocus={(e) => e.target.select()} className="h-14 w-36 bg-transparent px-3 text-right font-mono text-3xl font-bold text-white outline-none" />
+                        <input type="text" inputMode="decimal" pattern="[0-9.]*" value={qty[l.id] ?? ""} placeholder={String(n(l.quantity))} onChange={(e) => onWeight(l, e.target.value.replace(/[^0-9.]/g, ""))} onFocus={(e) => e.target.select()} className="h-14 w-36 bg-transparent px-3 text-right font-mono text-3xl font-bold text-white outline-none" />
                         <span className="pr-3 text-sm text-zinc-400">{l.unit}</span>
                       </div>
                       {scale.supported && <button onClick={() => void readScale(l)} className="h-14 rounded-lg border border-zinc-600 bg-zinc-800 px-3 text-sm font-semibold hover:bg-zinc-700" title="Take the weight from the scale">⚖ Read scale</button>}
-                      <button disabled={busy === l.id} onClick={() => void confirm(l)} className="h-14 rounded-lg bg-emerald-600 px-5 text-base font-bold text-white hover:bg-emerald-500 disabled:opacity-50">✓ Confirm weight</button>
+                      <button disabled={busy === l.id} onClick={() => void confirm(l)} className="h-14 rounded-lg bg-emerald-600 px-5 text-base font-bold text-white hover:bg-emerald-500 disabled:opacity-50">✓ Confirm weight → cut</button>
                     </>) : (
-                      <button disabled={busy === l.id} onClick={() => void markDone(l)} className="h-14 rounded-lg bg-emerald-600 px-5 text-base font-bold text-white hover:bg-emerald-500 disabled:opacity-50">✓ Done</button>
+                      <button disabled={busy === l.id} onClick={() => void markDone(l)} className="h-14 rounded-lg bg-emerald-600 px-5 text-base font-bold text-white hover:bg-emerald-500 disabled:opacity-50">✓ Complete</button>
                     )}
                     {canVoid && <button disabled={busy === l.id} onClick={() => setCancel(l)} className="h-14 rounded-lg border border-red-900 bg-red-950/40 px-3 text-sm font-semibold text-red-300 hover:bg-red-900/50">✕ Cancel item</button>}
                   </div>
@@ -257,13 +269,13 @@ function WorkArea({ ticket, canVoid, onChanged, onClear }: { ticket: Ticket; can
             <button onClick={() => keyPress("C")} className="h-12 rounded-lg border border-zinc-700 bg-zinc-800 text-sm font-semibold text-zinc-300 hover:bg-zinc-700">Clear</button>
             <button disabled={busy === active.id} onClick={() => void confirm(active)} className="col-span-2 h-12 rounded-lg bg-emerald-600 text-base font-bold text-white hover:bg-emerald-500 disabled:opacity-50">✓ Confirm {qty[active.id] || n(active.quantity)} {active.unit}</button>
           </div>
-          <p className="mt-2 text-[11px] text-zinc-500">No change in weight? Just press Confirm.</p>
+          <p className="mt-2 text-[11px] text-zinc-500">Confirm = weight fixed, cutting starts. Press <b>Complete</b> when it is packed.</p>
         </div>
       )}
       </div>
 
       <div className="sticky bottom-0 mt-2 flex items-center justify-between gap-3 border-t border-zinc-800 bg-zinc-950/95 py-3">
-        <span className="text-sm text-zinc-400">{ticket.lines.filter(lineDone).length} of {ticket.lines.length} items done</span>
+        <span className="text-sm text-zinc-400">{ticket.lines.filter(lineDone).length} of {ticket.lines.length} items ready</span>
         <button onClick={onClear} disabled={!allDone} className={`h-12 rounded-lg px-6 text-base font-black uppercase tracking-wider ${allDone ? "bg-emerald-600 text-white hover:bg-emerald-500" : "bg-zinc-800 text-zinc-500"}`} title={allDone ? "Remove this order from the screen — the counter bills it" : "Finish every item first"}>✓ Done — next order</button>
       </div>
 

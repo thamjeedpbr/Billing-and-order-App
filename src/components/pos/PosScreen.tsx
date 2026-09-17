@@ -1016,7 +1016,7 @@ export function PosScreen({
                       <span>·</span>
                       <span className="tabular-nums">{fmt(p.grandTotal, sym)}</span>
                       <Badge tone={isReady ? "green" : p.kitchenStatus === "preparing" ? "amber" : "blue"}>
-                        {isReady ? "Ready" : p.kitchenStatus === "preparing" ? "Cooking" : "Sent"}
+                        {isReady ? "Ready" : p.kitchenStatus === "preparing" ? "In process" : "Sent"}
                       </Badge>
                     </button>
                   );
