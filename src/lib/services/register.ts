@@ -27,9 +27,15 @@ export const openRegister = action({
   run: async (input, session) => {
     const db = await getDb(); const bid = session.business!.id;
     if (!can(session, "location.access_all") && !session.locationIds.includes(input.locationId)) throw new AppError("No access to this location", "locationId");
-    if (await openRegisterFor(db, session.user.id)) throw new AppError("You already have an open register");
-    const [r] = await db.insert(s.cashRegisters).values({ businessId: bid, locationId: input.locationId, userId: session.user.id, openingAmount: String(input.openingAmount) }).returning({ id: s.cashRegisters.id });
-    await db.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "cash_register", entityId: r!.id, action: "opened", changes: { openingAmount: input.openingAmount } });
+    const r = await db.transaction(async (tx) => {
+      if (!(await tx.select({ id: s.locations.id }).from(s.locations).where(and(eq(s.locations.id, input.locationId), eq(s.locations.businessId, bid))))[0]) throw new AppError("Unknown location", "locationId");
+      // Lock the cashier's row so a double submit can't open two registers.
+      await tx.execute(sql`select id from users where id = ${session.user.id} for update`);
+      if (await openRegisterFor(tx, session.user.id)) throw new AppError("You already have an open register");
+      const [r] = await tx.insert(s.cashRegisters).values({ businessId: bid, locationId: input.locationId, userId: session.user.id, openingAmount: String(input.openingAmount) }).returning({ id: s.cashRegisters.id });
+      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "cash_register", entityId: r!.id, action: "opened", changes: { openingAmount: input.openingAmount } });
+      return r;
+    });
     revalidatePath("/pos"); revalidatePath("/register");
     return { id: r!.id };
   },
@@ -39,7 +45,7 @@ export const closeRegister = action({
   run: async (input, session) => {
     const db = await getDb(); const bid = session.business!.id;
     return db.transaction(async (tx) => {
-      const r = await tx.query.cashRegisters.findFirst({ where: and(eq(s.cashRegisters.id, input.id), eq(s.cashRegisters.businessId, bid)) });
+      const [r] = await tx.select().from(s.cashRegisters).where(and(eq(s.cashRegisters.id, input.id), eq(s.cashRegisters.businessId, bid))).for("update");
       if (!r || r.status !== "open") throw new AppError("Register not open");
       if (r.userId !== session.user.id && !can(session, "cash_register.view_all")) throw new AppError("Not your register");
       const t = await registerTotals(tx, r.id);

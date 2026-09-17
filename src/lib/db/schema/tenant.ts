@@ -74,7 +74,10 @@ export const numberSequences = pgTable("number_sequences", {
   resetPeriod: text("reset_period").notNull().default("never"), // never | yearly | fy | monthly | daily
   lastResetKey: text("last_reset_key"),
   isDefault: boolean("is_default").notNull().default(false),
-});
+}, (t) => [
+  // One series per (business, location, doc type, name) — lets nextNumber()'s first-use insert `on conflict do nothing` instead of racing.
+  uniqueIndex("number_sequences_series_uq").on(t.businessId, sql`coalesce(${t.locationId}, 0)`, t.docType, t.name),
+]);
 
 export const customFieldDefinitions = pgTable("custom_field_definitions", {
   id: id(),

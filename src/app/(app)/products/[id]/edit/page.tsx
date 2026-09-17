@@ -8,6 +8,6 @@ export default async function EditProduct({ params }: { params: Promise<{ id: st
   const session = await requirePermission("product.update");
   const p = await getProduct(session, Number(id));
   if (!p) notFound();
-  const opts = await productFormOptions(session.business!.id);
+  const opts = await productFormOptions(session);
   return <ProductForm id={p.id} initial={p as never} opts={opts} />;
 }

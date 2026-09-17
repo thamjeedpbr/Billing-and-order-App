@@ -9,6 +9,7 @@ export async function GET() {
     await db.execute(sql`select 1`);
     return Response.json({ ok: true, db: "up", at: new Date().toISOString() });
   } catch (e) {
-    return Response.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, { status: 503 });
+    console.error(e); // the driver message can carry host / user — never in the response
+    return Response.json({ ok: false, db: "down" }, { status: 503 });
   }
 }

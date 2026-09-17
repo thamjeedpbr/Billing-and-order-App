@@ -178,7 +178,7 @@ function Hotkeys() {
       if (e.key === "F2") { if (click("new")) e.preventDefault(); }
       else if (e.key === "F3" || (e.key === "/" && !inField)) { const s = document.querySelector<HTMLInputElement>('[data-hotkey="search"]'); if (s) { e.preventDefault(); s.focus(); s.select(); } }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { const f = (e.target as HTMLElement).closest("form") ?? document.querySelector("form[data-hotkey-form]"); if (f) { e.preventDefault(); (f as HTMLFormElement).requestSubmit(); } }
-      else if (e.key === "Escape") { if (inField && (e.target as HTMLElement).closest("form")) (e.target as HTMLElement).blur(); else if (!click("cancel")) router.back(); }
+      else if (e.key === "Escape") { if (inField && (e.target as HTMLElement).closest("form")) (e.target as HTMLElement).blur(); else if (!click("cancel") && !window.location.pathname.startsWith("/pos")) router.back(); } // the POS owns Esc (clear cart / close sheet): leaving would lose the cart
     };
     const onRow = (e: MouseEvent) => {
       const t = e.target as HTMLElement; if (t.closest("a,button,input,select,label,dialog")) return;

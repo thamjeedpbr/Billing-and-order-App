@@ -49,6 +49,7 @@ function join(url: string, key: string, topic: string, listener: (e: LiveEvent) 
   }
   const e = entry;
   e.listeners.add(listener);
+  if (e.up) listener("up"); // a screen joining a shared, already-connected channel learns its state
   return () => {
     e.listeners.delete(listener);
     if (e.listeners.size) return;
@@ -62,9 +63,13 @@ function join(url: string, key: string, topic: string, listener: (e: LiveEvent) 
 }
 
 /**
- * Refetch only when the server says orders changed (see lib/live.ts) — no timers. supabase-js reconnects by itself;
- * after a reconnect (and when a hidden tab comes back) the screen re-syncs once so nothing sent meanwhile is missed.
+ * Refetch when the server says orders changed (see lib/live.ts). supabase-js reconnects by itself; after a reconnect
+ * (and when a hidden tab comes back) the screen re-syncs once. The ping is best-effort (a 3 s timeout on the server,
+ * websockets blocked on some networks), so a slow safety poll backs it up — faster while the channel is down — and a
+ * kitchen never sits on a missed order. Pings are coalesced (not re-armed), so a flood on the public topic can't
+ * starve or storm the refetch.
  */
+const POLL_UP_MS = 30_000, POLL_DOWN_MS = 8_000;
 export function useLiveUpdates(channel: LiveChannel | null | undefined, onChange: () => void) {
   const cb = useRef(onChange);
   useEffect(() => { cb.current = onChange; });
@@ -73,10 +78,16 @@ export function useLiveUpdates(channel: LiveChannel | null | undefined, onChange
   useEffect(() => {
     if (!topic || !url || !key) return;
     let debounce: ReturnType<typeof setTimeout> | undefined;
-    let wasHidden = false;
-    const fire = () => { clearTimeout(debounce); debounce = setTimeout(() => cb.current(), 250); };
+    let poll: ReturnType<typeof setTimeout> | undefined;
+    let wasHidden = false, up = false;
+    const schedulePoll = () => { clearTimeout(poll); poll = setTimeout(() => { if (document.visibilityState !== "hidden") cb.current(); schedulePoll(); }, up ? POLL_UP_MS : POLL_DOWN_MS); };
+    const fire = () => { if (debounce) return; debounce = setTimeout(() => { debounce = undefined; cb.current(); schedulePoll(); }, 250); };
 
-    const leave = join(url, key, topic, (e) => { if (e === "changed" || e === "resync") fire(); });
+    const leave = join(url, key, topic, (e) => {
+      if (e === "up" || e === "down") { up = e === "up"; schedulePoll(); }
+      if (e === "changed" || e === "resync") fire();
+    });
+    schedulePoll();
     // A hidden tab may have been throttled or disconnected: catch up once when it comes back.
     const onVisibility = () => {
       if (document.visibilityState === "hidden") wasHidden = true;
@@ -84,7 +95,7 @@ export function useLiveUpdates(channel: LiveChannel | null | undefined, onChange
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      clearTimeout(debounce);
+      clearTimeout(debounce); clearTimeout(poll);
       document.removeEventListener("visibilitychange", onVisibility);
       leave();
     };

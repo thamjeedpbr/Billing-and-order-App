@@ -19,6 +19,7 @@ async function main() {
 
   await client.unsafe(readFileSync("drizzle/custom/0001_functions_and_rls.sql", "utf8"));
   await client.unsafe(readFileSync("drizzle/custom/0002_stock.sql", "utf8"));
+  await client.unsafe(readFileSync("drizzle/custom/0003_lockdown.sql", "utf8"));
 
   for (const [i, p] of PERMISSIONS.entries()) {
     const [module, ...rest] = p.key.split(".");

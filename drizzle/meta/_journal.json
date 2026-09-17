@@ -64,6 +64,20 @@
       "when": 1789640319670,
       "tag": "0008_perf_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1789651075454,
+      "tag": "0009_review_fixes",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1789657002817,
+      "tag": "0010_returns_credit_and_stock_source",
+      "breakpoints": true
     }
   ]
 }

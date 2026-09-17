@@ -110,12 +110,14 @@ export const saveRecipe = action({
     // Preview costs calculation
     const allVarIds = [...new Set([...input.outputs.map((o) => o.variationId), ...input.ingredients.map((i) => i.variationId)])];
     const varRows = allVarIds.length
-      ? await db.select({ id: s.variations.id, purchasePriceExc: s.variations.purchasePriceExc, sellPriceInc: s.variations.sellPriceInc, manageStock: s.products.manageStock, productName: s.products.name })
+      ? await db.select({ id: s.variations.id, productId: s.variations.productId, purchasePriceExc: s.variations.purchasePriceExc, sellPriceInc: s.variations.sellPriceInc, manageStock: s.products.manageStock, productName: s.products.name })
           .from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId))
           .where(and(eq(s.variations.businessId, bid), inArray(s.variations.id, allVarIds)))
       : [];
     const varMap = new Map(varRows.map((v) => [v.id, v]));
     for (const id of allVarIds) if (!varMap.has(id)) throw new AppError("Unknown product on recipe");
+    // product_id follows the validated variation — never the request (a mismatched id would file stock under another product).
+    for (const l of [...input.outputs, ...input.ingredients]) l.productId = varMap.get(l.variationId)!.productId;
     for (const ing of input.ingredients) {
       if (!varMap.get(ing.variationId)!.manageStock) throw new AppError(`"${varMap.get(ing.variationId)!.productName}" does not track stock — it cannot be an ingredient`);
     }
@@ -342,6 +344,7 @@ export async function listRecipes(session: Session, filters: { search?: string; 
 }
 
 export async function getRecipe(id: number, session: Session) {
+  assertServerSession(session);
   const db = await getDb();
   const bid = session.business!.id;
 
@@ -476,11 +479,12 @@ export const saveProduction = action({
 
     // Product checks (needed for ad-hoc productions; cheap for recipe-based ones too)
     const varIds = [...new Set([...input.outputs, ...input.ingredients].map((l) => l.variationId))];
-    const varRows = await db.select({ id: s.variations.id, name: s.products.name, manageStock: s.products.manageStock })
+    const varRows = await db.select({ id: s.variations.id, productId: s.variations.productId, name: s.products.name, manageStock: s.products.manageStock })
       .from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId))
       .where(and(eq(s.variations.businessId, bid), inArray(s.variations.id, varIds)));
     const names = new Map(varRows.map((v) => [v.id, v]));
     for (const id of varIds) if (!names.has(id)) throw new AppError("Unknown product on production");
+    for (const l of [...input.outputs, ...input.ingredients]) l.productId = names.get(l.variationId)!.productId; // never the request's product id
     for (const l of [...input.outputs, ...input.ingredients]) if (!names.get(l.variationId)!.manageStock) throw new AppError(`"${names.get(l.variationId)!.name}" does not track stock`);
     const outSet = new Set(input.outputs.map((o) => o.variationId));
     if (input.ingredients.some((i) => outSet.has(i.variationId))) throw new AppError("The same product cannot be both an input and an output");
@@ -503,9 +507,7 @@ export const saveProduction = action({
       let docNo: string | null = null;
 
       if (docId) {
-        const existing = await tx.query.documents.findFirst({
-          where: and(eq(s.documents.id, docId), eq(s.documents.businessId, bid), eq(s.documents.type, "production")),
-        });
+        const [existing] = await tx.select().from(s.documents).where(and(eq(s.documents.id, docId), eq(s.documents.businessId, bid), eq(s.documents.type, "production"))).for("update");
         if (!existing || existing.status !== "draft") {
           throw new AppError("Only draft productions can be modified");
         }
@@ -697,9 +699,7 @@ export const cancelProduction = action({
     const bid = session.business!.id;
 
     return db.transaction(async (tx) => {
-      const doc = await tx.query.documents.findFirst({
-        where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "production")),
-      });
+      const [doc] = await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "production"))).for("update");
       if (!doc) throw new AppError("Production order not found");
       if (doc.status === "cancelled") throw new AppError("Already cancelled");
 
@@ -819,6 +819,7 @@ export async function listProductions(session: Session, filters: { page?: number
 }
 
 export async function getProduction(id: number, session: Session) {
+  assertServerSession(session);
   const db = await getDb();
   const bid = session.business!.id;
 
@@ -886,15 +887,15 @@ export async function manufacturingOptions(session: Session) {
 
 /** Client loader for the production form: recipe lines + stock on hand at the chosen location. */
 export async function recipeForProductionAction(recipeId: number, locationId: number) {
-  const { requireSession } = await import("@/lib/auth/session");
-  const session = await requireSession();
+  const { requirePermission } = await import("@/lib/auth/session");
+  const session = await requirePermission("manufacturing.production.create"); // also the module gate
   return getRecipeForProduction(recipeId, locationId, session);
 }
 
 /** Client loader: stock on hand for a set of variations at a location (ad-hoc production shortage hints). */
 export async function stockOnHandAction(variationIds: number[], locationId: number) {
-  const { requireSession } = await import("@/lib/auth/session");
-  const session = await requireSession();
+  const { requirePermission } = await import("@/lib/auth/session");
+  const session = await requirePermission("manufacturing.production.create");
   if (!variationIds.length) return {} as Record<number, number>;
   const db = await getDb();
   const rows = await db.select({ variationId: s.stockLevels.variationId, q: s.stockLevels.qtyOnHand }).from(s.stockLevels)

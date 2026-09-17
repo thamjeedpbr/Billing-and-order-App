@@ -3,8 +3,9 @@ import { revalidatePath } from "next/cache";
 import { and, asc, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
-import { action } from "@/lib/actions";
-import { requirePermission, type Session, assertServerSession } from "@/lib/auth/session";
+import { action, AppError } from "@/lib/actions";
+import { can, ForbiddenError, requirePermission, requireSession, UnauthenticatedError, type Session, assertServerSession } from "@/lib/auth/session";
+import type { Tx } from "./stock";
 import { contactSchema, type ContactInput } from "@/lib/validation/contacts";
 import type { ActionResult } from "@/lib/validation/common";
 import { ulid } from "ulid";
@@ -19,12 +20,12 @@ function displayName(c: Pick<ContactInput, "entityType" | "businessName" | "pref
 async function nextCode(businessId: number, kind: string) {
   const db = await getDb();
   const prefix = kind === "supplier" ? "SU" : "CU";
-  const r = await db.execute<{ n: number }>(sql`select count(*)::int as n from contacts where business_id = ${businessId} and code like ${prefix + "%"}`);
+  // Highest numeric suffix + 1 (a row count repeats a code as soon as someone types one by hand or a contact is removed).
+  const r = await db.execute<{ n: number }>(sql`select coalesce(max(substring(code from ${"^" + prefix + "([0-9]+)$"})::bigint), 0)::int as n from contacts where business_id = ${businessId} and code ~ ${"^" + prefix + "[0-9]+$"}`);
   return `${prefix}${String((r[0]?.n ?? 0) + 1).padStart(4, "0")}`;
 }
 
-async function saveAddresses(contactId: number, input: ContactInput) {
-  const db = await getDb();
+async function saveAddresses(db: Tx, contactId: number, input: ContactInput) {
   await db.delete(s.contactAddresses).where(eq(s.contactAddresses.contactId, contactId));
   const b = input.billing;
   const hasB = Object.values(b).some((v) => v && v !== "Billing");
@@ -35,21 +36,36 @@ async function saveAddresses(contactId: number, input: ContactInput) {
 
 function permFor(kind: string, op: "create" | "update") { return kind === "supplier" ? `contact.supplier.${op}` : `contact.customer.${op}`; }
 
-export const createContact = action({
-  schema: contactSchema, permission: "contact.customer.create",
+/** The permission follows the kind being created: supplier staff need only the supplier key, "both" needs both. */
+const createContactAs = (permission: string) => action({
+  schema: contactSchema, permission,
   run: async (input, session) => {
-    if (input.kind !== "customer") await requirePermission("contact.supplier.create");
+    if (input.kind === "both" && !can(session, "contact.supplier.create")) throw new AppError("You need permission: contact.supplier.create");
     const db = await getDb();
     const bid = session.business!.id;
-    const [row] = await db.insert(s.contacts).values({
-      ...toRow(input), businessId: bid, code: input.code || (await nextCode(bid, input.kind)), displayName: displayName(input), publicToken: ulid().toLowerCase(), createdBy: session.user.id,
-    }).returning({ id: s.contacts.id });
-    await saveAddresses(row!.id, input);
-    await db.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "contact", entityId: row!.id, action: "created" });
+    await assertGroups(db, bid, input);
+    const id = await db.transaction(async (tx) => {
+      const [row] = await tx.insert(s.contacts).values({
+        ...toRow(input), businessId: bid, code: input.code || (await nextCode(bid, input.kind)), displayName: displayName(input), publicToken: ulid().toLowerCase(), createdBy: session.user.id,
+      }).returning({ id: s.contacts.id });
+      await saveAddresses(tx, row!.id, input);
+      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "contact", entityId: row!.id, action: "created" });
+      return row!.id;
+    });
     revalidatePath("/contacts");
-    return { id: row!.id };
+    return { id };
   },
 });
+export async function createContact(raw: unknown): Promise<ActionResult<{ id: number }>> {
+  const kind = (raw as { kind?: unknown } | null)?.kind;
+  return createContactAs(kind === "supplier" ? "contact.supplier.create" : "contact.customer.create")(raw);
+}
+/** Group ids come from the client: they must be this business's. */
+async function assertGroups(db: Tx, bid: number, input: ContactInput) {
+  if (input.customerGroupId && !(await db.select({ id: s.customerGroups.id }).from(s.customerGroups).where(and(eq(s.customerGroups.id, input.customerGroupId), eq(s.customerGroups.businessId, bid))))[0]) throw new AppError("Unknown customer group", "customerGroupId");
+  if (input.priceGroupId && !(await db.select({ id: s.priceGroups.id }).from(s.priceGroups).where(and(eq(s.priceGroups.id, input.priceGroupId), eq(s.priceGroups.businessId, bid))))[0]) throw new AppError("Unknown price group", "priceGroupId");
+}
+
 
 export async function updateContact(id: number, raw: unknown): Promise<ActionResult<{ id: number }>> {
   const parsed = contactSchema.safeParse(raw);
@@ -59,13 +75,27 @@ export async function updateContact(id: number, raw: unknown): Promise<ActionRes
     return { ok: false, error: { code: "VALIDATION", message: "Please check the highlighted fields.", fieldErrors } };
   }
   const input = parsed.data;
-  const session = await requirePermission(permFor(input.kind, "update"));
-  const db = await getDb();
-  await db.update(s.contacts).set({ ...toRow(input), displayName: displayName(input), updatedAt: new Date() }).where(and(eq(s.contacts.id, id), eq(s.contacts.businessId, session.business!.id)));
-  await saveAddresses(id, input);
-  await db.insert(s.auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: "contact", entityId: id, action: "updated" });
-  revalidatePath("/contacts"); revalidatePath(`/contacts/${id}`);
-  return { ok: true, data: { id } };
+  try {
+    const session = await requireSession();
+    const db = await getDb(); const bid = session.business!.id;
+    // The permission follows what the contact IS (stored kind), and what it is being turned into — never just the posted kind.
+    const cur = await db.query.contacts.findFirst({ where: and(eq(s.contacts.id, id), eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt)) });
+    if (!cur) return { ok: false, error: { code: "CONFLICT", message: "Contact not found" } };
+    for (const k of new Set([cur.kind, input.kind])) for (const key of k === "both" ? ["contact.customer.update", "contact.supplier.update"] : [permFor(k, "update")]) if (!can(session, key)) return { ok: false, error: { code: "FORBIDDEN", message: `You need permission: ${key}` } };
+    await assertGroups(db, bid, input);
+    await db.transaction(async (tx) => {
+      await tx.update(s.contacts).set({ ...toRow(input), displayName: displayName(input), updatedAt: new Date() }).where(and(eq(s.contacts.id, id), eq(s.contacts.businessId, bid)));
+      await saveAddresses(tx, id, input); // only after the business-scoped lookup above: addresses carry no business_id of their own
+      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "contact", entityId: id, action: "updated" });
+    });
+    revalidatePath("/contacts"); revalidatePath(`/contacts/${id}`);
+    return { ok: true, data: { id } };
+  } catch (e) {
+    if (e instanceof AppError) return { ok: false, error: e.field ? { code: "VALIDATION", message: e.message, fieldErrors: { [e.field]: [e.message] } } : { code: "CONFLICT", message: e.message } };
+    if (e instanceof UnauthenticatedError) return { ok: false, error: { code: "UNAUTHENTICATED", message: "Please sign in." } };
+    console.error(e);
+    return { ok: false, error: { code: "INTERNAL", message: "Something went wrong. Try again." } };
+  }
 }
 
 function toRow(i: ContactInput) {
@@ -79,8 +109,12 @@ function toRow(i: ContactInput) {
 }
 
 export async function setContactActive(id: number, active: boolean) {
-  const session = await requirePermission("contact.customer.deactivate");
+  const session = await requireSession();
   const db = await getDb();
+  const cur = await db.query.contacts.findFirst({ where: and(eq(s.contacts.id, id), eq(s.contacts.businessId, session.business!.id)) });
+  if (!cur) return;
+  // suppliers have no separate "deactivate" key — updating them is the right
+  if (!can(session, cur.kind === "supplier" ? "contact.supplier.update" : "contact.customer.deactivate")) throw new ForbiddenError(cur.kind === "supplier" ? "contact.supplier.update" : "contact.customer.deactivate");
   await db.update(s.contacts).set({ isActive: active, updatedAt: new Date() }).where(and(eq(s.contacts.id, id), eq(s.contacts.businessId, session.business!.id)));
   revalidatePath("/contacts");
 }
@@ -106,7 +140,7 @@ export async function listContacts(session: Session, q: { kind?: "customer" | "s
   const where = and(...conds);
   const SORT = { name: s.contacts.displayName, code: s.contacts.code, mobile: s.contacts.mobile, opening: s.contacts.openingBalance, id: s.contacts.id } as const;
   const key = (q.sort ?? "-id").replace(/^-/, "") as keyof typeof SORT; const col = SORT[key] ?? s.contacts.id;
-  const rows = await db.select().from(s.contacts).where(where).orderBy(q.sort?.startsWith("-") || !q.sort ? desc(col) : asc(col)).limit(pageSize).offset((page - 1) * pageSize);
+  const rows = await db.select().from(s.contacts).where(where).orderBy(q.sort?.startsWith("-") || !q.sort ? desc(col) : asc(col), desc(s.contacts.id) /* tiebreak: stable pages */).limit(pageSize).offset((page - 1) * pageSize);
   const cnt = await db.select({ n: sql<number>`count(*)` }).from(s.contacts).where(where);
   return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
 }

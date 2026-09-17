@@ -4,7 +4,7 @@ import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
-import type { Session } from "@/lib/auth/session";
+import { assertServerSession, type Session } from "@/lib/auth/session";
 
 export type AccountStatementRow = {
   id: number;
@@ -28,6 +28,7 @@ export async function paymentAccountStatement(
   accountId: number,
   range?: { from?: string; to?: string }
 ) {
+  assertServerSession(session);
   const db = await getDb();
   const bid = session.business!.id;
 

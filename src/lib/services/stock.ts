@@ -51,12 +51,13 @@ export async function receiveStock(tx: Tx, m: Common & { type: Extract<MoveType,
  * `layerId` forces a manual batch pick. Throws STOCK error when insufficient unless `allowNegative`.
  * Returns the weighted unit cost of what was consumed.
  */
-export async function issueStock(tx: Tx, m: Common & { type: Extract<MoveType, "sale" | "purchase_return" | "adjustment_out" | "transfer_out" | "production_out">; qty: string | number; layerId?: number | null; allowNegative?: boolean; skipExpired?: boolean }) {
+export async function issueStock(tx: Tx, m: Common & { type: Extract<MoveType, "sale" | "purchase_return" | "adjustment_out" | "transfer_out" | "production_out">; qty: string | number; layerId?: number | null; /** restrict to these batches (e.g. every receipt layer of a purchase line) */ layerIds?: number[]; allowNegative?: boolean; skipExpired?: boolean }) {
   let need = D(m.qty); if (need.lte(0)) throw new AppError("Quantity must be positive");
   const layers = await tx.execute<{ id: number; qty_remaining: string; unit_cost: string; expiry_date: string | null }>(sql`
     select id, qty_remaining, unit_cost, expiry_date from stock_layers
-    where variation_id = ${m.variationId} and location_id = ${m.locationId} and qty_remaining > 0 and not not_resalable
+    where business_id = ${m.businessId} and variation_id = ${m.variationId} and location_id = ${m.locationId} and qty_remaining > 0 and not not_resalable
       ${m.layerId ? sql`and id = ${m.layerId}` : sql``}
+      ${m.layerIds?.length ? sql`and id in ${m.layerIds}` : sql``}
       ${m.skipExpired ? sql`and (expiry_date is null or expiry_date >= current_date)` : sql``}
     order by (expiry_date is null), expiry_date, received_at, id
     for update`);
@@ -71,7 +72,7 @@ export async function issueStock(tx: Tx, m: Common & { type: Extract<MoveType, "
   if (need.gt(0)) {
     if (!m.allowNegative) throw new AppError(`Insufficient stock: short by ${s4(need)}`, undefined, "STOCK");
     // Negative stock: cost the shortfall at the last known cost so COGS stays sane; no allocation row.
-    const last = await tx.execute<{ unit_cost: string }>(sql`select unit_cost from stock_layers where variation_id = ${m.variationId} order by received_at desc limit 1`);
+    const last = await tx.execute<{ unit_cost: string }>(sql`select unit_cost from stock_layers where business_id = ${m.businessId} and variation_id = ${m.variationId} order by received_at desc limit 1`);
     costSum = costSum.plus(need.mul(last[0]?.unit_cost ?? 0)); taken = taken.plus(need);
   }
   const unitCost = taken.gt(0) ? costSum.div(taken) : new Decimal(0);
@@ -79,6 +80,58 @@ export async function issueStock(tx: Tx, m: Common & { type: Extract<MoveType, "
     values (${m.businessId}, ${m.locationId}, ${m.variationId}, ${m.productId}, ${m.type}, ${s4(D(m.qty).neg())}, ${s4(unitCost)}, ${m.documentId}, ${m.documentLineId}, ${ts(m.movedAt)}, ${m.createdBy})`);
   await bumpLevel(tx, m, D(m.qty).neg());
   return { unitCost: s4(unitCost), totalCost: s4(costSum) };
+}
+
+/**
+ * Where a sold line's stock really lives (docs/15): a cut / prepared product draws `factor` × qty from its raw product's
+ * variation; any other stock-tracked product from itself. null = the line moves no stock.
+ */
+export async function stockTargetsFor(tx: Tx, businessId: number, variationIds: number[]) {
+  const out = new Map<number, { variationId: number; productId: number; factor: Decimal } | null>();
+  if (!variationIds.length) return out;
+  const rows = await tx.execute<{ id: number; product_id: number; manage_stock: boolean; src_var: number | null; src_product: number | null; src_managed: boolean | null; factor: string }>(sql`
+    select v.id, v.product_id, p.manage_stock, sv.id as src_var, sv.product_id as src_product, sp.manage_stock as src_managed, p.stock_from_factor as factor
+    from variations v join products p on p.id = v.product_id
+    left join variations sv on sv.id = p.stock_from_variation_id and sv.business_id = v.business_id and sv.deleted_at is null
+    left join products sp on sp.id = sv.product_id
+    where v.business_id = ${businessId} and v.id in ${[...new Set(variationIds)]}`);
+  for (const r of rows) {
+    if (r.src_var && r.src_managed) out.set(Number(r.id), { variationId: Number(r.src_var), productId: Number(r.src_product), factor: D(r.factor).gt(0) ? D(r.factor) : new Decimal(1) });
+    else if (r.manage_stock) out.set(Number(r.id), { variationId: Number(r.id), productId: Number(r.product_id), factor: new Decimal(1) });
+    else out.set(Number(r.id), null);
+  }
+  return out;
+}
+
+/**
+ * Sale return (returns.md §4, docs/06 §4): units go back into the batches they were sold from — last consumed first —
+ * at the cost they left with, so FIFO/expiry order and stock value stay true. `qty_returned` on the allocation records
+ * it. Units the sale never had a batch for (sold below zero) come back as a new batch at the sold line's cost.
+ * Returns the weighted unit cost of what came back.
+ */
+export async function returnStock(tx: Tx, m: Common & { soldLineId: number; qty: string | number; fallbackCost: string | number }) {
+  let need = D(m.qty); if (need.lte(0)) throw new AppError("Quantity must be positive");
+  const allocs = await tx.execute<{ id: number; layer_id: number; open: string; unit_cost: string }>(sql`
+    select a.id, a.layer_id, a.quantity - a.qty_returned as open, a.unit_cost from stock_layer_allocations a
+    where a.document_line_id = ${m.soldLineId} and a.quantity - a.qty_returned > 0 order by a.id desc for update`);
+  let costSum = new Decimal(0), restored = new Decimal(0);
+  for (const a of allocs) {
+    if (need.lte(0)) break;
+    const take = Decimal.min(need, D(a.open));
+    await tx.execute(sql`update stock_layers set qty_remaining = qty_remaining + ${s4(take)} where id = ${a.layer_id}`);
+    await tx.execute(sql`update stock_layer_allocations set qty_returned = qty_returned + ${s4(take)} where id = ${a.id}`);
+    costSum = costSum.plus(take.mul(a.unit_cost)); restored = restored.plus(take); need = need.minus(take);
+  }
+  if (restored.gt(0)) {
+    await tx.execute(sql`insert into stock_movements (business_id, location_id, variation_id, product_id, type, quantity, unit_cost, document_id, document_line_id, moved_at, created_by)
+      values (${m.businessId}, ${m.locationId}, ${m.variationId}, ${m.productId}, 'sale_return', ${s4(restored)}, ${s4(costSum.div(restored))}, ${m.documentId}, ${m.documentLineId}, ${ts(m.movedAt)}, ${m.createdBy})`);
+    await bumpLevel(tx, m, restored);
+  }
+  if (need.gt(0)) { // no batch to go back to: receiveStock makes one (and settles any negative backlog first)
+    await receiveStock(tx, { ...m, type: "sale_return", qty: s4(need), unitCost: m.fallbackCost });
+    costSum = costSum.plus(need.mul(m.fallbackCost));
+  }
+  return { unitCost: s4(costSum.div(D(m.qty))) };
 }
 
 /**
@@ -91,7 +144,7 @@ export async function reverseDocumentStock(tx: Tx, documentId: number, opts: { b
     if (D(l.qty_remaining).lt(D(l.qty_in))) throw new AppError(`Batch ${l.lot_number ?? "#" + l.id} is already partly used — cannot reverse`, undefined, "STOCK");
   }
   const allocs = await tx.execute<{ id: number; layer_id: number; quantity: string; document_line_id: number }>(sql`
-    select a.id, a.layer_id, a.quantity, a.document_line_id from stock_layer_allocations a join document_lines dl on dl.id = a.document_line_id where dl.document_id = ${documentId} for update`);
+    select a.id, a.layer_id, a.quantity - a.qty_returned as quantity, a.document_line_id from stock_layer_allocations a join document_lines dl on dl.id = a.document_line_id where dl.document_id = ${documentId} for update`);
   for (const a of allocs) {
     await tx.execute(sql`update stock_layers set qty_remaining = qty_remaining + ${a.quantity} where id = ${a.layer_id}`);
     await tx.execute(sql`delete from stock_layer_allocations where id = ${a.id}`);
@@ -103,6 +156,16 @@ export async function reverseDocumentStock(tx: Tx, documentId: number, opts: { b
     await tx.execute(sql`insert into stock_movements (business_id, location_id, variation_id, product_id, type, quantity, unit_cost, document_id, document_line_id, moved_at, created_by)
       values (${opts.businessId}, ${mv.location_id}, ${mv.variation_id}, ${mv.product_id}, ${mv.type}, ${s4(q)}, ${mv.unit_cost}, ${documentId}, ${mv.document_line_id}, ${ts(opts.at ?? new Date())}, ${opts.createdBy})`);
     await bumpLevel(tx, { businessId: opts.businessId, locationId: mv.location_id, variationId: mv.variation_id, productId: mv.product_id, documentId, documentLineId: mv.document_line_id, movedAt: new Date(), createdBy: opts.createdBy }, q);
+    // An oversold issue had no allocation to hand back (a later receipt absorbed the backlog). Units coming back that no
+    // layer holds get a layer of their own at the cost they left with, so Σ qty_remaining keeps matching the level.
+    if (q.gt(0)) {
+      const [st] = await tx.execute<{ lvl: string; layers: string }>(sql`select
+        coalesce((select qty_on_hand from stock_levels where variation_id = ${mv.variation_id} and location_id = ${mv.location_id}), 0) as lvl,
+        coalesce((select sum(qty_remaining) from stock_layers where business_id = ${opts.businessId} and variation_id = ${mv.variation_id} and location_id = ${mv.location_id}), 0) as layers`);
+      const missing = Decimal.min(D(st?.lvl).minus(D(st?.layers)), q);
+      if (missing.gt(0)) await tx.execute(sql`insert into stock_layers (business_id, location_id, variation_id, product_id, received_at, unit_cost, qty_in, qty_remaining)
+        values (${opts.businessId}, ${mv.location_id}, ${mv.variation_id}, ${mv.product_id}, ${ts(opts.at ?? new Date())}, ${mv.unit_cost ?? "0"}, ${s4(missing)}, ${s4(missing)})`);
+    }
   }
   await tx.execute(sql`delete from stock_layers where source_document_id = ${documentId}`);
 }

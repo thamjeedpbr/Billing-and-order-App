@@ -11,6 +11,12 @@ import { can, type Session, assertServerSession } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
 import { nextNumber } from "./numbering";
 import { refreshPaid } from "./documents";
+import { paymentMethodsFor } from "./sale-post";
+import { openRegisterFor } from "./register";
+
+/** Own-only / branch-restricted staff see and act on their own expenses only (same rule as the list). */
+const canSeeExpense = (session: Session, d: { createdBy: number; locationId: number | null }) =>
+  (can(session, "expense.view_all") || d.createdBy === session.user.id) && (d.locationId == null || can(session, "location.access_all") || session.locationIds.includes(d.locationId));
 
 /** modules/expenses.md — expense = document(type 'expense', status 'final') + optional payment on the spot. */
 const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
@@ -33,13 +39,25 @@ export const createExpense = action({
     if (input.payNow && !input.paymentMethodId) throw new AppError("Pick how it was paid", "paymentMethodId");
     if (input.payNow && !can(session, "expense.pay")) throw new AppError("You need permission: expense.pay");
     return db.transaction(async (tx) => {
+      // ids arrive from the client: each must be a row of this business
+      const owned = async (table: typeof s.locations | typeof s.expenseCategories | typeof s.contacts | typeof s.users, id: number | null | undefined, label: string, field: string) => {
+        if (id != null && !(await tx.select({ id: table.id }).from(table).where(and(eq(table.id, id), eq(table.businessId, bid))))[0]) throw new AppError(`Pick a valid ${label}`, field);
+      };
+      await owned(s.locations, input.locationId, "location", "locationId");
+      await owned(s.expenseCategories, input.expenseCategoryId, "category", "expenseCategoryId");
+      await owned(s.contacts, input.contactId, "contact", "contactId");
+      await owned(s.users, input.expenseForUserId, "user", "expenseForUserId");
+      const [method] = input.payNow ? await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId!, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }]) : [];
+      if (method?.kind === "credit") throw new AppError("Pick how it was paid", "paymentMethodId");
+      // cash taken out of the drawer belongs to the cashier's open register (day-close variance)
+      const reg = input.payNow ? await openRegisterFor(tx, session.user.id) : null;
       const at = new Date(input.docDate); if (input.docDate.length <= 10) { const n = new Date(); at.setHours(n.getHours(), n.getMinutes(), n.getSeconds(), 0); }
       const total = new Decimal(input.amount).plus(input.taxAmount).toDecimalPlaces(2);
       const docNo = await nextNumber(tx as never, { businessId: bid, locationId: input.locationId, docType: "expense", fyStartMonth: session.business!.fyStartMonth ?? 4 });
       const [d] = await tx.insert(s.documents).values({ publicId: ulid(), businessId: bid, type: "expense", status: "final", docNo, locationId: input.locationId, contactId: input.contactId, expenseCategoryId: input.expenseCategoryId, expenseForUserId: input.expenseForUserId, docDate: at, referenceNo: input.referenceNo, notes: input.notes,
         subtotal: total.toString(), taxAmount: String(input.taxAmount), grandTotal: total.toString(), createdBy: session.user.id, finalisedAt: at }).returning({ id: s.documents.id });
       if (input.payNow) {
-        const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: input.locationId, contactId: input.contactId, direction: "out", paymentMethodId: input.paymentMethodId!, accountId: input.accountId, amount: total.toString(), paidAt: at, referenceNo: input.paymentRef, createdBy: session.user.id }).returning({ id: s.payments.id });
+        const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: input.locationId, contactId: input.contactId, direction: "out", paymentMethodId: input.paymentMethodId!, accountId: input.accountId ?? method?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: total.toString(), paidAt: at, referenceNo: input.paymentRef, createdBy: session.user.id }).returning({ id: s.payments.id });
         await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: d!.id, amount: total.toString() });
         await refreshPaid(tx, d!.id);
       }
@@ -60,10 +78,13 @@ export const payExpense = action({
   run: async (input, session) => {
     const db = await getDb(); const bid = session.business!.id;
     return db.transaction(async (tx) => {
-      const d = await tx.query.documents.findFirst({ where: and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "expense")) });
-      if (!d || d.status === "cancelled") throw new AppError("Expense not found");
+      const d = (await tx.select().from(s.documents).where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "expense"))).for("update"))[0];
+      if (!d || d.status === "cancelled" || !canSeeExpense(session, d)) throw new AppError("Expense not found");
+      const [method] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: input.amount, referenceNo: null, tendered: null }]);
+      if (method?.kind === "credit") throw new AppError("Pick how it was paid", "paymentMethodId");
+      const reg = await openRegisterFor(tx, session.user.id);
       const due = new Decimal(d.grandTotal).minus(d.paidTotal); if (new Decimal(input.amount).gt(due.plus(0.005))) throw new AppError(`Amount exceeds due (${due.toFixed(2)})`, "amount");
-      const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: d.locationId, contactId: d.contactId, direction: "out", paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: String(input.amount), paidAt: new Date(input.paidAt), referenceNo: input.referenceNo, createdBy: session.user.id }).returning({ id: s.payments.id });
+      const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: d.locationId, contactId: d.contactId, direction: "out", paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? method?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: String(input.amount), paidAt: new Date(input.paidAt), referenceNo: input.referenceNo, createdBy: session.user.id }).returning({ id: s.payments.id });
       await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: d.id, amount: String(input.amount) });
       await refreshPaid(tx, d.id);
       revalidatePath("/expenses"); revalidatePath(`/expenses/${d.id}`);
@@ -77,8 +98,8 @@ export const cancelExpense = action({
   run: async ({ id }, session) => {
     const db = await getDb(); const bid = session.business!.id;
     return db.transaction(async (tx) => {
-      const d = await tx.query.documents.findFirst({ where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "expense")) });
-      if (!d || d.status === "cancelled") throw new AppError("Not found");
+      const d = (await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "expense"))).for("update"))[0];
+      if (!d || d.status === "cancelled" || !canSeeExpense(session, d)) throw new AppError("Not found");
       // remove its payments (cash comes back to the account)
       const allocs = await tx.select({ paymentId: s.paymentAllocations.paymentId }).from(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, id));
       await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, id));
@@ -109,14 +130,14 @@ export async function listExpenses(session: Session, q: { search?: string; categ
     .from(s.documents).leftJoin(s.expenseCategories, eq(s.expenseCategories.id, s.documents.expenseCategoryId)).leftJoin(s.locations, eq(s.locations.id, s.documents.locationId)).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).leftJoin(s.users, eq(s.users.id, s.documents.createdBy))
     .where(where).orderBy(desc(s.documents.docDate), desc(s.documents.id)).limit(pageSize).offset((page - 1) * pageSize);
   const agg = await db.select({ n: sql<number>`count(*)`, total: sql<string>`coalesce(sum(grand_total) filter (where status = 'final'), 0)`, due: sql<string>`coalesce(sum(grand_total - paid_total) filter (where status = 'final'), 0)` }).from(s.documents).leftJoin(s.expenseCategories, eq(s.expenseCategories.id, s.documents.expenseCategoryId)).where(where);
-  const month = await db.select({ v: sql<string>`coalesce(sum(grand_total), 0)` }).from(s.documents).where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "expense"), eq(s.documents.status, "final"), sql`date_trunc('month', doc_date) = date_trunc('month', now())`));
+  const month = await db.select({ v: sql<string>`coalesce(sum(grand_total), 0)` }).from(s.documents).where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "expense"), eq(s.documents.status, "final"), can(session, "expense.view_all") ? undefined : eq(s.documents.createdBy, session.user.id), can(session, "location.access_all") ? undefined : inArray(s.documents.locationId, session.locationIds.length ? session.locationIds : [-1]), sql`doc_date >= date_trunc('month', now() at time zone ${session.business!.timeZone ?? "Asia/Kolkata"}) at time zone ${session.business!.timeZone ?? "Asia/Kolkata"}`));
   return { rows, total: Number(agg[0]?.n ?? 0), page, pageSize, kpi: { total: agg[0]!.total, due: agg[0]!.due, month: month[0]!.v } };
 }
 export async function getExpense(session: Session, id: number) {
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const d = await db.query.documents.findFirst({ where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "expense")) });
-  if (!d) return null;
+  if (!d || !canSeeExpense(session, d)) return null;
   const category = d.expenseCategoryId ? await db.query.expenseCategories.findFirst({ where: eq(s.expenseCategories.id, d.expenseCategoryId) }) : null;
   const location = d.locationId ? await db.query.locations.findFirst({ where: eq(s.locations.id, d.locationId) }) : null;
   const contact = d.contactId ? await db.query.contacts.findFirst({ where: eq(s.contacts.id, d.contactId) }) : null;

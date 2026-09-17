@@ -4,7 +4,7 @@ import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { sql } from "drizzle-orm";
 import * as schema from "../src/lib/db/schema";
-import { receiveStock, issueStock, reverseDocumentStock } from "../src/lib/services/stock";
+import { receiveStock, issueStock, reverseDocumentStock, returnStock } from "../src/lib/services/stock";
 
 /** Integration test against DATABASE_URL — everything runs in one transaction that is rolled back. Skipped when no DB. */
 const url = process.env.DATABASE_DIRECT_URL ?? process.env.DATABASE_URL;
@@ -51,6 +51,17 @@ run("stock engine (FIFO/FEFO, reversal)", () => {
       const remB2 = await tx.execute<{ q: string }>(sql`select qty_remaining q from stock_layers where lot_number = 'B' and variation_id = ${v!.id}`);
       expect(Number(remB2[0]!.q)).toBe(5);
 
+      // Return goes back into the batches it was sold from, last consumed first: sell 7 (5 from B, 2 from A), return 3 → A +2, B +1
+      const sale2 = await mkDoc("sale", "final"), ret = await mkDoc("sale_return", "final");
+      await issueStock(tx, { ...base, type: "sale", qty: 7, documentId: sale2.doc, documentLineId: sale2.line, movedAt: new Date("2026-09-04") });
+      const back = await returnStock(tx, { ...base, soldLineId: sale2.line, qty: 3, fallbackCost: 0, documentId: ret.doc, documentLineId: ret.line, movedAt: new Date("2026-09-05") });
+      expect(Number(back.unitCost)).toBeCloseTo((2 * 100 + 1 * 120) / 3, 3);
+      expect(Number(await lvl())).toBe(11);
+      const rem = await tx.execute<{ lot: string; q: string }>(sql`select lot_number lot, qty_remaining q from stock_layers where variation_id = ${v!.id} order by lot_number`);
+      expect(rem.map((r) => [r.lot, Number(r.q)])).toEqual([["A", 10], ["B", 1]]);
+      const layerCount = await tx.execute<{ n: number }>(sql`select count(*)::int n from stock_layers where variation_id = ${v!.id}`);
+      expect(layerCount[0]!.n).toBe(2); // no new batch was invented
+
       // Insufficient stock blocked
       const big = await mkDoc("sale", "final");
       await expect(issueStock(tx, { ...base, type: "sale", qty: 100, documentId: big.doc, documentLineId: big.line, movedAt: new Date() })).rejects.toThrow(/Insufficient/);
@@ -90,6 +101,12 @@ run("negative stock billing", () => {
       expect(await lvl()).toBe(7);
       const [layer] = await tx.execute<{ qty_remaining: string }>(sql`select qty_remaining from stock_layers where id = ${layerId}`);
       expect(Number(layer!.qty_remaining)).toBe(7); // backlog of 3 consumed from the new batch
+
+      // Cancelling the oversold sale after the receipt: 3 units come back that no layer holds → layers must follow the level.
+      await reverseDocumentStock(tx, sale.doc, { businessId: biz!.id, createdBy: usr!.id });
+      expect(await lvl()).toBe(10);
+      const [sum] = await tx.execute<{ q: string }>(sql`select coalesce(sum(qty_remaining), 0) q from stock_layers where variation_id = ${v!.id} and location_id = ${loc!.id}`);
+      expect(Number(sum!.q)).toBe(10);
       throw ROLLBACK;
     }).catch((e) => { if (e !== ROLLBACK) throw e; });
     await client.end();

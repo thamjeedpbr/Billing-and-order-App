@@ -8,7 +8,7 @@ import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { PERMISSION_KEYS } from "@/lib/auth/permissions";
-import { assertServerSession, type Session } from "@/lib/auth/session";
+import { assertServerSession, can, type Session } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
 
 /**
@@ -41,8 +41,53 @@ const updateSchema = base.extend({ id: z.coerce.number().int() });
 
 async function assertOwned(db: Awaited<ReturnType<typeof getDb>>, session: Session, ids: number[], table: typeof s.roles | typeof s.locations) {
   if (!ids.length) return;
-  const rows = await db.select({ id: table.id }).from(table).where(and(eq(table.businessId, session.business!.id), sql`${table.id} in ${ids}`));
+  const rows = await db.select({ id: table.id }).from(table).where(and(eq(table.businessId, session.business!.id), isNull(table.deletedAt), sql`${table.id} in ${ids}`));
   if (rows.length !== new Set(ids).size) throw new AppError("Invalid role/location");
+}
+
+const sameSet = (a: Array<string | number>, b: Array<string | number>) => { const x = new Set(a.map(String)), y = new Set(b.map(String)); return x.size === y.size && [...x].every((v) => y.has(v)); };
+const systemRoleIds = async (db: Awaited<ReturnType<typeof getDb>>, bid: number) => (await db.select({ id: s.roles.id }).from(s.roles).where(and(eq(s.roles.businessId, bid), eq(s.roles.isSystem, true)))).map((r) => r.id);
+/** Other active users holding the system (Admin) role — a business must never be left without one. */
+async function otherActiveAdmins(db: Awaited<ReturnType<typeof getDb>>, bid: number, exceptUserId: number) {
+  const r = await db.execute<{ n: number }>(sql`select count(*)::int as n from users u join user_roles ur on ur.user_id = u.id join roles r on r.id = ur.role_id
+    where u.business_id = ${bid} and u.id <> ${exceptUserId} and u.deleted_at is null and u.is_active and u.allow_login and r.is_system`);
+  return Number(r[0]?.n ?? 0);
+}
+
+/**
+ * modules/permissions-roles.md: `user.update` edits the profile only. Roles, overrides, locations and another person's
+ * password each need their own key; nobody changes their own access; only an Admin grants Admin or edits an Admin.
+ */
+async function assertMayWrite(db: Awaited<ReturnType<typeof getDb>>, session: Session, id: number | null, input: z.infer<typeof base>) {
+  const bid = session.business!.id; const self = id === session.user.id;
+  const sys = await systemRoleIds(db, bid);
+  const [cur, curRoles, curLocs, curOv] = id ? await Promise.all([
+    db.query.users.findFirst({ where: and(eq(s.users.id, id), eq(s.users.businessId, bid), isNull(s.users.deletedAt)) }),
+    db.select({ id: s.userRoles.roleId }).from(s.userRoles).where(eq(s.userRoles.userId, id)),
+    db.select({ id: s.userLocations.locationId }).from(s.userLocations).where(eq(s.userLocations.userId, id)),
+    db.select({ key: s.userPermissionOverrides.permissionKey, effect: s.userPermissionOverrides.effect }).from(s.userPermissionOverrides).where(eq(s.userPermissionOverrides.userId, id)),
+  ]) : [null, [], [], []] as const;
+  if (id && !cur) throw new AppError("User not found");
+  const actorRoles = await db.select({ id: s.userRoles.roleId }).from(s.userRoles).where(eq(s.userRoles.userId, session.user.id));
+  const actorIsAdmin = session.user.isSuperAdmin || actorRoles.some((r) => sys.includes(r.id));
+  const targetIsAdmin = curRoles.some((r) => sys.includes(r.id));
+  if (targetIsAdmin && !actorIsAdmin) throw new AppError("Only an Admin can change an Admin's account");
+
+  const rolesChanged = !sameSet(curRoles.map((r) => r.id), input.roleIds);
+  if (rolesChanged) {
+    if (!can(session, "user.assign_roles")) throw new AppError("You need permission: user.assign_roles", "roleIds");
+    if (self) throw new AppError("You cannot change your own roles", "roleIds");
+    if (input.roleIds.some((r) => sys.includes(r)) && !actorIsAdmin) throw new AppError("Only an Admin can grant the Admin role", "roleIds");
+  }
+  const ov = (a: ReadonlyArray<{ key: string; effect: string }>) => a.map((o) => `${o.key}=${o.effect}`);
+  if (!sameSet(ov(curOv), ov(input.overrides))) {
+    if (!can(session, "user.set_overrides")) throw new AppError("You need permission: user.set_overrides");
+    if (self) throw new AppError("You cannot change your own permission overrides");
+  }
+  if (!sameSet(curLocs.map((l) => l.id), [...new Set(input.locationIds)]) && !can(session, "user.assign_locations")) throw new AppError("You need permission: user.assign_locations", "locationIds");
+  if (id && !self && (input.password || cur!.email !== input.email) && !can(session, "user.reset_password")) throw new AppError("You need permission: user.reset_password (changing someone's password or login email)", "password");
+  // last Admin standing
+  if (id && targetIsAdmin && (!input.roleIds.some((r) => sys.includes(r)) || !input.isActive || !input.allowLogin) && (await otherActiveAdmins(db, bid, id)) === 0) throw new AppError("This is the only active Admin — give another user the Admin role first");
 }
 
 async function writeUser(session: Session, id: number | null, input: z.infer<typeof base>) {
@@ -51,6 +96,7 @@ async function writeUser(session: Session, id: number | null, input: z.infer<typ
   if (dupU) throw new AppError("Username already taken", "username");
   await assertOwned(db, session, input.roleIds, s.roles); await assertOwned(db, session, input.locationIds, s.locations);
   if (input.defaultLocationId && !input.locationIds.includes(input.defaultLocationId)) input.locationIds.push(input.defaultLocationId);
+  await assertMayWrite(db, session, id, input);
 
   const sb = authAdmin();
   let authUserId: string;
@@ -107,7 +153,7 @@ export async function userFormAction(id: number | null, _prev: ActionResult<{ id
   };
   let res: ActionResult<{ id: number }>;
   try { res = id ? await updateUserAction({ ...input, id }) : await createUser(input); }
-  catch (e) { return { ok: false, error: { code: "INTERNAL", message: (e as Error).message } }; }
+  catch (e) { console.error(e); return { ok: false, error: { code: "INTERNAL", message: "Something went wrong. Try again." } }; }
   if (res.ok) { revalidatePath("/settings/users"); revalidatePath("/", "layout"); }
   return res;
 }
@@ -117,6 +163,14 @@ export const setUserActive = action({
   run: async ({ id, active }, session) => {
     const db = await getDb();
     if (id === session.user.id && !active) throw new AppError("You cannot deactivate yourself");
+    const bid = session.business!.id;
+    const sys = await systemRoleIds(db, bid);
+    const roles = await db.select({ id: s.userRoles.roleId, userId: s.userRoles.userId }).from(s.userRoles).where(sql`${s.userRoles.userId} in (${id}, ${session.user.id})`);
+    const isAdmin = (uid: number) => roles.some((r) => r.userId === uid && sys.includes(r.id));
+    if (isAdmin(id)) {
+      if (!session.user.isSuperAdmin && !isAdmin(session.user.id)) throw new AppError("Only an Admin can change an Admin's account");
+      if (!active && (await otherActiveAdmins(db, bid, id)) === 0) throw new AppError("This is the only active Admin — give another user the Admin role first");
+    }
     await db.update(s.users).set({ isActive: active, updatedAt: new Date() }).where(and(eq(s.users.id, id), eq(s.users.businessId, session.business!.id)));
     await db.insert(s.auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: "user", entityId: id, action: active ? "activated" : "deactivated" });
     revalidatePath("/settings/users");
@@ -138,7 +192,7 @@ export async function listUsers(session: Session, q: { search?: string; status?:
     isActive: s.users.isActive, allowLogin: s.users.allowLogin, lastLoginAt: s.users.lastLoginAt, defaultLocation: s.locations.name,
     roles: sql<string>`(select string_agg(r.name, ', ' order by r.name) from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = ${s.users.id})`,
     locations: sql<number>`(select count(*) from user_locations ul where ul.user_id = ${s.users.id})`,
-  }).from(s.users).leftJoin(s.locations, eq(s.locations.id, s.users.defaultLocationId)).where(where).orderBy((q.sort?.startsWith("-") || !q.sort ? desc : asc)(({ name: s.users.firstName, username: s.users.username, email: s.users.email, id: s.users.id } as Record<string, PgColumn>)[(q.sort ?? "-id").replace(/^-/, "")] ?? s.users.id)).limit(pageSize).offset((page - 1) * pageSize);
+  }).from(s.users).leftJoin(s.locations, eq(s.locations.id, s.users.defaultLocationId)).where(where).orderBy((q.sort?.startsWith("-") || !q.sort ? desc : asc)(({ name: s.users.firstName, username: s.users.username, email: s.users.email, id: s.users.id } as Record<string, PgColumn>)[(q.sort ?? "-id").replace(/^-/, "")] ?? s.users.id), desc(s.users.id)).limit(pageSize).offset((page - 1) * pageSize);
   const cnt = await db.select({ n: sql<number>`count(*)` }).from(s.users).where(where);
   return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
 }

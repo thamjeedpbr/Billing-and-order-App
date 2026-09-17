@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "@/components/ui/toast";
 import Decimal from "decimal.js";
 import { Button, Input, Select } from "@/components/ui";
 import { fmt } from "@/components/documents/money";
@@ -274,9 +275,27 @@ export function CollectPaymentModal({
       return;
     }
     // Only actual monetary payments are submitted
-    const monetaryPays = pays.filter(
+    let monetaryPays = pays.filter(
       (p) => !isCreditMethod(p.paymentMethodId) && D(p.amount).gt(0)
     );
+    // The server caps what it records at the bill total, so an over-entry would silently disappear from the books.
+    const over = paidMoney.minus(D(totalStr));
+    if (over.gt(0.005)) {
+      const cashLane = monetaryPays.find((p) => p.paymentMethodId === cashId);
+      // Cash typed as "amount" instead of "tendered": keep the bill amount, show the rest as change.
+      if (cashLane && D(cashLane.amount).gt(over)) {
+        const kept = D(cashLane.amount).minus(over);
+        const tendered = Decimal.max(D(cashLane.tendered), D(cashLane.amount));
+        monetaryPays = monetaryPays.map((p) => (p === cashLane ? { ...p, amount: kept.toFixed(2), tendered: tendered.toFixed(2) } : p));
+        set(cashLane.key, { amount: kept.toFixed(2), tendered: tendered.toFixed(2) });
+        toast(`Change to give back: ${tendered.minus(kept).toFixed(2)}`, "info");
+      } else {
+        toast(`The payments add up to ${over.toFixed(2)} more than the bill — fix the amounts first`, "error");
+        return;
+      }
+    }
+    const shortCash = monetaryPays.find((p) => p.paymentMethodId === cashId && D(p.tendered).gt(0) && D(p.tendered).lt(D(p.amount)));
+    if (shortCash) { toast(`Cash received (${D(shortCash.tendered).toFixed(2)}) is less than the cash amount (${D(shortCash.amount).toFixed(2)})`, "error"); return; }
     if (complete && onConfirmComplete) onConfirmComplete(monetaryPays);
     else onConfirm(monetaryPays);
   };
@@ -289,12 +308,14 @@ export function CollectPaymentModal({
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        e.stopPropagation();
+        e.stopImmediatePropagation();
         onClose();
         return;
       }
-      if (e.key === "Enter" && !(e.target as HTMLElement).closest("button")) {
+      // Enter confirms only from this sheet's own fields — not from a customer search / another sheet stacked above it.
+      if (e.key === "Enter" && !(e.target as HTMLElement).closest("button") && (!(e.target as HTMLElement).closest("input,textarea,select") || (e.target as HTMLElement).closest("[data-pay-sheet]"))) {
         e.preventDefault();
+        e.stopImmediatePropagation();
         handleConfirmRef.current();
       }
     };
@@ -311,7 +332,7 @@ export function CollectPaymentModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-[660px] max-w-[95vw] max-h-[92vh] overflow-auto rounded-lg border border-line bg-white shadow-[0_16px_48px_rgba(16,24,40,.3)]">
+      <div data-pay-sheet className="w-[660px] max-w-[95vw] max-h-[92vh] overflow-auto rounded-lg border border-line bg-white shadow-[0_16px_48px_rgba(16,24,40,.3)]">
         <header className="flex h-11 items-center justify-between border-b border-line-soft px-4 text-[14px] font-semibold">
           <span>{title}</span>
           <button onClick={onClose} className="rounded px-2 py-1 text-ink-soft hover:bg-zebra">

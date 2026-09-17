@@ -40,8 +40,10 @@ type Line = {
   note: string;
 };
 type Pay = PaymentLineItem;
+const newCartKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
-const D = (v: number | string) => new Decimal(v || 0);
+/** Tolerant: half-typed input ("." / "5," / "-") is 0, never a render crash. */
+const D = (v: number | string) => { try { const d = new Decimal(v || 0); return d.isFinite() ? d : new Decimal(0); } catch { return new Decimal(0); } };
 function lineMath(l: Line) {
   const before = D(l.unitPrice);
   const disc = l.discountType === "percentage" ? before.mul(l.discountValue).div(100) : D(l.discountValue);
@@ -114,7 +116,6 @@ export function PosScreen({
   const [stationId, setStationId] = useState<number | null>(stations[0]?.id ?? null);
   /** Collect-balance sheet: `deliver` = opened from "Complete order" (hand over once paid), `force` = kitchen not finished. */
   const [settle, setSettle] = useState<{ order: Pending[number]; deliver: boolean; force: boolean } | null>(null);
-  const settleOrder = settle?.order ?? null;
   const [settleParked, setSettleParked] = useState<Parked[number] | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   /** Phones / small tablets (< md) show one pane at a time: the product grid or the cart. */
@@ -125,6 +126,8 @@ export function PosScreen({
 
   const [ordersOverride, setOrdersOverride] = useState<{ forOrders: Pending; current: Pending } | null>(null);
   const ordersList = ordersOverride && ordersOverride.forOrders === pendingOrders ? ordersOverride.current : pendingOrders;
+  // The sheet follows the live order: when the cutter confirms a weight while it is open, the amount to collect updates.
+  const settleOrder = settle ? (ordersList.find((o) => o.id === settle.order.id) ?? settle.order) : null;
 
   const refreshParked = useCallback(async () => {
     try {
@@ -232,7 +235,7 @@ export function PosScreen({
     setMobilePane("products");
   }, []);
 
-  const handleSubmit = async (
+  const submitCart = async (
     status: "draft" | "final",
     payments: Pay[],
     overrideContactId?: number | null,
@@ -240,7 +243,7 @@ export function PosScreen({
     /** Pay & complete: bill as a direct sale and mark it delivered now (no kitchen ticket). */
     deliverNow = false
   ) => {
-    if (!lines.length) return;
+    if (!lines.length) return false;
     const hasKitchenItems = lines.some((l) => l.requiresProcessing);
     setBusy(true);
 
@@ -249,6 +252,7 @@ export function PosScreen({
     if (mode === "advance_order" && status === "final" && !deliverNow) {
       // Kitchen order with advance payments or direct send
       const r = await createSalesOrder({
+        clientKey: cartKey.current,
         status: "confirmed",
         locationId,
         contactId: activeContactId,
@@ -304,14 +308,15 @@ export function PosScreen({
         return;
       }
       toast(`Order sent to kitchen · Token #${r.data.tokenNo ?? r.data.id}`);
-      setDone({ id: r.data.id, docNo: r.data.docNo, change: "0.00", total: total.toFixed(2), tokenNo: r.data.tokenNo, isOrder: true });
+      setDone({ id: r.data.id, docNo: r.data.docNo, change: r.data.change ?? "0.00", total: total.toFixed(2), tokenNo: r.data.tokenNo, isOrder: true });
       clear();
       router.refresh();
-      return;
+      return true;
     }
 
     // Direct sale (standard POS or completed kitchen sale)
     const r = await saveSale({
+      clientKey: cartKey.current,
       id: draftId,
       status,
       subType: "pos",
@@ -372,7 +377,7 @@ export function PosScreen({
       toast("Parked");
       clear();
       router.refresh();
-      return;
+      return true;
     }
     setDone({
       id: r.data.id,
@@ -387,14 +392,44 @@ export function PosScreen({
     if (deliverNow) toast("Order completed and delivered");
     clear();
     router.refresh();
+    return true;
+  };
+
+  /**
+   * One submit at a time, and the POS never locks up: a dropped connection re-enables the buttons and keeps the cart.
+   * `cartKey` travels with every attempt of the same cart, so a retry after a lost response returns the bill that was
+   * already posted instead of creating a second one. Returns whether the cart was posted / parked.
+   */
+  const inFlight = useRef(false);
+  const cartKey = useRef(newCartKey());
+  const handleSubmit = async (...args: Parameters<typeof submitCart>): Promise<boolean> => {
+    if (inFlight.current) return false;
+    inFlight.current = true;
+    try {
+      const ok = (await submitCart(...args)) === true;
+      if (ok) cartKey.current = newCartKey();
+      return ok;
+    } catch (e) {
+      console.error(e);
+      toast("Could not reach the server — check the connection and try again. The cart is still here.", "error");
+      return false;
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
   };
 
   const resume = async (id: number) => {
+    if (lines.length && draftId !== id && !confirm("The cart has items. Replace it with the parked bill? (Park the current cart first to keep it.)")) return;
     const d = await loadDraftAction(id);
-    if (!d) return toast("Draft no longer exists", "error");
+    if (!d) return toast("That parked bill is no longer there", "error");
     setDraftId(d.id);
     setDraftOrigin(d.source ?? d.subType ?? "pos");
+    // Saved lines keep their saved prices: mark the group as "already applied" so the re-price effect stays quiet.
+    prevPg.current = d.priceGroupId ?? defaultPriceGroupId;
     setPriceGroupId(d.priceGroupId ?? defaultPriceGroupId);
+    setOrderType(d.orderType ?? null);
+    if (d.stationId) setStationId(d.stationId);
     setDiscountType((d.discountType as "" | "fixed" | "percentage") ?? "");
     setDiscountValue(Number(d.discountValue) ? String(Number(d.discountValue)) : "");
     setLines(
@@ -410,18 +445,16 @@ export function PosScreen({
         discountValue: l.discountValue,
         taxCategoryId: l.taxCategoryId,
         taxRate: l.taxRate,
-        soldByWeight: false,
-        requiresProcessing: false,
+        soldByWeight: catalog.items.find((it) => it.variationId === l.variationId)?.soldByWeight ?? false,
+        requiresProcessing: l.isKitchenItem || (catalog.items.find((it) => it.variationId === l.variationId)?.requiresProcessing ?? false),
         note: l.note ?? "",
       }))
     );
-    if (d.contactId) {
-      const c = (await searchCustomersAction("")).find((x) => x.id === d.contactId) ?? null;
-      setCustomer(c && !c.isDefault ? c : null);
-    }
+    // The bill's own customer (never the previous cart's, never "whoever is in the first 12 of the list").
+    setCustomer(d.customer ? { ...d.customer, due: "0", groupPriceGroupId: null, groupDiscount: null } : null);
     setDone(null);
     setDrawerOpen(false);
-    toast(`Resumed ${d.subType === "invoice" ? "table invoice draft" : "bill"} #${id}`);
+    toast(`Resumed parked bill #${id}`);
   };
 
   useEffect(() => {
@@ -438,8 +471,7 @@ export function PosScreen({
         toast("You do not have permission to park bills", "error");
         return;
       }
-      await handleSubmit("draft", []);
-      toast("Cart parked");
+      if (!(await handleSubmit("draft", []))) return;
       await refreshParked();
       setDrawerTab("parked");
       setDrawerOpen(true);
@@ -461,12 +493,14 @@ export function PosScreen({
       setCustOpen(true);
       return;
     }
+    if (!confirm(`Bill ${fmt(total.toFixed(2), sym)} on credit to ${customer.name}?`)) return;
     await handleSubmit("final", [], customer.id, "sale");
   };
 
   const handleDiscard = async (id: number) => {
     if (!confirm(`Discard parked bill #${id}?`)) return;
     await deleteDraftAction(id);
+    if (draftId === id) clear(); // the cart was that bill — it no longer exists
     toast(`Bill #${id} discarded`);
     await refreshParked();
     router.refresh();
@@ -815,10 +849,10 @@ export function PosScreen({
   // kitchen finishes an order (kitchen-orders.md §5 — no Realtime yet, polling like the KDS).
   // Orders list refreshes when the kitchen / another counter changes something at this location (live ping).
   useLiveUpdates(liveTopic, () => void refreshOrders());
-  const readyTokens = useRef<Set<number>>(new Set(pendingOrders.filter((p) => p.status === "ready").map((p) => p.id)));
+  const readyTokens = useRef<Set<number>>(new Set(pendingOrders.filter((p) => p.status === "ready" || p.kitchenStatus === "ready").map((p) => p.id)));
   useEffect(() => {
     for (const p of ordersList) {
-      if ((p.status === "ready" || p.kitchenStatus === "ready") && !readyTokens.current.has(p.id)) { readyTokens.current.add(p.id); toast(`Token #${p.tokenNo ?? p.id} is ready — ${fmt(p.grandTotal, sym)} to collect`); }
+      if ((p.status === "ready" || p.kitchenStatus === "ready") && !readyTokens.current.has(p.id)) { readyTokens.current.add(p.id); const owed = Math.max(Number(p.grandTotal) - Number(p.paidTotal), 0); toast(`Token #${p.tokenNo ?? p.id} is ready — ${owed > 0.005 ? `${fmt(owed.toFixed(2), sym)} to collect` : "already paid"}`); }
     }
   }, [ordersList, sym]);
 
@@ -831,6 +865,10 @@ export function PosScreen({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector("dialog[open]")) return;
+      // One sheet at a time: while any sheet is up (or a bill is posting) the cart hotkeys are off.
+      const sheetOpen = payOpen || custOpen || settleOrder != null || settleParked != null || drawerOpen || done != null || creditFlow != null;
+      if ((sheetOpen || busy) && ["F9", "F4", "F6", "Escape"].includes(e.key)) { if (e.key !== "Escape") e.preventDefault(); return; }
+      if (e.repeat) return;
       if (e.key === "F9") {
         e.preventDefault();
         if (lines.length) {
@@ -846,13 +884,14 @@ export function PosScreen({
         e.preventDefault();
         searchRef.current?.focus();
         searchRef.current?.select();
-      } else if (e.key === "Escape" && !payOpen && !custOpen && !settleOrder) {
+      } else if (e.key === "Escape") {
+        e.preventDefault();
         if (lines.length && confirm("Clear the cart?")) clear();
       }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [lines.length, payOpen, custOpen, settleOrder, clear]);
+  }, [lines.length, payOpen, custOpen, settleOrder, settleParked, drawerOpen, done, creditFlow, busy, clear]);
 
   const topCats = catalog.categories.filter((c) => !c.parentId);
 
@@ -887,10 +926,10 @@ export function PosScreen({
           <Link
             href={draftId ? `/sales/${draftId}/edit` : "/sales/new"}
             className="flex items-center gap-1.5 rounded-md border border-line bg-zinc-50 px-2.5 py-1 text-xs font-medium text-ink transition hover:border-brand hover:bg-brand-soft hover:text-brand"
-            title={draftId ? "Open and edit this draft in Table Invoice" : "Switch to detailed table invoice entry"}
+            title={draftId ? "Open this parked bill in the detailed bill screen" : "Switch to the detailed bill screen"}
           >
             <span className="text-[13px]">📄</span>
-            <span className="hidden sm:inline">{draftId ? "Edit in Table" : "Table invoice"}</span>
+            <span className="hidden sm:inline">{draftId ? "Edit in detail" : "Detailed bill"}</span>
           </Link>
         </div>
       </div>
@@ -1097,10 +1136,7 @@ export function PosScreen({
                       {p.customer ?? "Walk-in"} · {fmt(p.grandTotal, sym)}
                     </button>
                     <button
-                      onClick={async () => {
-                        await deleteDraftAction(p.id);
-                        router.refresh();
-                      }}
+                      onClick={() => void handleDiscard(p.id)}
                       className="px-1.5 text-amber-700 hover:text-red-700"
                       title="Discard"
                     >
@@ -1288,12 +1324,12 @@ export function PosScreen({
         {draftId && (
           <div className="flex items-center gap-1.5">
             <Badge tone="amber">
-              {draftOrigin === "invoice" ? "📄 Table Draft" : "🖥️ POS Draft"} #{draftId}
+              {draftOrigin === "invoice" ? "📄 Parked (office)" : "🖥️ Parked"} #{draftId}
             </Badge>
             <Link
               href={`/sales/${draftId}/edit`}
               className="text-[11px] font-medium text-brand hover:underline"
-              title="Open and edit this draft in Table Invoice"
+              title="Open this parked bill in the detailed bill screen"
             >
               Open in Table ↗
             </Link>
@@ -1334,7 +1370,7 @@ export function PosScreen({
               ? "border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100"
               : "border-line bg-white text-ink-soft hover:bg-zebra hover:text-ink"
           }`}
-          title="View kitchen & sales orders"
+          title="View kitchen orders"
         >
           <span>Orders</span>
           <span
@@ -1394,16 +1430,18 @@ export function PosScreen({
           busy={busy}
           title={
             isKitchenCart
-                ? "Collect Payment & Complete Sale"
+                ? "Take payment now — bill at the actual weight"
                 : "Collect payment"
           }
           onClose={() => setPayOpen(false)}
           onRequestCustomer={(opts) => {
             setPayOpen(false);
-            setCreditFlow({ type: "pos", pays: [], mode: "sale", complete: opts?.complete });
+            setCreditFlow({ type: "pos", pays: [], mode: isKitchenCart && !opts?.complete ? "advance_order" : "sale", complete: opts?.complete });
             setCustOpen(true);
           }}
-          onConfirm={(pays) => void handleSubmit("final", pays)}
+          // Kitchen cart paid first = an advance on the order: the cutter confirms the real weight and the bill is raised
+          // at hand-over for that weight (balance collected / excess refunded). "Pay & complete" still bills right now.
+          onConfirm={(pays) => void handleSubmit("final", pays, undefined, isKitchenCart ? "advance_order" : "sale")}
           onConfirmComplete={
             isKitchenCart
               ? (pays) => void handleSubmit("final", pays, undefined, "sale", true)
@@ -1881,7 +1919,7 @@ function SettleOrderSheet({
         <div className="mb-3 rounded-md bg-zebra p-3 text-[13px]">
           <div className="flex justify-between font-semibold">
             <span>Customer: {order.customer ?? "Walk-in"}</span>
-            <span className="font-mono">Token #${order.tokenNo ?? order.id}</span>
+            <span className="font-mono">Token #{order.tokenNo ?? order.id}</span>
           </div>
           <div className="mt-2 flex justify-between text-ink-soft">
             <span>Order total:</span>
@@ -1895,7 +1933,7 @@ function SettleOrderSheet({
           )}
         </div>
         <div className="mb-4 rounded-md border border-green-200 bg-green-50 p-3 text-[13px] text-green-800">
-          ✓ Order is already fully prepaid. Click <b>Finalize bill</b> to print the receipt and mark it invoiced.
+          ✓ Order is already fully prepaid. Click <b>Finalize bill</b> to print the receipt and mark it billed.
         </div>
         <div className="grid grid-cols-5 gap-2">
           <Button variant="secondary" className="col-span-2 !h-11" onClick={onClose}>Cancel</Button>
@@ -2317,7 +2355,7 @@ function BillsAndOrdersSheet({
                       <Link
                         href={`/sales/${p.id}/edit`}
                         className="!h-8 !text-[12px] px-2.5 inline-flex items-center justify-center rounded-md border border-line bg-white hover:bg-zinc-50 text-ink font-medium transition"
-                        title="Edit this draft in Table Invoice"
+                        title="Open this parked bill in the detailed bill screen"
                       >
                         📄 Edit in Table
                       </Link>
@@ -2403,7 +2441,7 @@ function BillsAndOrdersSheet({
                                 : "bg-brand text-white"
                             }`}
                           >
-                            {o.tokenNo ? `#${o.tokenNo}` : `SO-${o.id}`}
+                            {o.tokenNo ? `#${o.tokenNo}` : `Order ${o.id}`}
                           </span>
                           <div>
                             <div className="font-semibold text-[14px] text-ink truncate flex items-center gap-1.5">

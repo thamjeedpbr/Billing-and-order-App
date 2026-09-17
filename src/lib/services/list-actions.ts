@@ -27,7 +27,7 @@ export async function stockPage(q: Parameters<typeof stockReport>[1], page: numb
   const s = await requirePermission("stock.view"); const r = await stockReport(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
 }
 export async function stockDocsPage(type: "stock_adjustment" | "stock_transfer", q: Parameters<typeof listStockDocs>[2], page: number) {
-  const s = await requireSession(); const r = await listStockDocs(s, type, { ...q, page }); return { rows: r.rows, total: r.total };
+  const s = await requirePermission(type === "stock_transfer" ? "stock.transfer.view" : "stock.adjust.view"); const r = await listStockDocs(s, type, { ...q, page }); return { rows: r.rows, total: r.total };
 }
 export async function usersPage(q: Parameters<typeof listUsers>[1], page: number) {
   const s = await requirePermission("user.view"); const r = await listUsers(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };

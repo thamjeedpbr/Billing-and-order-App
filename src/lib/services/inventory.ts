@@ -20,12 +20,19 @@ const locFilter = (session: Session) => (can(session, "location.access_all") ? u
 const assertLoc = (session: Session, locationId: number) => { if (!can(session, "location.access_all") && !session.locationIds.includes(locationId)) throw new AppError("No access to this location", "locationId"); };
 async function newDoc(tx: Tx, session: Session, type: string, status: string, docType: string, fields: Partial<typeof s.documents.$inferInsert>) {
   const bid = session.business!.id;
+  // Both ends of a stock document must be this business's locations (location.access_all skips the per-user list, not this).
+  const locIds = [fields.locationId, (fields.meta as { toLocationId?: number } | undefined)?.toLocationId].filter((v): v is number => v != null).map(Number);
+  if (locIds.length) {
+    const ok = await tx.select({ id: s.locations.id }).from(s.locations).where(and(eq(s.locations.businessId, bid), inArray(s.locations.id, locIds)));
+    if (ok.length !== new Set(locIds).size) throw new AppError("Unknown location", "locationId");
+  }
   const docNo = await nextNumber(tx as never, { businessId: bid, locationId: fields.locationId ?? null, docType, fyStartMonth: session.business!.fyStartMonth ?? 4 });
   const [d] = await tx.insert(s.documents).values({ publicId: ulid(), businessId: bid, type, status, docNo, docDate: new Date(), createdBy: session.user.id, ...fields }).returning({ id: s.documents.id });
   return { id: d!.id, docNo };
 }
 async function addLine(tx: Tx, documentId: number, lineNo: number, variationId: number, qty: string, unitCost: string, extra: Partial<typeof s.documentLines.$inferInsert> = {}) {
-  const v = (await tx.select({ productId: s.variations.productId }).from(s.variations).where(eq(s.variations.id, variationId)))[0];
+  // scoped through the document's business: a variation id from another tenant is unknown
+  const v = (await tx.select({ productId: s.variations.productId }).from(s.variations).innerJoin(s.documents, eq(s.documents.businessId, s.variations.businessId)).where(and(eq(s.variations.id, variationId), eq(s.documents.id, documentId))))[0];
   if (!v) throw new AppError(`Unknown product on line ${lineNo}`);
   const [l] = await tx.insert(s.documentLines).values({ documentId, lineNo, productId: v.productId, variationId, quantity: qty, unitPriceExc: unitCost, unitPriceInc: unitCost, lineTotal: new Decimal(qty).mul(unitCost).toDecimalPlaces(4).toString(), ...extra }).returning({ id: s.documentLines.id });
   return { id: l!.id, productId: v.productId };
@@ -65,11 +72,10 @@ export async function stockHistory(session: Session, q: { variationId: number; l
   const conds = [eq(s.stockMovements.businessId, bid), eq(s.stockMovements.variationId, q.variationId)];
   if (q.locationId) conds.push(eq(s.stockMovements.locationId, q.locationId));
   const lf = can(session, "location.access_all") ? undefined : inArray(s.stockMovements.locationId, session.locationIds.length ? session.locationIds : [-1]); if (lf) conds.push(lf);
-  const rows = await db.select({ m: s.stockMovements, docNo: s.documents.docNo, docType: s.documents.type, location: s.locations.name, by: s.users.firstName, lot: s.documentLines.lotNumber })
+  const rows = await db.select({ m: s.stockMovements, balance: sql<string>`sum(${s.stockMovements.quantity}) over (order by ${s.stockMovements.movedAt}, ${s.stockMovements.id})`, docNo: s.documents.docNo, docType: s.documents.type, location: s.locations.name, by: s.users.firstName, lot: s.documentLines.lotNumber })
     .from(s.stockMovements).leftJoin(s.documents, eq(s.documents.id, s.stockMovements.documentId)).leftJoin(s.documentLines, eq(s.documentLines.id, s.stockMovements.documentLineId)).leftJoin(s.locations, eq(s.locations.id, s.stockMovements.locationId)).leftJoin(s.users, eq(s.users.id, s.stockMovements.createdBy))
-    .where(and(...conds)).orderBy(s.stockMovements.movedAt, s.stockMovements.id).limit(q.limit ?? 500);
-  let bal = new Decimal(0);
-  return rows.map((r) => { bal = bal.plus(r.m.quantity); return { ...r, balance: bal.toString() }; }).reverse();
+    .where(and(...conds)).orderBy(desc(s.stockMovements.movedAt), desc(s.stockMovements.id)).limit(q.limit ?? 500);
+  return rows.map((r) => ({ ...r, balance: new Decimal(r.balance ?? 0).toString() }));
 }
 
 export async function batchReport(session: Session, q: { search?: string; locationId?: number | null; expiringDays?: number | null; onlyWithStock?: boolean }) {
@@ -88,7 +94,7 @@ export async function batchReport(session: Session, q: { search?: string; locati
 }
 
 export async function layersFor(variationId: number, locationId: number) {
-  const { requireSession } = await import("@/lib/auth/session"); const session = await requireSession(); assertLoc(session, locationId);
+  const { requirePermission } = await import("@/lib/auth/session"); const session = await requirePermission("stock.view"); assertLoc(session, locationId);
   const db = await getDb();
   return (await availableLayers(db, variationId, locationId)).map((l) => ({ id: Number(l.id), lotNumber: l.lot_number, expiryDate: l.expiry_date, qty: l.qty_remaining, unitCost: l.unit_cost }));
 }
@@ -119,9 +125,9 @@ export const createAdjustment = action({
           await tx.update(s.documentLines).set({ unitPriceExc: r.unitCost, unitPriceInc: r.unitCost, lineTotal: r.totalCost, ...(await lotsForLine(tx, line.id)) }).where(eq(s.documentLines.id, line.id));
           total = total.plus(r.totalCost);
         } else {
-          if (l.unitCost != null && !can(session, "stock.adjust.edit_cost") && l.unitCost > 0) { /* allowed: default cost is the last purchase price; we accept it */ }
-          const last = (await tx.select({ c: s.variations.purchasePriceExc }).from(s.variations).where(eq(s.variations.id, l.variationId)))[0];
-          const cost = l.unitCost != null ? String(l.unitCost) : (last?.c ?? "0");
+          const last = (await tx.select({ c: s.variations.purchasePriceExc }).from(s.variations).where(and(eq(s.variations.id, l.variationId), eq(s.variations.businessId, bid))))[0];
+          // A typed cost changes stock value and COGS: without stock.adjust.edit_cost the last purchase price is used.
+          const cost = l.unitCost != null && can(session, "stock.adjust.edit_cost") ? String(l.unitCost) : (last?.c ?? "0");
           const line = await addLine(tx, doc.id, n, l.variationId, qty, cost, { lotNumber: l.lotNumber, expiryDate: l.expiryDate || null, note: l.note });
           await receiveStock(tx, { businessId: bid, locationId: input.locationId, variationId: l.variationId, productId: line.productId, type: "adjustment_in", qty, unitCost: cost, documentId: doc.id, documentLineId: line.id, movedAt: at, createdBy: session.user.id, batch: { lotNumber: l.lotNumber, expiryDate: l.expiryDate || null } });
           total = total.plus(new Decimal(qty).mul(cost));
@@ -146,7 +152,7 @@ export const cancelAdjustment = action({
   run: async ({ id }, session) => {
     const db = await getDb(); const bid = session.business!.id;
     return db.transaction(async (tx) => {
-      const d = await tx.query.documents.findFirst({ where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "stock_adjustment")) });
+      const d = (await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "stock_adjustment"))).for("update"))[0];
       if (!d || d.status === "cancelled") throw new AppError("Not found or already cancelled");
       await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
       await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date() }).where(eq(s.documents.id, id));
@@ -239,7 +245,7 @@ export const sendTransfer = action({
   run: async ({ id }, session) => {
     const db = await getDb(); const bid = session.business!.id;
     return db.transaction(async (tx) => {
-      const d = await tx.query.documents.findFirst({ where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "stock_transfer")) });
+      const d = (await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "stock_transfer"))).for("update"))[0];
       if (!d || d.status !== "draft") throw new AppError("Only draft transfers can be sent");
       const lines = await tx.select().from(s.documentLines).where(eq(s.documentLines.documentId, id));
       const at = new Date(); let total = new Decimal(0);
@@ -260,7 +266,7 @@ export const receiveTransfer = action({
   run: async (input, session) => {
     const db = await getDb(); const bid = session.business!.id;
     return db.transaction(async (tx) => {
-      const d = await tx.query.documents.findFirst({ where: and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "stock_transfer")) });
+      const d = (await tx.select().from(s.documents).where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "stock_transfer"))).for("update"))[0];
       if (!d || d.status !== "in_transit") throw new AppError("Transfer is not in transit");
       const toLoc = Number(d.meta.toLocationId); assertLoc(session, toLoc);
       const lines = await tx.select().from(s.documentLines).where(eq(s.documentLines.documentId, input.id));
@@ -293,7 +299,7 @@ export const cancelTransfer = action({
   run: async ({ id }, session) => {
     const db = await getDb(); const bid = session.business!.id;
     return db.transaction(async (tx) => {
-      const d = await tx.query.documents.findFirst({ where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "stock_transfer")) });
+      const d = (await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "stock_transfer"))).for("update"))[0];
       if (!d || d.status === "cancelled") throw new AppError("Not found");
       if (d.status === "received" || d.status === "partially_received") throw new AppError("Received transfers cannot be cancelled — create a reverse transfer");
       if (d.status === "in_transit") await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });

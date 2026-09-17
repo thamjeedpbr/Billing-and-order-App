@@ -10,10 +10,10 @@ import { actorName, can, requirePermission, type Session, assertServerSession } 
 import { sign, verify } from "@/lib/auth/signing";
 import { isBilled } from "@/lib/orders";
 import { liveTopic, notifyLocation } from "@/lib/live";
-import { computeLine, computeTotals, insertDocument, taxContextFor, type LineInput, refreshPaid } from "./documents";
+import { computeLine, computeTotals, findByClientKey, insertDocument, taxContextFor, type LineInput, refreshPaid } from "./documents";
 import { nextToken, sendToKitchen, voidOrderTickets, forceCompleteKitchen, rollUpKitchenStatus } from "./kitchen";
 import { openRegisterFor } from "./register";
-import { cancelSaleTx, paymentMethodsFor, paymentSchema, postPayments, roundToWholeFor, saleSchema, saveSaleTx, voidDocumentPayments } from "./sale-post";
+import { assertPricing, cancelSaleTx, paymentMethodsFor, paymentSchema, postPayments, roundToWholeFor, saleSchema, saveSaleTx, voidDocumentPayments } from "./sale-post";
 
 const num = z.preprocess((v) => (v === "" || v == null ? "0" : v), z.coerce.number());
 const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
@@ -26,6 +26,7 @@ const lineSchema = z.object({
 });
 
 const salesOrderSchema = z.object({
+  clientKey: z.string().trim().min(8).max(64).nullable().default(null), // POS idempotency key — see findByClientKey
   status: z.enum(["draft", "confirmed"]),
   locationId: z.coerce.number().int(),
   contactId: optInt,
@@ -51,6 +52,8 @@ export const createSalesOrder = action({
     const bid = session.business!.id;
     if (!can(session, "location.access_all") && !session.locationIds.includes(input.locationId)) throw new AppError("No access to this location", "locationId");
     const res = await db.transaction(async (tx) => {
+      const dup = await findByClientKey(tx, bid, "sales_order", input.clientKey);
+      if (dup) return { id: dup.id, docNo: dup.docNo, tokenNo: dup.tokenNo, change: "0.00" }; // same cart sent twice: one order, one token
       let contactId = input.contactId;
       if (contactId) {
         const c = await tx.query.contacts.findFirst({ where: and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt)) });
@@ -75,6 +78,7 @@ export const createSalesOrder = action({
       const at = new Date();
       const ctx = await taxContextFor(tx, bid, input.locationId, contactId, at.toISOString().slice(0, 10));
 
+      await assertPricing(tx, session, input.lines, input.discountValue);
       const lines = [];
       let n = 1;
       for (const l of input.lines) {
@@ -104,22 +108,24 @@ export const createSalesOrder = action({
           promisedAt: resolvedPromisedAt,
           stationId: input.stationId, tableId: input.tableId, covers: input.covers,
           notes: input.notes, staffNote: input.staffNote, tokenNo,
-          isKitchenOrder: lines.some(l => l.isKitchenItem)
+          isKitchenOrder: lines.some(l => l.isKitchenItem),
+          ...(input.clientKey ? { meta: { clientKey: input.clientKey } } : {}),
         },
         lines, totals
       });
 
+      let change = "0.00";
       if (input.status === 'confirmed' && input.payments.length > 0) {
         const methodRows = await paymentMethodsFor(tx, bid, input.payments);
         // Advance taken at the counter goes into the cashier's open register.
         const reg = await openRegisterFor(tx, session.user.id);
-        await postPayments(tx, session, d.id, { locationId: input.locationId, contactId }, input.payments, methodRows, totals.grandTotal, at, reg?.id ?? null);
+        change = (await postPayments(tx, session, d.id, { locationId: input.locationId, contactId }, input.payments, methodRows, totals.grandTotal, at, reg?.id ?? null)).change;
       }
 
       if (input.status === 'confirmed' && lines.some(l => l.isKitchenItem)) {
         await sendToKitchen(tx, d.id, bid, input.locationId, session.user.id);
       }
-      return { id: d.id, docNo: d.docNo, tokenNo };
+      return { id: d.id, docNo: d.docNo, tokenNo, change };
     });
     await notifyLocation(input.locationId);
     revalidatePath("/sales/orders");
@@ -136,6 +142,7 @@ export const confirmOrder = action({
     const locationId = await db.transaction(async (tx) => {
       const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, 'sales_order'))).for("update");
       if (!d || d.status !== 'draft') throw new AppError("Order not found or not draft");
+      assertLocation(session, d.locationId);
 
       const tokenNo = await nextToken(tx, bid, d.locationId!);
       await tx.update(s.documents).set({ status: 'confirmed', tokenNo }).where(eq(s.documents.id, id));
@@ -165,6 +172,7 @@ export const cancelOrder = action({
     const locationId = await db.transaction(async (tx) => {
       const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid))).for("update");
       if (!d || d.status === 'cancelled') throw new AppError("Order not found or already cancelled");
+      assertLocation(session, d.locationId);
 
       if (d.type === 'sale') {
         if (!can(session, 'sale.cancel')) throw new AppError("You need permission: sale.cancel (cancel a billed sale)");
@@ -174,7 +182,7 @@ export const cancelOrder = action({
       }
       if (d.type !== 'sales_order') throw new AppError("Order not found");
       if (!can(session, 'sales_order.cancel') && !can(session, 'kitchen.cancel_sent')) throw new AppError("You need permission: sales_order.cancel");
-      if (d.status === 'invoiced' || d.status === 'partially_invoiced') throw new AppError("This order is already billed — cancel its invoice instead");
+      if (d.status === 'invoiced' || d.status === 'partially_invoiced') throw new AppError("This order is already billed — cancel the bill instead");
 
       await voidOrderTickets(tx, id, reason, session.user.id);
 
@@ -205,6 +213,12 @@ export const cancelOrder = action({
   }
 });
 
+/** Branch-restricted staff act only on their own locations' orders (ids come from the client). */
+function assertLocation(session: Session, locationId: number | null) {
+  if (locationId != null && !can(session, "location.access_all") && !session.locationIds.includes(locationId)) throw new AppError("Order not found");
+}
+const locationFilter = (session: Session) => can(session, "location.access_all") ? undefined : inArray(s.documents.locationId, session.locationIds.length ? session.locationIds : [-1]);
+
 type OrderPayment = { paymentMethodId: number; accountId?: number | null; amount: number; referenceNo?: string | null; tendered?: number | null };
 
 /**
@@ -221,12 +235,13 @@ async function internalInvoiceFromOrder(input: { orderId: number; contactId?: nu
   const result = await db.transaction(async (tx) => {
     const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, orderId), eq(s.documents.businessId, bid), eq(s.documents.type, 'sales_order'))).for("update");
     if (!d || (d.status !== 'confirmed' && d.status !== 'ready')) throw new AppError("Order not found, or it was already billed or cancelled");
+    assertLocation(session, d.locationId);
 
     let kitchenStatus = d.kitchenStatus;
     if (d.isKitchenOrder) {
       // "Complete order" at the counter may close the kitchen side first (items handed over as they are).
       const st = input.forceKitchen ? await forceCompleteKitchen(tx, orderId, actorName(session)) : await rollUpKitchenStatus(tx, orderId);
-      const ready = st === 'ready' || st === 'served';
+      const ready = st === 'ready' || st === 'served' || st === 'none'; // 'none' = every kitchen item was cancelled
       kitchenStatus = st === 'none' ? null : st;
       if (!ready && !can(session, "sale.finalise_without_kitchen_confirmation")) throw new AppError("Some kitchen items are not ready yet");
       if (markDelivered && !ready) throw new AppError("The kitchen has not finished this order yet");
@@ -355,6 +370,7 @@ async function setDelivered(session: Session, id: number, forceKitchen = false) 
   return db.transaction(async (tx) => {
     const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid))).for("update");
     if (!d || d.status === "cancelled" || (d.type !== "sale" && d.type !== "sales_order")) throw new AppError("Order not found or cancelled");
+    assertLocation(session, d.locationId);
     if (d.deliveryStatus === "delivered") throw new AppError("Already delivered");
     if (!isBilled(d.type, d.status)) return null;
     // Tickets hang off this document (the order, or a paid-first POS sale); a cancelled-items order ('voided') counts as done.
@@ -424,7 +440,7 @@ export async function pendingOrders(session: Session, locationId: number) {
     eq(s.documents.locationId, locationId),
     KITCHEN_OR_ORDER,
     sql`(${DELIVERED}) is not true`,
-    sql`${s.documents.status} <> 'cancelled'`
+    sql`${s.documents.status} not in ('cancelled', 'draft')`
   ))
   .orderBy(
     sql`case when ${s.documents.status} = 'ready' or ${s.documents.kitchenStatus} = 'ready' then 0
@@ -463,13 +479,12 @@ export async function listKitchenStations(session: Session, locationId: number) 
 }
 
 export async function getOrderDetailsAction(id: number) {
-  const { requireSession } = await import("@/lib/auth/session");
-  const session = await requireSession();
+  const session = await requirePermission("pos.access");
   const db = await getDb();
   const d = await db.query.documents.findFirst({
-    where: and(eq(s.documents.id, id), eq(s.documents.businessId, session.business!.id), eq(s.documents.type, "sales_order"))
+    where: and(eq(s.documents.id, Number(id)), eq(s.documents.businessId, session.business!.id), eq(s.documents.type, "sales_order"))
   });
-  if (!d) return null;
+  if (!d || (d.locationId != null && !can(session, "location.access_all") && !session.locationIds.includes(d.locationId))) return null;
   const lines = await db.select({
     id: s.documentLines.id,
     variationId: s.documentLines.variationId,
@@ -510,12 +525,12 @@ export async function salesOrdersKpis(session: Session) {
     // Kitchen orders = sales orders + direct POS sales that went to a station (type 'sale', is_kitchen_order)
     open: sql<number>`count(*) filter (where (type = 'sales_order' and status in ('draft', 'confirmed')) or (type = 'sale' and status = 'final' and kitchen_status in ('sent', 'preparing')))`,
     ready: sql<number>`count(*) filter (where (type = 'sales_order' and status = 'ready') or (type = 'sale' and status = 'final' and kitchen_status = 'ready'))`,
-    invoicedToday: sql<number>`count(*) filter (where ((type = 'sales_order' and status = 'invoiced') or type = 'sale') and updated_at >= date_trunc('day', now()))`,
+    invoicedToday: sql<number>`count(*) filter (where ((type = 'sales_order' and status = 'invoiced') or type = 'sale') and updated_at >= date_trunc('day', now() at time zone ${session.business!.timeZone ?? "Asia/Kolkata"}) at time zone ${session.business!.timeZone ?? "Asia/Kolkata"})`,
     toDeliver: sql<number>`count(*) filter (where ${BILLED} and ${KITCHEN_DONE} and (${DELIVERED}) is not true and status <> 'cancelled')`,
     totalOpenAmt: sql<string>`coalesce(sum(grand_total) filter (where type = 'sales_order' and status in ('draft', 'confirmed', 'ready')), 0)`,
   })
   .from(s.documents)
-  .where(and(eq(s.documents.businessId, bid), KITCHEN_OR_ORDER));
+  .where(and(eq(s.documents.businessId, bid), KITCHEN_OR_ORDER, locationFilter(session)));
 
   return {
     open: Number(r[0]?.open ?? 0),
@@ -547,6 +562,7 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
   const bid = session.business!.id;
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 30;
   const conds = [eq(s.documents.businessId, bid), KITCHEN_OR_ORDER];
+  const lf = locationFilter(session); if (lf) conds.push(lf);
 
   if (q.status && q.status !== "all") {
     if (q.status === "active") {

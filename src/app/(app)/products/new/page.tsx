@@ -4,6 +4,6 @@ import { ProductForm } from "@/components/products/ProductForm";
 
 export default async function NewProduct() {
   const session = await requirePermission("product.create");
-  const opts = await productFormOptions(session.business!.id);
+  const opts = await productFormOptions(session);
   return <ProductForm id={null} initial={null} opts={opts} />;
 }

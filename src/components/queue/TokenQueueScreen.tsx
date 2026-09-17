@@ -52,6 +52,9 @@ export function TokenQueueScreen({
         speakToken(r.tokenNo);
       }
     }
+    // Token numbers restart every day: forget the ones that left the board, or tomorrow's 012 is never announced.
+    const live = new Set(res.ready.map((r) => r.tokenNo));
+    for (const t of knownReady.current) if (!live.has(t)) knownReady.current.delete(t);
     setData(res);
   });
   useLiveUpdates(initialData.topic, () => void refresh());

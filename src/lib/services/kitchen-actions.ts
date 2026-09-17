@@ -2,7 +2,7 @@
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { actorName, can, getSession } from "@/lib/auth/session";
 import { sign, verify } from "@/lib/auth/signing";
 import { AppError } from "@/lib/errors";
@@ -21,7 +21,7 @@ import {
  * HMAC with a server secret — it can't be computed offline; changing the PIN invalidates it.
  */
 const pinToken = (stationId: number, pin: string) => sign("kds-pin", `${stationId}:${pin}`);
-const PIN_MAX_FAILS = 5, PIN_WINDOW_MIN = 15;
+const PIN_MAX_FAILS = 5, PIN_MAX_FAILS_STATION = 25, PIN_WINDOW_MIN = 15, PIN_LOCK_NS = 7341;
 
 type Result<T = undefined> = { ok: true; data?: T } | { ok: false; error: string };
 /** KDS actions return errors instead of throwing (thrown messages are hidden in production builds). */
@@ -34,15 +34,20 @@ async function safely<T>(fn: () => Promise<T>): Promise<Result<T>> {
  * Who may act on a station's tickets: a signed-in user with `kitchen.kds.access` in the same business,
  * or a device that unlocked the station with its PIN. Throws otherwise — every KDS action goes through here.
  */
-async function kdsGuard(stationId: number): Promise<{ businessId: number; locationId: number; actor: string; userId: number | null; session: Awaited<ReturnType<typeof getSession>> }> {
+async function kdsGuard(stationId: number, opts?: { counter?: boolean }): Promise<{ businessId: number; locationId: number; actor: string; userId: number | null; session: Awaited<ReturnType<typeof getSession>> }> {
   const db = await getDb();
   const station = await db.query.kitchenStations.findFirst({ where: and(eq(s.kitchenStations.id, stationId), isNull(s.kitchenStations.deletedAt)) });
   if (!station) throw new AppError("Station not found");
   const session = await getSession();
-  if (session && session.business?.id === station.businessId && can(session, "kitchen.kds.access")) {
+  const inBusiness = session != null && session.business?.id === station.businessId;
+  // The cashier confirming a weight at the counter holds kitchen.confirm_from_counter, not the station screen's key.
+  if (session && inBusiness && (can(session, "kitchen.kds.access") || (opts?.counter && can(session, "kitchen.confirm_from_counter")))) {
     return { businessId: station.businessId, locationId: station.locationId, actor: actorName(session), userId: session.user.id, session };
   }
   if (station.displayPin) {
+    // Module gate for the device path too (can() covers signed-in users).
+    const [b] = await db.execute<{ on: boolean }>(sql`select coalesce((enabled_modules->>'kitchen')::boolean, false) as "on" from businesses where id = ${station.businessId}`);
+    if (!b?.on) throw new AppError("The kitchen module is switched off for this business");
     const jar = await cookies();
     if (await verify("kds-pin", `${stationId}:${station.displayPin}`, jar.get(`kds_${stationId}`)?.value)) return { businessId: station.businessId, locationId: station.locationId, actor: `KDS ${station.code ?? station.name}`, userId: null, session: null };
   }
@@ -53,13 +58,13 @@ async function kdsGuard(stationId: number): Promise<{ businessId: number; locati
 async function stationOfLine(lineId: number) {
   const db = await getDb();
   const [r] = await db.execute<{ station_id: number }>(sql`select station_id from kitchen_ticket_lines where id = ${lineId}`);
-  if (!r) throw new Error("Ticket line not found");
+  if (!r) throw new AppError("This item is no longer on the station");
   return Number(r.station_id);
 }
 async function stationOfTicket(ticketId: number) {
   const db = await getDb();
   const [r] = await db.execute<{ station_id: number }>(sql`select station_id from kitchen_tickets where id = ${ticketId}`);
-  if (!r) throw new Error("Ticket not found");
+  if (!r) throw new AppError("This order is no longer on the station");
   return Number(r.station_id);
 }
 
@@ -87,14 +92,21 @@ export async function verifyStationPinAction(stationId: number, pin: string) {
   });
   if (!station) return { ok: false, error: "Station not found" };
   if (!station.displayPin) return { ok: true };
-  const [fails] = await db.execute<{ n: number }>(sql`select count(*)::int as n from audit_logs
-    where business_id = ${station.businessId} and entity = 'kitchen_station' and entity_id = ${stationId} and action = 'pin_failed'
-      and created_at > now() - make_interval(mins => ${PIN_WINDOW_MIN})`);
-  if (Number(fails?.n ?? 0) >= PIN_MAX_FAILS) return { ok: false, error: `Too many wrong PINs — try again in ${PIN_WINDOW_MIN} minutes` };
-  if (station.displayPin !== String(pin ?? "").trim()) {
-    await db.insert(s.auditLogs).values({ businessId: station.businessId, userId: null, entity: "kitchen_station", entityId: stationId, action: "pin_failed" });
-    return { ok: false, error: "Incorrect PIN" };
-  }
+  // Attempts are counted under a per-station lock, so a parallel burst can't slip past the limit. A device (IP) gets
+  // PIN_MAX_FAILS tries; the station as a whole a larger cap, so one bad actor can't lock the real kitchen out cheaply.
+  const ip = (await headers()).get("cf-connecting-ip") ?? (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  const verdict = await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${PIN_LOCK_NS}, ${stationId})`);
+    const [f] = await tx.execute<{ mine: number; total: number }>(sql`select count(*) filter (where changes->>'ip' = ${ip})::int as mine, count(*)::int as total from audit_logs
+      where business_id = ${station.businessId} and entity = 'kitchen_station' and entity_id = ${stationId} and action = 'pin_failed'
+        and created_at > now() - make_interval(mins => ${PIN_WINDOW_MIN})`);
+    if (Number(f?.mine ?? 0) >= PIN_MAX_FAILS || Number(f?.total ?? 0) >= PIN_MAX_FAILS_STATION) return "locked" as const;
+    if (await verify("kds-pin-try", station.displayPin!, await sign("kds-pin-try", String(pin ?? "").trim()))) return "ok" as const; // constant-time compare
+    await tx.insert(s.auditLogs).values({ businessId: station.businessId, userId: null, entity: "kitchen_station", entityId: stationId, action: "pin_failed", changes: { ip } });
+    return "wrong" as const;
+  });
+  if (verdict === "locked") return { ok: false, error: `Too many wrong PINs — try again in ${PIN_WINDOW_MIN} minutes` };
+  if (verdict === "wrong") return { ok: false, error: "Incorrect PIN" };
   const jar = await cookies();
   jar.set(`kds_${stationId}`, await pinToken(stationId, station.displayPin), { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 16 });
   return { ok: true };
@@ -103,7 +115,7 @@ export async function verifyStationPinAction(stationId: number, pin: string) {
 /** Tickets for the station plus the live-update topic (handed out only after the guard passes). */
 export async function getKdsDataAction(stationId: number) {
   let g;
-  try { g = await kdsGuard(stationId); } catch (e) { return { ok: false as const, error: e instanceof Error ? e.message : "Not allowed", data: [] as Awaited<ReturnType<typeof getKdsTickets>>, topic: null }; }
+  try { g = await kdsGuard(stationId); } catch (e) { return { ok: false as const, error: e instanceof AppError ? e.message : "Not allowed", data: [] as Awaited<ReturnType<typeof getKdsTickets>>, topic: null }; }
   const db = await getDb();
   const [tickets, topic] = await Promise.all([getKdsTickets(db, stationId), liveTopic(g.locationId)]);
   return { ok: true, data: tickets, topic };
@@ -113,9 +125,10 @@ export async function getKdsDataAction(stationId: number) {
 const actorOf = (g: { userId: number | null; actor: string }, typed?: string) =>
   g.userId || !typed || typed === "KDS" ? g.actor : `${g.actor} · ${typed.slice(0, 40)}`;
 
-export async function updateLineStatusAction(lineId: number, status: "preparing" | "ready" | "served", actor = "KDS") {
+export async function updateLineStatusAction(lineId: number, status: "preparing" | "ready", actor = "KDS") {
   return safely(async () => {
-    if (!["preparing", "ready", "served"].includes(status)) throw new AppError("Invalid status");
+    // 'served' only happens through Done (bumpTicket) — a directly served line would leave the screen with no way to recall it.
+    if (!["preparing", "ready"].includes(status)) throw new AppError("Invalid status");
     const g = await kdsGuard(await stationOfLine(lineId));
     const db = await getDb();
     await db.transaction((tx) => updateLineStatus(tx, [lineId], status, actorOf(g, actor)));
@@ -140,7 +153,7 @@ export async function confirmLineQtyAction(opts: {
   confirmedFrom?: "station" | "counter";
 }) {
   return safely(async () => {
-    const g = await kdsGuard(await stationOfLine(opts.ticketLineId));
+    const g = await kdsGuard(await stationOfLine(opts.ticketLineId), { counter: opts.confirmedFrom === "counter" });
     // "Counter" confirmation is a signed-in cashier's right; a PIN device is always the station.
     const fromCounter = opts.confirmedFrom === "counter" && g.session != null && can(g.session, "kitchen.confirm_from_counter");
     if (opts.confirmedFrom === "counter" && !fromCounter) throw new AppError("You need permission: kitchen.confirm_from_counter");
@@ -178,6 +191,6 @@ export async function recallLastBumpedAction(stationId: number) {
     await notifyLocation(g.locationId);
     return { ok: true, data: { ticketId: id } };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    return { ok: false, error: e instanceof AppError ? e.message : "Something went wrong" };
   }
 }

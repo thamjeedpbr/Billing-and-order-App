@@ -5,7 +5,8 @@ import type { PgColumn } from "drizzle-orm/pg-core";
 import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
-import { requirePermission, type Session, assertServerSession } from "@/lib/auth/session";
+import { ForbiddenError, requirePermission, UnauthenticatedError, type Session, assertServerSession } from "@/lib/auth/session";
+import type { Tx } from "./stock";
 import { productSchema, type ProductInput, type VariationInput } from "@/lib/validation/products";
 import type { ActionResult } from "@/lib/validation/common";
 import { rulesForCategory, pickRule } from "./tax";
@@ -43,7 +44,9 @@ function toRow(i: ProductInput) {
   const n = (v: number | null) => (v == null ? null : String(v));
   return {
     name: i.name, type: i.type, unitId: i.unitId, orderUnit: i.orderUnit, brandId: i.brandId, categoryId: i.categoryId, subCategoryId: i.subCategoryId,
-    taxCategoryId: i.taxCategoryId, taxMode: i.taxMode, hsnCode: i.hsnCode, manageStock: i.manageStock, alertQuantity: n(i.alertQuantity),
+    taxCategoryId: i.taxCategoryId, taxMode: i.taxMode, hsnCode: i.hsnCode,
+    // stock comes from another product → this one keeps none of its own
+    manageStock: i.stockFromVariationId ? false : i.manageStock, stockFromVariationId: i.stockFromVariationId, stockFromFactor: String(i.stockFromVariationId ? i.stockFromFactor : 1), alertQuantity: n(i.alertQuantity),
     trackBatches: i.trackBatches, trackExpiry: i.trackExpiry, expiryPeriod: i.expiryPeriod, expiryPeriodUnit: i.expiryPeriodUnit,
     soldByWeight: i.soldByWeight, requiresProcessing: i.requiresProcessing, processingType: i.processingType, processingStationId: i.processingStationId, preparationTimeMinutes: i.preparationTimeMinutes,
     qtyEditableInKitchen: i.qtyEditableInKitchen, kitchenQtyTolerancePercent: n(i.kitchenQtyTolerancePercent), packingCharge: n(i.packingCharge),
@@ -51,8 +54,29 @@ function toRow(i: ProductInput) {
   };
 }
 
-async function saveVariations(session: Session, productId: number, productSku: string, input: ProductInput, rate: number, existingIds: number[]) {
-  const db = await getDb();
+/** Every id picked on the form must be a row of this business (they arrive from the client). */
+async function assertRefs(db: Tx, bid: number, i: ProductInput, selfId: number | null = null) {
+  if (i.stockFromVariationId) {
+    const [src] = await db.select({ productId: s.products.id, manageStock: s.products.manageStock, chained: s.products.stockFromVariationId }).from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId))
+      .where(and(eq(s.variations.id, i.stockFromVariationId), eq(s.variations.businessId, bid), isNull(s.variations.deletedAt)));
+    if (!src || src.productId === selfId || !src.manageStock || src.chained) throw new RefError("Pick a stock-tracked product (not this one, and not one that itself draws from another)", "stockFromVariationId");
+  }
+  const check = async (table: typeof s.units | typeof s.brands | typeof s.categories | typeof s.taxCategories | typeof s.kitchenStations | typeof s.priceGroups, ids: Array<number | null | undefined>, label: string, field: string) => {
+    const want = [...new Set(ids.filter((v): v is number => v != null && v !== 0))];
+    if (!want.length) return;
+    const ok = await db.select({ id: table.id }).from(table).where(and(eq(table.businessId, bid), inArray(table.id, want)));
+    if (ok.length !== want.length) throw new RefError(`Pick a valid ${label}`, field);
+  };
+  await check(s.units, [i.unitId], "unit", "unitId");
+  await check(s.brands, [i.brandId], "brand", "brandId");
+  await check(s.categories, [i.categoryId, i.subCategoryId], "category", "categoryId");
+  await check(s.taxCategories, [i.taxCategoryId], "tax category", "taxCategoryId");
+  await check(s.kitchenStations, [i.processingStationId], "station", "processingStationId");
+  await check(s.priceGroups, i.variations.flatMap((v) => Object.entries(v.groupPrices).filter(([, p]) => p != null).map(([g]) => Number(g))), "price group", "variations");
+}
+class RefError extends Error { constructor(message: string, public field: string) { super(message); } }
+
+async function saveVariations(db: Tx, session: Session, productId: number, productSku: string, input: ProductInput, rate: number, existingIds: number[]) {
   const bid = session.business!.id;
   const keep: number[] = [];
   for (const [idx, v] of input.variations.entries()) {
@@ -74,37 +98,51 @@ async function saveVariations(session: Session, productId: number, productSku: s
 
 export async function createProduct(raw: unknown): Promise<ActionResult<{ id: number }>> {
   const parsed = productSchema.safeParse(raw); if (!parsed.success) return fail(parsed.error);
-  const session = await requirePermission("product.create");
-  const db = await getDb(); const bid = session.business!.id; const input = parsed.data;
   try {
+    const session = await requirePermission("product.create");
+    const db = await getDb(); const bid = session.business!.id; const input = parsed.data;
     const sku = input.sku || (await nextSku(bid, session.business!.skuPrefix));
-    const [p] = await db.insert(s.products).values({ ...toRow(input), sku, businessId: bid, createdBy: session.user.id }).returning({ id: s.products.id });
-    await saveVariations(session, p!.id, sku, input, await nominalRate(bid, input.taxCategoryId), []);
-    await db.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "product", entityId: p!.id, action: "created" });
+    const rate = await nominalRate(bid, input.taxCategoryId);
+    // One transaction: a SKU clash on the 2nd variation must not leave a half-made product behind.
+    const id = await db.transaction(async (tx) => {
+      await assertRefs(tx, bid, input);
+      const [p] = await tx.insert(s.products).values({ ...toRow(input), sku, businessId: bid, createdBy: session.user.id }).returning({ id: s.products.id });
+      await saveVariations(tx, session, p!.id, sku, input, rate, []);
+      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "product", entityId: p!.id, action: "created" });
+      return p!.id;
+    });
     revalidatePath("/products");
-    return { ok: true, data: { id: p!.id } };
+    return { ok: true, data: { id } };
   } catch (e) { return dbError(e); }
 }
 
 export async function updateProduct(id: number, raw: unknown): Promise<ActionResult<{ id: number }>> {
   const parsed = productSchema.safeParse(raw); if (!parsed.success) return fail(parsed.error);
-  const session = await requirePermission("product.update");
-  const db = await getDb(); const bid = session.business!.id; const input = parsed.data;
   try {
+    const session = await requirePermission("product.update");
+    const db = await getDb(); const bid = session.business!.id; const input = parsed.data;
     const [existing] = await db.select().from(s.products).where(and(eq(s.products.id, id), eq(s.products.businessId, bid))).limit(1);
     if (!existing) return { ok: false, error: { code: "NOT_FOUND", message: "Product not found" } };
     const sku = input.sku || existing.sku;
-    await db.update(s.products).set({ ...toRow(input), sku, updatedAt: new Date() }).where(eq(s.products.id, id));
-    const ex = await db.select({ id: s.variations.id }).from(s.variations).where(and(eq(s.variations.productId, id), isNull(s.variations.deletedAt)));
-    await saveVariations(session, id, sku, input, await nominalRate(bid, input.taxCategoryId), ex.map((r) => r.id));
-    await db.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "product", entityId: id, action: "updated" });
+    const rate = await nominalRate(bid, input.taxCategoryId);
+    await db.transaction(async (tx) => {
+      await assertRefs(tx, bid, input, id);
+      await tx.update(s.products).set({ ...toRow(input), sku, updatedAt: new Date() }).where(eq(s.products.id, id));
+      const ex = await tx.select({ id: s.variations.id }).from(s.variations).where(and(eq(s.variations.productId, id), isNull(s.variations.deletedAt)));
+      await saveVariations(tx, session, id, sku, input, rate, ex.map((r) => r.id));
+      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "product", entityId: id, action: "updated" });
+    });
     revalidatePath("/products"); revalidatePath(`/products/${id}`);
     return { ok: true, data: { id } };
   } catch (e) { return dbError(e); }
 }
 
 function dbError(e: unknown): ActionResult<never> {
-  const msg = e instanceof Error ? e.message : String(e);
+  if (e instanceof UnauthenticatedError) return { ok: false, error: { code: "UNAUTHENTICATED", message: "Please sign in." } };
+  if (e instanceof ForbiddenError) return { ok: false, error: { code: "FORBIDDEN", message: `You need permission: ${e.permission}` } };
+  if (e instanceof RefError) return { ok: false, error: { code: "VALIDATION", message: e.message, fieldErrors: { [e.field]: [e.message] } } };
+  // drizzle wraps the driver error: the constraint name is on the cause
+  const msg = `${e instanceof Error ? e.message : String(e)} ${e instanceof Error && e.cause instanceof Error ? e.cause.message : ""}`;
   if (/variations_sku_uq|products_sku_uq/.test(msg)) return { ok: false, error: { code: "CONFLICT", message: "That SKU is already used by another product/variation." } };
   console.error(e);
   return { ok: false, error: { code: "INTERNAL", message: "Something went wrong. Try again." } };
@@ -146,7 +184,7 @@ export async function listProducts(session: Session, q: { search?: string; page?
   }).from(s.products)
     .leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.categories, eq(s.categories.id, s.products.categoryId))
     .leftJoin(s.brands, eq(s.brands.id, s.products.brandId)).leftJoin(s.taxCategories, eq(s.taxCategories.id, s.products.taxCategoryId))
-    .where(where).orderBy((q.sort?.startsWith("-") || !q.sort ? desc : asc)(({ name: s.products.name, sku: s.products.sku, category: s.categories.name, id: s.products.id } as Record<string, PgColumn>)[(q.sort ?? "-id").replace(/^-/, "")] ?? s.products.id)).limit(pageSize).offset((page - 1) * pageSize);
+    .where(where).orderBy((q.sort?.startsWith("-") || !q.sort ? desc : asc)(({ name: s.products.name, sku: s.products.sku, category: s.categories.name, id: s.products.id } as Record<string, PgColumn>)[(q.sort ?? "-id").replace(/^-/, "")] ?? s.products.id), desc(s.products.id)).limit(pageSize).offset((page - 1) * pageSize);
   const cnt = await db.select({ n: sql<number>`count(*)` }).from(s.products).where(where);
   return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
 }
@@ -161,10 +199,11 @@ export async function getProduct(session: Session, id: number) {
   return { ...p, variations: vars.map((v) => ({ ...v, groupPrices: Object.fromEntries(prices.filter((x) => x.variationId === v.id).map((x) => [String(x.priceGroupId), x.value])) })) };
 }
 
-export async function productFormOptions(businessId: number) {
+export async function productFormOptions(session: Session) {
+  assertServerSession(session); // exported from a "use server" file: never take the business id from the caller
   const db = await getDb();
-  const bid = businessId;
-  const [units, brands, categories, taxCats, priceGroups, attrs, stations] = await Promise.all([
+  const bid = session.business!.id;
+  const [units, brands, categories, taxCats, priceGroups, attrs, stations, stockSources] = await Promise.all([
     db.select({ id: s.units.id, name: s.units.name, shortName: s.units.shortName }).from(s.units).where(and(eq(s.units.businessId, bid), isNull(s.units.deletedAt))),
     db.select({ id: s.brands.id, name: s.brands.name }).from(s.brands).where(and(eq(s.brands.businessId, bid), isNull(s.brands.deletedAt))),
     db.select({ id: s.categories.id, name: s.categories.name, parentId: s.categories.parentId }).from(s.categories).where(and(eq(s.categories.businessId, bid), isNull(s.categories.deletedAt))),
@@ -172,6 +211,9 @@ export async function productFormOptions(businessId: number) {
     db.select({ id: s.priceGroups.id, name: s.priceGroups.name }).from(s.priceGroups).where(and(eq(s.priceGroups.businessId, bid), isNull(s.priceGroups.deletedAt), eq(s.priceGroups.isActive, true))),
     db.select({ id: s.attributeSets.id, name: s.attributeSets.name }).from(s.attributeSets).where(eq(s.attributeSets.businessId, bid)),
     db.select({ id: s.kitchenStations.id, name: s.kitchenStations.name }).from(s.kitchenStations).where(and(eq(s.kitchenStations.businessId, bid), isNull(s.kitchenStations.deletedAt), eq(s.kitchenStations.isActive, true))),
+    // raw products a cut / prepared item can draw its stock from
+    db.select({ id: s.variations.id, productId: s.products.id, name: s.products.name, variation: s.variations.name, unit: s.units.shortName }).from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId)).leftJoin(s.units, eq(s.units.id, s.products.unitId))
+      .where(and(eq(s.variations.businessId, bid), isNull(s.variations.deletedAt), isNull(s.products.deletedAt), eq(s.products.manageStock, true), isNull(s.products.stockFromVariationId))).orderBy(s.products.name).limit(500),
   ]);
-  return { units, brands, categories, taxCats, priceGroups, attrs, stations };
+  return { units, brands, categories, taxCats, priceGroups, attrs, stations, stockSources: stockSources.map((v) => ({ id: v.id, productId: v.productId, label: `${v.name}${v.variation !== "DEFAULT" ? ` · ${v.variation}` : ""}${v.unit ? ` (${v.unit})` : ""}` })) };
 }

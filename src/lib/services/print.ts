@@ -16,33 +16,49 @@ export async function enqueueJob(tx: Tx, opts: {
   return job!.id;
 }
 
-export async function claimJobs(tx: Tx, agentId: number, printerIds: number[]): Promise<Array<{ id: number; printerId: number; payload: string; kind: string }>> {
-  if (!printerIds.length) return [];
-  const jobs = await tx.execute<{ id: number; printer_id: number; payload: string; kind: string }>(sql`
-    select id, printer_id, payload, kind from print_jobs
-    where printer_id in ${printerIds} and status = 'queued'
-    order by id asc
-    for update skip locked
-  `);
-  
-  if (jobs.length) {
-    const ids = jobs.map(j => j.id);
-    await tx.execute(sql`update print_jobs set status = 'sent' where id in ${ids}`);
-  }
-  
-  return jobs.map(j => ({ id: j.id, printerId: j.printer_id, payload: j.payload, kind: j.kind }));
+const MAX_PRINT_ATTEMPTS = 5;
+
+/** The agent behind a presented API key (stored as its SHA-256 hex — the key itself is never kept). */
+export async function agentForKey(tx: Tx, apiKey: string) {
+  if (!apiKey) return null;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(apiKey));
+  const hash = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  const [a] = await tx.execute<{ id: number; business_id: number; location_id: number }>(sql`select id, business_id, location_id from print_agents where api_key_hash = ${hash} and is_active = true`);
+  return a ? { id: Number(a.id), businessId: Number(a.business_id), locationId: Number(a.location_id) } : null;
 }
 
-export async function ackJob(tx: Tx, jobId: number, success: boolean, error?: string): Promise<void> {
-  const status = success ? 'printed' : 'failed';
-  await tx.execute(sql`
-    update print_jobs
-    set status = ${status},
-        attempts = attempts + 1,
-        last_error = ${error ?? null},
-        printed_at = case when ${success} then now() else printed_at end
-    where id = ${jobId}
+/**
+ * Hand queued jobs to an agent. One statement (the row locks live as long as the UPDATE), only for printers of the
+ * agent's own business; a job claimed but never acknowledged (agent crashed) is handed out again after 2 minutes.
+ */
+export async function claimJobs(tx: Tx, agent: { id: number; businessId: number }, printerIds: number[]): Promise<Array<{ id: number; printerId: number; payload: string; kind: string }>> {
+  if (!printerIds.length) return [];
+  const jobs = await tx.execute<{ id: number; printer_id: number; payload: string; kind: string }>(sql`
+    update print_jobs set status = 'sent', claimed_at = now(), attempts = attempts + 1
+    where id in (
+      select j.id from print_jobs j join printers p on p.id = j.printer_id
+      where j.business_id = ${agent.businessId} and p.business_id = ${agent.businessId}
+        and (p.print_agent_id is null or p.print_agent_id = ${agent.id})
+        and j.printer_id in ${printerIds} and j.attempts < ${MAX_PRINT_ATTEMPTS}
+        and (j.status in ('queued', 'failed') or (j.status = 'sent' and j.claimed_at < now() - interval '2 minutes'))
+      order by j.id asc limit 20
+      for update of j skip locked)
+    returning id, printer_id, payload, kind
   `);
+  return jobs.map(j => ({ id: Number(j.id), printerId: Number(j.printer_id), payload: j.payload, kind: j.kind })).sort((x, y) => x.id - y.id);
+}
+
+/** Agent reports the outcome of a job it claimed. Returns false when the job isn't this business's or wasn't handed out. */
+export async function ackJob(tx: Tx, agent: { businessId: number }, jobId: number, success: boolean, error?: string): Promise<boolean> {
+  const rows = await tx.execute<{ id: number }>(sql`
+    update print_jobs
+    set status = ${success ? 'printed' : 'failed'},
+        last_error = ${success ? null : (error ?? "failed").slice(0, 500)},
+        printed_at = case when ${success} then now() else printed_at end
+    where id = ${jobId} and business_id = ${agent.businessId} and status = 'sent'
+    returning id
+  `);
+  return rows.length > 0;
 }
 
 function padRight(str: string, length: number): string {

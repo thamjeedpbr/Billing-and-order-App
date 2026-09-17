@@ -5,10 +5,10 @@ import Decimal from "decimal.js";
 import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
 import { can, type Session } from "@/lib/auth/session";
-import { computeLine, computeTotals, insertDocument, insertLines, refreshPaid, taxContextFor, type LineInput } from "./documents";
-import { issueStock, lotsForLine, reverseDocumentStock, type Tx } from "./stock";
+import { computeLine, computeTotals, findByClientKey, insertDocument, insertLines, refreshPaid, taxContextFor, type LineInput } from "./documents";
+import { issueStock, lotsForLine, reverseDocumentStock, stockTargetsFor, type Tx } from "./stock";
 import { openRegisterFor } from "./register";
-import { nextToken, sendToKitchen } from "./kitchen";
+import { nextToken, sendToKitchen, voidOrderTickets } from "./kitchen";
 import { nextNumber } from "./numbering";
 
 /**
@@ -30,6 +30,8 @@ const lineSchema = z.object({
 });
 export const paymentSchema = z.object({ paymentMethodId: z.coerce.number().int(), accountId: optInt, amount: z.coerce.number().positive(), referenceNo: z.string().trim().nullable().default(null), tendered: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().nullable()) });
 export const saleSchema = z.object({
+  /** POS idempotency key: one per cart — see findByClientKey. */
+  clientKey: z.string().trim().min(8).max(64).nullable().default(null),
   id: optInt,                                            // existing draft to finalise / update
   status: z.enum(["draft", "final"]),
   subType: z.enum(["pos", "invoice"]).default("pos"),
@@ -149,14 +151,41 @@ export async function getOrCreateCustomProduct(tx: Tx, businessId: number) {
   return { productId: prod!.id, variationId: variation!.id };
 }
 
+/**
+ * docs/06 §1 — the screens only hide the price / discount inputs; this is the real check. Without an edit-price key a
+ * line can't go below the product's own prices (list price or any of its price-group prices); without a discount key
+ * there is no line or bill discount. Custom items (no product) are priced by hand by design.
+ */
+export async function assertPricing(tx: Tx, session: Session, lines: Array<{ variationId: number; unitPrice: number; priceMode: "inclusive" | "exclusive"; discountValue: number; taxCategoryId: number | null }>, headerDiscount: number) {
+  const bid = session.business!.id;
+  if (!can(session, "pos.discount") && !can(session, "sale.edit_discount") && (headerDiscount > 0 || lines.some((l) => l.discountValue > 0))) throw new AppError("You need permission to give a discount (pos.discount)", "discountValue");
+  if (can(session, "pos.edit_price") || can(session, "sale.edit_price")) return;
+  const ids = [...new Set(lines.map((l) => l.variationId).filter((v) => v > 0))];
+  if (!ids.length) return;
+  const rows = await tx.execute<{ id: number; name: string; floor: string; floor_exc: string; tax_category_id: number | null }>(sql`
+    select v.id, p.name, p.tax_category_id,
+           least(v.sell_price_inc, coalesce((select min(case when vp.price_type = 'percentage' then round(v.sell_price_inc * (1 - vp.value / 100), 2) else vp.value end) from variation_prices vp where vp.variation_id = v.id), v.sell_price_inc)) as floor,
+           v.sell_price_exc as floor_exc
+    from variations v join products p on p.id = v.product_id where v.business_id = ${bid} and v.id in ${ids}`);
+  for (const l of lines) {
+    const r = rows.find((x) => Number(x.id) === l.variationId); if (!r) continue; // unknown ids are rejected when the lines are inserted
+    const floor = l.priceMode === "exclusive" ? Decimal.min(r.floor_exc, r.floor) : new Decimal(r.floor);
+    l.taxCategoryId = r.tax_category_id == null ? null : Number(r.tax_category_id); // the product's own tax, not whatever the request says
+    if (new Decimal(l.unitPrice).lt(floor.minus(0.01))) throw new AppError(`${r.name}: the price is ${floor.toFixed(2)} — changing it needs permission (pos.edit_price). If the price was updated, add the item again.`);
+  }
+}
+
 async function buildSale(tx: Tx, session: Session, input: SaleInput) {
   const bid = session.business!.id;
   if (!can(session, "location.access_all") && !session.locationIds.includes(input.locationId)) throw new AppError("No access to this location", "locationId");
+  if (!(await tx.select({ id: s.locations.id }).from(s.locations).where(and(eq(s.locations.id, input.locationId), eq(s.locations.businessId, bid))))[0]) throw new AppError("Unknown location", "locationId");
   const contactId = input.contactId ?? (await walkInId(tx, bid));
   const contact = (await tx.select().from(s.contacts).where(and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt))))[0];
   if (!contact || contact.kind === "supplier") throw new AppError("Pick a customer", "contactId");
   const at = input.docDate ? new Date(input.docDate) : new Date(); if (input.docDate && input.docDate.length <= 10) { const n = new Date(); at.setHours(n.getHours(), n.getMinutes(), n.getSeconds(), 0); }
   const ctx = await taxContextFor(tx, bid, input.locationId, contactId, at.toISOString().slice(0, 10));
+  // Bills raised from an order were priced (and checked) when the order was taken.
+  if (!input.fromOrder) await assertPricing(tx, session, input.lines, input.discountValue);
   // POS: a product marked "requires processing" (cutting) always goes to its station — also when a parked bill
   // or a quick-pay path doesn't send the flag. Bills raised from an order keep the order's own flags.
   const processing = new Set<number>();
@@ -216,10 +245,12 @@ async function buildSale(tx: Tx, session: Session, input: SaleInput) {
 async function postStock(tx: Tx, session: Session, docId: number, lineIds: number[], lines: Awaited<ReturnType<typeof buildSale>>["lines"], input: SaleInput, at: Date) {
   const bid = session.business!.id;
   const allowNegative = posSetting(session, "allow_overselling") !== false; // default on (Settings → Business → POS & billing)
-  const vars = await tx.select({ id: s.variations.id, productId: s.variations.productId, manageStock: s.products.manageStock }).from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId)).where(inArray(s.variations.id, lines.map((l) => l.variationId)));
+  // Cut / prepared items take their stock from the raw product (× factor); non-stock lines move nothing.
+  const targets = await stockTargetsFor(tx, bid, lines.map((l) => l.variationId));
   for (const [i, l] of lines.entries()) {
-    const v = vars.find((x) => x.id === l.variationId)!; if (!v.manageStock) continue;
-    await issueStock(tx, { businessId: bid, locationId: input.locationId, variationId: l.variationId, productId: v.productId, type: "sale", qty: l.quantity, layerId: input.lines[i]?.layerId ?? null, documentId: docId, documentLineId: lineIds[i]!, movedAt: at, createdBy: session.user.id, allowNegative, skipExpired: true });
+    const target = targets.get(l.variationId); if (!target) continue;
+    const own = target.variationId === l.variationId;
+    await issueStock(tx, { businessId: bid, locationId: input.locationId, variationId: target.variationId, productId: target.productId, type: "sale", qty: new Decimal(l.quantity).mul(target.factor).toDecimalPlaces(4).toString(), layerId: own ? input.lines[i]?.layerId ?? null : null, documentId: docId, documentLineId: lineIds[i]!, movedAt: at, createdBy: session.user.id, allowNegative, skipExpired: true });
     await tx.update(s.documentLines).set({ ...(await lotsForLine(tx, lineIds[i]!)), note: l.note ?? null }).where(eq(s.documentLines.id, lineIds[i]!));
   }
 }
@@ -261,6 +292,23 @@ export async function postPayments(tx: Tx, session: Session, docId: number, head
 /** Create or finalise a sale on the caller's transaction. Permission checks for the entry point are the caller's job. */
 export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput) {
   const bid = session.business!.id;
+  const dup = await findByClientKey(tx, bid, "sale", input.clientKey);
+  // The same cart already went through (double tap / retry after a lost response): hand back that bill. A parked copy
+  // being billed now is the one case that must continue — it is the same document, addressed by id.
+  if (dup && !(input.id === dup.id && dup.status === "draft")) {
+    return { id: dup.id, docNo: dup.docNo, grandTotal: dup.grandTotal, change: "0.00", due: Decimal.max(new Decimal(dup.grandTotal).minus(dup.paidTotal), 0).toFixed(2), status: dup.status as "draft" | "final", tokenNo: dup.tokenNo, registerId: null as number | null, contactId: dup.contactId! };
+  }
+  const keyMeta = input.clientKey ? { clientKey: input.clientKey } : {};
+  // The counter bills a parked back-office draft: the POS cart has no shipping / other charges / reference / notes /
+  // date fields, so what the draft already carries stays on the bill (otherwise the total collected ≠ the total shown).
+  if (input.id && input.subType === "pos") {
+    const [draft] = await tx.select().from(s.documents).where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale"), eq(s.documents.status, "draft"))).for("update");
+    if (draft && draft.subType === "invoice") input = {
+      ...input,
+      shippingCharges: input.shippingCharges || Number(draft.shippingCharges), otherCharges: input.otherCharges.length ? input.otherCharges : (draft.otherCharges ?? []).map((c) => ({ label: c.label, amount: Number(c.amount) })),
+      referenceNo: input.referenceNo ?? draft.referenceNo, notes: input.notes ?? draft.notes,
+    };
+  }
   const { lines, totals, header, contact, at, isKitchenOrder } = await buildSale(tx, session, input);
   const methodRows = await paymentMethodsFor(tx, bid, input.payments);
   const paying = input.payments.reduce((a, p) => {
@@ -279,7 +327,14 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput) {
   // discount guard per user
   const maxDisc = session.user.maxSalesDiscountPercent != null ? Number(session.user.maxSalesDiscountPercent) : null;
   if (maxDisc != null && !can(session, "sale.edit_discount")) {
-    const pct = new Decimal(totals.subtotal).gt(0) ? new Decimal(totals.discountAmount).div(totals.subtotal).mul(100) : new Decimal(0);
+    // header + line discounts together, against the value before any discount
+    const lineDisc = lines.reduce((a, l) => {
+      const before = new Decimal(l.unitPriceBeforeDiscount);
+      const off = l.lineDiscountType === "percentage" ? before.mul(l.lineDiscountValue).div(100) : new Decimal(l.lineDiscountType ? l.lineDiscountValue : 0);
+      return a.plus(Decimal.min(off, before).mul(l.quantity));
+    }, new Decimal(0));
+    const gross = new Decimal(totals.subtotal).plus(lineDisc);
+    const pct = gross.gt(0) ? new Decimal(totals.discountAmount).plus(lineDisc).div(gross).mul(100) : new Decimal(0);
     if (pct.gt(maxDisc)) throw new AppError(`Discount above your limit of ${maxDisc}%`, "discountValue");
   }
 
@@ -316,9 +371,9 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput) {
       finalisedAt: input.status === "final" ? at : null,
       updatedAt: new Date(),
       ...delivered,
-      ...(reg ? { meta: sql`${s.documents.meta} || ${JSON.stringify({ registerId: reg.id })}::jsonb` } : {}),
+      ...(reg || input.clientKey ? { meta: sql`${s.documents.meta} || ${JSON.stringify({ ...keyMeta, ...(reg ? { registerId: reg.id } : {}) })}::jsonb` } : {}),
     }).where(and(eq(s.documents.id, docId), eq(s.documents.status, "draft")));
-    lineIds = await insertLines(tx, docId, lines);
+    lineIds = await insertLines(tx, bid, docId, lines);
   } else {
     const d = await insertDocument(tx, session, {
       type: "sale",
@@ -330,7 +385,7 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput) {
         ...(input.fromOrder ? { parentId: input.fromOrder.id, kitchenStatus: input.fromOrder.kitchenStatus } : {}),
         finalisedAt: input.status === "final" ? at : null,
         ...delivered,
-        ...(reg ? { meta: { registerId: reg.id } } : {}),
+        ...(reg || input.clientKey ? { meta: { ...keyMeta, ...(reg ? { registerId: reg.id } : {}) } } : {}),
       },
       lines,
       totals
@@ -359,12 +414,28 @@ export async function cancelSaleTx(tx: Tx, session: Session, id: number, reason:
   const refunded = await voidDocumentPayments(tx, id);
   await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date(), cancelledReason: reason, paidTotal: "0", paymentStatus: "due" }).where(eq(s.documents.id, id));
   await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: id, action: "cancelled", changes: { reason, refunded } });
+  // Bill raised from an order: the order goes with it — off the board, the queue and the station screens (its tickets hang off the order).
+  if (d.parentId) {
+    const [order] = await tx.select({ id: s.documents.id }).from(s.documents).where(and(eq(s.documents.id, d.parentId), eq(s.documents.businessId, bid), eq(s.documents.type, "sales_order"), sql`${s.documents.status} <> 'cancelled'`)).for("update");
+    if (order) {
+      await voidOrderTickets(tx, order.id, reason ?? "Bill cancelled", session.user.id);
+      await tx.update(s.documents).set({ status: "cancelled", kitchenStatus: "voided", paidTotal: "0", paymentStatus: "due", cancelledAt: new Date(), cancelledReason: reason ?? "Bill cancelled" }).where(eq(s.documents.id, order.id));
+      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sales_order", entityId: order.id, action: "cancelled", changes: { reason, viaInvoice: id } });
+    }
+  }
   return d;
 }
 
-/** Cancel money on a document: allocations removed, their payments soft-deleted. Returns how many were voided. */
+/**
+ * Cancel money on a document: its allocations are removed; a payment that paid only this document is soft-deleted.
+ * A payment shared with other documents (settle-contact) stays — the freed part becomes the customer's unallocated advance.
+ */
 export async function voidDocumentPayments(tx: Tx, documentId: number): Promise<number> {
   const allocs = await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, documentId)).returning({ paymentId: s.paymentAllocations.paymentId });
-  if (allocs.length) await tx.update(s.payments).set({ deletedAt: new Date() }).where(inArray(s.payments.id, allocs.map((a) => a.paymentId)));
+  if (!allocs.length) return 0;
+  const ids = [...new Set(allocs.map((a) => a.paymentId))];
+  const shared = new Set((await tx.select({ paymentId: s.paymentAllocations.paymentId }).from(s.paymentAllocations).where(inArray(s.paymentAllocations.paymentId, ids))).map((r) => r.paymentId));
+  const sole = ids.filter((id) => !shared.has(id));
+  if (sole.length) await tx.update(s.payments).set({ deletedAt: new Date() }).where(inArray(s.payments.id, sole));
   return allocs.length;
 }

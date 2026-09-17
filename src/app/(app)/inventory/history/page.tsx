@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { requirePermission } from "@/lib/auth/session";
 import { getDb, schema as s } from "@/lib/db/client";
 import { stockHistory, inventoryOptions } from "@/lib/services/inventory";
@@ -17,7 +17,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: SP }
   const sp = await searchParams; const variationId = Number(sp.variation); const loc = typeof sp.loc === "string" && sp.loc ? Number(sp.loc) : null;
   if (!variationId) notFound();
   const db = await getDb();
-  const v = (await db.select({ id: s.variations.id, name: s.variations.name, sku: s.variations.sku, productId: s.products.id, productName: s.products.name, unit: s.units.shortName }).from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId)).leftJoin(s.units, eq(s.units.id, s.products.unitId)).where(eq(s.variations.id, variationId)))[0];
+  const v = (await db.select({ id: s.variations.id, name: s.variations.name, sku: s.variations.sku, productId: s.products.id, productName: s.products.name, unit: s.units.shortName }).from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId)).leftJoin(s.units, eq(s.units.id, s.products.unitId)).where(and(eq(s.variations.id, variationId), eq(s.variations.businessId, session.business!.id))))[0];
   if (!v) notFound();
   const o = await inventoryOptions(session);
   const rows = await stockHistory(session, { variationId, locationId: loc });

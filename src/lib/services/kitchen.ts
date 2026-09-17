@@ -11,34 +11,41 @@ export async function resolveStation(tx: Tx, opts: {
   productId: number; categoryId: number | null; overrideStationId: number | null;
   orderStationId: number | null; userId: number; locationId: number; businessId: number;
 }): Promise<number> {
-  if (opts.overrideStationId) return opts.overrideStationId;
-  if (opts.orderStationId) return opts.orderStationId;
+  // Station ids come from the client / product setup: only an active station of this business at this location counts —
+  // anything else (another tenant's station, another branch's) falls through to the next rule.
+  const usable = async (id: number | null | undefined) => {
+    if (!id) return null;
+    const [r] = await tx.execute<{ id: number }>(sql`select id from kitchen_stations where id = ${id} and business_id = ${opts.businessId} and location_id = ${opts.locationId} and is_active = true and deleted_at is null`);
+    return r ? Number(r.id) : null;
+  };
+  const chosen = (await usable(opts.overrideStationId)) ?? (await usable(opts.orderStationId));
+  if (chosen) return chosen;
 
   const [p] = await tx.execute<{ station_id: number | null }>(
-    sql`select processing_station_id as station_id from products where id = ${opts.productId}`
+    sql`select processing_station_id as station_id from products where id = ${opts.productId} and business_id = ${opts.businessId}`
   );
-  if (p?.station_id) return p.station_id;
+  if (await usable(p?.station_id)) return p!.station_id!;
 
   if (opts.categoryId) {
     const [c] = await tx.execute<{ station_id: number | null }>(
-      sql`select processing_station_id as station_id from categories where id = ${opts.categoryId}`
+      sql`select processing_station_id as station_id from categories where id = ${opts.categoryId} and business_id = ${opts.businessId}`
     );
-    if (c?.station_id) return c.station_id;
+    if (await usable(c?.station_id)) return c!.station_id!;
   }
 
   const [u] = await tx.execute<{ station_id: number | null }>(
     sql`select default_station_id as station_id from users where id = ${opts.userId}`
   );
-  if (u?.station_id) return u.station_id;
+  if (await usable(u?.station_id)) return u!.station_id!;
 
   const [loc] = await tx.execute<{ station_id: number | null }>(
     sql`select default_station_id as station_id from locations where id = ${opts.locationId}`
   );
-  if (loc?.station_id) return loc.station_id;
+  if (await usable(loc?.station_id)) return loc!.station_id!;
 
   const stations = await tx.execute<{ id: number }>(sql`
     select ks.id from kitchen_stations ks
-    where ks.location_id = ${opts.locationId} and ks.is_active = true and ks.deleted_at is null
+    where ks.business_id = ${opts.businessId} and ks.location_id = ${opts.locationId} and ks.is_active = true and ks.deleted_at is null
     order by (select count(*) from kitchen_tickets kt where kt.station_id = ks.id and kt.status in ('sent','preparing','ready')) asc, ks.sort_order asc, ks.id asc
     limit 1
   `);
@@ -61,7 +68,8 @@ export async function resolveStation(tx: Tx, opts: {
     do update set is_active = true
     returning id
   `);
-  return created?.id ?? 1;
+  if (!created) throw new AppError("No kitchen station is set up for this location");
+  return created.id;
 }
 
 export async function nextToken(tx: Tx, businessId: number, locationId: number): Promise<string> {
@@ -173,8 +181,10 @@ export async function updateLineStatus(tx: Tx, lineIds: number[], status: 'prepa
     if (l.status === 'voided' || l.status === 'moved') continue;
     if (!validFrom[status]?.includes(l.status)) continue;
 
-    const tsCol = status === 'preparing' ? 'preparing_at' : status === 'ready' ? 'ready_at' : 'served_at';
-    await tx.execute(sql.raw(`update kitchen_ticket_lines set status = '${status}', ${tsCol} = now() where id = ${l.id}`));
+    // The precondition is part of the UPDATE: a second tablet working from a stale read can't move a line backwards.
+    const tsCol = status === 'preparing' ? sql`preparing_at` : status === 'ready' ? sql`ready_at` : sql`served_at`;
+    const moved = await tx.execute<{ id: number }>(sql`update kitchen_ticket_lines set status = ${status}, ${tsCol} = now() where id = ${l.id} and status in ${validFrom[status]!} returning id`);
+    if (!moved.length) continue;
 
     await tx.execute(sql`
       insert into kitchen_events (line_id, event, actor, at)
@@ -257,6 +267,9 @@ export async function confirmLineQuantity(tx: Tx, opts: {
   /** signed-in user holding kitchen.confirm_outside_tolerance */
   allowOutsideTolerance?: boolean;
 }): Promise<void> {
+  // Lock the order first: billing holds this row while it copies the lines, so the weight can't change under an invoice.
+  await tx.execute(sql`select d.id from documents d join kitchen_tickets kt on kt.document_id = d.id join kitchen_ticket_lines tl on tl.ticket_id = kt.id
+    where tl.id = ${opts.ticketLineId} and kt.business_id = ${opts.businessId} for update of d`);
   const [t] = await tx.execute<{ ticket_id: number; document_line_id: number; document_id: number; order_status: string; order_type: string; ordered: string; current: string; editable: boolean; tolerance: string | null; product: string }>(sql`
     select tl.ticket_id, tl.document_line_id, kt.document_id, d.status as order_status, d.type as order_type,
            coalesce(dl.ordered_quantity, dl.quantity) as ordered, dl.quantity as current,
@@ -340,6 +353,9 @@ async function voidTicketLines(tx: Tx, lines: OpenLine[], reason: string, userId
 /** Cancel single items from the station / counter. Only for unbilled orders: the order line is zeroed so it is not billed. */
 export async function voidKitchenLines(tx: Tx, lineIds: number[], reason: string, userId: number, businessId: number): Promise<void> {
   if (!lineIds.length) return;
+  // Same lock order as billing (document first) — see confirmLineQuantity.
+  await tx.execute(sql`select d.id from documents d join kitchen_tickets kt on kt.document_id = d.id join kitchen_ticket_lines tl on tl.ticket_id = kt.id
+    where tl.id in ${lineIds} and kt.business_id = ${businessId} order by d.id for update of d`);
   const lines = await tx.execute<OpenLine & { order_status: string; order_type: string }>(sql`
     select tl.id, tl.document_line_id, tl.ticket_id, kt.document_id, d.status as order_status, d.type as order_type
     from kitchen_ticket_lines tl
@@ -468,14 +484,15 @@ export async function rollUpKitchenStatus(tx: Tx, documentId: number): Promise<s
   await tx.execute(sql`update documents set kitchen_status = ${st}, updated_at = now() where id = ${documentId}`);
   // kitchen-orders.md §4b step 5: every line ready/served → the sales order itself becomes 'ready' (billable);
   // an added ticket (sent/preparing) puts a ready order back to 'confirmed'.
-  if (st === 'ready' || st === 'served') await tx.execute(sql`update documents set status = 'ready' where id = ${documentId} and type = 'sales_order' and status = 'confirmed'`);
+  // st null = every kitchen item was cancelled: nothing to wait for, the rest of the order is billable.
+  if (st === 'ready' || st === 'served' || st === null) await tx.execute(sql`update documents set status = 'ready' where id = ${documentId} and type = 'sales_order' and status = 'confirmed'`);
   else if (st === 'sent' || st === 'preparing') await tx.execute(sql`update documents set status = 'confirmed' where id = ${documentId} and type = 'sales_order' and status = 'ready'`);
   return st ?? 'none';
 }
 
 export async function checkAllReady(tx: Tx, documentId: number): Promise<boolean> {
   const st = await rollUpKitchenStatus(tx, documentId);
-  return st === 'ready' || st === 'served';
+  return st === 'ready' || st === 'served' || st === 'none';
 }
 
 export async function getKdsTickets(tx: Tx, stationId: number) {
@@ -583,9 +600,12 @@ export async function getKdsTickets(tx: Tx, stationId: number) {
 
 export async function recallLastBumped(tx: Tx, stationId: number) {
   const [last] = await tx.execute<{ id: number }>(sql`
-    select id from kitchen_tickets
-    where station_id = ${stationId} and status = 'served' and bumped_at is not null
-    order by bumped_at desc
+    select kt.id from kitchen_tickets kt join documents d on d.id = kt.document_id
+    where kt.station_id = ${stationId} and kt.status = 'served' and kt.bumped_at > now() - interval '30 minutes'
+      and coalesce(kt.bumped_by, '') not like 'auto:%' and coalesce(kt.bumped_by, '') not like 'counter:%'
+      and d.status <> 'cancelled' and d.delivery_status is distinct from 'delivered'
+      and exists (select 1 from kitchen_ticket_lines tl where tl.ticket_id = kt.id and tl.status = 'served')
+    order by kt.bumped_at desc
     limit 1
   `);
   if (!last) throw new AppError("No recently bumped tickets to recall");

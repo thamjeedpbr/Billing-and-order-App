@@ -28,6 +28,8 @@ export const productSchema = z.object({
   taxMode: z.enum(["inclusive", "exclusive"]).default("inclusive"),
   hsnCode: optStr,
   manageStock: bool,
+  stockFromVariationId: optInt,
+  stockFromFactor: z.preprocess((v) => (v === "" || v == null ? 1 : v), z.coerce.number().positive("Must be more than 0").max(1000)),
   alertQuantity: optNum,
   trackBatches: bool, trackExpiry: bool,
   expiryPeriod: optInt, expiryPeriodUnit: z.preprocess((v) => (v === "" ? null : v), z.enum(["days", "months"]).nullable()),

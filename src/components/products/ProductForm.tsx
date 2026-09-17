@@ -21,6 +21,7 @@ export function ProductForm({ id, initial, opts }: { id: number | null; initial:
   const [type, setType] = useState<string>(v("type") || "single");
   const [processing, setProcessing] = useState(b("requiresProcessing"));
   const [manageStock, setManageStock] = useState(initial ? b("manageStock") : true);
+  const [stockFrom, setStockFrom] = useState(v("stockFromVariationId"));
   const [attrName, setAttrName] = useState<string>(initial?.variations?.[0] && Object.keys((initial.variations[0].attributeValues as Record<string, string>) ?? {})[0] || opts.attrs[0]?.name || "Size");
   const [vars, setVars] = useState<Var[]>(() => initial?.variations?.length ? initial.variations.map((x) => ({
     id: Number(x.id), name: String(x.name ?? ""), sku: String(x.sku ?? ""), attributeValues: (x.attributeValues as Record<string, string>) ?? {},
@@ -40,8 +41,15 @@ export function ProductForm({ id, initial, opts }: { id: number | null; initial:
           <Checkbox name="soldByWeight" label="Sold by weight (scale)" defaultChecked={b("soldByWeight")} />
         </SideSection>
         <SideSection title="Stock">
-          <Checkbox name="manageStock" label="Track stock for this product" checked={manageStock} onChange={(e) => setManageStock(e.target.checked)} />
-          {manageStock && <>
+          <Field label="Stock comes from" hint="For cut / prepared items: selling this takes stock from the raw product's batches" error={fe("stockFromVariationId")}>
+            <Select name="stockFromVariationId" value={stockFrom} onChange={(e) => setStockFrom(e.target.value)}>
+              <option value="">This product&apos;s own stock</option>
+              {opts.stockSources.filter((x) => x.productId !== id).map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+            </Select>
+          </Field>
+          {stockFrom && <Field label="Raw quantity used per 1 sold" hint="1 = same weight; 1.25 = 1.25 kg raw for 1 kg sold (cleaning loss)" error={fe("stockFromFactor")}><Input type="number" step="any" min="0" name="stockFromFactor" defaultValue={v("stockFromFactor") || "1"} /></Field>}
+          {!stockFrom && <Checkbox name="manageStock" label="Track stock for this product" checked={manageStock} onChange={(e) => setManageStock(e.target.checked)} />}
+          {!stockFrom && manageStock && <>
             <div className="grid grid-cols-3 gap-2"><Field label="Alert at"><Input type="number" step="any" name="alertQuantity" defaultValue={v("alertQuantity")} /></Field><Field label="Reorder level"><Input type="number" step="any" name="reorderLevel" defaultValue={v("reorderLevel")} /></Field><Field label="Reorder qty"><Input type="number" step="any" name="reorderQuantity" defaultValue={v("reorderQuantity")} /></Field></div>
             <Checkbox name="trackBatches" label="Batch numbers on purchase" defaultChecked={b("trackBatches")} />
             <Checkbox name="trackExpiry" label="Expiry dates" defaultChecked={b("trackExpiry")} />

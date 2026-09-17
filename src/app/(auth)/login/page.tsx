@@ -10,7 +10,9 @@ async function signIn(formData: FormData) {
   if (error) redirect(`/login?error=${encodeURIComponent(error.message)}`);
   const s = await getSession();
   const next = String(formData.get("next") ?? "");
-  redirect(s ? (next.startsWith("/") && !next.startsWith("//") ? next : await landingPath(s)) : "/login?error=No%20app%20user%20linked%20to%20this%20login");
+  // Same-site paths only: "/\\evil.com" and "//evil.com" both leave the site once the browser normalises them.
+  const safeNext = /^\/(?![\/\\])[^\\\s]*$/.test(next);
+  redirect(s ? (safeNext ? next : await landingPath(s)) : "/login?error=No%20app%20user%20linked%20to%20this%20login");
 }
 
 const POINTS = ["Counter billing with kitchen & cutting stations", "Stock, batches and FIFO costing", "GST invoices, statements on WhatsApp", "Works on tablet, desktop and phone"];

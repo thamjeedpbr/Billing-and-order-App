@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
-import { action } from "@/lib/actions";
+import { action, AppError } from "@/lib/actions";
 import { requirePermission } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
 
@@ -37,6 +37,7 @@ export const saveTaxRule = action({
   run: async (input, session) => {
     const db = await getDb();
     const { id, ...values } = input;
+    if (!(await db.select({ id: s.taxCategories.id }).from(s.taxCategories).where(and(eq(s.taxCategories.id, input.taxCategoryId), eq(s.taxCategories.businessId, session.business!.id))))[0]) throw new AppError("Unknown tax category", "taxCategoryId");
     if (id) await db.update(s.taxRules).set(values).where(and(eq(s.taxRules.id, id), eq(s.taxRules.businessId, session.business!.id)));
     else await db.insert(s.taxRules).values({ ...values, businessId: session.business!.id });
     revalidatePath("/settings/taxes");

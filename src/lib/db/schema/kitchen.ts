@@ -77,6 +77,7 @@ export const printJobs = pgTable("print_jobs", {
   lastError: text("last_error"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   printedAt: timestamp("printed_at", { withTimezone: true }),
+  claimedAt: timestamp("claimed_at", { withTimezone: true }), // handed to an agent; an unacknowledged claim is re-issued after a timeout
 }, (t) => [
   index("print_jobs_printer_status_idx").on(t.printerId, t.status, t.createdAt).where(sql`status in ('queued','failed')`)
 ]);

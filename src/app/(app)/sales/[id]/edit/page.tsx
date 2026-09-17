@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { storedPriceMode } from "@/lib/services/documents";
 import { requirePermission } from "@/lib/auth/session";
 import { getSale } from "@/lib/services/sales";
 import { saleFormOptions } from "@/lib/services/sale-options";
@@ -38,7 +39,7 @@ export default async function EditSalePage({ params }: { params: Promise<{ id: s
       unit: r.unit ?? "",
       quantity: String(r.l.quantity),
       unitPrice: String(r.l.unitPriceBeforeDiscount),
-      priceMode: (r.l.unitPriceBeforeDiscount === r.l.unitPriceInc ? "inclusive" : "exclusive") as "inclusive" | "exclusive",
+      priceMode: storedPriceMode(r.l),
       discountType: (r.l.lineDiscountType as "" | "fixed" | "percentage") ?? "",
       discountValue: String(r.l.lineDiscountValue ?? "0"),
       taxCategoryId: r.l.taxCategoryId ? String(r.l.taxCategoryId) : "",

@@ -63,6 +63,8 @@ function wrap<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
   return fn().then((data) => ({ ok: true as const, data })).catch((e) => {
     if (e instanceof UnauthenticatedError) return { ok: false as const, error: { code: "UNAUTHENTICATED" as const, message: "Please sign in." } };
     if (e instanceof ForbiddenError) return { ok: false as const, error: { code: "FORBIDDEN" as const, message: `You need permission: ${e.permission}` } };
+    if (e instanceof RefError) return { ok: false as const, error: { code: "VALIDATION" as const, message: e.message, fieldErrors: { [e.field]: [e.message] } } };
+    if (e instanceof GuardError) return { ok: false as const, error: { code: "CONFLICT" as const, message: e.message } };
     const msg = e instanceof Error ? e.message : String(e);
     if (/duplicate key|unique/i.test(msg)) return { ok: false as const, error: { code: "CONFLICT" as const, message: "A record with the same name/code already exists." } };
     console.error(e);
@@ -78,15 +80,32 @@ function parse(cfg: SimpleCrudConfig, raw: unknown): ActionResult<Record<string,
   return { ok: false, error: { code: "VALIDATION", message: "Please check the highlighted fields.", fieldErrors } };
 }
 
+/**
+ * A select whose options come from the server is a reference to another row of this business: the submitted id must be
+ * one of those options (ids from another tenant are rejected, not stored).
+ */
+async function assertRefs(cfg: SimpleCrudConfig, session: Session, data: Record<string, unknown>) {
+  for (const f of cfg.fields) {
+    const v = data[f.name];
+    if (f.type !== "select" || typeof f.options !== "function" || v == null || v === "") continue;
+    if (!(await f.options(session)).some((o) => o.value === String(v))) throw new RefError(f.name, f.label);
+  }
+}
+class GuardError extends Error {}
+class RefError extends Error { constructor(public field: string, label: string) { super(`Pick a valid ${label.toLowerCase()}`); } }
+/** Secrets never go into the audit trail. */
+const redact = (values: Record<string, unknown>) => Object.fromEntries(Object.entries(values).map(([k, v]) => [k, /pin|password|secret|apikey/i.test(k) && v ? "•••" : v]));
+
 export async function createSimple(cfg: SimpleCrudConfig, raw: unknown): Promise<ActionResult<{ id: number }>> {
   const parsed = parse(cfg, raw); if (!parsed.ok) return parsed;
   return wrap(async () => {
     const session = await requirePermission(cfg.permissions.create);
+    await assertRefs(cfg, session, parsed.data);
     const db = await getDb();
     const values = { ...(cfg.beforeSave ? cfg.beforeSave(parsed.data, session) : parsed.data), businessId: session.business!.id };
     const [row] = await db.insert(cfg.table).values(values as never).returning({ id: cfg.table.id });
     const id = Number((row as { id: unknown }).id);
-    await db.insert(auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "created", changes: values });
+    await db.insert(auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "created", changes: redact(values) });
     return { id };
   });
 }
@@ -95,10 +114,12 @@ export async function updateSimple(cfg: SimpleCrudConfig, id: number, raw: unkno
   const parsed = parse(cfg, raw); if (!parsed.ok) return parsed;
   return wrap(async () => {
     const session = await requirePermission(cfg.permissions.update);
+    await assertRefs(cfg, session, parsed.data);
+    if (parsed.data.parentId != null && Number(parsed.data.parentId) === id) throw new RefError("parentId", "parent");
     const db = await getDb();
     const values = { ...(cfg.beforeSave ? cfg.beforeSave(parsed.data, session) : parsed.data), updatedAt: new Date() };
     await db.update(cfg.table).set(values as never).where(and(eq(cfg.table.id, id), eq(cfg.table.businessId, session.business!.id)));
-    await db.insert(auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "updated", changes: values });
+    await db.insert(auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "updated", changes: redact(values) });
     return { id };
   });
 }
@@ -108,6 +129,11 @@ export async function deleteSimple(cfg: SimpleCrudConfig, id: number): Promise<A
     const session = await requirePermission(cfg.permissions.delete);
     const db = await getDb();
     const where = and(eq(cfg.table.id, id), eq(cfg.table.businessId, session.business!.id));
+    // System / default rows (walk-in group, default method, main location…) stay — the button is hidden, this is the real guard.
+    const [row] = await db.select().from(cfg.table).where(where).limit(1);
+    const r = row as Record<string, unknown> | undefined;
+    if (!r) throw new GuardError("Not found");
+    if (r.isSystem === true || r.isDefault === true) throw new GuardError(`This ${cfg.singular.toLowerCase()} is built in and can't be deleted`);
     if (cfg.table.deletedAt) await db.update(cfg.table).set({ deletedAt: new Date() } as never).where(where);
     else await db.delete(cfg.table).where(where);
     await db.insert(auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "deleted" });

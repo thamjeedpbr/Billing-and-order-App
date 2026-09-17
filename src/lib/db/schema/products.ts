@@ -38,6 +38,10 @@ export const products = pgTable("products", {
   taxMode: text("tax_mode").notNull().default("inclusive"),
   hsnCode: text("hsn_code"),
   manageStock: boolean("manage_stock").notNull().default(true),
+  // docs/15 — a cut / prepared item keeps no stock of its own: selling it takes `factor` × qty from this raw variation's
+  // batches (e.g. "Curry cut" → "Chicken (raw)"). Set → the product itself is treated as non-stock everywhere.
+  stockFromVariationId: fk("stock_from_variation_id"), // forward ref to variations, no .references()
+  stockFromFactor: numeric("stock_from_factor", qty).notNull().default("1"),
   alertQuantity: numeric("alert_quantity", qty),
   trackBatches: boolean("track_batches").notNull().default(false),
   trackExpiry: boolean("track_expiry").notNull().default(false),

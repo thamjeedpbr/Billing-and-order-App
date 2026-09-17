@@ -42,12 +42,20 @@ export async function computeLine(tx: Tx, ctx: TaxCtx, l: LineInput, lineNo: num
     sellPriceInc: l.sellPriceInc != null && l.sellPriceInc !== "" ? s4(D(l.sellPriceInc)) : null,
   };
 }
+/** Which way a stored line was priced: the discounted unit price equals its inc-tax price (inclusive) or its ex-tax price (exclusive). */
+export function storedPriceMode(l: { unitPriceBeforeDiscount: string; lineDiscountType: string | null; lineDiscountValue: string | null; unitPriceInc: string; unitPriceExc: string }): "inclusive" | "exclusive" {
+  const before = D(l.unitPriceBeforeDiscount);
+  const disc = l.lineDiscountType === "percentage" ? before.mul(D(l.lineDiscountValue)).div(100) : l.lineDiscountType ? D(l.lineDiscountValue) : new Decimal(0);
+  const after = Decimal.max(before.minus(disc), 0);
+  return after.minus(l.unitPriceInc).abs().lte(after.minus(l.unitPriceExc).abs()) ? "inclusive" : "exclusive";
+}
 export type ComputedLine = Awaited<ReturnType<typeof computeLine>>;
 
 export function computeTotals(lines: ComputedLine[], h: HeaderInput) {
   const subtotal = lines.reduce((a, l) => a.plus(l.lineTotal), new Decimal(0));
   const lineTax = lines.reduce((a, l) => a.plus(l.lineTax), new Decimal(0));
   const discount = h.discountType === "percentage" ? subtotal.mul(D(h.discountValue)).div(100) : D(h.discountValue);
+  if (discount.lt(0) || discount.gt(subtotal)) throw new AppError("Discount cannot be more than the items total", "discountValue");
   const shipping = D(h.shippingCharges);
   const other = (h.otherCharges ?? []).filter((c) => c.label && D(c.amount).gt(0)).map((c) => ({ label: c.label, amount: s4(D(c.amount)) }));
   const otherSum = other.reduce((a, c) => a.plus(c.amount), new Decimal(0));
@@ -77,19 +85,35 @@ export async function taxContextFor(tx: Tx, businessId: number, locationId: numb
   return { businessId, locationId, supplyType: supplyTypeFor({ locationStateCode: loc?.stateCode, placeOfSupplyStateCode: partyState, contactGstType: gstType }), customerType: gstType === "regular" || gstType === "composition" ? "registered" : "unregistered", date };
 }
 
+/**
+ * Idempotency for the counter (docs/05 §Concurrency): the POS sends one key per cart with every attempt. Attempts with
+ * the same key are serialised (advisory lock, held to the end of the transaction) and the second one gets the document
+ * the first one posted — a double tap or a retry after a lost response never creates a second bill / order.
+ */
+export async function findByClientKey(tx: Tx, businessId: number, type: string, clientKey: string | null | undefined) {
+  if (!clientKey) return null;
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${businessId}:${clientKey}`}, 0))`);
+  const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.businessId, businessId), eq(s.documents.type, type), sql`${s.documents.meta}->>'clientKey' = ${clientKey}`, sql`${s.documents.createdAt} > now() - interval '1 day'`)).limit(1);
+  return d ?? null;
+}
+
 /** Insert header + lines. Returns document id and inserted line ids (in order). */
 export async function insertDocument(tx: Tx, session: Session, args: { type: string; status: string; docType?: string; header: Record<string, unknown>; lines: ComputedLine[]; totals: ReturnType<typeof computeTotals>; docNo?: string | null }) {
   const bid = session.business!.id;
+  // Ids come from the client: the location must be this business's (location.access_all skips the per-user list).
+  const locId = (args.header.locationId as number | null | undefined) ?? null;
+  if (locId != null && !(await tx.select({ id: s.locations.id }).from(s.locations).where(and(eq(s.locations.id, locId), eq(s.locations.businessId, bid))))[0]) throw new AppError("Unknown location", "locationId");
   const docNo = args.docNo ?? (args.docType ? await nextNumber(tx as never, { businessId: bid, locationId: (args.header.locationId as number | null) ?? null, docType: args.docType, fyStartMonth: session.business!.fyStartMonth ?? 4 }) : null);
   const docDate = (args.header.docDate as Date | null | undefined) ?? new Date();
   const [doc] = await tx.insert(s.documents).values({ publicId: ulid(), businessId: bid, type: args.type, status: args.status, docNo, docDate, createdBy: session.user.id, ...args.totals, ...(args.header as object) } as typeof s.documents.$inferInsert).returning({ id: s.documents.id });
-  const ids = await insertLines(tx, doc!.id, args.lines);
+  const ids = await insertLines(tx, bid, doc!.id, args.lines);
   return { id: doc!.id, docNo, lineIds: ids };
 }
 
-export async function insertLines(tx: Tx, documentId: number, lines: ComputedLine[]) {
+export async function insertLines(tx: Tx, businessId: number, documentId: number, lines: ComputedLine[]) {
   if (!lines.length) return [] as number[];
-  const varRows = await tx.select({ id: s.variations.id, productId: s.variations.productId }).from(s.variations).where(inArray(s.variations.id, lines.map((l) => l.variationId)));
+  // Scoped to the business: a variation id from another tenant is "unknown", never resolved.
+  const varRows = await tx.select({ id: s.variations.id, productId: s.variations.productId }).from(s.variations).where(and(eq(s.variations.businessId, businessId), inArray(s.variations.id, lines.map((l) => l.variationId))));
   const pmap = new Map(varRows.map((v) => [v.id, v.productId]));
   const rows = await tx.insert(s.documentLines).values(lines.map((l) => {
     const productId = pmap.get(l.variationId); if (!productId) throw new AppError(`Unknown product on line ${l.lineNo}`);
@@ -99,12 +123,37 @@ export async function insertLines(tx: Tx, documentId: number, lines: ComputedLin
   return rows.map((r) => r.id);
 }
 
-/** Recompute paid_total / payment_status from allocations (same transaction as the payment). */
+/**
+ * Recompute paid_total / payment_status (same transaction as the payment). "Paid" = settled: money allocated to the
+ * document plus credit-note value set against it — a return's `meta.creditApplied` counts on the return itself and on
+ * its parent invoice/bill. What is left of a return (total − refund − applied) is the contact's open credit.
+ */
 export async function refreshPaid(tx: Tx, documentId: number) {
-  await tx.execute(sql`update documents d set paid_total = coalesce((select sum(amount) from payment_allocations where document_id = d.id), 0),
-    payment_status = case when coalesce((select sum(amount) from payment_allocations where document_id = d.id), 0) >= d.grand_total - 0.005 then 'paid'
-                          when coalesce((select sum(amount) from payment_allocations where document_id = d.id), 0) > 0 then 'partial' else 'due' end,
-    updated_at = now() where d.id = ${documentId}`);
+  await tx.execute(sql`
+    with p as (
+      select d.id,
+        coalesce((select sum(amount) from payment_allocations where document_id = d.id), 0)
+        + case when d.type in ('sale_return', 'purchase_return') then coalesce((d.meta->>'creditApplied')::numeric, 0)
+               else coalesce((select sum((r.meta->>'creditApplied')::numeric) from documents r where r.parent_id = d.id and r.type in ('sale_return', 'purchase_return') and r.status = 'final'), 0) end as paid
+      from documents d where d.id = ${documentId})
+    update documents d set paid_total = p.paid,
+      payment_status = case when p.paid >= d.grand_total - 0.005 then 'paid' when p.paid > 0 then 'partial' else 'due' end,
+      updated_at = now() from p where d.id = p.id`);
+}
+
+/**
+ * A return's value first clears what is still owed on its invoice/bill; only the rest stays as the contact's credit.
+ * Call after any refund on the return was recorded. Both documents must already be row-locked by the caller.
+ */
+export async function applyReturnCredit(tx: Tx, returnId: number, parentId: number) {
+  const [r] = await tx.execute<{ credit: string; due: string }>(sql`select
+      (select grand_total - coalesce((select sum(amount) from payment_allocations where document_id = ${returnId}), 0) from documents where id = ${returnId}) as credit,
+      (select greatest(grand_total - paid_total, 0) from documents where id = ${parentId}) as due`);
+  const applied = Decimal.max(Decimal.min(D(r?.credit), D(r?.due)), 0);
+  await tx.execute(sql`update documents set meta = meta || ${JSON.stringify({ creditApplied: applied.toFixed(4) })}::jsonb where id = ${returnId}`);
+  await refreshPaid(tx, returnId);
+  await refreshPaid(tx, parentId);
+  return applied.toFixed(2);
 }
 
 /** Parse `lines[i].field` + `other[i].label/amount` from a FormData into structured input. */

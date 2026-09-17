@@ -46,6 +46,8 @@ export function KdsScreen({ station, user }: { station: Station; user?: User | n
 
   const fetchTickets = useCallback(async () => {
     const res = await getKdsDataAction(station.id);
+    // A PIN device whose 16 h cookie ran out (or whose PIN was changed) goes back to the PIN prompt — not a dead end.
+    if (!res.ok && station.requiresPin && !user) { sessionStorage.removeItem(`kds_unlocked_${station.id}`); setUnlocked(false); setDenied(null); return; }
     setDenied(res.ok ? null : (res as { error?: string }).error ?? "Not allowed");
     if (res.ok && res.data) {
       setTopic((cur) => (cur?.topic === res.topic?.topic ? cur : res.topic));

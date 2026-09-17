@@ -23,8 +23,8 @@ export function action<I, O>(opts: { schema: ZodType<I>; permission: string; run
       if (e instanceof ForbiddenError) return { ok: false, error: { code: "FORBIDDEN", message: `You need permission: ${e.permission}` } };
       if (e instanceof AppError) return { ok: false, error: e.field ? { code: "VALIDATION", message: e.message, fieldErrors: { [e.field]: [e.message] } } : { code: (e.code as "STOCK" | undefined) ?? "CONFLICT", message: e.message } };
       console.error(e);
-      const message = e instanceof Error ? e.message : "Something went wrong. Try again.";
-      return { ok: false, error: { code: "INTERNAL", message } };
+      // Never forward a raw error: driver messages carry SQL, table and constraint names. Services use AppError for user-facing text.
+      return { ok: false, error: { code: "INTERNAL", message: "Something went wrong. Try again." } };
     }
   };
 }

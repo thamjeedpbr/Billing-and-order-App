@@ -9,7 +9,7 @@ export default async function ProductDetail({ params }: { params: Promise<{ id: 
   const session = await requirePermission("product.view");
   const p = await getProduct(session, Number(id));
   if (!p) notFound();
-  const opts = await productFormOptions(session.business!.id);
+  const opts = await productFormOptions(session);
   const sym = session.business!.currencySymbol;
   const m = (v: string | number | null | undefined) => (v == null || v === "" ? "—" : `${sym}${num2(v)}`);
   const showCost = can(session, "product.view_purchase_price");

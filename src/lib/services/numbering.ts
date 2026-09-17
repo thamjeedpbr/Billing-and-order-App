@@ -19,8 +19,19 @@ const DEFAULT_SEQUENCES: Record<string, { prefix: string; pattern: string; seqPa
  * Call INSIDE the document's DB transaction. Locks the sequence row, handles period reset, returns the formatted number.
  * Pattern tokens: {prefix} {yyyy} {yy} {mm} {dd} {fy} {seq}
  */
-export async function nextNumber(tx: Db, opts: { businessId: number; locationId?: number | null; docType: string; now?: Date; fyStartMonth?: number }): Promise<string> {
+/** Calendar parts of an instant on the business's clock (Workers run in UTC: a "daily" token must reset at local midnight, not 05:30 IST). */
+export function localParts(at: Date, timeZone: string) {
+  let parts: Intl.DateTimeFormatPart[];
+  try { parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(at); }
+  catch { parts = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(at); }
+  const get = (t: string) => Number(parts.find((p) => p.type === t)!.value);
+  return { year: get("year"), month: get("month"), day: get("day") };
+}
+
+export async function nextNumber(tx: Db, opts: { businessId: number; locationId?: number | null; docType: string; now?: Date; fyStartMonth?: number; timeZone?: string }): Promise<string> {
   const now = opts.now ?? new Date();
+  const [biz] = opts.timeZone && opts.fyStartMonth ? [] : await tx.execute<{ time_zone: string; fy_start_month: number | null }>(sql`select time_zone, fy_start_month from businesses where id = ${opts.businessId}`);
+  const local = localParts(now, opts.timeZone ?? biz?.time_zone ?? "Asia/Kolkata");
   let rows = await tx.execute<{ id: number; prefix: string; pattern: string; seq_padding: number; next_number: number; reset_period: string; last_reset_key: string | null }>(sql`
     select id, prefix, pattern, seq_padding, next_number, reset_period, last_reset_key
     from number_sequences
@@ -53,10 +64,10 @@ export async function nextNumber(tx: Db, opts: { businessId: number; locationId?
   const seq = rows[0];
   if (!seq) throw new Error(`No number sequence for ${opts.docType}`);
 
-  const yyyy = String(now.getFullYear()); const yy = yyyy.slice(2);
-  const mm = String(now.getMonth() + 1).padStart(2, "0"); const dd = String(now.getDate()).padStart(2, "0");
-  const fyStart = opts.fyStartMonth ?? 4;
-  const fyYear = now.getMonth() + 1 >= fyStart ? now.getFullYear() : now.getFullYear() - 1;
+  const yyyy = String(local.year); const yy = yyyy.slice(2);
+  const mm = String(local.month).padStart(2, "0"); const dd = String(local.day).padStart(2, "0");
+  const fyStart = opts.fyStartMonth ?? biz?.fy_start_month ?? 4;
+  const fyYear = local.month >= fyStart ? local.year : local.year - 1;
   const fy = `${fyYear}-${String(fyYear + 1).slice(2)}`;
   const resetKey = { never: "", yearly: yyyy, fy, monthly: `${yyyy}${mm}`, daily: `${yyyy}${mm}${dd}` }[seq.reset_period] ?? "";
 

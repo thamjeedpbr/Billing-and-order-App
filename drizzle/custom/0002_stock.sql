@@ -15,6 +15,6 @@ do $$ declare t text; begin
   foreach t in array array['documents','stock_movements','stock_layers','stock_adjustment_reasons','payments'] loop
     execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists tenant_isolation on %I', t);
-    execute format('create policy tenant_isolation on %I using (business_id = current_business_id())', t);
+    execute format('create policy tenant_isolation on %I for select to authenticated using (business_id = current_business_id())', t);
   end loop;
 end $$;

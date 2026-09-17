@@ -2,6 +2,7 @@ import { and, eq, isNull, lte, or, gte, sql } from "drizzle-orm";
 import Decimal from "decimal.js";
 import type { Db } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
+import { AppError } from "@/lib/errors";
 
 /** docs/modules/tax-and-invoice-templates.md Part 1 — rule resolution + inclusive/exclusive math. Pure functions are exported for tests. */
 export type SupplyType = "intra_state" | "inter_state" | "export" | "sez";
@@ -43,9 +44,15 @@ export async function rulesForCategory(db: Db, businessId: number, taxCategoryId
   return rows.map((r) => ({ supplyType: r.supplyType, customerType: r.customerType, locationId: r.locationId, effectiveFrom: String(r.effectiveFrom), effectiveTo: r.effectiveTo ? String(r.effectiveTo) : null, priority: r.priority, components: r.components }));
 }
 
-/** Full resolution for one line. Throws when no rule matches — never silently 0 %. */
+/**
+ * Full resolution for one line. The category must be this business's (the id comes from the client) — an unknown one throws.
+ * A category with no rules is 0 % (exempt); when rules exist but none matches the context, the category's first rule is
+ * used rather than silently dropping to 0 %.
+ */
 export async function resolveLineTax(db: Db, args: { businessId: number; taxCategoryId: number | null; price: string | number; taxMode: "inclusive" | "exclusive"; supplyType: SupplyType; customerType: "registered" | "unregistered"; locationId: number | null; date?: string }): Promise<TaxBreakup & { ruleName?: string }> {
   if (!args.taxCategoryId) return breakup(args.price, args.taxMode, []);
+  const [cat] = await db.select({ id: s.taxCategories.id }).from(s.taxCategories).where(and(eq(s.taxCategories.id, args.taxCategoryId), eq(s.taxCategories.businessId, args.businessId)));
+  if (!cat) throw new AppError("Unknown tax category on a line");
   const rules = await rulesForCategory(db, args.businessId, args.taxCategoryId);
   const rule = pickRule(rules, { supplyType: args.supplyType, customerType: args.customerType, locationId: args.locationId, date: args.date ?? new Date().toISOString().slice(0, 10) });
   if (!rule) {

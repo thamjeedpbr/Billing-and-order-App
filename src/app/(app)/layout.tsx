@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { getSession, can, supabaseServer } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db/client";
-import { eq } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import { AppShell } from "@/components/shell/AppShell";
 import { NAV_GROUPS, QUICK_NEW } from "@/components/shell/nav";
 
@@ -11,7 +11,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const s = await getSession();
   if (!s) redirect("/login");
   const db = await getDb();
-  const loc = s.user.defaultLocationId ? await db.query.locations.findFirst({ where: eq(schema.locations.id, s.user.defaultLocationId) }) : null;
+  const loc = s.user.defaultLocationId ? await db.query.locations.findFirst({ where: and(eq(schema.locations.id, s.user.defaultLocationId), eq(schema.locations.businessId, s.business!.id)) }) : null;
   const roleRows = await db.select({ name: schema.roles.name }).from(schema.userRoles).innerJoin(schema.roles, eq(schema.roles.id, schema.userRoles.roleId)).where(eq(schema.userRoles.userId, s.user.id));
   const nav = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => can(s, i.perm)) })).filter((g) => g.items.length);
   const quickNew = QUICK_NEW.filter((q) => can(s, q.perm));

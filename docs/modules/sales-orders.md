@@ -28,7 +28,7 @@ partially_invoiced : some lines invoiced (split deliveries) — remaining stay r
 
 ## Real-life rules (see 16-pos-tablet-flow-and-ui.md for the cross-check)
 - **One cart = one order = one bill.** Any kitchen item in the cart makes the whole cart an order; non-kitchen lines are not sent to the kitchen and are billed together when the order is ready.
-- POS (2026-09-17): **Send (KOT)** (pay at collection, on the actual weight) or **Pay** (billed now, weights locked; part can go on credit for a named customer). **Pay & complete** bills and marks delivered with no kitchen ticket. *Send & Pay* (advance) was removed from the POS; the service still accepts advance payments on a sales order. Only products with `requires_processing` go to a station.
+- POS (2026-09-17): **Send (KOT)** (pay at collection, on the actual weight) or **Pay** (= *Send & Pay*: the order is sent and the money is recorded as an advance; the cutter confirms the real weight and the bill is raised at hand-over for that weight — balance collected or excess refunded). **Pay & complete** bills now and marks delivered with no kitchen ticket. (Decided 2026-09-17, replacing the short-lived "billed now, weights locked" behaviour.) Only products with `requires_processing` go to a station.
 - **Order unit vs billing unit**: a product may be ordered in pieces / half / quarter and billed in kg (`order_unit`, `billing_unit` on the product); kitchen confirms the billing quantity.
 - Adding an item to an open order sends only the new line (ADDED slip); removing an unconfirmed line sends VOID.
 - Staff-facing words: Send, Bill, Cancel, Park; numbers: token and bill number only.
