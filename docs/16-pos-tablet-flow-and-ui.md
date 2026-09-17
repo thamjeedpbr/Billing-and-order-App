@@ -139,7 +139,7 @@ Mock-up: `docs/mockups/counter-and-cutting-station.html` (also at https://claude
 - **Submit (green)** saves the weight → the order turns yellow *Weighed*, the cashier's panel lights up, and **the next waiting order opens automatically** so the cutter never has to pick.
 - **Cancel (red)** → reason chips appear (optional) → *Confirm cancel*. The counter is then asked "add cut goods to stock?".
 - Re-open any weighed row to **save a corrected weight** (same button, now "Save weight") — the same order is updated, the cashier sees it blink again.
-- A weighed row shows a **Ready ✓** button so the cutter can mark it ready when it is packed; optional — the cashier's *Collect* also completes it.
+- A weighed row shows a **Complete** button so the cutter marks it ready when it is packed (built as a required step: *Confirm weight → cut* = in process, *Complete* = ready). The cashier's *Collect* bills it; **Delivered ✓** on the orders board is the hand-over.
 - Nothing else on the screen: no menus, no settings, 4 colours, text ≥ 18 px, digits 72 px, buttons ≥ 84 px tall. Device PIN once at start of shift.
 
 ### C7c. Cashier tablet = order taking + collection on one screen

@@ -88,7 +88,7 @@ The ordered quantity is often an **estimate** ("1.5 kg chicken"); the actual cut
    - Every confirmation records **who** (user or station device) and **where** (`confirmed_from = station | counter`), so the variance report can separate kitchen-confirmed from counter-confirmed lines; the KDS updates instantly (the ticket line turns *ready* on the station screen too).
    - Typical use: small shop where the cutter shouts the weight and the cashier types it; or a supervisor correcting a station entry (`kitchen.reconfirm` to change an already-confirmed qty before invoicing, with reason).
    - Optional lock: setting `kitchen.station_confirm_only` forces station confirmation regardless of permission (for shops that want the scale reading at the station to be the only source).
-4. On confirm: `kitchen_ticket_lines.confirmed_qty/confirmed_by/confirmed_at` (+ `confirmed_from`) written; `document_lines.quantity` updated to the actual qty (line and document totals recomputed by the service; price per unit unchanged); status → `ready`. Audit row `kitchen_events (event = qty_confirmed, ordered, confirmed, reason)`.
+4. On confirm: `kitchen_ticket_lines.confirmed_qty/confirmed_by/confirmed_at` (+ `confirmed_from`) written; `document_lines.quantity` updated to the actual qty (line and document totals recomputed by the service; price per unit unchanged). **Built (v1):** station confirm → line `preparing` ("weighed — in process", *Change weight* allowed), then **Complete** → `ready`; counter confirm goes straight to `ready`. If the order is already billed (direct POS pay or invoiced), weights are **locked**: the KDS shows PAID and only *Complete* — a different weight is refused with "cancel & rebill at the counter". Audit row `kitchen_events (event = qty_confirmed, ordered, confirmed, reason)`.
 5. When every kitchen line of the order is `ready` or `voided` → sales order status `ready` and a **draft bill is auto-created** from the confirmed quantities; it appears in the cashier's **Pending bills** panel; token display shows "Ready".
 6. **Billing**: per location setting `kitchen.billing_mode`:
    - `counter_confirms` (default): counter opens the order, sees ordered vs actual diff and new total, takes balance payment (or refunds excess of the prepayment), prints invoice → `final`. Stock out at actual qty.
@@ -205,6 +205,7 @@ Cancellation depends on **how far the order has gone**; each step needs its own 
 - **POS** shows a small status badge on held/open orders (e.g. "2 ready").
 - **Customer-facing token display** — full spec in §5b below.
 - Status roll-up: order status = min of its kitchen lines; order `served` when all kitchen lines served or voided.
+- **Built (v1) — hand-over step:** the orders board lists sales orders *and* direct-paid kitchen sales (`is_kitchen_order`), default view **Active** = not delivered & not cancelled. Once an order is billed and the kitchen is done it shows **To deliver** with a **Delivered ✓** button (`kitchen.orders.mark_served`) → `documents.delivery_status = 'delivered'`, `delivered_at` (also stamped on the parent order). Billing never clears the station screen; the cutter's *Done* (bump) does. Invoicing an order reuses its token and kitchen status (no second KOT).
 
 ### 5b. Customer-facing token display (queue screen)
 

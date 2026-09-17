@@ -88,9 +88,12 @@ Dynamic keys (`price_group.access.{id}`) are generated when the entity is create
 | **Sales rep** | sale.* (own), quotation.*, contact.customer.view_own/create/update, share_statement, lane.trip.*, lane.reports.own, commission.view_own, report.ledger (own contacts) |
 | **Purchase / Store keeper** | purchase.*, stock.*, product.* (incl. purchase price), contact.supplier.*, report.stock*, report.purchases |
 | **Production** | manufacturing.* except settings, stock.view, product.view |
-| **Kitchen** | kitchen.kds.access, kitchen.orders.* |
+| **Cutter** (seeded as "Cutter") | kitchen.kds.access, kitchen.kds.void, kitchen.edit_quantity, kitchen.use_scale, kitchen.manual_weight, kitchen.call_token, kitchen.orders.view — **no** dashboard.view, so sign-in lands on their station's KDS (`users.default_station_id`, else first station at their location); multi-location cutters switch location from the KDS header |
 | **Accountant** | payment.view_all, account.*, expense.*, report.* (all finance/tax), contact.view_ledger, share_statement, export |
 | **Viewer / Auditor** | view_* everything, report.* , no create/update/delete |
+
+## Landing screen by role (built)
+`landingPath(session)`: `dashboard.view` → `/dashboard`; else `kitchen.kds.access` → `/kds/<default station>`; else `kitchen.queue_screen.access` → `/queue/<location>`; else the first menu item the role can open. `/`, `/login` (honours `?next=`) and `/dashboard` all route through it. Dashboard widgets are gated by `dashboard.widget.*` plus the underlying module permission. KDS actions accept a signed-in `kitchen.kds.access` user of the same business **or** a device that unlocked the station with its display PIN (httpOnly cookie).
 
 ## Scopes & modifiers
 - **Location**: user sees/creates only in `user_locations` unless `location.access_all`; `report.view_all_locations` for cross-location reports.
