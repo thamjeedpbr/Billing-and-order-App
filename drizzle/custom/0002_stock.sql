@@ -14,6 +14,7 @@ alter table documents add constraint documents_type_status_chk check (
 do $$ declare t text; begin
   foreach t in array array['documents','stock_movements','stock_layers','stock_adjustment_reasons','payments'] loop
     execute format('alter table %I enable row level security', t);
+    if t = 'payments' then continue; end if; -- closed table: RLS on, no Data API policy (0003_lockdown.sql §4)
     execute format('drop policy if exists tenant_isolation on %I', t);
     execute format('create policy tenant_isolation on %I for select to authenticated using (business_id = current_business_id())', t);
   end loop;

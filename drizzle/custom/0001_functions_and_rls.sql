@@ -31,6 +31,9 @@ declare t text;
 begin
   foreach t in array array['businesses','locations','users','roles','number_sequences','custom_field_definitions','audit_logs','jobs'] loop
     execute format('alter table %I enable row level security', t);
+    -- Closed tables (who may do what, numbering, the audit trail): RLS on and NO policy, so they are never readable
+    -- through the Data API — not even for a moment while the seed runs. See 0003_lockdown.sql §4.
+    if t in ('users', 'roles', 'number_sequences', 'audit_logs') then continue; end if;
     execute format('drop policy if exists tenant_isolation on %I', t);
     if t = 'businesses' then
       execute 'create policy tenant_isolation on businesses for select to authenticated using (id = current_business_id())';

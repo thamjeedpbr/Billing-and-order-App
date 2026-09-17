@@ -59,6 +59,9 @@ do $$
 declare t text;
 begin
   foreach t in array array['users','roles','number_sequences','audit_logs','payments'] loop
-    if to_regclass('public.' || t) is not null then execute format('drop policy if exists tenant_isolation on %I', t); end if;
+    -- 0001 / 0002 no longer create these; this only cleans up a database seeded by an older version (no notice otherwise).
+    if exists (select 1 from pg_policies where schemaname = 'public' and tablename = t and policyname = 'tenant_isolation') then
+      execute format('drop policy tenant_isolation on %I', t);
+    end if;
   end loop;
 end $$;
