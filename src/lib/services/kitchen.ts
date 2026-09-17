@@ -188,23 +188,42 @@ export async function updateLineStatus(tx: Tx, lineIds: number[], status: 'prepa
     if (t) docIds.add(t.document_id);
   }
 
-  // Update ticket roll-up status
-  for (const tId of ticketIds) {
-    await tx.execute(sql`
-      update kitchen_tickets
-      set status = coalesce(
-        (select case
-          when bool_and(status in ('ready','served','voided')) then 'ready'
-          when bool_or(status = 'preparing') then 'preparing'
-          else 'sent' end
-        from kitchen_ticket_lines where ticket_id = ${tId} and status not in ('voided','moved')),
-        status
-      )
-      where id = ${tId}
-    `);
-  }
-
+  for (const tId of ticketIds) await rollUpTicketStatus(tx, tId);
   for (const dId of docIds) await rollUpKitchenStatus(tx, dId);
+}
+
+/** Ticket status = summary of its live lines (voided/moved lines don't count). */
+export async function rollUpTicketStatus(tx: Tx, ticketId: number): Promise<void> {
+  await tx.execute(sql`
+    update kitchen_tickets
+    set status = coalesce(
+      (select case
+        when bool_and(status in ('served','voided')) then 'served'
+        when bool_and(status in ('ready','served','voided')) then 'ready'
+        when bool_or(status = 'preparing') then 'preparing'
+        else 'sent' end
+      from kitchen_ticket_lines where ticket_id = ${ticketId} and status not in ('voided','moved')),
+      status
+    )
+    where id = ${ticketId} and bumped_at is null
+  `);
+}
+
+/** Re-total a sales order after kitchen changed line quantities (confirmed weight / voided item). */
+export async function recomputeOrderTotals(tx: Tx, documentId: number): Promise<void> {
+  await tx.execute(sql`
+    update documents
+    set subtotal = coalesce((select sum(line_total::numeric) from document_lines where document_id = ${documentId}), 0),
+        tax_amount = coalesce((select sum(quantity::numeric * unit_tax::numeric) from document_lines where document_id = ${documentId}), 0),
+        updated_at = now()
+    where id = ${documentId}
+  `);
+  await tx.execute(sql`
+    update documents
+    set grand_total = subtotal::numeric - discount_amount::numeric + shipping_charges::numeric + delivery_charge::numeric + packing_charge::numeric + round_off::numeric
+        + coalesce((select sum((v->>'amount')::numeric) from jsonb_array_elements(other_charges) v), 0)
+    where id = ${documentId}
+  `);
 }
 
 export async function confirmLineQuantity(tx: Tx, opts: {
@@ -245,21 +264,8 @@ export async function confirmLineQuantity(tx: Tx, opts: {
     where id = ${tl.document_line_id}
   `);
 
-  // Recompute doc totals: subtotal = sum(line_total), tax = sum(qty * unit_tax)
-  await tx.execute(sql`
-    update documents
-    set subtotal = coalesce((select sum(line_total::numeric) from document_lines where document_id = ${t.document_id}), 0),
-        tax_amount = coalesce((select sum(quantity::numeric * unit_tax::numeric) from document_lines where document_id = ${t.document_id}), 0),
-        updated_at = now()
-    where id = ${t.document_id}
-  `);
-  await tx.execute(sql`
-    update documents
-    set grand_total = subtotal::numeric - discount_amount::numeric + shipping_charges::numeric + delivery_charge::numeric + packing_charge::numeric + round_off::numeric
-        + coalesce((select sum((v->>'amount')::numeric) from jsonb_array_elements(other_charges) v), 0)
-    where id = ${t.document_id}
-  `);
-
+  await recomputeOrderTotals(tx, t.document_id);
+  await rollUpTicketStatus(tx, tl.ticket_id);
   await rollUpKitchenStatus(tx, t.document_id);
 }
 
@@ -283,10 +289,17 @@ export async function voidKitchenLines(tx: Tx, lineIds: number[], reason: string
       values (${l.document_line_id}, 'voided', ${reason}, ${userId.toString()}, now())
     `);
 
+    // The cancelled item must not be billed: zero the order line so the counter's total drops (kitchen-orders.md §4b step 3).
+    await tx.execute(sql`update document_lines set quantity = 0, line_total = 0, kitchen_note = coalesce(kitchen_note || ' · ', '') || 'CANCELLED: ' || ${reason} where id = ${l.document_line_id}`);
+    await rollUpTicketStatus(tx, l.ticket_id);
+    // Nothing left to prepare on this ticket → it leaves the station screen by itself.
+    await tx.execute(sql`update kitchen_tickets set status = 'served', bumped_at = now(), bumped_by = 'auto: all items cancelled'
+      where id = ${l.ticket_id} and bumped_at is null and not exists (select 1 from kitchen_ticket_lines where ticket_id = ${l.ticket_id} and status not in ('voided','moved'))`);
+
     const [t] = await tx.execute<{ document_id: number }>(sql`select document_id from kitchen_tickets where id = ${l.ticket_id}`);
     if (t) docIds.add(t.document_id);
   }
-  for (const d of docIds) await rollUpKitchenStatus(tx, d);
+  for (const d of docIds) { await recomputeOrderTotals(tx, d); await rollUpKitchenStatus(tx, d); }
 }
 
 export async function bumpTicket(tx: Tx, ticketId: number, actor: string): Promise<void> {
@@ -295,7 +308,8 @@ export async function bumpTicket(tx: Tx, ticketId: number, actor: string): Promi
   `);
   if (lines.length) await updateLineStatus(tx, lines.map(l => l.id), 'served', actor);
 
-  await tx.execute(sql`update kitchen_tickets set bumped_at = now(), bumped_by = ${actor} where id = ${ticketId}`);
+  // Bumped = cleared from the station screen; the ticket leaves the KDS query (status served) and can be recalled.
+  await tx.execute(sql`update kitchen_tickets set status = 'served', bumped_at = now(), bumped_by = ${actor} where id = ${ticketId}`);
 }
 
 export async function reassignStation(tx: Tx, ticketLineIds: number[], toStationId: number, actor: string, reason?: string): Promise<void> {

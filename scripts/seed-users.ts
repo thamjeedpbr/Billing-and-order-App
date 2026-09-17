@@ -64,6 +64,13 @@ async function main() {
     if (!role) throw new Error(`Role "${d.role}" missing — run \`pnpm db:seed\`.`);
     await db.insert(schema.userRoles).values({ userId: u!.id, roleId: role.id }).onConflictDoNothing();
     await db.insert(schema.userLocations).values({ userId: u!.id, locationId: loc.id }).onConflictDoNothing();
+    if (d.role === "Cutter") {
+      // Cutter works every location and lands on the first station's KDS (kitchen-orders.md §2, users.default_station_id)
+      const locs = await db.query.locations.findMany({ where: sql`business_id = ${biz.id} and deleted_at is null` });
+      for (const l of locs) await db.insert(schema.userLocations).values({ userId: u!.id, locationId: l.id }).onConflictDoNothing();
+      const st = await db.query.kitchenStations.findFirst({ where: sql`location_id = ${loc.id} and is_active and deleted_at is null` });
+      if (st) await db.update(schema.users).set({ defaultStationId: st.id }).where(eq(schema.users.id, u!.id));
+    }
     console.log(`${d.role.padEnd(13)} ${email.padEnd(24)} user#${u!.id}`);
   }
   console.log(`\nPassword for all demo accounts: ${PASSWORD}`);

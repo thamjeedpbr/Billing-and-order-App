@@ -26,6 +26,7 @@ type Line = {
   sku: string;
   unit: string;
   quantity: number;
+  qtyText?: string; // raw text while the cashier is typing ("1." / "1.5") so decimals can be entered
   unitPrice: number;
   discountType: "" | "fixed" | "percentage";
   discountValue: number;
@@ -947,17 +948,18 @@ export function PosScreen({
                     </td>
                     <td className="w-32 !py-1.5">
                       <div className="flex items-center gap-1">
-                        <button onClick={() => setLine(l.key, { quantity: Math.max(l.soldByWeight ? 0.1 : 1, +(l.quantity - (l.soldByWeight ? 0.5 : 1)).toFixed(3)) })} className="h-7 w-7 rounded-md border border-line hover:bg-zebra">
+                        <button onClick={() => setLine(l.key, { qtyText: undefined, quantity: Math.max(l.soldByWeight ? 0.1 : 1, +(l.quantity - (l.soldByWeight ? 0.5 : 1)).toFixed(3)) })} className="h-7 w-7 rounded-md border border-line hover:bg-zebra">
                           −
                         </button>
                         <input
-                          value={l.quantity}
-                          onChange={(e) => setLine(l.key, { quantity: Number(e.target.value) || 0 })}
+                          value={l.qtyText ?? l.quantity}
+                          onChange={(e) => { const t = e.target.value.replace(/[^0-9.]/g, ""); const num = Number(t); setLine(l.key, { qtyText: t, quantity: t === "" || Number.isNaN(num) ? 0 : num }); }}
+                          onBlur={() => setLine(l.key, { qtyText: undefined, quantity: l.quantity || (l.soldByWeight ? 0.1 : 1) })}
                           onFocus={(e) => e.target.select()}
                           inputMode="decimal"
                           className="h-7 w-14 rounded-md border border-line text-center text-[13px] font-semibold tabular-nums"
                         />
-                        <button onClick={() => setLine(l.key, { quantity: +(l.quantity + (l.soldByWeight ? 0.5 : 1)).toFixed(3) })} className="h-7 w-7 rounded-md border border-line hover:bg-zebra">
+                        <button onClick={() => setLine(l.key, { qtyText: undefined, quantity: +(l.quantity + (l.soldByWeight ? 0.5 : 1)).toFixed(3) })} className="h-7 w-7 rounded-md border border-line hover:bg-zebra">
                           +
                         </button>
                       </div>

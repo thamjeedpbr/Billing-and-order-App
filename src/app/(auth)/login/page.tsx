@@ -1,19 +1,24 @@
 import { redirect } from "next/navigation";
 import { supabaseServer, getSession } from "@/lib/auth/session";
+import { landingPath } from "@/lib/auth/landing";
 import { Alert, Button, Field, Input } from "@/components/ui";
 
 async function signIn(formData: FormData) {
   "use server";
   const sb = await supabaseServer();
   const { error } = await sb.auth.signInWithPassword({ email: String(formData.get("email")), password: String(formData.get("password")) });
-  redirect(error ? `/login?error=${encodeURIComponent(error.message)}` : "/dashboard");
+  if (error) redirect(`/login?error=${encodeURIComponent(error.message)}`);
+  const s = await getSession();
+  const next = String(formData.get("next") ?? "");
+  redirect(s ? (next.startsWith("/") && !next.startsWith("//") ? next : await landingPath(s)) : "/login?error=No%20app%20user%20linked%20to%20this%20login");
 }
 
 const POINTS = ["Counter billing with kitchen & cutting stations", "Stock, batches and FIFO costing", "GST invoices, statements on WhatsApp", "Works on tablet, desktop and phone"];
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
-  if (await getSession()) redirect("/dashboard");
-  const { error } = await searchParams;
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; next?: string }> }) {
+  const existing = await getSession();
+  if (existing) redirect(await landingPath(existing));
+  const { error, next } = await searchParams;
   return (
     <main className="grid min-h-screen lg:grid-cols-[1.1fr_1fr]">
       <section className="relative hidden flex-col justify-between overflow-hidden bg-title p-10 text-white lg:flex">
@@ -30,7 +35,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <div className="mb-6 flex items-center gap-2 text-[14px] font-semibold lg:hidden"><span className="flex h-7 w-7 items-center justify-center rounded-md bg-brand text-[13px] font-bold text-white">B</span>Billing &amp; Order</div>
           <h2 className="text-[22px] font-semibold tracking-tight">Sign in</h2>
           <p className="mb-5 text-[12.5px] text-ink-soft">Use the email and password your admin gave you.</p>
-          <form action={signIn} className="flex flex-col gap-3">
+          <form action={signIn} className="flex flex-col gap-3">{next && <input type="hidden" name="next" value={next} />}
             {error && <Alert>{error}</Alert>}
             <Field label="Email" required><Input name="email" type="email" required autoFocus autoComplete="username" className="!h-9" /></Field>
             <Field label="Password" required><Input name="password" type="password" required autoComplete="current-password" className="!h-9" /></Field>
