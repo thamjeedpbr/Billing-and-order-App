@@ -59,3 +59,39 @@ run("stock engine (FIFO/FEFO, reversal)", () => {
     await client.end();
   }, 30000);
 });
+
+run("negative stock billing", () => {
+  it("sells below zero, then the next receipt absorbs the backlog", { timeout: 20000 }, async () => {
+    const client = postgres(url!, { prepare: false, max: 1 });
+    const db = drizzle(client, { schema, casing: "snake_case" });
+    const ROLLBACK = new Error("rollback");
+    await db.transaction(async (tx) => {
+      const [biz] = await tx.execute<{ id: number }>(sql`select id from businesses order by id limit 1`);
+      const [loc] = await tx.execute<{ id: number }>(sql`select id from locations where business_id = ${biz!.id} limit 1`);
+      const [usr] = await tx.execute<{ id: number }>(sql`select id from users where business_id = ${biz!.id} limit 1`);
+      const [unit] = await tx.execute<{ id: number }>(sql`select id from units where business_id = ${biz!.id} limit 1`);
+      const [p] = await tx.execute<{ id: number }>(sql`insert into products (business_id, name, sku, unit_id) values (${biz!.id}, 'T-neg', 'T-NEG', ${unit!.id}) returning id`);
+      const [v] = await tx.execute<{ id: number }>(sql`insert into variations (business_id, product_id, sku) values (${biz!.id}, ${p!.id}, 'T-NEG') returning id`);
+      const mkDoc = async (type: string, status: string) => {
+        const [d] = await tx.execute<{ id: number }>(sql`insert into documents (public_id, business_id, location_id, type, status, doc_date, created_by) values (${"t" + Math.random()}, ${biz!.id}, ${loc!.id}, ${type}, ${status}, now(), ${usr!.id}) returning id`);
+        const [l] = await tx.execute<{ id: number }>(sql`insert into document_lines (document_id, line_no, product_id, variation_id, quantity) values (${d!.id}, 1, ${p!.id}, ${v!.id}, 1) returning id`);
+        return { doc: d!.id, line: l!.id };
+      };
+      const base = { businessId: biz!.id, locationId: loc!.id, variationId: v!.id, productId: p!.id, createdBy: usr!.id };
+      const lvl = async () => Number((await tx.execute<{ q: string }>(sql`select qty_on_hand q from stock_levels where variation_id = ${v!.id} and location_id = ${loc!.id}`))[0]?.q ?? 0);
+
+      const sale = await mkDoc("sale", "final");
+      await expect(issueStock(tx, { ...base, type: "sale", qty: 3, documentId: sale.doc, documentLineId: sale.line, movedAt: new Date() })).rejects.toThrow(/Insufficient/);
+      await issueStock(tx, { ...base, type: "sale", qty: 3, documentId: sale.doc, documentLineId: sale.line, movedAt: new Date(), allowNegative: true });
+      expect(await lvl()).toBe(-3);
+
+      const pur = await mkDoc("purchase", "received");
+      const layerId = await receiveStock(tx, { ...base, type: "purchase", qty: 10, unitCost: 50, documentId: pur.doc, documentLineId: pur.line, movedAt: new Date() });
+      expect(await lvl()).toBe(7);
+      const [layer] = await tx.execute<{ qty_remaining: string }>(sql`select qty_remaining from stock_layers where id = ${layerId}`);
+      expect(Number(layer!.qty_remaining)).toBe(7); // backlog of 3 consumed from the new batch
+      throw ROLLBACK;
+    }).catch((e) => { if (e !== ROLLBACK) throw e; });
+    await client.end();
+  });
+});

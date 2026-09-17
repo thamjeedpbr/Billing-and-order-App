@@ -33,6 +33,15 @@ export async function receiveStock(tx: Tx, m: Common & { type: Extract<MoveType,
     values (${m.businessId}, ${m.locationId}, ${m.variationId}, ${m.productId}, ${m.type}, ${s4(qty)}, ${s4(cost)}, ${m.documentId}, ${m.documentLineId}, ${ts(m.movedAt)}, ${m.createdBy})`);
   const rows = await tx.execute<{ id: number }>(sql`insert into stock_layers (business_id, location_id, variation_id, product_id, source_line_id, source_document_id, received_at, unit_cost, qty_in, qty_remaining, lot_number, mfg_date, expiry_date)
     values (${m.businessId}, ${m.locationId}, ${m.variationId}, ${m.productId}, ${m.documentLineId}, ${m.documentId}, ${ts(m.receivedAt ?? m.movedAt)}, ${s4(cost)}, ${s4(qty)}, ${s4(qty)}, ${m.batch?.lotNumber ?? null}, ${m.batch?.mfgDate ?? null}, ${m.batch?.expiryDate ?? null}) returning id`);
+  // Negative-stock billing (settings.pos.allow_overselling): units sold before this receipt were never allocated to a
+  // layer, so the backlog is taken out of this batch straight away — Σ layer qty_remaining stays equal to the level
+  // and the next sale allocates from what is really left. The allocation is pinned to the receiving line itself.
+  const lvl = await tx.execute<{ q: string }>(sql`select qty_on_hand q from stock_levels where variation_id = ${m.variationId} and location_id = ${m.locationId} for update`);
+  const backlog = Decimal.min(D(lvl[0]?.q).neg(), qty);
+  if (backlog.gt(0)) {
+    await tx.execute(sql`update stock_layers set qty_remaining = qty_remaining - ${s4(backlog)} where id = ${rows[0]!.id}`);
+    await tx.execute(sql`insert into stock_layer_allocations (layer_id, document_line_id, quantity, unit_cost) values (${rows[0]!.id}, ${m.documentLineId}, ${s4(backlog)}, ${s4(cost)})`);
+  }
   await bumpLevel(tx, m, qty);
   return Number(rows[0]!.id);
 }

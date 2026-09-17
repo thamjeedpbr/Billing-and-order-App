@@ -16,6 +16,7 @@ export function BusinessForm({ b }: { b: Record<string, unknown> & { enabledModu
   const [state, formAction, pending] = useActionState(saveBusinessForm, null);
   const err = state && !state.ok ? state.error : null;
   const v = (k: string) => (b[k] == null ? "" : String(b[k]));
+  const pos = ((b.settings as Record<string, unknown> | undefined)?.pos as Record<string, unknown> | undefined) ?? {};
   return (
     <form action={formAction} data-hotkey-form className="grid gap-3 lg:grid-cols-2">
       <Card className="flex flex-col gap-3">
@@ -50,6 +51,10 @@ export function BusinessForm({ b }: { b: Record<string, unknown> & { enabledModu
         <Field label="SKU prefix"><Input name="skuPrefix" defaultValue={v("skuPrefix")} placeholder="P" /></Field>
         <Checkbox name="enableProductExpiry" label="Track product expiry" defaultChecked={Boolean(b.enableProductExpiry)} />
         <Field label="Allow editing finalised sales for (days)"><Input type="number" name="transactionEditDays" defaultValue={v("transactionEditDays")} /></Field>
+        <h2 className="mt-2 font-bold">POS &amp; billing</h2>
+        <Checkbox name="pos_allow_overselling" label="Allow negative stock billing — sell even when stock shows 0; the next purchase/production fills the gap" defaultChecked={pos.allow_overselling !== false} />
+        <Checkbox name="pos_require_register" label="Cash register must be open before billing" defaultChecked={pos.require_register === true} />
+        <Checkbox name="pos_round_to_whole" label="Round POS totals to the whole rupee" defaultChecked={pos.round_to_whole === true} />
         <h2 className="mt-2 font-bold">Modules</h2>
         <p className="text-[12px] text-ink-soft">Switched-off modules disappear from menus and permissions.</p>
         {MODULES.map((m) => <Checkbox key={m.key} name={`module_${m.key}`} label={`${m.label} — ${m.desc}`} defaultChecked={Boolean(b.enabledModules?.[m.key])} />)}

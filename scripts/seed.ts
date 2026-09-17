@@ -31,7 +31,7 @@ async function main() {
     [biz] = await db.insert(schema.businesses).values({
       name: "Demo Chicken Stall", taxLabel1: "GSTIN",
       enabledModules: { kitchen: true, printer: true, delivery: true, manufacturing: false, lanes: false, commissions: false },
-      settings: { pos: { allow_overselling: false }, kitchen: { default_ready_minutes: 10, billing_mode: "counter_confirms", settle_tolerance: 5 } },
+      settings: { pos: { allow_overselling: true }, kitchen: { default_ready_minutes: 10, billing_mode: "counter_confirms", settle_tolerance: 5 } },
     }).returning();
   }
   const b = biz!;

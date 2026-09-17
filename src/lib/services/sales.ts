@@ -198,7 +198,7 @@ async function buildSale(tx: Tx, session: Session, input: SaleInput) {
 
 async function postStock(tx: Tx, session: Session, docId: number, lineIds: number[], lines: Awaited<ReturnType<typeof buildSale>>["lines"], input: SaleInput, at: Date) {
   const bid = session.business!.id;
-  const allowNegative = ((session.business!.settings as Record<string, unknown>)?.pos as Record<string, unknown> | undefined)?.allow_overselling === true;
+  const allowNegative = ((session.business!.settings as Record<string, unknown>)?.pos as Record<string, unknown> | undefined)?.allow_overselling !== false; // default on (Settings → Business → POS & billing)
   const vars = await tx.select({ id: s.variations.id, productId: s.variations.productId, manageStock: s.products.manageStock }).from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId)).where(inArray(s.variations.id, lines.map((l) => l.variationId)));
   for (const [i, l] of lines.entries()) {
     const v = vars.find((x) => x.id === l.variationId)!; if (!v.manageStock) continue;
