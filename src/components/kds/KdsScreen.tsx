@@ -207,7 +207,7 @@ export function KdsScreen({
       </header>
 
       {/* Main tickets view */}
-      <main className="flex-1 overflow-x-auto p-4">
+      <main className="flex-1 overflow-y-auto p-4">
         {loading ? (
           <div className="flex h-full items-center justify-center text-zinc-500 text-base">
             Loading kitchen tickets…
@@ -219,7 +219,7 @@ export function KdsScreen({
             <p className="text-xs text-zinc-600">New orders from POS will appear here automatically.</p>
           </div>
         ) : (
-          <div className="flex h-full gap-4 items-start">
+          <div className="grid gap-4 items-start [grid-template-columns:repeat(auto-fill,minmax(300px,1fr))]">
             {tickets.map((t) => (
               <KdsTicketCard
                 key={t.id}
@@ -291,7 +291,7 @@ function KdsTicketCard({
   const isCooking = ticket.lines.some((l) => l.status === "preparing");
 
   return (
-    <div className="flex w-80 shrink-0 flex-col rounded-xl border border-zinc-800 bg-zinc-900 shadow-xl overflow-hidden max-h-full">
+    <div className="flex min-w-0 flex-col rounded-xl border border-zinc-800 bg-zinc-900 shadow-xl overflow-hidden max-h-[80vh]">
       {/* Ticket Header */}
       <div className={`p-3 border-b ${headerColor} transition-colors`}>
         <div className="flex items-center justify-between">

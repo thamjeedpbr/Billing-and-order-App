@@ -358,6 +358,10 @@ export async function rollUpKitchenStatus(tx: Tx, documentId: number): Promise<s
 
   const st = res[0]?.min_status ?? null;
   await tx.execute(sql`update documents set kitchen_status = ${st}, updated_at = now() where id = ${documentId}`);
+  // kitchen-orders.md §4b step 5: every line ready/served → the sales order itself becomes 'ready' (billable);
+  // an added ticket (sent/preparing) puts a ready order back to 'confirmed'.
+  if (st === 'ready' || st === 'served') await tx.execute(sql`update documents set status = 'ready' where id = ${documentId} and type = 'sales_order' and status = 'confirmed'`);
+  else if (st === 'sent' || st === 'preparing') await tx.execute(sql`update documents set status = 'confirmed' where id = ${documentId} and type = 'sales_order' and status = 'ready'`);
   return st ?? 'none';
 }
 
