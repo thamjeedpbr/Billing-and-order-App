@@ -90,7 +90,9 @@ export function ProductionForm({ opts, initial, preset }: { opts: Opts; initial?
       outputs: outs.map((o) => ({ productId: o.productId, variationId: o.variationId, expectedQty: o.expected, quantity: o.actual, wastedQty: o.wasted, costSharePercent: outs.length === 1 ? 100 : o.share, isPrimary: o.isPrimary, lotNumber: o.lot || null, expiryDate: o.expiry || null })),
       ingredients: ings.map((i) => ({ productId: i.productId, variationId: i.variationId, quantity: i.quantity, recipeGroupId: i.groupId, note: i.note || null })),
     });
-    if (r.ok) { toast(status === "final" ? `Production ${r.data.docNo} finalised — stock updated` : "Draft saved"); router.push(`/manufacturing/productions/${r.data.id}`); router.refresh(); }
+    if (r.ok) {
+      toast(status === "final" ? `Production ${r.data.docNo} finalised — stock updated` : "Draft saved");
+      if (r.data.wentNegative?.length) toast(`Now negative: ${r.data.wentNegative.map((w) => `${w.name} (${w.level})`).join(", ")} — receive stock to fill the gap`, "info"); router.push(`/manufacturing/productions/${r.data.id}`); router.refresh(); }
     else { setErr(r.error); if (r.error.code !== "VALIDATION") toast(r.error.message, "error"); }
   });
 
@@ -114,7 +116,7 @@ export function ProductionForm({ opts, initial, preset }: { opts: Opts; initial?
           </SideSection>
           <SideSection title="Check">
             {loadingRecipe ? <p className="text-[12px] text-ink-soft">Loading recipe…</p> : shortages.length ? (
-              <div className="rounded-md border border-red-200 bg-red-50 p-2 text-[12px] text-red-800"><b>Short of stock at this location:</b><ul className="mt-1 list-disc pl-4">{shortages.map((s) => <li key={s.key}>{s.name}: need {qty(Number(s.quantity))}, have {qty(stock[s.variationId] ?? 0)} {s.unit}</li>)}</ul><p className="mt-1">Finalising will be rejected — purchase or produce these first, or save as draft.</p></div>
+              <div className={`rounded-md border p-2 text-[12px] ${opts.allowNegative ? "border-amber-200 bg-amber-50 text-amber-900" : "border-red-200 bg-red-50 text-red-800"}`}><b>{opts.allowNegative ? "Short of stock — these inputs will go negative:" : "Short of stock at this location — finalise will be blocked:"}</b><ul className="mt-1 list-disc pl-4">{shortages.map((s) => <li key={s.key}>{s.name}: need {qty(Number(s.quantity))}, have {qty(stock[s.variationId] ?? 0)} {s.unit}</li>)}</ul><p className="mt-1">{opts.allowNegative ? "Allowed by Settings → Business → Manufacturing: the shortfall is costed at the last known cost and the next purchase of the input fills the gap." : "Finalising will be rejected — purchase or produce these first, save as draft, or allow negative inputs in Settings → Business → Manufacturing."}</p></div>
             ) : <p className="text-[12px] text-green-700">{ings.length ? "All inputs available." : "Add inputs to check stock."}</p>}
             {shareBad && <p className="text-[12px] text-red-700">Output cost shares total {num2(shareSum)}% — must be 100%.</p>}
           </SideSection>

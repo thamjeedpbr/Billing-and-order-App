@@ -479,13 +479,18 @@ export const saveProduction = action({
 
     // Product checks (needed for ad-hoc productions; cheap for recipe-based ones too)
     const varIds = [...new Set([...input.outputs, ...input.ingredients].map((l) => l.variationId))];
-    const varRows = await db.select({ id: s.variations.id, productId: s.variations.productId, name: s.products.name, manageStock: s.products.manageStock })
+    const varRows = await db.select({ id: s.variations.id, productId: s.variations.productId, name: s.products.name, manageStock: s.products.manageStock, stockFrom: s.products.stockFromVariationId })
       .from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId))
       .where(and(eq(s.variations.businessId, bid), inArray(s.variations.id, varIds)));
     const names = new Map(varRows.map((v) => [v.id, v]));
     for (const id of varIds) if (!names.has(id)) throw new AppError("Unknown product on production");
     for (const l of [...input.outputs, ...input.ingredients]) l.productId = names.get(l.variationId)!.productId; // never the request's product id
-    for (const l of [...input.outputs, ...input.ingredients]) if (!names.get(l.variationId)!.manageStock) throw new AppError(`"${names.get(l.variationId)!.name}" does not track stock`);
+    for (const l of [...input.outputs, ...input.ingredients]) {
+      const n = names.get(l.variationId)!;
+      if (!n.manageStock) throw new AppError(n.stockFrom
+        ? `"${n.name}" takes its stock from a raw product when sold (Product → Stock → "Stock comes from"), so it has no stock of its own to ${input.outputs.some((o) => o.variationId === l.variationId) ? "produce into" : "consume"}. Either clear that link and produce it here, or leave it off the recipe.`
+        : `"${n.name}" does not track stock — turn on "Track stock" on the product to use it in production.`);
+    }
     const outSet = new Set(input.outputs.map((o) => o.variationId));
     if (input.ingredients.some((i) => outSet.has(i.variationId))) throw new AppError("The same product cannot be both an input and an output");
     if (input.outputs.filter((o) => o.isPrimary).length > 1) throw new AppError("Only one primary output");
@@ -585,12 +590,22 @@ export const saveProduction = action({
 
       // Stock and Cost calculations
       let totalIngredientCost = new Decimal(0);
+      const settings = (session.business!.settings as Record<string, unknown>) ?? {};
+      const mfgSetting = (settings.manufacturing as Record<string, unknown> | undefined)?.allow_negative;
+      const allowNegative = typeof mfgSetting === "boolean" ? mfgSetting : ((settings.pos as Record<string, unknown> | undefined)?.allow_overselling !== false);
+      const wentNegative: Array<{ name: string; level: string }> = [];
 
       if (input.status === "final") {
-        // Issue ingredients via FIFO
+        // Issue ingredients via FIFO. Short inputs: docs/06 §Manufacturing — blocked unless settings.manufacturing.allow_negative
+        // (unset = same as POS overselling). When allowed the input's level goes negative, the shortfall is costed at the
+        // last known cost and the next purchase / production of that input absorbs the backlog (stock.ts receiveStock).
         for (const { id: lineId, ing } of insertedIngLines) {
           const ingName = names.get(ing.variationId)!.name;
+          const before = (await tx.execute<{ q: string }>(sql`select qty_on_hand as q from stock_levels where variation_id = ${ing.variationId} and location_id = ${input.locationId}`))[0];
+          const after = D(before?.q ?? 0).minus(ing.quantity);
+          if (after.lt(0)) { if (!allowNegative) throw new AppError(`${ingName}: only ${D(before?.q ?? 0).toString()} in stock at this location — short by ${after.neg().toString()}. Receive the input first, or allow negative inputs in Settings → Business → Manufacturing.`, undefined, "STOCK"); wentNegative.push({ name: ingName, level: after.toString() }); }
           const move = await issueStock(tx, {
+            allowNegative,
             businessId: bid,
             locationId: input.locationId,
             variationId: ing.variationId,
@@ -681,12 +696,12 @@ export const saveProduction = action({
         entity: "production",
         entityId: docId!,
         action: input.status === "final" ? "finalised" : "draft_created",
-        changes: { docNo, recipe: recipe?.name ?? null, multiplier: input.batchMultiplier },
+        changes: { docNo, recipe: recipe?.name ?? null, multiplier: input.batchMultiplier, ...(wentNegative.length ? { wentNegative } : {}) },
       });
 
       revalidatePath("/manufacturing/productions");
       revalidatePath("/inventory/stock");
-      return { id: docId!, docNo };
+      return { id: docId!, docNo, wentNegative };
     });
   },
 });
@@ -882,6 +897,7 @@ export async function manufacturingOptions(session: Session) {
     defaultLocationId: session.user.defaultLocationId ?? locs[0]?.id ?? null,
     recipes,
     sym: session.business!.currencySymbol,
+    allowNegative: (() => { const st = (session.business!.settings as Record<string, unknown>) ?? {}; const m = (st.manufacturing as Record<string, unknown> | undefined)?.allow_negative; return typeof m === "boolean" ? m : ((st.pos as Record<string, unknown> | undefined)?.allow_overselling !== false); })(),
   };
 }
 

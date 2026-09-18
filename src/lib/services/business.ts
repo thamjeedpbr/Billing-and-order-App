@@ -27,14 +27,16 @@ const schema = z.object({
   transactionEditDays: z.coerce.number().int().min(0),
   enabledModules: z.record(z.string(), z.boolean()),
   pos: z.object({ allow_overselling: z.boolean(), require_register: z.boolean(), round_to_whole: z.boolean() }),
+  manufacturing: z.object({ allow_negative: z.boolean() }),
 });
 
 export const saveBusiness = action({
   schema, permission: "settings.business",
   run: async (input, session) => {
     const db = await getDb();
-    const { enabledModules, pos, ...rest } = input;
-    const settings = { ...((session.business!.settings as Record<string, unknown>) ?? {}), pos: { ...(((session.business!.settings as Record<string, unknown>)?.pos as Record<string, unknown>) ?? {}), ...pos } };
+    const { enabledModules, pos, manufacturing, ...rest } = input;
+    const cur = (session.business!.settings as Record<string, unknown>) ?? {};
+    const settings = { ...cur, pos: { ...((cur.pos as Record<string, unknown>) ?? {}), ...pos }, manufacturing: { ...((cur.manufacturing as Record<string, unknown>) ?? {}), ...manufacturing } };
     await db.update(s.businesses).set({ ...rest, defaultProfitPercent: String(rest.defaultProfitPercent), enabledModules, settings, updatedAt: new Date() }).where(eq(s.businesses.id, session.business!.id));
     revalidatePath("/", "layout");
     return { ok: true };
@@ -45,5 +47,6 @@ export async function saveBusinessForm(_prev: ActionResult<{ ok: boolean }> | nu
   const o = Object.fromEntries(fd.entries()) as Record<string, unknown>;
   o.enabledModules = Object.fromEntries(OPTIONAL_MODULES.map((m) => [m, fd.get(`module_${m}`) === "on"]));
   o.pos = { allow_overselling: fd.get("pos_allow_overselling") === "on", require_register: fd.get("pos_require_register") === "on", round_to_whole: fd.get("pos_round_to_whole") === "on" };
+  o.manufacturing = { allow_negative: fd.get("mfg_allow_negative") === "on" };
   return saveBusiness(o);
 }
