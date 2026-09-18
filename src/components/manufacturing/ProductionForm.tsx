@@ -122,7 +122,7 @@ export function ProductionForm({ opts, initial, preset }: { opts: Opts; initial?
           </SideSection>
           <SideSection title="Notes"><Textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></SideSection>
         </>}
-        footer={<div className="grid grid-cols-6 gap-2"><LinkButton href="/manufacturing/productions" variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton><Button type="button" variant="secondary" disabled={pending || !ready} onClick={() => submit("draft")} className="col-span-2">Save draft</Button><Button type="submit" variant="money" disabled={pending || !ready || shortages.length > 0} hotkey="Ctrl+S" className="col-span-2">{pending ? "Saving…" : "Finalise"}</Button></div>}>
+        footer={<div className="grid grid-cols-6 gap-2"><LinkButton href="/manufacturing/productions" variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton><Button type="button" variant="secondary" disabled={pending || !ready} onClick={() => submit("draft")} className="col-span-2">Save draft</Button><Button type="submit" variant="money" disabled={pending || !ready || (!opts.allowNegative && shortages.length > 0)} title={!opts.allowNegative && shortages.length > 0 ? "Inputs are short — receive them first, save as draft, or allow negative inputs in Settings → Business → Manufacturing" : undefined} hotkey="Ctrl+S" className="col-span-2">{pending ? "Saving…" : "Finalise"}</Button></div>}>
         {err && <div className="mb-3"><Alert>{err.message}</Alert></div>}
 
         <h2 className="mb-1 text-[12px] font-semibold uppercase tracking-wider text-ink-soft">Outputs — finished goods going into stock</h2>
