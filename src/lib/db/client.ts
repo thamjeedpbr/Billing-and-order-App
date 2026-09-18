@@ -18,15 +18,22 @@ async function connectionString(): Promise<string> {
   throw new Error("No database configured: set the DATABASE_URL secret or a HYPERDRIVE binding");
 }
 
+// Serverless (Vercel): the process is per-instance and many run at once, so keep each one's share of the
+// Supavisor pool small. Workers: sockets belong to the request that opened them, so one client per request.
+// Node (dev/scripts): one long-lived process, a small shared pool is fine.
+const isServerless = !isWorkers && !!process.env.VERCEL;
+const poolOpts = {
+  prepare: false,                                          // transaction-mode pooler: no prepared statements (docs/10 §1)
+  max: isWorkers ? 1 : isServerless ? 2 : 5,
+  idle_timeout: isWorkers ? 5 : isServerless ? 10 : 20,
+  connect_timeout: 10,
+} as const;
+
 function make() {
-  // Workers: sockets belong to the request that opened them, so one client per request (max 1, short idle);
-  // Node (dev/scripts): a small shared pool is fine.
-  const client = postgres(process.env.DATABASE_URL ?? "", { prepare: false, max: isWorkers ? 1 : 5, idle_timeout: isWorkers ? 5 : 20, connect_timeout: 10 });
-  return drizzle(client, { schema, casing: "snake_case" });
+  return drizzle(postgres(process.env.DATABASE_URL ?? "", poolOpts), { schema, casing: "snake_case" });
 }
 async function makeAsync() {
-  const client = postgres(await connectionString(), { prepare: false, max: isWorkers ? 1 : 5, idle_timeout: isWorkers ? 5 : 20, connect_timeout: 10 });
-  return drizzle(client, { schema, casing: "snake_case" });
+  return drizzle(postgres(await connectionString(), poolOpts), { schema, casing: "snake_case" });
 }
 
 let _shared: ReturnType<typeof make> | undefined;
