@@ -56,6 +56,11 @@ export const saleSchema = z.object({
   fromOrder: z.object({ id: z.number().int(), tokenNo: z.string().nullable(), kitchenStatus: z.string().nullable() }).nullable().default(null),
   /** POS "Pay & complete": the customer takes the order now — billed and delivered, no kitchen ticket. */
   deliverNow: z.boolean().default(false),
+  /** Van sales (modules/lanes-field-sales.md): the round and run this bill was raised on, and where the rep stood. */
+  laneId: optInt,
+  tripId: optInt,
+  geoLatitude: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().min(-90).max(90).nullable()).default(null),
+  geoLongitude: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().min(-180).max(180).nullable()).default(null),
 });
 export type SaleInput = z.infer<typeof saleSchema>;
 
@@ -238,6 +243,10 @@ async function buildSale(tx: Tx, session: Session, input: SaleInput) {
     isKitchenOrder,
     promisedAt,
     staffNote: input.staffNote ?? null,
+    laneId: input.laneId ?? null,
+    tripId: input.tripId ?? null,
+    geoLatitude: input.geoLatitude == null ? null : String(input.geoLatitude),
+    geoLongitude: input.geoLongitude == null ? null : String(input.geoLongitude),
   };
   return { lines, totals, header, contact, at, isKitchenOrder };
 }
@@ -272,7 +281,7 @@ export async function paymentMethodsFor(tx: Tx, bid: number, payments: SaleInput
  * Record money received against a document: 'credit' methods are skipped, each payment is capped at what is still due
  * (total − advance), refreshes paid_total. Returns change to give and the amount still due.
  */
-export async function postPayments(tx: Tx, session: Session, docId: number, header: { locationId: number; contactId: number }, payments: SaleInput["payments"], methodRows: Awaited<ReturnType<typeof paymentMethodsFor>>, grandTotal: string, at: Date, registerId: number | null, advancePaid = 0) {
+export async function postPayments(tx: Tx, session: Session, docId: number, header: { locationId: number; contactId: number; laneId?: number | null; tripId?: number | null }, payments: SaleInput["payments"], methodRows: Awaited<ReturnType<typeof paymentMethodsFor>>, grandTotal: string, at: Date, registerId: number | null, advancePaid = 0) {
   const bid = session.business!.id; let change = new Decimal(0);
   let remaining = Decimal.max(new Decimal(grandTotal).minus(advancePaid), 0);
   for (const p of payments) {
@@ -280,7 +289,7 @@ export async function postPayments(tx: Tx, session: Session, docId: number, head
     if (m?.kind === "credit") continue;   // 'Credit' = on account, not money
     const amt = Decimal.min(new Decimal(p.amount), remaining); if (amt.lte(0)) continue;
     const accountId = p.accountId ?? m?.defaultAccountId ?? null;
-    const [pay] = await tx.insert(s.payments).values({ businessId: bid, locationId: header.locationId, contactId: header.contactId, direction: "in", paymentMethodId: p.paymentMethodId, accountId, amount: amt.toString(), paidAt: at, referenceNo: p.referenceNo, cashRegisterId: registerId, createdBy: session.user.id }).returning({ id: s.payments.id });
+    const [pay] = await tx.insert(s.payments).values({ businessId: bid, locationId: header.locationId, contactId: header.contactId, direction: "in", paymentMethodId: p.paymentMethodId, accountId, amount: amt.toString(), paidAt: at, referenceNo: p.referenceNo, cashRegisterId: registerId, laneId: header.laneId ?? null, tripId: header.tripId ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
     await tx.insert(s.paymentAllocations).values({ paymentId: pay!.id, documentId: docId, amount: amt.toString() });
     remaining = remaining.minus(amt);
     if (p.tendered != null && new Decimal(p.tendered).gt(p.amount)) change = change.plus(new Decimal(p.tendered).minus(p.amount));
@@ -351,6 +360,15 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput) {
   const registerId = reg?.id ?? null;
   const delivered = final && input.deliverNow ? { deliveryStatus: "delivered", deliveredAt: at } : {};
 
+  // Lane / trip come from the browser: both must be this business's, and a trip may only be stamped by the rep
+  // running it, or a bill could be filed against someone else's round.
+  if (input.laneId != null && !(await tx.select({ id: s.lanes.id }).from(s.lanes).where(and(eq(s.lanes.id, input.laneId), eq(s.lanes.businessId, bid), isNull(s.lanes.deletedAt))))[0]) throw new AppError("Unknown lane", "laneId");
+  if (input.tripId != null) {
+    const [t] = await tx.select({ id: s.trips.id, laneId: s.trips.laneId, repUserId: s.trips.repUserId, status: s.trips.status }).from(s.trips).where(and(eq(s.trips.id, input.tripId), eq(s.trips.businessId, bid)));
+    if (!t || t.repUserId !== session.user.id || t.status !== "in_progress") throw new AppError("That trip is not yours or has ended", "tripId");
+    if (input.laneId != null && t.laneId !== input.laneId) throw new AppError("That trip is on a different lane", "tripId");
+  }
+
   let docId: number; let docNo: string | null; let lineIds: number[];
   if (input.id) {
     // Row lock: two "Bill" taps on the same parked sale must not both post stock and payments.
@@ -395,7 +413,7 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput) {
   let change = "0.00", dueOut = totals.grandTotal;
   if (final) {
     await postStock(tx, session, docId, lineIds, lines, input, at);
-    const pr = await postPayments(tx, session, docId, { locationId: input.locationId, contactId: header.contactId }, input.payments, methodRows, totals.grandTotal, at, registerId, input.advancePaid);
+    const pr = await postPayments(tx, session, docId, { locationId: input.locationId, contactId: header.contactId, laneId: header.laneId, tripId: header.tripId }, input.payments, methodRows, totals.grandTotal, at, registerId, input.advancePaid);
     change = pr.change; dueOut = pr.due;
     if (isKitchenOrder && !input.fromOrder && !input.deliverNow) await sendToKitchen(tx, docId, bid, input.locationId, session.user.id);
   }

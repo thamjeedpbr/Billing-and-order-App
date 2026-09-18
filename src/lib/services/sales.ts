@@ -220,6 +220,11 @@ export async function saleFormAction(
       note: l.note ? String(l.note).trim() : null,
     })),
     payments,
+    // Van sales: set by the hidden fields a lane/trip prefill puts on the form (modules/lanes-field-sales.md).
+    laneId: fd.get("laneId") ? Number(fd.get("laneId")) : null,
+    tripId: fd.get("tripId") ? Number(fd.get("tripId")) : null,
+    geoLatitude: fd.get("geoLatitude") ? Number(fd.get("geoLatitude")) : null,
+    geoLongitude: fd.get("geoLongitude") ? Number(fd.get("geoLongitude")) : null,
   };
 
   const res = await saveSale(input);

@@ -33,6 +33,9 @@ export const PERMISSIONS: PermissionDef[] = [
   ...def("expense", ["view_all", "view_own", "create", "create_own", "update", ["delete", { dangerous: true }], ["cancel", { dangerous: true }], "approve", "pay", "categories.manage", "recurring.manage", "import", "report"]),
   ...def("manufacturing", ["recipe.view", "recipe.create", "recipe.update", ["recipe.delete", { dangerous: true }], "recipe.view_cost", "recipe.update_product_price", "production.view_all", "production.view_own", "production.create", "production.update", "production.finalise", ["production.cancel", { dangerous: true }], ["production.delete", { dangerous: true }], "production.edit_ingredient_qty", "production.print", "report", "settings"]),
   ...def("kitchen", ["send", "cancel_sent", "cancel_after_prep", "cancel_reasons.manage", "change_order_type", "edit_promised_time", "choose_station", "reassign_station", "reassign_in_progress", "void_after_send", "orders.view", "orders.mark_served", "orders.reprint", "kds.access", "kds.void", "edit_quantity", "confirm_from_counter", "reconfirm", "confirm_outside_tolerance", "use_scale", "manual_weight", "call_token", "queue_screen.access", "stations.manage", "tables.manage", "modifiers.manage", "report", "settings"]),
+  // modules/lanes-field-sales.md. Keys live under `lanes.` so the optional-module gate (enabled_modules.lanes) covers
+  // trips too. `view_assigned_only` narrows the lane list and every lane page to the rounds the user is a rep on.
+  ...def("lanes", ["view", "view_assigned_only", "create", "edit", ["delete", { dangerous: true }], "assign_reps", "set_stop_location", "reports.own", "reports.all", "dashboard_widget", "trip.start", "trip.end", "trip.view_own", "trip.view_all", ["trip.cancel", { dangerous: true }]]),
   ...def("delivery", ["assign_rider", "update_status", "view_own", "view_all", "zones.manage", "collect_cod", "cancel_in_transit"]),
   ...def("printer", ["manage", "agents.manage", "test_print", "view_queue", "retry_jobs", "scales.manage", "scales.test"]),
   ...def("report", ["sales", "sales_items", "purchases", "stock", "stock_value", "contacts", "ledger", "ageing_receivable", "ageing_payable", "payments", "day_book", "cash_book", "bank_book", "cash_flow", "register", "tax", "gst_sales", "gst_purchase", "profit_loss", "expenses", "production", "kitchen", "activity_log", "export", "view_all_locations"]),
@@ -50,9 +53,11 @@ export const OPTIONAL_MODULES = ["manufacturing", "kitchen", "delivery", "printe
 /** Default roles (modules/permissions-roles.md). Admin gets everything (handled in code). */
 export const DEFAULT_ROLES: Record<string, (k: string) => boolean> = {
   Admin: () => true,
-  Manager: (k) => !k.startsWith("user.") && !k.startsWith("role.") && k !== "settings.business" && !/\.(delete|cancel)$/.test(k),
+  Manager: (k) => !k.startsWith("user.") && !k.startsWith("role.") && k !== "settings.business" && k !== "lanes.view_assigned_only" && !/\.(delete|cancel)$/.test(k),
   Cashier: (k) =>
     k.startsWith("pos.") || k.startsWith("sales_order.") || k.startsWith("cash_register.") ||
+    // A counter hand who also runs a round: their own lanes, their own trips, their own figures.
+    ["lanes.view", "lanes.view_assigned_only", "lanes.set_stop_location", "lanes.reports.own", "lanes.trip.start", "lanes.trip.end", "lanes.trip.view_own"].includes(k) ||
     ["sale.create", "sale.view_own", "sale.print", "sale.share", "sale.draft.create", "sale.draft.view_own", "sale.add_payment",
      "kitchen.send", "kitchen.cancel_sent", "kitchen.cancel_after_prep", "kitchen.confirm_from_counter", "kitchen.choose_station", "kitchen.edit_promised_time",
      "payment.create", "payment.view_own", "payment.refund", "contact.customer.view_all", "contact.customer.create", "product.view", "dashboard.view"].includes(k),

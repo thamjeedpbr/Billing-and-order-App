@@ -25,6 +25,11 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/inventory/transfers", label: "Transfers", perm: "stock.transfer.view", icon: "transfer" },
     { href: "/products/price-groups", label: "Price groups", perm: "pricing.price_groups.manage", icon: "tag" },
   ]},
+  { title: "Lanes", items: [
+    { href: "/lanes", label: "Lanes", perm: "lanes.view", icon: "pin" },
+    { href: "/lanes/trips", label: "Trips", perm: "lanes.view", icon: "truck" },
+    { href: "/reports/lanes", label: "Lane report", perm: "lanes.reports.own", icon: "chart" },
+  ]},
   { title: "Manufacturing", items: [
     { href: "/manufacturing/productions", label: "Productions", perm: "manufacturing.production.view_all", icon: "adjust" },
     { href: "/manufacturing/recipes", label: "Recipes (BOM)", perm: "manufacturing.recipe.view", icon: "box" },
@@ -55,4 +60,5 @@ export const QUICK_NEW: Array<{ href: string; label: string; perm: string; icon:
   { href: "/products/new", label: "Product", perm: "product.create", icon: "box", desc: "Item, with prices and tax" },
   { href: "/expenses/new", label: "Expense", perm: "expense.create", icon: "expense", desc: "Rent, salary, transport…" },
   { href: "/manufacturing/productions/new", label: "Production", perm: "manufacturing.production.create", icon: "adjust", desc: "Turn raw materials into finished goods" },
+  { href: "/lanes/new", label: "Lane", perm: "lanes.create", icon: "pin", desc: "A van-sales or collection round" },
 ];

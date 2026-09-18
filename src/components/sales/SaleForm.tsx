@@ -33,6 +33,9 @@ export type SaleInitial = {
   lines: EditLine[];
 };
 
+/** Van sales: the round this bill is being raised on, carried through to documents.lane_id / trip_id. */
+export type LaneStamp = { laneId: number; tripId: number | null; laneName: string; contactName: string | null };
+
 export function SaleForm({
   initial,
   customers,
@@ -44,6 +47,8 @@ export function SaleForm({
   defaultLocationId,
   walkInId,
   sym,
+  lane = null,
+  prefillContactId = null,
 }: {
   initial: SaleInitial | null;
   customers: CustomerOption[];
@@ -55,6 +60,8 @@ export function SaleForm({
   defaultLocationId: number | null;
   walkInId: number | null;
   sym: string;
+  lane?: LaneStamp | null;
+  prefillContactId?: number | null;
 }) {
   const id = initial?.id ?? null;
   const [state, formAction, pending] = useActionState(saleFormAction.bind(null, id), null);
@@ -66,7 +73,8 @@ export function SaleForm({
   const [newCustName, setNewCustName] = useState("");
   const [newCustMobile, setNewCustMobile] = useState("");
   const [contactId, setContactId] = useState<string>(
-    initial?.contactId ? String(initial.contactId) : walkInId ? String(walkInId) : ""
+    // A sale started from a lane stop opens on that shop, not on walk-in.
+    initial?.contactId ? String(initial.contactId) : prefillContactId ? String(prefillContactId) : walkInId ? String(walkInId) : ""
   );
   const [discountType, setDiscountType] = useState(initial?.discountType ?? "");
   const [discountValue, setDiscountValue] = useState(initial?.discountValue ?? "0");
@@ -196,6 +204,18 @@ export function SaleForm({
   return (
     <form action={formAction} data-hotkey-form className="contents">
       <input type="hidden" name="status" value={submitStatus} />
+      {/* The round this sale belongs to. The server re-checks both against the session before stamping them. */}
+      {lane && <>
+        <input type="hidden" name="laneId" value={lane.laneId} />
+        {lane.tripId && <input type="hidden" name="tripId" value={lane.tripId} />}
+        {/* Say so on screen: a rep billing from a van needs to see the bill is going against the round, not the counter. */}
+        <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-green-200 bg-green-50 px-3 py-1.5 text-[12.5px] text-green-800">
+          <span className="font-semibold">On the round: {lane.laneName}</span>
+          {lane.tripId
+            ? <a href={`/lanes/trips/${lane.tripId}`} className="underline">back to the trip</a>
+            : <span className="text-green-700">no trip running — the bill is tagged to the lane only</span>}
+        </div>
+      </>}
       <input type="hidden" name="payAmount" value={submitStatus === "final" ? String(actualPayAmount) : "0"} />
       <input type="hidden" name="paymentMethodId" value={payMethodId} />
       <input type="hidden" name="payAccountId" value={payAccountId} />

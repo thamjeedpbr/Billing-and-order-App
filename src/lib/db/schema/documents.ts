@@ -57,6 +57,12 @@ export const documents = pgTable("documents", {
   deliveredAt: timestamp("delivered_at", { withTimezone: true }),
   deliveryNote: text("delivery_note"),
   source: text("source"),
+  // modules/lanes-field-sales.md — where and on whose round the sale was made. FK constraints live in the migration
+  // (drizzle/0011_lanes.sql) so the schema files do not import each other in a cycle.
+  laneId: fk("lane_id"),
+  tripId: fk("trip_id"),
+  geoLatitude: numeric("geo_latitude", { precision: 10, scale: 7 }),
+  geoLongitude: numeric("geo_longitude", { precision: 10, scale: 7 }),
   promisedAt: timestamp("promised_at", { withTimezone: true }),
   stationId: fk("station_id"),
   isKitchenOrder: boolean("is_kitchen_order").notNull().default(false),
@@ -72,6 +78,7 @@ export const documents = pgTable("documents", {
   uniqueIndex("documents_docno_uq").on(t.businessId, t.type, t.docNo).where(sql`doc_no is not null`),
   index("documents_list_idx").on(t.businessId, t.type, t.status, t.docDate),
   index("documents_contact_idx").on(t.contactId, t.docDate),
+  index("documents_trip_idx").on(t.tripId).where(sql`trip_id is not null`),
   index("documents_location_idx").on(t.locationId, t.docDate),
   index("documents_parent_idx").on(t.parentId),
   // POS pending panel, orders board, queue display: open (undelivered) orders / kitchen sales per location.
@@ -211,11 +218,16 @@ export const payments = pgTable("payments", {
   isChangeReturn: boolean("is_change_return").notNull().default(false),
   isRefund: boolean("is_refund").notNull().default(false), refundOfPaymentId: fk("refund_of_payment_id"),
   cashRegisterId: fk("cash_register_id"),
+  // Which round the money was taken on (modules/lanes-field-sales.md). Attribution for the lane report is by
+  // created_by / paid_at, never through the invoice — these answer "what happened on this trip".
+  laneId: fk("lane_id"),
+  tripId: fk("trip_id"),
   createdBy: fk("created_by").notNull().references(() => users.id),
   ...timestamps,
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
 }, (t) => [
   index("payments_contact_idx").on(t.contactId, t.paidAt),
+  index("payments_trip_idx").on(t.tripId).where(sql`trip_id is not null`),
   index("payments_register_idx").on(t.cashRegisterId).where(sql`cash_register_id is not null`),
   check("payments_amount_chk", sql`amount > 0`),
 ]);
