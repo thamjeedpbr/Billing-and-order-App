@@ -1,0 +1,46 @@
+import type { Column, Row, Cell } from "./types";
+import { fmtDate, fmtDateTime } from "@/lib/format";
+
+/** Sum numeric columns (client-safe copy: no server-only imports so the table component can use it). */
+export function sumRows(columns: Column[], rows: Row[]): Row {
+  const t: Row = {};
+  for (const c of columns) {
+    if (c.noTotal || !["money", "qty", "int"].includes(c.kind ?? "")) continue;
+    let s = 0; for (const r of rows) s += Number(r[c.key] ?? 0);
+    t[c.key] = c.kind === "int" ? String(Math.round(s)) : s.toFixed(c.kind === "qty" ? 3 : 2);
+  }
+  return t;
+}
+
+/** CSV cell: raw numbers (no symbol) so spreadsheets can sum; dates in the app's display format. */
+export function csvCell(c: Column, v: Cell): string {
+  if (v == null) return "";
+  if (c.kind === "date") return fmtDate(String(v));
+  if (c.kind === "datetime") return fmtDateTime(String(v));
+  if (["money", "qty", "int", "pct"].includes(c.kind ?? "")) return String(Number(v));
+  return String(v);
+}
+
+export function toCsv(columns: Column[], rows: Row[], totals?: Row | null) {
+  const esc = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+  const lines = [columns.map((c) => esc(c.label)).join(",")];
+  for (const r of rows) lines.push(columns.map((c) => esc(csvCell(c, r[c.key]))).join(","));
+  if (totals && Object.keys(totals).length) lines.push(columns.map((c, i) => esc(i === 0 && totals[c.key] == null ? "Total" : csvCell(c, totals[c.key]))).join(","));
+  return "﻿" + lines.join("\n");
+}
+
+const NUMERIC = new Set(["money", "qty", "int", "pct"]);
+/** Client-visible sort: `col` ascending, `-col` descending. Numeric kinds compare as numbers, dates as strings (ISO). */
+export function sortRows(columns: Column[], rows: Row[], sort: string): Row[] {
+  if (!sort) return rows;
+  const desc = sort.startsWith("-"); const key = desc ? sort.slice(1) : sort;
+  const col = columns.find((c) => c.key === key); if (!col) return rows;
+  const isNum = NUMERIC.has(col.kind ?? "");
+  // Blank cells sink to the bottom whichever way the column is sorted.
+  return [...rows].sort((a, b) => {
+    const x = a[key], y = b[key];
+    if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
+    const c = isNum ? Number(x) - Number(y) : String(x).localeCompare(String(y));
+    return desc ? -c : c;
+  });
+}

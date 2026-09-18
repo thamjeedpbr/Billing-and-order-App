@@ -1,0 +1,24 @@
+import { NextResponse } from "next/server";
+import { getSession, can } from "@/lib/auth/session";
+import { getReport } from "@/lib/reports/registry";
+import { canSee, readFilters, runReport } from "@/lib/reports/run";
+import { toCsv, sumRows } from "@/lib/reports/format";
+import type { SPRec } from "@/lib/list-params";
+
+/** CSV download of the current view (same filters as the page). `report.export` gates it separately from viewing. */
+export async function GET(req: Request, ctx: { params: Promise<{ slug: string }> }) {
+  const { slug } = await ctx.params;
+  const report = getReport(slug);
+  if (!report || !report.run) return new NextResponse("Not found", { status: 404 });
+  const session = await getSession();
+  if (!session || !canSee(session, report) || !can(session, "report.export")) return new NextResponse("Forbidden", { status: 403 });
+  const sp: SPRec = Object.fromEntries(new URL(req.url).searchParams.entries());
+  const paramDefs = await (report.params?.(session) ?? Promise.resolve([]));
+  const f = readFilters(session, report, sp, paramDefs);
+  const res = await runReport(session, report, f);
+  const totals = res.totals === null ? null : res.totals ?? sumRows(res.columns, res.rows);
+  const name = `${slug}${f.from ? `-${f.from}` : ""}${f.to && f.to !== f.from ? `-to-${f.to}` : ""}.csv`;
+  return new NextResponse(toCsv(res.columns, res.rows, totals), {
+    headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store" },
+  });
+}

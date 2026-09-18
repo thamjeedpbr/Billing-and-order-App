@@ -1,0 +1,37 @@
+import { notFound } from "next/navigation";
+import { requireSession, ForbiddenError } from "@/lib/auth/session";
+import { getReport } from "@/lib/reports/registry";
+import { canSee, readFilters, runReport } from "@/lib/reports/run";
+import { KpiRow, ReportTable } from "@/components/reports/ReportTable";
+import { fmtDate, fmtDateTime } from "@/lib/format";
+import type { SPRec } from "@/lib/list-params";
+import { AutoPrint } from "./print";
+
+/** A4 print view of a report: no app chrome, same filters as the screen, auto-prints on open. */
+export default async function PrintReport({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<SPRec> }) {
+  const { slug } = await params;
+  const report = getReport(slug);
+  if (!report || !report.run) notFound();
+  const session = await requireSession();
+  if (!canSee(session, report)) throw new ForbiddenError(report.perm);
+  const sp = await searchParams;
+  const paramDefs = await (report.params?.(session) ?? Promise.resolve([]));
+  const f = readFilters(session, report, sp, paramDefs);
+  const res = await runReport(session, report, f);
+  const b = session.business!;
+  const window = report.dated === false ? `As of ${fmtDateTime(new Date())}` : `${f.from ? fmtDate(f.from) : "Start"} – ${f.to ? fmtDate(f.to) : "Today"}`;
+  const chosen = paramDefs.filter((p) => f.params[p.key]).map((p) => `${p.label}: ${p.options.find((o) => o.value === f.params[p.key])?.label ?? f.params[p.key]}`).join(" · ");
+  return (
+    <div className="mx-auto max-w-[1100px] bg-white p-6 text-[12px] text-black print:max-w-none print:p-0">
+      <style>{`@media print { @page { size: A4 landscape; margin: 10mm; } body { background: #fff; } .no-print { display: none } .dt tbody tr:hover td { background: transparent } }`}</style>
+      <div className="mb-3 flex items-end justify-between border-b border-black pb-2">
+        <div><div className="text-[16px] font-bold">{b.name}</div><div className="text-[13px] font-semibold">{report.title}</div></div>
+        <div className="text-right text-[11px]"><div>{window}</div>{chosen && <div>{chosen}</div>}<div>Printed {fmtDateTime(new Date())}</div></div>
+      </div>
+      <KpiRow kpis={res.kpis} sym={b.currencySymbol} />
+      {res.note && <p className="mb-2 text-[11px]">{res.note}</p>}
+      <ReportTable result={res} sym={b.currencySymbol} print />
+      <AutoPrint />
+    </div>
+  );
+}

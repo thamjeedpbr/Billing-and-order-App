@@ -73,3 +73,25 @@ Reference: `ReportController` (routes `/reports/*`).
 - Each report = `lib/services/reports/<name>.ts` exporting `run(filters): Promise<ReportResult>` + a Zod filter schema; page component reads filters from URL.
 - Heavy reports (P&L, stock value at date) use `daily_sales_summary` and `stock_movements` window queries; consider materialised views refreshed every 15 min.
 - Excel export via job if > 20k rows (email/download link when ready).
+
+## What is built (2026-09-18)
+
+**Engine** — `src/lib/reports/`: `types.ts` (`ReportDef` = slug, group, permission, optional module gate, dated/snapshot, default range, param selects, `run(session, filters) → {columns, rows, totals?, kpis?, note?, truncated?}`), `sql.ts` (`window()` = two *local* midnights for timestamptz columns — the DB session is UTC; `localDay()`; `locScope()` = chosen location, else the user's locations unless `location.access_all` / `report.view_all_locations`; `pick()` guards enum params; `optionRows()` for selects), `range.ts` (today / yesterday / 7 / 30 days / this month / FY from `fy_start_month` / all / custom from–to), `run.ts` (URL → filters, permission + module gate, sort), `format.ts` (sort, totals, CSV), `registry.ts`. One page renders every report: `/reports/[slug]` (`PageHeader` + `ReportToolbar` presets/from–to/location/params + KPI tiles + `ReportTable` with URL-driven sort and a sticky totals row), `/reports/[slug]/export` streams CSV (gated by `report.export`; raw numbers so spreadsheets can sum), `/print/reports/[slug]` is the A4 print view (auto-prints), `/reports` is the hub (only reports the user may open). Filters live in the URL, so any view is a shareable link. `pnpm report:probe <slug> [range=…] [from= to=] [locationId=] [param=value]` runs a report from the CLI as the demo owner — every report below was validated with it against the dev database.
+
+**Reports** (slug — what it answers):
+- Sales: `sales` (invoice-wise, status / payment status / source / customer group / user), `daily-sales`, `sales-items` (by product / variation / category / brand / customer / invoice / location / user / day, returns netted or excluded), `sales-profit` (revenue vs frozen FIFO cost, same groupings — this is the "profit by …" tabs), `trending-products`, `customer-groups`, `sales-reps` (sold by vs collected by vs expenses), `sales-returns`.
+- Purchases: `purchases`, `purchase-items`, `purchase-returns`, `purchase-sale` (purchase & sale summary).
+- Stock: `stock` (snapshot + window movements), `stock-value`, `stock-adjustments` (by reason / normal vs abnormal / location / user / product, loss − gain − recovered), `stock-expiry`, `batches` (lot report), `stock-transfers`, `stock-movements`, `stock-ageing` (0–30 / 31–90 / 91–180 / 180+), `low-stock`, `opening-stock`.
+- Contacts: `customer-supplier`, `receivables-ageing`, `payables-ageing` (buckets by due date or document date). The contact ledger stays on the contact page.
+- Payments: `payments`, `day-book`, `account-book` (cash book / bank book: per-account opening–in–out–closing, or one account's statement with a running balance), `cash-flow` (day / week / month), `collection-by-method`, `held-balances` (customer advances / supplier credits), `unlinked-payments`, `registers` (cash register variance).
+- Tax: `tax` (output vs input per tax category, expenses counted as input), `gst-sales` and `gst-purchases` (by invoice / HSN / rate / party, CGST / SGST / IGST / CESS split from `document_lines.tax_breakup`).
+- Profit: `profit-loss` (opening stock → purchases → closing stock → sales → COGS → gross profit → expenses & stock losses → net profit; stock from the ledger at FIFO cost), `profit-by-day`.
+- Expenses: `expenses`, `expenses-by` (category / user / location / day / month).
+- Manufacturing (module): `production`, `ingredient-consumption`, `production-variance`.
+- Kitchen (module): `kitchen-performance` (station / product / hour / day, sent→ready minutes, late, voided), `order-types`.
+- Lanes (module): `/reports/lanes` keeps its own tabbed page.
+- Activity: `activity-log`.
+
+**Rules every report follows**: business_id first; final documents only (purchases: received or partially received); credit notes netted where the report says so; COGS and stock value read the frozen ledger cost, never the latest purchase price (docs/06 §4); collections are credited to who took the money by `paid_at`, sales to who raised the invoice by `doc_date`; list reports cap at 2,000 rows and say so; every report carries a one-line note on what its figures mean.
+
+**Not built**: dashboard widgets, Excel export via a job for >20k rows, the `daily_sales_summary` materialised view, quotation/draft conversion (no quotation editor yet), share log & reminder effectiveness, delivery report, customer visit history, staff commission report (module not built).

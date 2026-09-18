@@ -1,0 +1,79 @@
+import "server-only";
+import { sql, type SQL } from "drizzle-orm";
+import { can, type Session } from "@/lib/auth/session";
+import { getDb } from "@/lib/db/client";
+import type { ReportFilters, Cell } from "./types";
+export { sumRows } from "./format";
+
+/**
+ * SQL building blocks every report shares. All three rules from the lane report apply everywhere:
+ *   • windows are two *local* midnights (timestamptz columns, UTC session);
+ *   • every query filters by business_id first;
+ *   • location scope is the user's unless they may see every location.
+ */
+
+/** `[lo, hi)` bounds for an inclusive local-date window. Empty from/to = open on that side. */
+export function window(f: ReportFilters, col: SQL | string): SQL {
+  const c = typeof col === "string" ? sql.raw(col) : col;
+  const parts: SQL[] = [];
+  if (f.from) parts.push(sql`${c} >= (${f.from}::date)::timestamp at time zone ${f.tz}`);
+  if (f.to) parts.push(sql`${c} < (${f.to}::date + 1)::timestamp at time zone ${f.tz}`);
+  return parts.length ? sql.join(parts, sql` and `) : sql`true`;
+}
+
+/** Same for a plain `date` column (due_date, expiry_date). */
+export function dateWindow(f: ReportFilters, col: string): SQL {
+  const c = sql.raw(col);
+  const parts: SQL[] = [];
+  if (f.from) parts.push(sql`${c} >= ${f.from}::date`);
+  if (f.to) parts.push(sql`${c} <= ${f.to}::date`);
+  return parts.length ? sql.join(parts, sql` and `) : sql`true`;
+}
+
+/** Local calendar day of a timestamptz, as text `YYYY-MM-DD`. */
+export const localDay = (f: ReportFilters, col: string) => sql`(${sql.raw(col)} at time zone ${f.tz})::date::text`;
+
+/**
+ * Location scope for a nullable `location_id` column. A chosen location wins; otherwise a user without
+ * `location.access_all` / `report.view_all_locations` sees only their own locations.
+ */
+export function locScope(session: Session, f: ReportFilters, col: string): SQL {
+  const c = sql.raw(col);
+  if (f.locationId) return sql`${c} = ${f.locationId}`;
+  if (can(session, "location.access_all") || can(session, "report.view_all_locations")) return sql`true`;
+  return sql`${c} in ${inList(session.locationIds)}`;
+}
+
+export function inList(ids: number[]): SQL {
+  return ids.length ? sql`(${sql.join(ids.map((i) => sql`${i}`), sql`, `)})` : sql`(-1)`;
+}
+
+/** Guard a groupBy / kind param against the allowed set (never interpolate user text as SQL). */
+export function pick<T extends string>(v: string | undefined, allowed: readonly T[], d: T): T {
+  return (allowed as readonly string[]).includes(v ?? "") ? (v as T) : d;
+}
+
+export const n2 = (v: Cell) => Number(v ?? 0).toFixed(2);
+export const userName = (alias: string) => sql.raw(`${alias}.first_name || coalesce(' ' || ${alias}.last_name, '')`);
+
+/** Locations the user may pick from in the toolbar. */
+export async function reportLocations(session: Session) {
+  const db = await getDb();
+  const all = can(session, "location.access_all") || can(session, "report.view_all_locations");
+  const rows = await db.execute<{ id: number; name: string }>(sql`
+    select id, name from locations where business_id = ${session.business!.id} and deleted_at is null and is_active
+    ${all ? sql`` : sql`and id in ${inList(session.locationIds)}`} order by name`);
+  return rows.map((r) => ({ id: Number(r.id), name: r.name }));
+}
+
+/** Option lists shared by several reports' param selects. */
+export async function optionRows(session: Session, table: "categories" | "brands" | "customer_groups" | "expense_categories" | "payment_accounts" | "payment_methods" | "users" | "kitchen_stations") {
+  const db = await getDb(); const bid = session.business!.id;
+  const q = table === "users"
+    ? sql`select id, ${userName("u")} as name from users u where u.business_id = ${bid} and u.deleted_at is null and u.is_active order by 2`
+    : table === "kitchen_stations"
+    ? sql`select id, name from kitchen_stations where business_id = ${bid} order by name`
+    : sql`select id, name from ${sql.raw(table)} where business_id = ${bid} and deleted_at is null order by name`;
+  const rows = await db.execute<{ id: number; name: string }>(q);
+  return rows.map((r) => ({ value: String(r.id), label: r.name }));
+}

@@ -1,0 +1,83 @@
+import type { Session } from "@/lib/auth/session";
+
+/**
+ * modules/reports.md — one engine, many reports. A report is a definition (`ReportDef`) whose `run` returns a
+ * `ReportResult`: columns, rows, an optional totals row and KPI tiles. The page, the CSV export and the print view all
+ * render the same result, so a report is written once as SQL and gets date presets, location filter, sort, export,
+ * print and a shareable URL for free.
+ */
+
+export type ColKind = "text" | "money" | "qty" | "int" | "date" | "datetime" | "pct" | "mono";
+export type Column = {
+  key: string;
+  label: string;
+  kind?: ColKind;                 // default text
+  /** Row field holding a link for this cell (e.g. `_href`). */
+  href?: string;
+  /** Right-align and tabular numbers — implied by numeric kinds. */
+  num?: boolean;
+  /** Skip in the totals row even though numeric (e.g. a unit price). */
+  noTotal?: boolean;
+};
+export type Cell = string | number | null | undefined;
+export type Row = Record<string, Cell>;
+export type Kpi = { label: string; value: string; kind?: "money" | "int" | "qty" | "text" | "pct"; hint?: string; tone?: "neutral" | "green" | "amber" | "red" | "blue" };
+
+export type ReportResult = {
+  columns: Column[];
+  rows: Row[];
+  /** Sticky footer; missing keys render blank. Omit to let the table sum numeric columns itself. */
+  totals?: Row | null;
+  kpis?: Kpi[];
+  /** One line under the toolbar: what the figures mean, or a cap that was hit. */
+  note?: string;
+  /** Rows were capped by the query. */
+  truncated?: boolean;
+};
+
+export type FilterOption = { value: string; label: string };
+/** An extra select rendered in the toolbar; its value arrives in `filters.params[key]`. */
+export type ParamDef = { key: string; label: string; options: FilterOption[]; default?: string; /** Blank option label when optional. */ any?: string };
+
+export type RangeKey = "today" | "yesterday" | "week" | "month" | "this_month" | "quarter" | "fy" | "all";
+
+export type ReportFilters = {
+  /** ISO dates in the business's time zone, inclusive. Empty strings when the report is undated or range = all. */
+  from: string; to: string;
+  range: RangeKey | "custom";
+  locationId: number | null;
+  params: Record<string, string>;
+  /** Business time zone (window bounds and daily grouping). */
+  tz: string;
+  sort: string;
+};
+
+export type ReportGroup = "sales" | "purchases" | "stock" | "contacts" | "payments" | "tax" | "profit" | "expenses" | "manufacturing" | "kitchen" | "lanes" | "activity";
+
+export type ReportDef = {
+  slug: string;
+  title: string;
+  group: ReportGroup;
+  description: string;
+  /** Registered permission key (`src/lib/auth/permissions.ts`). */
+  perm: string;
+  /** Optional module that must be enabled in `businesses.enabled_modules`. */
+  module?: string;
+  /** false = no date range (a snapshot such as current stock). */
+  dated?: boolean;
+  defaultRange?: RangeKey;
+  /** Hide the location select (figures are not per location). */
+  noLocation?: boolean;
+  /** Extra selects; resolved per request so options can come from the DB. */
+  params?: (session: Session) => Promise<ParamDef[]>;
+  /** A related screen or the drill-down list. */
+  links?: Array<{ label: string; href: string }>;
+  /** External page instead of the generic runner (the lane report keeps its own tabs). */
+  href?: string;
+  run?: (session: Session, f: ReportFilters) => Promise<ReportResult>;
+};
+
+export const GROUP_LABELS: Record<ReportGroup, string> = {
+  sales: "Sales", purchases: "Purchases", stock: "Stock", contacts: "Contacts", payments: "Payments & accounts",
+  tax: "Tax", profit: "Profit", expenses: "Expenses", manufacturing: "Manufacturing", kitchen: "Kitchen & orders", lanes: "Lanes", activity: "Activity",
+};

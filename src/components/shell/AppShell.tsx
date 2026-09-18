@@ -94,8 +94,15 @@ function MenuBar({ nav, quickNew, onToggleSidebar }: { nav: NavGroup[]; quickNew
   return (
     <div ref={ref} className="flex h-8 shrink-0 items-stretch border-b border-line bg-white px-1 select-none">
       <button onClick={onToggleSidebar} title="Toggle sidebar" className="my-1 rounded px-2 text-ink-soft hover:bg-sel hover:text-ink">☰</button>
-      {nav.map((g) => (
+      {nav.map((g) => {
+        // A group with a single (built) item needs no dropdown — the title links straight to it.
+        const only = g.items.length === 1 && !g.items[0]?.soon ? g.items[0] : undefined;
+        return (
         // Phones: the same links live in the ☰ sidebar (dropdowns can't scroll sideways).
+        only ? (
+          <Link key={g.title} href={only.href} onClick={() => setOpen(null)} onMouseEnter={() => open && setOpen(null)}
+            className="my-1 hidden items-center rounded px-2.5 text-[12.5px] font-medium text-ink hover:bg-zebra md:flex">{g.title}</Link>
+        ) : (
         <div key={g.title} className="relative hidden md:flex">
           <button onClick={() => setOpen(open === g.title ? null : g.title)} onMouseEnter={() => open && setOpen(g.title)}
             className={`my-1 rounded px-2.5 text-[12.5px] font-medium ${open === g.title ? "bg-brand-soft text-brand-2" : "text-ink hover:bg-zebra"}`}>{g.title}</button>
@@ -107,7 +114,9 @@ function MenuBar({ nav, quickNew, onToggleSidebar }: { nav: NavGroup[]; quickNew
             </div>
           )}
         </div>
-      ))}
+        )
+        );
+      })}
       {quickNew.length > 0 && (
         <div className="relative ml-auto flex">
           <button onClick={() => setOpen(open === "__new" ? null : "__new")} className={`my-1 flex items-center gap-1 rounded-md px-2.5 text-[12.5px] font-semibold ${open === "__new" ? "bg-brand-2 text-white" : "bg-brand text-white hover:bg-brand-2"}`}>

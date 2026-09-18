@@ -65,6 +65,12 @@ export async function laneReport(
   if (!laneIds.length) return empty;
 
   const db = await getDb(); const bid = session.business!.id;
+  const tz = session.business!.timeZone ?? "Asia/Kolkata";
+  // The window is two *local* midnights. `doc_date`/`paid_at` are timestamptz and the DB session runs in UTC, so a
+  // plain `>= from::date` would open the day at 05:30 IST and file a 1 am sale under yesterday — while the Daily tab
+  // below groups by the local date and would show it under today.
+  const lo = sql`(${from}::date)::timestamp at time zone ${tz}`;
+  const hi = sql`(${to}::date + 1)::timestamp at time zone ${tz}`;
   const lanes = sql`(${sql.join(laneIds.map((i) => sql`${i}`), sql`, `)})`;
   const repFilter = (col: "d.created_by" | "p.created_by") =>
     userIds.length ? sql`and ${sql.raw(col)} in (${sql.join(userIds.map((i) => sql`${i}`), sql`, `)})` : sql``;
@@ -76,7 +82,15 @@ export async function laneReport(
   const saleWhere = sql`
     d.business_id = ${bid} and d.type = 'sale' and d.status = 'final'
     and d.contact_id in ${laneCustomers}
-    and d.doc_date >= ${from}::date and d.doc_date < (${to}::date + 1)
+    and d.doc_date >= ${lo} and d.doc_date < ${hi}
+    ${repFilter("d.created_by")}`;
+
+  // Credit notes: returns from those customers, dated and attributed like a sale — so a per-rep view never subtracts
+  // someone else's returns from this rep's pending.
+  const returnWhere = sql`
+    d.business_id = ${bid} and d.type = 'sale_return' and d.status = 'final'
+    and d.contact_id in ${laneCustomers}
+    and d.doc_date >= ${lo} and d.doc_date < ${hi}
     ${repFilter("d.created_by")}`;
 
   // Collections: money actually received from those customers, dated and attributed by who took it. Refunds and
@@ -85,7 +99,7 @@ export async function laneReport(
     p.business_id = ${bid} and p.deleted_at is null and p.direction = 'in'
     and not p.is_refund and not p.is_change_return
     and p.contact_id in ${laneCustomers}
-    and p.paid_at >= ${from}::date and p.paid_at < (${to}::date + 1)
+    and p.paid_at >= ${lo} and p.paid_at < ${hi}
     ${repFilter("p.created_by")}`;
 
   const [totals] = await db.execute<{ sales_count: number; sales_total: string; collected: string; payments_count: number; writeoff: string }>(sql`
@@ -94,22 +108,20 @@ export async function laneReport(
       (select coalesce(sum(d.grand_total), 0) from documents d where ${saleWhere})::text as sales_total,
       (select coalesce(sum(p.amount), 0) from payments p where ${payWhere})::text as collected,
       (select count(*)::int from payments p where ${payWhere}) as payments_count,
-      (select coalesce(sum(d.grand_total), 0) from documents d
-        where d.business_id = ${bid} and d.type = 'sale_return' and d.status = 'final'
-          and d.contact_id in ${laneCustomers}
-          and d.doc_date >= ${from}::date and d.doc_date < (${to}::date + 1)
-          ${repFilter("d.created_by")})::text as writeoff`);
+      (select coalesce(sum(d.grand_total), 0) from documents d where ${returnWhere})::text as writeoff`);
 
   const salesTotal = Number(totals?.sales_total ?? 0);
   const collected = Number(totals?.collected ?? 0);
   const writeoff = Number(totals?.writeoff ?? 0);
 
-  // Per lane — through the stops, so a customer on two lanes counts under both.
-  const byLane = await db.execute<{ lane_id: number; name: string; code: string | null; sales_count: number; sales_total: string; collected: string }>(sql`
+  // Per lane — through the stops, so a customer on two lanes counts under both. Pending nets off the lane's own credit
+  // notes, the same way the summary does.
+  const byLane = await db.execute<{ lane_id: number; name: string; code: string | null; sales_count: number; sales_total: string; collected: string; returned: string }>(sql`
     select l.id as lane_id, l.name, l.code,
       coalesce(sv.sales_count, 0)::int as sales_count,
       coalesce(sv.sales_total, 0)::text as sales_total,
-      coalesce(cv.collected, 0)::text as collected
+      coalesce(cv.collected, 0)::text as collected,
+      coalesce(rv.returned, 0)::text as returned
     from lanes l
     left join lateral (
       select count(*)::int as sales_count, sum(d.grand_total) as sales_total from documents d
@@ -117,6 +129,9 @@ export async function laneReport(
     left join lateral (
       select sum(p.amount) as collected from payments p
       where ${payWhere} and p.contact_id in (select ls.contact_id from lane_stops ls where ls.lane_id = l.id)) cv on true
+    left join lateral (
+      select sum(d.grand_total) as returned from documents d
+      where ${returnWhere} and d.contact_id in (select ls.contact_id from lane_stops ls where ls.lane_id = l.id)) rv on true
     where l.id in ${lanes}
     order by coalesce(sv.sales_total, 0) desc, l.name`);
 
@@ -160,26 +175,29 @@ export async function laneReport(
       select d.contact_id, count(*)::int as sales_count, sum(d.grand_total) as sales_total
       from documents d where ${saleWhere} group by d.contact_id),
     got as (
-      select p.contact_id, sum(p.amount) as collected from payments p where ${payWhere} group by p.contact_id)
+      select p.contact_id, sum(p.amount) as collected from payments p where ${payWhere} group by p.contact_id),
+    ret as (
+      select d.contact_id, sum(d.grand_total) as returned from documents d where ${returnWhere} group by d.contact_id)
     select c.id as contact_id, c.display_name as name, c.mobile,
       coalesce(sold.sales_count, 0)::int as sales_count,
       coalesce(sold.sales_total, 0)::text as sales_total,
       coalesce(got.collected, 0)::text as collected,
-      greatest(coalesce(sold.sales_total, 0) - coalesce(got.collected, 0), 0)::text as due
+      greatest(coalesce(sold.sales_total, 0) - coalesce(got.collected, 0) - coalesce(ret.returned, 0), 0)::text as due
     from contacts c
     left join sold on sold.contact_id = c.id
     left join got on got.contact_id = c.id
-    where c.id in ${laneCustomers} and (sold.contact_id is not null or got.contact_id is not null)
+    left join ret on ret.contact_id = c.id
+    where c.id in ${laneCustomers} and (sold.contact_id is not null or got.contact_id is not null or ret.contact_id is not null)
     order by coalesce(sold.sales_total, 0) desc, coalesce(got.collected, 0) desc
     limit 500`);
 
   const byDay = await db.execute<{ date: string; sales_count: number; sales_total: string; collected: string }>(sql`
     with sold as (
-      select (d.doc_date at time zone ${session.business!.timeZone ?? "Asia/Kolkata"})::date as day,
+      select (d.doc_date at time zone ${tz})::date as day,
              count(*)::int as sales_count, sum(d.grand_total) as sales_total
       from documents d where ${saleWhere} group by 1),
     got as (
-      select (p.paid_at at time zone ${session.business!.timeZone ?? "Asia/Kolkata"})::date as day, sum(p.amount) as collected
+      select (p.paid_at at time zone ${tz})::date as day, sum(p.amount) as collected
       from payments p where ${payWhere} group by 1)
     select coalesce(sold.day, got.day)::text as date,
       coalesce(sold.sales_count, 0)::int as sales_count,
@@ -238,7 +256,7 @@ export async function laneReport(
     byLane: byLane.map((r) => ({
       laneId: Number(r.lane_id), name: r.name, code: r.code,
       salesCount: Number(r.sales_count), salesTotal: Number(r.sales_total).toFixed(2), collected: Number(r.collected).toFixed(2),
-      pending: Math.max(0, Number(r.sales_total) - Number(r.collected)).toFixed(2),
+      pending: Math.max(0, Number(r.sales_total) - Number(r.collected) - Number(r.returned)).toFixed(2),
     })),
     byUser: byUser.map((r) => ({ userId: r.user_id == null ? null : Number(r.user_id), name: r.name, salesCount: Number(r.sales_count), salesTotal: Number(r.sales_total).toFixed(2), paymentsCount: Number(r.payments_count), collected: Number(r.collected).toFixed(2) })),
     byLaneUser: byLaneUser.map((r) => ({ laneId: Number(r.lane_id), laneName: r.lane_name, userId: r.user_id == null ? null : Number(r.user_id), userName: r.user_name, salesCount: Number(r.sales_count), salesTotal: Number(r.sales_total).toFixed(2), collected: Number(r.collected).toFixed(2) })),

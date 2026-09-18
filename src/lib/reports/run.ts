@@ -1,0 +1,35 @@
+import "server-only";
+import { can, ForbiddenError, type Session } from "@/lib/auth/session";
+import { str, num, type SPRec } from "@/lib/list-params";
+import { resolveRange } from "./range";
+import type { ReportDef, ReportFilters, ReportResult, ParamDef } from "./types";
+import { sortRows } from "./format";
+export { sortRows };
+
+/** May this user open the report at all (permission + module)? */
+export function canSee(session: Session, r: ReportDef) {
+  if (r.module && !session.business?.enabledModules?.[r.module]) return false;
+  return can(session, r.perm);
+}
+
+/** URL → filters. Unknown params are dropped; a location outside the user's scope is ignored. */
+export function readFilters(session: Session, r: ReportDef, sp: SPRec, params: ParamDef[]): ReportFilters {
+  const b = session.business!;
+  const tz = b.timeZone ?? "Asia/Kolkata";
+  const range = r.dated === false ? { from: "", to: "", range: "all" as const } : resolveRange(sp, tz, b.fyStartMonth ?? 4, r.defaultRange ?? "month");
+  const loc = num(sp, "locationId");
+  const allLoc = can(session, "location.access_all") || can(session, "report.view_all_locations");
+  const p: Record<string, string> = {};
+  for (const d of params) {
+    const v = str(sp, d.key);
+    if (v && d.options.some((o) => o.value === v)) p[d.key] = v; else if (d.default && !v) p[d.key] = d.default;
+  }
+  return { ...range, locationId: loc && (allLoc || session.locationIds.includes(loc)) ? loc : null, params: p, tz, sort: str(sp, "sort") };
+}
+
+export async function runReport(session: Session, r: ReportDef, f: ReportFilters): Promise<ReportResult> {
+  if (!canSee(session, r)) throw new ForbiddenError(r.perm);
+  if (!r.run) throw new Error(`Report ${r.slug} has no runner`);
+  const res = await r.run(session, f);
+  return { ...res, rows: sortRows(res.columns, res.rows, f.sort) };
+}
