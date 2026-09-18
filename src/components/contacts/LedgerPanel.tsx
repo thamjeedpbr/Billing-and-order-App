@@ -43,7 +43,7 @@ export function SettleForm({ contactId, kind, due, methods, accounts, sym, openD
   const amt = Number(amount || 0);
   const { preview, left } = openDocs.reduce((acc, d) => { const dueD = Number(d.grandTotal) - Number(d.paidTotal); const a = Math.max(0, Math.min(dueD, acc.left)); acc.preview.push({ ...d, dueD, a }); return { preview: acc.preview, left: acc.left - a }; }, { preview: [] as Array<(typeof openDocs)[number] & { dueD: number; a: number }>, left: amt });
   return (<>
-    <Button variant="money" onClick={() => setOpen(true)} hotkey="F8">{kind === "customer" ? "Receive payment" : "Pay supplier"}</Button>
+    <Button variant="money" onClick={() => setOpen(true)} hotkey="F8" data-settle-open>{kind === "customer" ? "Receive payment" : "Pay supplier"}</Button>
     {open && <Modal title={kind === "customer" ? "Receive payment" : "Pay supplier"} onClose={() => setOpen(false)}>
     <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); start(async () => { const r = await settleContact({ contactId, direction: kind === "customer" ? "in" : "out", amount: fd.get("amount"), paymentMethodId: fd.get("paymentMethodId"), accountId: fd.get("accountId") || null, paidAt: fd.get("paidAt"), referenceNo: fd.get("referenceNo") || null, note: fd.get("note") || null, allocations: null }); if (r.ok) { toast(`${kind === "customer" ? "Received" : "Paid"} ${fmt(amt, sym)}${Number(r.data.unallocated) > 0 ? ` (${fmt(r.data.unallocated, sym)} kept as advance)` : ""}`); setOpen(false); router.refresh(); } else toast(r.error.message, "error"); }); }}>
       <div className="grid grid-cols-2 gap-2">

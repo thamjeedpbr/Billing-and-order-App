@@ -2,7 +2,8 @@
 import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/components/ui/toast";
-import { contactFormAction } from "@/lib/services/contacts";
+import { contactFormAction, findByMobileAction } from "@/lib/services/contacts";
+import Link from "next/link";
 import { Alert, Button, Card, Checkbox, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
 import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 
@@ -13,7 +14,17 @@ export type ContactInitial = Record<string, unknown> & { addresses?: Array<Addr 
 export function ContactForm({ id, initial, defaultKind, customerGroups, priceGroups, backTo }: { id: number | null; initial: ContactInitial | null; defaultKind: "customer" | "supplier"; customerGroups: Opt[]; priceGroups: Opt[]; backTo: string }) {
   const [state, formAction, pending] = useActionState(contactFormAction.bind(null, id), null);
   const router = useRouter();
-  useEffect(() => { if (state?.ok) { toast(id ? "Contact updated" : "Contact created"); router.push(id ? `/contacts/${id}` : `/contacts/${state.data.id}`); } }, [state, router, id]);
+  // "Save & new" keeps the cashier on the form for the next contact (a queue of new customers on day one)
+  const [saveAndNew, setSaveAndNew] = useState(false);
+  useEffect(() => {
+    if (!state?.ok) return;
+    toast(id ? "Contact updated" : "Contact created");
+    if (!id && saveAndNew) { window.location.href = `/contacts/new?kind=${defaultKind}`; return; }
+    router.push(id ? `/contacts/${id}` : `/contacts/${state.data.id}`);
+  }, [state, router, id, saveAndNew, defaultKind]);
+  // duplicate mobile = a warning with a link to the existing contact, never a block (modules/contacts.md Rules)
+  const [dup, setDup] = useState<{ id: number; displayName: string; code: string | null } | null>(null);
+  const checkMobile = async (mobile: string) => { const digits = mobile.replace(/\D/g, ""); if (digits.length < 6) return setDup(null); setDup(await findByMobileAction(mobile, id)); };
   const err = state && !state.ok ? state.error : null;
   useEffect(() => { if (err && err.code !== "VALIDATION") toast(err.message, "error"); }, [err]);
   const v = (k: string) => (initial?.[k] == null ? "" : String(initial[k]));
@@ -52,7 +63,7 @@ export function ContactForm({ id, initial, defaultKind, customerGroups, priceGro
           <Checkbox name="whatsappOptOut" label="Do not send WhatsApp messages" defaultChecked={Boolean(initial?.whatsappOptOut)} />
         </SideSection>
       </>}
-      footer={<div className="grid grid-cols-5 gap-2"><LinkButton href={backTo} variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton><Button type="submit" disabled={pending} hotkey="Ctrl+S" className="col-span-3">{pending ? "Saving…" : id ? "Save changes" : "Create contact"}</Button></div>}>
+      footer={<div className="grid grid-cols-6 gap-2"><LinkButton href={backTo} variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton>{!id && <Button type="submit" variant="secondary" disabled={pending} className="col-span-2" onClick={() => setSaveAndNew(true)} title="Create and start another">Save & new</Button>}<Button type="submit" disabled={pending} hotkey="Ctrl+S" className={id ? "col-span-4" : "col-span-2"} onClick={() => setSaveAndNew(false)}>{pending ? "Saving…" : id ? "Save changes" : "Create contact"}</Button></div>}>
       {err && <div className="mb-3"><Alert>{err.message}</Alert></div>}
       <div className="grid gap-3 xl:grid-cols-2">
       <Card className="flex flex-col gap-3">
@@ -68,7 +79,8 @@ export function ContactForm({ id, initial, defaultKind, customerGroups, priceGro
           <Field label="Last name"><Input name="lastName" defaultValue={v("lastName")} /></Field>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Mobile" required error={err?.fieldErrors?.mobile}><Input name="mobile" inputMode="tel" defaultValue={v("mobile")} /></Field>
+          <Field label="Mobile" required error={err?.fieldErrors?.mobile} hint={dup ? undefined : "Duplicates are flagged, not blocked"}><Input name="mobile" inputMode="tel" defaultValue={v("mobile")} onBlur={(e) => void checkMobile(e.target.value)} />
+            {dup && <p className="mt-1 text-[12px] text-amber-700">This number belongs to <Link href={`/contacts/${dup.id}`} className="font-semibold underline">{dup.displayName}{dup.code ? ` (${dup.code})` : ""}</Link> — open it instead of creating a second contact?</p>}</Field>
           <Field label="Alternate number"><Input name="alternateNumber" inputMode="tel" defaultValue={v("alternateNumber")} /></Field>
         </div>
         <div className="grid grid-cols-2 gap-3">

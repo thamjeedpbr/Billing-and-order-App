@@ -1,6 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { and, asc, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import { balanceSql, overdueDays, type Side } from "./contact-insights";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
@@ -129,20 +130,78 @@ export async function contactFormAction(id: number | null, _prev: ActionResult<{
 }
 
 // ---------- queries (not actions) ----------
-export async function listContacts(session: Session, q: { kind?: "customer" | "supplier"; search?: string; page?: number; pageSize?: number; status?: "active" | "inactive" | "all"; sort?: string }) {
+export type ContactListQuery = { kind?: "customer" | "supplier"; search?: string; page?: number; pageSize?: number; status?: "active" | "inactive" | "all"; sort?: string; groupId?: number | null; due?: "any" | "due" | "overdue" | "credit" | "none" };
+export async function listContacts(session: Session, q: ContactListQuery) {
   assertServerSession(session);
   const db = await getDb();
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;
+  const side: Side = q.kind === "supplier" ? "supplier" : "customer";
+  const b = balanceSql(side);
   const conds = [eq(s.contacts.businessId, session.business!.id), isNull(s.contacts.deletedAt)];
   if (q.kind) conds.push(or(eq(s.contacts.kind, q.kind), eq(s.contacts.kind, "both"))!);
   if (q.status && q.status !== "all") conds.push(eq(s.contacts.isActive, q.status === "active"));
+  if (q.groupId) conds.push(eq(s.contacts.customerGroupId, q.groupId));
   if (q.search) conds.push(or(ilike(s.contacts.displayName, `%${q.search}%`), ilike(s.contacts.mobile, `%${q.search}%`), ilike(s.contacts.code, `%${q.search}%`), ilike(s.contacts.taxNumber, `%${q.search}%`))!);
+  // balance filters (modules/contacts.md "has-due"): computed the same way as the statement
+  if (q.due === "due") conds.push(sql`${b.balance} > 0.005`);
+  if (q.due === "credit") conds.push(sql`${b.balance} < -0.005`);
+  if (q.due === "none") conds.push(sql`abs(${b.balance}) <= 0.005`);
+  if (q.due === "overdue") conds.push(sql`${b.balance} > 0.005 and ${b.oldestOpen} is not null and ${b.oldestOpen}::date < current_date - make_interval(days => case when ${s.contacts.payTermNumber} is null then 30 when ${s.contacts.payTermUnit} = 'months' then ${s.contacts.payTermNumber} * 30 else ${s.contacts.payTermNumber} end)`);
   const where = and(...conds);
-  const SORT = { name: s.contacts.displayName, code: s.contacts.code, mobile: s.contacts.mobile, opening: s.contacts.openingBalance, id: s.contacts.id } as const;
+  const SORT = { name: s.contacts.displayName, code: s.contacts.code, mobile: s.contacts.mobile, opening: s.contacts.openingBalance, id: s.contacts.id, due: b.balance, activity: b.lastActivity, created: s.contacts.createdAt } as const;
   const key = (q.sort ?? "-id").replace(/^-/, "") as keyof typeof SORT; const col = SORT[key] ?? s.contacts.id;
-  const rows = await db.select().from(s.contacts).where(where).orderBy(q.sort?.startsWith("-") || !q.sort ? desc(col) : asc(col), desc(s.contacts.id) /* tiebreak: stable pages */).limit(pageSize).offset((page - 1) * pageSize);
+  const rows = await db.select({ c: s.contacts, balance: b.balance, oldestOpen: b.oldestOpen, lastActivity: b.lastActivity, group: s.customerGroups.name })
+    .from(s.contacts).leftJoin(s.customerGroups, eq(s.customerGroups.id, s.contacts.customerGroupId))
+    .where(where).orderBy(q.sort?.startsWith("-") || !q.sort ? desc(col) : asc(col), desc(s.contacts.id) /* tiebreak: stable pages */).limit(pageSize).offset((page - 1) * pageSize);
   const cnt = await db.select({ n: sql<number>`count(*)` }).from(s.contacts).where(where);
-  return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
+  const today = Date.now();
+  return {
+    rows: rows.map((r) => ({ ...r.c, balance: r.balance, group: r.group, lastActivity: r.lastActivity,
+      overdue: Number(r.balance) > 0.005 && !!r.oldestOpen && (today - new Date(r.oldestOpen).getTime()) / 86400000 > overdueDays(r.c.payTermNumber, r.c.payTermUnit) })),
+    total: Number(cnt[0]?.n ?? 0), page, pageSize,
+  };
+}
+
+/** Same rows as the list, every page, as CSV — the "Export" button. */
+export async function exportContactsCsv(q: Omit<ContactListQuery, "page" | "pageSize">) {
+  const session = await requirePermission(q.kind === "supplier" ? "contact.supplier.view_all" : "contact.customer.view_all");
+  if (!can(session, "contact.export")) throw new ForbiddenError("contact.export");
+  const out: string[] = [["Code", "Name", "Type", "Business", "Mobile", "Email", "GSTIN", "Group", "Pay term", "Credit limit", "Opening", "Balance", "Overdue", "Last activity", "Status", "Added on"].join(",")];
+  const esc = (v: unknown) => { const t = v == null ? "" : String(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  for (let page = 1; ; page++) {
+    const r = await listContacts(session, { ...q, page, pageSize: 500 });
+    for (const c of r.rows) out.push([c.code, c.displayName, c.kind, c.businessName, c.mobile, c.email, c.taxNumber, c.group, c.payTermNumber ? `${c.payTermNumber} ${c.payTermUnit}` : "", c.creditLimit, `${c.openingBalanceType === "payable" ? "-" : ""}${Number(c.openingBalance)}`, Number(c.balance).toFixed(2), c.overdue ? "yes" : "", c.lastActivity?.slice(0, 10), c.isActive ? "active" : "inactive", c.createdAt?.toISOString().slice(0, 10)].map(esc).join(","));
+    if (r.rows.length < 500) break;
+  }
+  return out.join("\n");
+}
+
+/** Duplicate-mobile warning on the form (not blocking, modules/contacts.md Rules). */
+export async function findByMobileAction(mobile: string, excludeId: number | null) {
+  const session = await requireSession();
+  const digits = String(mobile ?? "").replace(/\D/g, "").slice(-10);
+  if (digits.length < 6) return null;
+  const db = await getDb();
+  const [c] = await db.select({ id: s.contacts.id, displayName: s.contacts.displayName, code: s.contacts.code, kind: s.contacts.kind })
+    .from(s.contacts).where(and(eq(s.contacts.businessId, session.business!.id), isNull(s.contacts.deletedAt), sql`regexp_replace(${s.contacts.mobile}, '\\D', '', 'g') like ${"%" + digits}`, excludeId ? sql`${s.contacts.id} <> ${excludeId}` : undefined)).limit(1);
+  return c ?? null;
+}
+
+/** Activate / deactivate several contacts at once (list bulk action). */
+export async function bulkSetContactActive(ids: number[], active: boolean) {
+  const session = await requireSession();
+  const bid = session.business!.id;
+  const clean = [...new Set(ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 500);
+  if (!clean.length) return { ok: true as const, changed: 0 };
+  const db = await getDb();
+  const rows = await db.select({ id: s.contacts.id, kind: s.contacts.kind, isDefault: s.contacts.isDefault }).from(s.contacts).where(and(eq(s.contacts.businessId, bid), inArray(s.contacts.id, clean)));
+  const allowed = rows.filter((r) => !r.isDefault && can(session, r.kind === "supplier" ? "contact.supplier.update" : "contact.customer.deactivate")).map((r) => r.id);
+  if (allowed.length) {
+    await db.update(s.contacts).set({ isActive: active, updatedAt: new Date() }).where(and(eq(s.contacts.businessId, bid), inArray(s.contacts.id, allowed)));
+    await db.insert(s.auditLogs).values(allowed.map((id) => ({ businessId: bid, userId: session.user.id, entity: "contact", entityId: id, action: active ? "activated" : "deactivated" })));
+  }
+  revalidatePath("/contacts");
+  return { ok: true as const, changed: allowed.length };
 }
 
 export async function getContact(session: Session, id: number) {
@@ -152,4 +211,67 @@ export async function getContact(session: Session, id: number) {
   if (!c) return null;
   const addresses = await db.select().from(s.contactAddresses).where(eq(s.contactAddresses.contactId, id));
   return { ...c, addresses };
+}
+
+// ---------- import (modules/contacts.md /contacts/import) ----------
+export type ImportRow = { name?: string; businessName?: string; mobile?: string; email?: string; taxNumber?: string; code?: string; group?: string; creditLimit?: string; payTermDays?: string; openingBalance?: string; openingBalanceType?: string; line1?: string; city?: string; state?: string; stateCode?: string; zipCode?: string; notes?: string };
+export type ImportResult = { row: number; ok: boolean; id?: number; name?: string; error?: string; skipped?: boolean };
+
+/**
+ * Bulk create from a mapped spreadsheet. Each row goes through the same schema as the form; a row whose mobile already
+ * exists is skipped (reported, never merged or blocked); everything else is reported per row so the caller can download
+ * the failures, fix them and re-import just those.
+ */
+export async function importContacts(kind: "customer" | "supplier", rows: ImportRow[]) {
+  const session = await requirePermission("contact.import");
+  await requirePermission(kind === "supplier" ? "contact.supplier.create" : "contact.customer.create");
+  const db = await getDb(); const bid = session.business!.id;
+  const groups = kind === "customer" ? await db.select({ id: s.customerGroups.id, name: s.customerGroups.name }).from(s.customerGroups).where(and(eq(s.customerGroups.businessId, bid), isNull(s.customerGroups.deletedAt))) : [];
+  const results: ImportResult[] = [];
+  const seen = new Set<string>();
+  for (const [i, r] of rows.slice(0, 2000).entries()) {
+    const rowNo = i + 1;
+    const digits = String(r.mobile ?? "").replace(/\D/g, "");
+    const name = String(r.name ?? "").trim(), biz = String(r.businessName ?? "").trim();
+    if (!name && !biz) { results.push({ row: rowNo, ok: false, error: "Name or business name is required" }); continue; }
+    if (digits.length < 6) { results.push({ row: rowNo, ok: false, name: name || biz, error: "Mobile is required (at least 6 digits)" }); continue; }
+    if (seen.has(digits.slice(-10))) { results.push({ row: rowNo, ok: false, skipped: true, name: name || biz, error: "Duplicate mobile within the file" }); continue; }
+    seen.add(digits.slice(-10));
+    const existing = await db.select({ id: s.contacts.id, displayName: s.contacts.displayName }).from(s.contacts)
+      .where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), sql`regexp_replace(${s.contacts.mobile}, '\\D', '', 'g') like ${"%" + digits.slice(-10)}`)).limit(1);
+    if (existing[0]) { results.push({ row: rowNo, ok: false, skipped: true, name: name || biz, error: `Mobile already belongs to ${existing[0].displayName} (#${existing[0].id})` }); continue; }
+    const group = r.group ? groups.find((g) => g.name.toLowerCase() === String(r.group).trim().toLowerCase()) : null;
+    if (r.group && !group) { results.push({ row: rowNo, ok: false, name: name || biz, error: `Unknown customer group "${r.group}"` }); continue; }
+    const [first, ...rest] = name.split(/\s+/);
+    const parsed = contactSchema.safeParse({
+      kind, entityType: biz ? "business" : "individual", code: r.code || null, businessName: biz || null,
+      firstName: first || (biz ? "Contact" : null), lastName: rest.join(" ") || null,
+      email: r.email || null, mobile: String(r.mobile).trim(), taxNumber: r.taxNumber || null,
+      gstType: r.taxNumber ? "regular" : "unregistered",
+      customerGroupId: group?.id ?? null, priceGroupId: null,
+      payTermNumber: r.payTermDays ? Number(r.payTermDays) : null, payTermUnit: r.payTermDays ? "days" : null,
+      creditLimit: r.creditLimit ? Number(r.creditLimit) : null,
+      openingBalance: r.openingBalance ? Math.abs(Number(r.openingBalance)) : 0,
+      openingBalanceType: r.openingBalanceType?.toLowerCase().startsWith("pay") || (r.openingBalance && Number(r.openingBalance) < 0) ? "payable" : "receivable",
+      whatsappOptOut: false, notes: r.notes || null,
+      billing: { label: "Billing", line1: r.line1 || null, city: r.city || null, state: r.state || null, stateCode: r.stateCode || null, zipCode: r.zipCode || null },
+      shipping: { label: "Shipping", sameAsBilling: true },
+    });
+    if (!parsed.success) { results.push({ row: rowNo, ok: false, name: name || biz, error: parsed.error.issues.map((x) => `${x.path.join(".")}: ${x.message}`).join("; ") }); continue; }
+    try {
+      const input = parsed.data;
+      const id = await db.transaction(async (tx) => {
+        const [row] = await tx.insert(s.contacts).values({ ...toRow(input), businessId: bid, code: input.code || (await nextCode(bid, input.kind)), displayName: displayName(input), publicToken: ulid().toLowerCase(), createdBy: session.user.id }).returning({ id: s.contacts.id });
+        await saveAddresses(tx, row!.id, input);
+        await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "contact", entityId: row!.id, action: "imported" });
+        return row!.id;
+      });
+      results.push({ row: rowNo, ok: true, id, name: displayName(input) });
+    } catch (e) {
+      const msg = e instanceof Error ? `${e.message} ${e.cause instanceof Error ? e.cause.message : ""}` : "";
+      results.push({ row: rowNo, ok: false, name: name || biz, error: /contacts_code|unique/i.test(msg) ? "Code already in use" : "Could not save this row" });
+    }
+  }
+  revalidatePath("/contacts");
+  return results;
 }

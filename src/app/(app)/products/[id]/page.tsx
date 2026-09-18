@@ -2,7 +2,10 @@ import { notFound } from "next/navigation";
 import { requirePermission, can } from "@/lib/auth/session";
 import { getProduct, productFormOptions } from "@/lib/services/products";
 import { Badge, Card, LinkButton, RecordHeader } from "@/components/ui";
-import { num2 } from "@/lib/format";
+import { num2, fmtDateTime } from "@/lib/format";
+import { getDb } from "@/lib/db/client";
+import * as s from "@/lib/db/schema";
+import { eq, sql } from "drizzle-orm";
 
 export default async function ProductDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -13,11 +16,25 @@ export default async function ProductDetail({ params }: { params: Promise<{ id: 
   const sym = session.business!.currencySymbol;
   const m = (v: string | number | null | undefined) => (v == null || v === "" ? "—" : `${sym}${num2(v)}`);
   const showCost = can(session, "product.view_purchase_price");
+  const unit = opts.units.find((u) => u.id === p.unitId)?.shortName ?? "";
+  const db = await getDb();
+  // stock per variation × location (level, what the batches hold, last movement)
+  const levels = p.manageStock ? await db.execute<{ variation_id: number; variation: string; location_id: number; location: string; qty: string; layers: string; last_at: string | null; last_type: string | null }>(sql`
+    select v.id as variation_id, v.name as variation, l.id as location_id, l.name as location, coalesce(sl.qty_on_hand, 0) as qty,
+           coalesce((select sum(qty_remaining) from stock_layers where variation_id = v.id and location_id = l.id), 0) as layers,
+           (select moved_at::text from stock_movements m where m.variation_id = v.id and m.location_id = l.id order by moved_at desc, id desc limit 1) as last_at,
+           (select type from stock_movements m where m.variation_id = v.id and m.location_id = l.id order by moved_at desc, id desc limit 1) as last_type
+    from variations v cross join locations l left join stock_levels sl on sl.variation_id = v.id and sl.location_id = l.id
+    where v.product_id = ${p.id} and v.deleted_at is null and l.business_id = ${session.business!.id} and l.deleted_at is null
+      and (sl.variation_id is not null or exists (select 1 from stock_movements m where m.variation_id = v.id and m.location_id = l.id))
+    order by v.id, l.name`) : [];
+  const stockVar = p.stockFromVariationId ?? p.variations[0]?.id ?? null;
+  const source = p.stockFromVariationId ? (await db.select({ name: s.products.name, productId: s.products.id }).from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId)).where(eq(s.variations.id, p.stockFromVariationId)))[0] ?? null : null;
   return (
     <div>
       <RecordHeader backHref="/products" title={p.name} code={p.sku ?? undefined} meta={<>{opts.units.find((u) => u.id === p.unitId)?.shortName ?? ""}{p.type === "variable" ? " · variable" : ""}</>}
         pills={<>{p.requiresProcessing && <Badge tone="amber">✂ {p.processingType}</Badge>}{p.soldByWeight && <Badge tone="blue">weight</Badge>}{p.isActive ? <Badge tone="green">active</Badge> : <Badge tone="red">inactive</Badge>}</>}
-        actions={<>{can(session, "product.update") && <LinkButton href={`/products/${p.id}/edit`} variant="primary" hotkey="F2" data-hotkey="new">Edit</LinkButton>}<LinkButton variant="ghost" href="#" aria-disabled title="Phase 2">Stock history</LinkButton><LinkButton variant="ghost" href="#" aria-disabled title="Phase 2">Print label</LinkButton></>} />
+        actions={<>{can(session, "product.update") && <LinkButton href={`/products/${p.id}/edit`} variant="primary" hotkey="F2" data-hotkey="new">Edit</LinkButton>}{stockVar && can(session, "stock.history") && <LinkButton variant="ghost" href={`/inventory/history?variation=${stockVar}`}>Stock history</LinkButton>}<LinkButton variant="ghost" href="#" aria-disabled title="Coming soon">Print label</LinkButton></>} />
       <div className="grid gap-3 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <h2 className="mb-3 font-bold">Variations & prices</h2>
@@ -25,7 +42,27 @@ export default async function ProductDetail({ params }: { params: Promise<{ id: 
             <thead><tr><th className="py-1">Variation</th><th className="py-1">SKU</th>{showCost && <th className="py-1 text-right">Cost (exc)</th>}<th className="py-1 text-right">Sell (inc)</th>{opts.priceGroups.map((g) => <th key={g.id} className="py-1 text-right">{g.name}</th>)}</tr></thead>
             <tbody>{p.variations.map((v) => <tr key={v.id} className="border-t border-line-soft"><td className="py-2">{v.name === "DEFAULT" ? "—" : v.name}</td><td className="font-mono text-xs">{v.sku}</td>{showCost && <td className="text-right tabular-nums">{m(v.purchasePriceExc)}</td>}<td className="text-right tabular-nums font-semibold">{m(v.sellPriceInc)}</td>{opts.priceGroups.map((g) => <td key={g.id} className="text-right tabular-nums">{m(v.groupPrices[String(g.id)])}</td>)}</tr>)}</tbody>
           </table>
-          <p className="mt-3 text-[11.5px] text-ink-soft">Stock by location, batches and history appear once Inventory (Phase 2) is built.</p>
+        </Card>
+        <Card className="lg:col-span-2">
+          <h2 className="mb-3 font-bold">Stock</h2>
+          {p.stockFromVariationId ? (
+            <p className="text-[12.5px] text-ink-soft">This item keeps no stock of its own — selling it takes {Number(p.stockFromFactor)} × the quantity from <span className="font-medium text-ink">{source?.name ?? "its raw product"}</span>{source ? <> (<a href={`/products/${source.productId}`} className="text-brand hover:underline">open</a>)</> : null}.</p>
+          ) : !p.manageStock ? <p className="text-[12.5px] text-ink-soft">Stock is not tracked for this product.</p> : (
+            <table className="dt">
+              <thead><tr><th className="py-1">Variation</th><th className="py-1">Location</th><th className="py-1 text-right">On hand</th><th className="py-1 text-right">In batches</th><th className="py-1">Last movement</th><th className="py-1 text-right">History</th></tr></thead>
+              <tbody>
+                {levels.map((l, i) => <tr key={i} className="border-t border-line-soft">
+                  <td className="py-2">{l.variation === "DEFAULT" ? "—" : l.variation}</td><td>{l.location}</td>
+                  <td className={`text-right tabular-nums font-semibold ${Number(l.qty) < 0 ? "text-red-700" : Number(l.qty) <= 0 ? "text-ink-soft" : ""}`}>{num2(l.qty)} {unit}</td>
+                  <td className="text-right tabular-nums text-ink-soft">{num2(l.layers)}</td>
+                  <td className="text-ink-soft">{l.last_at ? `${fmtDateTime(l.last_at)} · ${l.last_type?.replace("_", " ")}` : "—"}</td>
+                  <td className="text-right">{can(session, "stock.history") && <a href={`/inventory/history?variation=${l.variation_id}&loc=${l.location_id}`} className="text-brand hover:underline">view</a>}</td>
+                </tr>)}
+                {levels.length === 0 && <tr><td colSpan={6} className="py-4 text-center text-ink-soft">No stock movements yet at any location.</td></tr>}
+              </tbody>
+            </table>
+          )}
+          {levels.some((l) => Number(l.qty) < 0) && <p className="mt-2 text-[11.5px] text-amber-700">Negative on-hand: sold more than was received (overselling is allowed in POS settings). Receive a purchase or an adjustment to correct it.</p>}
         </Card>
         <Card>
           <h2 className="mb-3 font-bold">Details</h2>

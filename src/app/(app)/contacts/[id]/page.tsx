@@ -1,71 +1,211 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requirePermission, can } from "@/lib/auth/session";
+import { requirePermission, requireSession, can } from "@/lib/auth/session";
 import { getContact } from "@/lib/services/contacts";
 import { contactLedger, openDocsFor } from "@/lib/services/ledger";
+import { contactDocuments, contactInsights, contactPayments, supplierStock, overdueDays } from "@/lib/services/contact-insights";
 import { purchaseFormOptions } from "@/lib/services/purchase-options";
 import { getDb } from "@/lib/db/client";
-import { Badge, Card, Input, Button, LinkButton, RecordHeader, Segmented, Stat } from "@/components/ui";
+import { Badge, Button, Card, Input, LinkButton, RecordHeader, Segmented, Stat } from "@/components/ui";
 import { LedgerTable, SettleForm, ShareStatement } from "@/components/contacts/LedgerPanel";
+import { ActiveToggle, AutoOpen, ReminderButton, StatementExport } from "@/components/contacts/ContactActions";
 import { fmt } from "@/components/documents/money";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 import { linker, str } from "@/lib/list-params";
-import { fmtDate } from "@/lib/format";
+import { fmtDate, fmtDateTime } from "@/lib/format";
 
+type Tab = "statement" | "sales" | "purchases" | "payments" | "returns" | "stock" | "notes";
+
+/** modules/contacts.md — contact page: header with balance & credit, actions, tabs. `?as=` picks the side for "both". */
 export default async function ContactDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   const { id } = await params; const sp = await searchParams;
-  const session = await requirePermission("contact.customer.view_all");
+  const session = await requireSession();
   const c = await getContact(session, Number(id));
   if (!c) notFound();
   const side = (str(sp, "as") || (c.kind === "supplier" ? "supplier" : "customer")) as "customer" | "supplier";
+  // the permission follows what the contact IS (a supplier-only user opens supplier pages)
+  await requirePermission(side === "supplier" || c.kind === "supplier" ? "contact.supplier.view_all" : "contact.customer.view_all");
   const from = str(sp, "from"), to = str(sp, "to");
+  const tab = (str(sp, "tab") || "statement") as Tab;
   const db = await getDb();
-  const [ledger, o, open] = await Promise.all([can(session, "contact.view_ledger") ? contactLedger(db, c.id, side, { from, to }) : null, purchaseFormOptions(session), openDocsFor(session, c.id, side === "customer" ? "sale" : "purchase")]);
+  const canLedger = can(session, "contact.view_ledger");
+  const [ledger, o, open, ins] = await Promise.all([
+    canLedger ? contactLedger(db, c.id, side, { from, to }) : null,
+    purchaseFormOptions(session),
+    openDocsFor(session, c.id, side === "customer" ? "sale" : "purchase"),
+    contactInsights(session, c.id, side),
+  ]);
   const sym = o.sym; const closing = ledger ? Number(ledger.closing) : 0;
-  const link = linker(`/contacts/${c.id}`, { as: side, from, to }, { as: c.kind === "supplier" ? "supplier" : "customer" });
+  const link = linker(`/contacts/${c.id}`, { as: side, from, to, tab }, { as: c.kind === "supplier" ? "supplier" : "customer", tab: "statement" });
   const money = (v: string | number | null) => v == null ? "—" : fmt(v, sym);
+  const oldest = open[0] ?? null;
+  const now = new Date().getTime(); // server component: rendered once per request
+  const overdue = oldest ? (now - new Date(oldest.docDate).getTime()) / 86400000 > overdueDays(c.payTermNumber, c.payTermUnit) : false;
+  const creditUsed = c.creditLimit && Number(c.creditLimit) > 0 ? Math.min(100, Math.max(0, (closing / Number(c.creditLimit)) * 100)) : null;
+  const statementUrl = c.publicToken ? `${process.env.APP_URL ?? ""}/s/${c.publicToken}` : null;
+  const tabs: Array<{ value: Tab; label: string }> = [
+    { value: "statement", label: "Statement" },
+    ...(side === "customer" ? [{ value: "sales" as Tab, label: `Sales (${ins.docs})` }] : [{ value: "purchases" as Tab, label: `Purchases (${ins.docs})` }]),
+    { value: "payments", label: "Payments" }, { value: "returns", label: "Returns" },
+    ...(side === "supplier" ? [{ value: "stock" as Tab, label: "Stock" }] : []),
+    { value: "notes", label: "Notes" },
+  ];
+
   return (
     <div>
-      <RecordHeader backHref={c.kind === "supplier" ? "/contacts/suppliers" : "/contacts/customers"} title={c.displayName} code={c.code ?? undefined} meta={<>{c.kind}{c.mobile ? ` · ${c.mobile}` : ""}</>}
-        pills={<>{c.isDefault && <Badge tone="blue">walk-in</Badge>}{c.isActive ? <Badge tone="green">active</Badge> : <Badge tone="red">inactive</Badge>}<Badge>{c.gstType}</Badge></>}
+      <AutoOpen when={str(sp, "pay") === "1"} selector="[data-settle-open]" />
+      <RecordHeader backHref={side === "supplier" ? "/contacts/suppliers" : "/contacts/customers"} title={c.displayName} code={c.code ?? undefined}
+        meta={<>{c.entityType === "business" && c.businessName && c.businessName !== c.displayName ? `${c.businessName} · ` : ""}{c.kind}{c.mobile ? ` · ${c.mobile}` : ""}{c.email ? ` · ${c.email}` : ""}</>}
+        pills={<>{c.isDefault && <Badge tone="blue">walk-in</Badge>}{c.isActive ? <Badge tone="green">active</Badge> : <Badge tone="red">inactive</Badge>}<Badge>{c.gstType}</Badge>
+          {closing > 0.005 && <Badge tone={overdue ? "red" : "amber"}>{side === "customer" ? "due" : "we owe"} {fmt(closing, sym)}{overdue ? " · overdue" : ""}</Badge>}
+          {closing < -0.005 && <Badge tone="green">{fmt(-closing, sym)} {side === "customer" ? "credit" : "they owe us"}</Badge>}
+          {c.whatsappOptOut && <Badge tone="neutral">no WhatsApp</Badge>}</>}
         actions={<>
-          <LinkButton href={`/contacts/${c.id}/edit`} variant="primary" hotkey="F2" data-hotkey="new">Edit</LinkButton>
+          {can(session, side === "supplier" ? "contact.supplier.update" : "contact.customer.update") && <LinkButton href={`/contacts/${c.id}/edit`} variant="primary" hotkey="F2" data-hotkey="new">Edit</LinkButton>}
           {side === "customer" && can(session, "pos.access") && !c.isDefault && <LinkButton href={`/pos?customer=${c.id}`} variant="money">New sale</LinkButton>}
           {side === "supplier" && can(session, "purchase.create") && <LinkButton href={`/purchases/new?supplier=${c.id}`}>New purchase</LinkButton>}
           {can(session, "payment.pay_contact_due") && !c.isDefault && <SettleForm contactId={c.id} kind={side} due={closing} methods={o.methods} accounts={o.accounts} sym={sym} openDocs={open} />}
+          {side === "customer" && can(session, "contact.send_reminder") && !c.isDefault && <ReminderButton name={c.displayName} mobile={c.mobile} due={closing} sym={sym} businessName={session.business!.name} oldest={oldest ? { docNo: oldest.docNo, date: oldest.docDate } : null} statementUrl={statementUrl} optOut={c.whatsappOptOut} />}
+          {can(session, side === "supplier" ? "contact.supplier.update" : "contact.customer.deactivate") && !c.isDefault && <ActiveToggle id={c.id} name={c.displayName} isActive={c.isActive} />}
         </>} />
-      {ledger && <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label={side === "customer" ? "Balance due from customer" : "Balance we owe"} value={fmt(closing, sym)} tone={closing > 0 ? "amber" : "green"} hint={closing < 0 ? `${fmt(-closing, sym)} advance on account` : undefined} />
-        <Stat label="Open documents" value={open.length} hint={open.length ? `oldest ${fmtDate(open[0]!.docDate)}` : "all settled"} />
-        <Stat label="Credit limit" value={c.creditLimit ? fmt(c.creditLimit, sym) : "—"} hint={c.creditLimit && closing > 0 ? `${fmt(Number(c.creditLimit) - closing, sym)} left` : undefined} />
-        <Stat label="Pay terms" value={c.payTermNumber ? `${c.payTermNumber} ${c.payTermUnit}` : "—"} />
-      </div>}
+
+      <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label={side === "customer" ? "Balance due from customer" : "Balance we owe"} value={fmt(closing, sym)} tone={closing > 0.005 ? (overdue ? "red" : "amber") : "green"} hint={closing < -0.005 ? `${fmt(-closing, sym)} ${side === "customer" ? "advance on account" : "they owe us"}` : ins.openDocs ? `${ins.openDocs} open ${side === "customer" ? "invoice" : "bill"}${ins.openDocs === 1 ? "" : "s"}${oldest ? ` · oldest ${fmtDate(oldest.docDate)}` : ""}` : "all settled"} />
+        <Stat label={side === "customer" ? "Lifetime sales" : "Lifetime purchases"} value={fmt(ins.lifetime, sym)} hint={`${ins.docs} ${side === "customer" ? "invoice" : "bill"}${ins.docs === 1 ? "" : "s"}${Number(ins.returns) > 0 ? ` · ${fmt(ins.returns, sym)} returned` : ""}`} />
+        <Stat label={side === "customer" ? "Last invoice" : "Last purchase"} value={ins.last ? fmt(ins.last.total ?? 0, sym) : "—"} hint={ins.last ? `${ins.last.docNo ?? ""} · ${fmtDate(ins.last.at)}` : "none yet"} />
+        {c.creditLimit && Number(c.creditLimit) > 0 ? (
+          <div className="block rounded-md border border-line bg-white px-4 py-3 shadow-[var(--shadow)]">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Credit used</div>
+            <div className={`mt-1 text-[22px] font-bold leading-none tabular-nums ${creditUsed! >= 100 ? "text-red-700" : creditUsed! >= 80 ? "text-amber-700" : "text-ink"}`}>{Math.round(creditUsed!)}%</div>
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded bg-zebra"><div className={`h-full ${creditUsed! >= 100 ? "bg-red-600" : creditUsed! >= 80 ? "bg-amber-500" : "bg-brand"}`} style={{ width: `${creditUsed}%` }} /></div>
+            <div className="mt-1 text-[11px] text-ink-soft">{fmt(Math.max(closing, 0), sym)} of {fmt(c.creditLimit, sym)}{closing < Number(c.creditLimit) ? ` · ${fmt(Number(c.creditLimit) - Math.max(closing, 0), sym)} left` : " · limit reached"}</div>
+          </div>
+        ) : <Stat label="Avg. days to pay" value={ins.avgDaysToPay != null ? `${ins.avgDaysToPay}` : "—"} hint={c.payTermNumber ? `terms: ${c.payTermNumber} ${c.payTermUnit}` : "no pay terms set"} tone={ins.avgDaysToPay != null && ins.avgDaysToPay > overdueDays(c.payTermNumber, c.payTermUnit) ? "amber" : "neutral"} />}
+      </div>
+
       <div className="grid gap-3 lg:grid-cols-[1fr_320px]">
         <div className="flex flex-col gap-3">
-          {ledger ? (<>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-[13px] font-semibold uppercase tracking-wider text-ink-soft">Statement</h2>
-              {c.kind === "both" && <Segmented value={side} href={(v) => link({ as: v })} options={[{ value: "customer", label: "As customer" }, { value: "supplier", label: "As supplier" }]} />}
-              <form className="ml-auto flex gap-1.5"><input type="hidden" name="as" value={side} /><Input type="date" name="from" defaultValue={from} className="!w-36" /><Input type="date" name="to" defaultValue={to} className="!w-36" /><Button type="submit" variant="secondary">Apply</Button>{(from || to) && <LinkButton href={link({ from: "", to: "" })} variant="ghost">All time</LinkButton>}</form>
-            </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmented value={tab} href={(v) => link({ tab: v })} options={tabs} />
+            {c.kind === "both" && <Segmented value={side} href={(v) => link({ as: v, tab: "statement" })} options={[{ value: "customer", label: "As customer" }, { value: "supplier", label: "As supplier" }]} />}
+            {tab === "statement" && ledger && <>
+              <form className="ml-auto flex gap-1.5 print:hidden"><input type="hidden" name="as" value={side} /><input type="hidden" name="tab" value="statement" /><Input type="date" name="from" defaultValue={from} className="!w-36" /><Input type="date" name="to" defaultValue={to} className="!w-36" /><Button type="submit" variant="secondary">Apply</Button>{(from || to) && <LinkButton href={link({ from: "", to: "" })} variant="ghost">All time</LinkButton>}</form>
+              <StatementExport rows={ledger.rows} opening={ledger.opening} closing={ledger.closing} name={c.displayName} kind={side} />
+            </>}
+          </div>
+
+          {tab === "statement" && (ledger ? <>
+            {(from || to) && <p className="text-[12px] text-ink-soft">Everything before {from ? fmtDate(from) : "the start"} is folded into the opening balance; the closing balance is always the full balance.</p>}
             <LedgerTable rows={ledger.rows} opening={ledger.opening} sym={sym} kind={side} />
-          </>) : <Card><p className="text-[12.5px] text-ink-soft">You do not have permission to view the ledger.</p></Card>}
+            <div className="flex justify-end gap-6 px-2 text-[12.5px]"><span className="text-ink-soft">Closing balance</span><span className={`font-semibold tabular-nums ${closing > 0.005 ? "text-amber-700" : ""}`}>{fmt(ledger.closing, sym)}</span></div>
+          </> : <Card><p className="text-[12.5px] text-ink-soft">You do not have permission to view the statement.</p></Card>)}
+
+          {(tab === "sales" || tab === "purchases") && <DocsTable session={session} contactId={c.id} type={tab === "sales" ? "sale" : "purchase"} sym={sym} />}
+          {tab === "returns" && <DocsTable session={session} contactId={c.id} type={side === "customer" ? "sale_return" : "purchase_return"} sym={sym} />}
+          {tab === "payments" && <PaymentsTable session={session} contactId={c.id} sym={sym} side={side} />}
+          {tab === "stock" && <StockTable session={session} contactId={c.id} sym={sym} />}
+          {tab === "notes" && <Card><h2>Notes</h2>{c.notes ? <p className="whitespace-pre-wrap text-[13px]">{c.notes}</p> : <p className="text-[12.5px] text-ink-soft">No notes. Add them from Edit.</p>}<p className="mt-3 text-[11.5px] text-ink-soft">Document attachments (ID proof, agreements) need file storage, which is not set up yet.</p></Card>}
         </div>
-        <div className="flex flex-col gap-3">
-          {can(session, "contact.share_statement") && !c.isDefault && <Card><h2>Share statement</h2><p className="mb-2 text-[12px] text-ink-soft">A read-only link the {side} can open any time — no login needed. Shows their statement and current balance.</p><ShareStatement contactId={c.id} name={c.displayName} mobile={c.mobile} token={c.publicToken} due={String(closing)} sym={sym} businessName={session.business!.name} /></Card>}
+
+        <div className="flex flex-col gap-3 print:hidden">
+          {can(session, "contact.share_statement") && !c.isDefault && <Card><h2 id="share">Share statement</h2><p className="mb-2 text-[12px] text-ink-soft">A read-only link the {side} can open any time — no login needed. Shows their statement and current balance.</p><ShareStatement contactId={c.id} name={c.displayName} mobile={c.mobile} token={c.publicToken} due={String(closing)} sym={sym} businessName={session.business!.name} /></Card>}
+          {Number(ins.heldForThem) > 0.005 && <Card><h2>Money held for them</h2><p className="text-[12.5px]"><span className="text-[18px] font-semibold tabular-nums">{fmt(ins.heldForThem, sym)}</span><br /><span className="text-ink-soft">advances and credit notes not yet set against a {side === "customer" ? "bill" : "purchase"} — already counted in the balance above.</span></p></Card>}
           <Card><h2>Details</h2>
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]">
-              <dt className="text-ink-soft">Mobile</dt><dd className="tabular-nums">{c.mobile}{c.alternateNumber ? ` · ${c.alternateNumber}` : ""}</dd>
+              <dt className="text-ink-soft">Mobile</dt><dd className="tabular-nums">{c.mobile}{c.alternateNumber ? ` · ${c.alternateNumber}` : ""}{c.landline ? ` · ${c.landline}` : ""}</dd>
               <dt className="text-ink-soft">Email</dt><dd>{c.email ?? "—"}</dd>
               <dt className="text-ink-soft">GSTIN</dt><dd className="font-mono">{c.taxNumber ?? "—"}</dd>
-              <dt className="text-ink-soft">Opening</dt><dd>{money(c.openingBalance)} {Number(c.openingBalance) ? (c.openingBalanceType === "payable" ? "(we owe)" : "(they owe)") : ""}</dd>
-              <dt className="text-ink-soft">Notes</dt><dd>{c.notes ?? "—"}</dd>
+              <dt className="text-ink-soft">Pay terms</dt><dd>{c.payTermNumber ? `${c.payTermNumber} ${c.payTermUnit}` : "—"}</dd>
+              <dt className="text-ink-soft">Credit limit</dt><dd>{c.creditLimit ? fmt(c.creditLimit, sym) : "—"}</dd>
+              <dt className="text-ink-soft">Opening</dt><dd>{money(c.openingBalance)} {Number(c.openingBalance) ? (c.openingBalanceType === "payable" ? "(we owe)" : "(they owe)") : ""}{c.openingDate ? ` · ${fmtDate(c.openingDate)}` : ""}</dd>
+              {c.dob && <><dt className="text-ink-soft">Birthday</dt><dd>{fmtDate(c.dob)}</dd></>}
+              <dt className="text-ink-soft">Added</dt><dd>{c.createdAt ? fmtDate(c.createdAt) : "—"}</dd>
             </dl>
           </Card>
-          <Card><h2>Addresses</h2>{c.addresses.length === 0 ? <p className="text-[12px] text-ink-soft">No address saved.</p> : c.addresses.map((a) => <div key={a.id} className="mb-2 rounded-md border border-line-soft bg-zebra p-2 text-[12.5px]"><span className="font-semibold">{a.label}</span> · {[a.line1, a.line2, a.city, a.state, a.zipCode].filter(Boolean).join(", ") || "—"}{a.stateCode && <span className="text-ink-soft"> · state {a.stateCode}</span>}</div>)}</Card>
-          <Card><h2>Recent</h2><p className="text-[12px] text-ink-soft"><Link href={`/sales?q=${encodeURIComponent(c.mobile ?? c.displayName)}`} className="text-brand hover:underline">Sales</Link> · <Link href={`/purchases?q=${encodeURIComponent(c.displayName)}`} className="text-brand hover:underline">Purchases</Link></p></Card>
+          <Card><h2>Addresses</h2>{c.addresses.length === 0 ? <p className="text-[12px] text-ink-soft">No address saved.</p> : c.addresses.map((a) => <div key={a.id} className="mb-2 rounded-md border border-line-soft bg-zebra p-2 text-[12.5px]"><span className="font-semibold">{a.label}</span> · {[a.line1, a.line2, a.landmark, a.city, a.state, a.zipCode].filter(Boolean).join(", ") || "—"}{a.stateCode ? <span className="text-ink-soft"> · state {a.stateCode}</span> : null}</div>)}</Card>
+          <Card><h2>More</h2><p className="text-[12px] text-ink-soft"><Link href={`/sales?q=${encodeURIComponent(c.mobile ?? c.displayName)}`} className="text-brand hover:underline">All sales</Link> · <Link href={`/purchases?q=${encodeURIComponent(c.displayName)}`} className="text-brand hover:underline">All purchases</Link></p></Card>
         </div>
       </div>
+    </div>
+  );
+}
+
+const STATUS_TONE: Record<string, "green" | "amber" | "red" | "neutral" | "blue"> = { paid: "green", partial: "amber", due: "red", cancelled: "red" };
+
+async function DocsTable({ session, contactId, type, sym }: { session: Awaited<ReturnType<typeof requireSession>>; contactId: number; type: "sale" | "purchase" | "sale_return" | "purchase_return"; sym: string }) {
+  const rows = await contactDocuments(session, contactId, type);
+  const href = type.startsWith("sale") ? "/sales/" : "/purchases/";
+  const label = { sale: "invoices", purchase: "purchases", sale_return: "credit notes", purchase_return: "debit notes" }[type];
+  return (
+    <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
+      <table className="dt">
+        <thead><tr><th>Date</th><th>Number</th><th>Items</th><th>Location</th><th>Status</th><th className="num">Total</th><th className="num">{type.endsWith("_return") ? "Refunded / applied" : "Paid"}</th><th className="num">{type.endsWith("_return") ? "Open credit" : "Due"}</th></tr></thead>
+        <tbody>
+          {rows.map((r) => { const due = Number(r.grand_total) - Number(r.paid_total); return (
+            <tr key={r.id}>
+              <td className="tabular-nums">{fmtDate(r.doc_date)}</td>
+              <td><Link prefetch={false} href={`${href}${type.endsWith("_return") && r.parent_id ? r.parent_id : r.id}`} className="font-mono text-brand hover:underline">{r.doc_no ?? `#${r.id}`}</Link></td>
+              <td className="max-w-[320px] truncate text-ink-soft" title={r.items ?? ""}>{r.items ?? "—"}</td>
+              <td>{r.location ?? "—"}</td>
+              <td>{r.status === "cancelled" ? <Badge tone="red">cancelled</Badge> : <Badge tone={STATUS_TONE[r.payment_status] ?? "neutral"}>{r.payment_status}</Badge>}</td>
+              <td className="num tabular-nums">{fmt(r.grand_total, sym)}</td>
+              <td className="num tabular-nums text-green-700">{fmt(r.paid_total, sym)}</td>
+              <td className={`num tabular-nums ${due > 0.005 && r.status !== "cancelled" ? "font-semibold text-amber-700" : "text-ink-soft"}`}>{r.status === "cancelled" ? "—" : fmt(due, sym)}</td>
+            </tr>); })}
+          {rows.length === 0 && <tr><td colSpan={8} className="py-6 text-center text-ink-soft">No {label} yet.</td></tr>}
+        </tbody>
+      </table>
+      {rows.length >= 50 && <p className="px-3 py-2 text-[11.5px] text-ink-soft">Showing the latest 50 — use the {type.startsWith("sale") ? "Sales" : "Purchases"} list for the full history.</p>}
+    </div>
+  );
+}
+
+async function PaymentsTable({ session, contactId, sym, side }: { session: Awaited<ReturnType<typeof requireSession>>; contactId: number; sym: string; side: "customer" | "supplier" }) {
+  const rows = await contactPayments(session, contactId);
+  const inbound = side === "customer" ? "in" : "out";
+  return (
+    <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
+      <table className="dt">
+        <thead><tr><th>Date</th><th>Type</th><th>Method</th><th>Account</th><th>Reference</th><th>Settled</th><th className="num">Amount</th><th className="num">Unallocated</th></tr></thead>
+        <tbody>
+          {rows.map((p) => (
+            <tr key={p.id}>
+              <td className="tabular-nums">{fmtDateTime(p.paid_at)}</td>
+              <td>{p.is_refund ? <Badge tone="amber">refund</Badge> : p.direction === inbound ? <Badge tone="green">{side === "customer" ? "received" : "paid"}</Badge> : <Badge tone="amber">{side === "customer" ? "paid out" : "received"}</Badge>}</td>
+              <td>{p.method ?? "—"}</td><td>{p.account ?? <span className="text-ink-soft">—</span>}</td>
+              <td className="font-mono text-[12px]">{p.reference_no ?? p.note ?? "—"}</td>
+              <td className="font-mono text-[12px] text-ink-soft">{p.docs ?? <span title="not set against any document yet">advance</span>}</td>
+              <td className={`num tabular-nums font-semibold ${p.direction === inbound && !p.is_refund ? "text-green-700" : "text-amber-700"}`}>{p.direction === inbound && !p.is_refund ? "+" : "−"}{fmt(p.amount, sym)}</td>
+              <td className="num tabular-nums text-ink-soft">{Number(p.unallocated) > 0.005 ? fmt(p.unallocated, sym) : "—"}</td>
+            </tr>))}
+          {rows.length === 0 && <tr><td colSpan={8} className="py-6 text-center text-ink-soft">No payments yet.</td></tr>}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+async function StockTable({ session, contactId, sym }: { session: Awaited<ReturnType<typeof requireSession>>; contactId: number; sym: string }) {
+  const rows = await supplierStock(session, contactId);
+  const total = rows.reduce((a, r) => a + Number(r.value), 0);
+  return (
+    <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
+      <table className="dt">
+        <thead><tr><th>Product</th><th>SKU</th><th className="num">Qty bought</th><th className="num">Value (ex tax)</th><th className="num">Last cost</th><th>Last bought</th></tr></thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              <td className="font-medium">{r.product}{r.variation !== "DEFAULT" ? <span className="text-ink-soft"> · {r.variation}</span> : null}</td>
+              <td className="font-mono text-[12px]">{r.sku ?? "—"}</td>
+              <td className="num tabular-nums">{Number(r.qty)} {r.unit ?? ""}</td>
+              <td className="num tabular-nums">{fmt(r.value, sym)}</td>
+              <td className="num tabular-nums">{r.last_cost ? fmt(r.last_cost, sym) : "—"}</td>
+              <td className="tabular-nums">{r.last_at ? fmtDate(r.last_at) : "—"}</td>
+            </tr>))}
+          {rows.length === 0 ? <tr><td colSpan={6} className="py-6 text-center text-ink-soft">Nothing received from this supplier yet.</td></tr>
+            : <tr><td colSpan={3} className="font-semibold text-ink-soft">Total</td><td className="num font-semibold tabular-nums">{fmt(total, sym)}</td><td colSpan={2} /></tr>}
+        </tbody>
+      </table>
     </div>
   );
 }

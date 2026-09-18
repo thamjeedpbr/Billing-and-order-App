@@ -15,7 +15,11 @@ export async function purchasesPage(q: Parameters<typeof listPurchases>[1], page
   const s = await requirePermission("purchase.view_all"); const r = await listPurchases(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
 }
 export async function contactsPage(q: Parameters<typeof listContacts>[1], page: number) {
-  const s = await requirePermission(q.kind === "supplier" ? "contact.supplier.view_all" : "contact.customer.view_all"); const r = await listContacts(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
+  // no kind = both lists at once: that needs both permissions
+  const kind = q.kind === "supplier" || q.kind === "customer" ? q.kind : undefined;
+  const s = await requirePermission(kind === "supplier" ? "contact.supplier.view_all" : "contact.customer.view_all");
+  if (!kind) await requirePermission("contact.supplier.view_all");
+  const r = await listContacts(s, { ...q, kind, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
 }
 export async function productsPage(q: Parameters<typeof listProducts>[1], page: number) {
   const s = await requirePermission("product.view"); const r = await listProducts(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
