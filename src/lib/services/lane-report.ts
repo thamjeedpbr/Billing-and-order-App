@@ -1,7 +1,6 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
-import * as s from "@/lib/db/schema";
 import { can, assertServerSession, type Session } from "@/lib/auth/session";
 
 /**

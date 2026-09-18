@@ -418,7 +418,9 @@ function NearbySheet({ laneId, tripId, sym, canSell, onClose }: { laneId: number
     if (r.ok) setRows(r.data); else { setProblem(r.error.message); setRows([]); }
   });
 
-  useEffect(() => { look(radius); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  // Look once on open; a radius change goes through the buttons, not this effect.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { look(radius); }, []);
 
   return (
     <Modal title="Near me, not on this round" onClose={onClose} width="w-[520px]">

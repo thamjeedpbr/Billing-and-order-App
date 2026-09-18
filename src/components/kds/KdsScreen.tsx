@@ -58,7 +58,7 @@ export function KdsScreen({ station, user }: { station: Station; user?: User | n
       setTickets(res.data);
     }
     setLoading(false);
-  }, [station.id, chime]);
+  }, [station.id, station.requiresPin, user, chime]);
   // Own action refresh + live ping for the same change → one request.
   const poll = useCoalesced(fetchTickets);
 

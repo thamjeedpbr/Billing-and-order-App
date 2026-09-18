@@ -8,8 +8,6 @@ import { priceGroups } from "./master";
 
 // modules/lanes-field-sales.md — van sales / delivery / collection routes.
 // A lane is a named round of customers (stops) worked by one or more reps; a trip is one execution of it on a date.
-const notDeleted = sql`deleted_at is null`;
-
 export const lanes = pgTable("lanes", {
   id: id(),
   businessId: fk("business_id").notNull().references(() => businesses.id),

@@ -1,6 +1,6 @@
 "use server";
 import { listProductions } from "./manufacturing";
-import { requireSession, requirePermission } from "@/lib/auth/session";
+import { requirePermission } from "@/lib/auth/session";
 import { PAGE_SIZE } from "@/lib/list-params";
 import { listPurchases } from "./purchases";
 import { listContacts } from "./contacts";

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { SortTh } from "@/components/ui";
 import { fmtDate, fmtDateTime, money, qty } from "@/lib/format";
-import type { Column, Row, ReportResult, Cell } from "@/lib/reports/types";
+import type { Column, ReportResult, Cell } from "@/lib/reports/types";
 import { sumRows } from "@/lib/reports/format";
 
 export function cell(c: Column, v: Cell, sym: string): string {

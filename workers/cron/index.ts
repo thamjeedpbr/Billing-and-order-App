@@ -33,8 +33,10 @@ async function drainLightJobs(env: Env) {
   else if (!body.includes('"ran":0')) console.log("light-jobs", body);
 }
 
-export default {
+const worker = {
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(event.cron === KEEP_ALIVE ? keepSupabaseAwake(env) : drainLightJobs(env));
   },
 };
+
+export default worker;

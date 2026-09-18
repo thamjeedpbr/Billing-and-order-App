@@ -11,7 +11,15 @@ type Opt = { value: string; label: string };
 type Addr = { label: string; line1?: string | null; line2?: string | null; landmark?: string | null; city?: string | null; state?: string | null; stateCode?: string | null; country?: string | null; zipCode?: string | null } | null;
 export type ContactInitial = Record<string, unknown> & { addresses?: Array<Addr & { isDefaultBilling: boolean; isDefaultShipping: boolean }> };
 
-export function ContactForm({ id, initial, defaultKind, customerGroups, priceGroups, backTo }: { id: number | null; initial: ContactInitial | null; defaultKind: "customer" | "supplier"; customerGroups: Opt[]; priceGroups: Opt[]; backTo: string }) {
+type Props = { id: number | null; initial: ContactInitial | null; defaultKind: "customer" | "supplier"; customerGroups: Opt[]; priceGroups: Opt[]; backTo: string };
+
+export function ContactForm(props: Props) {
+  // "Save & new" starts a blank form: remounting resets every field and the action state without a page reload.
+  const [gen, setGen] = useState(0);
+  return <ContactFormInner key={gen} {...props} onSavedNew={() => setGen((g) => g + 1)} />;
+}
+
+function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroups, backTo, onSavedNew }: Props & { onSavedNew: () => void }) {
   const [state, formAction, pending] = useActionState(contactFormAction.bind(null, id), null);
   const router = useRouter();
   // "Save & new" keeps the cashier on the form for the next contact (a queue of new customers on day one)
@@ -19,9 +27,9 @@ export function ContactForm({ id, initial, defaultKind, customerGroups, priceGro
   useEffect(() => {
     if (!state?.ok) return;
     toast(id ? "Contact updated" : "Contact created");
-    if (!id && saveAndNew) { window.location.href = `/contacts/new?kind=${defaultKind}`; return; }
+    if (!id && saveAndNew) { onSavedNew(); return; }
     router.push(id ? `/contacts/${id}` : `/contacts/${state.data.id}`);
-  }, [state, router, id, saveAndNew, defaultKind]);
+  }, [state, router, id, saveAndNew, onSavedNew]);
   // duplicate mobile = a warning with a link to the existing contact, never a block (modules/contacts.md Rules)
   const [dup, setDup] = useState<{ id: number; displayName: string; code: string | null } | null>(null);
   const checkMobile = async (mobile: string) => { const digits = mobile.replace(/\D/g, ""); if (digits.length < 6) return setDup(null); setDup(await findByMobileAction(mobile, id)); };

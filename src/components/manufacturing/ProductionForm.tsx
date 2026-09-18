@@ -6,7 +6,6 @@ import { Alert, Button, Field, Input, Kbd, LinkButton, Select, Textarea } from "
 import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { toast } from "@/components/ui/toast";
 import { ProductPicker, type PickedVariation } from "@/components/documents/ProductPicker";
-import { fmt } from "@/components/documents/money";
 import { num2, qty } from "@/lib/format";
 
 const k = () => Math.random().toString(36).slice(2);

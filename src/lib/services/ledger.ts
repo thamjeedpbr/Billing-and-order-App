@@ -62,8 +62,6 @@ export async function openDocsFor(session: Session, contactId: number, type: "sa
   if (!c) return []; return openDocs(db, contactId, type);
 }
 
-const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
-
 /** Receive from a customer (direction in) or pay a supplier (direction out); allocated oldest-first; any excess stays as unallocated advance. */
 export const settleContact = action({
   schema: settleSchema,

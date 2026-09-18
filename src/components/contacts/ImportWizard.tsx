@@ -49,7 +49,8 @@ export function ImportWizard({ kind }: { kind: "customer" | "supplier" }) {
   const [results, setResults] = useState<ImportResult[] | null>(null);
   const [pending, start] = useTransition();
   const table = useMemo(() => parseCsv(text), [text]);
-  const header = table[0] ?? [], body = table.slice(1);
+  const header = useMemo(() => table[0] ?? [], [table]);
+  const body = useMemo(() => table.slice(1), [table]);
 
   // auto-map by header name
   const autoMap = useMemo(() => {

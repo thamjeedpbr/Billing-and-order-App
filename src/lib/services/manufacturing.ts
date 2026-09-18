@@ -9,7 +9,7 @@ import * as s from "@/lib/db/schema";
 import { action } from "@/lib/actions";
 import { AppError } from "@/lib/errors";
 import { can, ForbiddenError, type Session, assertServerSession } from "@/lib/auth/session";
-import { issueStock, receiveStock, reverseDocumentStock, stockTargetsFor, type Tx } from "./stock";
+import { issueStock, receiveStock, reverseDocumentStock, stockTargetsFor } from "./stock";
 import { nextNumber } from "./numbering";
 import { ulid } from "ulid";
 import { allocateBatchCost } from "./manufacturing-cost";
