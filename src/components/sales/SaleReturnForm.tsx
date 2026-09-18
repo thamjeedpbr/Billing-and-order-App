@@ -1,10 +1,11 @@
 "use client";
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { saleReturnFormAction } from "@/lib/services/sales";
 import { Alert, Button, Checkbox, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
 import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { toast } from "@/components/ui/toast";
+import { useConfirm } from "@/components/ui/useConfirm";
 import { fmt } from "@/components/documents/money";
 
 type Opt = { id: number; name: string };
@@ -12,6 +13,7 @@ type Method = Opt & { kind?: string | null; defaultAccountId?: number | null };
 export type RetLine = { lineId: number; lineNo: number; name: string; sku: string; unit: string; lot: string | null; sold: string; returned: string; unitPriceInc: string };
 export function SaleReturnForm({ saleId, docNo, customer, lines: init, methods, accounts, sym, canRefund }: { saleId: number; docNo: string; customer: string; lines: RetLine[]; methods: Method[]; accounts: Opt[]; sym: string; canRefund: boolean }) {
   const [state, formAction, pending] = useActionState(saleReturnFormAction.bind(null, saleId), null);
+  const { ask, confirmDialog } = useConfirm();
   const router = useRouter();
   useEffect(() => { if (state?.ok) { toast(`Credit note ${state.data.docNo ?? ""} posted`); router.push(`/sales/${saleId}`); } }, [state, router, saleId]);
   const err = state && !state.ok ? state.error : null;
@@ -27,14 +29,21 @@ export function SaleReturnForm({ saleId, docNo, customer, lines: init, methods, 
   const accountName = accounts.find((a) => String(a.id) === accountId)?.name ?? "";
   const returning = lines.filter((l) => Number(l.qty) > 0);
   // Money leaving the drawer deserves a last look: what comes back, how it is refunded (or credited).
+  // The guard is asynchronous now, so the first submit is always stopped and re-issued once the answer is in —
+  // `approved` is what tells the second pass to let it through rather than ask again.
+  const approved = useRef(false);
   const confirmPost = (e: React.FormEvent<HTMLFormElement>) => {
+    if (approved.current) { approved.current = false; return; }
+    e.preventDefault();
+    const form = e.currentTarget;
     const items = returning.map((l) => `${Number(l.qty)} ${l.unit} ${l.name}${l.resalable ? "" : " (damaged)"}`).join("\n");
     const money = refund ? `Refund ${fmt(total, sym)} in ${methodName}${accountName ? ` from ${accountName}` : ""} to ${customer || "the customer"}.` : `${fmt(total, sym)} is credited against the invoice / the customer's account — no money handed back.`;
-    if (!confirm(`Post this return?\n\n${items}\n\n${money}`)) e.preventDefault();
+    void ask({ title: "Post this return?", message: `${items}\n\n${money}`, confirmLabel: refund ? "Post and refund" : "Post credit note", danger: refund })
+      .then((ok) => { if (ok) { approved.current = true; form.requestSubmit(); } });
   };
   const set = (i: number, p: Partial<(typeof lines)[number]>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...p } : l)));
   const total = lines.reduce((a, l) => a + Number(l.qty || 0) * Number(l.unitPriceInc), 0);
-  return (
+  return (<>
     <form action={formAction} onSubmit={confirmPost} data-hotkey-form className="contents">
       <EditorLayout backHref={`/sales/${saleId}`} title={`Return — ${docNo}`} subtitle={customer} hints={[["Ctrl+S", "Post"], ["Esc", "Cancel"]]}
         side={<>
@@ -64,5 +73,6 @@ export function SaleReturnForm({ saleId, docNo, customer, lines: init, methods, 
         </div>
       </EditorLayout>
     </form>
-  );
+    {confirmDialog}
+  </>);
 }

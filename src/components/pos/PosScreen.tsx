@@ -12,6 +12,7 @@ import { toast } from "@/components/ui/toast";
 import { Icon } from "@/components/shell/icons";
 import { fmt } from "@/components/documents/money";
 import { CollectPaymentModal, type PaymentLineItem } from "@/components/payments/CollectPaymentModal";
+import { useConfirm } from "@/components/ui/useConfirm";
 import { isBilled, isKitchenDone } from "@/lib/orders";
 import { useCoalesced, useLiveUpdates } from "@/lib/live-client";
 import type { LiveChannel } from "@/lib/live";
@@ -87,6 +88,8 @@ export function PosScreen({
   roundToWhole: boolean;
 }) {
   const router = useRouter();
+  // Guards are the app's own modal, not window.confirm — see useConfirm.
+  const { ask, confirmDialog } = useConfirm();
   const [lines, setLines] = useState<Line[]>([]);
   const [customer, setCustomer] = useState<Customer | null>(initialCustomer);
   const [priceGroupId, setPriceGroupId] = useState<number | null>(
@@ -420,7 +423,7 @@ export function PosScreen({
   };
 
   const resume = async (id: number) => {
-    if (lines.length && draftId !== id && !confirm("The cart has items. Replace it with the parked bill? (Park the current cart first to keep it.)")) return;
+    if (lines.length && draftId !== id && !(await ask({ title: "Replace the cart?", message: "The cart has items. Replace it with the parked bill?\n\nPark the current cart first if you want to keep it.", confirmLabel: "Replace cart" }))) return;
     const d = await loadDraftAction(id);
     if (!d) return toast("That parked bill is no longer there", "error");
     setDraftId(d.id);
@@ -493,12 +496,12 @@ export function PosScreen({
       setCustOpen(true);
       return;
     }
-    if (!confirm(`Bill ${fmt(total.toFixed(2), sym)} on credit to ${customer.name}?`)) return;
+    if (!(await ask({ title: "Bill on credit", message: `Bill ${fmt(total.toFixed(2), sym)} on credit to ${customer.name}?`, confirmLabel: "Bill on credit", danger: false }))) return;
     await handleSubmit("final", [], customer.id, "sale");
   };
 
   const handleDiscard = async (id: number) => {
-    if (!confirm(`Discard parked bill #${id}?`)) return;
+    if (!(await ask({ title: "Discard parked bill", message: `Discard parked bill #${id}? The cart on it is lost.`, confirmLabel: "Discard" }))) return;
     await deleteDraftAction(id);
     if (draftId === id) clear(); // the cart was that bill — it no longer exists
     toast(`Bill #${id} discarded`);
@@ -512,7 +515,7 @@ export function PosScreen({
   };
 
   const handleQuickCashParked = async (p: Parked[number]) => {
-    if (!confirm(`Settle bill #${p.id} (${fmt(p.grandTotal, sym)}) with Cash now?`)) return;
+    if (!(await ask({ title: "Settle with cash", message: `Settle bill #${p.id} (${fmt(p.grandTotal, sym)}) with Cash now?`, confirmLabel: "Take cash", danger: false }))) return;
     const cashMethod = catalog.methods.find((m) => m.kind === "cash") ?? catalog.methods[0];
     if (!cashMethod) return toast("No cash payment method configured", "error");
     setBusy(true);
@@ -626,7 +629,7 @@ export function PosScreen({
       setCustOpen(true);
       return;
     }
-    if (!confirm(`Mark parked bill #${p.id} (${fmt(p.grandTotal, sym)}) as Credit to ${p.customer}?`)) return;
+    if (!(await ask({ title: "Bill on credit", message: `Mark parked bill #${p.id} (${fmt(p.grandTotal, sym)}) as Credit to ${p.customer}?`, confirmLabel: "Bill on credit", danger: false }))) return;
     const dummyCust: Customer = {
       id: p.contactId!,
       name: p.customer!,
@@ -651,7 +654,7 @@ export function PosScreen({
   const handleQuickCashOrder = async (o: Pending[number]) => {
     const balance = Decimal.max(D(o.grandTotal).minus(D(o.paidTotal)), 0);
     const label = o.tokenNo ? `Token #${o.tokenNo}` : `Order #${o.id}`;
-    if (!confirm(`Settle ${label} (${fmt(balance.toString(), sym)} due) with Cash now?`)) return;
+    if (!(await ask({ title: "Settle with cash", message: `Settle ${label} (${fmt(balance.toString(), sym)} due) with Cash now?`, confirmLabel: "Take cash", danger: false }))) return;
     const cashMethod = catalog.methods.find((m) => m.kind === "cash") ?? catalog.methods[0];
     if (!cashMethod && balance.gt(0.005)) return toast("No cash payment method configured", "error");
     setBusy(true);
@@ -689,7 +692,7 @@ export function PosScreen({
     const question = kitchenDone
       ? `Mark ${label} as Delivered and complete?`
       : `Kitchen is still working on ${label}. Deliver it anyway?\n\nIt will be removed from the kitchen screen and billed at the current weight.`;
-    if (!confirm(question)) return;
+    if (!(await ask({ title: kitchenDone ? "Hand over the order" : "Kitchen is still working", message: question, confirmLabel: "Deliver", danger: !kitchenDone }))) return;
     setBusy(true);
     const r = await deliverOrder({ orderId: o.id, forceKitchen: !kitchenDone });
     setBusy(false);
@@ -733,7 +736,7 @@ export function PosScreen({
     if (!o) return toast(`${label} is no longer open`, "error");
     const kitchenDone = isKitchenDone(o.kitchenStatus);
     // Counter override: complete now; open items are handed over as they are and leave the station screen.
-    if (!kitchenDone && !confirm(`Kitchen is still working on ${label}. Complete it anyway?\n\nIt will be removed from the kitchen screen and billed at the current weight.`)) return;
+    if (!kitchenDone && !(await ask({ title: "Kitchen is still working", message: `Kitchen is still working on ${label}. Complete it anyway?\n\nIt will be removed from the kitchen screen and billed at the current weight.`, confirmLabel: "Complete anyway" }))) return;
     const force = !kitchenDone;
 
     const balance = Decimal.max(D(o.grandTotal).minus(D(o.paidTotal)), 0);
@@ -809,7 +812,7 @@ export function PosScreen({
     }
     const balance = Decimal.max(D(o.grandTotal).minus(D(o.paidTotal)), 0);
     const label = o.tokenNo ? `Token #${o.tokenNo}` : `Order #${o.id}`;
-    if (!confirm(`Mark ${label} (${fmt(balance.toString(), sym)} balance) as Credit to ${o.customer}?`)) return;
+    if (!(await ask({ title: "Bill on credit", message: `Mark ${label} (${fmt(balance.toString(), sym)} balance) as Credit to ${o.customer}?`, confirmLabel: "Bill on credit", danger: false }))) return;
     const dummyCust: Customer = {
       id: o.contactId!,
       name: o.customer!,
@@ -829,9 +832,13 @@ export function PosScreen({
   const handleCancelOrder = async (o: Pending[number]) => {
     const label = o.tokenNo ? `Token #${o.tokenNo}` : `Order #${o.id}`;
     const billed = isBilled(o.type, o.status);
-    if (!confirm(billed
-      ? `Cancel the bill for ${label}? Stock goes back, its payments are voided (give the money back) and kitchen tickets are removed.`
-      : `Cancel ${label}? This will void kitchen tickets and remove this order.`)) return;
+    if (!(await ask({
+      title: billed ? "Cancel the bill" : "Cancel the order",
+      message: billed
+        ? `Cancel the bill for ${label}? Stock goes back, its payments are voided (give the money back) and kitchen tickets are removed.`
+        : `Cancel ${label}? This will void kitchen tickets and remove this order.`,
+      confirmLabel: billed ? "Cancel bill" : "Cancel order",
+    }))) return;
     setBusy(true);
     const r = await cancelOrder({ id: o.id, reason: "Cancelled by cashier in POS" });
     setBusy(false);
@@ -863,7 +870,8 @@ export function PosScreen({
 
   // ----- hotkeys -----
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+    const onKey = async (e: KeyboardEvent) => {
+      // A guard is itself a <dialog>, so the cart hotkeys stay off while one is open.
       if (document.querySelector("dialog[open]")) return;
       // One sheet at a time: while any sheet is up (or a bill is posting) the cart hotkeys are off.
       const sheetOpen = payOpen || custOpen || settleOrder != null || settleParked != null || drawerOpen || done != null || creditFlow != null;
@@ -886,12 +894,12 @@ export function PosScreen({
         searchRef.current?.select();
       } else if (e.key === "Escape") {
         e.preventDefault();
-        if (lines.length && confirm("Clear the cart?")) clear();
+        if (lines.length && (await ask({ title: "Clear the cart?", message: "Everything in the cart is removed. Park it first if you want it back.", confirmLabel: "Clear cart" }))) clear();
       }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [lines.length, payOpen, custOpen, settleOrder, settleParked, drawerOpen, done, creditFlow, busy, clear]);
+  }, [lines.length, payOpen, custOpen, settleOrder, settleParked, drawerOpen, done, creditFlow, busy, clear, ask]);
 
   const topCats = catalog.categories.filter((c) => !c.parentId);
 
@@ -1679,6 +1687,7 @@ export function PosScreen({
           onDeliver={handleDeliverFromDone}
         />
       )}
+      {confirmDialog}
     </div>
   );
 }
@@ -2015,6 +2024,7 @@ function DoneSheet({
 }) {
   const [completing, setCompleting] = useState(false);
   const [delivering, setDelivering] = useState(false);
+  const { ask, confirmDialog } = useConfirm();
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -2066,7 +2076,7 @@ function DoneSheet({
             onClick={async () => {
               setDelivering(true);
               try {
-                if (!done.kitchenDone && !confirm("Kitchen is still working on this order. Deliver it anyway?\n\nIt will be removed from the kitchen screen.")) return;
+                if (!done.kitchenDone && !(await ask({ title: "Kitchen is still working", message: "Kitchen is still working on this order. Deliver it anyway?\n\nIt will be removed from the kitchen screen.", confirmLabel: "Deliver anyway" }))) return;
                 await onDeliver(done.deliverOrderId!, !done.kitchenDone);
               } finally {
                 setDelivering(false);
@@ -2118,6 +2128,7 @@ function DoneSheet({
           New sale
         </Button>
       </div>
+      {confirmDialog}
     </Sheet>
   );
 }

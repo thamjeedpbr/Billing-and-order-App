@@ -3,16 +3,18 @@ import { useActionState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { saveTaxRuleForm, deleteTaxRule } from "@/lib/services/tax-rules";
 import { Alert, Button, Checkbox, Field, Input, LinkButton, Select } from "@/components/ui";
+import { useConfirm } from "@/components/ui/useConfirm";
 
 type Rule = { id: number; taxCategoryId: number; name: string | null; supplyType: string | null; customerType: string | null; effectiveFrom: string; effectiveTo: string | null; priority: number; components: Array<{ component: string; rate: number }>; isActive: boolean };
 
 export function TaxRuleForm({ categories, initial, categoryId }: { categories: Array<{ id: number; name: string }>; initial: Rule | null; categoryId: number | null }) {
   const [state, formAction, pending] = useActionState(saveTaxRuleForm, null);
   const router = useRouter();
+  const { ask, confirmDialog } = useConfirm();
   useEffect(() => { if (state?.ok) router.push("/settings/taxes"); }, [state, router]);
   const err = state && !state.ok ? state.error : null;
   const comps = initial ? initial.components.map((c) => `${c.component}:${c.rate}`).join(", ") : "";
-  return (
+  return (<>
     <form action={formAction} data-hotkey-form className="flex flex-col gap-3">
       {err && err.code !== "VALIDATION" && <Alert>{err.message}</Alert>}
       <input type="hidden" name="id" value={initial?.id ?? ""} />
@@ -38,8 +40,9 @@ export function TaxRuleForm({ categories, initial, categoryId }: { categories: A
       <div className="flex gap-2 pt-2">
         <Button type="submit" disabled={pending} hotkey="Ctrl+S">{pending ? "Saving…" : "Save rule"}</Button>
         <LinkButton href="/settings/taxes" variant="secondary" hotkey="Esc" data-hotkey="cancel">Cancel</LinkButton>
-        {initial && <button type="button" className="ml-auto text-sm font-semibold text-red-700" onClick={async () => { if (confirm("Delete this rule?")) { await deleteTaxRule(initial.id); router.push("/settings/taxes"); router.refresh(); } }}>Delete</button>}
+        {initial && <button type="button" className="ml-auto text-sm font-semibold text-red-700" onClick={async () => { if (await ask({ title: "Delete tax rule", message: "Delete this rule? Documents already taxed by it keep their figures.", confirmLabel: "Delete" })) { await deleteTaxRule(initial.id); router.push("/settings/taxes"); router.refresh(); } }}>Delete</button>}
       </div>
     </form>
-  );
+    {confirmDialog}
+  </>);
 }

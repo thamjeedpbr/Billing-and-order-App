@@ -3,6 +3,7 @@ import { useEffect, useRef, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
+import { useConfirm } from "@/components/ui/useConfirm";
 import { setContactActive } from "@/lib/services/contacts";
 import type { LedgerRow } from "@/lib/services/ledger";
 import { downloadCsv } from "@/components/contacts/ContactListActions";
@@ -28,12 +29,14 @@ export function ReminderButton({ name, mobile, due, sym, businessName, oldest, s
 
 export function ActiveToggle({ id, name, isActive }: { id: number; name: string; isActive: boolean }) {
   const [pending, start] = useTransition(); const router = useRouter();
-  return (
-    <Button variant={isActive ? "ghost" : "secondary"} disabled={pending} onClick={() => {
-      if (isActive && !confirm(`Deactivate "${name}"? They will not appear in pickers; history is kept.`)) return;
+  const { ask, confirmDialog } = useConfirm();
+  return (<>
+    <Button variant={isActive ? "ghost" : "secondary"} disabled={pending} onClick={async () => {
+      if (isActive && !(await ask({ title: "Deactivate contact", message: `Deactivate "${name}"? They will not appear in pickers; their history is kept.`, confirmLabel: "Deactivate" }))) return;
       start(async () => { await setContactActive(id, !isActive); toast(isActive ? "Contact deactivated" : "Contact activated"); router.refresh(); });
     }}>{isActive ? "Deactivate" : "Activate"}</Button>
-  );
+    {confirmDialog}
+  </>);
 }
 
 /** Statement → CSV (opens in Excel) and print (the page's print stylesheet hides the app chrome). */

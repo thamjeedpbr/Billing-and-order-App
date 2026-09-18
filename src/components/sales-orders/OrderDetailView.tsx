@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Badge, Button, Card, Input, LinkButton, PageHeader } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
+import { useConfirm } from "@/components/ui/useConfirm";
 import { fmt } from "@/components/documents/money";
 import { confirmLineQtyAction } from "@/lib/services/kitchen-actions";
 import { confirmOrder, cancelOrder, invoiceFromOrder, deliverOrder } from "@/lib/services/sales-orders";
@@ -26,6 +27,7 @@ export function OrderDetailView({
   canCancel: boolean;
 }) {
   const router = useRouter();
+  const { ask, confirmDialog } = useConfirm();
   const [busy, setBusy] = useState(false);
   const [editingQty, setEditingQty] = useState<{ [lineId: number]: string }>({});
 
@@ -57,7 +59,7 @@ export function OrderDetailView({
 
   const handleDeliver = async () => {
     const kitchenDone = isKitchenDone(order.kitchenStatus);
-    if (!kitchenDone && !confirm("Kitchen is still working on this order. Deliver it anyway?\n\nIt will be removed from the kitchen screen and billed at the current weight.")) return;
+    if (!kitchenDone && !(await ask({ title: "Kitchen is still working", message: "Kitchen is still working on this order. Deliver it anyway?\n\nIt will be removed from the kitchen screen and billed at the current weight.", confirmLabel: "Deliver anyway" }))) return;
     setBusy(true);
     const res = await deliverOrder({ orderId: order.id, forceKitchen: !kitchenDone });
     setBusy(false);
@@ -332,6 +334,7 @@ export function OrderDetailView({
           </tbody>
         </table>
       </Card>
+      {confirmDialog}
     </div>
   );
 }
