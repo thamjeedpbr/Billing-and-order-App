@@ -2349,24 +2349,26 @@ function BillsAndOrdersSheet({
                       </div>
                     )}
 
-                    <div className="mt-2.5 flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-line-soft">
+                    {/* One line: a cashier reads this row left to right, and wrapped buttons jump under the thumb.
+                        Too narrow to fit scrolls sideways rather than reflowing. */}
+                    <div className="mt-2.5 flex flex-nowrap items-center justify-end gap-2 overflow-x-auto pt-2 border-t border-line-soft">
                       <Button
                         variant="secondary"
-                        className="!h-8 !text-[12px] text-red-600 hover:bg-red-50 hover:text-red-700"
+                        className="!h-8 shrink-0 !text-[12px] text-red-600 hover:bg-red-50 hover:text-red-700"
                         onClick={() => onDiscardParked(p.id)}
                       >
                         Discard
                       </Button>
                       <Button
                         variant="secondary"
-                        className="!h-8 !text-[12px] px-2.5"
+                        className="!h-8 shrink-0 !text-[12px] px-2.5"
                         onClick={() => onResumeParked(p.id)}
                       >
                         Resume in POS
                       </Button>
                       <Link
                         href={`/sales/${p.id}/edit`}
-                        className="!h-8 !text-[12px] px-2.5 inline-flex items-center justify-center rounded-md border border-line bg-white hover:bg-zinc-50 text-ink font-medium transition"
+                        className="!h-8 shrink-0 !text-[12px] px-2.5 inline-flex items-center justify-center rounded-md border border-line bg-white hover:bg-zinc-50 text-ink font-medium transition"
                         title="Open this parked bill in the detailed bill screen"
                       >
                         📄 Edit in Table
@@ -2374,7 +2376,7 @@ function BillsAndOrdersSheet({
                       <Button
                         type="button"
                         variant="secondary"
-                        className="!h-8 !text-[12px] px-2.5 font-medium border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+                        className="!h-8 shrink-0 !text-[12px] px-2.5 font-medium border-emerald-300 text-emerald-800 hover:bg-emerald-50"
                         onClick={() => onQuickCashParked(p)}
                       >
                         Quick Cash
@@ -2383,7 +2385,7 @@ function BillsAndOrdersSheet({
                         <Button
                           type="button"
                           variant="secondary"
-                          className="!h-8 !text-[12px] px-2.5 font-medium border-amber-300 text-amber-900 hover:bg-amber-50"
+                          className="!h-8 shrink-0 !text-[12px] px-2.5 font-medium border-amber-300 text-amber-900 hover:bg-amber-50"
                           onClick={() => onCreditParked(p)}
                           title={p.customer ? `Mark as credit to ${p.customer}` : "Mark as credit (requires customer)"}
                         >
@@ -2392,10 +2394,10 @@ function BillsAndOrdersSheet({
                       )}
                       <Button
                         variant="money"
-                        className="!h-8 !text-[12.5px] px-3 font-semibold"
+                        className="!h-8 shrink-0 !text-[12.5px] px-3 font-semibold"
                         onClick={() => onPayParked(p)}
                       >
-                        Collect Payment ({fmt(p.grandTotal, sym)})
+                        Pay {fmt(p.grandTotal, sym)}
                       </Button>
                     </div>
                   </div>
@@ -2525,10 +2527,12 @@ function BillsAndOrdersSheet({
                       </div>
                     )}
 
-                    <div className="mt-2.5 flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-line-soft">
+                    {/* One line: a cashier reads this row left to right, and wrapped buttons jump under the thumb.
+                        Too narrow to fit scrolls sideways rather than reflowing. */}
+                    <div className="mt-2.5 flex flex-nowrap items-center justify-end gap-2 overflow-x-auto pt-2 border-t border-line-soft">
                       <Button
                         variant="secondary"
-                        className="!h-8 !text-[12px] text-red-600 hover:bg-red-50 hover:text-red-700"
+                        className="!h-8 shrink-0 !text-[12px] text-red-600 hover:bg-red-50 hover:text-red-700"
                         onClick={() => onCancelOrder(o)}
                       >
                         Cancel
@@ -2536,7 +2540,7 @@ function BillsAndOrdersSheet({
                       {settled ? (
                         <Button
                           variant="money"
-                          className="!h-8 !text-[12.5px] px-4 font-bold bg-emerald-600 hover:bg-emerald-700 text-white border-none shadow-sm flex items-center gap-1.5"
+                          className="!h-8 shrink-0 !text-[12.5px] px-4 font-bold bg-emerald-600 hover:bg-emerald-700 text-white border-none shadow-sm flex items-center gap-1.5"
                           onClick={() => onDeliverOrder(o)}
                           title="Order is already paid in full. Handover and complete order."
                         >
@@ -2548,7 +2552,7 @@ function BillsAndOrdersSheet({
                           <Button
                             type="button"
                             variant="secondary"
-                            className="!h-8 !text-[12px] px-2.5 font-medium border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+                            className="!h-8 shrink-0 !text-[12px] px-2.5 font-medium border-emerald-300 text-emerald-800 hover:bg-emerald-50"
                             onClick={() => onQuickCashOrder(o)}
                           >
                             Quick Cash
@@ -2557,7 +2561,7 @@ function BillsAndOrdersSheet({
                             <Button
                               type="button"
                               variant="secondary"
-                              className="!h-8 !text-[12px] px-2.5 font-medium border-amber-300 text-amber-900 hover:bg-amber-50"
+                              className="!h-8 shrink-0 !text-[12px] px-2.5 font-medium border-amber-300 text-amber-900 hover:bg-amber-50"
                               onClick={() => onCreditOrder(o)}
                               title={o.customer ? `Mark as credit to ${o.customer}` : "Mark as credit (requires customer)"}
                             >
@@ -2566,7 +2570,7 @@ function BillsAndOrdersSheet({
                           )}
                           <Button
                             variant="money"
-                            className="!h-8 !text-[12.5px] px-3 font-semibold"
+                            className="!h-8 shrink-0 !text-[12.5px] px-3 font-semibold"
                             onClick={() => onSettleOrder(o)}
                           >
                             {isReady ? "Collect & Settle" : "Collect & Bill"} ({fmt(due, sym)})
