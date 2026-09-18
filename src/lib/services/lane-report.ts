@@ -11,6 +11,8 @@ import { can, assertServerSession, type Session } from "@/lib/auth/session";
  *   • A **sale** belongs to whoever raised the invoice (`documents.created_by`), dated by `doc_date`.
  *   • A **collection** belongs to whoever took the money (`payments.created_by`), dated by `paid_at` — often a later
  *     day and a different rep. Never attribute collections through the invoice.
+ *   • A **credit note** belongs to whoever raised it (`documents.created_by`), dated by its own `doc_date` — the same
+ *     axis as a sale, so a per-rep view does not subtract someone else's returns from this rep's pending.
  *
  * **Scope: a lane is its customers.** Everything is filtered by `lane_stops`, not by `documents.lane_id`: whatever the
  * round's shops bought and paid belongs to the round, even when the bill was raised from the ordinary sales screen.
@@ -95,7 +97,8 @@ export async function laneReport(
       (select coalesce(sum(d.grand_total), 0) from documents d
         where d.business_id = ${bid} and d.type = 'sale_return' and d.status = 'final'
           and d.contact_id in ${laneCustomers}
-          and d.doc_date >= ${from}::date and d.doc_date < (${to}::date + 1))::text as writeoff`);
+          and d.doc_date >= ${from}::date and d.doc_date < (${to}::date + 1)
+          ${repFilter("d.created_by")})::text as writeoff`);
 
   const salesTotal = Number(totals?.sales_total ?? 0);
   const collected = Number(totals?.collected ?? 0);
