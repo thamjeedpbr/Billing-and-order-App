@@ -75,8 +75,10 @@ function UserMenu({ user, roles, signOut }: { user: string; roles: string; signO
         <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand text-[10px] font-bold text-white">{initials}</span>
         <span className="text-white/50">▾</span>
       </button>
+      {/* Closing on click must skip the form: unmounting it here clears the button's form owner before the
+          browser submits, so the sign-out action never runs. The redirect to /login unmounts the shell anyway. */}
       {open && (
-        <div className="menu menu-right !min-w-52 text-ink" onClick={() => setOpen(false)}>
+        <div className="menu menu-right !min-w-52 text-ink" onClick={(e) => { if (!(e.target as HTMLElement).closest("form")) setOpen(false); }}>
           <div className="px-2.5 py-1.5"><div className="font-semibold">{user}</div><div className="text-[11.5px] text-ink-soft">{roles}</div></div>
           <hr className="my-1 border-line-soft" />
           <form action={signOut}><button className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left hover:bg-brand-soft hover:text-brand-2"><Icon name="back" />Sign out</button></form>

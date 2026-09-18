@@ -304,6 +304,10 @@ export async function searchVariations(session: Session, q: string, limit = 15) 
     variationId: s.variations.id, productId: s.products.id, name: s.products.name, variation: s.variations.name, sku: s.variations.sku, barcode: s.variations.barcode,
     unit: s.units.shortName, unitId: s.products.unitId, purchasePriceExc: s.variations.purchasePriceExc, sellPriceInc: s.variations.sellPriceInc,
     taxCategoryId: s.products.taxCategoryId, taxRate: s.taxCategories.nominalRate, taxMode: s.products.taxMode, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry, manageStock: s.products.manageStock,
+    // cut-to-order: no stock of its own, but it can still be consumed — it draws from this raw product (manufacturing.ts).
+    // stockFromRate is that raw product's rate expressed per unit of *this* product, for recipe cost previews.
+    stockFromVariationId: s.products.stockFromVariationId,
+    stockFromRate: sql<string | null>`(select sv.purchase_price_exc * coalesce(nullif(${s.products.stockFromFactor}, 0), 1) from variations sv where sv.id = ${s.products.stockFromVariationId})`,
   }).from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId)).leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.taxCategories, eq(s.taxCategories.id, s.products.taxCategoryId))
     .where(and(eq(s.variations.businessId, bid), isNull(s.variations.deletedAt), isNull(s.products.deletedAt), eq(s.products.isActive, true), q.trim() ? or(ilike(s.products.name, term), ilike(s.variations.sku, term), eq(s.variations.barcode, q.trim()))! : undefined))
     .orderBy(s.products.name, s.variations.id).limit(limit);

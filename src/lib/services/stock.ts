@@ -86,18 +86,19 @@ export async function issueStock(tx: Tx, m: Common & { type: Extract<MoveType, "
  * Where a sold line's stock really lives (docs/15): a cut / prepared product draws `factor` × qty from its raw product's
  * variation; any other stock-tracked product from itself. null = the line moves no stock.
  */
+export type StockTarget = { variationId: number; productId: number; factor: Decimal; name: string; /** false = the stock lives on another product (cut to order) */ own: boolean };
 export async function stockTargetsFor(tx: Tx, businessId: number, variationIds: number[]) {
-  const out = new Map<number, { variationId: number; productId: number; factor: Decimal } | null>();
+  const out = new Map<number, StockTarget | null>();
   if (!variationIds.length) return out;
-  const rows = await tx.execute<{ id: number; product_id: number; manage_stock: boolean; src_var: number | null; src_product: number | null; src_managed: boolean | null; factor: string }>(sql`
-    select v.id, v.product_id, p.manage_stock, sv.id as src_var, sv.product_id as src_product, sp.manage_stock as src_managed, p.stock_from_factor as factor
+  const rows = await tx.execute<{ id: number; product_id: number; manage_stock: boolean; src_var: number | null; src_product: number | null; src_managed: boolean | null; src_name: string | null; own_name: string; factor: string }>(sql`
+    select v.id, v.product_id, p.manage_stock, sv.id as src_var, sv.product_id as src_product, sp.manage_stock as src_managed, sp.name as src_name, p.name as own_name, p.stock_from_factor as factor
     from variations v join products p on p.id = v.product_id
     left join variations sv on sv.id = p.stock_from_variation_id and sv.business_id = v.business_id and sv.deleted_at is null
     left join products sp on sp.id = sv.product_id
     where v.business_id = ${businessId} and v.id in ${[...new Set(variationIds)]}`);
   for (const r of rows) {
-    if (r.src_var && r.src_managed) out.set(Number(r.id), { variationId: Number(r.src_var), productId: Number(r.src_product), factor: D(r.factor).gt(0) ? D(r.factor) : new Decimal(1) });
-    else if (r.manage_stock) out.set(Number(r.id), { variationId: Number(r.id), productId: Number(r.product_id), factor: new Decimal(1) });
+    if (r.src_var && r.src_managed) out.set(Number(r.id), { variationId: Number(r.src_var), productId: Number(r.src_product), factor: D(r.factor).gt(0) ? D(r.factor) : new Decimal(1), name: r.src_name ?? "", own: false });
+    else if (r.manage_stock) out.set(Number(r.id), { variationId: Number(r.id), productId: Number(r.product_id), factor: new Decimal(1), name: r.own_name, own: true });
     else out.set(Number(r.id), null);
   }
   return out;

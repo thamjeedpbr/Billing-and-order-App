@@ -9,7 +9,7 @@ import * as s from "@/lib/db/schema";
 import { action } from "@/lib/actions";
 import { AppError } from "@/lib/errors";
 import { can, ForbiddenError, type Session, assertServerSession } from "@/lib/auth/session";
-import { issueStock, receiveStock, reverseDocumentStock, type Tx } from "./stock";
+import { issueStock, receiveStock, reverseDocumentStock, stockTargetsFor, type Tx } from "./stock";
 import { nextNumber } from "./numbering";
 import { ulid } from "ulid";
 import { allocateBatchCost } from "./manufacturing-cost";
@@ -124,9 +124,24 @@ export const saveRecipe = action({
         ? `"${v.productName}" is cut to order — it takes its stock from a raw product when sold (Product → Stock → "Stock comes from"), so it cannot be produced into stock. Leave it off the recipe, or clear that link to cut it in batches.`
         : `"${v.productName}" does not track stock — it cannot be a recipe output`);
     }
+    // An ingredient only needs stock *somewhere*: a cut-to-order product draws factor × qty from its raw source, the
+    // same redirection sales use (stock.ts stockTargetsFor). Outputs above still need stock of their own.
+    const targets = await stockTargetsFor(db, bid, allVarIds);
     for (const ing of input.ingredients) {
-      if (!varMap.get(ing.variationId)!.manageStock) throw new AppError(`"${varMap.get(ing.variationId)!.productName}" does not track stock — it cannot be an ingredient`);
+      if (!targets.get(ing.variationId)) throw new AppError(`"${varMap.get(ing.variationId)!.productName}" does not track stock — it cannot be an ingredient`);
     }
+    // Resolved cycle: consuming a cut product that draws from one of our outputs is the same bucket twice.
+    const outTargets = new Set(input.outputs.map((o) => targets.get(o.variationId)?.variationId ?? o.variationId));
+    for (const ing of input.ingredients) {
+      const t = targets.get(ing.variationId)!;
+      if (outTargets.has(t.variationId)) throw new AppError(`"${varMap.get(ing.variationId)!.productName}" draws its stock from "${t.name}", which this recipe produces — it cannot be an ingredient here`);
+    }
+    // Cost preview reads the price of what is really consumed: a cut input costs factor × its raw product's rate.
+    const srcIds = [...new Set([...targets.values()].filter((t) => t && !t.own).map((t) => t!.variationId))];
+    const srcPrices = new Map<number, string>(srcIds.length
+      ? (await db.select({ id: s.variations.id, purchasePriceExc: s.variations.purchasePriceExc }).from(s.variations)
+          .where(and(eq(s.variations.businessId, bid), inArray(s.variations.id, srcIds)))).map((r) => [r.id, r.purchasePriceExc])
+      : []);
 
     // If costAllocation is by_sale_value, compute cost share based on sell value
     if (input.costAllocation === "by_sale_value") {
@@ -150,7 +165,8 @@ export const saveRecipe = action({
 
     let ingredientsCost = new Decimal(0);
     for (const ing of input.ingredients) {
-      const p = D(varMap.get(ing.variationId)?.purchasePriceExc || 0);
+      const t = targets.get(ing.variationId)!;
+      const p = t.own ? D(varMap.get(ing.variationId)?.purchasePriceExc || 0) : D(srcPrices.get(t.variationId) || 0).mul(t.factor);
       const grossQty = D(ing.quantity).mul(1 + Number(ing.wastePercent || 0) / 100);
       ingredientsCost = ingredientsCost.plus(grossQty.mul(p));
     }
@@ -414,22 +430,28 @@ export async function getRecipeForProduction(recipeId: number, locationId: numbe
   const r = await getRecipe(recipeId, session);
   if (!r) return null;
 
-  const db = await getDb();
+  const db = await getDb(); const bid = session.business!.id;
   const varIds = r.ingredients.map((i) => i.variationId);
-  const stockRows = varIds.length
+  // A cut-to-order ingredient keeps no level of its own — read its raw product's and show it in the ingredient's
+  // own units, the same resolution the finalise path consumes through (stockOnHandAction does this too).
+  const targets = await stockTargetsFor(db, bid, varIds);
+  const tgtIds = [...new Set([...targets.values()].filter((t) => t).map((t) => t!.variationId))];
+  const stockRows = tgtIds.length
     ? await db.select({ variationId: s.stockLevels.variationId, qtyOnHand: s.stockLevels.qtyOnHand })
-        .from(s.stockLevels)
-        .where(and(eq(s.stockLevels.locationId, locationId), inArray(s.stockLevels.variationId, varIds)))
+        .from(s.stockLevels).innerJoin(s.locations, eq(s.locations.id, s.stockLevels.locationId))
+        .where(and(eq(s.locations.businessId, bid), eq(s.stockLevels.locationId, locationId), inArray(s.stockLevels.variationId, tgtIds)))
     : [];
 
-  const stockMap = new Map(stockRows.map((s) => [s.variationId, Number(s.qtyOnHand)]));
+  const stockMap = new Map(stockRows.map((row) => [row.variationId, D(row.qtyOnHand)]));
 
   return {
     ...r,
-    ingredients: r.ingredients.map((i) => ({
-      ...i,
-      stockOnHand: stockMap.get(i.variationId) ?? 0,
-    })),
+    ingredients: r.ingredients.map((i) => {
+      const t = targets.get(i.variationId);
+      if (!t) return { ...i, stockOnHand: 0 };
+      const q = stockMap.get(t.variationId) ?? new Decimal(0);
+      return { ...i, stockOnHand: (t.factor.gt(0) ? q.div(t.factor) : q).toDecimalPlaces(4).toNumber() };
+    }),
   };
 }
 
@@ -491,14 +513,21 @@ export const saveProduction = action({
     const names = new Map(varRows.map((v) => [v.id, v]));
     for (const id of varIds) if (!names.has(id)) throw new AppError("Unknown product on production");
     for (const l of [...input.outputs, ...input.ingredients]) l.productId = names.get(l.variationId)!.productId; // never the request's product id
-    for (const l of [...input.outputs, ...input.ingredients]) {
-      const n = names.get(l.variationId)!;
+    // An input only needs stock *somewhere*: a cut-to-order product consumes factor × qty from its raw source, the same
+    // redirection sales use (stock.ts stockTargetsFor). An output must hold its own stock — there is no bucket otherwise.
+    const targets = await stockTargetsFor(db, bid, varIds);
+    for (const o of input.outputs) {
+      const n = names.get(o.variationId)!;
       if (!n.manageStock) throw new AppError(n.stockFrom
-        ? `"${n.name}" takes its stock from a raw product when sold (Product → Stock → "Stock comes from"), so it has no stock of its own to ${input.outputs.some((o) => o.variationId === l.variationId) ? "produce into" : "consume"}. Either clear that link and produce it here, or leave it off the recipe.`
-        : `"${n.name}" does not track stock — turn on "Track stock" on the product to use it in production.`);
+        ? `"${n.name}" is cut to order — it takes its stock from a raw product when sold (Product → Stock → "Stock comes from"), so it cannot be produced into stock. Leave it off, or clear that link to cut it in batches.`
+        : `"${n.name}" does not track stock — turn on "Track stock" on the product to produce it.`);
     }
-    const outSet = new Set(input.outputs.map((o) => o.variationId));
-    if (input.ingredients.some((i) => outSet.has(i.variationId))) throw new AppError("The same product cannot be both an input and an output");
+    for (const i of input.ingredients) {
+      if (!targets.get(i.variationId)) throw new AppError(`"${names.get(i.variationId)!.name}" does not track stock — turn on "Track stock" on the product to consume it in production.`);
+    }
+    // Compare where the stock really moves: consuming a cut product that draws from an output is still the same bucket.
+    const outSet = new Set(input.outputs.map((o) => targets.get(o.variationId)?.variationId ?? o.variationId));
+    if (input.ingredients.some((i) => outSet.has(targets.get(i.variationId)!.variationId))) throw new AppError("The same product cannot be both an input and an output");
     if (input.outputs.filter((o) => o.isPrimary).length > 1) throw new AppError("Only one primary output");
     if (!input.outputs.some((o) => o.isPrimary)) input.outputs[0]!.isPrimary = true;
     const shareSum = input.outputs.reduce((a, o) => a + Number(o.costSharePercent || 0), 0);
@@ -607,31 +636,38 @@ export const saveProduction = action({
         // last known cost and the next purchase / production of that input absorbs the backlog (stock.ts receiveStock).
         for (const { id: lineId, ing } of insertedIngLines) {
           const ingName = names.get(ing.variationId)!.name;
-          const before = (await tx.execute<{ q: string }>(sql`select qty_on_hand as q from stock_levels where variation_id = ${ing.variationId} and location_id = ${input.locationId}`))[0];
-          const after = D(before?.q ?? 0).minus(ing.quantity);
-          if (after.lt(0)) { if (!allowNegative) throw new AppError(`${ingName}: only ${D(before?.q ?? 0).toString()} in stock at this location — short by ${after.neg().toString()}. Receive the input first, or allow negative inputs in Settings → Business → Manufacturing.`, undefined, "STOCK"); wentNegative.push({ name: ingName, level: after.toString() }); }
+          // Cut-to-order input: move factor × qty of the raw product it draws from, and report shortages in that
+          // product's own units — that is the level the storekeeper can actually top up.
+          const tgt = targets.get(ing.variationId)!;
+          const drawQty = s4(D(ing.quantity).mul(tgt.factor));
+          const shortOf = tgt.own ? ingName : `${ingName} (draws from ${tgt.name})`;
+          const before = (await tx.execute<{ q: string }>(sql`select qty_on_hand as q from stock_levels where variation_id = ${tgt.variationId} and location_id = ${input.locationId}`))[0];
+          const after = D(before?.q ?? 0).minus(drawQty);
+          if (after.lt(0)) { if (!allowNegative) throw new AppError(`${shortOf}: only ${D(before?.q ?? 0).toString()} in stock at this location — short by ${after.neg().toString()}. Receive the input first, or allow negative inputs in Settings → Business → Manufacturing.`, undefined, "STOCK"); wentNegative.push({ name: shortOf, level: after.toString() }); }
           const move = await issueStock(tx, {
             allowNegative,
             businessId: bid,
             locationId: input.locationId,
-            variationId: ing.variationId,
-            productId: ing.productId,
+            variationId: tgt.variationId,
+            productId: tgt.productId,
             documentId: docId!,
             documentLineId: lineId,
             type: "production_out",
-            qty: ing.quantity,
+            qty: drawQty,
             movedAt: at,
             createdBy: session.user.id,
           }).catch((e: unknown) => {
-            if (e instanceof AppError && e.code === "STOCK") throw new AppError(`${ingName}: ${e.message}`, undefined, "STOCK");
+            if (e instanceof AppError && e.code === "STOCK") throw new AppError(`${shortOf}: ${e.message}`, undefined, "STOCK");
             throw e;
           });
           const lineCost = D(move.totalCost);
           totalIngredientCost = totalIngredientCost.plus(lineCost);
-          // update line unit cost and line total
+          // The line is written in the input's own units, so its rate is the batch cost spread over those units —
+          // for a cut input that is the raw unit cost × factor, not the raw rate.
+          const lineRate = tgt.own ? move.unitCost : s4(lineCost.div(D(ing.quantity)));
           await tx.update(s.documentLines).set({
-            unitPriceExc: move.unitCost,
-            unitPriceInc: move.unitCost,
+            unitPriceExc: lineRate,
+            unitPriceInc: lineRate,
             lineTotal: s4(lineCost),
           }).where(eq(s.documentLines.id, lineId));
         }
@@ -919,9 +955,21 @@ export async function stockOnHandAction(variationIds: number[], locationId: numb
   const { requirePermission } = await import("@/lib/auth/session");
   const session = await requirePermission("manufacturing.production.create");
   if (!variationIds.length) return {} as Record<number, number>;
-  const db = await getDb();
+  const db = await getDb(); const bid = session.business!.id;
+  // A cut-to-order input holds no level of its own: read its raw product's and report it in the input's own units,
+  // the same way the POS shows stock for a cut product (sales.ts).
+  const targets = await stockTargetsFor(db, bid, variationIds);
+  const tgtIds = [...new Set([...targets.values()].filter((t) => t).map((t) => t!.variationId))];
+  if (!tgtIds.length) return {} as Record<number, number>;
   const rows = await db.select({ variationId: s.stockLevels.variationId, q: s.stockLevels.qtyOnHand }).from(s.stockLevels)
     .innerJoin(s.locations, eq(s.locations.id, s.stockLevels.locationId))
-    .where(and(eq(s.locations.businessId, session.business!.id), eq(s.stockLevels.locationId, locationId), inArray(s.stockLevels.variationId, variationIds)));
-  return Object.fromEntries(rows.map((r) => [r.variationId, Number(r.q)])) as Record<number, number>;
+    .where(and(eq(s.locations.businessId, bid), eq(s.stockLevels.locationId, locationId), inArray(s.stockLevels.variationId, tgtIds)));
+  const onHand = new Map(rows.map((r) => [r.variationId, D(r.q)]));
+  const out: Record<number, number> = {};
+  for (const id of variationIds) {
+    const t = targets.get(id); if (!t) continue;
+    const q = onHand.get(t.variationId) ?? new Decimal(0);
+    out[id] = (t.factor.gt(0) ? q.div(t.factor) : q).toDecimalPlaces(4).toNumber();
+  }
+  return out;
 }
