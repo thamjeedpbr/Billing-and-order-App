@@ -76,8 +76,10 @@ export function ProductionForm({ opts, initial, preset }: { opts: Opts; initial?
     stockOnHandAction(ids, locationId).then((r) => setStock((s) => ({ ...s, ...Object.fromEntries(ids.map((id) => [id, r[id] ?? 0])) })));
   }, [ingIds, locationId, stock]);
 
-  const addOut = (v: PickedVariation) => { if (!v.manageStock) return toast(`${v.name} does not track stock`, "error"); setOuts((l) => [...l, { key: k(), productId: v.productId, variationId: v.variationId, name: label(v.name, v.variation), unit: v.unit ?? "", recipeQty: 1, expected: "1", actual: "1", wasted: "0", share: l.length ? "0" : "100", isPrimary: l.length === 0, lot: "", expiry: "" }]); };
-  const addIng = (v: PickedVariation) => { if (!v.manageStock) return toast(`${v.name} does not track stock`, "error"); setIngs((l) => [...l, { key: k(), productId: v.productId, variationId: v.variationId, name: label(v.name, v.variation), unit: v.unit ?? "", recipeQty: 1, quantity: "1", groupId: null, note: "" }]); };
+  const addOut = (v: PickedVariation) => {
+    if (!v.manageStock) { toast(`"${v.name}" has no stock of its own (not tracked, or cut to order from a raw product) — it cannot be produced into stock`, "error"); return; } if (!v.manageStock) return toast(`${v.name} does not track stock`, "error"); setOuts((l) => [...l, { key: k(), productId: v.productId, variationId: v.variationId, name: label(v.name, v.variation), unit: v.unit ?? "", recipeQty: 1, expected: "1", actual: "1", wasted: "0", share: l.length ? "0" : "100", isPrimary: l.length === 0, lot: "", expiry: "" }]); };
+  const addIng = (v: PickedVariation) => {
+    if (!v.manageStock) { toast(`"${v.name}" does not track stock — it cannot be consumed as an input`, "error"); return; } if (!v.manageStock) return toast(`${v.name} does not track stock`, "error"); setIngs((l) => [...l, { key: k(), productId: v.productId, variationId: v.variationId, name: label(v.name, v.variation), unit: v.unit ?? "", recipeQty: 1, quantity: "1", groupId: null, note: "" }]); };
 
   const shareSum = outs.reduce((a, o) => a + Number(o.share || 0), 0);
   const shareBad = outs.length > 1 && Math.abs(shareSum - 100) > 0.05;

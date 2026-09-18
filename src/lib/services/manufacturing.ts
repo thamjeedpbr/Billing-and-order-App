@@ -110,7 +110,7 @@ export const saveRecipe = action({
     // Preview costs calculation
     const allVarIds = [...new Set([...input.outputs.map((o) => o.variationId), ...input.ingredients.map((i) => i.variationId)])];
     const varRows = allVarIds.length
-      ? await db.select({ id: s.variations.id, productId: s.variations.productId, purchasePriceExc: s.variations.purchasePriceExc, sellPriceInc: s.variations.sellPriceInc, manageStock: s.products.manageStock, productName: s.products.name })
+      ? await db.select({ id: s.variations.id, productId: s.variations.productId, stockFrom: s.products.stockFromVariationId, purchasePriceExc: s.variations.purchasePriceExc, sellPriceInc: s.variations.sellPriceInc, manageStock: s.products.manageStock, productName: s.products.name })
           .from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId))
           .where(and(eq(s.variations.businessId, bid), inArray(s.variations.id, allVarIds)))
       : [];
@@ -118,6 +118,12 @@ export const saveRecipe = action({
     for (const id of allVarIds) if (!varMap.has(id)) throw new AppError("Unknown product on recipe");
     // product_id follows the validated variation — never the request (a mismatched id would file stock under another product).
     for (const l of [...input.outputs, ...input.ingredients]) l.productId = varMap.get(l.variationId)!.productId;
+    for (const o of input.outputs) {
+      const v = varMap.get(o.variationId)!;
+      if (!v.manageStock) throw new AppError(v.stockFrom
+        ? `"${v.productName}" is cut to order — it takes its stock from a raw product when sold (Product → Stock → "Stock comes from"), so it cannot be produced into stock. Leave it off the recipe, or clear that link to cut it in batches.`
+        : `"${v.productName}" does not track stock — it cannot be a recipe output`);
+    }
     for (const ing of input.ingredients) {
       if (!varMap.get(ing.variationId)!.manageStock) throw new AppError(`"${varMap.get(ing.variationId)!.productName}" does not track stock — it cannot be an ingredient`);
     }
