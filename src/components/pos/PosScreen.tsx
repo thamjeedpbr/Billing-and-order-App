@@ -1233,7 +1233,7 @@ export function PosScreen({
                       setPayOpen(true);
                     }}
                     hotkey="F9"
-                    title="Collect payment, complete sale immediately and send to kitchen"
+                    title="Take the payment now as an advance and send to the kitchen; the bill is raised at the actual weight"
                   >
                     Pay {fmt(total, sym)}
                   </Button>
@@ -1247,7 +1247,7 @@ export function PosScreen({
                     setPayOpen(true);
                   }}
                   hotkey="F9"
-                  title="Collect payment, complete sale immediately and send to kitchen"
+                  title="Take the payment now as an advance and send to the kitchen; the bill is raised at the actual weight"
                 >
                   Pay {fmt(total, sym)}
                 </Button>
@@ -1433,6 +1433,7 @@ export function PosScreen({
                 ? "Take payment now — bill at the actual weight"
                 : "Collect payment"
           }
+          confirmLabel={isKitchenCart ? "Take payment & send to kitchen" : undefined}
           onClose={() => setPayOpen(false)}
           onRequestCustomer={(opts) => {
             setPayOpen(false);

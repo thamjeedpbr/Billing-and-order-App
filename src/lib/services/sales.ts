@@ -119,7 +119,9 @@ export const createSaleReturn = action({
           coalesce((select sum(pa.amount) from payment_allocations pa join documents r on r.id = pa.document_id where r.parent_id = ${sale.id} and r.type = 'sale_return' and r.status = 'final' and r.id <> ${ret.id}), 0) as refunded`);
         const refundable = Decimal.max(new Decimal(money[0]?.received ?? 0).minus(money[0]?.refunded ?? 0), 0);
         if (new Decimal(totals.grandTotal).gt(refundable.plus(0.005))) throw new AppError(`Only ${refundable.toFixed(2)} was received on this invoice — untick "refund now"; the rest is credited to the customer's account`, "refundNow");
-        const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: sale.locationId, contactId: sale.contactId, direction: "out", paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: totals.grandTotal, paidAt: at, isRefund: true, note: `Refund ${ret.docNo}`, createdBy: session.user.id }).returning({ id: s.payments.id });
+        // cash handed back leaves the cashier's drawer: the refund belongs to the open register (day-close variance)
+        const reg = await openRegisterFor(tx, session.user.id);
+        const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: sale.locationId, contactId: sale.contactId, direction: "out", paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? rm?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: totals.grandTotal, paidAt: at, isRefund: true, note: `Refund ${ret.docNo}`, createdBy: session.user.id }).returning({ id: s.payments.id });
         await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: ret.id, amount: totals.grandTotal });
       }
       // The credit note clears what is still owed on the invoice; the rest is the customer's open credit.

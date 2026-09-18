@@ -55,7 +55,7 @@ export default async function Dashboard() {
           <h2>Quick access</h2>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
             {SHORTCUTS.filter((x) => can(s, x.perm)).map((x) => (
-              <Link key={x.href} href={x.href} className="group flex h-20 flex-col items-center justify-center gap-1.5 rounded-md border border-line bg-white hover:border-brand hover:bg-brand-soft">
+              <Link key={`${x.href}|${x.label}`} href={x.href} className="group flex h-20 flex-col items-center justify-center gap-1.5 rounded-md border border-line bg-white hover:border-brand hover:bg-brand-soft">
                 <span className="flex h-8 w-8 items-center justify-center rounded-md bg-brand-soft text-brand-2 group-hover:bg-white"><Icon name={x.icon} className="h-4.5 w-4.5" /></span><span className="text-[12.5px] font-medium">{x.label}</span>
               </Link>
             ))}

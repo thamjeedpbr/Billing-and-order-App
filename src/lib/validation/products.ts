@@ -32,10 +32,10 @@ export const productSchema = z.object({
   stockFromFactor: z.preprocess((v) => (v === "" || v == null ? 1 : v), z.coerce.number().positive("Must be more than 0").max(1000)),
   alertQuantity: optNum,
   trackBatches: bool, trackExpiry: bool,
-  expiryPeriod: optInt, expiryPeriodUnit: z.preprocess((v) => (v === "" ? null : v), z.enum(["days", "months"]).nullable()),
+  expiryPeriod: optInt, expiryPeriodUnit: z.preprocess((v) => (v === "" || v == null ? null : v), z.enum(["days", "months"]).nullable()), // hidden (not submitted) when stock is not tracked
   soldByWeight: bool,
   requiresProcessing: bool,
-  processingType: z.preprocess((v) => (v === "" ? null : v), z.enum(["cutting", "cooking", "packing"]).nullable()),
+  processingType: z.preprocess((v) => (v === "" || v == null ? null : v), z.enum(["cutting", "cooking", "packing"]).nullable()), // hidden (not submitted) when the product skips the kitchen
   processingStationId: optInt,
   preparationTimeMinutes: optInt,
   qtyEditableInKitchen: bool,

@@ -736,9 +736,11 @@ export async function getQueueTokensAction(locationId: number, key: string) {
       select d.id, d.token_no, d.status, d.kitchen_status
       from documents d
       join locations l on l.id = d.location_id and l.business_id = d.business_id
+      join businesses b on b.id = d.business_id
       where d.location_id = ${locId}
         and d.token_no is not null
-        and d.created_at > now() - interval '18 hours'
+        -- today's tokens only, on the shop's clock: numbers restart daily, so yesterday's #043 must never sit next to today's #001
+        and d.created_at >= date_trunc('day', now() at time zone b.time_zone) at time zone b.time_zone
         and (
           (d.type = 'sales_order' and d.status in ('confirmed', 'ready', 'invoiced'))
           or
