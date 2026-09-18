@@ -8,8 +8,9 @@ import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 
 type Opt = { id: number; name: string };
+type Method = Opt & { kind?: string | null; defaultAccountId?: number | null };
 export type RetLine = { lineId: number; lineNo: number; name: string; sku: string; unit: string; lot: string | null; sold: string; returned: string; unitPriceInc: string };
-export function SaleReturnForm({ saleId, docNo, customer, lines: init, methods, accounts, sym, canRefund }: { saleId: number; docNo: string; customer: string; lines: RetLine[]; methods: Opt[]; accounts: Opt[]; sym: string; canRefund: boolean }) {
+export function SaleReturnForm({ saleId, docNo, customer, lines: init, methods, accounts, sym, canRefund }: { saleId: number; docNo: string; customer: string; lines: RetLine[]; methods: Method[]; accounts: Opt[]; sym: string; canRefund: boolean }) {
   const [state, formAction, pending] = useActionState(saleReturnFormAction.bind(null, saleId), null);
   const router = useRouter();
   useEffect(() => { if (state?.ok) { toast(`Credit note ${state.data.docNo ?? ""} posted`); router.push(`/sales/${saleId}`); } }, [state, router, saleId]);
@@ -17,16 +18,30 @@ export function SaleReturnForm({ saleId, docNo, customer, lines: init, methods, 
   useEffect(() => { if (err && err.code !== "VALIDATION") toast(err.message, "error"); }, [err]);
   const [lines, setLines] = useState(init.map((l) => ({ ...l, qty: "", resalable: true, note: "" })));
   const [refund, setRefund] = useState(false);
+  // "Credit" is not money — it can't be handed back. The account follows the method (cash → cash drawer) unless changed.
+  const moneyMethods = methods.filter((m) => m.kind !== "credit");
+  const [methodId, setMethodId] = useState<string>(String(moneyMethods[0]?.id ?? ""));
+  const [accountId, setAccountId] = useState<string>(String(moneyMethods[0]?.defaultAccountId ?? ""));
+  const pickMethod = (id: string) => { setMethodId(id); setAccountId(String(methods.find((m) => String(m.id) === id)?.defaultAccountId ?? "")); };
+  const methodName = methods.find((m) => String(m.id) === methodId)?.name ?? "";
+  const accountName = accounts.find((a) => String(a.id) === accountId)?.name ?? "";
+  const returning = lines.filter((l) => Number(l.qty) > 0);
+  // Money leaving the drawer deserves a last look: what comes back, how it is refunded (or credited).
+  const confirmPost = (e: React.FormEvent<HTMLFormElement>) => {
+    const items = returning.map((l) => `${Number(l.qty)} ${l.unit} ${l.name}${l.resalable ? "" : " (damaged)"}`).join("\n");
+    const money = refund ? `Refund ${fmt(total, sym)} in ${methodName}${accountName ? ` from ${accountName}` : ""} to ${customer || "the customer"}.` : `${fmt(total, sym)} is credited against the invoice / the customer's account — no money handed back.`;
+    if (!confirm(`Post this return?\n\n${items}\n\n${money}`)) e.preventDefault();
+  };
   const set = (i: number, p: Partial<(typeof lines)[number]>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...p } : l)));
   const total = lines.reduce((a, l) => a + Number(l.qty || 0) * Number(l.unitPriceInc), 0);
   return (
-    <form action={formAction} data-hotkey-form className="contents">
+    <form action={formAction} onSubmit={confirmPost} data-hotkey-form className="contents">
       <EditorLayout backHref={`/sales/${saleId}`} title={`Return — ${docNo}`} subtitle={customer} hints={[["Ctrl+S", "Post"], ["Esc", "Cancel"]]}
         side={<>
           <SideSection title="Credit note"><Field label="Date" required><Input type="date" name="docDate" defaultValue={new Date().toISOString().slice(0, 10)} required /></Field><Field label="Reason / notes"><Textarea name="notes" rows={3} /></Field></SideSection>
           <SideSection title="Refund">
             <Checkbox name="refundNow" label="Refund money now" checked={refund} onChange={(e) => setRefund(e.target.checked)} disabled={!canRefund} />
-            {refund ? <><Field label="Refund via" required><Select name="paymentMethodId" required>{methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field><Field label="From account"><Select name="accountId"><option value="">—</option>{accounts.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field></> : <p className="text-[12px] text-ink-soft">Otherwise the credit note reduces what the customer owes (or stays as credit on account).</p>}
+            {refund ? <><Field label="Refund via" required><Select name="paymentMethodId" required value={methodId} onChange={(e) => pickMethod(e.target.value)}>{moneyMethods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field><Field label="From account" hint="Where the money leaves from"><Select name="accountId" value={accountId} onChange={(e) => setAccountId(e.target.value)}><option value="">—</option>{accounts.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field></> : <p className="text-[12px] text-ink-soft">Otherwise the credit note reduces what the customer owes (or stays as credit on account).</p>}
           </SideSection>
         </>}
         footer={<div className="flex flex-col gap-2"><div className="flex items-end justify-between"><span className="text-[12.5px] font-semibold text-ink-soft">Return value</span><span className="text-[24px] font-semibold leading-none tabular-nums text-brand-2">{fmt(total, sym)}</span></div>

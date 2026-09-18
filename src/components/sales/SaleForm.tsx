@@ -209,7 +209,7 @@ export function SaleForm({
             ? `Draft #${id} · Origin: ${
                 initial?.source === "pos" || initial?.subType === "pos"
                   ? "🖥️ POS"
-                  : "📄 Table Invoice"
+                  : "📄 Detailed bill"
               }`
             : "Table view: add items line-by-line with instant pricing and credit options"
         }

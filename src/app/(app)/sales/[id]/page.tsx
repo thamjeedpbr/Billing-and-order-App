@@ -12,6 +12,18 @@ import { SalePayForm, CancelSaleButton, PrintButton } from "@/components/sales/S
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime, fmtDate } from "@/lib/format";
 
+/** What happened to a credit note's value: money handed back, set against this invoice, or left as the customer's credit. */
+function returnSummary(r: { grandTotal: string; paidTotal: string; meta: Record<string, unknown> }) {
+  const applied = Number((r.meta as { creditApplied?: string })?.creditApplied ?? 0);
+  const refunded = Math.max(Number(r.paidTotal) - applied, 0);
+  const open = Math.max(Number(r.grandTotal) - applied - refunded, 0);
+  const parts: string[] = [];
+  if (refunded > 0.005) parts.push(`${refunded.toFixed(2)} refunded`);
+  if (applied > 0.005) parts.push(`${applied.toFixed(2)} set against this bill`);
+  if (open > 0.005) parts.push(`${open.toFixed(2)} kept as customer credit`);
+  return parts.join(" · ") || "credit note";
+}
+
 export default async function SaleView({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requirePermission("sale.view_own");
@@ -35,13 +47,13 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
   return (
     <div>
       <RecordHeader backHref="/sales" title={sale.docNo ?? `Draft #${sale.id}`} meta={<>{sale.customer?.displayName} · {sale.location?.name} · {fmtDateTime(sale.docDate)}</>}
-        pills={<>{sale.status === "cancelled" ? <Badge tone="red">cancelled</Badge> : sale.status === "draft" ? <Badge>draft</Badge> : <Badge tone={payTone}>{sale.paymentStatus}</Badge>}<Badge tone={sale.subType === "pos" ? "blue" : "neutral"}>{sale.subType === "pos" ? "🖥️ POS Sale" : "📄 Table Invoice"}</Badge></>}
+        pills={<>{sale.status === "cancelled" ? <Badge tone="red">cancelled</Badge> : sale.status === "draft" ? <Badge>draft</Badge> : <Badge tone={payTone}>{sale.paymentStatus}</Badge>}<Badge tone={sale.subType === "pos" ? "blue" : "neutral"}>{sale.subType === "pos" ? "🖥️ Counter sale" : "📄 Detailed bill"}</Badge></>}
         actions={<>
           {sale.status === "final" && <PrintButton id={sale.id} />}
           {sale.status === "final" && can(session, "sale.return.create") && <LinkButton href={`/sales/${sale.id}/return`}>Return items</LinkButton>}
           {sale.status === "draft" && (
             <>
-              <LinkButton href={`/sales/${sale.id}/edit`}>📄 Edit in Table Invoice</LinkButton>
+              <LinkButton href={`/sales/${sale.id}/edit`}>📄 Edit in detail</LinkButton>
               <LinkButton href={`/pos?draftId=${sale.id}`} variant="primary">🖥️ Edit in POS</LinkButton>
             </>
           )}
@@ -60,7 +72,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
                   <td className="text-ink-soft">{Number(r.l.taxRate) ? `${Number(r.l.taxRate)}%` : "—"}</td><td className="num font-semibold">{fmt(r.l.lineTotal, sym)}</td><td className="font-mono text-[12px]">{r.l.lotNumber ?? "—"}</td></tr>))}</tbody>
             </table>
           </div>
-          {sale.returns.length > 0 && <Card><h2>Returns</h2><ul className="text-[12.5px]">{sale.returns.map((r) => <li key={r.id} className="flex gap-3 py-1"><span className="font-mono font-semibold">{r.docNo}</span><span className="tabular-nums text-ink-soft">{fmtDate(r.docDate)}</span><span className="flex-1">{r.paymentStatus === "paid" ? "refunded" : "credit note"}</span><span className="font-semibold tabular-nums">{fmt(r.grandTotal, sym)}</span></li>)}</ul></Card>}
+          {sale.returns.length > 0 && <Card><h2>Returns</h2><ul className="text-[12.5px]">{sale.returns.map((r) => <li key={r.id} className="flex gap-3 py-1"><span className="font-mono font-semibold">{r.docNo}</span><span className="tabular-nums text-ink-soft">{fmtDate(r.docDate)}</span><span className="flex-1">{returnSummary(r)}</span><span className="font-semibold tabular-nums">{fmt(r.grandTotal, sym)}</span></li>)}</ul></Card>}
           {sale.notes && <Card><h2>Notes</h2><p className="whitespace-pre-wrap text-[13px]">{sale.notes}</p></Card>}
         </div>
         <div className="flex flex-col gap-3">
@@ -100,7 +112,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
             )}
           </div>
           {sale.payments.length > 0 && <Card><h2>Payments</h2><ul className="divide-y divide-line-soft text-[12.5px]">{sale.payments.map((x) => <li key={x.p.id} className="flex items-center gap-2 py-1.5"><span className="tabular-nums text-ink-soft">{fmtDateTime(x.p.paidAt)}</span><span className="flex-1">{x.method}{x.account ? ` · ${x.account}` : ""}{x.p.referenceNo ? ` · ${x.p.referenceNo}` : ""}</span><span className="font-semibold tabular-nums">{fmt(x.amount, sym)}</span></li>)}</ul></Card>}
-          <Card><h2>Details</h2><dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]"><dt className="text-ink-soft">Channel / Type</dt><dd className="flex items-center gap-1.5 font-medium"><span>{sale.subType === "pos" ? "🖥️ POS Sale" : "📄 Table Invoice"}</span>{sale.source && sale.source !== sale.subType && <span className="text-[11px] text-ink-soft font-normal">(created via {sale.source === "pos" ? "POS" : "Table Invoice"})</span>}</dd><dt className="text-ink-soft">Customer</dt><dd><Link href={`/contacts/${sale.contactId}`} className="text-brand hover:underline">{sale.customer?.displayName}</Link>{sale.customer?.mobile && sale.customer.mobile !== "0000000000" && ` · ${sale.customer.mobile}`}</dd><dt className="text-ink-soft">Billed by</dt><dd>{sale.createdByName}</dd><dt className="text-ink-soft">Created</dt><dd>{fmtDateTime(sale.createdAt)}</dd></dl></Card>
+          <Card><h2>Details</h2><dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]"><dt className="text-ink-soft">Channel / Type</dt><dd className="flex items-center gap-1.5 font-medium"><span>{sale.subType === "pos" ? "🖥️ Counter sale" : "📄 Detailed bill"}</span>{sale.source && sale.source !== sale.subType && <span className="text-[11px] text-ink-soft font-normal">(created via {sale.source === "pos" ? "the counter" : "the detailed bill screen"})</span>}</dd><dt className="text-ink-soft">Customer</dt><dd><Link href={`/contacts/${sale.contactId}`} className="text-brand hover:underline">{sale.customer?.displayName}</Link>{sale.customer?.mobile && sale.customer.mobile !== "0000000000" && ` · ${sale.customer.mobile}`}</dd><dt className="text-ink-soft">Billed by</dt><dd>{sale.createdByName}</dd><dt className="text-ink-soft">Created</dt><dd>{fmtDateTime(sale.createdAt)}</dd></dl></Card>
         </div>
       </div>
     </div>
