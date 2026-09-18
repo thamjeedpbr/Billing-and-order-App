@@ -107,6 +107,22 @@ async function runLightJobs(env) {
 ```
 Rules: ≤ 5 jobs per tick, each handler must finish in a few ms of CPU (network waits are free). If a light job grows, reclassify it as heavy.
 
+**Deployed shape (since the UI moved to Vercel).** The app is served from Vercel (`vercel.json` pins functions to
+`bom1`, next to Supabase ap-south-1); Cloudflare keeps only the clock. `workers/cron/` is a standalone Worker with
+no app bundle that calls the app over HTTP:
+
+| Schedule | Calls | Purpose |
+| --- | --- | --- |
+| `*/5 * * * *` | `POST /api/cron` with `Authorization: Bearer $JOB_RUNNER_SECRET` | drain light jobs |
+| `0 21 * * *` | `GET /api/health` | keep the free Supabase project from pausing |
+
+Two reasons the clock is not `pg_cron`: the keep-alive must be **external** to the database it wakes (a paused
+project pauses `pg_cron` with it), and Vercel Hobby crons cannot run more than once a day. The root
+`wrangler.jsonc` therefore has **no** `triggers` — two schedulers would drain `jobs` twice.
+
+Deploy: `pnpm cron:deploy` · logs: `pnpm cron:tail` · secret:
+`wrangler secret put JOB_RUNNER_SECRET --config workers/cron/wrangler.jsonc` (must match the Vercel value).
+
 ## 5. Runner B — Supabase Edge Function `job-runner` (heavy jobs)
 
 `supabase/functions/job-runner/index.ts` (Deno):

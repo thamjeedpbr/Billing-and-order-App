@@ -19,7 +19,9 @@
     "cf:build": "opennextjs-cloudflare build",
     "cf:preview": "opennextjs-cloudflare preview",
     "cf:deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
-    "cf:typegen": "wrangler types"
+    "cf:typegen": "wrangler types",
+    "cron:deploy": "wrangler deploy --config workers/cron/wrangler.jsonc",
+    "cron:tail": "wrangler tail --config workers/cron/wrangler.jsonc"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

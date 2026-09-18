@@ -19,13 +19,8 @@
 	// Keep dashboard-managed variables/secrets (DATABASE_URL etc.) on every deploy instead of replacing them with this file's vars
 	"keep_vars": true,
 	// DB: DATABASE_URL secret (Supabase pooler). Files: Supabase Storage (src/lib/files/storage.ts) — no R2.
-	"triggers": {
-		// light job runner every minute; daily Supabase keep-alive 02:30 IST (docs/12)
-		"crons": [
-			"* * * * *",
-			"0 21 * * *"
-		]
-	},
+	// Cron lives in the standalone `billing-cron` Worker (workers/cron) so it keeps running while the UI
+	// is served from Vercel. Do not re-add triggers here — two schedulers would drain `jobs` twice.
 	"vars": {
 		"APP_URL": "https://billing-and-order-app.adamclientdata1.workers.dev",
 		"NEXT_PUBLIC_SUPABASE_URL": "https://fnxzwjmfzivafrkojgxu.supabase.co",

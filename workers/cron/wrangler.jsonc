@@ -1,0 +1,18 @@
+{
+	"$schema": "../../node_modules/wrangler/config-schema.json",
+	// Clock only — no app, no assets, no DB binding. The UI is served from Vercel (docs/12 §4).
+	"name": "billing-cron",
+	"main": "index.ts",
+	"compatibility_date": "2025-09-01",
+	"observability": { "enabled": true },
+	"keep_vars": true,
+	"triggers": {
+		// Light job drain; raise to "* * * * *" once the JOB_REGISTRY handlers do real work.
+		// Daily Supabase keep-alive at 02:30 IST (21:00 UTC).
+		"crons": ["*/5 * * * *", "0 21 * * *"]
+	},
+	"vars": {
+		"APP_URL": "https://erp.quikpair.com"
+		// Secret: JOB_RUNNER_SECRET — must match the value set on Vercel (src/app/api/cron/route.ts).
+	}
+}
