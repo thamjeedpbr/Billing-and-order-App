@@ -160,7 +160,7 @@ export function OrderDetailView({
                   onClick={handleDeliver}
                 >
                   <span>✓</span>
-                  <span>Delivered</span>
+                  <span>Deliver now</span>
                 </Button>
               ) : (
                 <Button variant="money" disabled={busy} onClick={handleCreateInvoice}>

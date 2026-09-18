@@ -2545,7 +2545,7 @@ function BillsAndOrdersSheet({
                           title="Order is already paid in full. Handover and complete order."
                         >
                           <span className="text-base leading-none">✓</span>
-                          <span>Delivered</span>
+                          <span>Deliver now</span>
                         </Button>
                       ) : (
                         <>
