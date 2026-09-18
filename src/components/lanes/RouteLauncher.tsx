@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button, Select } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
 import { hasCoords, legSize, openMapsLeg, type Point } from "@/lib/geo";
@@ -25,19 +25,17 @@ export function RouteLauncher({ laneId, stops, label = "Open route in Maps" }: {
 
 function RouteSheet({ laneId, located, onClose }: { laneId: number; located: RouteStop[]; onClose: () => void }) {
   const key = `lanes.progress.${laneId}`;
-  const [reached, setReached] = useState(-1);
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [size, setSize] = useState(4);
-
-  useEffect(() => {
-    setSize(legSize());
+  // The sheet only mounts after a tap, so it never renders on the server and can read the browser up front.
+  const [reached, setReached] = useState(() => {
     try {
       const raw = localStorage.getItem(key);
       const n = raw == null ? -1 : Number(raw);
-      setReached(Number.isInteger(n) && n < located.length ? n : -1);
-    } catch { /* private mode */ }
-  }, [key, located.length]);
+      return Number.isInteger(n) && n < located.length ? n : -1;
+    } catch { return -1; /* private mode */ }
+  });
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [size] = useState(() => legSize());
 
   const remember = (n: number) => { setReached(n); try { localStorage.setItem(key, String(n)); } catch { /* private mode */ } };
 

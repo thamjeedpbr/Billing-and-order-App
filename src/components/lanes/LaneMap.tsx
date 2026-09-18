@@ -34,9 +34,9 @@ export function LaneMap({ stops, height = 320, activeId, onPickStop }: {
   // Guards a slow OSRM answer for an order the user has already changed.
   const routeToken = useRef(0);
 
-  const [summary, setSummary] = useState("");
-  const [routing, setRouting] = useState(false);
-  const [roadFailed, setRoadFailed] = useState(false);
+  // The road result is keyed by the stop signature: a new order simply has no result yet (= routing),
+  // so nothing needs resetting when the stops change.
+  const [roadInfo, setRoadInfo] = useState<{ sig: string; summary: string; failed: boolean } | null>(null);
   const [full, setFull] = useState(false);
   const [locating, setLocating] = useState(false);
   const [ready, setReady] = useState(false);
@@ -44,6 +44,10 @@ export function LaneMap({ stops, height = 320, activeId, onPickStop }: {
   const points = stops.filter(located);
   // Only the coordinates and their order decide the road route: highlighting a pin must not ask OSRM again.
   const signature = points.map((s) => `${Number(s.latitude).toFixed(6)},${Number(s.longitude).toFixed(6)}`).join("|");
+  const current = roadInfo?.sig === signature ? roadInfo : null;
+  const summary = current?.summary ?? "";
+  const roadFailed = current?.failed ?? false;
+  const routing = ready && points.length > 1 && !current;
 
   // ---- create the map once ----
   useEffect(() => {
@@ -120,21 +124,19 @@ export function LaneMap({ stops, height = 320, activeId, onPickStop }: {
     const token = ++routeToken.current;
     road.current?.remove();
     road.current = null;
-    setSummary(""); setRoadFailed(false);
     if (points.length < 2) return;
 
-    setRouting(true);
+    const failed = () => setRoadInfo({ sig: signature, summary: "", failed: true });
     fetchRoadRoute(points)
       .then((route) => {
         const Lf = leaflet.current, m = map.current;
         // The order changed while we waited — this answer is stale.
         if (token !== routeToken.current || !Lf || !m) return;
-        if (!route || route.latlngs.length < 2) { setRoadFailed(true); return; }
+        if (!route || route.latlngs.length < 2) { failed(); return; }
         road.current = Lf.polyline(route.latlngs, { color: "#2563eb", weight: 5, opacity: 0.85, lineJoin: "round", lineCap: "round" }).addTo(m);
-        setSummary(`${fmtKm(route.distance)} · ${fmtMins(route.duration)} driving`);
+        setRoadInfo({ sig: signature, summary: `${fmtKm(route.distance)} · ${fmtMins(route.duration)} driving`, failed: false });
       })
-      .catch(() => { if (token === routeToken.current) setRoadFailed(true); })
-      .finally(() => { if (token === routeToken.current) setRouting(false); });
+      .catch(() => { if (token === routeToken.current) failed(); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, signature]);
 

@@ -38,7 +38,9 @@ export function LaneStops({ laneId, stops: initial, sym, methods, accounts, canE
   const [me, setMe] = useState<{ lat: number; lng: number } | null>(null);
   const [sheet, setSheet] = useState<{ kind: "collect" | "location"; stop: LaneStopRow } | null>(null);
 
-  useEffect(() => { setOrder(initial); setDirty(false); }, [initial]);
+  // A fresh server list replaces the draft; done during render (not an effect) so there is no stale frame.
+  const [seen, setSeen] = useState(initial);
+  if (seen !== initial) { setSeen(initial); setOrder(initial); setDirty(false); }
   useEffect(() => { positionIfAllowed().then((p) => p && setMe(p)); }, []);
 
   // Reordering is a draft until it is saved: the round is what the van drives, so it does not change under a rep

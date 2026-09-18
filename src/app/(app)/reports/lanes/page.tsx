@@ -33,7 +33,8 @@ export default async function LaneReportPage({ searchParams }: { searchParams: P
   const sp = await searchParams;
   const sym = session.business!.currencySymbol;
   const tz = session.business!.timeZone ?? "Asia/Kolkata";
-  const day = (offset: number) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(Date.now() - offset * 86400000));
+  const now = new Date();
+  const day = (offset: number) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(now.getTime() - offset * 86400000));
 
   const rangeKey = RANGES[str(sp, "range")] ? str(sp, "range") : "today";
   const r = RANGES[rangeKey]!;

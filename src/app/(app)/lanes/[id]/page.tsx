@@ -33,8 +33,9 @@ export default async function LanePage({ params, searchParams }: { params: Promi
   const tz = session.business!.timeZone ?? "Asia/Kolkata";
 
   const rangeKey = RANGES[str(sp, "range")] ? str(sp, "range") : "today";
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
-  const from = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(Date.now() - RANGES[rangeKey]!.days * 86400000));
+  const now = new Date();
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(now);
+  const from = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(now.getTime() - RANGES[rangeKey]!.days * 86400000));
 
   const canReport = can(session, "lanes.reports.all") || can(session, "lanes.reports.own");
   // A rep restricted to their own patch is shown their own figures; a supervisor sees the whole round's.
