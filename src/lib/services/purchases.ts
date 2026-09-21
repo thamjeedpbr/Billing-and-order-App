@@ -9,7 +9,7 @@ import { action, AppError } from "@/lib/actions";
 import { can, type Session, assertServerSession } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
 import { applyReturnCredit, computeLine, computeTotals, insertDocument, insertLines, parseLinesForm, refreshPaid, taxContextFor, type LineInput } from "./documents";
-import { issueStock, receiveStock, reverseDocumentStock } from "./stock";
+import { issueStock, receiveStock, reverseDocumentStock, type Tx } from "./stock";
 import { paymentMethodsFor } from "./sale-post";
 
 /** Branch-restricted staff act only on their own locations' purchases. */
@@ -201,26 +201,46 @@ export const changePurchaseStatus = action({
 });
 
 // ---------- supplier payment against this purchase ----------
+const PAY_LINE = { amount: z.coerce.number().positive("Amount must be > 0"), paymentMethodId: z.coerce.number().int(), accountId: optInt, referenceNo: z.string().trim().nullable().default(null) };
+type PayLine = { amount: number; paymentMethodId: number; accountId: number | null; referenceNo: string | null };
+
+/** One payment against the (row-locked) purchase; `doc` is re-read by the caller between lines so `due` stays true. */
+async function payPurchaseTx(tx: Tx, session: Session, id: number, line: PayLine & { paidAt: string; note: string | null }) {
+  const bid = session.business!.id;
+  const doc = (await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "purchase"))).for("update"))[0];
+  if (!doc || !inMyLocations(session, doc.locationId)) throw new AppError("Purchase not found");
+  if (doc.status === "cancelled") throw new AppError("Cancelled purchase");
+  const due = new Decimal(doc.grandTotal).minus(doc.paidTotal);
+  if (new Decimal(line.amount).gt(due.plus(0.005))) throw new AppError(`Amount exceeds due (${due.toFixed(2)})`, "amount");
+  const [method] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: line.paymentMethodId, accountId: line.accountId, amount: line.amount, referenceNo: null, tendered: null }]);
+  if (method?.kind === "credit") throw new AppError("'Credit' is not money — pick how it was paid", "paymentMethodId");
+  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: doc.locationId, contactId: doc.contactId, direction: "out", paymentMethodId: line.paymentMethodId, accountId: line.accountId ?? method?.defaultAccountId ?? null, amount: String(line.amount), paidAt: new Date(line.paidAt), referenceNo: line.referenceNo, note: line.note, createdBy: session.user.id }).returning({ id: s.payments.id });
+  await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: doc.id, amount: String(line.amount) });
+  await refreshPaid(tx, doc.id);
+  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: "created", changes: { purchase: doc.id, amount: line.amount } });
+  return p!.id;
+}
+
 export const addPurchasePayment = action({
-  schema: z.object({ id: z.coerce.number().int(), amount: z.coerce.number().positive("Amount must be > 0"), paymentMethodId: z.coerce.number().int(), accountId: optInt, paidAt: z.string().min(1), referenceNo: z.string().trim().nullable().default(null), note: z.string().trim().nullable().default(null) }),
+  schema: z.object({ id: z.coerce.number().int(), ...PAY_LINE, paidAt: z.string().min(1), note: z.string().trim().nullable().default(null) }),
   permission: "purchase.add_payment",
-  run: async (input, session) => {
-    const db = await getDb(); const bid = session.business!.id;
-    return db.transaction(async (tx) => {
-      const doc = (await tx.select().from(s.documents).where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "purchase"))).for("update"))[0];
-      if (!doc || !inMyLocations(session, doc.locationId)) throw new AppError("Purchase not found");
-      if (doc.status === "cancelled") throw new AppError("Cancelled purchase");
-      const due = new Decimal(doc.grandTotal).minus(doc.paidTotal);
-      if (new Decimal(input.amount).gt(due.plus(0.005))) throw new AppError(`Amount exceeds due (${due.toFixed(2)})`, "amount");
-      const [method] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: input.amount, referenceNo: null, tendered: null }]);
-      if (method?.kind === "credit") throw new AppError("'Credit' is not money — pick how it was paid", "paymentMethodId");
-      const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: doc.locationId, contactId: doc.contactId, direction: "out", paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? method?.defaultAccountId ?? null, amount: String(input.amount), paidAt: new Date(input.paidAt), referenceNo: input.referenceNo, note: input.note, createdBy: session.user.id }).returning({ id: s.payments.id });
-      await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: doc.id, amount: String(input.amount) });
-      await refreshPaid(tx, doc.id);
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: "created", changes: { purchase: doc.id, amount: input.amount } });
-      revalidatePath(`/purchases/${doc.id}`); revalidatePath("/purchases");
-      return { id: p!.id };
-    });
+  run: async ({ id, ...line }, session) => {
+    const db = await getDb();
+    const pid = await db.transaction((tx) => payPurchaseTx(tx, session, id, line));
+    revalidatePath(`/purchases/${id}`); revalidatePath("/purchases");
+    return { id: pid };
+  },
+});
+
+/** Split payment from the payment sheet (cash + UPI …): every line or none. */
+export const addPurchasePayments = action({
+  schema: z.object({ id: z.coerce.number().int(), paidAt: z.string().min(1), lines: z.array(z.object(PAY_LINE)).min(1, "Enter an amount") }),
+  permission: "purchase.add_payment",
+  run: async ({ id, paidAt, lines }, session) => {
+    const db = await getDb();
+    const ids = await db.transaction(async (tx) => { const out: number[] = []; for (const l of lines) out.push(await payPurchaseTx(tx, session, id, { ...l, paidAt, note: null })); return out; });
+    revalidatePath(`/purchases/${id}`); revalidatePath("/purchases");
+    return { ids, total: lines.reduce((a, l) => a.plus(l.amount), new Decimal(0)).toFixed(2) };
   },
 });
 

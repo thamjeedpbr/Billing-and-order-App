@@ -13,6 +13,8 @@ import { nextNumber } from "./numbering";
 import { refreshPaid } from "./documents";
 import { paymentMethodsFor } from "./sale-post";
 import { openRegisterFor } from "./register";
+import { paymentOptions } from "./purchase-options";
+import type { Tx } from "./stock";
 
 /** Own-only / branch-restricted staff see and act on their own expenses only (same rule as the list). */
 const canSeeExpense = (session: Session, d: { createdBy: number; locationId: number | null }) =>
@@ -73,23 +75,41 @@ export async function expenseFormAction(_prev: ActionResult<{ id: number; docNo:
   return res;
 }
 
+const PAY_LINE = { amount: z.coerce.number().positive(), paymentMethodId: z.coerce.number().int(), accountId: optInt, referenceNo: z.string().trim().nullable().default(null) };
+type PayLine = { amount: number; paymentMethodId: number; accountId: number | null; referenceNo: string | null };
+
+async function payExpenseTx(tx: Tx, session: Session, id: number, line: PayLine & { paidAt: string }) {
+  const bid = session.business!.id;
+  const d = (await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "expense"))).for("update"))[0];
+  if (!d || d.status === "cancelled" || !canSeeExpense(session, d)) throw new AppError("Expense not found");
+  const [method] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: line.paymentMethodId, accountId: line.accountId, amount: line.amount, referenceNo: null, tendered: null }]);
+  if (method?.kind === "credit") throw new AppError("Pick how it was paid", "paymentMethodId");
+  const reg = await openRegisterFor(tx, session.user.id);
+  const due = new Decimal(d.grandTotal).minus(d.paidTotal); if (new Decimal(line.amount).gt(due.plus(0.005))) throw new AppError(`Amount exceeds due (${due.toFixed(2)})`, "amount");
+  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: d.locationId, contactId: d.contactId, direction: "out", paymentMethodId: line.paymentMethodId, accountId: line.accountId ?? method?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: String(line.amount), paidAt: new Date(line.paidAt), referenceNo: line.referenceNo, createdBy: session.user.id }).returning({ id: s.payments.id });
+  await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: d.id, amount: String(line.amount) });
+  await refreshPaid(tx, d.id);
+  return p!.id;
+}
+
 export const payExpense = action({
-  schema: z.object({ id: z.coerce.number().int(), amount: z.coerce.number().positive(), paymentMethodId: z.coerce.number().int(), accountId: optInt, paidAt: z.string().min(1), referenceNo: z.string().trim().nullable().default(null) }), permission: "expense.pay",
-  run: async (input, session) => {
-    const db = await getDb(); const bid = session.business!.id;
-    return db.transaction(async (tx) => {
-      const d = (await tx.select().from(s.documents).where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "expense"))).for("update"))[0];
-      if (!d || d.status === "cancelled" || !canSeeExpense(session, d)) throw new AppError("Expense not found");
-      const [method] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: input.amount, referenceNo: null, tendered: null }]);
-      if (method?.kind === "credit") throw new AppError("Pick how it was paid", "paymentMethodId");
-      const reg = await openRegisterFor(tx, session.user.id);
-      const due = new Decimal(d.grandTotal).minus(d.paidTotal); if (new Decimal(input.amount).gt(due.plus(0.005))) throw new AppError(`Amount exceeds due (${due.toFixed(2)})`, "amount");
-      const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: d.locationId, contactId: d.contactId, direction: "out", paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? method?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: String(input.amount), paidAt: new Date(input.paidAt), referenceNo: input.referenceNo, createdBy: session.user.id }).returning({ id: s.payments.id });
-      await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: d.id, amount: String(input.amount) });
-      await refreshPaid(tx, d.id);
-      revalidatePath("/expenses"); revalidatePath(`/expenses/${d.id}`);
-      return { id: p!.id };
-    });
+  schema: z.object({ id: z.coerce.number().int(), ...PAY_LINE, paidAt: z.string().min(1) }), permission: "expense.pay",
+  run: async ({ id, ...line }, session) => {
+    const db = await getDb();
+    const pid = await db.transaction((tx) => payExpenseTx(tx, session, id, line));
+    revalidatePath("/expenses"); revalidatePath(`/expenses/${id}`);
+    return { id: pid };
+  },
+});
+
+/** Split payment from the payment sheet: every line or none. */
+export const payExpenseSplit = action({
+  schema: z.object({ id: z.coerce.number().int(), paidAt: z.string().min(1), lines: z.array(z.object(PAY_LINE)).min(1, "Enter an amount") }), permission: "expense.pay",
+  run: async ({ id, paidAt, lines }, session) => {
+    const db = await getDb();
+    const ids = await db.transaction(async (tx) => { const out: number[] = []; for (const l of lines) out.push(await payExpenseTx(tx, session, id, { ...l, paidAt })); return out; });
+    revalidatePath("/expenses"); revalidatePath(`/expenses/${id}`);
+    return { ids, total: lines.reduce((a, l) => a.plus(l.amount), new Decimal(0)).toFixed(2) };
   },
 });
 
@@ -152,8 +172,7 @@ export async function expenseOptions(session: Session) {
   const db = await getDb(); const bid = session.business!.id;
   const categories = await db.select({ id: s.expenseCategories.id, name: s.expenseCategories.name }).from(s.expenseCategories).where(and(eq(s.expenseCategories.businessId, bid), isNull(s.expenseCategories.deletedAt), eq(s.expenseCategories.isActive, true))).orderBy(s.expenseCategories.name);
   const locs = await db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt))).orderBy(s.locations.id);
-  const methods = await db.select({ id: s.paymentMethods.id, name: s.paymentMethods.name }).from(s.paymentMethods).where(and(eq(s.paymentMethods.businessId, bid), isNull(s.paymentMethods.deletedAt), eq(s.paymentMethods.isActive, true))).orderBy(s.paymentMethods.sortOrder);
-  const accounts = await db.select({ id: s.paymentAccounts.id, name: s.paymentAccounts.name }).from(s.paymentAccounts).where(and(eq(s.paymentAccounts.businessId, bid), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false))).orderBy(s.paymentAccounts.name);
+  const { methods, accounts } = await paymentOptions(session); // with kind / default account, as the payment sheet needs
   const staff = await db.select({ id: s.users.id, name: sql<string>`${s.users.firstName} || coalesce(' ' || ${s.users.lastName}, '')` }).from(s.users).where(and(eq(s.users.businessId, bid), isNull(s.users.deletedAt), eq(s.users.isActive, true))).orderBy(s.users.firstName);
   const contacts = await db.select({ id: s.contacts.id, name: s.contacts.displayName }).from(s.contacts).where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isActive, true), or(eq(s.contacts.kind, "supplier"), eq(s.contacts.kind, "both")))).orderBy(s.contacts.displayName);
   return { categories, locations: can(session, "location.access_all") ? locs : locs.filter((l) => session.locationIds.includes(l.id)), methods, accounts, staff, contacts, defaultLocationId: session.user.defaultLocationId ?? locs[0]?.id ?? null, sym: session.business!.currencySymbol };

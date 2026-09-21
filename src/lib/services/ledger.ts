@@ -74,6 +74,35 @@ export const settleContact = action({
   },
 });
 
+/**
+ * Several methods at once (cash + UPI …) from the payment sheet: one payment per method, all in one transaction so a
+ * split is recorded whole or not at all. Each is allocated oldest-first, so the second continues where the first stopped.
+ */
+const splitSchema = z.object({
+  contactId: z.coerce.number().int(), direction: z.enum(["in", "out"]), paidAt: z.string().min(1),
+  lines: z.array(z.object({
+    paymentMethodId: z.coerce.number().int(), accountId: z.coerce.number().int().nullable().default(null),
+    amount: z.coerce.number().positive("Amount must be > 0"), referenceNo: z.string().trim().nullable().default(null),
+  })).min(1, "Enter an amount"),
+});
+export const settleContactSplit = action({
+  schema: splitSchema,
+  permission: "payment.pay_contact_due",
+  run: async ({ lines, ...input }, session) => {
+    const db = await getDb();
+    const res = await db.transaction(async (tx) => {
+      let unallocated = new Decimal(0), total = new Decimal(0);
+      for (const l of lines) {
+        const r = await settleContactTx(tx, session, { ...input, ...l, referenceNo: l.referenceNo || null, note: null, allocations: null });
+        unallocated = unallocated.plus(r.unallocated); total = total.plus(l.amount);
+      }
+      return { contactId: input.contactId, total: total.toFixed(2), unallocated: unallocated.toFixed(2) };
+    });
+    revalidatePath(`/contacts/${res.contactId}`); revalidatePath("/contacts/customers"); revalidatePath("/contacts/suppliers"); revalidatePath("/sales"); revalidatePath("/purchases");
+    return res;
+  },
+});
+
 /** Public magic link for the statement (docs: contacts.md §Sharing). Rotating invalidates old links. */
 export const ensurePublicToken = action({
   schema: z.object({ contactId: z.coerce.number().int(), rotate: z.boolean().default(false) }), permission: "contact.share_statement",

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@/components/ui/toast";
 import Decimal from "decimal.js";
 import { Button, Input, Select } from "@/components/ui";
-import { fmt } from "@/components/documents/money";
+import { fmt, nowLocal } from "@/components/documents/money";
 
 const D = (v: string | number | null | undefined | Decimal) => {
   if (v instanceof Decimal) return v;
@@ -119,12 +119,21 @@ export interface CollectPaymentModalProps {
   confirmLabel?: string;
   zIndex?: string;
   onClose: () => void;
-  onConfirm: (payments: PaymentLineItem[]) => void;
+  /** `meta.paidAt` is set when `dated` (ISO string); otherwise the payment is "now". */
+  onConfirm: (payments: PaymentLineItem[], meta: { paidAt: string }) => void;
   /** Credit needs a named customer; `complete` = the request came from the complete button. */
   onRequestCustomer?: (opts?: { complete?: boolean }) => void;
   /** Shows a second action: pay and hand the order over now (delivered). */
   onConfirmComplete?: (payments: PaymentLineItem[]) => void;
   completeLabel?: string;
+  /** Collecting dues rather than settling a bill: any amount may be taken and the rest simply stays due. */
+  allowPartial?: boolean;
+  /** "pay" = money going out (supplier, purchase, expense): To pay / Paid now, no cash tendered or change. */
+  mode?: "collect" | "pay";
+  /** Show a "Paid on" date so a payment made earlier can be recorded. */
+  dated?: boolean;
+  /** Paying into an account (a contact's balance): more than is due is fine — the rest is kept as an advance. */
+  allowAdvance?: boolean;
 }
 
 export function CollectPaymentModal({
@@ -144,7 +153,13 @@ export function CollectPaymentModal({
   onRequestCustomer,
   onConfirmComplete,
   completeLabel = "✓ Pay & complete — hand over now",
+  allowPartial = false,
+  mode = "collect",
+  dated = false,
+  allowAdvance = false,
 }: CollectPaymentModalProps) {
+  const paying = mode === "pay";
+  const [paidAtLocal, setPaidAtLocal] = useState(nowLocal);
   const totalStr = typeof total === "number" ? total.toFixed(2) : String(total);
 
   const isCreditMethod = (mid: number) => {
@@ -199,6 +214,9 @@ export function CollectPaymentModal({
 
   // Total credit amount going to customer ledger
   const totalCredit = creditInLanes.plus(remainingDue);
+  const advance = allowAdvance ? Decimal.max(paidMoney.minus(D(totalStr)), 0) : new Decimal(0);
+  // A bill must be covered (money or credit); a dues collection only needs some money.
+  const blocked = busy || (allowPartial ? paidMoney.lte(0.005) : totalCredit.gt(0.005) && !(customer && !customer.isDefault && canCredit));
 
   const cash = pays.find((p) => p.paymentMethodId === cashId);
   const change =
@@ -280,24 +298,25 @@ export function CollectPaymentModal({
     );
     // The server caps what it records at the bill total, so an over-entry would silently disappear from the books.
     const over = paidMoney.minus(D(totalStr));
-    if (over.gt(0.005)) {
+    if (over.gt(0.005) && !allowAdvance) {
       const cashLane = monetaryPays.find((p) => p.paymentMethodId === cashId);
       // Cash typed as "amount" instead of "tendered": keep the bill amount, show the rest as change.
-      if (cashLane && D(cashLane.amount).gt(over)) {
+      if (cashLane && !paying && D(cashLane.amount).gt(over)) {
         const kept = D(cashLane.amount).minus(over);
         const tendered = Decimal.max(D(cashLane.tendered), D(cashLane.amount));
         monetaryPays = monetaryPays.map((p) => (p === cashLane ? { ...p, amount: kept.toFixed(2), tendered: tendered.toFixed(2) } : p));
         set(cashLane.key, { amount: kept.toFixed(2), tendered: tendered.toFixed(2) });
         toast(`Change to give back: ${tendered.minus(kept).toFixed(2)}`, "info");
       } else {
-        toast(`The payments add up to ${over.toFixed(2)} more than the bill — fix the amounts first`, "error");
+        toast(`The payments add up to ${over.toFixed(2)} more than ${paying ? "what is due" : "the bill"} — fix the amounts first`, "error");
         return;
       }
     }
     const shortCash = monetaryPays.find((p) => p.paymentMethodId === cashId && D(p.tendered).gt(0) && D(p.tendered).lt(D(p.amount)));
     if (shortCash) { toast(`Cash received (${D(shortCash.tendered).toFixed(2)}) is less than the cash amount (${D(shortCash.amount).toFixed(2)})`, "error"); return; }
+    const meta = { paidAt: dated && paidAtLocal ? new Date(paidAtLocal).toISOString() : new Date().toISOString() };
     if (complete && onConfirmComplete) onConfirmComplete(monetaryPays);
-    else onConfirm(monetaryPays);
+    else onConfirm(monetaryPays, meta);
   };
 
   const handleConfirmRef = useRef(handleConfirm);
@@ -349,7 +368,7 @@ export function CollectPaymentModal({
 
           {/* Amount to collect banner */}
           <div className="mb-3 flex items-end justify-between rounded-md bg-zebra px-4 py-3">
-            <span className="text-[12px] font-semibold uppercase tracking-wider text-ink-soft">To collect</span>
+            <span className="text-[12px] font-semibold uppercase tracking-wider text-ink-soft">{paying ? "To pay" : "To collect"}</span>
             <span className="text-[34px] font-bold leading-none tabular-nums">{fmt(totalStr, sym)}</span>
           </div>
 
@@ -459,7 +478,7 @@ export function CollectPaymentModal({
                         placeholder="Credit memo"
                       />
                     </label>
-                  ) : m?.kind === "cash" ? (
+                  ) : m?.kind === "cash" && !paying ? (
                     <label className="text-[11px] text-ink-soft">
                       Tendered
                       <Input
@@ -541,7 +560,7 @@ export function CollectPaymentModal({
           )}
 
           {/* Credit Information / Warning */}
-          {totalCredit.gt(0.005) && (
+          {!allowPartial && totalCredit.gt(0.005) && (
             <div className="mt-2.5 rounded-md border border-amber-200 bg-amber-50 p-3 text-[13px] text-amber-800">
               {customer && !customer.isDefault ? (
                 <>
@@ -574,7 +593,7 @@ export function CollectPaymentModal({
           )}
 
           {/* Quick Cash Presets (only shown if Cash is one of the lanes) */}
-          {cash && (
+          {cash && !paying && (
             <div className="mt-2 flex flex-wrap gap-1.5">
               {quick.map((v) => (
                 <Button
@@ -598,11 +617,18 @@ export function CollectPaymentModal({
             </div>
           )}
 
+          {dated && (
+            <label className="mt-3 flex items-center gap-2 text-[12px] text-ink-soft">
+              {paying ? "Paid on" : "Received on"}
+              <Input type="datetime-local" value={paidAtLocal} onChange={(e) => setPaidAtLocal(e.target.value)} className="!h-8 !w-56" />
+            </label>
+          )}
+
           {/* Change & Due Summary */}
           <div className="mt-3 grid grid-cols-2 gap-3 text-[13px]">
             <div className="rounded-md bg-zebra px-3 py-2">
               <div className="text-[11px] uppercase tracking-wider text-ink-soft">
-                {change.gt(0) ? "Change" : "Collected Now"}
+                {change.gt(0) ? "Change" : paying ? "Paid now" : "Collected Now"}
               </div>
               <div className="text-[20px] font-bold tabular-nums text-accent">
                 {change.gt(0) ? fmt(change, sym) : fmt(paidMoney, sym)}
@@ -614,16 +640,16 @@ export function CollectPaymentModal({
               }`}
             >
               <div className="text-[11px] uppercase tracking-wider text-ink-soft">
-                {totalCredit.gt(0.005) ? "Balance on Credit" : "Balance"}
+                {advance.gt(0.005) ? "Kept as advance" : allowPartial ? (totalCredit.gt(0.005) ? "Still due" : "Balance") : totalCredit.gt(0.005) ? "Balance on Credit" : "Balance"}
               </div>
               <div
                 className={`text-[20px] font-bold tabular-nums ${
                   totalCredit.gt(0.005) ? "text-amber-700" : ""
                 }`}
               >
-                {fmt(totalCredit, sym)}
+                {fmt(advance.gt(0.005) ? advance : totalCredit, sym)}
               </div>
-              {totalCredit.gt(0.005) && (
+              {!allowPartial && totalCredit.gt(0.005) && (
                 <div className="text-[11px] text-amber-800">
                   {customer && !customer.isDefault
                     ? canCredit
@@ -660,7 +686,7 @@ export function CollectPaymentModal({
               type="button"
               variant="secondary"
               className="mt-4 !h-11 w-full !border-green-300 !bg-green-50 !text-[14px] font-bold !text-green-800 hover:!bg-green-100"
-              disabled={busy || (totalCredit.gt(0.005) && !(customer && !customer.isDefault && canCredit))}
+              disabled={blocked}
               onClick={() => handleConfirm(true)}
               title="Bill it and mark it delivered now — nothing is sent to the kitchen"
             >
@@ -677,7 +703,7 @@ export function CollectPaymentModal({
               type="button"
               variant="money"
               className="col-span-3 !h-11 !text-[15px]"
-              disabled={busy || (totalCredit.gt(0.005) && !(customer && !customer.isDefault && canCredit))}
+              disabled={blocked}
               onClick={() => handleConfirm()}
               hotkey="Enter"
             >

@@ -64,7 +64,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
           {can(session, side === "supplier" ? "contact.supplier.update" : "contact.customer.update") && <LinkButton href={`/contacts/${c.id}/edit`} variant="primary" hotkey="F2" data-hotkey="new">Edit</LinkButton>}
           {side === "customer" && can(session, "pos.access") && !c.isDefault && <LinkButton href={`/pos?customer=${c.id}`} variant="money">New sale</LinkButton>}
           {side === "supplier" && can(session, "purchase.create") && <LinkButton href={`/purchases/new?supplier=${c.id}`}>New purchase</LinkButton>}
-          {can(session, "payment.pay_contact_due") && !c.isDefault && <SettleForm contactId={c.id} kind={side} due={closing} methods={o.methods} accounts={o.accounts} sym={sym} openDocs={open} />}
+          {can(session, "payment.pay_contact_due") && !c.isDefault && <SettleForm contactId={c.id} name={c.displayName} kind={side} due={closing} methods={o.methods} accounts={o.accounts} sym={sym} />}
           {side === "customer" && can(session, "contact.send_reminder") && !c.isDefault && <ReminderButton name={c.displayName} mobile={c.mobile} due={closing} sym={sym} businessName={session.business!.name} oldest={oldest ? { docNo: oldest.docNo, date: oldest.docDate } : null} statementUrl={statementUrl} optOut={c.whatsappOptOut} />}
           {can(session, side === "supplier" ? "contact.supplier.update" : "contact.customer.deactivate") && !c.isDefault && <ActiveToggle id={c.id} name={c.displayName} isActive={c.isActive} />}
         </>} />

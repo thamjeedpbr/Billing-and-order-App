@@ -6,10 +6,11 @@ import { Icon } from "@/components/shell/icons";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { toast } from "@/components/ui/toast";
 
-/** Compact icon toolbar for grid rows (Quikpair desktop-view pattern). Items: link, action (with optional confirm) or disabled placeholder. */
+/** Compact icon toolbar for grid rows (Quikpair desktop-view pattern). Items: link, action (with optional confirm), button (opens something the parent owns, e.g. a modal) or disabled placeholder. */
 export type RowAction =
   | { kind: "link"; icon: string; title: string; href: string; tone?: "brand" | "green" | "amber" | "red" }
   | { kind: "action"; icon: string; title: string; tone?: "brand" | "green" | "amber" | "red"; confirm?: { title: string; message: string; label?: string; danger?: boolean }; run: () => Promise<{ ok: boolean; error?: { message: string } }>; done?: string }
+  | { kind: "button"; icon: string; title: string; tone?: "brand" | "green" | "amber" | "red"; onClick: () => void }
   | { kind: "soon"; icon: string; title: string };
 
 const TONE = { brand: "hover:bg-brand-soft hover:text-brand-2", green: "hover:bg-green-50 hover:text-green-700", amber: "hover:bg-amber-50 hover:text-amber-700", red: "hover:bg-red-50 hover:text-red-700" };
@@ -21,6 +22,7 @@ export function RowActions({ items }: { items: RowAction[] }) {
 function One({ a }: { a: RowAction }) {
   const [open, setOpen] = useState(false); const [pending, start] = useTransition(); const router = useRouter();
   if (a.kind === "soon") return <span className={`${base} cursor-not-allowed opacity-35`} title={`${a.title} — coming soon`}><Icon name={a.icon} /></span>;
+  if (a.kind === "button") return <button type="button" title={a.title} onClick={a.onClick} className={`${base} ${TONE[a.tone ?? "brand"]}`}><Icon name={a.icon} /></button>;
   if (a.kind === "link") return <Link prefetch={false} href={a.href} title={a.title} className={`${base} ${TONE[a.tone ?? "brand"]}`}><Icon name={a.icon} /></Link>;
   const go = () => start(async () => { const r = await a.run(); setOpen(false); if (r.ok) { if (a.done) toast(a.done); router.refresh(); } else toast(r.error?.message ?? "Failed", "error"); });
   return (<>
