@@ -1,0 +1,67 @@
+import "server-only";
+import { and, desc, eq, isNull, isNotNull, sql } from "drizzle-orm";
+import { getDb, schema as s } from "@/lib/db/client";
+
+/**
+ * Data for the public (no-login) pages: the statement magic link `/s/[token]` and the shared invoice `/i/[publicId]`.
+ * Nothing here takes a session — callers have already resolved an unguessable token (a ULID) to one record, and
+ * everything returned belongs to that record's business.
+ */
+
+export type PublicShop = { name: string; mobile: string | null; email: string | null; website: string | null; address: string };
+
+const SHOP = { name: s.locations.name, mobile: s.locations.mobile, email: s.locations.email, website: s.locations.website, line1: s.locations.addressLine1, line2: s.locations.addressLine2, city: s.locations.city, state: s.locations.state, zip: s.locations.zipCode };
+type ShopRow = { name: string; mobile: string | null; email: string | null; website: string | null; line1: string | null; line2: string | null; city: string | null; state: string | null; zip: string | null };
+const toShop = (r: ShopRow | undefined | null): PublicShop | null => r ? { name: r.name, mobile: r.mobile, email: r.email, website: r.website, address: [r.line1, r.line2, [r.city, r.state].filter(Boolean).join(", "), r.zip].filter(Boolean).join(", ") } : null;
+
+/**
+ * The branch a customer / supplier should call: the given location (an invoice's own), else where their latest bill
+ * was made, else the main location — preferring one with a phone. The business itself has no phone of its own.
+ */
+export async function publicShop(businessId: number, opts: { locationId?: number | null; contactId?: number | null }): Promise<PublicShop | null> {
+  const db = await getDb();
+  if (opts.locationId) {
+    const [r] = await db.select(SHOP).from(s.locations).where(and(eq(s.locations.id, opts.locationId), eq(s.locations.businessId, businessId), isNull(s.locations.deletedAt)));
+    if (r?.mobile) return toShop(r);
+  }
+  if (opts.contactId) {
+    const [r] = await db.select(SHOP).from(s.documents).innerJoin(s.locations, eq(s.locations.id, s.documents.locationId))
+      .where(and(eq(s.documents.businessId, businessId), eq(s.documents.contactId, opts.contactId), isNull(s.locations.deletedAt), isNotNull(s.locations.mobile)))
+      .orderBy(desc(s.documents.docDate)).limit(1);
+    if (r) return toShop(r);
+  }
+  const [r] = await db.select(SHOP).from(s.locations).where(and(eq(s.locations.businessId, businessId), isNull(s.locations.deletedAt))).orderBy(sql`${s.locations.mobile} is null`, s.locations.id).limit(1);
+  return toShop(r);
+}
+
+/** A UPI id the business collects on (first open account that has one). */
+export async function publicUpi(businessId: number) {
+  const db = await getDb();
+  const [r] = await db.select({ upiId: s.paymentAccounts.upiId }).from(s.paymentAccounts)
+    .where(and(eq(s.paymentAccounts.businessId, businessId), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false), isNotNull(s.paymentAccounts.upiId))).limit(1);
+  return r?.upiId ?? null;
+}
+
+/** A final sale invoice by its public id, with what the customer needs to see (no cost, no internal notes). */
+export async function saleByPublicId(publicId: string) {
+  const db = await getDb();
+  const d = await db.query.documents.findFirst({ where: and(eq(s.documents.publicId, publicId), eq(s.documents.type, "sale")) });
+  if (!d || (d.status !== "final" && d.status !== "cancelled")) return null;
+  const [b, customer, lines, pays] = await Promise.all([
+    db.query.businesses.findFirst({ where: eq(s.businesses.id, d.businessId) }),
+    d.contactId ? db.query.contacts.findFirst({ where: eq(s.contacts.id, d.contactId) }) : Promise.resolve(null),
+    db.select({
+      id: s.documentLines.id, quantity: s.documentLines.quantity, quantityReturned: s.documentLines.quantityReturned, unitPriceInc: s.documentLines.unitPriceInc, lineTotal: s.documentLines.lineTotal,
+      name: sql<string>`coalesce(nullif(${s.documentLines.description}, ''), ${s.products.name})`,
+      variation: sql<string | null>`case when coalesce(${s.documentLines.description}, '') = '' and ${s.variations.name} <> 'DEFAULT' then ${s.variations.name} end`,
+      unit: s.units.shortName, hsn: s.products.hsnCode,
+    }).from(s.documentLines).innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).innerJoin(s.variations, eq(s.variations.id, s.documentLines.variationId)).leftJoin(s.units, eq(s.units.id, s.products.unitId))
+      .where(eq(s.documentLines.documentId, d.id)).orderBy(s.documentLines.lineNo),
+    db.select({ amount: s.paymentAllocations.amount, method: s.paymentMethods.name, paidAt: s.payments.paidAt }).from(s.paymentAllocations)
+      .innerJoin(s.payments, and(eq(s.payments.id, s.paymentAllocations.paymentId), isNull(s.payments.deletedAt)))
+      .leftJoin(s.paymentMethods, eq(s.paymentMethods.id, s.payments.paymentMethodId))
+      .where(eq(s.paymentAllocations.documentId, d.id)).orderBy(s.payments.paidAt),
+  ]);
+  if (!b) return null;
+  return { doc: d, business: b, customer: customer && !customer.isDefault ? customer : null, lines, payments: pays };
+}
