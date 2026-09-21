@@ -150,8 +150,13 @@ export async function reverseDocumentStock(tx: Tx, documentId: number, opts: { b
     await tx.execute(sql`update stock_layers set qty_remaining = qty_remaining + ${a.quantity} where id = ${a.layer_id}`);
     await tx.execute(sql`delete from stock_layer_allocations where id = ${a.id}`);
   }
-  // Opposite movements + level fix-ups, then drop the inbound layers.
-  const moves = await tx.execute<{ variation_id: number; location_id: number; product_id: number; type: string; quantity: string; unit_cost: string | null; document_line_id: number }>(sql`select variation_id, location_id, product_id, type, quantity, unit_cost, document_line_id from stock_movements where document_id = ${documentId}`);
+  // Opposite movements + level fix-ups, then drop the inbound layers. Only what is still in effect is undone: a document
+  // reversed before (an edited sale, a purchase whose receipt was reverted and received again) already carries opposite
+  // pairs; netting per line / cost skips them — undoing them again would open a gap that the layer fix-up below would
+  // fill with phantom stock.
+  const moves = await tx.execute<{ variation_id: number; location_id: number; product_id: number; type: string; quantity: string; unit_cost: string | null; document_line_id: number }>(sql`
+    select variation_id, location_id, product_id, type, sum(quantity) as quantity, unit_cost, document_line_id from stock_movements where document_id = ${documentId}
+    group by variation_id, location_id, product_id, type, unit_cost, document_line_id having sum(quantity) <> 0`);
   for (const mv of moves) {
     const q = D(mv.quantity).neg();
     await tx.execute(sql`insert into stock_movements (business_id, location_id, variation_id, product_id, type, quantity, unit_cost, document_id, document_line_id, moved_at, created_by)

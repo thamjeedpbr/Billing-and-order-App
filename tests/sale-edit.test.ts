@@ -8,6 +8,7 @@ import { PERMISSIONS } from "../src/lib/auth/permissions";
 import type { Session } from "../src/lib/auth/session";
 import { receiveStock } from "../src/lib/services/stock";
 import { saveSaleTx, cancelSaleTx, saleSchema } from "../src/lib/services/sale-post";
+import { contactLedger } from "../src/lib/services/ledger";
 
 /**
  * Editing a billed sale and cancelling one with each money option — against DATABASE_URL, in one transaction that is
@@ -88,6 +89,8 @@ run("billed sale: edit and cancel keep stock and money in sync", () => {
         // cancel with "advance": stock all back, the 450 paid stays on the account
         await cancelSaleTx(tx, session, a.id, null, "advance");
         expect(await level()).toBe(10);
+        const lay = await tx.execute<{ r: string }>(sql`select coalesce(sum(qty_remaining), 0) r from stock_layers where variation_id = ${v!.id} and location_id = ${L}`);
+        expect(Number(lay[0]!.r)).toBe(10); // batches match the level after edits + cancel
         d = await doc(a.id);
         expect(d.status).toBe("cancelled");
         expect(await balance()).toBe(-450);
@@ -114,4 +117,119 @@ run("billed sale: edit and cancel keep stock and money in sync", () => {
       await client.end();
     }
   }, 60_000);
+  it("edit keeps batches, cost, split payments and the statement exact — and refuses what it must", async () => {
+    const client = postgres(url!, { prepare: false, max: 1 });
+    const db = drizzle(client, { schema, casing: "snake_case" });
+    const [chk] = await db.execute<{ def: string }>(sql`select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'documents_type_status_chk'`);
+    if (!chk?.def.includes("sale_revision")) { await client.end(); return; }
+    try {
+      await db.transaction(async (tx) => {
+        const business = (await tx.select().from(schema.businesses).limit(1))[0]!;
+        const [loc] = await tx.execute<{ id: number }>(sql`select id from locations where business_id = ${business.id} and deleted_at is null order by id limit 1`);
+        const [loc2] = await tx.execute<{ id: number }>(sql`select id from locations where business_id = ${business.id} and deleted_at is null order by id desc limit 1`);
+        const user = (await tx.execute<{ id: number }>(sql`select id from users where business_id = ${business.id} order by id limit 1`))[0]!;
+        const userRow = (await tx.query.users.findFirst({ where: (u, { eq }) => eq(u.id, Number(user.id)) }))!;
+        const [unit] = await tx.execute<{ id: number }>(sql`select id from units where business_id = ${business.id} limit 1`);
+        const [cash] = await tx.execute<{ id: number }>(sql`select id from payment_methods where business_id = ${business.id} and kind = 'cash' and deleted_at is null limit 1`);
+        const [walkIn] = await tx.execute<{ id: number }>(sql`select id from contacts where business_id = ${business.id} and is_default limit 1`);
+        const all = new Set(PERMISSIONS.map((p) => p.key));
+        const mk = (perms: Set<string>) => ({ user: { ...userRow, maxSalesDiscountPercent: null }, business: { ...business, transactionEditDays: 30 }, permissions: perms, denied: new Set<string>(), locationIds: [Number(loc!.id), Number(loc2!.id)] }) as unknown as Session;
+        const session = mk(all);
+        const L = Number(loc!.id);
+
+        // two batches: A 5 @ 100 (older), B 5 @ 120
+        const [p] = await tx.execute<{ id: number }>(sql`insert into products (business_id, name, sku, unit_id, manage_stock) values (${business.id}, 'T-edit2', 'T-EDIT2', ${unit!.id}, true) returning id`);
+        const [v] = await tx.execute<{ id: number }>(sql`insert into variations (business_id, product_id, sku, sell_price_inc) values (${business.id}, ${p!.id}, 'T-EDIT2', 200) returning id`);
+        const recv = async (qty: number, cost: number, lot: string, day: string) => {
+          const [pd] = await tx.execute<{ id: number }>(sql`insert into documents (public_id, business_id, location_id, type, status, doc_date, created_by) values (${"t" + Math.random()}, ${business.id}, ${L}, 'purchase', 'received', now(), ${user.id}) returning id`);
+          const [pl] = await tx.execute<{ id: number }>(sql`insert into document_lines (document_id, line_no, product_id, variation_id, quantity) values (${pd!.id}, 1, ${p!.id}, ${v!.id}, ${qty}) returning id`);
+          await receiveStock(tx, { businessId: business.id, locationId: L, variationId: Number(v!.id), productId: Number(p!.id), createdBy: Number(user.id), type: "purchase", qty, unitCost: cost, documentId: Number(pd!.id), documentLineId: Number(pl!.id), movedAt: new Date(day), batch: { lotNumber: lot } });
+        };
+        await recv(5, 100, "A", "2026-09-01"); await recv(5, 120, "B", "2026-09-02");
+        const [cust] = await tx.execute<{ id: number }>(sql`insert into contacts (business_id, kind, display_name, mobile) values (${business.id}, 'customer', 'T-Cust2', '9000022222') returning id`);
+        const C = Number(cust!.id);
+
+        const layers = async () => Object.fromEntries((await tx.execute<{ lot: string; r: string }>(sql`select lot_number lot, qty_remaining r from stock_layers where variation_id = ${v!.id} and location_id = ${L}`)).map((x) => [x.lot, Number(x.r)]));
+        const level = async () => Number((await tx.execute<{ q: string }>(sql`select qty_on_hand q from stock_levels where variation_id = ${v!.id} and location_id = ${L}`))[0]!.q);
+        const cogs = async (id: number) => Number((await tx.execute<{ c: string }>(sql`select coalesce(sum(-quantity * coalesce(unit_cost, 0)), 0) c from stock_movements where document_id = ${id}`))[0]!.c);
+        const allocs = async (id: number) => (await tx.execute<{ a: string }>(sql`select a.amount a from payment_allocations a join payments p on p.id = a.payment_id where a.document_id = ${id} order by p.id`)).map((x) => Number(x.a));
+        const doc = async (id: number) => (await tx.execute<{ doc_no: string; grand_total: string; paid_total: string; payment_status: string }>(sql`select doc_no, grand_total, paid_total, payment_status from documents where id = ${id}`))[0]!;
+        const sale = (qty: number, o: { pay?: number[]; id?: number | null; contactId?: number | null; locationId?: number; price?: number } = {}) => saleSchema.parse({
+          id: o.id ?? null, status: "final", subType: "invoice", contactId: o.contactId === undefined ? C : o.contactId, locationId: o.locationId ?? L, docDate: null,
+          lines: [{ variationId: Number(v!.id), quantity: qty, unitPrice: o.price ?? 200, priceMode: "inclusive" }],
+          payments: (o.pay ?? []).map((amount) => ({ paymentMethodId: Number(cash!.id), accountId: null, amount })),
+        });
+
+        // bill 6 @ 200 = 1200 paid 800 + 400 (split). FIFO: 5 from A, 1 from B → cost 620
+        const a = await saveSaleTx(tx, session, sale(6, { pay: [800, 400] }));
+        expect(await layers()).toEqual({ A: 0, B: 4 });
+        expect(await cogs(a.id)).toBeCloseTo(620, 2); // one blended cost per movement, 4 dp (620 / 6)
+        expect(await allocs(a.id)).toEqual([800, 400]);
+
+        // edit to 3 → 600: batches refilled then re-issued FIFO (3 from A), cost 300; newest payment trimmed first
+        await saveSaleTx(tx, session, sale(3, { id: a.id }));
+        expect(await layers()).toEqual({ A: 2, B: 5 });
+        expect(await level()).toBe(7);                       // level = Σ batches
+        expect(await cogs(a.id)).toBeCloseTo(300, 2);        // ledger nets to the new sale only
+        expect(await allocs(a.id)).toEqual([600]);           // 400 released first, then 200 of the 800
+        let d = await doc(a.id);
+        expect([Number(d.grand_total), Number(d.paid_total), d.payment_status]).toEqual([600, 600, "paid"]);
+        const pays = await tx.execute<{ n: number; s: string }>(sql`select count(*)::int n, sum(amount) s from payments where contact_id = ${C} and deleted_at is null`);
+        expect([pays[0]!.n, Number(pays[0]!.s)]).toEqual([2, 1200]); // no payment deleted — 600 is advance
+
+        // statement: invoice appears once at its new total; closing = 600 − 1200 = −600 (advance)
+        const led = await contactLedger(tx, C, "customer");
+        expect(led.rows.filter((r) => r.kind === "sale").map((r) => Number(r.debit))).toEqual([600]);
+        expect(Number(led.closing)).toBe(-600);
+
+        // edit up to 7 → 1400: 5 from A + 2 from B (10 on hand before); 800 more is due
+        await saveSaleTx(tx, session, sale(7, { id: a.id }));
+        expect(await layers()).toEqual({ A: 0, B: 3 });      // no phantom batch from undoing the first edit's reversal
+        expect(await level()).toBe(3);
+        expect(await cogs(a.id)).toBeCloseTo(5 * 100 + 2 * 120, 2);
+        d = await doc(a.id);
+        expect([Number(d.grand_total), Number(d.paid_total), d.payment_status]).toEqual([1400, 600, "partial"]);
+        expect(d.doc_no).toBe((await doc(a.id)).doc_no);
+        const revs = await tx.execute<{ n: number }>(sql`select count(*)::int n from documents where parent_id = ${a.id} and type = 'sale_revision'`);
+        expect(revs[0]!.n).toBe(2);
+        const edits = await tx.execute<{ n: number }>(sql`select count(*)::int n from audit_logs where entity = 'sale' and entity_id = ${a.id} and action = 'edited'`);
+        expect(edits[0]!.n).toBe(2);
+        // reports read the invoice once: final sales of this customer total 1400
+        const rep = await tx.execute<{ t: string }>(sql`select sum(grand_total) t from documents where contact_id = ${C} and type = 'sale' and status = 'final'`);
+        expect(Number(rep[0]!.t)).toBe(1400);
+
+        // ---- refusals
+        const refuses = async (fn: () => Promise<unknown>, msg: RegExp) => { await tx.execute(sql`savepoint t`); await expect(fn()).rejects.toThrow(msg); await tx.execute(sql`rollback to savepoint t`); };
+        await refuses(() => saveSaleTx(tx, session, sale(7, { id: a.id, contactId: Number(walkIn!.id) })), /customer of a billed invoice/);
+        if (Number(loc2!.id) !== L) await refuses(() => saveSaleTx(tx, session, sale(7, { id: a.id, locationId: Number(loc2!.id) })), /location of a billed invoice/);
+        await refuses(() => saveSaleTx(tx, mk(new Set([...all].filter((k) => k !== "sale.update"))), sale(7, { id: a.id })), /sale\.update/);
+        // credit limit: outstanding here is 800 (this invoice); a 100 limit refuses making it bigger
+        await tx.execute(sql`update contacts set credit_limit = 100 where id = ${C}`);
+        await refuses(() => saveSaleTx(tx, mk(new Set([...all].filter((k) => k !== "sale.credit_limit_override"))), sale(7, { id: a.id, price: 250 })), /Credit limit exceeded/);
+        await tx.execute(sql`update contacts set credit_limit = null where id = ${C}`);
+        // outside the edit window
+        await tx.execute(sql`update documents set finalised_at = now() - interval '40 days' where id = ${a.id}`);
+        await refuses(() => saveSaleTx(tx, session, sale(7, { id: a.id })), /edited for 30 days/);
+        await tx.execute(sql`update documents set finalised_at = now() where id = ${a.id}`);
+        // an active return blocks editing
+        await tx.execute(sql`insert into documents (public_id, business_id, location_id, contact_id, type, status, parent_id, doc_date, created_by) values (${"t" + Math.random()}, ${business.id}, ${L}, ${C}, 'sale_return', 'final', ${a.id}, now(), ${user.id})`);
+        await refuses(() => saveSaleTx(tx, session, sale(7, { id: a.id })), /has returns/);
+        await tx.execute(sql`delete from documents where parent_id = ${a.id} and type = 'sale_return'`);
+        // a kitchen bill can't be edited
+        await tx.execute(sql`update documents set is_kitchen_order = true where id = ${a.id}`);
+        await refuses(() => saveSaleTx(tx, session, sale(7, { id: a.id })), /Kitchen bills/);
+        // walk-in: a paid bill can't change its total
+        await recv(2, 100, "C", "2026-09-03");
+        const w = await saveSaleTx(tx, session, sale(1, { contactId: Number(walkIn!.id), pay: [200] }));
+        await refuses(() => saveSaleTx(tx, session, sale(2, { id: w.id, contactId: Number(walkIn!.id) })), /walk-in bill must stay fully paid/);
+        const wSame = await saveSaleTx(tx, session, sale(1, { id: w.id, contactId: Number(walkIn!.id) })); // same total is fine
+        expect(Number((await doc(wSame.id)).paid_total)).toBe(200);
+        throw ROLLBACK;
+      });
+    } catch (e) {
+      if (e !== ROLLBACK) throw e;
+    } finally {
+      await client.end();
+    }
+  }, 120_000);
 });
