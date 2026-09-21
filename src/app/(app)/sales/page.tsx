@@ -4,6 +4,7 @@ import { listSales, salesKpis } from "@/lib/services/sales";
 import { salesPage } from "@/lib/services/list-actions";
 import { Button, EmptyState, Input, LinkButton, PageHeader, SearchBox, Segmented, Stat, StatsSkeleton, TableSkeleton, Toolbar } from "@/components/ui";
 import { SaleTable } from "@/components/tables/SaleTable";
+import { paymentOptions } from "@/lib/services/purchase-options";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 import { fmt } from "@/components/documents/money";
 import { linker, str, PAGE_SIZE } from "@/lib/list-params";
@@ -50,6 +51,7 @@ async function Kpis({ session, link }: { session: Session; link: (p: Record<stri
   return <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4"><Stat label="Today" value={fmt(k.today, sym)} hint={`${k.todayCount} bills`} tone="green" /><Stat label="This month" value={fmt(k.month, sym)} /><Stat label="Receivable" value={fmt(k.due, sym)} hint="unpaid on invoices" href={link({ payment: "due" })} tone="amber" /><Stat label="Parked / drafts" value={k.drafts} href={link({ status: "draft" })} tone="blue" /></div>;
 }
 async function Grid({ session, params, sort, sortLink, q }: { session: Session; params: Parameters<typeof listSales>[1]; sort: string; sortLink: string; q: string }) {
-  const list = await listSales(session, { ...params, page: 1, pageSize: PAGE_SIZE });
-  return <SaleTable initial={list} loadMore={salesPage.bind(null, params)} sort={sort} sortLink={sortLink} sym={session.business!.currencySymbol} empty={<EmptyState title={q ? "No matches" : "No sales yet"} hint="Bill at the counter from Sell (POS)." action={can(session, "pos.access") ? <LinkButton href="/pos" variant="money">Open POS</LinkButton> : undefined} />} />;
+  const [list, payment] = await Promise.all([listSales(session, { ...params, page: 1, pageSize: PAGE_SIZE }), can(session, "sale.add_payment") ? paymentOptions(session) : undefined]);
+  return <SaleTable initial={list} loadMore={salesPage.bind(null, params)} sort={sort} sortLink={sortLink} sym={session.business!.currencySymbol} payment={payment}
+    can={{ pay: can(session, "sale.add_payment"), edit: can(session, "sale.update") || can(session, "sale.create"), editFinal: can(session, "sale.update"), ret: can(session, "sale.return.create"), deleteDraft: can(session, "sale.create"), cancel: can(session, "sale.cancel") }} empty={<EmptyState title={q ? "No matches" : "No sales yet"} hint="Bill at the counter from Sell (POS)." action={can(session, "pos.access") ? <LinkButton href="/pos" variant="money">Open POS</LinkButton> : undefined} />} />;
 }

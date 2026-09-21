@@ -10,23 +10,28 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 /** Pay against this purchase with the payment sheet: split methods, part payment, "paid on" date. */
 export function PurchasePaymentForm({ id, docNo, supplier, due, methods, accounts, sym }: { id: number; docNo?: string | null; supplier?: string | null; due: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string }) {
-  const [open, setOpen] = useState(false); const [pending, start] = useTransition(); const router = useRouter();
+  const [open, setOpen] = useState(false); const router = useRouter();
   if (due <= 0) return null;
   return (<>
     <Button variant="money" onClick={() => setOpen(true)} hotkey="F8" data-hotkey="pay">Pay supplier</Button>
-    {open && (
-      <CollectPaymentModal
-        title={`Pay supplier${docNo ? ` — ${docNo}` : ""}`} subtitle={supplier ?? undefined}
-        total={due.toFixed(2)} sym={sym} methods={methods} accounts={accounts}
-        mode="pay" dated canCredit={false} allowPartial busy={pending} confirmLabel="Record payment"
-        onClose={() => setOpen(false)}
-        onConfirm={(pays, { paidAt }) => start(async () => {
-          const r = await addPurchasePayments({ id, paidAt, lines: pays.map((p) => ({ amount: p.amount, paymentMethodId: p.paymentMethodId, accountId: p.accountId, referenceNo: p.referenceNo || null })) });
-          if (r.ok) { toast(`Payment of ${fmt(r.data.total, sym)} recorded`); setOpen(false); router.refresh(); } else toast(r.error.message, "error");
-        })}
-      />
-    )}
+    {open && <PurchasePaySheet id={id} docNo={docNo} supplier={supplier} due={due} methods={methods} accounts={accounts} sym={sym} onClose={() => setOpen(false)} onDone={() => { setOpen(false); router.refresh(); }} />}
   </>);
+}
+
+export function PurchasePaySheet({ id, docNo, supplier, due, methods, accounts, sym, onClose, onDone }: { id: number; docNo?: string | null; supplier?: string | null; due: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string; onClose: () => void; onDone: () => void }) {
+  const [pending, start] = useTransition();
+  return (
+    <CollectPaymentModal
+      title={`Pay supplier${docNo ? ` — ${docNo}` : ""}`} subtitle={supplier ?? undefined}
+      total={due.toFixed(2)} sym={sym} methods={methods} accounts={accounts}
+      mode="pay" dated canCredit={false} allowPartial busy={pending} confirmLabel="Record payment"
+      onClose={onClose}
+      onConfirm={(pays, { paidAt }) => start(async () => {
+        const r = await addPurchasePayments({ id, paidAt, lines: pays.map((p) => ({ amount: p.amount, paymentMethodId: p.paymentMethodId, accountId: p.accountId, referenceNo: p.referenceNo || null })) });
+        if (r.ok) { toast(`Payment of ${fmt(r.data.total, sym)} recorded`); onDone(); } else toast(r.error.message, "error");
+      })}
+    />
+  );
 }
 
 export function DeletePaymentButton({ paymentId }: { paymentId: number }) {

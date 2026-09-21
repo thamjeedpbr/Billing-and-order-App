@@ -9,7 +9,7 @@ import { action, AppError } from "@/lib/actions";
 import { can, requirePermission, type Session, assertServerSession } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
 import { applyReturnCredit, computeTotals, insertDocument, parseLinesForm, refreshPaid, storedPriceMode } from "./documents";
-import { returnStock, stockTargetsFor } from "./stock";
+import { returnStock, stockTargetsFor, type Tx } from "./stock";
 import { voidOrderTickets } from "./kitchen";
 import { openRegisterFor } from "./register";
 import { cancelSaleTx, paymentMethodsFor, saleSchema, saveSaleTx } from "./sale-post";
@@ -51,24 +51,41 @@ export const cancelSale = action({
   },
 });
 
+type SalePayLine = { amount: number; paymentMethodId: number; accountId: number | null; paidAt: string; referenceNo: string | null };
+/** One payment against a final invoice (row-locked, capped at what is due). Shared by the single and split actions. */
+async function paySaleTx(tx: Tx, session: Session, id: number, line: SalePayLine) {
+  const bid = session.business!.id;
+  // Row lock: two payments landing together must not both pass the due check.
+  const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale"), eq(s.documents.status, "final"))).for("update");
+  if (!d || !canSeeSale(session, d)) throw new AppError("Invoice not found");
+  const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: line.paymentMethodId, accountId: line.accountId, amount: line.amount, referenceNo: null, tendered: null }]);
+  if (m?.kind === "credit") throw new AppError("'Credit' is not money received — pick how it was paid", "paymentMethodId");
+  const reg = await openRegisterFor(tx, session.user.id);
+  const due = new Decimal(d.grandTotal).minus(d.paidTotal); if (new Decimal(line.amount).gt(due.plus(0.005))) throw new AppError(`Amount exceeds due (${due.toFixed(2)})`, "amount");
+  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: d.locationId, contactId: d.contactId, direction: "in", paymentMethodId: line.paymentMethodId, accountId: line.accountId ?? m?.defaultAccountId ?? null, amount: String(line.amount), paidAt: new Date(line.paidAt), referenceNo: line.referenceNo, cashRegisterId: reg?.id ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
+  await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: d.id, amount: String(line.amount) });
+  await refreshPaid(tx, d.id);
+  return { paymentId: p!.id, saleId: d.id };
+}
+
 export const addSalePayment = action({
   schema: z.object({ id: z.coerce.number().int(), amount: z.coerce.number().positive(), paymentMethodId: z.coerce.number().int(), accountId: optInt, paidAt: z.string().min(1), referenceNo: z.string().trim().nullable().default(null) }), permission: "sale.add_payment",
-  run: async (input, session) => {
-    const db = await getDb(); const bid = session.business!.id;
-    return db.transaction(async (tx) => {
-      // Row lock: two payments landing together must not both pass the due check.
-      const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale"), eq(s.documents.status, "final"))).for("update");
-      if (!d || !canSeeSale(session, d)) throw new AppError("Invoice not found");
-      const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: input.amount, referenceNo: null, tendered: null }]);
-      if (m?.kind === "credit") throw new AppError("'Credit' is not money received — pick how it was paid", "paymentMethodId");
-      const reg = await openRegisterFor(tx, session.user.id);
-      const due = new Decimal(d.grandTotal).minus(d.paidTotal); if (new Decimal(input.amount).gt(due.plus(0.005))) throw new AppError(`Amount exceeds due (${due.toFixed(2)})`, "amount");
-      const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: d.locationId, contactId: d.contactId, direction: "in", paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? m?.defaultAccountId ?? null, amount: String(input.amount), paidAt: new Date(input.paidAt), referenceNo: input.referenceNo, cashRegisterId: reg?.id ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
-      await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: d.id, amount: String(input.amount) });
-      await refreshPaid(tx, d.id);
-      revalidatePath(`/sales/${d.id}`); revalidatePath("/sales");
-      return { id: p!.id };
-    });
+  run: async ({ id, ...line }, session) => {
+    const db = await getDb();
+    const r = await db.transaction((tx) => paySaleTx(tx, session, id, line));
+    revalidatePath(`/sales/${id}`); revalidatePath("/sales");
+    return { id: r.paymentId };
+  },
+});
+
+/** Split payment from the payment sheet (cash + UPI …): every line or none. */
+export const addSalePayments = action({
+  schema: z.object({ id: z.coerce.number().int(), paidAt: z.string().min(1), lines: z.array(z.object({ amount: z.coerce.number().positive(), paymentMethodId: z.coerce.number().int(), accountId: optInt, referenceNo: z.string().trim().nullable().default(null) })).min(1, "Enter an amount") }), permission: "sale.add_payment",
+  run: async ({ id, paidAt, lines }, session) => {
+    const db = await getDb();
+    await db.transaction(async (tx) => { for (const l of lines) await paySaleTx(tx, session, id, { ...l, paidAt }); });
+    revalidatePath(`/sales/${id}`); revalidatePath("/sales");
+    return { total: lines.reduce((a, l) => a.plus(l.amount), new Decimal(0)).toFixed(2) };
   },
 });
 
@@ -271,6 +288,8 @@ export async function listSales(session: Session, q: { search?: string; status?:
   const col = SORT[(q.sort ?? "-id").replace(/^-/, "")] ?? s.documents.id;
   const rows = await db.select({ id: s.documents.id, docNo: s.documents.docNo, docDate: s.documents.docDate, status: s.documents.status, subType: s.documents.subType, source: s.documents.source, paymentStatus: s.documents.paymentStatus, grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, customer: s.contacts.displayName, mobile: s.contacts.mobile, location: s.locations.name, by: s.users.firstName,
     lineCount: sql<number>`(select count(*) from document_lines dl where dl.document_id = ${s.documents.id})`, methods: sql<string | null>`(select string_agg(distinct pm.name, ', ') from payment_allocations pa join payments p on p.id = pa.payment_id and p.deleted_at is null join payment_methods pm on pm.id = p.payment_method_id where pa.document_id = ${s.documents.id})` ,
+    // something left to take back (drives the list's Return action)
+    returnable: sql<boolean>`exists (select 1 from document_lines rl where rl.document_id = ${s.documents.id} and rl.quantity > rl.quantity_returned)`,
     // a billed invoice that editFinalSaleTx would accept (edit window, no active returns, not a kitchen bill)
     editable: sql<boolean>`(${s.documents.status} = 'final' and not ${s.documents.isKitchenOrder} and ${s.documents.tokenNo} is null and ${s.documents.parentId} is null
       and coalesce(${s.documents.finalisedAt}, ${s.documents.docDate}) > now() - make_interval(days => ${session.business!.transactionEditDays ?? 30})
@@ -416,8 +435,9 @@ export async function deleteDraftAction(id: number) {
     await tx.delete(s.documents).where(eq(s.documents.id, d.id));
     await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: d.id, action: "draft_deleted", changes: { grandTotal: d.grandTotal } });
   });
-  revalidatePath("/pos"); return { ok: true };
+  revalidatePath("/pos"); revalidatePath("/sales"); return { ok: true };
 }
+
 
 /** For the cancel dialog: what was paid on this invoice and whether the customer has other dues to set it against. */
 export async function saleCancelInfo(id: number) {

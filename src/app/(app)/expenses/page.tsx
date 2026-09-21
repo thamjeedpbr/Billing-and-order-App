@@ -32,6 +32,6 @@ async function Body({ session, params, q, status, cat, from, to, link }: { sessi
       <span className="ml-auto" />
       <Segmented value={status} href={(v) => link({ status: v })} options={[{ value: "all", label: "All" }, { value: "due", label: "Unpaid", tone: "amber" }, { value: "paid", label: "Paid", tone: "green" }, { value: "cancelled", label: "Cancelled", tone: "red" }]} />
     </Toolbar>
-    <ExpenseTable initial={list} loadMore={expensesPage.bind(null, params)} sym={o.sym} empty={<EmptyState title="No expenses" action={can(session, "expense.create") ? <LinkButton href="/expenses/new" variant="primary">Record an expense</LinkButton> : undefined} />} />
+    <ExpenseTable initial={list} loadMore={expensesPage.bind(null, params)} sym={o.sym} payment={can(session, "expense.pay") ? { methods: o.methods, accounts: o.accounts } : undefined} empty={<EmptyState title="No expenses" action={can(session, "expense.create") ? <LinkButton href="/expenses/new" variant="primary">Record an expense</LinkButton> : undefined} />} />
   </>);
 }

@@ -4,6 +4,7 @@ import { listPurchases, purchaseKpis } from "@/lib/services/purchases";
 import { purchasesPage } from "@/lib/services/list-actions";
 import { Button, EmptyState, LinkButton, PageHeader, SearchBox, Segmented, Stat, StatsSkeleton, TableSkeleton, Toolbar } from "@/components/ui";
 import { PurchaseTable } from "@/components/tables/PurchaseTable";
+import { paymentOptions } from "@/lib/services/purchase-options";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 import { fmt } from "@/components/documents/money";
 import { linker, str, PAGE_SIZE } from "@/lib/list-params";
@@ -36,7 +37,8 @@ async function Kpis({ session, link }: { session: Session; link: (p: Record<stri
   return <div className="mb-3 grid grid-cols-3 gap-3"><Stat label="Open orders" value={kpi.openCount} hint="ordered / partially received" href={link({ status: "open" })} tone="blue" /><Stat label="Open order value" value={fmt(kpi.open, sym)} /><Stat label="Payable to suppliers" value={fmt(kpi.due, sym)} hint="unpaid on purchases" href={link({ payment: "due" })} tone="amber" /></div>;
 }
 async function Grid({ session, params, sort, sortLink, q, status }: { session: Session; params: Parameters<typeof listPurchases>[1]; sort: string; sortLink: string; q: string; status: string }) {
-  const list = await listPurchases(session, { ...params, page: 1, pageSize: PAGE_SIZE });
-  return <PurchaseTable initial={list} loadMore={purchasesPage.bind(null, params)} sort={sort} sortLink={sortLink} sym={session.business!.currencySymbol} canReceive={can(session, "purchase.receive")}
+  const [list, payment] = await Promise.all([listPurchases(session, { ...params, page: 1, pageSize: PAGE_SIZE }), can(session, "purchase.add_payment") ? paymentOptions(session) : undefined]);
+  return <PurchaseTable initial={list} loadMore={purchasesPage.bind(null, params)} sort={sort} sortLink={sortLink} sym={session.business!.currencySymbol} payment={payment}
+    can={{ edit: can(session, "purchase.update"), pay: can(session, "purchase.add_payment"), receive: can(session, "purchase.receive"), ret: can(session, "purchase.return.create"), cancel: can(session, "purchase.delete") && can(session, "purchase.update_status") }}
     empty={<EmptyState title={q || status !== "all" ? "No matches" : "No purchases yet"} hint="Create a purchase order, then receive the goods to bring stock in." action={can(session, "purchase.create") && !q ? <LinkButton href="/purchases/new" variant="primary">New purchase</LinkButton> : undefined} />} />;
 }

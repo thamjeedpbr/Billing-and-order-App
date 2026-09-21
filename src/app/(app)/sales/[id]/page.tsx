@@ -95,6 +95,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
               <div className="p-3">
                 <SalePayForm
                   id={sale.id}
+                  docNo={sale.docNo}
                   due={due}
                   methods={o.methods}
                   accounts={o.accounts}

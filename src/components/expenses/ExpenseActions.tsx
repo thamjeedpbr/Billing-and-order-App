@@ -10,23 +10,28 @@ import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOptio
 
 /** Pay this expense with the payment sheet: split methods, part payment, "paid on" date. */
 export function ExpensePayForm({ id, docNo, due, methods, accounts, sym }: { id: number; docNo?: string | null; due: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string }) {
-  const [open, setOpen] = useState(false); const [pending, start] = useTransition(); const router = useRouter();
+  const [open, setOpen] = useState(false); const router = useRouter();
   if (due <= 0) return null;
   return (<>
     <Button variant="money" onClick={() => setOpen(true)} hotkey="F8">Pay</Button>
-    {open && (
-      <CollectPaymentModal
-        title={`Pay expense${docNo ? ` — ${docNo}` : ""}`}
-        total={due.toFixed(2)} sym={sym} methods={methods} accounts={accounts}
-        mode="pay" dated canCredit={false} allowPartial busy={pending} confirmLabel="Record payment"
-        onClose={() => setOpen(false)}
-        onConfirm={(pays, { paidAt }) => start(async () => {
-          const r = await payExpenseSplit({ id, paidAt, lines: pays.map((p) => ({ amount: p.amount, paymentMethodId: p.paymentMethodId, accountId: p.accountId, referenceNo: p.referenceNo || null })) });
-          if (r.ok) { toast(`Payment of ${fmt(r.data.total, sym)} recorded`); setOpen(false); router.refresh(); } else toast(r.error.message, "error");
-        })}
-      />
-    )}
+    {open && <ExpensePaySheet id={id} docNo={docNo} due={due} methods={methods} accounts={accounts} sym={sym} onClose={() => setOpen(false)} onDone={() => { setOpen(false); router.refresh(); }} />}
   </>);
+}
+
+export function ExpensePaySheet({ id, docNo, due, methods, accounts, sym, onClose, onDone }: { id: number; docNo?: string | null; due: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string; onClose: () => void; onDone: () => void }) {
+  const [pending, start] = useTransition();
+  return (
+    <CollectPaymentModal
+      title={`Pay expense${docNo ? ` — ${docNo}` : ""}`}
+      total={due.toFixed(2)} sym={sym} methods={methods} accounts={accounts}
+      mode="pay" dated canCredit={false} allowPartial busy={pending} confirmLabel="Record payment"
+      onClose={onClose}
+      onConfirm={(pays, { paidAt }) => start(async () => {
+        const r = await payExpenseSplit({ id, paidAt, lines: pays.map((p) => ({ amount: p.amount, paymentMethodId: p.paymentMethodId, accountId: p.accountId, referenceNo: p.referenceNo || null })) });
+        if (r.ok) { toast(`Payment of ${fmt(r.data.total, sym)} recorded`); onDone(); } else toast(r.error.message, "error");
+      })}
+    />
+  );
 }
 export function CancelExpenseButton({ id }: { id: number }) {
   const [open, setOpen] = useState(false); const [pending, start] = useTransition(); const router = useRouter();

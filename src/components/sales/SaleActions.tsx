@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { addSalePayment, cancelSale, saleCancelInfo } from "@/lib/services/sales";
+import { addSalePayments, cancelSale, saleCancelInfo } from "@/lib/services/sales";
 import { fmt } from "@/components/documents/money";
 import { Button, Input } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
@@ -12,79 +12,30 @@ import {
   type PaymentMethodOption,
   type PaymentAccountOption,
   type PaymentCustomerInfo,
-  type PaymentLineItem,
 } from "@/components/payments/CollectPaymentModal";
 
-export function SalePayForm({
-  id,
-  due,
-  methods,
-  accounts,
-  customer,
-  sym,
-}: {
-  id: number;
-  due: number;
-  methods: PaymentMethodOption[];
-  accounts: PaymentAccountOption[];
-  customer?: PaymentCustomerInfo | null;
-  sym: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const [pending, start] = useTransition();
-  const router = useRouter();
-
+export function SalePayForm({ id, docNo, due, methods, accounts, customer, sym }: { id: number; docNo?: string | null; due: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; customer?: PaymentCustomerInfo | null; sym: string }) {
+  const [open, setOpen] = useState(false); const router = useRouter();
   if (due <= 0.005) return null;
-  if (!open) {
-    return (
-      <Button variant="money" onClick={() => setOpen(true)} hotkey="F8">
-        Receive payment
-      </Button>
-    );
-  }
+  return (<>
+    <Button variant="money" onClick={() => setOpen(true)} hotkey="F8">Receive payment</Button>
+    {open && <SalePaySheet id={id} docNo={docNo} due={due} methods={methods} accounts={accounts} customer={customer} sym={sym} onClose={() => setOpen(false)} onDone={() => { setOpen(false); router.refresh(); }} />}
+  </>);
+}
 
+/** Collect against one invoice with the payment sheet (split, part payment, date). All lines post in one transaction. */
+export function SalePaySheet({ id, docNo, due, methods, accounts, customer, sym, onClose, onDone }: { id: number; docNo?: string | null; due: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; customer?: PaymentCustomerInfo | null; sym: string; onClose: () => void; onDone: () => void }) {
+  const [pending, start] = useTransition();
   return (
     <CollectPaymentModal
-      title={`Receive Payment — Invoice #${id}`}
-      total={due.toFixed(2)}
-      sym={sym}
-      methods={methods}
-      accounts={accounts}
-      customer={customer}
-      canCredit={false}
-      busy={pending}
-      confirmLabel="Record Payment"
-      onClose={() => setOpen(false)}
-      onConfirm={(pays: PaymentLineItem[]) => {
-        start(async () => {
-          const nowStr = new Date().toISOString();
-          let hadError = false;
-          let count = 0;
-          for (const p of pays) {
-            if (Number(p.amount) > 0) {
-              const r = await addSalePayment({
-                id,
-                amount: Number(p.amount),
-                paymentMethodId: p.paymentMethodId,
-                accountId: p.accountId ?? null,
-                paidAt: nowStr,
-                referenceNo: p.referenceNo || null,
-              });
-              if (!r.ok) {
-                toast(r.error.message, "error");
-                hadError = true;
-                break;
-              }
-              count++;
-            }
-          }
-          if (!hadError && count > 0) {
-            toast("Payment recorded successfully");
-            setOpen(false);
-            router.refresh();
-          }
-        });
-      }}
+      title={`Collect payment — ${docNo ?? `Invoice #${id}`}`} subtitle={customer?.name}
+      total={due.toFixed(2)} sym={sym} methods={methods} accounts={accounts} customer={customer}
+      canCredit={false} allowPartial dated busy={pending} confirmLabel="Record payment"
+      onClose={onClose}
+      onConfirm={(pays, { paidAt }) => start(async () => {
+        const r = await addSalePayments({ id, paidAt, lines: pays.map((p) => ({ amount: p.amount, paymentMethodId: p.paymentMethodId, accountId: p.accountId, referenceNo: p.referenceNo || null })) });
+        if (r.ok) { toast(`Received ${fmt(r.data.total, sym)}`); onDone(); } else toast(r.error.message, "error");
+      })}
     />
   );
 }
