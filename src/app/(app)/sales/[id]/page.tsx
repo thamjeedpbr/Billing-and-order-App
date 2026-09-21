@@ -9,6 +9,7 @@ import { getSale } from "@/lib/services/sales";
 import { purchaseFormOptions } from "@/lib/services/purchase-options";
 import { Badge, Card, LinkButton, RecordHeader } from "@/components/ui";
 import { SalePayForm, CancelSaleButton, PrintButton } from "@/components/sales/SaleActions";
+import { ShareInvoiceButton } from "@/components/sales/ShareInvoice";
 import { finalEditable } from "@/lib/sale-rules";
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime, fmtDate } from "@/lib/format";
@@ -51,6 +52,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
         pills={<>{sale.status === "cancelled" ? <Badge tone="red">cancelled</Badge> : sale.status === "draft" ? <Badge>draft</Badge> : <Badge tone={payTone}>{sale.paymentStatus}</Badge>}<Badge tone={sale.subType === "pos" ? "blue" : "neutral"}>{sale.subType === "pos" ? "🖥️ Counter sale" : "📄 Detailed bill"}</Badge></>}
         actions={<>
           {sale.status === "final" && <PrintButton id={sale.id} />}
+          {sale.status === "final" && <ShareInvoiceButton inv={{ publicId: sale.publicId, docNo: sale.docNo, customer: sale.customer?.displayName ?? null, mobile: sale.customer?.mobile ?? null, total: sale.grandTotal, due }} sym={sym} businessName={session.business!.name} />}
           {sale.status === "final" && can(session, "sale.return.create") && <LinkButton href={`/sales/${sale.id}/return`}>Return items</LinkButton>}
           {sale.status === "final" && can(session, "sale.update") && finalEditable(sale, session.business!.transactionEditDays ?? 30) && <LinkButton href={`/sales/${sale.id}/edit`}>Edit invoice</LinkButton>}
           {sale.status === "draft" && (

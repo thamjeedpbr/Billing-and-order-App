@@ -10,6 +10,7 @@ import { can, requirePermission, type Session, assertServerSession } from "@/lib
 import type { ActionResult } from "@/lib/validation/common";
 import { applyReturnCredit, computeTotals, insertDocument, parseLinesForm, refreshPaid, storedPriceMode } from "./documents";
 import { returnStock, stockTargetsFor, type Tx } from "./stock";
+import { publicShop, saleByPublicId } from "./public-docs";
 import { voidOrderTickets } from "./kitchen";
 import { openRegisterFor } from "./register";
 import { cancelSaleTx, paymentMethodsFor, saleSchema, saveSaleTx } from "./sale-post";
@@ -286,7 +287,7 @@ export async function listSales(session: Session, q: { search?: string; status?:
   const where = and(...conds);
   const SORT: Record<string, typeof s.documents.id | typeof s.documents.docDate | typeof s.documents.grandTotal | typeof s.contacts.displayName> = { id: s.documents.id, date: s.documents.docDate, total: s.documents.grandTotal, customer: s.contacts.displayName };
   const col = SORT[(q.sort ?? "-id").replace(/^-/, "")] ?? s.documents.id;
-  const rows = await db.select({ id: s.documents.id, docNo: s.documents.docNo, docDate: s.documents.docDate, status: s.documents.status, subType: s.documents.subType, source: s.documents.source, paymentStatus: s.documents.paymentStatus, grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, customer: s.contacts.displayName, mobile: s.contacts.mobile, location: s.locations.name, by: s.users.firstName,
+  const rows = await db.select({ id: s.documents.id, publicId: s.documents.publicId, docNo: s.documents.docNo, docDate: s.documents.docDate, status: s.documents.status, subType: s.documents.subType, source: s.documents.source, paymentStatus: s.documents.paymentStatus, grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, customer: s.contacts.displayName, mobile: s.contacts.mobile, location: s.locations.name, by: s.users.firstName,
     lineCount: sql<number>`(select count(*) from document_lines dl where dl.document_id = ${s.documents.id})`, methods: sql<string | null>`(select string_agg(distinct pm.name, ', ') from payment_allocations pa join payments p on p.id = pa.payment_id and p.deleted_at is null join payment_methods pm on pm.id = p.payment_method_id where pa.document_id = ${s.documents.id})` ,
     // something left to take back (drives the list's Return action)
     returnable: sql<boolean>`exists (select 1 from document_lines rl where rl.document_id = ${s.documents.id} and rl.quantity > rl.quantity_returned)`,
@@ -438,6 +439,26 @@ export async function deleteDraftAction(id: number) {
   revalidatePath("/pos"); revalidatePath("/sales"); return { ok: true };
 }
 
+/** What the "Share PDF" button draws: one invoice of the signed-in user's business, dates on the shop's clock. */
+export async function invoicePdfData(publicId: string) {
+  const session = await requirePermission("sale.view_own");
+  const inv = await saleByPublicId(publicId);
+  if (!inv || inv.business.id !== session.business!.id) return null;
+  const { doc: d, business: b, customer, lines, payments } = inv;
+  const shop = await publicShop(b.id, { locationId: d.locationId, contactId: d.contactId });
+  const day = new Intl.DateTimeFormat("en-IN", { timeZone: b.timeZone ?? "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" });
+  return {
+    business: { name: b.name, taxLabel: b.taxLabel1 ?? "GSTIN", taxNumber: b.taxNumber1 ?? null },
+    shop: shop ? { name: shop.name, mobile: shop.mobile, email: shop.email, address: shop.address } : null,
+    customer: customer ? { name: customer.displayName, mobile: customer.mobile, taxNumber: customer.taxNumber } : null,
+    docNo: d.docNo ?? `#${d.id}`, date: day.format(new Date(d.docDate)), status: d.status,
+    lines: lines.map((l) => ({ name: l.variation ? `${l.name} - ${l.variation}` : l.name, hsn: l.hsn, qty: String(l.quantity), unit: l.unit, rate: String(l.unitPriceInc), amount: String(l.lineTotal) })),
+    subtotal: String(d.subtotal), discount: String(d.discountAmount), roundOff: String(d.roundOff), total: String(d.grandTotal), paid: String(d.paidTotal),
+    tax: d.taxBreakup.map((t) => ({ label: `${t.component} ${t.rate}%`, amount: String(t.amount) })),
+    payments: payments.map((p) => ({ method: p.method ?? "Payment", date: day.format(new Date(p.paidAt)), amount: String(p.amount) })),
+  };
+}
+export type InvoicePdfData = NonNullable<Awaited<ReturnType<typeof invoicePdfData>>>;
 
 /** For the cancel dialog: what was paid on this invoice and whether the customer has other dues to set it against. */
 export async function saleCancelInfo(id: number) {

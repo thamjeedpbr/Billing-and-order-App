@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { RowActions, type RowAction } from "@/components/ui/RowActions";
 import { CancelSaleDialog, SalePaySheet } from "@/components/sales/SaleActions";
+import { ShareInvoiceModal } from "@/components/sales/ShareInvoice";
 import { deleteDraftAction } from "@/lib/services/sales";
 import type { PaymentAccountOption, PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import { Badge } from "@/components/ui";
@@ -17,12 +18,12 @@ const PAY: Record<string, "green" | "amber" | "red"> = { paid: "green", partial:
 type Can = { pay: boolean; edit: boolean; editFinal: boolean; ret: boolean; deleteDraft: boolean; cancel: boolean };
 
 /**
- * Row actions follow Quikpair's sales list: View · Print · Collect payment (only while something is due) · Edit
+ * Row actions follow Quikpair's sales list: View · Print · Collect payment (only while something is due) · Share · Edit
  * (draft, or a billed invoice inside the edit window) · Return · Delete (draft) · Cancel (the "delete" for a billed
  * invoice: stock back to its batches, the money refunded / set against other dues / kept as advance, number kept).
  */
-export function SaleTable({ initial, loadMore, sort, sortLink, sym, empty, can, payment }: { initial: Page<Row>; loadMore: (page: number) => Promise<{ rows: Row[]; total: number }>; sort: string; sortLink: string; sym: string; empty: React.ReactNode; can: Can; payment?: { methods: PaymentMethodOption[]; accounts: PaymentAccountOption[] } }) {
-  const [payRow, setPayRow] = useState<Row | null>(null); const [cancelRow, setCancelRow] = useState<Row | null>(null); const router = useRouter();
+export function SaleTable({ initial, loadMore, sort, sortLink, sym, businessName, empty, can, payment }: { initial: Page<Row>; loadMore: (page: number) => Promise<{ rows: Row[]; total: number }>; sort: string; sortLink: string; sym: string; businessName: string; empty: React.ReactNode; can: Can; payment?: { methods: PaymentMethodOption[]; accounts: PaymentAccountOption[] } }) {
+  const [payRow, setPayRow] = useState<Row | null>(null); const [shareRow, setShareRow] = useState<Row | null>(null); const [cancelRow, setCancelRow] = useState<Row | null>(null); const router = useRouter();
   const due = (r: Row) => Number(r.grandTotal) - Number(r.paidTotal);
   const actions = (r: Row): RowAction[] => {
     const final = r.status === "final", draft = r.status === "draft";
@@ -30,6 +31,7 @@ export function SaleTable({ initial, loadMore, sort, sortLink, sym, empty, can, 
       { kind: "link", icon: "eye", title: "View", href: `/sales/${r.id}` },
       ...(final ? [{ kind: "button", icon: "print", title: "Print receipt", onClick: () => window.open(`/print/sales/${r.id}`, "_blank", "width=420,height=700") } as const] : []),
       ...(final && due(r) > 0.005 && can.pay && payment ? [{ kind: "button", icon: "cash", title: "Collect payment", tone: "green", onClick: () => setPayRow(r) } as const] : []),
+      ...(final ? [{ kind: "button", icon: "share", title: "Share invoice", onClick: () => setShareRow(r) } as const] : []),
       ...(draft && can.edit ? [{ kind: "link", icon: "pencil", title: "Edit draft", href: `/sales/${r.id}/edit` } as const] : []),
       ...(final && r.editable && can.editFinal ? [{ kind: "link", icon: "pencil", title: "Edit invoice", href: `/sales/${r.id}/edit` } as const] : []),
       ...(final && r.returnable && can.ret ? [{ kind: "link", icon: "returns", title: "Return items", href: `/sales/${r.id}/return`, tone: "amber" } as const] : []),
@@ -59,6 +61,10 @@ export function SaleTable({ initial, loadMore, sort, sortLink, sym, empty, can, 
       <SalePaySheet id={payRow.id} docNo={payRow.docNo} due={due(payRow)} methods={payment.methods} accounts={payment.accounts} sym={sym}
         customer={payRow.customer ? { name: payRow.customer, mobile: payRow.mobile } : null}
         onClose={() => setPayRow(null)} onDone={() => { setPayRow(null); router.refresh(); }} />
+    )}
+    {shareRow && (
+      <ShareInvoiceModal inv={{ publicId: shareRow.publicId, docNo: shareRow.docNo, customer: shareRow.customer, mobile: shareRow.mobile, total: shareRow.grandTotal, due: due(shareRow) }}
+        sym={sym} businessName={businessName} onClose={() => setShareRow(null)} />
     )}
     {cancelRow && <CancelSaleDialog id={cancelRow.id} sym={sym} onClose={() => setCancelRow(null)} onDone={() => { setCancelRow(null); router.refresh(); }} />}
   </>);
