@@ -618,7 +618,9 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
   .leftJoin(s.locations, eq(s.locations.id, s.documents.locationId))
   .where(where)
   .orderBy(
-    sql`case when ${s.documents.status} = 'ready' or (${s.documents.type} = 'sale' and ${s.documents.kitchenStatus} = 'ready') then 0
+    // Live board (active / in kitchen / ready / to deliver): ready orders float up so they get handed over; history
+    // views (delivered, cancelled, invoiced, all) are plain newest first.
+    ["delivered", "cancelled", "invoiced", "all"].includes(q.status ?? "") ? sql`null::int` /* a bare 0 would mean "column 0" */ : sql`case when ${s.documents.status} = 'ready' or (${s.documents.type} = 'sale' and ${s.documents.kitchenStatus} = 'ready') then 0
              when ${s.documents.status} = 'confirmed' or (${s.documents.type} = 'sale' and ${s.documents.kitchenStatus} in ('sent','preparing')) then 1
              when ${s.documents.status} = 'draft' then 2 else 3 end`,
     desc(s.documents.id)

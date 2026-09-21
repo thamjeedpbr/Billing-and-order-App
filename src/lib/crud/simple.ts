@@ -47,8 +47,9 @@ export async function listSimple(cfg: SimpleCrudConfig, session: Session, q: { s
   if (cfg.table.deletedAt) conds.push(isNull(cfg.table.deletedAt));
   if (q.search && cfg.searchColumns.length) conds.push(or(...cfg.searchColumns.map((c) => ilike(c, `%${q.search}%`)))!);
   const where = and(...conds);
-  const order = cfg.orderBy ? (cfg.orderBy.dir === "desc" ? desc(cfg.orderBy.column) : asc(cfg.orderBy.column)) : asc(cfg.table.id);
-  const rows = await db.select().from(cfg.table).where(where).orderBy(order).limit(pageSize).offset((page - 1) * pageSize);
+  // Newest first, unless the config has a deliberate order (a user-set sort order); newest first breaks ties either way.
+  const order = cfg.orderBy ? [cfg.orderBy.dir === "desc" ? desc(cfg.orderBy.column) : asc(cfg.orderBy.column), desc(cfg.table.id)] : [desc(cfg.table.id)];
+  const rows = await db.select().from(cfg.table).where(where).orderBy(...order).limit(pageSize).offset((page - 1) * pageSize);
   const cnt = await db.select({ n: sql<number>`count(*)` }).from(cfg.table).where(where);
   return { rows: rows as Record<string, unknown>[], total: Number(cnt[0]?.n ?? 0), page, pageSize };
 }

@@ -95,7 +95,7 @@ export async function batchReport(session: Session, q: { search?: string; locati
     db.select({ l: s.stockLayers, name: s.products.name, variation: s.variations.name, sku: s.variations.sku, unit: s.units.shortName, location: s.locations.name, docNo: s.documents.docNo, docType: s.documents.type })
       .from(s.stockLayers).innerJoin(s.variations, eq(s.variations.id, s.stockLayers.variationId)).innerJoin(s.products, eq(s.products.id, s.stockLayers.productId)).innerJoin(s.locations, eq(s.locations.id, s.stockLayers.locationId))
       .leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.documents, eq(s.documents.id, s.stockLayers.sourceDocumentId))
-      .where(and(...conds)).orderBy(sql`${s.stockLayers.expiryDate} nulls last`, s.stockLayers.receivedAt, s.stockLayers.id /* tiebreak: stable pages */).limit(pageSize).offset((page - 1) * pageSize),
+      .where(and(...conds)).orderBy(...(q.expiringDays != null ? [sql`${s.stockLayers.expiryDate} nulls last`, s.stockLayers.receivedAt, s.stockLayers.id] : [desc(s.stockLayers.receivedAt), desc(s.stockLayers.id)]) /* expiry views: soonest first; otherwise newest batch first; id = stable pages */).limit(pageSize).offset((page - 1) * pageSize),
     db.select({ n: sql<number>`count(*)` }).from(s.stockLayers).innerJoin(s.variations, eq(s.variations.id, s.stockLayers.variationId)).innerJoin(s.products, eq(s.products.id, s.stockLayers.productId)).where(and(...conds)),
   ]);
   return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };

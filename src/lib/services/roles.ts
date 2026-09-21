@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
@@ -90,7 +90,7 @@ export async function listRoles(session: Session) {
     id: s.roles.id, name: s.roles.name, description: s.roles.description, isSystem: s.roles.isSystem, isDefaultForNewUsers: s.roles.isDefaultForNewUsers,
     users: sql<number>`(select count(*) from user_roles ur join users u on u.id = ur.user_id where ur.role_id = ${s.roles.id} and u.deleted_at is null)`,
     perms: sql<number>`(select count(*) from role_permissions rp where rp.role_id = ${s.roles.id})`,
-  }).from(s.roles).where(and(eq(s.roles.businessId, bid), isNull(s.roles.deletedAt))).orderBy(s.roles.id);
+  }).from(s.roles).where(and(eq(s.roles.businessId, bid), isNull(s.roles.deletedAt))).orderBy(desc(s.roles.id));
   return rows.map((r) => ({ ...r, users: Number(r.users), perms: r.isSystem ? PERMISSION_KEYS.size : Number(r.perms) }));
 }
 export async function getRole(session: Session, id: number) {

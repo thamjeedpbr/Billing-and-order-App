@@ -77,9 +77,12 @@ export default async function PublicStatement({ params, searchParams }: { params
   const waHref = loc ? `https://wa.me/${waNumber(loc)}?text=${encodeURIComponent(`Hello ${b?.name ?? ""}, this is ${c.displayName} — about my statement`)}` : null;
   const initials = (b?.name ?? "?").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
+  // Newest first, like a bank app. The ledger is built oldest-first (running balance), so each row's balance is still
+  // the balance right after that entry; the closing balance sits on top and the opening balance at the bottom.
+  const recent = [...ledger.rows].reverse();
   // Transactions grouped by month for the phone list.
   const groups: Array<{ month: string; rows: LedgerRow[] }> = [];
-  for (const r of ledger.rows) { const m = monthFmt.format(new Date(r.at)); const g = groups.at(-1); if (g && g.month === m) g.rows.push(r); else groups.push({ month: m, rows: [r] }); }
+  for (const r of recent) { const m = monthFmt.format(new Date(r.at)); const g = groups.at(-1); if (g && g.month === m) g.rows.push(r); else groups.push({ month: m, rows: [r] }); }
   const title = (r: LedgerRow) => `${LABEL[r.kind] ?? r.kind}${r.ref ? ` ${r.ref}` : ""}`;
   const isIn = (r: LedgerRow) => Number(r.credit || 0) > 0; // money received / credited reduces what is owed
 
@@ -190,7 +193,7 @@ export default async function PublicStatement({ params, searchParams }: { params
           ) : (<>
             {/* Phone: cards by month */}
             <div className="sm:hidden print:hidden">
-              <div className="flex justify-between rounded-lg bg-zebra px-3 py-2 text-[12.5px]"><span className="text-ink-soft">Opening balance</span><span className="font-semibold tabular-nums">{fmt(ledger.opening, sym)}</span></div>
+              <div className="flex justify-between rounded-lg bg-zebra px-3 py-2 text-[12.5px] font-semibold"><span>Closing balance</span><span className="tabular-nums">{fmt(ledger.closing, sym)}</span></div>
               {groups.map((g) => (
                 <section key={g.month} className="mt-3">
                   <h3 className="sticky top-0 z-[1] bg-white/95 py-1 text-[11px] font-semibold uppercase tracking-wider text-ink-soft backdrop-blur">{g.month}</h3>
@@ -211,7 +214,7 @@ export default async function PublicStatement({ params, searchParams }: { params
                   </ul>
                 </section>
               ))}
-              <div className="mt-3 flex justify-between rounded-lg bg-zebra px-3 py-2 text-[12.5px] font-semibold"><span>Closing balance</span><span className="tabular-nums">{fmt(ledger.closing, sym)}</span></div>
+              <div className="mt-3 flex justify-between rounded-lg bg-zebra px-3 py-2 text-[12.5px]"><span className="text-ink-soft">Opening balance{from ? ` · ${dateOnly(from)}` : ""}</span><span className="font-semibold tabular-nums">{fmt(ledger.opening, sym)}</span></div>
             </div>
 
             {/* Tablet / desktop / print: the classic statement table */}
@@ -219,8 +222,8 @@ export default async function PublicStatement({ params, searchParams }: { params
               <table className="w-full text-[13px]">
                 <thead><tr className="bg-zebra text-left text-[11px] uppercase tracking-wider text-ink-soft"><th className="px-3 py-2 font-semibold">Date</th><th className="px-3 py-2 font-semibold">Particulars</th><th className="px-3 py-2 text-right font-semibold">{customer ? "Billed" : "Bill"}</th><th className="px-3 py-2 text-right font-semibold">{customer ? "Paid" : "Paid to you"}</th><th className="px-3 py-2 text-right font-semibold">Balance</th></tr></thead>
                 <tbody className="divide-y divide-line-soft">
-                  <tr className="text-ink-soft"><td className="px-3 py-2" colSpan={4}>Opening balance{from ? ` (everything before ${dateOnly(from)})` : ""}</td><td className="px-3 py-2 text-right tabular-nums">{fmt(ledger.opening, sym)}</td></tr>
-                  {ledger.rows.map((r, i) => (
+                  <tr className="bg-zebra font-semibold"><td className="px-3 py-2" colSpan={2}>Closing balance</td><td className="px-3 py-2 text-right tabular-nums">{fmt(debit, sym)}</td><td className="px-3 py-2 text-right tabular-nums text-green-700">{fmt(credit, sym)}</td><td className={`px-3 py-2 text-right tabular-nums ${state === "due" && customer ? "text-amber-700" : ""}`}>{fmt(ledger.closing, sym)}</td></tr>
+                  {recent.map((r, i) => (
                     <tr key={i} className="break-inside-avoid">
                       <td className="whitespace-nowrap px-3 py-2 tabular-nums text-ink-soft">{day(r.at)}</td>
                       <td className="px-3 py-2"><span className="font-medium">{title(r)}</span>{r.method ? <span className="text-ink-soft"> · {r.method}</span> : null}{r.note && r.kind !== "payment" ? <span className="text-ink-soft"> — {r.note}</span> : null}</td>
@@ -229,7 +232,7 @@ export default async function PublicStatement({ params, searchParams }: { params
                       <td className="px-3 py-2 text-right font-semibold tabular-nums">{fmt(r.balance, sym)}</td>
                     </tr>
                   ))}
-                  <tr className="bg-zebra font-semibold"><td className="px-3 py-2" colSpan={2}>Closing balance</td><td className="px-3 py-2 text-right tabular-nums">{fmt(debit, sym)}</td><td className="px-3 py-2 text-right tabular-nums text-green-700">{fmt(credit, sym)}</td><td className={`px-3 py-2 text-right tabular-nums ${state === "due" && customer ? "text-amber-700" : ""}`}>{fmt(ledger.closing, sym)}</td></tr>
+                  <tr className="text-ink-soft"><td className="px-3 py-2" colSpan={4}>Opening balance{from ? ` (everything before ${dateOnly(from)})` : ""}</td><td className="px-3 py-2 text-right tabular-nums">{fmt(ledger.opening, sym)}</td></tr>
                 </tbody>
               </table>
             </div>

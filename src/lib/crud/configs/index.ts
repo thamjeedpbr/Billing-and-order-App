@@ -28,7 +28,7 @@ export const units = simple({
   ],
   schema: z.object({ name: z.string().trim().min(1), shortName: z.string().trim().min(1), allowDecimal: z.boolean(), baseUnitId: nullableInt, baseUnitMultiplier: z.preprocess((v) => (v === "" ? null : v), z.coerce.number().positive().nullable()) }),
   columns: [{ key: "name", label: "Name" }, { key: "shortName", label: "Short" }, { key: "allowDecimal", label: "Decimal" }],
-  searchColumns: [s.units.name, s.units.shortName], orderBy: { column: s.units.name },
+  searchColumns: [s.units.name, s.units.shortName],
 });
 
 export const brands = simple({
@@ -36,7 +36,7 @@ export const brands = simple({
   permissions: { view: "product.view", create: "product.brands.manage", update: "product.brands.manage", delete: "product.brands.manage" },
   fields: [{ name: "name", label: "Name", type: "text", required: true }, { name: "description", label: "Description", type: "textarea" }],
   columns: [{ key: "name", label: "Name" }, { key: "description", label: "Description" }],
-  searchColumns: [s.brands.name], orderBy: { column: s.brands.name },
+  searchColumns: [s.brands.name],
 });
 
 export const categories = simple({
@@ -70,7 +70,7 @@ export const taxCategories = simple({
   fields: [{ name: "name", label: "Name", type: "text", required: true, placeholder: "GST 18%" }, { name: "nominalRate", label: "Nominal rate %", type: "number", required: true, hint: "Display only — the actual split comes from rules" }, { name: "isActive", label: "Active", type: "checkbox" }],
   schema: z.object({ name: z.string().trim().min(1), nominalRate: z.coerce.number().min(0).max(100), isActive: z.boolean() }),
   columns: [{ key: "name", label: "Name" }, { key: "nominalRate", label: "Rate %", align: "right" }, { key: "isActive", label: "Active" }],
-  searchColumns: [s.taxCategories.name], orderBy: { column: s.taxCategories.nominalRate },
+  searchColumns: [s.taxCategories.name],
 });
 
 export const priceGroups = simple({
@@ -78,7 +78,7 @@ export const priceGroups = simple({
   permissions: { view: "pricing.price_groups.manage", create: "pricing.price_groups.manage", update: "pricing.price_groups.manage", delete: "pricing.price_groups.manage" },
   fields: [{ name: "name", label: "Name", type: "text", required: true, placeholder: "Wholesale" }, { name: "description", label: "Description", type: "textarea" }, { name: "isActive", label: "Active", type: "checkbox" }],
   columns: [{ key: "name", label: "Name" }, { key: "description", label: "Description" }, { key: "isActive", label: "Active" }],
-  searchColumns: [s.priceGroups.name], orderBy: { column: s.priceGroups.name },
+  searchColumns: [s.priceGroups.name],
 });
 
 export const customerGroups = simple({
@@ -87,7 +87,7 @@ export const customerGroups = simple({
   fields: [{ name: "name", label: "Name", type: "text", required: true }, { name: "discountPercent", label: "Discount %", type: "number" }, { name: "priceGroupId", label: "Default price group", type: "select", options: opts(s.priceGroups) }],
   schema: z.object({ name: z.string().trim().min(1), discountPercent: z.preprocess((v) => (v === "" ? 0 : v), z.coerce.number().min(0).max(100)), priceGroupId: nullableInt }),
   columns: [{ key: "name", label: "Name" }, { key: "discountPercent", label: "Discount %", align: "right" }],
-  searchColumns: [s.customerGroups.name], orderBy: { column: s.customerGroups.name },
+  searchColumns: [s.customerGroups.name],
 });
 
 export const paymentMethods = simple({
@@ -143,7 +143,7 @@ export const expenseCategories = simple({
   fields: [{ name: "name", label: "Name", type: "text", required: true }, { name: "code", label: "Code", type: "text" }, { name: "parentId", label: "Parent", type: "select", options: opts(s.expenseCategories) }, { name: "isActive", label: "Active", type: "checkbox" }],
   schema: z.object({ name: z.string().trim().min(1), code: z.string().nullable(), parentId: nullableInt, isActive: z.boolean() }),
   columns: [{ key: "name", label: "Name" }, { key: "code", label: "Code" }, { key: "isActive", label: "Active" }],
-  searchColumns: [s.expenseCategories.name], orderBy: { column: s.expenseCategories.name },
+  searchColumns: [s.expenseCategories.name],
 });
 
 export const warranties = simple({
@@ -166,7 +166,7 @@ export const locations = simple({
     { name: "isActive", label: "Active", type: "checkbox" },
   ],
   columns: [{ key: "name", label: "Name" }, { key: "code", label: "Code" }, { key: "city", label: "City" }, { key: "stateCode", label: "State code" }, { key: "isActive", label: "Active" }],
-  searchColumns: [s.locations.name, s.locations.code, s.locations.city], orderBy: { column: s.locations.name },
+  searchColumns: [s.locations.name, s.locations.code, s.locations.city],
 });
 
 export const attributeSets = simple({
@@ -250,7 +250,6 @@ export const printers = simple({
     { key: "isActive", label: "Active" },
   ],
   searchColumns: [s.printers.name, s.printers.ipAddress],
-  orderBy: { column: s.printers.name },
 });
 
 // keep FieldDef type referenced for consumers

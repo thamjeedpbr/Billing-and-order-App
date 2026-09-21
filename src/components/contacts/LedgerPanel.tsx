@@ -19,8 +19,9 @@ export function LedgerTable({ rows, opening, sym, kind }: { rows: LedgerRow[]; o
       <table className="dt">
         <thead><tr><th>Date</th><th>Type</th><th>Reference</th><th>Details</th><th className="num">{kind === "customer" ? "Billed" : "Bill"}</th><th className="num">{kind === "customer" ? "Received" : "Paid"}</th><th className="num">Balance</th></tr></thead>
         <tbody>
-          <tr><td colSpan={6} className="font-medium text-ink-soft">Opening balance</td><td className="num font-semibold">{fmt(opening, sym)}</td></tr>
-          {rows.map((r, i) => (
+          {/* newest first; each balance is the balance right after that entry, so the latest one is the closing balance */}
+          {rows.length > 0 && <tr><td colSpan={6} className="font-semibold">Closing balance</td><td className={`num font-semibold ${Number(rows.at(-1)!.balance) > 0 ? "text-amber-700" : ""}`}>{fmt(rows.at(-1)!.balance, sym)}</td></tr>}
+          {[...rows].reverse().map((r, i) => (
             <tr key={i}>
               <td className="tabular-nums">{fmtDate(r.at)}</td>
               <td><Badge tone={r.kind === "payment" ? "green" : r.kind.endsWith("_return") || r.kind === "refund" ? "amber" : "neutral"}>{LABEL[r.kind] ?? r.kind}</Badge></td>
@@ -30,6 +31,7 @@ export function LedgerTable({ rows, opening, sym, kind }: { rows: LedgerRow[]; o
               <td className={`num font-semibold ${Number(r.balance) > 0 ? "text-amber-700" : ""}`}>{fmt(r.balance, sym)}</td>
             </tr>))}
           {rows.length === 0 && <tr><td colSpan={7} className="py-6 text-center text-ink-soft">No transactions in this period.</td></tr>}
+          <tr><td colSpan={6} className="font-medium text-ink-soft">Opening balance</td><td className="num font-semibold">{fmt(opening, sym)}</td></tr>
         </tbody>
       </table>
     </div>

@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, asc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
@@ -91,7 +91,7 @@ export async function listLanes(session: Session, opts: { search?: string; statu
       opts.search ? sql`(${s.lanes.name} ilike ${"%" + opts.search + "%"} or ${s.lanes.code} ilike ${"%" + opts.search + "%"})` : undefined,
       can(session, "lanes.view_assigned_only") ? assignedFilter(session) : undefined,
     ))
-    .orderBy(asc(s.lanes.name));
+    .orderBy(desc(s.lanes.id)); // newest first, like every list
   return rows as LaneRow[];
 }
 
