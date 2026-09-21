@@ -85,6 +85,13 @@
       "when": 1789780000000,
       "tag": "0011_lanes",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1789900000000,
+      "tag": "0012_sale_revision",
+      "breakpoints": true
     }
   ]
 }

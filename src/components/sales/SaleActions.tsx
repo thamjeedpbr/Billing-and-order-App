@@ -1,9 +1,10 @@
 "use client";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { addSalePayment, cancelSale } from "@/lib/services/sales";
-import { Button } from "@/components/ui";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { addSalePayment, cancelSale, saleCancelInfo } from "@/lib/services/sales";
+import { fmt } from "@/components/documents/money";
+import { Button, Input } from "@/components/ui";
+import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 
 import {
@@ -87,11 +88,68 @@ export function SalePayForm({
     />
   );
 }
-export function CancelSaleButton({ id }: { id: number }) {
-  const [open, setOpen] = useState(false); const [pending, start] = useTransition(); const router = useRouter();
+export function CancelSaleButton({ id, sym }: { id: number; sym: string }) {
+  const [open, setOpen] = useState(false); const router = useRouter();
   return (<>
     <Button variant="ghost" className="!text-red-700" onClick={() => setOpen(true)}>Cancel invoice</Button>
-    <ConfirmDialog open={open} title="Cancel invoice" message="Cancel this invoice? Stock returns to the batches it came from and its payments are removed." confirmLabel="Cancel invoice" pending={pending} onCancel={() => setOpen(false)} onConfirm={() => start(async () => { const r = await cancelSale({ id, reason: null }); setOpen(false); if (r.ok) { toast("Invoice cancelled"); router.refresh(); } else toast(r.error.message, "error"); })} />
+    {open && <CancelSaleDialog id={id} sym={sym} onClose={() => setOpen(false)} onDone={() => { setOpen(false); router.refresh(); }} />}
   </>);
+}
+
+type CancelInfo = NonNullable<Awaited<ReturnType<typeof saleCancelInfo>>>;
+/**
+ * Cancel a billed invoice. Stock always goes back to its batches; the money is the user's choice: refund it, set it
+ * against the customer's other unpaid invoices, or keep it as their advance. A walk-in can only be refunded.
+ */
+export function CancelSaleDialog({ id, sym, onClose, onDone }: { id: number; sym: string; onClose: () => void; onDone: () => void }) {
+  const [info, setInfo] = useState<CancelInfo | null | undefined>(undefined);
+  const [money, setMoney] = useState<"refund" | "advance" | "apply">("refund");
+  const [reason, setReason] = useState("");
+  const [pending, start] = useTransition();
+  useEffect(() => {
+    let live = true;
+    saleCancelInfo(id).then((i) => {
+      if (!live) return;
+      setInfo(i);
+      if (i && !i.walkIn && Number(i.paid) > 0.005) setMoney(Number(i.otherDue) > 0.005 ? "apply" : "advance");
+    }, () => live && setInfo(null));
+    return () => { live = false; };
+  }, [id]);
+  const paid = Number(info?.paid ?? 0), otherDue = Number(info?.otherDue ?? 0);
+  const opt = (value: typeof money, title: string, body: React.ReactNode, disabled = false) => (
+    <label className={`flex cursor-pointer gap-2.5 rounded-lg border px-3 py-2.5 ${money === value ? "border-brand bg-brand-soft" : "border-line"} ${disabled ? "cursor-not-allowed opacity-50" : "hover:border-brand-2"}`}>
+      <input type="radio" name="money" className="mt-0.5" checked={money === value} disabled={disabled} onChange={() => setMoney(value)} />
+      <span><span className="block text-[13px] font-semibold">{title}</span><span className="block text-[12px] text-ink-soft">{body}</span></span>
+    </label>
+  );
+  return (
+    <Modal title={`Cancel invoice ${info?.docNo ?? ""}`} onClose={onClose}>
+      {info === undefined ? <p className="py-6 text-center text-[13px] text-ink-soft">Loading…</p> : info === null ? <p className="py-6 text-center text-[13px] text-red-700">Invoice not found.</p> : (
+        <div className="flex flex-col gap-3">
+          <p className="text-[13px]">Stock goes back to the batches it came from. The invoice number stays, marked <b>cancelled</b>. Not possible if items were returned — cancel those returns first.</p>
+          {paid > 0.005 && (<>
+            <div className="text-[12px] font-semibold uppercase tracking-wider text-ink-soft">{fmt(paid, sym)} was paid on this invoice — what happens to it?</div>
+            {opt("refund", "Refund to the customer", <>{fmt(paid, sym)} goes back to {info.walkIn ? "the customer" : info.customer}; it comes off your cash / bank.</>)}
+            {!info.walkIn && opt("apply", "Apply to their other dues", otherDue > 0.005
+              ? <>Settles {fmt(Math.min(paid, otherDue), sym)} of their {fmt(otherDue, sym)} unpaid bills, oldest first{paid > otherDue ? <> — the other {fmt(paid - otherDue, sym)} stays as advance</> : null}.</>
+              : <>They have no other unpaid bills.</>, otherDue <= 0.005)}
+            {!info.walkIn && opt("advance", "Keep as advance (wallet)", <>{fmt(paid, sym)} stays on {info.customer}&apos;s account for their next bills, or to refund later.</>)}
+            {info.walkIn && <p className="text-[12px] text-ink-soft">A walk-in customer has no account, so the money can only be refunded.</p>}
+          </>)}
+          <label className="text-[12px] font-medium text-ink-soft">Reason (optional)
+            <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. billed by mistake" className="mt-1" />
+          </label>
+          <div className="flex justify-end gap-1.5">
+            <Button type="button" variant="secondary" onClick={onClose}>Back</Button>
+            <Button type="button" variant="danger" disabled={pending} onClick={() => start(async () => {
+              const r = await cancelSale({ id, reason: reason.trim() || null, money: paid > 0.005 ? money : "refund" });
+              if (r.ok) { toast(paid > 0.005 ? (money === "refund" ? "Invoice cancelled — payment refunded" : money === "apply" ? "Invoice cancelled — payment set against other dues" : "Invoice cancelled — payment kept as advance") : "Invoice cancelled"); onDone(); }
+              else toast(r.error.message, "error");
+            })}>{pending ? "Cancelling…" : "Cancel invoice"}</Button>
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
 }
 export function PrintButton({ id }: { id: number }) { return <Button variant="secondary" onClick={() => window.open(`/print/sales/${id}`, "_blank", "width=420,height=700")}>Print receipt</Button>; }

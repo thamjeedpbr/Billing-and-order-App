@@ -9,6 +9,7 @@ alter table documents add constraint documents_type_status_chk check (
   (type = 'stock_transfer'   and status in ('draft','in_transit','partially_received','received','cancelled')) or
   (type = 'stock_adjustment' and status in ('draft','pending_approval','final','cancelled')) or
   (type = 'expense'          and status in ('draft','submitted','approved','rejected','final','cancelled')) or
+  (type = 'sale_revision'    and status = 'superseded') or -- lines of a billed sale before an edit (drizzle/0012)
   (type in ('sale_return','purchase_return','opening_stock','opening_balance','ledger_discount','stock_conversion') and status in ('final','cancelled'))
 );
 do $$ declare t text; begin

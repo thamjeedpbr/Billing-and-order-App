@@ -35,11 +35,12 @@ export const saveSale = action({
 });
 
 export const cancelSale = action({
-  schema: z.object({ id: z.coerce.number().int(), reason: z.string().trim().nullable().default(null) }), permission: "sale.cancel",
-  run: async ({ id, reason }, session) => {
+  // money: what happens to what was paid — refunded, kept as the customer's advance, or set against their other dues
+  schema: z.object({ id: z.coerce.number().int(), reason: z.string().trim().nullable().default(null), money: z.enum(["refund", "advance", "apply"]).default("refund") }), permission: "sale.cancel",
+  run: async ({ id, reason, money }, session) => {
     const db = await getDb();
     const d = await db.transaction(async (tx) => {
-      const d = await cancelSaleTx(tx, session, id, reason);
+      const d = await cancelSaleTx(tx, session, id, reason, money);
       // A cancelled kitchen sale must also leave the station screens.
       if (d.isKitchenOrder) await voidOrderTickets(tx, id, reason ?? "Sale cancelled", session.user.id);
       return d;
@@ -269,7 +270,11 @@ export async function listSales(session: Session, q: { search?: string; status?:
   const SORT: Record<string, typeof s.documents.id | typeof s.documents.docDate | typeof s.documents.grandTotal | typeof s.contacts.displayName> = { id: s.documents.id, date: s.documents.docDate, total: s.documents.grandTotal, customer: s.contacts.displayName };
   const col = SORT[(q.sort ?? "-id").replace(/^-/, "")] ?? s.documents.id;
   const rows = await db.select({ id: s.documents.id, docNo: s.documents.docNo, docDate: s.documents.docDate, status: s.documents.status, subType: s.documents.subType, source: s.documents.source, paymentStatus: s.documents.paymentStatus, grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, customer: s.contacts.displayName, mobile: s.contacts.mobile, location: s.locations.name, by: s.users.firstName,
-    lineCount: sql<number>`(select count(*) from document_lines dl where dl.document_id = ${s.documents.id})`, methods: sql<string | null>`(select string_agg(distinct pm.name, ', ') from payment_allocations pa join payments p on p.id = pa.payment_id and p.deleted_at is null join payment_methods pm on pm.id = p.payment_method_id where pa.document_id = ${s.documents.id})` })
+    lineCount: sql<number>`(select count(*) from document_lines dl where dl.document_id = ${s.documents.id})`, methods: sql<string | null>`(select string_agg(distinct pm.name, ', ') from payment_allocations pa join payments p on p.id = pa.payment_id and p.deleted_at is null join payment_methods pm on pm.id = p.payment_method_id where pa.document_id = ${s.documents.id})` ,
+    // a billed invoice that editFinalSaleTx would accept (edit window, no active returns, not a kitchen bill)
+    editable: sql<boolean>`(${s.documents.status} = 'final' and not ${s.documents.isKitchenOrder} and ${s.documents.tokenNo} is null and ${s.documents.parentId} is null
+      and coalesce(${s.documents.finalisedAt}, ${s.documents.docDate}) > now() - make_interval(days => ${session.business!.transactionEditDays ?? 30})
+      and not exists (select 1 from documents rr where rr.parent_id = ${s.documents.id} and rr.type = 'sale_return' and rr.status <> 'cancelled'))` })
     .from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).leftJoin(s.locations, eq(s.locations.id, s.documents.locationId)).leftJoin(s.users, eq(s.users.id, s.documents.createdBy))
     .where(where).orderBy(q.sort?.startsWith("-") || !q.sort ? desc(col) : asc(col), desc(s.documents.id) /* tiebreak: stable pages */).limit(pageSize).offset((page - 1) * pageSize);
   const cnt = await db.select({ n: sql<number>`count(*)` }).from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).where(where);
@@ -412,4 +417,16 @@ export async function deleteDraftAction(id: number) {
     await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: d.id, action: "draft_deleted", changes: { grandTotal: d.grandTotal } });
   });
   revalidatePath("/pos"); return { ok: true };
+}
+
+/** For the cancel dialog: what was paid on this invoice and whether the customer has other dues to set it against. */
+export async function saleCancelInfo(id: number) {
+  const session = await requirePermission("sale.cancel");
+  const db = await getDb(); const bid = session.business!.id;
+  const [d] = await db.select({ id: s.documents.id, docNo: s.documents.docNo, status: s.documents.status, paidTotal: s.documents.paidTotal, contactId: s.documents.contactId, locationId: s.documents.locationId, createdBy: s.documents.createdBy, customer: s.contacts.displayName, walkIn: s.contacts.isDefault })
+    .from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale")));
+  if (!d || !canSeeSale(session, d)) return null;
+  const [o] = d.contactId ? await db.select({ due: sql<string>`coalesce(sum(grand_total - paid_total), 0)` }).from(s.documents)
+    .where(and(eq(s.documents.contactId, d.contactId), eq(s.documents.type, "sale"), eq(s.documents.status, "final"), sql`${s.documents.id} <> ${id}`, sql`grand_total - paid_total > 0.005`)) : [{ due: "0" }];
+  return { docNo: d.docNo, paid: String(d.paidTotal), customer: d.customer, walkIn: d.walkIn ?? true, otherDue: String(o?.due ?? 0) };
 }

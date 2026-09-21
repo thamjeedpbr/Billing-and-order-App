@@ -9,6 +9,7 @@ import { getSale } from "@/lib/services/sales";
 import { purchaseFormOptions } from "@/lib/services/purchase-options";
 import { Badge, Card, LinkButton, RecordHeader } from "@/components/ui";
 import { SalePayForm, CancelSaleButton, PrintButton } from "@/components/sales/SaleActions";
+import { finalEditable } from "@/lib/sale-rules";
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime, fmtDate } from "@/lib/format";
 
@@ -51,13 +52,14 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
         actions={<>
           {sale.status === "final" && <PrintButton id={sale.id} />}
           {sale.status === "final" && can(session, "sale.return.create") && <LinkButton href={`/sales/${sale.id}/return`}>Return items</LinkButton>}
+          {sale.status === "final" && can(session, "sale.update") && finalEditable(sale, session.business!.transactionEditDays ?? 30) && <LinkButton href={`/sales/${sale.id}/edit`}>Edit invoice</LinkButton>}
           {sale.status === "draft" && (
             <>
               <LinkButton href={`/sales/${sale.id}/edit`}>📄 Edit in detail</LinkButton>
               <LinkButton href={`/pos?draftId=${sale.id}`} variant="primary">🖥️ Edit in POS</LinkButton>
             </>
           )}
-          {sale.status !== "cancelled" && can(session, "sale.cancel") && <CancelSaleButton id={sale.id} />}
+          {sale.status !== "cancelled" && can(session, "sale.cancel") && <CancelSaleButton id={sale.id} sym={sym} />}
         </>} />
       <div className="grid gap-3 lg:grid-cols-[1fr_340px]">
         <div className="flex flex-col gap-3">

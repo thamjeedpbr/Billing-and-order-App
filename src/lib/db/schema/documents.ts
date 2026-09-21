@@ -16,7 +16,7 @@ export const documents = pgTable("documents", {
   publicId: text("public_id").notNull().unique(),
   businessId: fk("business_id").notNull().references(() => businesses.id),
   locationId: fk("location_id").references(() => locations.id),
-  type: text("type").notNull(),            // sale | sale_return | quotation | sales_order | purchase | purchase_return | stock_adjustment | stock_transfer | opening_stock | production | expense | opening_balance
+  type: text("type").notNull(),            // sale | sale_return | quotation | sales_order | purchase | purchase_return | stock_adjustment | stock_transfer | opening_stock | production | expense | opening_balance  // (sale_revision / superseded: the lines a billed sale had before an edit — drizzle/0012; never read by reports)
   status: text("status").notNull(),        // per-type list in docs/03 (checked in service layer + documents_type_status_chk)
   subType: text("sub_type"),
   contactId: fk("contact_id").references(() => contacts.id),

@@ -10,6 +10,7 @@ import { issueStock, lotsForLine, reverseDocumentStock, stockTargetsFor, type Tx
 import { openRegisterFor } from "./register";
 import { nextToken, sendToKitchen, voidOrderTickets } from "./kitchen";
 import { nextNumber } from "./numbering";
+import { ulid } from "ulid";
 
 /**
  * Sale posting (modules/sales.md): build lines/totals, issue stock, record payments, send to kitchen — all on the caller's
@@ -251,6 +252,22 @@ async function buildSale(tx: Tx, session: Session, input: SaleInput) {
   return { lines, totals, header, contact, at, isKitchenOrder };
 }
 
+/** A user's max discount % (header + line discounts together, against the value before any discount). */
+function assertDiscountLimit(session: Session, lines: Awaited<ReturnType<typeof buildSale>>["lines"], totals: Awaited<ReturnType<typeof buildSale>>["totals"]) {
+  const maxDisc = session.user.maxSalesDiscountPercent != null ? Number(session.user.maxSalesDiscountPercent) : null;
+  if (maxDisc != null && !can(session, "sale.edit_discount")) {
+    // header + line discounts together, against the value before any discount
+    const lineDisc = lines.reduce((a, l) => {
+      const before = new Decimal(l.unitPriceBeforeDiscount);
+      const off = l.lineDiscountType === "percentage" ? before.mul(l.lineDiscountValue).div(100) : new Decimal(l.lineDiscountType ? l.lineDiscountValue : 0);
+      return a.plus(Decimal.min(off, before).mul(l.quantity));
+    }, new Decimal(0));
+    const gross = new Decimal(totals.subtotal).plus(lineDisc);
+    const pct = gross.gt(0) ? new Decimal(totals.discountAmount).plus(lineDisc).div(gross).mul(100) : new Decimal(0);
+    if (pct.gt(maxDisc)) throw new AppError(`Discount above your limit of ${maxDisc}%`, "discountValue");
+  }
+}
+
 async function postStock(tx: Tx, session: Session, docId: number, lineIds: number[], lines: Awaited<ReturnType<typeof buildSale>>["lines"], input: SaleInput, at: Date) {
   const bid = session.business!.id;
   const allowNegative = posSetting(session, "allow_overselling") !== false; // default on (Settings → Business → POS & billing)
@@ -301,6 +318,10 @@ export async function postPayments(tx: Tx, session: Session, docId: number, head
 /** Create or finalise a sale on the caller's transaction. Permission checks for the entry point are the caller's job. */
 export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput) {
   const bid = session.business!.id;
+  if (input.id && input.status === "final") {
+    const [cur] = await tx.select({ status: s.documents.status }).from(s.documents).where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale")));
+    if (cur?.status === "final") return editFinalSaleTx(tx, session, input);
+  }
   const dup = await findByClientKey(tx, bid, "sale", input.clientKey);
   // The same cart already went through (double tap / retry after a lost response): hand back that bill. A parked copy
   // being billed now is the one case that must continue — it is the same document, addressed by id.
@@ -333,19 +354,7 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput) {
       if (outstanding.plus(due).gt(contact.creditLimit)) throw new AppError(`Credit limit exceeded: outstanding ${outstanding.toFixed(2)} + this ${due.toFixed(2)} > limit ${Number(contact.creditLimit).toFixed(2)}`, undefined, "CREDIT_LIMIT");
     }
   }
-  // discount guard per user
-  const maxDisc = session.user.maxSalesDiscountPercent != null ? Number(session.user.maxSalesDiscountPercent) : null;
-  if (maxDisc != null && !can(session, "sale.edit_discount")) {
-    // header + line discounts together, against the value before any discount
-    const lineDisc = lines.reduce((a, l) => {
-      const before = new Decimal(l.unitPriceBeforeDiscount);
-      const off = l.lineDiscountType === "percentage" ? before.mul(l.lineDiscountValue).div(100) : new Decimal(l.lineDiscountType ? l.lineDiscountValue : 0);
-      return a.plus(Decimal.min(off, before).mul(l.quantity));
-    }, new Decimal(0));
-    const gross = new Decimal(totals.subtotal).plus(lineDisc);
-    const pct = gross.gt(0) ? new Decimal(totals.discountAmount).plus(lineDisc).div(gross).mul(100) : new Decimal(0);
-    if (pct.gt(maxDisc)) throw new AppError(`Discount above your limit of ${maxDisc}%`, "discountValue");
-  }
+  assertDiscountLimit(session, lines, totals);
 
   let tokenNo: string | null = input.fromOrder?.tokenNo ?? null;
   if (input.status === "final" && isKitchenOrder && !input.fromOrder) {
@@ -422,16 +431,17 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput) {
 }
 
 /** Cancel a sale: stock back, payments voided. Caller checks `sale.cancel`. */
-export async function cancelSaleTx(tx: Tx, session: Session, id: number, reason: string | null) {
+export async function cancelSaleTx(tx: Tx, session: Session, id: number, reason: string | null, money: ReleaseMode = "refund") {
   const bid = session.business!.id;
   const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale"))).for("update");
   if (!d || d.status === "cancelled") throw new AppError("Not found or already cancelled");
   const ret = await tx.select({ n: sql<number>`count(*)` }).from(s.documents).where(and(eq(s.documents.parentId, id), eq(s.documents.type, "sale_return"), sql`status <> 'cancelled'`));
   if (Number(ret[0]?.n) > 0) throw new AppError("This invoice has returns — cancel those first");
   if (d.status === "final") await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
-  const refunded = await voidDocumentPayments(tx, id);
+  const walkIn = d.contactId ? (await tx.select({ isDefault: s.contacts.isDefault }).from(s.contacts).where(eq(s.contacts.id, d.contactId)))[0]?.isDefault ?? true : true;
+  const { refunded, applied, kept } = await releaseDocumentPayments(tx, { id, contactId: d.contactId }, money, walkIn);
   await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date(), cancelledReason: reason, paidTotal: "0", paymentStatus: "due" }).where(eq(s.documents.id, id));
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: id, action: "cancelled", changes: { reason, refunded } });
+  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: id, action: "cancelled", changes: { reason, money, refunded, applied, kept } });
   // Bill raised from an order: the order goes with it — off the board, the queue and the station screens (its tickets hang off the order).
   if (d.parentId) {
     const [order] = await tx.select({ id: s.documents.id }).from(s.documents).where(and(eq(s.documents.id, d.parentId), eq(s.documents.businessId, bid), eq(s.documents.type, "sales_order"), sql`${s.documents.status} <> 'cancelled'`)).for("update");
@@ -456,4 +466,122 @@ export async function voidDocumentPayments(tx: Tx, documentId: number): Promise<
   const sole = ids.filter((id) => !shared.has(id));
   if (sole.length) await tx.update(s.payments).set({ deletedAt: new Date() }).where(inArray(s.payments.id, sole));
   return allocs.length;
+}
+
+/** What happens to the money on an invoice that is cancelled: handed back, kept as the customer's advance, or set against their other open invoices. */
+export type ReleaseMode = "refund" | "advance" | "apply";
+
+/**
+ * Take an invoice's payments off it. `refund` voids the payments that paid only this invoice (the money went back);
+ * `advance` leaves them with the customer unallocated — their balance already reads it as credit, because balances
+ * come from documents and payments, not allocations; `apply` does the same, then sets the freed money against their
+ * other open invoices oldest-first. A walk-in has no account, so only a refund is possible.
+ */
+export async function releaseDocumentPayments(tx: Tx, doc: { id: number; contactId: number | null }, mode: ReleaseMode, walkIn: boolean) {
+  const paid = await tx.select({ amount: sql<string>`coalesce(sum(${s.paymentAllocations.amount}), 0)` }).from(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, doc.id));
+  const total = new Decimal(paid[0]?.amount ?? 0);
+  if (mode === "refund" || total.lte(0.005)) return { refunded: await voidDocumentPayments(tx, doc.id), applied: "0.00", kept: "0.00" };
+  if (walkIn || !doc.contactId) throw new AppError("A walk-in customer has no account — the money can only be refunded");
+  const freed = await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, doc.id)).returning({ paymentId: s.paymentAllocations.paymentId });
+  const applied = mode === "apply" ? await applyUnallocated(tx, doc.contactId, [...new Set(freed.map((f) => f.paymentId))], doc.id) : new Decimal(0);
+  return { refunded: 0, applied: applied.toFixed(2), kept: total.minus(applied).toFixed(2) };
+}
+
+/** Set whatever is unallocated on these payments against the customer's open final invoices, oldest first. */
+async function applyUnallocated(tx: Tx, contactId: number, paymentIds: number[], excludeDocId: number) {
+  if (!paymentIds.length) return new Decimal(0);
+  const docs = await tx.select({ id: s.documents.id, grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal }).from(s.documents)
+    .where(and(eq(s.documents.contactId, contactId), eq(s.documents.type, "sale"), eq(s.documents.status, "final"), sql`${s.documents.id} <> ${excludeDocId}`, sql`${s.documents.grandTotal} - ${s.documents.paidTotal} > 0.005`))
+    .orderBy(s.documents.docDate, s.documents.id).for("update");
+  const open = new Map(docs.map((d) => [d.id, new Decimal(d.grandTotal).minus(d.paidTotal)]));
+  let applied = new Decimal(0); const touched = new Set<number>();
+  for (const pid of paymentIds) {
+    const [p] = await tx.execute<{ free: string }>(sql`select p.amount - coalesce((select sum(a.amount) from payment_allocations a where a.payment_id = p.id), 0) as free
+      from payments p where p.id = ${pid} and p.deleted_at is null for update`);
+    let free = new Decimal(p?.free ?? 0);
+    for (const d of docs) {
+      if (free.lte(0.005)) break;
+      const due = open.get(d.id)!; if (due.lte(0.005)) continue;
+      const amt = Decimal.min(due, free);
+      await tx.insert(s.paymentAllocations).values({ paymentId: pid, documentId: d.id, amount: amt.toFixed(4) })
+        .onConflictDoUpdate({ target: [s.paymentAllocations.paymentId, s.paymentAllocations.documentId], set: { amount: sql`${s.paymentAllocations.amount} + excluded.amount` } });
+      open.set(d.id, due.minus(amt)); free = free.minus(amt); applied = applied.plus(amt); touched.add(d.id);
+    }
+  }
+  for (const id of touched) await refreshPaid(tx, id);
+  return applied;
+}
+
+/**
+ * Edit a billed sale (docs/05 "Edits to finalised sales", docs/06 §Sales): within `transaction_edit_days`, no active
+ * returns, not a kitchen bill. One transaction: the old stock goes back to its batches, the old lines move to a
+ * `sale_revision` document (the ledger rows that point at them are never edited), the new lines are written and their
+ * stock issued, and the invoice keeps its id, number, customer, location and payments. If the new total is below what
+ * was paid, the newest allocations are trimmed and the difference stays as the customer's advance.
+ */
+export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput) {
+  const bid = session.business!.id;
+  if (!can(session, "sale.update")) throw new AppError("You need permission: sale.update (edit a billed invoice)");
+  const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, input.id!), eq(s.documents.businessId, bid), eq(s.documents.type, "sale"))).for("update");
+  if (!d || d.status !== "final") throw new AppError("Only billed invoices can be edited here");
+  if (!can(session, "sale.view_all") && d.createdBy !== session.user.id) throw new AppError("Invoice not found");
+  const days = session.business!.transactionEditDays ?? 30;
+  const age = (Date.now() - new Date(d.finalisedAt ?? d.docDate).getTime()) / 86400000;
+  if (days <= 0 || age > days) throw new AppError(days <= 0 ? "Editing billed invoices is turned off (Settings → Business)" : `Billed invoices can be edited for ${days} days — this one is older. Use a return instead.`, undefined, "CONFLICT");
+  const ret = await tx.select({ n: sql<number>`count(*)` }).from(s.documents).where(and(eq(s.documents.parentId, d.id), eq(s.documents.type, "sale_return"), sql`${s.documents.status} <> 'cancelled'`));
+  if (Number(ret[0]?.n) > 0) throw new AppError("This invoice has returns — edit is not possible. Cancel the return first, or return more items.", undefined, "CONFLICT");
+  if (d.isKitchenOrder || d.tokenNo || d.parentId) throw new AppError("Kitchen bills can't be edited — cancel and bill again", undefined, "CONFLICT");
+  if (input.locationId !== d.locationId) throw new AppError("The location of a billed invoice can't change", "locationId");
+
+  // The round, register and source stay the invoice's own; the browser can't restamp them.
+  const { lines, totals, header, contact, at } = await buildSale(tx, session, { ...input, subType: (d.subType ?? "invoice") as SaleInput["subType"], laneId: d.laneId, tripId: d.tripId, orderType: null, fromOrder: null });
+  if (header.contactId !== d.contactId) throw new AppError("The customer of a billed invoice can't change — its payments belong to them", "contactId");
+  assertDiscountLimit(session, lines, totals);
+  const paid = new Decimal(d.paidTotal), total = new Decimal(totals.grandTotal);
+  if (contact.isDefault && !total.minus(paid).abs().lte(0.005)) throw new AppError(`A walk-in bill must stay fully paid (${paid.toFixed(2)}) — pick the customer's account, return items, or cancel and bill again`);
+  const extraDue = total.minus(paid);
+  if (extraDue.gt(0.005)) {
+    if (!can(session, "sale.credit_sale")) throw new AppError("You need permission: sale.credit_sale — the new total is more than what was paid");
+    if (contact.creditLimit != null && !can(session, "sale.credit_limit_override")) {
+      const outstanding = (await customerOutstanding(tx, contact.id)).minus(Decimal.max(new Decimal(d.grandTotal).minus(d.paidTotal), 0));
+      if (outstanding.plus(extraDue).gt(contact.creditLimit)) throw new AppError(`Credit limit exceeded: outstanding ${outstanding.toFixed(2)} + this ${extraDue.toFixed(2)} > limit ${Number(contact.creditLimit).toFixed(2)}`, undefined, "CREDIT_LIMIT");
+    }
+  }
+
+  // 1. stock back to the batches it came from (opposite movements; nothing deleted)
+  await reverseDocumentStock(tx, d.id, { businessId: bid, createdBy: session.user.id });
+  // 2. the old lines move to a revision record, so the movements / allocations that reference them stay as they were
+  const [rev] = await tx.insert(s.documents).values({
+    publicId: ulid(), businessId: bid, locationId: d.locationId, contactId: d.contactId, type: "sale_revision", status: "superseded", parentId: d.id,
+    docDate: d.docDate, subtotal: d.subtotal, taxAmount: d.taxAmount, discountAmount: d.discountAmount, grandTotal: d.grandTotal, createdBy: session.user.id,
+    meta: { revisionOf: d.id, docNo: d.docNo, editedAt: new Date().toISOString() },
+  }).returning({ id: s.documents.id });
+  await tx.update(s.documentLines).set({ documentId: rev!.id }).where(eq(s.documentLines.documentId, d.id));
+  // 3. new header + lines, same number; 4. their stock
+  // What a billed invoice keeps no matter what the form sends.
+  const KEEP = new Set(["contactId", "locationId", "subType", "source", "laneId", "tripId"]);
+  const editable = Object.fromEntries(Object.entries(header).filter(([k]) => !KEEP.has(k))) as Partial<typeof header>;
+  await tx.update(s.documents).set({ ...editable, ...totals, updatedAt: new Date(), meta: sql`${s.documents.meta} || ${JSON.stringify({ editCount: Number((d.meta as { editCount?: number } | null)?.editCount ?? 0) + 1, lastEditedAt: new Date().toISOString() })}::jsonb` }).where(eq(s.documents.id, d.id));
+  const lineIds = await insertLines(tx, bid, d.id, lines);
+  await postStock(tx, session, d.id, lineIds, lines, input, at);
+  // 5. money: paid above the new total → trim the newest allocations; the rest of those payments is the customer's advance
+  let advance = new Decimal(0);
+  if (paid.gt(total.plus(0.005))) {
+    let excess = paid.minus(total);
+    const allocs = await tx.select({ paymentId: s.paymentAllocations.paymentId, amount: s.paymentAllocations.amount }).from(s.paymentAllocations)
+      .innerJoin(s.payments, eq(s.payments.id, s.paymentAllocations.paymentId)).where(eq(s.paymentAllocations.documentId, d.id))
+      .orderBy(sql`${s.payments.paidAt} desc`, sql`${s.payments.id} desc`);
+    for (const a of allocs) {
+      if (excess.lte(0.005)) break;
+      const cut = Decimal.min(new Decimal(a.amount), excess);
+      const key = and(eq(s.paymentAllocations.paymentId, a.paymentId), eq(s.paymentAllocations.documentId, d.id));
+      if (cut.gte(new Decimal(a.amount).minus(0.00005))) await tx.delete(s.paymentAllocations).where(key);
+      else await tx.update(s.paymentAllocations).set({ amount: new Decimal(a.amount).minus(cut).toFixed(4) }).where(key);
+      excess = excess.minus(cut); advance = advance.plus(cut);
+    }
+  }
+  await refreshPaid(tx, d.id);
+  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: d.id, action: "edited", changes: { docNo: d.docNo, revisionId: rev!.id, before: { grandTotal: d.grandTotal }, after: { grandTotal: totals.grandTotal }, keptAsAdvance: advance.toFixed(2) } });
+  const [after] = await tx.select({ paidTotal: s.documents.paidTotal }).from(s.documents).where(eq(s.documents.id, d.id));
+  return { id: d.id, docNo: d.docNo, grandTotal: totals.grandTotal, change: "0.00", due: Decimal.max(total.minus(after?.paidTotal ?? 0), 0).toFixed(2), status: "final" as const, tokenNo: d.tokenNo, registerId: null as number | null, contactId: d.contactId, keptAsAdvance: advance.toFixed(2) };
 }

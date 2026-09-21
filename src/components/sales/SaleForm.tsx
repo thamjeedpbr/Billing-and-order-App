@@ -1,5 +1,6 @@
 "use client";
 import { useActionState, useCallback, useEffect, useMemo, useState } from "react";
+import Decimal from "decimal.js";
 import { useRouter } from "next/navigation";
 import { saleFormAction } from "@/lib/services/sales";
 import { Alert, Badge, Button, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
@@ -49,6 +50,7 @@ export function SaleForm({
   sym,
   lane = null,
   prefillContactId = null,
+  editFinal = null,
 }: {
   initial: SaleInitial | null;
   customers: CustomerOption[];
@@ -62,6 +64,11 @@ export function SaleForm({
   sym: string;
   lane?: LaneStamp | null;
   prefillContactId?: number | null;
+  /**
+   * Editing an already-billed invoice: same number, stock re-posted, payments kept (any excess becomes the customer's
+   * advance). No payment section; customer and location are locked because the payments belong to them.
+   */
+  editFinal?: { docNo: string | null; paid: string; walkIn: boolean } | null;
 }) {
   const id = initial?.id ?? null;
   const [state, formAction, pending] = useActionState(saleFormAction.bind(null, id), null);
@@ -216,16 +223,19 @@ export function SaleForm({
             : <span className="text-green-700">no trip running — the bill is tagged to the lane only</span>}
         </div>
       </>}
-      <input type="hidden" name="payAmount" value={submitStatus === "final" ? String(actualPayAmount) : "0"} />
+      <input type="hidden" name="payAmount" value={submitStatus === "final" && !editFinal ? String(actualPayAmount) : "0"} />
+      {editFinal && <input type="hidden" name="editFinal" value="1" />}
       <input type="hidden" name="paymentMethodId" value={payMethodId} />
       <input type="hidden" name="payAccountId" value={payAccountId} />
       <input type="hidden" name="payReferenceNo" value={payReferenceNo} />
 
       <EditorLayout
         backHref={id ? `/sales/${id}` : "/sales"}
-        title={id ? "Edit invoice" : "New sale invoice"}
+        title={editFinal ? `Edit invoice ${editFinal.docNo ?? ""}` : id ? "Edit invoice" : "New sale invoice"}
         subtitle={
-          id
+          editFinal
+            ? "Billed invoice — saving re-posts its stock and keeps its number and payments"
+            : id
             ? `Draft #${id} · Origin: ${
                 initial?.source === "pos" || initial?.subType === "pos"
                   ? "🖥️ POS"
@@ -238,7 +248,7 @@ export function SaleForm({
           ["Ctrl+S", "Save / Bill"],
           ["Esc", "Cancel"],
         ]}
-        actions={
+        actions={editFinal ? undefined : (
           <LinkButton
             href={id ? `/pos?draftId=${id}` : "/pos"}
             variant="secondary"
@@ -248,19 +258,19 @@ export function SaleForm({
             <span>🖥️</span>
             <span>{id ? "Edit in POS" : "Switch to POS"}</span>
           </LinkButton>
-        }
+        )}
         side={
           <>
             <SideSection title="Customer">
               <div className="flex items-center justify-between mb-1">
                 <span className="text-[12px] font-semibold text-ink-soft">Customer *</span>
-                <button
+                {!editFinal && <button
                   type="button"
                   onClick={() => setShowAddCust((v) => !v)}
                   className="text-[11.5px] font-medium text-brand hover:underline"
                 >
                   {showAddCust ? "Cancel" : "+ Quick add customer"}
-                </button>
+                </button>}
               </div>
 
               {showAddCust && (
@@ -312,12 +322,15 @@ export function SaleForm({
                 </div>
               )}
 
+              {editFinal && <input type="hidden" name="contactId" value={contactId} />}
               <Select
-                name="contactId"
+                name={editFinal ? undefined : "contactId"}
                 value={contactId}
                 onChange={(e) => setContactId(e.target.value)}
                 required
                 autoFocus={!id}
+                disabled={!!editFinal}
+                title={editFinal ? "The customer can't change on a billed invoice — its payments belong to them" : undefined}
               >
                 <option value="">— pick customer —</option>
                 {custList.map((o) => (
@@ -343,7 +356,7 @@ export function SaleForm({
               )}
             </SideSection>
 
-            <SideSection title="Payment Options">
+            {!editFinal && (<SideSection title="Payment Options">
               <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-slate-100/90 border border-slate-200">
                 <button
                   type="button"
@@ -622,7 +635,7 @@ export function SaleForm({
                   )}
                 </div>
               )}
-            </SideSection>
+            </SideSection>)}
 
             <SideSection title="Invoice Summary">
               <div className="flex items-center justify-between text-[13px]">
@@ -710,7 +723,8 @@ export function SaleForm({
             <SideSection title="Location & Invoice Date">
               <div className="grid grid-cols-2 gap-2">
                 <Field label="Billing Location" required error={err?.fieldErrors?.locationId}>
-                  <Select name="locationId" defaultValue={initial?.locationId ?? defaultLocationId ?? ""} required>
+                  {editFinal && <input type="hidden" name="locationId" value={initial?.locationId ?? ""} />}
+                  <Select name={editFinal ? undefined : "locationId"} defaultValue={initial?.locationId ?? defaultLocationId ?? ""} required disabled={!!editFinal}>
                     {locations.map((o) => (
                       <option key={o.id} value={o.id}>
                         {o.name}
@@ -759,7 +773,30 @@ export function SaleForm({
             </SideSection>
           </>
         }
-        footer={
+        footer={editFinal ? (
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-end justify-between">
+              <span className="text-[12px] font-semibold text-ink-soft">New total</span>
+              <span className="text-[26px] font-bold leading-none tabular-nums text-brand-2">{fmt(t.grand, sym)}</span>
+            </div>
+            <div className="rounded-md border border-line bg-zebra px-3 py-2 text-[12px] leading-snug text-ink-soft">
+              Already paid <b className="text-ink">{fmt(editFinal.paid, sym)}</b>.{" "}
+              {t.grand.gt(Number(editFinal.paid) + 0.005)
+                ? <>The extra <b className="text-amber-700">{fmt(t.grand.minus(editFinal.paid), sym)}</b> becomes due — collect it from the list or the invoice.</>
+                : t.grand.lt(Number(editFinal.paid) - 0.005)
+                ? editFinal.walkIn
+                  ? <span className="text-red-700">A walk-in bill can&apos;t go below what was paid — return items instead, or cancel and re-bill.</span>
+                  : <>The difference <b className="text-green-700">{fmt(new Decimal(editFinal.paid).minus(t.grand), sym)}</b> is kept as the customer&apos;s advance.</>
+                : <>Payments stay as they are.</>}
+            </div>
+            <div className="grid grid-cols-5 gap-2">
+              <LinkButton href={`/sales/${id}`} variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton>
+              <Button type="submit" disabled={pending || !lines.length} hotkey="Ctrl+S" onClick={() => setSubmitStatus("final")} className="col-span-3 font-bold">
+                {pending ? "Saving…" : "Save changes"}
+              </Button>
+            </div>
+          </div>
+        ) : (
           <div className="flex flex-col gap-2.5">
             <div className="flex items-end justify-between">
               <div className="flex flex-col">
@@ -840,7 +877,7 @@ export function SaleForm({
               </Button>
             </div>
           </div>
-        }
+        )}
       >
         {err && (
           <div className="mb-3">

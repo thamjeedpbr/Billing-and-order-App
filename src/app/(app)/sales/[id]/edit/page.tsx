@@ -1,21 +1,24 @@
 import { notFound } from "next/navigation";
 import { storedPriceMode } from "@/lib/services/documents";
-import { requirePermission } from "@/lib/auth/session";
+import { redirect } from "next/navigation";
+import { can, ForbiddenError, requirePermission } from "@/lib/auth/session";
+import { finalEditable } from "@/lib/sale-rules";
 import { getSale } from "@/lib/services/sales";
 import { saleFormOptions } from "@/lib/services/sale-options";
 import { SaleForm, type SaleInitial } from "@/components/sales/SaleForm";
 
 export default async function EditSalePage({ params }: { params: Promise<{ id: string }> }) {
-  const session = await requirePermission("sale.create");
+  const session = await requirePermission("sale.view_own");
   const { id } = await params;
   const [sale, o] = await Promise.all([
     getSale(session, Number(id)),
     saleFormOptions(session),
   ]);
 
-  if (!sale || sale.status !== "draft") {
-    notFound();
-  }
+  if (!sale || (sale.status !== "draft" && sale.status !== "final")) notFound();
+  if (!can(session, sale.status === "final" ? "sale.update" : "sale.create")) throw new ForbiddenError(sale.status === "final" ? "sale.update" : "sale.create");
+  // A billed invoice opens in edit mode only when editFinalSaleTx would accept it; otherwise back to the invoice.
+  if (sale.status === "final" && !finalEditable(sale, session.business!.transactionEditDays ?? 30)) redirect(`/sales/${sale.id}`);
 
   const initial: SaleInitial = {
     id: sale.id,
@@ -51,5 +54,5 @@ export default async function EditSalePage({ params }: { params: Promise<{ id: s
     })),
   };
 
-  return <SaleForm initial={initial} {...o} />;
+  return <SaleForm initial={initial} {...o} editFinal={sale.status === "final" ? { docNo: sale.docNo, paid: String(sale.paidTotal), walkIn: sale.customer?.isDefault ?? true } : null} />;
 }
