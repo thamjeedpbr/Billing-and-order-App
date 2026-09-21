@@ -66,31 +66,39 @@ export async function stockReport(session: Session, q: { search?: string; locati
   return { rows, total: Number(tot[0]?.n ?? 0), page, pageSize, totals: { qty: tot[0]!.qty, value: tot[0]!.value, sale: tot[0]!.sale } };
 }
 
-export async function stockHistory(session: Session, q: { variationId: number; locationId?: number | null; limit?: number }) {
+export async function stockHistory(session: Session, q: { variationId: number; locationId?: number | null; page?: number; pageSize?: number }) {
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
+  const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 30;
   const conds = [eq(s.stockMovements.businessId, bid), eq(s.stockMovements.variationId, q.variationId)];
   if (q.locationId) conds.push(eq(s.stockMovements.locationId, q.locationId));
   const lf = can(session, "location.access_all") ? undefined : inArray(s.stockMovements.locationId, session.locationIds.length ? session.locationIds : [-1]); if (lf) conds.push(lf);
   const rows = await db.select({ m: s.stockMovements, balance: sql<string>`sum(${s.stockMovements.quantity}) over (order by ${s.stockMovements.movedAt}, ${s.stockMovements.id})`, docNo: s.documents.docNo, docType: s.documents.type, location: s.locations.name, by: s.users.firstName, lot: s.documentLines.lotNumber })
     .from(s.stockMovements).leftJoin(s.documents, eq(s.documents.id, s.stockMovements.documentId)).leftJoin(s.documentLines, eq(s.documentLines.id, s.stockMovements.documentLineId)).leftJoin(s.locations, eq(s.locations.id, s.stockMovements.locationId)).leftJoin(s.users, eq(s.users.id, s.stockMovements.createdBy))
-    .where(and(...conds)).orderBy(desc(s.stockMovements.movedAt), desc(s.stockMovements.id)).limit(q.limit ?? 500);
-  return rows.map((r) => ({ ...r, balance: new Decimal(r.balance ?? 0).toString() }));
+    // the running balance is a window over every movement, evaluated before LIMIT/OFFSET — so it stays right on page 7
+    .where(and(...conds)).orderBy(desc(s.stockMovements.movedAt), desc(s.stockMovements.id)).limit(pageSize).offset((page - 1) * pageSize);
+  const cnt = await db.select({ n: sql<number>`count(*)` }).from(s.stockMovements).where(and(...conds));
+  return { rows: rows.map((r) => ({ ...r, balance: new Decimal(r.balance ?? 0).toString() })), total: Number(cnt[0]?.n ?? 0), page, pageSize };
 }
 
-export async function batchReport(session: Session, q: { search?: string; locationId?: number | null; expiringDays?: number | null; onlyWithStock?: boolean }) {
+export async function batchReport(session: Session, q: { search?: string; locationId?: number | null; expiringDays?: number | null; onlyWithStock?: boolean; page?: number; pageSize?: number }) {
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
+  const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 30;
   const conds = [eq(s.stockLayers.businessId, bid)];
   if (q.onlyWithStock !== false) conds.push(sql`${s.stockLayers.qtyRemaining} > 0`);
   if (q.locationId) conds.push(eq(s.stockLayers.locationId, q.locationId));
   if (!can(session, "location.access_all")) conds.push(inArray(s.stockLayers.locationId, session.locationIds.length ? session.locationIds : [-1]));
   if (q.search) conds.push(or(ilike(s.products.name, `%${q.search}%`), ilike(s.variations.sku, `%${q.search}%`), ilike(s.stockLayers.lotNumber, `%${q.search}%`))!);
   if (q.expiringDays != null) conds.push(sql`${s.stockLayers.expiryDate} is not null and ${s.stockLayers.expiryDate} <= current_date + ${q.expiringDays}::int`);
-  return db.select({ l: s.stockLayers, name: s.products.name, variation: s.variations.name, sku: s.variations.sku, unit: s.units.shortName, location: s.locations.name, docNo: s.documents.docNo, docType: s.documents.type })
-    .from(s.stockLayers).innerJoin(s.variations, eq(s.variations.id, s.stockLayers.variationId)).innerJoin(s.products, eq(s.products.id, s.stockLayers.productId)).innerJoin(s.locations, eq(s.locations.id, s.stockLayers.locationId))
-    .leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.documents, eq(s.documents.id, s.stockLayers.sourceDocumentId))
-    .where(and(...conds)).orderBy(sql`${s.stockLayers.expiryDate} nulls last`, s.stockLayers.receivedAt).limit(500);
+  const [rows, cnt] = await Promise.all([
+    db.select({ l: s.stockLayers, name: s.products.name, variation: s.variations.name, sku: s.variations.sku, unit: s.units.shortName, location: s.locations.name, docNo: s.documents.docNo, docType: s.documents.type })
+      .from(s.stockLayers).innerJoin(s.variations, eq(s.variations.id, s.stockLayers.variationId)).innerJoin(s.products, eq(s.products.id, s.stockLayers.productId)).innerJoin(s.locations, eq(s.locations.id, s.stockLayers.locationId))
+      .leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.documents, eq(s.documents.id, s.stockLayers.sourceDocumentId))
+      .where(and(...conds)).orderBy(sql`${s.stockLayers.expiryDate} nulls last`, s.stockLayers.receivedAt, s.stockLayers.id /* tiebreak: stable pages */).limit(pageSize).offset((page - 1) * pageSize),
+    db.select({ n: sql<number>`count(*)` }).from(s.stockLayers).innerJoin(s.variations, eq(s.variations.id, s.stockLayers.variationId)).innerJoin(s.products, eq(s.products.id, s.stockLayers.productId)).where(and(...conds)),
+  ]);
+  return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
 }
 
 export async function layersFor(variationId: number, locationId: number) {

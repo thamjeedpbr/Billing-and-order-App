@@ -284,11 +284,20 @@ export async function getTrip(session: Session, tripId: number) {
 }
 
 /** The trips list: mine, or everyone's with `trip.view_all`. */
-export async function listTrips(session: Session, opts: { laneId?: number | null; status?: string; from?: string; to?: string } = {}) {
+export async function listTrips(session: Session, opts: { laneId?: number | null; status?: string; from?: string; to?: string; page?: number; pageSize?: number } = {}) {
   assertServerSession(session);
   const db = await getDb();
   const all = can(session, "lanes.trip.view_all");
-  return db.select({
+  const page = Math.max(1, opts.page ?? 1), pageSize = opts.pageSize ?? 30;
+  const where = and(
+    eq(s.trips.businessId, session.business!.id),
+    all ? undefined : eq(s.trips.repUserId, session.user.id),
+    opts.laneId ? eq(s.trips.laneId, opts.laneId) : undefined,
+    opts.status ? eq(s.trips.status, opts.status) : undefined,
+    opts.from ? sql`${s.trips.tripDate} >= ${opts.from}::date` : undefined,
+    opts.to ? sql`${s.trips.tripDate} <= ${opts.to}::date` : undefined,
+  );
+  const [rows, cnt] = await Promise.all([db.select({
     id: s.trips.id, tripDate: s.trips.tripDate, status: s.trips.status,
     startedAt: sql<string | null>`${s.trips.startedAt}::text`, endedAt: sql<string | null>`${s.trips.endedAt}::text`,
     laneId: s.trips.laneId, laneName: s.lanes.name, laneCode: s.lanes.code,
@@ -303,14 +312,9 @@ export async function listTrips(session: Session, opts: { laneId?: number | null
     .from(s.trips)
     .innerJoin(s.lanes, eq(s.lanes.id, s.trips.laneId))
     .innerJoin(s.users, eq(s.users.id, s.trips.repUserId))
-    .where(and(
-      eq(s.trips.businessId, session.business!.id),
-      all ? undefined : eq(s.trips.repUserId, session.user.id),
-      opts.laneId ? eq(s.trips.laneId, opts.laneId) : undefined,
-      opts.status ? eq(s.trips.status, opts.status) : undefined,
-      opts.from ? sql`${s.trips.tripDate} >= ${opts.from}::date` : undefined,
-      opts.to ? sql`${s.trips.tripDate} <= ${opts.to}::date` : undefined,
-    ))
+    .where(where)
     .orderBy(desc(s.trips.tripDate), desc(s.trips.id))
-    .limit(100);
+    .limit(pageSize).offset((page - 1) * pageSize),
+  db.select({ n: sql<number>`count(*)` }).from(s.trips).where(where)]);
+  return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
 }

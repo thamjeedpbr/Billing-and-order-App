@@ -62,9 +62,14 @@ export async function currentRegister(session: Session) {
   const db = await getDb(); const r = await openRegisterFor(db, session.user.id);
   if (!r) return null; return { ...r, totals: await registerTotals(db, r.id) };
 }
-export async function registerHistory(session: Session, limit = 30) {
+export async function registerHistory(session: Session, q: { page?: number; pageSize?: number } = {}) {
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
+  const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 30;
   const conds = [eq(s.cashRegisters.businessId, bid)]; if (!can(session, "cash_register.view_all")) conds.push(eq(s.cashRegisters.userId, session.user.id));
-  return db.select({ r: s.cashRegisters, user: s.users.firstName, location: s.locations.name }).from(s.cashRegisters).innerJoin(s.users, eq(s.users.id, s.cashRegisters.userId)).innerJoin(s.locations, eq(s.locations.id, s.cashRegisters.locationId)).where(and(...conds)).orderBy(desc(s.cashRegisters.id)).limit(limit);
+  const [rows, cnt] = await Promise.all([
+    db.select({ r: s.cashRegisters, user: s.users.firstName, location: s.locations.name }).from(s.cashRegisters).innerJoin(s.users, eq(s.users.id, s.cashRegisters.userId)).innerJoin(s.locations, eq(s.locations.id, s.cashRegisters.locationId)).where(and(...conds)).orderBy(desc(s.cashRegisters.id)).limit(pageSize).offset((page - 1) * pageSize),
+    db.select({ n: sql<number>`count(*)` }).from(s.cashRegisters).where(and(...conds)),
+  ]);
+  return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
 }

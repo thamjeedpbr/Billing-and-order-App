@@ -6,7 +6,10 @@ import { listPurchases } from "./purchases";
 import { listContacts } from "./contacts";
 import { listProducts } from "./products";
 import { listExpenses } from "./expenses";
-import { stockReport, listStockDocs } from "./inventory";
+import { stockReport, listStockDocs, stockHistory, batchReport } from "./inventory";
+import { listSalesOrders } from "./sales-orders";
+import { listTrips } from "./trips";
+import { registerHistory } from "./register";
 import { listUsers } from "./users";
 import { listSales } from "./sales";
 
@@ -41,4 +44,19 @@ export async function salesPage(q: Parameters<typeof listSales>[1], page: number
 }
 export async function productionsPage(q: Parameters<typeof listProductions>[1], page: number) {
   const s = await requirePermission("manufacturing.production.view_all"); const r = await listProductions(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
+}
+export async function salesOrdersPage(q: Parameters<typeof listSalesOrders>[1], page: number) {
+  const s = await requirePermission("sales_order.view_all"); const r = await listSalesOrders(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
+}
+export async function tripsPage(q: Parameters<typeof listTrips>[1], page: number) {
+  const s = await requirePermission("lanes.view"); const r = await listTrips(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
+}
+export async function stockHistoryPage(q: Parameters<typeof stockHistory>[1], page: number) {
+  const s = await requirePermission("stock.history"); const r = await stockHistory(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
+}
+export async function batchesPage(q: Parameters<typeof batchReport>[1], page: number) {
+  const s = await requirePermission("stock.batches.view"); const r = await batchReport(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
+}
+export async function registerHistoryPage(page: number) {
+  const s = await requirePermission("cash_register.view_own"); const r = await registerHistory(s, { page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
 }

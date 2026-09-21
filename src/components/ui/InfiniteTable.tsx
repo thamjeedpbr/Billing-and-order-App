@@ -10,9 +10,9 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 export type Col<T> = { key: string; label: ReactNode; sort?: string; align?: "right"; className?: string; render: (row: T, index: number) => ReactNode };
 export type Page<T> = { rows: T[]; total: number; page: number; pageSize: number };
 
-export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, sort, sortLink, empty, selected }: {
+export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, sort, sortLink, empty, selected, rowClassName }: {
   columns: Col<T>[]; initial: Page<T>; loadMore: (page: number) => Promise<{ rows: T[]; total: number }>; rowKey: (r: T) => string | number; rowHref?: (r: T) => string;
-  sort?: string; sortLink?: string; empty?: ReactNode; selected?: (r: T) => boolean;
+  sort?: string; sortLink?: string; empty?: ReactNode; selected?: (r: T) => boolean; rowClassName?: (r: T) => string | undefined;
 }) {
   const [rows, setRows] = useState(initial.rows); const [page, setPage] = useState(initial.page); const [total, setTotal] = useState(initial.total);
   const [loading, setLoading] = useState(false); const [error, setError] = useState<string | null>(null);
@@ -23,10 +23,15 @@ export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, 
   const hasMore = rows.length < total;
   const more = useCallback(async () => {
     if (busy.current || !hasMore) return; busy.current = true; setLoading(true);
-    try { const r = await loadMore(page + 1); setRows((x) => [...x, ...r.rows]); setTotal(r.total); setPage((p) => p + 1); }
+    try {
+      const r = await loadMore(page + 1);
+      // Offset paging on a live list can hand back a row we already show (a new row pushed it down a page): skip it.
+      setRows((x) => { const seen = new Set(x.map(rowKey)); return [...x, ...r.rows.filter((row) => !seen.has(rowKey(row)))]; });
+      setTotal(r.rows.length ? r.total : rows.length); setPage((p) => p + 1); // an empty page = the end, even if the count moved
+    }
     catch (e) { setError((e as Error).message || "Could not load more"); }
     finally { busy.current = false; setLoading(false); }
-  }, [hasMore, loadMore, page]);
+  }, [hasMore, loadMore, page, rowKey, rows.length]);
   useEffect(() => {
     const el = sentinel.current; if (!el || !hasMore) return;
     const io = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) void more(); }, { rootMargin: "300px 0px" });
@@ -42,7 +47,7 @@ export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, 
         })}</tr></thead>
         <tbody>
           {rows.length === 0 && <tr><td colSpan={columns.length} className="!p-0">{empty ?? <div className="py-10 text-center text-ink-soft">Nothing here yet.</div>}</td></tr>}
-          {rows.map((r, i) => <tr key={rowKey(r)} data-href={rowHref?.(r)} data-selected={selected?.(r) ? "true" : undefined}>{columns.map((c) => <td key={c.key} className={[c.align === "right" ? "num" : "", c.className ?? ""].join(" ")}>{c.render(r, i)}</td>)}</tr>)}
+          {rows.map((r, i) => <tr key={rowKey(r)} data-href={rowHref?.(r)} data-selected={selected?.(r) ? "true" : undefined} className={rowClassName?.(r)}>{columns.map((c) => <td key={c.key} className={[c.align === "right" ? "num" : "", c.className ?? ""].join(" ")}>{c.render(r, i)}</td>)}</tr>)}
         </tbody>
       </table>
       <div ref={sentinel} className="flex items-center justify-between border-t border-line-soft bg-zebra px-3 py-1.5 text-[12px] text-ink-soft">

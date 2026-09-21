@@ -1,21 +1,25 @@
+import { Suspense } from "react";
 import Link from "next/link";
-import { requirePermission, can } from "@/lib/auth/session";
+import { requirePermission, can, type Session } from "@/lib/auth/session";
 import { listTrips } from "@/lib/services/trips";
 import { laneOptions } from "@/lib/services/lanes";
-import { Badge, EmptyState, LinkButton, PageHeader, Segmented, Toolbar } from "@/components/ui";
-import { fmt } from "@/components/documents/money";
-import { fmtDate } from "@/lib/format";
-import { str, num, linker, type SPRec } from "@/lib/list-params";
+import { tripsPage } from "@/lib/services/list-actions";
+import { Button, EmptyState, Input, LinkButton, PageHeader, Segmented, TableSkeleton, Toolbar } from "@/components/ui";
+import { TripsTable } from "@/components/tables/TripsTable";
+import { str, num, linker, PAGE_SIZE, type SPRec } from "@/lib/list-params";
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Rounds that have been run: mine, or everyone's with `lanes.trip.view_all`. */
 export default async function TripsPage({ searchParams }: { searchParams: Promise<SPRec> }) {
   const session = await requirePermission("lanes.view");
   const sp = await searchParams;
   const status = str(sp, "status"); const laneId = num(sp, "laneId");
-  const [rows, lanes] = await Promise.all([listTrips(session, { status, laneId }), laneOptions(session)]);
-  const sym = session.business!.currencySymbol;
-  const href = linker("/lanes/trips", { status, laneId });
+  const from = DATE.test(str(sp, "from")) ? str(sp, "from") : "", to = DATE.test(str(sp, "to")) ? str(sp, "to") : "";
+  const lanes = await laneOptions(session);
+  const href = linker("/lanes/trips", { status, laneId, from, to });
   const all = can(session, "lanes.trip.view_all");
+  const params = { status, laneId, from, to };
 
   return (
     <div>
@@ -35,35 +39,28 @@ export default async function TripsPage({ searchParams }: { searchParams: Promis
             ))}
           </div>
         )}
+        <form className="ml-auto flex flex-wrap items-center gap-1.5">
+          {status && <input type="hidden" name="status" value={status} />}
+          {laneId && <input type="hidden" name="laneId" value={laneId} />}
+          <Input type="date" name="from" defaultValue={from} className="!w-36" aria-label="From" />
+          <span className="text-[12px] text-ink-soft">to</span>
+          <Input type="date" name="to" defaultValue={to} className="!w-36" aria-label="To" />
+          <Button type="submit" variant="secondary">Filter</Button>
+          {(from || to) && <LinkButton href={href({ from: null, to: null })} variant="ghost">Clear</LinkButton>}
+        </form>
       </Toolbar>
 
-      {rows.length === 0 ? (
-        <EmptyState title="No trips yet" hint="Start a round from a lane — the trip records which stops were called on, what was sold and what was collected." action={<LinkButton href="/lanes" variant="primary">Go to lanes</LinkButton>} />
-      ) : (
-        <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
-          <table className="dt">
-            <thead><tr><th>Date</th><th>Lane</th><th>Rep</th><th className="num">Stops</th><th className="num">Sold</th><th className="num">Collected</th><th>Status</th></tr></thead>
-            <tbody>
-              {rows.map((t) => (
-                <tr key={t.id}>
-                  <td className="whitespace-nowrap tabular-nums">
-                    <Link href={`/lanes/trips/${t.id}`} className="font-medium text-brand hover:underline">{fmtDate(t.tripDate)}</Link>
-                  </td>
-                  <td className="whitespace-nowrap">{t.laneName}{t.laneCode && <span className="ml-1.5 font-mono text-[11.5px] text-ink-soft">{t.laneCode}</span>}</td>
-                  <td className="text-ink-soft">{t.repName}</td>
-                  <td className="num">
-                    {t.visited} / {t.stops}
-                    {t.skipped > 0 && <span className="text-amber-700"> · {t.skipped} skipped</span>}
-                  </td>
-                  <td className="num">{fmt(t.salesTotal, sym)}</td>
-                  <td className="num font-semibold text-green-700">{fmt(t.collected, sym)}</td>
-                  <td><Badge tone={t.status === "in_progress" ? "green" : t.status === "cancelled" ? "red" : "neutral"}>{t.status === "in_progress" ? "running" : t.status}</Badge></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <Suspense key={JSON.stringify(params)} fallback={<TableSkeleton cols={7} />}>
+        <Grid session={session} params={params} filtered={Boolean(status || laneId || from || to)} />
+      </Suspense>
     </div>
   );
+}
+
+async function Grid({ session, params, filtered }: { session: Session; params: Parameters<typeof listTrips>[1]; filtered: boolean }) {
+  const list = await listTrips(session, { ...params, page: 1, pageSize: PAGE_SIZE });
+  const empty = filtered
+    ? <EmptyState title="No trips match" hint="Try another lane, status or date range." />
+    : <EmptyState title="No trips yet" hint="Start a round from a lane — the trip records which stops were called on, what was sold and what was collected." action={<LinkButton href="/lanes" variant="primary">Go to lanes</LinkButton>} />;
+  return <TripsTable initial={list} loadMore={tripsPage.bind(null, params)} sym={session.business!.currencySymbol} empty={empty} />;
 }

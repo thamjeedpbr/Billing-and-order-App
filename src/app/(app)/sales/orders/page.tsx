@@ -1,9 +1,7 @@
 import { Suspense } from "react";
-import Link from "next/link";
 import { requirePermission, can, type Session } from "@/lib/auth/session";
 import { listSalesOrders, queueKeyFor, salesOrdersKpis } from "@/lib/services/sales-orders";
 import {
-  Badge,
   Button,
   EmptyState,
   LinkButton,
@@ -17,7 +15,8 @@ import {
 } from "@/components/ui";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 import { fmt } from "@/components/documents/money";
-import { DeliverButton } from "@/components/sales-orders/DeliverButton";
+import { SalesOrdersTable } from "@/components/tables/SalesOrdersTable";
+import { salesOrdersPage } from "@/lib/services/list-actions";
 import { QueueLinkCard } from "@/components/sales-orders/QueueLinkCard";
 import { LiveRefresh } from "@/components/sales-orders/LiveRefresh";
 import { liveTopic } from "@/lib/live";
@@ -31,9 +30,8 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
   const q = str(sp, "q");
   const status = str(sp, "status", "active");
   const orderType = str(sp, "type", "all");
-  const page = Number(sp.page ?? 1) || 1;
 
-  const params = { search: q, status, orderType, page, pageSize: PAGE_SIZE };
+  const params = { search: q, status, orderType };
   const link = linker("/sales/orders", { q, status, type: orderType }, { status: "active", type: "all" });
 
   // Fetch locations for queue display links
@@ -136,131 +134,14 @@ async function Kpis({ session, link }: { session: Session; link: (p: Record<stri
   );
 }
 
-async function OrdersGrid({
-  session,
-  params,
-}: {
-  session: Session;
-  params: Parameters<typeof listSalesOrders>[1];
-}) {
-  const list = await listSalesOrders(session, params);
-  const sym = session.business!.currencySymbol;
-  const canDeliver = can(session, "kitchen.orders.mark_served");
-
-  if (list.rows.length === 0) {
-    return (
-      <EmptyState
-        title={params.search ? "No orders found" : params.status === "active" ? "Nothing pending — every order is delivered" : "No orders here"}
-        hint="Take a new order from POS."
-        action={
-          can(session, "pos.access") ? (
-            <LinkButton href="/pos" variant="primary">
-              Open POS
-            </LinkButton>
-          ) : undefined
-        }
-      />
-    );
-  }
-
-  return (
-    <div className="overflow-x-auto rounded-lg border border-line bg-white shadow-[var(--shadow)]">
-      <table className="dt">
-        <thead>
-          <tr>
-            <th className="w-24">Token</th>
-            <th>Order / Date</th>
-            <th>Type</th>
-            <th>Customer</th>
-            <th>Items</th>
-            <th className="text-center">Kitchen status</th>
-            <th className="text-center">Order status</th>
-            <th className="text-center">Delivery</th>
-            <th className="text-right">Total</th>
-            <th className="w-44 text-right">Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          {list.rows.map((r) => {
-            const isSale = r.type === "sale"; // paid at POS first, then cut — lives in the sales list, shown here for the kitchen view
-            const href = isSale ? `/sales/${r.id}` : `/sales/orders/${r.id}`;
-            const isReady = r.status === "ready" || (isSale && r.kitchenStatus === "ready");
-            return (
-              <tr key={r.id} className={isReady ? "bg-green-50/50" : ""}>
-                <td>
-                  <span className="inline-block font-mono font-bold text-[15px] text-brand">
-                    #{r.tokenNo ?? r.id}
-                  </span>
-                </td>
-                <td>
-                  <Link href={href} className="font-semibold text-brand hover:underline">
-                    {r.docNo ?? `#${r.id}`}
-                  </Link>{isSale && <span className="ml-1 rounded bg-sky-100 px-1 text-[10px] font-semibold text-sky-800">PAID</span>}
-                  <div className="text-[11px] text-ink-soft">
-                    {r.createdAt ? new Date(r.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—"}
-                  </div>
-                </td>
-                <td>
-                  <span className="capitalize text-[12px] font-medium text-ink-soft">
-                    {r.orderType ? r.orderType.replace("_", " ") : "Direct"}
-                  </span>
-                </td>
-                <td>
-                  <div className="font-medium text-[13px]">{r.customer ?? "Walk-in"}</div>
-                  {r.customerMobile && <div className="text-[11px] text-ink-soft">{r.customerMobile}</div>}
-                </td>
-                <td>
-                  <div className="line-clamp-1 max-w-xs text-[12.5px] text-ink-soft" title={r.itemsSummary ?? ""}>
-                    {r.itemsSummary || `${r.lineCount} item(s)`}
-                  </div>
-                </td>
-                <td className="text-center">
-                  {r.kitchenStatus ? (
-                    <Badge tone={r.kitchenStatus === "ready" ? "green" : r.kitchenStatus === "preparing" ? "amber" : "blue"}>
-                      {r.kitchenStatus}
-                    </Badge>
-                  ) : (
-                    <span className="text-[11px] text-ink-soft">—</span>
-                  )}
-                </td>
-                <td className="text-center">
-                  <Badge
-                    tone={
-                      isSale
-                        ? (r.status === "cancelled" ? "red" : "neutral")
-                        : r.status === "ready"
-                        ? "green"
-                        : r.status === "confirmed"
-                        ? "blue"
-                        : r.status === "invoiced"
-                        ? "neutral"
-                        : r.status === "cancelled"
-                        ? "red"
-                        : "amber"
-                    }
-                  >
-                    {isSale ? (r.status === "final" ? "paid" : r.status) : r.status}
-                  </Badge>
-                </td>
-                <td className="text-center">
-                  {r.deliveryStatus === "delivered" ? <Badge tone="neutral">delivered</Badge> : r.canDeliver ? <Badge tone="green">to deliver</Badge> : <span className="text-[11px] text-ink-soft">{isSale ? "cutting" : r.status === "invoiced" ? "cutting" : "unbilled"}</span>}
-                </td>
-                <td className="text-right font-semibold tabular-nums text-[13px]">
-                  {fmt(r.grandTotal, sym)}
-                </td>
-                <td className="text-right">
-                  <div className="flex items-center justify-end gap-1">
-                    {r.canDeliver && canDeliver && <DeliverButton id={r.id} token={r.tokenNo ?? String(r.id)} />}
-                    <LinkButton href={href} variant="secondary" className="!h-7 !px-2 !text-xs">
-                      View
-                    </LinkButton>
-                  </div>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+async function OrdersGrid({ session, params }: { session: Session; params: Parameters<typeof listSalesOrders>[1] }) {
+  const list = await listSalesOrders(session, { ...params, page: 1, pageSize: PAGE_SIZE });
+  const empty = (
+    <EmptyState
+      title={params.search ? "No orders found" : params.status === "active" ? "Nothing pending — every order is delivered" : "No orders here"}
+      hint="Take a new order from POS."
+      action={can(session, "pos.access") ? <LinkButton href="/pos" variant="primary">Open POS</LinkButton> : undefined}
+    />
   );
+  return <SalesOrdersTable initial={list} loadMore={salesOrdersPage.bind(null, params)} sym={session.business!.currencySymbol} canDeliver={can(session, "kitchen.orders.mark_served")} empty={empty} />;
 }
