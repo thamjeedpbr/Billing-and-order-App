@@ -26,3 +26,19 @@ Reference: aipos `HomeController` (sales last 30 days, current FY monthly, produ
 - Every widget is permission-gated (`dashboard.<widget>`), like Quikpair's dashboard permissions.
 - Server-side cached for 3 minutes per (business, location, range) (Quikpair) — Cloudflare Cache API / KV keyed on those params.
 - Layout stored per user (`user_dashboard_layouts jsonb`), with a business default set by admin (aipos `dashboard_configurations`).
+
+## What is built (2026-09-21)
+- **Service** `src/lib/services/dashboard.ts`: one function per widget. Figures reuse the owning report's rules (same statuses, local-midnight windows, `locScope`), so a tile equals the report it links to.
+- **Filters**: range presets (today / 7 / 30 days / this month / 90 days / FY) drive the sales chart and top sellers; the location select drives every widget. Both live in the URL (`?range=&locationId=`).
+- **Widgets** (`src/components/dashboard/widgets.tsx`, each in its own `<Suspense>`):
+  | Widget | Key | Also needs |
+  |---|---|---|
+  | KPI tiles: sales today (vs yesterday), sales this month (vs same days last month), gross profit, purchases, expenses, to collect, to pay, stock value | `dashboard.widget.kpis` | per tile: `sale.view_all`/`report.sales`, `report.profit_loss`, `purchase.view_all`/`report.purchases`, `expense.view_all`/`report.expenses`, ageing / contact view, `report.stock_value` |
+  | Sales chart: net sales per day (per week above 62 days, per month above 190), tooltip with bills and collected, table view | `widget.revenue` | sales |
+  | Money to collect: ageing buckets and top 5 debtors | `widget.credit` | `report.ageing_receivable` |
+  | Pending payments: oldest open invoices / supplier bills with days overdue | `widget.dues` | receivable or payable |
+  | Stock alerts: low / out / expiring in 30 days | `widget.stock` | `report.stock` or `stock.view` |
+  | Recent activity: last 8 sales / purchases / expenses | `widget.recent` | each type's `view_all` |
+  | Top sellers: products by value and top customers | `widget.top` | `report.sales_items` or `report.sales` |
+  | System & registers: failed / stuck / waiting jobs, open registers | `widget.system` | `settings.jobs.view` / `cash_register.view_all` |
+- **Not yet:** per-user show / hide / reorder (`user_dashboard_layouts`), 3-minute cache, approvals, transfer requests, production / kitchen / lanes widgets.
