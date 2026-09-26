@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState, useTransition } from "react";
+import { openSalePrint, type SalePrintFormat } from "@/lib/print-sale";
 import { useRouter } from "next/navigation";
 import { addSalePayments, cancelSale, saleCancelInfo } from "@/lib/services/sales";
 import { fmt } from "@/components/documents/money";
@@ -103,4 +104,13 @@ export function CancelSaleDialog({ id, sym, onClose, onDone }: { id: number; sym
     </Modal>
   );
 }
-export function PrintButton({ id }: { id: number }) { return <Button variant="secondary" onClick={() => window.open(`/print/sales/${id}`, "_blank", "width=420,height=700")}>Print receipt</Button>; }
+/** Prints in the sale's own layout (POS → receipt, table view → A4) with a one-click switch to the other one. */
+export function PrintButton({ id, format }: { id: number; format: SalePrintFormat }) {
+  const other: SalePrintFormat = format === "a4" ? "receipt" : "a4";
+  return (
+    <span className="inline-flex">
+      <Button variant="secondary" className="rounded-r-none" onClick={() => openSalePrint(id, format)}>{format === "a4" ? "Print invoice" : "Print receipt"}</Button>
+      <Button variant="secondary" className="-ml-px rounded-l-none !px-2 text-[11.5px] text-ink-soft" title={other === "a4" ? "Print as an A4 invoice" : "Print as an 80 mm receipt"} onClick={() => openSalePrint(id, other, true)}>{other === "a4" ? "A4" : "Receipt"}</Button>
+    </span>
+  );
+}

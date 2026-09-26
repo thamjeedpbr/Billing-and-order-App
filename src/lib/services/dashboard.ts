@@ -29,7 +29,7 @@ export function dashFilters(session: Session, sp: SPRec): ReportFilters {
   const range = r.range === "all" || !r.from ? { from: localDate(tz, 29), to: localDate(tz), range: "month" as const } : r;
   const loc = num(sp, "locationId");
   const allLoc = can(session, "location.access_all") || can(session, "report.view_all_locations");
-  return { ...range, to: range.to || localDate(tz), locationId: loc && (allLoc || session.locationIds.includes(loc)) ? loc : null, params: {}, tz, sort: "" };
+  return { ...range, to: range.to || localDate(tz), locationId: loc && (allLoc || session.locationIds.includes(loc)) ? loc : null, params: {}, tz, sort: "", view: "", q: "" };
 }
 
 /** Which widgets / tiles this user may see: the dashboard.widget.* key AND the permission of the data behind it. */

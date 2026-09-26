@@ -2,12 +2,15 @@
 import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { SALE_COLUMNS } from "@/lib/sale-settings";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action } from "@/lib/actions";
 import { OPTIONAL_MODULES } from "@/lib/auth/permissions";
 import type { ActionResult } from "@/lib/validation/common";
 
+/** Default discount type: fixed amount, percentage, or none ("" = no type picked). */
+const DISC = z.enum(["", "fixed", "percentage"]);
 const schema = z.object({
   name: z.string().trim().min(1, "Required"),
   currencyCode: z.string().trim().length(3).toUpperCase(),
@@ -28,15 +31,19 @@ const schema = z.object({
   enabledModules: z.record(z.string(), z.boolean()),
   pos: z.object({ allow_overselling: z.boolean(), require_register: z.boolean(), round_to_whole: z.boolean() }),
   manufacturing: z.object({ allow_negative: z.boolean() }),
+  sales: z.object({
+    columns: z.object({ unit_price: z.boolean(), tax_mode: z.boolean(), discount: z.boolean(), tax: z.boolean() }),
+    discount_defaults: z.object({ line: DISC, bill: DISC, pos_bill: DISC }),
+  }),
 });
 
 export const saveBusiness = action({
   schema, permission: "settings.business",
   run: async (input, session) => {
     const db = await getDb();
-    const { enabledModules, pos, manufacturing, ...rest } = input;
+    const { enabledModules, pos, manufacturing, sales, ...rest } = input;
     const cur = (session.business!.settings as Record<string, unknown>) ?? {};
-    const settings = { ...cur, pos: { ...((cur.pos as Record<string, unknown>) ?? {}), ...pos }, manufacturing: { ...((cur.manufacturing as Record<string, unknown>) ?? {}), ...manufacturing } };
+    const settings = { ...cur, pos: { ...((cur.pos as Record<string, unknown>) ?? {}), ...pos }, manufacturing: { ...((cur.manufacturing as Record<string, unknown>) ?? {}), ...manufacturing }, sales: { ...((cur.sales as Record<string, unknown>) ?? {}), ...sales } };
     await db.update(s.businesses).set({ ...rest, defaultProfitPercent: String(rest.defaultProfitPercent), enabledModules, settings, updatedAt: new Date() }).where(eq(s.businesses.id, session.business!.id));
     revalidatePath("/", "layout");
     return { ok: true };
@@ -48,5 +55,9 @@ export async function saveBusinessForm(_prev: ActionResult<{ ok: boolean }> | nu
   o.enabledModules = Object.fromEntries(OPTIONAL_MODULES.map((m) => [m, fd.get(`module_${m}`) === "on"]));
   o.pos = { allow_overselling: fd.get("pos_allow_overselling") === "on", require_register: fd.get("pos_require_register") === "on", round_to_whole: fd.get("pos_round_to_whole") === "on" };
   o.manufacturing = { allow_negative: fd.get("mfg_allow_negative") === "on" };
+  o.sales = {
+    columns: Object.fromEntries(SALE_COLUMNS.map((c) => [c.key, fd.get(`salecol_${c.key}`) === "on"])),
+    discount_defaults: { line: fd.get("disc_line") ?? "fixed", bill: fd.get("disc_bill") ?? "fixed", pos_bill: fd.get("disc_pos_bill") ?? "fixed" },
+  };
   return saveBusiness(o);
 }

@@ -54,7 +54,7 @@ export async function saleByPublicId(publicId: string) {
       id: s.documentLines.id, quantity: s.documentLines.quantity, quantityReturned: s.documentLines.quantityReturned, unitPriceInc: s.documentLines.unitPriceInc, lineTotal: s.documentLines.lineTotal,
       name: sql<string>`coalesce(nullif(${s.documentLines.description}, ''), ${s.products.name})`,
       variation: sql<string | null>`case when coalesce(${s.documentLines.description}, '') = '' and ${s.variations.name} <> 'DEFAULT' then ${s.variations.name} end`,
-      unit: s.units.shortName, hsn: s.products.hsnCode,
+      unit: s.units.shortName, hsn: s.products.hsnCode, note: s.documentLines.note,
     }).from(s.documentLines).innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).innerJoin(s.variations, eq(s.variations.id, s.documentLines.variationId)).leftJoin(s.units, eq(s.units.id, s.products.unitId))
       .where(eq(s.documentLines.documentId, d.id)).orderBy(s.documentLines.lineNo),
     db.select({ amount: s.paymentAllocations.amount, method: s.paymentMethods.name, paidAt: s.payments.paidAt }).from(s.paymentAllocations)

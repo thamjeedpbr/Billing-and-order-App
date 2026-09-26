@@ -17,7 +17,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ slug: string }>
   const f = readFilters(session, report, sp, paramDefs);
   const res = await runReport(session, report, f);
   const totals = res.totals === null ? null : res.totals ?? sumRows(res.columns, res.rows);
-  const name = `${slug}${f.from ? `-${f.from}` : ""}${f.to && f.to !== f.from ? `-to-${f.to}` : ""}.csv`;
+  const view = report.views && f.view !== report.views[0]?.value ? `-${f.view}` : "";
+  const name = `${slug}${view}${f.from ? `-${f.from}` : ""}${f.to && f.to !== f.from ? `-to-${f.to}` : ""}.csv`;
   return new NextResponse(toCsv(res.columns, res.rows, totals), {
     headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store" },
   });

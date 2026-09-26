@@ -7,7 +7,7 @@ import { reportLocations } from "@/lib/reports/sql";
 import { RANGE_LABELS } from "@/lib/reports/range";
 import type { ReportDef, ReportFilters } from "@/lib/reports/types";
 import { LinkButton, PageHeader, StatsSkeleton, TableSkeleton } from "@/components/ui";
-import { ReportToolbar } from "@/components/reports/ReportToolbar";
+import { ReportToolbar, ReportViewTabs } from "@/components/reports/ReportToolbar";
 import { KpiRow, ReportTable } from "@/components/reports/ReportTable";
 import { fmtDate } from "@/lib/format";
 import { linker, type SPRec } from "@/lib/list-params";
@@ -23,17 +23,18 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   const [paramDefs, locations] = await Promise.all([report.params?.(session) ?? Promise.resolve([]), report.noLocation ? Promise.resolve([]) : reportLocations(session)]);
   const f = readFilters(session, report, sp, paramDefs);
 
-  const current: Record<string, string | number | null> = { range: f.range === "custom" ? null : f.range, from: f.range === "custom" ? f.from : null, to: f.range === "custom" ? f.to : null, locationId: f.locationId, sort: f.sort || null, ...f.params };
-  const href = linker(`/reports/${slug}`, current, { range: report.defaultRange ?? "month" });
+  const current: Record<string, string | number | null> = { range: f.range === "custom" ? null : f.range, from: f.range === "custom" ? f.from : null, to: f.range === "custom" ? f.to : null, locationId: f.locationId, sort: f.sort || null, view: f.view || null, q: f.q || null, ...f.params };
+  const href = linker(`/reports/${slug}`, current, { range: report.defaultRange ?? "month", view: report.views?.[0]?.value ?? "" });
   const qs = href({}).split("?")[1] ?? "";
   const subtitle = report.dated === false ? "As of now" : f.range === "custom" ? `${f.from ? fmtDate(f.from) : "…"} – ${f.to ? fmtDate(f.to) : "…"}` : f.range === "all" ? "All time" : f.from === f.to ? fmtDate(f.from) : `${RANGE_LABELS[f.range]} · ${fmtDate(f.from)} – ${fmtDate(f.to)}`;
 
   return (
     <div>
       <PageHeader title={report.title} subtitle={subtitle} actions={<>{report.links?.map((l) => <LinkButton key={l.href} href={l.href}>{l.label}</LinkButton>)}<LinkButton href="/reports">All reports</LinkButton></>} />
+      {report.views && <ReportViewTabs views={report.views} value={f.view} href={href} />}
       <ReportToolbar report={report} f={f} locations={locations} params={paramDefs} href={href} canExport={can(session, "report.export")} printHref={`/print/reports/${slug}${qs ? `?${qs}` : ""}`} exportHref={`/reports/${slug}/export${qs ? `?${qs}` : ""}`} />
       <p className="mb-2 text-[11.5px] text-ink-soft">{report.description}</p>
-      <Suspense key={qs} fallback={<><StatsSkeleton /><TableSkeleton cols={6} /></>}>
+      <Suspense key={qs} fallback={<><StatsSkeleton /><TableSkeleton cols={8} /></>}>
         <Body session={session} report={report} f={f} sortHref={(s) => href({ sort: s })} />
       </Suspense>
     </div>

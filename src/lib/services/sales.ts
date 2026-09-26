@@ -452,7 +452,7 @@ export async function invoicePdfData(publicId: string) {
     shop: shop ? { name: shop.name, mobile: shop.mobile, email: shop.email, address: shop.address } : null,
     customer: customer ? { name: customer.displayName, mobile: customer.mobile, taxNumber: customer.taxNumber } : null,
     docNo: d.docNo ?? `#${d.id}`, date: day.format(new Date(d.docDate)), status: d.status,
-    lines: lines.map((l) => ({ name: l.variation ? `${l.name} - ${l.variation}` : l.name, hsn: l.hsn, qty: String(l.quantity), unit: l.unit, rate: String(l.unitPriceInc), amount: String(l.lineTotal) })),
+    lines: lines.map((l) => ({ name: l.variation ? `${l.name} - ${l.variation}` : l.name, note: l.note ?? null, hsn: l.hsn, qty: String(l.quantity), unit: l.unit, rate: String(l.unitPriceInc), amount: String(l.lineTotal) })),
     subtotal: String(d.subtotal), discount: String(d.discountAmount), roundOff: String(d.roundOff), total: String(d.grandTotal), paid: String(d.paidTotal),
     tax: d.taxBreakup.map((t) => ({ label: `${t.component} ${t.rate}%`, amount: String(t.amount) })),
     payments: payments.map((p) => ({ method: p.method ?? "Payment", date: day.format(new Date(p.paidAt)), amount: String(p.amount) })),

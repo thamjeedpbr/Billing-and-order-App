@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { openSalePrint } from "@/lib/print-sale";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { RowActions, type RowAction } from "@/components/ui/RowActions";
@@ -29,7 +30,7 @@ export function SaleTable({ initial, loadMore, sort, sortLink, sym, businessName
     const final = r.status === "final", draft = r.status === "draft";
     return [
       { kind: "link", icon: "eye", title: "View", href: `/sales/${r.id}` },
-      ...(final ? [{ kind: "button", icon: "print", title: "Print receipt", onClick: () => window.open(`/print/sales/${r.id}`, "_blank", "width=420,height=700") } as const] : []),
+      ...(final ? [{ kind: "button", icon: "print", title: r.subType === "pos" ? "Print receipt" : "Print invoice (A4)", onClick: () => openSalePrint(r.id, r.subType === "pos" ? "receipt" : "a4") } as const] : []),
       ...(final && due(r) > 0.005 && can.pay && payment ? [{ kind: "button", icon: "cash", title: "Collect payment", tone: "green", onClick: () => setPayRow(r) } as const] : []),
       ...(final ? [{ kind: "button", icon: "share", title: "Share invoice", onClick: () => setShareRow(r) } as const] : []),
       ...(draft && can.edit ? [{ kind: "link", icon: "pencil", title: "Edit draft", href: `/sales/${r.id}/edit` } as const] : []),

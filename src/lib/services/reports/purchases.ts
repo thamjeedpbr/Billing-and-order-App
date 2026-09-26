@@ -3,7 +3,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
-import { window, locScope, pick, userName, n2 } from "@/lib/reports/sql";
+import { window, locScope, pick, userName, n2, optionRows } from "@/lib/reports/sql";
 
 /**
  * Purchase reports (modules/reports.md §Purchases). A purchase "counts" once stock has come in — status received or
@@ -57,17 +57,27 @@ const LINE_JOINS = sql`
   left join locations l on l.id = d.location_id`;
 
 const MAX = 2000;
+const LINE_MAX = 5000;
 
-// ---------------------------------------------------------------- order-wise
-async function purchaseReport(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const db = await getDb();
+// ---------------------------------------------------------------- order-wise / item-wise
+/** Header filters shared by both views of the purchase report (status set, payment status). */
+function purchaseWhere(session: Session, f: ReportFilters) {
   const status = pick(f.params.status, ["billed", "ordered", "cancelled", "all"] as const, "billed");
   const statuses = status === "billed" ? BILLED : status === "ordered" ? ORDERED : status === "cancelled" ? sql`('cancelled')` : sql`('ordered', 'pending', 'partially_received', 'received', 'cancelled')`;
   const pay = f.params.paymentStatus;
+  return { status, where: sql`${docWhere(session, f, statuses)}
+      ${pay === "paid" || pay === "partial" || pay === "due" ? sql`and d.payment_status = ${pay}` : sql``}` };
+}
+const STATUS_LABEL = sql`case d.status when 'partially_received' then 'Partially received' else initcap(d.status) end`;
+
+async function purchaseReport(session: Session, f: ReportFilters): Promise<ReportResult> {
+  if (f.view === "items") return purchaseItemLines(session, f);
+  const db = await getDb();
+  const { where, status } = purchaseWhere(session, f);
   const rows = await db.execute<Row>(sql`
     select d.id, d.doc_date, coalesce(d.doc_no, '#' || d.id) as doc_no, '/purchases/' || d.id as _href,
       coalesce(c.display_name, '—') as supplier, '/contacts/' || c.id as _shref, l.name as location,
-      case d.status when 'partially_received' then 'Partially received' else initcap(d.status) end as status,
+      ${STATUS_LABEL} as status,
       d.expected_at, d.payment_status, d.subtotal, d.discount_amount, d.tax_amount, d.shipping_charges, d.grand_total, d.paid_total,
       (d.grand_total - d.paid_total) as due,
       (select string_agg(distinct pm.name, ', ') from payment_allocations pa join payments p on p.id = pa.payment_id join payment_methods pm on pm.id = p.payment_method_id
@@ -77,8 +87,7 @@ async function purchaseReport(session: Session, f: ReportFilters): Promise<Repor
     left join contacts c on c.id = d.contact_id
     left join locations l on l.id = d.location_id
     left join users u on u.id = d.created_by
-    where ${docWhere(session, f, statuses)}
-      ${pay === "paid" || pay === "partial" || pay === "due" ? sql`and d.payment_status = ${pay}` : sql``}
+    where ${where}
     order by d.doc_date desc, d.id desc limit ${MAX + 1}`);
   const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
   const total = rows.reduce((a, r) => a + Number(r.grand_total), 0), paid = rows.reduce((a, r) => a + Number(r.paid_total), 0);
@@ -104,6 +113,50 @@ async function purchaseReport(session: Session, f: ReportFilters): Promise<Repor
       { label: "Due", value: n2(total - paid), tone: total - paid > 0.005 ? "red" : "neutral" },
     ],
     note: notes[status],
+  };
+}
+
+/** One row per purchase line — every item bought, with its purchase, without opening each one. */
+async function purchaseItemLines(session: Session, f: ReportFilters): Promise<ReportResult> {
+  const db = await getDb();
+  const { where, status } = purchaseWhere(session, f);
+  const cat = Number(f.params.category) || null;
+  const q = f.q ? `%${f.q}%` : "";
+  const rows = await db.execute<Row>(sql`
+    select d.doc_date, coalesce(d.doc_no, '#' || d.id) as doc_no, '/purchases/' || d.id as _href, d.id as doc_id,
+      coalesce(c.display_name, '—') as supplier, '/contacts/' || c.id as _shref, l.name as location, ${STATUS_LABEL} as status,
+      p.name || case when v.name = 'DEFAULT' then '' else ' — ' || v.name end as item, '/products/' || p.id as _phref,
+      coalesce(v.sku, p.sku) as sku, cat.name as category,
+      ${ORDERED_QTY} as qty_ordered, dl.quantity_received as qty_received, un.short_name as unit, dl.unit_price_before_discount as rate,
+      (case dl.line_discount_type when 'percentage' then dl.unit_price_before_discount * dl.line_discount_value / 100 when 'fixed' then dl.line_discount_value else 0 end) * dl.quantity as discount,
+      dl.quantity * dl.unit_price_exc as cost_exc, dl.tax_rate, dl.quantity * dl.unit_tax as tax, dl.line_total as total,
+      dl.lot_number as lot, dl.expiry_date
+    ${LINE_JOINS}
+    left join units un on un.id = dl.unit_id
+    where ${where} ${cat ? sql`and p.category_id = ${cat}` : sql``}
+      ${q ? sql`and (p.name ilike ${q} or v.name ilike ${q} or v.sku ilike ${q} or p.sku ilike ${q} or dl.description ilike ${q} or dl.lot_number ilike ${q})` : sql``}
+    order by d.doc_date desc, d.id desc, dl.line_no limit ${LINE_MAX + 1}`);
+  const truncated = rows.length > LINE_MAX; if (truncated) rows.length = LINE_MAX;
+  const sum = (k: string) => rows.reduce((a, r) => a + Number(r[k] ?? 0), 0);
+  const labels: Record<typeof status, string> = { billed: "received and partially received purchases", ordered: "purchases ordered or pending (not received yet)", cancelled: "cancelled purchases", all: "every purchase regardless of status" };
+  return {
+    columns: [
+      { key: "doc_date", label: "Date", kind: "datetime" }, { key: "doc_no", label: "Purchase", kind: "mono", href: "_href" }, { key: "supplier", label: "Supplier", href: "_shref" },
+      { key: "item", label: "Item", href: "_phref" }, { key: "sku", label: "SKU", kind: "mono" }, { key: "category", label: "Category" },
+      { key: "qty_ordered", label: "Qty", kind: "qty" }, { key: "qty_received", label: "Received", kind: "qty" }, { key: "unit", label: "Unit" },
+      { key: "rate", label: "Rate", kind: "money", noTotal: true }, { key: "discount", label: "Discount", kind: "money" }, { key: "cost_exc", label: "Cost (exc tax)", kind: "money" },
+      { key: "tax_rate", label: "Tax %", kind: "pct", noTotal: true }, { key: "tax", label: "Tax", kind: "money" }, { key: "total", label: "Total", kind: "money" },
+      { key: "lot", label: "Lot", kind: "mono" }, { key: "expiry_date", label: "Expiry", kind: "date" }, { key: "status", label: "Status" }, { key: "location", label: "Location" },
+    ],
+    rows, truncated,
+    kpis: [
+      { label: "Purchases", value: String(new Set(rows.map((r) => r.doc_id)).size), kind: "int" },
+      { label: "Line items", value: String(rows.length), kind: "int", hint: `${new Set(rows.map((r) => r.item)).size} different items` },
+      { label: "Cost (exc tax)", value: n2(sum("cost_exc")) },
+      { label: "Tax", value: n2(sum("tax")) },
+      { label: "Total", value: n2(sum("total")), tone: "blue" },
+    ],
+    note: `Every line of ${labels[status]} in the window, newest first. Qty is what was ordered, in the line's unit; Rate is the unit price before discount. Shipping and other header charges are not spread over lines.`,
   };
 }
 
@@ -225,11 +278,16 @@ async function purchaseSale(session: Session, f: ReportFilters): Promise<ReportR
 const groupParam = (keys: readonly GroupKey[], d: GroupKey) => ({ key: "groupBy", label: "Group by", options: groupOptions(keys), default: d });
 
 export const PURCHASE_REPORTS: ReportDef[] = [
-  { slug: "purchases", title: "Purchase report", group: "purchases", description: "Order-wise: supplier, location, status, totals, paid, due and payment methods.", perm: "report.purchases", defaultRange: "month",
+  { slug: "purchases", title: "Purchase report", group: "purchases", description: "Order-wise or item-wise: supplier, location, status, totals, paid, due and payment methods — or every item on those purchases.", perm: "report.purchases", defaultRange: "month",
     links: [{ label: "Purchases list", href: "/purchases" }],
-    params: async () => [
+    views: [
+      { value: "docs", label: "Order-wise", hint: "One row per purchase" },
+      { value: "items", label: "Item-wise", hint: "Every item on those purchases", search: "Search item, SKU or lot" },
+    ],
+    params: async (s) => [
       { key: "status", label: "Status", options: [{ value: "billed", label: "Received" }, { value: "ordered", label: "Ordered / pending" }, { value: "cancelled", label: "Cancelled" }, { value: "all", label: "All statuses" }], default: "billed" },
       { key: "paymentStatus", label: "Payment", options: [{ value: "paid", label: "Paid" }, { value: "partial", label: "Partial" }, { value: "due", label: "Due" }], any: "Any payment status" },
+      { key: "category", label: "Category", options: await optionRows(s, "categories"), any: "All categories", views: ["items"] },
     ], run: purchaseReport },
   { slug: "purchase-items", title: "Purchase by item", group: "purchases", description: "Quantity ordered and received and cost, grouped by product, variation, category, brand, supplier, purchase, location or day.", perm: "report.purchases", defaultRange: "month",
     params: async () => [groupParam(GROUP_KEYS, "product")], run: purchaseByItem },

@@ -535,11 +535,21 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
 
   // The round, register and source stay the invoice's own; the browser can't restamp them.
   const { lines, totals, header, contact, at } = await buildSale(tx, session, { ...input, subType: (d.subType ?? "invoice") as SaleInput["subType"], laneId: d.laneId, tripId: d.tripId, orderType: null, fromOrder: null });
-  if (header.contactId !== d.contactId) throw new AppError("The customer of a billed invoice can't change — its payments belong to them", "contactId");
+  // A named customer's bill keeps its customer (the payments are theirs). A walk-in bill may be moved onto a customer's
+  // account — its payments go with it — which is how a walk-in bill can take a higher total without collecting now.
+  const [was] = d.contactId ? await tx.select({ isDefault: s.contacts.isDefault }).from(s.contacts).where(eq(s.contacts.id, d.contactId)) : [];
+  const wasWalkIn = !d.contactId || !!was?.isDefault;
+  const moved = header.contactId !== d.contactId;
+  if (moved && !wasWalkIn) throw new AppError("The customer of a billed invoice can't change — its payments belong to them", "contactId");
   assertDiscountLimit(session, lines, totals);
   const paid = new Decimal(d.paidTotal), total = new Decimal(totals.grandTotal);
-  if (contact.isDefault && !total.minus(paid).abs().lte(0.005)) throw new AppError(`A walk-in bill must stay fully paid (${paid.toFixed(2)}) — pick the customer's account, return items, or cancel and bill again`);
-  const extraDue = total.minus(paid);
+  // money taken while editing (the difference when the total went up)
+  const methodRows = await paymentMethodsFor(tx, bid, input.payments);
+  const collect = input.payments.filter((p) => methodRows.find((m) => m.id === p.paymentMethodId)?.kind !== "credit").reduce((a, p) => a.plus(p.amount), new Decimal(0));
+  if (collect.gt(0) && !can(session, "sale.add_payment")) throw new AppError("You need permission: sale.add_payment", "payments");
+  if (collect.gt(Decimal.max(total.minus(paid), 0).plus(0.005))) throw new AppError(`Only ${Decimal.max(total.minus(paid), 0).toFixed(2)} is left to collect on this invoice`, "payments");
+  if (contact.isDefault && total.gt(paid.plus(collect).plus(0.005))) throw new AppError(`A walk-in bill must be paid in full — collect ${total.minus(paid).minus(collect).toFixed(2)} now, or pick the customer's account`, "payments");
+  const extraDue = total.minus(paid).minus(collect);
   if (extraDue.gt(0.005)) {
     if (!can(session, "sale.credit_sale")) throw new AppError("You need permission: sale.credit_sale — the new total is more than what was paid");
     if (contact.creditLimit != null && !can(session, "sale.credit_limit_override")) {
@@ -577,11 +587,24 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
       const key = and(eq(s.paymentAllocations.paymentId, a.paymentId), eq(s.paymentAllocations.documentId, d.id));
       if (cut.gte(new Decimal(a.amount).minus(0.00005))) await tx.delete(s.paymentAllocations).where(key);
       else await tx.update(s.paymentAllocations).set({ amount: new Decimal(a.amount).minus(cut).toFixed(4) }).where(key);
+      // A walk-in has no account to hold an advance: the difference is handed back, so the payment itself shrinks.
+      if (contact.isDefault) await tx.execute(sql`update payments set amount = amount - ${cut.toFixed(4)}, deleted_at = case when amount - ${cut.toFixed(4)} <= 0.00005 then now() else deleted_at end, updated_at = now() where id = ${a.paymentId}`);
       excess = excess.minus(cut); advance = advance.plus(cut);
     }
   }
+  if (moved) {
+    await tx.update(s.documents).set({ contactId: header.contactId }).where(eq(s.documents.id, d.id));
+    await tx.execute(sql`update payments set contact_id = ${header.contactId}, updated_at = now() where business_id = ${bid} and id in (select payment_id from payment_allocations where document_id = ${d.id})`);
+  }
   await refreshPaid(tx, d.id);
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: d.id, action: "edited", changes: { docNo: d.docNo, revisionId: rev!.id, before: { grandTotal: d.grandTotal }, after: { grandTotal: totals.grandTotal }, keptAsAdvance: advance.toFixed(2) } });
+  let change = "0.00";
+  if (collect.gt(0)) {
+    const [now] = await tx.select({ paidTotal: s.documents.paidTotal }).from(s.documents).where(eq(s.documents.id, d.id));
+    const reg = await openRegisterFor(tx, session.user.id);
+    const r = await postPayments(tx, session, d.id, { locationId: d.locationId!, contactId: header.contactId!, laneId: d.laneId, tripId: d.tripId }, input.payments, methodRows, totals.grandTotal, new Date(), reg?.id ?? null, Number(now?.paidTotal ?? 0));
+    change = r.change;
+  }
+  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: d.id, action: "edited", changes: { docNo: d.docNo, revisionId: rev!.id, before: { grandTotal: d.grandTotal, contactId: d.contactId }, after: { grandTotal: totals.grandTotal, contactId: header.contactId }, collected: collect.toFixed(2), [contact.isDefault ? "refunded" : "keptAsAdvance"]: advance.toFixed(2) } });
   const [after] = await tx.select({ paidTotal: s.documents.paidTotal }).from(s.documents).where(eq(s.documents.id, d.id));
-  return { id: d.id, docNo: d.docNo, grandTotal: totals.grandTotal, change: "0.00", due: Decimal.max(total.minus(after?.paidTotal ?? 0), 0).toFixed(2), status: "final" as const, tokenNo: d.tokenNo, registerId: null as number | null, contactId: d.contactId, keptAsAdvance: advance.toFixed(2) };
+  return { id: d.id, docNo: d.docNo, grandTotal: totals.grandTotal, change, due: Decimal.max(total.minus(after?.paidTotal ?? 0), 0).toFixed(2), status: "final" as const, tokenNo: d.tokenNo, registerId: null as number | null, contactId: header.contactId, keptAsAdvance: contact.isDefault ? "0.00" : advance.toFixed(2), refunded: contact.isDefault ? advance.toFixed(2) : "0.00" };
 }

@@ -1,5 +1,6 @@
 "use client";
 import { useActionState, useCallback, useEffect, useMemo, useState } from "react";
+import { SALE_COLUMNS, type SaleUiSettings } from "@/lib/sale-settings";
 import Decimal from "decimal.js";
 import { useRouter } from "next/navigation";
 import { saleFormAction } from "@/lib/services/sales";
@@ -51,6 +52,7 @@ export function SaleForm({
   lane = null,
   prefillContactId = null,
   editFinal = null,
+  ui,
 }: {
   initial: SaleInitial | null;
   customers: CustomerOption[];
@@ -69,12 +71,19 @@ export function SaleForm({
    * advance). No payment section; customer and location are locked because the payments belong to them.
    */
   editFinal?: { docNo: string | null; paid: string; walkIn: boolean } | null;
+  /** Settings → Business profile → Sale screen: visible columns and default discount types. */
+  ui: SaleUiSettings;
 }) {
   const id = initial?.id ?? null;
   const [state, formAction, pending] = useActionState(saleFormAction.bind(null, id), null);
   const router = useRouter();
 
-  const [lines, setLines] = useState<EditLine[]>(initial?.lines ?? []);
+  const [lines, setLines] = useState<EditLine[]>(() =>
+    (initial?.lines ?? []).map((l) => (l.discountType && Number(l.discountValue) > 0) || !ui.columns.discount ? l : { ...l, discountType: ui.lineDiscount })
+  );
+  // columns chosen in Settings → Sale screen; a custom item has no list price, so its price column always shows
+  const col = { ...ui.columns, unit_price: ui.columns.unit_price || lines.some((l) => l.isCustom || l.variationId === 0) };
+  const colCount = 5 + SALE_COLUMNS.filter((c) => col[c.key]).length; // # · item · qty · total · remove + optional ones
   const [custList, setCustList] = useState<CustomerOption[]>(customers);
   const [showAddCust, setShowAddCust] = useState(false);
   const [newCustName, setNewCustName] = useState("");
@@ -83,8 +92,10 @@ export function SaleForm({
     // A sale started from a lane stop opens on that shop, not on walk-in.
     initial?.contactId ? String(initial.contactId) : prefillContactId ? String(prefillContactId) : walkInId ? String(walkInId) : ""
   );
-  const [discountType, setDiscountType] = useState(initial?.discountType ?? "");
-  const [discountValue, setDiscountValue] = useState(initial?.discountValue ?? "0");
+  // bill discount type a new invoice starts with comes from Settings → Sale screen
+  // a saved discount keeps its type; no discount yet (new or saved without one) starts on the default
+  const [discountType, setDiscountType] = useState<string>(initial?.discountType && Number(initial.discountValue) > 0 ? initial.discountType : ui.billDiscount);
+  const [discountValue, setDiscountValue] = useState(initial ? String(Number(initial.discountValue || 0)) : "0");
   const [shipping, setShipping] = useState(initial?.shippingCharges ?? "0");
   const [other, setOther] = useState<Array<{ label: string; amount: string }>>(initial?.otherCharges ?? []);
 
@@ -108,6 +119,8 @@ export function SaleForm({
     [custList, contactId]
   );
   const isWalkIn = selectedCustomer?.isDefault ?? false;
+  // editing a billed invoice: only a walk-in bill may move onto a customer's account
+  const lockCustomer = !!editFinal && !editFinal.walkIn;
 
   const isCreditMethod = useCallback(
     (methodId: number) => {
@@ -134,6 +147,13 @@ export function SaleForm({
       : Math.max(0, grandTotalNumber);
 
   const dueAmount = Math.max(0, grandTotalNumber - actualPayAmount);
+
+  // editing a billed invoice: the extra over what was paid can be collected right here
+  const [collectText, setCollectText] = useState<string | null>(null); // null = collect the whole extra
+  const extraDue = editFinal ? Math.max(0, Math.round((grandTotalNumber - Number(editFinal.paid)) * 100) / 100) : 0;
+  const collectNow = editFinal ? Math.min(extraDue, Math.max(0, Number(collectText ?? extraDue) || 0)) : 0;
+  const leftDue = Math.max(0, extraDue - collectNow);
+  const editBlocked = !!editFinal && isWalkIn && leftDue > 0.005;
 
   useEffect(() => {
     if (state?.ok) {
@@ -165,13 +185,13 @@ export function SaleForm({
           sku: v.sku,
           unit: v.unit ?? "",
           quantity: "1",
-          unitPrice: String(v.sellPriceInc ?? "0"),
+          unitPrice: String(Number(v.sellPriceInc ?? 0)),
           priceMode: "inclusive",
-          discountType: "",
+          discountType: col.discount ? ui.lineDiscount : "",
           discountValue: "0",
           taxCategoryId: v.taxCategoryId ? String(v.taxCategoryId) : "",
           taxRate: Number(v.taxRate ?? 0),
-          sellPriceInc: String(v.sellPriceInc ?? "0"),
+          sellPriceInc: String(Number(v.sellPriceInc ?? 0)),
           note: "",
           trackBatches: !!v.trackBatches,
           trackExpiry: !!v.trackExpiry,
@@ -193,7 +213,7 @@ export function SaleForm({
         quantity: "1",
         unitPrice: "0",
         priceMode: "inclusive",
-        discountType: "",
+        discountType: col.discount ? ui.lineDiscount : "",
         discountValue: "0",
         taxCategoryId: "",
         taxRate: 0,
@@ -223,7 +243,7 @@ export function SaleForm({
             : <span className="text-green-700">no trip running — the bill is tagged to the lane only</span>}
         </div>
       </>}
-      <input type="hidden" name="payAmount" value={submitStatus === "final" && !editFinal ? String(actualPayAmount) : "0"} />
+      <input type="hidden" name="payAmount" value={editFinal ? String(collectNow) : submitStatus === "final" ? String(actualPayAmount) : "0"} />
       {editFinal && <input type="hidden" name="editFinal" value="1" />}
       <input type="hidden" name="paymentMethodId" value={payMethodId} />
       <input type="hidden" name="payAccountId" value={payAccountId} />
@@ -322,15 +342,15 @@ export function SaleForm({
                 </div>
               )}
 
-              {editFinal && <input type="hidden" name="contactId" value={contactId} />}
+              {lockCustomer && <input type="hidden" name="contactId" value={contactId} />}
               <Select
-                name={editFinal ? undefined : "contactId"}
+                name={lockCustomer ? undefined : "contactId"}
                 value={contactId}
                 onChange={(e) => setContactId(e.target.value)}
                 required
                 autoFocus={!id}
-                disabled={!!editFinal}
-                title={editFinal ? "The customer can't change on a billed invoice — its payments belong to them" : undefined}
+                disabled={lockCustomer}
+                title={lockCustomer ? "The customer can't change on a billed invoice — its payments belong to them" : undefined}
               >
                 <option value="">— pick customer —</option>
                 {custList.map((o) => (
@@ -339,6 +359,7 @@ export function SaleForm({
                   </option>
                 ))}
               </Select>
+              {editFinal?.walkIn && <p className="text-[11.5px] text-ink-soft">Walk-in bill — pick a customer to move it (and its payments) onto their account.</p>}
               {selectedCustomer && !isWalkIn && (
                 <div className="flex flex-wrap gap-2 text-[11.5px]">
                   <span className="text-ink-soft">
@@ -779,20 +800,44 @@ export function SaleForm({
               <span className="text-[12px] font-semibold text-ink-soft">New total</span>
               <span className="text-[26px] font-bold leading-none tabular-nums text-brand-2">{fmt(t.grand, sym)}</span>
             </div>
-            <div className="rounded-md border border-line bg-zebra px-3 py-2 text-[12px] leading-snug text-ink-soft">
+            {extraDue > 0.005 && (
+              <div className="rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2">
+                <div className="mb-1.5 flex items-center justify-between text-[12px]">
+                  <span className="font-semibold text-amber-800">Collect now</span>
+                  <span className="text-amber-800">extra <b className="tabular-nums">{fmt(extraDue, sym)}</b></span>
+                </div>
+                <div className="grid grid-cols-[1fr_1fr_88px] gap-1.5">
+                  <Select value={payMethodId} onChange={(e) => setPayMethodId(e.target.value)} className="!h-8 text-[12px]" aria-label="Payment method">
+                    {methods.filter((m) => m.kind !== "credit").map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                  </Select>
+                  <Select value={payAccountId} onChange={(e) => setPayAccountId(e.target.value)} className="!h-8 text-[12px]" aria-label="Account">
+                    {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  </Select>
+                  <Input value={collectText ?? String(extraDue)} onChange={(e) => setCollectText(e.target.value.replace(/[^0-9.]/g, ""))} onFocus={(e) => e.target.select()} inputMode="decimal" aria-label="Amount collected now" className="!h-8 text-right text-[12.5px] font-semibold tabular-nums" />
+                </div>
+              </div>
+            )}
+            <div className={`rounded-md border px-3 py-2 text-[12px] leading-snug ${editBlocked ? "border-red-200 bg-red-50 text-red-800" : "border-line bg-zebra text-ink-soft"}`}>
               Already paid <b className="text-ink">{fmt(editFinal.paid, sym)}</b>.{" "}
-              {t.grand.gt(Number(editFinal.paid) + 0.005)
-                ? <>The extra <b className="text-amber-700">{fmt(t.grand.minus(editFinal.paid), sym)}</b> becomes due — collect it from the list or the invoice.</>
+              {extraDue > 0.005
+                ? isWalkIn
+                  ? leftDue > 0.005
+                    ? <>A walk-in bill must be paid in full — collect <b>{fmt(extraDue, sym)}</b> now, or pick the customer&apos;s account.</>
+                    : <>The extra <b>{fmt(extraDue, sym)}</b> is collected now.</>
+                  : leftDue > 0.005
+                    ? <>{collectNow > 0 ? <>{fmt(collectNow, sym)} collected now; </> : null}<b className="text-amber-700">{fmt(leftDue, sym)}</b> becomes due on the customer&apos;s account.</>
+                    : <>The extra <b>{fmt(extraDue, sym)}</b> is collected now.</>
                 : t.grand.lt(Number(editFinal.paid) - 0.005)
-                ? editFinal.walkIn
-                  ? <span className="text-red-700">A walk-in bill can&apos;t go below what was paid — return items instead, or cancel and re-bill.</span>
+                ? isWalkIn
+                  ? <>Hand back <b className="text-green-700">{fmt(new Decimal(editFinal.paid).minus(t.grand), sym)}</b> to the customer — it is taken off the payment.</>
                   : <>The difference <b className="text-green-700">{fmt(new Decimal(editFinal.paid).minus(t.grand), sym)}</b> is kept as the customer&apos;s advance.</>
                 : <>Payments stay as they are.</>}
+              {err && !pending && <div className="mt-1 font-semibold text-red-700">{err.message}</div>}
             </div>
             <div className="grid grid-cols-5 gap-2">
               <LinkButton href={`/sales/${id}`} variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton>
-              <Button type="submit" disabled={pending || !lines.length} hotkey="Ctrl+S" onClick={() => setSubmitStatus("final")} className="col-span-3 font-bold">
-                {pending ? "Saving…" : "Save changes"}
+              <Button type="submit" disabled={pending || !lines.length || editBlocked} hotkey="Ctrl+S" onClick={() => setSubmitStatus("final")} className="col-span-3 font-bold">
+                {pending ? "Saving…" : collectNow > 0 ? `Save & collect ${fmt(collectNow, sym)}` : "Save changes"}
               </Button>
             </div>
           </div>
@@ -841,13 +886,13 @@ export function SaleForm({
               )}
             </button>
 
-            <div className="grid grid-cols-5 gap-2">
+            {/* primary action gets its own row so its label and hotkey never clip in the side panel */}
+            <div className="grid grid-cols-2 gap-2">
               <LinkButton
                 href={id ? `/sales/${id}` : "/sales"}
                 variant="secondary"
                 hotkey="Esc"
                 data-hotkey="cancel"
-                className="col-span-1"
               >
                 Cancel
               </LinkButton>
@@ -856,26 +901,25 @@ export function SaleForm({
                 variant="secondary"
                 disabled={pending || !lines.length}
                 onClick={() => setSubmitStatus("draft")}
-                className="col-span-2 text-[12px]"
               >
                 {pending && submitStatus === "draft" ? "Saving…" : "Save draft"}
               </Button>
-              <Button
-                type="submit"
-                disabled={pending || !lines.length || (dueAmount > 0 && isWalkIn)}
-                hotkey="Ctrl+S"
-                onClick={() => setSubmitStatus("final")}
-                className="col-span-2 font-bold"
-              >
-                {pending && submitStatus === "final"
-                  ? "Processing…"
-                  : dueAmount > 0 && actualPayAmount === 0
-                  ? "Bill on Credit"
-                  : dueAmount > 0
-                  ? "Bill & Due"
-                  : "Bill & Finalise"}
-              </Button>
             </div>
+            <Button
+              type="submit"
+              disabled={pending || !lines.length || (dueAmount > 0 && isWalkIn)}
+              hotkey="Ctrl+S"
+              onClick={() => setSubmitStatus("final")}
+              className="w-full font-bold"
+            >
+              {pending && submitStatus === "final"
+                ? "Processing…"
+                : dueAmount > 0 && actualPayAmount === 0
+                ? "Bill on Credit"
+                : dueAmount > 0
+                ? "Bill & Due"
+                : "Bill & Finalise"}
+            </Button>
           </div>
         )}
       >
@@ -910,17 +954,17 @@ export function SaleForm({
           </button>
         </div>
 
-        <div className="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-xs">
-          <table className="w-full border-collapse text-[13px]">
+        <div className="overflow-x-auto rounded-xl border border-slate-200/90 bg-white shadow-xs">
+          <table className="w-full min-w-[720px] border-collapse text-[13px]">
             <thead className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="w-10 px-3 py-3 text-center">#</th>
-                <th className="px-3 py-3 text-left">Product / Item</th>
+                <th className="min-w-[220px] px-3 py-3 text-left">Product / Item</th>
                 <th className="w-24 px-3 py-3 text-right">Qty</th>
-                <th className="w-28 px-3 py-3 text-right">Unit Price</th>
-                <th className="w-20 px-2 py-3 text-center">Tax Mode</th>
-                <th className="w-36 px-2 py-3 text-right">Discount</th>
-                <th className="w-32 px-2 py-3 text-left">Tax</th>
+                {col.unit_price && <th className="w-28 px-3 py-3 text-right">Unit Price</th>}
+                {col.tax_mode && <th className="w-20 px-2 py-3 text-center">Tax Mode</th>}
+                {col.discount && <th className="w-36 px-2 py-3 text-right">Discount</th>}
+                {col.tax && <th className="w-32 px-2 py-3 text-left">Tax</th>}
                 <th className="w-32 px-3 py-3 text-right">Line Total</th>
                 <th className="w-10 px-2 py-3 text-center"></th>
               </tr>
@@ -928,7 +972,7 @@ export function SaleForm({
             <tbody className="divide-y divide-slate-100">
               {lines.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="py-14 text-center">
+                  <td colSpan={colCount} className="py-14 text-center">
                     <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 mb-3">
                       <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
                         <path strokeLinecap="round" strokeLinejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
@@ -959,12 +1003,15 @@ export function SaleForm({
                       <input type="hidden" name={`lines[${i}].name`} value={l.name} />
                       <input type="hidden" name={`lines[${i}].description`} value={l.name} />
                       <input type="hidden" name={`lines[${i}].note`} value={l.note} />
+                      {!col.unit_price && <input type="hidden" name={`lines[${i}].unitPrice`} value={l.unitPrice} />}
+                      {!col.tax_mode && <input type="hidden" name={`lines[${i}].priceMode`} value={l.priceMode} />}
+                      {!col.discount && <><input type="hidden" name={`lines[${i}].discountType`} value={l.discountType} /><input type="hidden" name={`lines[${i}].discountValue`} value={l.discountValue} /></>}
+                      {!col.tax && <input type="hidden" name={`lines[${i}].taxCategoryId`} value={l.taxCategoryId} />}
                     </td>
                     <td className="px-3 py-2.5">
                       {isCustomLine ? (
                         <div className="space-y-1">
-                          <div className="flex items-center gap-1.5">
-                            <input
+                          <input
                               type="text"
                               value={l.name}
                               onChange={(e) => set(l.key, { name: e.target.value })}
@@ -972,13 +1019,11 @@ export function SaleForm({
                               className="h-8 w-full rounded-md border border-indigo-300 bg-white px-2.5 text-[12.5px] font-medium text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-colors"
                               autoFocus={l.name === "Custom Item" || !l.name}
                             />
-                            <span className="shrink-0 inline-flex items-center rounded-full bg-indigo-100 px-2 py-0.5 text-[10.5px] font-semibold text-indigo-700">
-                              Custom
-                            </span>
+                          <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                            <span className="inline-flex items-center rounded-full bg-indigo-100 px-1.5 py-px text-[10px] font-semibold text-indigo-700">Custom</span>
+                            <span>No stock deduction</span>
                           </div>
-                          <div className="text-[11px] text-slate-400">
-                            Ad-hoc item · No inventory deduction
-                          </div>
+                          <LineDescription value={l.note} onChange={(v) => set(l.key, { note: v })} />
                         </div>
                       ) : (
                         <div className="space-y-0.5">
@@ -988,6 +1033,7 @@ export function SaleForm({
                             {l.unit && <span>· {l.unit}</span>}
                             {l.trackBatches && <Badge tone="blue">batch</Badge>}
                           </div>
+                          <LineDescription value={l.note} onChange={(v) => set(l.key, { note: v })} />
                         </div>
                       )}
                     </td>
@@ -1001,6 +1047,7 @@ export function SaleForm({
                         onFocus={(e) => e.target.select()}
                       />
                     </td>
+                    {col.unit_price && (
                     <td className="px-2 py-2.5">
                       <Input
                         name={`lines[${i}].unitPrice`}
@@ -1011,6 +1058,8 @@ export function SaleForm({
                         onFocus={(e) => e.target.select()}
                       />
                     </td>
+                    )}
+                    {col.tax_mode && (
                     <td className="px-1.5 py-2.5">
                       <Select
                         name={`lines[${i}].priceMode`}
@@ -1024,6 +1073,8 @@ export function SaleForm({
                         <option value="exclusive">Exc</option>
                       </Select>
                     </td>
+                    )}
+                    {col.discount && (
                     <td className="px-1.5 py-2.5">
                       <div className="flex gap-1">
                         <Select
@@ -1047,6 +1098,8 @@ export function SaleForm({
                         />
                       </div>
                     </td>
+                    )}
+                    {col.tax && (
                     <td className="px-1.5 py-2.5">
                       <Select
                         name={`lines[${i}].taxCategoryId`}
@@ -1065,6 +1118,7 @@ export function SaleForm({
                         ))}
                       </Select>
                     </td>
+                    )}
                     <td className="px-3 py-2.5 text-right">
                       <div className="font-semibold text-slate-900 tabular-nums text-[13.5px]">
                         {fmt(m.total, sym)}
@@ -1099,7 +1153,7 @@ export function SaleForm({
                   <td className="px-2 py-2.5 text-right font-semibold tabular-nums text-slate-900">
                     {lines.reduce((a, l) => a + Number(l.quantity || 0), 0)}
                   </td>
-                  <td colSpan={4} className="px-2 py-2.5 text-right text-slate-500">
+                  <td colSpan={Math.max(1, colCount - 5)} className="px-2 py-2.5 text-right text-slate-500">
                     Subtotal (excl. invoice disc):
                   </td>
                   <td className="px-3 py-2.5 text-right font-bold text-slate-900 tabular-nums text-[13.5px]">
@@ -1138,5 +1192,33 @@ export function SaleForm({
         />
       )}
     </form>
+  );
+}
+
+/**
+ * Per-line description (stored as the line's note): printed under the item on the bill, the shared invoice and the PDF.
+ * Collapsed to a small "+ Description" link until used, so the grid stays compact.
+ */
+function LineDescription({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [open, setOpen] = useState(!!value);
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="mt-0.5 text-[11px] font-medium text-indigo-600 hover:text-indigo-800 hover:underline">
+        + Description
+      </button>
+    );
+  }
+  return (
+    <textarea
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      onBlur={() => { if (!value.trim()) setOpen(false); }}
+      autoFocus={!value}
+      rows={value.includes("\n") ? 2 : 1}
+      maxLength={500}
+      placeholder="Description — size, colour, serial, work done…"
+      aria-label="Item description"
+      className="mt-1 block w-full resize-y rounded-md border border-slate-200 bg-white px-2 py-1 text-[12px] leading-snug text-slate-700 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+    />
   );
 }

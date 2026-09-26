@@ -2,6 +2,7 @@
 import { useActionState } from "react";
 import { saveBusinessForm } from "@/lib/services/business";
 import { Alert, Button, Card, Checkbox, Field, Input, Select } from "@/components/ui";
+import { SALE_COLUMNS, saleUiSettings, type DiscountKind } from "@/lib/sale-settings";
 
 const MODULES: Array<{ key: string; label: string; desc: string }> = [
   { key: "kitchen", label: "Kitchen / cutting stations", desc: "Orders go to stations, KDS, weight confirmation" },
@@ -17,9 +18,11 @@ export function BusinessForm({ b }: { b: Record<string, unknown> & { enabledModu
   const err = state && !state.ok ? state.error : null;
   const v = (k: string) => (b[k] == null ? "" : String(b[k]));
   const pos = ((b.settings as Record<string, unknown> | undefined)?.pos as Record<string, unknown> | undefined) ?? {};
+  const sale = saleUiSettings(b.settings);
+  const sym = v("currencySymbol") || "₹";
   const mfg = ((b.settings as Record<string, unknown> | undefined)?.manufacturing as Record<string, unknown> | undefined) ?? {};
   return (
-    <form action={formAction} data-hotkey-form className="grid gap-3 lg:grid-cols-2">
+    <form action={formAction} data-hotkey-form className="grid items-start gap-3 lg:grid-cols-2">
       <Card className="flex flex-col gap-3">
         <h2 className="font-bold">Identity</h2>
         {state?.ok && <Alert tone="success">Saved.</Alert>}
@@ -44,7 +47,34 @@ export function BusinessForm({ b }: { b: Record<string, unknown> & { enabledModu
           <Field label="Date format"><Input name="dateFormat" defaultValue={v("dateFormat")} /></Field>
         </div>
       </Card>
-      <Card className="flex flex-col gap-3">
+      <Card className="flex flex-col gap-3 lg:col-start-1">
+        <div>
+          <h2 className="font-bold">Sale screen</h2>
+          <p className="text-[12px] text-ink-soft">What the sale table view shows, and which discount type new bills start with.</p>
+        </div>
+        <div>
+          <div className="mb-1.5 text-[12px] font-semibold text-ink">Columns in the sale table view</div>
+          <div className="overflow-hidden rounded-md border border-line">
+            {[{ key: "product", label: "Product / item" }, { key: "qty", label: "Qty" }].map((c) => <ColRow key={c.key} label={c.label} locked />)}
+            {SALE_COLUMNS.map((c) => <ColRow key={c.key} name={`salecol_${c.key}`} label={c.label} hint={c.hint} defaultChecked={sale.columns[c.key]} />)}
+            <ColRow label="Line total" locked />
+          </div>
+        </div>
+        <div>
+          <div className="mb-1.5 text-[12px] font-semibold text-ink">Default discount type</div>
+          <div className="grid grid-cols-3 gap-3">
+            <DiscountField name="disc_line" label="Item discount" hint="Sale table view" value={sale.lineDiscount} sym={sym} />
+            <DiscountField name="disc_bill" label="Bill discount" hint="Sale table view" value={sale.billDiscount} sym={sym} />
+            <DiscountField name="disc_pos_bill" label="Bill discount" hint="POS" value={sale.posBillDiscount} sym={sym} />
+          </div>
+        </div>
+        <div className="flex items-center gap-3 border-t border-line-soft pt-3">
+          <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save settings"}</Button>
+          {state?.ok && !pending && <span className="text-[12px] font-medium text-green-700">Saved — reload any open sale screen to see it.</span>}
+          {err && !pending && <span className="text-[12px] font-medium text-red-700">{err.message}</span>}
+        </div>
+      </Card>
+      <Card className="flex flex-col gap-3 lg:col-start-2 lg:row-span-2 lg:row-start-1">
         <h2 className="font-bold">Selling & stock</h2>
         <Field label="Entered selling prices are"><Select name="sellPriceTax" defaultValue={v("sellPriceTax")}><option value="inclusive">Inclusive of tax</option><option value="exclusive">Exclusive of tax</option></Select></Field>
         <Field label="Default profit %"><Input type="number" step="any" name="defaultProfitPercent" defaultValue={v("defaultProfitPercent")} /></Field>
@@ -64,5 +94,33 @@ export function BusinessForm({ b }: { b: Record<string, unknown> & { enabledModu
         <div className="pt-2"><Button type="submit" disabled={pending} hotkey="Ctrl+S">{pending ? "Saving…" : "Save settings"}</Button></div>
       </Card>
     </form>
+  );
+}
+
+/** One row of the column list: a switch-like checkbox, or a locked "always shown" row. */
+function ColRow({ name, label, hint, defaultChecked, locked }: { name?: string; label: string; hint?: string; defaultChecked?: boolean; locked?: boolean }) {
+  return (
+    // `relative` keeps the visually-hidden checkbox inside this row: otherwise focusing it on click scrolls the page
+    <label className={`relative flex items-center gap-3 border-b border-line-soft px-3 py-2 last:border-b-0 ${locked ? "bg-zebra" : "cursor-pointer hover:bg-sel"}`}>
+      <input type="checkbox" name={name} defaultChecked={locked || defaultChecked} disabled={locked} className="peer sr-only" />
+      <span aria-hidden className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors bg-[#d4d8de] peer-checked:bg-brand peer-focus-visible:ring-2 peer-focus-visible:ring-brand/30 ${locked ? "opacity-50" : ""} after:absolute after:left-0.5 after:h-3 after:w-3 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:after:translate-x-3`} />
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px] text-ink">{label}</span>
+        {hint && <span className="block text-[11px] text-ink-soft">{hint}</span>}
+      </span>
+      {locked && <span className="text-[11px] font-medium text-ink-soft">Always shown</span>}
+    </label>
+  );
+}
+
+function DiscountField({ name, label, hint, value, sym }: { name: string; label: string; hint: string; value: DiscountKind; sym: string }) {
+  return (
+    <Field label={label} hint={hint}>
+      <Select name={name} defaultValue={value}>
+        <option value="fixed">Fixed amount ({sym})</option>
+        <option value="percentage">Percentage (%)</option>
+        <option value="">None — pick each time</option>
+      </Select>
+    </Field>
   );
 }

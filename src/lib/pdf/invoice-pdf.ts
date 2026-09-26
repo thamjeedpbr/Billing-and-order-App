@@ -49,10 +49,13 @@ export async function invoicePdf(inv: InvoicePdfData): Promise<Blob> {
   pdf.setFontSize(9.5);
   inv.lines.forEach((l, i) => {
     const name = pdf.splitTextToSize(l.name, 80) as string[];
-    const h = Math.max(7, name.length * 4.4 + 2.6);
+    const note = l.note ? (pdf.setFontSize(8.5), pdf.splitTextToSize(l.note, 80) as string[]) : [];
+    pdf.setFontSize(9.5);
+    const h = Math.max(7, name.length * 4.4 + note.length * 3.8 + 2.6);
     if (y + h > 297 - 60) { pdf.addPage(); y = M; head(); pdf.setFontSize(9.5); }
     pdf.setFont("helvetica", "normal"); color(SOFT); pdf.text(String(i + 1), cols[0]!.x, y + 4.8);
     color(INK); pdf.text(name, cols[1]!.x, y + 4.8);
+    if (note.length) { pdf.setFontSize(8.5); color(SOFT); pdf.text(note, cols[1]!.x, y + 4.8 + name.length * 4.4); pdf.setFontSize(9.5); }
     color(SOFT); pdf.text(l.hsn ?? "-", cols[2]!.x, y + 4.8);
     color(INK); pdf.text(`${qtyFmt(l.qty)}${l.unit ? ` ${l.unit}` : ""}`, cols[3]!.x, y + 4.8, { align: "right" });
     pdf.text(money(l.rate), cols[4]!.x, y + 4.8, { align: "right" });

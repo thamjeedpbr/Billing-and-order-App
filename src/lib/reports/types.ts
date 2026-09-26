@@ -37,7 +37,10 @@ export type ReportResult = {
 
 export type FilterOption = { value: string; label: string };
 /** An extra select rendered in the toolbar; its value arrives in `filters.params[key]`. */
-export type ParamDef = { key: string; label: string; options: FilterOption[]; default?: string; /** Blank option label when optional. */ any?: string };
+export type ParamDef = { key: string; label: string; options: FilterOption[]; default?: string; /** Blank option label when optional. */ any?: string; /** Only shown (and applied) in these views. */ views?: string[] };
+
+/** One tab of a multi-view report; `run` receives it as `filters.view`. */
+export type ReportView = { value: string; label: string; hint: string; /** Placeholder of a free-text search box (arrives as `filters.q`); omit for no box. */ search?: string };
 
 export type RangeKey = "today" | "yesterday" | "week" | "month" | "this_month" | "quarter" | "fy" | "all";
 
@@ -50,6 +53,10 @@ export type ReportFilters = {
   /** Business time zone (window bounds and daily grouping). */
   tz: string;
   sort: string;
+  /** Chosen `ReportDef.views` value (the first view when the report has several), "" otherwise. */
+  view: string;
+  /** Free-text search of the current view (trimmed, "" when none). */
+  q: string;
 };
 
 export type ReportGroup = "sales" | "purchases" | "stock" | "contacts" | "payments" | "tax" | "profit" | "expenses" | "manufacturing" | "kitchen" | "lanes" | "activity";
@@ -70,6 +77,8 @@ export type ReportDef = {
   noLocation?: boolean;
   /** Extra selects; resolved per request so options can come from the DB. */
   params?: (session: Session) => Promise<ParamDef[]>;
+  /** Alternate layouts of the same figures (e.g. invoice-wise vs item-wise), shown as tabs; the first is the default. */
+  views?: ReportView[];
   /** A related screen or the drill-down list. */
   links?: Array<{ label: string; href: string }>;
   /** External page instead of the generic runner (the lane report keeps its own tabs). */

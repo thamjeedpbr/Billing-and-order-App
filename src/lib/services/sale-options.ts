@@ -2,6 +2,7 @@ import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import type { Session } from "@/lib/auth/session";
+import { saleUiSettings } from "@/lib/sale-settings";
 
 export type CustomerOption = {
   id: number;
@@ -95,6 +96,7 @@ export async function saleFormOptions(session: Session) {
   const taxCats = taxCatsRaw.map((c) => ({ ...c, rate: Number(c.rate) }));
 
   return {
+    ui: saleUiSettings(session.business!.settings),
     customers,
     locations,
     taxCats,

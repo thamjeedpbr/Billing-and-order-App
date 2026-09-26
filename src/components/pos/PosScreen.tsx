@@ -64,6 +64,7 @@ export function PosScreen({
   can,
   defaultPriceGroupId,
   roundToWhole,
+  defaultBillDiscount = "fixed",
   liveTopic,
   initialCustomer,
   initialDraftId,
@@ -86,6 +87,8 @@ export function PosScreen({
   can: { discount: boolean; editPrice: boolean; credit: boolean; park: boolean; changePriceGroup: boolean };
   defaultPriceGroupId: number | null;
   roundToWhole: boolean;
+  /** Settings → Sale screen: the bill discount type a new POS bill starts with. */
+  defaultBillDiscount?: "" | "fixed" | "percentage";
 }) {
   const router = useRouter();
   // Guards are the app's own modal, not window.confirm — see useConfirm.
@@ -97,8 +100,10 @@ export function PosScreen({
   );
   const [draftId, setDraftId] = useState<number | null>(null);
   const [draftOrigin, setDraftOrigin] = useState<string | null>(null);
-  const [discountType, setDiscountType] = useState<"" | "fixed" | "percentage">("");
+  const [discountType, setDiscountType] = useState<"" | "fixed" | "percentage">(defaultBillDiscount);
   const [discountValue, setDiscountValue] = useState("");
+  /** Cart line whose rate is being typed over (needs `pos.edit_price`); `text` is the raw input. */
+  const [priceEdit, setPriceEdit] = useState<{ key: string; text: string } | null>(null);
   const [cat, setCat] = useState<number | null>(null);
   const [q, setQ] = useState("");
   const [payOpen, setPayOpen] = useState(false);
@@ -209,6 +214,14 @@ export function PosScreen({
   );
 
   const setLine = (k: string, p: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...p } : l)));
+  /** Price the line would carry untouched (catalog / price group) — to show that a rate was changed. */
+  const listPriceOf = (l: Line) => { const it = catalog.items.find((i) => i.variationId === l.variationId); return it ? priceOf(it) : l.unitPrice; };
+  const commitPrice = () => {
+    if (!priceEdit) return;
+    const v = Number(priceEdit.text);
+    if (priceEdit.text.trim() !== "" && Number.isFinite(v) && v >= 0) setLine(priceEdit.key, { unitPrice: Math.round(v * 10000) / 10000 });
+    setPriceEdit(null);
+  };
   const onSearchEnter = () => {
     const exact = catalog.items.find((i) => i.barcode && i.barcode === q.trim());
     const pick = exact ?? items[0];
@@ -231,7 +244,7 @@ export function PosScreen({
     setCustomer(null);
     setDraftId(null);
     setDraftOrigin(null);
-    setDiscountType("");
+    setDiscountType(defaultBillDiscount);
     setDiscountValue("");
     setPayOpen(false);
     setOrderType(null);
@@ -433,7 +446,7 @@ export function PosScreen({
     setPriceGroupId(d.priceGroupId ?? defaultPriceGroupId);
     setOrderType(d.orderType ?? null);
     if (d.stationId) setStationId(d.stationId);
-    setDiscountType((d.discountType as "" | "fixed" | "percentage") ?? "");
+    setDiscountType((d.discountType as "" | "fixed" | "percentage") || defaultBillDiscount);
     setDiscountValue(Number(d.discountValue) ? String(Number(d.discountValue)) : "");
     setLines(
       d.lines.map((l, i) => ({
@@ -1065,8 +1078,42 @@ export function PosScreen({
                         <span>{l.name}</span>
                         {l.requiresProcessing && <Badge tone="amber">kitchen</Badge>}
                       </div>
-                      <div className="text-[11px] text-ink-soft">
-                        {fmt(l.unitPrice, sym)}/{l.unit}
+                      <div className="flex flex-wrap items-center gap-x-1 text-[11px] text-ink-soft">
+                        {priceEdit?.key === l.key ? (
+                          <span className="inline-flex items-center gap-1">
+                            <span className="text-ink">{sym}</span>
+                            <input
+                              autoFocus
+                              value={priceEdit.text}
+                              onChange={(e) => setPriceEdit({ key: l.key, text: e.target.value.replace(/[^0-9.]/g, "") })}
+                              onFocus={(e) => e.target.select()}
+                              onBlur={commitPrice}
+                              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commitPrice(); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setPriceEdit(null); } }}
+                              inputMode="decimal"
+                              aria-label={`Rate for ${l.name}`}
+                              className="h-6 w-20 rounded border border-brand px-1.5 text-right text-[12px] font-semibold tabular-nums text-ink outline-none ring-2 ring-brand/20"
+                            />
+                            <span>/{l.unit}</span>
+                          </span>
+                        ) : can.editPrice ? (
+                          <button
+                            type="button"
+                            onClick={() => setPriceEdit({ key: l.key, text: String(l.unitPrice) })}
+                            title="Change rate"
+                            className="group inline-flex items-center gap-1 rounded border border-dashed border-line px-1 py-px hover:border-brand hover:bg-sel hover:text-brand"
+                          >
+                            <span className="tabular-nums">{fmt(l.unitPrice, sym)}/{l.unit}</span>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-3 w-3 opacity-60 group-hover:opacity-100"><path strokeLinecap="round" strokeLinejoin="round" d="m16.9 4.1 3 3L8 19H5v-3L16.9 4.1Z" /></svg>
+                          </button>
+                        ) : (
+                          <span>{fmt(l.unitPrice, sym)}/{l.unit}</span>
+                        )}
+                        {priceEdit?.key !== l.key && Math.abs(l.unitPrice - listPriceOf(l)) > 0.00005 && (
+                          <span className="inline-flex items-center gap-1">
+                            <s className="tabular-nums">{fmt(listPriceOf(l), sym)}</s>
+                            <Badge tone="amber">rate changed</Badge>
+                          </span>
+                        )}
                         {l.discountValue > 0 && ` · −${l.discountValue}${l.discountType === "percentage" ? "%" : ""}`}
                         {l.taxRate ? ` · GST ${l.taxRate}%` : ""}
                       </div>

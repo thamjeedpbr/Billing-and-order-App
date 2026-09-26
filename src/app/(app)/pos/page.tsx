@@ -8,6 +8,7 @@ import { eq } from "drizzle-orm";
 import { PosScreen } from "@/components/pos/PosScreen";
 import { liveTopic } from "@/lib/live";
 import { EmptyState, LinkButton } from "@/components/ui";
+import { saleUiSettings } from "@/lib/sale-settings";
 
 export default async function PosPage({ searchParams }: { searchParams: SP }) {
   const session = await requirePermission("pos.access");
@@ -29,6 +30,6 @@ export default async function PosPage({ searchParams }: { searchParams: SP }) {
   ]);
   const initialCustomer = pre && pre.businessId === session.business!.id && !pre.isDefault ? (await searchCustomersAction(pre.mobile ?? pre.displayName)).find((c) => c.id === pre.id) ?? null : null;
   const pos = (session.business!.settings as Record<string, Record<string, unknown>> | null)?.pos ?? {};
-  return <PosScreen register={reg ? { id: reg.id, openedAt: reg.openedAt.toISOString(), cash: reg.totals.cashNet, sales: reg.totals.sales } : null} requireRegister={pos.require_register === true} liveTopic={topic} initialCustomer={initialCustomer} initialDraftId={initialDraftId} catalog={catalog} parked={parked} pendingOrders={pending} stations={stations} locationId={locationId} locationName={loc?.name ?? ""} sym={session.business!.currencySymbol} defaultPriceGroupId={null} roundToWhole={pos.round_to_whole === true}
+  return <PosScreen register={reg ? { id: reg.id, openedAt: reg.openedAt.toISOString(), cash: reg.totals.cashNet, sales: reg.totals.sales } : null} requireRegister={pos.require_register === true} liveTopic={topic} initialCustomer={initialCustomer} initialDraftId={initialDraftId} catalog={catalog} parked={parked} pendingOrders={pending} stations={stations} locationId={locationId} locationName={loc?.name ?? ""} sym={session.business!.currencySymbol} defaultPriceGroupId={null} roundToWhole={pos.round_to_whole === true} defaultBillDiscount={saleUiSettings(session.business!.settings).posBillDiscount}
     can={{ discount: can(session, "pos.discount"), editPrice: can(session, "pos.edit_price"), credit: can(session, "sale.credit_sale"), park: can(session, "pos.draft") || can(session, "pos.suspend"), changePriceGroup: can(session, "pos.change_price_group") }} />;
 }

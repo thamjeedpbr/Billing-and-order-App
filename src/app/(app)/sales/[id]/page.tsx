@@ -9,6 +9,7 @@ import { getSale } from "@/lib/services/sales";
 import { purchaseFormOptions } from "@/lib/services/purchase-options";
 import { Badge, Card, LinkButton, RecordHeader } from "@/components/ui";
 import { SalePayForm, CancelSaleButton, PrintButton } from "@/components/sales/SaleActions";
+import { defaultPrintFormat } from "@/lib/print-sale";
 import { ShareInvoiceButton } from "@/components/sales/ShareInvoice";
 import { finalEditable } from "@/lib/sale-rules";
 import { fmt } from "@/components/documents/money";
@@ -51,7 +52,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
       <RecordHeader backHref="/sales" title={sale.docNo ?? `Draft #${sale.id}`} meta={<>{sale.customer?.displayName} · {sale.location?.name} · {fmtDateTime(sale.docDate)}</>}
         pills={<>{sale.status === "cancelled" ? <Badge tone="red">cancelled</Badge> : sale.status === "draft" ? <Badge>draft</Badge> : <Badge tone={payTone}>{sale.paymentStatus}</Badge>}<Badge tone={sale.subType === "pos" ? "blue" : "neutral"}>{sale.subType === "pos" ? "🖥️ Counter sale" : "📄 Detailed bill"}</Badge></>}
         actions={<>
-          {sale.status === "final" && <PrintButton id={sale.id} />}
+          {sale.status === "final" && <PrintButton id={sale.id} format={defaultPrintFormat(sale)} />}
           {sale.status === "final" && <ShareInvoiceButton inv={{ publicId: sale.publicId, docNo: sale.docNo, customer: sale.customer?.displayName ?? null, mobile: sale.customer?.mobile ?? null, total: sale.grandTotal, due }} sym={sym} businessName={session.business!.name} />}
           {sale.status === "final" && can(session, "sale.return.create") && <LinkButton href={`/sales/${sale.id}/return`}>Return items</LinkButton>}
           {sale.status === "final" && can(session, "sale.update") && finalEditable(sale, session.business!.transactionEditDays ?? 30) && <LinkButton href={`/sales/${sale.id}/edit`}>Edit invoice</LinkButton>}
@@ -70,7 +71,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
               <thead><tr><th className="w-8 num">#</th><th>Item</th><th className="num">Qty</th><th className="num">Price</th><th className="num">Disc.</th><th>Tax</th><th className="num">Line total</th><th>Batch</th></tr></thead>
               <tbody>{sale.lines.map((r) => (
                 <tr key={r.l.id}><td className="num text-ink-soft">{r.l.lineNo}</td>
-                  <td><Link href={`/products/${r.l.productId}`} className="font-medium text-brand hover:underline">{r.productName}</Link>{r.variationName !== "DEFAULT" && <span className="text-ink-soft"> · {r.variationName}</span>}<div className="font-mono text-[11px] text-ink-soft">{r.sku}{r.hsn ? ` · HSN ${r.hsn}` : ""}</div></td>
+                  <td><Link href={`/products/${r.l.productId}`} className="font-medium text-brand hover:underline">{r.productName}</Link>{r.variationName !== "DEFAULT" && <span className="text-ink-soft"> · {r.variationName}</span>}<div className="font-mono text-[11px] text-ink-soft">{r.sku}{r.hsn ? ` · HSN ${r.hsn}` : ""}</div>{r.l.note && <div className="mt-0.5 whitespace-pre-wrap text-[12px] text-ink-soft">{r.l.note}</div>}</td>
                   <td className="num">{Number(r.l.quantity)} {r.unit}{Number(r.l.quantityReturned) > 0 && <div className="text-[10.5px] text-ink-soft">−{Number(r.l.quantityReturned)} returned</div>}</td>
                   <td className="num">{fmt(r.l.unitPriceBeforeDiscount, sym)}</td><td className="num text-ink-soft">{Number(r.l.lineDiscountValue) ? `${Number(r.l.lineDiscountValue)}${r.l.lineDiscountType === "percentage" ? "%" : ""}` : "—"}</td>
                   <td className="text-ink-soft">{Number(r.l.taxRate) ? `${Number(r.l.taxRate)}%` : "—"}</td><td className="num font-semibold">{fmt(r.l.lineTotal, sym)}</td><td className="font-mono text-[12px]">{r.l.lotNumber ?? "—"}</td></tr>))}</tbody>

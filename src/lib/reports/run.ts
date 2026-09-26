@@ -20,11 +20,15 @@ export function readFilters(session: Session, r: ReportDef, sp: SPRec, params: P
   const loc = num(sp, "locationId");
   const allLoc = can(session, "location.access_all") || can(session, "report.view_all_locations");
   const p: Record<string, string> = {};
+  const views = r.views ?? [];
+  const view = views.find((v) => v.value === str(sp, "view"))?.value ?? views[0]?.value ?? "";
+  const q = views.find((v) => v.value === view)?.search ? str(sp, "q").trim().slice(0, 100) : "";
   for (const d of params) {
+    if (d.views && !d.views.includes(view)) continue;
     const v = str(sp, d.key);
     if (v && d.options.some((o) => o.value === v)) p[d.key] = v; else if (d.default && !v) p[d.key] = d.default;
   }
-  return { ...range, locationId: loc && (allLoc || session.locationIds.includes(loc)) ? loc : null, params: p, tz, sort: str(sp, "sort") };
+  return { ...range, view, q, locationId: loc && (allLoc || session.locationIds.includes(loc)) ? loc : null, params: p, tz, sort: str(sp, "sort") };
 }
 
 export async function runReport(session: Session, r: ReportDef, f: ReportFilters): Promise<ReportResult> {

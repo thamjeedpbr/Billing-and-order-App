@@ -57,11 +57,23 @@ const LINE_JOINS = sql`
 
 const MAX = 2000;
 
-// ---------------------------------------------------------------- invoice-wise
-async function salesReport(session: Session, f: ReportFilters): Promise<ReportResult> {
-  const db = await getDb();
+// ---------------------------------------------------------------- invoice-wise / item-wise
+/** Header filters shared by both views of the sales report (status, payment, source, customer group, user). */
+function invoiceWhere(session: Session, f: ReportFilters): { where: SQL; status: "final" | "cancelled" | "draft" } {
   const status = pick(f.params.status, ["final", "cancelled", "draft"] as const, "final");
   const pay = f.params.paymentStatus, group = Number(f.params.customerGroup) || null, user = Number(f.params.user) || null, source = f.params.source;
+  return { status, where: sql`d.business_id = ${bidOf(session)} and d.type = 'sale' and d.status = ${status}
+      and ${window(f, "d.doc_date")} and ${locScope(session, f, "d.location_id")}
+      ${pay === "paid" || pay === "partial" || pay === "due" ? sql`and d.payment_status = ${pay}` : sql``}
+      ${group ? sql`and coalesce(d.customer_group_id, c.customer_group_id) = ${group}` : sql``}
+      ${user ? sql`and d.created_by = ${user}` : sql``}
+      ${source === "pos" || source === "invoice" ? sql`and d.sub_type = ${source}` : sql``}` };
+}
+
+async function salesReport(session: Session, f: ReportFilters): Promise<ReportResult> {
+  if (f.view === "items") return salesItemLines(session, f);
+  const db = await getDb();
+  const { where, status } = invoiceWhere(session, f);
   const rows = await db.execute<Row>(sql`
     select d.id, d.doc_date, coalesce(d.doc_no, '#' || d.id) as doc_no, '/sales/' || d.id as _href,
       coalesce(c.display_name, 'Walk-in') as customer, '/contacts/' || c.id as _chref, l.name as location,
@@ -75,12 +87,7 @@ async function salesReport(session: Session, f: ReportFilters): Promise<ReportRe
     left join contacts c on c.id = d.contact_id
     left join locations l on l.id = d.location_id
     left join users u on u.id = d.created_by
-    where d.business_id = ${bidOf(session)} and d.type = 'sale' and d.status = ${status}
-      and ${window(f, "d.doc_date")} and ${locScope(session, f, "d.location_id")}
-      ${pay === "paid" || pay === "partial" || pay === "due" ? sql`and d.payment_status = ${pay}` : sql``}
-      ${group ? sql`and coalesce(d.customer_group_id, c.customer_group_id) = ${group}` : sql``}
-      ${user ? sql`and d.created_by = ${user}` : sql``}
-      ${source === "pos" || source === "invoice" ? sql`and d.sub_type = ${source}` : sql``}
+    where ${where}
     order by d.doc_date desc, d.id desc limit ${MAX + 1}`);
   const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
   const total = rows.reduce((a, r) => a + Number(r.grand_total), 0), paid = rows.reduce((a, r) => a + Number(r.paid_total), 0);
@@ -100,6 +107,55 @@ async function salesReport(session: Session, f: ReportFilters): Promise<ReportRe
       { label: "Due", value: n2(total - paid), tone: total - paid > 0.005 ? "red" : "neutral" },
     ],
     note: status === "final" ? "Final invoices in the window. Due = invoice total − what has been allocated to it; advances held for the customer are not netted here." : `${status[0]!.toUpperCase() + status.slice(1)} invoices only.`,
+  };
+}
+
+/** Item name as printed on the bill: product, plus the variation unless it is the default one. */
+const ITEM_NAME = sql`p.name || case when v.name = 'DEFAULT' then '' else ' — ' || v.name end`;
+/** Free-text match on item name, SKU or the line's own description. */
+function itemSearch(q: string): SQL {
+  if (!q) return sql``;
+  const like = `%${q}%`;
+  return sql`and (p.name ilike ${like} or v.name ilike ${like} or v.sku ilike ${like} or p.sku ilike ${like} or dl.description ilike ${like})`;
+}
+const LINE_MAX = 5000;
+
+/** One row per invoice line — every item sold, with its invoice, without opening each invoice. */
+async function salesItemLines(session: Session, f: ReportFilters): Promise<ReportResult> {
+  const db = await getDb();
+  const { where, status } = invoiceWhere(session, f);
+  const cat = Number(f.params.category) || null;
+  const rows = await db.execute<Row>(sql`
+    select d.doc_date, coalesce(d.doc_no, '#' || d.id) as doc_no, '/sales/' || d.id as _href, d.id as doc_id,
+      coalesce(c.display_name, 'Walk-in') as customer, '/contacts/' || c.id as _chref, l.name as location,
+      ${ITEM_NAME} as item, '/products/' || p.id as _phref, coalesce(v.sku, p.sku) as sku, cat.name as category, b.name as brand,
+      dl.quantity as qty, un.short_name as unit, dl.unit_price_before_discount as rate,
+      ${LINE_DISCOUNT} as discount, dl.quantity * dl.unit_price_exc as net, dl.tax_rate, dl.quantity * dl.unit_tax as tax, dl.line_total as total,
+      ${userName("u")} as sold_by
+    ${LINE_JOINS}
+    left join units un on un.id = dl.unit_id
+    where ${where} ${cat ? sql`and p.category_id = ${cat}` : sql``} ${itemSearch(f.q)}
+    order by d.doc_date desc, d.id desc, dl.line_no limit ${LINE_MAX + 1}`);
+  const truncated = rows.length > LINE_MAX; if (truncated) rows.length = LINE_MAX;
+  const sum = (k: string) => rows.reduce((a, r) => a + Number(r[k] ?? 0), 0);
+  return {
+    columns: [
+      { key: "doc_date", label: "Date", kind: "datetime" }, { key: "doc_no", label: "Invoice", kind: "mono", href: "_href" }, { key: "customer", label: "Customer", href: "_chref" },
+      { key: "item", label: "Item", href: "_phref" }, { key: "sku", label: "SKU", kind: "mono" }, { key: "category", label: "Category" }, { key: "brand", label: "Brand" },
+      { key: "qty", label: "Qty", kind: "qty" }, { key: "unit", label: "Unit" }, { key: "rate", label: "Rate", kind: "money", noTotal: true },
+      { key: "discount", label: "Discount", kind: "money" }, { key: "net", label: "Net of tax", kind: "money" }, { key: "tax_rate", label: "Tax %", kind: "pct", noTotal: true },
+      { key: "tax", label: "Tax", kind: "money" }, { key: "total", label: "Total", kind: "money" },
+      { key: "location", label: "Location" }, { key: "sold_by", label: "Sold by" },
+    ],
+    rows, truncated,
+    kpis: [
+      { label: "Invoices", value: String(new Set(rows.map((r) => r.doc_id)).size), kind: "int" },
+      { label: "Line items", value: String(rows.length), kind: "int", hint: `${new Set(rows.map((r) => r.item)).size} different items` },
+      { label: "Net of tax", value: n2(sum("net")) },
+      { label: "Tax", value: n2(sum("tax")) },
+      { label: "Total", value: n2(sum("total")), tone: "green" },
+    ],
+    note: `Every line of ${status === "final" ? "final" : status} invoices in the window, newest first. Rate is the unit price before discount; Net = qty × price after discount, before tax; Total includes tax. Invoice-level discounts and charges are not spread over lines.`,
   };
 }
 
@@ -293,14 +349,19 @@ async function dailySales(session: Session, f: ReportFilters): Promise<ReportRes
 const groupParam = (keys: readonly GroupKey[], d: GroupKey) => ({ key: "groupBy", label: "Group by", options: groupOptions(keys), default: d });
 
 export const SALES_REPORTS: ReportDef[] = [
-  { slug: "sales", title: "Sales report", group: "sales", description: "Invoice-wise: customer, location, totals, paid, due and payment methods.", perm: "report.sales", defaultRange: "month",
+  { slug: "sales", title: "Sales report", group: "sales", description: "Invoice-wise or item-wise: customer, location, totals, paid, due and payment methods — or every item sold on those invoices.", perm: "report.sales", defaultRange: "month",
     links: [{ label: "Sales list", href: "/sales" }],
+    views: [
+      { value: "docs", label: "Invoice-wise", hint: "One row per invoice" },
+      { value: "items", label: "Item-wise", hint: "Every item on those invoices", search: "Search item or SKU" },
+    ],
     params: async (s) => [
       { key: "status", label: "Status", options: [{ value: "final", label: "Final" }, { value: "cancelled", label: "Cancelled" }, { value: "draft", label: "Drafts" }], default: "final" },
       { key: "paymentStatus", label: "Payment", options: [{ value: "paid", label: "Paid" }, { value: "partial", label: "Partial" }, { value: "due", label: "Due" }], any: "Any payment status" },
       { key: "source", label: "Source", options: [{ value: "pos", label: "POS" }, { value: "invoice", label: "Invoice" }], any: "POS + invoices" },
       { key: "customerGroup", label: "Customer group", options: await optionRows(s, "customer_groups"), any: "All customer groups" },
       { key: "user", label: "Sold by", options: await optionRows(s, "users"), any: "Anyone" },
+      { key: "category", label: "Category", options: await optionRows(s, "categories"), any: "All categories", views: ["items"] },
     ], run: salesReport },
   { slug: "daily-sales", title: "Daily sales", group: "sales", description: "One row per day: invoices, gross, discount, tax, returns, net and money collected.", perm: "report.sales", defaultRange: "month", run: dailySales },
   { slug: "sales-items", title: "Sales by item", group: "sales", description: "Quantity and value sold, grouped by product, variation, category, brand, customer, invoice, location, user or day.", perm: "report.sales_items", defaultRange: "month",

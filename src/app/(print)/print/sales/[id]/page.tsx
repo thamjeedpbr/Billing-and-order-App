@@ -5,10 +5,19 @@ import { getSalesOrder } from "@/lib/services/sales-orders";
 import { fmt } from "@/components/documents/money";
 import { ReceiptAutoPrint } from "./print";
 import { fmtDateTime } from "@/lib/format";
+import { desc, eq } from "drizzle-orm";
+import { getDb, schema as s } from "@/lib/db/client";
+import { publicShop } from "@/lib/services/public-docs";
+import { A4Invoice } from "./A4Invoice";
 
-/** 80 mm thermal receipt (modules/sales.md §POS specifics). Opens in a small window from POS / invoice view and auto-prints. */
-export default async function Receipt({ params }: { params: Promise<{ id: string }> }) {
+/**
+ * Printable sale. POS bills (and kitchen / token orders billed at the counter) print as the 80 mm thermal receipt;
+ * invoices made in the table view print as an A4 tax invoice (A4Invoice.tsx). `?format=a4|receipt` forces either.
+ * Auto-prints on open.
+ */
+export default async function Receipt({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ format?: string }> }) {
   const { id } = await params;
+  const { format } = await searchParams;
   const session = await requirePermission("sale.print");
   const b = session.business!;
   const sym = b.currencySymbol;
@@ -56,6 +65,17 @@ export default async function Receipt({ params }: { params: Promise<{ id: string
     }
     notFound();
   }
+  const isPosBill = sale.subType === "pos" || !!sale.tokenNo || !!sale.orderType;
+  if (format === "a4" || (format !== "receipt" && !isPosBill)) {
+    const db = await getDb();
+    const [shop, addr] = await Promise.all([
+      publicShop(b.id, { locationId: sale.locationId }),
+      sale.contactId ? db.select().from(s.contactAddresses).where(eq(s.contactAddresses.contactId, sale.contactId)).orderBy(desc(s.contactAddresses.isDefaultBilling), s.contactAddresses.id).limit(1) : Promise.resolve([]),
+    ]);
+    const a = addr[0];
+    const billingAddress = a ? [a.line1, a.line2, a.landmark, [a.city, a.state].filter(Boolean).join(", "), a.zipCode].filter(Boolean).join(", ") || null : null;
+    return <A4Invoice sale={sale} business={b} shop={shop} billingAddress={billingAddress} />;
+  }
   return (
     <div className="receipt mx-auto bg-white p-3 font-mono text-[12px] leading-tight text-black" style={{ width: "72mm" }}>
       <style>{`@media print { @page { size: 80mm auto; margin: 3mm; } body { background: #fff; } .no-print { display: none } } .receipt table { width: 100%; border-collapse: collapse } .receipt td { padding: 1px 0; vertical-align: top } .r { text-align: right } .c { text-align: center } .b { font-weight: 700 } hr { border: 0; border-top: 1px dashed #000; margin: 4px 0 }`}</style>
@@ -78,7 +98,7 @@ export default async function Receipt({ params }: { params: Promise<{ id: string
       </tbody></table>
       <hr />
       <table><thead><tr><td className="b">Item</td><td className="r b">Qty</td><td className="r b">Rate</td><td className="r b">Amt</td></tr></thead><tbody>
-        {sale.lines.map((r) => <tr key={r.l.id}><td style={{ width: "44%" }}>{r.productName}{r.variationName !== "DEFAULT" ? ` ${r.variationName}` : ""}</td><td className="r">{Number(r.l.quantity)}{r.unit ? ` ${r.unit}` : ""}</td><td className="r">{Number(r.l.unitPriceInc).toFixed(2)}</td><td className="r">{Number(r.l.lineTotal).toFixed(2)}</td></tr>)}
+        {sale.lines.map((r) => <tr key={r.l.id}><td style={{ width: "44%" }}>{r.productName}{r.variationName !== "DEFAULT" ? ` ${r.variationName}` : ""}{r.l.note && <div style={{ fontSize: "0.85em", whiteSpace: "pre-wrap" }}>{r.l.note}</div>}</td><td className="r">{Number(r.l.quantity)}{r.unit ? ` ${r.unit}` : ""}</td><td className="r">{Number(r.l.unitPriceInc).toFixed(2)}</td><td className="r">{Number(r.l.lineTotal).toFixed(2)}</td></tr>)}
       </tbody></table>
       <hr />
       <table><tbody>

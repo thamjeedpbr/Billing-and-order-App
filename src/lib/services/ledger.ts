@@ -31,6 +31,8 @@ export async function contactLedger(tx: Tx, contactId: number, kind: "customer" 
            case when p.direction = ${kind === "customer" ? "in" : "out"} then -1 else 1 end, pm.name
       from payments p join payment_methods pm on pm.id = p.payment_method_id
       where p.contact_id = ${contactId} and p.deleted_at is null
+        -- paying an expense (rent, a repair, a customer's delivery charge…) is not trade with the contact
+        and not exists (select 1 from payment_allocations ea join documents ed on ed.id = ea.document_id where ea.payment_id = p.id and ed.type = 'expense')
     order by 1, 4 nulls last`);
   const openingSign = (c.openingBalanceType === "receivable") === (kind === "customer") ? 1 : -1;
   let bal = new Decimal(c.openingBalance).mul(openingSign);
