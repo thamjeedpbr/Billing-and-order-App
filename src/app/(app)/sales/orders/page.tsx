@@ -4,6 +4,7 @@ import { listSalesOrders, queueKeyFor, salesOrdersKpis } from "@/lib/services/sa
 import {
   Button,
   EmptyState,
+  Input,
   LinkButton,
   PageHeader,
   SearchBox,
@@ -30,9 +31,11 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
   const q = str(sp, "q");
   const status = str(sp, "status", "active");
   const orderType = str(sp, "type", "all");
+  const when = str(sp, "when", "all");
+  const date = str(sp, "date");
 
-  const params = { search: q, status, orderType };
-  const link = linker("/sales/orders", { q, status, type: orderType }, { status: "active", type: "all" });
+  const params = { search: q, status, orderType, when, date };
+  const link = linker("/sales/orders", { q, status, type: orderType, when, date }, { status: "active", type: "all", when: "all" });
 
   // Fetch locations for queue display links
   const db = await getDb();
@@ -59,6 +62,9 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
                 Take Order (POS)
               </LinkButton>
             )}
+            {can(session, "sales_order.create") && (
+              <LinkButton href="/sales/new?order=1">Take Order (table view)</LinkButton>
+            )}
           </>
         }
       />
@@ -73,18 +79,30 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
             defaultValue={q}
             placeholder="Token #, order no., customer…"
             className="w-72"
-            hidden={{ status: status !== "all" ? status : undefined, type: orderType !== "all" ? orderType : undefined }}
+            hidden={{ status: status !== "all" ? status : undefined, type: orderType !== "all" ? orderType : undefined, when: when !== "all" ? when : undefined }}
           />
+          <Input type="date" name="date" defaultValue={date} className="!w-36" aria-label="Delivery date" title="Orders to deliver on this date" />
           <Button type="submit" variant="secondary">
             Find
           </Button>
-          {q && (
-            <LinkButton href={link({ q: "" })} variant="ghost">
+          {(q || date) && (
+            <LinkButton href={link({ q: "", date: "" })} variant="ghost">
               Clear
             </LinkButton>
           )}
         </form>
         <span className="ml-auto" />
+        <Segmented
+          value={date ? "" : when}
+          href={(v) => link({ when: v, date: "" })}
+          options={[
+            { value: "all", label: "Any day" },
+            { value: "today", label: "Today", tone: "blue" },
+            { value: "tomorrow", label: "Tomorrow", tone: "amber" },
+            { value: "upcoming", label: "Upcoming" },
+            { value: "overdue", label: "Overdue", tone: "red" },
+          ]}
+        />
         <Segmented
           value={orderType}
           href={(v) => link({ type: v })}
@@ -139,7 +157,7 @@ async function OrdersGrid({ session, params }: { session: Session; params: Param
   const empty = (
     <EmptyState
       title={params.search ? "No orders found" : params.status === "active" ? "Nothing pending — every order is delivered" : "No orders here"}
-      hint="Take a new order from POS."
+      hint={params.when === "tomorrow" || params.when === "upcoming" || params.date ? "No orders booked for this day yet." : "Take a new order from POS or the table view."}
       action={can(session, "pos.access") ? <LinkButton href="/pos" variant="primary">Open POS</LinkButton> : undefined}
     />
   );

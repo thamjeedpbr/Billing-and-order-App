@@ -153,7 +153,7 @@ run("billed sale: edit and cancel keep stock and money in sync", () => {
         const level = async () => Number((await tx.execute<{ q: string }>(sql`select qty_on_hand q from stock_levels where variation_id = ${v!.id} and location_id = ${L}`))[0]!.q);
         const cogs = async (id: number) => Number((await tx.execute<{ c: string }>(sql`select coalesce(sum(-quantity * coalesce(unit_cost, 0)), 0) c from stock_movements where document_id = ${id}`))[0]!.c);
         const allocs = async (id: number) => (await tx.execute<{ a: string }>(sql`select a.amount a from payment_allocations a join payments p on p.id = a.payment_id where a.document_id = ${id} order by p.id`)).map((x) => Number(x.a));
-        const doc = async (id: number) => (await tx.execute<{ doc_no: string; grand_total: string; paid_total: string; payment_status: string }>(sql`select doc_no, grand_total, paid_total, payment_status from documents where id = ${id}`))[0]!;
+        const doc = async (id: number) => (await tx.execute<{ doc_no: string; grand_total: string; paid_total: string; payment_status: string; contact_id: number }>(sql`select doc_no, contact_id, grand_total, paid_total, payment_status from documents where id = ${id}`))[0]!;
         const sale = (qty: number, o: { pay?: number[]; id?: number | null; contactId?: number | null; locationId?: number; price?: number } = {}) => saleSchema.parse({
           id: o.id ?? null, status: "final", subType: "invoice", contactId: o.contactId === undefined ? C : o.contactId, locationId: o.locationId ?? L, docDate: null,
           lines: [{ variationId: Number(v!.id), quantity: qty, unitPrice: o.price ?? 200, priceMode: "inclusive" }],
@@ -218,12 +218,31 @@ run("billed sale: edit and cancel keep stock and money in sync", () => {
         // a kitchen bill can't be edited
         await tx.execute(sql`update documents set is_kitchen_order = true where id = ${a.id}`);
         await refuses(() => saveSaleTx(tx, session, sale(7, { id: a.id })), /Kitchen bills/);
-        // walk-in: a paid bill can't change its total
+        // walk-in: a higher total must be collected while editing (or the bill moved onto a customer's account)
         await recv(2, 100, "C", "2026-09-03");
-        const w = await saveSaleTx(tx, session, sale(1, { contactId: Number(walkIn!.id), pay: [200] }));
-        await refuses(() => saveSaleTx(tx, session, sale(2, { id: w.id, contactId: Number(walkIn!.id) })), /walk-in bill must stay fully paid/);
-        const wSame = await saveSaleTx(tx, session, sale(1, { id: w.id, contactId: Number(walkIn!.id) })); // same total is fine
+        const W = Number(walkIn!.id);
+        const w = await saveSaleTx(tx, session, sale(1, { contactId: W, pay: [200] }));
+        await refuses(() => saveSaleTx(tx, session, sale(2, { id: w.id, contactId: W })), /walk-in bill must be paid in full/);
+        const wSame = await saveSaleTx(tx, session, sale(1, { id: w.id, contactId: W })); // same total is fine
         expect(Number((await doc(wSame.id)).paid_total)).toBe(200);
+        // collect the extra 200 now → fully paid at 400
+        await saveSaleTx(tx, session, sale(2, { id: w.id, contactId: W, pay: [200] }));
+        expect(Number((await doc(w.id)).paid_total)).toBe(400);
+        // lower it back to 200 → the 200 difference is handed back: the payments shrink, nothing is left as a walk-in "advance"
+        const low = await saveSaleTx(tx, session, sale(1, { id: w.id, contactId: W }));
+        expect(Number((await doc(w.id)).paid_total)).toBe(200);
+        expect((low as { refunded?: string }).refunded).toBe("200.00");
+        const live = await tx.execute<{ t: string }>(sql`select coalesce(sum(amount), 0) t from payments where deleted_at is null and id in (select payment_id from payment_allocations where document_id = ${w.id})`);
+        expect(Number(live[0]!.t)).toBe(200);
+        // move the walk-in bill onto a customer with a higher total: the payment follows, the rest becomes their due
+        await saveSaleTx(tx, session, sale(3, { id: w.id, contactId: C }));
+        const moved = await doc(w.id);
+        expect(Number(moved.contact_id)).toBe(C);
+        expect(Number(moved.grand_total) - Number(moved.paid_total)).toBe(400);
+        const payContact = await tx.execute<{ c: number }>(sql`select distinct contact_id c from payments where id in (select payment_id from payment_allocations where document_id = ${w.id})`);
+        expect(payContact.map((r) => Number(r.c))).toEqual([C]);
+        // a named customer's bill still can't change customer
+        await refuses(() => saveSaleTx(tx, session, sale(3, { id: w.id, contactId: W })), /customer of a billed invoice/);
         throw ROLLBACK;
       });
     } catch (e) {

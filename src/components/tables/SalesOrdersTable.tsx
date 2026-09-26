@@ -18,6 +18,7 @@ export function SalesOrdersTable({ initial, loadMore, sym, canDeliver, empty }: 
       <Link prefetch={false} href={hrefOf(r)} className="font-semibold text-brand hover:underline">{r.docNo ?? `#${r.id}`}</Link>{isSale(r) && <span className="ml-1 rounded bg-sky-100 px-1 text-[10px] font-semibold text-sky-800">PAID</span>}
       <div className="text-[11px] text-ink-soft">{r.createdAt ? new Date(r.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—"}</div>
     </>) },
+    { key: "when", label: "Deliver on", render: (r) => <DeliverOn at={r.promisedAt} done={r.deliveryStatus === "delivered" || r.status === "cancelled"} /> },
     { key: "type", label: "Type", render: (r) => <span className="text-[12px] font-medium capitalize text-ink-soft">{r.orderType ? r.orderType.replace("_", " ") : "Direct"}</span> },
     { key: "customer", label: "Customer", render: (r) => (<><div className="text-[13px] font-medium">{r.customer ?? "Walk-in"}</div>{r.customerMobile && <div className="text-[11px] text-ink-soft">{r.customerMobile}</div>}</>) },
     { key: "items", label: "Items", render: (r) => <div className="line-clamp-1 max-w-xs text-[12.5px] text-ink-soft" title={r.itemsSummary ?? ""}>{r.itemsSummary || `${r.lineCount} item(s)`}</div> },
@@ -38,4 +39,19 @@ export function SalesOrdersTable({ initial, loadMore, sym, canDeliver, empty }: 
   ];
   return <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} empty={empty}
     rowClassName={(r) => (r.status === "ready" || (isSale(r) && r.kitchenStatus === "ready") ? "[&>td]:!bg-green-50/60" : undefined)} />;
+}
+
+/** "Today 4:30 pm" / "Tomorrow 10:00 am" / "Sat, 28 Sep 9:00 am", red once it is late and still not handed over. */
+function DeliverOn({ at, done }: { at: string | Date | null; done: boolean }) {
+  if (!at) return <span className="text-[11px] text-ink-soft">—</span>;
+  const d = new Date(at), now = new Date();
+  const dayDiff = Math.round((new Date(d.toDateString()).getTime() - new Date(now.toDateString()).getTime()) / 86400000);
+  const time = d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+  const label = dayDiff === 0 ? "Today" : dayDiff === 1 ? "Tomorrow" : dayDiff === -1 ? "Yesterday" : d.toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short" });
+  const late = !done && d.getTime() < now.getTime();
+  return (
+    <div className={`whitespace-nowrap text-[12.5px] ${late ? "font-semibold text-red-700" : dayDiff > 0 ? "font-medium text-amber-800" : ""}`}>
+      {label}<div className={`text-[11px] ${late ? "text-red-600" : "text-ink-soft"}`}>{time}{late ? " · late" : ""}</div>
+    </div>
+  );
 }

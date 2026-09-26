@@ -201,8 +201,9 @@ export function OrderDetailView({
             </Badge>
           </div>
           {order.promisedAt && (
-            <div className="mt-1 text-xs text-ink-soft">
-              Promised: {new Date(order.promisedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+            <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[12px] text-amber-900">
+              Deliver on <b>{new Date(order.promisedAt).toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short", year: "numeric" })}</b>
+              {" · "}{new Date(order.promisedAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}
             </div>
           )}
         </Card>

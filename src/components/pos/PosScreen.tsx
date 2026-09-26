@@ -121,6 +121,8 @@ export function PosScreen({
   // Kitchen & Order Mode state
   const [orderType, setOrderType] = useState<"dine_in" | "takeaway" | "delivery" | null>(null);
   const [promisedMins, setPromisedMins] = useState<number>(10);
+  /** An order for later today / tomorrow / any future day: any product can be booked; null = now. */
+  const [later, setLater] = useState<{ date: string; time: string } | null>(null);
   const [stationId, setStationId] = useState<number | null>(stations[0]?.id ?? null);
   /** Collect-balance sheet: `deliver` = opened from "Complete order" (hand over once paid), `force` = kitchen not finished. */
   const [settle, setSettle] = useState<{ order: Pending[number]; deliver: boolean; force: boolean } | null>(null);
@@ -159,7 +161,11 @@ export function PosScreen({
     await Promise.all([refreshParked(), refreshOrders()]);
   }, [refreshParked, refreshOrders]);
 
-  const isKitchenCart = lines.some((l) => l.requiresProcessing) || orderType != null;
+  const isFuture = later != null;
+  // A cart becomes an order when it has cutting / kitchen items, an order type, or a later delivery date.
+  const isKitchenCart = lines.some((l) => l.requiresProcessing) || orderType != null || isFuture;
+  const laterAt = later ? new Date(`${later.date}T${later.time || "10:00"}`) : null;
+  const laterLabel = laterAt ? whenLabel(laterAt) : "";
 
   // ----- catalogue -----
   const items = useMemo(() => {
@@ -248,6 +254,7 @@ export function PosScreen({
     setDiscountValue("");
     setPayOpen(false);
     setOrderType(null);
+    setLater(null);
     setMobilePane("products");
   }, []);
 
@@ -275,6 +282,7 @@ export function PosScreen({
         priceGroupId,
         orderType: orderType ?? "takeaway",
         promisedMins,
+        promisedAt: laterAt ? laterAt.toISOString() : null,
         stationId,
         tableId: null,
         covers: null,
@@ -323,7 +331,7 @@ export function PosScreen({
         toast(msg, "error");
         return;
       }
-      toast(`Order sent to kitchen · Token #${r.data.tokenNo ?? r.data.id}`);
+      toast(isFuture ? `Order booked for ${laterLabel} · Token #${r.data.tokenNo ?? r.data.id}` : `Order sent to kitchen · Token #${r.data.tokenNo ?? r.data.id}`);
       setDone({ id: r.data.id, docNo: r.data.docNo, change: r.data.change ?? "0.00", total: total.toFixed(2), tokenNo: r.data.tokenNo, isOrder: true });
       clear();
       router.refresh();
@@ -1042,20 +1050,20 @@ export function PosScreen({
             </Select>
           )}
         </div>
-        {isKitchenCart && (
-          <div className="flex items-center gap-1.5 text-[11px] text-ink-soft">
-            <span>Ready in:</span>
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-soft">
+          <span>Deliver:</span>
+          <button onClick={() => setLater(null)} className={`rounded px-1.5 py-0.5 ${!later ? "bg-brand/10 font-bold text-brand" : "hover:underline"}`}>Now</button>
+          <button onClick={() => setLater({ date: ymd(addDays(new Date(), 1)), time: later?.time ?? "10:00" })} className={`rounded px-1.5 py-0.5 ${later && later.date === ymd(addDays(new Date(), 1)) ? "bg-amber-100 font-bold text-amber-800" : "hover:underline"}`}>Tomorrow</button>
+          <input type="date" min={ymd(new Date())} value={later?.date ?? ""} onChange={(e) => setLater(e.target.value ? { date: e.target.value, time: later?.time ?? "10:00" } : null)} aria-label="Delivery date" title="Book for a later date" className="h-6 rounded border border-line bg-white px-1 text-[11px] text-ink" />
+          {later && <input type="time" value={later.time} onChange={(e) => setLater({ ...later, time: e.target.value || "10:00" })} aria-label="Delivery time" className="h-6 rounded border border-line bg-white px-1 text-[11px] text-ink" />}
+          {!later && isKitchenCart && (<>
+            <span className="ml-1">ready in</span>
             {[10, 20, 30, 60].map((m) => (
-              <button
-                key={m}
-                onClick={() => setPromisedMins(m)}
-                className={`rounded px-1.5 py-0.5 ${promisedMins === m ? "bg-brand/10 font-bold text-brand" : "hover:underline"}`}
-              >
-                +{m}m
-              </button>
+              <button key={m} onClick={() => setPromisedMins(m)} className={`rounded px-1.5 py-0.5 ${promisedMins === m ? "bg-brand/10 font-bold text-brand" : "hover:underline"}`}>+{m}m</button>
             ))}
-          </div>
-        )}
+          </>)}
+        </div>
+        {later && laterAt && laterAt.getTime() < Date.now() - 15 * 60000 && <div className="text-[11px] font-semibold text-red-700">That time has passed — pick a later time.</div>}
       </div>
 
       {/* Cart lines */}
@@ -1230,7 +1238,7 @@ export function PosScreen({
           </div>
         )}
         <div className="mt-1 flex items-end justify-between">
-          <span className="text-[13px] font-semibold text-ink-soft">{isKitchenCart ? "EST. TOTAL" : "TOTAL"}</span>
+          <span className="text-[13px] font-semibold text-ink-soft">{isFuture ? `ORDER FOR ${laterLabel.toUpperCase()}` : isKitchenCart ? "EST. TOTAL" : "TOTAL"}</span>
           <span className="text-[30px] font-bold leading-none tabular-nums text-ink">{fmt(total, sym)}</span>
         </div>
 
@@ -1261,15 +1269,15 @@ export function PosScreen({
                 className="col-span-4 !h-10 !text-[13px] font-medium"
                 disabled={!lines.length || busy}
                 onClick={() => void handleSubmit("final", [], undefined, "advance_order")}
-                title="Send cutting items to the kitchen now; collect payment on the actual weight when it is ready"
+                title={isFuture ? `Book the order for ${laterLabel}; cutting items go to the kitchen now with the delivery date` : "Send cutting items to the kitchen now; collect payment on the actual weight when it is ready"}
               >
-                Send (KOT) — pay after cutting
+                {isFuture ? "Book order — pay on delivery" : "Send (KOT) — pay after cutting"}
               </Button>
             </div>
 
             {/* Row 2: Direct Final Sale Actions (Complete Sale Immediately) */}
             <div className="grid grid-cols-5 gap-1.5">
-              {can.credit ? (
+              {can.credit && !isFuture ? (
                 <>
                   <Button
                     variant="secondary"
@@ -1304,7 +1312,7 @@ export function PosScreen({
                   hotkey="F9"
                   title="Take the payment now as an advance and send to the kitchen; the bill is raised at the actual weight"
                 >
-                  Pay {fmt(total, sym)}
+                  {isFuture ? "Take advance / pay" : `Pay ${fmt(total, sym)}`}
                 </Button>
               )}
             </div>
@@ -1484,11 +1492,14 @@ export function PosScreen({
           canCredit={can.credit}
           busy={busy}
           title={
-            isKitchenCart
+            isFuture
+              ? `Advance for the order on ${laterLabel} (optional)`
+              : isKitchenCart
                 ? "Take payment now — bill at the actual weight"
                 : "Collect payment"
           }
-          confirmLabel={isKitchenCart ? "Take payment & send to kitchen" : undefined}
+          confirmLabel={isFuture ? "Book order" : isKitchenCart ? "Take payment & send to kitchen" : undefined}
+          allowPartial={isFuture}
           onClose={() => setPayOpen(false)}
           onRequestCustomer={(opts) => {
             setPayOpen(false);
@@ -1499,7 +1510,7 @@ export function PosScreen({
           // at hand-over for that weight (balance collected / excess refunded). "Pay & complete" still bills right now.
           onConfirm={(pays) => void handleSubmit("final", pays, undefined, isKitchenCart ? "advance_order" : "sale")}
           onConfirmComplete={
-            isKitchenCart
+            isKitchenCart && !isFuture
               ? (pays) => void handleSubmit("final", pays, undefined, "sale", true)
               : undefined
           }
@@ -2634,4 +2645,14 @@ function BillsAndOrdersSheet({
       )}
     </Sheet>
   );
+}
+
+const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+/** Local calendar date as YYYY-MM-DD (what <input type="date"> uses). */
+const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+/** "today 4:30 pm" / "tomorrow 10:00 am" / "Sat 28 Sep, 10:00 am". */
+function whenLabel(d: Date) {
+  const days = Math.round((new Date(d.toDateString()).getTime() - new Date(new Date().toDateString()).getTime()) / 86400000);
+  const time = d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+  return days === 0 ? `today ${time}` : days === 1 ? `tomorrow ${time}` : `${d.toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short" })}, ${time}`;
 }

@@ -11,5 +11,5 @@ export default async function NewSalePage({ searchParams }: { searchParams: Prom
   const o = await saleFormOptions(session);
   // Started from a lane stop: open on that shop and carry the round through to the invoice.
   const lane = can(session, "lanes.view") ? await laneStampFor(session, { laneId: num(sp, "laneId"), tripId: num(sp, "tripId"), contactId: num(sp, "contactId") }) : null;
-  return <SaleForm initial={null} {...o} lane={lane} prefillContactId={num(sp, "contactId")} />;
+  return <SaleForm initial={null} {...o} lane={lane} prefillContactId={num(sp, "contactId")} startAsOrder={sp.order === "1" && can(session, "sales_order.create")} />;
 }

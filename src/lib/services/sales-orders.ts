@@ -10,19 +10,20 @@ import { actorName, can, requirePermission, type Session, assertServerSession } 
 import { sign, verify } from "@/lib/auth/signing";
 import { isBilled } from "@/lib/orders";
 import { liveTopic, notifyLocation } from "@/lib/live";
-import { computeLine, computeTotals, findByClientKey, insertDocument, taxContextFor, type LineInput, refreshPaid } from "./documents";
+import { computeLine, computeTotals, findByClientKey, insertDocument, storedPriceMode, taxContextFor, type LineInput, refreshPaid } from "./documents";
 import { nextToken, sendToKitchen, voidOrderTickets, forceCompleteKitchen, rollUpKitchenStatus } from "./kitchen";
 import { openRegisterFor } from "./register";
-import { assertPricing, cancelSaleTx, paymentMethodsFor, paymentSchema, postPayments, roundToWholeFor, saleSchema, saveSaleTx, voidDocumentPayments } from "./sale-post";
+import { assertPricing, cancelSaleTx, getOrCreateCustomProduct, paymentMethodsFor, paymentSchema, postPayments, roundToWholeFor, saleSchema, saveSaleTx, voidDocumentPayments } from "./sale-post";
 
 const num = z.preprocess((v) => (v === "" || v == null ? "0" : v), z.coerce.number());
 const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
 
 const lineSchema = z.object({
-  variationId: z.coerce.number().int(), quantity: z.coerce.number().positive(),
+  variationId: z.coerce.number().int().min(0), quantity: z.coerce.number().positive(),   // 0 = custom (ad-hoc) item
   unitPrice: num.pipe(z.number().min(0)), priceMode: z.enum(["inclusive", "exclusive"]).default("inclusive"),
   discountType: z.enum(["fixed", "percentage"]).nullable().default(null), discountValue: num.pipe(z.number().min(0)).default(0),
   taxCategoryId: optInt, isKitchenItem: z.boolean().default(false), kitchenNote: z.string().trim().nullable().default(null),
+  description: z.string().trim().nullable().default(null), note: z.string().trim().nullable().default(null),
 });
 
 const salesOrderSchema = z.object({
@@ -41,6 +42,7 @@ const salesOrderSchema = z.object({
   staffNote: z.string().trim().nullable().default(null),
   discountType: z.enum(["fixed", "percentage"]).nullable().default(null), discountValue: num.pipe(z.number().min(0)).default(0),
   shippingCharges: num.pipe(z.number().min(0)).default(0),
+  otherCharges: z.array(z.object({ label: z.string().trim(), amount: num.pipe(z.number().min(0)) })).default([]),
   lines: z.array(lineSchema).min(1),
   payments: z.array(paymentSchema).default([]),
 });
@@ -76,18 +78,28 @@ export const createSalesOrder = action({
         }
       }
       const at = new Date();
+      // An order can be for later today, tomorrow or any future day — not for a time that has already passed.
+      if (input.promisedAt && new Date(input.promisedAt).getTime() < at.getTime() - 15 * 60000) throw new AppError("The delivery time is in the past — pick a later date or time", "promisedAt");
       const ctx = await taxContextFor(tx, bid, input.locationId, contactId, at.toISOString().slice(0, 10));
 
-      await assertPricing(tx, session, input.lines, input.discountValue);
+      // Any product can be ordered; custom (ad-hoc) lines go on the business's custom product.
+      const custom = input.lines.some((l) => !l.variationId) ? await getOrCreateCustomProduct(tx, bid) : null;
+      const orderLines = input.lines.map((l) => (l.variationId ? l : { ...l, variationId: custom!.variationId, description: l.description || "Custom Item" }));
+      await assertPricing(tx, session, orderLines, input.discountValue);
+      // Cutting / kitchen items follow the product setting even when the screen that took the order didn't say.
+      const vids = [...new Set(orderLines.map((l) => l.variationId))];
+      const processing = new Set((await tx.select({ id: s.variations.id }).from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId))
+        .where(and(eq(s.variations.businessId, bid), inArray(s.variations.id, vids), eq(s.products.requiresProcessing, true)))).map((r) => r.id));
       const lines = [];
       let n = 1;
-      for (const l of input.lines) {
+      for (const l of orderLines) {
         const computed = await computeLine(tx, ctx, { ...l, priceMode: l.priceMode } as LineInput, n++);
-        lines.push({ ...computed, isKitchenItem: l.isKitchenItem, kitchenNote: l.kitchenNote });
+        const kitchen = l.isKitchenItem || processing.has(l.variationId);
+        lines.push({ ...computed, isKitchenItem: kitchen, kitchenNote: l.kitchenNote ?? (kitchen ? l.note : null), note: l.note });
       }
 
       // Same round-off as the final bill, so "paid in full" on the order means paid in full on the invoice.
-      const totals = computeTotals(lines, { discountType: input.discountType, discountValue: input.discountValue, shippingCharges: input.shippingCharges, roundToWhole: roundToWholeFor(session) });
+      const totals = computeTotals(lines, { discountType: input.discountType, discountValue: input.discountValue, shippingCharges: input.shippingCharges, otherCharges: input.otherCharges, roundToWhole: roundToWholeFor(session) });
 
       let tokenNo = null;
       if (input.status === 'confirmed') {
@@ -270,6 +282,8 @@ async function internalInvoiceFromOrder(input: { orderId: number; contactId?: nu
       discountType: d.discountType ?? null,
       discountValue: Number(d.discountValue),
       shippingCharges: Number(d.shippingCharges),
+      otherCharges: (d.otherCharges ?? []).map((c) => ({ label: c.label, amount: Number(c.amount) })),
+      notes: d.notes,
       advancePaid: advance.toNumber(),
       fromOrder: { id: d.id, tokenNo: d.tokenNo, kitchenStatus },
       deliverNow: markDelivered ?? false,
@@ -277,12 +291,12 @@ async function internalInvoiceFromOrder(input: { orderId: number; contactId?: nu
         variationId: l.variationId,
         quantity: Number(l.quantity),
         unitPrice: Number(l.unitPriceBeforeDiscount),
-        priceMode: "inclusive" as const,
+        priceMode: storedPriceMode(l),   // an order taken in the table view may carry tax-exclusive prices
         discountType: l.lineDiscountType ?? null,
         discountValue: Number(l.lineDiscountValue),
         taxCategoryId: l.taxCategoryId,
         description: l.description,
-        note: l.kitchenNote || l.note || null,
+        note: l.note || l.kitchenNote || null,
         isKitchenItem: l.isKitchenItem ?? false,
         kitchenNote: l.kitchenNote || null,
       })),
@@ -556,7 +570,10 @@ export const markDelivered = action({
 });
 
 
-export async function listSalesOrders(session: Session, q: { search?: string; status?: string; orderType?: string; page?: number; pageSize?: number }) {
+/** Delivery-date buckets for the orders board, on the promised time in the business's time zone. */
+export type OrderWhen = "all" | "today" | "tomorrow" | "upcoming" | "overdue";
+
+export async function listSalesOrders(session: Session, q: { search?: string; status?: string; orderType?: string; when?: string; date?: string; page?: number; pageSize?: number }) {
   assertServerSession(session);
   const db = await getDb();
   const bid = session.business!.id;
@@ -585,6 +602,14 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
   if (q.orderType && q.orderType !== "all") {
     conds.push(eq(s.documents.orderType, q.orderType));
   }
+  const tz = session.business!.timeZone ?? "Asia/Kolkata";
+  const day = sql`(coalesce(${s.documents.promisedAt}, ${s.documents.docDate}) at time zone ${tz})::date`;
+  const today = sql`(now() at time zone ${tz})::date`;
+  if (q.date && /^\d{4}-\d{2}-\d{2}$/.test(q.date)) conds.push(sql`${day} = ${q.date}::date`);
+  else if (q.when === "today") conds.push(sql`${day} = ${today}`);
+  else if (q.when === "tomorrow") conds.push(sql`${day} = ${today} + 1`);
+  else if (q.when === "upcoming") conds.push(sql`${day} > ${today}`);
+  else if (q.when === "overdue") conds.push(sql`${s.documents.promisedAt} < now() and (${DELIVERED}) is not true and ${s.documents.status} <> 'cancelled'`);
   if (q.search) {
     const term = `%${q.search.trim()}%`;
     conds.push(or(ilike(s.documents.docNo, term), ilike(s.documents.tokenNo, term), ilike(s.contacts.displayName, term))!);
@@ -620,6 +645,7 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
   .orderBy(
     // Live board (active / in kitchen / ready / to deliver): ready orders float up so they get handed over; history
     // views (delivered, cancelled, invoiced, all) are plain newest first.
+    q.when === "tomorrow" || q.when === "upcoming" || q.date ? sql`coalesce(${s.documents.promisedAt}, ${s.documents.docDate}) asc` :
     ["delivered", "cancelled", "invoiced", "all"].includes(q.status ?? "") ? sql`null::int` /* a bare 0 would mean "column 0" */ : sql`case when ${s.documents.status} = 'ready' or (${s.documents.type} = 'sale' and ${s.documents.kitchenStatus} = 'ready') then 0
              when ${s.documents.status} = 'confirmed' or (${s.documents.type} = 'sale' and ${s.documents.kitchenStatus} in ('sent','preparing')) then 1
              when ${s.documents.status} = 'draft' then 2 else 3 end`,

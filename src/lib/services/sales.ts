@@ -1,5 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import { createSalesOrder } from "./sales-orders";
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
@@ -159,9 +160,9 @@ export async function saleReturnFormAction(saleId: number, _prev: ActionResult<{
 
 export async function saleFormAction(
   id: number | null,
-  _prev: ActionResult<{ id: number; docNo: string | null }> | null,
+  _prev: ActionResult<{ id: number; docNo: string | null; order?: boolean }> | null,
   fd: FormData
-): Promise<ActionResult<{ id: number; docNo: string | null }>> {
+): Promise<ActionResult<{ id: number; docNo: string | null; order?: boolean }>> {
   const { lines, other } = parseLinesForm(fd);
   const status = (fd.get("status") as "draft" | "final") || "final";
   const contactIdRaw = fd.get("contactId");
@@ -245,6 +246,26 @@ export async function saleFormAction(
     geoLatitude: fd.get("geoLatitude") ? Number(fd.get("geoLatitude")) : null,
     geoLongitude: fd.get("geoLongitude") ? Number(fd.get("geoLongitude")) : null,
   };
+
+  // "Take order" in the table view: the same cart becomes a sales order for a delivery date (services/sales-orders.ts).
+  if (fd.get("asOrder") === "1") {
+    const orderType = fd.get("orderType");
+    const r = await createSalesOrder({
+      clientKey: null, status: "confirmed",
+      locationId, contactId, priceGroupId,
+      orderType: orderType === "dine_in" || orderType === "delivery" ? orderType : "takeaway",
+      promisedAt: (fd.get("promisedAt") as string) || null,
+      stationId: null, tableId: null, covers: null,
+      notes: input.notes, staffNote: null,
+      discountType: input.discountType, discountValue: input.discountValue,
+      shippingCharges: input.shippingCharges, otherCharges: input.otherCharges,
+      lines: input.lines.map((l) => ({ variationId: l.variationId, quantity: l.quantity, unitPrice: l.unitPrice, priceMode: l.priceMode, discountType: l.discountType, discountValue: l.discountValue, taxCategoryId: l.taxCategoryId, description: l.description, note: l.note })),
+      payments: payments.map((p) => ({ ...p, referenceNo: p.referenceNo ?? null, tendered: null })),
+    });
+    if (!r.ok) return r;
+    revalidatePath("/sales/orders");
+    return { ok: true, data: { id: r.data.id, docNo: r.data.docNo, order: true } };
+  }
 
   const res = await saveSale(input);
   if (res.ok) {

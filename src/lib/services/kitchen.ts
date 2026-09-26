@@ -511,11 +511,12 @@ export async function getKdsTickets(tx: Tx, stationId: number) {
     order_status: string;
     doc_type: string;
     customer_name: string | null;
+    promised_at: string | null;
   }>(sql`
     select 
       kt.id, kt.ticket_no, kt.kind, kt.status, kt.created_at::text, kt.bumped_at::text, kt.fire_at::text,
       d.id as document_id, d.token_no, d.order_type, d.notes as doc_notes, d.status as order_status, d.type as doc_type,
-      c.display_name as customer_name
+      c.display_name as customer_name, d.promised_at::text
     from kitchen_tickets kt
     join documents d on d.id = kt.document_id
     left join contacts c on c.id = d.contact_id
@@ -523,7 +524,8 @@ export async function getKdsTickets(tx: Tx, stationId: number) {
       and kt.status in ('sent', 'preparing', 'ready')
     order by 
       case when kt.kind = 'void' then 0 when kt.status = 'ready' then 1 else 2 end,
-      kt.created_at asc
+      -- orders booked for a later day wait behind today's work
+      coalesce(d.promised_at, kt.created_at) asc
   `);
 
   if (!tickets.length) return [];
@@ -579,6 +581,7 @@ export async function getKdsTickets(tx: Tx, stationId: number) {
     orderType: t.order_type,
     notes: t.doc_notes,
     customerName: t.customer_name,
+    promisedAt: t.promised_at,
     orderStatus: t.order_status,
     paid: t.order_status === 'invoiced' || t.order_status === 'partially_invoiced' || (t.doc_type === 'sale' && t.order_status === 'final'), // billed already → weights locked
     lines: (linesByTicket.get(t.id) ?? []).map((l) => ({

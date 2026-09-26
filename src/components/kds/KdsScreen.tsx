@@ -16,6 +16,14 @@ type User = { name: string; exitHref: string | null; canVoid: boolean; locations
 type Station = { id: number; name: string; code: string | null; color: string | null; requiresPin: boolean; escalationMinutes: number[] };
 
 const fmtTime = (iso: string) => { const d = new Date(iso); const today = d.toDateString() === new Date().toDateString(); return d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) + (today ? "" : ` · ${d.toLocaleDateString("en-IN", { day: "2-digit", month: "short" })}`); };
+/** "Tomorrow 10:00 am" / "Sat 28 Sep 9:00 am" for an order due on a later day; null when it is for today (or unset). */
+const forLater = (iso: string | null) => {
+  if (!iso) return null;
+  const d = new Date(iso), days = Math.round((new Date(d.toDateString()).getTime() - new Date(new Date().toDateString()).getTime()) / 86400000);
+  if (days <= 0) return null;
+  const time = d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+  return days === 1 ? `Tomorrow ${time}` : `${d.toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short" })} ${time}`;
+};
 const lineDone = (l: Line) => l.status === "ready" || l.status === "served" || l.status === "voided";
 /** Weight confirmed, cutting in progress — waiting for "Complete". */
 const lineWeighed = (l: Line) => l.status === "preparing" && l.confirmedQty != null;
@@ -158,7 +166,7 @@ function QueueCard({ ticket, index, active, escalation, onClick }: { ticket: Tic
         <span className="font-mono text-xs text-zinc-300">{String(mins).padStart(2, "0")}:{String(secs % 60).padStart(2, "0")}</span>
       </div>
       <div className="mt-0.5 flex items-center justify-between text-[11px] text-zinc-400">
-        <span>{index}. {ticket.orderType?.replace("_", " ") ?? "order"}{ticket.kind !== "new" ? ` · ${ticket.kind}` : ""}</span>
+        <span>{index}. {ticket.orderType?.replace("_", " ") ?? "order"}{ticket.kind !== "new" ? ` · ${ticket.kind}` : ""}{forLater(ticket.promisedAt) && <span className="ml-1.5 rounded bg-amber-400 px-1 font-bold text-black">For {forLater(ticket.promisedAt)}</span>}</span>
         <span className="tabular-nums">{fmtTime(ticket.createdAt)}</span>
       </div>
       <div className="mt-1 truncate text-xs text-zinc-300">{ticket.lines.map((l) => `${n(l.quantity)} ${l.unit} ${l.productName}`).join(" · ")}</div>
@@ -231,7 +239,7 @@ function WorkArea({ ticket, canVoid, onChanged, onClear }: { ticket: Ticket; can
       <div className="flex items-end justify-between gap-4 border-b border-zinc-800 pb-3">
         <div>
           <div className="flex items-baseline gap-3"><span className="text-5xl font-black tracking-tight">#{ticket.tokenNo ?? ticket.ticketNo}</span><span className="rounded bg-zinc-800 px-2 py-0.5 text-xs font-bold uppercase tracking-wider">{ticket.orderType?.replace("_", " ") ?? "order"}</span>{ticket.kind !== "new" && <span className="rounded bg-amber-500 px-2 py-0.5 text-xs font-bold uppercase text-black">{ticket.kind}</span>}{ticket.paid && <span className="rounded bg-sky-600 px-2 py-0.5 text-xs font-bold uppercase" title="Billed at the counter already — quantities are locked">Paid</span>}</div>
-          <div className="mt-1 text-sm text-zinc-400">{ticket.customerName ?? "Walk-in customer"} · ordered {fmtTime(ticket.createdAt)}</div>
+          <div className="mt-1 text-sm text-zinc-400">{ticket.customerName ?? "Walk-in customer"} · ordered {fmtTime(ticket.createdAt)}{forLater(ticket.promisedAt) && <span className="ml-2 rounded bg-amber-400 px-1.5 py-0.5 text-xs font-bold uppercase text-black">For {forLater(ticket.promisedAt)}</span>}</div>
           {ticket.notes && <div className="mt-1 text-sm italic text-amber-300">“{ticket.notes}”</div>}
         </div>
         <div className="text-right"><div className="font-mono text-3xl font-bold tabular-nums">{String(Math.floor(secs / 60)).padStart(2, "0")}:{String(secs % 60).padStart(2, "0")}</div><div className="text-[11px] text-zinc-500">waiting</div></div>

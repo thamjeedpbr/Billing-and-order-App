@@ -588,7 +588,11 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
       if (cut.gte(new Decimal(a.amount).minus(0.00005))) await tx.delete(s.paymentAllocations).where(key);
       else await tx.update(s.paymentAllocations).set({ amount: new Decimal(a.amount).minus(cut).toFixed(4) }).where(key);
       // A walk-in has no account to hold an advance: the difference is handed back, so the payment itself shrinks.
-      if (contact.isDefault) await tx.execute(sql`update payments set amount = amount - ${cut.toFixed(4)}, deleted_at = case when amount - ${cut.toFixed(4)} <= 0.00005 then now() else deleted_at end, updated_at = now() where id = ${a.paymentId}`);
+      // (a fully handed-back payment is voided, the way cancel refunds; payments.amount must stay > 0)
+      if (contact.isDefault) await tx.execute(sql`update payments set
+          deleted_at = case when amount <= ${cut.toFixed(4)}::numeric + 0.00005 then now() else deleted_at end,
+          amount = case when amount <= ${cut.toFixed(4)}::numeric + 0.00005 then amount else amount - ${cut.toFixed(4)}::numeric end,
+          updated_at = now() where id = ${a.paymentId}`);
       excess = excess.minus(cut); advance = advance.plus(cut);
     }
   }

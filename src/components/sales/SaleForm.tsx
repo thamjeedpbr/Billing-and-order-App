@@ -53,6 +53,7 @@ export function SaleForm({
   prefillContactId = null,
   editFinal = null,
   ui,
+  startAsOrder = false,
 }: {
   initial: SaleInitial | null;
   customers: CustomerOption[];
@@ -73,6 +74,8 @@ export function SaleForm({
   editFinal?: { docNo: string | null; paid: string; walkIn: boolean } | null;
   /** Settings → Business profile → Sale screen: visible columns and default discount types. */
   ui: SaleUiSettings;
+  /** Open in "Take order" mode (from the orders board: /sales/new?order=1). */
+  startAsOrder?: boolean;
 }) {
   const id = initial?.id ?? null;
   const [state, formAction, pending] = useActionState(saleFormAction.bind(null, id), null);
@@ -81,6 +84,14 @@ export function SaleForm({
   const [lines, setLines] = useState<EditLine[]>(() =>
     (initial?.lines ?? []).map((l) => (l.discountType && Number(l.discountValue) > 0) || !ui.columns.discount ? l : { ...l, discountType: ui.lineDiscount })
   );
+  // "Take order": the same cart becomes a sales order for a delivery date instead of an invoice now (new sales only)
+  const canOrder = !editFinal && !initial?.id;
+  const [asOrder, setAsOrder] = useState(canOrder && startAsOrder);
+  const [orderDate, setOrderDate] = useState(() => { const d = new Date(); d.setDate(d.getDate() + 1); return localYmd(d); });
+  const [orderTime, setOrderTime] = useState("10:00");
+  const [orderType, setOrderType] = useState<"takeaway" | "delivery" | "dine_in">("takeaway");
+  const orderAt = new Date(`${orderDate}T${orderTime || "10:00"}`);
+  const orderPast = asOrder && orderAt.getTime() < Date.now() - 15 * 60000;
   // columns chosen in Settings → Sale screen; a custom item has no list price, so its price column always shows
   const col = { ...ui.columns, unit_price: ui.columns.unit_price || lines.some((l) => l.isCustom || l.variationId === 0) };
   const colCount = 5 + SALE_COLUMNS.filter((c) => col[c.key]).length; // # · item · qty · total · remove + optional ones
@@ -96,8 +107,8 @@ export function SaleForm({
   // a saved discount keeps its type; no discount yet (new or saved without one) starts on the default
   const [discountType, setDiscountType] = useState<string>(initial?.discountType && Number(initial.discountValue) > 0 ? initial.discountType : ui.billDiscount);
   const [discountValue, setDiscountValue] = useState(initial ? String(Number(initial.discountValue || 0)) : "0");
-  const [shipping, setShipping] = useState(initial?.shippingCharges ?? "0");
-  const [other, setOther] = useState<Array<{ label: string; amount: string }>>(initial?.otherCharges ?? []);
+  const [shipping, setShipping] = useState(String(Number(initial?.shippingCharges ?? 0)));
+  const [other, setOther] = useState<Array<{ label: string; amount: string }>>((initial?.otherCharges ?? []).map((c) => ({ ...c, amount: String(Number(c.amount || 0)) })));
 
   // Submit status: 'draft' or 'final'
   const [submitStatus, setSubmitStatus] = useState<"draft" | "final">("final");
@@ -157,6 +168,11 @@ export function SaleForm({
 
   useEffect(() => {
     if (state?.ok) {
+      if (state.data.order) {
+        toast(`Order ${state.data.docNo ?? ""} booked`);
+        router.push(`/sales/orders/${state.data.id}`);
+        return;
+      }
       toast(id ? "Invoice updated" : `Invoice ${state.data.docNo ?? ""} saved`);
       router.push(`/sales/${state.data.id}`);
     }
@@ -245,13 +261,18 @@ export function SaleForm({
       </>}
       <input type="hidden" name="payAmount" value={editFinal ? String(collectNow) : submitStatus === "final" ? String(actualPayAmount) : "0"} />
       {editFinal && <input type="hidden" name="editFinal" value="1" />}
+      {asOrder && <>
+        <input type="hidden" name="asOrder" value="1" />
+        <input type="hidden" name="promisedAt" value={Number.isNaN(orderAt.getTime()) ? "" : orderAt.toISOString()} />
+        <input type="hidden" name="orderType" value={orderType} />
+      </>}
       <input type="hidden" name="paymentMethodId" value={payMethodId} />
       <input type="hidden" name="payAccountId" value={payAccountId} />
       <input type="hidden" name="payReferenceNo" value={payReferenceNo} />
 
       <EditorLayout
         backHref={id ? `/sales/${id}` : "/sales"}
-        title={editFinal ? `Edit invoice ${editFinal.docNo ?? ""}` : id ? "Edit invoice" : "New sale invoice"}
+        title={editFinal ? `Edit invoice ${editFinal.docNo ?? ""}` : id ? "Edit invoice" : asOrder ? "New order" : "New sale invoice"}
         subtitle={
           editFinal
             ? "Billed invoice — saving re-posts its stock and keeps its number and payments"
@@ -261,6 +282,8 @@ export function SaleForm({
                   ? "🖥️ POS"
                   : "📄 Detailed bill"
               }`
+            : asOrder
+            ? "Book an order for today or a later date — billed from the order on the day"
             : "Table view: add items line-by-line with instant pricing and credit options"
         }
         hints={[
@@ -281,6 +304,40 @@ export function SaleForm({
         )}
         side={
           <>
+            {canOrder && (
+              <SideSection title="Bill or order">
+                <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-100/90 p-0.5">
+                  {([[false, "Bill now"], [true, "Take order"]] as const).map(([v, label]) => (
+                    <button key={label} type="button" onClick={() => setAsOrder(v)}
+                      className={`rounded-md py-1.5 text-[12.5px] font-semibold transition ${asOrder === v ? "bg-white text-brand-2 shadow-sm" : "text-ink-soft hover:text-ink"}`}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {asOrder && (<>
+                  <div className="grid grid-cols-[1fr_96px] gap-2">
+                    <Field label="Deliver on" required><Input type="date" value={orderDate} min={localYmd(new Date())} onChange={(e) => setOrderDate(e.target.value)} /></Field>
+                    <Field label="Time"><Input type="time" value={orderTime} onChange={(e) => setOrderTime(e.target.value)} /></Field>
+                  </div>
+                  <div className="flex flex-wrap gap-1 text-[11.5px]">
+                    {[["Today", 0], ["Tomorrow", 1], ["Day after", 2]].map(([label, n]) => {
+                      const d = new Date(); d.setDate(d.getDate() + (n as number)); const v = localYmd(d);
+                      return <button key={label as string} type="button" onClick={() => setOrderDate(v)} className={`rounded px-2 py-0.5 ${orderDate === v ? "bg-amber-100 font-bold text-amber-800" : "text-ink-soft hover:bg-zebra hover:text-ink"}`}>{label as string}</button>;
+                    })}
+                  </div>
+                  <Field label="Order type">
+                    <Select value={orderType} onChange={(e) => setOrderType(e.target.value as typeof orderType)}>
+                      <option value="takeaway">Pickup / takeaway</option>
+                      <option value="delivery">Delivery</option>
+                      <option value="dine_in">Dine-in</option>
+                    </Select>
+                  </Field>
+                  {orderPast
+                    ? <p className="text-[11.5px] font-semibold text-red-700">That time has passed — pick a later date or time.</p>
+                    : <p className="text-[11.5px] text-ink-soft">Cutting / kitchen items go to the kitchen now with this delivery date. The bill is made from the order on the day; any advance below is set against it.</p>}
+                </>)}
+              </SideSection>
+            )}
             <SideSection title="Customer">
               <div className="flex items-center justify-between mb-1">
                 <span className="text-[12px] font-semibold text-ink-soft">Customer *</span>
@@ -377,7 +434,7 @@ export function SaleForm({
               )}
             </SideSection>
 
-            {!editFinal && (<SideSection title="Payment Options">
+            {!editFinal && (<SideSection title={asOrder ? "Advance (optional)" : "Payment Options"}>
               <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-slate-100/90 border border-slate-200">
                 <button
                   type="button"
@@ -391,7 +448,7 @@ export function SaleForm({
                       : "text-slate-700 hover:bg-white/80"
                   }`}
                 >
-                  Paid Full
+                  {asOrder ? "Full" : "Paid Full"}
                 </button>
                 <button
                   type="button"
@@ -405,7 +462,7 @@ export function SaleForm({
                       : "text-slate-700 hover:bg-white/80"
                   }`}
                 >
-                  Credit
+                  {asOrder ? "None" : "Credit"}
                 </button>
                 <button
                   type="button"
@@ -419,7 +476,7 @@ export function SaleForm({
                       : "text-slate-700 hover:bg-white/80"
                   }`}
                 >
-                  Partial
+                  {asOrder ? "Part" : "Partial"}
                 </button>
                 <button
                   type="button"
@@ -508,7 +565,12 @@ export function SaleForm({
                 </div>
               )}
 
-              {payMode === "credit" && (
+              {payMode === "credit" && asOrder && (
+                <div className="mt-1 rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-[12px] text-ink-soft">
+                  No advance now — the whole amount is collected when the order is billed on the delivery day.
+                </div>
+              )}
+              {payMode === "credit" && !asOrder && (
                 <div className="rounded-lg border border-amber-200 bg-amber-50/90 p-2.5 text-[12px] text-amber-900 mt-1">
                   {isWalkIn ? (
                     <span className="font-medium text-red-700 flex items-center gap-1">
@@ -896,24 +958,28 @@ export function SaleForm({
               >
                 Cancel
               </LinkButton>
-              <Button
-                type="submit"
-                variant="secondary"
-                disabled={pending || !lines.length}
-                onClick={() => setSubmitStatus("draft")}
-              >
-                {pending && submitStatus === "draft" ? "Saving…" : "Save draft"}
-              </Button>
+              {asOrder ? <span /> : (
+                <Button
+                  type="submit"
+                  variant="secondary"
+                  disabled={pending || !lines.length}
+                  onClick={() => setSubmitStatus("draft")}
+                >
+                  {pending && submitStatus === "draft" ? "Saving…" : "Save draft"}
+                </Button>
+              )}
             </div>
             <Button
               type="submit"
-              disabled={pending || !lines.length || (dueAmount > 0 && isWalkIn)}
+              disabled={pending || !lines.length || (asOrder ? orderPast : dueAmount > 0 && isWalkIn)}
               hotkey="Ctrl+S"
               onClick={() => setSubmitStatus("final")}
               className="w-full font-bold"
             >
               {pending && submitStatus === "final"
                 ? "Processing…"
+                : asOrder
+                ? `Book order · ${orderAt.toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short" })}${actualPayAmount > 0 ? ` · ${fmt(actualPayAmount, sym)} advance` : ""}`
                 : dueAmount > 0 && actualPayAmount === 0
                 ? "Bill on Credit"
                 : dueAmount > 0
@@ -1221,4 +1287,9 @@ function LineDescription({ value, onChange }: { value: string; onChange: (v: str
       className="mt-1 block w-full resize-y rounded-md border border-slate-200 bg-white px-2 py-1 text-[12px] leading-snug text-slate-700 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
     />
   );
+}
+
+/** Local calendar date as YYYY-MM-DD (what <input type="date"> uses). */
+function localYmd(d: Date) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
