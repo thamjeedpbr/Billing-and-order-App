@@ -7,7 +7,7 @@ import { contactDocuments, contactInsights, contactPayments, supplierStock, over
 import { purchaseFormOptions } from "@/lib/services/purchase-options";
 import { getDb } from "@/lib/db/client";
 import { Badge, Button, Card, Input, LinkButton, RecordHeader, Segmented, Stat } from "@/components/ui";
-import { LedgerTable, SettleForm, ShareStatement } from "@/components/contacts/LedgerPanel";
+import { LedgerTable, MoneyBackActions, SettleForm, ShareStatement } from "@/components/contacts/LedgerPanel";
 import { ActiveToggle, AutoOpen, ReminderButton, StatementExport } from "@/components/contacts/ContactActions";
 import { fmt } from "@/components/documents/money";
 import type { SP } from "@/components/crud/SimpleCrudPage";
@@ -65,6 +65,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
           {side === "customer" && can(session, "pos.access") && !c.isDefault && <LinkButton href={`/pos?customer=${c.id}`} variant="money">New sale</LinkButton>}
           {side === "supplier" && can(session, "purchase.create") && <LinkButton href={`/purchases/new?supplier=${c.id}`}>New purchase</LinkButton>}
           {can(session, "payment.pay_contact_due") && !c.isDefault && <SettleForm contactId={c.id} name={c.displayName} kind={side} due={closing} methods={o.methods} accounts={o.accounts} sym={sym} />}
+          {can(session, "payment.refund") && !c.isDefault && <MoneyBackActions contactId={c.id} name={c.displayName} side={side} held={Number(ins.heldForThem)} methods={o.methods} accounts={o.accounts} sym={sym} />}
           {side === "customer" && can(session, "contact.send_reminder") && !c.isDefault && <ReminderButton name={c.displayName} mobile={c.mobile} due={closing} sym={sym} businessName={session.business!.name} oldest={oldest ? { docNo: oldest.docNo, date: oldest.docDate } : null} statementUrl={statementUrl} optOut={c.whatsappOptOut} />}
           {can(session, side === "supplier" ? "contact.supplier.update" : "contact.customer.deactivate") && !c.isDefault && <ActiveToggle id={c.id} name={c.displayName} isActive={c.isActive} />}
         </>} />
@@ -144,8 +145,10 @@ async function DocsTable({ session, contactId, type, sym }: { session: Awaited<R
           {rows.map((r) => { const due = Number(r.grand_total) - Number(r.paid_total); return (
             <tr key={r.id}>
               <td className="tabular-nums">{fmtDate(r.doc_date)}</td>
-              <td><Link prefetch={false} href={`${href}${type.endsWith("_return") && r.parent_id ? r.parent_id : r.id}`} className="font-mono text-brand hover:underline">{r.doc_no ?? `#${r.id}`}</Link></td>
-              <td className="max-w-[320px] truncate text-ink-soft" title={r.items ?? ""}>{r.items ?? "—"}</td>
+              <td>{type.endsWith("_return") && !r.parent_id
+                ? <span className="font-mono">{r.doc_no ?? `#${r.id}`}</span>
+                : <Link prefetch={false} href={`${href}${type.endsWith("_return") && r.parent_id ? r.parent_id : r.id}`} className="font-mono text-brand hover:underline">{r.doc_no ?? `#${r.id}`}</Link>}</td>
+              <td className="max-w-[320px] truncate text-ink-soft" title={r.items ?? r.notes ?? ""}>{r.items ?? (type.endsWith("_return") && !r.parent_id ? <><Badge>money only</Badge> {r.notes}</> : "—")}</td>
               <td>{r.location ?? "—"}</td>
               <td>{r.status === "cancelled" ? <Badge tone="red">cancelled</Badge> : <Badge tone={STATUS_TONE[r.payment_status] ?? "neutral"}>{r.payment_status}</Badge>}</td>
               <td className="num tabular-nums">{fmt(r.grand_total, sym)}</td>
@@ -166,15 +169,15 @@ async function PaymentsTable({ session, contactId, sym, side }: { session: Await
   return (
     <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
       <table className="dt">
-        <thead><tr><th>Date</th><th>Type</th><th>Method</th><th>Account</th><th>Reference</th><th>Settled</th><th className="num">Amount</th><th className="num">Unallocated</th></tr></thead>
+        <thead><tr><th>Date</th><th>Type</th><th>Method</th><th>Account</th><th>Reference / description</th><th>Settled</th><th className="num">Amount</th><th className="num">Unallocated</th></tr></thead>
         <tbody>
           {rows.map((p) => (
             <tr key={p.id}>
               <td className="tabular-nums">{fmtDateTime(p.paid_at)}</td>
               <td>{p.is_refund ? <Badge tone="amber">refund</Badge> : p.direction === inbound ? <Badge tone="green">{side === "customer" ? "received" : "paid"}</Badge> : <Badge tone="amber">{side === "customer" ? "paid out" : "received"}</Badge>}</td>
               <td>{p.method ?? "—"}</td><td>{p.account ?? <span className="text-ink-soft">—</span>}</td>
-              <td className="font-mono text-[12px]">{p.reference_no ?? p.note ?? "—"}</td>
-              <td className="font-mono text-[12px] text-ink-soft">{p.docs ?? <span title="not set against any document yet">advance</span>}</td>
+              <td className="max-w-[260px] text-[12px]">{p.reference_no && <span className="font-mono">{p.reference_no}</span>}{p.reference_no && p.note ? " · " : ""}{p.note && <span className="text-ink-soft">{p.note}</span>}{!p.reference_no && !p.note && "—"}</td>
+              <td className="font-mono text-[12px] text-ink-soft">{p.docs ?? <span title={p.is_refund ? "taken off the advance" : "not set against any document yet"}>{p.is_refund ? "from advance" : "advance"}</span>}</td>
               <td className={`num tabular-nums font-semibold ${p.direction === inbound && !p.is_refund ? "text-green-700" : "text-amber-700"}`}>{p.direction === inbound && !p.is_refund ? "+" : "−"}{fmt(p.amount, sym)}</td>
               <td className="num tabular-nums text-ink-soft">{Number(p.unallocated) > 0.005 ? fmt(p.unallocated, sym) : "—"}</td>
             </tr>))}

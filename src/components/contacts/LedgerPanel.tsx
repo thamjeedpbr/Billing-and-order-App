@@ -2,10 +2,11 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { settleContactSplit, ensurePublicToken } from "@/lib/services/ledger";
+import { settleContactSplit, ensurePublicToken, refundContact, moneyReturn } from "@/lib/services/ledger";
+import { Modal } from "@/components/ui/Modal";
 import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import type { LedgerRow } from "@/lib/services/ledger";
-import { Badge, Button } from "@/components/ui";
+import { Badge, Button, Field, Input, Select } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
@@ -25,8 +26,8 @@ export function LedgerTable({ rows, opening, sym, kind }: { rows: LedgerRow[]; o
             <tr key={i}>
               <td className="tabular-nums">{fmtDate(r.at)}</td>
               <td><Badge tone={r.kind === "payment" ? "green" : r.kind.endsWith("_return") || r.kind === "refund" ? "amber" : "neutral"}>{LABEL[r.kind] ?? r.kind}</Badge></td>
-              <td>{r.docId && HREF[r.kind] ? <Link prefetch={false} href={`${HREF[r.kind]}${r.docId}`} className="font-mono text-brand hover:underline">{r.ref}</Link> : <span className="font-mono">{r.ref ?? "—"}</span>}</td>
-              <td className="text-ink-soft">{r.method ?? r.note ?? ""}</td>
+              <td>{r.docId && HREF[r.kind] && (r.kind === "sale" || r.kind === "purchase") ? <Link prefetch={false} href={`${HREF[r.kind]}${r.docId}`} className="font-mono text-brand hover:underline">{r.ref}</Link> : <span className="font-mono">{r.ref ?? "—"}</span>}</td>
+              <td className="max-w-[280px] text-ink-soft">{[r.method, r.note].filter(Boolean).join(" · ")}</td>
               <td className="num">{r.debit && fmt(r.debit, sym)}</td><td className="num text-green-700">{r.credit && fmt(r.credit, sym)}</td>
               <td className={`num font-semibold ${Number(r.balance) > 0 ? "text-amber-700" : ""}`}>{fmt(r.balance, sym)}</td>
             </tr>))}
@@ -59,11 +60,11 @@ export function ContactPaySheet({ contactId, name, kind, due, methods, accounts,
       subtitle={owed > 0 ? `Settles the oldest open ${customer ? "invoices" : "bills"} first` : `Nothing due — this will be kept as an advance`}
       total={owed.toFixed(2)} sym={sym} methods={methods} accounts={accounts}
       customer={{ id: contactId, name, due: String(due) }}
-      mode={customer ? "collect" : "pay"} dated canCredit={false} allowPartial allowAdvance busy={pending}
+      mode={customer ? "collect" : "pay"} dated withNote canCredit={false} allowPartial allowAdvance busy={pending}
       confirmLabel={customer ? "Record payment" : "Pay supplier"}
       onClose={onClose}
-      onConfirm={(pays, { paidAt }) => start(async () => {
-        const r = await settleContactSplit({ contactId, direction: customer ? "in" : "out", paidAt,
+      onConfirm={(pays, { paidAt, note }) => start(async () => {
+        const r = await settleContactSplit({ contactId, direction: customer ? "in" : "out", paidAt, note,
           lines: pays.map((p) => ({ paymentMethodId: p.paymentMethodId, accountId: p.accountId, amount: p.amount, referenceNo: p.referenceNo || null })) });
         if (!r.ok) { toast(r.error.message, "error"); return; }
         toast(`${customer ? `Received ${fmt(r.data.total, sym)} from` : `Paid ${fmt(r.data.total, sym)} to`} ${name}${Number(r.data.unallocated) > 0.005 ? ` (${fmt(r.data.unallocated, sym)} kept as advance)` : ""}`);
@@ -84,5 +85,121 @@ export function ShareStatement({ contactId, name, mobile, token, due, sym, busin
       <Button variant="secondary" disabled={pending} onClick={async () => { const u = url ?? (await get()); if (u) window.open(`https://wa.me/${(mobile ?? "").replace(/\D/g, "").replace(/^0+/, "").replace(/^(\d{10})$/, "91$1")}?text=${text(u)}`, "_blank"); }}>WhatsApp</Button>
       {t && <Button variant="ghost" disabled={pending} onClick={() => void get(true)} title="Old links stop working">Rotate link</Button>}
     </div>
+  );
+}
+
+const nowLocal = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+const today = () => nowLocal().slice(0, 10);
+
+/**
+ * Money moving back the other way, for any contact: hand back an advance / credit (Refund), or record a return in money
+ * only — no items — as a credit note (customer) or debit note (supplier), optionally paid out at once.
+ */
+export function MoneyBackActions({ contactId, name, side, held, methods, accounts, sym }: { contactId: number; name: string; side: "customer" | "supplier"; held: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string }) {
+  const [open, setOpen] = useState<"refund" | "return" | null>(null);
+  const router = useRouter();
+  const done = () => { setOpen(null); router.refresh(); };
+  const money = methods.filter((m) => m.kind !== "credit");
+  return (<>
+    <Button variant="secondary" onClick={() => setOpen("refund")} title={held > 0.005 ? `${fmt(held, sym)} held for them` : "Nothing held for them yet"}>
+      {side === "customer" ? "Refund / pay back" : "Refund from supplier"}
+    </Button>
+    <Button variant="secondary" onClick={() => setOpen("return")}>{side === "customer" ? "Credit note (money)" : "Debit note (money)"}</Button>
+    {open === "refund" && <RefundModal contactId={contactId} name={name} side={side} held={held} methods={money} accounts={accounts} sym={sym} onClose={() => setOpen(null)} onDone={done} />}
+    {open === "return" && <MoneyReturnModal contactId={contactId} name={name} side={side} methods={money} accounts={accounts} sym={sym} onClose={() => setOpen(null)} onDone={done} />}
+  </>);
+}
+
+function PayFields({ methods, accounts, method, setMethod, account, setAccount, reference, setReference }: { methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; method: string; setMethod: (v: string) => void; account: string; setAccount: (v: string) => void; reference: string; setReference: (v: string) => void }) {
+  return (
+    <div className="grid grid-cols-3 gap-2">
+      <Field label="Method" required><Select value={method} onChange={(e) => setMethod(e.target.value)}>{methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field>
+      <Field label="Account"><Select value={account} onChange={(e) => setAccount(e.target.value)}><option value="">Default</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
+      <Field label="Reference"><Input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="UPI / cheque no." /></Field>
+    </div>
+  );
+}
+
+function RefundModal({ contactId, name, side, held, methods, accounts, sym, onClose, onDone }: { contactId: number; name: string; side: "customer" | "supplier"; held: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string; onClose: () => void; onDone: () => void }) {
+  const [pending, start] = useTransition();
+  const [amount, setAmount] = useState(held > 0.005 ? held.toFixed(2) : "");
+  const [method, setMethod] = useState(String(methods.find((m) => m.kind === "cash")?.id ?? methods[0]?.id ?? ""));
+  const [account, setAccount] = useState(""); const [reference, setReference] = useState("");
+  const [paidAt, setPaidAt] = useState(nowLocal()); const [note, setNote] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const customer = side === "customer";
+  const amt = Number(amount) || 0;
+  return (
+    <Modal title={`${customer ? "Refund to" : "Refund from"} ${name}`} onClose={onClose}>
+      <div className="flex flex-col gap-3">
+        <div className={`rounded-md border px-3 py-2 text-[12.5px] ${held > 0.005 ? "border-green-200 bg-green-50 text-green-900" : "border-line bg-zebra text-ink-soft"}`}>
+          {held > 0.005
+            ? <>Held for them: <b className="tabular-nums">{fmt(held, sym)}</b> — advances and {customer ? "credit" : "debit"} notes not yet used. {customer ? "The money goes out of your drawer / account." : "The supplier pays this back to you."}</>
+            : <>Nothing is held for {name}. If you owe them money without items coming back, record a <b>{customer ? "credit" : "debit"} note (money)</b> first — it can be paid out at the same time.</>}
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="Amount" required><Input value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" className="text-right text-[15px] font-semibold tabular-nums" autoFocus /></Field>
+          <Field label={customer ? "Paid back on" : "Received on"}><Input type="datetime-local" value={paidAt} onChange={(e) => setPaidAt(e.target.value)} /></Field>
+        </div>
+        <PayFields methods={methods} accounts={accounts} method={method} setMethod={setMethod} account={account} setAccount={setAccount} reference={reference} setReference={setReference} />
+        <Field label="Description"><Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder={customer ? "e.g. returned extra advance" : "e.g. advance returned — order cancelled"} /></Field>
+        {err && <p className="text-[12px] font-semibold text-red-700">{err}</p>}
+        <div className="flex justify-end gap-2 border-t border-line-soft pt-3">
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button variant="money" disabled={pending || amt <= 0 || amt > held + 0.005 || !method} onClick={() => start(async () => {
+            setErr(null);
+            const r = await refundContact({ contactId, side, amount: amt, paymentMethodId: Number(method), accountId: account ? Number(account) : null, paidAt: new Date(paidAt).toISOString(), referenceNo: reference || null, note: note || null, documentId: null });
+            if (!r.ok) { setErr(r.error.message); return; }
+            toast(`${customer ? "Refunded" : "Received back"} ${fmt(r.data.amount, sym)} ${customer ? "to" : "from"} ${name}`);
+            onDone();
+          })}>{pending ? "Saving…" : `${customer ? "Refund" : "Record refund"} ${amt > 0 ? fmt(amt, sym) : ""}`}</Button>
+        </div>
+        {amt > held + 0.005 && held > 0.005 && <p className="-mt-1 text-right text-[11.5px] text-red-700">More than the {fmt(held, sym)} held for them.</p>}
+      </div>
+    </Modal>
+  );
+}
+
+function MoneyReturnModal({ contactId, name, side, methods, accounts, sym, onClose, onDone }: { contactId: number; name: string; side: "customer" | "supplier"; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string; onClose: () => void; onDone: () => void }) {
+  const [pending, start] = useTransition();
+  const [amount, setAmount] = useState(""); const [docDate, setDocDate] = useState(today()); const [note, setNote] = useState("");
+  const [payNow, setPayNow] = useState(false);
+  const [method, setMethod] = useState(String(methods.find((m) => m.kind === "cash")?.id ?? methods[0]?.id ?? ""));
+  const [account, setAccount] = useState(""); const [reference, setReference] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const customer = side === "customer";
+  const amt = Number(amount) || 0;
+  return (
+    <Modal title={`${customer ? "Credit note" : "Debit note"} (money only) — ${name}`} onClose={onClose}>
+      <div className="flex flex-col gap-3">
+        <p className="rounded-md border border-line bg-zebra px-3 py-2 text-[12.5px] text-ink-soft">
+          {customer
+            ? <>Give the customer money back <b>without items coming back</b> — a rate difference, short weight, damaged goods not taken back, goodwill. It lowers what they owe; if they owe nothing it becomes their credit.</>
+            : <>The supplier owes you money <b>without items going back</b> — a rate difference, short or damaged supply. It lowers what you owe them; if you owe nothing they owe you.</>}
+          {" "}No stock moves.
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="Amount" required><Input value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" className="text-right text-[15px] font-semibold tabular-nums" autoFocus /></Field>
+          <Field label="Date" required><Input type="date" value={docDate} onChange={(e) => setDocDate(e.target.value)} /></Field>
+        </div>
+        <Field label="Reason / description" required><Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder={customer ? "e.g. 2 kg short on INV-0012, rate corrected" : "e.g. 3 kg short in yesterday's supply"} /></Field>
+        <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-100/90 p-0.5 text-[12.5px] font-semibold">
+          <button type="button" onClick={() => setPayNow(false)} className={`rounded-md py-1.5 ${!payNow ? "bg-white text-brand-2 shadow-sm" : "text-ink-soft"}`}>{customer ? "Keep as their credit" : "Adjust in balance"}</button>
+          <button type="button" onClick={() => setPayNow(true)} className={`rounded-md py-1.5 ${payNow ? "bg-white text-brand-2 shadow-sm" : "text-ink-soft"}`}>{customer ? "Pay it out now" : "Supplier pays now"}</button>
+        </div>
+        {payNow && <PayFields methods={methods} accounts={accounts} method={method} setMethod={setMethod} account={account} setAccount={setAccount} reference={reference} setReference={setReference} />}
+        {err && <p className="text-[12px] font-semibold text-red-700">{err}</p>}
+        <div className="flex justify-end gap-2 border-t border-line-soft pt-3">
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button disabled={pending || amt <= 0 || !note.trim() || (payNow && !method)} onClick={() => start(async () => {
+            setErr(null);
+            const r = await moneyReturn({ contactId, side, amount: amt, docDate, note: note.trim(), payNow: payNow ? { paymentMethodId: Number(method), accountId: account ? Number(account) : null, referenceNo: reference || null } : null });
+            if (!r.ok) { setErr(r.error.message); return; }
+            toast(`${customer ? "Credit" : "Debit"} note ${r.data.docNo} for ${fmt(amt, sym)}${Number(r.data.refunded) > 0 ? (customer ? " — paid out" : " — received") : ""}`);
+            onDone();
+          })}>{pending ? "Saving…" : `Save ${customer ? "credit" : "debit"} note${amt > 0 ? ` · ${fmt(amt, sym)}` : ""}`}</Button>
+        </div>
+      </div>
+    </Modal>
   );
 }

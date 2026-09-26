@@ -120,7 +120,7 @@ export interface CollectPaymentModalProps {
   zIndex?: string;
   onClose: () => void;
   /** `meta.paidAt` is set when `dated` (ISO string); otherwise the payment is "now". */
-  onConfirm: (payments: PaymentLineItem[], meta: { paidAt: string }) => void;
+  onConfirm: (payments: PaymentLineItem[], meta: { paidAt: string; note: string | null }) => void;
   /** Credit needs a named customer; `complete` = the request came from the complete button. */
   onRequestCustomer?: (opts?: { complete?: boolean }) => void;
   /** Shows a second action: pay and hand the order over now (delivered). */
@@ -134,6 +134,8 @@ export interface CollectPaymentModalProps {
   dated?: boolean;
   /** Paying into an account (a contact's balance): more than is due is fine — the rest is kept as an advance. */
   allowAdvance?: boolean;
+  /** Show a free-text description ("advance for Onam order", "settled in cash at shop") — arrives as `meta.note`. */
+  withNote?: boolean;
 }
 
 export function CollectPaymentModal({
@@ -157,7 +159,9 @@ export function CollectPaymentModal({
   mode = "collect",
   dated = false,
   allowAdvance = false,
+  withNote = false,
 }: CollectPaymentModalProps) {
+  const [note, setNote] = useState("");
   const paying = mode === "pay";
   const [paidAtLocal, setPaidAtLocal] = useState(nowLocal);
   const totalStr = typeof total === "number" ? total.toFixed(2) : String(total);
@@ -314,7 +318,7 @@ export function CollectPaymentModal({
     }
     const shortCash = monetaryPays.find((p) => p.paymentMethodId === cashId && D(p.tendered).gt(0) && D(p.tendered).lt(D(p.amount)));
     if (shortCash) { toast(`Cash received (${D(shortCash.tendered).toFixed(2)}) is less than the cash amount (${D(shortCash.amount).toFixed(2)})`, "error"); return; }
-    const meta = { paidAt: dated && paidAtLocal ? new Date(paidAtLocal).toISOString() : new Date().toISOString() };
+    const meta = { paidAt: dated && paidAtLocal ? new Date(paidAtLocal).toISOString() : new Date().toISOString(), note: withNote && note.trim() ? note.trim() : null };
     if (complete && onConfirmComplete) onConfirmComplete(monetaryPays);
     else onConfirm(monetaryPays, meta);
   };
@@ -621,6 +625,12 @@ export function CollectPaymentModal({
             <label className="mt-3 flex items-center gap-2 text-[12px] text-ink-soft">
               {paying ? "Paid on" : "Received on"}
               <Input type="datetime-local" value={paidAtLocal} onChange={(e) => setPaidAtLocal(e.target.value)} className="!h-8 !w-56" />
+            </label>
+          )}
+          {withNote && (
+            <label className="mt-3 block text-[12px] text-ink-soft">
+              Description <span className="text-[11px]">(optional — shows on the statement)</span>
+              <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="e.g. advance for Sunday order, settled at the shop…" className="mt-1 !h-8" />
             </label>
           )}
 

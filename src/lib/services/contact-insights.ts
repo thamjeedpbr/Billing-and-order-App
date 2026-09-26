@@ -79,7 +79,10 @@ export async function contactInsights(session: Session, contactId: number, side:
       (select count(*)::int from documents where contact_id = ${contactId} and business_id = ${bid} and type = ${docType} and ${billed} and grand_total - paid_total > 0.005) as open_docs,
       -- money held for them: payments not (fully) allocated to any document
       coalesce((select sum(p.amount - coalesce((select sum(amount) from payment_allocations where payment_id = p.id), 0)) from payments p
-                where p.contact_id = ${contactId} and p.business_id = ${bid} and p.deleted_at is null and p.direction = ${side === "customer" ? "in" : "out"} and not p.is_refund), 0) as unallocated,
+                where p.contact_id = ${contactId} and p.business_id = ${bid} and p.deleted_at is null and p.direction = ${side === "customer" ? "in" : "out"} and not p.is_refund), 0)
+      -- less money already handed back out of that advance (refunds not set against a credit note)
+      - coalesce((select sum(p.amount - coalesce((select sum(amount) from payment_allocations where payment_id = p.id), 0)) from payments p
+                where p.contact_id = ${contactId} and p.business_id = ${bid} and p.deleted_at is null and p.direction = ${side === "customer" ? "out" : "in"} and p.is_refund), 0) as unallocated,
       -- credit notes not refunded and not set against a bill
       coalesce((select sum(grand_total - paid_total) from documents where contact_id = ${contactId} and business_id = ${bid} and type = ${retType} and status = 'final'), 0) as open_credit`);
   return {
@@ -95,8 +98,8 @@ export async function contactInsights(session: Session, contactId: number, side:
 export async function contactDocuments(session: Session, contactId: number, type: "sale" | "purchase" | "sale_return" | "purchase_return", limit = 50) {
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
-  return db.execute<{ id: number; doc_no: string | null; doc_date: string; status: string; payment_status: string; grand_total: string; paid_total: string; location: string | null; items: string | null; parent_id: number | null }>(sql`
-    select d.id, d.doc_no, d.doc_date::text, d.status, d.payment_status, d.grand_total, d.paid_total, l.name as location, d.parent_id,
+  return db.execute<{ id: number; doc_no: string | null; doc_date: string; status: string; payment_status: string; grand_total: string; paid_total: string; location: string | null; items: string | null; parent_id: number | null; notes: string | null }>(sql`
+    select d.id, d.doc_no, d.doc_date::text, d.status, d.payment_status, d.grand_total, d.paid_total, l.name as location, d.parent_id, d.notes,
            (select string_agg(coalesce(nullif(dl.description, ''), p.name), ', ' order by dl.line_no) from (select * from document_lines where document_id = d.id order by line_no limit 3) dl join products p on p.id = dl.product_id) as items
     from documents d left join locations l on l.id = d.location_id
     where d.contact_id = ${contactId} and d.business_id = ${bid} and d.type = ${type} and d.status <> 'draft'

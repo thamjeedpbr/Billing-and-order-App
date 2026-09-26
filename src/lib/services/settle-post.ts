@@ -8,6 +8,9 @@ import type { Session } from "@/lib/auth/session";
 import { refreshPaid } from "./documents";
 import { paymentMethodsFor } from "./sale-post";
 import type { Tx } from "./stock";
+import { ulid } from "ulid";
+import { openRegisterFor } from "./register";
+import { nextNumber } from "./numbering";
 
 /**
  * Settling a contact's dues — the posting itself, kept out of the "use server" action file so it is not reachable
@@ -59,3 +62,113 @@ export async function settleContactTx(tx: Tx, session: Session, input: SettleInp
   return { id: p!.id, contactId: c.id, allocated: allocs.length, unallocated: remaining.toFixed(2) };
 }
 
+
+// ------------------------------------------------------------------ money back / money-only returns
+
+type Side = "customer" | "supplier";
+const RET_TYPE = (side: Side) => (side === "customer" ? "sale_return" : "purchase_return");
+/** The direction money travels when WE receive from this side ("in" from a customer, "out" to a supplier) … */
+const TOWARD_US = (side: Side) => (side === "customer" ? "in" : "out");
+/** … and the opposite: giving a customer money back, or a supplier returning ours. */
+const BACK = (side: Side) => (side === "customer" ? "out" : "in");
+
+/**
+ * Money we hold for the contact and could hand back: advances (payments not set against any bill), less earlier
+ * refunds that did not go against a credit note, plus credit / debit notes not yet refunded or used.
+ */
+export async function heldForContact(tx: Tx, businessId: number, contactId: number, side: Side) {
+  const [r] = await tx.execute<{ held: string }>(sql`select
+    coalesce((select sum(p.amount - coalesce((select sum(amount) from payment_allocations where payment_id = p.id), 0)) from payments p
+      where p.business_id = ${businessId} and p.contact_id = ${contactId} and p.deleted_at is null and p.direction = ${TOWARD_US(side)} and not p.is_refund), 0)
+    - coalesce((select sum(p.amount - coalesce((select sum(amount) from payment_allocations where payment_id = p.id), 0)) from payments p
+      where p.business_id = ${businessId} and p.contact_id = ${contactId} and p.deleted_at is null and p.direction = ${BACK(side)} and p.is_refund), 0)
+    + coalesce((select sum(grand_total - paid_total) from documents
+      where business_id = ${businessId} and contact_id = ${contactId} and type = ${RET_TYPE(side)} and status = 'final'), 0) as held`);
+  return Decimal.max(new Decimal(r?.held ?? 0), 0);
+}
+
+export const refundSchema = z.object({
+  contactId: z.coerce.number().int(), side: z.enum(["customer", "supplier"]), amount: z.coerce.number().positive("Amount must be > 0"),
+  paymentMethodId: z.coerce.number().int(), accountId: optInt, paidAt: z.string().min(1),
+  referenceNo: z.string().trim().nullable().default(null), note: z.string().trim().max(200).nullable().default(null),
+  /** Refund this credit / debit note first (a money-only return paid out at once). */
+  documentId: optInt,
+});
+export type RefundInput = z.infer<typeof refundSchema>;
+
+/**
+ * Hand money back — to a customer out of their advance / credit notes, or from a supplier who returns what we paid in
+ * advance. Capped at what is actually held for them, so a refund never invents a debt. Goes against open credit /
+ * debit notes first (oldest first), the rest comes off the advance. Cash leaves (or enters) the cashier's open register.
+ */
+export async function refundContactTx(tx: Tx, session: Session, input: RefundInput) {
+  const bid = session.business!.id;
+  const c = await tx.query.contacts.findFirst({ where: and(eq(s.contacts.id, input.contactId), eq(s.contacts.businessId, bid)) });
+  if (!c) throw new AppError("Contact not found");
+  if (c.kind !== "both" && c.kind !== input.side) throw new AppError(`This contact is not a ${input.side}`);
+  const held = await heldForContact(tx, bid, c.id, input.side);
+  if (new Decimal(input.amount).gt(held.plus(0.005))) {
+    throw new AppError(held.lte(0.005)
+      ? `Nothing is held for ${c.displayName} — there is no advance or credit to give back. Record a money-only return first if you owe them.`
+      : `Only ${held.toFixed(2)} is held for ${c.displayName} (advance + open credit) — refund up to that`, "amount");
+  }
+  const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: input.amount, referenceNo: null, tendered: null }]);
+  if (m?.kind === "credit") throw new AppError("'Credit' is not money — pick how the money was given", "paymentMethodId");
+  const reg = await openRegisterFor(tx, session.user.id);
+  const [p] = await tx.insert(s.payments).values({
+    businessId: bid, locationId: session.user.defaultLocationId ?? null, contactId: c.id, direction: BACK(input.side), isRefund: true,
+    paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? m?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null,
+    amount: String(input.amount), paidAt: new Date(input.paidAt), referenceNo: input.referenceNo, note: input.note, createdBy: session.user.id,
+  }).returning({ id: s.payments.id });
+  // open credit / debit notes first — the named one, then oldest first
+  const notes = await tx.select({ id: s.documents.id, open: sql<string>`${s.documents.grandTotal} - ${s.documents.paidTotal}` }).from(s.documents)
+    .where(and(eq(s.documents.businessId, bid), eq(s.documents.contactId, c.id), eq(s.documents.type, RET_TYPE(input.side)), eq(s.documents.status, "final"), sql`${s.documents.grandTotal} - ${s.documents.paidTotal} > 0.005`))
+    .orderBy(sql`${s.documents.id} = ${input.documentId ?? -1} desc`, s.documents.docDate, s.documents.id).for("update");
+  let left = new Decimal(input.amount);
+  for (const n of notes) {
+    if (left.lte(0.005)) break;
+    const amt = Decimal.min(new Decimal(n.open), left);
+    await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: n.id, amount: amt.toFixed(4) });
+    await refreshPaid(tx, n.id);
+    left = left.minus(amt);
+  }
+  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: "refunded", changes: { contact: c.id, side: input.side, amount: input.amount, fromAdvance: left.toFixed(2), note: input.note } });
+  return { id: p!.id, contactId: c.id, amount: new Decimal(input.amount).toFixed(2), fromAdvance: left.toFixed(2) };
+}
+
+export const moneyReturnSchema = z.object({
+  contactId: z.coerce.number().int(), side: z.enum(["customer", "supplier"]), amount: z.coerce.number().positive("Amount must be > 0"),
+  docDate: z.string().min(1), note: z.string().trim().min(1, "Say what it is for").max(300),
+  /** Hand the money over straight away (otherwise it stays as their credit, set against the next bill / refunded later). */
+  payNow: z.object({ paymentMethodId: z.coerce.number().int(), accountId: optInt, referenceNo: z.string().trim().nullable().default(null) }).nullable().default(null),
+});
+export type MoneyReturnInput = z.infer<typeof moneyReturnSchema>;
+
+/**
+ * A return in money only — no items, no stock: a rate difference, a short / damaged delivery not taken back, a goodwill
+ * amount. For a customer it is a credit note (sale_return), for a supplier a debit note (purchase_return); either way
+ * it lowers the balance on the statement. Optionally paid out at once.
+ */
+export async function moneyReturnTx(tx: Tx, session: Session, input: MoneyReturnInput) {
+  const bid = session.business!.id;
+  const c = await tx.query.contacts.findFirst({ where: and(eq(s.contacts.id, input.contactId), eq(s.contacts.businessId, bid)) });
+  if (!c) throw new AppError("Contact not found");
+  if (c.isDefault) throw new AppError("A walk-in customer has no account — refund at the counter instead");
+  if (c.kind !== "both" && c.kind !== input.side) throw new AppError(`This contact is not a ${input.side}`);
+  const type = RET_TYPE(input.side);
+  const locationId = session.user.defaultLocationId ?? session.locationIds[0] ?? null;
+  const at = new Date(input.docDate); if (input.docDate.length <= 10) { const n = new Date(); at.setHours(n.getHours(), n.getMinutes(), n.getSeconds(), 0); }
+  const docNo = await nextNumber(tx as never, { businessId: bid, locationId, docType: type, fyStartMonth: session.business!.fyStartMonth ?? 4 });
+  const amt = new Decimal(input.amount).toDecimalPlaces(2).toFixed(4);
+  const [d] = await tx.insert(s.documents).values({
+    publicId: ulid(), businessId: bid, type, status: "final", docNo, locationId, contactId: c.id, docDate: at, finalisedAt: at, notes: input.note,
+    subtotal: amt, grandTotal: amt, createdBy: session.user.id, meta: { moneyOnly: true },
+  }).returning({ id: s.documents.id });
+  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: type, entityId: d!.id, action: "created", changes: { moneyOnly: true, contact: c.id, amount: input.amount, note: input.note } });
+  let refunded = "0.00";
+  if (input.payNow) {
+    const r = await refundContactTx(tx, session, { contactId: c.id, side: input.side, amount: input.amount, paymentMethodId: input.payNow.paymentMethodId, accountId: input.payNow.accountId, paidAt: at.toISOString(), referenceNo: input.payNow.referenceNo, note: input.note, documentId: d!.id });
+    refunded = r.amount;
+  }
+  return { id: d!.id, docNo, contactId: c.id, refunded };
+}

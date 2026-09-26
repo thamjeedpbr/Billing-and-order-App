@@ -297,11 +297,11 @@ async function salesReps(session: Session, f: ReportFilters): Promise<ReportResu
 async function salesReturns(session: Session, f: ReportFilters): Promise<ReportResult> {
   const db = await getDb();
   const rows = await db.execute<Row>(sql`
-    select d.doc_date, coalesce(d.doc_no, '#' || d.id) as doc_no, '/sales/' || coalesce(d.parent_id, d.id) as _href,
+    select d.doc_date, coalesce(d.doc_no, '#' || d.id) as doc_no, case when d.parent_id is null then null else '/sales/' || d.parent_id end as _href,
       coalesce(c.display_name, 'Walk-in') as customer, '/contacts/' || c.id as _chref,
       coalesce(pd.doc_no, '#' || pd.id) as invoice, '/sales/' || pd.id as _ihref, l.name as location,
       (select sum(dl.quantity * dl.unit_multiplier) from document_lines dl where dl.document_id = d.id) as qty,
-      d.tax_amount, d.grand_total, d.paid_total as refunded, ${userName("u")} as by_user, d.notes
+      d.tax_amount, d.grand_total, d.paid_total as refunded, ${userName("u")} as by_user, coalesce(d.notes, '') || case when d.meta->>'moneyOnly' = 'true' then ' (money only)' else '' end as notes
     from documents d
     left join documents pd on pd.id = d.parent_id
     left join contacts c on c.id = d.contact_id
