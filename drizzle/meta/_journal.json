@@ -92,6 +92,13 @@
       "when": 1789900000000,
       "tag": "0012_sale_revision",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1790000000000,
+      "tag": "0013_payment_opening",
+      "breakpoints": true
     }
   ]
 }

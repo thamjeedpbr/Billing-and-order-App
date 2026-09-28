@@ -219,7 +219,7 @@ export const collectAtStop = action({
       const res = await settleContactTx(tx, session, {
         contactId: row.stop.contactId, direction: "in", amount: input.amount,
         paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? null,
-        paidAt: new Date().toISOString(), referenceNo: input.referenceNo, note: input.note, allocations: null,
+        paidAt: new Date().toISOString(), referenceNo: input.referenceNo, note: input.note, allocations: null, applyTo: null,
       }, { laneId: row.trip.laneId, tripId: row.trip.id });
 
       const now = new Date();

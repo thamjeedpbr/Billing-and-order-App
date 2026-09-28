@@ -8,7 +8,7 @@ import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { assertServerSession, type Session } from "@/lib/auth/session";
-import { moneyReturnSchema, moneyReturnTx, refundContactTx, refundSchema, settleContactTx, settleSchema } from "./settle-post";
+import { moneyReturnSchema, moneyReturnTx, openingDueFor, openingFirstDefault, refundContactTx, refundSchema, settleContactTx, settleSchema } from "./settle-post";
 import type { Tx } from "./stock";
 
 /**
@@ -83,6 +83,7 @@ export const settleContact = action({
 const splitSchema = z.object({
   contactId: z.coerce.number().int(), direction: z.enum(["in", "out"]), paidAt: z.string().min(1),
   note: z.string().trim().max(200).nullable().default(null),
+  applyTo: z.enum(["opening", "invoices"]).nullable().default(null),
   lines: z.array(z.object({
     paymentMethodId: z.coerce.number().int(), accountId: z.coerce.number().int().nullable().default(null),
     amount: z.coerce.number().positive("Amount must be > 0"), referenceNo: z.string().trim().nullable().default(null),
@@ -94,15 +95,28 @@ export const settleContactSplit = action({
   run: async ({ lines, ...input }, session) => {
     const db = await getDb();
     const res = await db.transaction(async (tx) => {
-      let unallocated = new Decimal(0), total = new Decimal(0);
+      let unallocated = new Decimal(0), opening = new Decimal(0), total = new Decimal(0);
       for (const l of lines) {
         const r = await settleContactTx(tx, session, { ...input, ...l, referenceNo: l.referenceNo || null, note: input.note, allocations: null });
-        unallocated = unallocated.plus(r.unallocated); total = total.plus(l.amount);
+        unallocated = unallocated.plus(r.unallocated); opening = opening.plus(r.opening); total = total.plus(l.amount);
       }
-      return { contactId: input.contactId, total: total.toFixed(2), unallocated: unallocated.toFixed(2) };
+      return { contactId: input.contactId, total: total.toFixed(2), opening: opening.toFixed(2), unallocated: unallocated.toFixed(2) };
     });
     revalidatePath(`/contacts/${res.contactId}`); revalidatePath("/contacts/customers"); revalidatePath("/contacts/suppliers"); revalidatePath("/sales"); revalidatePath("/purchases");
     return res;
+  },
+});
+
+/** For the payment sheet: opening balance still owed and whether the business clears it first by default. */
+export const settleOptions = action({
+  schema: z.object({ contactId: z.coerce.number().int(), direction: z.enum(["in", "out"]) }),
+  permission: "payment.pay_contact_due",
+  run: async ({ contactId, direction }, session) => {
+    const db = await getDb();
+    const c = await db.query.contacts.findFirst({ where: and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, session.business!.id)) });
+    if (!c) throw new AppError("Contact not found");
+    const due = await openingDueFor(db, session.business!.id, c, direction);
+    return { openingDue: due.toFixed(2), openingFirst: openingFirstDefault(session.business!.settings) };
   },
 });
 

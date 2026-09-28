@@ -1,8 +1,8 @@
 "use client";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { settleContactSplit, ensurePublicToken, refundContact, moneyReturn } from "@/lib/services/ledger";
+import { settleContactSplit, settleOptions, ensurePublicToken, refundContact, moneyReturn } from "@/lib/services/ledger";
 import { Modal } from "@/components/ui/Modal";
 import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import type { LedgerRow } from "@/lib/services/ledger";
@@ -49,25 +49,55 @@ export function SettleForm({ contactId, name, kind, due, methods, accounts, sym 
 
 /**
  * Receive from a customer / pay a supplier with the payment sheet (cash / UPI / card, split, part payment, date).
- * Allocated oldest-first on the server; anything beyond the open invoices / bills stays as an advance.
+ * Allocated on the server: the opening balance and the oldest open invoices / bills, in the order the switch picks
+ * (default from Settings → Business → Payments); anything beyond both stays as an advance.
  */
 export function ContactPaySheet({ contactId, name, kind, due, methods, accounts, sym, onClose, onDone }: { contactId: number; name: string; kind: "customer" | "supplier"; due: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string; onClose: () => void; onDone: () => void }) {
   const [pending, start] = useTransition(); const customer = kind === "customer";
   const owed = Math.max(due, 0);
+  const direction = customer ? "in" : "out";
+  const docs = customer ? "invoices" : "bills";
+  // opening balance still owed + the business default (Settings → Business → Payments); the switch overrides it per payment
+  const [openingDue, setOpeningDue] = useState(0);
+  const [applyTo, setApplyTo] = useState<"opening" | "invoices" | null>(null);
+  useEffect(() => {
+    let live = true;
+    void settleOptions({ contactId, direction }).then((r) => {
+      if (!live || !r.ok) return;
+      setOpeningDue(Number(r.data.openingDue));
+      setApplyTo((cur) => cur ?? (r.data.openingFirst ? "opening" : "invoices"));
+    });
+    return () => { live = false; };
+  }, [contactId, direction]);
+  const hasOpening = openingDue > 0.005;
+  const subtitle = owed <= 0 ? "Nothing due — this will be kept as an advance"
+    : hasOpening && applyTo === "opening" ? `Clears the opening balance (${fmt(openingDue, sym)}) first, then the oldest open ${docs}`
+    : hasOpening ? `Settles the oldest open ${docs} first, then the opening balance (${fmt(openingDue, sym)})`
+    : `Settles the oldest open ${docs} first`;
   return (
     <CollectPaymentModal
       title={`${customer ? "Collect payment" : "Pay supplier"} — ${name}`}
-      subtitle={owed > 0 ? `Settles the oldest open ${customer ? "invoices" : "bills"} first` : `Nothing due — this will be kept as an advance`}
+      subtitle={subtitle}
+      extra={hasOpening && applyTo && owed > 0 ? (
+        <div className="mb-3">
+          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Apply this payment to</div>
+          <div role="radiogroup" className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-100/90 p-0.5 text-[12.5px] font-semibold">
+            <button type="button" role="radio" aria-checked={applyTo === "opening"} onClick={() => setApplyTo("opening")} className={`rounded-md py-1.5 ${applyTo === "opening" ? "bg-white text-brand-2 shadow-sm" : "text-ink-soft"}`}>Opening balance first</button>
+            <button type="button" role="radio" aria-checked={applyTo === "invoices"} onClick={() => setApplyTo("invoices")} className={`rounded-md py-1.5 ${applyTo === "invoices" ? "bg-white text-brand-2 shadow-sm" : "text-ink-soft"}`}>{customer ? "Invoices first" : "Bills first"}</button>
+          </div>
+        </div>
+      ) : null}
       total={owed.toFixed(2)} sym={sym} methods={methods} accounts={accounts}
       customer={{ id: contactId, name, due: String(due) }}
       mode={customer ? "collect" : "pay"} dated withNote canCredit={false} allowPartial allowAdvance busy={pending}
       confirmLabel={customer ? "Record payment" : "Pay supplier"}
       onClose={onClose}
       onConfirm={(pays, { paidAt, note }) => start(async () => {
-        const r = await settleContactSplit({ contactId, direction: customer ? "in" : "out", paidAt, note,
+        const r = await settleContactSplit({ contactId, direction, paidAt, note, applyTo,
           lines: pays.map((p) => ({ paymentMethodId: p.paymentMethodId, accountId: p.accountId, amount: p.amount, referenceNo: p.referenceNo || null })) });
         if (!r.ok) { toast(r.error.message, "error"); return; }
-        toast(`${customer ? `Received ${fmt(r.data.total, sym)} from` : `Paid ${fmt(r.data.total, sym)} to`} ${name}${Number(r.data.unallocated) > 0.005 ? ` (${fmt(r.data.unallocated, sym)} kept as advance)` : ""}`);
+        const parts = [Number(r.data.opening) > 0.005 && `${fmt(r.data.opening, sym)} to opening balance`, Number(r.data.unallocated) > 0.005 && `${fmt(r.data.unallocated, sym)} kept as advance`].filter(Boolean);
+        toast(`${customer ? `Received ${fmt(r.data.total, sym)} from` : `Paid ${fmt(r.data.total, sym)} to`} ${name}${parts.length ? ` (${parts.join(", ")})` : ""}`);
         onDone();
       })}
     />

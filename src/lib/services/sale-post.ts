@@ -496,7 +496,7 @@ async function applyUnallocated(tx: Tx, contactId: number, paymentIds: number[],
   const open = new Map(docs.map((d) => [d.id, new Decimal(d.grandTotal).minus(d.paidTotal)]));
   let applied = new Decimal(0); const touched = new Set<number>();
   for (const pid of paymentIds) {
-    const [p] = await tx.execute<{ free: string }>(sql`select p.amount - coalesce((select sum(a.amount) from payment_allocations a where a.payment_id = p.id), 0) as free
+    const [p] = await tx.execute<{ free: string }>(sql`select p.amount - p.opening_amount - coalesce((select sum(a.amount) from payment_allocations a where a.payment_id = p.id), 0) as free
       from payments p where p.id = ${pid} and p.deleted_at is null for update`);
     let free = new Decimal(p?.free ?? 0);
     for (const d of docs) {

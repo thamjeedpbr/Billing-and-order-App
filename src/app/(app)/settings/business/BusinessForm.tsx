@@ -21,6 +21,7 @@ export function BusinessForm({ b }: { b: Record<string, unknown> & { enabledModu
   const sale = saleUiSettings(b.settings);
   const sym = v("currencySymbol") || "₹";
   const mfg = ((b.settings as Record<string, unknown> | undefined)?.manufacturing as Record<string, unknown> | undefined) ?? {};
+  const payments = ((b.settings as Record<string, unknown> | undefined)?.payments as Record<string, unknown> | undefined) ?? {};
   return (
     <form action={formAction} data-hotkey-form className="grid items-start gap-3 lg:grid-cols-2">
       <Card className="flex flex-col gap-3">
@@ -88,6 +89,8 @@ export function BusinessForm({ b }: { b: Record<string, unknown> & { enabledModu
         <Checkbox name="pos_round_to_whole" label="Round POS totals to the whole rupee" defaultChecked={pos.round_to_whole === true} />
         <h2 className="mt-2 font-bold">Manufacturing / cutting</h2>
         <Checkbox name="mfg_allow_negative" label={"Allow production when an input is short — the input goes negative and the next purchase fills the gap (otherwise finalise is blocked with 'short by X')"} defaultChecked={typeof mfg.allow_negative === "boolean" ? mfg.allow_negative : pos.allow_overselling !== false} />
+        <h2 className="mt-2 font-bold">Payments</h2>
+        <Checkbox name="pay_opening_first" label="Customer / supplier payments clear the opening balance first, then the oldest invoices / bills (off: invoices first) — can be switched on each payment" defaultChecked={payments.opening_first !== false} />
         <h2 className="mt-2 font-bold">Modules</h2>
         <p className="text-[12px] text-ink-soft">Switched-off modules disappear from menus and permissions.</p>
         {MODULES.map((m) => <Checkbox key={m.key} name={`module_${m.key}`} label={`${m.label} — ${m.desc}`} defaultChecked={Boolean(b.enabledModules?.[m.key])} />)}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "@/components/ui/toast";
 import Decimal from "decimal.js";
 import { Button, Input, Select } from "@/components/ui";
@@ -136,6 +136,8 @@ export interface CollectPaymentModalProps {
   allowAdvance?: boolean;
   /** Show a free-text description ("advance for Onam order", "settled in cash at shop") — arrives as `meta.note`. */
   withNote?: boolean;
+  /** Extra controls shown under the subtitle (e.g. the opening-balance / invoices switch on a contact payment). */
+  extra?: ReactNode;
 }
 
 export function CollectPaymentModal({
@@ -160,6 +162,7 @@ export function CollectPaymentModal({
   dated = false,
   allowAdvance = false,
   withNote = false,
+  extra,
 }: CollectPaymentModalProps) {
   const [note, setNote] = useState("");
   const paying = mode === "pay";
@@ -369,6 +372,7 @@ export function CollectPaymentModal({
               {subtitle}
             </div>
           )}
+          {extra}
 
           {/* Amount to collect banner */}
           <div className="mb-3 flex items-end justify-between rounded-md bg-zebra px-4 py-3">

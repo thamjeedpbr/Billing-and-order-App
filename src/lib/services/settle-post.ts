@@ -28,11 +28,30 @@ async function openDocsLocked(tx: Tx, contactId: number, type: "sale" | "purchas
     .from(s.documents).where(and(eq(s.documents.contactId, contactId), eq(s.documents.type, type), BILLED(type), sql`${s.documents.grandTotal} - ${s.documents.paidTotal} > 0.005`)).orderBy(s.documents.docDate, s.documents.id).for("update");
 }
 
+/** Settings → Business → Payments: a contact payment clears the opening balance before any invoice / bill (default on). */
+export const openingFirstDefault = (settings: unknown) =>
+  ((settings as Record<string, unknown> | null)?.payments as Record<string, unknown> | undefined)?.opening_first !== false;
+
+/**
+ * What is still owed on the contact's opening balance for this side: the opening amount (only when it is owed in the
+ * direction we are settling — receivable from a customer, payable to a supplier) less what payments already set
+ * against it (`payments.opening_amount`).
+ */
+export async function openingDueFor(tx: Tx, businessId: number, c: { id: number; openingBalance: string; openingBalanceType: string }, direction: "in" | "out") {
+  const owed = c.openingBalanceType === (direction === "in" ? "receivable" : "payable") ? new Decimal(c.openingBalance) : new Decimal(0);
+  if (owed.lte(0.005)) return new Decimal(0);
+  const [r] = await tx.execute<{ paid: string }>(sql`select coalesce(sum(opening_amount), 0) as paid from payments
+    where business_id = ${businessId} and contact_id = ${c.id} and direction = ${direction} and deleted_at is null and not is_refund`);
+  return Decimal.max(owed.minus(r?.paid ?? 0), 0);
+}
+
 export const settleSchema = z.object({
   contactId: z.coerce.number().int(), direction: z.enum(["in", "out"]), amount: z.coerce.number().positive("Amount must be > 0"),
   paymentMethodId: z.coerce.number().int(), accountId: optInt, paidAt: z.string().min(1),
   referenceNo: z.string().trim().nullable().default(null), note: z.string().trim().nullable().default(null),
   allocations: z.array(z.object({ documentId: z.coerce.number().int(), amount: z.coerce.number().min(0) })).nullable().default(null),
+  /** Clear the opening balance first, or the open invoices / bills first; null = the business default (openingFirstDefault). */
+  applyTo: z.enum(["opening", "invoices"]).nullable().default(null),
 });
 export type SettleInput = z.infer<typeof settleSchema>;
 
@@ -49,17 +68,27 @@ export async function settleContactTx(tx: Tx, session: Session, input: SettleInp
   const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: input.amount, referenceNo: null, tendered: null }]);
   if (m?.kind === "credit") throw new AppError("'Credit' is not money — pick how it was paid", "paymentMethodId");
   const type = input.direction === "in" ? "sale" : "purchase";
+  // the contact row lock keeps two settlements from both filling the same opening balance
+  await tx.execute(sql`select 1 from contacts where id = ${c.id} for update`);
   const docs = await openDocsLocked(tx, c.id, type);
   let remaining = new Decimal(input.amount); const allocs: Array<{ documentId: number; amount: string }> = [];
-  if (input.allocations && input.allocations.length) {
-    for (const a of input.allocations) { const d = docs.find((x) => x.id === a.documentId); if (!d || a.amount <= 0) continue; const due = new Decimal(d.grandTotal).minus(d.paidTotal); const amt = Decimal.min(new Decimal(a.amount), due, remaining); if (amt.lte(0)) continue; allocs.push({ documentId: d.id, amount: amt.toFixed(4) }); remaining = remaining.minus(amt); }
+  let opening = new Decimal(0);
+  const openingDue = await openingDueFor(tx, bid, c, input.direction);
+  const takeOpening = () => { const amt = Decimal.min(openingDue.minus(opening), remaining); if (amt.gt(0)) { opening = opening.plus(amt); remaining = remaining.minus(amt); } };
+  const explicit = Boolean(input.allocations && input.allocations.length);
+  const openingFirst = !explicit && (input.applyTo ? input.applyTo === "opening" : openingFirstDefault(session.business!.settings));
+  if (openingFirst) takeOpening();
+  if (explicit) {
+    for (const a of input.allocations!) { const d = docs.find((x) => x.id === a.documentId); if (!d || a.amount <= 0) continue; const due = new Decimal(d.grandTotal).minus(d.paidTotal); const amt = Decimal.min(new Decimal(a.amount), due, remaining); if (amt.lte(0)) continue; allocs.push({ documentId: d.id, amount: amt.toFixed(4) }); remaining = remaining.minus(amt); }
   } else {
     for (const d of docs) { if (remaining.lte(0)) break; const due = new Decimal(d.grandTotal).minus(d.paidTotal); const amt = Decimal.min(due, remaining); allocs.push({ documentId: d.id, amount: amt.toFixed(4) }); remaining = remaining.minus(amt); }
   }
-  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: session.user.defaultLocationId ?? null, contactId: c.id, direction: input.direction, paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? m?.defaultAccountId ?? null, amount: String(input.amount), paidAt: new Date(input.paidAt), referenceNo: input.referenceNo, note: input.note, laneId: stamp?.laneId ?? null, tripId: stamp?.tripId ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
+  // invoices first (or named bills): what is left clears the opening balance before anything becomes an advance
+  takeOpening();
+  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: session.user.defaultLocationId ?? null, contactId: c.id, direction: input.direction, paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? m?.defaultAccountId ?? null, amount: String(input.amount), openingAmount: opening.toFixed(4), paidAt: new Date(input.paidAt), referenceNo: input.referenceNo, note: input.note, laneId: stamp?.laneId ?? null, tripId: stamp?.tripId ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
   for (const a of allocs) { await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: a.documentId, amount: a.amount }); await refreshPaid(tx, a.documentId); }
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: "created", changes: { contact: c.id, direction: input.direction, amount: input.amount, allocated: allocs.length, unallocated: remaining.toFixed(2) } });
-  return { id: p!.id, contactId: c.id, allocated: allocs.length, unallocated: remaining.toFixed(2) };
+  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: "created", changes: { contact: c.id, direction: input.direction, amount: input.amount, openingFirst, opening: opening.toFixed(2), allocated: allocs.length, unallocated: remaining.toFixed(2) } });
+  return { id: p!.id, contactId: c.id, allocated: allocs.length, opening: opening.toFixed(2), unallocated: remaining.toFixed(2) };
 }
 
 
@@ -73,12 +102,12 @@ const TOWARD_US = (side: Side) => (side === "customer" ? "in" : "out");
 const BACK = (side: Side) => (side === "customer" ? "out" : "in");
 
 /**
- * Money we hold for the contact and could hand back: advances (payments not set against any bill), less earlier
+ * Money we hold for the contact and could hand back: advances (payments not set against any bill or the opening balance), less earlier
  * refunds that did not go against a credit note, plus credit / debit notes not yet refunded or used.
  */
 export async function heldForContact(tx: Tx, businessId: number, contactId: number, side: Side) {
   const [r] = await tx.execute<{ held: string }>(sql`select
-    coalesce((select sum(p.amount - coalesce((select sum(amount) from payment_allocations where payment_id = p.id), 0)) from payments p
+    coalesce((select sum(p.amount - p.opening_amount - coalesce((select sum(amount) from payment_allocations where payment_id = p.id), 0)) from payments p
       where p.business_id = ${businessId} and p.contact_id = ${contactId} and p.deleted_at is null and p.direction = ${TOWARD_US(side)} and not p.is_refund), 0)
     - coalesce((select sum(p.amount - coalesce((select sum(amount) from payment_allocations where payment_id = p.id), 0)) from payments p
       where p.business_id = ${businessId} and p.contact_id = ${contactId} and p.deleted_at is null and p.direction = ${BACK(side)} and p.is_refund), 0)

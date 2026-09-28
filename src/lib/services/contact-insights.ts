@@ -77,8 +77,8 @@ export async function contactInsights(session: Session, contactId: number, side:
          select d.doc_date, (select max(p.paid_at) from payment_allocations al join payments p on p.id = al.payment_id where al.document_id = d.id and p.deleted_at is null) as last_pay
          from documents d where d.contact_id = ${contactId} and d.business_id = ${bid} and d.type = ${docType} and ${billed} and d.payment_status = 'paid') d where last_pay is not null) as avg_days,
       (select count(*)::int from documents where contact_id = ${contactId} and business_id = ${bid} and type = ${docType} and ${billed} and grand_total - paid_total > 0.005) as open_docs,
-      -- money held for them: payments not (fully) allocated to any document
-      coalesce((select sum(p.amount - coalesce((select sum(amount) from payment_allocations where payment_id = p.id), 0)) from payments p
+      -- money held for them: payments not (fully) allocated to any document or the opening balance
+      coalesce((select sum(p.amount - p.opening_amount - coalesce((select sum(amount) from payment_allocations where payment_id = p.id), 0)) from payments p
                 where p.contact_id = ${contactId} and p.business_id = ${bid} and p.deleted_at is null and p.direction = ${side === "customer" ? "in" : "out"} and not p.is_refund), 0)
       -- less money already handed back out of that advance (refunds not set against a credit note)
       - coalesce((select sum(p.amount - coalesce((select sum(amount) from payment_allocations where payment_id = p.id), 0)) from payments p
@@ -112,8 +112,9 @@ export async function contactPayments(session: Session, contactId: number, limit
   const db = await getDb(); const bid = session.business!.id;
   return db.execute<{ id: number; paid_at: string; direction: string; is_refund: boolean; amount: string; method: string | null; account: string | null; reference_no: string | null; note: string | null; docs: string | null; unallocated: string }>(sql`
     select p.id, p.paid_at::text, p.direction, p.is_refund, p.amount, pm.name as method, pa.name as account, p.reference_no, p.note,
-           (select string_agg(d.doc_no, ', ' order by d.id) from payment_allocations al join documents d on d.id = al.document_id where al.payment_id = p.id) as docs,
-           (p.amount - coalesce((select sum(amount) from payment_allocations where payment_id = p.id), 0))::text as unallocated
+           nullif(concat_ws(', ', case when p.opening_amount > 0 then 'Opening balance' end,
+             (select string_agg(d.doc_no, ', ' order by d.id) from payment_allocations al join documents d on d.id = al.document_id where al.payment_id = p.id)), '') as docs,
+           (p.amount - p.opening_amount - coalesce((select sum(amount) from payment_allocations where payment_id = p.id), 0))::text as unallocated
     from payments p left join payment_methods pm on pm.id = p.payment_method_id left join payment_accounts pa on pa.id = p.account_id
     where p.contact_id = ${contactId} and p.business_id = ${bid} and p.deleted_at is null
     order by p.paid_at desc, p.id desc limit ${limit}`);
