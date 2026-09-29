@@ -1,5 +1,5 @@
 "use client";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { NavGroup, QUICK_NEW } from "./nav";
@@ -26,13 +26,17 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
     const t = setTimeout(() => { if (saved && isDesktop()) setSidebar(true); }, 0);
     return () => clearTimeout(t);
   }, []);
-  const toggleSidebar = () => setSidebar((open) => {
-    if (isDesktop()) try { localStorage.setItem("nav.sidebar", open ? "0" : "1"); } catch { /* ignore */ }
-    return !open;
-  });
+  // Focus the menu search only when the user opens the sidebar (not when it is restored open on page load).
+  const [focusSearch, setFocusSearch] = useState(false);
+  const toggleSidebar = () => {
+    const next = !sidebar;
+    setSidebar(next); setFocusSearch(next);
+    if (isDesktop()) try { localStorage.setItem("nav.sidebar", next ? "1" : "0"); } catch { /* ignore */ }
+  };
   // Ctrl/⌘+B toggles the sidebar, like most desktop apps.
+  const onToggleKey = useEffectEvent(toggleSidebar);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") { e.preventDefault(); toggleSidebar(); } };
+    const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") { e.preventDefault(); onToggleKey(); } };
     window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
   }, []);
   // On small screens the sidebar is an overlay: close it after picking a page.
@@ -44,7 +48,7 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
       <div className="relative flex min-h-0 flex-1">
         {sidebar && (
           <div className="flex max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 max-lg:shadow-xl" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) closeIfOverlay(); }}>
-            <Sidebar nav={nav} path={path} />
+            <Sidebar nav={nav} path={path} autoFocus={focusSearch} onNavigate={closeIfOverlay} />
           </div>
         )}
         {sidebar && <button aria-label="Close menu" className="absolute inset-0 z-30 bg-black/20 lg:hidden" onClick={() => setSidebar(false)} />}
@@ -182,38 +186,82 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
   );
 }
 
-function Sidebar({ nav, path }: { nav: NavGroup[]; path: string }) {
+function Sidebar({ nav, path, autoFocus, onNavigate }: { nav: NavGroup[]; path: string; autoFocus: boolean; onNavigate: () => void }) {
+  const router = useRouter();
   // Lazy init from localStorage after mount to avoid hydration mismatch (server renders all groups open).
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [hydrated, setHydrated] = useState(false);
+  const [q, setQ] = useState("");
+  const [active, setActive] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     let saved: Record<string, boolean> = {};
     try { saved = JSON.parse(localStorage.getItem("nav.collapsed") ?? "{}"); } catch { /* ignore */ }
     const t = setTimeout(() => { setCollapsed(saved); setHydrated(true); }, 0);
     return () => clearTimeout(t);
   }, []);
+  useEffect(() => { if (autoFocus) input.current?.focus(); }, [autoFocus]);
   const toggle = (t: string) => setCollapsed((c) => { const n = { ...c, [t]: !c[t] }; try { localStorage.setItem("nav.collapsed", JSON.stringify(n)); } catch { /* ignore */ } return n; });
+
+  // Search: match the item or its group ("inventory" lists every inventory page); groups ignore their collapsed state.
+  const term = q.trim().toLowerCase();
+  const shown = term
+    ? nav.map((g) => ({ ...g, items: g.items.filter((i) => !i.soon && (i.label.toLowerCase().includes(term) || g.title.toLowerCase().includes(term))) })).filter((g) => g.items.length)
+    : nav;
+  const hits = term ? shown.flatMap((g) => g.items) : [];
+  const go = (href: string) => { setQ(""); onNavigate(); router.push(href); };
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, hits.length - 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
+    else if (e.key === "Enter") { const h = hits[active]; if (h) { e.preventDefault(); go(h.href); } }
+    else if (e.key === "Escape") { e.stopPropagation(); if (q) setQ(""); else input.current?.blur(); } // never the page's Esc = back
+  };
+
+  let n = -1;
   return (
-    <aside className="w-[210px] shrink-0 overflow-auto border-r border-line bg-white py-2 text-[12.5px]">
-      {nav.map((g) => {
-        const hasActive = g.items.some((i) => isActive(path, i.href));
-        const open = !hydrated || !collapsed[g.title] || hasActive;
-        return (
-          <div key={g.title} className="mb-1 px-2">
-            <button onClick={() => toggle(g.title)} className="flex w-full items-center gap-1 rounded px-2 pt-2 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-ink-soft hover:text-ink">
-              <span className={`inline-block text-[9px] transition-transform ${open ? "rotate-90" : ""}`}>▶</span>{g.title}
-            </button>
-            {open && g.items.map((i) => {
-              const active = isActive(path, i.href);
-              return i.soon
-                ? <div key={i.href} className="flex items-center gap-2 rounded-md px-2 py-[5px] text-[#a1a7b0]" title="Coming soon"><Icon name={i.icon} className="h-4 w-4" />{i.label}</div>
-                : <Link key={i.href} href={i.href} className={`flex items-center gap-2 rounded-md px-2 py-[5px] ${active ? "bg-brand-soft font-semibold text-brand-2" : "text-ink hover:bg-zebra"}`}><Icon name={i.icon} className={`h-4 w-4 ${active ? "text-brand" : "text-ink-soft"}`} />{i.label}</Link>;
-            })}
-          </div>
-        );
-      })}
+    <aside className="flex w-[220px] shrink-0 flex-col border-r border-line bg-white text-[12.5px]">
+      <div className="border-b border-line-soft p-2">
+        <label className="flex h-8 items-center gap-1.5 rounded-md border border-line bg-zebra px-2 focus-within:border-brand focus-within:bg-white focus-within:ring-2 focus-within:ring-brand/15">
+          <Icon name="search" className="h-3.5 w-3.5 shrink-0 text-ink-soft" />
+          <input ref={input} value={q} onChange={(e) => { setQ(e.target.value); setActive(0); }} onKeyDown={onKey}
+            placeholder="Search menu…" aria-label="Search menu" className="h-full min-w-0 flex-1 bg-transparent !outline-none placeholder:text-ink-soft/70" />
+          {q && <button onClick={() => { setQ(""); input.current?.focus(); }} aria-label="Clear search" className="rounded p-0.5 text-ink-soft hover:bg-line-soft hover:text-ink"><Icon name="x" className="h-3.5 w-3.5" /></button>}
+        </label>
+      </div>
+      <nav className="min-h-0 flex-1 overflow-auto py-2">
+        {term && hits.length === 0 && <p className="px-4 py-6 text-center text-ink-soft">No menu item matches &ldquo;{q}&rdquo;</p>}
+        {shown.map((g) => {
+          const hasActive = g.items.some((i) => isActive(path, i.href));
+          const open = !!term || !hydrated || !collapsed[g.title] || hasActive;
+          return (
+            <div key={g.title} className="mb-1 px-2">
+              <button onClick={() => toggle(g.title)} disabled={!!term} className="flex w-full items-center gap-1 rounded px-2 pt-2 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-ink-soft hover:text-ink disabled:hover:text-ink-soft">
+                {!term && <span className={`inline-block text-[9px] transition-transform ${open ? "rotate-90" : ""}`}>▶</span>}{g.title}
+              </button>
+              {open && g.items.map((i) => {
+                const current = isActive(path, i.href);
+                const hit = term ? ++n === active : false;
+                return i.soon
+                  ? <div key={i.href} className="flex items-center gap-2 rounded-md px-2 py-[5px] text-[#a1a7b0]" title="Coming soon"><Icon name={i.icon} className="h-4 w-4" />{i.label}</div>
+                  : <Link key={i.href} href={i.href} onClick={() => setQ("")}
+                      className={`flex items-center gap-2 rounded-md px-2 py-[5px] ${current ? "bg-brand-soft font-semibold text-brand-2" : hit ? "bg-sel text-brand-2 ring-1 ring-brand/30" : "text-ink hover:bg-zebra"}`}>
+                      <Icon name={i.icon} className={`h-4 w-4 ${current || hit ? "text-brand" : "text-ink-soft"}`} /><Highlight text={i.label} term={term} />
+                    </Link>;
+              })}
+            </div>
+          );
+        })}
+      </nav>
+      {term && hits.length > 0 && <div className="border-t border-line-soft px-3 py-1.5 text-[11px] text-ink-soft"><span className="kbd">↑</span><span className="kbd">↓</span> move · <span className="kbd">Enter</span> open</div>}
     </aside>
   );
+}
+
+/** Bold the matched part of a menu label. */
+function Highlight({ text, term }: { text: string; term: string }) {
+  const at = term ? text.toLowerCase().indexOf(term) : -1;
+  if (at < 0) return <>{text}</>;
+  return <>{text.slice(0, at)}<mark className="rounded-sm bg-amber-100 text-inherit">{text.slice(at, at + term.length)}</mark>{text.slice(at + term.length)}</>;
 }
 
 function Clock({ className }: { className?: string }) {

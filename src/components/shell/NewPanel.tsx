@@ -73,7 +73,7 @@ export function NewPanel({ items, onClose }: { items: Quick[]; onClose: () => vo
           <label className="mt-3 flex h-10 items-center gap-2 rounded-lg border border-line bg-zebra px-3 focus-within:border-brand focus-within:bg-white focus-within:ring-3 focus-within:ring-brand/15">
             <Icon name="search" className="h-4 w-4 text-ink-soft" />
             <input ref={input} value={q} onChange={(e) => { setQ(e.target.value); setActive(0); }} onKeyDown={onInputKey}
-              placeholder="Search — invoice, customer, product…" className="h-full min-w-0 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-ink-soft/70" />
+              placeholder="Search — invoice, customer, product…" className="h-full min-w-0 flex-1 bg-transparent text-[13.5px] !outline-none placeholder:text-ink-soft/70" />
           </label>
         </div>
 
