@@ -11,39 +11,49 @@ import { fmtDateTime } from "@/lib/format";
 type Quick = (typeof QUICK_NEW)[number];
 type Props = { nav: NavGroup[]; quickNew: Quick[]; business: string; location: string; user: string; roles: string; signOut: () => Promise<void>; children: React.ReactNode };
 
-/** Native-app frame: title bar → menu bar → [sidebar | work area] → status bar. */
+const isActive = (path: string, href: string) => path === href || (href !== "/settings" && path.startsWith(href + "/"));
+const isDesktop = () => window.matchMedia("(min-width: 1024px)").matches;
+
+/** Native-app frame: header (brand · menus · New · user) → [sidebar | work area] → status bar. */
 export function AppShell({ nav, quickNew, business, location, user, roles, signOut, children }: Props) {
   const path = usePathname();
-  // null = automatic: open on desktop (lg+), closed on tablets/phones; the ☰ button sets it explicitly.
-  const [sidebar, setSidebar] = useState<boolean | null>(null);
-  const toggleSidebar = () => setSidebar((s) => !(s ?? window.matchMedia("(min-width: 1024px)").matches));
+  // Hidden by default; on desktop the ☰ choice is remembered (per browser). On tablets/phones it is an overlay.
+  const [sidebar, setSidebar] = useState(false);
+  useEffect(() => {
+    let saved = false;
+    try { saved = localStorage.getItem("nav.sidebar") === "1"; } catch { /* ignore */ }
+    const t = setTimeout(() => { if (saved && isDesktop()) setSidebar(true); }, 0);
+    return () => clearTimeout(t);
+  }, []);
+  const toggleSidebar = () => setSidebar((open) => {
+    if (isDesktop()) try { localStorage.setItem("nav.sidebar", open ? "0" : "1"); } catch { /* ignore */ }
+    return !open;
+  });
+  // Ctrl/⌘+B toggles the sidebar, like most desktop apps.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") { e.preventDefault(); toggleSidebar(); } };
+    window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
+  }, []);
   // On small screens the sidebar is an overlay: close it after picking a page.
-  const closeIfOverlay = () => { if (!window.matchMedia("(min-width: 1024px)").matches) setSidebar(null); };
+  const closeIfOverlay = () => { if (!isDesktop()) setSidebar(false); };
   return (
     <div className="flex h-screen flex-col overflow-hidden">
-      <div className="flex h-9 shrink-0 items-center gap-3 bg-title px-3 text-[12.5px] text-white">
-        <span className="flex items-center gap-2 font-semibold tracking-tight"><span className="flex h-5 w-5 items-center justify-center rounded bg-brand text-[11px] font-bold">B</span>Billing &amp; Order</span>
-        <span className="h-4 w-px bg-white/20" />
-        <span className="hidden truncate text-white/85 sm:inline">{business}</span>
-        <span className="hidden text-white/35 sm:inline">/</span>
-        <span className="flex items-center gap-1 truncate text-white/85"><Icon name="pin" className="h-3.5 w-3.5 text-white/60" />{location}</span>
-        <Clock className="ml-auto hidden text-white/60 tabular-nums sm:inline" />
-        <UserMenu user={user} roles={roles} signOut={signOut} />
-      </div>
-      <MenuBar nav={nav} quickNew={quickNew} onToggleSidebar={toggleSidebar} />
+      <Header nav={nav} quickNew={quickNew} path={path} business={business} location={location} user={user} roles={roles} signOut={signOut}
+        sidebarOpen={sidebar} onToggleSidebar={toggleSidebar} />
       <div className="relative flex min-h-0 flex-1">
-        {sidebar !== false && (
-          <div className={`${sidebar === null ? "hidden lg:flex" : "flex"} max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 max-lg:shadow-xl`} onClick={(e) => { if ((e.target as HTMLElement).closest("a")) closeIfOverlay(); }}>
+        {sidebar && (
+          <div className="flex max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 max-lg:shadow-xl" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) closeIfOverlay(); }}>
             <Sidebar nav={nav} path={path} />
           </div>
         )}
-        {sidebar && <button aria-label="Close menu" className="absolute inset-0 z-30 bg-black/20 lg:hidden" onClick={() => setSidebar(null)} />}
+        {sidebar && <button aria-label="Close menu" className="absolute inset-0 z-30 bg-black/20 lg:hidden" onClick={() => setSidebar(false)} />}
         <main className="min-w-0 flex-1 overflow-auto p-2 sm:p-4">{children}</main>
       </div>
       <div className="flex h-6 shrink-0 items-center gap-4 border-t border-line bg-white px-3 text-[11.5px] text-ink-soft">
         <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-accent" /><b className="font-semibold text-ink">{user}</b> · {roles}</span>
         <span>{location}</span>
-        <span className="ml-auto hidden gap-3 md:flex"><Hint k="F2">New</Hint><Hint k="F3">Search</Hint><Hint k="Ctrl+S">Save</Hint><Hint k="Esc">Cancel</Hint></span>
+        <Clock className="hidden tabular-nums sm:inline" />
+        <span className="ml-auto hidden gap-3 md:flex"><Hint k="Ctrl+B">Menu</Hint><Hint k="F2">New</Hint><Hint k="F3">Search</Hint><Hint k="Ctrl+S">Save</Hint><Hint k="Esc">Cancel</Hint></span>
       </div>
       <Hotkeys />
       <ToastHost />
@@ -54,84 +64,122 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
 
 function Hint({ k, children }: { k: string; children: React.ReactNode }) { return <span><span className="kbd">{k}</span> {children}</span>; }
 
-function useDismiss(onClose: () => void) {
+/** Close an open dropdown on outside click or Esc. Esc stops there so the global "Esc = back" hotkey doesn't also fire. */
+function useDismiss(open: boolean, onClose: () => void) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (!open) return;
     const click = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) onClose(); };
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
     document.addEventListener("mousedown", click); document.addEventListener("keydown", key);
     return () => { document.removeEventListener("mousedown", click); document.removeEventListener("keydown", key); };
-  }, [onClose]);
+  }, [open, onClose]);
   return ref;
 }
 
-function UserMenu({ user, roles, signOut }: { user: string; roles: string; signOut: () => Promise<void> }) {
+function UserMenu({ user, roles, location, signOut }: { user: string; roles: string; location: string; signOut: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
-  const ref = useDismiss(() => setOpen(false));
+  const ref = useDismiss(open, () => setOpen(false));
   const initials = user.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
   return (
-    <div ref={ref} className="relative">
-      <button onClick={() => setOpen((o) => !o)} className="flex h-7 items-center gap-1.5 rounded-md px-1.5 hover:bg-white/10" title={user}>
-        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand text-[10px] font-bold text-white">{initials}</span>
-        <span className="text-white/50">▾</span>
+    <div ref={ref} className="relative flex">
+      <button onClick={() => setOpen((o) => !o)} title={user} aria-expanded={open}
+        className={`my-1.5 flex items-center gap-2 rounded-full py-0.5 pr-2 pl-0.5 transition-colors ${open ? "bg-sel" : "hover:bg-zebra"}`}>
+        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-brand to-brand-2 text-[11px] font-bold text-white">{initials}</span>
+        <span className="hidden max-w-32 truncate text-[12.5px] font-medium text-ink xl:block">{user}</span>
+        <Icon name="chevron" className={`h-3 w-3 text-ink-soft transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       {/* Closing on click must skip the form: unmounting it here clears the button's form owner before the
           browser submits, so the sign-out action never runs. The redirect to /login unmounts the shell anyway. */}
       {open && (
-        <div className="menu menu-right !min-w-52 text-ink" onClick={(e) => { if (!(e.target as HTMLElement).closest("form")) setOpen(false); }}>
-          <div className="px-2.5 py-1.5"><div className="font-semibold">{user}</div><div className="text-[11.5px] text-ink-soft">{roles}</div></div>
+        <div className="menu menu-right !min-w-60 text-ink" onClick={(e) => { if (!(e.target as HTMLElement).closest("form")) setOpen(false); }}>
+          <div className="flex items-center gap-2.5 px-2.5 py-2">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand to-brand-2 text-[12px] font-bold text-white">{initials}</span>
+            <div className="min-w-0"><div className="truncate font-semibold">{user}</div><div className="truncate text-[11.5px] text-ink-soft">{roles}</div></div>
+          </div>
+          <div className="!flex !justify-start !gap-2 px-2.5 pb-2 text-[11.5px] text-ink-soft"><Icon name="pin" className="h-3.5 w-3.5" />{location}</div>
           <hr className="my-1 border-line-soft" />
-          <form action={signOut}><button className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left hover:bg-brand-soft hover:text-brand-2"><Icon name="back" />Sign out</button></form>
+          <form action={signOut}><button className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-red-600 hover:bg-red-50"><Icon name="logout" />Sign out</button></form>
         </div>
       )}
     </div>
   );
 }
 
-function MenuBar({ nav, quickNew, onToggleSidebar }: { nav: NavGroup[]; quickNew: Quick[]; onToggleSidebar: () => void }) {
+type HeaderProps = { nav: NavGroup[]; quickNew: Quick[]; path: string; business: string; location: string; user: string; roles: string; signOut: () => Promise<void>; sidebarOpen: boolean; onToggleSidebar: () => void };
+
+function Header({ nav, quickNew, path, business, location, user, roles, signOut, sidebarOpen, onToggleSidebar }: HeaderProps) {
   const [open, setOpen] = useState<string | null>(null);
-  const ref = useDismiss(() => setOpen(null));
+  const ref = useDismiss(open !== null, () => setOpen(null));
+  const tab = (active: boolean, isOpen = false) =>
+    `relative my-2 flex items-center gap-1 rounded-md px-2.5 text-[13px] font-medium transition-colors ${isOpen ? "bg-sel text-brand-2" : active ? "text-brand-2" : "text-ink/80 hover:bg-zebra hover:text-ink"}`;
+  const underline = <span className="absolute inset-x-2.5 -bottom-2 h-0.5 rounded-full bg-brand" />;
   return (
-    <div ref={ref} className="flex h-8 shrink-0 items-stretch border-b border-line bg-white px-1 select-none">
-      <button onClick={onToggleSidebar} title="Toggle sidebar" className="my-1 rounded px-2 text-ink-soft hover:bg-sel hover:text-ink">☰</button>
-      {nav.map((g) => {
-        // A group with a single (built) item needs no dropdown — the title links straight to it.
-        const only = g.items.length === 1 && !g.items[0]?.soon ? g.items[0] : undefined;
-        return (
-        // Phones: the same links live in the ☰ sidebar (dropdowns can't scroll sideways).
-        only ? (
-          <Link key={g.title} href={only.href} onClick={() => setOpen(null)} onMouseEnter={() => open && setOpen(null)}
-            className="my-1 hidden items-center rounded px-2.5 text-[12.5px] font-medium text-ink hover:bg-zebra md:flex">{g.title}</Link>
-        ) : (
-        <div key={g.title} className="relative hidden md:flex">
-          <button onClick={() => setOpen(open === g.title ? null : g.title)} onMouseEnter={() => open && setOpen(g.title)}
-            className={`my-1 rounded px-2.5 text-[12.5px] font-medium ${open === g.title ? "bg-brand-soft text-brand-2" : "text-ink hover:bg-zebra"}`}>{g.title}</button>
-          {open === g.title && (
-            <div className="menu" onClick={() => setOpen(null)}>
-              {g.items.map((i) => i.soon
-                ? <span key={i.href}><span className="flex items-center gap-2"><Icon name={i.icon} className="h-3.5 w-3.5" />{i.label}</span><em className="not-italic text-[10px]">soon</em></span>
-                : <Link key={i.href} href={i.href}><span className="flex items-center gap-2"><Icon name={i.icon} className="h-3.5 w-3.5 text-ink-soft" />{i.label}</span>{i.hotkey && <span className="kbd">{i.hotkey}</span>}</Link>)}
+    <header ref={ref} className="relative z-50 flex h-12 shrink-0 items-stretch gap-1 border-b border-line bg-white px-2 shadow-[0_1px_2px_rgba(16,24,40,.04)] select-none">
+      <button onClick={onToggleSidebar} title="Toggle menu (Ctrl+B)" aria-label="Toggle menu" aria-pressed={sidebarOpen}
+        className={`my-2 flex w-9 items-center justify-center rounded-md transition-colors ${sidebarOpen ? "bg-sel text-brand-2" : "text-ink-soft hover:bg-zebra hover:text-ink"}`}>
+        <Icon name="menu" className="h-5 w-5" />
+      </button>
+      <Link href="/dashboard" className="mr-2 flex min-w-0 items-center gap-2 pl-1">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-brand to-brand-2 text-[13px] font-bold text-white shadow-sm">B</span>
+        <span className="min-w-0 leading-tight">
+          <span className="block max-w-40 truncate text-[13px] font-semibold text-ink">{business}</span>
+          <span className="flex max-w-40 items-center gap-0.5 truncate text-[11px] text-ink-soft"><Icon name="pin" className="h-3 w-3 shrink-0" />{location}</span>
+        </span>
+      </Link>
+      <span className="my-3 hidden w-px bg-line lg:block" />
+      {/* Below lg the same links live in the ☰ sidebar. */}
+      <nav className="hidden min-w-0 items-stretch gap-0.5 lg:flex">
+        {nav.map((g) => {
+          const active = g.items.some((i) => isActive(path, i.href));
+          // A group with a single (built) item needs no dropdown — the title links straight to it.
+          const only = g.items.length === 1 && !g.items[0]?.soon ? g.items[0] : undefined;
+          if (only) return (
+            <Link key={g.title} href={only.href} onClick={() => setOpen(null)} onMouseEnter={() => open && setOpen(null)} className={tab(active)}>
+              {g.title}{active && underline}
+            </Link>
+          );
+          const isOpen = open === g.title;
+          return (
+            <div key={g.title} className="relative flex">
+              <button onClick={() => setOpen(isOpen ? null : g.title)} onMouseEnter={() => open && setOpen(g.title)} aria-expanded={isOpen} className={tab(active, isOpen)}>
+                {g.title}<Icon name="chevron" className={`h-3 w-3 opacity-60 transition-transform ${isOpen ? "rotate-180" : ""}`} />{active && !isOpen && underline}
+              </button>
+              {isOpen && (
+                <div className="menu !top-[calc(100%-4px)]" onClick={() => setOpen(null)}>
+                  <div className="px-2.5 pt-1 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-ink-soft">{g.title}</div>
+                  {g.items.map((i) => i.soon
+                    ? <span key={i.href}><span className="flex items-center gap-2"><Icon name={i.icon} className="h-4 w-4" />{i.label}</span><em className="not-italic text-[10px]">soon</em></span>
+                    : <Link key={i.href} href={i.href} className={isActive(path, i.href) ? "!bg-brand-soft font-semibold !text-brand-2" : ""}>
+                        <span className="flex items-center gap-2"><Icon name={i.icon} className={`h-4 w-4 ${isActive(path, i.href) ? "text-brand" : "text-ink-soft"}`} />{i.label}</span>{i.hotkey && <span className="kbd">{i.hotkey}</span>}
+                      </Link>)}
+                </div>
+              )}
             </div>
-          )}
-        </div>
-        )
-        );
-      })}
-      {quickNew.length > 0 && (
-        <div className="relative ml-auto flex">
-          <button onClick={() => setOpen(open === "__new" ? null : "__new")} className={`my-1 flex items-center gap-1 rounded-md px-2.5 text-[12.5px] font-semibold ${open === "__new" ? "bg-brand-2 text-white" : "bg-brand text-white hover:bg-brand-2"}`}>
-            <Icon name="plus" className="h-3.5 w-3.5" />New<span className="ml-0.5 opacity-70">▾</span>
-          </button>
-          {open === "__new" && (
-            <div className="menu menu-right !min-w-64" onClick={() => setOpen(null)}>
-              {quickNew.map((q) => q.soon
-                ? <span key={q.href} className="!py-2"><span className="flex items-center gap-2.5"><Icon name={q.icon} />{q.label}</span><em className="not-italic text-[10px]">soon</em></span>
-                : <Link key={q.href} href={q.href} className="!justify-start !py-2"><span className="flex h-7 w-7 items-center justify-center rounded-md bg-brand-soft text-brand-2"><Icon name={q.icon} /></span><span><span className="block font-medium">{q.label}</span>{q.desc && <span className="block text-[11px] text-ink-soft">{q.desc}</span>}</span></Link>)}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
+          );
+        })}
+      </nav>
+      <div className="ml-auto flex items-stretch gap-2">
+        {quickNew.length > 0 && (
+          <div className="relative flex">
+            <button onClick={() => setOpen(open === "__new" ? null : "__new")} aria-expanded={open === "__new"}
+              className={`my-2 flex items-center gap-1.5 rounded-md px-3 text-[13px] font-semibold text-white shadow-sm transition-colors ${open === "__new" ? "bg-brand-2" : "bg-brand hover:bg-brand-2"}`}>
+              <Icon name="plus" className="h-4 w-4" /><span className="hidden sm:inline">New</span><Icon name="chevron" className={`hidden h-3 w-3 opacity-80 transition-transform sm:block ${open === "__new" ? "rotate-180" : ""}`} />
+            </button>
+            {open === "__new" && (
+              <div className="menu menu-right !top-[calc(100%-4px)] !min-w-72" onClick={() => setOpen(null)}>
+                <div className="px-2.5 pt-1 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-ink-soft">Create new</div>
+                {quickNew.map((q) => q.soon
+                  ? <span key={q.href} className="!py-2"><span className="flex items-center gap-2.5"><Icon name={q.icon} />{q.label}</span><em className="not-italic text-[10px]">soon</em></span>
+                  : <Link key={q.href} href={q.href} className="!justify-start !py-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand-2"><Icon name={q.icon} /></span><span><span className="block font-medium">{q.label}</span>{q.desc && <span className="block text-[11px] text-ink-soft">{q.desc}</span>}</span></Link>)}
+              </div>
+            )}
+          </div>
+        )}
+        <span className="my-3 w-px bg-line" />
+        <UserMenu user={user} roles={roles} location={location} signOut={signOut} />
+      </div>
+    </header>
   );
 }
 
@@ -149,7 +197,7 @@ function Sidebar({ nav, path }: { nav: NavGroup[]; path: string }) {
   return (
     <aside className="w-[210px] shrink-0 overflow-auto border-r border-line bg-white py-2 text-[12.5px]">
       {nav.map((g) => {
-        const hasActive = g.items.some((i) => path === i.href || (i.href !== "/settings" && path.startsWith(i.href + "/")));
+        const hasActive = g.items.some((i) => isActive(path, i.href));
         const open = !hydrated || !collapsed[g.title] || hasActive;
         return (
           <div key={g.title} className="mb-1 px-2">
@@ -157,7 +205,7 @@ function Sidebar({ nav, path }: { nav: NavGroup[]; path: string }) {
               <span className={`inline-block text-[9px] transition-transform ${open ? "rotate-90" : ""}`}>▶</span>{g.title}
             </button>
             {open && g.items.map((i) => {
-              const active = path === i.href || (i.href !== "/settings" && path.startsWith(i.href + "/"));
+              const active = isActive(path, i.href);
               return i.soon
                 ? <div key={i.href} className="flex items-center gap-2 rounded-md px-2 py-[5px] text-[#a1a7b0]" title="Coming soon"><Icon name={i.icon} className="h-4 w-4" />{i.label}</div>
                 : <Link key={i.href} href={i.href} className={`flex items-center gap-2 rounded-md px-2 py-[5px] ${active ? "bg-brand-soft font-semibold text-brand-2" : "text-ink hover:bg-zebra"}`}><Icon name={i.icon} className={`h-4 w-4 ${active ? "text-brand" : "text-ink-soft"}`} />{i.label}</Link>;
