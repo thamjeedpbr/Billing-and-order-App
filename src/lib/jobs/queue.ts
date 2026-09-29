@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db/client";
+import { stockDrift } from "@/lib/services/stock";
 
 // docs/12 — producer API. Detects a Cloudflare Queue binding when present (paid tier); otherwise inserts into `jobs`.
 export type JobClass = "light" | "heavy";
@@ -7,7 +8,26 @@ export const JOB_REGISTRY: Record<string, { class: JobClass; handler: (job: type
   mark_overdue: { class: "light", handler: async () => ({ done: true }) },            // Phase 1: update documents past due_date
   purge_old_rows: { class: "light", handler: async () => ({ done: true }) },
   daily_summary_refresh: { class: "light", handler: async () => ({ done: true }) },
+  stock_drift_check: { class: "light", handler: async () => ({ done: true, result: await stockDriftCheck() }) },
 };
+
+/**
+ * Nightly ledger check (docs/06 §stock, enqueued once a day by /api/cron): level = Σ movements = Σ batches per
+ * variation + location. Report only — a drifted level is evidence of an edit outside the engine, and overwriting it
+ * (stock.ts recomputeLevels) would hide that and leave the batches wrong. Drift goes to audit_logs and the Worker log.
+ */
+async function stockDriftCheck() {
+  const db = await getDb();
+  const drift: Record<number, number> = {};
+  for (const b of await db.select({ id: schema.businesses.id }).from(schema.businesses).where(sql`${schema.businesses.isActive}`)) {
+    const rows = await stockDrift(db, b.id);
+    if (!rows.length) continue;
+    drift[b.id] = rows.length;
+    await db.insert(schema.auditLogs).values({ businessId: b.id, entity: "stock_levels", entityId: b.id, action: "drift_detected", changes: { rows: rows.slice(0, 200) } });
+    console.error("stock drift", { businessId: b.id, rows: rows.length });
+  }
+  return drift;
+}
 
 export async function enqueue(kind: keyof typeof JOB_REGISTRY | string, payload: Record<string, unknown> = {}, opts: { businessId?: number; priority?: number; runAfter?: Date; idempotencyKey?: string; userId?: number } = {}) {
   const cls = JOB_REGISTRY[kind]?.class ?? "heavy";

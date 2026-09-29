@@ -127,6 +127,7 @@ export async function updateProduct(id: number, raw: unknown): Promise<ActionRes
     const rate = await nominalRate(bid, input.taxCategoryId);
     await db.transaction(async (tx) => {
       await assertRefs(tx, bid, input, id);
+      if (existing.manageStock && !toRow(input).manageStock) await assertNoStock(tx, id, input.stockFromVariationId ? "stockFromVariationId" : "manageStock");
       await tx.update(s.products).set({ ...toRow(input), sku, updatedAt: new Date() }).where(eq(s.products.id, id));
       const ex = await tx.select({ id: s.variations.id }).from(s.variations).where(and(eq(s.variations.productId, id), isNull(s.variations.deletedAt)));
       await saveVariations(tx, session, id, sku, input, rate, ex.map((r) => r.id));
@@ -135,6 +136,17 @@ export async function updateProduct(id: number, raw: unknown): Promise<ActionRes
     revalidatePath("/products"); revalidatePath(`/products/${id}`);
     return { ok: true, data: { id } };
   } catch (e) { return dbError(e); }
+}
+
+/**
+ * Turning stock tracking off (or pointing the product at another product's stock) while it still holds stock would
+ * orphan that level and its batches: sales stop moving them, but they stay in stock value. Bring it to zero first.
+ */
+async function assertNoStock(tx: Tx, productId: number, field: string) {
+  const left = await tx.execute<{ loc: string; q: string }>(sql`
+    select l.name loc, sl.qty_on_hand q from stock_levels sl join locations l on l.id = sl.location_id
+    where sl.product_id = ${productId} and sl.qty_on_hand <> 0 order by l.name`);
+  if (left.length) throw new RefError(`Still in stock: ${left.map((r) => `${Number(r.q)} at ${r.loc}`).join(", ")} — adjust it to zero (Inventory → Adjustments) before turning off stock tracking`, field);
 }
 
 function dbError(e: unknown): ActionResult<never> {

@@ -175,7 +175,7 @@ Edge Function secrets: `supabase secrets set JOB_RUNNER_SECRET=... R2_ACCESS_KEY
 | `send_whatsapp`, `send_email` | light (single) / heavy (bulk reminders) | Meta Cloud API / Resend | provider id |
 | `payment_reminders_daily` | heavy | find overdue invoices → enqueue `send_whatsapp` per customer | count |
 | `mark_overdue` | light | `update documents set … where due_date < today` | count |
-| `stock_recompute_check` | heavy | recompute `stock_levels` from `stock_movements`, write drift to `audit_logs` | drift count |
+| `stock_drift_check` | light | once a day (`/api/cron` enqueues it, key = UTC date): check level = Σ movements = Σ batches per business, write drift to `audit_logs` — report only, no overwrite | drift count per business |
 | `purge_old_rows` | light | print_jobs > 30 d, kitchen_events > 90 d, jobs done > 14 d | counts |
 | `daily_summary_refresh` | light | `refresh materialized view concurrently daily_sales_summary` | — |
 | `backup_pg_dump` | — | not a job: GitHub Actions cron `pg_dump → R2` (Edge Functions can't run pg_dump) | — |

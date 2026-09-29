@@ -17,7 +17,9 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      # Only the deploy job (a push to main) uses the bundle — don't spend artifact storage on PRs.
       - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         with: { name: open-next, path: .open-next, retention-days: 1 }
 
   deploy:

@@ -16,5 +16,17 @@ pnpm dev                              # http://localhost:3000
 ```
 Preview in the Workers runtime: `pnpm cf:preview`. Deploy: `pnpm cf:deploy` (or push to `main` — see `.github/workflows/ci.yml`).
 
+## Tests
+`pnpm test` runs the unit tests. The database suites (stock engine, stock through the services, sale edit) run only against
+`TEST_DATABASE_URL` (shell or `.env.local`), a disposable database. They never use `DATABASE_URL`, and they refuse to run if
+the two match. Each test is rolled back, but it still takes row locks and uses up id sequence values, so never point it at production. Build one once:
+```bash
+createdb billing_test   # plus Supabase's auth schema/roles, e.g. a `supabase start` database
+DATABASE_URL=postgresql://…/billing_test DATABASE_DIRECT_URL=postgresql://…/billing_test pnpm db:migrate
+DATABASE_URL=postgresql://…/billing_test DATABASE_DIRECT_URL=postgresql://…/billing_test pnpm db:seed   # + one row in `users`
+TEST_DATABASE_URL=postgresql://…/billing_test pnpm test
+```
+The suite sets `STOCK_SELF_CHECK=1`, which makes the stock engine check stock level = Σ ledger = Σ batches after every call.
+
 ## Status
 See [`docs/17-implementation-status.md`](docs/17-implementation-status.md). Phases 0–2 complete; Phase 3 (sales & POS) core complete — POS, invoices, returns, customer ledger/statements, cash register. Next: sales orders + kitchen stations (3c).
