@@ -10,12 +10,12 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/sales", label: "Sales list", perm: "sale.view_own", icon: "invoice" },
     { href: "/sales/orders", label: "Sales orders", perm: "sales_order.view_all", icon: "orders" },
     { href: "/register", label: "Cash register", perm: "cash_register.view_own", icon: "cash" },
-    { href: "/sales/returns", label: "Sales returns", perm: "sale_return.view_all", icon: "returns", soon: true },
+    { href: "/sales/returns", label: "Sales returns", perm: "sale.return.view", icon: "returns" },
     { href: "/contacts/customers", label: "Customers", perm: "contact.customer.view_all", icon: "users" },
   ]},
   { title: "Purchases", items: [
     { href: "/purchases", label: "Purchases", perm: "purchase.view_all", icon: "truck" },
-    { href: "/purchases/returns", label: "Purchase returns", perm: "purchase_return.view_all", icon: "returns", soon: true },
+    { href: "/purchases/returns", label: "Purchase returns", perm: "purchase.return.view", icon: "returns" },
     { href: "/contacts/suppliers", label: "Suppliers", perm: "contact.supplier.view_all", icon: "truck" },
   ]},
   { title: "Inventory", items: [

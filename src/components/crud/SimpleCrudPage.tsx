@@ -3,7 +3,8 @@ import { requirePermission, can } from "@/lib/auth/session";
 import { getCrudConfig } from "@/lib/crud/registry";
 import { getSimple, listSimple } from "@/lib/crud/simple";
 import { saveSimpleAction } from "@/lib/crud/actions";
-import { Button, EmptyState, LinkButton, PageHeader, Pager, SearchBox, Toolbar, Window } from "@/components/ui";
+import { Badge, Button, EmptyState, LinkButton, PageHeader, Pager, SearchBox, Toolbar, Window } from "@/components/ui";
+import type { ColumnDef } from "@/lib/crud/simple";
 import { SimpleForm } from "./SimpleForm";
 import { DeleteButton } from "./DeleteButton";
 import { fmtDate } from "@/lib/format";
@@ -38,17 +39,23 @@ export async function SimpleCrudPage({ cfgKey, path, searchParams }: { cfgKey: s
         {list.rows.length === 0 ? (
           <EmptyState title={q ? "No matches" : `No ${cfg.title.toLowerCase()} yet`} action={canCreate && !q ? <LinkButton href={`${path}?new=1`} variant="primary">Add the first {cfg.singular}</LinkButton> : undefined} />
         ) : (
-          <div className="overflow-auto rounded-md border border-line bg-white">
+          <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
             <table className="dt">
-              <thead><tr><th className="w-10 num">#</th>{cfg.columns.map((c) => <th key={c.key} className={c.align === "right" ? "num" : ""}>{c.label}</th>)}<th className="w-28" /></tr></thead>
+              <thead><tr>{cfg.columns.map((c) => <th key={c.key} className={c.align === "right" ? "num" : ""}>{c.label}</th>)}<th className="w-40 text-right">Actions</th></tr></thead>
               <tbody>
-                {list.rows.map((row, i) => {
+                {list.rows.map((row) => {
                   const id = Number(row.id);
                   const label = String(row[cfg.columns[0]!.key] ?? id);
                   return (
                     <tr key={id} data-selected={editId === id}>
-                      <td className="num text-ink-soft">{(list.page - 1) * list.pageSize + i + 1}</td>
-                      {cfg.columns.map((c, ci) => <td key={c.key} className={c.align === "right" ? "num" : ""}>{ci === 0 && canUpdate ? <Link href={`${path}?edit=${id}`} className="font-medium text-brand hover:underline">{c.render ? c.render(row) : fmt(row[c.key])}</Link> : c.render ? c.render(row) : fmt(row[c.key])}</td>)}
+                      {cfg.columns.map((c, ci) => {
+                        const main = cellOf(c, row);
+                        const sub = (c.sub ?? []).map((k) => row[k]).filter((v) => v !== null && v !== undefined && v !== "" && typeof v !== "boolean").map((v) => fmt(v)).join(" · ");
+                        return <td key={c.key} className={c.align === "right" ? "num tabular-nums" : ""}>
+                          {ci === 0 && canUpdate ? <Link href={`${path}?edit=${id}`} className="font-medium text-brand hover:underline">{main}</Link> : ci === 0 ? <span className="font-medium">{main}</span> : main}
+                          {sub && <div className="text-[11.5px] font-normal text-ink-soft">{sub}</div>}
+                        </td>;
+                      })}
                       <td className="whitespace-nowrap !py-0.5 text-right">
                         {cfgKey === "payment-accounts" && (
                           <Link href={`/payments/accounts/${id}`} className="mr-1.5 rounded-md px-2 py-1 text-[12px] font-semibold text-emerald-700 hover:bg-emerald-50">
@@ -70,6 +77,17 @@ export async function SimpleCrudPage({ cfgKey, path, searchParams }: { cfgKey: s
       {showForm && <Window title={initial ? `Edit ${cfg.singular}` : `New ${cfg.singular}`} onCloseHref={path} className="self-start lg:sticky lg:top-0"><SimpleForm action={action} fields={fields} initial={initial} path={path} /></Window>}
     </div>
   );
+}
+
+/** A cell's main content: custom render, a yes/no badge, or the plain value. */
+function cellOf(c: ColumnDef, row: Record<string, unknown>): React.ReactNode {
+  if (c.render) return c.render(row);
+  if (c.badge) {
+    const on = row[c.key] === true;
+    const label = on ? c.badge.yes : c.badge.no;
+    return label ? <Badge tone={on ? c.badge.yesTone ?? "green" : c.badge.noTone ?? "neutral"}>{label}</Badge> : <span className="text-ink-soft">—</span>;
+  }
+  return fmt(row[c.key]);
 }
 
 function fmt(v: unknown): string {

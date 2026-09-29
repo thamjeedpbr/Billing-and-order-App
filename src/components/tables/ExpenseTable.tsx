@@ -1,6 +1,5 @@
 "use client";
 import { useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { RowActions } from "@/components/ui/RowActions";
 import { ExpensePaySheet } from "@/components/expenses/ExpenseActions";
@@ -9,7 +8,7 @@ import { Badge } from "@/components/ui";
 import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTable";
 import { fmt } from "@/components/documents/money";
 import type { expensesPage } from "@/lib/services/list-actions";
-import { fmtDate } from "@/lib/format";
+import { DocCell, PaymentCell } from "@/components/documents/ListCells";
 
 type Row = Awaited<ReturnType<typeof expensesPage>>["rows"][number];
 /** Row actions follow Quikpair's expense list: View · Pay (only while something is due) — pay opens the sheet here. */
@@ -17,18 +16,21 @@ export function ExpenseTable({ initial, loadMore, sym, empty, payment, canEdit }
   const [payRow, setPayRow] = useState<Row | null>(null); const router = useRouter();
   const due = (r: Row) => Number(r.d.grandTotal) - Number(r.d.paidTotal);
   const cols: Col<Row>[] = [
-    { key: "date", label: "Date", render: (r) => <span className="tabular-nums">{fmtDate(r.d.docDate)}</span> },
-    { key: "no", label: "No.", render: (r) => <Link prefetch={false} href={`/expenses/${r.d.id}`} className="font-mono font-semibold text-brand hover:underline">{r.d.docNo}</Link> },
-    { key: "cat", label: "Category", render: (r) => <span className="font-medium">{r.category ?? "—"}</span> },
-    { key: "who", label: "Paid to", render: (r) => r.contact ? <span className="inline-flex items-center gap-1.5">{r.contact}{r.contactKind === "customer" && <Badge tone="green">customer</Badge>}</span> : <span className="text-ink-soft">—</span> },
-    { key: "for", label: "For (staff)", render: (r) => r.forUser ?? <span className="text-ink-soft">—</span> },
-    { key: "loc", label: "Location", render: (r) => r.location },
-    { key: "ref", label: "Reference", render: (r) => <span className="text-ink-soft">{r.d.referenceNo ?? "—"}</span> },
-    { key: "notes", label: "Notes", className: "max-w-64 truncate", render: (r) => <span className="text-ink-soft">{r.d.notes ?? ""}</span> },
-    { key: "amt", label: "Amount", align: "right", render: (r) => <span className="font-semibold">{fmt(r.d.grandTotal, sym)}</span> },
-    { key: "paid", label: "Paid", align: "right", render: (r) => fmt(r.d.paidTotal, sym) },
-    { key: "status", label: "Status", render: (r) => r.d.status === "cancelled" ? <Badge tone="red">cancelled</Badge> : <Badge tone={r.d.paymentStatus === "paid" ? "green" : r.d.paymentStatus === "partial" ? "amber" : "red"}>{r.d.paymentStatus}</Badge> },
-    { key: "by", label: "By", render: (r) => <span className="text-ink-soft">{r.by}</span> },
+    { key: "no", label: "Expense", render: (r) => <DocCell no={r.d.docNo ?? `#${r.d.id}`} href={`/expenses/${r.d.id}`} date={r.d.docDate} withTime={false} extra={[r.d.referenceNo ? `Ref ${r.d.referenceNo}` : null, r.by].filter(Boolean).join(" · ") || null} /> },
+    { key: "cat", label: "Category", render: (r) => (<div className="min-w-0 max-w-72">
+      <div className="font-medium">{r.category ?? <span className="text-ink-soft">—</span>}</div>
+      {r.d.notes && <div className="truncate text-[11.5px] text-ink-soft" title={r.d.notes}>{r.d.notes}</div>}
+    </div>) },
+    { key: "who", label: "Paid to", render: (r) => {
+      const phone = r.contactMobile && r.contactMobile !== "0000000000" ? r.contactMobile : null;
+      return (<div className="min-w-0">
+        <div className="flex items-center gap-1.5"><span className={r.contact ? "font-medium" : "text-ink-soft"}>{r.contact ?? "—"}</span>{r.contactKind === "customer" && <Badge tone="green">customer</Badge>}</div>
+        {(phone || r.forUser) && <div className="text-[11.5px] text-ink-soft">{phone && <a href={`tel:${phone}`} className="tabular-nums hover:text-brand">{phone}</a>}{phone && r.forUser && " · "}{r.forUser && <>for {r.forUser}</>}</div>}
+      </div>);
+    } },
+    { key: "loc", label: "Location", render: (r) => <span className="text-ink-soft">{r.location}</span> },
+    { key: "amt", label: "Amount", align: "right", render: (r) => <span className="font-semibold tabular-nums">{fmt(r.d.grandTotal, sym)}</span> },
+    { key: "pay", label: "Payment", align: "right", render: (r) => <PaymentCell total={r.d.grandTotal} paid={r.d.paidTotal} sym={sym} kind="purchase" status={r.d.status === "cancelled" ? "cancelled" : undefined} /> },
     { key: "act", label: "Actions", className: "act w-24 !py-0.5 text-right", render: (r) => <RowActions items={[
       { kind: "link", icon: "eye", title: "View", href: `/expenses/${r.d.id}` },
       ...(canEdit && r.d.status !== "cancelled" ? [{ kind: "link", icon: "pencil", title: "Edit", href: `/expenses/${r.d.id}/edit` } as const] : []),

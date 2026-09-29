@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { z, type ZodObject, type ZodRawShape } from "zod";
 import { getDb } from "@/lib/db/client";
@@ -20,7 +20,14 @@ export type FieldDef = {
   options?: Array<{ value: string; label: string }> | ((session: Session) => Promise<Array<{ value: string; label: string }>>);
   placeholder?: string; step?: string;
 };
-export type ColumnDef = { key: string; label: string; render?: (row: Record<string, unknown>) => ReactNode; align?: "left" | "right" };
+export type BadgeTone = "neutral" | "green" | "amber" | "red" | "blue";
+export type ColumnDef = {
+  key: string; label: string; render?: (row: Record<string, unknown>) => ReactNode; align?: "left" | "right";
+  /** Other fields shown as a small second line under this cell, joined with " · " (empty ones skipped). */
+  sub?: string[];
+  /** Yes/no field as a badge: `yes` when true, `no` when false (omit `no` to show nothing). */
+  badge?: { yes: string; no?: string; yesTone?: BadgeTone; noTone?: BadgeTone };
+};
 
 export type SimpleCrudConfig = {
   key: string;                 // route segment / audit entity
@@ -35,6 +42,8 @@ export type SimpleCrudConfig = {
   /** hook to transform validated input before insert/update (e.g. derive display names) */
   beforeSave?: (input: Record<string, unknown>, session: Session) => Record<string, unknown>;
   rowActions?: (row: Record<string, unknown>, session: Session) => ReactNode;
+  /** Computed values for the grid only (e.g. an account's current balance), selected next to the table's own columns. */
+  extraColumns?: Record<string, SQL>;
   pageSize?: number;
 };
 
@@ -49,7 +58,8 @@ export async function listSimple(cfg: SimpleCrudConfig, session: Session, q: { s
   const where = and(...conds);
   // Newest first, unless the config has a deliberate order (a user-set sort order); newest first breaks ties either way.
   const order = cfg.orderBy ? [cfg.orderBy.dir === "desc" ? desc(cfg.orderBy.column) : asc(cfg.orderBy.column), desc(cfg.table.id)] : [desc(cfg.table.id)];
-  const rows = await db.select().from(cfg.table).where(where).orderBy(...order).limit(pageSize).offset((page - 1) * pageSize);
+  const cols = cfg.extraColumns ? { ...getTableColumns(cfg.table), ...cfg.extraColumns } : getTableColumns(cfg.table);
+  const rows = await db.select(cols).from(cfg.table).where(where).orderBy(...order).limit(pageSize).offset((page - 1) * pageSize);
   const cnt = await db.select({ n: sql<number>`count(*)` }).from(cfg.table).where(where);
   return { rows: rows as Record<string, unknown>[], total: Number(cnt[0]?.n ?? 0), page, pageSize };
 }

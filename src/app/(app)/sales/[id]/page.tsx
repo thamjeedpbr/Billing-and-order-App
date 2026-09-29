@@ -11,6 +11,7 @@ import { Badge, Card, LinkButton, RecordHeader } from "@/components/ui";
 import { SalePayForm, CancelSaleButton, PrintButton } from "@/components/sales/SaleActions";
 import { defaultPrintFormat } from "@/lib/print-sale";
 import { ShareInvoiceButton } from "@/components/sales/ShareInvoice";
+import { MergeInvoicesButton } from "@/components/sales/MergeInvoices";
 import { finalEditable } from "@/lib/sale-rules";
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime, fmtDate } from "@/lib/format";
@@ -47,10 +48,11 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
   }
   const sym = o.sym; const returned = sale.returns.reduce((a, r) => a + Number(r.grandTotal), 0); const due = Number(sale.grandTotal) - Number(sale.paidTotal);
   const payTone = sale.paymentStatus === "paid" ? "green" : sale.paymentStatus === "partial" ? "amber" : "red";
+  const merge = sale.meta as { mergedInto?: { id: number; docNo: string | null }; mergedFrom?: Array<{ id: number; docNo: string | null; docDate: string; grandTotal: string }> } | null;
   return (
     <div>
       <RecordHeader backHref="/sales" title={sale.docNo ?? `Draft #${sale.id}`} meta={<>{sale.customer?.displayName} · {sale.location?.name} · {fmtDateTime(sale.docDate)}</>}
-        pills={<>{sale.status === "cancelled" ? <Badge tone="red">cancelled</Badge> : sale.status === "draft" ? <Badge>draft</Badge> : <Badge tone={payTone}>{sale.paymentStatus}</Badge>}<Badge tone={sale.subType === "pos" ? "blue" : "neutral"}>{sale.subType === "pos" ? "🖥️ Counter sale" : "📄 Detailed bill"}</Badge></>}
+        pills={<>{sale.status === "cancelled" ? <Badge tone="red">{merge?.mergedInto ? "cancelled — merged" : "cancelled"}</Badge> : sale.status === "draft" ? <Badge>draft</Badge> : <Badge tone={payTone}>{sale.paymentStatus}</Badge>}<Badge tone={sale.subType === "pos" ? "blue" : "neutral"}>{sale.subType === "pos" ? "🖥️ Counter sale" : "📄 Detailed bill"}</Badge></>}
         actions={<>
           {sale.status === "final" && <PrintButton id={sale.id} format={defaultPrintFormat(sale)} />}
           {sale.status === "final" && <ShareInvoiceButton inv={{ publicId: sale.publicId, docNo: sale.docNo, customer: sale.customer?.displayName ?? null, mobile: sale.customer?.mobile ?? null, total: sale.grandTotal, due }} sym={sym} businessName={session.business!.name} />}
@@ -62,8 +64,14 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
               <LinkButton href={`/pos?draftId=${sale.id}`} variant="primary">🖥️ Edit in POS</LinkButton>
             </>
           )}
+          {sale.status === "final" && can(session, "sale.merge") && !sale.customer?.isDefault && <MergeInvoicesButton id={sale.id} sym={sym} />}
           {sale.status !== "cancelled" && can(session, "sale.cancel") && <CancelSaleButton id={sale.id} sym={sym} />}
         </>} />
+      {merge?.mergedInto && (
+        <div className="mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
+          This invoice was merged into <Link href={`/sales/${merge.mergedInto.id}`} className="font-mono font-semibold text-brand hover:underline">{merge.mergedInto.docNo}</Link> — its items and payments are there.
+        </div>
+      )}
       <div className="grid gap-3 lg:grid-cols-[1fr_340px]">
         <div className="flex flex-col gap-3">
           <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
@@ -78,6 +86,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
             </table>
           </div>
           {sale.returns.length > 0 && <Card><h2>Returns</h2><ul className="text-[12.5px]">{sale.returns.map((r) => <li key={r.id} className="flex gap-3 py-1"><span className="font-mono font-semibold">{r.docNo}</span><span className="tabular-nums text-ink-soft">{fmtDate(r.docDate)}</span><span className="flex-1">{returnSummary(r)}</span><span className="font-semibold tabular-nums">{fmt(r.grandTotal, sym)}</span></li>)}</ul></Card>}
+          {sale.status !== "cancelled" && !!merge?.mergedFrom?.length && <Card><h2>Merged invoices</h2><ul className="text-[12.5px]">{merge.mergedFrom.map((m) => <li key={m.id} className="flex gap-3 py-1"><Link href={`/sales/${m.id}`} className="font-mono font-semibold text-brand hover:underline">{m.docNo}</Link><span className="tabular-nums text-ink-soft">{fmtDateTime(m.docDate)}</span><span className="flex-1" /><span className="font-semibold tabular-nums">{fmt(m.grandTotal, sym)}</span></li>)}</ul></Card>}
           {sale.notes && <Card><h2>Notes</h2><p className="whitespace-pre-wrap text-[13px]">{sale.notes}</p></Card>}
         </div>
         <div className="flex flex-col gap-3">

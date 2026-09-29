@@ -8,7 +8,8 @@ import type { contactsPage } from "@/lib/services/list-actions";
 import { RowActions } from "@/components/ui/RowActions";
 import { setContactActive } from "@/lib/services/contacts";
 import { fmt } from "@/components/documents/money";
-import { fmtDate } from "@/lib/format";
+import { fmtDateShort } from "@/lib/format";
+import { BalanceCell } from "@/components/documents/ListCells";
 import type { PaymentAccountOption, PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import { ContactPaySheet, ShareStatement } from "@/components/contacts/LedgerPanel";
 import { Modal } from "@/components/ui/Modal";
@@ -26,24 +27,32 @@ export function ContactTable({ initial, loadMore, sort, sortLink, empty, kind, c
   const [shareWith, setShareWith] = useState<Row | null>(null);
   const router = useRouter();
   const cols: Col<Row>[] = [
-    { key: "n", label: "#", align: "right", className: "w-10", render: (_r, i) => <span className="text-ink-soft">{i + 1}</span> },
-    { key: "code", label: "Code", sort: "code", render: (r) => <span className="font-mono text-[12px]">{r.code}</span> },
-    { key: "name", label: "Name", sort: "name", render: (r) => <><Link prefetch={false} href={`/contacts/${r.id}?as=${side}`} className="font-medium text-brand hover:underline">{r.displayName}</Link>{r.isDefault && <> <Badge tone="blue">walk-in</Badge></>}{r.entityType === "business" && r.businessName && r.businessName !== r.displayName && <div className="text-[11px] text-ink-soft">{r.businessName}</div>}</> },
-    { key: "mobile", label: "Mobile", sort: "mobile", render: (r) => <span className="tabular-nums">{r.mobile}</span> },
-    { key: "gst", label: "GSTIN", render: (r) => <span className="font-mono text-[12px]">{r.taxNumber ?? "—"}</span> },
-    ...(kind === "customer" ? [{ key: "group", label: "Group", render: (r: Row) => r.group ?? <span className="text-ink-soft">—</span> } as Col<Row>] : []),
-    { key: "type", label: "Type", render: (r) => r.kind === "both" ? <Badge tone="amber">both</Badge> : <Badge>{r.kind}</Badge> },
-    // positive = they owe us (customer) / we owe them (supplier); negative = advance / credit held
-    { key: "due", label: kind === "customer" ? "Due" : "We owe", sort: "due", align: "right", render: (r) => {
-      const b = Number(r.balance);
-      if (Math.abs(b) <= 0.005) return <span className="text-ink-soft">—</span>;
-      if (b < 0) return <span className="tabular-nums text-green-700" title={kind === "customer" ? "Advance / credit on account" : "They owe us"}>{fmt(-b, sym)} cr</span>;
-      return <span className={`font-semibold tabular-nums ${r.overdue ? "text-red-700" : "text-amber-700"}`}>{fmt(b, sym)}{r.overdue && <> <Badge tone="red">overdue</Badge></>}</span>;
+    { key: "name", label: kind === "customer" ? "Customer" : "Supplier", sort: "name", render: (r) => {
+      const phone = r.mobile && r.mobile !== "0000000000" ? r.mobile : null;
+      const sub = r.entityType === "business" && r.businessName && r.businessName !== r.displayName ? r.businessName : null;
+      return (<div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Link prefetch={false} href={`/contacts/${r.id}?as=${side}`} className="font-medium text-brand hover:underline">{r.displayName}</Link>
+          {r.isDefault && <Badge tone="blue">walk-in</Badge>}
+          {r.kind === "both" && <Badge tone="amber">customer & supplier</Badge>}
+          {!r.isActive && <Badge tone="red">inactive</Badge>}
+        </div>
+        <div className="text-[11.5px] text-ink-soft">
+          {phone && <a href={`tel:${phone}`} className="tabular-nums hover:text-brand">{phone}</a>}
+          {[phone ? null : "no mobile", sub, r.code].filter(Boolean).map((x, i) => <span key={i}>{phone || i > 0 ? " · " : ""}{x}</span>)}
+        </div>
+      </div>);
     } },
-    { key: "limit", label: "Credit limit", align: "right", render: (r) => r.creditLimit ? <span className="tabular-nums">{fmt(r.creditLimit, sym)}</span> : <span className="text-ink-soft">—</span> },
-    { key: "activity", label: "Last activity", sort: "activity", render: (r) => r.lastActivity ? <span className="tabular-nums">{fmtDate(r.lastActivity)}</span> : <span className="text-ink-soft">—</span> },
-    { key: "status", label: "Status", render: (r) => r.isActive ? <Badge tone="green">active</Badge> : <Badge tone="red">inactive</Badge> },
-    { key: "created", label: "Added on", sort: "created", render: (r) => <span className="tabular-nums text-ink-soft">{r.createdAt ? fmtDate(r.createdAt) : ""}</span> },
+    { key: "info", label: kind === "customer" ? "Group / GSTIN" : "GSTIN", render: (r) => (<>
+      {kind === "customer" && <div className="text-[12.5px]">{r.group ?? <span className="text-ink-soft">—</span>}</div>}
+      {r.taxNumber ? <div className="font-mono text-[11.5px] text-ink-soft">{r.taxNumber}</div> : kind === "supplier" ? <span className="text-ink-soft">—</span> : null}
+    </>) },
+    // positive = they owe us (customer) / we owe them (supplier); negative = advance / credit held
+    { key: "due", label: "Balance", sort: "due", align: "right", render: (r) => <BalanceCell balance={r.balance} overdue={r.overdue} side={side} sym={sym} limit={kind === "customer" ? r.creditLimit : null} /> },
+    { key: "activity", label: "Last activity", sort: "activity", render: (r) => (<>
+      <div className="whitespace-nowrap text-[12.5px] tabular-nums">{r.lastActivity ? fmtDateShort(r.lastActivity) : <span className="text-ink-soft">no bills yet</span>}</div>
+      {r.createdAt && <div className="whitespace-nowrap text-[11px] tabular-nums text-ink-soft">added {fmtDateShort(r.createdAt)}</div>}
+    </>) },
     { key: "act", label: "Actions", className: "act w-56 !py-0.5 text-right", render: (r) => <RowActions items={[
       { kind: "link", icon: "eye", title: "View", href: `/contacts/${r.id}?as=${side}` },
       ...(kind === "customer" ? [{ kind: "link", icon: "pos", title: "New sale", href: `/pos?customer=${r.id}`, tone: "green" } as const] : can.purchase ? [{ kind: "link", icon: "truck", title: "New purchase", href: `/purchases/new?supplier=${r.id}`, tone: "green" } as const] : []),

@@ -90,6 +90,8 @@ export async function listRoles(session: Session) {
     id: s.roles.id, name: s.roles.name, description: s.roles.description, isSystem: s.roles.isSystem, isDefaultForNewUsers: s.roles.isDefaultForNewUsers,
     users: sql<number>`(select count(*) from user_roles ur join users u on u.id = ur.user_id where ur.role_id = ${s.roles.id} and u.deleted_at is null)`,
     perms: sql<number>`(select count(*) from role_permissions rp where rp.role_id = ${s.roles.id})`,
+    // who has it, first few by name (the list shows them under the count)
+    userNames: sql<string | null>`(select string_agg(x.n, ', ') from (select trim(u.first_name || ' ' || coalesce(u.last_name, '')) n from user_roles ur join users u on u.id = ur.user_id where ur.role_id = ${s.roles.id} and u.deleted_at is null order by u.first_name limit 3) x)`,
   }).from(s.roles).where(and(eq(s.roles.businessId, bid), isNull(s.roles.deletedAt))).orderBy(desc(s.roles.id));
   return rows.map((r) => ({ ...r, users: Number(r.users), perms: r.isSystem ? PERMISSION_KEYS.size : Number(r.perms) }));
 }

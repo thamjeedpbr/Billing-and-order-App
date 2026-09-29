@@ -2,28 +2,44 @@
 import Link from "next/link";
 import { Badge } from "@/components/ui";
 import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTable";
+import { docHref } from "@/components/documents/ListCells";
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime, qty } from "@/lib/format";
 import type { stockHistoryPage } from "@/lib/services/list-actions";
 
 type Row = Awaited<ReturnType<typeof stockHistoryPage>>["rows"][number];
 
-const DOC_HREF: Record<string, (id: number) => string> = { purchase: (id) => `/purchases/${id}`, stock_adjustment: (id) => `/inventory/adjustments/${id}`, opening_stock: (id) => `/inventory/adjustments/${id}`, stock_transfer: (id) => `/inventory/transfers/${id}` };
-const TYPE_TONE: Record<string, "green" | "red" | "blue" | "amber" | "neutral"> = { purchase: "green", opening: "green", adjustment_in: "green", transfer_in: "green", sale_return: "green", sale: "red", adjustment_out: "red", transfer_out: "amber", purchase_return: "red" };
+const TYPE_TONE: Record<string, "green" | "red" | "blue" | "amber" | "neutral"> = { purchase: "green", opening: "green", adjustment_in: "green", transfer_in: "green", sale_return: "green", production_in: "green", sale: "red", adjustment_out: "red", transfer_out: "amber", purchase_return: "red", production_out: "amber" };
+const TYPE_LABEL: Record<string, string> = { adjustment_in: "adjusted in", adjustment_out: "adjusted out", transfer_in: "transfer in", transfer_out: "transfer out", sale_return: "sale return", purchase_return: "purchase return", production_in: "produced", production_out: "used in production" };
 
-/** One variation's stock ledger, newest first; Balance is the running total after each movement. */
+/**
+ * One variation's stock ledger, newest first, in the list style: the movement (document + what kind, when · who
+ * underneath), where (batch underneath), the change (+ in / − out, cost underneath) and the running balance.
+ */
 export function StockHistoryTable({ initial, loadMore, unit, sym }: { initial: Page<Row>; loadMore: (page: number) => Promise<{ rows: Row[]; total: number }>; unit: string; sym: string }) {
   const cols: Col<Row>[] = [
-    { key: "when", label: "When", className: "tabular-nums", render: (r) => fmtDateTime(r.m.movedAt) },
-    { key: "type", label: "Type", render: (r) => <Badge tone={TYPE_TONE[r.m.type] ?? "neutral"}>{r.m.type.replace("_", " ")}</Badge> },
-    { key: "doc", label: "Document", render: (r) => { const href = r.docType && r.m.documentId ? DOC_HREF[r.docType]?.(r.m.documentId) : null; return href ? <Link prefetch={false} href={href} className="font-mono text-brand hover:underline">{r.docNo}</Link> : <span className="font-mono">{r.docNo ?? "—"}</span>; } },
-    { key: "loc", label: "Location", render: (r) => r.location },
-    { key: "lot", label: "Batch", className: "font-mono text-[12px]", render: (r) => r.lot ?? "—" },
-    { key: "in", label: "In", align: "right", render: (r) => { const q = Number(r.m.quantity); return q > 0 ? <span className="text-green-700">{qty(q)}</span> : ""; } },
-    { key: "out", label: "Out", align: "right", render: (r) => { const q = Number(r.m.quantity); return q < 0 ? <span className="text-red-700">{qty(-q)}</span> : ""; } },
-    { key: "cost", label: "Unit cost", align: "right", render: (r) => <span className="text-ink-soft">{r.m.unitCost ? fmt(r.m.unitCost, sym) : "—"}</span> },
-    { key: "bal", label: "Balance", align: "right", render: (r) => <span className="font-semibold">{qty(r.balance)} {unit}</span> },
-    { key: "by", label: "By", className: "text-ink-soft", render: (r) => r.by },
+    { key: "doc", label: "Movement", render: (r) => {
+      const href = docHref(r.docType, r.m.documentId, r.docParentId);
+      return (<div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {href ? <Link prefetch={false} href={href} className="font-mono font-semibold text-brand hover:underline">{r.docNo ?? "—"}</Link> : <span className="font-mono font-semibold">{r.docNo ?? "—"}</span>}
+          <Badge tone={TYPE_TONE[r.m.type] ?? "neutral"}>{TYPE_LABEL[r.m.type] ?? r.m.type.replace("_", " ")}</Badge>
+        </div>
+        <div className="whitespace-nowrap text-[11.5px] tabular-nums text-ink-soft">{fmtDateTime(r.m.movedAt)}{r.by && <> · {r.by}</>}</div>
+      </div>);
+    } },
+    { key: "loc", label: "Location", render: (r) => (<>
+      <div className="text-[12.5px]">{r.location}</div>
+      {r.lot && <div className="font-mono text-[11px] text-ink-soft">batch {r.lot}</div>}
+    </>) },
+    { key: "chg", label: "Change", align: "right", render: (r) => {
+      const q = Number(r.m.quantity);
+      return (<div className="leading-tight">
+        <div className={`whitespace-nowrap font-semibold tabular-nums ${q > 0 ? "text-green-700" : q < 0 ? "text-red-700" : ""}`}>{q > 0 ? "+" : q < 0 ? "−" : ""}{qty(Math.abs(q))} <span className="font-normal text-ink-soft">{unit}</span></div>
+        {r.m.unitCost && Number(r.m.unitCost) > 0 && <div className="whitespace-nowrap text-[10.5px] tabular-nums text-ink-soft">@ {fmt(r.m.unitCost, sym)}</div>}
+      </div>);
+    } },
+    { key: "bal", label: "Balance", align: "right", render: (r) => <span className={`whitespace-nowrap font-semibold tabular-nums ${Number(r.balance) < 0 ? "text-red-700" : ""}`}>{qty(r.balance)} <span className="font-normal text-ink-soft">{unit}</span></span> },
   ];
-  return <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.m.id} empty={<div className="py-8 text-center text-ink-soft">No movements yet.</div>} />;
+  return <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.m.id} rowHref={(r) => docHref(r.docType, r.m.documentId, r.docParentId) ?? ""} empty={<div className="py-8 text-center text-ink-soft">No movements yet.</div>} />;
 }

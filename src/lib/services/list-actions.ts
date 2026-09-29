@@ -12,6 +12,7 @@ import { listTrips } from "./trips";
 import { registerHistory } from "./register";
 import { listUsers } from "./users";
 import { listSales } from "./sales";
+import { listReturns, type ReturnKind } from "./returns";
 
 /** One page of rows for the infinite-scroll grids. Filters are bound on the server page; the client only asks for `page`. */
 export async function purchasesPage(q: Parameters<typeof listPurchases>[1], page: number) {
@@ -59,4 +60,9 @@ export async function batchesPage(q: Parameters<typeof batchReport>[1], page: nu
 }
 export async function registerHistoryPage(page: number) {
   const s = await requirePermission("cash_register.view_own"); const r = await registerHistory(s, { page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
+}
+export async function returnsPage(type: ReturnKind, q: Parameters<typeof listReturns>[2], page: number) {
+  // `type` arrives from the browser like any action argument: only the two return lists, never another document type.
+  if (type !== "sale_return" && type !== "purchase_return") throw new Error("Unknown list");
+  const s = await requirePermission(type === "sale_return" ? "sale.return.view" : "purchase.return.view"); const r = await listReturns(s, type, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
 }

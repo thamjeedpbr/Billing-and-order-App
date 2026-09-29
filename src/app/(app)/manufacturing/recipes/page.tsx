@@ -22,17 +22,22 @@ export default async function RecipesPage({ searchParams }: { searchParams: SP }
       {rows.length === 0 ? <EmptyState title="No recipes yet" hint="A recipe lists the raw materials for one batch and the products it yields." action={perms.create && <LinkButton href="/manufacturing/recipes/new" variant="primary">New recipe</LinkButton>} /> : (
         <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
           <table className="dt">
-            <thead><tr><th>Recipe</th><th>Primary output</th><th className="num">By-products</th><th className="num">Ingredients</th>{cost && <><th className="num">Batch cost</th><th className="num">Primary unit cost</th></>}<th>Cost split</th><th>Status</th><th className="act"><ActionsHeader /></th></tr></thead>
-            <tbody>{rows.map((r) => (
+            <thead><tr><th>Recipe</th><th>Makes</th>{cost && <th className="num">Batch cost</th>}<th className="act"><ActionsHeader /></th></tr></thead>
+            <tbody>{rows.map((r) => {
+              const o = r.primaryOutput; const unitCost = cost && o && Number(o.quantity) > 0 ? (Number(r.batchCost) * Number(o.costSharePercent)) / 100 / Number(o.quantity) : null;
+              return (
               <tr key={r.id}>
-                <td className="whitespace-nowrap"><RowLink href={`/manufacturing/recipes/${r.id}`} className="font-medium text-brand hover:underline">{r.name}</RowLink></td>
-                <td className="whitespace-nowrap">{r.primaryOutput ? <>{r.primaryOutput.productName}{r.primaryOutput.variationName && ` · ${r.primaryOutput.variationName}`} <span className="text-ink-soft">— {qty(Number(r.primaryOutput.quantity))} {r.primaryOutput.unit}</span></> : "—"}</td>
-                <td className="num">{r.byProductsCount || "—"}</td><td className="num">{r.ingredientsCount}</td>
-                {cost && <><td className="num font-semibold">{fmt(r.batchCost, sym)}</td><td className="num">{r.primaryOutput && Number(r.primaryOutput.quantity) > 0 ? fmt((Number(r.batchCost) * Number(r.primaryOutput.costSharePercent)) / 100 / Number(r.primaryOutput.quantity), sym) : "—"}</td></>}
-                <td className="text-ink-soft">{{ manual_percent: "Manual %", by_sale_value: "By sale value", primary_only: "Primary only" }[r.costAllocation] ?? r.costAllocation}</td>
-                <td><Badge tone={r.isActive ? "green" : "neutral"}>{r.isActive ? "active" : "inactive"}</Badge></td>
+                <td>
+                  <div className="flex flex-wrap items-center gap-1.5"><RowLink href={`/manufacturing/recipes/${r.id}`} className="font-medium text-brand hover:underline">{r.name}</RowLink>{!r.isActive && <Badge>inactive</Badge>}</div>
+                  <div className="text-[11.5px] text-ink-soft">{r.ingredientsCount} ingredient{r.ingredientsCount === 1 ? "" : "s"} · cost split {({ manual_percent: "manual %", by_sale_value: "by sale value", primary_only: "primary only" } as Record<string, string>)[r.costAllocation] ?? r.costAllocation}</div>
+                </td>
+                <td>
+                  {o ? <div className="font-medium">{o.productName}{o.variationName && <span className="font-normal text-ink-soft"> · {o.variationName}</span>}</div> : <span className="text-ink-soft">—</span>}
+                  {o && <div className="text-[11.5px] tabular-nums text-ink-soft">{qty(Number(o.quantity))} {o.unit} per batch{r.byProductsCount > 0 && <> · +{r.byProductsCount} by-product{r.byProductsCount > 1 ? "s" : ""}</>}</div>}
+                </td>
+                {cost && <td className="num"><div className="whitespace-nowrap font-semibold tabular-nums">{fmt(r.batchCost, sym)}</div>{unitCost != null && <div className="whitespace-nowrap text-[10.5px] tabular-nums text-ink-soft">@ {fmt(unitCost, sym)}{o?.unit ? ` / ${o.unit}` : ""}</div>}</td>}
                 <td className="act"><RecipeRowActions id={r.id} name={r.name} can={perms} /></td>
-              </tr>))}</tbody>
+              </tr>); })}</tbody>
           </table>
         </div>
       )}

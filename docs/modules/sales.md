@@ -76,5 +76,14 @@ create table customer_feedback (
 - Commission agent: `sale.commission_agent_id`, % from user; report only.
 - Round-off rule from settings (none / nearest 1 / nearest 0.5).
 
+## Merge invoices
+Several billed invoices of one customer (typically one per order on the same day) become one — **Merge invoices** on the invoice page (`sale.merge`). The invoice being viewed is kept: its number, date and customer. Service: `sale-merge-post.ts` (`mergeSalesTx`), action/picker: `sale-merge.ts`.
+- **Criteria**: same customer (not walk-in), same location, same trip; every invoice billed (`final`), no active returns, and an order / kitchen bill must be delivered first. **Same day** (business time zone) merges straight away; another day shows a warning (sales move to the kept invoice's date in sales / day book / profit / GST reports — flagged harder when the month differs) and needs an explicit "merge anyway" (`allowOtherDates`).
+- **Lines move as they are** (renumbered after the kept invoice's lines). The same product on two invoices stays two lines (e.g. broiler 10 kg + broiler 2 kg): every report sums lines, each line keeps its own FIFO allocations (exact COGS / batch) and its own returnable quantity. Nothing is re-priced, re-taxed or re-issued.
+- **Stock**: no new movements. The ledger is append-only, so the moved lines' movements stay filed under their original invoice (stock history shows the number the goods left on); `reverseDocumentStock` finds them through the line, and files each reversal under the same document id so pairs keep netting (edit after merge, cancel after merge).
+- **Money**: payment allocations move to the kept invoice (one payment across two of them becomes one allocation); header totals are the plain sum (subtotal, tax + tax breakup, discount — several header discounts become one fixed amount — shipping / delivery / packing, other charges, round-off, grand total), so the merged total is exactly what was billed; paid/status refreshed. Customer balance unchanged.
+- **The merged-away invoices** are `cancelled` with `cancelled_reason = "Merged into …"` and `meta.mergedInto {id, docNo}`; number kept in the register, totals kept for the record. The kept invoice records `meta.mergedFrom[]`. Orders that pointed at a merged-away invoice (`sales_order.parent_id`) now point at the kept one, and cancelling the kept invoice cancels all of them.
+- Not undone automatically: to split again, cancel the merged invoice and bill again. Register totals (`meta.registerId`) count the merged invoice under the kept invoice's register.
+
 ## Permissions
-`pos.access`, `sale.view|view_own|create|update|delete|cancel|payments|edit_price|edit_discount|credit|credit_override|sell_below_cost|edit_number`, `quotation.*`, `draft.*`, `sale_return.*`, `print.invoice`.
+`pos.access`, `sale.view|view_own|create|update|delete|cancel|merge|payments|edit_price|edit_discount|credit|credit_override|sell_below_cost|edit_number`, `quotation.*`, `draft.*`, `sale_return.*`, `print.invoice`.

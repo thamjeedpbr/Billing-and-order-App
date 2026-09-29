@@ -82,77 +82,42 @@ export function AccountStatementView({
         <table className="dt">
           <thead>
             <tr>
-              <th className="w-24">Date</th>
-              <th className="w-28">Type</th>
-              <th>Doc / Ref #</th>
+              <th>Transaction</th>
               <th>Party</th>
-              <th>Method</th>
-              <th>Note</th>
-              <th className="num w-28 text-emerald-700">Inflow (+)</th>
-              <th className="num w-28 text-rose-700">Outflow (−)</th>
-              <th className="num w-32 font-bold">Balance</th>
+              <th className="num w-36">Amount</th>
+              <th className="num w-36">Balance</th>
             </tr>
           </thead>
           <tbody>
             <tr className="bg-canvas/50">
-              <td colSpan={6} className="font-semibold text-ink-soft italic">
+              <td colSpan={3} className="font-semibold text-ink-soft italic">
                 Opening balance (as of {from ? fmtDate(from) : "start"})
               </td>
-              <td className="num">—</td>
-              <td className="num">—</td>
-              <td className="num font-bold">{fmt(opening, sym)}</td>
+              <td className="num font-bold tabular-nums">{fmt(opening, sym)}</td>
             </tr>
 
             {rows.map((r) => {
               const docLink = r.docId && r.docType && DOC_HREF[r.docType] ? `${DOC_HREF[r.docType]}${r.docId}` : null;
               const contactLink = r.contactId ? `/contacts/${r.contactId}` : null;
               const isPositive = Number(r.balance) >= 0;
-
+              const inflow = Number(r.inflow) > 0;
+              const tone = r.kind.includes("Receipt") || r.kind.includes("In") ? "green" : r.kind.includes("Payment") || r.kind.includes("Out") || r.kind.includes("Expense") ? "red" : "neutral";
+              const no = r.docNos || r.ref || `#${r.id}`;
               return (
                 <tr key={r.id}>
-                  <td className="whitespace-nowrap tabular-nums text-[12px] text-ink-soft">
-                    {fmtDate(r.at)}
-                  </td>
                   <td>
-                    <Badge
-                      tone={
-                        r.kind.includes("Receipt") || r.kind.includes("In")
-                          ? "green"
-                          : r.kind.includes("Payment") || r.kind.includes("Out") || r.kind.includes("Expense")
-                          ? "red"
-                          : "neutral"
-                      }
-                    >
-                      {r.kind}
-                    </Badge>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {docLink ? <Link href={docLink} className="font-mono font-semibold text-brand hover:underline">{no}</Link> : <span className="font-mono font-semibold">{no}</span>}
+                      <Badge tone={tone}>{r.kind}</Badge>
+                    </div>
+                    <div className="whitespace-nowrap text-[11.5px] tabular-nums text-ink-soft">{fmtDate(r.at)}{r.method && <> · {r.method}</>}</div>
                   </td>
                   <td className="text-[12.5px]">
-                    {docLink ? (
-                      <Link href={docLink} className="font-mono font-medium text-brand hover:underline">
-                        {r.docNos || r.ref || `#${r.id}`}
-                      </Link>
-                    ) : (
-                      <span className="font-mono">{r.docNos || r.ref || `#${r.id}`}</span>
-                    )}
+                    {contactLink ? <Link href={contactLink} className="font-medium text-ink hover:text-brand hover:underline">{r.contactName}</Link> : <span className="text-ink-soft">{r.contactName || "—"}</span>}
+                    {r.note && <div className="max-w-[280px] truncate text-[11.5px] text-ink-soft" title={r.note}>{r.note}</div>}
                   </td>
-                  <td className="text-[12.5px]">
-                    {contactLink ? (
-                      <Link href={contactLink} className="font-medium text-ink hover:text-brand hover:underline">
-                        {r.contactName}
-                      </Link>
-                    ) : (
-                      <span className="text-ink-soft">{r.contactName || "—"}</span>
-                    )}
-                  </td>
-                  <td className="text-[12px] text-ink-soft">{r.method || "—"}</td>
-                  <td className="max-w-[200px] truncate text-[12px] text-ink-soft" title={r.note ?? ""}>
-                    {r.note || "—"}
-                  </td>
-                  <td className="num font-medium text-emerald-700">
-                    {r.inflow ? `+${fmt(r.inflow, sym)}` : ""}
-                  </td>
-                  <td className="num font-medium text-rose-700">
-                    {r.outflow ? `−${fmt(r.outflow, sym)}` : ""}
+                  <td className={`num whitespace-nowrap font-semibold tabular-nums ${inflow ? "text-emerald-700" : "text-rose-700"}`}>
+                    {inflow ? `+${fmt(r.inflow, sym)}` : Number(r.outflow) > 0 ? `−${fmt(r.outflow, sym)}` : "—"}
                   </td>
                   <td className={`num font-bold tabular-nums ${isPositive ? "text-ink" : "text-rose-700"}`}>
                     {fmt(r.balance, sym)}
@@ -163,7 +128,7 @@ export function AccountStatementView({
 
             {rows.length === 0 && (
               <tr>
-                <td colSpan={9} className="py-8 text-center text-ink-soft">
+                <td colSpan={4} className="py-8 text-center text-ink-soft">
                   No payment transactions recorded for this account in this period.
                 </td>
               </tr>
@@ -171,16 +136,14 @@ export function AccountStatementView({
 
             {/* Closing Balance Row */}
             <tr className="border-t-2 border-line bg-canvas font-semibold">
-              <td colSpan={6} className="py-3 text-ink">
+              <td colSpan={2} className="py-3 text-ink">
                 Closing balance
+                <div className="text-[11.5px] font-normal tabular-nums text-ink-soft">
+                  <span className="text-emerald-700">+{fmt(totalIn, sym)} in</span> · <span className="text-rose-700">−{fmt(totalOut, sym)} out</span>
+                </div>
               </td>
-              <td className="num py-3 font-bold text-emerald-700">
-                {Number(totalIn) > 0 ? `+${fmt(totalIn, sym)}` : "—"}
-              </td>
-              <td className="num py-3 font-bold text-rose-700">
-                {Number(totalOut) > 0 ? `−${fmt(totalOut, sym)}` : "—"}
-              </td>
-              <td className={`num py-3 text-[14px] font-extrabold ${Number(closing) >= 0 ? "text-ink" : "text-rose-700"}`}>
+              <td className="num py-3" />
+              <td className={`num py-3 text-[14px] font-extrabold tabular-nums ${Number(closing) >= 0 ? "text-ink" : "text-rose-700"}`}>
                 {fmt(closing, sym)}
               </td>
             </tr>

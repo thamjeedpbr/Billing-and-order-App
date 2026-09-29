@@ -1,6 +1,5 @@
 "use client";
 import { useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { RowActions, type RowAction } from "@/components/ui/RowActions";
 import { PurchasePaySheet } from "@/components/purchases/PaymentForm";
@@ -9,12 +8,12 @@ import type { PaymentAccountOption, PaymentMethodOption } from "@/components/pay
 import { Badge } from "@/components/ui";
 import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTable";
 import { fmt } from "@/components/documents/money";
+import { DocCell, PartyCell, PaymentCell } from "@/components/documents/ListCells";
 import type { purchasesPage } from "@/lib/services/list-actions";
 import { fmtDate } from "@/lib/format";
 
 type Row = Awaited<ReturnType<typeof purchasesPage>>["rows"][number];
 const STATUS_TONE: Record<string, "neutral" | "green" | "amber" | "red" | "blue"> = { ordered: "blue", partially_received: "amber", received: "green", cancelled: "red", pending: "neutral" };
-const PAY_TONE: Record<string, "green" | "amber" | "red"> = { paid: "green", partial: "amber", due: "red" };
 
 type Can = { edit: boolean; pay: boolean; receive: boolean; ret: boolean; cancel: boolean };
 
@@ -38,18 +37,15 @@ export function PurchaseTable({ initial, loadMore, sort, sortLink, sym, can, pay
     ];
   };
   const cols: Col<Row>[] = [
-    { key: "date", label: "Date", sort: "date", render: (r) => <span className="tabular-nums">{fmtDate(r.docDate)}</span> },
-    { key: "no", label: "No.", sort: "id", render: (r) => <Link prefetch={false} href={`/purchases/${r.id}`} className="font-mono font-semibold text-brand hover:underline">{r.docNo}</Link> },
-    { key: "supplier", label: "Supplier", sort: "supplier", render: (r) => <span className="font-medium">{r.supplier}</span> },
-    { key: "loc", label: "Location", render: (r) => r.location },
-    { key: "ref", label: "Reference", render: (r) => <span className="text-ink-soft">{r.referenceNo ?? "—"}</span> },
-    { key: "lines", label: "Lines", align: "right", render: (r) => Number(r.lineCount) },
-    { key: "status", label: "Status", render: (r) => <Badge tone={STATUS_TONE[r.status] ?? "neutral"}>{r.status.replace("_", " ")}</Badge> },
-    { key: "exp", label: "Expected", render: (r) => <span className="tabular-nums text-ink-soft">{r.expectedAt ? fmtDate(r.expectedAt) : "—"}</span> },
-    { key: "total", label: "Total", sort: "total", align: "right", render: (r) => <span className="font-semibold">{fmt(r.grandTotal, sym)}</span> },
-    { key: "paid", label: "Paid", align: "right", render: (r) => fmt(r.paidTotal, sym) },
-    { key: "due", label: "Due", align: "right", render: (r) => { const due = Number(r.grandTotal) - Number(r.paidTotal); return due > 0 ? <span className="text-amber-700">{fmt(due, sym)}</span> : "—"; } },
-    { key: "pay", label: "Payment", render: (r) => <Badge tone={PAY_TONE[r.paymentStatus] ?? "neutral"}>{r.paymentStatus}</Badge> },
+    { key: "no", label: "Purchase", sort: "date", render: (r) => <DocCell no={r.docNo ?? `#${r.id}`} href={`/purchases/${r.id}`} date={r.docDate} withTime={false} extra={r.referenceNo ? `Ref ${r.referenceNo}` : null} /> },
+    { key: "supplier", label: "Supplier", sort: "supplier", render: (r) => <PartyCell name={r.supplier} mobile={r.supplierMobile} fallback="—" /> },
+    { key: "loc", label: "Location", render: (r) => <span className="text-ink-soft">{r.location}</span> },
+    { key: "status", label: "Goods", render: (r) => (<>
+      <Badge tone={STATUS_TONE[r.status] ?? "neutral"}>{r.status.replace("_", " ")}</Badge>
+      {r.expectedAt && (r.status === "ordered" || r.status === "partially_received") && <div className="mt-0.5 whitespace-nowrap text-[11.5px] text-ink-soft">expected {fmtDate(r.expectedAt)}</div>}
+    </>) },
+    { key: "total", label: "Total", sort: "total", align: "right", render: (r) => <span className="font-semibold tabular-nums">{fmt(r.grandTotal, sym)}</span> },
+    { key: "pay", label: "Payment", align: "right", render: (r) => <PaymentCell total={r.grandTotal} paid={r.paidTotal} sym={sym} kind="purchase" status={r.status === "cancelled" ? "cancelled" : undefined} /> },
     { key: "act", label: "Actions", className: "act w-44 !py-0.5 text-right", render: (r) => <RowActions items={actions(r)} /> },
   ];
   return (<>

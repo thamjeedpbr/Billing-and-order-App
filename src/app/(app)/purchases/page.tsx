@@ -17,7 +17,7 @@ export default async function PurchasesPage({ searchParams }: { searchParams: SP
   const link = linker("/purchases", { q, status, payment, sort }, { status: "all", payment: "all", sort: "-id" });
   return (
     <div>
-      <PageHeader title="Purchases" actions={<><LinkButton href="/contacts/suppliers">Suppliers</LinkButton>{can(session, "purchase.create") && <LinkButton href="/purchases/new" variant="primary" hotkey="F2" data-hotkey="new">New purchase</LinkButton>}</>} />
+      <PageHeader title="Purchases" actions={<><LinkButton href="/contacts/suppliers">Suppliers</LinkButton>{can(session, "purchase.return.view") && <LinkButton href="/purchases/returns">Returns</LinkButton>}{can(session, "purchase.create") && <LinkButton href="/purchases/new" variant="primary" hotkey="F2" data-hotkey="new">New purchase</LinkButton>}</>} />
       <Suspense fallback={<StatsSkeleton />}><Kpis session={session} link={link} /></Suspense>
       <Toolbar>
         <form className="flex gap-1.5"><SearchBox defaultValue={q} placeholder="Search no., supplier, reference…" className="w-80" hidden={{ status: status !== "all" ? status : undefined, payment: payment !== "all" ? payment : undefined }} /><Button type="submit" variant="secondary">Find</Button>{q && <LinkButton href={link({ q: "" })} variant="ghost">Clear</LinkButton>}</form>
@@ -25,7 +25,7 @@ export default async function PurchasesPage({ searchParams }: { searchParams: SP
         <Segmented value={status} href={(v) => link({ status: v })} options={[{ value: "all", label: "All" }, { value: "open", label: "Open", tone: "blue" }, { value: "received", label: "Received", tone: "green" }, { value: "cancelled", label: "Cancelled", tone: "red" }]} />
         <Segmented value={payment} href={(v) => link({ payment: v })} options={[{ value: "all", label: "Any payment" }, { value: "due", label: "Due", tone: "red" }, { value: "partial", label: "Partial", tone: "amber" }, { value: "paid", label: "Paid", tone: "green" }]} />
       </Toolbar>
-      <Suspense key={JSON.stringify(params)} fallback={<TableSkeleton cols={9} />}>
+      <Suspense key={JSON.stringify(params)} fallback={<TableSkeleton cols={7} />}>
         <Grid session={session} params={params} sort={sort} sortLink={link({ sort: "__SORT__" })} q={q} status={status} />
       </Suspense>
     </div>

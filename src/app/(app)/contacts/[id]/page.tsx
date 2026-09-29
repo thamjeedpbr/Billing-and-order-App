@@ -10,6 +10,7 @@ import { Badge, Button, Card, Input, LinkButton, RecordHeader, Segmented, Stat }
 import { LedgerTable, MoneyBackActions, SettleForm, ShareStatement } from "@/components/contacts/LedgerPanel";
 import { ActiveToggle, AutoOpen, ReminderButton, StatementExport } from "@/components/contacts/ContactActions";
 import { fmt } from "@/components/documents/money";
+import { DocCell, PaymentCell } from "@/components/documents/ListCells";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 import { linker, str } from "@/lib/list-params";
 import { fmtDate, fmtDateTime } from "@/lib/format";
@@ -131,31 +132,27 @@ export default async function ContactDetail({ params, searchParams }: { params: 
   );
 }
 
-const STATUS_TONE: Record<string, "green" | "amber" | "red" | "neutral" | "blue"> = { paid: "green", partial: "amber", due: "red", cancelled: "red" };
 
 async function DocsTable({ session, contactId, type, sym }: { session: Awaited<ReturnType<typeof requireSession>>; contactId: number; type: "sale" | "purchase" | "sale_return" | "purchase_return"; sym: string }) {
   const rows = await contactDocuments(session, contactId, type);
   const href = type.startsWith("sale") ? "/sales/" : "/purchases/";
   const label = { sale: "invoices", purchase: "purchases", sale_return: "credit notes", purchase_return: "debit notes" }[type];
+  const isReturn = type.endsWith("_return");
+  const channel = (r: (typeof rows)[number]) => isReturn ? "return" as const : type === "purchase" ? undefined : r.lane_id ? "lanes" as const : r.sub_type === "pos" ? "pos" as const : "invoice" as const;
   return (
     <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
       <table className="dt">
-        <thead><tr><th>Date</th><th>Number</th><th>Items</th><th>Location</th><th>Status</th><th className="num">Total</th><th className="num">{type.endsWith("_return") ? "Refunded / applied" : "Paid"}</th><th className="num">{type.endsWith("_return") ? "Open credit" : "Due"}</th></tr></thead>
+        <thead><tr><th>{isReturn ? (type === "sale_return" ? "Credit note" : "Debit note") : type === "sale" ? "Invoice" : "Purchase"}</th><th>Items</th><th>Location</th><th className="num">Total</th><th className="num">{isReturn ? "Refund / credit" : "Payment"}</th></tr></thead>
         <tbody>
-          {rows.map((r) => { const due = Number(r.grand_total) - Number(r.paid_total); return (
-            <tr key={r.id}>
-              <td className="tabular-nums">{fmtDate(r.doc_date)}</td>
-              <td>{type.endsWith("_return") && !r.parent_id
-                ? <span className="font-mono">{r.doc_no ?? `#${r.id}`}</span>
-                : <Link prefetch={false} href={`${href}${type.endsWith("_return") && r.parent_id ? r.parent_id : r.id}`} className="font-mono text-brand hover:underline">{r.doc_no ?? `#${r.id}`}</Link>}</td>
-              <td className="max-w-[320px] truncate text-ink-soft" title={r.items ?? r.notes ?? ""}>{r.items ?? (type.endsWith("_return") && !r.parent_id ? <><Badge>money only</Badge> {r.notes}</> : "—")}</td>
-              <td>{r.location ?? "—"}</td>
-              <td>{r.status === "cancelled" ? <Badge tone="red">cancelled</Badge> : <Badge tone={STATUS_TONE[r.payment_status] ?? "neutral"}>{r.payment_status}</Badge>}</td>
-              <td className="num tabular-nums">{fmt(r.grand_total, sym)}</td>
-              <td className="num tabular-nums text-green-700">{fmt(r.paid_total, sym)}</td>
-              <td className={`num tabular-nums ${due > 0.005 && r.status !== "cancelled" ? "font-semibold text-amber-700" : "text-ink-soft"}`}>{r.status === "cancelled" ? "—" : fmt(due, sym)}</td>
-            </tr>); })}
-          {rows.length === 0 && <tr><td colSpan={8} className="py-6 text-center text-ink-soft">No {label} yet.</td></tr>}
+          {rows.map((r) => (
+            <tr key={r.id} data-href={isReturn && !r.parent_id ? undefined : `${href}${isReturn ? r.parent_id : r.id}`}>
+              <td><DocCell no={r.doc_no ?? `#${r.id}`} href={isReturn && !r.parent_id ? null : `${href}${isReturn ? r.parent_id : r.id}`} date={r.doc_date} withTime={type === "sale"} channel={channel(r)} /></td>
+              <td className="max-w-[320px] truncate text-ink-soft" title={r.items ?? r.notes ?? ""}>{r.items ?? (isReturn && !r.parent_id ? <><Badge>money only</Badge> {r.notes}</> : "—")}</td>
+              <td className="text-ink-soft">{r.location ?? "—"}</td>
+              <td className="num font-semibold tabular-nums">{fmt(r.grand_total, sym)}</td>
+              <td className="num"><PaymentCell total={r.grand_total} paid={r.paid_total} sym={sym} kind={isReturn ? "return" : type === "sale" ? "sale" : "purchase"} status={r.status === "cancelled" ? "cancelled" : undefined} cancelledLabel={r.merged_into ? `Merged → ${r.merged_into}` : undefined} /></td>
+            </tr>))}
+          {rows.length === 0 && <tr><td colSpan={5} className="py-6 text-center text-ink-soft">No {label} yet.</td></tr>}
         </tbody>
       </table>
       {rows.length >= 50 && <p className="px-3 py-2 text-[11.5px] text-ink-soft">Showing the latest 50 — use the {type.startsWith("sale") ? "Sales" : "Purchases"} list for the full history.</p>}
@@ -169,19 +166,22 @@ async function PaymentsTable({ session, contactId, sym, side }: { session: Await
   return (
     <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
       <table className="dt">
-        <thead><tr><th>Date</th><th>Type</th><th>Method</th><th>Account</th><th>Reference / description</th><th>Settled</th><th className="num">Amount</th><th className="num">Unallocated</th></tr></thead>
+        <thead><tr><th>Payment</th><th>Method</th><th>Settled against</th><th className="num">Amount</th></tr></thead>
         <tbody>
-          {rows.map((p) => (
+          {rows.map((p) => { const plus = p.direction === inbound && !p.is_refund; const extra = [p.reference_no ? `Ref ${p.reference_no}` : null, p.note].filter(Boolean).join(" · "); return (
             <tr key={p.id}>
-              <td className="tabular-nums">{fmtDateTime(p.paid_at)}</td>
-              <td>{p.is_refund ? <Badge tone="amber">refund</Badge> : p.direction === inbound ? <Badge tone="green">{side === "customer" ? "received" : "paid"}</Badge> : <Badge tone="amber">{side === "customer" ? "paid out" : "received"}</Badge>}</td>
-              <td>{p.method ?? "—"}</td><td>{p.account ?? <span className="text-ink-soft">—</span>}</td>
-              <td className="max-w-[260px] text-[12px]">{p.reference_no && <span className="font-mono">{p.reference_no}</span>}{p.reference_no && p.note ? " · " : ""}{p.note && <span className="text-ink-soft">{p.note}</span>}{!p.reference_no && !p.note && "—"}</td>
-              <td className="font-mono text-[12px] text-ink-soft">{p.docs ?? <span title={p.is_refund ? "taken off the advance" : "not set against any document yet"}>{p.is_refund ? "from advance" : "advance"}</span>}</td>
-              <td className={`num tabular-nums font-semibold ${p.direction === inbound && !p.is_refund ? "text-green-700" : "text-amber-700"}`}>{p.direction === inbound && !p.is_refund ? "+" : "−"}{fmt(p.amount, sym)}</td>
-              <td className="num tabular-nums text-ink-soft">{Number(p.unallocated) > 0.005 ? fmt(p.unallocated, sym) : "—"}</td>
-            </tr>))}
-          {rows.length === 0 && <tr><td colSpan={8} className="py-6 text-center text-ink-soft">No payments yet.</td></tr>}
+              <td>
+                <div className="flex items-center gap-1.5 whitespace-nowrap"><span className="tabular-nums">{fmtDateTime(p.paid_at)}</span>{p.is_refund ? <Badge tone="amber">refund</Badge> : p.direction === inbound ? <Badge tone="green">{side === "customer" ? "received" : "paid"}</Badge> : <Badge tone="amber">{side === "customer" ? "paid out" : "received"}</Badge>}</div>
+                {extra && <div className="max-w-[320px] truncate text-[11.5px] text-ink-soft" title={extra}>{extra}</div>}
+              </td>
+              <td><div className="text-[12.5px]">{p.method ?? "—"}</div>{p.account && <div className="text-[11.5px] text-ink-soft">{p.account}</div>}</td>
+              <td className="font-mono text-[12px]">{p.docs ?? <span className="font-sans text-ink-soft" title={p.is_refund ? "taken off the advance" : "not set against any document yet"}>{p.is_refund ? "from advance" : "advance (not set against a bill)"}</span>}</td>
+              <td className="num">
+                <div className={`whitespace-nowrap font-semibold tabular-nums ${plus ? "text-green-700" : "text-amber-700"}`}>{plus ? "+" : "−"}{fmt(p.amount, sym)}</div>
+                {Number(p.unallocated) > 0.005 && <div className="whitespace-nowrap text-[10.5px] tabular-nums text-ink-soft">{fmt(p.unallocated, sym)} unallocated</div>}
+              </td>
+            </tr>); })}
+          {rows.length === 0 && <tr><td colSpan={4} className="py-6 text-center text-ink-soft">No payments yet.</td></tr>}
         </tbody>
       </table>
     </div>

@@ -1,10 +1,11 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import * as s from "@/lib/db/schema";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import { schemaFromFields, type SimpleCrudConfig, type FieldDef } from "../simple";
+import { accountCell, balanceCell, statusCell, typeCell } from "./payment-account-cells";
 
 // ---- option loaders (tenant-scoped) ----
 const opts = (table: PgTable & { id: PgColumn; businessId: PgColumn; deletedAt?: PgColumn }, labelKey = "name") => async (session: Session) => {
@@ -27,7 +28,7 @@ export const units = simple({
     { name: "baseUnitMultiplier", label: "1 base unit = how many of this?", type: "number", hint: "Kilogram → Gram: 1000" },
   ],
   schema: z.object({ name: z.string().trim().min(1), shortName: z.string().trim().min(1), allowDecimal: z.boolean(), baseUnitId: nullableInt, baseUnitMultiplier: z.preprocess((v) => (v === "" ? null : v), z.coerce.number().positive().nullable()) }),
-  columns: [{ key: "name", label: "Name" }, { key: "shortName", label: "Short" }, { key: "allowDecimal", label: "Decimal" }],
+  columns: [{ key: "name", label: "Unit", sub: ["shortName"] }, { key: "allowDecimal", label: "Quantities", badge: { yes: "decimals allowed", no: "whole numbers", yesTone: "blue" } }],
   searchColumns: [s.units.name, s.units.shortName],
 });
 
@@ -35,7 +36,7 @@ export const brands = simple({
   key: "brands", title: "Brands", singular: "brand", table: s.brands,
   permissions: { view: "product.view", create: "product.brands.manage", update: "product.brands.manage", delete: "product.brands.manage" },
   fields: [{ name: "name", label: "Name", type: "text", required: true }, { name: "description", label: "Description", type: "textarea" }],
-  columns: [{ key: "name", label: "Name" }, { key: "description", label: "Description" }],
+  columns: [{ key: "name", label: "Brand", sub: ["description"] }],
   searchColumns: [s.brands.name],
 });
 
@@ -52,7 +53,7 @@ export const categories = simple({
     { name: "description", label: "Description", type: "textarea" },
   ],
   schema: z.object({ name: z.string().trim().min(1), code: z.string().trim().nullable(), parentId: nullableInt, requiresProcessing: z.boolean(), processingType: z.preprocess((v) => (v === "" ? null : v), z.string().nullable()), sortOrder: z.preprocess((v) => (v === "" ? 0 : v), z.coerce.number().int()), description: z.string().nullable() }),
-  columns: [{ key: "name", label: "Name" }, { key: "code", label: "Code" }, { key: "requiresProcessing", label: "Kitchen" }, { key: "sortOrder", label: "Order", align: "right" }],
+  columns: [{ key: "name", label: "Category", sub: ["code"] }, { key: "requiresProcessing", label: "Kitchen", badge: { yes: "✂ goes to kitchen", yesTone: "amber" } }, { key: "sortOrder", label: "Order", align: "right" }],
   searchColumns: [s.categories.name, s.categories.code], orderBy: { column: s.categories.sortOrder },
 });
 
@@ -60,7 +61,7 @@ export const taxComponents = simple({
   key: "tax-components", title: "Tax components", singular: "component", table: s.taxComponents,
   permissions: { view: "settings.taxes", create: "settings.taxes", update: "settings.taxes", delete: "settings.taxes" },
   fields: [{ name: "code", label: "Code", type: "text", required: true, placeholder: "CGST" }, { name: "name", label: "Name", type: "text", required: true }, { name: "isActive", label: "Active", type: "checkbox" }],
-  columns: [{ key: "code", label: "Code" }, { key: "name", label: "Name" }, { key: "isActive", label: "Active" }],
+  columns: [{ key: "name", label: "Tax component", sub: ["code"] }, { key: "isActive", label: "Status", badge: { yes: "active", no: "inactive", noTone: "red" } }],
   searchColumns: [s.taxComponents.code, s.taxComponents.name],
 });
 
@@ -69,7 +70,7 @@ export const taxCategories = simple({
   permissions: { view: "settings.taxes", create: "settings.taxes", update: "settings.taxes", delete: "settings.taxes" },
   fields: [{ name: "name", label: "Name", type: "text", required: true, placeholder: "GST 18%" }, { name: "nominalRate", label: "Nominal rate %", type: "number", required: true, hint: "Display only — the actual split comes from rules" }, { name: "isActive", label: "Active", type: "checkbox" }],
   schema: z.object({ name: z.string().trim().min(1), nominalRate: z.coerce.number().min(0).max(100), isActive: z.boolean() }),
-  columns: [{ key: "name", label: "Name" }, { key: "nominalRate", label: "Rate %", align: "right" }, { key: "isActive", label: "Active" }],
+  columns: [{ key: "name", label: "Tax category" }, { key: "nominalRate", label: "Rate", align: "right", render: (r) => r.nominalRate == null ? "—" : `${Number(r.nominalRate)}%` }, { key: "isActive", label: "Status", badge: { yes: "active", no: "inactive", noTone: "red" } }],
   searchColumns: [s.taxCategories.name],
 });
 
@@ -77,7 +78,7 @@ export const priceGroups = simple({
   key: "price-groups", title: "Price groups", singular: "price group", table: s.priceGroups,
   permissions: { view: "pricing.price_groups.manage", create: "pricing.price_groups.manage", update: "pricing.price_groups.manage", delete: "pricing.price_groups.manage" },
   fields: [{ name: "name", label: "Name", type: "text", required: true, placeholder: "Wholesale" }, { name: "description", label: "Description", type: "textarea" }, { name: "isActive", label: "Active", type: "checkbox" }],
-  columns: [{ key: "name", label: "Name" }, { key: "description", label: "Description" }, { key: "isActive", label: "Active" }],
+  columns: [{ key: "name", label: "Price group", sub: ["description"] }, { key: "isActive", label: "Status", badge: { yes: "active", no: "inactive", noTone: "red" } }],
   searchColumns: [s.priceGroups.name],
 });
 
@@ -86,7 +87,7 @@ export const customerGroups = simple({
   permissions: { view: "contact.groups.manage", create: "contact.groups.manage", update: "contact.groups.manage", delete: "contact.groups.manage" },
   fields: [{ name: "name", label: "Name", type: "text", required: true }, { name: "discountPercent", label: "Discount %", type: "number" }, { name: "priceGroupId", label: "Default price group", type: "select", options: opts(s.priceGroups) }],
   schema: z.object({ name: z.string().trim().min(1), discountPercent: z.preprocess((v) => (v === "" ? 0 : v), z.coerce.number().min(0).max(100)), priceGroupId: nullableInt }),
-  columns: [{ key: "name", label: "Name" }, { key: "discountPercent", label: "Discount %", align: "right" }],
+  columns: [{ key: "name", label: "Customer group" }, { key: "discountPercent", label: "Discount", align: "right", render: (r) => Number(r.discountPercent ?? 0) ? `${Number(r.discountPercent)}%` : "—" }],
   searchColumns: [s.customerGroups.name],
 });
 
@@ -108,7 +109,7 @@ export const paymentMethods = simple({
     { name: "isActive", label: "Active", type: "checkbox" },
   ],
   schema: z.object({ name: z.string().trim().min(1), code: z.string().trim().min(1).regex(/^[a-z0-9_]+$/, "lowercase letters, digits, underscore"), kind: z.string().min(1), accountTypeId: nullableInt, defaultAccountId: nullableInt, isCash: z.boolean(), requiresReference: z.boolean(), referenceLabel: z.string().nullable(), allowedInPos: z.boolean(), allowedInPurchase: z.boolean(), sortOrder: z.preprocess((v) => (v === "" ? 0 : v), z.coerce.number().int()), isActive: z.boolean() }),
-  columns: [{ key: "name", label: "Name" }, { key: "code", label: "Code" }, { key: "kind", label: "Kind" }, { key: "isCash", label: "Cash" }, { key: "allowedInPos", label: "POS" }, { key: "isActive", label: "Active" }],
+  columns: [{ key: "name", label: "Payment method", sub: ["code", "kind"] }, { key: "isCash", label: "Cash drawer", badge: { yes: "counts as cash", yesTone: "green" } }, { key: "allowedInPos", label: "POS", badge: { yes: "shown at POS", no: "back office only", yesTone: "blue" } }, { key: "isActive", label: "Status", badge: { yes: "active", no: "inactive", noTone: "red" } }],
   searchColumns: [s.paymentMethods.name, s.paymentMethods.code], orderBy: { column: s.paymentMethods.sortOrder },
 });
 
@@ -117,7 +118,7 @@ export const accountTypes = simple({
   permissions: { view: "account.view", create: "account.types.manage", update: "account.types.manage", delete: "account.types.manage" },
   fields: [{ name: "name", label: "Name", type: "text", required: true }, { name: "parentId", label: "Parent type", type: "select", options: opts(s.accountTypes) }],
   schema: z.object({ name: z.string().trim().min(1), parentId: nullableInt }),
-  columns: [{ key: "name", label: "Name" }], searchColumns: [s.accountTypes.name],
+  columns: [{ key: "name", label: "Account type" }], searchColumns: [s.accountTypes.name],
 });
 
 export const paymentAccounts = simple({
@@ -133,8 +134,15 @@ export const paymentAccounts = simple({
     { name: "note", label: "Note", type: "textarea" }, { name: "isClosed", label: "Closed", type: "checkbox" },
   ],
   schema: z.object({ name: z.string().trim().min(1), accountTypeId: nullableInt, locationId: nullableInt, accountNumber: z.string().nullable(), bankName: z.string().nullable(), ifsc: z.string().nullable(), upiId: z.string().nullable(), openingBalance: z.preprocess((v) => (v === "" ? 0 : v), z.coerce.number()), openingDate: z.preprocess((v) => (v === "" ? null : v), z.string().nullable()), note: z.string().nullable(), isClosed: z.boolean() }),
-  columns: [{ key: "name", label: "Name" }, { key: "bankName", label: "Bank" }, { key: "accountNumber", label: "Number" }, { key: "openingBalance", label: "Opening", align: "right" }, { key: "isClosed", label: "Closed" }],
-  searchColumns: [s.paymentAccounts.name, s.paymentAccounts.bankName],
+  columns: [{ key: "name", label: "Account", render: accountCell }, { key: "typeName", label: "Type", render: typeCell }, { key: "balance", label: "Balance", align: "right", render: balanceCell }, { key: "isClosed", label: "Status", render: statusCell }],
+  // Current balance = opening + money in − money out on this account (the same sum the account statement runs).
+  extraColumns: {
+    balance: sql`${s.paymentAccounts.openingBalance} + coalesce((select sum(case when p.direction = 'in' then p.amount else -p.amount end) from payments p where p.account_id = ${s.paymentAccounts.id} and p.deleted_at is null), 0)`,
+    typeName: sql`(select name from account_types t where t.id = ${s.paymentAccounts.accountTypeId})`,
+    locationName: sql`(select name from locations l where l.id = ${s.paymentAccounts.locationId})`,
+    currencySymbol: sql`(select currency_symbol from businesses b where b.id = ${s.paymentAccounts.businessId})`,
+  },
+  searchColumns: [s.paymentAccounts.name, s.paymentAccounts.bankName, s.paymentAccounts.accountNumber],
 });
 
 export const expenseCategories = simple({
@@ -142,7 +150,7 @@ export const expenseCategories = simple({
   permissions: { view: "expense.view_all", create: "expense.categories.manage", update: "expense.categories.manage", delete: "expense.categories.manage" },
   fields: [{ name: "name", label: "Name", type: "text", required: true }, { name: "code", label: "Code", type: "text" }, { name: "parentId", label: "Parent", type: "select", options: opts(s.expenseCategories) }, { name: "isActive", label: "Active", type: "checkbox" }],
   schema: z.object({ name: z.string().trim().min(1), code: z.string().nullable(), parentId: nullableInt, isActive: z.boolean() }),
-  columns: [{ key: "name", label: "Name" }, { key: "code", label: "Code" }, { key: "isActive", label: "Active" }],
+  columns: [{ key: "name", label: "Expense category", sub: ["code"] }, { key: "isActive", label: "Status", badge: { yes: "active", no: "inactive", noTone: "red" } }],
   searchColumns: [s.expenseCategories.name],
 });
 
@@ -151,7 +159,7 @@ export const warranties = simple({
   permissions: { view: "product.view", create: "product.warranties.manage", update: "product.warranties.manage", delete: "product.warranties.manage" },
   fields: [{ name: "name", label: "Name", type: "text", required: true }, { name: "duration", label: "Duration", type: "number", required: true }, { name: "durationUnit", label: "Unit", type: "select", required: true, options: [{ value: "days", label: "Days" }, { value: "months", label: "Months" }, { value: "years", label: "Years" }] }, { name: "description", label: "Description", type: "textarea" }],
   schema: z.object({ name: z.string().trim().min(1), duration: z.coerce.number().int().positive(), durationUnit: z.string().min(1), description: z.string().nullable() }),
-  columns: [{ key: "name", label: "Name" }, { key: "duration", label: "Duration", align: "right" }, { key: "durationUnit", label: "Unit" }],
+  columns: [{ key: "name", label: "Warranty" }, { key: "duration", label: "Duration", align: "right", render: (r) => r.duration == null ? "—" : `${r.duration} ${r.durationUnit ?? ""}`.trim() }],
   searchColumns: [s.warranties.name],
 });
 
@@ -165,7 +173,7 @@ export const locations = simple({
     { name: "zipCode", label: "PIN code", type: "text" }, { name: "mobile", label: "Mobile", type: "text" }, { name: "email", label: "Email", type: "text" },
     { name: "isActive", label: "Active", type: "checkbox" },
   ],
-  columns: [{ key: "name", label: "Name" }, { key: "code", label: "Code" }, { key: "city", label: "City" }, { key: "stateCode", label: "State code" }, { key: "isActive", label: "Active" }],
+  columns: [{ key: "name", label: "Location", sub: ["code", "city", "state"] }, { key: "mobile", label: "Contact", sub: ["email"] }, { key: "stateCode", label: "GST state", render: (r) => r.stateCode ? `code ${r.stateCode}` : "—" }, { key: "isActive", label: "Status", badge: { yes: "active", no: "inactive", noTone: "red" } }],
   searchColumns: [s.locations.name, s.locations.code, s.locations.city],
 });
 
@@ -173,7 +181,7 @@ export const attributeSets = simple({
   key: "attribute-sets", title: "Variation attributes", singular: "attribute", table: s.attributeSets as never,
   permissions: { view: "product.view", create: "product.attributes.manage", update: "product.attributes.manage", delete: "product.attributes.manage" },
   fields: [{ name: "name", label: "Attribute name", type: "text", required: true, placeholder: "Size", hint: "Values (S, M, L…) are added on the product form" }],
-  columns: [{ key: "name", label: "Name" }], searchColumns: [s.attributeSets.name],
+  columns: [{ key: "name", label: "Attribute" }], searchColumns: [s.attributeSets.name],
 });
 
 export const kitchenStations = simple({
@@ -202,12 +210,10 @@ export const kitchenStations = simple({
     isActive: z.boolean().default(true),
   }),
   columns: [
-    { key: "name", label: "Name" },
-    { key: "code", label: "Code" },
-    { key: "hasDisplay", label: "Display" },
-    { key: "status", label: "Status" },
+    { key: "name", label: "Station", sub: ["code", "status"] },
+    { key: "hasDisplay", label: "Screen", badge: { yes: "has a screen", no: "print only", yesTone: "blue" } },
     { key: "sortOrder", label: "Order", align: "right" },
-    { key: "isActive", label: "Active" },
+    { key: "isActive", label: "Status", badge: { yes: "active", no: "inactive", noTone: "red" } },
   ],
   searchColumns: [s.kitchenStations.name, s.kitchenStations.code],
   orderBy: { column: s.kitchenStations.sortOrder },
@@ -243,11 +249,9 @@ export const printers = simple({
     isActive: z.boolean().default(true),
   }),
   columns: [
-    { key: "name", label: "Name" },
-    { key: "connection", label: "Connection" },
-    { key: "ipAddress", label: "IP / Target" },
-    { key: "paperWidthMm", label: "Paper", render: (r) => `${r.paperWidthMm ?? 80}mm` },
-    { key: "isActive", label: "Active" },
+    { key: "name", label: "Printer", sub: ["connection", "ipAddress"] },
+    { key: "paperWidthMm", label: "Paper", render: (r) => `${r.paperWidthMm ?? 80} mm` },
+    { key: "isActive", label: "Status", badge: { yes: "active", no: "inactive", noTone: "red" } },
   ],
   searchColumns: [s.printers.name, s.printers.ipAddress],
 });

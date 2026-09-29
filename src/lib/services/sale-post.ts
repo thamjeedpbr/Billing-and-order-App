@@ -443,13 +443,13 @@ export async function cancelSaleTx(tx: Tx, session: Session, id: number, reason:
   await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date(), cancelledReason: reason, paidTotal: "0", paymentStatus: "due" }).where(eq(s.documents.id, id));
   await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: id, action: "cancelled", changes: { reason, money, refunded, applied, kept } });
   // Bill raised from an order: the order goes with it — off the board, the queue and the station screens (its tickets hang off the order).
-  if (d.parentId) {
-    const [order] = await tx.select({ id: s.documents.id }).from(s.documents).where(and(eq(s.documents.id, d.parentId), eq(s.documents.businessId, bid), eq(s.documents.type, "sales_order"), sql`${s.documents.status} <> 'cancelled'`)).for("update");
-    if (order) {
-      await voidOrderTickets(tx, order.id, reason ?? "Bill cancelled", session.user.id);
-      await tx.update(s.documents).set({ status: "cancelled", kitchenStatus: "voided", paidTotal: "0", paymentStatus: "due", cancelledAt: new Date(), cancelledReason: reason ?? "Bill cancelled" }).where(eq(s.documents.id, order.id));
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sales_order", entityId: order.id, action: "cancelled", changes: { reason, viaInvoice: id } });
-    }
+  // A merged invoice (sale-merge.ts) also carries the orders of the invoices merged into it: they point at it by parent_id.
+  const orders = await tx.select({ id: s.documents.id }).from(s.documents).where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "sales_order"), sql`${s.documents.status} <> 'cancelled'`,
+    d.parentId ? sql`(${s.documents.id} = ${d.parentId} or ${s.documents.parentId} = ${id})` : eq(s.documents.parentId, id))).for("update");
+  for (const order of orders) {
+    await voidOrderTickets(tx, order.id, reason ?? "Bill cancelled", session.user.id);
+    await tx.update(s.documents).set({ status: "cancelled", kitchenStatus: "voided", paidTotal: "0", paymentStatus: "due", cancelledAt: new Date(), cancelledReason: reason ?? "Bill cancelled" }).where(eq(s.documents.id, order.id));
+    await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sales_order", entityId: order.id, action: "cancelled", changes: { reason, viaInvoice: id } });
   }
   return d;
 }

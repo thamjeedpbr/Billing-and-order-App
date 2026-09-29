@@ -212,7 +212,7 @@ export const payments = pgTable("payments", {
   paymentMethodId: fk("payment_method_id").notNull().references(() => paymentMethods.id),
   accountId: fk("account_id").references(() => paymentAccounts.id),
   amount: numeric("amount", money).notNull(),
-  // Part of `amount` set against the contact's opening balance (drizzle/0013). Advance = amount − opening_amount − Σ allocations.
+  // Part of `amount` set against the contact's opening balance (drizzle/0015). Advance = amount − opening_amount − Σ allocations.
   openingAmount: numeric("opening_amount", money).notNull().default("0"),
   paidAt: timestamp("paid_at", { withTimezone: true }).notNull(),
   referenceNo: text("reference_no"),

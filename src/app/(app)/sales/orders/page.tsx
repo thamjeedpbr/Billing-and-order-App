@@ -128,7 +128,7 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
         />
       </Toolbar>
 
-      <Suspense key={JSON.stringify(params)} fallback={<TableSkeleton cols={8} />}>
+      <Suspense key={JSON.stringify(params)} fallback={<TableSkeleton cols={9} />}>
         <OrdersGrid session={session} params={params} />
       </Suspense>
 

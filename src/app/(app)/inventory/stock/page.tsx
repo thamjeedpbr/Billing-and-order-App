@@ -22,7 +22,7 @@ export default async function StockPage({ searchParams }: { searchParams: SP }) 
         {can(session, "stock.opening.create") && <LinkButton href="/inventory/opening-stock">Opening stock</LinkButton>}
         {can(session, "stock.transfer.create") && <LinkButton href="/inventory/transfers/new">Transfer</LinkButton>}
         {can(session, "stock.adjust.create") && <LinkButton href="/inventory/adjustments/new" variant="primary" hotkey="F2" data-hotkey="new">Adjust stock</LinkButton>}</>} />
-      <Suspense key={JSON.stringify(params)} fallback={<><StatsSkeleton /><div className="mb-2 h-[38px] rounded-md bg-line-soft/60" /><TableSkeleton cols={9} /></>}>
+      <Suspense key={JSON.stringify(params)} fallback={<><StatsSkeleton /><div className="mb-2 h-[38px] rounded-md bg-line-soft/60" /><TableSkeleton cols={6} /></>}>
         <Body session={session} params={params} q={q} filter={filter} loc={loc} link={link} />
       </Suspense>
     </div>

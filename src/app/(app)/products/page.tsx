@@ -24,12 +24,12 @@ export default async function ProductsPage({ searchParams }: { searchParams: SP 
         <Segmented value={flag} href={(v) => link({ flag: v })} options={[{ value: "", label: "All items" }, { value: "kitchen", label: "✂ Kitchen", tone: "amber" }, { value: "weight", label: "⚖ Weighed", tone: "blue" }]} />
         <Segmented value={status} href={(v) => link({ status: v })} options={[{ value: "active", label: "Active", tone: "green" }, { value: "inactive", label: "Inactive", tone: "red" }, { value: "all", label: "All" }]} />
       </Toolbar>
-      <Suspense key={JSON.stringify(params)} fallback={<TableSkeleton cols={8} />}><Grid session={session} params={params} sort={sort} sortLink={link({ sort: "__SORT__" })} q={q} /></Suspense>
+      <Suspense key={JSON.stringify(params)} fallback={<TableSkeleton cols={5} />}><Grid session={session} params={params} sort={sort} sortLink={link({ sort: "__SORT__" })} q={q} /></Suspense>
     </div>
   );
 }
 async function Grid({ session, params, sort, sortLink, q }: { session: Session; params: Parameters<typeof listProducts>[1]; sort: string; sortLink: string; q: string }) {
   const list = await listProducts(session, { ...params, page: 1, pageSize: PAGE_SIZE });
-  return <ProductTable initial={list} loadMore={productsPage.bind(null, params)} sort={sort} sortLink={sortLink} sym={session.business!.currencySymbol}
+  return <ProductTable initial={list} loadMore={productsPage.bind(null, params)} sort={sort} sortLink={sortLink} sym={session.business!.currencySymbol} canEdit={can(session, "product.update")}
     empty={<EmptyState title={q ? "No matches" : "No products yet"} hint="Add units and categories first, then products." action={!q && can(session, "product.create") ? <LinkButton href="/products/new" variant="primary">Add the first product</LinkButton> : undefined} />} />;
 }

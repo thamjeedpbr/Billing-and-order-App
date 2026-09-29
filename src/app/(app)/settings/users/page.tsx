@@ -20,7 +20,7 @@ export default async function UsersPage({ searchParams }: { searchParams: SP }) 
         <form className="flex gap-1.5"><SearchBox defaultValue={q} placeholder="Search name, username, email, mobile…" className="w-80" hidden={{ status: status !== "active" ? status : undefined }} /><Button type="submit" variant="secondary">Find</Button>{q && <LinkButton href={link({ q: "" })} variant="ghost">Clear</LinkButton>}</form>
         <span className="ml-auto" /><Segmented value={status} href={(v) => link({ status: v })} options={[{ value: "active", label: "Active", tone: "green" }, { value: "inactive", label: "Inactive", tone: "red" }, { value: "all", label: "All" }]} />
       </Toolbar>
-      <Suspense key={JSON.stringify(params)} fallback={<TableSkeleton cols={9} />}><Grid session={session} params={params} sort={sort} sortLink={link({ sort: "__SORT__" })} q={q} /></Suspense>
+      <Suspense key={JSON.stringify(params)} fallback={<TableSkeleton cols={5} />}><Grid session={session} params={params} sort={sort} sortLink={link({ sort: "__SORT__" })} q={q} /></Suspense>
     </div>
   );
 }

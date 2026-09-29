@@ -22,7 +22,7 @@ export async function StockDocList({ type, searchParams }: { type: "stock_adjust
         <span className="ml-auto" />
         <Segmented value={status} href={(v) => link({ status: v })} options={isAdj ? [{ value: "all", label: "All" }, { value: "final", label: "Posted", tone: "green" }, { value: "cancelled", label: "Cancelled", tone: "red" }] : [{ value: "all", label: "All" }, { value: "draft", label: "Draft" }, { value: "in_transit", label: "In transit", tone: "blue" }, { value: "received", label: "Received", tone: "green" }, { value: "cancelled", label: "Cancelled", tone: "red" }]} />
       </Toolbar>
-      <Suspense key={JSON.stringify(params)} fallback={<TableSkeleton cols={8} />}><Grid session={session} type={type} params={params} isAdj={isAdj} base={base} /></Suspense>
+      <Suspense key={JSON.stringify(params)} fallback={<TableSkeleton cols={5} />}><Grid session={session} type={type} params={params} isAdj={isAdj} base={base} /></Suspense>
     </div>
   );
 }

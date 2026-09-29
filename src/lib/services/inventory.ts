@@ -53,7 +53,7 @@ export async function stockReport(session: Session, q: { search?: string; locati
   if (q.filter === "instock") conds.push(sql`${s.stockLevels.qtyOnHand} > 0`);
   const where = and(...conds);
   const base = db.select({
-    variationId: s.variations.id, productId: s.products.id, name: s.products.name, variation: s.variations.name, sku: s.variations.sku, unit: s.units.shortName, category: s.categories.name,
+    variationId: s.variations.id, productId: s.products.id, name: s.products.name, variation: s.variations.name, sku: s.variations.sku, unit: s.units.shortName, category: s.categories.name, imageUrl: s.products.imageUrl,
     locationId: s.stockLevels.locationId, location: s.locations.name, qty: s.stockLevels.qtyOnHand, reserved: s.stockLevels.qtyReserved, alertQty: s.products.alertQuantity, sellPriceInc: s.variations.sellPriceInc,
     costValue: sql<string>`coalesce((select sum(qty_remaining * unit_cost) from stock_layers sl where sl.variation_id = ${s.variations.id} and sl.location_id = ${s.stockLevels.locationId} and qty_remaining > 0), 0)`,
     layerQty: sql<string>`coalesce((select sum(qty_remaining) from stock_layers sl where sl.variation_id = ${s.variations.id} and sl.location_id = ${s.stockLevels.locationId} and qty_remaining > 0), 0)`,
@@ -73,7 +73,7 @@ export async function stockHistory(session: Session, q: { variationId: number; l
   const conds = [eq(s.stockMovements.businessId, bid), eq(s.stockMovements.variationId, q.variationId)];
   if (q.locationId) conds.push(eq(s.stockMovements.locationId, q.locationId));
   const lf = can(session, "location.access_all") ? undefined : inArray(s.stockMovements.locationId, session.locationIds.length ? session.locationIds : [-1]); if (lf) conds.push(lf);
-  const rows = await db.select({ m: s.stockMovements, balance: sql<string>`sum(${s.stockMovements.quantity}) over (order by ${s.stockMovements.movedAt}, ${s.stockMovements.id})`, docNo: s.documents.docNo, docType: s.documents.type, location: s.locations.name, by: s.users.firstName, lot: s.documentLines.lotNumber })
+  const rows = await db.select({ m: s.stockMovements, balance: sql<string>`sum(${s.stockMovements.quantity}) over (order by ${s.stockMovements.movedAt}, ${s.stockMovements.id})`, docNo: s.documents.docNo, docType: s.documents.type, docParentId: s.documents.parentId, location: s.locations.name, by: s.users.firstName, lot: s.documentLines.lotNumber })
     .from(s.stockMovements).leftJoin(s.documents, eq(s.documents.id, s.stockMovements.documentId)).leftJoin(s.documentLines, eq(s.documentLines.id, s.stockMovements.documentLineId)).leftJoin(s.locations, eq(s.locations.id, s.stockMovements.locationId)).leftJoin(s.users, eq(s.users.id, s.stockMovements.createdBy))
     // the running balance is a window over every movement, evaluated before LIMIT/OFFSET — so it stays right on page 7
     .where(and(...conds)).orderBy(desc(s.stockMovements.movedAt), desc(s.stockMovements.id)).limit(pageSize).offset((page - 1) * pageSize);
@@ -327,7 +327,11 @@ export async function listStockDocs(session: Session, type: "stock_adjustment" |
   if (q.search) conds.push(or(ilike(s.documents.docNo, `%${q.search}%`), ilike(s.documents.referenceNo, `%${q.search}%`))!);
   if (!can(session, "location.access_all")) conds.push(or(inArray(s.documents.locationId, session.locationIds.length ? session.locationIds : [-1]), sql`(${s.documents.meta}->>'toLocationId')::bigint in ${session.locationIds.length ? session.locationIds : [-1]}`)!);
   const where = and(...conds);
-  const rows = await db.select({ d: s.documents, location: s.locations.name, by: s.users.firstName, lines: sql<number>`(select count(*) from document_lines dl where dl.document_id = ${s.documents.id})`, reason: s.stockAdjustmentReasons.name,
+  const rows = await db.select({ d: s.documents, location: s.locations.name, by: s.users.firstName, lines: sql<number>`(select count(*) from document_lines dl where dl.document_id = ${s.documents.id})`, reason: s.stockAdjustmentReasons.name, reasonCategory: s.stockAdjustmentReasons.category,
+    // what moved, short: an adjustment nets its ledger per product (+ in / − out); a transfer lists what was sent
+    items: type === "stock_adjustment"
+      ? sql<string | null>`(select string_agg(x.name || ' ' || case when x.q > 0 then '+' else '−' end || trim(to_char(abs(x.q), 'FM999999990.###')), ', ') from (select p.name, sum(m.quantity) q from stock_movements m join products p on p.id = m.product_id where m.document_id = ${s.documents.id} group by p.name having sum(m.quantity) <> 0 order by p.name limit 4) x)`
+      : sql<string | null>`(select string_agg(coalesce(nullif(dl.description, ''), p.name) || ' ' || trim(to_char(dl.quantity, 'FM999999990.###')), ', ' order by dl.line_no) from (select * from document_lines where document_id = ${s.documents.id} order by line_no limit 4) dl join products p on p.id = dl.product_id)`,
     toLocation: sql<string | null>`(select name from locations where id = (${s.documents.meta}->>'toLocationId')::bigint)` })
     .from(s.documents).leftJoin(s.locations, eq(s.locations.id, s.documents.locationId)).leftJoin(s.users, eq(s.users.id, s.documents.createdBy))
     .leftJoin(s.stockAdjustmentReasons, sql`${s.stockAdjustmentReasons.id} = (${s.documents.meta}->>'reasonId')::bigint`)

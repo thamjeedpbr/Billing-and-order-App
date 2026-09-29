@@ -44,7 +44,7 @@ export async function ContactList({ kind, searchParams }: { kind: "customer" | "
         <Segmented value={due} href={(v) => link({ due: v })} options={[{ value: "any", label: "All" }, { value: "due", label: kind === "customer" ? "Has due" : "We owe", tone: "amber" }, { value: "overdue", label: "Overdue", tone: "red" }, { value: "credit", label: kind === "customer" ? "In credit" : "They owe us", tone: "green" }, { value: "none", label: "Settled" }]} />
         <Segmented value={status} href={(v) => link({ status: v })} options={[{ value: "active", label: "Active", tone: "green" }, { value: "inactive", label: "Inactive", tone: "red" }, { value: "all", label: "All" }]} />
       </Toolbar>
-      <Suspense key={JSON.stringify(params)} fallback={<TableSkeleton cols={10} />}>
+      <Suspense key={JSON.stringify(params)} fallback={<TableSkeleton cols={5} />}>
         <Grid session={session} params={params} kind={kind} sort={sort} sortLink={link({ sort: "__SORT__" })} q={q} title={title} canCreate={canCreate} />
       </Suspense>
     </div>

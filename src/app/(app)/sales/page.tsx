@@ -22,6 +22,7 @@ export default async function SalesPage({ searchParams }: { searchParams: SP }) 
         actions={
           <>
             <LinkButton href="/sales?status=draft">Drafts</LinkButton>
+            {can(session, "sale.return.view") && <LinkButton href="/sales/returns">Returns</LinkButton>}
             {can(session, "sale.create") && (
               <LinkButton href="/sales/new" variant="primary" hotkey="F2" data-hotkey="new">
                 + New sale invoice
@@ -42,7 +43,7 @@ export default async function SalesPage({ searchParams }: { searchParams: SP }) 
         <Segmented value={status} href={(v) => link({ status: v })} options={[{ value: "all", label: "Invoices" }, { value: "draft", label: "Drafts" }, { value: "cancelled", label: "Cancelled", tone: "red" }]} />
         <Segmented value={payment} href={(v) => link({ payment: v })} options={[{ value: "all", label: "Any payment" }, { value: "due", label: "Due", tone: "red" }, { value: "partial", label: "Partial", tone: "amber" }, { value: "paid", label: "Paid", tone: "green" }]} />
       </Toolbar>
-      <Suspense key={JSON.stringify(params)} fallback={<TableSkeleton cols={10} />}><Grid session={session} params={params} sort={sort} sortLink={link({ sort: "__SORT__" })} q={q} /></Suspense>
+      <Suspense key={JSON.stringify(params)} fallback={<TableSkeleton cols={6} />}><Grid session={session} params={params} sort={sort} sortLink={link({ sort: "__SORT__" })} q={q} /></Suspense>
     </div>
   );
 }

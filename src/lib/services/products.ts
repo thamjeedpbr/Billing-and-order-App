@@ -5,7 +5,7 @@ import type { PgColumn } from "drizzle-orm/pg-core";
 import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
-import { ForbiddenError, requirePermission, UnauthenticatedError, type Session, assertServerSession } from "@/lib/auth/session";
+import { can, ForbiddenError, requirePermission, UnauthenticatedError, type Session, assertServerSession } from "@/lib/auth/session";
 import type { Tx } from "./stock";
 import { productSchema, type ProductInput, type VariationInput } from "@/lib/validation/products";
 import type { ActionResult } from "@/lib/validation/common";
@@ -176,11 +176,20 @@ export async function listProducts(session: Session, q: { search?: string; page?
   if (q.flag === "kitchen") conds.push(eq(s.products.requiresProcessing, true));
   if (q.flag === "weight") conds.push(eq(s.products.soldByWeight, true));
   const where = and(...conds);
+  const locs = can(session, "location.access_all") ? sql`true` : sql`sl.location_id in ${session.locationIds.length ? session.locationIds : [-1]}`;
   const rows = await db.select({
     id: s.products.id, name: s.products.name, sku: s.products.sku, type: s.products.type, isActive: s.products.isActive, requiresProcessing: s.products.requiresProcessing, soldByWeight: s.products.soldByWeight,
     unit: s.units.shortName, category: s.categories.name, brand: s.brands.name, taxCategory: s.taxCategories.name,
     sellPrice: sql<string>`(select min(sell_price_inc) from variations v where v.product_id = ${s.products.id} and v.deleted_at is null)`,
     variationCount: sql<number>`(select count(*) from variations v where v.product_id = ${s.products.id} and v.deleted_at is null)`,
+    imageUrl: s.products.imageUrl, brandName: s.brands.name, manageStock: s.products.manageStock, alertQuantity: s.products.alertQuantity,
+    stockFrom: sql<string | null>`(select p2.name from variations v2 join products p2 on p2.id = v2.product_id where v2.id = ${s.products.stockFromVariationId})`,
+    // On hand at the locations this user can see. A cut / prepared item reads its raw product's stock ÷ factor (as the POS does).
+    stock: sql<string | null>`case when ${s.products.stockFromVariationId} is not null then
+        (select coalesce(sum(sl.qty_on_hand), 0) from stock_levels sl where sl.variation_id = ${s.products.stockFromVariationId} and ${locs}) / nullif(${s.products.stockFromFactor}, 0)
+      when ${s.products.manageStock} then
+        (select coalesce(sum(sl.qty_on_hand), 0) from stock_levels sl join variations v on v.id = sl.variation_id where v.product_id = ${s.products.id} and v.deleted_at is null and ${locs})
+      end`,
   }).from(s.products)
     .leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.categories, eq(s.categories.id, s.products.categoryId))
     .leftJoin(s.brands, eq(s.brands.id, s.products.brandId)).leftJoin(s.taxCategories, eq(s.taxCategories.id, s.products.taxCategoryId))

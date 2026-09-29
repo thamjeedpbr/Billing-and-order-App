@@ -98,8 +98,9 @@ export async function contactInsights(session: Session, contactId: number, side:
 export async function contactDocuments(session: Session, contactId: number, type: "sale" | "purchase" | "sale_return" | "purchase_return", limit = 50) {
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
-  return db.execute<{ id: number; doc_no: string | null; doc_date: string; status: string; payment_status: string; grand_total: string; paid_total: string; location: string | null; items: string | null; parent_id: number | null; notes: string | null }>(sql`
+  return db.execute<{ id: number; doc_no: string | null; doc_date: string; status: string; payment_status: string; grand_total: string; paid_total: string; location: string | null; items: string | null; parent_id: number | null; notes: string | null; sub_type: string | null; lane_id: number | null; merged_into: string | null }>(sql`
     select d.id, d.doc_no, d.doc_date::text, d.status, d.payment_status, d.grand_total, d.paid_total, l.name as location, d.parent_id, d.notes,
+           d.sub_type, d.lane_id, d.meta->'mergedInto'->>'docNo' as merged_into,
            (select string_agg(coalesce(nullif(dl.description, ''), p.name), ', ' order by dl.line_no) from (select * from document_lines where document_id = d.id order by line_no limit 3) dl join products p on p.id = dl.product_id) as items
     from documents d left join locations l on l.id = d.location_id
     where d.contact_id = ${contactId} and d.business_id = ${bid} and d.type = ${type} and d.status <> 'draft'

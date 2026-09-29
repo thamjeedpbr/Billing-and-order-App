@@ -20,7 +20,7 @@ export default async function ProductionsPage({ searchParams }: { searchParams: 
         <span className="ml-auto" />
         <Segmented value={status} href={(v) => link({ status: v })} options={[{ value: "all", label: "All" }, { value: "draft", label: "Draft" }, { value: "final", label: "Finalised", tone: "green" }, { value: "cancelled", label: "Cancelled", tone: "red" }]} />
       </Toolbar>
-      <Suspense key={JSON.stringify(params)} fallback={<TableSkeleton cols={10} />}><Grid session={session} params={params} /></Suspense>
+      <Suspense key={JSON.stringify(params)} fallback={<TableSkeleton cols={6} />}><Grid session={session} params={params} /></Suspense>
     </div>
   );
 }

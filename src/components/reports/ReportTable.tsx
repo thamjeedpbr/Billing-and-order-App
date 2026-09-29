@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { SortTh } from "@/components/ui";
+import { Badge, SortTh } from "@/components/ui";
 import { fmtDate, fmtDateTime, money, qty } from "@/lib/format";
 import type { Column, ReportResult, Cell } from "@/lib/reports/types";
 import { sumRows } from "@/lib/reports/format";
+import { foldColumns, statusTone } from "@/lib/reports/fold";
 
 export function cell(c: Column, v: Cell, sym: string): string {
   if (v == null || v === "") return "—";
@@ -24,8 +25,10 @@ const isNum = (c: Column) => c.num || ["money", "qty", "int", "pct"].includes(c.
  * totals row. Rows are plain data; links come from a sibling field named by `column.href`.
  */
 export function ReportTable({ result, sym, sort, sortHref, print }: { result: ReportResult; sym: string; sort?: string; sortHref?: (s: string) => string; print?: boolean }) {
-  const { columns, rows } = result;
-  const totals = result.totals === null ? null : result.totals ?? sumRows(columns, rows);
+  const { rows } = result;
+  const totals = result.totals === null ? null : result.totals ?? sumRows(result.columns, rows);
+  // Screen: detail columns ride under the column they describe (lib/reports/fold.ts). Print keeps every column.
+  const columns = print ? result.columns.map((c) => ({ ...c, sub: [] as Column[] })) : foldColumns(result.columns);
   const hasTotals = !!totals && Object.keys(totals).length > 0 && rows.length > 0;
   return (
     <table className="dt">
@@ -37,7 +40,10 @@ export function ReportTable({ result, sym, sort, sortHref, print }: { result: Re
             {columns.map((c) => {
               const text = cell(c, r[c.key], sym);
               const href = c.href ? r[c.href] : null;
-              return <td key={c.key} className={isNum(c) ? "num whitespace-nowrap tabular-nums" : c.kind === "mono" ? "whitespace-nowrap font-mono text-[11.5px]" : c.kind === "date" || c.kind === "datetime" ? "whitespace-nowrap tabular-nums" : undefined}>{href && !print ? <Link href={String(href)} className="text-brand hover:underline">{text}</Link> : text}</td>;
+              const tone = print ? null : statusTone(c, r[c.key]);
+              const main = tone ? <Badge tone={tone}>{text.replace(/_/g, " ")}</Badge> : href && !print ? <Link href={String(href)} className={`text-brand hover:underline ${c.sub.length ? "font-semibold" : ""}`}>{text}</Link> : c.sub.length ? <span className="font-medium">{text}</span> : text;
+              const sub = c.sub.map((x) => r[x.key] == null || r[x.key] === "" ? null : cell(x, r[x.key], sym)).filter(Boolean).join(" · ");
+              return <td key={c.key} className={isNum(c) ? "num whitespace-nowrap tabular-nums" : c.kind === "mono" ? "whitespace-nowrap font-mono text-[11.5px]" : c.kind === "date" || c.kind === "datetime" ? "whitespace-nowrap tabular-nums" : undefined}>{main}{sub && <div className="whitespace-nowrap font-sans text-[11px] font-normal tabular-nums text-ink-soft">{sub}</div>}</td>;
             })}
           </tr>
         ))}

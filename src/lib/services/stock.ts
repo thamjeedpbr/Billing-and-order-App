@@ -154,14 +154,18 @@ export async function reverseDocumentStock(tx: Tx, documentId: number, opts: { b
   // reversed before (an edited sale, a purchase whose receipt was reverted and received again) already carries opposite
   // pairs; netting per line / cost skips them — undoing them again would open a gap that the layer fix-up below would
   // fill with phantom stock.
-  const moves = await tx.execute<{ variation_id: number; location_id: number; product_id: number; type: string; quantity: string; unit_cost: string | null; document_line_id: number }>(sql`
-    select variation_id, location_id, product_id, type, sum(quantity) as quantity, unit_cost, document_line_id from stock_movements where document_id = ${documentId}
-    group by variation_id, location_id, product_id, type, unit_cost, document_line_id having sum(quantity) <> 0`);
+  // Lines merged in from another invoice (sale-merge-post.ts) keep their movements under that invoice's id — the ledger
+  // is append-only — so they are found through the line. The opposite row is filed under the same document id as the
+  // row it undoes, so the pair still nets to zero if the line later moves on again (an edit parks it on a revision).
+  const moves = await tx.execute<{ document_id: number; variation_id: number; location_id: number; product_id: number; type: string; quantity: string; unit_cost: string | null; document_line_id: number }>(sql`
+    select document_id, variation_id, location_id, product_id, type, sum(quantity) as quantity, unit_cost, document_line_id from stock_movements
+    where document_id = ${documentId} or document_line_id in (select id from document_lines where document_id = ${documentId})
+    group by document_id, variation_id, location_id, product_id, type, unit_cost, document_line_id having sum(quantity) <> 0`);
   for (const mv of moves) {
     const q = D(mv.quantity).neg();
     await tx.execute(sql`insert into stock_movements (business_id, location_id, variation_id, product_id, type, quantity, unit_cost, document_id, document_line_id, moved_at, created_by)
-      values (${opts.businessId}, ${mv.location_id}, ${mv.variation_id}, ${mv.product_id}, ${mv.type}, ${s4(q)}, ${mv.unit_cost}, ${documentId}, ${mv.document_line_id}, ${ts(opts.at ?? new Date())}, ${opts.createdBy})`);
-    await bumpLevel(tx, { businessId: opts.businessId, locationId: mv.location_id, variationId: mv.variation_id, productId: mv.product_id, documentId, documentLineId: mv.document_line_id, movedAt: new Date(), createdBy: opts.createdBy }, q);
+      values (${opts.businessId}, ${mv.location_id}, ${mv.variation_id}, ${mv.product_id}, ${mv.type}, ${s4(q)}, ${mv.unit_cost}, ${mv.document_id}, ${mv.document_line_id}, ${ts(opts.at ?? new Date())}, ${opts.createdBy})`);
+    await bumpLevel(tx, { businessId: opts.businessId, locationId: mv.location_id, variationId: mv.variation_id, productId: mv.product_id, documentId: mv.document_id, documentLineId: mv.document_line_id, movedAt: new Date(), createdBy: opts.createdBy }, q);
     // An oversold issue had no allocation to hand back (a later receipt absorbed the backlog). Units coming back that no
     // layer holds get a layer of their own at the cost they left with, so Σ qty_remaining keeps matching the level.
     if (q.gt(0)) {
