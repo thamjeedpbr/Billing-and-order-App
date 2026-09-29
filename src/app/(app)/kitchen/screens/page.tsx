@@ -1,8 +1,6 @@
 import Link from "next/link";
-import { sql } from "drizzle-orm";
 import { can, requirePermission } from "@/lib/auth/session";
-import { getDb } from "@/lib/db/client";
-import { queueKeyFor } from "@/lib/services/sales-orders";
+import { displayScreens } from "@/lib/services/screens";
 import { Badge, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
 import { ScreenLinkButtons } from "@/components/kitchen/ScreenLinkButtons";
@@ -13,19 +11,7 @@ import { ScreenLinkButtons } from "@/components/kitchen/ScreenLinkButtons";
  */
 export default async function DisplayScreensPage() {
   const session = await requirePermission("sales_order.view_all");
-  const bid = session.business!.id;
-  const db = await getDb();
-  const mine = can(session, "location.access_all") ? sql`` : sql`and l.id in (select location_id from user_locations where user_id = ${session.user.id})`;
-  const [locations, stations] = await Promise.all([
-    db.execute<{ id: number; name: string }>(sql`select l.id, l.name from locations l where l.business_id = ${bid} and l.deleted_at is null ${mine} order by l.id`),
-    db.execute<{ id: number; name: string; code: string | null; color: string | null; location_id: number; pin: boolean; open: number }>(sql`
-      select ks.id, ks.name, ks.code, ks.color, ks.location_id, coalesce(ks.display_pin, '') <> '' as pin,
-             (select count(*) from kitchen_tickets kt where kt.station_id = ks.id and kt.status in ('sent', 'preparing', 'ready'))::int as open
-      from kitchen_stations ks join locations l on l.id = ks.location_id
-      where ks.business_id = ${bid} and ks.is_active and ks.deleted_at is null ${mine}
-      order by ks.sort_order, ks.id`),
-  ]);
-  const queuePaths = await Promise.all(locations.map(async (l) => `/queue/${l.id}?k=${await queueKeyFor(session, l.id)}`));
+  const locations = await displayScreens(session);
   const canManage = can(session, "kitchen.stations.manage");
   const canKds = can(session, "kitchen.kds.access");
 
@@ -38,8 +24,8 @@ export default async function DisplayScreensPage() {
         </>} />
       {locations.length === 0 && <EmptyState title="No locations you can access" />}
       <div className="grid gap-3">
-        {locations.map((l, i) => {
-          const here = stations.filter((s) => Number(s.location_id) === Number(l.id));
+        {locations.map((l) => {
+          const here = l.stations;
           return (
             <Card key={l.id}>
               <h2 className="!flex items-center gap-1.5"><Icon name="pin" className="h-3.5 w-3.5" />{l.name}</h2>
@@ -52,7 +38,7 @@ export default async function DisplayScreensPage() {
                     <div className="text-[11.5px] text-ink-soft">Shows token numbers being prepared and ready. No login — anyone with the link can view it, so share it only with your screens.</div>
                   </div>
                 </div>
-                <ScreenLinkButtons path={queuePaths[i]!} what="Order status screen" />
+                <ScreenLinkButtons path={l.queuePath} what="Order status screen" />
               </div>
 
               <div className="mt-3 mb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-ink-soft">Kitchen display · for staff</div>
@@ -68,7 +54,7 @@ export default async function DisplayScreensPage() {
                       <div className="flex min-w-0 items-center gap-3">
                         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[11px] font-bold uppercase text-white" style={{ backgroundColor: s.color ?? "#e11d48" }}>{s.code ?? s.name.slice(0, 2)}</span>
                         <div className="min-w-0">
-                          <div className="flex items-center gap-2 text-[13px] font-semibold">{s.name}{Number(s.open) > 0 && <Badge tone="amber">{s.open} open</Badge>}</div>
+                          <div className="flex items-center gap-2 text-[13px] font-semibold">{s.name}{s.open > 0 && <Badge tone="amber">{s.open} open</Badge>}</div>
                           <div className="text-[11.5px] text-ink-soft">{s.pin ? "Opens with the station PIN — no staff login needed" : "Needs a kitchen staff login (set a display PIN to use it on a shared device)"}</div>
                         </div>
                       </div>

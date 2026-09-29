@@ -6,6 +6,7 @@ import type { NavGroup, QUICK_NEW } from "./nav";
 import { Icon } from "./icons";
 import { ToastHost } from "@/components/ui/toast";
 import { NavigationProgress } from "./NavigationProgress";
+import { NewPanel } from "./NewPanel";
 import { fmtDateTime } from "@/lib/format";
 
 type Quick = (typeof QUICK_NEW)[number];
@@ -111,6 +112,13 @@ type HeaderProps = { nav: NavGroup[]; quickNew: Quick[]; path: string; business:
 function Header({ nav, quickNew, path, business, location, user, roles, signOut, sidebarOpen, onToggleSidebar }: HeaderProps) {
   const [open, setOpen] = useState<string | null>(null);
   const ref = useDismiss(open !== null, () => setOpen(null));
+  const [newOpen, setNewOpen] = useState(false);
+  // Alt+N opens the New panel from anywhere (Option+N on a Mac types "˜", so match the physical key).
+  useEffect(() => {
+    if (!quickNew.length) return;
+    const onKey = (e: KeyboardEvent) => { if (e.altKey && e.code === "KeyN" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); setOpen(null); setNewOpen(true); } };
+    window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
+  }, [quickNew.length]);
   const tab = (active: boolean, isOpen = false) =>
     `relative my-2 flex items-center gap-1 rounded-md px-2 text-[13px] xl:px-2.5 font-medium transition-colors ${isOpen ? "bg-sel text-brand-2" : active ? "text-brand-2" : "text-ink/80 hover:bg-zebra hover:text-ink"}`;
   const underline = <span className="absolute inset-x-2 -bottom-2 h-0.5 rounded-full bg-brand" />;
@@ -161,21 +169,12 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
       </nav>
       <div className="ml-auto flex items-stretch gap-2">
         {quickNew.length > 0 && (
-          <div className="relative flex">
-            <button onClick={() => setOpen(open === "__new" ? null : "__new")} aria-expanded={open === "__new"}
-              className={`my-2 flex items-center gap-1.5 rounded-md px-3 text-[13px] font-semibold text-white shadow-sm transition-colors ${open === "__new" ? "bg-brand-2" : "bg-brand hover:bg-brand-2"}`}>
-              <Icon name="plus" className="h-4 w-4" /><span className="hidden sm:inline">New</span><Icon name="chevron" className={`hidden h-3 w-3 opacity-80 transition-transform sm:block ${open === "__new" ? "rotate-180" : ""}`} />
-            </button>
-            {open === "__new" && (
-              <div className="menu menu-right !top-[calc(100%-4px)] !min-w-72" onClick={() => setOpen(null)}>
-                <div className="px-2.5 pt-1 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-ink-soft">Create new</div>
-                {quickNew.map((q) => q.soon
-                  ? <span key={q.href} className="!py-2"><span className="flex items-center gap-2.5"><Icon name={q.icon} />{q.label}</span><em className="not-italic text-[10px]">soon</em></span>
-                  : <Link key={q.href} href={q.href} className="!justify-start !py-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand-2"><Icon name={q.icon} /></span><span><span className="block font-medium">{q.label}</span>{q.desc && <span className="block text-[11px] text-ink-soft">{q.desc}</span>}</span></Link>)}
-              </div>
-            )}
-          </div>
+          <button onClick={() => { setOpen(null); setNewOpen(true); }} aria-haspopup="dialog" aria-expanded={newOpen} title="Create new (Alt+N)"
+            className={`my-2 flex items-center gap-1.5 rounded-md px-3 text-[13px] font-semibold text-white shadow-sm transition-colors ${newOpen ? "bg-brand-2" : "bg-brand hover:bg-brand-2"}`}>
+            <Icon name="plus" className="h-4 w-4" /><span className="hidden sm:inline">New</span>
+          </button>
         )}
+        {newOpen && <NewPanel items={quickNew} onClose={() => setNewOpen(false)} />}
         <span className="my-3 w-px bg-line" />
         <UserMenu user={user} roles={roles} location={location} signOut={signOut} />
       </div>

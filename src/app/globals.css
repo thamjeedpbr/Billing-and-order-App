@@ -76,6 +76,12 @@ a, button { transition: background-color .12s ease, color .12s ease, border-colo
 .menu a:hover { background: var(--brand-soft); color: var(--brand-2); }
 .menu span { color: #9ca3af; }
 @keyframes pop { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+/* Side panels (New panel) */
+@keyframes slide-in { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes slide-out { from { transform: none; } to { transform: translateX(100%); } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { [class*="animate-[slide-"], [class*="animate-[fade-"] { animation-duration: 1ms !important; } }
 
 /* Sticky actions column on wide grids */
 .dt th.act, .dt td.act { position: sticky; right: 0; background: #fff; box-shadow: -1px 0 0 var(--line-soft); }

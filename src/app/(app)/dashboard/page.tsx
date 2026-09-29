@@ -1,32 +1,47 @@
-import { Suspense } from "react";
+import { Fragment, Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { requireSession, can } from "@/lib/auth/session";
+import { requireSession, can, type Session } from "@/lib/auth/session";
 import { landingPath } from "@/lib/auth/landing";
 import { Button, PageHeader, Segmented, Select, StatsSkeleton, Toolbar } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
+import { QUICK_NEW } from "@/components/shell/nav";
+import { displayScreens } from "@/lib/services/screens";
 import { reportLocations } from "@/lib/reports/sql";
 import { RANGE_LABELS } from "@/lib/reports/range";
 import { linker, type SPRec } from "@/lib/list-params";
 import { DASH_RANGES, dashAccess, dashFilters } from "@/lib/services/dashboard";
 import { KpiTiles, RevenueWidget, CreditWidget, DuesWidget, StockWidget, RecentWidget, TopWidget, SystemWidget, WidgetSkeleton } from "@/components/dashboard/widgets";
 
-const SHORTCUTS = [
-  { href: "/pos", label: "Sell (POS)", perm: "pos.access", icon: "pos" },
-  { href: "/sales", label: "Sales", perm: "sale.view_own", icon: "invoice" },
-  { href: "/contacts/customers", label: "Customers", perm: "contact.customer.view_all", icon: "users" },
-  { href: "/contacts/suppliers", label: "Suppliers", perm: "contact.supplier.view_all", icon: "truck" },
-  { href: "/products", label: "Products", perm: "product.view", icon: "box" },
-  { href: "/products/price-groups", label: "Price groups", perm: "pricing.price_groups.manage", icon: "tag" },
-  { href: "/payments/accounts", label: "Payment accounts", perm: "account.view", icon: "bank" },
-  { href: "/settings/taxes", label: "Taxes", perm: "settings.taxes", icon: "percent" },
-  { href: "/settings", label: "Settings", perm: "settings.business", icon: "cog" },
-  { href: "/sales/orders", label: "Kitchen orders", perm: "sales_order.view_all", icon: "orders" },
-  { href: "/kds", label: "Kitchen display", perm: "kitchen.kds.access", icon: "tv" },
-  { href: "/kitchen/screens", label: "Display screens", perm: "sales_order.view_all", icon: "tv" },
-  { href: "/manufacturing/productions", label: "Productions", perm: "manufacturing.production.view_all", icon: "adjust" },
-  { href: "/reports", label: "Reports", perm: "report.sales", icon: "chart" },
-];
+const CHIP = "group inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-line bg-white pl-1.5 pr-3 text-[12.5px] font-medium shadow-[var(--shadow)] hover:border-brand hover:bg-brand-soft";
+const CHIP_ICON = "flex h-6 w-6 items-center justify-center rounded group-hover:bg-white";
+
+/** Display-screen shortcuts: each location's customer order-status screen and each kitchen station's display (open in a new tab for the TV / tablet). */
+async function ScreenShortcuts({ session }: { session: Session }) {
+  const locations = await displayScreens(session);
+  if (!locations.length) return null;
+  const many = locations.length > 1;
+  const canKds = can(session, "kitchen.kds.access");
+  return (
+    <>
+      <span className="mx-1 hidden w-px shrink-0 self-stretch bg-line sm:block" aria-hidden />
+      {locations.map((l) => (
+        <Fragment key={l.id}>
+          <a href={l.queuePath} target="_blank" rel="noopener" className={CHIP} title="Customer order status screen — opens in a new tab">
+            <span className={`${CHIP_ICON} bg-slate-800 text-white group-hover:text-slate-800`}><Icon name="tv" className="h-4 w-4" /></span>Order status{many && ` · ${l.name}`}
+          </a>
+          {canKds && l.stations.map((st) => (
+            <a key={st.id} href={`/kds/${st.id}`} target="_blank" rel="noopener" className={CHIP} title={`${st.name} kitchen display${many ? ` · ${l.name}` : ""} — opens in a new tab`}>
+              <span className={`${CHIP_ICON} text-[10px] font-bold uppercase text-white`} style={{ backgroundColor: st.color ?? "#e11d48" }}>{st.code ?? st.name.slice(0, 2)}</span>{st.name} display
+              {st.open > 0 && <span className="rounded-full bg-amber-100 px-1.5 text-[10.5px] font-semibold text-amber-800">{st.open}</span>}
+            </a>
+          ))}
+        </Fragment>
+      ))}
+      <Link href="/kitchen/screens" className="inline-flex h-9 shrink-0 items-center whitespace-nowrap px-2 text-[12.5px] font-medium text-brand hover:underline">All screens →</Link>
+    </>
+  );
+}
 
 export default async function Dashboard({ searchParams }: { searchParams: Promise<SPRec> }) {
   const s = await requireSession();
@@ -39,19 +54,21 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const href = linker("/dashboard", current, { range: "month" });
   const key = `${f.from}|${f.to}|${f.locationId ?? ""}`; // re-suspend the widgets when the filters change
   const anyTile = a.kpis && Object.values(a.tiles).some(Boolean);
-  const shortcuts = SHORTCUTS.filter((x) => can(s, x.perm));
+  const shortcuts = QUICK_NEW.filter((x) => !x.soon && can(s, x.perm));
+  const screens = can(s, "sales_order.view_all");
   const location = f.locationId ? locations.find((l) => l.id === f.locationId)?.name : null;
 
   return (
     <div>
       <PageHeader title="Dashboard" subtitle={`${s.business?.name}${location ? ` · ${location}` : ""}`} />
-      {shortcuts.length > 0 && (
+      {(shortcuts.length > 0 || screens) && (
         <nav aria-label="Quick access" className="-mx-1 mb-3 flex gap-2 overflow-x-auto px-1 pb-1 sm:flex-wrap sm:overflow-visible">
           {shortcuts.map((x) => (
-            <Link key={`${x.href}|${x.label}`} href={x.href} className="group inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-line bg-white pl-1.5 pr-3 text-[12.5px] font-medium shadow-[var(--shadow)] hover:border-brand hover:bg-brand-soft">
-              <span className="flex h-6 w-6 items-center justify-center rounded bg-brand-soft text-brand-2 group-hover:bg-white"><Icon name={x.icon} className="h-4 w-4" /></span>{x.label}
+            <Link key={x.href} href={x.href} title={x.desc} className={CHIP}>
+              <span className={`${CHIP_ICON} bg-brand-soft text-brand-2`}><Icon name={x.icon} className="h-4 w-4" /></span>{x.label}
             </Link>
           ))}
+          {screens && <Suspense fallback={null}><ScreenShortcuts session={s} /></Suspense>}
         </nav>
       )}
       {(a.revenue || a.top || locations.length > 1) && (

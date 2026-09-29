@@ -56,15 +56,17 @@ export const NAV_GROUPS: NavGroup[] = [
 ];
 
 /** "+ New" quick-create menu (Quikpair-style). Filtered by permission in the layout. */
-export const QUICK_NEW: Array<{ href: string; label: string; perm: string; icon: string; desc: string; soon?: boolean }> = [
-  { href: "/pos", label: "Sale (POS)", perm: "pos.access", icon: "pos", desc: "Bill at the counter" },
-  { href: "/sales/new", label: "Sale invoice", perm: "sale.create", icon: "invoice", desc: "Detailed table-view invoice" },
-  { href: "/sales/new?order=1", label: "Sales order", perm: "sales_order.create", icon: "orders", desc: "Kitchen / delivery order" },
-  { href: "/purchases/new", label: "Purchase", perm: "purchase.create", icon: "truck", desc: "Order / receive stock from a supplier" },
-  { href: "/contacts/new?kind=customer", label: "Customer", perm: "contact.customer.create", icon: "users", desc: "Person or business you sell to" },
-  { href: "/contacts/new?kind=supplier", label: "Supplier", perm: "contact.supplier.create", icon: "truck", desc: "Who you buy from" },
-  { href: "/products/new", label: "Product", perm: "product.create", icon: "box", desc: "Item, with prices and tax" },
-  { href: "/expenses/new", label: "Expense", perm: "expense.create", icon: "expense", desc: "Rent, salary, transport…" },
-  { href: "/manufacturing/productions/new", label: "Production", perm: "manufacturing.production.create", icon: "adjust", desc: "Turn raw materials into finished goods" },
-  { href: "/lanes/new", label: "Lane", perm: "lanes.create", icon: "pin", desc: "A van-sales or collection round" },
+/** Section in the New panel — also picks the tile colour. */
+export type QuickGroup = "Sales" | "Purchases" | "People" | "Inventory" | "Money" | "Lanes";
+export const QUICK_NEW: Array<{ href: string; label: string; perm: string; icon: string; desc: string; group: QuickGroup; soon?: boolean }> = [
+  { href: "/pos", label: "Sale (POS)", perm: "pos.access", icon: "pos", group: "Sales", desc: "Bill at the counter" },
+  { href: "/sales/new", label: "Sale invoice", perm: "sale.create", icon: "invoice", group: "Sales", desc: "Detailed table-view invoice" },
+  { href: "/sales/new?order=1", label: "Sales order", perm: "sales_order.create", icon: "orders", group: "Sales", desc: "Kitchen / delivery order" },
+  { href: "/purchases/new", label: "Purchase", perm: "purchase.create", icon: "truck", group: "Purchases", desc: "Order / receive stock from a supplier" },
+  { href: "/contacts/new?kind=customer", label: "Customer", perm: "contact.customer.create", icon: "users", group: "People", desc: "Person or business you sell to" },
+  { href: "/contacts/new?kind=supplier", label: "Supplier", perm: "contact.supplier.create", icon: "truck", group: "People", desc: "Who you buy from" },
+  { href: "/products/new", label: "Product", perm: "product.create", icon: "box", group: "Inventory", desc: "Item, with prices and tax" },
+  { href: "/expenses/new", label: "Expense", perm: "expense.create", icon: "expense", group: "Money", desc: "Rent, salary, transport…" },
+  { href: "/manufacturing/productions/new", label: "Production", perm: "manufacturing.production.create", icon: "adjust", group: "Inventory", desc: "Turn raw materials into finished goods" },
+  { href: "/lanes/new", label: "Lane", perm: "lanes.create", icon: "pin", group: "Lanes", desc: "A van-sales or collection round" },
 ];
