@@ -13,6 +13,12 @@ import { linker, type SPRec } from "@/lib/list-params";
 import { DASH_RANGES, dashAccess, dashFilters } from "@/lib/services/dashboard";
 import { KpiTiles, RevenueWidget, CreditWidget, DuesWidget, StockWidget, RecentWidget, TopWidget, SystemWidget, WidgetSkeleton } from "@/components/dashboard/widgets";
 
+/** Dashboard shortcuts = the "+ New" options, except these open their list (the list has its own New button). */
+const AS_LIST: Record<string, { href: string; label: string; perm: string; icon: string; desc: string; soon?: boolean }> = {
+  "/contacts/new?kind=customer": { href: "/contacts/customers", label: "Customers", perm: "contact.customer.view_all", icon: "users", desc: "All customers and their balances" },
+  "/contacts/new?kind=supplier": { href: "/contacts/suppliers", label: "Suppliers", perm: "contact.supplier.view_all", icon: "truck", desc: "All suppliers and what you owe" },
+  "/products/new": { href: "/products", label: "Products", perm: "product.view", icon: "box", desc: "All products, stock and prices" },
+};
 const CHIP = "group inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-line bg-white pl-1.5 pr-3 text-[12.5px] font-medium shadow-[var(--shadow)] hover:border-brand hover:bg-brand-soft";
 const CHIP_ICON = "flex h-6 w-6 items-center justify-center rounded group-hover:bg-white";
 
@@ -54,7 +60,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const href = linker("/dashboard", current, { range: "month" });
   const key = `${f.from}|${f.to}|${f.locationId ?? ""}`; // re-suspend the widgets when the filters change
   const anyTile = a.kpis && Object.values(a.tiles).some(Boolean);
-  const shortcuts = QUICK_NEW.filter((x) => !x.soon && can(s, x.perm));
+  const shortcuts = QUICK_NEW.map((x) => AS_LIST[x.href] ?? x).filter((x) => !x.soon && can(s, x.perm));
   const screens = can(s, "sales_order.view_all");
   const location = f.locationId ? locations.find((l) => l.id === f.locationId)?.name : null;
 

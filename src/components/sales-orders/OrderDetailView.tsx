@@ -7,6 +7,7 @@ import { useConfirm } from "@/components/ui/useConfirm";
 import { fmt } from "@/components/documents/money";
 import { confirmLineQtyAction } from "@/lib/services/kitchen-actions";
 import { confirmOrder, cancelOrder, invoiceFromOrder, deliverOrder } from "@/lib/services/sales-orders";
+import { useBillChoice } from "@/components/sales-orders/BillChoice";
 import { isKitchenDone } from "@/lib/orders";
 
 type Order = Awaited<ReturnType<typeof import("@/lib/services/sales-orders").getSalesOrder>> extends infer T
@@ -29,6 +30,7 @@ export function OrderDetailView({
   const router = useRouter();
   const { ask, confirmDialog } = useConfirm();
   const [busy, setBusy] = useState(false);
+  const billChoice = useBillChoice(sym); // running bill: add to the customer's bill from today?
   const [editingQty, setEditingQty] = useState<{ [lineId: number]: string }>({});
 
   const isOpen = order.status === "draft" || order.status === "confirmed";
@@ -73,13 +75,16 @@ export function OrderDetailView({
 
   const handleCreateInvoice = async () => {
     setBusy(true);
+    const pick = await billChoice.choose(order.id);
+    if (!pick) { setBusy(false); return; }
     const res = await invoiceFromOrder({
       orderId: order.id,
       payments: [],
+      appendTo: pick.appendTo,
     });
     setBusy(false);
     if (res.ok) {
-      toast("Invoice created successfully");
+      toast(res.data.appended ? `Added to ${res.data.docNo}` : "Invoice created successfully");
       router.push(`/sales/${res.data.id}`);
     } else {
       toast(res.error.message, "error");
@@ -123,6 +128,7 @@ export function OrderDetailView({
 
   return (
     <div className="flex flex-col gap-4">
+      {billChoice.dialog}
       <PageHeader
         title={`Token #${order.tokenNo ?? order.id} — ${order.docNo ?? `Order #${order.id}`}`}
         subtitle={`Created on ${new Date(order.createdAt).toLocaleDateString()} at ${new Date(order.createdAt).toLocaleTimeString()}`}
@@ -164,7 +170,7 @@ export function OrderDetailView({
                 </Button>
               ) : (
                 <Button variant="money" disabled={busy} onClick={handleCreateInvoice}>
-                  Create Invoice / Finalize Bill
+                  Convert to sale
                 </Button>
               )
             )}

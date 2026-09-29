@@ -1,5 +1,8 @@
 "use client";
 import Link from "next/link";
+import { useState } from "react";
+import { Icon } from "@/components/shell/icons";
+import { ProductPricesModal } from "@/components/products/ProductPricesModal";
 import { Badge } from "@/components/ui";
 import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTable";
 import { RowActions } from "@/components/ui/RowActions";
@@ -14,6 +17,7 @@ type Row = Awaited<ReturnType<typeof productsPage>>["rows"][number];
  * underneath), price per unit, and stock with its state in one cell.
  */
 export function ProductTable({ initial, loadMore, sort, sortLink, sym, empty, canEdit = false }: { initial: Page<Row>; loadMore: (page: number) => Promise<{ rows: Row[]; total: number }>; sort: string; sortLink: string; sym: string; empty: React.ReactNode; canEdit?: boolean }) {
+  const [priced, setPriced] = useState<Row | null>(null); // row whose prices are open in the modal
   const cols: Col<Row>[] = [
     { key: "name", label: "Product", sort: "name", render: (r) => (
       <div className="flex min-w-0 items-center gap-2.5">
@@ -35,16 +39,24 @@ export function ProductTable({ initial, loadMore, sort, sortLink, sym, empty, ca
       <div className="text-[12.5px]">{r.category ?? <span className="text-ink-soft">—</span>}</div>
       {r.taxCategory && <div className="text-[11.5px] text-ink-soft">{r.taxCategory}</div>}
     </>) },
-    { key: "price", label: "Price", align: "right", render: (r) => r.sellPrice
-      ? <div className="whitespace-nowrap tabular-nums">{r.type === "variable" && Number(r.variationCount) > 1 && <span className="mr-1 text-[10.5px] uppercase tracking-wide text-ink-soft">from</span>}<span className="font-semibold">{fmt(r.sellPrice, sym)}</span>{r.unit && <span className="text-[11.5px] text-ink-soft"> / {r.unit}</span>}</div>
-      : <span className="text-ink-soft">—</span> },
+    { key: "price", label: "Price", align: "right", render: (r) => (
+      <div className="flex items-center justify-end gap-1">
+        {r.sellPrice
+          ? <div className="whitespace-nowrap tabular-nums">{r.type === "variable" && Number(r.variationCount) > 1 && <span className="mr-1 text-[10.5px] uppercase tracking-wide text-ink-soft">from</span>}<span className="font-semibold">{fmt(r.sellPrice, sym)}</span>{r.unit && <span className="text-[11.5px] text-ink-soft"> / {r.unit}</span>}</div>
+          : <span className="text-ink-soft">—</span>}
+        {canEdit && <button type="button" onClick={() => setPriced(r)} title="Edit prices (default and price groups)" aria-label={`Edit prices of ${r.name}`}
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-ink-soft hover:bg-sel hover:text-brand"><Icon name="pencil" className="h-3.5 w-3.5" /></button>}
+      </div>) },
     { key: "stock", label: "Stock", align: "right", render: (r) => <StockCell r={r} /> },
     { key: "act", label: "Actions", className: "act w-24 !py-0.5 text-right", render: (r) => <RowActions items={[
       { kind: "link", icon: "eye", title: "View", href: `/products/${r.id}` },
       ...(canEdit ? [{ kind: "link", icon: "pencil", title: "Edit", href: `/products/${r.id}/edit` } as const] : []),
     ]} /> },
   ];
-  return <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/products/${r.id}`} sort={sort} sortLink={sortLink} empty={empty} />;
+  return (<>
+    <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/products/${r.id}`} sort={sort} sortLink={sortLink} empty={empty} />
+    {priced && <ProductPricesModal productId={priced.id} name={priced.name} sym={sym} onClose={() => setPriced(null)} />}
+  </>);
 }
 
 /** On hand + unit, and the state beside it: Out of stock / Low (at or under the alert qty) / In stock / Not tracked. */

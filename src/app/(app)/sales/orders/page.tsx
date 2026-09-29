@@ -161,5 +161,5 @@ async function OrdersGrid({ session, params }: { session: Session; params: Param
       action={can(session, "pos.access") ? <LinkButton href="/pos" variant="primary">Open POS</LinkButton> : undefined}
     />
   );
-  return <SalesOrdersTable initial={list} loadMore={salesOrdersPage.bind(null, params)} sym={session.business!.currencySymbol} canDeliver={can(session, "kitchen.orders.mark_served")} empty={empty} />;
+  return <SalesOrdersTable initial={list} loadMore={salesOrdersPage.bind(null, params)} sym={session.business!.currencySymbol} canDeliver={can(session, "kitchen.orders.mark_served")} canInvoice={can(session, "sales_order.create_invoice") && can(session, "sale.create")} empty={empty} />;
 }

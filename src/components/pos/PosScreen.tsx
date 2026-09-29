@@ -5,6 +5,7 @@ import Link from "next/link";
 import Decimal from "decimal.js";
 import { saveSale, searchCustomersAction, quickAddCustomerAction, loadDraftAction, deleteDraftAction, getParkedSalesAction } from "@/lib/services/sales";
 import { createSalesOrder, invoiceFromOrder, getPendingOrdersAction, cancelOrder, deliverOrder } from "@/lib/services/sales-orders";
+import { useBillChoice } from "@/components/sales-orders/BillChoice";
 import type { posCatalog, parkedSales } from "@/lib/services/sales";
 import type { pendingOrders, listKitchenStations } from "@/lib/services/sales-orders";
 import { Badge, Button, Input, Kbd, Select } from "@/components/ui";
@@ -115,6 +116,7 @@ export function PosScreen({
     | null
   >(null);
   const [busy, setBusy] = useState(false);
+  const billChoice = useBillChoice(sym); // running bill: add an order to the customer's bill from today?
   const [done, setDone] = useState<Done | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -264,7 +266,9 @@ export function PosScreen({
     overrideContactId?: number | null,
     mode: "sale" | "advance_order" = "sale",
     /** Pay & complete: bill as a direct sale and mark it delivered now (no kitchen ticket). */
-    deliverNow = false
+    deliverNow = false,
+    /** Paid from the customer's wallet (their advances) — direct sales only. */
+    walletAmount = 0
   ) => {
     if (!lines.length) return false;
     const hasKitchenItems = lines.some((l) => l.requiresProcessing);
@@ -343,6 +347,7 @@ export function PosScreen({
       clientKey: cartKey.current,
       id: draftId,
       status,
+      walletAmount: status === "final" ? walletAmount : 0,
       subType: "pos",
       contactId: activeContactId,
       locationId,
@@ -679,8 +684,11 @@ export function PosScreen({
     const cashMethod = catalog.methods.find((m) => m.kind === "cash") ?? catalog.methods[0];
     if (!cashMethod && balance.gt(0.005)) return toast("No cash payment method configured", "error");
     setBusy(true);
+    const pick = await billChoice.choose(o.id);
+    if (!pick) { setBusy(false); return; }
     const r = await invoiceFromOrder({
       orderId: o.id,
+      appendTo: pick.appendTo,
       payments: balance.gt(0.005) && cashMethod ? [
         {
           paymentMethodId: cashMethod.id,
@@ -693,7 +701,7 @@ export function PosScreen({
     });
     setBusy(false);
     if (!r.ok) return toast(r.error.message, "error");
-    toast(`${label} finalized with Cash!`);
+    toast(r.data.appended ? `${label} added to ${r.data.docNo} (cash)` : `${label} finalized with Cash!`);
     setDrawerOpen(false);
     setDone({
       id: r.data.id,
@@ -792,9 +800,12 @@ export function PosScreen({
   const finalizeCreditOrder = async (o: Pending[number], c: Customer, deliver = false, force = false) => {
     const label = o.tokenNo ? `Token #${o.tokenNo}` : `Order #${o.id}`;
     setBusy(true);
+    const pick = await billChoice.choose(o.id, c.id);
+    if (!pick) { setBusy(false); return; }
     const r = await invoiceFromOrder({
       orderId: o.id,
       contactId: c.id,
+      appendTo: pick.appendTo,
       payments: [],
       markDelivered: deliver,
       forceKitchen: force,
@@ -804,7 +815,7 @@ export function PosScreen({
       toast(r.error.message, "error");
       return;
     }
-    toast(`${label} marked as Credit to ${c.name}!`);
+    toast(r.data.appended ? `${label} added to ${r.data.docNo} on credit` : `${label} marked as Credit to ${c.name}!`);
     setDrawerOpen(false);
     setDone({
       id: r.data.id,
@@ -1011,7 +1022,7 @@ export function PosScreen({
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[12px] font-bold text-brand-2">{(customer?.name ?? "W")[0]}</span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[13px] font-semibold">{customer?.name ?? "Walk-in customer"}</span>
-            <span className="block truncate text-[11px] text-ink-soft">{customer ? `${customer.mobile}${Number(customer.due) ? ` · due ${fmt(customer.due, sym)}` : ""}` : "tap to pick a customer"}</span>
+            <span className="block truncate text-[11px] text-ink-soft">{customer ? `${customer.mobile}${Number(customer.due) > 0.005 ? ` · due ${fmt(customer.due, sym)}` : Number(customer.due) < -0.005 ? ` · advance ${fmt(Math.abs(Number(customer.due)), sym)}` : ""}` : "tap to pick a customer"}</span>
           </span>
           <Kbd>F4</Kbd>
         </button>
@@ -1381,6 +1392,7 @@ export function PosScreen({
 
   return (
     <div className="-m-2 flex h-[calc(100%+1rem)] min-h-0 flex-col sm:-m-4 sm:h-[calc(100%+2rem)]">
+      {billChoice.dialog}
       <header className="flex h-10 shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-line bg-white px-3 shadow-[var(--shadow)] sm:gap-3">
         <span className="text-[14px] font-semibold tracking-tight">Sell</span>
         <span className="hidden text-[12px] text-ink-soft sm:inline">{locationName}</span>
@@ -1508,7 +1520,8 @@ export function PosScreen({
           }}
           // Kitchen cart paid first = an advance on the order: the cutter confirms the real weight and the bill is raised
           // at hand-over for that weight (balance collected / excess refunded). "Pay & complete" still bills right now.
-          onConfirm={(pays) => void handleSubmit("final", pays, undefined, isKitchenCart ? "advance_order" : "sale")}
+          wallet={!isFuture && !isKitchenCart}
+          onConfirm={(pays, meta) => void handleSubmit("final", pays, undefined, isKitchenCart ? "advance_order" : "sale", false, isKitchenCart ? 0 : meta.wallet)}
           onConfirmComplete={
             isKitchenCart && !isFuture
               ? (pays) => void handleSubmit("final", pays, undefined, "sale", true)
@@ -1532,10 +1545,14 @@ export function PosScreen({
             setCreditFlow({ type: "order", order: cur, deliver: settle!.deliver, force: settle!.force });
             setCustOpen(true);
           }}
-          onConfirm={async (pays) => {
+          onConfirm={async (pays, meta) => {
             setBusy(true);
+            const pick = await billChoice.choose(settleOrder.id);
+            if (!pick) { setBusy(false); return; }
             const r = await invoiceFromOrder({
               orderId: settleOrder.id,
+              appendTo: pick.appendTo,
+              walletAmount: meta?.wallet ?? 0,
               markDelivered: settle!.deliver,
               forceKitchen: settle!.force,
               payments: pays
@@ -1612,7 +1629,8 @@ export function PosScreen({
             setCreditFlow({ type: "parked", bill: cur });
             setCustOpen(true);
           }}
-          onConfirm={async (pays) => {
+          wallet
+          onConfirm={async (pays, meta) => {
             setBusy(true);
             const d = await loadDraftAction(settleParked.id);
             if (!d) {
@@ -1624,6 +1642,7 @@ export function PosScreen({
             const r = await saveSale({
               id: d.id,
               status: "final",
+              walletAmount: meta.wallet,
               subType: "pos",
               contactId: d.contactId,
               locationId,
@@ -1860,7 +1879,8 @@ function CustomerSheet({
                   {c.code ? ` · ${c.code}` : ""}
                 </span>
               </span>
-              {Number(c.due) > 0 && <span className="text-[12px] tabular-nums text-amber-700">due {fmt(c.due, sym)}</span>}
+              {Number(c.due) > 0.005 && <span className="text-[12px] tabular-nums text-amber-700">due {fmt(c.due, sym)}</span>}
+              {Number(c.due) < -0.005 && <span className="text-[12px] tabular-nums text-emerald-700">advance {fmt(Math.abs(Number(c.due)), sym)}</span>}
             </button>
           </li>
         ))}
@@ -1975,7 +1995,7 @@ function SettleOrderSheet({
   canCredit: boolean;
   busy: boolean;
   onClose: () => void;
-  onConfirm: (payments: Pay[]) => void;
+  onConfirm: (payments: Pay[], meta?: { wallet: number }) => void;
   onRequestCustomer?: () => void;
 }) {
   const balance = Decimal.max(D(order.grandTotal).minus(D(order.paidTotal)), 0);
@@ -2044,6 +2064,7 @@ function SettleOrderSheet({
       onClose={onClose}
       onRequestCustomer={onRequestCustomer}
       onConfirm={onConfirm}
+      wallet
     />
   );
 }

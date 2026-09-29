@@ -7,7 +7,7 @@ import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
-import { can, requirePermission, type Session, assertServerSession } from "@/lib/auth/session";
+import { can, getSession, requirePermission, type Session, assertServerSession } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
 import { applyReturnCredit, computeTotals, insertDocument, parseLinesForm, refreshPaid, storedPriceMode } from "./documents";
 import { returnStock, stockTargetsFor, type Tx } from "./stock";
@@ -16,6 +16,7 @@ import { voidOrderTickets } from "./kitchen";
 import { openRegisterFor } from "./register";
 import { cancelSaleTx, paymentMethodsFor, saleSchema, saveSaleTx } from "./sale-post";
 import { notifyLocation } from "@/lib/live";
+import { customerBalanceSql, spendWallet, walletBalance } from "./customer-balance";
 
 const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
 
@@ -82,14 +83,66 @@ export const addSalePayment = action({
 
 /** Split payment from the payment sheet (cash + UPI …): every line or none. */
 export const addSalePayments = action({
-  schema: z.object({ id: z.coerce.number().int(), paidAt: z.string().min(1), lines: z.array(z.object({ amount: z.coerce.number().positive(), paymentMethodId: z.coerce.number().int(), accountId: optInt, referenceNo: z.string().trim().nullable().default(null) })).min(1, "Enter an amount") }), permission: "sale.add_payment",
-  run: async ({ id, paidAt, lines }, session) => {
-    const db = await getDb();
-    await db.transaction(async (tx) => { for (const l of lines) await paySaleTx(tx, session, id, { ...l, paidAt }); });
+  schema: z.object({ id: z.coerce.number().int(), paidAt: z.string().min(1), lines: z.array(z.object({ amount: z.coerce.number().positive(), paymentMethodId: z.coerce.number().int(), accountId: optInt, referenceNo: z.string().trim().nullable().default(null) })).default([]),
+    /** from the customer's wallet (their advances) — set against this invoice first, no new money */
+    walletAmount: z.coerce.number().min(0).default(0) })
+    .refine((v) => v.lines.length > 0 || v.walletAmount > 0, { message: "Enter an amount", path: ["lines"] }), permission: "sale.add_payment",
+  run: async ({ id, paidAt, lines, walletAmount }, session) => {
+    const db = await getDb(); const bid = session.business!.id;
+    const fromWallet = await db.transaction(async (tx) => {
+      let used = new Decimal(0);
+      if (walletAmount > 0) {
+        const [sale] = await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale"), eq(s.documents.status, "final"))).for("update");
+        if (!sale || !canSeeSale(session, sale)) throw new AppError("Invoice not found");
+        const [c] = sale.contactId ? await tx.select({ isDefault: s.contacts.isDefault }).from(s.contacts).where(eq(s.contacts.id, sale.contactId)) : [];
+        if (!c || c.isDefault) throw new AppError("A walk-in bill has no wallet");
+        used = await spendWallet(tx, sale.contactId!, id, walletAmount);
+        await refreshPaid(tx, id);
+        await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: id, action: "paid_from_wallet", changes: { amount: used.toFixed(2) } });
+      }
+      for (const l of lines) await paySaleTx(tx, session, id, { ...l, paidAt });
+      return used;
+    });
     revalidatePath(`/sales/${id}`); revalidatePath("/sales");
-    return { total: lines.reduce((a, l) => a.plus(l.amount), new Decimal(0)).toFixed(2) };
+    return { total: lines.reduce((a, l) => a.plus(l.amount), fromWallet).toFixed(2), wallet: fromWallet.toFixed(2) };
   },
 });
+
+/** Settle the customer's open invoices from their wallet, oldest first (customer page → Wallet). No new money. */
+export const payOpenBillsFromWallet = action({
+  schema: z.object({ contactId: z.coerce.number().int() }), permission: "sale.add_payment",
+  run: async ({ contactId }, session) => {
+    const db = await getDb(); const bid = session.business!.id;
+    const r = await db.transaction(async (tx) => {
+      const [c] = await tx.select({ isDefault: s.contacts.isDefault }).from(s.contacts).where(and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, bid))).for("update");
+      if (!c || c.isDefault) throw new AppError("Customer not found");
+      const open = await tx.select().from(s.documents).where(and(eq(s.documents.businessId, bid), eq(s.documents.contactId, contactId), eq(s.documents.type, "sale"), eq(s.documents.status, "final"),
+        sql`${s.documents.grandTotal} - ${s.documents.paidTotal} > 0.005`)).orderBy(asc(s.documents.docDate), asc(s.documents.id));
+      let total = new Decimal(0); const bills: string[] = [];
+      for (const d of open.filter((x) => canSeeSale(session, x))) {
+        const used = await spendWallet(tx, contactId, d.id, new Decimal(d.grandTotal).minus(d.paidTotal));
+        if (used.lte(0.004)) break; // wallet empty
+        await refreshPaid(tx, d.id);
+        total = total.plus(used); bills.push(d.docNo ?? `#${d.id}`);
+      }
+      if (total.lte(0.004)) throw new AppError("Nothing to settle — the wallet is empty or there are no unpaid bills");
+      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "contact", entityId: contactId, action: "paid_from_wallet", changes: { amount: total.toFixed(2), bills } });
+      return { total: total.toFixed(2), bills };
+    });
+    revalidatePath(`/contacts/${contactId}`); revalidatePath("/sales");
+    return r;
+  },
+});
+
+/** A customer's wallet (their advances) for the payment sheet. 0 for walk-in / other business / no billing rights. */
+export async function customerWallet(contactId: number): Promise<string> {
+  const session = await getSession();
+  if (!session?.business || !(can(session, "sale.create") || can(session, "pos.access") || can(session, "sale.add_payment"))) return "0";
+  const db = await getDb();
+  const [c] = await db.select({ isDefault: s.contacts.isDefault }).from(s.contacts).where(and(eq(s.contacts.id, Number(contactId)), eq(s.contacts.businessId, session.business.id)));
+  if (!c || c.isDefault) return "0";
+  return (await walletBalance(db, Number(contactId))).toFixed(2);
+}
 
 // ---------- sales return (credit note) ----------
 export const createSaleReturn = action({
@@ -240,6 +293,7 @@ export async function saleFormAction(
       note: l.note ? String(l.note).trim() : null,
     })),
     payments,
+    walletAmount: status === "final" ? Math.max(0, Number(fd.get("walletAmount") || 0)) : 0,
     // Van sales: set by the hidden fields a lane/trip prefill puts on the form (modules/lanes-field-sales.md).
     laneId: fd.get("laneId") ? Number(fd.get("laneId")) : null,
     tripId: fd.get("tripId") ? Number(fd.get("tripId")) : null,
@@ -294,22 +348,35 @@ export async function salesKpis(session: Session) {
   }).from(s.documents).where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "sale")));
   return { today: r[0]!.today, todayCount: Number(r[0]!.todayCount), month: r[0]!.month, due: r[0]!.due, drafts: Number(r[0]!.drafts) };
 }
-export async function listSales(session: Session, q: { search?: string; status?: string; payment?: string; page?: number; pageSize?: number; sort?: string; contactId?: number; from?: string; to?: string }) {
-  assertServerSession(session);
-  const db = await getDb(); const bid = session.business!.id; const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 30;
+type SaleListQuery = { search?: string; status?: string; payment?: string; page?: number; pageSize?: number; sort?: string; contactId?: number; from?: string; to?: string };
+
+/** Filters shared by the invoice list and its item-wise view (expects `contacts` joined; `items` also searches product names). */
+function saleListWhere(session: Session, q: SaleListQuery, items = false) {
+  const bid = session.business!.id;
   const conds = [eq(s.documents.businessId, bid), eq(s.documents.type, "sale")];
   if (!can(session, "sale.view_all")) conds.push(eq(s.documents.createdBy, session.user.id));
   if (!can(session, "location.access_all")) conds.push(inArray(s.documents.locationId, session.locationIds.length ? session.locationIds : [-1]));
   if (q.status && q.status !== "all") conds.push(eq(s.documents.status, q.status)); else conds.push(sql`${s.documents.status} <> 'draft'`);
+  // an order added to today's running bill leaves an unnumbered, merged-away bill behind: not a real invoice
+  conds.push(sql`not (${s.documents.status} = 'cancelled' and ${s.documents.docNo} is null)`);
   if (q.payment && q.payment !== "all") conds.push(and(eq(s.documents.paymentStatus, q.payment), eq(s.documents.status, "final"))!);
   if (q.contactId) conds.push(eq(s.documents.contactId, q.contactId));
   if (q.from) conds.push(sql`${s.documents.docDate} >= ${q.from}::date`); if (q.to) conds.push(sql`${s.documents.docDate} < (${q.to}::date + 1)`);
-  if (q.search) conds.push(or(ilike(s.documents.docNo, `%${q.search}%`), ilike(s.contacts.displayName, `%${q.search}%`), ilike(s.contacts.mobile, `%${q.search}%`))!);
-  const where = and(...conds);
-  const SORT: Record<string, typeof s.documents.id | typeof s.documents.docDate | typeof s.documents.grandTotal | typeof s.contacts.displayName> = { id: s.documents.id, date: s.documents.docDate, total: s.documents.grandTotal, customer: s.contacts.displayName };
-  const col = SORT[(q.sort ?? "-id").replace(/^-/, "")] ?? s.documents.id;
+  if (q.search) conds.push(or(ilike(s.documents.docNo, `%${q.search}%`), ilike(s.contacts.displayName, `%${q.search}%`), ilike(s.contacts.mobile, `%${q.search}%`),
+    ...(items ? [ilike(s.products.name, `%${q.search}%`), ilike(s.documentLines.description, `%${q.search}%`)] : []))!);
+  return and(...conds);
+}
+const SALE_SORT = { id: s.documents.id, date: s.documents.docDate, total: s.documents.grandTotal, customer: s.contacts.displayName };
+
+export async function listSales(session: Session, q: SaleListQuery) {
+  assertServerSession(session);
+  const db = await getDb(); const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 30;
+  const where = saleListWhere(session, q);
+  const col = SALE_SORT[(q.sort ?? "-id").replace(/^-/, "") as keyof typeof SALE_SORT] ?? s.documents.id;
   const rows = await db.select({ id: s.documents.id, publicId: s.documents.publicId, docNo: s.documents.docNo, docDate: s.documents.docDate, status: s.documents.status, subType: s.documents.subType, source: s.documents.source, paymentStatus: s.documents.paymentStatus, grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, customer: s.contacts.displayName, mobile: s.contacts.mobile, location: s.locations.name, by: s.users.firstName,
     laneId: s.documents.laneId,
+    // for the list's merge tick boxes (the merge itself re-checks everything on the server)
+    contactId: s.documents.contactId, locationId: s.documents.locationId, tripId: s.documents.tripId, walkIn: s.contacts.isDefault,
     mergedInto: sql<string | null>`${s.documents.meta}->'mergedInto'->>'docNo'`,
     lineCount: sql<number>`(select count(*) from document_lines dl where dl.document_id = ${s.documents.id})`, methods: sql<string | null>`(select string_agg(distinct pm.name, ', ') from payment_allocations pa join payments p on p.id = pa.payment_id and p.deleted_at is null join payment_methods pm on pm.id = p.payment_method_id where pa.document_id = ${s.documents.id})` ,
     // something left to take back (drives the list's Return action)
@@ -323,6 +390,34 @@ export async function listSales(session: Session, q: { search?: string; status?:
   const cnt = await db.select({ n: sql<number>`count(*)` }).from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).where(where);
   return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
 }
+/**
+ * Item-wise view of the sales list: one row per invoice line, same filters as listSales. Lines of one invoice stay
+ * together (invoice order, then line no.); `first` marks an invoice's first line so the grid prints its header once.
+ */
+export async function listSaleLines(session: Session, q: SaleListQuery) {
+  assertServerSession(session);
+  const db = await getDb(); const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 30;
+  const where = saleListWhere(session, q, true);
+  const col = SALE_SORT[(q.sort ?? "-id").replace(/^-/, "") as keyof typeof SALE_SORT] ?? s.documents.id;
+  const from = () => db.select({
+    lineId: s.documentLines.id, id: s.documents.id, docNo: s.documents.docNo, docDate: s.documents.docDate, status: s.documents.status, subType: s.documents.subType,
+    paymentStatus: s.documents.paymentStatus, grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, party: s.contacts.displayName, mobile: s.contacts.mobile,
+    product: sql<string>`coalesce(nullif(${s.documentLines.description}, ''), ${s.products.name})`, variation: s.variations.name, sku: s.variations.sku, unit: s.units.shortName,
+    quantity: s.documentLines.quantity, quantityReturned: s.documentLines.quantityReturned, unitPriceInc: s.documentLines.unitPriceInc, taxRate: s.documentLines.taxRate, lineTotal: s.documentLines.lineTotal,
+    // first line *among the matching ones* (a search can skip line 1); the window runs before LIMIT, so it holds across pages
+    first: sql<boolean>`row_number() over (partition by ${s.documents.id} order by ${s.documentLines.lineNo}) = 1`,
+    lineCount: sql<number>`(select count(*)::int from document_lines x where x.document_id = ${s.documents.id})`,
+  }).from(s.documentLines).innerJoin(s.documents, eq(s.documents.id, s.documentLines.documentId))
+    .innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).innerJoin(s.variations, eq(s.variations.id, s.documentLines.variationId))
+    .leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId));
+  const [rows, cnt] = await Promise.all([
+    from().where(where).orderBy(q.sort?.startsWith("-") || !q.sort ? desc(col) : asc(col), desc(s.documents.id), asc(s.documentLines.lineNo)).limit(pageSize).offset((page - 1) * pageSize),
+    db.select({ n: sql<number>`count(*)` }).from(s.documentLines).innerJoin(s.documents, eq(s.documents.id, s.documentLines.documentId))
+      .innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).where(where),
+  ]);
+  return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
+}
+
 export async function getSale(session: Session, id: number) {
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
@@ -367,12 +462,9 @@ export async function posCatalog(session: Session, locationId: number) {
 export async function searchCustomersAction(q: string) {
   const session = await requirePermission("contact.customer.view_all"); const db = await getDb(); const bid = session.business!.id;
   const term = `%${q.trim()}%`;
-  // one round trip: the outstanding balance is a correlated subquery (same formula as customerOutstanding)
+  // one round trip: the account balance is a correlated subquery (customerBalanceSql — same as the statement)
   return db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, code: s.contacts.code, isDefault: s.contacts.isDefault, priceGroupId: s.contacts.priceGroupId, customerGroupId: s.contacts.customerGroupId, creditLimit: s.contacts.creditLimit, groupPriceGroupId: s.customerGroups.priceGroupId, groupDiscount: s.customerGroups.discountPercent,
-    due: sql<string>`case when ${s.contacts.isDefault} then '0' else round(
-      (case when ${s.contacts.openingBalanceType} = 'receivable' then ${s.contacts.openingBalance} else -${s.contacts.openingBalance} end)
-      + coalesce((select sum(grand_total - paid_total) from documents d where d.contact_id = ${s.contacts.id} and d.type = 'sale' and d.status = 'final'), 0)
-      - coalesce((select sum(grand_total - paid_total) from documents d where d.contact_id = ${s.contacts.id} and d.type = 'sale_return' and d.status = 'final'), 0), 2)::text end` })
+    due: sql<string>`case when ${s.contacts.isDefault} then '0' else round(${customerBalanceSql(s.contacts.id)}, 2)::text end` })
     .from(s.contacts).leftJoin(s.customerGroups, eq(s.customerGroups.id, s.contacts.customerGroupId))
     .where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isActive, true), or(eq(s.contacts.kind, "customer"), eq(s.contacts.kind, "both")), q.trim() ? or(ilike(s.contacts.displayName, term), ilike(s.contacts.mobile, term), ilike(s.contacts.code, term))! : undefined))
     .orderBy(desc(s.contacts.isDefault), s.contacts.displayName).limit(12);

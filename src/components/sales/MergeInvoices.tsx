@@ -104,3 +104,66 @@ export function MergeInvoicesDialog({ id, sym, onClose, onDone }: { id: number; 
     </Modal>
   );
 }
+
+export type MergePick = { id: number; docNo: string | null; docDate: Date | string; grandTotal: string; paidTotal: string; customer: string | null };
+const dayOf = (d: Date | string) => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
+
+/**
+ * Merge the invoices ticked on the sales list: choose which one is kept (its number, date and customer stay — the
+ * oldest by default), confirm other-day invoices. The server re-checks every rule (mergeSalesTx).
+ */
+export function MergeSelectedDialog({ picks, sym, onClose, onDone }: { picks: MergePick[]; sym: string; onClose: () => void; onDone: () => void }) {
+  const sorted = useMemo(() => [...picks].sort((a, b) => +new Date(a.docDate) - +new Date(b.docDate) || a.id - b.id), [picks]);
+  const [keep, setKeep] = useState(sorted[0]!.id);
+  const [okDates, setOkDates] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const target = sorted.find((p) => p.id === keep)!;
+  const others = sorted.filter((p) => p.id !== keep);
+  const otherDay = others.filter((p) => dayOf(p.docDate) !== dayOf(target.docDate));
+  const otherMonth = otherDay.some((p) => dayOf(p.docDate).slice(0, 7) !== dayOf(target.docDate).slice(0, 7));
+  const total = sorted.reduce((a, p) => a + Number(p.grandTotal), 0), paid = sorted.reduce((a, p) => a + Number(p.paidTotal), 0);
+  return (
+    <Modal title={`Merge ${sorted.length} invoices`} onClose={onClose} width="w-[620px]">
+      <div className="flex flex-col gap-3">
+        <p className="text-[12.5px] text-ink-soft">
+          All items and payments go onto the invoice you keep; the others are cancelled as <i>&ldquo;Merged into …&rdquo;</i> (their numbers stay in the register). {target.customer}&apos;s balance does not change. This can&apos;t be undone.
+        </p>
+        <div className="overflow-hidden rounded-md border border-line">
+          <table className="dt">
+            <thead><tr><th className="w-16">Keep</th><th>Invoice</th><th>Date</th><th className="num">Total</th><th className="num">Paid</th></tr></thead>
+            <tbody>
+              {sorted.map((p) => (
+                <tr key={p.id} data-selected={p.id === keep} className="cursor-pointer" onClick={() => { setKeep(p.id); setOkDates(false); setError(null); }}>
+                  <td><input type="radio" name="keep" checked={p.id === keep} onChange={() => setKeep(p.id)} aria-label={`Keep ${p.docNo}`} className="accent-[var(--brand)]" /></td>
+                  <td className="font-mono font-semibold">{p.docNo ?? `#${p.id}`}{p.id === keep && <span className="ml-2 font-sans"><Badge tone="blue">kept</Badge></span>}</td>
+                  <td className="tabular-nums">{fmtDateTime(p.docDate)}{p.id !== keep && dayOf(p.docDate) !== dayOf(target.docDate) && <> <Badge tone="amber">other day</Badge></>}</td>
+                  <td className="num">{fmt(p.grandTotal, sym)}</td>
+                  <td className="num">{fmt(p.paidTotal, sym)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot><tr><td colSpan={3} className="border-t border-line px-2.5 py-1.5 text-right text-[12px] font-semibold">Merged invoice</td><td className="num border-t border-line px-2.5 py-1.5 font-semibold">{fmt(total, sym)}</td><td className="num border-t border-line px-2.5 py-1.5 font-semibold">{fmt(paid, sym)}</td></tr></tfoot>
+          </table>
+        </div>
+        {otherDay.length > 0 && (
+          <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[12.5px] text-amber-900">
+            <b>{otherDay.map((r) => r.docNo).join(", ")}</b> {otherDay.length > 1 ? "were" : "was"} billed on another day. After merging, {otherDay.length > 1 ? "their" : "its"} sales count on the kept invoice&apos;s date in the sales,
+            day book and profit reports{otherMonth ? <> — and in <b>that month&apos;s tax (GST) return</b>, which may already be filed</> : null}. Stock history keeps the real dates.
+            <label className="mt-1.5 flex items-center gap-2 font-semibold"><input type="checkbox" checked={okDates} onChange={(e) => setOkDates(e.target.checked)} /> Merge anyway</label>
+          </div>
+        )}
+        {error && <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[12.5px] text-red-800">{error}</div>}
+        <div className="flex justify-end gap-1.5">
+          <Button type="button" variant="secondary" onClick={onClose}>Back</Button>
+          <Button type="button" variant="primary" disabled={pending || (otherDay.length > 0 && !okDates)} onClick={() => start(async () => {
+            setError(null);
+            const r = await mergeSales({ id: keep, sourceIds: others.map((o) => o.id), allowOtherDates: otherDay.length > 0 && okDates });
+            if (r.ok) { toast(`Merged ${r.data.merged} invoice${r.data.merged > 1 ? "s" : ""} into ${r.data.docNo} — total ${fmt(r.data.grandTotal, sym)}`); onDone(); }
+            else setError(r.error.message);
+          })}>{pending ? "Merging…" : `Merge into ${target.docNo ?? `#${target.id}`}`}</Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}

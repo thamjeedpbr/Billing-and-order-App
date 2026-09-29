@@ -8,6 +8,8 @@ import { purchaseFormOptions } from "@/lib/services/purchase-options";
 import { getDb } from "@/lib/db/client";
 import { Badge, Button, Card, Input, LinkButton, RecordHeader, Segmented, Stat } from "@/components/ui";
 import { LedgerTable, MoneyBackActions, SettleForm, ShareStatement } from "@/components/contacts/LedgerPanel";
+import { WalletCard } from "@/components/contacts/WalletCard";
+import { walletBalance } from "@/lib/services/customer-balance";
 import { ActiveToggle, AutoOpen, ReminderButton, StatementExport } from "@/components/contacts/ContactActions";
 import { fmt } from "@/components/documents/money";
 import { DocCell, PaymentCell } from "@/components/documents/ListCells";
@@ -30,11 +32,12 @@ export default async function ContactDetail({ params, searchParams }: { params: 
   const tab = (str(sp, "tab") || "statement") as Tab;
   const db = await getDb();
   const canLedger = can(session, "contact.view_ledger");
-  const [ledger, o, open, ins] = await Promise.all([
+  const [ledger, o, open, ins, wallet] = await Promise.all([
     canLedger ? contactLedger(db, c.id, side, { from, to }) : null,
     purchaseFormOptions(session),
     openDocsFor(session, c.id, side === "customer" ? "sale" : "purchase"),
     contactInsights(session, c.id, side),
+    side === "customer" && !c.isDefault ? walletBalance(db, c.id).then(Number) : Promise.resolve(0),
   ]);
   const sym = o.sym; const closing = ledger ? Number(ledger.closing) : 0;
   const link = linker(`/contacts/${c.id}`, { as: side, from, to, tab }, { as: c.kind === "supplier" ? "supplier" : "customer", tab: "statement" });
@@ -111,7 +114,11 @@ export default async function ContactDetail({ params, searchParams }: { params: 
 
         <div className="flex flex-col gap-3 print:hidden">
           {can(session, "contact.share_statement") && !c.isDefault && <Card><h2 id="share">Share statement</h2><p className="mb-2 text-[12px] text-ink-soft">A read-only link the {side} can open any time — no login needed. Shows their statement and current balance.</p><ShareStatement contactId={c.id} name={c.displayName} mobile={c.mobile} token={c.publicToken} due={String(closing)} sym={sym} businessName={session.business!.name} /></Card>}
-          {Number(ins.heldForThem) > 0.005 && <Card><h2>Money held for them</h2><p className="text-[12.5px]"><span className="text-[18px] font-semibold tabular-nums">{fmt(ins.heldForThem, sym)}</span><br /><span className="text-ink-soft">advances and credit notes not yet set against a {side === "customer" ? "bill" : "purchase"} — already counted in the balance above.</span></p></Card>}
+          {side === "customer" && !c.isDefault && (wallet > 0.005 || Number(ins.heldForThem) > 0.005) && (
+            <WalletCard contactId={c.id} wallet={wallet} credit={Math.max(0, Number(ins.heldForThem) - wallet)} openBills={open.length}
+              openDue={open.reduce((a, d) => a + Math.max(0, Number(d.grandTotal) - Number(d.paidTotal)), 0)} sym={sym} canPay={can(session, "sale.add_payment")} />
+          )}
+          {side === "supplier" && Number(ins.heldForThem) > 0.005 && <Card><h2>Money held for them</h2><p className="text-[12.5px]"><span className="text-[18px] font-semibold tabular-nums">{fmt(ins.heldForThem, sym)}</span><br /><span className="text-ink-soft">advances and debit notes not yet set against a purchase — already counted in the balance above.</span></p></Card>}
           <Card><h2>Details</h2>
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]">
               <dt className="text-ink-soft">Mobile</dt><dd className="tabular-nums">{c.mobile}{c.alternateNumber ? ` · ${c.alternateNumber}` : ""}{c.landline ? ` · ${c.landline}` : ""}</dd>

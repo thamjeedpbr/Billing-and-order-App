@@ -11,6 +11,7 @@ import { openRegisterFor } from "./register";
 import { nextToken, sendToKitchen, voidOrderTickets } from "./kitchen";
 import { nextNumber } from "./numbering";
 import { ulid } from "ulid";
+import { customerBalanceSql, spendWallet, walletBalance } from "./customer-balance";
 
 /**
  * Sale posting (modules/sales.md): build lines/totals, issue stock, record payments, send to kitchen — all on the caller's
@@ -53,6 +54,8 @@ export const saleSchema = z.object({
   promisedMins: optInt,
   staffNote: z.string().trim().nullable().default(null),
   advancePaid: num.pipe(z.number().min(0)).default(0),
+  /** Pay this much from the customer's wallet (their advances). Capped on the server at the wallet and the bill. */
+  walletAmount: num.pipe(z.number().min(0)).default(0),
   /** Invoice raised from a sales order: reuse its token and kitchen state — never a second KOT / token. */
   fromOrder: z.object({ id: z.number().int(), tokenNo: z.string().nullable(), kitchenStatus: z.string().nullable() }).nullable().default(null),
   /** POS "Pay & complete": the customer takes the order now — billed and delivered, no kitchen ticket. */
@@ -68,12 +71,9 @@ export type SaleInput = z.infer<typeof saleSchema>;
 const posSetting = (session: Session, key: string) => ((session.business!.settings as Record<string, unknown>)?.pos as Record<string, unknown> | undefined)?.[key];
 export const roundToWholeFor = (session: Session) => posSetting(session, "round_to_whole") === true;
 
-/** Customer's open balance: opening (receivable) + final sales − payments − sale returns (credit notes). */
+/** Customer's account balance (= statement closing balance): advances and payments against the opening balance count. */
 export async function customerOutstanding(tx: Tx, contactId: number) {
-  const r = await tx.execute<{ due: string }>(sql`
-    select coalesce((select case when opening_balance_type = 'receivable' then opening_balance else -opening_balance end from contacts where id = ${contactId}), 0)
-         + coalesce((select sum(grand_total - paid_total) from documents where contact_id = ${contactId} and type = 'sale' and status = 'final'), 0)
-         - coalesce((select sum(grand_total - paid_total) from documents where contact_id = ${contactId} and type = 'sale_return' and status = 'final'), 0) as due`);
+  const r = await tx.execute<{ due: string }>(sql`select ${customerBalanceSql(contactId)} as due`);
   return new Decimal(r[0]?.due ?? 0);
 }
 
@@ -316,7 +316,8 @@ export async function postPayments(tx: Tx, session: Session, docId: number, head
 }
 
 /** Create or finalise a sale on the caller's transaction. Permission checks for the entry point are the caller's job. */
-export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput) {
+/** `opts.unnumbered`: a new final bill that is merged into another in the same transaction takes no number (no gap in the register). */
+export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opts: { unnumbered?: boolean } = {}) {
   const bid = session.business!.id;
   if (input.id && input.status === "final") {
     const [cur] = await tx.select({ status: s.documents.status }).from(s.documents).where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale")));
@@ -326,7 +327,7 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput) {
   // The same cart already went through (double tap / retry after a lost response): hand back that bill. A parked copy
   // being billed now is the one case that must continue — it is the same document, addressed by id.
   if (dup && !(input.id === dup.id && dup.status === "draft")) {
-    return { id: dup.id, docNo: dup.docNo, grandTotal: dup.grandTotal, change: "0.00", due: Decimal.max(new Decimal(dup.grandTotal).minus(dup.paidTotal), 0).toFixed(2), status: dup.status as "draft" | "final", tokenNo: dup.tokenNo, registerId: null as number | null, contactId: dup.contactId! };
+    return { id: dup.id, docNo: dup.docNo, grandTotal: dup.grandTotal, change: "0.00", due: Decimal.max(new Decimal(dup.grandTotal).minus(dup.paidTotal), 0).toFixed(2), status: dup.status as "draft" | "final", tokenNo: dup.tokenNo, registerId: null as number | null, contactId: dup.contactId!, wallet: "0.00" };
   }
   const keyMeta = input.clientKey ? { clientKey: input.clientKey } : {};
   // The counter bills a parked back-office draft: the POS cart has no shipping / other charges / reference / notes /
@@ -341,10 +342,15 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput) {
   }
   const { lines, totals, header, contact, at, isKitchenOrder } = await buildSale(tx, session, input);
   const methodRows = await paymentMethodsFor(tx, bid, input.payments);
+  // Wallet: counts as already paid (like an order's advance) — capped at what the customer holds and what the bill needs.
+  const wallet = input.status === "final" && input.walletAmount > 0 && !contact.isDefault
+    ? Decimal.min(new Decimal(input.walletAmount), await walletBalance(tx, contact.id), Decimal.max(new Decimal(totals.grandTotal).minus(input.advancePaid || 0), 0))
+    : new Decimal(0);
+  const prepaid = new Decimal(input.advancePaid || 0).plus(wallet);
   const paying = input.payments.reduce((a, p) => {
     const m = methodRows.find((k) => k.id === p.paymentMethodId);
     return m?.kind === "credit" ? a : a.plus(p.amount);
-  }, new Decimal(input.advancePaid || 0));
+  }, prepaid);
   const due = Decimal.max(new Decimal(totals.grandTotal).minus(paying), 0);
   if (input.status === "final" && due.gt(0.005)) {
     if (contact.isDefault) throw new AppError("Walk-in customers must pay in full", "payments");
@@ -405,7 +411,7 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput) {
     const d = await insertDocument(tx, session, {
       type: "sale",
       status: input.status,
-      docType: input.status === "final" ? "sale" : undefined,
+      docType: input.status === "final" && !opts.unnumbered ? "sale" : undefined,
       header: {
         ...header,
         tokenNo,
@@ -422,12 +428,18 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput) {
   let change = "0.00", dueOut = totals.grandTotal;
   if (final) {
     await postStock(tx, session, docId, lineIds, lines, input, at);
-    const pr = await postPayments(tx, session, docId, { locationId: input.locationId, contactId: header.contactId, laneId: header.laneId, tripId: header.tripId }, input.payments, methodRows, totals.grandTotal, at, registerId, input.advancePaid);
+    const pr = await postPayments(tx, session, docId, { locationId: input.locationId, contactId: header.contactId, laneId: header.laneId, tripId: header.tripId }, input.payments, methodRows, totals.grandTotal, at, registerId, prepaid.toNumber());
     change = pr.change; dueOut = pr.due;
+    if (wallet.gt(0)) {
+      const used = await spendWallet(tx, header.contactId, docId, wallet);
+      await refreshPaid(tx, docId);
+      // an order's advance is moved on by the caller; anything the wallet could not cover stays due
+      dueOut = Decimal.max(new Decimal(pr.due).plus(wallet.minus(used)), 0).toFixed(2);
+    }
     if (isKitchenOrder && !input.fromOrder && !input.deliverNow) await sendToKitchen(tx, docId, bid, input.locationId, session.user.id);
   }
   await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: docId, action: input.status === "final" ? "finalised" : input.id ? "draft_updated" : "draft_created", changes: { docNo, grandTotal: totals.grandTotal } });
-  return { id: docId, docNo, grandTotal: totals.grandTotal, change, due: dueOut, status: input.status, tokenNo, registerId, contactId: header.contactId };
+  return { id: docId, docNo, grandTotal: totals.grandTotal, change, due: dueOut, status: input.status, tokenNo, registerId, contactId: header.contactId, wallet: wallet.toFixed(2) };
 }
 
 /** Cancel a sale: stock back, payments voided. Caller checks `sale.cancel`. */
@@ -610,5 +622,5 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
   }
   await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: d.id, action: "edited", changes: { docNo: d.docNo, revisionId: rev!.id, before: { grandTotal: d.grandTotal, contactId: d.contactId }, after: { grandTotal: totals.grandTotal, contactId: header.contactId }, collected: collect.toFixed(2), [contact.isDefault ? "refunded" : "keptAsAdvance"]: advance.toFixed(2) } });
   const [after] = await tx.select({ paidTotal: s.documents.paidTotal }).from(s.documents).where(eq(s.documents.id, d.id));
-  return { id: d.id, docNo: d.docNo, grandTotal: totals.grandTotal, change, due: Decimal.max(total.minus(after?.paidTotal ?? 0), 0).toFixed(2), status: "final" as const, tokenNo: d.tokenNo, registerId: null as number | null, contactId: header.contactId, keptAsAdvance: contact.isDefault ? "0.00" : advance.toFixed(2), refunded: contact.isDefault ? advance.toFixed(2) : "0.00" };
+  return { id: d.id, docNo: d.docNo, grandTotal: totals.grandTotal, change, due: Decimal.max(total.minus(after?.paidTotal ?? 0), 0).toFixed(2), status: "final" as const, tokenNo: d.tokenNo, registerId: null as number | null, contactId: header.contactId, keptAsAdvance: contact.isDefault ? "0.00" : advance.toFixed(2), refunded: contact.isDefault ? advance.toFixed(2) : "0.00", wallet: "0.00" };
 }

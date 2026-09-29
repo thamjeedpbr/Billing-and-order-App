@@ -103,7 +103,7 @@ export async function contactDocuments(session: Session, contactId: number, type
            d.sub_type, d.lane_id, d.meta->'mergedInto'->>'docNo' as merged_into,
            (select string_agg(coalesce(nullif(dl.description, ''), p.name), ', ' order by dl.line_no) from (select * from document_lines where document_id = d.id order by line_no limit 3) dl join products p on p.id = dl.product_id) as items
     from documents d left join locations l on l.id = d.location_id
-    where d.contact_id = ${contactId} and d.business_id = ${bid} and d.type = ${type} and d.status <> 'draft'
+    where d.contact_id = ${contactId} and d.business_id = ${bid} and d.type = ${type} and d.status <> 'draft' and not (d.status = 'cancelled' and d.doc_no is null) /* an order folded into a running bill */
     order by d.doc_date desc, d.id desc limit ${limit}`);
 }
 

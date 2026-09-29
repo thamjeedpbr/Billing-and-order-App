@@ -1,4 +1,5 @@
 "use client";
+import { customerWallet } from "@/lib/services/sales";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "@/components/ui/toast";
@@ -120,11 +121,11 @@ export interface CollectPaymentModalProps {
   zIndex?: string;
   onClose: () => void;
   /** `meta.paidAt` is set when `dated` (ISO string); otherwise the payment is "now". */
-  onConfirm: (payments: PaymentLineItem[], meta: { paidAt: string; note: string | null }) => void;
+  onConfirm: (payments: PaymentLineItem[], meta: { paidAt: string; note: string | null; wallet: number }) => void;
   /** Credit needs a named customer; `complete` = the request came from the complete button. */
   onRequestCustomer?: (opts?: { complete?: boolean }) => void;
   /** Shows a second action: pay and hand the order over now (delivered). */
-  onConfirmComplete?: (payments: PaymentLineItem[]) => void;
+  onConfirmComplete?: (payments: PaymentLineItem[], meta?: { wallet: number }) => void;
   completeLabel?: string;
   /** Collecting dues rather than settling a bill: any amount may be taken and the rest simply stays due. */
   allowPartial?: boolean;
@@ -138,6 +139,8 @@ export interface CollectPaymentModalProps {
   withNote?: boolean;
   /** Extra controls shown under the subtitle (e.g. the opening-balance / invoices switch on a contact payment). */
   extra?: ReactNode;
+  /** Offer the customer's wallet (their advances) — the amount used arrives as `meta.wallet`. Sales only. */
+  wallet?: boolean;
 }
 
 export function CollectPaymentModal({
@@ -163,11 +166,19 @@ export function CollectPaymentModal({
   allowAdvance = false,
   withNote = false,
   extra,
+  wallet = false,
 }: CollectPaymentModalProps) {
   const [note, setNote] = useState("");
   const paying = mode === "pay";
   const [paidAtLocal, setPaidAtLocal] = useState(nowLocal);
-  const totalStr = typeof total === "number" ? total.toFixed(2) : String(total);
+  const billStr = typeof total === "number" ? total.toFixed(2) : String(total);
+  // Wallet (customer advances): what it covers comes off the bill; the lanes below are for the rest.
+  const [walletAvail, setWalletAvail] = useState<Decimal | null>(null);
+  const [useWallet, setUseWallet] = useState(false);
+  const [walletAmt, setWalletAmt] = useState("");
+  const walletOn = wallet && !paying && !!customer?.id && !customer?.isDefault;
+  const walletUse = useWallet && walletAvail ? Decimal.max(Decimal.min(D(walletAmt), walletAvail, D(billStr)), 0) : new Decimal(0);
+  const totalStr = Decimal.max(D(billStr).minus(walletUse), 0).toFixed(2);
 
   const isCreditMethod = (mid: number) => {
     const m = methods.find((x) => x.id === mid);
@@ -223,7 +234,7 @@ export function CollectPaymentModal({
   const totalCredit = creditInLanes.plus(remainingDue);
   const advance = allowAdvance ? Decimal.max(paidMoney.minus(D(totalStr)), 0) : new Decimal(0);
   // A bill must be covered (money or credit); a dues collection only needs some money.
-  const blocked = busy || (allowPartial ? paidMoney.lte(0.005) : totalCredit.gt(0.005) && !(customer && !customer.isDefault && canCredit));
+  const blocked = busy || (allowPartial ? paidMoney.plus(walletUse).lte(0.005) : totalCredit.gt(0.005) && !(customer && !customer.isDefault && canCredit));
 
   const cash = pays.find((p) => p.paymentMethodId === cashId);
   const change =
@@ -235,6 +246,30 @@ export function CollectPaymentModal({
     setPays((ps) => ps.map((x) => (x.key === k ? { ...x, ...p } : x)));
 
   const ref = useRef<HTMLInputElement>(null);
+
+  // Load the wallet once per customer; use it by default (min of wallet and bill), cash lane takes the rest.
+  const custId = walletOn ? Number(customer!.id) : null;
+  useEffect(() => {
+    if (!custId) return;
+    let live = true;
+    customerWallet(custId).then((v) => {
+      if (!live) return;
+      const avail = D(v); setWalletAvail(avail);
+      if (avail.gt(0.005)) {
+        const use = Decimal.min(avail, D(billStr));
+        setWalletAmt(use.toFixed(2)); setUseWallet(true);
+        const rest = D(billStr).minus(use).toFixed(2);
+        setPays((ps) => (ps.length === 1 ? [{ ...ps[0]!, amount: rest }] : ps));
+      }
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [custId, billStr]);
+  /** Wallet ticked / amount changed: a single lane follows what is left to pay. */
+  const setWallet = (on: boolean, amt: string) => {
+    setUseWallet(on); setWalletAmt(amt);
+    const use = on && walletAvail ? Decimal.max(Decimal.min(D(amt), walletAvail, D(billStr)), 0) : new Decimal(0);
+    setPays((ps) => (ps.length === 1 && !isCreditMethod(ps[0]!.paymentMethodId) ? [{ ...ps[0]!, amount: D(billStr).minus(use).toFixed(2) }] : ps));
+  };
 
   const one = (methodId: number) => {
     if (isCreditMethod(methodId)) {
@@ -321,8 +356,8 @@ export function CollectPaymentModal({
     }
     const shortCash = monetaryPays.find((p) => p.paymentMethodId === cashId && D(p.tendered).gt(0) && D(p.tendered).lt(D(p.amount)));
     if (shortCash) { toast(`Cash received (${D(shortCash.tendered).toFixed(2)}) is less than the cash amount (${D(shortCash.amount).toFixed(2)})`, "error"); return; }
-    const meta = { paidAt: dated && paidAtLocal ? new Date(paidAtLocal).toISOString() : new Date().toISOString(), note: withNote && note.trim() ? note.trim() : null };
-    if (complete && onConfirmComplete) onConfirmComplete(monetaryPays);
+    const meta = { paidAt: dated && paidAtLocal ? new Date(paidAtLocal).toISOString() : new Date().toISOString(), note: withNote && note.trim() ? note.trim() : null, wallet: walletUse.toNumber() };
+    if (complete && onConfirmComplete) onConfirmComplete(monetaryPays, meta);
     else onConfirm(monetaryPays, meta);
   };
 
@@ -377,8 +412,31 @@ export function CollectPaymentModal({
           {/* Amount to collect banner */}
           <div className="mb-3 flex items-end justify-between rounded-md bg-zebra px-4 py-3">
             <span className="text-[12px] font-semibold uppercase tracking-wider text-ink-soft">{paying ? "To pay" : "To collect"}</span>
-            <span className="text-[34px] font-bold leading-none tabular-nums">{fmt(totalStr, sym)}</span>
+            <span className="text-right">
+              <span className="block text-[34px] font-bold leading-none tabular-nums">{fmt(totalStr, sym)}</span>
+              {walletUse.gt(0.005) && <span className="text-[11.5px] text-ink-soft">bill {fmt(billStr, sym)} − wallet {fmt(walletUse.toFixed(2), sym)}</span>}
+            </span>
           </div>
+
+          {walletOn && walletAvail && walletAvail.gt(0.005) && (
+            <div className={`mb-3 flex items-center gap-3 rounded-md border px-3 py-2 ${useWallet ? "border-emerald-300 bg-emerald-50/70" : "border-line"}`}>
+              <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                <input type="checkbox" checked={useWallet} onChange={(e) => setWallet(e.target.checked, walletAmt || Decimal.min(walletAvail, D(billStr)).toFixed(2))} className="h-4 w-4 accent-emerald-600" />
+                <span className="min-w-0">
+                  <span className="block text-[13px] font-semibold">💳 Pay from wallet</span>
+                  <span className="block text-[11.5px] text-ink-soft">{fmt(walletAvail.toFixed(2), sym)} available · advance already received, no new money</span>
+                </span>
+              </label>
+              {useWallet && (
+                <span className="flex items-center gap-1">
+                  <span className="text-ink-soft">{sym}</span>
+                  <input type="number" inputMode="decimal" step="any" min={0} max={Decimal.min(walletAvail, D(billStr)).toNumber()} value={walletAmt}
+                    onChange={(e) => setWallet(true, e.target.value)} aria-label="Amount from wallet"
+                    className="h-8 w-28 rounded-md border border-line bg-white px-2 text-right font-semibold tabular-nums !outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20" />
+                </span>
+              )}
+            </div>
+          )}
 
           {/* Quick Payment Method Buttons (Single Click Presets) */}
           <div className="mb-3 grid grid-cols-3 gap-1.5 sm:grid-cols-4">

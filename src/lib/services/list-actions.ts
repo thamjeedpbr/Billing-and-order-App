@@ -2,7 +2,7 @@
 import { listProductions } from "./manufacturing";
 import { requirePermission } from "@/lib/auth/session";
 import { PAGE_SIZE } from "@/lib/list-params";
-import { listPurchases } from "./purchases";
+import { listPurchases, listPurchaseLines } from "./purchases";
 import { listContacts } from "./contacts";
 import { listProducts } from "./products";
 import { listExpenses } from "./expenses";
@@ -11,7 +11,7 @@ import { listSalesOrders } from "./sales-orders";
 import { listTrips } from "./trips";
 import { registerHistory } from "./register";
 import { listUsers } from "./users";
-import { listSales } from "./sales";
+import { listSales, listSaleLines } from "./sales";
 import { listReturns, type ReturnKind } from "./returns";
 
 /** One page of rows for the infinite-scroll grids. Filters are bound on the server page; the client only asks for `page`. */
@@ -42,6 +42,12 @@ export async function usersPage(q: Parameters<typeof listUsers>[1], page: number
 }
 export async function salesPage(q: Parameters<typeof listSales>[1], page: number) {
   const s = await requirePermission("sale.view_own"); const r = await listSales(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
+}
+export async function saleLinesPage(q: Parameters<typeof listSaleLines>[1], page: number) {
+  const s = await requirePermission("sale.view_own"); const r = await listSaleLines(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
+}
+export async function purchaseLinesPage(q: Parameters<typeof listPurchaseLines>[1], page: number) {
+  const s = await requirePermission("purchase.view_all"); const r = await listPurchaseLines(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
 }
 export async function productionsPage(q: Parameters<typeof listProductions>[1], page: number) {
   const s = await requirePermission("manufacturing.production.view_all"); const r = await listProductions(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };

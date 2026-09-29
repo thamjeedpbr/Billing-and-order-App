@@ -1,5 +1,10 @@
 "use client";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Badge, LinkButton } from "@/components/ui";
+import { toast } from "@/components/ui/toast";
+import { useBillChoice } from "@/components/sales-orders/BillChoice";
+import { invoiceFromOrder } from "@/lib/services/sales-orders";
 import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTable";
 import { DeliverButton } from "@/components/sales-orders/DeliverButton";
 import { fmt } from "@/components/documents/money";
@@ -9,7 +14,21 @@ import type { salesOrdersPage } from "@/lib/services/list-actions";
 type Row = Awaited<ReturnType<typeof salesOrdersPage>>["rows"][number];
 
 /** Orders board grid: sales orders plus direct-paid kitchen sales until delivered. */
-export function SalesOrdersTable({ initial, loadMore, sym, canDeliver, empty }: { initial: Page<Row>; loadMore: (page: number) => Promise<{ rows: Row[]; total: number }>; sym: string; canDeliver: boolean; empty: React.ReactNode }) {
+export function SalesOrdersTable({ initial, loadMore, sym, canDeliver, canInvoice = false, empty }: { initial: Page<Row>; loadMore: (page: number) => Promise<{ rows: Row[]; total: number }>; sym: string; canDeliver: boolean; canInvoice?: boolean; empty: React.ReactNode }) {
+  const router = useRouter();
+  const billChoice = useBillChoice(sym); // running bill: add to the customer's bill from today?
+  const [busyId, setBusyId] = useState<number | null>(null);
+  // Convert an open order to a sale (bill it) right from the list — same service as the order page.
+  const convert = async (r: Row) => {
+    setBusyId(r.id);
+    const pick = await billChoice.choose(r.id);
+    if (!pick) { setBusyId(null); return; }
+    const res = await invoiceFromOrder({ orderId: r.id, payments: [], appendTo: pick.appendTo });
+    setBusyId(null);
+    if (!res.ok) return toast(res.error.message, "error");
+    toast(res.data.appended ? `Token #${r.tokenNo ?? r.id} added to ${res.data.docNo}` : `Token #${r.tokenNo ?? r.id} converted to sale ${res.data.docNo ?? ""}`.trim());
+    router.refresh();
+  };
   const isSale = (r: Row) => r.type === "sale"; // paid at POS first, then cut — lives in the sales list, shown here for the kitchen view
   const hrefOf = (r: Row) => (isSale(r) ? `/sales/${r.id}` : `/sales/orders/${r.id}`);
   const orderStatus = (r: Row) => isSale(r) ? (r.status === "final" ? "paid" : r.status) : r.status;
@@ -30,14 +49,21 @@ export function SalesOrdersTable({ initial, loadMore, sym, canDeliver, empty }: 
     </>) },
     { key: "total", label: "Total", align: "right", render: (r) => <span className="font-semibold tabular-nums">{fmt(r.grandTotal, sym)}</span> },
     { key: "pay", label: "Payment", align: "right", render: (r) => <PaymentCell total={r.grandTotal} paid={r.paidTotal} sym={sym} status={r.status === "cancelled" ? "cancelled" : undefined} /> },
-    { key: "act", label: "Action", className: "w-40 text-right", render: (r) => (
+    { key: "act", label: "Action", className: "w-56 text-right", render: (r) => (
       <div className="flex items-center justify-end gap-1">
         {r.canDeliver && canDeliver && <DeliverButton id={r.id} token={r.tokenNo ?? String(r.id)} />}
+        {canInvoice && !isSale(r) && (r.status === "confirmed" || r.status === "ready") && (
+          <button type="button" disabled={busyId === r.id} onClick={() => void convert(r)} title="Bill this order (convert to a sale)"
+            className="h-7 whitespace-nowrap rounded-md bg-accent px-2 text-xs font-semibold text-white hover:brightness-110 disabled:opacity-60">{busyId === r.id ? "Converting…" : "Convert to sale"}</button>
+        )}
         <LinkButton href={hrefOf(r)} variant="secondary" className="!h-7 !px-2 !text-xs">View</LinkButton>
       </div>) },
   ];
-  return <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} empty={empty}
-    rowClassName={(r) => (r.status === "ready" || (isSale(r) && r.kitchenStatus === "ready") ? "[&>td]:!bg-green-50/60" : undefined)} />;
+  return (<>
+    <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} empty={empty}
+      rowClassName={(r) => (r.status === "ready" || (isSale(r) && r.kitchenStatus === "ready") ? "[&>td]:!bg-green-50/60" : undefined)} />
+    {billChoice.dialog}
+  </>);
 }
 
 /** "Today 4:30 pm" / "Tomorrow 10:00 am" / "Sat, 28 Sep 9:00 am", red once it is late and still not handed over. */

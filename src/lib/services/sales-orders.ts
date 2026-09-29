@@ -13,6 +13,7 @@ import { liveTopic, notifyLocation } from "@/lib/live";
 import { computeLine, computeTotals, findByClientKey, insertDocument, storedPriceMode, taxContextFor, type LineInput, refreshPaid } from "./documents";
 import { nextToken, sendToKitchen, voidOrderTickets, forceCompleteKitchen, rollUpKitchenStatus } from "./kitchen";
 import { openRegisterFor } from "./register";
+import { mergeSalesTx } from "./sale-merge-post";
 import { assertPricing, cancelSaleTx, getOrCreateCustomProduct, paymentMethodsFor, paymentSchema, postPayments, roundToWholeFor, saleSchema, saveSaleTx, voidDocumentPayments } from "./sale-post";
 
 const num = z.preprocess((v) => (v === "" || v == null ? "0" : v), z.coerce.number());
@@ -238,7 +239,8 @@ type OrderPayment = { paymentMethodId: number; accountId?: number | null; amount
  * can't both invoice it. Cancelled items (qty 0) are left off the bill; the advance moves to the invoice and any excess
  * over the final (re-weighed) total is refunded in the same method.
  */
-async function internalInvoiceFromOrder(input: { orderId: number; contactId?: number; payments: OrderPayment[]; markDelivered?: boolean; requirePaid?: boolean; forceKitchen?: boolean }, session: Session) {
+/** `appendTo`: add this order to the customer's bill from today instead of a new bill (todaysBillForOrder offers it). */
+async function internalInvoiceFromOrder(input: { orderId: number; contactId?: number; payments: OrderPayment[]; markDelivered?: boolean; requirePaid?: boolean; forceKitchen?: boolean; appendTo?: number | null; walletAmount?: number }, session: Session) {
   if (!can(session, "sale.create")) throw new AppError("You need permission: sale.create");
   const db = await getDb();
   const bid = session.business!.id;
@@ -285,6 +287,7 @@ async function internalInvoiceFromOrder(input: { orderId: number; contactId?: nu
       otherCharges: (d.otherCharges ?? []).map((c) => ({ label: c.label, amount: Number(c.amount) })),
       notes: d.notes,
       advancePaid: advance.toNumber(),
+      walletAmount: input.walletAmount ?? 0,
       fromOrder: { id: d.id, tokenNo: d.tokenNo, kitchenStatus },
       deliverNow: markDelivered ?? false,
       lines: lines.map(l => ({
@@ -308,7 +311,7 @@ async function internalInvoiceFromOrder(input: { orderId: number; contactId?: nu
     if (input.requirePaid && unpaid.gt(0.005)) {
       throw new AppError(`Order has an unpaid balance of ${unpaid.toFixed(2)}. Please collect payment before delivering.`);
     }
-    const inv = await saveSaleTx(tx, session, parsed.data);
+    const inv = await saveSaleTx(tx, session, parsed.data, { unnumbered: !!input.appendTo });
 
     // Move the advance to the invoice, capped at what the new payments left open; refund anything above it.
     // saveSaleTx allocated max(total − advance, 0) − due of new money, so the room left for the advance is:
@@ -347,9 +350,16 @@ async function internalInvoiceFromOrder(input: { orderId: number; contactId?: nu
       from documents i where o.id = ${orderId} and i.id = ${inv.id}
     `);
 
+    // Continue today's bill: this bill (unnumbered) folds into it — lines, stock links, payments, and the order now points there.
+    if (input.appendTo) {
+      const m = await mergeSalesTx(tx, session, input.appendTo, [inv.id], false, { appendOrder: true });
+      await tx.execute(sql`update documents o set paid_total = i.paid_total, payment_status = i.payment_status from documents i where o.id = ${orderId} and i.id = ${m.id}`);
+      return { ...inv, id: m.id, docNo: m.docNo, grandTotal: m.grandTotal, due: m.due, refunded: excess.toFixed(2), locationId: d.locationId, appended: true };
+    }
+
     // Billing does not clear the station screen: the cutter finishes and presses Done (or the item is cancelled).
     // Paying before cutting only locks the quantities (KDS shows "PAID", confirm without changing weight).
-    return { ...inv, refunded: excess.toFixed(2), locationId: d.locationId };
+    return { ...inv, refunded: excess.toFixed(2), locationId: d.locationId, appended: false };
   });
   await notifyLocation(result.locationId);
 
@@ -361,6 +371,33 @@ async function internalInvoiceFromOrder(input: { orderId: number; contactId?: nu
   return result;
 }
 
+/**
+ * The customer's bill from today that an order can be added to (a running bill): same customer (not walk-in), location
+ * and trip, billed, no active returns, dated today in the business time zone. Null = bill it on its own.
+ */
+export async function todaysBillForOrder(orderId: number, contactId?: number | null) {
+  const session = await requirePermission("sales_order.create_invoice");
+  if (!can(session, "sale.merge")) return null;
+  const db = await getDb(); const bid = session.business!.id; const tz = session.business!.timeZone ?? "Asia/Kolkata";
+  const [o] = await db.select({ contactId: s.documents.contactId, locationId: s.documents.locationId, tripId: s.documents.tripId }).from(s.documents)
+    .where(and(eq(s.documents.id, Number(orderId)), eq(s.documents.businessId, bid), eq(s.documents.type, "sales_order")));
+  const cid = contactId ?? o?.contactId;
+  if (!o || !cid) return null;
+  const [c] = await db.select({ isDefault: s.contacts.isDefault, name: s.contacts.displayName }).from(s.contacts).where(and(eq(s.contacts.id, cid), eq(s.contacts.businessId, bid)));
+  if (!c || c.isDefault) return null;
+  const rows = await db.execute<{ id: number; doc_no: string | null; grand_total: string; paid_total: string; doc_date: string; orders: number }>(sql`
+    select d.id, d.doc_no, d.grand_total, d.paid_total, d.doc_date,
+      (select count(*)::int from documents x where x.type = 'sales_order' and x.parent_id = d.id) as orders
+    from documents d
+    where d.business_id = ${bid} and d.type = 'sale' and d.status = 'final' and d.contact_id = ${cid} and d.location_id = ${o.locationId}
+      and d.trip_id is not distinct from ${o.tripId} and d.doc_no is not null
+      and (d.doc_date at time zone ${tz})::date = (now() at time zone ${tz})::date
+      and not exists (select 1 from documents r where r.parent_id = d.id and r.type = 'sale_return' and r.status <> 'cancelled')
+    order by d.doc_date desc, d.id desc limit 1`);
+  const r = rows[0];
+  return r ? { id: Number(r.id), docNo: r.doc_no, grandTotal: String(r.grand_total), paidTotal: String(r.paid_total), docDate: String(r.doc_date), orders: Number(r.orders), customer: c.name } : null;
+}
+
 export const invoiceFromOrder = action({
   schema: z.object({
     orderId: z.coerce.number().int(),
@@ -370,6 +407,10 @@ export const invoiceFromOrder = action({
     markDelivered: z.boolean().default(false),
     /** With markDelivered: close open kitchen items even if the station hasn't finished. */
     forceKitchen: z.boolean().default(false),
+    /** Add to the customer's bill from today (todaysBillForOrder) instead of a new bill. */
+    appendTo: z.coerce.number().int().nullable().default(null),
+    /** Pay part of the bill from the customer's wallet (their advances). */
+    walletAmount: z.coerce.number().min(0).default(0),
   }),
   permission: 'sales_order.create_invoice',
   run: async (input, session) => {
@@ -396,7 +437,12 @@ async function setDelivered(session: Session, id: number, forceKitchen = false) 
     const now = new Date();
     await tx.update(s.documents).set({ deliveryStatus: "delivered", deliveredAt: now, updatedAt: now }).where(eq(s.documents.id, id));
     // The linked invoice carries a copy of the order's kitchen status.
-    if (d.parentId) await tx.update(s.documents).set({ deliveryStatus: "delivered", deliveredAt: now, ...(kitchenStatus ? { kitchenStatus } : {}) }).where(eq(s.documents.id, d.parentId));
+    // A running bill (several orders on one invoice) is handed over only when its last order is.
+    if (d.parentId) {
+      const [left] = await tx.select({ n: sql<number>`count(*)::int` }).from(s.documents)
+        .where(and(eq(s.documents.type, "sales_order"), eq(s.documents.parentId, d.parentId), sql`${s.documents.id} <> ${id}`, sql`${s.documents.status} <> 'cancelled'`, sql`coalesce(${s.documents.deliveryStatus}, '') <> 'delivered'`));
+      if (!Number(left?.n)) await tx.update(s.documents).set({ deliveryStatus: "delivered", deliveredAt: now, ...(kitchenStatus ? { kitchenStatus } : {}) }).where(eq(s.documents.id, d.parentId));
+    }
     await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: d.type, entityId: id, action: "delivered" });
     return d;
   });

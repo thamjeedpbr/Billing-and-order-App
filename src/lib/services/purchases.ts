@@ -272,19 +272,28 @@ export async function purchaseKpis(session: Session) {
   return { open: kpi[0]!.open, due: kpi[0]!.due, openCount: Number(kpi[0]!.openCount) };
 }
 
-export async function listPurchases(session: Session, q: { search?: string; status?: string; payment?: string; page?: number; pageSize?: number; sort?: string; contactId?: number }) {
-  assertServerSession(session);
-  const db = await getDb(); const bid = session.business!.id;
-  const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;
-  const conds = [eq(s.documents.businessId, bid), eq(s.documents.type, "purchase")];
+type PurchaseListQuery = { search?: string; status?: string; payment?: string; page?: number; pageSize?: number; sort?: string; contactId?: number };
+
+/** Filters shared by the purchase list and its item-wise view (expects `contacts` joined; `items` also searches product names). */
+function purchaseListWhere(session: Session, q: PurchaseListQuery, items = false) {
+  const conds = [eq(s.documents.businessId, session.business!.id), eq(s.documents.type, "purchase")];
   if (q.status && q.status !== "all") conds.push(q.status === "open" ? inArray(s.documents.status, ["ordered", "partially_received"]) : eq(s.documents.status, q.status));
   if (q.payment && q.payment !== "all") conds.push(eq(s.documents.paymentStatus, q.payment));
   if (q.contactId) conds.push(eq(s.documents.contactId, q.contactId));
   if (!can(session, "location.access_all")) conds.push(inArray(s.documents.locationId, session.locationIds.length ? session.locationIds : [-1]));
-  if (q.search) conds.push(or(ilike(s.documents.docNo, `%${q.search}%`), ilike(s.documents.referenceNo, `%${q.search}%`), ilike(s.contacts.displayName, `%${q.search}%`))!);
-  const where = and(...conds);
-  const SORT: Record<string, typeof s.documents.id | typeof s.documents.docDate | typeof s.documents.grandTotal | typeof s.contacts.displayName> = { id: s.documents.id, date: s.documents.docDate, total: s.documents.grandTotal, supplier: s.contacts.displayName };
-  const key = (q.sort ?? "-id").replace(/^-/, ""); const col = SORT[key] ?? s.documents.id;
+  if (q.search) conds.push(or(ilike(s.documents.docNo, `%${q.search}%`), ilike(s.documents.referenceNo, `%${q.search}%`), ilike(s.contacts.displayName, `%${q.search}%`),
+    ...(items ? [ilike(s.products.name, `%${q.search}%`), ilike(s.documentLines.description, `%${q.search}%`)] : []))!);
+  return and(...conds);
+}
+const PURCHASE_SORT = { id: s.documents.id, date: s.documents.docDate, total: s.documents.grandTotal, supplier: s.contacts.displayName };
+const purchaseSortCol = (sort?: string) => PURCHASE_SORT[(sort ?? "-id").replace(/^-/, "") as keyof typeof PURCHASE_SORT] ?? s.documents.id;
+
+export async function listPurchases(session: Session, q: PurchaseListQuery) {
+  assertServerSession(session);
+  const db = await getDb();
+  const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;
+  const where = purchaseListWhere(session, q);
+  const col = purchaseSortCol(q.sort);
   const rows = await db.select({
     id: s.documents.id, docNo: s.documents.docNo, referenceNo: s.documents.referenceNo, docDate: s.documents.docDate, expectedAt: s.documents.expectedAt, status: s.documents.status, paymentStatus: s.documents.paymentStatus,
     grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, supplier: s.contacts.displayName, supplierMobile: s.contacts.mobile, location: s.locations.name,
@@ -294,6 +303,36 @@ export async function listPurchases(session: Session, q: { search?: string; stat
   }).from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).leftJoin(s.locations, eq(s.locations.id, s.documents.locationId))
     .where(where).orderBy(q.sort?.startsWith("-") || !q.sort ? desc(col) : asc(col), desc(s.documents.id) /* tiebreak: stable pages */).limit(pageSize).offset((page - 1) * pageSize);
   const cnt = await db.select({ n: sql<number>`count(*)` }).from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).where(where);
+  return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
+}
+
+/**
+ * Item-wise view of the purchase list: one row per line, same filters as listPurchases. Lines of one purchase stay
+ * together; `first` marks a purchase's first line so the grid prints its header once.
+ */
+export async function listPurchaseLines(session: Session, q: PurchaseListQuery) {
+  assertServerSession(session);
+  const db = await getDb();
+  const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;
+  const where = purchaseListWhere(session, q, true);
+  const col = purchaseSortCol(q.sort);
+  const [rows, cnt] = await Promise.all([
+    db.select({
+      lineId: s.documentLines.id, id: s.documents.id, docNo: s.documents.docNo, referenceNo: s.documents.referenceNo, docDate: s.documents.docDate, status: s.documents.status,
+      paymentStatus: s.documents.paymentStatus, grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, party: s.contacts.displayName,
+      product: sql<string>`coalesce(nullif(${s.documentLines.description}, ''), ${s.products.name})`, variation: s.variations.name, sku: s.variations.sku, unit: s.units.shortName,
+      quantity: s.documentLines.quantity, quantityOrdered: s.documentLines.quantityOrdered, quantityReceived: s.documentLines.quantityReceived, lotNumber: s.documentLines.lotNumber,
+      unitPriceInc: s.documentLines.unitPriceInc, taxRate: s.documentLines.taxRate, lineTotal: s.documentLines.lineTotal,
+      // first line *among the matching ones* (a search can skip line 1); the window runs before LIMIT, so it holds across pages
+    first: sql<boolean>`row_number() over (partition by ${s.documents.id} order by ${s.documentLines.lineNo}) = 1`,
+      lineCount: sql<number>`(select count(*)::int from document_lines x where x.document_id = ${s.documents.id})`,
+    }).from(s.documentLines).innerJoin(s.documents, eq(s.documents.id, s.documentLines.documentId))
+      .innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).innerJoin(s.variations, eq(s.variations.id, s.documentLines.variationId))
+      .leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId))
+      .where(where).orderBy(q.sort?.startsWith("-") || !q.sort ? desc(col) : asc(col), desc(s.documents.id), asc(s.documentLines.lineNo)).limit(pageSize).offset((page - 1) * pageSize),
+    db.select({ n: sql<number>`count(*)` }).from(s.documentLines).innerJoin(s.documents, eq(s.documents.id, s.documentLines.documentId))
+      .innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).where(where),
+  ]);
   return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
 }
 

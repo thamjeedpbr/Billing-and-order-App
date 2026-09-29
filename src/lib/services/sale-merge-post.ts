@@ -28,11 +28,12 @@ export function canSee(session: Session, d: { locationId: number | null; created
 }
 
 /** Why an invoice can't be merged (null = it can). Shared by the picker and the server check. */
-export function blockReason(d: { status: string; isKitchenOrder: boolean; parentId: number | null; deliveryStatus: string | null }, hasReturns: boolean) {
+/** `allowUndelivered`: appending an order to today's running bill — delivery then follows every order on it (setDelivered). */
+export function blockReason(d: { status: string; isKitchenOrder: boolean; parentId: number | null; deliveryStatus: string | null }, hasReturns: boolean, allowUndelivered = false) {
   if (d.status !== "final") return "Not a billed invoice";
   if (hasReturns) return "Has returns — cancel those first";
   // An order / kitchen bill still in flight would be marked delivered (or voided) through the invoice it points at.
-  if ((d.isKitchenOrder || d.parentId) && d.deliveryStatus !== "delivered") return "Not delivered yet — mark it delivered first";
+  if (!allowUndelivered && (d.isKitchenOrder || d.parentId) && d.deliveryStatus !== "delivered") return "Not delivered yet — mark it delivered first";
   return null;
 }
 
@@ -46,7 +47,7 @@ function mergeTaxBreakup(docs: Doc[]) {
   return [...by.values()];
 }
 
-export async function mergeSalesTx(tx: Tx, session: Session, targetId: number, sourceIds: number[], allowOtherDates: boolean) {
+export async function mergeSalesTx(tx: Tx, session: Session, targetId: number, sourceIds: number[], allowOtherDates: boolean, opts: { appendOrder?: boolean } = {}) {
   const bid = session.business!.id; const tz = tzOf(session);
   const ids = [...new Set(sourceIds.filter((x) => x !== targetId))];
   if (!ids.length) throw new AppError("Pick at least one other invoice to merge");
@@ -65,8 +66,8 @@ export async function mergeSalesTx(tx: Tx, session: Session, targetId: number, s
   const retRows = await tx.select({ p: s.documents.parentId }).from(s.documents).where(and(inArray(s.documents.parentId, all.map((r) => r.d.id)), eq(s.documents.type, "sale_return"), sql`${s.documents.status} <> 'cancelled'`));
   const withReturns = new Set(retRows.map((r) => r.p));
   for (const r of all) {
-    const why = blockReason(r.d, withReturns.has(r.d.id));
-    if (why) throw new AppError(`${r.d.docNo ?? `#${r.d.id}`}: ${why}`, undefined, "CONFLICT");
+    const why = blockReason(r.d, withReturns.has(r.d.id), opts.appendOrder);
+    if (why) throw new AppError(`${r.d.docNo ?? "This bill"}: ${why}`, undefined, "CONFLICT");
     if (r.d.contactId !== target.d.contactId) throw new AppError(`${r.d.docNo}: a different customer — only one customer's invoices can be merged`, undefined, "CONFLICT");
     if (r.d.locationId !== target.d.locationId) throw new AppError(`${r.d.docNo}: billed at another location`, undefined, "CONFLICT");
     if ((r.d.tripId ?? null) !== (target.d.tripId ?? null)) throw new AppError(`${r.d.docNo}: billed on a different trip`, undefined, "CONFLICT");
@@ -110,6 +111,8 @@ export async function mergeSalesTx(tx: Tx, session: Session, targetId: number, s
     ...(discountedOthers ? { discountType: "fixed", discountValue: discount.toFixed(4) } : {}),
     shippingCharges: sum((d) => d.shippingCharges), deliveryCharge: sum((d) => d.deliveryCharge), packingCharge: sum((d) => d.packingCharge),
     otherCharges, roundOff: sum((d) => d.roundOff), grandTotal: sum((d) => d.grandTotal), notes, updatedAt: new Date(),
+    // a running bill is handed over only when every order on it is (setDelivered re-marks it)
+    ...(src.some((r) => r.d.deliveryStatus !== "delivered") && target.d.deliveryStatus === "delivered" ? { deliveryStatus: null, deliveredAt: null } : {}),
     meta: sql`${s.documents.meta} || ${JSON.stringify({ mergedFrom: [...prevMerged, ...src.map((r) => ({ id: r.d.id, docNo: r.d.docNo, docDate: r.d.docDate.toISOString(), grandTotal: r.d.grandTotal }))], mergedAt: new Date().toISOString() })}::jsonb`,
   }).where(eq(s.documents.id, targetId));
   await refreshPaid(tx, targetId);

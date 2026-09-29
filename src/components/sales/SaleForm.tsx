@@ -16,6 +16,7 @@ import {
   type PaymentAccountOption,
   type PaymentLineItem,
 } from "@/components/payments/CollectPaymentModal";
+import { customerWallet } from "@/lib/services/sales";
 
 type Opt = { id: number; name: string };
 export type SaleInitial = {
@@ -130,6 +131,17 @@ export function SaleForm({
     [custList, contactId]
   );
   const isWalkIn = selectedCustomer?.isDefault ?? false;
+  // Wallet (customer advances): used first by default; the payment options below settle what is left.
+  const [wallet, setWallet] = useState<{ contactId: number; avail: number } | null>(null);
+  const [useWallet, setUseWallet] = useState(true);
+  const walletCustomerId = !editFinal && !asOrder && selectedCustomer && !isWalkIn ? Number(selectedCustomer.id) : null;
+  useEffect(() => {
+    if (!walletCustomerId) return;
+    let live = true;
+    customerWallet(walletCustomerId).then((v) => { if (live) setWallet({ contactId: walletCustomerId, avail: Number(v) }); }).catch(() => {});
+    return () => { live = false; };
+  }, [walletCustomerId]);
+  const walletAvail = wallet && wallet.contactId === walletCustomerId ? wallet.avail : 0;
   // editing a billed invoice: only a walk-in bill may move onto a customer's account
   const lockCustomer = !!editFinal && !editFinal.walkIn;
 
@@ -147,17 +159,20 @@ export function SaleForm({
       .reduce((sum, p) => sum + Number(p.amount || 0), 0);
   }, [multiPayments, isCreditMethod]);
 
+  const walletUse = useWallet && walletAvail > 0.005 ? Math.min(walletAvail, grandTotalNumber) : 0;
+  const payableNumber = Math.max(0, grandTotalNumber - walletUse); // what money / credit must cover
+
   // Effective payment amount
   const actualPayAmount =
     payMode === "credit"
       ? 0
       : payMode === "custom"
-      ? Math.max(0, Math.min(Number(customPayAmount || 0), grandTotalNumber))
+      ? Math.max(0, Math.min(Number(customPayAmount || 0), payableNumber))
       : payMode === "multi"
-      ? Math.max(0, Math.min(multiPaidSum, grandTotalNumber))
-      : Math.max(0, grandTotalNumber);
+      ? Math.max(0, Math.min(multiPaidSum, payableNumber))
+      : Math.max(0, payableNumber);
 
-  const dueAmount = Math.max(0, grandTotalNumber - actualPayAmount);
+  const dueAmount = Math.max(0, payableNumber - actualPayAmount);
 
   // editing a billed invoice: the extra over what was paid can be collected right here
   const [collectText, setCollectText] = useState<string | null>(null); // null = collect the whole extra
@@ -420,9 +435,10 @@ export function SaleForm({
               {selectedCustomer && !isWalkIn && (
                 <div className="flex flex-wrap gap-2 text-[11.5px]">
                   <span className="text-ink-soft">
-                    Outstanding due:{" "}
-                    <strong className={Number(selectedCustomer.due) > 0 ? "text-red-700" : "text-emerald-700"}>
-                      {fmt(selectedCustomer.due, sym)}
+                    {/* account balance (= statement): negative = money we hold for them */}
+                    {Number(selectedCustomer.due) < -0.005 ? "Advance:" : "Outstanding due:"}{" "}
+                    <strong className={Number(selectedCustomer.due) > 0.005 ? "text-red-700" : "text-emerald-700"}>
+                      {fmt(Math.abs(Number(selectedCustomer.due)), sym)}
                     </strong>
                   </span>
                   {selectedCustomer.creditLimit && (
@@ -435,6 +451,17 @@ export function SaleForm({
             </SideSection>
 
             {!editFinal && (<SideSection title={asOrder ? "Advance (optional)" : "Payment Options"}>
+              {walletAvail > 0.005 && !asOrder && (
+                <label className={`mb-2 flex cursor-pointer items-center gap-2.5 rounded-md border px-2.5 py-2 ${useWallet ? "border-emerald-300 bg-emerald-50/70" : "border-line"}`}>
+                  <input type="checkbox" checked={useWallet} onChange={(e) => setUseWallet(e.target.checked)} className="h-4 w-4 accent-emerald-600" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[12.5px] font-semibold">💳 Pay from wallet</span>
+                    <span className="block text-[11px] text-ink-soft">{fmt(walletAvail, sym)} available — advance already received</span>
+                  </span>
+                  {useWallet && <span className="text-[13px] font-bold tabular-nums text-emerald-700">−{fmt(walletUse, sym)}</span>}
+                </label>
+              )}
+              <input type="hidden" name="walletAmount" value={submitStatus === "final" && !asOrder ? String(walletUse) : "0"} />
               <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-slate-100/90 border border-slate-200">
                 <button
                   type="button"
@@ -584,7 +611,7 @@ export function SaleForm({
                         <span>Recorded as Customer Credit</span>
                       </div>
                       <div>
-                        Full bill <strong>{fmt(grandTotalNumber, sym)}</strong> will be recorded as receivable in{" "}
+                        {walletUse > 0 ? <>After {fmt(walletUse, sym)} from the wallet, <strong>{fmt(payableNumber, sym)}</strong></> : <>Full bill <strong>{fmt(grandTotalNumber, sym)}</strong></>} will be recorded as receivable in{" "}
                         <strong>{selectedCustomer?.name}</strong>&apos;s account ledger.
                       </div>
                     </div>
@@ -599,7 +626,7 @@ export function SaleForm({
                       <Input
                         value={customPayAmount}
                         onChange={(e) => setCustomPayAmount(e.target.value)}
-                        placeholder={String(grandTotalNumber)}
+                        placeholder={String(payableNumber)}
                         inputMode="decimal"
                         autoFocus
                       />
@@ -1235,7 +1262,8 @@ export function SaleForm({
       {payModalOpen && (
         <CollectPaymentModal
           title={`Collect Payment — ${id ? `Draft #${id}` : "Sale Invoice"}`}
-          total={grandTotalNumber.toFixed(2)}
+          total={payableNumber.toFixed(2)}
+          subtitle={walletUse > 0 ? `Bill ${fmt(grandTotalNumber, sym)} − ${fmt(walletUse, sym)} from wallet` : undefined}
           sym={sym}
           methods={methods}
           accounts={accounts}

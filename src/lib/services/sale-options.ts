@@ -3,6 +3,7 @@ import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import type { Session } from "@/lib/auth/session";
 import { saleUiSettings } from "@/lib/sale-settings";
+import { customerBalanceSql } from "./customer-balance";
 
 export type CustomerOption = {
   id: number;
@@ -24,10 +25,7 @@ export async function saleFormOptions(session: Session) {
         mobile: s.contacts.mobile,
         isDefault: s.contacts.isDefault,
         creditLimit: s.contacts.creditLimit,
-        due: sql<string>`case when ${s.contacts.isDefault} then '0' else round(
-          (case when ${s.contacts.openingBalanceType} = 'receivable' then ${s.contacts.openingBalance} else -${s.contacts.openingBalance} end)
-          + coalesce((select sum(grand_total - paid_total) from documents d where d.contact_id = ${s.contacts.id} and d.type = 'sale' and d.status = 'final'), 0)
-          - coalesce((select sum(grand_total - paid_total) from documents d where d.contact_id = ${s.contacts.id} and d.type = 'sale_return' and d.status = 'final'), 0), 2)::text end`,
+        due: sql<string>`case when ${s.contacts.isDefault} then '0' else round(${customerBalanceSql(s.contacts.id)}, 2)::text end` /* = statement balance; negative = advance */,
       })
       .from(s.contacts)
       .where(

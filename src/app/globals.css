@@ -58,9 +58,15 @@ a, button { transition: background-color .12s ease, color .12s ease, border-colo
 .dt tbody tr:last-child td { border-bottom: 0; }
 .dt tbody tr:nth-child(even) td { background: var(--zebra); }
 .dt tbody tr:hover td { background: var(--brand-soft); }
-.dt tbody tr[data-selected="true"] td { background: var(--sel); box-shadow: inset 2px 0 0 var(--brand); }
+.dt tbody tr[data-selected="true"] td { background: var(--sel); }
+.dt tbody tr[data-selected="true"] td:first-child { box-shadow: inset 2px 0 0 var(--brand); }
 .dt tbody tr[data-href] { cursor: pointer; }
 .dt .num { text-align: right; font-variant-numeric: tabular-nums; }
+/* Item-wise document lists: no zebra (it would split a bill); a firmer rule where the next bill starts. */
+.dt tbody tr.doc-row td { background: #fff; }
+.dt tbody tr.doc-row:hover td { background: var(--brand-soft); }
+.dt tbody tr.doc-first:not(:first-child) td { border-top: 1.5px solid var(--line); }
+.dt tbody tr.doc-row.doc-cont td { padding-top: 3px; }
 
 /* Group box */
 .gbox { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 12px 14px 14px; box-shadow: var(--shadow); }
