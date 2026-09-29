@@ -21,22 +21,23 @@ export function SimpleForm({ action, fields, initial, path }: {
   return (
     <form action={formAction} data-hotkey-form className="flex flex-col gap-2.5" autoFocus>
       {err && err.code !== "VALIDATION" && <Alert>{err.message}</Alert>}
-      {fields.map((f) => (
+      {fields.map((f, i) => (
         f.type === "checkbox" ? (
           <Checkbox key={f.name} name={f.name} label={f.label} defaultChecked={Boolean(initial?.[f.name])} />
         ) : (
           <Field key={f.name} label={f.label} required={f.required} hint={f.hint} error={err?.fieldErrors?.[f.name]}>
-            {f.type === "textarea" ? <Textarea name={f.name} defaultValue={val(f.name)} rows={3} />
+            {f.type === "textarea" ? <Textarea name={f.name} defaultValue={val(f.name)} rows={3} autoFocus={i === 0} />
               : f.type === "select" ? (
-                <Select name={f.name} defaultValue={val(f.name)} required={f.required}>
+                <Select name={f.name} defaultValue={val(f.name)} required={f.required} autoFocus={i === 0}>
                   <option value="">—</option>
                   {(f.options ?? []).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </Select>)
-              : <Input name={f.name} type={f.type === "number" ? "number" : f.type === "date" ? "date" : "text"} step={f.step ?? (f.type === "number" ? "any" : undefined)} defaultValue={val(f.name)} required={f.required} placeholder={f.placeholder} inputMode={f.type === "number" ? "decimal" : undefined} />}
+              : <Input name={f.name} type={f.type === "number" ? "number" : f.type === "date" ? "date" : "text"} step={f.step ?? (f.type === "number" ? "any" : undefined)} defaultValue={val(f.name)} required={f.required} placeholder={f.placeholder} inputMode={f.type === "number" ? "decimal" : undefined} autoFocus={i === 0} />}
           </Field>
         )
       ))}
-      <div className="flex gap-1.5 border-t border-line-soft pt-3">
+      {/* pinned to the bottom of the side panel while the fields scroll */}
+      <div className="sticky -bottom-4 -mx-5 mt-1 flex gap-1.5 border-t border-line-soft bg-white px-5 py-3">
         <Button type="submit" disabled={pending} hotkey="Ctrl+S">{pending ? "Saving…" : "Save"}</Button>
         <LinkButton href={path} variant="secondary" hotkey="Esc">Cancel</LinkButton>
       </div>

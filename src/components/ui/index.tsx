@@ -43,6 +43,28 @@ export function Field({ label, error, hint, children, required }: { label: strin
 /** Group box (fieldset look). Put an <h2> as the first child for a captioned header. */
 export function Card({ children, className }: { children: ReactNode; className?: string }) { return <div className={cx("gbox", className)}>{children}</div>; }
 
+/**
+ * Right-side slide-over for a create / edit form, driven by the URL (`?new=1` / `?edit=`): closing is a link back to
+ * `closeHref`, so the backdrop, ✕ and Esc (via data-hotkey="cancel") all work without client state.
+ */
+export function SidePanel({ title, subtitle, closeHref, children }: { title: string; subtitle?: string; closeHref: string; children: ReactNode }) {
+  return (
+    <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-label={title}>
+      <Link href={closeHref} scroll={false} aria-label="Close" tabIndex={-1} className="absolute inset-0 animate-[fade-in_.16s_ease-out] bg-slate-900/25 backdrop-blur-[1px]" />
+      <aside className="absolute inset-y-0 right-0 flex w-[440px] max-w-[94vw] animate-[slide-in_.2s_cubic-bezier(.2,.8,.2,1)] flex-col bg-white shadow-2xl">
+        <header className="flex items-start justify-between gap-3 border-b border-line-soft px-5 pt-4 pb-3">
+          <div className="min-w-0">
+            <h2 className="truncate text-[16px] font-semibold tracking-tight text-ink">{title}</h2>
+            {subtitle && <p className="text-[12px] text-ink-soft">{subtitle}</p>}
+          </div>
+          <Link href={closeHref} scroll={false} data-hotkey="cancel" aria-label="Close" className="-mr-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[15px] text-ink-soft hover:bg-zebra hover:text-ink">✕</Link>
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+      </aside>
+    </div>
+  );
+}
+
 /** Window-style panel with a title bar (for side editors / dialogs). */
 export function Window({ title, onCloseHref, children, className }: { title: string; onCloseHref?: string; children: ReactNode; className?: string }) {
   return (
@@ -62,11 +84,16 @@ export function Badge({ children, tone = "neutral" }: { children: ReactNode; ton
 }
 
 /** Page toolbar: title on the left, actions on the right, thin rule underneath — like a desktop form's command bar. */
-export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
+/** `tabs` sit between the title and the actions (their own full-width row on narrow screens). */
+export function PageHeader({ title, subtitle, actions, tabs }: { title: string; subtitle?: string; actions?: ReactNode; tabs?: ReactNode }) {
   return (
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
-      <div className="flex items-baseline gap-2"><h1 className="text-[18px] font-semibold tracking-tight text-ink">{title}</h1>{subtitle && <span className="text-[12px] text-ink-soft">{subtitle}</span>}</div>
-      <div className="flex gap-1.5">{actions}</div>
+    // Container query: inline only when the header itself is wide enough (a side form narrows it, not the window).
+    <div className="@container mb-3 border-b border-line pb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex shrink-0 items-baseline gap-2"><h1 className="text-[18px] font-semibold tracking-tight text-ink">{title}</h1>{subtitle && <span className="text-[12px] text-ink-soft">{subtitle}</span>}</div>
+        {tabs && <div className="order-last w-full min-w-0 overflow-x-auto @min-[62rem]:order-none @min-[62rem]:flex @min-[62rem]:w-auto @min-[62rem]:flex-1 @min-[62rem]:justify-center">{tabs}</div>}
+        <div className="flex gap-1.5">{actions}</div>
+      </div>
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { requirePermission, can, type Session } from "@/lib/auth/session";
 import { listProducts } from "@/lib/services/products";
 import { productsPage } from "@/lib/services/list-actions";
+import { ProductTabs } from "@/components/products/ProductTabs";
 import { Button, EmptyState, LinkButton, PageHeader, SearchBox, Segmented, TableSkeleton, Toolbar } from "@/components/ui";
 import { ProductTable } from "@/components/tables/ProductTable";
 import type { SP } from "@/components/crud/SimpleCrudPage";
@@ -15,8 +16,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: SP 
   const link = linker("/products", { q, status, flag, sort }, { status: "active", sort: "-id" });
   return (
     <div>
-      <PageHeader title="Products" actions={<>
-        <LinkButton href="/products/categories">Categories</LinkButton><LinkButton href="/products/units">Units</LinkButton><LinkButton href="/products/price-groups">Price groups</LinkButton>
+      <PageHeader title="Products" tabs={<ProductTabs current="/products" />} actions={<>
         {can(session, "product.create") && <LinkButton href="/products/new" variant="primary" hotkey="F2" data-hotkey="new">New product</LinkButton>}</>} />
       <Toolbar>
         <form className="flex gap-1.5"><SearchBox defaultValue={q} placeholder="Search name, SKU, HSN…" className="w-80" hidden={{ status: status !== "active" ? status : undefined, flag: flag || undefined }} /><Button type="submit" variant="secondary">Find</Button>{q && <LinkButton href={link({ q: "" })} variant="ghost">Clear</LinkButton>}</form>

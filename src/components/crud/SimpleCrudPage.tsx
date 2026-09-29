@@ -3,7 +3,7 @@ import { requirePermission, can } from "@/lib/auth/session";
 import { getCrudConfig } from "@/lib/crud/registry";
 import { getSimple, listSimple } from "@/lib/crud/simple";
 import { saveSimpleAction } from "@/lib/crud/actions";
-import { Badge, Button, EmptyState, LinkButton, PageHeader, Pager, SearchBox, Toolbar, Window } from "@/components/ui";
+import { Badge, Button, EmptyState, LinkButton, PageHeader, Pager, SearchBox, SidePanel, Toolbar } from "@/components/ui";
 import type { ColumnDef } from "@/lib/crud/simple";
 import { SimpleForm } from "./SimpleForm";
 import { DeleteButton } from "./DeleteButton";
@@ -12,7 +12,8 @@ import { fmtDate } from "@/lib/format";
 export type SP = Promise<Record<string, string | string[] | undefined>>;
 
 /** One page = grid + (optional) editor window driven by ?new=1 / ?edit=<id>. F2 new, F3 search, Esc close. */
-export async function SimpleCrudPage({ cfgKey, path, searchParams }: { cfgKey: string; path: string; searchParams: SP }) {
+/** `tabs` go in the page header between the title and the New button (e.g. a section switcher). */
+export async function SimpleCrudPage({ cfgKey, path, searchParams, tabs }: { cfgKey: string; path: string; searchParams: SP; tabs?: React.ReactNode }) {
   const cfg = getCrudConfig(cfgKey);
   const session = await requirePermission(cfg.permissions.view);
   const sp = await searchParams;
@@ -30,9 +31,9 @@ export async function SimpleCrudPage({ cfgKey, path, searchParams }: { cfgKey: s
   const pages = Math.max(1, Math.ceil(list.total / list.pageSize));
 
   return (
-    <div className={showForm ? "grid gap-4 lg:grid-cols-[1fr_400px]" : ""}>
+    <div>
       <div>
-        <PageHeader title={cfg.title} subtitle={`${list.total} records`} actions={canCreate && <LinkButton href={`${path}?new=1`} variant="primary" hotkey="F2" data-hotkey="new">New {cfg.singular}</LinkButton>} />
+        <PageHeader title={cfg.title} subtitle={`${list.total} records`} tabs={tabs} actions={canCreate && <LinkButton href={`${path}?new=1`} variant="primary" hotkey="F2" data-hotkey="new">New {cfg.singular}</LinkButton>} />
         <Toolbar>
           <form className="flex gap-1.5"><SearchBox defaultValue={q} placeholder={`Search ${cfg.title.toLowerCase()}…`} className="w-72" /><Button type="submit" variant="secondary">Find</Button>{q && <LinkButton href={path} variant="ghost">Clear</LinkButton>}</form>
         </Toolbar>
@@ -74,7 +75,11 @@ export async function SimpleCrudPage({ cfgKey, path, searchParams }: { cfgKey: s
           </div>
         )}
       </div>
-      {showForm && <Window title={initial ? `Edit ${cfg.singular}` : `New ${cfg.singular}`} onCloseHref={path} className="self-start lg:sticky lg:top-0"><SimpleForm action={action} fields={fields} initial={initial} path={path} /></Window>}
+      {showForm && (
+        <SidePanel title={initial ? `Edit ${cfg.singular}` : `New ${cfg.singular}`} subtitle={cfg.title} closeHref={path}>
+          <SimpleForm action={action} fields={fields} initial={initial} path={path} />
+        </SidePanel>
+      )}
     </div>
   );
 }
