@@ -17,6 +17,7 @@ import {
   type PaymentLineItem,
 } from "@/components/payments/CollectPaymentModal";
 import { customerWallet } from "@/lib/services/sales";
+import { useNow } from "@/components/ui/useNow";
 
 type Opt = { id: number; name: string };
 export type SaleInitial = {
@@ -92,7 +93,8 @@ export function SaleForm({
   const [orderTime, setOrderTime] = useState("10:00");
   const [orderType, setOrderType] = useState<"takeaway" | "delivery" | "dine_in">("takeaway");
   const orderAt = new Date(`${orderDate}T${orderTime || "10:00"}`);
-  const orderPast = asOrder && orderAt.getTime() < Date.now() - 15 * 60000;
+  const now = useNow(); // render stays pure: the clock is state, refreshed every minute
+  const orderPast = asOrder && orderAt.getTime() < now - 15 * 60000;
   // columns chosen in Settings → Sale screen; a custom item has no list price, so its price column always shows
   const col = { ...ui.columns, unit_price: ui.columns.unit_price || lines.some((l) => l.isCustom || l.variationId === 0) };
   const colCount = 5 + SALE_COLUMNS.filter((c) => col[c.key]).length; // # · item · qty · total · remove + optional ones

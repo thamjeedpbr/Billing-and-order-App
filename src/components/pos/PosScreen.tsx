@@ -17,6 +17,7 @@ import { useConfirm } from "@/components/ui/useConfirm";
 import { isBilled, isKitchenDone } from "@/lib/orders";
 import { useCoalesced, useLiveUpdates } from "@/lib/live-client";
 import type { LiveChannel } from "@/lib/live";
+import { useNow } from "@/components/ui/useNow";
 
 type Catalog = Awaited<ReturnType<typeof posCatalog>>;
 type Item = Catalog["items"][number];
@@ -167,6 +168,7 @@ export function PosScreen({
   // A cart becomes an order when it has cutting / kitchen items, an order type, or a later delivery date.
   const isKitchenCart = lines.some((l) => l.requiresProcessing) || orderType != null || isFuture;
   const laterAt = later ? new Date(`${later.date}T${later.time || "10:00"}`) : null;
+  const now = useNow(); // "that time has passed" check (render stays pure)
   const laterLabel = laterAt ? whenLabel(laterAt) : "";
 
   // ----- catalogue -----
@@ -258,7 +260,7 @@ export function PosScreen({
     setOrderType(null);
     setLater(null);
     setMobilePane("products");
-  }, []);
+  }, [defaultBillDiscount]);
 
   const submitCart = async (
     status: "draft" | "final",
@@ -1074,7 +1076,7 @@ export function PosScreen({
             ))}
           </>)}
         </div>
-        {later && laterAt && laterAt.getTime() < Date.now() - 15 * 60000 && <div className="text-[11px] font-semibold text-red-700">That time has passed — pick a later time.</div>}
+        {later && laterAt && laterAt.getTime() < now - 15 * 60000 && <div className="text-[11px] font-semibold text-red-700">That time has passed — pick a later time.</div>}
       </div>
 
       {/* Cart lines */}

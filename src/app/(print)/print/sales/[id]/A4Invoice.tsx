@@ -62,7 +62,10 @@ export function A4Invoice({ sale, business: b, shop, billingAddress }: { sale: S
       {/* header: seller + document */}
       <header className="flex items-start justify-between gap-6 border-b-2 border-[#111827] pb-4">
         <div className="flex min-w-0 items-start gap-3">
-          {b.logoUrl && /* eslint-disable-next-line @next/next/no-img-element */ <img src={b.logoUrl} alt="" className="h-14 w-14 shrink-0 object-contain" />}
+          {b.logoUrl && (
+            // eslint-disable-next-line @next/next/no-img-element -- print page: the logo is on any host, printed as is
+            <img src={b.logoUrl} alt="" className="h-14 w-14 shrink-0 object-contain" />
+          )}
           <div className="min-w-0">
             <div className="text-[20px] font-bold leading-tight">{b.name}</div>
             {shop?.name && shop.name !== b.name && <div className="font-medium">{shop.name}</div>}

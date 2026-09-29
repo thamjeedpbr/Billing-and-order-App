@@ -75,8 +75,10 @@ export function AsyncSelect({
     return () => clearTimeout(t);
   }, [open, q, load]);
 
-  // a new source/params set invalidates what was loaded
-  useEffect(() => { setRows([]); setPage(1); }, [source, paramsKey]);
+  // a new source/params set invalidates what was loaded — reset during render (not in an effect: no extra render pass)
+  const loadedKey = `${source}|${paramsKey}`;
+  const [loadedFor, setLoadedFor] = useState(loadedKey);
+  if (loadedFor !== loadedKey) { setLoadedFor(loadedKey); setRows([]); setPage(1); }
 
   useEffect(() => {
     if (!open) return;
