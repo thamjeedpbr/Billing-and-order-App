@@ -21,41 +21,105 @@ export const customerBalanceSql = (contactId: SQLWrapper | number) => sql`(
         and not exists (select 1 from payment_allocations ea join documents ed on ed.id = ea.document_id where ea.payment_id = p.id and ed.type = 'expense')), 0)
 )`;
 
+export type WalletSide = "customer" | "supplier";
+/** Money toward us from a customer is "in"; our advance to a supplier is "out". Refunds run the other way. */
+const PAY_DIR = (side: WalletSide) => (side === "customer" ? "in" : "out");
+const REFUND_DIR = (side: WalletSide) => (side === "customer" ? "out" : "in");
+
 /**
- * Customer wallet = their advances: money received and not set against any bill (or the opening balance), less
- * refunds that were not paid out against a credit note. Credit notes are not in it (they refund / settle on their own).
- * Same money settle-post heldForContact treats as held, without the credit notes.
+ * Wallet = advances: for a customer, money received and not set against any bill (or the opening balance); for a
+ * supplier, money we paid them ahead. Less refunds not set against a credit / debit note. Notes are not in it (they
+ * refund / settle on their own). Same money settle-post heldForContact treats as held, without the notes.
  */
-export async function walletBalance(db: Tx, contactId: number) {
+export async function walletBalance(db: Tx, contactId: number, side: WalletSide = "customer") {
   const [r] = await db.execute<{ w: string }>(sql`select
     coalesce((select sum(p.amount - p.opening_amount - coalesce((select sum(amount) from payment_allocations where payment_id = p.id), 0)) from payments p
-      where p.contact_id = ${contactId} and p.deleted_at is null and p.direction = 'in' and not p.is_refund), 0)
+      where p.contact_id = ${contactId} and p.deleted_at is null and p.direction = ${PAY_DIR(side)} and not p.is_refund), 0)
     - coalesce((select sum(p.amount - coalesce((select sum(amount) from payment_allocations where payment_id = p.id), 0)) from payments p
-      where p.contact_id = ${contactId} and p.deleted_at is null and p.direction = 'out' and p.is_refund), 0) as w`);
+      where p.contact_id = ${contactId} and p.deleted_at is null and p.direction = ${REFUND_DIR(side)} and p.is_refund), 0) as w`);
   return Decimal.max(new Decimal(r?.w ?? 0), 0);
 }
 
 /**
- * Pay part of a bill from the wallet: set the customer's advance payments against it, oldest first. No new money is
- * recorded (cash / bank books and the register do not change) — only which bill the earlier payment is set against.
- * Capped at the wallet and at what the bill still owes; returns what was applied. Caller refreshes the bill's paid total.
+ * Pay part of a bill (invoice or purchase) from the wallet: set the contact's advance payments against it, oldest
+ * first. No new money is recorded (cash / bank books and the register do not change) — only which bill the earlier
+ * payment is set against. Capped at the wallet and at what the bill still owes; returns what was applied. The bill
+ * records the payments it used (meta.walletPaid), so cancelling it / removing the payment puts the money back in the
+ * wallet instead of deleting the advance (voidDocumentPayments / purchases deletePayment). Caller refreshes paid.
  */
-export async function spendWallet(tx: Tx, contactId: number, docId: number, want: Decimal.Value) {
+export async function spendWallet(tx: Tx, contactId: number, docId: number, want: Decimal.Value, side: WalletSide = "customer") {
   const [doc] = await tx.execute<{ due: string }>(sql`select greatest(grand_total - paid_total, 0) as due from documents where id = ${docId} for update`);
-  let left = Decimal.min(new Decimal(want), await walletBalance(tx, contactId), new Decimal(doc?.due ?? 0));
+  let left = Decimal.min(new Decimal(want), await walletBalance(tx, contactId, side), new Decimal(doc?.due ?? 0));
   const applied = left;
   if (left.lte(0.004)) return new Decimal(0);
   const pays = await tx.execute<{ id: number; free: string }>(sql`
     select p.id, (p.amount - p.opening_amount - coalesce((select sum(amount) from payment_allocations where payment_id = p.id), 0)) as free
-    from payments p where p.contact_id = ${contactId} and p.deleted_at is null and p.direction = 'in' and not p.is_refund
+    from payments p where p.contact_id = ${contactId} and p.deleted_at is null and p.direction = ${PAY_DIR(side)} and not p.is_refund
     order by p.paid_at, p.id for update`);
+  const used: Array<{ paymentId: number; amount: string }> = [];
   for (const p of pays) {
     if (left.lte(0.004)) break;
     const take = Decimal.min(new Decimal(p.free), left);
     if (take.lte(0.004)) continue;
     await tx.execute(sql`insert into payment_allocations (payment_id, document_id, amount) values (${p.id}, ${docId}, ${take.toFixed(4)})
       on conflict (payment_id, document_id) do update set amount = payment_allocations.amount + excluded.amount`);
+    used.push({ paymentId: Number(p.id), amount: take.toFixed(2) });
     left = left.minus(take);
   }
+  await tagWalletUse(tx, docId, used);
   return applied.minus(left);
+}
+
+/** Record on a bill which advance payments it used (wallet history reads these; cancel / remove give them back). */
+export async function tagWalletUse(tx: Tx, docId: number, used: Array<{ paymentId: number; amount: string }>) {
+  if (used.length) await tx.execute(sql`update documents set meta = meta || jsonb_build_object('walletPaid', coalesce(meta->'walletPaid', '[]'::jsonb) || ${JSON.stringify(used)}::jsonb) where id = ${docId}`);
+}
+
+/** Payment ids a bill took from the wallet (they must go back to the wallet, never be voided with the bill). */
+export async function walletPaymentIds(tx: Tx, docId: number): Promise<Set<number>> {
+  const [r] = await tx.execute<{ ids: number[] | null }>(sql`select array(select (e->>'paymentId')::bigint from jsonb_array_elements(coalesce(meta->'walletPaid', '[]'::jsonb)) e) as ids from documents where id = ${docId}`);
+  return new Set((r?.ids ?? []).map(Number));
+}
+
+/** Notes on wallet payments (the account statement shows them; the wallet history reads them). */
+export const WALLET_TOP_UP = "Wallet top-up";
+export const WALLET_WITHDRAW = "Wallet withdrawal";
+
+export type WalletEntry = {
+  at: string; kind: "top_up" | "advance" | "used" | "withdraw" | "refund"; amount: string; ref: string | null; docId: number | null;
+  docType: string | null; method: string | null; account: string | null; note: string | null; balance: string;
+};
+
+/**
+ * Every wallet movement with a running balance (oldest first); the last balance equals walletBalance.
+ *  + money in: each advance payment, less what it paid at the time (allocations not taken from the wallet)
+ *  − used: allocations a bill took from the wallet (meta.walletPaid)
+ *  − out: refunds / withdrawals not set against a credit / debit note
+ */
+export async function walletEntries(db: Tx, bid: number, contactId: number, side: WalletSide): Promise<WalletEntry[]> {
+  const tagged = sql`exists (select 1 from jsonb_array_elements(coalesce(d.meta->'walletPaid', '[]'::jsonb)) e where (e->>'paymentId')::bigint = pa.payment_id)`;
+  const rows = await db.execute<{ at: string; kind: string; amount: string; ref: string | null; doc_id: number | null; doc_type: string | null; method: string | null; account: string | null; note: string | null }>(sql`
+    select * from (
+      select p.paid_at as at, case when p.note like ${WALLET_TOP_UP + "%"} then 'top_up' else 'advance' end as kind,
+        (p.amount - p.opening_amount - coalesce((select sum(pa.amount) from payment_allocations pa join documents d on d.id = pa.document_id where pa.payment_id = p.id and not ${tagged}), 0)) as amount,
+        p.reference_no as ref, null::bigint as doc_id, null::text as doc_type, pm.name as method, acc.name as account, p.note
+      from payments p left join payment_methods pm on pm.id = p.payment_method_id left join payment_accounts acc on acc.id = p.account_id
+      where p.business_id = ${bid} and p.contact_id = ${contactId} and p.deleted_at is null and p.direction = ${PAY_DIR(side)} and not p.is_refund
+      union all
+      select coalesce(d.finalised_at, d.doc_date), 'used', -sum(pa.amount), d.doc_no, d.id, d.type, null, null, null
+      from payment_allocations pa join documents d on d.id = pa.document_id join payments p on p.id = pa.payment_id
+      where p.business_id = ${bid} and p.contact_id = ${contactId} and p.deleted_at is null and p.direction = ${PAY_DIR(side)} and not p.is_refund and ${tagged}
+      group by d.id, d.doc_no, d.type, d.finalised_at, d.doc_date
+      union all
+      select p.paid_at, case when p.note like ${WALLET_WITHDRAW + "%"} then 'withdraw' else 'refund' end,
+        -(p.amount - coalesce((select sum(pa.amount) from payment_allocations pa where pa.payment_id = p.id), 0)),
+        p.reference_no, null, null, pm.name, acc.name, p.note
+      from payments p left join payment_methods pm on pm.id = p.payment_method_id left join payment_accounts acc on acc.id = p.account_id
+      where p.business_id = ${bid} and p.contact_id = ${contactId} and p.deleted_at is null and p.direction = ${REFUND_DIR(side)} and p.is_refund
+    ) w where abs(amount) > 0.004 order by at, kind`);
+  let bal = new Decimal(0);
+  return rows.map((r) => {
+    bal = bal.plus(r.amount);
+    return { at: new Date(r.at).toISOString(), kind: r.kind as WalletEntry["kind"], amount: new Decimal(r.amount).toFixed(2), ref: r.ref, docId: r.doc_id == null ? null : Number(r.doc_id), docType: r.doc_type, method: r.method, account: r.account, note: r.note, balance: bal.toFixed(2) };
+  });
 }

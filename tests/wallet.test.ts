@@ -7,8 +7,9 @@ import * as schema from "../src/lib/db/schema";
 import { PERMISSIONS } from "../src/lib/auth/permissions";
 import type { Session } from "../src/lib/auth/session";
 import { saveSaleTx, saleSchema } from "../src/lib/services/sale-post";
-import { customerBalanceSql, spendWallet, walletBalance } from "../src/lib/services/customer-balance";
+import { customerBalanceSql, spendWallet, walletBalance, walletEntries } from "../src/lib/services/customer-balance";
 import { refreshPaid } from "../src/lib/services/documents";
+import { voidDocumentPayments } from "../src/lib/services/sale-post";
 
 /**
  * Customer wallet (advances): paying a bill from it sets earlier payments against the bill — no new money, the
@@ -87,6 +88,74 @@ run("wallet: pay bills from a customer's advance", () => {
         expect(await wallet()).toBe(0);
         // wallet use never changes the account balance: bills 1300 − money in 1300 + refund out 150 = they owe 150
         expect(await balance()).toBe(150);
+
+        throw ROLLBACK;
+      });
+    } catch (e) { if (e !== ROLLBACK) throw e; }
+    finally { await client.end(); }
+  }, 60_000);
+});
+
+run("wallet: suppliers, and cancelling never deletes an advance", () => {
+  it("pays a purchase from the supplier wallet; voiding a bill puts wallet money back and keeps part-used advances", async () => {
+    const client = postgres(url!, { prepare: false, max: 1 });
+    const db = drizzle(client, { schema, casing: "snake_case" });
+    try {
+      await db.transaction(async (tx) => {
+        const business = (await tx.select().from(schema.businesses).limit(1))[0]!;
+        const [loc] = await tx.execute<{ id: number }>(sql`select id from locations where business_id = ${business.id} and deleted_at is null order by id limit 1`);
+        const user = (await tx.execute<{ id: number }>(sql`select id from users where business_id = ${business.id} order by id limit 1`))[0]!;
+        const [cash] = await tx.execute<{ id: number }>(sql`select id from payment_methods where business_id = ${business.id} and kind = 'cash' and deleted_at is null limit 1`);
+        const L = Number(loc!.id);
+        const contact = async (kind: string) => Number((await tx.execute<{ id: number }>(sql`insert into contacts (business_id, kind, display_name, mobile) values (${business.id}, ${kind}, ${"T-" + kind}, '9000055555') returning id`))[0]!.id);
+        const pay = async (C: number, dir: "in" | "out", amount: number) => Number((await tx.execute<{ id: number }>(sql`insert into payments (business_id, location_id, contact_id, direction, payment_method_id, amount, paid_at, created_by)
+          values (${business.id}, ${L}, ${C}, ${dir}, ${cash!.id}, ${amount}, now() - interval '2 days', ${user.id}) returning id`))[0]!.id);
+        const doc = async (C: number, type: string, status: string, total: number) => Number((await tx.execute<{ id: number }>(sql`insert into documents (public_id, business_id, location_id, contact_id, type, status, doc_date, grand_total, created_by)
+          values (${"w" + Math.random()}, ${business.id}, ${L}, ${C}, ${type}, ${status}, now(), ${total}, ${user.id}) returning id`))[0]!.id);
+        const alive = async (pid: number) => (await tx.execute<{ d: string | null }>(sql`select deleted_at as d from payments where id = ${pid}`))[0]!.d == null;
+        const paid = async (id: number) => Number((await tx.execute<{ p: string }>(sql`select paid_total p from documents where id = ${id}`))[0]!.p);
+
+        // Supplier: we paid ₹2,000 ahead; a ₹1,500 purchase is paid from it — no new payment.
+        const S = await contact("supplier");
+        await pay(S, "out", 2000);
+        expect(Number(await walletBalance(tx, S, "supplier"))).toBe(2000);
+        expect(Number(await walletBalance(tx, S, "customer"))).toBe(0);    // an "out" payment is not a customer advance
+        const pur = await doc(S, "purchase", "received", 1500);
+        expect(Number(await spendWallet(tx, S, pur, 1500, "supplier"))).toBe(1500);
+        await refreshPaid(tx, pur);
+        expect(await paid(pur)).toBe(1500);
+        expect(Number(await walletBalance(tx, S, "supplier"))).toBe(500);
+
+        // Customer: ₹1,000 advance; ₹300 of it pays an invoice that is then cancelled with "refund".
+        const C = await contact("customer");
+        const adv = await pay(C, "in", 1000);
+        const inv = await doc(C, "sale", "final", 300);
+        await spendWallet(tx, C, inv, 300);
+        await refreshPaid(tx, inv);
+        expect(Number(await walletBalance(tx, C))).toBe(700);
+        await voidDocumentPayments(tx, inv);
+        expect(await alive(adv)).toBe(true);                               // the ₹1,000 receipt is never deleted
+        expect(Number(await walletBalance(tx, C))).toBe(1000);            // the ₹300 is back in the wallet
+
+        // History: every movement, and its running balance ends at the wallet balance (both sides).
+        const last = async (id: number, side: "customer" | "supplier") => { const h = await walletEntries(tx, business.id, id, side); return h.length ? Number(h[h.length - 1]!.balance) : 0; };
+        await tx.execute(sql`insert into payments (business_id, location_id, contact_id, direction, payment_method_id, amount, paid_at, is_refund, note, created_by)
+          values (${business.id}, ${L}, ${C}, 'out', ${cash!.id}, 250, now(), true, 'Wallet withdrawal — T-customer', ${user.id})`);
+        const inv3 = await doc(C, "sale", "final", 100);
+        await spendWallet(tx, C, inv3, 100);
+        const h = await walletEntries(tx, business.id, C, "customer");
+        // (inside one transaction now() is the same instant, so equal-time rows are compared without order)
+        expect(h.map((e) => `${e.kind}:${Number(e.amount)}`).sort()).toEqual(["advance:1000", "used:-100", "withdraw:-250"]);
+        expect(await last(C, "customer")).toBe(Number(await walletBalance(tx, C)));   // 650
+        expect(await last(C, "customer")).toBe(650);
+        expect(await last(S, "supplier")).toBe(Number(await walletBalance(tx, S, "supplier")));   // 500
+
+        // A payment made for one bill alone is still voided with it (refund), as before.
+        const inv2 = await doc(C, "sale", "final", 200);
+        const own = await pay(C, "in", 200);
+        await tx.execute(sql`insert into payment_allocations (payment_id, document_id, amount) values (${own}, ${inv2}, 200)`);
+        await voidDocumentPayments(tx, inv2);
+        expect(await alive(own)).toBe(false);
 
         throw ROLLBACK;
       });

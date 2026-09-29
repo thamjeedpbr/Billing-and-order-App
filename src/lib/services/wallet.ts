@@ -1,0 +1,74 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { and, eq } from "drizzle-orm";
+import { z } from "zod";
+import Decimal from "decimal.js";
+import { getDb } from "@/lib/db/client";
+import * as s from "@/lib/db/schema";
+import { action, AppError } from "@/lib/actions";
+import { assertServerSession, type Session } from "@/lib/auth/session";
+import { paymentMethodsFor } from "./sale-post";
+import { openRegisterFor } from "./register";
+import { WALLET_TOP_UP as TOP_UP, WALLET_WITHDRAW as WITHDRAW, walletBalance, walletEntries, type WalletEntry, type WalletSide } from "./customer-balance";
+
+/**
+ * Contact wallet — add funds, withdraw, history. The wallet is not a stored balance: it is the contact's advance
+ * payments not set against a bill (customer-balance.ts walletBalance). So every top-up / withdrawal is a real payment
+ * into / out of the chosen payment account (cash, bank, UPI …) and shows on that account's statement with its note;
+ * paying a bill from the wallet moves no money (it only sets the earlier payment against the bill).
+ */
+
+const PAY_DIR = (side: WalletSide) => (side === "customer" ? "in" : "out");
+const REFUND_DIR = (side: WalletSide) => (side === "customer" ? "out" : "in");
+
+const moveSchema = z.object({
+  contactId: z.coerce.number().int(), side: z.enum(["customer", "supplier"]),
+  amount: z.coerce.number().positive("Amount must be more than 0"),
+  paymentMethodId: z.coerce.number().int(), accountId: z.coerce.number().int().nullable().default(null),
+  paidAt: z.string().min(1), referenceNo: z.string().trim().max(80).nullable().default(null), note: z.string().trim().max(200).nullable().default(null),
+});
+
+async function walletContact(tx: Parameters<typeof walletBalance>[0], session: Session, contactId: number, side: WalletSide) {
+  const [c] = await tx.select().from(s.contacts).where(and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, session.business!.id))).for("update");
+  if (!c) throw new AppError("Contact not found");
+  if (c.isDefault) throw new AppError("A walk-in customer has no wallet");
+  if (c.kind !== "both" && c.kind !== side) throw new AppError(`This contact is not a ${side}`);
+  return c;
+}
+
+async function postMove(session: Session, input: z.infer<typeof moveSchema>, kind: "top_up" | "withdraw") {
+  const db = await getDb(); const bid = session.business!.id;
+  const r = await db.transaction(async (tx) => {
+    const c = await walletContact(tx, session, input.contactId, input.side);
+    if (kind === "withdraw") {
+      const have = await walletBalance(tx, c.id, input.side);
+      if (new Decimal(input.amount).gt(have.plus(0.005))) throw new AppError(`Only ${have.toFixed(2)} is in the wallet`, "amount");
+    }
+    const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: input.amount, referenceNo: null, tendered: null }]);
+    if (!m) throw new AppError("Pick how the money was paid", "paymentMethodId");
+    if (m.kind === "credit") throw new AppError("'Credit' is not money — pick cash, bank, UPI…", "paymentMethodId");
+    const reg = await openRegisterFor(tx, session.user.id);
+    const label = `${kind === "top_up" ? TOP_UP : WITHDRAW} — ${c.displayName}${input.note ? ` · ${input.note}` : ""}`;
+    const [p] = await tx.insert(s.payments).values({
+      businessId: bid, locationId: session.user.defaultLocationId ?? session.locationIds[0] ?? null, contactId: c.id,
+      direction: kind === "top_up" ? PAY_DIR(input.side) : REFUND_DIR(input.side), isRefund: kind === "withdraw",
+      paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? m.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null,
+      amount: new Decimal(input.amount).toFixed(2), paidAt: new Date(input.paidAt), referenceNo: input.referenceNo, note: label, createdBy: session.user.id,
+    }).returning({ id: s.payments.id });
+    await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: kind === "top_up" ? "wallet_top_up" : "wallet_withdrawal", changes: { contact: c.id, side: input.side, amount: input.amount } });
+    return { id: p!.id, balance: (await walletBalance(tx, c.id, input.side)).toFixed(2) };
+  });
+  revalidatePath(`/contacts/${input.contactId}`);
+  return r;
+}
+
+/** Add funds: a real payment into the chosen account (from a supplier's side: money we pay them ahead). */
+export const walletTopUp = action({ schema: moveSchema, permission: "payment.pay_contact_due", run: (input, session) => postMove(session, input, "top_up") });
+/** Withdraw: money handed back out of the chosen account (a supplier returning our advance: money in). */
+export const walletWithdraw = action({ schema: moveSchema, permission: "payment.refund", run: (input, session) => postMove(session, input, "withdraw") });
+
+/** Every wallet movement with a running balance (oldest first) — see customer-balance walletEntries. */
+export async function walletHistory(session: Session, contactId: number, side: WalletSide): Promise<WalletEntry[]> {
+  assertServerSession(session);
+  return walletEntries(await getDb(), session.business!.id, contactId, side);
+}

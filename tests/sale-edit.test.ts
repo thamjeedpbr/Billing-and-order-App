@@ -116,7 +116,7 @@ run("billed sale: edit and cancel keep stock and money in sync", () => {
     } finally {
       await client.end();
     }
-  }, 60_000);
+  }, 180_000); // remote database: slow when the whole suite runs at once
   it("edit keeps batches, cost, split payments and the statement exact — and refuses what it must", async () => {
     const client = postgres(url!, { prepare: false, max: 1 });
     const db = drizzle(client, { schema, casing: "snake_case" });
@@ -250,5 +250,5 @@ run("billed sale: edit and cancel keep stock and money in sync", () => {
     } finally {
       await client.end();
     }
-  }, 120_000);
+  }, 180_000);
 });

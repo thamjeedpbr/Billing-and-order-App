@@ -1,5 +1,6 @@
 "use client";
 import { customerWallet } from "@/lib/services/sales";
+import { supplierWallet } from "@/lib/services/purchases";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "@/components/ui/toast";
@@ -139,8 +140,9 @@ export interface CollectPaymentModalProps {
   withNote?: boolean;
   /** Extra controls shown under the subtitle (e.g. the opening-balance / invoices switch on a contact payment). */
   extra?: ReactNode;
-  /** Offer the customer's wallet (their advances) — the amount used arrives as `meta.wallet`. Sales only. */
-  wallet?: boolean;
+  /** Offer the contact's wallet — a customer's advances (true / "customer") or what we paid a supplier ahead
+   *  ("supplier", with mode="pay"). The amount used arrives as `meta.wallet`. */
+  wallet?: boolean | "customer" | "supplier";
 }
 
 export function CollectPaymentModal({
@@ -176,7 +178,8 @@ export function CollectPaymentModal({
   const [walletAvail, setWalletAvail] = useState<Decimal | null>(null);
   const [useWallet, setUseWallet] = useState(false);
   const [walletAmt, setWalletAmt] = useState("");
-  const walletOn = wallet && !paying && !!customer?.id && !customer?.isDefault;
+  const walletSide = wallet === "supplier" ? "supplier" : wallet ? "customer" : null;
+  const walletOn = !!walletSide && (walletSide === "supplier" ? paying : !paying) && !!customer?.id && !customer?.isDefault;
   const walletUse = useWallet && walletAvail ? Decimal.max(Decimal.min(D(walletAmt), walletAvail, D(billStr)), 0) : new Decimal(0);
   const totalStr = Decimal.max(D(billStr).minus(walletUse), 0).toFixed(2);
 
@@ -252,7 +255,7 @@ export function CollectPaymentModal({
   useEffect(() => {
     if (!custId) return;
     let live = true;
-    customerWallet(custId).then((v) => {
+    (walletSide === "supplier" ? supplierWallet(custId) : customerWallet(custId)).then((v) => {
       if (!live) return;
       const avail = D(v); setWalletAvail(avail);
       if (avail.gt(0.005)) {
@@ -263,7 +266,7 @@ export function CollectPaymentModal({
       }
     }).catch(() => {});
     return () => { live = false; };
-  }, [custId, billStr]);
+  }, [custId, billStr, walletSide]);
   /** Wallet ticked / amount changed: a single lane follows what is left to pay. */
   const setWallet = (on: boolean, amt: string) => {
     setUseWallet(on); setWalletAmt(amt);
@@ -424,7 +427,7 @@ export function CollectPaymentModal({
                 <input type="checkbox" checked={useWallet} onChange={(e) => setWallet(e.target.checked, walletAmt || Decimal.min(walletAvail, D(billStr)).toFixed(2))} className="h-4 w-4 accent-emerald-600" />
                 <span className="min-w-0">
                   <span className="block text-[13px] font-semibold">💳 Pay from wallet</span>
-                  <span className="block text-[11.5px] text-ink-soft">{fmt(walletAvail.toFixed(2), sym)} available · advance already received, no new money</span>
+                  <span className="block text-[11.5px] text-ink-soft">{fmt(walletAvail.toFixed(2), sym)} available · {walletSide === "supplier" ? "advance already paid to them, no new money leaves" : "advance already received, no new money"}</span>
                 </span>
               </label>
               {useWallet && (

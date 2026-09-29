@@ -52,7 +52,7 @@ export function PurchaseTable({ initial, loadMore, sort, sortLink, sym, can, pay
     <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/purchases/${r.id}`} sort={sort} sortLink={sortLink} empty={empty} />
     {/* outside the table: a click inside a row opens the purchase */}
     {payRow && payment && (
-      <PurchasePaySheet id={payRow.id} docNo={payRow.docNo} supplier={payRow.supplier} due={due(payRow)} methods={payment.methods} accounts={payment.accounts} sym={sym}
+      <PurchasePaySheet id={payRow.id} docNo={payRow.docNo} supplier={payRow.supplier} supplierId={payRow.contactId} due={due(payRow)} methods={payment.methods} accounts={payment.accounts} sym={sym}
         onClose={() => setPayRow(null)} onDone={() => { setPayRow(null); router.refresh(); }} />
     )}
   </>);

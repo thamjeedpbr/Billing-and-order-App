@@ -6,11 +6,12 @@ import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
-import { can, type Session, assertServerSession } from "@/lib/auth/session";
+import { can, getSession, type Session, assertServerSession } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
 import { applyReturnCredit, computeLine, computeTotals, insertDocument, insertLines, parseLinesForm, refreshPaid, taxContextFor, type LineInput } from "./documents";
 import { issueStock, receiveStock, reverseDocumentStock, type Tx } from "./stock";
 import { paymentMethodsFor } from "./sale-post";
+import { spendWallet, walletBalance, walletPaymentIds } from "./customer-balance";
 
 /** Branch-restricted staff act only on their own locations' purchases. */
 const inMyLocations = (session: Session, locationId: number | null) => locationId == null || can(session, "location.access_all") || session.locationIds.includes(locationId);
@@ -232,17 +233,69 @@ export const addPurchasePayment = action({
   },
 });
 
-/** Split payment from the payment sheet (cash + UPI …): every line or none. */
+/** Split payment from the payment sheet (cash + UPI …): every line or none. The supplier's wallet (our advance) goes first. */
 export const addPurchasePayments = action({
-  schema: z.object({ id: z.coerce.number().int(), paidAt: z.string().min(1), lines: z.array(z.object(PAY_LINE)).min(1, "Enter an amount") }),
+  schema: z.object({ id: z.coerce.number().int(), paidAt: z.string().min(1), lines: z.array(z.object(PAY_LINE)).default([]),
+    /** from the supplier's wallet (money we paid them ahead) — no new money leaves */
+    walletAmount: z.coerce.number().min(0).default(0) })
+    .refine((v) => v.lines.length > 0 || v.walletAmount > 0, { message: "Enter an amount", path: ["lines"] }),
   permission: "purchase.add_payment",
-  run: async ({ id, paidAt, lines }, session) => {
-    const db = await getDb();
-    const ids = await db.transaction(async (tx) => { const out: number[] = []; for (const l of lines) out.push(await payPurchaseTx(tx, session, id, { ...l, paidAt, note: null })); return out; });
+  run: async ({ id, paidAt, lines, walletAmount }, session) => {
+    const db = await getDb(); const bid = session.business!.id;
+    const r = await db.transaction(async (tx) => {
+      let wallet = new Decimal(0);
+      if (walletAmount > 0) {
+        const [doc] = await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "purchase"))).for("update");
+        if (!doc || doc.status === "cancelled" || !doc.contactId) throw new AppError("Purchase not found");
+        if (!can(session, "location.access_all") && doc.locationId && !session.locationIds.includes(doc.locationId)) throw new AppError("Purchase not found");
+        wallet = await spendWallet(tx, doc.contactId, id, walletAmount, "supplier");
+        await refreshPaid(tx, id);
+        await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "purchase", entityId: id, action: "paid_from_wallet", changes: { amount: wallet.toFixed(2) } });
+      }
+      const out: number[] = []; for (const l of lines) out.push(await payPurchaseTx(tx, session, id, { ...l, paidAt, note: null }));
+      return { ids: out, wallet };
+    });
     revalidatePath(`/purchases/${id}`); revalidatePath("/purchases");
-    return { ids, total: lines.reduce((a, l) => a.plus(l.amount), new Decimal(0)).toFixed(2) };
+    return { ids: r.ids, total: lines.reduce((a, l) => a.plus(l.amount), r.wallet).toFixed(2), wallet: r.wallet.toFixed(2) };
   },
 });
+
+/** Settle the supplier's open purchases from their wallet (our advances), oldest first. No new money leaves. */
+export const payOpenPurchasesFromWallet = action({
+  schema: z.object({ contactId: z.coerce.number().int() }), permission: "purchase.add_payment",
+  run: async ({ contactId }, session) => {
+    const db = await getDb(); const bid = session.business!.id;
+    const r = await db.transaction(async (tx) => {
+      const [c] = await tx.select({ id: s.contacts.id }).from(s.contacts).where(and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, bid))).for("update");
+      if (!c) throw new AppError("Supplier not found");
+      const conds = [eq(s.documents.businessId, bid), eq(s.documents.contactId, contactId), eq(s.documents.type, "purchase"), inArray(s.documents.status, ["received", "partially_received"]), sql`${s.documents.grandTotal} - ${s.documents.paidTotal} > 0.005`];
+      if (!can(session, "location.access_all")) conds.push(inArray(s.documents.locationId, session.locationIds.length ? session.locationIds : [-1]));
+      const open = await tx.select().from(s.documents).where(and(...conds)).orderBy(asc(s.documents.docDate), asc(s.documents.id));
+      let total = new Decimal(0); const bills: string[] = [];
+      for (const d of open) {
+        const used = await spendWallet(tx, contactId, d.id, new Decimal(d.grandTotal).minus(d.paidTotal), "supplier");
+        if (used.lte(0.004)) break;
+        await refreshPaid(tx, d.id);
+        total = total.plus(used); bills.push(d.docNo ?? `#${d.id}`);
+      }
+      if (total.lte(0.004)) throw new AppError("Nothing to settle — the wallet is empty or there are no unpaid purchases");
+      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "contact", entityId: contactId, action: "paid_from_wallet", changes: { amount: total.toFixed(2), bills } });
+      return { total: total.toFixed(2), bills };
+    });
+    revalidatePath(`/contacts/${contactId}`); revalidatePath("/purchases");
+    return r;
+  },
+});
+
+/** A supplier's wallet (money we paid them ahead) for the pay sheet. */
+export async function supplierWallet(contactId: number): Promise<string> {
+  const session = await getSession();
+  if (!session?.business || !(can(session, "purchase.add_payment") || can(session, "purchase.create"))) return "0";
+  const db = await getDb();
+  const [c] = await db.select({ id: s.contacts.id }).from(s.contacts).where(and(eq(s.contacts.id, Number(contactId)), eq(s.contacts.businessId, session.business.id)));
+  if (!c) return "0";
+  return (await walletBalance(db, Number(contactId), "supplier")).toFixed(2);
+}
 
 export const deletePayment = action({
   schema: z.object({ paymentId: z.coerce.number().int() }), permission: "purchase.delete_payment",
@@ -254,11 +307,23 @@ export const deletePayment = action({
       const allocs = await tx.select({ documentId: s.paymentAllocations.documentId, type: s.documents.type }).from(s.paymentAllocations).innerJoin(s.documents, eq(s.documents.id, s.paymentAllocations.documentId)).where(eq(s.paymentAllocations.paymentId, paymentId));
       // purchase.delete_payment covers money paid to suppliers only — never a customer's receipt.
       if (p.direction !== "out" || p.isRefund || allocs.some((a) => a.type !== "purchase")) throw new AppError("Only payments made on purchases can be removed here");
+      // Taken from the wallet (an earlier advance) or only partly used on these purchases: take it off them and it is
+      // the supplier's advance again — the payment itself (and the cash / bank book) stays.
+      const fromWallet: number[] = [];
+      for (const a of allocs) if ((await walletPaymentIds(tx, a.documentId)).has(paymentId)) fromWallet.push(a.documentId);
+      const usedHere = (await tx.select({ n: sql<string>`coalesce(sum(amount), 0)` }).from(s.paymentAllocations).where(eq(s.paymentAllocations.paymentId, paymentId)))[0]?.n ?? "0";
+      if (fromWallet.length || new Decimal(p.amount).minus(p.openingAmount).minus(usedHere).gt(0.004)) {
+        await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.paymentId, paymentId));
+        for (const d of fromWallet) await tx.execute(sql`update documents set meta = jsonb_set(meta, '{walletPaid}', coalesce((select jsonb_agg(e) from jsonb_array_elements(meta->'walletPaid') e where (e->>'paymentId')::bigint <> ${paymentId}), '[]'::jsonb)) where id = ${d}`);
+        for (const a of allocs) { await refreshPaid(tx, a.documentId); revalidatePath(`/purchases/${a.documentId}`); }
+        await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "payment", entityId: paymentId, action: "back_to_wallet", changes: { purchases: allocs.map((a) => a.documentId) } });
+        return { ok: true, backToWallet: true };
+      }
       await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.paymentId, paymentId));
       await tx.update(s.payments).set({ deletedAt: new Date() }).where(eq(s.payments.id, paymentId));
       for (const a of allocs) { await refreshPaid(tx, a.documentId); revalidatePath(`/purchases/${a.documentId}`); }
       await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "payment", entityId: paymentId, action: "deleted" });
-      return { ok: true };
+      return { ok: true, backToWallet: false };
     });
   },
 });
@@ -296,7 +361,7 @@ export async function listPurchases(session: Session, q: PurchaseListQuery) {
   const col = purchaseSortCol(q.sort);
   const rows = await db.select({
     id: s.documents.id, docNo: s.documents.docNo, referenceNo: s.documents.referenceNo, docDate: s.documents.docDate, expectedAt: s.documents.expectedAt, status: s.documents.status, paymentStatus: s.documents.paymentStatus,
-    grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, supplier: s.contacts.displayName, supplierMobile: s.contacts.mobile, location: s.locations.name,
+    grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, supplier: s.contacts.displayName, supplierMobile: s.contacts.mobile, location: s.locations.name, contactId: s.documents.contactId,
     // received goods not yet sent back (drives the list's Return action)
     returnable: sql<boolean>`exists (select 1 from document_lines rl where rl.document_id = ${s.documents.id} and coalesce(rl.quantity_received, 0) > rl.quantity_returned)`,
     lineCount: sql<number>`(select count(*) from document_lines dl where dl.document_id = ${s.documents.id})`,

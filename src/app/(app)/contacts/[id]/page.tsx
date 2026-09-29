@@ -9,6 +9,8 @@ import { getDb } from "@/lib/db/client";
 import { Badge, Button, Card, Input, LinkButton, RecordHeader, Segmented, Stat } from "@/components/ui";
 import { LedgerTable, MoneyBackActions, SettleForm, ShareStatement } from "@/components/contacts/LedgerPanel";
 import { WalletCard } from "@/components/contacts/WalletCard";
+import { WalletPanel } from "@/components/contacts/WalletPanel";
+import { walletHistory } from "@/lib/services/wallet";
 import { walletBalance } from "@/lib/services/customer-balance";
 import { ActiveToggle, AutoOpen, ReminderButton, StatementExport } from "@/components/contacts/ContactActions";
 import { fmt } from "@/components/documents/money";
@@ -17,7 +19,7 @@ import type { SP } from "@/components/crud/SimpleCrudPage";
 import { linker, str } from "@/lib/list-params";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 
-type Tab = "statement" | "sales" | "purchases" | "payments" | "returns" | "stock" | "notes";
+type Tab = "statement" | "sales" | "purchases" | "payments" | "wallet" | "returns" | "stock" | "notes";
 
 /** modules/contacts.md — contact page: header with balance & credit, actions, tabs. `?as=` picks the side for "both". */
 export default async function ContactDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
@@ -37,7 +39,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
     purchaseFormOptions(session),
     openDocsFor(session, c.id, side === "customer" ? "sale" : "purchase"),
     contactInsights(session, c.id, side),
-    side === "customer" && !c.isDefault ? walletBalance(db, c.id).then(Number) : Promise.resolve(0),
+    !c.isDefault ? walletBalance(db, c.id, side).then(Number) : Promise.resolve(0),
   ]);
   const sym = o.sym; const closing = ledger ? Number(ledger.closing) : 0;
   const link = linker(`/contacts/${c.id}`, { as: side, from, to, tab }, { as: c.kind === "supplier" ? "supplier" : "customer", tab: "statement" });
@@ -50,7 +52,9 @@ export default async function ContactDetail({ params, searchParams }: { params: 
   const tabs: Array<{ value: Tab; label: string }> = [
     { value: "statement", label: "Statement" },
     ...(side === "customer" ? [{ value: "sales" as Tab, label: `Sales (${ins.docs})` }] : [{ value: "purchases" as Tab, label: `Purchases (${ins.docs})` }]),
-    { value: "payments", label: "Payments" }, { value: "returns", label: "Returns" },
+    { value: "payments", label: "Payments" },
+    ...(!c.isDefault ? [{ value: "wallet" as Tab, label: `Wallet${wallet > 0.005 ? ` (${fmt(wallet, sym)})` : ""}` }] : []),
+    { value: "returns", label: "Returns" },
     ...(side === "supplier" ? [{ value: "stock" as Tab, label: "Stock" }] : []),
     { value: "notes", label: "Notes" },
   ];
@@ -108,17 +112,18 @@ export default async function ContactDetail({ params, searchParams }: { params: 
           {(tab === "sales" || tab === "purchases") && <DocsTable session={session} contactId={c.id} type={tab === "sales" ? "sale" : "purchase"} sym={sym} />}
           {tab === "returns" && <DocsTable session={session} contactId={c.id} type={side === "customer" ? "sale_return" : "purchase_return"} sym={sym} />}
           {tab === "payments" && <PaymentsTable session={session} contactId={c.id} sym={sym} side={side} />}
+          {tab === "wallet" && !c.isDefault && <WalletPanel side={side} contactId={c.id} name={c.displayName} balance={wallet} entries={await walletHistory(session, c.id, side)}
+            methods={o.methods} accounts={o.accounts} sym={sym} canTopUp={can(session, "payment.pay_contact_due")} canWithdraw={can(session, "payment.refund")} />}
           {tab === "stock" && <StockTable session={session} contactId={c.id} sym={sym} />}
           {tab === "notes" && <Card><h2>Notes</h2>{c.notes ? <p className="whitespace-pre-wrap text-[13px]">{c.notes}</p> : <p className="text-[12.5px] text-ink-soft">No notes. Add them from Edit.</p>}<p className="mt-3 text-[11.5px] text-ink-soft">Document attachments (ID proof, agreements) need file storage, which is not set up yet.</p></Card>}
         </div>
 
         <div className="flex flex-col gap-3 print:hidden">
           {can(session, "contact.share_statement") && !c.isDefault && <Card><h2 id="share">Share statement</h2><p className="mb-2 text-[12px] text-ink-soft">A read-only link the {side} can open any time — no login needed. Shows their statement and current balance.</p><ShareStatement contactId={c.id} name={c.displayName} mobile={c.mobile} token={c.publicToken} due={String(closing)} sym={sym} businessName={session.business!.name} /></Card>}
-          {side === "customer" && !c.isDefault && (wallet > 0.005 || Number(ins.heldForThem) > 0.005) && (
-            <WalletCard contactId={c.id} wallet={wallet} credit={Math.max(0, Number(ins.heldForThem) - wallet)} openBills={open.length}
-              openDue={open.reduce((a, d) => a + Math.max(0, Number(d.grandTotal) - Number(d.paidTotal)), 0)} sym={sym} canPay={can(session, "sale.add_payment")} />
+          {!c.isDefault && (wallet > 0.005 || Number(ins.heldForThem) > 0.005) && (
+            <WalletCard side={side} contactId={c.id} wallet={wallet} credit={Math.max(0, Number(ins.heldForThem) - wallet)} openBills={open.length}
+              openDue={open.reduce((a, d) => a + Math.max(0, Number(d.grandTotal) - Number(d.paidTotal)), 0)} sym={sym} canPay={can(session, side === "supplier" ? "purchase.add_payment" : "sale.add_payment")} />
           )}
-          {side === "supplier" && Number(ins.heldForThem) > 0.005 && <Card><h2>Money held for them</h2><p className="text-[12.5px]"><span className="text-[18px] font-semibold tabular-nums">{fmt(ins.heldForThem, sym)}</span><br /><span className="text-ink-soft">advances and debit notes not yet set against a purchase — already counted in the balance above.</span></p></Card>}
           <Card><h2>Details</h2>
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]">
               <dt className="text-ink-soft">Mobile</dt><dd className="tabular-nums">{c.mobile}{c.alternateNumber ? ` · ${c.alternateNumber}` : ""}{c.landline ? ` · ${c.landline}` : ""}</dd>

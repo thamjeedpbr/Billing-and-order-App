@@ -11,7 +11,7 @@ import { openRegisterFor } from "./register";
 import { nextToken, sendToKitchen, voidOrderTickets } from "./kitchen";
 import { nextNumber } from "./numbering";
 import { ulid } from "ulid";
-import { customerBalanceSql, spendWallet, walletBalance } from "./customer-balance";
+import { customerBalanceSql, spendWallet, tagWalletUse, walletBalance, walletPaymentIds } from "./customer-balance";
 
 /**
  * Sale posting (modules/sales.md): build lines/totals, issue stock, record payments, send to kitchen — all on the caller's
@@ -471,11 +471,16 @@ export async function cancelSaleTx(tx: Tx, session: Session, id: number, reason:
  * A payment shared with other documents (settle-contact) stays — the freed part becomes the customer's unallocated advance.
  */
 export async function voidDocumentPayments(tx: Tx, documentId: number): Promise<number> {
-  const allocs = await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, documentId)).returning({ paymentId: s.paymentAllocations.paymentId });
+  // Taken from the wallet (an earlier advance) → back to the wallet, never deleted with this document.
+  const fromWallet = await walletPaymentIds(tx, documentId);
+  const allocs = await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, documentId)).returning({ paymentId: s.paymentAllocations.paymentId, amount: s.paymentAllocations.amount });
   if (!allocs.length) return 0;
   const ids = [...new Set(allocs.map((a) => a.paymentId))];
   const shared = new Set((await tx.select({ paymentId: s.paymentAllocations.paymentId }).from(s.paymentAllocations).where(inArray(s.paymentAllocations.paymentId, ids))).map((r) => r.paymentId));
-  const sole = ids.filter((id) => !shared.has(id));
+  // only a payment made for this document alone (all of it used here) is voided; a part-used advance keeps the rest
+  const whole = new Set((await tx.select({ id: s.payments.id, amount: s.payments.amount, opening: s.payments.openingAmount }).from(s.payments).where(inArray(s.payments.id, ids)))
+    .filter((p) => new Decimal(p.amount).minus(p.opening).minus(allocs.filter((a) => a.paymentId === p.id).reduce((x, a) => x.plus(a.amount), new Decimal(0))).abs().lte(0.004)).map((p) => p.id));
+  const sole = ids.filter((id) => !shared.has(id) && !fromWallet.has(id) && whole.has(id));
   if (sole.length) await tx.update(s.payments).set({ deletedAt: new Date() }).where(inArray(s.payments.id, sole));
   return allocs.length;
 }
@@ -517,6 +522,7 @@ async function applyUnallocated(tx: Tx, contactId: number, paymentIds: number[],
       const amt = Decimal.min(due, free);
       await tx.insert(s.paymentAllocations).values({ paymentId: pid, documentId: d.id, amount: amt.toFixed(4) })
         .onConflictDoUpdate({ target: [s.paymentAllocations.paymentId, s.paymentAllocations.documentId], set: { amount: sql`${s.paymentAllocations.amount} + excluded.amount` } });
+      await tagWalletUse(tx, d.id, [{ paymentId: pid, amount: amt.toFixed(2) }]); // freed money = wallet, now used on this bill
       open.set(d.id, due.minus(amt)); free = free.minus(amt); applied = applied.plus(amt); touched.add(d.id);
     }
   }
