@@ -10,6 +10,10 @@ export type AccountStatementRow = {
   id: number;
   at: string;
   kind: string;
+  /** What else the payment did: advance kept, opening balance, later used from the wallet, order token … */
+  detail: string | null;
+  /** Colour of the label: money in / out, or an advance / wallet movement. */
+  tone: "in" | "out" | "advance";
   ref: string | null;
   docNos: string | null;
   docId: number | null;
@@ -54,39 +58,25 @@ export async function paymentAccountStatement(
 
   if (!acc) throw new AppError("Payment account not found");
 
+  // Allocations a bill took later from the wallet (documents.meta.walletPaid) are not what the payment was for when
+  // it was made — they are listed as "later used on …"; the label follows what the money did on the day.
+  const walletTagged = sql`exists (select 1 from jsonb_array_elements(coalesce(d.meta->'walletPaid', '[]'::jsonb)) e where (e->>'paymentId')::bigint = pa.payment_id)`;
   const rawRows = await db.execute<{
-    id: number;
-    paid_at: string;
-    direction: "in" | "out";
-    amount: string;
-    reference_no: string | null;
-    note: string | null;
-    is_refund: boolean;
-    is_change_return: boolean;
-    payment_method_name: string | null;
-    contact_id: number | null;
-    contact_name: string | null;
-    contact_kind: string | null;
-    doc_nos: string | null;
-    primary_doc_id: number | null;
-    doc_type: string | null;
+    id: number; paid_at: string; direction: "in" | "out"; amount: string; opening_amount: string; reference_no: string | null; note: string | null;
+    is_refund: boolean; is_change_return: boolean; payment_method_name: string | null;
+    contact_id: number | null; contact_name: string | null; contact_kind: string | null; contact_default: boolean | null;
+    doc_nos: string | null; doc_types: string[] | null; paid_amt: string; primary_doc_id: number | null; doc_type: string | null; token: string | null;
+    used_later: string | null;
   }>(sql`
-    select
-      p.id,
-      p.paid_at,
-      p.direction,
-      p.amount,
-      p.reference_no,
-      p.note,
-      p.is_refund,
-      p.is_change_return,
-      pm.name as payment_method_name,
-      c.id as contact_id,
-      c.display_name as contact_name,
-      c.kind as contact_kind,
-      (select string_agg(d.doc_no, ', ') from payment_allocations pa join documents d on d.id = pa.document_id where pa.payment_id = p.id) as doc_nos,
-      (select pa.document_id from payment_allocations pa where pa.payment_id = p.id limit 1) as primary_doc_id,
-      (select d.type from payment_allocations pa join documents d on d.id = pa.document_id where pa.payment_id = p.id limit 1) as doc_type
+    select p.id, p.paid_at, p.direction, p.amount, p.opening_amount, p.reference_no, p.note, p.is_refund, p.is_change_return,
+      pm.name as payment_method_name, c.id as contact_id, c.display_name as contact_name, c.kind as contact_kind, c.is_default as contact_default,
+      (select string_agg(coalesce(d.doc_no, '#' || d.id), ', ' order by d.id) from payment_allocations pa join documents d on d.id = pa.document_id where pa.payment_id = p.id and not ${walletTagged}) as doc_nos,
+      (select array_agg(distinct d.type) from payment_allocations pa join documents d on d.id = pa.document_id where pa.payment_id = p.id and not ${walletTagged}) as doc_types,
+      coalesce((select sum(pa.amount) from payment_allocations pa join documents d on d.id = pa.document_id where pa.payment_id = p.id and not ${walletTagged}), 0) as paid_amt,
+      (select d.id from payment_allocations pa join documents d on d.id = pa.document_id where pa.payment_id = p.id and not ${walletTagged} order by d.id limit 1) as primary_doc_id,
+      (select d.type from payment_allocations pa join documents d on d.id = pa.document_id where pa.payment_id = p.id and not ${walletTagged} order by d.id limit 1) as doc_type,
+      (select d.token_no from payment_allocations pa join documents d on d.id = pa.document_id where pa.payment_id = p.id and d.type = 'sales_order' limit 1) as token,
+      (select string_agg(coalesce(d.doc_no, '#' || d.id), ', ' order by d.id) from payment_allocations pa join documents d on d.id = pa.document_id where pa.payment_id = p.id and ${walletTagged}) as used_later
     from payments p
     left join payment_methods pm on pm.id = p.payment_method_id
     left join contacts c on c.id = p.contact_id
@@ -130,20 +120,14 @@ export async function paymentAccountStatement(
       totalOut = totalOut.plus(amt);
     }
 
-    let kind = "Payment";
-    if (r.is_refund) kind = "Refund";
-    else if (r.is_change_return) kind = "Change Returned";
-    else if (r.doc_type === "sale") kind = "Sale Receipt";
-    else if (r.doc_type === "purchase") kind = "Supplier Payment";
-    else if (r.doc_type === "expense") kind = "Expense";
-    else if (isIn && r.contact_kind === "customer") kind = "Customer Receipt";
-    else if (!isIn && r.contact_kind === "supplier") kind = "Supplier Payment";
-    else kind = isIn ? "Deposit / Money In" : "Withdrawal / Money Out";
+    const { kind, detail, tone } = describe(r, isIn);
 
     rows.push({
       id: Number(r.id),
       at: at.toISOString(),
       kind,
+      detail,
+      tone,
       ref: r.reference_no,
       docNos: r.doc_nos,
       docId: r.primary_doc_id ? Number(r.primary_doc_id) : null,
@@ -166,4 +150,51 @@ export async function paymentAccountStatement(
     totalOut: totalOut.toFixed(2),
     rows,
   };
+}
+
+const money2 = (v: Decimal.Value) => new Decimal(v).toFixed(2);
+
+/**
+ * What a payment was, in words, from what it did when it was made: a bill paid, an order advance, money kept as an
+ * advance (wallet), the opening balance, a wallet top-up / withdrawal, a refund. "Customer or supplier" follows the
+ * money's direction, so a contact that is both reads right.
+ */
+function describe(r: {
+  direction: "in" | "out"; amount: string; opening_amount: string; note: string | null; is_refund: boolean; is_change_return: boolean;
+  contact_id: number | null; contact_kind: string | null; contact_default: boolean | null; doc_types: string[] | null; doc_nos: string | null;
+  paid_amt: string; token: string | null; used_later: string | null;
+}, isIn: boolean): { kind: string; detail: string | null; tone: "in" | "out" | "advance" } {
+  const types = new Set(r.doc_types ?? []);
+  const note = r.note ?? "";
+  const party = r.contact_id && !r.contact_default;
+  // a customer pays us / a supplier is paid; refunds run the other way
+  const customerSide = r.is_refund ? !isIn : isIn;
+  const opening = new Decimal(r.opening_amount ?? 0);
+  const kept = Decimal.max(new Decimal(r.amount).minus(opening).minus(r.paid_amt ?? 0), 0); // left as advance when made
+  const extra: string[] = [];
+  const later = r.used_later ? `advance later used on ${r.used_later}` : null;
+  const out = (kind: string, tone: "in" | "out" | "advance") => ({ kind, detail: extra.concat(later ? [later] : []).join(" · ") || null, tone });
+
+  if (r.is_change_return) return out("Change returned", "out");
+  if (r.is_refund) {
+    if (note.startsWith("Wallet withdrawal")) return out(customerSide ? "Wallet withdrawal" : "Wallet — supplier returned", isIn ? "in" : "out");
+    if (types.has("sale_return")) return out("Credit note refund", "out");
+    if (types.has("purchase_return")) return out("Debit note refund", "in");
+    if (types.has("sale") || types.has("purchase")) return out(customerSide ? "Refund to customer" : "Refund from supplier", isIn ? "in" : "out");
+    return out(customerSide ? "Advance refunded" : "Advance returned by supplier", "advance");
+  }
+  if (note.startsWith("Wallet top-up")) return out(customerSide ? "Wallet top-up" : "Paid ahead (wallet)", "advance");
+  if (types.has("expense")) return out("Expense", "out");
+  if (opening.gt(0.004)) extra.push(`${money2(opening)} against opening balance`);
+  if (types.has("sales_order")) {
+    if (r.token) extra.unshift(`token #${r.token}`);
+    return out("Order advance", "advance");
+  }
+  if (types.has("sale") || types.has("purchase")) {
+    if (kept.gt(0.004)) extra.push(`${money2(kept)} kept as advance`);
+    return out(types.has("sale") ? "Sale receipt" : "Supplier payment", isIn ? "in" : "out");
+  }
+  if (opening.gt(0.004) && kept.lte(0.004)) { extra.shift(); return out(customerSide ? "Opening balance received" : "Opening balance paid", isIn ? "in" : "out"); }
+  if (party) return out(customerSide ? "Advance received" : "Advance paid", "advance");
+  return out(isIn ? "Deposit / Money in" : "Withdrawal / Money out", isIn ? "in" : "out");
 }

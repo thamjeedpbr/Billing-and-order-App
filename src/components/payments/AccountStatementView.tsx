@@ -89,19 +89,27 @@ export function AccountStatementView({
             </tr>
           </thead>
           <tbody>
-            <tr className="bg-canvas/50">
-              <td colSpan={3} className="font-semibold text-ink-soft italic">
-                Opening balance (as of {from ? fmtDate(from) : "start"})
+            {/* Newest first: closing balance on top, then the latest entry … down to the opening balance. */}
+            {/* Closing Balance Row */}
+            <tr className="border-b-2 border-line bg-canvas font-semibold">
+              <td colSpan={2} className="py-3 text-ink">
+                Closing balance
+                <div className="text-[11.5px] font-normal tabular-nums text-ink-soft">
+                  <span className="text-emerald-700">+{fmt(totalIn, sym)} in</span> · <span className="text-rose-700">−{fmt(totalOut, sym)} out</span>
+                </div>
               </td>
-              <td className="num font-bold tabular-nums">{fmt(opening, sym)}</td>
+              <td className="num py-3" />
+              <td className={`num py-3 text-[14px] font-extrabold tabular-nums ${Number(closing) >= 0 ? "text-ink" : "text-rose-700"}`}>
+                {fmt(closing, sym)}
+              </td>
             </tr>
 
-            {rows.map((r) => {
+            {[...rows].reverse().map((r) => {
               const docLink = r.docId && r.docType && DOC_HREF[r.docType] ? `${DOC_HREF[r.docType]}${r.docId}` : null;
               const contactLink = r.contactId ? `/contacts/${r.contactId}` : null;
               const isPositive = Number(r.balance) >= 0;
               const inflow = Number(r.inflow) > 0;
-              const tone = r.kind.includes("Receipt") || r.kind.includes("In") ? "green" : r.kind.includes("Payment") || r.kind.includes("Out") || r.kind.includes("Expense") ? "red" : "neutral";
+              const tone = r.tone === "advance" ? "blue" : r.tone === "in" ? "green" : "red";
               const no = r.docNos || r.ref || `#${r.id}`;
               return (
                 <tr key={r.id}>
@@ -114,6 +122,7 @@ export function AccountStatementView({
                   </td>
                   <td className="text-[12.5px]">
                     {contactLink ? <Link href={contactLink} className="font-medium text-ink hover:text-brand hover:underline">{r.contactName}</Link> : <span className="text-ink-soft">{r.contactName || "—"}</span>}
+                    {r.detail && <div className="max-w-[320px] text-[11.5px] font-medium text-blue-700">{r.detail}</div>}
                     {r.note && <div className="max-w-[280px] truncate text-[11.5px] text-ink-soft" title={r.note}>{r.note}</div>}
                   </td>
                   <td className={`num whitespace-nowrap font-semibold tabular-nums ${inflow ? "text-emerald-700" : "text-rose-700"}`}>
@@ -133,20 +142,13 @@ export function AccountStatementView({
                 </td>
               </tr>
             )}
-
-            {/* Closing Balance Row */}
-            <tr className="border-t-2 border-line bg-canvas font-semibold">
-              <td colSpan={2} className="py-3 text-ink">
-                Closing balance
-                <div className="text-[11.5px] font-normal tabular-nums text-ink-soft">
-                  <span className="text-emerald-700">+{fmt(totalIn, sym)} in</span> · <span className="text-rose-700">−{fmt(totalOut, sym)} out</span>
-                </div>
+            <tr className="bg-canvas/50">
+              <td colSpan={3} className="font-semibold text-ink-soft italic">
+                Opening balance (as of {from ? fmtDate(from) : "start"})
               </td>
-              <td className="num py-3" />
-              <td className={`num py-3 text-[14px] font-extrabold tabular-nums ${Number(closing) >= 0 ? "text-ink" : "text-rose-700"}`}>
-                {fmt(closing, sym)}
-              </td>
+              <td className="num font-bold tabular-nums">{fmt(opening, sym)}</td>
             </tr>
+
           </tbody>
         </table>
       </div>
