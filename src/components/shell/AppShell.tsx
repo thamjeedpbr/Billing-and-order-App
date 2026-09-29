@@ -112,8 +112,8 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
   const [open, setOpen] = useState<string | null>(null);
   const ref = useDismiss(open !== null, () => setOpen(null));
   const tab = (active: boolean, isOpen = false) =>
-    `relative my-2 flex items-center gap-1 rounded-md px-2.5 text-[13px] font-medium transition-colors ${isOpen ? "bg-sel text-brand-2" : active ? "text-brand-2" : "text-ink/80 hover:bg-zebra hover:text-ink"}`;
-  const underline = <span className="absolute inset-x-2.5 -bottom-2 h-0.5 rounded-full bg-brand" />;
+    `relative my-2 flex items-center gap-1 rounded-md px-2 text-[13px] xl:px-2.5 font-medium transition-colors ${isOpen ? "bg-sel text-brand-2" : active ? "text-brand-2" : "text-ink/80 hover:bg-zebra hover:text-ink"}`;
+  const underline = <span className="absolute inset-x-2 -bottom-2 h-0.5 rounded-full bg-brand" />;
   return (
     <header ref={ref} className="relative z-50 flex h-12 shrink-0 items-stretch gap-1 border-b border-line bg-white px-2 shadow-[0_1px_2px_rgba(16,24,40,.04)] select-none">
       <button onClick={onToggleSidebar} title="Toggle menu (Ctrl+B)" aria-label="Toggle menu" aria-pressed={sidebarOpen}

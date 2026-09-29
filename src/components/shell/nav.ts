@@ -13,6 +13,12 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/sales/returns", label: "Sales returns", perm: "sale.return.view", icon: "returns" },
     { href: "/contacts/customers", label: "Customers", perm: "contact.customer.view_all", icon: "users" },
   ]},
+  { title: "Kitchen", items: [
+    { href: "/sales/orders", label: "Kitchen orders", perm: "sales_order.view_all", icon: "orders" },
+    { href: "/kds", label: "Kitchen display", perm: "kitchen.kds.access", icon: "tv" },
+    { href: "/kitchen/screens", label: "Display screens", perm: "sales_order.view_all", icon: "tv" },
+    { href: "/settings/kitchen-stations", label: "Kitchen stations", perm: "kitchen.stations.manage", icon: "cog" },
+  ]},
   { title: "Purchases", items: [
     { href: "/purchases", label: "Purchases", perm: "purchase.view_all", icon: "truck" },
     { href: "/purchases/returns", label: "Purchase returns", perm: "purchase.return.view", icon: "returns" },
