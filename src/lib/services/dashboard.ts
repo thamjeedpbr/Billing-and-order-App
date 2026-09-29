@@ -12,7 +12,7 @@ import type { RangeKey, ReportFilters } from "@/lib/reports/types";
  * documents, same statuses, same local-midnight windows and location scope), so a tile and its "view report" link
  * always agree: sales = final sales − final sale returns; receivable / payable = what is still open on final invoices
  * / received bills (ageing reports); stock value = open FIFO batches, else level × purchase price (stock value report);
- * gross profit = net sales exc tax − invoice discounts − FIFO cost of goods (profit by day).
+ * gross profit = net sales exc tax − invoice discounts − money-only credit notes − FIFO cost of goods (profit by day).
  */
 
 type Row = Record<string, string | number | null>;
@@ -77,7 +77,7 @@ function grossProfit(s: Session, f: ReportFilters) {
   const SIGN = sql`(case when d.type = 'sale_return' then -1 else 1 end)`;
   return sql`(
     (select coalesce(sum(${SIGN} * dl.quantity * dl.unit_price_exc), 0) from document_lines dl join documents d on d.id = dl.document_id where ${docs})
-    - (select coalesce(sum(${SIGN} * d.discount_amount), 0) from documents d where ${docs})
+    - (select coalesce(sum(${SIGN} * d.discount_amount + (case when d.meta->>'moneyOnly' = 'true' then d.subtotal else 0 end)), 0) from documents d where ${docs})
     - (select coalesce(sum(-m.quantity * coalesce(m.unit_cost, 0)), 0) from stock_movements m
         where m.business_id = ${bidOf(s)} and m.type in ('sale', 'sale_return') and ${window(f, "m.moved_at")} and ${locScope(s, f, "m.location_id")}))`;
 }

@@ -120,9 +120,9 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
         className={`my-2 flex w-9 items-center justify-center rounded-md transition-colors ${sidebarOpen ? "bg-sel text-brand-2" : "text-ink-soft hover:bg-zebra hover:text-ink"}`}>
         <Icon name="menu" className="h-5 w-5" />
       </button>
-      <Link href="/dashboard" className="mr-2 flex min-w-0 items-center gap-2 pl-1">
+      <Link href="/dashboard" title={`${business} · ${location}`} className="mr-2 flex min-w-0 items-center gap-2 pl-1">
         <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-brand to-brand-2 text-[13px] font-bold text-white shadow-sm">B</span>
-        <span className="min-w-0 leading-tight">
+        <span className="min-w-0 leading-tight lg:hidden xl:block">
           <span className="block max-w-40 truncate text-[13px] font-semibold text-ink">{business}</span>
           <span className="flex max-w-40 items-center gap-0.5 truncate text-[11px] text-ink-soft"><Icon name="pin" className="h-3 w-3 shrink-0" />{location}</span>
         </span>

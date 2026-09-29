@@ -27,6 +27,9 @@ const movesOf = (session: Session, f: ReportFilters, bound: SQL) =>
 
 const LINE_EXC = sql`dl.quantity * dl.unit_price_exc`;
 const OTHER_CHARGES = sql`coalesce((select sum((o->>'amount')::numeric) from jsonb_array_elements(case when jsonb_typeof(d.other_charges) = 'array' then d.other_charges else '[]'::jsonb end) o), 0)`;
+/** Money-only credit / debit notes (settle-post.ts moneyReturnTx) have no lines — their subtotal is the whole amount, before tax. */
+const MONEY_ONLY = sql`d.meta->>'moneyOnly' = 'true'`;
+const MONEY_ONLY_AMOUNT = sql`(case when ${MONEY_ONLY} then d.subtotal else 0 end)`;
 const RECOVERED = sql`coalesce(nullif(d.meta->>'amountRecovered', '')::numeric, 0)`;
 
 // ---------------------------------------------------------------- profit & loss statement
@@ -48,10 +51,10 @@ async function profitLoss(session: Session, f: ReportFilters): Promise<ReportRes
       ${beforeStart ? moveSum(STOCK_VALUE, ALL_MOVES, beforeStart) : sql`0`} as opening_stock,
       ${lineSum("purchase", BILLED)} as purchases,
       ${docSum(sql`d.shipping_charges + ${OTHER_CHARGES}`, "purchase", BILLED)} as purchase_charges,
-      ${lineSum("purchase_return", FINAL)} as purchase_returns,
+      ${lineSum("purchase_return", FINAL)} + ${docSum(MONEY_ONLY_AMOUNT, "purchase_return", FINAL)} as purchase_returns,
       ${moveSum(STOCK_VALUE, ALL_MOVES, beforeEnd)} as closing_stock,
       ${lineSum("sale", FINAL)} as sales,
-      ${lineSum("sale_return", FINAL)} as sales_returns,
+      ${lineSum("sale_return", FINAL)} + ${docSum(MONEY_ONLY_AMOUNT, "sale_return", FINAL)} as sales_returns,
       ${docSum(sql`d.discount_amount`, "sale", FINAL)} - ${docSum(sql`d.discount_amount`, "sale_return", FINAL)} as discounts,
       ${moveSum(sql`-${STOCK_VALUE}`, sql`('sale', 'sale_return')`, window(f, "m.moved_at"))} as cogs,
       ${docSum(sql`d.grand_total`, "expense", FINAL)} as expenses,
@@ -94,7 +97,7 @@ async function profitLoss(session: Session, f: ReportFilters): Promise<ReportRes
       { label: "Net profit", value: n2(netProfit), tone: netProfit >= 0 ? "green" : "red" },
       { label: "Net margin", value: String(margin), kind: "pct" },
     ],
-    note: "All figures before tax. Sales, returns and purchases are line values net of line discounts; the invoice-level discount is taken off the invoice total after tax (it is not inside the line prices), so it is deducted once here. "
+    note: "All figures before tax. Sales, returns and purchases are line values net of line discounts; the invoice-level discount is taken off the invoice total after tax (it is not inside the line prices), so it is deducted once here. Returns include money-only credit / debit notes (a rate difference or short delivery, no items). "
       + "Opening and closing stock and cost of goods sold are the FIFO cost frozen on the stock ledger (opening = everything moved before the window, closing = before its end; opening is 0 for all time); items that do not track stock have no cost, so their sales show as pure profit. "
       + "Gross profit = net sales − cost of goods sold; net profit = gross profit − expenses − stock losses.",
   };
@@ -110,7 +113,7 @@ async function profitByDay(session: Session, f: ReportFilters): Promise<ReportRe
       select ${localDay(f, "d.doc_date")} as day, count(distinct d.id) filter (where d.type = 'sale')::int as invoices, sum(${SIGN} * ${LINE_EXC}) as sales, 0::numeric as discount, 0::numeric as cogs, 0::numeric as expenses
       from document_lines dl join documents d on d.id = dl.document_id where (${sales}) or (${returns}) group by 1
       union all
-      select ${localDay(f, "d.doc_date")}, 0, 0, sum(${SIGN} * d.discount_amount), 0, 0
+      select ${localDay(f, "d.doc_date")}, 0, 0, sum(${SIGN} * d.discount_amount + ${MONEY_ONLY_AMOUNT}), 0, 0
       from documents d where (${sales}) or (${returns}) group by 1
       union all
       select ${localDay(f, "m.moved_at")}, 0, 0, 0, sum(-m.quantity * coalesce(m.unit_cost, 0)), 0
@@ -131,7 +134,7 @@ async function profitByDay(session: Session, f: ReportFilters): Promise<ReportRe
       { key: "expenses", label: "Expenses", kind: "money" }, { key: "net_profit", label: "Net profit", kind: "money" },
     ],
     rows,
-    totals: { day: "Total", invoices: String(sum("invoices")), net_sales: n2(netSales), cogs: n2(sum("cogs")), gross_profit: n2(gross), margin: netSales ? (gross / netSales) * 100 : null, expenses: n2(sum("expenses")), net_profit: n2(net) },
+    totals: { invoices: String(sum("invoices")), net_sales: n2(netSales), cogs: n2(sum("cogs")), gross_profit: n2(gross), margin: netSales ? (gross / netSales) * 100 : null, expenses: n2(sum("expenses")), net_profit: n2(net) },
     kpis: [
       { label: "Net sales", value: n2(netSales) },
       { label: "Gross profit", value: n2(gross), tone: gross >= 0 ? "green" : "red" },

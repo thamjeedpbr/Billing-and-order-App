@@ -53,7 +53,7 @@ export const NAV_GROUPS: NavGroup[] = [
 export const QUICK_NEW: Array<{ href: string; label: string; perm: string; icon: string; desc: string; soon?: boolean }> = [
   { href: "/pos", label: "Sale (POS)", perm: "pos.access", icon: "pos", desc: "Bill at the counter" },
   { href: "/sales/new", label: "Sale invoice", perm: "sale.create", icon: "invoice", desc: "Detailed table-view invoice" },
-  { href: "/sales/orders/new", label: "Sales order", perm: "sales_order.create", icon: "orders", desc: "Kitchen / delivery order", soon: true },
+  { href: "/sales/new?order=1", label: "Sales order", perm: "sales_order.create", icon: "orders", desc: "Kitchen / delivery order" },
   { href: "/purchases/new", label: "Purchase", perm: "purchase.create", icon: "truck", desc: "Order / receive stock from a supplier" },
   { href: "/contacts/new?kind=customer", label: "Customer", perm: "contact.customer.create", icon: "users", desc: "Person or business you sell to" },
   { href: "/contacts/new?kind=supplier", label: "Supplier", perm: "contact.supplier.create", icon: "truck", desc: "Who you buy from" },
