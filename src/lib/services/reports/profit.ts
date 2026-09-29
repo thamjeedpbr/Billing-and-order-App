@@ -114,7 +114,7 @@ async function profitByDay(session: Session, f: ReportFilters): Promise<ReportRe
   const SIGN = sql`(case when d.type = 'sale_return' then -1 else 1 end)`;
   const rows = await db.execute<Row>(sql`
     with x as (
-      select ${localDay(f, "d.doc_date")} as day, count(distinct d.id) filter (where d.type = 'sale')::int as invoices, sum(${SIGN} * ${LINE_EXC}) as sales, 0::numeric as discount, 0::numeric as cogs, 0::numeric as expenses, 0::numeric as losses, 0::numeric as losses
+      select ${localDay(f, "d.doc_date")} as day, count(distinct d.id) filter (where d.type = 'sale')::int as invoices, sum(${SIGN} * ${LINE_EXC}) as sales, 0::numeric as discount, 0::numeric as cogs, 0::numeric as expenses, 0::numeric as losses
       from document_lines dl join documents d on d.id = dl.document_id where (${sales}) or (${returns}) group by 1
       union all
       select ${localDay(f, "d.doc_date")}, 0, 0, sum(${SIGN} * d.discount_amount + ${MONEY_ONLY_AMOUNT}), 0, 0, 0
