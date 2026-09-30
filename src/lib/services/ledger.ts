@@ -10,26 +10,29 @@ import { action, AppError } from "@/lib/actions";
 import { assertServerSession, type Session } from "@/lib/auth/session";
 import { moneyReturnSchema, moneyReturnTx, openingDueFor, openingFirstDefault, refundContactTx, refundSchema, settleContactTx, settleSchema } from "./settle-post";
 import type { Tx } from "./stock";
+import { publicShop } from "./public-docs";
 
 /**
  * modules/contacts.md §Statement & sharing + modules/payments.md — one ledger per contact:
  * opening balance, invoices/bills (debit), returns (credit), payments (credit for customers / debit for suppliers).
  * Sign convention shown to the user: positive balance = they owe us (customer) / we owe them (supplier).
  */
-export type LedgerRow = { at: string; kind: string; ref: string | null; docId: number | null; paymentId: number | null; note: string | null; debit: string; credit: string; balance: string; method?: string | null };
+export type LedgerLine = { name: string; qty: string; unit: string | null; rate: string; amount: string };
+export type LedgerRow = { at: string; kind: string; ref: string | null; docId: number | null; paymentId: number | null; note: string | null; debit: string; credit: string; balance: string; method?: string | null; account?: string | null; lines?: LedgerLine[] };
 
-export async function contactLedger(tx: Tx, contactId: number, kind: "customer" | "supplier", range?: { from?: string; to?: string }) {
+/** `items` adds each invoice / bill / return's lines to its row (item-wise statement). */
+export async function contactLedger(tx: Tx, contactId: number, kind: "customer" | "supplier", range?: { from?: string; to?: string; items?: boolean }) {
   const c = (await tx.select().from(s.contacts).where(eq(s.contacts.id, contactId)))[0];
   if (!c) throw new AppError("Contact not found");
-  const rows = await tx.execute<{ at: string; kind: string; ref: string | null; doc_id: number | null; payment_id: number | null; note: string | null; amount: string; dir: number; method: string | null }>(sql`
+  const rows = await tx.execute<{ at: string; kind: string; ref: string | null; doc_id: number | null; payment_id: number | null; note: string | null; amount: string; dir: number; method: string | null; account: string | null }>(sql`
     select d.doc_date as at, d.type as kind, d.doc_no as ref, d.id as doc_id, null::bigint as payment_id, d.notes as note, d.grand_total as amount,
-           case when d.type in ('sale','purchase') then 1 else -1 end as dir, null::text as method
+           case when d.type in ('sale','purchase') then 1 else -1 end as dir, null::text as method, null::text as account
       from documents d where d.contact_id = ${contactId} and d.type in ${kind === "customer" ? sql`('sale','sale_return')` : sql`('purchase','purchase_return')`}
         and (d.status = 'final' or (d.type = 'purchase' and d.status in ('received', 'partially_received')))
     union all
     select p.paid_at, case when p.is_refund then 'refund' else 'payment' end, p.reference_no, (select pa.document_id from payment_allocations pa where pa.payment_id = p.id limit 1), p.id, p.note, p.amount,
-           case when p.direction = ${kind === "customer" ? "in" : "out"} then -1 else 1 end, pm.name
-      from payments p join payment_methods pm on pm.id = p.payment_method_id
+           case when p.direction = ${kind === "customer" ? "in" : "out"} then -1 else 1 end, pm.name, acc.name
+      from payments p join payment_methods pm on pm.id = p.payment_method_id left join payment_accounts acc on acc.id = p.account_id
       where p.contact_id = ${contactId} and p.deleted_at is null
         -- paying an expense (rent, a repair, a customer's delivery charge…) is not trade with the contact
         and not exists (select 1 from payment_allocations ea join documents ed on ed.id = ea.document_id where ea.payment_id = p.id and ed.type = 'expense')
@@ -45,11 +48,49 @@ export async function contactLedger(tx: Tx, contactId: number, kind: "customer" 
     if (from && at < from) { opening = opening.plus(amt); continue; }
     if (to && at > to) break;
     bal = (out.length ? bal : opening).plus(amt);
-    out.push({ at: at.toISOString(), kind: r.kind, ref: r.ref, docId: r.doc_id, paymentId: r.payment_id, note: r.note, debit: amt.gt(0) ? amt.toFixed(2) : "", credit: amt.lt(0) ? amt.neg().toFixed(2) : "", balance: bal.toFixed(2), method: r.method });
+    out.push({ at: at.toISOString(), kind: r.kind, ref: r.ref, docId: r.doc_id, paymentId: r.payment_id, note: r.note, debit: amt.gt(0) ? amt.toFixed(2) : "", credit: amt.lt(0) ? amt.neg().toFixed(2) : "", balance: bal.toFixed(2), method: r.method, account: r.account });
   }
   if (!out.length) bal = opening;
+  const docIds = range?.items ? out.filter((r) => r.paymentId == null && r.docId != null).map((r) => Number(r.docId)) : [];
+  if (docIds.length) {
+    const lines = await tx.execute<{ doc_id: number; name: string; qty: string; unit: string | null; rate: string; amount: string }>(sql`
+      select dl.document_id as doc_id, coalesce(nullif(dl.description, ''), p.name) || case when v.name is not null and v.name <> 'DEFAULT' then ' · ' || v.name else '' end as name,
+             dl.quantity as qty, coalesce(lu.short_name, pu.short_name) as unit, dl.unit_price_inc as rate, dl.line_total as amount
+        from document_lines dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id
+        left join units lu on lu.id = dl.unit_id left join units pu on pu.id = p.unit_id
+       where dl.document_id in ${sql`(${sql.join(docIds.map((d) => sql`${d}`), sql`, `)})`}
+       order by dl.document_id, dl.line_no`);
+    const byDoc = new Map<number, LedgerLine[]>();
+    for (const l of lines) { const k = Number(l.doc_id); if (!byDoc.has(k)) byDoc.set(k, []); byDoc.get(k)!.push({ name: l.name, qty: l.qty, unit: l.unit, rate: l.rate, amount: l.amount }); }
+    for (const r of out) if (r.paymentId == null && r.docId != null) r.lines = byDoc.get(Number(r.docId)) ?? [];
+  }
   return { contact: c, opening: opening.toFixed(2), rows: out, closing: bal.toFixed(2), kind };
 }
+
+/**
+ * Statement for the PDF download: read again on the server for the chosen period (not what the screen happens to
+ * show), oldest entry first, with the business and contact header. `items` adds each bill's lines.
+ */
+export const statementForPdf = action({
+  schema: z.object({
+    contactId: z.coerce.number().int(), side: z.enum(["customer", "supplier"]),
+    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null),
+    items: z.boolean().default(false),
+  }),
+  permission: "contact.view_ledger",
+  run: async ({ contactId, side, from, to, items }, session) => {
+    const db = await getDb(); const b = session.business!;
+    const c = await db.query.contacts.findFirst({ where: and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, b.id)) });
+    if (!c) throw new AppError("Contact not found");
+    const [l, shop] = await Promise.all([contactLedger(db, c.id, side, { from: from ?? undefined, to: to ?? undefined, items }), publicShop(b.id, { contactId: c.id })]);
+    return {
+      business: { name: b.name, address: shop?.address ?? null, taxLabel: b.taxLabel1 ?? null, taxNumber: b.taxNumber1 ?? null },
+      contact: { name: c.displayName, mobile: c.mobile, taxNumber: c.taxNumber, code: c.code },
+      side, from, to, items, opening: l.opening, closing: l.closing, rows: l.rows,
+    };
+  },
+});
+export type StatementPdfData = Extract<Awaited<ReturnType<typeof statementForPdf>>, { ok: true }>["data"];
 
 /** A purchase is owed once goods came in (received / partially received); a sale once it is final. */
 const BILLED = (type: "sale" | "purchase") => type === "sale" ? eq(s.documents.status, "final") : sql`${s.documents.status} in ('received', 'partially_received')`;

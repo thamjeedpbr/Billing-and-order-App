@@ -30,19 +30,25 @@ export default async function ContactDetail({ params, searchParams }: { params: 
   const side = (str(sp, "as") || (c.kind === "supplier" ? "supplier" : "customer")) as "customer" | "supplier";
   // the permission follows what the contact IS (a supplier-only user opens supplier pages)
   await requirePermission(side === "supplier" || c.kind === "supplier" ? "contact.supplier.view_all" : "contact.customer.view_all");
-  const from = str(sp, "from"), to = str(sp, "to");
+  // Statement period: the last month unless dates are picked or "All time" (?p=all) is chosen. Days on the shop's clock.
+  const all = str(sp, "p") === "all", view = str(sp, "view") === "items" ? "items" : "summary";
+  const [ty, tm, td] = new Intl.DateTimeFormat("en-CA", { timeZone: session.business!.timeZone ?? "Asia/Kolkata" }).format(new Date()).split("-").map(Number) as [number, number, number];
+  const monthAgo = new Date(Date.UTC(ty, tm - 2, Math.min(td, new Date(Date.UTC(ty, tm - 1, 0)).getUTCDate()))).toISOString().slice(0, 10);
+  const pickedFrom = str(sp, "from"), to = str(sp, "to");
+  const lastMonth = !all && !pickedFrom && !to;
+  const from = pickedFrom || (lastMonth ? monthAgo : "");
   const tab = (str(sp, "tab") || "statement") as Tab;
   const db = await getDb();
   const canLedger = can(session, "contact.view_ledger");
   const [ledger, o, open, ins, wallet] = await Promise.all([
-    canLedger ? contactLedger(db, c.id, side, { from, to }) : null,
+    canLedger ? contactLedger(db, c.id, side, { from, to, items: view === "items" && tab === "statement" }) : null,
     purchaseFormOptions(session),
     openDocsFor(session, c.id, side === "customer" ? "sale" : "purchase"),
     contactInsights(session, c.id, side),
     !c.isDefault ? walletBalance(db, c.id, side).then(Number) : Promise.resolve(0),
   ]);
   const sym = o.sym; const closing = ledger ? Number(ledger.closing) : 0;
-  const link = linker(`/contacts/${c.id}`, { as: side, from, to, tab }, { as: c.kind === "supplier" ? "supplier" : "customer", tab: "statement" });
+  const link = linker(`/contacts/${c.id}`, { as: side, from: pickedFrom, to, p: all ? "all" : "", view, tab }, { view: "summary", as: c.kind === "supplier" ? "supplier" : "customer", tab: "statement" });
   const money = (v: string | number | null) => v == null ? "—" : fmt(v, sym);
   const oldest = open[0] ?? null;
   const now = new Date().getTime(); // server component: rendered once per request
@@ -98,13 +104,22 @@ export default async function ContactDetail({ params, searchParams }: { params: 
             <Segmented value={tab} href={(v) => link({ tab: v })} options={tabs} />
             {c.kind === "both" && <Segmented value={side} href={(v) => link({ as: v, tab: "statement" })} options={[{ value: "customer", label: "As customer" }, { value: "supplier", label: "As supplier" }]} />}
             {tab === "statement" && ledger && <>
-              <form className="ml-auto flex gap-1.5 print:hidden"><input type="hidden" name="as" value={side} /><input type="hidden" name="tab" value="statement" /><Input type="date" name="from" defaultValue={from} className="!w-36" /><Input type="date" name="to" defaultValue={to} className="!w-36" /><Button type="submit" variant="secondary">Apply</Button>{(from || to) && <LinkButton href={link({ from: "", to: "" })} variant="ghost">All time</LinkButton>}</form>
-              <StatementExport rows={ledger.rows} opening={ledger.opening} closing={ledger.closing} name={c.displayName} kind={side} />
+              <StatementExport contactId={c.id} from={from || null} to={to || null} items={view === "items"} rows={ledger.rows} opening={ledger.opening} closing={ledger.closing} name={c.displayName} kind={side} />
             </>}
           </div>
+          {tab === "statement" && ledger && (
+            <div className="flex flex-wrap items-center gap-2 print:hidden">
+              <Segmented value={view} href={(v) => link({ view: v })} options={[{ value: "summary", label: "Bill wise" }, { value: "items", label: "Item wise" }]} />
+              <form key={`${from}|${to}`} className="ml-auto flex flex-wrap items-center gap-1.5">
+                <input type="hidden" name="as" value={side} /><input type="hidden" name="tab" value="statement" />{view === "items" && <input type="hidden" name="view" value="items" />}
+                <Input type="date" name="from" defaultValue={from} className="!w-36" aria-label="From" /><Input type="date" name="to" defaultValue={to} className="!w-36" aria-label="To" /><Button type="submit" variant="secondary">Apply</Button>
+              </form>
+              <Segmented value={lastMonth ? "month" : all ? "all" : "custom"} href={(v) => link({ from: "", to: "", p: v === "all" ? "all" : "" })} options={[{ value: "month", label: "Last month" }, { value: "all", label: "All time" }]} />
+            </div>
+          )}
 
           {tab === "statement" && (ledger ? <>
-            {(from || to) && <p className="text-[12px] text-ink-soft">Everything before {from ? fmtDate(from) : "the start"} is folded into the opening balance; the closing balance is always the full balance.</p>}
+            {(from || to) && <p className="text-[12px] text-ink-soft">{lastMonth ? "Showing the last month. " : ""}Everything before {from ? fmtDate(from) : "the start"} is folded into the opening balance{to ? "" : "; the closing balance is the full balance"}.</p>}
             <LedgerTable rows={ledger.rows} opening={ledger.opening} sym={sym} kind={side} />
             <div className="flex justify-end gap-6 px-2 text-[12.5px]"><span className="text-ink-soft">Closing balance</span><span className={`font-semibold tabular-nums ${closing > 0.005 ? "text-amber-700" : ""}`}>{fmt(ledger.closing, sym)}</span></div>
           </> : <Card><p className="text-[12.5px] text-ink-soft">You do not have permission to view the statement.</p></Card>)}

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, useTransition } from "react";
+import { Fragment, useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { settleContactSplit, settleOptions, ensurePublicToken, refundContact, moneyReturn } from "@/lib/services/ledger";
@@ -23,14 +23,23 @@ export function LedgerTable({ rows, opening, sym, kind }: { rows: LedgerRow[]; o
           {/* newest first; each balance is the balance right after that entry, so the latest one is the closing balance */}
           {rows.length > 0 && <tr><td colSpan={6} className="font-semibold">Closing balance</td><td className={`num font-semibold ${Number(rows.at(-1)!.balance) > 0 ? "text-amber-700" : ""}`}>{fmt(rows.at(-1)!.balance, sym)}</td></tr>}
           {[...rows].reverse().map((r, i) => (
-            <tr key={i}>
+            <Fragment key={i}>
+            <tr>
               <td className="tabular-nums">{fmtDate(r.at)}</td>
               <td><Badge tone={r.kind === "payment" ? "green" : r.kind.endsWith("_return") || r.kind === "refund" ? "amber" : "neutral"}>{LABEL[r.kind] ?? r.kind}</Badge></td>
               <td>{r.docId && HREF[r.kind] && (r.kind === "sale" || r.kind === "purchase") ? <Link prefetch={false} href={`${HREF[r.kind]}${r.docId}`} className="font-mono text-brand hover:underline">{r.ref}</Link> : <span className="font-mono">{r.ref ?? "—"}</span>}</td>
               <td className="max-w-[280px] text-ink-soft">{[r.method, r.note].filter(Boolean).join(" · ")}</td>
               <td className="num">{r.debit && fmt(r.debit, sym)}</td><td className="num text-green-700">{r.credit && fmt(r.credit, sym)}</td>
               <td className={`num font-semibold ${Number(r.balance) > 0 ? "text-amber-700" : ""}`}>{fmt(r.balance, sym)}</td>
-            </tr>))}
+            </tr>
+            {(r.lines ?? []).map((l, j) => (
+              <tr key={`${i}-${j}`} className="!bg-zebra/60 text-[12px] text-ink-soft">
+                <td colSpan={2} />
+                <td colSpan={2} className="!py-1"><div className="flex justify-between gap-3"><span>{l.name}</span><span className="whitespace-nowrap tabular-nums">{Number(l.qty)}{l.unit ? ` ${l.unit}` : ""} × {fmt(l.rate, sym)}</span></div></td>
+                <td className="num !py-1">{fmt(l.amount, sym)}</td>
+                <td colSpan={2} />
+              </tr>))}
+          </Fragment>))}
           {rows.length === 0 && <tr><td colSpan={7} className="py-6 text-center text-ink-soft">No transactions in this period.</td></tr>}
           <tr><td colSpan={6} className="font-medium text-ink-soft">Opening balance</td><td className="num font-semibold">{fmt(opening, sym)}</td></tr>
         </tbody>
