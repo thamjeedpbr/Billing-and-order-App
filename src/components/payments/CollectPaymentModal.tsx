@@ -143,6 +143,8 @@ export interface CollectPaymentModalProps {
   /** Offer the contact's wallet — a customer's advances (true / "customer") or what we paid a supplier ahead
    *  ("supplier", with mode="pay"). The amount used arrives as `meta.wallet`. */
   wallet?: boolean | "customer" | "supplier";
+  /** No fixed amount (a wallet top-up): the banner shows what is typed in the lanes under this label. Pass total "0". */
+  openAmount?: string;
 }
 
 export function CollectPaymentModal({
@@ -169,6 +171,7 @@ export function CollectPaymentModal({
   withNote = false,
   extra,
   wallet = false,
+  openAmount,
 }: CollectPaymentModalProps) {
   const [note, setNote] = useState("");
   const paying = mode === "pay";
@@ -414,9 +417,9 @@ export function CollectPaymentModal({
 
           {/* Amount to collect banner */}
           <div className="mb-3 flex items-end justify-between rounded-md bg-zebra px-4 py-3">
-            <span className="text-[12px] font-semibold uppercase tracking-wider text-ink-soft">{paying ? "To pay" : "To collect"}</span>
+            <span className="text-[12px] font-semibold uppercase tracking-wider text-ink-soft">{openAmount ?? (paying ? "To pay" : "To collect")}</span>
             <span className="text-right">
-              <span className="block text-[34px] font-bold leading-none tabular-nums">{fmt(totalStr, sym)}</span>
+              <span className="block text-[34px] font-bold leading-none tabular-nums">{fmt(openAmount ? paidMoney.toFixed(2) : totalStr, sym)}</span>
               {walletUse.gt(0.005) && <span className="text-[11.5px] text-ink-soft">bill {fmt(billStr, sym)} − wallet {fmt(walletUse.toFixed(2), sym)}</span>}
             </span>
           </div>
@@ -462,7 +465,7 @@ export function CollectPaymentModal({
 
           {/* Payment Lines */}
           <div className="flex flex-col gap-2">
-            {pays.map((p) => {
+            {pays.map((p, laneIdx) => {
               const isLaneCredit = isCreditMethod(p.paymentMethodId);
               const m = methods.find((x) => x.id === p.paymentMethodId);
               const relevantAccs = m ? getAccountsForMethod(m, accounts) : accounts;
@@ -531,6 +534,7 @@ export function CollectPaymentModal({
                       value={p.amount}
                       onChange={(e) => set(p.key, { amount: e.target.value })}
                       inputMode="decimal"
+                      autoFocus={!!openAmount && laneIdx === 0}
                       className="!h-8 text-right font-semibold tabular-nums"
                       onFocus={(e) => e.target.select()}
                     />
@@ -552,7 +556,7 @@ export function CollectPaymentModal({
                       Tendered
                       <Input
                         ref={ref}
-                        autoFocus
+                        autoFocus={!openAmount}
                         value={p.tendered}
                         onChange={(e) => set(p.key, { tendered: e.target.value })}
                         inputMode="decimal"
@@ -662,7 +666,7 @@ export function CollectPaymentModal({
           )}
 
           {/* Quick Cash Presets (only shown if Cash is one of the lanes) */}
-          {cash && !paying && (
+          {cash && !paying && !openAmount && (
             <div className="mt-2 flex flex-wrap gap-1.5">
               {quick.map((v) => (
                 <Button
@@ -715,7 +719,7 @@ export function CollectPaymentModal({
               }`}
             >
               <div className="text-[11px] uppercase tracking-wider text-ink-soft">
-                {advance.gt(0.005) ? "Kept as advance" : allowPartial ? (totalCredit.gt(0.005) ? "Still due" : "Balance") : totalCredit.gt(0.005) ? "Balance on Credit" : "Balance"}
+                {openAmount ? "Goes to wallet" : advance.gt(0.005) ? "Kept as advance" : allowPartial ? (totalCredit.gt(0.005) ? "Still due" : "Balance") : totalCredit.gt(0.005) ? "Balance on Credit" : "Balance"}
               </div>
               <div
                 className={`text-[20px] font-bold tabular-nums ${

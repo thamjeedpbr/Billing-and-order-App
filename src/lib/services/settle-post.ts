@@ -116,6 +116,12 @@ export async function heldForContact(tx: Tx, businessId: number, contactId: numb
   return Decimal.max(new Decimal(r?.held ?? 0), 0);
 }
 
+/** One method on the payment sheet (a split has several). */
+export const payLineSchema = z.object({
+  paymentMethodId: z.coerce.number().int(), accountId: optInt,
+  amount: z.coerce.number().positive("Amount must be > 0"), referenceNo: z.string().trim().nullable().default(null),
+});
+
 export const refundSchema = z.object({
   contactId: z.coerce.number().int(), side: z.enum(["customer", "supplier"]), amount: z.coerce.number().positive("Amount must be > 0"),
   paymentMethodId: z.coerce.number().int(), accountId: optInt, paidAt: z.string().min(1),
@@ -168,8 +174,9 @@ export async function refundContactTx(tx: Tx, session: Session, input: RefundInp
 export const moneyReturnSchema = z.object({
   contactId: z.coerce.number().int(), side: z.enum(["customer", "supplier"]), amount: z.coerce.number().positive("Amount must be > 0"),
   docDate: z.string().min(1), note: z.string().trim().min(1, "Say what it is for").max(300),
-  /** Hand the money over straight away (otherwise it stays as their credit, set against the next bill / refunded later). */
-  payNow: z.object({ paymentMethodId: z.coerce.number().int(), accountId: optInt, referenceNo: z.string().trim().nullable().default(null) }).nullable().default(null),
+  /** Hand the money over straight away (otherwise it stays as their credit, set against the next bill / refunded later).
+   *  One line per method from the payment sheet; less than the full amount is fine — the rest stays as their credit. */
+  payNow: z.array(payLineSchema).min(1, "Enter an amount").nullable().default(null),
 });
 export type MoneyReturnInput = z.infer<typeof moneyReturnSchema>;
 
@@ -196,8 +203,10 @@ export async function moneyReturnTx(tx: Tx, session: Session, input: MoneyReturn
   await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: type, entityId: d!.id, action: "created", changes: { moneyOnly: true, contact: c.id, amount: input.amount, note: input.note } });
   let refunded = "0.00";
   if (input.payNow) {
-    const r = await refundContactTx(tx, session, { contactId: c.id, side: input.side, amount: input.amount, paymentMethodId: input.payNow.paymentMethodId, accountId: input.payNow.accountId, paidAt: at.toISOString(), referenceNo: input.payNow.referenceNo, note: input.note, documentId: d!.id });
-    refunded = r.amount;
+    const paying = input.payNow.reduce((a, l) => a.plus(l.amount), new Decimal(0));
+    if (paying.gt(new Decimal(amt).plus(0.005))) throw new AppError(`The payments add up to more than the ${new Decimal(amt).toFixed(2)} on this note`, "amount");
+    for (const l of input.payNow) await refundContactTx(tx, session, { contactId: c.id, side: input.side, ...l, paidAt: at.toISOString(), note: input.note, documentId: d!.id });
+    refunded = paying.toFixed(2);
   }
   return { id: d!.id, docNo, contactId: c.id, refunded };
 }

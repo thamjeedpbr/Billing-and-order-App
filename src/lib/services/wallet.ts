@@ -23,9 +23,12 @@ const REFUND_DIR = (side: WalletSide) => (side === "customer" ? "out" : "in");
 
 const moveSchema = z.object({
   contactId: z.coerce.number().int(), side: z.enum(["customer", "supplier"]),
-  amount: z.coerce.number().positive("Amount must be more than 0"),
-  paymentMethodId: z.coerce.number().int(), accountId: z.coerce.number().int().nullable().default(null),
-  paidAt: z.string().min(1), referenceNo: z.string().trim().max(80).nullable().default(null), note: z.string().trim().max(200).nullable().default(null),
+  paidAt: z.string().min(1), note: z.string().trim().max(200).nullable().default(null),
+  // one payment per method (cash + UPI …) from the payment sheet — recorded whole or not at all
+  lines: z.array(z.object({
+    paymentMethodId: z.coerce.number().int(), accountId: z.coerce.number().int().nullable().default(null),
+    amount: z.coerce.number().positive("Amount must be more than 0"), referenceNo: z.string().trim().max(80).nullable().default(null),
+  })).min(1, "Enter an amount"),
 });
 
 async function walletContact(tx: Parameters<typeof walletBalance>[0], session: Session, contactId: number, side: WalletSide) {
@@ -40,23 +43,26 @@ async function postMove(session: Session, input: z.infer<typeof moveSchema>, kin
   const db = await getDb(); const bid = session.business!.id;
   const r = await db.transaction(async (tx) => {
     const c = await walletContact(tx, session, input.contactId, input.side);
+    const total = input.lines.reduce((a, l) => a.plus(l.amount), new Decimal(0));
     if (kind === "withdraw") {
       const have = await walletBalance(tx, c.id, input.side);
-      if (new Decimal(input.amount).gt(have.plus(0.005))) throw new AppError(`Only ${have.toFixed(2)} is in the wallet`, "amount");
+      if (total.gt(have.plus(0.005))) throw new AppError(`Only ${have.toFixed(2)} is in the wallet`, "amount");
     }
-    const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: input.amount, referenceNo: null, tendered: null }]);
-    if (!m) throw new AppError("Pick how the money was paid", "paymentMethodId");
-    if (m.kind === "credit") throw new AppError("'Credit' is not money — pick cash, bank, UPI…", "paymentMethodId");
+    const methods = await paymentMethodsFor(tx, bid, input.lines.map((l) => ({ ...l, referenceNo: null, tendered: null })));
+    if (methods.some((m) => m.kind === "credit")) throw new AppError("'Credit' is not money — pick cash, bank, UPI…", "paymentMethodId");
     const reg = await openRegisterFor(tx, session.user.id);
     const label = `${kind === "top_up" ? TOP_UP : WITHDRAW} — ${c.displayName}${input.note ? ` · ${input.note}` : ""}`;
-    const [p] = await tx.insert(s.payments).values({
-      businessId: bid, locationId: session.user.defaultLocationId ?? session.locationIds[0] ?? null, contactId: c.id,
-      direction: kind === "top_up" ? PAY_DIR(input.side) : REFUND_DIR(input.side), isRefund: kind === "withdraw",
-      paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? m.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null,
-      amount: new Decimal(input.amount).toFixed(2), paidAt: new Date(input.paidAt), referenceNo: input.referenceNo, note: label, createdBy: session.user.id,
-    }).returning({ id: s.payments.id });
-    await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: kind === "top_up" ? "wallet_top_up" : "wallet_withdrawal", changes: { contact: c.id, side: input.side, amount: input.amount } });
-    return { id: p!.id, balance: (await walletBalance(tx, c.id, input.side)).toFixed(2) };
+    for (const l of input.lines) {
+      const m = methods.find((x) => x.id === l.paymentMethodId)!;
+      const [p] = await tx.insert(s.payments).values({
+        businessId: bid, locationId: session.user.defaultLocationId ?? session.locationIds[0] ?? null, contactId: c.id,
+        direction: kind === "top_up" ? PAY_DIR(input.side) : REFUND_DIR(input.side), isRefund: kind === "withdraw",
+        paymentMethodId: l.paymentMethodId, accountId: l.accountId ?? m.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null,
+        amount: new Decimal(l.amount).toFixed(2), paidAt: new Date(input.paidAt), referenceNo: l.referenceNo || null, note: label, createdBy: session.user.id,
+      }).returning({ id: s.payments.id });
+      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: kind === "top_up" ? "wallet_top_up" : "wallet_withdrawal", changes: { contact: c.id, side: input.side, amount: l.amount } });
+    }
+    return { total: total.toFixed(2), balance: (await walletBalance(tx, c.id, input.side)).toFixed(2) };
   });
   revalidatePath(`/contacts/${input.contactId}`);
   return r;

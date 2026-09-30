@@ -2,12 +2,11 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Badge, Button, Card, Field, Input, Select } from "@/components/ui";
-import { Modal } from "@/components/ui/Modal";
+import { Badge, Button, Card } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime } from "@/lib/format";
-import { getAccountsForMethod, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
+import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import { walletTopUp, walletWithdraw } from "@/lib/services/wallet";
 import type { WalletEntry } from "@/lib/services/customer-balance";
 
@@ -83,57 +82,29 @@ export function WalletPanel({ side, contactId, name, balance, entries, methods, 
   );
 }
 
+/** Add funds / withdraw on the shared payment sheet: only methods that have an account, split across methods, date, note. */
 function MoveModal({ kind, side, contactId, name, max, methods, accounts, sym, onClose }: { kind: "top_up" | "withdraw"; side: Side; contactId: number; name: string; max: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string; onClose: () => void }) {
   const router = useRouter(); const [pending, start] = useTransition();
-  const money = methods.filter((m) => m.kind !== "credit");
-  const [methodId, setMethodId] = useState(money.find((m) => m.kind === "cash")?.id ?? money[0]?.id ?? 0);
-  const method = money.find((m) => m.id === methodId);
-  const accs = method ? getAccountsForMethod(method, accounts) : accounts;
-  const [accountId, setAccountId] = useState<number | null>(method?.defaultAccountId ?? accs[0]?.id ?? null);
-  const [amount, setAmount] = useState(""); const [ref, setRef] = useState(""); const [note, setNote] = useState("");
-  const [paidAt, setPaidAt] = useState(() => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); });
-  const [err, setErr] = useState<string | null>(null);
   const sup = side === "supplier"; const topUp = kind === "top_up";
+  const out = topUp ? sup : !sup; // money leaves our account
   const title = topUp ? (sup ? `Pay ${name} ahead` : `Add funds — ${name}`) : (sup ? `Take back from ${name}` : `Withdraw — ${name}`);
   const flow = topUp ? (sup ? "Money goes out of" : "Money comes into") : (sup ? "Money comes back into" : "Money goes out of");
-  const submit = () => start(async () => {
-    setErr(null);
-    const input = { contactId, side, amount: Number(amount), paymentMethodId: methodId, accountId, paidAt: new Date(paidAt).toISOString(), referenceNo: ref || null, note: note || null };
-    const r = topUp ? await walletTopUp(input) : await walletWithdraw(input);
-    if (!r.ok) { setErr(r.error.fieldErrors?.amount?.[0] ?? r.error.message); return; }
-    toast(`${topUp ? "Added" : "Withdrawn"} ${fmt(Number(amount), sym)} — wallet now ${fmt(r.data.balance, sym)}`);
-    router.refresh(); onClose();
-  });
   return (
-    <Modal title={title} onClose={onClose} width="w-[460px]">
-      <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="flex flex-col gap-2.5">
-        {err && <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[12.5px] text-red-800">{err}</div>}
-        <Field label="Amount" required hint={!topUp ? `Up to ${fmt(max, sym)} in the wallet` : undefined}>
-          <Input type="number" inputMode="decimal" step="any" min={0} max={!topUp ? max : undefined} value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus required className="!text-[16px] font-semibold" />
-        </Field>
-        <div className="grid grid-cols-2 gap-2">
-          <Field label="Paid by" required>
-            <Select value={methodId} onChange={(e) => { const id = Number(e.target.value); setMethodId(id); const m = money.find((x) => x.id === id); const a = m ? getAccountsForMethod(m, accounts) : accounts; setAccountId(m?.defaultAccountId ?? a[0]?.id ?? null); }}>
-              {money.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-            </Select>
-          </Field>
-          <Field label="Account">
-            <Select value={accountId ?? ""} onChange={(e) => setAccountId(e.target.value ? Number(e.target.value) : null)}>
-              {accs.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-            </Select>
-          </Field>
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <Field label="Date"><Input type="datetime-local" value={paidAt} onChange={(e) => setPaidAt(e.target.value)} /></Field>
-          <Field label="Reference"><Input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="UTR / cheque no." /></Field>
-        </div>
-        <Field label="Note"><Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder={topUp ? "e.g. advance for wedding order" : "e.g. returned balance"} /></Field>
-        <p className="rounded-md bg-zebra px-3 py-2 text-[12px] text-ink-soft">{flow} the selected account; it shows on that account&apos;s statement as &ldquo;Wallet {topUp ? "top-up" : "withdrawal"} — {name}&rdquo;.</p>
-        <div className="flex justify-end gap-1.5 border-t border-line-soft pt-3">
-          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant={topUp ? "money" : "primary"} disabled={pending || !(Number(amount) > 0) || !methodId}>{pending ? "Saving…" : topUp ? (sup ? "Pay ahead" : "Add funds") : (sup ? "Take back" : "Withdraw")}</Button>
-        </div>
-      </form>
-    </Modal>
+    <CollectPaymentModal
+      title={title}
+      subtitle={`${flow} the account you pick; it shows on that account's statement as "Wallet ${topUp ? "top-up" : "withdrawal"} — ${name}".${topUp ? "" : ` Up to ${fmt(max, sym)} is in the wallet.`}`}
+      total={topUp ? "0.00" : max.toFixed(2)} openAmount={topUp ? (sup ? "Paying ahead" : "Adding to wallet") : undefined}
+      sym={sym} methods={methods} accounts={accounts}
+      mode={out ? "pay" : "collect"} dated withNote canCredit={false} allowPartial allowAdvance={topUp} busy={pending}
+      confirmLabel={topUp ? (sup ? "Pay ahead" : "Add funds") : (sup ? "Take back" : "Withdraw")}
+      onClose={onClose}
+      onConfirm={(pays, { paidAt, note }) => start(async () => {
+        const input = { contactId, side, paidAt, note, lines: pays.map((p) => ({ paymentMethodId: p.paymentMethodId, accountId: p.accountId, amount: p.amount, referenceNo: p.referenceNo || null })) };
+        const r = topUp ? await walletTopUp(input) : await walletWithdraw(input);
+        if (!r.ok) { toast(r.error.message, "error"); return; }
+        toast(`${topUp ? "Added" : "Withdrawn"} ${fmt(r.data.total, sym)} — wallet now ${fmt(r.data.balance, sym)}`);
+        router.refresh(); onClose();
+      })}
+    />
   );
 }

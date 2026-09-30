@@ -8,7 +8,7 @@ import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { assertServerSession, type Session } from "@/lib/auth/session";
-import { moneyReturnSchema, moneyReturnTx, openingDueFor, openingFirstDefault, refundContactTx, refundSchema, settleContactTx, settleSchema } from "./settle-post";
+import { moneyReturnSchema, moneyReturnTx, openingDueFor, openingFirstDefault, payLineSchema, refundContactTx, refundSchema, settleContactTx, settleSchema } from "./settle-post";
 import type { Tx } from "./stock";
 import { publicShop } from "./public-docs";
 
@@ -171,6 +171,25 @@ export const refundContact = action({
   run: async (input, session) => {
     const db = await getDb();
     const res = await db.transaction((tx) => refundContactTx(tx, session, input));
+    touchContact(res.contactId);
+    return res;
+  },
+});
+
+/** A refund from the payment sheet, split across methods (cash + UPI …): one refund per method, whole or not at all. */
+export const refundContactSplit = action({
+  schema: z.object({
+    contactId: z.coerce.number().int(), side: z.enum(["customer", "supplier"]), paidAt: z.string().min(1),
+    note: z.string().trim().max(200).nullable().default(null), lines: z.array(payLineSchema).min(1, "Enter an amount"),
+  }),
+  permission: "payment.refund",
+  run: async ({ lines, ...input }, session) => {
+    const db = await getDb();
+    const res = await db.transaction(async (tx) => {
+      let total = new Decimal(0);
+      for (const l of lines) { await refundContactTx(tx, session, { ...input, ...l, documentId: null }); total = total.plus(l.amount); }
+      return { contactId: input.contactId, amount: total.toFixed(2) };
+    });
     touchContact(res.contactId);
     return res;
   },
