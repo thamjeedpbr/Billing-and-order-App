@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { getDb, schema as s } from "@/lib/db/client";
@@ -53,10 +54,14 @@ export default async function PublicStatement({ params, searchParams }: { params
   const from = custom ? (sp.from as string) : p === "6m" ? monthsBack(6) : p === "fy" ? fyStart : p === "all" ? undefined : monthsBack(3);
   const to = typeof sp.to === "string" && sp.to ? sp.to : undefined;
 
-  const ledger = await contactLedger(db, c.id, kind, { from, to });
+  const items = sp.view === "items"; // item wise: each bill's lines under it
+  const ledger = await contactLedger(db, c.id, kind, { from, to, items });
   const sym = b?.currencySymbol ?? "₹"; const closing = Number(ledger.closing);
   const debit = ledger.rows.reduce((a, r) => a + Number(r.debit || 0), 0), credit = ledger.rows.reduce((a, r) => a + Number(r.credit || 0), 0);
-  const link = (q: Record<string, string>) => `/s/${token}?${new URLSearchParams({ ...(c.kind === "both" ? { as: kind } : {}), ...q }).toString()}`;
+  // links keep the side and the bill wise / item wise choice; an empty value drops the key
+  const link = (q: Record<string, string>) => `/s/${token}?${new URLSearchParams(Object.entries({ ...(c.kind === "both" ? { as: kind } : {}), ...(items ? { view: "items" } : {}), ...q }).filter(([, v]) => v)).toString()}`;
+  const period: Record<string, string> = custom ? { from: from ?? "", to: to ?? "" } : { p };
+  const qtyText = (l: NonNullable<LedgerRow["lines"]>[number]) => `${Number(l.qty)}${l.unit ? ` ${l.unit}` : ""}`;
   const upiUrl = customer && closing > 0.005 && upiId ? `upi://pay?${new URLSearchParams({ pa: upiId, pn: b?.name ?? "", am: closing.toFixed(2), cu: b?.currencyCode ?? "INR", tn: `Payment to ${b?.name ?? ""} - ${c.displayName}` }).toString()}` : null;
 
   // Balance wording, from the reader's side: a customer owes / has an advance; a supplier is owed / owes back.
@@ -115,12 +120,17 @@ export default async function PublicStatement({ params, searchParams }: { params
               ))}
               {c.kind === "both" && <a href={link({ p: p === "custom" ? "3m" : p, as: customer ? "supplier" : "customer" })} className="shrink-0 rounded-full border border-dashed border-line px-3.5 py-1.5 text-[12.5px] font-semibold text-ink-soft hover:text-ink">View as {customer ? "supplier" : "customer"}</a>}
             </div>
+            <div className="mt-2 inline-flex rounded-lg border border-line bg-zebra p-0.5 text-[12.5px] font-semibold">
+              <a href={link({ ...period, view: "" })} aria-current={!items ? "true" : undefined} className={`rounded-md px-3 py-1 ${!items ? "bg-white text-ink shadow-sm" : "text-ink-soft"}`}>Bill wise</a>
+              <a href={`${link({ ...period, view: "items" })}`} aria-current={items ? "true" : undefined} className={`rounded-md px-3 py-1 ${items ? "bg-white text-ink shadow-sm" : "text-ink-soft"}`}>Item wise</a>
+            </div>
             <details className="group mt-2" open={custom}>
               <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[12.5px] font-medium text-brand [&::-webkit-details-marker]:hidden">
                 {custom ? "Custom dates" : "Choose dates"}<span className="transition-transform group-open:rotate-180" aria-hidden>▾</span>
               </summary>
               <form className="mt-2 grid grid-cols-[1fr_1fr_auto] items-end gap-2">
                 {c.kind === "both" && <input type="hidden" name="as" value={kind} />}
+                {items && <input type="hidden" name="view" value="items" />}
                 <label className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">From<input type="date" name="from" required defaultValue={from ?? ""} className="mt-1 block h-10 w-full rounded-lg border border-line bg-white px-2 text-[13px] font-normal normal-case tracking-normal text-ink" /></label>
                 <label className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">To<input type="date" name="to" defaultValue={to ?? ""} className="mt-1 block h-10 w-full rounded-lg border border-line bg-white px-2 text-[13px] font-normal normal-case tracking-normal text-ink" /></label>
                 <button className="h-10 rounded-lg bg-ink px-4 text-[13px] font-semibold text-white">Show</button>
@@ -166,7 +176,8 @@ export default async function PublicStatement({ params, searchParams }: { params
                   <h3 className="sticky top-0 z-[1] bg-white/95 py-1 text-[11px] font-semibold uppercase tracking-wider text-ink-soft backdrop-blur">{g.month}</h3>
                   <ul className="divide-y divide-line-soft rounded-xl border border-line">
                     {g.rows.map((r, i) => (
-                      <li key={i} className="flex items-center gap-3 px-3 py-2.5">
+                      <li key={i} className="px-3 py-2.5">
+                       <div className="flex items-center gap-3">
                         <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[15px] font-bold ${isIn(r) ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-700"}`} aria-hidden>{isIn(r) ? "↓" : "↑"}</span>
                         <div className="min-w-0 flex-1">
                           <div className="truncate text-[13.5px] font-semibold">{title(r)}</div>
@@ -176,6 +187,17 @@ export default async function PublicStatement({ params, searchParams }: { params
                           <div className={`text-[14px] font-bold tabular-nums ${isIn(r) ? "text-green-700" : ""}`}>{isIn(r) ? "−" : "+"}{fmt(isIn(r) ? r.credit : r.debit, sym)}</div>
                           <div className="text-[11px] tabular-nums text-ink-soft">Bal {fmt(r.balance, sym)}</div>
                         </div>
+                       </div>
+                       {!!r.lines?.length && (
+                         <ul className="ml-12 mt-1.5 space-y-0.5 border-t border-line-soft pt-1.5 text-[12px]">
+                           {r.lines.map((l, j) => (
+                             <li key={j} className="flex items-baseline justify-between gap-2">
+                               <span className="min-w-0 truncate">{l.name}<span className="text-ink-soft"> · {qtyText(l)} × {fmt(l.rate, sym)}</span></span>
+                               <span className="shrink-0 tabular-nums">{fmt(l.amount, sym)}</span>
+                             </li>
+                           ))}
+                         </ul>
+                       )}
                       </li>
                     ))}
                   </ul>
@@ -187,19 +209,29 @@ export default async function PublicStatement({ params, searchParams }: { params
             {/* Tablet / desktop / print: the classic statement table */}
             <div className="hidden overflow-hidden rounded-xl border border-line sm:block print:block print:rounded-none">
               <table className="w-full text-[13px]">
-                <thead><tr className="bg-zebra text-left text-[11px] uppercase tracking-wider text-ink-soft"><th className="px-3 py-2 font-semibold">Date</th><th className="px-3 py-2 font-semibold">Particulars</th><th className="px-3 py-2 text-right font-semibold">{customer ? "Billed" : "Bill"}</th><th className="px-3 py-2 text-right font-semibold">{customer ? "Paid" : "Paid to you"}</th><th className="px-3 py-2 text-right font-semibold">Balance</th></tr></thead>
+                <thead><tr className="bg-zebra text-left text-[11px] uppercase tracking-wider text-ink-soft"><th className="px-3 py-2 font-semibold">Date</th><th className="px-3 py-2 font-semibold">Particulars</th>{items && <><th className="px-3 py-2 text-right font-semibold">Qty</th><th className="px-3 py-2 text-right font-semibold">Rate</th><th className="px-3 py-2 text-right font-semibold">Amount</th></>}<th className="px-3 py-2 text-right font-semibold">{customer ? "Billed" : "Bill"}</th><th className="px-3 py-2 text-right font-semibold">{customer ? "Paid" : "Paid to you"}</th><th className="px-3 py-2 text-right font-semibold">Balance</th></tr></thead>
                 <tbody className="divide-y divide-line-soft">
-                  <tr className="bg-zebra font-semibold"><td className="px-3 py-2" colSpan={2}>Closing balance</td><td className="px-3 py-2 text-right tabular-nums">{fmt(debit, sym)}</td><td className="px-3 py-2 text-right tabular-nums text-green-700">{fmt(credit, sym)}</td><td className={`px-3 py-2 text-right tabular-nums ${state === "due" && customer ? "text-amber-700" : ""}`}>{fmt(ledger.closing, sym)}</td></tr>
-                  {recent.map((r, i) => (
-                    <tr key={i} className="break-inside-avoid">
+                  <tr className="bg-zebra font-semibold"><td className="px-3 py-2" colSpan={items ? 5 : 2}>Closing balance</td><td className="px-3 py-2 text-right tabular-nums">{fmt(debit, sym)}</td><td className="px-3 py-2 text-right tabular-nums text-green-700">{fmt(credit, sym)}</td><td className={`px-3 py-2 text-right tabular-nums ${state === "due" && customer ? "text-amber-700" : ""}`}>{fmt(ledger.closing, sym)}</td></tr>
+                  {recent.map((r, i) => (<Fragment key={i}>
+                    <tr className="break-inside-avoid">
                       <td className="whitespace-nowrap px-3 py-2 tabular-nums text-ink-soft">{day(r.at)}</td>
-                      <td className="px-3 py-2"><span className="font-medium">{title(r)}</span>{r.method ? <span className="text-ink-soft"> · {r.method}</span> : null}{r.note && r.kind !== "payment" ? <span className="text-ink-soft"> — {r.note}</span> : null}</td>
+                      <td className="px-3 py-2" colSpan={items ? 4 : 1}><span className="font-medium">{title(r)}</span>{r.method ? <span className="text-ink-soft"> · {r.method}</span> : null}{r.note && r.kind !== "payment" ? <span className="text-ink-soft"> — {r.note}</span> : null}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{Number(r.debit) ? fmt(r.debit, sym) : ""}</td>
                       <td className="px-3 py-2 text-right tabular-nums text-green-700">{Number(r.credit) ? fmt(r.credit, sym) : ""}</td>
                       <td className="px-3 py-2 text-right font-semibold tabular-nums">{fmt(r.balance, sym)}</td>
                     </tr>
-                  ))}
-                  <tr className="text-ink-soft"><td className="px-3 py-2" colSpan={4}>Opening balance{from ? ` (everything before ${dateOnly(from)})` : ""}</td><td className="px-3 py-2 text-right tabular-nums">{fmt(ledger.opening, sym)}</td></tr>
+                    {(r.lines ?? []).map((l, j) => (
+                      <tr key={j} className="break-inside-avoid text-[12.5px]">
+                        <td />
+                        <td className="px-3 py-1 pl-6">{l.name}</td>
+                        <td className="whitespace-nowrap px-3 py-1 text-right tabular-nums">{qtyText(l)}</td>
+                        <td className="px-3 py-1 text-right tabular-nums">{fmt(l.rate, sym)}</td>
+                        <td className="px-3 py-1 text-right tabular-nums">{fmt(l.amount, sym)}</td>
+                        <td colSpan={3} />
+                      </tr>
+                    ))}
+                  </Fragment>))}
+                  <tr className="text-ink-soft"><td className="px-3 py-2" colSpan={items ? 7 : 4}>Opening balance{from ? ` (everything before ${dateOnly(from)})` : ""}</td><td className="px-3 py-2 text-right tabular-nums">{fmt(ledger.opening, sym)}</td></tr>
                 </tbody>
               </table>
             </div>
