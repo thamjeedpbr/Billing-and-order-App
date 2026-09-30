@@ -120,7 +120,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
 
           {tab === "statement" && (ledger ? <>
             {(from || to) && <p className="text-[12px] text-ink-soft">{lastMonth ? "Showing the last month. " : ""}Everything before {from ? fmtDate(from) : "the start"} is folded into the opening balance{to ? "" : "; the closing balance is the full balance"}.</p>}
-            <LedgerTable rows={ledger.rows} opening={ledger.opening} sym={sym} kind={side} />
+            <LedgerTable rows={ledger.rows} opening={ledger.opening} sym={sym} kind={side} items={view === "items"} />
             <div className="flex justify-end gap-6 px-2 text-[12.5px]"><span className="text-ink-soft">Closing balance</span><span className={`font-semibold tabular-nums ${closing > 0.005 ? "text-amber-700" : ""}`}>{fmt(ledger.closing, sym)}</span></div>
           </> : <Card><p className="text-[12.5px] text-ink-soft">You do not have permission to view the statement.</p></Card>)}
 

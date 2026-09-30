@@ -14,34 +14,41 @@ import { fmtDate } from "@/lib/format";
 const HREF: Record<string, string> = { sale: "/sales/", sale_return: "/sales/", purchase: "/purchases/", purchase_return: "/purchases/" };
 const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund" };
 
-export function LedgerTable({ rows, opening, sym, kind }: { rows: LedgerRow[]; opening: string; sym: string; kind: "customer" | "supplier" }) {
+/** Statement grid, newest first. Item wise adds Qty · Rate · Amount columns and a row per item under each bill. */
+export function LedgerTable({ rows, opening, sym, kind, items = false }: { rows: LedgerRow[]; opening: string; sym: string; kind: "customer" | "supplier"; items?: boolean }) {
+  const span = items ? 9 : 6; // columns before Balance
   return (
     <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
       <table className="dt">
-        <thead><tr><th>Date</th><th>Type</th><th>Reference</th><th>Details</th><th className="num">{kind === "customer" ? "Billed" : "Bill"}</th><th className="num">{kind === "customer" ? "Received" : "Paid"}</th><th className="num">Balance</th></tr></thead>
+        <thead><tr><th>Date</th><th>Type</th><th>Reference</th><th>{items ? "Item / details" : "Details"}</th>
+          {items && <><th className="num">Qty</th><th className="num">Rate</th><th className="num">Amount</th></>}
+          <th className="num">{kind === "customer" ? "Billed" : "Bill"}</th><th className="num">{kind === "customer" ? "Received" : "Paid"}</th><th className="num">Balance</th></tr></thead>
         <tbody>
           {/* newest first; each balance is the balance right after that entry, so the latest one is the closing balance */}
-          {rows.length > 0 && <tr><td colSpan={6} className="font-semibold">Closing balance</td><td className={`num font-semibold ${Number(rows.at(-1)!.balance) > 0 ? "text-amber-700" : ""}`}>{fmt(rows.at(-1)!.balance, sym)}</td></tr>}
+          {rows.length > 0 && <tr><td colSpan={span} className="font-semibold">Closing balance</td><td className={`num font-semibold ${Number(rows.at(-1)!.balance) > 0 ? "text-amber-700" : ""}`}>{fmt(rows.at(-1)!.balance, sym)}</td></tr>}
           {[...rows].reverse().map((r, i) => (
             <Fragment key={i}>
-            <tr>
-              <td className="tabular-nums">{fmtDate(r.at)}</td>
-              <td><Badge tone={r.kind === "payment" ? "green" : r.kind.endsWith("_return") || r.kind === "refund" ? "amber" : "neutral"}>{LABEL[r.kind] ?? r.kind}</Badge></td>
-              <td>{r.docId && HREF[r.kind] && (r.kind === "sale" || r.kind === "purchase") ? <Link prefetch={false} href={`${HREF[r.kind]}${r.docId}`} className="font-mono text-brand hover:underline">{r.ref}</Link> : <span className="font-mono">{r.ref ?? "—"}</span>}</td>
-              <td className="max-w-[280px] text-ink-soft">{[r.method, r.note].filter(Boolean).join(" · ")}</td>
-              <td className="num">{r.debit && fmt(r.debit, sym)}</td><td className="num text-green-700">{r.credit && fmt(r.credit, sym)}</td>
-              <td className={`num font-semibold ${Number(r.balance) > 0 ? "text-amber-700" : ""}`}>{fmt(r.balance, sym)}</td>
-            </tr>
-            {(r.lines ?? []).map((l, j) => (
-              <tr key={`${i}-${j}`} className="!bg-zebra/60 text-[12px] text-ink-soft">
-                <td colSpan={2} />
-                <td colSpan={2} className="!py-1"><div className="flex justify-between gap-3"><span>{l.name}</span><span className="whitespace-nowrap tabular-nums">{Number(l.qty)}{l.unit ? ` ${l.unit}` : ""} × {fmt(l.rate, sym)}</span></div></td>
-                <td className="num !py-1">{fmt(l.amount, sym)}</td>
-                <td colSpan={2} />
-              </tr>))}
-          </Fragment>))}
-          {rows.length === 0 && <tr><td colSpan={7} className="py-6 text-center text-ink-soft">No transactions in this period.</td></tr>}
-          <tr><td colSpan={6} className="font-medium text-ink-soft">Opening balance</td><td className="num font-semibold">{fmt(opening, sym)}</td></tr>
+              <tr className={items && r.lines?.length ? "font-medium" : undefined}>
+                <td className="tabular-nums">{fmtDate(r.at)}</td>
+                <td><Badge tone={r.kind === "payment" ? "green" : r.kind.endsWith("_return") || r.kind === "refund" ? "amber" : "neutral"}>{LABEL[r.kind] ?? r.kind}</Badge></td>
+                <td>{r.docId && HREF[r.kind] && (r.kind === "sale" || r.kind === "purchase") ? <Link prefetch={false} href={`${HREF[r.kind]}${r.docId}`} className="font-mono text-brand hover:underline">{r.ref}</Link> : <span className="font-mono">{r.ref ?? "—"}</span>}</td>
+                <td className="max-w-[280px] font-normal text-ink-soft">{[r.account ?? r.method, r.note].filter(Boolean).join(" · ")}</td>
+                {items && <td colSpan={3} />}
+                <td className="num">{r.debit && fmt(r.debit, sym)}</td><td className="num text-green-700">{r.credit && fmt(r.credit, sym)}</td>
+                <td className={`num font-semibold ${Number(r.balance) > 0 ? "text-amber-700" : ""}`}>{fmt(r.balance, sym)}</td>
+              </tr>
+              {items && (r.lines ?? []).map((l, j) => (
+                <tr key={j} className="text-[12.5px]">
+                  <td colSpan={3} className="!py-1" />
+                  <td className="!py-1">{l.name}</td>
+                  <td className="num !py-1 whitespace-nowrap">{Number(l.qty)}{l.unit ? <span className="text-ink-soft"> {l.unit}</span> : null}</td>
+                  <td className="num !py-1">{fmt(l.rate, sym)}</td>
+                  <td className="num !py-1">{fmt(l.amount, sym)}</td>
+                  <td colSpan={3} className="!py-1" />
+                </tr>))}
+            </Fragment>))}
+          {rows.length === 0 && <tr><td colSpan={span + 1} className="py-6 text-center text-ink-soft">No transactions in this period.</td></tr>}
+          <tr><td colSpan={span} className="font-medium text-ink-soft">Opening balance</td><td className="num font-semibold">{fmt(opening, sym)}</td></tr>
         </tbody>
       </table>
     </div>
