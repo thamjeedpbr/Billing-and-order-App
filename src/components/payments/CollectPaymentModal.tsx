@@ -145,6 +145,10 @@ export interface CollectPaymentModalProps {
   wallet?: boolean | "customer" | "supplier";
   /** No fixed amount (a wallet top-up): the banner shows what is typed in the lanes under this label. Pass total "0". */
   openAmount?: string;
+  /** Editing a recorded payment: the sheet opens with its method, account, amount, reference, date and note. */
+  initial?: { paymentMethodId: number; accountId: number | null; amount: string; referenceNo: string | null; paidAt: string; note: string | null };
+  /** One payment only — no splitting across methods (an edit changes that one payment). */
+  single?: boolean;
 }
 
 export function CollectPaymentModal({
@@ -172,10 +176,15 @@ export function CollectPaymentModal({
   extra,
   wallet = false,
   openAmount,
+  initial,
+  single = false,
 }: CollectPaymentModalProps) {
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(initial?.note ?? "");
   const paying = mode === "pay";
-  const [paidAtLocal, setPaidAtLocal] = useState(nowLocal);
+  const [paidAtLocal, setPaidAtLocal] = useState(() => {
+    if (!initial) return nowLocal();
+    const d = new Date(initial.paidAt); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16);
+  });
   const billStr = typeof total === "number" ? total.toFixed(2) : String(total);
   // Wallet (customer advances): what it covers comes off the bill; the lanes below are for the rest.
   const [walletAvail, setWalletAvail] = useState<Decimal | null>(null);
@@ -215,7 +224,9 @@ export function CollectPaymentModal({
   }, [methods, accounts, canCredit]);
 
   const [pays, setPays] = useState<PaymentLineItem[]>([
-    {
+    initial
+      ? { key: "1", paymentMethodId: initial.paymentMethodId, accountId: initial.accountId, amount: initial.amount, tendered: "", referenceNo: initial.referenceNo ?? "" }
+      : {
       key: "1",
       paymentMethodId: cashId,
       accountId: getAccId(cashId),
@@ -301,7 +312,7 @@ export function CollectPaymentModal({
           key: "1",
           paymentMethodId: methodId,
           accountId: getAccId(methodId),
-          amount: totalStr,
+          amount: openAmount ? pays[0]?.amount ?? totalStr : totalStr, // no fixed amount: keep what was typed
           tendered: "",
           referenceNo: "",
         },
@@ -579,14 +590,14 @@ export function CollectPaymentModal({
 
                   {/* Lane action buttons: [+] to split / add lane, [✕] to remove lane */}
                   <div className="flex items-center gap-1 pb-[1px]">
-                    <button
+                    {!single && <button
                       type="button"
                       title="Add another payment lane"
                       onClick={addLane}
                       className="flex h-8 w-8 items-center justify-center rounded border border-line bg-zebra text-[15px] font-bold text-ink hover:border-brand hover:bg-brand/10 hover:text-brand transition-colors"
                     >
                       +
-                    </button>
+                    </button>}
                     {pays.length > 1 && (
                       <button
                         type="button"
@@ -719,7 +730,7 @@ export function CollectPaymentModal({
               }`}
             >
               <div className="text-[11px] uppercase tracking-wider text-ink-soft">
-                {openAmount ? "Goes to wallet" : advance.gt(0.005) ? "Kept as advance" : allowPartial ? (totalCredit.gt(0.005) ? "Still due" : "Balance") : totalCredit.gt(0.005) ? "Balance on Credit" : "Balance"}
+                {openAmount ?? (advance.gt(0.005) ? "Kept as advance" : allowPartial ? (totalCredit.gt(0.005) ? "Still due" : "Balance") : totalCredit.gt(0.005) ? "Balance on Credit" : "Balance")}
               </div>
               <div
                 className={`text-[20px] font-bold tabular-nums ${

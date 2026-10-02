@@ -1,6 +1,5 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
@@ -9,6 +8,7 @@ import { action, AppError } from "@/lib/actions";
 import { assertServerSession, type Session } from "@/lib/auth/session";
 import { paymentMethodsFor } from "./sale-post";
 import { openRegisterFor } from "./register";
+import { editWalletEntryTx, walletContact, walletEditSchema, type WalletEditInput } from "./wallet-post";
 import { WALLET_TOP_UP as TOP_UP, WALLET_WITHDRAW as WITHDRAW, walletBalance, walletEntries, type WalletEntry, type WalletSide } from "./customer-balance";
 
 /**
@@ -30,14 +30,6 @@ const moveSchema = z.object({
     amount: z.coerce.number().positive("Amount must be more than 0"), referenceNo: z.string().trim().max(80).nullable().default(null),
   })).min(1, "Enter an amount"),
 });
-
-async function walletContact(tx: Parameters<typeof walletBalance>[0], session: Session, contactId: number, side: WalletSide) {
-  const [c] = await tx.select().from(s.contacts).where(and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, session.business!.id))).for("update");
-  if (!c) throw new AppError("Contact not found");
-  if (c.isDefault) throw new AppError("A walk-in customer has no wallet");
-  if (c.kind !== "both" && c.kind !== side) throw new AppError(`This contact is not a ${side}`);
-  return c;
-}
 
 async function postMove(session: Session, input: z.infer<typeof moveSchema>, kind: "top_up" | "withdraw") {
   const db = await getDb(); const bid = session.business!.id;
@@ -72,6 +64,16 @@ async function postMove(session: Session, input: z.infer<typeof moveSchema>, kin
 export const walletTopUp = action({ schema: moveSchema, permission: "payment.pay_contact_due", run: (input, session) => postMove(session, input, "top_up") });
 /** Withdraw: money handed back out of the chosen account (a supplier returning our advance: money in). */
 export const walletWithdraw = action({ schema: moveSchema, permission: "payment.refund", run: (input, session) => postMove(session, input, "withdraw") });
+
+async function editMove(session: Session, input: WalletEditInput, kind: "top_up" | "withdraw") {
+  const db = await getDb();
+  const r = await db.transaction((tx) => editWalletEntryTx(tx, session, input, kind));
+  revalidatePath(`/contacts/${input.contactId}`);
+  return r;
+}
+/** Correct the latest wallet entry (wallet-post.ts editWalletEntryTx) — same permission as recording it. */
+export const walletEditTopUp = action({ schema: walletEditSchema, permission: "payment.pay_contact_due", run: (input, session) => editMove(session, input, "top_up") });
+export const walletEditWithdraw = action({ schema: walletEditSchema, permission: "payment.refund", run: (input, session) => editMove(session, input, "withdraw") });
 
 /** Every wallet movement with a running balance (oldest first) — see customer-balance walletEntries. */
 export async function walletHistory(session: Session, contactId: number, side: WalletSide): Promise<WalletEntry[]> {

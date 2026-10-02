@@ -88,6 +88,10 @@ export const WALLET_WITHDRAW = "Wallet withdrawal";
 export type WalletEntry = {
   at: string; kind: "top_up" | "advance" | "used" | "withdraw" | "refund"; amount: string; ref: string | null; docId: number | null;
   docType: string | null; method: string | null; account: string | null; note: string | null; balance: string;
+  /** The payment behind a money row (null on "used" rows) and how it was paid — for editing the latest entry. */
+  paymentId: number | null; methodId: number | null; accountId: number | null;
+  /** Part of the payment is set against a bill / the opening balance — it can no longer be corrected from the wallet. */
+  locked: boolean;
 };
 
 /**
@@ -98,28 +102,32 @@ export type WalletEntry = {
  */
 export async function walletEntries(db: Tx, bid: number, contactId: number, side: WalletSide): Promise<WalletEntry[]> {
   const tagged = sql`exists (select 1 from jsonb_array_elements(coalesce(d.meta->'walletPaid', '[]'::jsonb)) e where (e->>'paymentId')::bigint = pa.payment_id)`;
-  const rows = await db.execute<{ at: string; kind: string; amount: string; ref: string | null; doc_id: number | null; doc_type: string | null; method: string | null; account: string | null; note: string | null }>(sql`
+  const rows = await db.execute<{ at: string; kind: string; amount: string; ref: string | null; doc_id: number | null; doc_type: string | null; method: string | null; account: string | null; note: string | null; payment_id: number | null; method_id: number | null; account_id: number | null; locked: boolean }>(sql`
     select * from (
       select p.paid_at as at, case when p.note like ${WALLET_TOP_UP + "%"} then 'top_up' else 'advance' end as kind,
         (p.amount - p.opening_amount - coalesce((select sum(pa.amount) from payment_allocations pa join documents d on d.id = pa.document_id where pa.payment_id = p.id and not ${tagged}), 0)) as amount,
-        p.reference_no as ref, null::bigint as doc_id, null::text as doc_type, pm.name as method, acc.name as account, p.note
+        p.reference_no as ref, null::bigint as doc_id, null::text as doc_type, pm.name as method, acc.name as account, p.note,
+        p.id as payment_id, p.payment_method_id as method_id, p.account_id as account_id,
+        (p.opening_amount > 0 or exists (select 1 from payment_allocations where payment_id = p.id)) as locked
       from payments p left join payment_methods pm on pm.id = p.payment_method_id left join payment_accounts acc on acc.id = p.account_id
       where p.business_id = ${bid} and p.contact_id = ${contactId} and p.deleted_at is null and p.direction = ${PAY_DIR(side)} and not p.is_refund
       union all
-      select coalesce(d.finalised_at, d.doc_date), 'used', -sum(pa.amount), d.doc_no, d.id, d.type, null, null, null
+      select coalesce(d.finalised_at, d.doc_date), 'used', -sum(pa.amount), d.doc_no, d.id, d.type, null, null, null, null, null, null, true
       from payment_allocations pa join documents d on d.id = pa.document_id join payments p on p.id = pa.payment_id
       where p.business_id = ${bid} and p.contact_id = ${contactId} and p.deleted_at is null and p.direction = ${PAY_DIR(side)} and not p.is_refund and ${tagged}
       group by d.id, d.doc_no, d.type, d.finalised_at, d.doc_date
       union all
       select p.paid_at, case when p.note like ${WALLET_WITHDRAW + "%"} then 'withdraw' else 'refund' end,
         -(p.amount - coalesce((select sum(pa.amount) from payment_allocations pa where pa.payment_id = p.id), 0)),
-        p.reference_no, null, null, pm.name, acc.name, p.note
+        p.reference_no, null, null, pm.name, acc.name, p.note, p.id, p.payment_method_id, p.account_id,
+        exists (select 1 from payment_allocations where payment_id = p.id)
       from payments p left join payment_methods pm on pm.id = p.payment_method_id left join payment_accounts acc on acc.id = p.account_id
       where p.business_id = ${bid} and p.contact_id = ${contactId} and p.deleted_at is null and p.direction = ${REFUND_DIR(side)} and p.is_refund
     ) w where abs(amount) > 0.004 order by at, kind`);
   let bal = new Decimal(0);
   return rows.map((r) => {
     bal = bal.plus(r.amount);
-    return { at: new Date(r.at).toISOString(), kind: r.kind as WalletEntry["kind"], amount: new Decimal(r.amount).toFixed(2), ref: r.ref, docId: r.doc_id == null ? null : Number(r.doc_id), docType: r.doc_type, method: r.method, account: r.account, note: r.note, balance: bal.toFixed(2) };
+    return { at: new Date(r.at).toISOString(), kind: r.kind as WalletEntry["kind"], amount: new Decimal(r.amount).toFixed(2), ref: r.ref, docId: r.doc_id == null ? null : Number(r.doc_id), docType: r.doc_type, method: r.method, account: r.account, note: r.note, balance: bal.toFixed(2),
+      paymentId: r.payment_id == null ? null : Number(r.payment_id), methodId: r.method_id == null ? null : Number(r.method_id), accountId: r.account_id == null ? null : Number(r.account_id), locked: !!r.locked };
   });
 }

@@ -8,6 +8,7 @@ import { PERMISSIONS } from "../src/lib/auth/permissions";
 import type { Session } from "../src/lib/auth/session";
 import { saveSaleTx, saleSchema } from "../src/lib/services/sale-post";
 import { customerBalanceSql, spendWallet, walletBalance, walletEntries } from "../src/lib/services/customer-balance";
+import { editWalletEntryTx, walletEditSchema } from "../src/lib/services/wallet-post";
 import { refreshPaid } from "../src/lib/services/documents";
 import { voidDocumentPayments } from "../src/lib/services/sale-post";
 
@@ -156,6 +157,41 @@ run("wallet: suppliers, and cancelling never deletes an advance", () => {
         await tx.execute(sql`insert into payment_allocations (payment_id, document_id, amount) values (${own}, ${inv2}, 200)`);
         await voidDocumentPayments(tx, inv2);
         expect(await alive(own)).toBe(false);
+
+        throw ROLLBACK;
+      });
+    } catch (e) { if (e !== ROLLBACK) throw e; }
+    finally { await client.end(); }
+  }, 60_000);
+});
+
+run("wallet: correcting the latest entry", () => {
+  it("changes only the latest top-up / withdrawal, and never takes the wallet below zero", async () => {
+    const client = postgres(url!, { prepare: false, max: 1 });
+    const db = drizzle(client, { schema, casing: "snake_case" });
+    try {
+      await db.transaction(async (tx) => {
+        const business = (await tx.select().from(schema.businesses).limit(1))[0]!;
+        const [loc] = await tx.execute<{ id: number }>(sql`select id from locations where business_id = ${business.id} and deleted_at is null order by id limit 1`);
+        const user = (await tx.execute<{ id: number }>(sql`select id from users where business_id = ${business.id} order by id limit 1`))[0]!;
+        const userRow = (await tx.query.users.findFirst({ where: (u, { eq }) => eq(u.id, Number(user.id)) }))!;
+        const [cash] = await tx.execute<{ id: number }>(sql`select id from payment_methods where business_id = ${business.id} and kind = 'cash' and deleted_at is null limit 1`);
+        const session = { user: userRow, business, permissions: new Set(PERMISSIONS.map((p) => p.key)), denied: new Set<string>(), locationIds: [Number(loc!.id)] } as unknown as Session;
+        const C = Number((await tx.execute<{ id: number }>(sql`insert into contacts (business_id, kind, display_name, mobile) values (${business.id}, 'customer', 'T-edit', '9000066666') returning id`))[0]!.id);
+        const move = async (dir: "in" | "out", amount: number, daysAgo: number, note: string) => Number((await tx.execute<{ id: number }>(sql`insert into payments (business_id, location_id, contact_id, direction, payment_method_id, amount, paid_at, is_refund, note, created_by)
+          values (${business.id}, ${Number(loc!.id)}, ${C}, ${dir}, ${cash!.id}, ${amount}, now() - make_interval(days => ${daysAgo}), ${dir === "out"}, ${note}, ${user.id}) returning id`))[0]!.id);
+        const topUp = await move("in", 1000, 2, "Wallet top-up — T-edit");
+        const withdrawal = await move("out", 200, 1, "Wallet withdrawal — T-edit");
+        const edit = (paymentId: number, amount: number, kind: "top_up" | "withdraw") => editWalletEntryTx(tx, session,
+          walletEditSchema.parse({ contactId: C, side: "customer", paymentId, amount, paymentMethodId: Number(cash!.id), paidAt: new Date(Date.now() - 86_400_000).toISOString(), note: "fixed" }), kind);
+
+        await expect(edit(topUp, 500, "top_up")).rejects.toThrow(/latest/);          // a withdrawal came after it
+        expect(Number(await walletBalance(tx, C))).toBe(800);
+        const r = await edit(withdrawal, 300, "withdraw");
+        expect(r.balance).toBe("700.00");
+        const h = await walletEntries(tx, business.id, C, "customer");
+        expect(h.at(-1)).toMatchObject({ kind: "withdraw", amount: "-300.00", balance: "700.00", paymentId: withdrawal, note: "Wallet withdrawal — T-edit · fixed" });
+        await expect(edit(withdrawal, 1500, "withdraw")).rejects.toThrow(/did not have/);  // more than the wallet held
 
         throw ROLLBACK;
       });

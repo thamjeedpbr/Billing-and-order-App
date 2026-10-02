@@ -7,7 +7,7 @@ import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime } from "@/lib/format";
 import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
-import { walletTopUp, walletWithdraw } from "@/lib/services/wallet";
+import { walletEditTopUp, walletEditWithdraw, walletTopUp, walletWithdraw } from "@/lib/services/wallet";
 import type { WalletEntry } from "@/lib/services/customer-balance";
 
 type Side = "customer" | "supplier";
@@ -31,6 +31,11 @@ export function WalletPanel({ side, contactId, name, balance, entries, methods, 
     refund: { label: "Refund", tone: "red" },
   };
   const rows = [...entries].reverse(); // newest first
+  // Only the latest entry can be corrected (later entries build on its balance), and only while none of it is used on a bill.
+  const [edit, setEdit] = useState<WalletEntry | null>(null);
+  const latest = rows[0];
+  const moneyIn = latest?.kind === "top_up" || latest?.kind === "advance";
+  const editable = !!latest?.paymentId && !latest.locked && (moneyIn ? canTopUp : canWithdraw);
   return (
     <Card>
       <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
@@ -50,7 +55,7 @@ export function WalletPanel({ side, contactId, name, balance, entries, methods, 
       ) : (
         <div className="overflow-auto rounded-md border border-line">
           <table className="dt">
-            <thead><tr><th>Date</th><th>Type</th><th>Details</th><th className="num">In</th><th className="num">Out</th><th className="num">Balance</th></tr></thead>
+            <thead><tr><th>Date</th><th>Type</th><th>Details</th><th className="num">In</th><th className="num">Out</th><th className="num">Balance</th>{editable && <th />}</tr></thead>
             <tbody>
               {rows.map((e, i) => {
                 const amt = Number(e.amount); const k = KIND[e.kind];
@@ -67,6 +72,7 @@ export function WalletPanel({ side, contactId, name, balance, entries, methods, 
                     <td className="num font-semibold text-emerald-700">{amt > 0 ? fmt(amt, sym) : ""}</td>
                     <td className="num font-semibold text-red-700">{amt < 0 ? fmt(-amt, sym) : ""}</td>
                     <td className="num font-semibold">{fmt(e.balance, sym)}</td>
+                    {editable && <td className="w-px whitespace-nowrap">{i === 0 && <Button type="button" variant="ghost" className="!h-7 !px-2 !text-[12px]" title="Only the latest entry can be changed" onClick={() => setEdit(e)}>Edit</Button>}</td>}
                   </tr>
                 );
               })}
@@ -76,33 +82,53 @@ export function WalletPanel({ side, contactId, name, balance, entries, methods, 
       )}
       <p className="mt-2 text-[11.5px] text-ink-soft">
         {sup ? "Paying ahead / taking back" : "Adding / withdrawing"} records a real payment on the payment account you pick (it shows on that account&apos;s statement). &ldquo;Used&rdquo; only sets earlier money against a {sup ? "purchase" : "bill"}.
+        {editable && " Only the latest entry can be edited — later entries build on its balance."}
       </p>
       {move && <MoveModal kind={move} side={side} contactId={contactId} name={name} max={balance} methods={methods} accounts={accounts} sym={sym} onClose={() => setMove(null)} />}
+      {edit && <MoveModal kind={edit.kind === "top_up" || edit.kind === "advance" ? "top_up" : "withdraw"} entry={edit} side={side} contactId={contactId} name={name} max={balance} methods={methods} accounts={accounts} sym={sym} onClose={() => setEdit(null)} />}
     </Card>
   );
 }
 
-/** Add funds / withdraw on the shared payment sheet: only methods that have an account, split across methods, date, note. */
-function MoveModal({ kind, side, contactId, name, max, methods, accounts, sym, onClose }: { kind: "top_up" | "withdraw"; side: Side; contactId: number; name: string; max: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string; onClose: () => void }) {
+/**
+ * Add funds / withdraw on the shared payment sheet: only methods that have an account, split across methods, date, note.
+ * With `entry` it corrects that (latest) entry instead: one payment, opened with what was recorded.
+ */
+function MoveModal({ kind, entry, side, contactId, name, max, methods, accounts, sym, onClose }: { kind: "top_up" | "withdraw"; entry?: WalletEntry; side: Side; contactId: number; name: string; max: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string; onClose: () => void }) {
   const router = useRouter(); const [pending, start] = useTransition();
   const sup = side === "supplier"; const topUp = kind === "top_up";
   const out = topUp ? sup : !sup; // money leaves our account
-  const title = topUp ? (sup ? `Pay ${name} ahead` : `Add funds — ${name}`) : (sup ? `Take back from ${name}` : `Withdraw — ${name}`);
+  const what = topUp ? (sup ? "Pay ahead" : "Add funds") : (sup ? "Take back" : "Withdraw");
+  const labelled = !entry || entry.kind === "top_up" || entry.kind === "withdraw"; // else an advance / refund: plain note
+  const title = entry ? `Edit ${{ top_up: "top-up", advance: "advance", withdraw: "withdrawal", refund: "refund", used: "" }[entry.kind]} — ${name}` : topUp ? (sup ? `Pay ${name} ahead` : `Add funds — ${name}`) : (sup ? `Take back from ${name}` : `Withdraw — ${name}`);
   const flow = topUp ? (sup ? "Money goes out of" : "Money comes into") : (sup ? "Money comes back into" : "Money goes out of");
+  const label = `Wallet ${topUp ? "top-up" : "withdrawal"} — ${name}`;
+  const was = entry ? Math.abs(Number(entry.amount)) : 0;
+  const open = topUp || !!entry; // no fixed amount to settle
   return (
     <CollectPaymentModal
       title={title}
-      subtitle={`${flow} the account you pick; it shows on that account's statement as "Wallet ${topUp ? "top-up" : "withdrawal"} — ${name}".${topUp ? "" : ` Up to ${fmt(max, sym)} is in the wallet.`}`}
-      total={topUp ? "0.00" : max.toFixed(2)} openAmount={topUp ? (sup ? "Paying ahead" : "Adding to wallet") : undefined}
+      subtitle={entry
+        ? `Corrects the entry of ${fmt(was, sym)} — the wallet balance and the account's statement follow.${topUp ? "" : ` Up to ${fmt(max + was, sym)} can be withdrawn.`}`
+        : `${flow} the account you pick; it shows on that account's statement as "${label}".${topUp ? "" : ` Up to ${fmt(max, sym)} is in the wallet.`}`}
+      total={open ? "0.00" : max.toFixed(2)} openAmount={open ? (topUp ? (sup ? "Paying ahead" : "Adding to wallet") : (sup ? "Taking back" : "Withdrawing")) : undefined}
       sym={sym} methods={methods} accounts={accounts}
-      mode={out ? "pay" : "collect"} dated withNote canCredit={false} allowPartial allowAdvance={topUp} busy={pending}
-      confirmLabel={topUp ? (sup ? "Pay ahead" : "Add funds") : (sup ? "Take back" : "Withdraw")}
+      mode={out ? "pay" : "collect"} dated withNote canCredit={false} allowPartial allowAdvance={open} busy={pending}
+      single={!!entry}
+      initial={entry ? { paymentMethodId: entry.methodId ?? 0, accountId: entry.accountId, amount: was.toFixed(2), referenceNo: entry.ref, paidAt: entry.at, note: !labelled ? entry.note : entry.note?.startsWith(`${label} · `) ? entry.note.slice(label.length + 3) : null } : undefined}
+      confirmLabel={entry ? "Save changes" : what}
       onClose={onClose}
       onConfirm={(pays, { paidAt, note }) => start(async () => {
-        const input = { contactId, side, paidAt, note, lines: pays.map((p) => ({ paymentMethodId: p.paymentMethodId, accountId: p.accountId, amount: p.amount, referenceNo: p.referenceNo || null })) };
-        const r = topUp ? await walletTopUp(input) : await walletWithdraw(input);
-        if (!r.ok) { toast(r.error.message, "error"); return; }
-        toast(`${topUp ? "Added" : "Withdrawn"} ${fmt(r.data.total, sym)} — wallet now ${fmt(r.data.balance, sym)}`);
+        const lines = pays.map((p) => ({ paymentMethodId: p.paymentMethodId, accountId: p.accountId, amount: p.amount, referenceNo: p.referenceNo || null }));
+        if (entry) {
+          const r = await (topUp ? walletEditTopUp : walletEditWithdraw)({ contactId, side, paymentId: entry.paymentId, paidAt, note, ...lines[0]! });
+          if (!r.ok) { toast(r.error.message, "error"); return; }
+          toast(`Entry changed to ${fmt(r.data.amount, sym)} — wallet now ${fmt(r.data.balance, sym)}`);
+        } else {
+          const r = topUp ? await walletTopUp({ contactId, side, paidAt, note, lines }) : await walletWithdraw({ contactId, side, paidAt, note, lines });
+          if (!r.ok) { toast(r.error.message, "error"); return; }
+          toast(`${topUp ? "Added" : "Withdrawn"} ${fmt(r.data.total, sym)} — wallet now ${fmt(r.data.balance, sym)}`);
+        }
         router.refresh(); onClose();
       })}
     />
