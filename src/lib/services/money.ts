@@ -147,21 +147,23 @@ export async function voucherEntries(direction: "in" | "out", date: string): Pro
   const own = can(session, "payment.view_all") ? sql`true` : sql`v.created_by = ${session.user.id}`;
   const rows = await db.execute<{ voucher_id: number; doc_no: string; cancelled: boolean; payment_id: number; paid_at: string; party: string | null; what: string; method: string; account: string | null; amount: string; ref: string | null; note: string | null }>(sql`
     select v.id as voucher_id, v.doc_no, v.cancelled_at is not null as cancelled, p.id as payment_id, p.paid_at,
-      coalesce(c.display_name, ed.party, case when p.transfer_id is not null then p.note end) as party,
+      coalesce(c.display_name, ed.party,
+        case when p.transfer_id is not null then (select (case when p2.direction = 'in' then 'To ' else 'From ' end) || a2.name from payments p2 join payment_accounts a2 on a2.id = p2.account_id
+                                                   where p2.transfer_id = p.transfer_id and p2.id <> p.id limit 1) end) as party,
       case when p.transfer_id is not null then 'Transfer'
            when ed.party is not null then ed.what
            when p.is_refund then 'Refund'
            when p.opening_amount > 0 then 'Opening balance'
            when exists (select 1 from payment_allocations pa where pa.payment_id = p.id) then 'Against bills'
            else 'Advance' end as what,
-      pm.name as method, acc.name as account, p.amount, p.reference_no as ref, p.note
+      pm.name as method, acc.name as account, p.amount, p.reference_no as ref, coalesce(ed.notes, p.note) as note
     from money_vouchers v
     join payments p on p.voucher_id = v.id and (p.transfer_id is null or p.direction = v.direction) -- a transfer lists once: the leg that runs in the voucher's direction
     join payment_methods pm on pm.id = p.payment_method_id
     left join payment_accounts acc on acc.id = p.account_id
     left join contacts c on c.id = p.contact_id
     left join lateral (select coalesce(trim(u.first_name || ' ' || coalesce(u.last_name, '')), ec.name) as party,
-                              case when d.expense_for_user_id is not null then ec.name else 'Expense' end as what
+                              case when d.expense_for_user_id is not null then ec.name else 'Expense' end as what, d.notes
                          from payment_allocations pa join documents d on d.id = pa.document_id and d.type = 'expense'
                          left join expense_categories ec on ec.id = d.expense_category_id left join users u on u.id = d.expense_for_user_id
                         where pa.payment_id = p.id limit 1) ed on true
@@ -266,6 +268,6 @@ export async function partyStatement(raw: { kind: StatementKind; id: number; fro
       particulars: [p.kind === "staff" ? r.cat : r.fu ? `for ${r.fu}` : null, r.contact, r.notes, unpaid.gt(0.005) ? `unpaid ${unpaid.toFixed(2)}` : null].filter(Boolean).join(" · ") || "Expense",
       debit: new Decimal(r.total).toFixed(2), credit: "", balance: bal.toFixed(2) };
   });
-  return { kind: p.kind, id: p.id, title: who, sub: p.kind === "staff" ? "Salary, advances and other money given" : "Expense head", from: p.from, to: p.to,
+  return { kind: p.kind, id: p.id, title: who, sub: p.kind === "staff" ? "Salary, advances and other money given" : null, from: p.from, to: p.to,
     debitLabel: "Amount", creditLabel: "", balanceLabel: "Running total", opening, closing: bal.toFixed(2), totalDebit: sum(rows, "debit"), totalCredit: "0.00", rows };
 }

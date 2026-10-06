@@ -25,7 +25,8 @@ const KIND_TAG: Record<string, string> = { contact: "", expense: "expense", staf
 const COLS = 6; // who · kind · amount · paid via · ref · narration
 
 let seq = 1;
-const blank = (via: string): Row => ({ key: seq++, party: null, mode: "", amount: "", via, ref: "", narration: "" });
+const nextKey = () => Date.now() * 1000 + (seq++ % 1000);
+const blank = (via: string): Row => ({ key: nextKey(), party: null, mode: "", amount: "", via, ref: "", narration: "" });
 const filled = (r: Row) => r.party != null || Number(r.amount) > 0;
 
 /** The side a contact row is seen from: dues on Receive are a customer's, on Pay a supplier's; a refund flips it. */
@@ -67,7 +68,7 @@ export function MoneyWindow({ initialTab, methods, accounts, locations, defaultL
   const [rows, setRows] = useState<Row[]>(() => [blank(cashVia)]);
 
   const [focusRow, setFocusRow] = useState(0);
-  const [snaps, setSnaps] = useState<Record<string, PartySnapshot | null>>({});
+  const [snaps, setSnaps] = useState<Record<string, PartySnapshot | null | "loading">>({});
   const [rowErr, setRowErr] = useState<Record<number, string>>({});
   const [formErr, setFormErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -75,8 +76,8 @@ export function MoneyWindow({ initialTab, methods, accounts, locations, defaultL
 
   const loadSnap = useCallback((dir: Dir, r: Row) => {
     const k = snapKey(dir, r); if (!k || k in snaps) return;
-    setSnaps((m) => ({ ...m, [k]: null }));
-    partySnapshot(r.party!.kind, r.party!.id, sideOf(dir, r)).then((s) => setSnaps((m) => ({ ...m, [k]: s })), () => {});
+    setSnaps((m) => ({ ...m, [k]: "loading" }));
+    partySnapshot(r.party!.kind, r.party!.id, sideOf(dir, r)).then((s) => setSnaps((m) => ({ ...m, [k]: s })), () => setSnaps((m) => ({ ...m, [k]: null })));
   }, [snaps]);
   const refreshEntries = useCallback(() => { voucherEntries(tab, date).then(setEntries, () => setEntries([])); }, [tab, date]);
   useEffect(() => { refreshEntries(); }, [refreshEntries]);
@@ -91,7 +92,7 @@ export function MoneyWindow({ initialTab, methods, accounts, locations, defaultL
   const patch = (i: number, p: Partial<Row>) => { setRows((rs) => withTail(rs.map((r, j) => (j === i ? { ...r, ...p } : r)))); setRowErr((e) => { const n = { ...e }; delete n[i]; return n; }); };
   const remove = (i: number) => setRows((rs) => withTail(rs.filter((_, j) => j !== i)));
   const table = useRef<HTMLTableElement>(null);
-  const grid = useGridNav(table, { cols: COLS, rows: rows.length, onDeleteRow: remove, onDuplicateRow: (i) => setRows((rs) => withTail([...rs.slice(0, i + 1), { ...rs[i]!, key: seq++ }, ...rs.slice(i + 1)])) });
+  const grid = useGridNav(table, { cols: COLS, rows: rows.length, onDeleteRow: remove, onDuplicateRow: (i) => setRows((rs) => withTail([...rs.slice(0, i + 1), { ...rs[i]!, key: nextKey() }, ...rs.slice(i + 1)])) });
 
   const pickParty = (i: number, p: PartyOption) => {
     const mode: RowMode | "" = p.modes[0] ?? "";
@@ -110,12 +111,13 @@ export function MoneyWindow({ initialTab, methods, accounts, locations, defaultL
   const live = rows.filter(filled);
   const total = live.reduce((a, r) => a + (Number(r.amount) || 0), 0);
   const focused = rows[focusRow];
-  const snap = focused?.party ? snaps[snapKey(tab, focused)] : undefined;
+  const snapRaw = focused?.party ? snaps[snapKey(tab, focused)] : undefined;
+  const snap = snapRaw === "loading" ? undefined : snapRaw;
 
   /** What the party's figure becomes after this row (shown in the grid and the side panel). */
   const after = (r: Row) => {
     const s = r.party ? snaps[snapKey(tab, r)] : null; const amt = Number(r.amount) || 0;
-    if (!s || s.balance == null || !amt) return null;
+    if (!s || s === "loading" || s.balance == null || !amt) return null;
     const b = Number(s.balance);
     if (r.party!.kind === "contact") return r.mode === "refund" ? b + amt : b - amt;
     if (r.party!.kind === "account") return tab === "out" ? b + amt : b - amt;
@@ -165,15 +167,18 @@ export function MoneyWindow({ initialTab, methods, accounts, locations, defaultL
   const isIn = tab === "in";
 
   return (
+    <>
+    {/* outside the voucher form: the dialog's own submit button must not submit the voucher */}
+    {confirmDialog}
     <form onSubmit={save} data-hotkey-form className="contents">
-      {confirmDialog}
       <EditorLayout backHref="/dashboard" title="Money" subtitle={isIn ? "Receive — collections, advances, refunds from suppliers, money into an account" : "Pay — suppliers, expenses, salary, refunds, transfers between accounts"}
         hints={[["Enter", "Next cell"], ["Ctrl+Del", "Remove row"], ["Ctrl+S", "Save"]]}
         actions={canStatement ? <StatementButton variant="secondary" sym={sym} /> : undefined}
         side={<>
           <SideSection title={focused?.party ? `Row ${focusRow + 1}` : "Selected party"}>
             {!focused?.party && <p className="text-[12.5px] text-ink-soft">Pick who in a row to see their balance, advance and open bills here.</p>}
-            {focused?.party && snap === null && <p className="text-[12.5px] text-ink-soft">Loading…</p>}
+            {focused?.party && snapRaw === "loading" && <p className="text-[12.5px] text-ink-soft">Loading…</p>}
+            {focused?.party && snapRaw === null && <p className="text-[12.5px] text-ink-soft">No details to show for {focused.party.name}.</p>}
             {focused?.party && snap && (
               <div className="flex flex-col gap-2 text-[13px]">
                 <div><div className="font-semibold">{snap.title}</div>{snap.sub && <div className="text-[11.5px] text-ink-soft">{snap.sub}</div>}</div>
@@ -245,7 +250,7 @@ export function MoneyWindow({ initialTab, methods, accounts, locations, defaultL
                       {err && <div className="px-2 pb-1 text-[11.5px] text-red-700">{err}</div>}
                     </td>
                     <td>
-                      <select {...gridCell(i, 1)} value={r.mode} onChange={(e) => { const m = e.target.value as RowMode; patch(i, { mode: m }); if (r.party) loadSnap(tab, { ...r, mode: m }); }} disabled={!r.party} className={cellCls} aria-label={`Row ${i + 1} what`}>
+                      <select {...gridCell(i, 1)} value={r.mode} onChange={(e) => { const m = e.target.value as RowMode; patch(i, { mode: m }); if (r.party) loadSnap(tab, { ...r, mode: m }); }} className={cellCls} aria-label={`Row ${i + 1} what`}>
                         {!r.party && <option value="">—</option>}
                         {(r.party?.modes ?? []).map((m) => <option key={m} value={m}>{m === "transfer" ? (isIn ? "Transfer from" : "Transfer to") : MODE_LABEL[m]}</option>)}
                       </select>
@@ -293,5 +298,6 @@ export function MoneyWindow({ initialTab, methods, accounts, locations, defaultL
         </div>
       </EditorLayout>
     </form>
+    </>
   );
 }

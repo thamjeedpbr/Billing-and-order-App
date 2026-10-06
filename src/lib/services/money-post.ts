@@ -43,8 +43,13 @@ export const voucherSchema = z.object({
 export type VoucherInput = z.infer<typeof voucherSchema>;
 export type VoucherRow = z.infer<typeof voucherRowSchema>;
 
-/** Staff rows post as expenses under these categories (created on first use), with expense_for_user_id = the staff user. */
-export const STAFF_CATEGORY: Record<"salary" | "staff_advance" | "staff_other", string> = { salary: "Salary", staff_advance: "Salary advance", staff_other: "Staff expense" };
+/**
+ * Staff rows post as expenses with expense_for_user_id = the staff user, under the first existing category of these
+ * names (the seeded "Salaries & wages" is reused), else the first name is created.
+ */
+export const STAFF_CATEGORY: Record<"salary" | "staff_advance" | "staff_other", string[]> = {
+  salary: ["Salaries & wages", "Salary", "Salaries"], staff_advance: ["Salary advance", "Staff advance"], staff_other: ["Staff expense", "Staff welfare"],
+};
 
 /** Which modes a party kind allows on each tab — the grid offers exactly these. */
 export function modesFor(kind: PartyKind, direction: "in" | "out", contactKind?: string | null): RowMode[] {
@@ -59,11 +64,11 @@ export function modesFor(kind: PartyKind, direction: "in" | "out", contactKind?:
 
 const need = (session: Session, key: string) => { if (!can(session, key)) throw new AppError(`You need permission: ${key}`); };
 
-async function expenseCategoryByName(tx: Tx, businessId: number, name: string) {
-  const [ex] = await tx.select({ id: s.expenseCategories.id }).from(s.expenseCategories)
-    .where(and(eq(s.expenseCategories.businessId, businessId), isNull(s.expenseCategories.deletedAt), sql`lower(${s.expenseCategories.name}) = lower(${name})`)).limit(1);
-  if (ex) return ex.id;
-  const [c] = await tx.insert(s.expenseCategories).values({ businessId, name }).returning({ id: s.expenseCategories.id });
+async function expenseCategoryByName(tx: Tx, businessId: number, names: string[]) {
+  const found = await tx.select({ id: s.expenseCategories.id, name: s.expenseCategories.name }).from(s.expenseCategories)
+    .where(and(eq(s.expenseCategories.businessId, businessId), isNull(s.expenseCategories.deletedAt), sql`lower(${s.expenseCategories.name}) in (${sql.join(names.map((n) => sql`${n.toLowerCase()}`), sql`, `)})`));
+  for (const n of names) { const hit = found.find((f) => f.name.toLowerCase() === n.toLowerCase()); if (hit) return hit.id; }
+  const [c] = await tx.insert(s.expenseCategories).values({ businessId, name: names[0]! }).returning({ id: s.expenseCategories.id });
   return c!.id;
 }
 
@@ -78,8 +83,8 @@ export async function transferFundsTx(tx: Tx, session: Session, p: { fromAccount
   await paymentMethodsFor(tx, bid, [{ paymentMethodId: p.paymentMethodId, accountId: null, amount: p.amount, referenceNo: null, tendered: null }]);
   const transferId = ulid();
   const base = { businessId: bid, locationId: p.locationId, contactId: null, paymentMethodId: p.paymentMethodId, amount: String(p.amount), paidAt: p.at, referenceNo: p.referenceNo, transferId, createdBy: session.user.id };
-  const [o] = await tx.insert(s.payments).values({ ...base, direction: "out", accountId: from.id, note: [`Transfer to ${to.name}`, p.note].filter(Boolean).join(" · ") }).returning({ id: s.payments.id });
-  const [i] = await tx.insert(s.payments).values({ ...base, direction: "in", accountId: to.id, note: [`Transfer from ${from.name}`, p.note].filter(Boolean).join(" · ") }).returning({ id: s.payments.id });
+  const [o] = await tx.insert(s.payments).values({ ...base, direction: "out", accountId: from.id, note: p.note ?? `Transfer to ${to.name}` }).returning({ id: s.payments.id });
+  const [i] = await tx.insert(s.payments).values({ ...base, direction: "in", accountId: to.id, note: p.note ?? `Transfer from ${from.name}` }).returning({ id: s.payments.id });
   await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "payment", entityId: o!.id, action: "transfer", changes: { from: from.id, to: to.id, amount: p.amount, transferId } });
   return [o!.id, i!.id];
 }

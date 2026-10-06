@@ -18,11 +18,13 @@ export function useGridNav(table: RefObject<HTMLTableElement | null>, opts: Opts
   useLayoutEffect(() => { o.current = opts; });
 
   const focusCell = useCallback((row: number, col: number) => {
-    // wait a frame: the row may only just have been added
-    requestAnimationFrame(() => {
-      const el = table.current?.querySelector<HTMLElement>(`[data-cell="${row}:${col}"]`);
+    const go = () => {
+      const el = table.current?.querySelector<HTMLElement>(`[data-cell="${row}:${col}"]:not([disabled])`);
       if (el) { el.focus(); if (el instanceof HTMLInputElement) el.select(); }
-    });
+      return !!el;
+    };
+    // at once, so keys typed right after Enter land in the new cell; a row that is only just being added gets a frame
+    if (!go()) requestAnimationFrame(() => { if (!go()) setTimeout(go, 30); });
   }, [table]);
 
   const onKeyDown = useCallback((e: KeyboardEvent<HTMLElement>) => {
