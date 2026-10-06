@@ -95,7 +95,7 @@ export function TypeAheadCell<T>({ value, search, optionKey, renderOption, onPic
           inputProps?.onKeyDown?.(e);
         }}
       />
-      {open && pos && (dirty || !value || flat.length > 0) && typeof document !== "undefined" && createPortal(
+      {open && pos && (dirty || !value || flat.length > 0) && (text.trim().length >= minChars || extraRows.length > 0) && typeof document !== "undefined" && createPortal(
         <div
           role="listbox"
           onMouseDown={(e) => e.preventDefault()}
@@ -106,14 +106,14 @@ export function TypeAheadCell<T>({ value, search, optionKey, renderOption, onPic
             <div key={g.label}>
               <div className="sticky top-0 bg-zebra px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-ink-soft">{g.label}</div>
               {g.options.map((o) => { const i = flat.indexOf(o); return (
-                <div key={optionKey(o)} role="option" aria-selected={i === hi} onMouseEnter={() => setHi(i)} onClick={() => pick(i)} className={`cursor-pointer px-2.5 py-1.5 ${i === hi ? "bg-sel" : ""}`}>{renderOption(o, i === hi)}</div>
+                <div key={optionKey(o)} role="option" aria-selected={i === hi} onMouseMove={() => { if (hi !== i) setHi(i); }} onClick={() => pick(i)} className={`cursor-pointer px-2.5 py-1.5 ${i === hi ? "bg-sel" : ""}`}>{renderOption(o, i === hi)}</div>
               ); })}
             </div>
           ))}
           {!flat.length && !loading && <div className="px-2.5 py-1.5 text-ink-soft">{text.trim().length < minChars ? "Type to search…" : "No match"}</div>}
           {loading && !flat.length && <div className="px-2.5 py-1.5 text-ink-soft">Searching…</div>}
           {extraRows.map((x, k) => { const i = flat.length + k; return (
-            <div key={x.label} role="option" aria-selected={i === hi} onMouseEnter={() => setHi(i)} onClick={() => pick(i)} className={`flex cursor-pointer items-center justify-between border-t border-line-soft px-2.5 py-1.5 font-medium text-brand ${i === hi ? "bg-sel" : ""}`}>
+            <div key={x.label} role="option" aria-selected={i === hi} onMouseMove={() => { if (hi !== i) setHi(i); }} onClick={() => pick(i)} className={`flex cursor-pointer items-center justify-between border-t border-line-soft px-2.5 py-1.5 font-medium text-brand ${i === hi ? "bg-sel" : ""}`}>
               <span>{x.label}</span>{x.hint && <span className="text-[11px] font-normal text-ink-soft">{x.hint}</span>}
             </div>
           ); })}

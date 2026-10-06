@@ -12,6 +12,8 @@ export type CustomerOption = {
   isDefault: boolean;
   creditLimit: string | null;
   due: string;
+  /** the customer's price group, else their customer group's — the bill switches to it when they are picked */
+  priceGroupId?: number | null;
 };
 
 export async function saleFormOptions(session: Session) {
@@ -25,6 +27,7 @@ export async function saleFormOptions(session: Session) {
         mobile: s.contacts.mobile,
         isDefault: s.contacts.isDefault,
         creditLimit: s.contacts.creditLimit,
+        priceGroupId: sql<number | null>`coalesce(${s.contacts.priceGroupId}, (select cg.price_group_id from customer_groups cg where cg.id = ${s.contacts.customerGroupId}))`,
         due: sql<string>`case when ${s.contacts.isDefault} then '0' else round(${customerBalanceSql(s.contacts.id)}, 2)::text end` /* = statement balance; negative = advance */,
       })
       .from(s.contacts)

@@ -10,7 +10,7 @@ import { can, getSession, type Session, assertServerSession } from "@/lib/auth/s
 import type { ActionResult } from "@/lib/validation/common";
 import { applyReturnCredit, computeLine, computeTotals, insertDocument, insertLines, parseLinesForm, refreshPaid, taxContextFor, type LineInput } from "./documents";
 import { issueStock, receiveStock, reverseDocumentStock, type Tx } from "./stock";
-import { paymentMethodsFor } from "./sale-post";
+import { getOrCreateCustomProduct, paymentMethodsFor } from "./sale-post";
 import { syncVariantPrices } from "./variants";
 import { spendWallet, walletBalance, walletPaymentIds } from "./customer-balance";
 import { fyRange, normBillNo, supplierBillRule } from "@/lib/supplier-bill";
@@ -25,7 +25,8 @@ const inMyLocations = (session: Session, locationId: number | null) => locationI
 const num = (msg = "Invalid number") => z.preprocess((v) => (v === "" || v == null ? "0" : v), z.coerce.number({ message: msg }));
 const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
 const lineSchema = z.object({
-  variationId: z.coerce.number().int(),
+  variationId: z.coerce.number().int(),                // 0 = custom item (no stock): `description` carries its name
+  description: z.string().trim().nullable().default(null),
   quantity: z.coerce.number().positive("Qty must be > 0"),
   unitPrice: num().pipe(z.number().min(0)),
   priceMode: z.enum(["inclusive", "exclusive"]).default("exclusive"),
@@ -90,7 +91,11 @@ async function buildPurchase(tx: Parameters<typeof computeLine>[0], session: Ses
   if (!session.locationIds.includes(input.locationId) && !session.permissions.has("location.access_all")) throw new AppError("No access to this location", "locationId");
   const ctx = await taxContextFor(tx, session.business!.id, input.locationId, input.contactId, input.docDate);
   const lines = []; let n = 1;
-  for (const l of input.lines) lines.push(await computeLine(tx, ctx, l as LineInput, n++));
+  for (const l of input.lines) {
+    if (l.variationId) { lines.push(await computeLine(tx, ctx, { ...l, description: l.description || null } as LineInput, n++)); continue; }
+    const custom = await getOrCreateCustomProduct(tx, session.business!.id);
+    lines.push(await computeLine(tx, ctx, { ...l, variationId: custom.variationId, description: l.description || "Custom Item" } as LineInput, n++));
+  }
   const totals = computeTotals(lines, { discountType: input.discountType, discountValue: input.discountValue, shippingCharges: input.shippingCharges, otherCharges: input.otherCharges });
   const dd = new Date(input.docDate); if (input.docDate.length <= 10) { const n = new Date(); dd.setHours(n.getHours(), n.getMinutes(), n.getSeconds(), 0); }
   const header = { locationId: input.locationId, contactId: input.contactId, docDate: dd, expectedAt: input.expectedAt || null, referenceNo: input.referenceNo, notes: input.notes };
@@ -134,7 +139,7 @@ export async function purchaseFormAction(id: number | null, _prev: ActionResult<
   const input = {
     contactId: fd.get("contactId"), locationId: fd.get("locationId"), docDate: fd.get("docDate"), expectedAt: fd.get("expectedAt") || null, referenceNo: fd.get("referenceNo") || null, notes: fd.get("notes") || null,
     discountType: fd.get("discountType") || null, discountValue: fd.get("discountValue"), shippingCharges: fd.get("shippingCharges"), otherCharges: other,
-    lines: lines.map((l) => ({ variationId: l.variationId, quantity: l.quantity, unitPrice: l.unitPrice, priceMode: l.priceMode || "exclusive", discountType: l.discountType || null, discountValue: l.discountValue, taxCategoryId: l.taxCategoryId || null, sellPriceInc: l.sellPriceInc || null, note: l.note || null })),
+    lines: lines.map((l) => ({ variationId: l.variationId, description: l.description || null, quantity: l.quantity, unitPrice: l.unitPrice, priceMode: l.priceMode || "exclusive", discountType: l.discountType || null, discountValue: l.discountValue, taxCategoryId: l.taxCategoryId || null, sellPriceInc: l.sellPriceInc || null, note: l.note || null })),
     receiveNow: fd.get("receiveNow") === "on",
   };
   const res = id ? await updatePurchase({ ...input, id }) : await createPurchase(input);
@@ -163,7 +168,7 @@ export const receivePurchase = action({
       const doc = (await tx.select().from(s.documents).where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "purchase"))).for("update"))[0];
       if (!doc || !inMyLocations(session, doc.locationId)) throw new AppError("Purchase not found");
       if (doc.status !== "ordered" && doc.status !== "partially_received") throw new AppError(`Cannot receive a purchase in status '${doc.status}'`);
-      const lines = await tx.select({ l: s.documentLines, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry, expiryPeriod: s.products.expiryPeriod, expiryPeriodUnit: s.products.expiryPeriodUnit, taxMode: s.products.taxMode })
+      const lines = await tx.select({ l: s.documentLines, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry, expiryPeriod: s.products.expiryPeriod, expiryPeriodUnit: s.products.expiryPeriodUnit, taxMode: s.products.taxMode, manageStock: s.products.manageStock })
         .from(s.documentLines).innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).where(eq(s.documentLines.documentId, input.id));
       const at = new Date(input.receivedAt);
       let allDone = true, anyReceived = false;
@@ -182,6 +187,8 @@ export const receivePurchase = action({
         const share = extra.gt(0) && new Decimal(doc.subtotal).gt(0) ? extra.mul(new Decimal(l.lineTotal)).div(doc.subtotal).div(ordered) : new Decimal(0);
         const total = already.plus(now);
         if (total.gt(ordered.mul(1.5))) throw new AppError(`Line ${l.lineNo}: received more than 150% of ordered`);
+        // a non-stock line (custom / service item) is billed but never enters stock, and its placeholder product's prices stay put
+        if (!row.manageStock) { await tx.update(s.documentLines).set({ quantityReceived: total.toString() }).where(eq(s.documentLines.id, l.id)); anyReceived = true; if (total.lt(ordered)) allDone = false; continue; }
         await receiveStock(tx, { businessId: bid, locationId: doc.locationId!, variationId: l.variationId, productId: l.productId, type: "purchase", qty: now.toString(), unitCost: unitCost.plus(share).toString(), documentId: doc.id, documentLineId: l.id, movedAt: at, createdBy: session.user.id, batch: { lotNumber: inp?.lotNumber, mfgDate: inp?.mfgDate || null, expiryDate: expiry } });
         await tx.update(s.documentLines).set({ quantityReceived: total.toString(), lotNumber: inp?.lotNumber ?? l.lotNumber, mfgDate: inp?.mfgDate || l.mfgDate, expiryDate: expiry ?? l.expiryDate }).where(eq(s.documentLines.id, l.id));
         // keep product purchase price / optional selling price current
@@ -479,8 +486,11 @@ export async function searchVariationsAction(q: string) {
   // returns purchase prices — for the people who buy / count stock, not every login
   const { requireSession, can } = await import("@/lib/auth/session");
   const session = await requireSession();
-  if (!["purchase.create", "purchase.update", "stock.adjust.create", "stock.transfer.create", "product.opening_stock", "manufacturing.recipe.create", "manufacturing.production.create"].some((k) => can(session, k))) return [];
-  return searchVariations(session, q);
+  const costs = ["purchase.create", "purchase.update", "stock.adjust.create", "stock.transfer.create", "product.opening_stock", "manufacturing.recipe.create", "manufacturing.production.create"].some((k) => can(session, k));
+  // people who only sell get the same search for their invoice lines, minus the cost prices
+  if (!costs && !["sale.create", "sale.update", "sales_order.create"].some((k) => can(session, k))) return [];
+  const rows = await searchVariations(session, q);
+  return costs ? rows : rows.map((r) => ({ ...r, purchasePriceExc: "0", stockFromRate: null }));
 }
 
 // ---------- purchase return (debit note) against a received purchase ----------

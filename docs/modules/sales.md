@@ -13,6 +13,8 @@ Reference: `SellController`, `SellPosController`, `transaction_sell_lines`.
 - **/sales/shipments** — deliveries board by shipping status (ordered → packed → shipped → delivered) — v1.5.
 - **/pos** — see 04-ui-ux-guidelines §POS.
 
+**Line grid** (built 2026-10-06, `components/documents/LineGrid.tsx`, shared with purchases): Excel-style rows. Type in the item cell of the next row — Enter picks the product, or "Add … as a custom item" keeps the text as a non-stock line (`variationId 0` → the hidden custom product, name in `description`). Enter moves cell to cell and past the last cell to the next row; ↑/↓ rows; Ctrl+Delete removes, Ctrl+D copies a line. Focusing **Rate** opens the price list (default + each price group) and this customer's earlier rates for the item (date · qty · rate · disc, `line-rates.ts` `lastRatesAction`); ↓ + Enter applies one. Same item twice = two rows. Picking a customer switches the bill to their price group (contact's, else their customer group's), re-pricing lines whose rate wasn't typed by hand. Search works for sale-only users too (cost prices blanked).
+
 ## POS specifics
 - Register must be open (opening cash). Cashier's location fixed by `default_location_id`.
 - Add by scan/search/click; qty edit inline; **weighable items** open the scale capture widget (live weight from a connected scale — Web Serial/Bluetooth/agent — or a weight-embedded barcode from a label scale; see kitchen-orders.md §4c); per-line discount & price edit gated by permissions.

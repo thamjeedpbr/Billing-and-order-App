@@ -1,15 +1,16 @@
 "use client";
 import { useActionState, useCallback, useEffect, useMemo, useState } from "react";
 import { itemName } from "@/lib/format";
-import { SALE_COLUMNS, type SaleUiSettings } from "@/lib/sale-settings";
+import type { SaleUiSettings } from "@/lib/sale-settings";
 import Decimal from "decimal.js";
 import { useRouter } from "next/navigation";
 import { saleFormAction } from "@/lib/services/sales";
-import { Alert, Badge, Button, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
+import { Alert, Button, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
 import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { toast } from "@/components/ui/toast";
-import { ProductPicker, type PickedVariation } from "@/components/documents/ProductPicker";
-import { fmt, lineMath, totalsMath, type EditLine } from "@/components/documents/money";
+import type { PickedVariation } from "@/components/documents/ProductPicker";
+import { LineGrid } from "@/components/documents/LineGrid";
+import { fmt, totalsMath, type EditLine } from "@/components/documents/money";
 import type { CustomerOption } from "@/lib/services/sale-options";
 import {
   CollectPaymentModal,
@@ -98,7 +99,6 @@ export function SaleForm({
   const orderPast = asOrder && orderAt.getTime() < now - 15 * 60000;
   // columns chosen in Settings → Sale screen; a custom item has no list price, so its price column always shows
   const col = { ...ui.columns, unit_price: ui.columns.unit_price || lines.some((l) => l.isCustom || l.variationId === 0) };
-  const colCount = 5 + SALE_COLUMNS.filter((c) => col[c.key]).length; // # · item · qty · total · remove + optional ones
   const [custList, setCustList] = useState<CustomerOption[]>(customers);
   const [showAddCust, setShowAddCust] = useState(false);
   const [newCustName, setNewCustName] = useState("");
@@ -201,9 +201,6 @@ export function SaleForm({
     if (err && err.code !== "VALIDATION") toast(err.message, "error");
   }, [err]);
 
-  const set = (k: string, patch: Partial<EditLine>) =>
-    setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...patch } : l)));
-
   // Price group of the bill: new lines take its price; changing it re-prices lines whose rate wasn't changed by hand.
   const [priceGroup, setPriceGroup] = useState<string>(initial?.priceGroupId != null ? String(initial.priceGroupId) : "");
   const listPrice = (gp: Record<string, string> | null | undefined, sell: string | number | null | undefined, group = priceGroup) =>
@@ -218,62 +215,45 @@ export function SaleForm({
     }));
   };
 
-  const add = (v: PickedVariation) =>
-    setLines((ls) => {
-      const ex = ls.find((l) => l.variationId === v.variationId);
-      if (ex) {
-        return ls.map((l) => (l === ex ? { ...l, quantity: String(Number(l.quantity || 0) + 1) } : l));
-      }
-      return [
-        ...ls,
-        {
-          key: `${v.variationId}-${Date.now()}`,
-          variationId: v.variationId,
-          name: itemName(v.name, v.variation),
-          sku: v.sku,
-          unit: v.unit ?? "",
-          quantity: "1",
-          unitPrice: listPrice(v.groupPrices, v.sellPriceInc),
-          priceMode: "inclusive",
-          discountType: col.discount ? ui.lineDiscount : "",
-          discountValue: "0",
-          taxCategoryId: v.taxCategoryId ? String(v.taxCategoryId) : "",
-          taxRate: Number(v.taxRate ?? 0),
-          sellPriceInc: listPrice(v.groupPrices, v.sellPriceInc),
-          groupPrices: { ...(v.groupPrices ?? {}), "": String(Number(v.sellPriceInc ?? 0)) }, // "" = default price
-          note: "",
-          trackBatches: !!v.trackBatches,
-          trackExpiry: !!v.trackExpiry,
-        },
-      ];
-    });
-
-  const addCustom = (customName?: string) => {
-    const name = customName?.trim() || "Custom Item";
-    const key = `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setLines((ls) => [
-      ...ls,
-      {
-        key,
-        variationId: 0,
-        name,
-        sku: "CUSTOM",
-        unit: "pc",
-        quantity: "1",
-        unitPrice: "0",
-        priceMode: "inclusive",
-        discountType: col.discount ? ui.lineDiscount : "",
-        discountValue: "0",
-        taxCategoryId: "",
-        taxRate: 0,
-        sellPriceInc: "0",
-        note: "",
-        trackBatches: false,
-        trackExpiry: false,
-        isCustom: true,
-      },
-    ]);
-  };
+  // Line builders for the grid: a product line (bill's price group decides the rate) or a custom, non-stock line.
+  const makeLine = (v: PickedVariation): EditLine => ({
+    key: `${v.variationId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    variationId: v.variationId,
+    name: itemName(v.name, v.variation),
+    sku: v.sku,
+    unit: v.unit ?? "",
+    quantity: "1",
+    unitPrice: listPrice(v.groupPrices, v.sellPriceInc),
+    priceMode: "inclusive",
+    discountType: col.discount ? ui.lineDiscount : "",
+    discountValue: "0",
+    taxCategoryId: v.taxCategoryId ? String(v.taxCategoryId) : "",
+    taxRate: Number(v.taxRate ?? 0),
+    sellPriceInc: listPrice(v.groupPrices, v.sellPriceInc),
+    groupPrices: { ...(v.groupPrices ?? {}), "": String(Number(v.sellPriceInc ?? 0)) }, // "" = default price
+    note: "",
+    trackBatches: !!v.trackBatches,
+    trackExpiry: !!v.trackExpiry,
+  });
+  const makeCustom = (customName: string): EditLine => ({
+    key: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    variationId: 0,
+    name: customName.trim() || "Custom Item",
+    sku: "CUSTOM",
+    unit: "pc",
+    quantity: "1",
+    unitPrice: "0",
+    priceMode: "inclusive",
+    discountType: col.discount ? ui.lineDiscount : "",
+    discountValue: "0",
+    taxCategoryId: "",
+    taxRate: 0,
+    sellPriceInc: "0",
+    note: "",
+    trackBatches: false,
+    trackExpiry: false,
+    isCustom: true,
+  });
 
   const num = "h-[28px] !px-1.5 text-right tabular-nums";
 
@@ -436,7 +416,13 @@ export function SaleForm({
               <Select
                 name={lockCustomer ? undefined : "contactId"}
                 value={contactId}
-                onChange={(e) => setContactId(e.target.value)}
+                onChange={(e) => {
+                  setContactId(e.target.value);
+                  // like the POS: the bill takes the customer's price group (lines with a hand-typed rate keep it)
+                  const pg = custList.find((c) => String(c.id) === e.target.value)?.priceGroupId;
+                  const next = pg != null && priceGroups.some((g) => g.id === Number(pg)) ? String(pg) : "";
+                  if (next !== priceGroup) changePriceGroup(next);
+                }}
                 required
                 autoFocus={!id}
                 disabled={lockCustomer}
@@ -1043,239 +1029,12 @@ export function SaleForm({
           </div>
         )}
 
-        <div className="mb-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-          <div className="flex-1 min-w-0">
-            <ProductPicker
-              onPick={add}
-              onAddCustom={addCustom}
-              priceKind="sale"
-              autoFocus={!id}
-              placeholder="Search product by name, SKU, or barcode (or type name & press Enter to add)…"
-            />
-          </div>
-          <button
-            type="button"
-            onClick={() => addCustom("")}
-            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50/80 px-4 text-[13px] font-semibold text-indigo-700 hover:bg-indigo-100 hover:border-indigo-300 active:scale-[0.98] transition-all shadow-xs"
-          >
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-indigo-600 text-[11px] font-bold text-white shadow-xs">
-              +
-            </span>
-            <span>Add Custom Item</span>
-          </button>
-        </div>
-
-        <div className="overflow-x-auto rounded-xl border border-slate-200/90 bg-white shadow-xs">
-          <table className="w-full min-w-[720px] border-collapse text-[13px]">
-            <thead className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              <tr>
-                <th className="w-10 px-3 py-3 text-center">#</th>
-                <th className="min-w-[220px] px-3 py-3 text-left">Product / Item</th>
-                <th className="w-24 px-3 py-3 text-right">Qty</th>
-                {col.unit_price && <th className="w-28 px-3 py-3 text-right">Unit Price</th>}
-                {col.tax_mode && <th className="w-20 px-2 py-3 text-center">Tax Mode</th>}
-                {col.discount && <th className="w-36 px-2 py-3 text-right">Discount</th>}
-                {col.tax && <th className="w-32 px-2 py-3 text-left">Tax</th>}
-                <th className="w-32 px-3 py-3 text-right">Line Total</th>
-                <th className="w-10 px-2 py-3 text-center"></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {lines.length === 0 && (
-                <tr>
-                  <td colSpan={colCount} className="py-14 text-center">
-                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 mb-3">
-                      <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
-                      </svg>
-                    </div>
-                    <p className="text-[14px] font-semibold text-slate-900">No items added to this invoice</p>
-                    <p className="text-[12.5px] text-slate-500 max-w-sm mx-auto mt-1 mb-4">
-                      Search products from your catalog above, or click below to enter an ad-hoc custom item.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => addCustom("")}
-                      className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-[12.5px] font-semibold text-white shadow-sm hover:bg-indigo-700 active:scale-[0.98] transition-all"
-                    >
-                      <span>+ Add Custom Item</span>
-                    </button>
-                  </td>
-                </tr>
-              )}
-              {lines.map((l, i) => {
-                const m = lineMath(l);
-                const isCustomLine = l.isCustom || l.variationId === 0;
-                return (
-                  <tr key={l.key} className={`transition-colors ${isCustomLine ? "bg-indigo-50/20 hover:bg-indigo-50/40" : "hover:bg-slate-50/60"}`}>
-                    <td className="px-3 py-2.5 text-center text-[12px] font-medium text-slate-400">
-                      {i + 1}
-                      <input type="hidden" name={`lines[${i}].variationId`} value={l.variationId} />
-                      <input type="hidden" name={`lines[${i}].name`} value={l.name} />
-                      <input type="hidden" name={`lines[${i}].description`} value={l.name} />
-                      <input type="hidden" name={`lines[${i}].note`} value={l.note} />
-                      {!col.unit_price && <input type="hidden" name={`lines[${i}].unitPrice`} value={l.unitPrice} />}
-                      {!col.tax_mode && <input type="hidden" name={`lines[${i}].priceMode`} value={l.priceMode} />}
-                      {!col.discount && <><input type="hidden" name={`lines[${i}].discountType`} value={l.discountType} /><input type="hidden" name={`lines[${i}].discountValue`} value={l.discountValue} /></>}
-                      {!col.tax && <input type="hidden" name={`lines[${i}].taxCategoryId`} value={l.taxCategoryId} />}
-                    </td>
-                    <td className="px-3 py-2.5">
-                      {isCustomLine ? (
-                        <div className="space-y-1">
-                          <input
-                              type="text"
-                              value={l.name}
-                              onChange={(e) => set(l.key, { name: e.target.value })}
-                              placeholder="Enter item name…"
-                              className="h-8 w-full rounded-md border border-indigo-300 bg-white px-2.5 text-[12.5px] font-medium text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-colors"
-                              autoFocus={l.name === "Custom Item" || !l.name}
-                            />
-                          <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                            <span className="inline-flex items-center rounded-full bg-indigo-100 px-1.5 py-px text-[10px] font-semibold text-indigo-700">Custom</span>
-                            <span>No stock deduction</span>
-                          </div>
-                          <LineDescription value={l.note} onChange={(v) => set(l.key, { note: v })} />
-                        </div>
-                      ) : (
-                        <div className="space-y-0.5">
-                          <div className="font-semibold text-slate-900 leading-snug">{l.name}</div>
-                          <div className="font-mono text-[11px] text-slate-400 flex items-center gap-1.5">
-                            <span>{l.sku}</span>
-                            {l.unit && <span>· {l.unit}</span>}
-                            {l.trackBatches && <Badge tone="blue">batch</Badge>}
-                          </div>
-                          <LineDescription value={l.note} onChange={(v) => set(l.key, { note: v })} />
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-2 py-2.5">
-                      <Input
-                        name={`lines[${i}].quantity`}
-                        value={l.quantity}
-                        onChange={(e) => set(l.key, { quantity: e.target.value })}
-                        className="h-8 !px-2 text-right font-medium tabular-nums text-[13px]"
-                        inputMode="decimal"
-                        onFocus={(e) => e.target.select()}
-                      />
-                    </td>
-                    {col.unit_price && (
-                    <td className="px-2 py-2.5">
-                      <Input
-                        name={`lines[${i}].unitPrice`}
-                        value={l.unitPrice}
-                        onChange={(e) => set(l.key, { unitPrice: e.target.value })}
-                        className="h-8 !px-2 text-right font-medium tabular-nums text-[13px]"
-                        inputMode="decimal"
-                        onFocus={(e) => e.target.select()}
-                      />
-                    </td>
-                    )}
-                    {col.tax_mode && (
-                    <td className="px-1.5 py-2.5">
-                      <Select
-                        name={`lines[${i}].priceMode`}
-                        value={l.priceMode}
-                        onChange={(e) =>
-                          set(l.key, { priceMode: e.target.value as "inclusive" | "exclusive" })
-                        }
-                        className="!h-8 !px-1.5 text-[12px]"
-                      >
-                        <option value="inclusive">Inc</option>
-                        <option value="exclusive">Exc</option>
-                      </Select>
-                    </td>
-                    )}
-                    {col.discount && (
-                    <td className="px-1.5 py-2.5">
-                      <div className="flex gap-1">
-                        <Select
-                          name={`lines[${i}].discountType`}
-                          value={l.discountType}
-                          onChange={(e) =>
-                            set(l.key, { discountType: e.target.value as EditLine["discountType"] })
-                          }
-                          className="!h-8 !w-13 !px-1 text-[12px]"
-                        >
-                          <option value="">—</option>
-                          <option value="percentage">%</option>
-                          <option value="fixed">{sym}</option>
-                        </Select>
-                        <Input
-                          name={`lines[${i}].discountValue`}
-                          value={l.discountValue}
-                          onChange={(e) => set(l.key, { discountValue: e.target.value })}
-                          className="!h-8 !w-16 !px-1.5 text-right tabular-nums text-[12px]"
-                          inputMode="decimal"
-                        />
-                      </div>
-                    </td>
-                    )}
-                    {col.tax && (
-                    <td className="px-1.5 py-2.5">
-                      <Select
-                        name={`lines[${i}].taxCategoryId`}
-                        value={l.taxCategoryId}
-                        onChange={(e) => {
-                          const c = taxCats.find((x) => String(x.id) === e.target.value);
-                          set(l.key, { taxCategoryId: e.target.value, taxRate: c?.rate ?? 0 });
-                        }}
-                        className="!h-8 !px-1.5 text-[12px]"
-                      >
-                        <option value="">0% (None)</option>
-                        {taxCats.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name} ({c.rate}%)
-                          </option>
-                        ))}
-                      </Select>
-                    </td>
-                    )}
-                    <td className="px-3 py-2.5 text-right">
-                      <div className="font-semibold text-slate-900 tabular-nums text-[13.5px]">
-                        {fmt(m.total, sym)}
-                      </div>
-                      {m.tax.gt(0) && (
-                        <div className="text-[10.5px] text-slate-400 tabular-nums">
-                          tax {fmt(m.tax, sym)}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-2 py-2.5 text-center">
-                      <button
-                        type="button"
-                        onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600 transition-colors"
-                        title="Remove line"
-                      >
-                        ✕
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-            {lines.length > 0 && (
-              <tfoot className="border-t-2 border-slate-200 bg-slate-50/80 text-[12.5px] font-medium text-slate-600">
-                <tr>
-                  <td colSpan={2} className="px-3 py-2.5">
-                    <span className="font-semibold text-slate-900">{lines.length}</span>{" "}
-                    {lines.length === 1 ? "item" : "items"}
-                  </td>
-                  <td className="px-2 py-2.5 text-right font-semibold tabular-nums text-slate-900">
-                    {lines.reduce((a, l) => a + Number(l.quantity || 0), 0)}
-                  </td>
-                  <td colSpan={Math.max(1, colCount - 5)} className="px-2 py-2.5 text-right text-slate-500">
-                    Subtotal (excl. invoice disc):
-                  </td>
-                  <td className="px-3 py-2.5 text-right font-bold text-slate-900 tabular-nums text-[13.5px]">
-                    {fmt(t.subtotal, sym)}
-                  </td>
-                  <td />
-                </tr>
-              </tfoot>
-            )}
-          </table>
-        </div>
+        <LineGrid
+          kind="sale" lines={lines} setLines={setLines} sym={sym} taxCats={taxCats}
+          cols={{ unitPrice: col.unit_price, taxMode: col.tax_mode, discount: col.discount, tax: col.tax }}
+          contactId={contactId && !isWalkIn ? Number(contactId) : null}
+          priceGroups={priceGroups} makeLine={makeLine} makeCustom={makeCustom} autoFocus={!id}
+        />
       </EditorLayout>
       {payModalOpen && (
         <CollectPaymentModal
@@ -1304,34 +1063,6 @@ export function SaleForm({
         />
       )}
     </form>
-  );
-}
-
-/**
- * Per-line description (stored as the line's note): printed under the item on the bill, the shared invoice and the PDF.
- * Collapsed to a small "+ Description" link until used, so the grid stays compact.
- */
-function LineDescription({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const [open, setOpen] = useState(!!value);
-  if (!open) {
-    return (
-      <button type="button" onClick={() => setOpen(true)} className="mt-0.5 text-[11px] font-medium text-indigo-600 hover:text-indigo-800 hover:underline">
-        + Description
-      </button>
-    );
-  }
-  return (
-    <textarea
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      onBlur={() => { if (!value.trim()) setOpen(false); }}
-      autoFocus={!value}
-      rows={value.includes("\n") ? 2 : 1}
-      maxLength={500}
-      placeholder="Description — size, colour, serial, work done…"
-      aria-label="Item description"
-      className="mt-1 block w-full resize-y rounded-md border border-slate-200 bg-white px-2 py-1 text-[12px] leading-snug text-slate-700 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-    />
   );
 }
 
