@@ -6,7 +6,7 @@ import { ulid } from "ulid";
 import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
 import { can, type Session } from "@/lib/auth/session";
-import { nextNumber } from "./numbering";
+import { nextUniqueNumber } from "./numbering";
 import { refreshPaid } from "./documents";
 import { paymentMethodsFor } from "./sale-post";
 import { refundContactTx, settleContactTx } from "./settle-post";
@@ -159,7 +159,8 @@ export async function postMoneyVoucherTx(tx: Tx, session: Session, input: Vouche
   if (!can(session, "location.access_all") && !session.locationIds.includes(input.locationId)) throw new AppError("No access to this location", "locationId");
   const at = docDateOf(input.date);
   const total = input.rows.reduce((a, r) => a.plus(r.amount), new Decimal(0)).toDecimalPlaces(2);
-  const docNo = await nextNumber(tx as never, { businessId: bid, locationId: input.locationId, docType: input.direction === "in" ? "receipt_voucher" : "payment_voucher", fyStartMonth: session.business!.fyStartMonth ?? 4, now: at });
+  const docNo = await nextUniqueNumber(tx as never, { businessId: bid, docType: input.direction === "in" ? "receipt_voucher" : "payment_voucher", fyStartMonth: session.business!.fyStartMonth ?? 4, now: at },
+    async (n) => (await tx.select({ id: s.moneyVouchers.id }).from(s.moneyVouchers).where(and(eq(s.moneyVouchers.businessId, bid), eq(s.moneyVouchers.docNo, n))).limit(1)).length > 0);
   const [v] = await tx.insert(s.moneyVouchers).values({ businessId: bid, locationId: input.locationId, direction: input.direction, docNo, voucherDate: at, total: total.toFixed(4), note: input.note, createdBy: session.user.id }).returning({ id: s.moneyVouchers.id });
   const ids: number[] = [];
   for (const [i, r] of input.rows.entries()) {

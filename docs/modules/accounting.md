@@ -35,12 +35,15 @@ Every staff member is a ledger, `staff:<userId>`. It sits under **Salary & Staff
 - **Expense for a staff member** (Money › Pay › staff › *Salary (paid now)* or *Other expense*, or an expense with "for user"): Dr expense head, Cr staff. Paying it: Dr staff, Cr cash. A salary paid on the spot therefore nets to 0 on their ledger, and both lines show on it.
 - **Pay balance / advance** (Pay tab): Dr staff, Cr cash (`payments.ledger_key = staff:<id>`). This clears salary due or creates an advance. **Advance returned** (Receive tab): Dr cash, Cr staff.
 - **Salary due:** a journal row Dr Salaries & wages, Cr the staff member. Staff are in the journal picker.
+- **Post salaries** (button on `/accounts` and the Journal tab, `components/money/PostSalaries.tsx`): pick the month, the date and the salary head, then enter an amount per active staff member. Each person's balance is shown, and the amount is pre-filled from the last salary posted to them. A person already posted this month is flagged, and their amount is left empty. The result is **one** journal, "Salary for <Month YYYY>", with a row per person: Dr salary head, Cr staff.
 - The Statement modal's staff statement is this ledger.
 
 ## Pay / Receive from a ledger
 On `/accounts` rows and the ledger page, **↑ Pay** / **↓ Receive** open `/money?tab=pay|receive&party=<key>` with that ledger already in row 1 (`partyOptionForKey`). This works for customers / suppliers, cash / bank, expense heads (Pay only), staff and chart ledgers. Built-in and tax ledgers are adjusted by journal only.
 
 ## Journal (`/money?tab=journal`)
+Numbers: journals (JV-) and receipt / payment vouchers (RV- / PV-) are unique across the business. They use one business-wide sequence, and a number already taken is skipped (`nextUniqueNumber`).
+
 SherAcc-style rows: Debit account · Credit account · Amount · Narration, saved as one **JV-{fy}-{seq}** voucher (`journals`, `journal_lines`, drizzle/0020), and cancellable. Accounts are picked with a type-ahead over parties (per side), cash / bank, chart ledgers, expense heads and built-in ledgers.
 - **Customer paid our supplier directly:** Dr supplier, Cr customer. Both dues drop and cash is untouched.
 

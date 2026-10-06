@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/ui";
 import { fmt } from "@/components/documents/money";
 import { AccountsTabs, DateFilter, DrCr, LedgerLink, PayReceive } from "@/components/accounts/AccountsChrome";
 import { LedgerEditor, type EditableLedger } from "@/components/accounts/LedgerEditor";
+import { PostSalariesButton } from "@/components/money/PostSalaries";
 import { ensureDefaultLedgers, trialBalance } from "@/lib/services/accounts-reports";
 
 /** Chart of accounts = trial balance by group: every ledger's opening, period Dr / Cr and closing (modules/accounting.md). */
@@ -30,7 +31,7 @@ export default async function ChartOfAccounts({ searchParams }: { searchParams: 
   const balanced = Math.abs(Number(tb.difference)) < 0.01;
   return (
     <div>
-      <PageHeader title="Accounts" subtitle="Double-entry books, built from your sales, purchases, expenses, payments and journals" tabs={<AccountsTabs current="chart" />} actions={manage ? <LedgerEditor /> : undefined} />
+      <PageHeader title="Accounts" subtitle="Double-entry books, built from your sales, purchases, expenses, payments and journals" tabs={<AccountsTabs current="chart" />} actions={<>{can(session, "account.journal.create") && <PostSalariesButton sym={sym} />}{manage && <LedgerEditor />}</>} />
       <DateFilter from={from} to={to} extra={<span className={`ml-auto text-[12.5px] font-medium ${balanced ? "text-green-700" : "text-red-700"}`}>{balanced ? "✓ Debits = credits" : `Out by ${fmt(tb.difference, sym)}`}</span>} />
       <div className="overflow-x-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
         <table className="dt">

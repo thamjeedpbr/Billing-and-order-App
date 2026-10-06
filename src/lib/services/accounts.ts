@@ -146,3 +146,59 @@ export async function ledgerStatementAction(key: string, from: string | null, to
   const i = info.get(k);
   return { name: i?.name ?? k, group: groupOf(i?.group ?? "")?.name ?? "", ...st };
 }
+
+// ------------------------------------------------------------------ post salaries (modules/accounting.md §Staff ledgers)
+
+export type SalarySheetRow = { userId: number; name: string; username: string; balance: string; lastAmount: string | null; postedThisMonth: string | null };
+export type SalarySheet = { month: string; label: string; heads: Array<{ id: number; name: string }>; headId: number | null; rows: SalarySheetRow[] };
+
+const monthLabel = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+export const salaryNarration = async (month: string) => `Salary for ${monthLabel(month)}`;
+
+/**
+ * Everything the Post salaries sheet needs: active staff, each one's ledger balance (+ advance / − payable), the amount
+ * posted to them last time (pre-fill) and whether this month was already posted; the salary expense head.
+ */
+export async function salarySheet(month: string): Promise<SalarySheet> {
+  const session = await requireSession();
+  if (!can(session, "account.journal.create")) throw new AppError("You need permission: account.journal.create");
+  if (!/^\d{4}-\d{2}$/.test(month)) throw new AppError("Pick a month");
+  const db = await getDb(); const bid = session.business!.id;
+  const [users, heads] = await Promise.all([
+    db.select({ id: s.users.id, first: s.users.firstName, last: s.users.lastName, username: s.users.username }).from(s.users)
+      .where(and(eq(s.users.businessId, bid), isNull(s.users.deletedAt), eq(s.users.isActive, true))).orderBy(s.users.firstName),
+    db.select({ id: s.expenseCategories.id, name: s.expenseCategories.name }).from(s.expenseCategories)
+      .where(and(eq(s.expenseCategories.businessId, bid), isNull(s.expenseCategories.deletedAt))).orderBy(s.expenseCategories.name),
+  ]);
+  const prefer = ["salaries & wages", "salary", "salaries"];
+  const head = prefer.map((n) => heads.find((h) => h.name.toLowerCase() === n)).find(Boolean) ?? null;
+  const narr = await salaryNarration(month);
+  const ids = users.map((u) => u.id);
+  const [bal, last, posted] = ids.length ? await Promise.all([
+    db.execute<{ key: string; v: string }>(sql`select k as key, sum(v) as v from (
+        select 'staff:' || d.expense_for_user_id as k, -d.grand_total as v from documents d where d.business_id = ${bid} and d.type = 'expense' and d.status = 'final' and d.expense_for_user_id is not null
+        union all
+        select 'staff:' || ed.expense_for_user_id, pa.amount from payment_allocations pa join documents ed on ed.id = pa.document_id join payments p on p.id = pa.payment_id
+          where ed.business_id = ${bid} and ed.type = 'expense' and ed.expense_for_user_id is not null and p.deleted_at is null
+        union all
+        select p.ledger_key, case when p.direction = 'out' then p.amount else -p.amount end from payments p where p.business_id = ${bid} and p.deleted_at is null and p.ledger_key like 'staff:%'
+        union all
+        select l.dr_key, l.amount from journal_lines l join journals j on j.id = l.journal_id where j.business_id = ${bid} and j.cancelled_at is null and l.dr_key like 'staff:%'
+        union all
+        select l.cr_key, -l.amount from journal_lines l join journals j on j.id = l.journal_id where j.business_id = ${bid} and j.cancelled_at is null and l.cr_key like 'staff:%'
+      ) x group by k`),
+    db.execute<{ key: string; amount: string }>(sql`select distinct on (l.cr_key) l.cr_key as key, l.amount from journal_lines l join journals j on j.id = l.journal_id
+      where j.business_id = ${bid} and j.cancelled_at is null and l.cr_key like 'staff:%' and l.dr_key like 'expense:%' order by l.cr_key, j.journal_date desc, j.id desc`),
+    db.execute<{ key: string; amount: string }>(sql`select l.cr_key as key, sum(l.amount) as amount from journal_lines l join journals j on j.id = l.journal_id
+      where j.business_id = ${bid} and j.cancelled_at is null and l.cr_key like 'staff:%' and coalesce(l.narration, j.narration) = ${narr} group by l.cr_key`),
+  ]) : [[], [], []];
+  const val = (rows: Array<{ key: string; [k: string]: string }>, key: string, f: string) => rows.find((r) => r.key === key)?.[f] ?? null;
+  return {
+    month, label: monthLabel(month), heads, headId: head?.id ?? null,
+    rows: users.map((u) => {
+      const key = `staff:${u.id}`;
+      const b = val(bal as never, key, "v"); const l = val(last as never, key, "amount"); const p = val(posted as never, key, "amount");
+      return { userId: u.id, name: [u.first, u.last].filter(Boolean).join(" "), username: u.username, balance: new Decimal(b ?? 0).toFixed(2), lastAmount: l ? new Decimal(l).toFixed(2) : null, postedThisMonth: p ? new Decimal(p).toFixed(2) : null };
+    }),
+  };
+}

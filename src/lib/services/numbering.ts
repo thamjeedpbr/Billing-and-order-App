@@ -82,3 +82,15 @@ export async function nextNumber(tx: Db, opts: { businessId: number; locationId?
     .replace("{prefix}", seq.prefix).replace("{yyyy}", yyyy).replace("{yy}", yy).replace("{mm}", mm).replace("{dd}", dd)
     .replace("{fy}", fy).replace("{seq}", String(n).padStart(seq.seq_padding, "0"));
 }
+
+/**
+ * Number for a voucher whose number is unique across the business (journals JV-, receipt / payment vouchers RV- / PV-):
+ * one business-wide sequence, and a number already taken (e.g. by an older per-branch sequence) is skipped.
+ */
+export async function nextUniqueNumber(tx: Db, opts: { businessId: number; docType: string; now?: Date; fyStartMonth?: number }, taken: (docNo: string) => Promise<boolean>) {
+  for (let i = 0; i < 100; i++) {
+    const n = await nextNumber(tx, { ...opts, locationId: null });
+    if (!(await taken(n))) return n;
+  }
+  throw new Error(`No free number for ${opts.docType}`);
+}

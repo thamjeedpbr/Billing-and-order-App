@@ -10,6 +10,7 @@ import { fmt } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
 import { TypeAheadCell } from "@/components/grid/TypeAheadCell";
 import { gridCell, useGridNav } from "@/components/grid/useGridNav";
+import { PostSalariesButton } from "@/components/money/PostSalaries";
 import { cancelJournal, createJournal, journalEntries, searchLedgersAction, type JournalEntry, type LedgerOption } from "@/lib/services/accounts";
 
 type Row = { key: number; dr: LedgerOption | null; cr: LedgerOption | null; amount: string; narration: string };
@@ -101,6 +102,7 @@ export function JournalWindow({ locations, defaultLocationId, sym, today, canCan
       <form onSubmit={save} data-hotkey-form className="contents">
         <EditorLayout backHref="/dashboard" title="Money" subtitle="Journal — move an amount from one account to another without cash (customer paid our supplier, write-offs, corrections, capital…)"
           hints={[["Enter", "Next cell"], ["Ctrl+Del", "Remove row"], ["Ctrl+S", "Save"]]}
+          actions={<PostSalariesButton sym={sym} />}
           side={<>
             <SideSection title="Journal voucher">
               <div className="grid grid-cols-2 gap-2">

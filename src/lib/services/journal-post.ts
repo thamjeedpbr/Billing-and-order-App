@@ -6,7 +6,7 @@ import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
 import { can, type Session } from "@/lib/auth/session";
 import { SYS, parseKey } from "@/lib/accounts/chart";
-import { nextNumber } from "./numbering";
+import { nextUniqueNumber } from "./numbering";
 import { docDateOf } from "./expense-post";
 import type { Tx } from "./stock";
 
@@ -54,7 +54,8 @@ export async function createJournalTx(tx: Tx, session: Session, input: JournalIn
   await assertLedgerKeys(tx, bid, input.rows.flatMap((r) => [r.drKey, r.crKey]));
   const at = docDateOf(input.date);
   const total = input.rows.reduce((a, r) => a.plus(r.amount), new Decimal(0)).toDecimalPlaces(2);
-  const docNo = await nextNumber(tx as never, { businessId: bid, locationId: input.locationId, docType: "journal", fyStartMonth: session.business!.fyStartMonth ?? 4, now: at });
+  const docNo = await nextUniqueNumber(tx as never, { businessId: bid, docType: "journal", fyStartMonth: session.business!.fyStartMonth ?? 4, now: at },
+    async (n) => (await tx.select({ id: s.journals.id }).from(s.journals).where(and(eq(s.journals.businessId, bid), eq(s.journals.docNo, n))).limit(1)).length > 0);
   const [j] = await tx.insert(s.journals).values({ businessId: bid, locationId: input.locationId, docNo, journalDate: at, narration: input.narration, total: total.toFixed(4), createdBy: session.user.id }).returning({ id: s.journals.id });
   await tx.insert(s.journalLines).values(input.rows.map((r, i) => ({ journalId: j!.id, lineNo: i + 1, drKey: r.drKey, crKey: r.crKey, amount: new Decimal(r.amount).toFixed(4), narration: r.narration })));
   await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "journal", entityId: j!.id, action: "created", changes: { docNo, rows: input.rows.length, total: total.toFixed(2) } });
