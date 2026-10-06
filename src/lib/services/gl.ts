@@ -1,0 +1,228 @@
+import "server-only";
+import { sql, type SQL } from "drizzle-orm";
+import Decimal from "decimal.js";
+import { getDb } from "@/lib/db/client";
+import type { Session } from "@/lib/auth/session";
+import { GROUPS, SYS, groupOf, parseKey, type Nature } from "@/lib/accounts/chart";
+
+/**
+ * The general ledger (modules/accounting.md), derived — never stored — from what the app already records, so it can
+ * not drift from the operational screens. Every source event yields signed rows (+ debit / − credit) that sum to zero:
+ *
+ *   sale            Dr party = grand · Dr Discount Allowed · Cr Output tax per component · Cr Charges collected ·
+ *                   Cr/Dr Round off · Cr Sales (the balancing figure: net taxable sales)
+ *   sale return     the mirror, to Sales Return
+ *   purchase        Cr party = grand · Cr Discount Received · Dr Input tax · Dr/Cr Round off · Dr Purchase (incl. freight)
+ *   purchase return the mirror, to Purchase Return
+ *   expense         Dr expense head (net) · Dr Input tax · Cr Expenses Payable
+ *   payment         money in: Dr cash/bank account, Cr the other side; out: the reverse. The other side is the ledger a
+ *                   Money window row named, else Contra for a transfer, else Expenses Payable when it paid an expense,
+ *                   else the contact, else Suspense.
+ *   journal         Dr / Cr as entered
+ *   opening         contacts / accounts / chart ledgers against Opening Balance Difference (glView)
+ *
+ * Stock is periodic: no stock postings; P&L and the Balance Sheet take opening / closing stock from the stock ledger.
+ * Contacts follow their trade balance exactly (expense-paying payments are excluded, as on the statement).
+ */
+export type GlRow = { at: string; key: string; amt: string; src: string; src_id: number | null; ref: string | null; note: string | null };
+
+export function glSql(bid: number): SQL {
+  return sql`(
+  with d as (
+    select d.id, d.type, d.doc_no, d.doc_date as at, d.contact_id, d.expense_category_id, d.notes,
+           d.grand_total as g, d.discount_amount as disc, d.tax_amount as tx, d.round_off as ro,
+           d.shipping_charges + coalesce((select sum((o->>'amount')::numeric) from jsonb_array_elements(d.other_charges) o), 0) as chg,
+           d.tax_breakup as tb
+      from documents d
+     where d.business_id = ${bid}
+       and ((d.type in ('sale', 'sale_return', 'purchase_return', 'expense') and d.status = 'final')
+         or (d.type = 'purchase' and d.status in ('received', 'partially_received')))
+  ),
+  dtax as (
+    select d.id, c->>'component' as comp, sum((c->>'amount')::numeric) as amt from d, jsonb_array_elements(d.tb) c group by 1, 2
+  ),
+  -- tax with no component breakup (an expense's tax amount) posts to a plain "Tax" ledger
+  dtax_all as (
+    select id, comp, amt from dtax
+    union all
+    select d.id, 'Tax', d.tx - coalesce((select sum(t.amt) from dtax t where t.id = d.id), 0) from d
+  ),
+  sign as (select d.*, case when d.type in ('sale', 'purchase_return') then 1 else -1 end as party_sign from d)
+  -- party side of each document
+  select d.at, case when d.type = 'expense' then 'sys:expenses_payable' else coalesce('contact:' || d.contact_id, 'sys:suspense') end as key,
+         d.party_sign * d.g as amt, 'doc' as src, d.id as src_id, d.doc_no as ref, d.type as note from sign d
+  union all
+  select d.at, case when d.type like 'sale%' then 'sys:discount_allowed' else 'sys:discount_received' end,
+         d.party_sign * d.disc, 'doc', d.id, d.doc_no, d.type from sign d where d.disc <> 0 and d.type <> 'expense'
+  union all
+  select d.at, (case when d.type like 'sale%' then 'tax:out:' else 'tax:in:' end) || t.comp,
+         -d.party_sign * t.amt, 'doc', d.id, d.doc_no, d.type from sign d join dtax_all t on t.id = d.id where t.amt <> 0
+  union all
+  select d.at, 'sys:charges_collected', -d.party_sign * d.chg, 'doc', d.id, d.doc_no, d.type from sign d where d.chg <> 0 and d.type like 'sale%'
+  union all
+  select d.at, 'sys:round_off', -d.party_sign * d.ro, 'doc', d.id, d.doc_no, d.type from sign d where d.ro <> 0 and d.type <> 'expense'
+  union all
+  -- the balancing figure: net sales / returns / purchases (purchase freight stays in Purchase) / expense head
+  select d.at,
+         case d.type when 'sale' then 'sys:sales' when 'sale_return' then 'sys:sales_return' when 'purchase' then 'sys:purchase'
+                     when 'purchase_return' then 'sys:purchase_return' else coalesce('expense:' || d.expense_category_id, 'expense:none') end,
+         case when d.type = 'expense' then d.g - d.tx
+              when d.type like 'sale%' then -d.party_sign * (d.g + d.disc - d.tx - d.chg - d.ro)
+              else -d.party_sign * (d.g + d.disc - d.tx - d.ro) end,
+         'doc', d.id, d.doc_no, d.type from sign d
+  union all
+  -- payments: the account side …
+  select p.paid_at, coalesce('account:' || p.account_id, 'account:none'), case when p.direction = 'in' then p.amount else -p.amount end,
+         'pay', p.id, p.reference_no, p.note
+    from payments p where p.business_id = ${bid} and p.deleted_at is null
+  union all
+  -- … and the other side
+  select p.paid_at,
+         case when p.ledger_key is not null then p.ledger_key
+              when p.transfer_id is not null then 'sys:contra'
+              when exists (select 1 from payment_allocations ea join documents ed on ed.id = ea.document_id where ea.payment_id = p.id and ed.type = 'expense') then 'sys:expenses_payable'
+              when p.contact_id is not null then 'contact:' || p.contact_id
+              else 'sys:suspense' end,
+         case when p.direction = 'in' then -p.amount else p.amount end, 'pay', p.id, p.reference_no, p.note
+    from payments p where p.business_id = ${bid} and p.deleted_at is null
+  union all
+  -- journals (a contact's side suffix only matters for its trade balance)
+  select j.journal_date, regexp_replace(l.dr_key, '^(contact:[0-9]+):[cs]$', '\\1'), l.amount, 'jv', j.id, j.doc_no, coalesce(l.narration, j.narration)
+    from journal_lines l join journals j on j.id = l.journal_id where j.business_id = ${bid} and j.cancelled_at is null
+  union all
+  select j.journal_date, regexp_replace(l.cr_key, '^(contact:[0-9]+):[cs]$', '\\1'), -l.amount, 'jv', j.id, j.doc_no, coalesce(l.narration, j.narration)
+    from journal_lines l join journals j on j.id = l.journal_id where j.business_id = ${bid} and j.cancelled_at is null
+  )`;
+}
+
+
+/** Local-date window on the business clock; either end may be open. */
+const dayOf = (tz: string) => sql`((g.at at time zone ${tz})::date)`;
+
+export type LedgerBalance = { key: string; opening: Decimal; debit: Decimal; credit: Decimal; closing: Decimal };
+
+/** Per-ledger opening (before `from`), period debit / credit and closing (to `to`), signed + = debit. */
+export async function ledgerBalances(session: Session, range: { from?: string | null; to?: string | null }) {
+  const db = await getDb(); const bid = session.business!.id; const tz = session.business!.timeZone ?? "Asia/Kolkata";
+  const day = dayOf(tz);
+  const before = range.from ? sql`${day} < ${range.from}::date` : sql`false`;
+  const upto = range.to ? sql`${day} <= ${range.to}::date` : sql`true`;
+  const rows = await db.execute<{ key: string; opening: string; debit: string; credit: string }>(sql`
+    select g.key,
+           coalesce(sum(g.amt) filter (where ${before}), 0) as opening,
+           coalesce(sum(greatest(g.amt, 0)) filter (where not ${before} and ${upto}), 0) as debit,
+           coalesce(sum(greatest(-g.amt, 0)) filter (where not ${before} and ${upto}), 0) as credit
+      from ${glView(bid)} g group by g.key`);
+  return rows.map((r) => {
+    const opening = new Decimal(r.opening), debit = new Decimal(r.debit), credit = new Decimal(r.credit);
+    return { key: r.key, opening, debit, credit, closing: opening.plus(debit).minus(credit) };
+  }).filter((r) => !r.opening.isZero() || !r.debit.isZero() || !r.credit.isZero());
+}
+
+/** One GL rows relation with the opening pairs expanded (what every query reads). */
+function glView(bid: number): SQL {
+  return sql`(
+    select at, key, amt, src, src_id, ref, note from ${glSql(bid)} g0
+    union all
+    select g1.at, v.key, v.amt, 'open', null::bigint, null::text, 'Opening balance'
+      from ${openingSql(bid)} g1 cross join lateral (values (g1.key, g1.amt), ('sys:opening_diff', -g1.amt)) as v(key, amt)
+  )`;
+}
+function openingSql(bid: number): SQL {
+  return sql`(
+    select timestamptz '1970-01-01' as at, k.key, k.amt from (
+      select 'contact:' || c.id as key, case when c.opening_balance_type = 'receivable' then c.opening_balance else -c.opening_balance end as amt
+        from contacts c where c.business_id = ${bid} and c.opening_balance <> 0
+      union all
+      select 'account:' || a.id, a.opening_balance from payment_accounts a where a.business_id = ${bid} and a.opening_balance <> 0
+      union all
+      select 'ledger:' || l.id, case when l.opening_dc = 'dr' then l.opening_balance else -l.opening_balance end
+        from ledgers l where l.business_id = ${bid} and l.deleted_at is null and l.opening_balance <> 0
+    ) k)`;
+}
+
+export type StatementLine = { at: string; src: string; srcId: number | null; docType: string | null; ref: string | null; note: string | null; debit: string; credit: string; balance: string };
+
+/** Ledger statement: opening (before `from`), the entries in the window with a running balance (+ = debit), closing. */
+export async function ledgerStatement(session: Session, key: string, range: { from?: string | null; to?: string | null }) {
+  const db = await getDb(); const bid = session.business!.id; const tz = session.business!.timeZone ?? "Asia/Kolkata";
+  const day = dayOf(tz);
+  const k = key.replace(/^(contact:\d+):[cs]$/, "$1");
+  const [op] = range.from ? await db.execute<{ v: string }>(sql`select coalesce(sum(g.amt), 0) as v from ${glView(bid)} g where g.key = ${k} and ${day} < ${range.from}::date`) : [{ v: "0" }];
+  const rows = await db.execute<{ at: string; amt: string; src: string; src_id: number | null; ref: string | null; note: string | null; party: string | null }>(sql`
+    select g.at, g.amt, g.src, g.src_id, g.ref, g.note,
+           case when g.src = 'doc' then (select c.display_name from documents dd left join contacts c on c.id = dd.contact_id where dd.id = g.src_id)
+                when g.src = 'pay' then (select c.display_name from payments pp left join contacts c on c.id = pp.contact_id where pp.id = g.src_id) end as party
+      from ${glView(bid)} g
+     where g.key = ${k} and g.amt <> 0 ${range.from ? sql`and ${day} >= ${range.from}::date` : sql``} ${range.to ? sql`and ${day} <= ${range.to}::date` : sql``}
+     order by g.at, g.src, g.src_id`);
+  let bal = new Decimal(op?.v ?? 0); const opening = bal;
+  let dr = new Decimal(0), cr = new Decimal(0);
+  const lines: StatementLine[] = rows.map((r) => {
+    const a = new Decimal(r.amt); bal = bal.plus(a);
+    if (a.gt(0)) dr = dr.plus(a); else cr = cr.minus(a);
+    const what = r.src === "doc" ? DOC_LABEL[r.note ?? ""] ?? r.note : r.src === "pay" ? "Payment" : r.src === "jv" ? "Journal" : "Opening";
+    return { at: new Date(r.at).toISOString(), src: r.src, srcId: r.src_id == null ? null : Number(r.src_id), docType: r.src === "doc" ? r.note : null, ref: r.ref,
+      note: [what, r.party, r.src !== "doc" ? r.note : null].filter(Boolean).join(" · "), debit: a.gt(0) ? a.toFixed(2) : "", credit: a.lt(0) ? a.neg().toFixed(2) : "", balance: bal.toFixed(2) };
+  });
+  return { opening: opening.toFixed(2), debit: dr.toFixed(2), credit: cr.toFixed(2), closing: bal.toFixed(2), lines };
+}
+const DOC_LABEL: Record<string, string> = { sale: "Sale", sale_return: "Sales return", purchase: "Purchase", purchase_return: "Purchase return", expense: "Expense" };
+
+export type LedgerInfo = { key: string; name: string; group: string; nature: Nature; sub?: string | null };
+
+/** Names and groups for ledger keys: contacts by kind (a "both" contact by its balance), accounts cash vs bank, … */
+export async function describeLedgers(session: Session, keys: string[], balances?: Map<string, Decimal>): Promise<Map<string, LedgerInfo>> {
+  const db = await getDb(); const bid = session.business!.id;
+  const ids = (kind: string) => [...new Set(keys.map(parseKey).filter((p) => p.kind === kind && p.id != null).map((p) => p.id!))];
+  const list = (a: number[]) => sql`(${sql.join(a.map((n) => sql`${n}`), sql`, `)})`;
+  const [contacts, accounts, cats, ledgers] = await Promise.all([
+    ids("contact").length ? db.execute<{ id: number; name: string; kind: string; mobile: string | null }>(sql`select id, display_name as name, kind, mobile from contacts where business_id = ${bid} and id in ${list(ids("contact"))}`) : [],
+    ids("account").length ? db.execute<{ id: number; name: string; type: string | null; bank: string | null }>(sql`select a.id, a.name, t.name as type, a.bank_name as bank from payment_accounts a left join account_types t on t.id = a.account_type_id where a.business_id = ${bid} and a.id in ${list(ids("account"))}`) : [],
+    ids("expense").length ? db.execute<{ id: number; name: string }>(sql`select id, name from expense_categories where business_id = ${bid} and id in ${list(ids("expense"))}`) : [],
+    ids("ledger").length ? db.execute<{ id: number; name: string; group_key: string }>(sql`select id, name, group_key from ledgers where business_id = ${bid} and id in ${list(ids("ledger"))}`) : [],
+  ]);
+  const out = new Map<string, LedgerInfo>();
+  const put = (key: string, name: string, group: string, sub?: string | null) => out.set(key, { key, name, group, nature: groupOf(group)?.nature ?? "asset", sub: sub ?? null });
+  for (const key of keys) {
+    const p = parseKey(key);
+    if (p.kind === "contact") {
+      const c = contacts.find((x) => Number(x.id) === p.id);
+      const bal = balances?.get(key);
+      const group = c?.kind === "customer" ? "debtors" : c?.kind === "supplier" ? "creditors" : bal && bal.lt(0) ? "creditors" : "debtors";
+      put(key, c?.name ?? `Contact #${p.id}`, group, c?.mobile);
+    } else if (p.kind === "account") {
+      if (p.id == null) { put(key, "Cash / bank (no account picked)", "cash"); continue; }
+      const a = accounts.find((x) => Number(x.id) === p.id);
+      const isCash = /cash|drawer/i.test(`${a?.type ?? ""} ${a?.name ?? ""}`);
+      put(key, a?.name ?? `Account #${p.id}`, isCash ? "cash" : "bank", a?.bank);
+    } else if (p.kind === "expense") {
+      put(key, p.id == null ? "Expenses (no head)" : cats.find((x) => Number(x.id) === p.id)?.name ?? `Expense head #${p.id}`, "indirect_exp");
+    } else if (p.kind === "ledger") {
+      const l = ledgers.find((x) => Number(x.id) === p.id);
+      put(key, l?.name ?? `Ledger #${p.id}`, l?.group_key ?? "suspense");
+    } else if (p.kind === "tax") {
+      const [dir, ...name] = p.rest.split(":");
+      put(key, `${dir === "out" ? "Output" : "Input"} ${name.join(":")}`, "duties");
+    } else if (p.kind === "sys") {
+      const s = SYS[p.rest]; put(key, s?.name ?? p.rest, s?.group ?? "suspense");
+    } else put(key, key, "suspense");
+  }
+  return out;
+}
+
+/**
+ * Value of stock on hand at the end of a local date (FIFO costs as recorded on each movement), and the value brought
+ * in as opening stock (no purchase behind it) within a window — P&L treats that as opening stock, not profit.
+ */
+export async function stockValues(session: Session, at: { asOf: string; introducedFrom?: string | null }) {
+  const db = await getDb(); const bid = session.business!.id; const tz = session.business!.timeZone ?? "Asia/Kolkata";
+  const day = sql`((m.moved_at at time zone ${tz})::date)`;
+  const [r] = await db.execute<{ value: string; introduced: string }>(sql`
+    select coalesce(sum(m.quantity * m.unit_cost) filter (where ${day} <= ${at.asOf}::date), 0) as value,
+           coalesce(sum(m.quantity * m.unit_cost) filter (where m.type = 'opening' and ${day} <= ${at.asOf}::date ${at.introducedFrom ? sql`and ${day} >= ${at.introducedFrom}::date` : sql``}), 0) as introduced
+      from stock_movements m where m.business_id = ${bid}`);
+  return { value: new Decimal(r?.value ?? 0), introduced: new Decimal(r?.introduced ?? 0) };
+}
+
+export { GROUPS };

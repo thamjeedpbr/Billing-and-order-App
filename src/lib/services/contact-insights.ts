@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, sql, type SQLWrapper } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { assertServerSession, type Session } from "@/lib/auth/session";
@@ -17,6 +17,16 @@ export type Side = "customer" | "supplier";
  * opening ± final documents ∓ payments. Advances (unallocated payments) and unapplied credit notes are in the figure,
  * exactly as on the statement.
  */
+/**
+ * Journal vouchers on a contact's side (modules/accounting.md §Journal): `contact:<id>:c` / `:s`. For the customer side
+ * a debit raises what they owe; for the supplier side a credit raises what we owe.
+ */
+export function journalSideSql(contactId: SQLWrapper, side: Side) {
+  const key = sql`'contact:' || ${contactId} || ${side === "customer" ? ":c" : ":s"}`;
+  return sql`coalesce((select sum(case when l.dr_key = ${key} then l.amount else -l.amount end) * ${sql.raw(side === "customer" ? "1" : "-1")}
+    from journal_lines l join journals j on j.id = l.journal_id where j.cancelled_at is null and (l.dr_key = ${key} or l.cr_key = ${key})), 0)`;
+}
+
 export function balanceSql(side: Side) {
   const docs = side === "customer" ? sql`('sale', 'sale_return')` : sql`('purchase', 'purchase_return')`;
   const billed = side === "customer" ? sql`d.type = 'sale' and d.status = 'final'` : sql`d.type = 'purchase' and d.status in ('received', 'partially_received')`;
@@ -26,7 +36,9 @@ export function balanceSql(side: Side) {
     balance: sql<string>`(
       (case when ${s.contacts.openingBalanceType} = ${side === "customer" ? "receivable" : "payable"} then ${s.contacts.openingBalance} else -${s.contacts.openingBalance} end)
       + coalesce((select sum(case when ${billed} then d.grand_total when ${credited} then -d.grand_total else 0 end) from documents d where d.contact_id = ${s.contacts.id} and d.type in ${docs}), 0)
-      - coalesce((select sum(case when p.direction = ${payIn} then p.amount else -p.amount end) from payments p where p.contact_id = ${s.contacts.id} and p.deleted_at is null), 0)
+      - coalesce((select sum(case when p.direction = ${payIn} then p.amount else -p.amount end) from payments p where p.contact_id = ${s.contacts.id} and p.deleted_at is null
+          and not exists (select 1 from payment_allocations ea join documents ed on ed.id = ea.document_id where ea.payment_id = p.id and ed.type = 'expense')), 0)
+      + ${journalSideSql(sql`${s.contacts.id}`, side)}
     )`,
     /** oldest document that still has something owed on it — drives "overdue" */
     oldestOpen: sql<string | null>`(select min(d.doc_date)::text from documents d where d.contact_id = ${s.contacts.id} and ${billed} and d.grand_total - d.paid_total > 0.005)`,

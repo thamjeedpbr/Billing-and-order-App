@@ -14,7 +14,7 @@ import { StatementExport } from "@/components/contacts/ContactActions";
 import { downloadCsv } from "@/components/contacts/ContactListActions";
 import { partyStatement, searchStatementParties, type PartyStatement, type StatementOption } from "@/lib/services/money";
 
-const KIND_LABEL: Record<StatementOption["kind"], string> = { customer: "Customer", supplier: "Supplier", expense: "Expense head", staff: "Staff", account: "Account" };
+const KIND_LABEL: Record<StatementOption["kind"], string> = { customer: "Customer", supplier: "Supplier", expense: "Expense head", staff: "Staff", account: "Account", ledger: "Ledger" };
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 /** Same default period as the contact statement: from the 1st of last month to today. */
 const defaultRange = () => { const n = new Date(); return { from: iso(new Date(n.getFullYear(), n.getMonth() - 1, 1)), to: iso(n) }; };
@@ -42,7 +42,7 @@ export function StatementModal({ onClose, sym = "₹" }: { onClose: () => void; 
   const view = async (p = party, f = from, t = to) => {
     if (!p) { toast("Pick whose statement", "error"); return; }
     setLoading(true);
-    try { setSt(await partyStatement({ kind: p.kind, id: p.id, from: f || null, to: t || null })); }
+    try { setSt(await partyStatement({ kind: p.kind, id: p.id, key: p.key, from: f || null, to: t || null })); }
     catch { toast("Could not load the statement", "error"); }
     finally { setLoading(false); }
   };
@@ -66,7 +66,7 @@ export function StatementModal({ onClose, sym = "₹" }: { onClose: () => void; 
                 className="h-[30px] w-full rounded-md border border-line bg-white px-2.5 text-[13px] focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
                 inputProps={{ autoFocus: true, "aria-label": "Whose statement" }}
                 search={searchStatementParties}
-                optionKey={(o) => `${o.kind}:${o.id}`}
+                optionKey={(o) => o.key ?? `${o.kind}:${o.id}`}
                 renderOption={(o) => <div className="flex justify-between gap-2"><span className="truncate font-medium">{o.name}</span><span className="shrink-0 text-[11px] text-ink-soft">{[KIND_LABEL[o.kind], o.sub].filter(Boolean).join(" · ")}</span></div>}
                 onPick={(o) => { setParty(o); void view(o); }}
               />

@@ -44,7 +44,7 @@ export function ActiveToggle({ id, name, isActive }: { id: number; name: string;
  * (bill wise or item wise) and runs oldest entry first: opening balance on top, closing balance at the bottom.
  */
 export function StatementExport({ contactId, from, to, items, rows, opening, closing, name, kind }: { contactId: number; from: string | null; to: string | null; items: boolean; rows: LedgerRow[]; opening: string; closing: string; name: string; kind: "customer" | "supplier" }) {
-  const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund" };
+  const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund", journal: "Journal" };
   const [making, setMaking] = useState(false);
   const file = `statement-${name.replace(/\W+/g, "-")}-${from ?? "start"}-to-${to ?? new Date().toISOString().slice(0, 10)}`;
   const pdf = async () => {

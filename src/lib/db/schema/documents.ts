@@ -230,6 +230,8 @@ export const payments = pgTable("payments", {
   // pair id linking the two legs of a cash ↔ bank transfer (contact_id null on both).
   voucherId: fk("voucher_id"),
   transferId: text("transfer_id"),
+  // Money window rows against a chart ledger (capital, drawings, loans, other income…): the payment's other side.
+  ledgerKey: text("ledger_key"),
   createdBy: fk("created_by").notNull().references(() => users.id),
   ...timestamps,
   deletedAt: timestamp("deleted_at", { withTimezone: true }),

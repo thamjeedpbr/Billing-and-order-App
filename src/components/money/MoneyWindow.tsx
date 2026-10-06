@@ -11,6 +11,7 @@ import { getAccountsForMethod, type PaymentAccountOption, type PaymentMethodOpti
 import { TypeAheadCell } from "@/components/grid/TypeAheadCell";
 import { gridCell, useGridNav } from "@/components/grid/useGridNav";
 import { StatementButton } from "@/components/money/StatementModal";
+import { MoneyTabs } from "@/components/money/JournalWindow";
 import { cancelMoneyVoucher, createExpenseHead, partySnapshot, postMoneyVoucher, searchMoneyParties, voucherEntries, type PartyOption, type PartySnapshot, type VoucherEntry } from "@/lib/services/money";
 import type { RowMode } from "@/lib/services/money-post";
 
@@ -19,9 +20,9 @@ type Row = { key: number; party: PartyOption | null; mode: RowMode | ""; amount:
 
 const MODE_LABEL: Record<RowMode, string> = {
   dues: "Against dues", advance: "Advance", opening: "Opening balance", refund: "Refund",
-  expense: "Expense", salary: "Salary", staff_advance: "Salary advance", staff_other: "Other (staff)", transfer: "Transfer",
+  expense: "Expense", salary: "Salary", staff_advance: "Salary advance", staff_other: "Other (staff)", transfer: "Transfer", ledger: "Ledger entry",
 };
-const KIND_TAG: Record<string, string> = { contact: "", expense: "expense", staff: "staff", account: "account" };
+const KIND_TAG: Record<string, string> = { contact: "", expense: "expense", staff: "staff", account: "account", ledger: "ledger" };
 const COLS = 6; // who · kind · amount · paid via · ref · narration
 
 let seq = 1;
@@ -121,6 +122,7 @@ export function MoneyWindow({ initialTab, methods, accounts, locations, defaultL
     const b = Number(s.balance);
     if (r.party!.kind === "contact") return r.mode === "refund" ? b + amt : b - amt;
     if (r.party!.kind === "account") return tab === "out" ? b + amt : b - amt;
+    if (r.party!.kind === "ledger") return null;
     return b + amt;
   };
 
@@ -209,17 +211,8 @@ export function MoneyWindow({ initialTab, methods, accounts, locations, defaultL
           <Button type="submit" disabled={saving || !live.length} hotkey="Ctrl+S" className="w-full justify-center">{saving ? "Saving…" : isIn ? "Save receipt" : "Save payment"}</Button>
         </div>}
       >
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <div role="tablist" className="inline-flex rounded-md border border-line bg-white p-0.5 shadow-[var(--shadow)]">
-            {(["in", "out"] as Dir[]).map((d) => (
-              <button key={d} type="button" role="tab" aria-selected={tab === d} onClick={() => void switchTab(d)}
-                className={`rounded px-4 py-1.5 text-[13px] font-semibold ${tab === d ? (d === "in" ? "bg-green-600 text-white" : "bg-red-600 text-white") : "text-ink-soft hover:bg-zebra"}`}>
-                {d === "in" ? "↓ Receive" : "↑ Pay"}
-              </button>
-            ))}
-          </div>
-          <span className="text-[12px] text-ink-soft">One row per entry — type a name, pick what it is, enter the amount. Everything is saved together as one {isIn ? "receipt" : "payment"} voucher.</span>
-        </div>
+        <MoneyTabs current={tab} onSwitch={(d) => void switchTab(d)} />
+        <p className="-mt-2 mb-3 text-[12px] text-ink-soft">One row per entry — type a name, pick what it is, enter the amount. Everything is saved together as one {isIn ? "receipt" : "payment"} voucher.</p>
         {formErr && <div className="mb-2"><Alert>{formErr}</Alert></div>}
 
         <div className="overflow-x-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">

@@ -12,7 +12,7 @@ import { fmt } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
 
 const HREF: Record<string, string> = { sale: "/sales/", sale_return: "/sales/", purchase: "/purchases/", purchase_return: "/purchases/" };
-const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund" };
+const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund", journal: "Journal" };
 
 /** Statement grid, newest first. Item wise adds Qty · Rate · Amount columns and a row per item under each bill. */
 export function LedgerTable({ rows, opening, sym, kind, items = false }: { rows: LedgerRow[]; opening: string; sym: string; kind: "customer" | "supplier"; items?: boolean }) {

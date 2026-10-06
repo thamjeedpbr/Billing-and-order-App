@@ -19,6 +19,9 @@ export const customerBalanceSql = (contactId: SQLWrapper | number) => sql`(
   - coalesce((select sum(case when p.direction = 'in' then p.amount else -p.amount end) from payments p
       where p.contact_id = ${contactId} and p.deleted_at is null
         and not exists (select 1 from payment_allocations ea join documents ed on ed.id = ea.document_id where ea.payment_id = p.id and ed.type = 'expense')), 0)
+  + coalesce((select sum(case when l.dr_key = 'contact:' || ${contactId} || ':c' then l.amount else -l.amount end)
+      from journal_lines l join journals j on j.id = l.journal_id
+      where j.cancelled_at is null and (l.dr_key = 'contact:' || ${contactId} || ':c' or l.cr_key = 'contact:' || ${contactId} || ':c')), 0)
 )`;
 
 export type WalletSide = "customer" | "supplier";

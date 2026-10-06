@@ -36,6 +36,12 @@ export async function contactLedger(tx: Tx, contactId: number, kind: "customer" 
       where p.contact_id = ${contactId} and p.deleted_at is null
         -- paying an expense (rent, a repair, a customer's delivery charge…) is not trade with the contact
         and not exists (select 1 from payment_allocations ea join documents ed on ed.id = ea.document_id where ea.payment_id = p.id and ed.type = 'expense')
+    union all
+    -- journal vouchers on this side (modules/accounting.md §Journal)
+    select j.journal_date, 'journal', j.doc_no, null::bigint, null::bigint, coalesce(l.narration, j.narration), l.amount,
+           case when l.dr_key = ${`contact:${contactId}:${kind === "customer" ? "c" : "s"}`} then ${sql.raw(kind === "customer" ? "1" : "-1")} else ${sql.raw(kind === "customer" ? "-1" : "1")} end, null::text, null::text
+      from journal_lines l join journals j on j.id = l.journal_id
+     where j.cancelled_at is null and ${`contact:${contactId}:${kind === "customer" ? "c" : "s"}`} in (l.dr_key, l.cr_key)
     order by 1, 4 nulls last`);
   const openingSign = (c.openingBalanceType === "receivable") === (kind === "customer") ? 1 : -1;
   let bal = new Decimal(c.openingBalance).mul(openingSign);

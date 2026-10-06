@@ -11,6 +11,8 @@ import { cancelMoneyVoucherTx, modesFor, postMoneyVoucherTx, voucherSchema, type
 import { contactLedger, type LedgerRow } from "./ledger";
 import { heldForContact } from "./settle-post";
 import { paymentAccountStatement } from "./account-statement";
+import { describeLedgers, ledgerStatement } from "./gl";
+import { SYS, groupOf } from "@/lib/accounts/chart";
 
 /** Money window (modules/payments.md §Money window): Receive / Pay vouchers, the party picker, the side panel and statements. */
 
@@ -25,7 +27,7 @@ export async function searchMoneyParties(q: string, direction: "in" | "out"): Pr
   const term = `%${q.trim()}%`; const has = q.trim().length > 0;
   const contactsOk = can(session, "payment.pay_contact_due") || can(session, "payment.refund");
   const expenseOk = direction === "out" && can(session, "expense.create");
-  const [contacts, cats, staff, accounts] = await Promise.all([
+  const [contacts, cats, staff, accounts, ledgers] = await Promise.all([
     contactsOk ? db.select({ id: s.contacts.id, name: s.contacts.displayName, kind: s.contacts.kind, mobile: s.contacts.mobile, code: s.contacts.code }).from(s.contacts)
       .where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isDefault, false), has ? or(ilike(s.contacts.displayName, term), ilike(s.contacts.mobile, term), ilike(s.contacts.code, term)) : undefined))
       .orderBy(sql`${s.contacts.kind} = ${direction === "in" ? "supplier" : "customer"}`, s.contacts.displayName).limit(has ? 20 : 12) : [],
@@ -35,12 +37,15 @@ export async function searchMoneyParties(q: string, direction: "in" | "out"): Pr
       .where(and(eq(s.users.businessId, bid), isNull(s.users.deletedAt), eq(s.users.isActive, true), has ? or(ilike(s.users.firstName, term), ilike(s.users.lastName, term), ilike(s.users.username, term)) : undefined)).orderBy(s.users.firstName).limit(20) : [],
     can(session, "account.transfer") ? db.select({ id: s.paymentAccounts.id, name: s.paymentAccounts.name, bank: s.paymentAccounts.bankName }).from(s.paymentAccounts)
       .where(and(eq(s.paymentAccounts.businessId, bid), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false), has ? ilike(s.paymentAccounts.name, term) : undefined)).orderBy(s.paymentAccounts.name).limit(20) : [],
+    db.select({ id: s.ledgers.id, name: s.ledgers.name, group: s.ledgers.groupKey }).from(s.ledgers)
+      .where(and(eq(s.ledgers.businessId, bid), isNull(s.ledgers.deletedAt), has ? ilike(s.ledgers.name, term) : undefined)).orderBy(s.ledgers.name).limit(20),
   ]);
   const KIND: Record<string, string> = { customer: "Customer", supplier: "Supplier", both: "Customer & supplier" };
   const groups: PartyGroup[] = [
     { label: "Customers & suppliers", options: contacts.map((c) => ({ kind: "contact" as const, id: c.id, name: c.name, sub: [KIND[c.kind], c.mobile].filter(Boolean).join(" · "), contactKind: c.kind, modes: modesFor("contact", direction, c.kind) })).filter((o) => o.modes.length) },
     { label: "Expense heads", options: cats.map((c) => ({ kind: "expense" as const, id: c.id, name: c.name, sub: "Expense", modes: modesFor("expense", direction) })) },
     { label: "Staff (salary)", options: staff.map((u) => ({ kind: "staff" as const, id: u.id, name: [u.first, u.last].filter(Boolean).join(" "), sub: `Staff · ${u.username}`, modes: modesFor("staff", direction) })) },
+    { label: "Other ledgers (capital, loans, income…)", options: ledgers.map((l) => ({ kind: "ledger" as const, id: l.id, name: l.name, sub: groupOf(l.group)?.name ?? null, modes: modesFor("ledger", direction) })) },
     { label: "Cash & bank accounts", options: accounts.map((a) => ({ kind: "account" as const, id: a.id, name: a.name, sub: `Transfer ${direction === "out" ? "to" : "from"} this account${a.bank ? ` · ${a.bank}` : ""}`, modes: modesFor("account", direction) })) },
   ];
   return groups.filter((g) => g.options.length);
@@ -83,13 +88,22 @@ export async function partySnapshot(kind: PartyKind, id: number, side: "customer
         .where(and(eq(s.documents.contactId, id), eq(s.documents.type, sd === "customer" ? "sale" : "purchase"), sd === "customer" ? eq(s.documents.status, "final") : sql`${s.documents.status} in ('received', 'partially_received')`, sql`${s.documents.grandTotal} - ${s.documents.paidTotal} > 0.005`))
         .orderBy(s.documents.docDate).limit(8),
     ]);
-    const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund" };
+    const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund", journal: "Journal" };
     return {
       title: c.displayName, sub: [c.mobile, c.kind === "both" ? `as ${sd}` : null].filter(Boolean).join(" · "), side: sd,
       balance: l.closing, balanceLabel: sd === "customer" ? "Receivable" : "Payable", advance: held.toFixed(2),
       openBills: open.map((d) => ({ id: d.id, docNo: d.docNo, date: new Date(d.date).toISOString(), due: new Decimal(d.due).toFixed(2) })),
       recent: l.rows.slice(-6).reverse().map((r) => ({ date: r.at, label: `${LABEL[r.kind] ?? r.kind}${r.ref ? ` ${r.ref}` : ""}`, amount: r.debit || (r.credit ? `-${r.credit}` : "0") })),
     };
+  }
+  if (kind === "ledger") {
+    if (!can(session, "account.view") && !can(session, "payment.create")) return null;
+    const [l] = await db.select({ name: s.ledgers.name, group: s.ledgers.groupKey }).from(s.ledgers).where(and(eq(s.ledgers.id, id), eq(s.ledgers.businessId, bid)));
+    if (!l) return null;
+    const st = await ledgerStatement(session, `ledger:${id}`, {});
+    const n = new Decimal(st.closing);
+    return { title: l.name, sub: groupOf(l.group)?.name ?? null, balance: n.abs().toFixed(2), balanceLabel: `Balance (${n.gte(0) ? "Dr" : "Cr"})`, advance: null, openBills: [],
+      recent: st.lines.slice(-6).reverse().map((x) => ({ date: x.at, label: [x.ref, x.note].filter(Boolean).join(" · "), amount: x.debit || `-${x.credit}` })) };
   }
   if (kind === "account") {
     if (!can(session, "account.view")) return null;
@@ -147,10 +161,10 @@ export async function voucherEntries(direction: "in" | "out", date: string): Pro
   const own = can(session, "payment.view_all") ? sql`true` : sql`v.created_by = ${session.user.id}`;
   const rows = await db.execute<{ voucher_id: number; doc_no: string; cancelled: boolean; payment_id: number; paid_at: string; party: string | null; what: string; method: string; account: string | null; amount: string; ref: string | null; note: string | null }>(sql`
     select v.id as voucher_id, v.doc_no, v.cancelled_at is not null as cancelled, p.id as payment_id, p.paid_at,
-      coalesce(c.display_name, ed.party,
+      coalesce(c.display_name, ed.party, (select l.name from ledgers l where 'ledger:' || l.id = p.ledger_key),
         case when p.transfer_id is not null then (select (case when p2.direction = 'in' then 'To ' else 'From ' end) || a2.name from payments p2 join payment_accounts a2 on a2.id = p2.account_id
                                                    where p2.transfer_id = p.transfer_id and p2.id <> p.id limit 1) end) as party,
-      case when p.transfer_id is not null then 'Transfer'
+      case when p.transfer_id is not null then 'Transfer' when p.ledger_key is not null then 'Ledger'
            when ed.party is not null then ed.what
            when p.is_refund then 'Refund'
            when p.opening_amount > 0 then 'Opening balance'
@@ -175,7 +189,7 @@ export async function voucherEntries(direction: "in" | "out", date: string): Pro
 
 // ------------------------------------------------------------------ statements (Statement button / modal)
 
-export type StatementKind = "customer" | "supplier" | "expense" | "staff" | "account";
+export type StatementKind = "customer" | "supplier" | "expense" | "staff" | "account" | "ledger";
 export type StatementRow = { at: string; ref: string | null; href: string | null; particulars: string; debit: string; credit: string; balance: string };
 export type PartyStatement = {
   kind: StatementKind; id: number; title: string; sub: string | null; from: string | null; to: string | null;
@@ -185,7 +199,7 @@ export type PartyStatement = {
   ledger?: { rows: LedgerRow[]; opening: string; closing: string; side: "customer" | "supplier" };
 };
 
-export type StatementOption = { kind: StatementKind; id: number; name: string; sub: string | null };
+export type StatementOption = { kind: StatementKind; id: number; name: string; sub: string | null; /** kind "ledger": the ledger key */ key?: string };
 
 /** Statement picker: one search over every kind of party the user may see a statement for. */
 export async function searchStatementParties(q: string): Promise<Array<{ label: string; options: StatementOption[] }>> {
@@ -193,7 +207,7 @@ export async function searchStatementParties(q: string): Promise<Array<{ label: 
   const db = await getDb(); const bid = session.business!.id;
   const term = `%${q.trim()}%`; const has = q.trim().length > 0;
   const lim = has ? 15 : 8;
-  const [contacts, cats, staff, accounts] = await Promise.all([
+  const [contacts, cats, staff, accounts, chart] = await Promise.all([
     can(session, "contact.view_ledger") ? db.select({ id: s.contacts.id, name: s.contacts.displayName, kind: s.contacts.kind, mobile: s.contacts.mobile }).from(s.contacts)
       .where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isDefault, false), has ? or(ilike(s.contacts.displayName, term), ilike(s.contacts.mobile, term), ilike(s.contacts.code, term)) : undefined)).orderBy(s.contacts.displayName).limit(lim * 2) : [],
     can(session, "expense.view_all") ? db.select({ id: s.expenseCategories.id, name: s.expenseCategories.name }).from(s.expenseCategories)
@@ -202,7 +216,14 @@ export async function searchStatementParties(q: string): Promise<Array<{ label: 
       .where(and(eq(s.users.businessId, bid), isNull(s.users.deletedAt), has ? or(ilike(s.users.firstName, term), ilike(s.users.lastName, term), ilike(s.users.username, term)) : undefined)).orderBy(s.users.firstName).limit(lim) : [],
     can(session, "account.view") ? db.select({ id: s.paymentAccounts.id, name: s.paymentAccounts.name, bank: s.paymentAccounts.bankName }).from(s.paymentAccounts)
       .where(and(eq(s.paymentAccounts.businessId, bid), isNull(s.paymentAccounts.deletedAt), has ? ilike(s.paymentAccounts.name, term) : undefined)).orderBy(s.paymentAccounts.name).limit(lim) : [],
+    can(session, "account.view") ? db.select({ id: s.ledgers.id, name: s.ledgers.name, group: s.ledgers.groupKey }).from(s.ledgers)
+      .where(and(eq(s.ledgers.businessId, bid), isNull(s.ledgers.deletedAt), has ? ilike(s.ledgers.name, term) : undefined)).orderBy(s.ledgers.name).limit(lim) : [],
   ]);
+  const lc = q.trim().toLowerCase();
+  const ledgerOpts: StatementOption[] = can(session, "account.view") ? [
+    ...chart.map((l) => ({ kind: "ledger" as const, id: 0, key: `ledger:${l.id}`, name: l.name, sub: groupOf(l.group)?.name ?? null })),
+    ...Object.entries(SYS).filter(([, v]) => !has || v.name.toLowerCase().includes(lc)).map(([k, v]) => ({ kind: "ledger" as const, id: 0, key: `sys:${k}`, name: v.name, sub: groupOf(v.group)?.name ?? null })),
+  ].slice(0, lim * 2) : [];
   const cust = contacts.filter((c) => c.kind !== "supplier").map((c) => ({ kind: "customer" as const, id: c.id, name: c.name, sub: c.mobile }));
   const supp = contacts.filter((c) => c.kind !== "customer").map((c) => ({ kind: "supplier" as const, id: c.id, name: c.name, sub: c.mobile }));
   return [
@@ -211,15 +232,16 @@ export async function searchStatementParties(q: string): Promise<Array<{ label: 
     { label: "Expense heads", options: cats.map((c) => ({ kind: "expense" as const, id: c.id, name: c.name, sub: null })) },
     { label: "Staff (salary & advances)", options: staff.map((u) => ({ kind: "staff" as const, id: u.id, name: [u.first, u.last].filter(Boolean).join(" "), sub: null })) },
     { label: "Cash & bank accounts", options: accounts.map((a) => ({ kind: "account" as const, id: a.id, name: a.name, sub: a.bank })) },
+    { label: "Ledgers (capital, sales, discounts…)", options: ledgerOpts },
   ].filter((g) => g.options.length);
 }
 
 const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null);
-const PERM: Record<StatementKind, string> = { customer: "contact.view_ledger", supplier: "contact.view_ledger", expense: "expense.view_all", staff: "expense.view_all", account: "account.view" };
+const PERM: Record<StatementKind, string> = { customer: "contact.view_ledger", supplier: "contact.view_ledger", expense: "expense.view_all", staff: "expense.view_all", account: "account.view", ledger: "account.view" };
 
 /** One statement shape for every kind: opening → dated rows with a running balance → closing. */
-export async function partyStatement(raw: { kind: StatementKind; id: number; from?: string | null; to?: string | null }): Promise<PartyStatement> {
-  const p = z.object({ kind: z.enum(["customer", "supplier", "expense", "staff", "account"]), id: z.coerce.number().int(), from: DATE, to: DATE }).parse(raw);
+export async function partyStatement(raw: { kind: StatementKind; id: number; key?: string; from?: string | null; to?: string | null }): Promise<PartyStatement> {
+  const p = z.object({ kind: z.enum(["customer", "supplier", "expense", "staff", "account", "ledger"]), id: z.coerce.number().int(), key: z.string().max(80).optional(), from: DATE, to: DATE }).parse(raw);
   const session = await requireSession();
   if (!can(session, PERM[p.kind])) throw new AppError(`You need permission: ${PERM[p.kind]}`);
   const db = await getDb(); const bid = session.business!.id;
@@ -230,7 +252,7 @@ export async function partyStatement(raw: { kind: StatementKind; id: number; fro
     const c = await db.query.contacts.findFirst({ where: and(eq(s.contacts.id, p.id), eq(s.contacts.businessId, bid)) });
     if (!c) throw new AppError("Contact not found");
     const l = await contactLedger(db, c.id, p.kind, range);
-    const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund" };
+    const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund", journal: "Journal" };
     const HREF: Record<string, string> = { sale: "/sales/", sale_return: "/sales/", purchase: "/purchases/", purchase_return: "/purchases/" };
     const rows = l.rows.map((r) => ({ at: r.at, ref: r.ref, href: r.paymentId == null && r.docId && HREF[r.kind] ? `${HREF[r.kind]}${r.docId}` : null, particulars: [LABEL[r.kind] ?? r.kind, r.account ?? r.method, r.note].filter(Boolean).join(" · "), debit: r.debit, credit: r.credit, balance: r.balance }));
     return { kind: p.kind, id: c.id, title: c.displayName, sub: c.mobile, from: p.from, to: p.to,
@@ -239,6 +261,15 @@ export async function partyStatement(raw: { kind: StatementKind; id: number; fro
       ledger: { rows: l.rows, opening: l.opening, closing: l.closing, side: p.kind } };
   }
 
+  if (p.kind === "ledger") {
+    const key = p.key ?? "";
+    if (!/^(ledger:\d+|sys:[a-z_]+|tax:(in|out):.+)$/.test(key)) throw new AppError("Pick a ledger");
+    const [info, st] = await Promise.all([describeLedgers(session, [key]), ledgerStatement(session, key, range)]);
+    const i = info.get(key);
+    return { kind: "ledger", id: 0, title: i?.name ?? key, sub: groupOf(i?.group ?? "")?.name ?? null, from: p.from, to: p.to,
+      debitLabel: "Debit", creditLabel: "Credit", balanceLabel: "Balance (Dr +)", opening: st.opening, closing: st.closing, totalDebit: st.debit, totalCredit: st.credit,
+      rows: st.lines.map((l) => ({ at: l.at, ref: l.ref, href: null, particulars: l.note ?? "", debit: l.debit, credit: l.credit, balance: l.balance })) };
+  }
   if (p.kind === "account") {
     const st = await paymentAccountStatement(session, p.id, range);
     const rows = st.rows.map((r) => ({ at: r.at, ref: r.docNos ?? r.ref, href: null, particulars: [r.kind, r.contactName, r.method, r.detail, r.note].filter(Boolean).join(" · "), debit: r.inflow, credit: r.outflow, balance: r.balance }));

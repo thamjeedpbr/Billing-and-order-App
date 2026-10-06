@@ -21,8 +21,8 @@ import type { Tx } from "./stock";
 
 const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
 
-export const PARTY_KINDS = ["contact", "expense", "staff", "account"] as const;
-export const ROW_MODES = ["dues", "advance", "opening", "refund", "expense", "salary", "staff_advance", "staff_other", "transfer"] as const;
+export const PARTY_KINDS = ["contact", "expense", "staff", "account", "ledger"] as const;
+export const ROW_MODES = ["dues", "advance", "opening", "refund", "expense", "salary", "staff_advance", "staff_other", "transfer", "ledger"] as const;
 export type PartyKind = (typeof PARTY_KINDS)[number];
 export type RowMode = (typeof ROW_MODES)[number];
 
@@ -56,6 +56,7 @@ export function modesFor(kind: PartyKind, direction: "in" | "out", contactKind?:
   if (kind === "expense") return direction === "out" ? ["expense"] : [];
   if (kind === "staff") return direction === "out" ? ["salary", "staff_advance", "staff_other"] : [];
   if (kind === "account") return ["transfer"];
+  if (kind === "ledger") return ["ledger"];
   // contact: the side we trade with on this tab settles dues; the other side gets money back
   const settles = direction === "in" ? contactKind !== "supplier" : contactKind !== "customer";
   const refunds = direction === "in" ? contactKind !== "customer" : contactKind !== "supplier";
@@ -120,6 +121,15 @@ async function postRow(tx: Tx, session: Session, v: { id: number; direction: "in
       referenceNo: null, notes: r.narration, payNow: true, paymentMethodId: r.paymentMethodId, accountId: r.accountId, paymentRef: r.referenceNo, meta: { voucherId: v.id },
     });
     return res.paymentId ? [res.paymentId] : [];
+  }
+  if (r.partyKind === "ledger") {
+    // capital brought in, drawings, a loan taken / repaid, other income…: money against a chart ledger (no contact)
+    const [l] = await tx.select({ id: s.ledgers.id }).from(s.ledgers).where(and(eq(s.ledgers.id, r.partyId), eq(s.ledgers.businessId, bid), isNull(s.ledgers.deletedAt)));
+    if (!l) throw new AppError("Ledger not found");
+    const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: r.paymentMethodId, accountId: r.accountId, amount: r.amount, referenceNo: null, tendered: null }]);
+    if (m?.kind === "credit") throw new AppError("'Credit' is not money — pick how it was paid", "paymentMethodId");
+    const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: v.locationId, contactId: null, ledgerKey: `ledger:${l.id}`, direction: v.direction, paymentMethodId: r.paymentMethodId, accountId: r.accountId ?? m?.defaultAccountId ?? null, amount: String(r.amount), paidAt: v.at, referenceNo: r.referenceNo, note: r.narration, createdBy: session.user.id }).returning({ id: s.payments.id });
+    return [p!.id];
   }
   // account ↔ account: Pay = from the "paid via" account to the party account; Receive = the other way round
   need(session, "account.transfer");

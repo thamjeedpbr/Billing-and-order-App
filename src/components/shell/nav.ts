@@ -43,6 +43,10 @@ export const NAV_GROUPS: NavGroup[] = [
   { title: "Accounts", items: [
     { href: "/money?tab=receive", label: "Receive payment", perm: "payment.create", icon: "cash" },
     { href: "/money?tab=pay", label: "Make payment", perm: "payment.create", icon: "cash" },
+    { href: "/money?tab=journal", label: "Journal", perm: "account.journal.create", icon: "transfer" },
+    { href: "/accounts", label: "Chart of accounts", perm: "account.view", icon: "chart" },
+    { href: "/accounts/profit-loss", label: "Profit & Loss", perm: "report.profit_loss", icon: "chart" },
+    { href: "/accounts/balance-sheet", label: "Balance Sheet", perm: "report.balance_sheet", icon: "chart" },
     { href: "/payments/accounts", label: "Payment accounts", perm: "account.view", icon: "bank" },
     { href: "/expenses", label: "Expenses", perm: "expense.view_own", icon: "expense" },
   ]},
