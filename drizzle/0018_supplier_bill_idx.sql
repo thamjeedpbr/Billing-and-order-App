@@ -1,0 +1,1 @@
+CREATE INDEX "documents_supplier_ref_idx" ON "documents" USING btree ("business_id","contact_id",lower(trim("reference_no"))) WHERE type = 'purchase' and reference_no is not null;

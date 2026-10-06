@@ -1,5 +1,6 @@
 "use client";
 import { useActionState, useCallback, useEffect, useMemo, useState } from "react";
+import { itemName } from "@/lib/format";
 import { SALE_COLUMNS, type SaleUiSettings } from "@/lib/sale-settings";
 import Decimal from "decimal.js";
 import { useRouter } from "next/navigation";
@@ -203,6 +204,20 @@ export function SaleForm({
   const set = (k: string, patch: Partial<EditLine>) =>
     setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...patch } : l)));
 
+  // Price group of the bill: new lines take its price; changing it re-prices lines whose rate wasn't changed by hand.
+  const [priceGroup, setPriceGroup] = useState<string>(initial?.priceGroupId != null ? String(initial.priceGroupId) : "");
+  const listPrice = (gp: Record<string, string> | null | undefined, sell: string | number | null | undefined, group = priceGroup) =>
+    String(Number((group && gp?.[group]) || sell || 0));
+  const changePriceGroup = (next: string) => {
+    setPriceGroup(next);
+    setLines((ls) => ls.map((l) => {
+      if (!l.groupPrices) return l;
+      const base = l.groupPrices[""] ?? l.sellPriceInc;
+      const before = listPrice(l.groupPrices, base, priceGroup), after = listPrice(l.groupPrices, base, next);
+      return Number(l.unitPrice) === Number(before) ? { ...l, unitPrice: after, sellPriceInc: after } : { ...l, sellPriceInc: after };
+    }));
+  };
+
   const add = (v: PickedVariation) =>
     setLines((ls) => {
       const ex = ls.find((l) => l.variationId === v.variationId);
@@ -214,17 +229,18 @@ export function SaleForm({
         {
           key: `${v.variationId}-${Date.now()}`,
           variationId: v.variationId,
-          name: v.name + (v.variation !== "DEFAULT" ? ` · ${v.variation}` : ""),
+          name: itemName(v.name, v.variation),
           sku: v.sku,
           unit: v.unit ?? "",
           quantity: "1",
-          unitPrice: String(Number(v.sellPriceInc ?? 0)),
+          unitPrice: listPrice(v.groupPrices, v.sellPriceInc),
           priceMode: "inclusive",
           discountType: col.discount ? ui.lineDiscount : "",
           discountValue: "0",
           taxCategoryId: v.taxCategoryId ? String(v.taxCategoryId) : "",
           taxRate: Number(v.taxRate ?? 0),
-          sellPriceInc: String(Number(v.sellPriceInc ?? 0)),
+          sellPriceInc: listPrice(v.groupPrices, v.sellPriceInc),
+          groupPrices: { ...(v.groupPrices ?? {}), "": String(Number(v.sellPriceInc ?? 0)) }, // "" = default price
           note: "",
           trackBatches: !!v.trackBatches,
           trackExpiry: !!v.trackExpiry,
@@ -857,7 +873,7 @@ export function SaleForm({
               <div className="grid grid-cols-2 gap-2">
                 {priceGroups.length > 0 ? (
                   <Field label="Price group">
-                    <Select name="priceGroupId" defaultValue={initial?.priceGroupId ?? ""}>
+                    <Select name="priceGroupId" value={priceGroup} onChange={(e) => changePriceGroup(e.target.value)}>
                       <option value="">Standard</option>
                       {priceGroups.map((pg) => (
                         <option key={pg.id} value={pg.id}>

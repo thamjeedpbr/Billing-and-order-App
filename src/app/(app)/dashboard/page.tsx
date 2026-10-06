@@ -6,6 +6,7 @@ import { landingPath } from "@/lib/auth/landing";
 import { Button, PageHeader, Segmented, Select, StatsSkeleton, Toolbar } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
 import { QUICK_NEW } from "@/components/shell/nav";
+import { StatementButton } from "@/components/money/StatementModal";
 import { displayScreens } from "@/lib/services/screens";
 import { reportLocations } from "@/lib/reports/sql";
 import { RANGE_LABELS } from "@/lib/reports/range";
@@ -74,6 +75,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               <span className={`${CHIP_ICON} bg-brand-soft text-brand-2`}><Icon name={x.icon} className="h-4 w-4" /></span>{x.label}
             </Link>
           ))}
+          {["contact.view_ledger", "account.view", "expense.view_all"].some((k) => can(s, k)) && (
+            <StatementButton variant="chip" className={CHIP} sym={s.business?.currencySymbol}>
+              <span className={`${CHIP_ICON} bg-brand-soft text-brand-2`}><Icon name="chart" className="h-4 w-4" /></span>Statement
+            </StatementButton>
+          )}
           {screens && <Suspense fallback={null}><ScreenShortcuts session={s} /></Suspense>}
         </nav>
       )}

@@ -66,9 +66,9 @@ export async function paymentAccountStatement(
     is_refund: boolean; is_change_return: boolean; payment_method_name: string | null;
     contact_id: number | null; contact_name: string | null; contact_kind: string | null; contact_default: boolean | null;
     doc_nos: string | null; doc_types: string[] | null; paid_amt: string; primary_doc_id: number | null; doc_type: string | null; token: string | null;
-    used_later: string | null;
+    used_later: string | null; transfer_id: string | null;
   }>(sql`
-    select p.id, p.paid_at, p.direction, p.amount, p.opening_amount, p.reference_no, p.note, p.is_refund, p.is_change_return,
+    select p.id, p.paid_at, p.direction, p.transfer_id, p.amount, p.opening_amount, p.reference_no, p.note, p.is_refund, p.is_change_return,
       pm.name as payment_method_name, c.id as contact_id, c.display_name as contact_name, c.kind as contact_kind, c.is_default as contact_default,
       (select string_agg(coalesce(d.doc_no, '#' || d.id), ', ' order by d.id) from payment_allocations pa join documents d on d.id = pa.document_id where pa.payment_id = p.id and not ${walletTagged}) as doc_nos,
       (select array_agg(distinct d.type) from payment_allocations pa join documents d on d.id = pa.document_id where pa.payment_id = p.id and not ${walletTagged}) as doc_types,
@@ -162,7 +162,7 @@ const money2 = (v: Decimal.Value) => new Decimal(v).toFixed(2);
 function describe(r: {
   direction: "in" | "out"; amount: string; opening_amount: string; note: string | null; is_refund: boolean; is_change_return: boolean;
   contact_id: number | null; contact_kind: string | null; contact_default: boolean | null; doc_types: string[] | null; doc_nos: string | null;
-  paid_amt: string; token: string | null; used_later: string | null;
+  paid_amt: string; token: string | null; used_later: string | null; transfer_id?: string | null;
 }, isIn: boolean): { kind: string; detail: string | null; tone: "in" | "out" | "advance" } {
   const types = new Set(r.doc_types ?? []);
   const note = r.note ?? "";
@@ -175,6 +175,7 @@ function describe(r: {
   const later = r.used_later ? `advance later used on ${r.used_later}` : null;
   const out = (kind: string, tone: "in" | "out" | "advance") => ({ kind, detail: extra.concat(later ? [later] : []).join(" · ") || null, tone });
 
+  if (r.transfer_id) return out(isIn ? "Transfer in" : "Transfer out", isIn ? "in" : "out");
   if (r.is_change_return) return out("Change returned", "out");
   if (r.is_refund) {
     if (note.startsWith("Wallet withdrawal")) return out(customerSide ? "Wallet withdrawal" : "Wallet — supplier returned", isIn ? "in" : "out");

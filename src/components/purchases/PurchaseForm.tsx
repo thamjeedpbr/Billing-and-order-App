@@ -1,7 +1,8 @@
 "use client";
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useState, type FocusEvent } from "react";
 import { useRouter } from "next/navigation";
-import { purchaseFormAction } from "@/lib/services/purchases";
+import { checkSupplierBillAction, purchaseFormAction } from "@/lib/services/purchases";
+import type { SupplierBillRule } from "@/lib/supplier-bill";
 import { Alert, Button, Checkbox, Field, Input, Kbd, LinkButton, Select, Textarea } from "@/components/ui";
 import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { toast } from "@/components/ui/toast";
@@ -11,7 +12,7 @@ import { fmt, lineMath, totalsMath, type EditLine } from "@/components/documents
 type Opt = { id: number; name: string };
 export type PurchaseInitial = { id: number; contactId: number | null; locationId: number | null; docDate: string; expectedAt: string | null; referenceNo: string | null; notes: string | null; discountType: string | null; discountValue: string; shippingCharges: string; otherCharges: Array<{ label: string; amount: string }>; lines: EditLine[] };
 
-export function PurchaseForm({ initial, suppliers, locations, taxCats, defaultLocationId, sym }: { initial: PurchaseInitial | null; suppliers: Opt[]; locations: Opt[]; taxCats: Array<Opt & { rate: number }>; defaultLocationId: number | null; sym: string }) {
+export function PurchaseForm({ initial, suppliers, locations, taxCats, defaultLocationId, sym, billRule }: { initial: PurchaseInitial | null; suppliers: Opt[]; locations: Opt[]; taxCats: Array<Opt & { rate: number }>; defaultLocationId: number | null; sym: string; billRule?: SupplierBillRule }) {
   const id = initial?.id ?? null;
   const [state, formAction, pending] = useActionState(purchaseFormAction.bind(null, id), null);
   const router = useRouter();
@@ -21,6 +22,16 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, defaultLo
   useEffect(() => { if (err && err.code !== "VALIDATION") toast(err.message, "error"); }, [err]);
 
   const [lines, setLines] = useState<EditLine[]>(initial?.lines ?? []);
+  // Supplier bill no.: warn about a duplicate (same supplier, same FY) before Save — the server enforces it again on save.
+  const [billWarn, setBillWarn] = useState<string | null>(null);
+  const checkBill = (e: FocusEvent<HTMLInputElement | HTMLSelectElement>) => {
+    if (!billRule?.unique) return;
+    const f = e.currentTarget.form; if (!f) return;
+    const fd = new FormData(f);
+    const contactId = Number(fd.get("contactId") || 0), referenceNo = String(fd.get("referenceNo") ?? ""), docDate = String(fd.get("docDate") ?? "");
+    if (!contactId || !referenceNo.trim()) { setBillWarn(null); return; }
+    checkSupplierBillAction({ contactId, referenceNo, docDate, excludeId: id }).then(setBillWarn, () => setBillWarn(null));
+  };
   const [discountType, setDiscountType] = useState(initial?.discountType ?? ""); const [discountValue, setDiscountValue] = useState(initial?.discountValue ?? "0");
   const [shipping, setShipping] = useState(initial?.shippingCharges ?? "0");
   const [other, setOther] = useState<Array<{ label: string; amount: string }>>(initial?.otherCharges ?? []);
@@ -28,7 +39,7 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, defaultLo
   const add = (v: PickedVariation) => setLines((ls) => {
     const ex = ls.find((l) => l.variationId === v.variationId);
     if (ex) return ls.map((l) => (l === ex ? { ...l, quantity: String(Number(l.quantity || 0) + 1) } : l));
-    return [...ls, { key: `${v.variationId}-${Date.now()}`, variationId: v.variationId, name: v.name + (v.variation !== "DEFAULT" ? ` · ${v.variation}` : ""), sku: v.sku, unit: v.unit ?? "", quantity: "1", unitPrice: String(v.purchasePriceExc ?? "0"), priceMode: "exclusive", discountType: "", discountValue: "0", taxCategoryId: v.taxCategoryId ? String(v.taxCategoryId) : "", taxRate: Number(v.taxRate ?? 0), sellPriceInc: "", note: "", trackBatches: !!v.trackBatches, trackExpiry: !!v.trackExpiry }];
+    return [...ls, { key: `${v.variationId}-${Date.now()}`, variationId: v.variationId, name: v.name + (v.variation !== "DEFAULT" ? ` - ${v.variation}` : ""), sku: v.sku, unit: v.unit ?? "", quantity: "1", unitPrice: String(v.purchasePriceExc ?? "0"), priceMode: "exclusive", discountType: "", discountValue: "0", taxCategoryId: v.taxCategoryId ? String(v.taxCategoryId) : "", taxRate: Number(v.taxRate ?? 0), sellPriceInc: "", note: "", trackBatches: !!v.trackBatches, trackExpiry: !!v.trackExpiry }];
   });
   const t = totalsMath(lines, { discountType, discountValue, shippingCharges: shipping, other });
   const num = "h-[28px] !px-1.5 text-right tabular-nums";
@@ -38,8 +49,8 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, defaultLo
       <EditorLayout backHref={id ? `/purchases/${id}` : "/purchases"} title={id ? "Edit purchase" : "New purchase"} subtitle={id ? "Status: ordered — stock moves when you receive" : "Save as ordered, then receive when goods arrive"} hints={[["F3", "Find product"], ["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
         side={<>
           <SideSection title="Supplier">
-            <Field label="Supplier" required error={err?.fieldErrors?.contactId}><Select name="contactId" defaultValue={initial?.contactId ?? ""} required autoFocus={!id}><option value="">— pick supplier —</option>{suppliers.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</Select></Field>
-            <Field label="Supplier bill / reference no."><Input name="referenceNo" defaultValue={initial?.referenceNo ?? ""} /></Field>
+            <Field label="Supplier" required error={err?.fieldErrors?.contactId}><Select name="contactId" defaultValue={initial?.contactId ?? ""} required autoFocus={!id} onBlur={checkBill}><option value="">— pick supplier —</option>{suppliers.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</Select></Field>
+            <Field label="Supplier bill no." required={billRule?.required} error={err?.fieldErrors?.referenceNo ?? (billWarn ? [billWarn] : undefined)}><Input name="referenceNo" defaultValue={initial?.referenceNo ?? ""} required={billRule?.required} onBlur={checkBill} onChange={() => billWarn && setBillWarn(null)} /></Field>
           </SideSection>
           <SideSection title="Where & when">
             <Field label="Receive into" required error={err?.fieldErrors?.locationId}><Select name="locationId" defaultValue={initial?.locationId ?? defaultLocationId ?? ""} required>{locations.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</Select></Field>

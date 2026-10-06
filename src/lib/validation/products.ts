@@ -14,6 +14,11 @@ export const variationInputSchema = z.object({
   purchasePriceExc: num0,
   sellPriceInc: num0,
   barcode: optStr,
+  // Variants of a single product (rows after the first): follow the core item's price / stock unless switched to own.
+  // The form always posts these as "true" / "false"; a missing value keeps the old behaviour (own price and stock).
+  ownPrice: z.preprocess((v) => v == null || v === "" ? true : v === "on" || v === true || v === "true", z.boolean()),
+  ownStock: z.preprocess((v) => v == null || v === "" ? true : v === "on" || v === true || v === "true", z.boolean()),
+  isFeatured: z.preprocess((v) => v === "on" || v === true || v === "true", z.boolean()), // ★ Featured on the POS
   groupPrices: z.record(z.string(), z.preprocess((v) => (v === "" || v == null ? null : Number(v)), z.number().min(0).nullable())).default({}), // priceGroupId → price inc tax
 });
 

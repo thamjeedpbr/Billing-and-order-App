@@ -27,7 +27,7 @@ const ORDERED_QTY = sql`coalesce(dl.quantity_ordered, dl.quantity)`;
 /** How a line-level report is grouped: key, label, link. All joins below are always present so any group works. */
 const GROUPS = {
   product:   { label: "Product",   key: sql`p.id`,   name: sql`p.name`, href: sql`'/products/' || p.id`, col: "Product" },
-  variation: { label: "Variation", key: sql`v.id`,   name: sql`p.name || case when v.name = 'DEFAULT' then '' else ' — ' || v.name end`, href: sql`'/products/' || p.id`, col: "Variation" },
+  variation: { label: "Variation", key: sql`v.id`,   name: sql`p.name || case when v.name = 'DEFAULT' then '' else ' - ' || v.name end`, href: sql`'/products/' || p.id`, col: "Variation" },
   category:  { label: "Category",  key: sql`coalesce(cat.id, 0)`, name: sql`coalesce(cat.name, 'Uncategorised')`, href: sql`null`, col: "Category" },
   brand:     { label: "Brand",     key: sql`coalesce(b.id, 0)`,   name: sql`coalesce(b.name, 'No brand')`, href: sql`null`, col: "Brand" },
   supplier:  { label: "Supplier",  key: sql`coalesce(c.id, 0)`,   name: sql`coalesce(c.display_name, 'No supplier')`, href: sql`'/contacts/' || c.id`, col: "Supplier" },
@@ -125,7 +125,7 @@ async function purchaseItemLines(session: Session, f: ReportFilters): Promise<Re
   const rows = await db.execute<Row>(sql`
     select d.doc_date, coalesce(d.doc_no, '#' || d.id) as doc_no, '/purchases/' || d.id as _href, d.id as doc_id,
       coalesce(c.display_name, '—') as supplier, '/contacts/' || c.id as _shref, l.name as location, ${STATUS_LABEL} as status,
-      p.name || case when v.name = 'DEFAULT' then '' else ' — ' || v.name end as item, '/products/' || p.id as _phref,
+      p.name || case when v.name = 'DEFAULT' then '' else ' - ' || v.name end as item, '/products/' || p.id as _phref,
       coalesce(v.sku, p.sku) as sku, cat.name as category,
       ${ORDERED_QTY} as qty_ordered, dl.quantity_received as qty_received, un.short_name as unit, dl.unit_price_before_discount as rate,
       (case dl.line_discount_type when 'percentage' then dl.unit_price_before_discount * dl.line_discount_value / 100 when 'fixed' then dl.line_discount_value else 0 end) * dl.quantity as discount,

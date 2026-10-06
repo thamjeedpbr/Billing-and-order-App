@@ -468,7 +468,7 @@ export const deliverOrder = action({
 });
 
 /** Item count + "Name (qty), …" for an order in one pass over its lines. */
-const ITEMS = sql<{ n: number; s: string | null }>`(select json_build_object('n', count(*), 's', string_agg(concat(p.name, ' (', dl.quantity, ')'), ', ' order by dl.line_no)) from document_lines dl join products p on p.id = dl.product_id where dl.document_id = ${s.documents.id})`;
+const ITEMS = sql<{ n: number; s: string | null }>`(select json_build_object('n', count(*), 's', string_agg(concat(coalesce(nullif(dl.description, ''), p.name || case when v.name <> 'DEFAULT' then ' - ' || v.name else '' end), ' (', dl.quantity, ')'), ', ' order by dl.line_no)) from document_lines dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id where dl.document_id = ${s.documents.id})`;
 
 export async function pendingOrders(session: Session, locationId: number) {
   assertServerSession(session);

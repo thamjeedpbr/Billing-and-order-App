@@ -756,6 +756,8 @@ create table payments (                                 -- reference: transactio
   created_at timestamptz not null default now(), updated_at timestamptz, deleted_at timestamptz
 );
 create index payments_contact_idx on payments (contact_id, paid_at desc);
+-- drizzle/0019: payments.voucher_id (Money window voucher) + payments.transfer_id (both legs of an account transfer)
+-- money_vouchers(id, business_id, location_id, direction in|out, doc_no RV-/PV-, voucher_date, total, note, created_by, cancelled_at) — modules/payments.md §3a
 
 -- One payment can settle many documents; one document can be settled by many payments.
 create table payment_allocations (

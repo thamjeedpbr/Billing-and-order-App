@@ -11,7 +11,9 @@ import type { ActionResult } from "@/lib/validation/common";
 import { applyReturnCredit, computeLine, computeTotals, insertDocument, insertLines, parseLinesForm, refreshPaid, taxContextFor, type LineInput } from "./documents";
 import { issueStock, receiveStock, reverseDocumentStock, type Tx } from "./stock";
 import { paymentMethodsFor } from "./sale-post";
+import { syncVariantPrices } from "./variants";
 import { spendWallet, walletBalance, walletPaymentIds } from "./customer-balance";
+import { fyRange, normBillNo, supplierBillRule } from "@/lib/supplier-bill";
 
 /** Branch-restricted staff act only on their own locations' purchases. */
 const inMyLocations = (session: Session, locationId: number | null) => locationId == null || can(session, "location.access_all") || session.locationIds.includes(locationId);
@@ -53,8 +55,38 @@ async function assertSupplier(tx: Parameters<typeof computeLine>[0], session: Se
   if (!c[0] || c[0].kind === "customer") throw new AppError("Pick a supplier", "contactId");
 }
 
-async function buildPurchase(tx: Parameters<typeof computeLine>[0], session: Session, input: z.infer<typeof headerSchema>) {
+/**
+ * Supplier's bill no. rule (Settings › Business › Purchases): optionally mandatory, and unique per supplier per
+ * financial year. The supplier row is locked so two concurrent saves of the same bill can't both pass.
+ */
+async function assertSupplierBill(tx: Tx, session: Session, p: { contactId: number; referenceNo: string | null; docDate: string; excludeId: number | null }) {
+  const rule = supplierBillRule(session.business!.settings);
+  const ref = normBillNo(p.referenceNo);
+  if (!ref) { if (rule.required) throw new AppError("Enter the supplier's bill no.", "referenceNo"); return; }
+  if (!rule.unique) return;
+  await tx.select({ id: s.contacts.id }).from(s.contacts).where(eq(s.contacts.id, p.contactId)).for("update");
+  const fy = fyRange(p.docDate, session.business!.fyStartMonth ?? 4);
+  const dup = await tx.select({ id: s.documents.id, docNo: s.documents.docNo, docDate: s.documents.docDate }).from(s.documents)
+    .where(and(eq(s.documents.businessId, session.business!.id), eq(s.documents.type, "purchase"), eq(s.documents.contactId, p.contactId),
+      sql`${s.documents.status} <> 'cancelled'`, sql`lower(trim(${s.documents.referenceNo})) = ${ref}`,
+      sql`${s.documents.docDate} >= ${fy.from}::date`, sql`${s.documents.docDate} < ${fy.to}::date`,
+      p.excludeId ? sql`${s.documents.id} <> ${p.excludeId}` : undefined)).limit(1);
+  if (dup[0]) throw new AppError(`Bill no. ${p.referenceNo!.trim()} is already entered for this supplier in FY ${fy.label} (${dup[0].docNo ?? `#${dup[0].id}`}, ${new Date(dup[0].docDate).toISOString().slice(0, 10)})`, "referenceNo");
+}
+
+/** Pre-save check from the purchase form (on blur) — same rule as save, read-only. */
+export async function checkSupplierBillAction(p: { contactId: number; referenceNo: string; docDate: string; excludeId: number | null }): Promise<string | null> {
+  const session = await getSession(); if (!session) return null;
+  if (!can(session, "purchase.create") && !can(session, "purchase.update")) return null;
+  if (!p.contactId || !p.referenceNo.trim()) return null;
+  const db = await getDb();
+  try { await db.transaction(async (tx) => { await assertSupplierBill(tx, session, p); }); return null; }
+  catch (e) { return e instanceof AppError ? e.message : null; }
+}
+
+async function buildPurchase(tx: Parameters<typeof computeLine>[0], session: Session, input: z.infer<typeof headerSchema>, excludeId: number | null = null) {
   await assertSupplier(tx, session, input.contactId);
+  await assertSupplierBill(tx, session, { contactId: input.contactId, referenceNo: input.referenceNo, docDate: input.docDate, excludeId });
   if (!session.locationIds.includes(input.locationId) && !session.permissions.has("location.access_all")) throw new AppError("No access to this location", "locationId");
   const ctx = await taxContextFor(tx, session.business!.id, input.locationId, input.contactId, input.docDate);
   const lines = []; let n = 1;
@@ -86,7 +118,7 @@ export const updatePurchase = action({
       const doc = (await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, session.business!.id), eq(s.documents.type, "purchase"))).for("update"))[0];
       if (!doc || !inMyLocations(session, doc.locationId)) throw new AppError("Purchase not found");
       if (doc.status !== "ordered") throw new AppError("Only purchases in 'ordered' status can be edited. Revert the receipt first.");
-      const { lines, totals, header } = await buildPurchase(tx, session, input);
+      const { lines, totals, header } = await buildPurchase(tx, session, input, id);
       await tx.update(s.documents).set({ ...header, ...totals, updatedAt: new Date() }).where(eq(s.documents.id, id));
       await tx.delete(s.documentLines).where(eq(s.documentLines.documentId, id));
       await insertLines(tx, session.business!.id, id, lines);
@@ -157,6 +189,7 @@ export const receivePurchase = action({
         const sell = inp?.updateSellPrice ?? (l.sellPriceInc ? Number(l.sellPriceInc) : null);
         if (sell != null && sell > 0) patch.sellPriceInc = String(sell);
         await tx.update(s.variations).set(patch).where(and(eq(s.variations.id, l.variationId), eq(s.variations.businessId, bid)));
+        await syncVariantPrices(tx, [l.productId]); // its variants that follow this price
         anyReceived = true;
         if (total.lt(ordered)) allDone = false;
       }
@@ -433,10 +466,14 @@ export async function searchVariations(session: Session, q: string, limit = 15) 
     // cut-to-order: no stock of its own, but it can still be consumed — it draws from this raw product (manufacturing.ts).
     // stockFromRate is that raw product's rate expressed per unit of *this* product, for recipe cost previews.
     stockFromVariationId: s.products.stockFromVariationId,
+    // product variants (modules/products.md §Variants): a variant that shares the core's stock can't be bought / counted
+    baseVariationId: s.variations.baseVariationId, ownStock: s.variations.ownStock,
+    // price-group prices (inc tax) for sale lines — same resolution as the POS catalogue (sales.ts posCatalog)
+    groupPrices: sql<Record<string, string> | null>`(select json_object_agg(vp.price_group_id, case when vp.price_type = 'percentage' then round(${s.variations.sellPriceInc} * (1 - vp.value / 100), 2) else vp.value end) from variation_prices vp where vp.variation_id = ${s.variations.id})`,
     stockFromRate: sql<string | null>`(select sv.purchase_price_exc * coalesce(nullif(${s.products.stockFromFactor}, 0), 1) from variations sv where sv.id = ${s.products.stockFromVariationId})`,
   }).from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId)).leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.taxCategories, eq(s.taxCategories.id, s.products.taxCategoryId))
-    .where(and(eq(s.variations.businessId, bid), isNull(s.variations.deletedAt), isNull(s.products.deletedAt), eq(s.products.isActive, true), q.trim() ? or(ilike(s.products.name, term), ilike(s.variations.sku, term), eq(s.variations.barcode, q.trim()))! : undefined))
-    .orderBy(s.products.name, s.variations.id).limit(limit);
+    .where(and(eq(s.variations.businessId, bid), isNull(s.variations.deletedAt), isNull(s.products.deletedAt), eq(s.products.isActive, true), q.trim() ? or(ilike(s.products.name, term), sql`(${s.variations.name} <> 'DEFAULT' and ${s.variations.name} ilike ${term})`, ilike(s.variations.sku, term), eq(s.variations.barcode, q.trim()))! : undefined))
+    .orderBy(s.products.name, sql`${s.variations.baseVariationId} is not null`, s.variations.id).limit(limit);
 }
 export async function searchVariationsAction(q: string) {
   // returns purchase prices — for the people who buy / count stock, not every login

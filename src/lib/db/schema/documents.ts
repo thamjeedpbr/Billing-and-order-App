@@ -81,6 +81,8 @@ export const documents = pgTable("documents", {
   index("documents_trip_idx").on(t.tripId).where(sql`trip_id is not null`),
   index("documents_location_idx").on(t.locationId, t.docDate),
   index("documents_parent_idx").on(t.parentId),
+  // supplier bill no. duplicate check (unique per supplier per FY is enforced in purchases.ts — FY varies per business)
+  index("documents_supplier_ref_idx").on(t.businessId, t.contactId, sql`lower(trim(${t.referenceNo}))`).where(sql`type = 'purchase' and reference_no is not null`),
   // POS pending panel, orders board, queue display: open (undelivered) orders / kitchen sales per location.
   index("documents_open_orders_idx").on(t.locationId, t.id)
     .where(sql`type in ('sales_order', 'sale') and status <> 'cancelled' and delivery_status is distinct from 'delivered'`),
@@ -224,11 +226,17 @@ export const payments = pgTable("payments", {
   // created_by / paid_at, never through the invoice — these answer "what happened on this trip".
   laneId: fk("lane_id"),
   tripId: fk("trip_id"),
+  // Money window (modules/payments.md §Money window): the receipt / payment voucher this row was entered on, and the
+  // pair id linking the two legs of a cash ↔ bank transfer (contact_id null on both).
+  voucherId: fk("voucher_id"),
+  transferId: text("transfer_id"),
   createdBy: fk("created_by").notNull().references(() => users.id),
   ...timestamps,
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
 }, (t) => [
   index("payments_contact_idx").on(t.contactId, t.paidAt),
+  index("payments_voucher_idx").on(t.voucherId).where(sql`voucher_id is not null`),
+  index("payments_transfer_idx").on(t.transferId).where(sql`transfer_id is not null`),
   index("payments_trip_idx").on(t.tripId).where(sql`trip_id is not null`),
   index("payments_register_idx").on(t.cashRegisterId).where(sql`cash_register_id is not null`),
   check("payments_amount_chk", sql`amount > 0`),
@@ -260,3 +268,21 @@ export const cashRegisters = pgTable("cash_registers", {
   closingNote: text("closing_note"),
   summary: jsonb("summary").$type<Record<string, unknown>>(),        // frozen totals by method at close
 }, (t) => [index("cash_registers_user_idx").on(t.userId, t.status), index("cash_registers_loc_idx").on(t.locationId, t.openedAt)]);
+
+// ---------- Money window: one receipt (RV) / payment (PV) voucher = many rows, each a normal payment (+ expense) ----------
+export const moneyVouchers = pgTable("money_vouchers", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  locationId: fk("location_id").references(() => locations.id),
+  direction: text("direction").notNull(),                       // in = receipt voucher | out = payment voucher
+  docNo: text("doc_no").notNull(),
+  voucherDate: timestamp("voucher_date", { withTimezone: true }).notNull(),
+  total: numeric("total", money).notNull(),
+  note: text("note"),
+  createdBy: fk("created_by").notNull().references(() => users.id),
+  cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+  ...timestamps,
+}, (t) => [
+  uniqueIndex("money_vouchers_docno_uq").on(t.businessId, t.docNo),
+  index("money_vouchers_list_idx").on(t.businessId, t.direction, t.voucherDate),
+]);

@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { itemName } from "@/lib/format";
 import { requirePermission, can } from "@/lib/auth/session";
 import { getSale } from "@/lib/services/sales";
 import { purchaseFormOptions } from "@/lib/services/purchase-options";
@@ -11,5 +12,5 @@ export default async function SaleReturnPage({ params }: { params: Promise<{ id:
   if (!sale) notFound();
   if (sale.status !== "final") redirect(`/sales/${sale.id}`);
   return <SaleReturnForm saleId={sale.id} docNo={sale.docNo ?? ""} customer={sale.customer?.displayName ?? ""} methods={o.methods} accounts={o.accounts} sym={o.sym} canRefund={can(session, "sale.return.refund_cash")}
-    lines={sale.lines.map((r) => ({ lineId: r.l.id, lineNo: r.l.lineNo, name: r.productName + (r.variationName !== "DEFAULT" ? ` · ${r.variationName}` : ""), sku: r.sku, unit: r.unit ?? "", lot: r.l.lotNumber, sold: r.l.quantity, returned: r.l.quantityReturned, unitPriceInc: r.l.unitPriceInc }))} />;
+    lines={sale.lines.map((r) => ({ lineId: r.l.id, lineNo: r.l.lineNo, name: itemName(r.productName, r.variationName), sku: r.sku, unit: r.unit ?? "", lot: r.l.lotNumber, sold: r.l.quantity, returned: r.l.quantityReturned, unitPriceInc: r.l.unitPriceInc }))} />;
 }

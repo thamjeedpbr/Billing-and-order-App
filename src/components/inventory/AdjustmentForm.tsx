@@ -22,7 +22,7 @@ export function AdjustmentForm({ locations, reasons, defaultLocationId, preset }
   const [reasonId, setReason] = useState<string>(reasons[0] ? String(reasons[0].id) : "");
   const reason = reasons.find((r) => String(r.id) === reasonId);
   const dir = reason?.direction === "in" ? "in" : "out";
-  const mk = (v: PickedVariation, key = `${v.variationId}-${Math.random().toString(36).slice(2)}`): L => ({ key, variationId: v.variationId, name: v.name + (v.variation !== "DEFAULT" ? ` · ${v.variation}` : ""), sku: v.sku, unit: v.unit ?? "", direction: dir, quantity: "1", layerId: "", unitCost: String(v.purchasePriceExc ?? "0"), lotNumber: "", expiryDate: "", note: "", purchasePrice: String(v.purchasePriceExc ?? "0") });
+  const mk = (v: PickedVariation, key = `${v.variationId}-${Math.random().toString(36).slice(2)}`): L => ({ key, variationId: v.variationId, name: v.name + (v.variation !== "DEFAULT" ? ` - ${v.variation}` : ""), sku: v.sku, unit: v.unit ?? "", direction: dir, quantity: "1", layerId: "", unitCost: String(v.purchasePriceExc ?? "0"), lotNumber: "", expiryDate: "", note: "", purchasePrice: String(v.purchasePriceExc ?? "0") });
   const [lines, setLines] = useState<L[]>(() => (preset ? [mk(preset, `preset-${preset.variationId}`)] : []));
   const set = (k: string, p: Partial<L>) => setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...p } : l)));
   const both = reason?.direction === "both";

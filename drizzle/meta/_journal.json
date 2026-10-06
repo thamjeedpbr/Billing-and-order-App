@@ -113,6 +113,34 @@
       "when": 1790100000000,
       "tag": "0015_payment_opening",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1791195471316,
+      "tag": "0016_product_variants",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1791197263850,
+      "tag": "0017_featured_items",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1791283441264,
+      "tag": "0018_supplier_bill_idx",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1791283900580,
+      "tag": "0019_money_vouchers",
+      "breakpoints": true
     }
   ]
 }

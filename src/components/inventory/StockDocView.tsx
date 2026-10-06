@@ -31,7 +31,7 @@ export async function StockDocView({ id, kind }: { id: number; kind: "adjustment
             <tbody>{d.lines.map((r) => { const q = Number(r.l.quantity); return (
               <tr key={r.l.id}>
                 <td className="num text-ink-soft">{r.l.lineNo}</td>
-                <td><Link href={`/inventory/history?variation=${r.l.variationId}&loc=${d.locationId}`} className="font-medium text-brand hover:underline">{r.name}</Link>{r.variation !== "DEFAULT" && ` · ${r.variation}`}<div className="font-mono text-[11px] text-ink-soft">{r.sku}</div></td>
+                <td><Link href={`/inventory/history?variation=${r.l.variationId}&loc=${d.locationId}`} className="font-medium text-brand hover:underline">{r.name}</Link>{r.variation !== "DEFAULT" && ` - ${r.variation}`}<div className="font-mono text-[11px] text-ink-soft">{r.sku}</div></td>
                 <td className={`num font-semibold ${q < 0 ? "text-red-700" : "text-green-700"}`}>{q > 0 && !isTr ? "+" : ""}{qty(q)} {r.unit}</td>
                 {isTr && <td className={`num ${r.l.quantityReceived != null && Number(r.l.quantityReceived) < q ? "text-amber-700" : ""}`}>{r.l.quantityReceived != null ? Number(r.l.quantityReceived) : "—"}</td>}
                 <td className="num">{fmt(r.l.unitPriceExc, sym)}</td><td className="num">{fmt(r.l.lineTotal, sym)}</td>

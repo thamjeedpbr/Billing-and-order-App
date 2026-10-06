@@ -8,12 +8,16 @@ import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { requirePermission } from "@/lib/auth/session";
 import type { Tx } from "./stock";
+import { syncVariantPrices } from "./variants";
 import { rulesForCategory, pickRule } from "./tax";
 
 /**
  * Quick price editor on the product list: the default selling price and every price-group price of one product, per
  * variation. Prices are tax-inclusive (as on the product form); the ex-tax price and margin are derived the same way.
  */
+
+/** Variants that follow their core item's price are not priced on their own (services/variants.ts). */
+const ownPriced = sql`(${s.variations.baseVariationId} is null or ${s.variations.ownPrice})`;
 
 export type LinkedProduct = { id: number; name: string; unit: string | null; price: string; variationCount: number; relation: "source" | "uses"; factor: string; source: string };
 export type PriceSheet = {
@@ -22,6 +26,7 @@ export type PriceSheet = {
   linked: LinkedProduct[];
   groups: Array<{ id: number; name: string }>;
   variations: Array<{ id: number; name: string; sku: string; purchasePriceExc: string; sellPriceInc: string; prices: Record<string, string> }>;
+  followers: number;
 };
 
 /** Nominal (intra-state, unregistered) rate of a tax category — what the product form uses to split inc / exc. */
@@ -45,7 +50,7 @@ async function stockFamily(db: Tx, businessId: number, productId: number): Promi
       select p.id, 'uses', p.stock_from_factor from products p join variations v on v.id = p.stock_from_variation_id, root where v.product_id = root.id)
     select p.id, p.name, u.short_name as unit, fam.relation, fam.factor::text as factor, (select name from products where id = (select id from root)) as source,
       (select min(v.sell_price_inc) from variations v where v.product_id = p.id and v.deleted_at is null)::text as price,
-      (select count(*)::int from variations v where v.product_id = p.id and v.deleted_at is null) as variation_count
+      (select count(*)::int from variations v where v.product_id = p.id and v.deleted_at is null and (v.base_variation_id is null or v.own_price)) as variation_count
     from fam join products p on p.id = fam.id left join units u on u.id = p.unit_id
     where p.business_id = ${businessId} and p.deleted_at is null and p.id <> ${productId}
     order by (fam.relation = 'source') desc, p.name`);
@@ -64,7 +69,7 @@ export async function productPriceSheet(productId: number): Promise<PriceSheet |
     db.select({ id: s.priceGroups.id, name: s.priceGroups.name }).from(s.priceGroups)
       .where(and(eq(s.priceGroups.businessId, bid), eq(s.priceGroups.isActive, true), isNull(s.priceGroups.deletedAt))).orderBy(asc(s.priceGroups.name)),
     db.select({ id: s.variations.id, name: s.variations.name, sku: s.variations.sku, purchasePriceExc: s.variations.purchasePriceExc, sellPriceInc: s.variations.sellPriceInc })
-      .from(s.variations).where(and(eq(s.variations.productId, id), isNull(s.variations.deletedAt))).orderBy(asc(s.variations.id)),
+      .from(s.variations).where(and(eq(s.variations.productId, id), isNull(s.variations.deletedAt), ownPriced)).orderBy(asc(s.variations.id)),
   ]);
   const [prices, linked] = await Promise.all([
     vars.length ? db.select().from(s.variationPrices).where(inArray(s.variationPrices.variationId, vars.map((v) => v.id))) : [],
@@ -72,6 +77,8 @@ export async function productPriceSheet(productId: number): Promise<PriceSheet |
   ]);
   return {
     product: { id: p.id, name: p.name, type: p.type, unit: p.unit, taxRate: await nominalRate(db as never, bid, p.taxCategoryId) },
+    /** variants that follow the main item's price (not listed: they update with it) */
+    followers: Number((await db.execute<{ n: number }>(sql`select count(*)::int n from variations where product_id = ${p.id} and deleted_at is null and base_variation_id is not null and not own_price`))[0]?.n ?? 0),
     linked,
     groups,
     variations: vars.map((v) => ({
@@ -106,7 +113,7 @@ export const saveProductPrices = action({
         .where(and(eq(s.products.id, input.productId), eq(s.products.businessId, bid), isNull(s.products.deletedAt)));
       if (!p) throw new AppError("Product not found");
       const own = await tx.select({ id: s.variations.id, purchasePriceExc: s.variations.purchasePriceExc }).from(s.variations)
-        .where(and(eq(s.variations.productId, p.id), isNull(s.variations.deletedAt)));
+        .where(and(eq(s.variations.productId, p.id), isNull(s.variations.deletedAt), ownPriced));
       const byId = new Map(own.map((v) => [v.id, v]));
       if (input.variations.some((v) => !byId.has(v.id))) throw new AppError("This product changed — reopen the prices and try again");
       const groupIds = [...new Set(input.variations.flatMap((v) => Object.keys(v.prices).map(Number)))];
@@ -134,7 +141,7 @@ export const saveProductPrices = action({
         const src = input.variations[0]!;
         const targets = await tx.select({ id: s.variations.id, productId: s.variations.productId, purchasePriceExc: s.variations.purchasePriceExc, taxCategoryId: s.products.taxCategoryId })
           .from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId))
-          .where(and(inArray(s.variations.productId, applyTo), eq(s.products.businessId, bid), isNull(s.variations.deletedAt)));
+          .where(and(inArray(s.variations.productId, applyTo), eq(s.products.businessId, bid), isNull(s.variations.deletedAt), ownPriced));
         const rates = new Map<number | null, Decimal>();
         for (const t of targets) {
           if (!rates.has(t.taxCategoryId)) rates.set(t.taxCategoryId, new Decimal(1).plus(new Decimal(await nominalRate(tx, bid, t.taxCategoryId)).div(100)));
@@ -148,6 +155,7 @@ export const saveProductPrices = action({
         }
         for (const id of applyTo) await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "product", entityId: id, action: "prices_updated", changes: { copiedFrom: p.id, sellPriceInc: src.sellPriceInc, prices: src.prices } });
       }
+      await syncVariantPrices(tx, [p.id, ...applyTo]); // variants that follow their core item's price
       await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "product", entityId: p.id, action: "prices_updated", changes: { variations: input.variations, applyTo } });
     });
     revalidatePath("/products"); revalidatePath(`/products/${input.productId}`); input.applyTo.forEach((x) => revalidatePath(`/products/${x}`));

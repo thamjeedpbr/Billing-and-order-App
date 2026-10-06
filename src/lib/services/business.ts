@@ -32,6 +32,7 @@ const schema = z.object({
   pos: z.object({ allow_overselling: z.boolean(), require_register: z.boolean(), round_to_whole: z.boolean() }),
   manufacturing: z.object({ allow_negative: z.boolean() }),
   payments: z.object({ opening_first: z.boolean() }),
+  purchases: z.object({ supplier_bill: z.object({ required: z.boolean(), unique: z.boolean() }) }),
   sales: z.object({
     columns: z.object({ unit_price: z.boolean(), tax_mode: z.boolean(), discount: z.boolean(), tax: z.boolean() }),
     discount_defaults: z.object({ line: DISC, bill: DISC, pos_bill: DISC }),
@@ -42,9 +43,9 @@ export const saveBusiness = action({
   schema, permission: "settings.business",
   run: async (input, session) => {
     const db = await getDb();
-    const { enabledModules, pos, manufacturing, payments, sales, ...rest } = input;
+    const { enabledModules, pos, manufacturing, payments, purchases, sales, ...rest } = input;
     const cur = (session.business!.settings as Record<string, unknown>) ?? {};
-    const settings = { ...cur, pos: { ...((cur.pos as Record<string, unknown>) ?? {}), ...pos }, manufacturing: { ...((cur.manufacturing as Record<string, unknown>) ?? {}), ...manufacturing }, payments: { ...((cur.payments as Record<string, unknown>) ?? {}), ...payments }, sales: { ...((cur.sales as Record<string, unknown>) ?? {}), ...sales } };
+    const settings = { ...cur, pos: { ...((cur.pos as Record<string, unknown>) ?? {}), ...pos }, manufacturing: { ...((cur.manufacturing as Record<string, unknown>) ?? {}), ...manufacturing }, payments: { ...((cur.payments as Record<string, unknown>) ?? {}), ...payments }, purchases: { ...((cur.purchases as Record<string, unknown>) ?? {}), ...purchases }, sales: { ...((cur.sales as Record<string, unknown>) ?? {}), ...sales } };
     await db.update(s.businesses).set({ ...rest, defaultProfitPercent: String(rest.defaultProfitPercent), enabledModules, settings, updatedAt: new Date() }).where(eq(s.businesses.id, session.business!.id));
     revalidatePath("/", "layout");
     return { ok: true };
@@ -57,6 +58,7 @@ export async function saveBusinessForm(_prev: ActionResult<{ ok: boolean }> | nu
   o.pos = { allow_overselling: fd.get("pos_allow_overselling") === "on", require_register: fd.get("pos_require_register") === "on", round_to_whole: fd.get("pos_round_to_whole") === "on" };
   o.manufacturing = { allow_negative: fd.get("mfg_allow_negative") === "on" };
   o.payments = { opening_first: fd.get("pay_opening_first") === "on" };
+  o.purchases = { supplier_bill: { required: fd.get("pur_bill_required") === "on", unique: fd.get("pur_bill_unique") === "on" } };
   o.sales = {
     columns: Object.fromEntries(SALE_COLUMNS.map((c) => [c.key, fd.get(`salecol_${c.key}`) === "on"])),
     discount_defaults: { line: fd.get("disc_line") ?? "fixed", bill: fd.get("disc_bill") ?? "fixed", pos_bill: fd.get("disc_pos_bill") ?? "fixed" },

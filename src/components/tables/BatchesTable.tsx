@@ -26,7 +26,7 @@ export function BatchesTable({ initial, loadMore, sym, showCost, today, empty }:
       </div>);
     } },
     { key: "product", label: "Product", render: (r) => (<div className="min-w-0">
-      <Link prefetch={false} href={history(r)} className="font-medium text-brand hover:underline">{r.name}</Link>{r.variation !== "DEFAULT" && <span className="text-ink-soft"> · {r.variation}</span>}
+      <Link prefetch={false} href={history(r)} className="font-medium text-brand hover:underline">{r.name}</Link>{r.variation !== "DEFAULT" && <span className="text-ink-soft"> - {r.variation}</span>}
       <div className="font-mono text-[11.5px] text-ink-soft">{r.sku}</div>
     </div>) },
     { key: "loc", label: "Location", render: (r) => <span className="text-ink-soft">{r.location}</span> },

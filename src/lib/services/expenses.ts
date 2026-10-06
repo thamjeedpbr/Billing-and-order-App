@@ -15,6 +15,7 @@ import { paymentMethodsFor } from "./sale-post";
 import { openRegisterFor } from "./register";
 import { paymentOptions } from "./purchase-options";
 import type { Tx } from "./stock";
+import { assertOwned, createExpenseTx, docDateOf } from "./expense-post";
 
 /** Own-only / branch-restricted staff see and act on their own expenses only (same rule as the list). */
 const canSeeExpense = (session: Session, d: { createdBy: number; locationId: number | null }) =>
@@ -33,51 +34,13 @@ const schema = z.object({
   payNow: z.boolean().default(true), paymentMethodId: optInt, accountId: optInt, paymentRef: z.string().trim().nullable().default(null),
 });
 
-type Owned = { locationId: number; expenseCategoryId: number; contactId: number | null; expenseForUserId: number | null };
-/** Ids arrive from the client: each must be a row of this business (and a location the user may post to). */
-async function assertOwned(tx: Tx, session: Session, input: Owned) {
-  const bid = session.business!.id;
-  if (!can(session, "location.access_all") && !session.locationIds.includes(input.locationId)) throw new AppError("No access to this location", "locationId");
-  const owned = async (table: typeof s.locations | typeof s.expenseCategories | typeof s.contacts | typeof s.users, id: number | null | undefined, label: string, field: string) => {
-    if (id != null && !(await tx.select({ id: table.id }).from(table).where(and(eq(table.id, id), eq(table.businessId, bid))))[0]) throw new AppError(`Pick a valid ${label}`, field);
-  };
-  await owned(s.locations, input.locationId, "location", "locationId");
-  await owned(s.expenseCategories, input.expenseCategoryId, "category", "expenseCategoryId");
-  await owned(s.contacts, input.contactId, "contact", "contactId");
-  await owned(s.users, input.expenseForUserId, "user", "expenseForUserId");
-}
-/** A date-only input keeps the current time of day so same-day expenses stay in entry order. */
-function docDateOf(v: string, keepTimeOf: Date = new Date()) {
-  const at = new Date(v);
-  if (v.length <= 10) at.setHours(keepTimeOf.getHours(), keepTimeOf.getMinutes(), keepTimeOf.getSeconds(), 0);
-  return at;
-}
-
 export const createExpense = action({
   schema, permission: "expense.create",
   run: async (input, session) => {
     const db = await getDb(); const bid = session.business!.id;
     if (input.payNow && !input.paymentMethodId) throw new AppError("Pick how it was paid", "paymentMethodId");
     if (input.payNow && !can(session, "expense.pay")) throw new AppError("You need permission: expense.pay");
-    return db.transaction(async (tx) => {
-      await assertOwned(tx, session, input);
-      const [method] = input.payNow ? await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId!, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }]) : [];
-      if (method?.kind === "credit") throw new AppError("Pick how it was paid", "paymentMethodId");
-      // cash taken out of the drawer belongs to the cashier's open register (day-close variance)
-      const reg = input.payNow ? await openRegisterFor(tx, session.user.id) : null;
-      const at = docDateOf(input.docDate);
-      const total = new Decimal(input.amount).plus(input.taxAmount).toDecimalPlaces(2);
-      const docNo = await nextNumber(tx as never, { businessId: bid, locationId: input.locationId, docType: "expense", fyStartMonth: session.business!.fyStartMonth ?? 4 });
-      const [d] = await tx.insert(s.documents).values({ publicId: ulid(), businessId: bid, type: "expense", status: "final", docNo, locationId: input.locationId, contactId: input.contactId, expenseCategoryId: input.expenseCategoryId, expenseForUserId: input.expenseForUserId, docDate: at, referenceNo: input.referenceNo, notes: input.notes,
-        subtotal: total.toString(), taxAmount: String(input.taxAmount), grandTotal: total.toString(), createdBy: session.user.id, finalisedAt: at }).returning({ id: s.documents.id });
-      if (input.payNow) {
-        const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: input.locationId, contactId: input.contactId, direction: "out", paymentMethodId: input.paymentMethodId!, accountId: input.accountId ?? method?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: total.toString(), paidAt: at, referenceNo: input.paymentRef, createdBy: session.user.id }).returning({ id: s.payments.id });
-        await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: d!.id, amount: total.toString() });
-        await refreshPaid(tx, d!.id);
-      }
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "expense", entityId: d!.id, action: "created", changes: { docNo, total: total.toString(), paid: input.payNow } });
-      return { id: d!.id, docNo };
-    });
+    return db.transaction(async (tx) => { const r = await createExpenseTx(tx, session, input); return { id: r.id, docNo: r.docNo }; });
   },
 });
 export async function expenseFormAction(_prev: ActionResult<{ id: number; docNo: string }> | null, fd: FormData): Promise<ActionResult<{ id: number; docNo: string }>> {

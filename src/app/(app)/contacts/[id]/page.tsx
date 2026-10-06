@@ -225,7 +225,7 @@ async function StockTable({ session, contactId, sym }: { session: Awaited<Return
         <tbody>
           {rows.map((r, i) => (
             <tr key={i}>
-              <td className="font-medium">{r.product}{r.variation !== "DEFAULT" ? <span className="text-ink-soft"> · {r.variation}</span> : null}</td>
+              <td className="font-medium">{r.product}{r.variation !== "DEFAULT" ? <span className="text-ink-soft"> - {r.variation}</span> : null}</td>
               <td className="font-mono text-[12px]">{r.sku ?? "—"}</td>
               <td className="num tabular-nums">{Number(r.qty)} {r.unit ?? ""}</td>
               <td className="num tabular-nums">{fmt(r.value, sym)}</td>

@@ -25,7 +25,7 @@ export default async function ProductDetail({ params }: { params: Promise<{ id: 
            (select moved_at::text from stock_movements m where m.variation_id = v.id and m.location_id = l.id order by moved_at desc, id desc limit 1) as last_at,
            (select type from stock_movements m where m.variation_id = v.id and m.location_id = l.id order by moved_at desc, id desc limit 1) as last_type
     from variations v cross join locations l left join stock_levels sl on sl.variation_id = v.id and sl.location_id = l.id
-    where v.product_id = ${p.id} and v.deleted_at is null and l.business_id = ${session.business!.id} and l.deleted_at is null
+    where v.product_id = ${p.id} and v.deleted_at is null and (v.base_variation_id is null or v.own_stock) and l.business_id = ${session.business!.id} and l.deleted_at is null
       and (sl.variation_id is not null or exists (select 1 from stock_movements m where m.variation_id = v.id and m.location_id = l.id))
     order by v.id, l.name`) : [];
   const stockVar = p.stockFromVariationId ?? p.variations[0]?.id ?? null;
@@ -40,7 +40,7 @@ export default async function ProductDetail({ params }: { params: Promise<{ id: 
           <h2 className="mb-3 font-bold">Variations & prices</h2>
           <table className="dt">
             <thead><tr><th className="py-1">Variation</th><th className="py-1">SKU</th>{showCost && <th className="py-1 text-right">Cost (exc)</th>}<th className="py-1 text-right">Sell (inc)</th>{opts.priceGroups.map((g) => <th key={g.id} className="py-1 text-right">{g.name}</th>)}</tr></thead>
-            <tbody>{p.variations.map((v) => <tr key={v.id} className="border-t border-line-soft"><td className="py-2">{v.name === "DEFAULT" ? "—" : v.name}</td><td className="font-mono text-xs">{v.sku}</td>{showCost && <td className="text-right tabular-nums">{m(v.purchasePriceExc)}</td>}<td className="text-right tabular-nums font-semibold">{m(v.sellPriceInc)}</td>{opts.priceGroups.map((g) => <td key={g.id} className="text-right tabular-nums">{m(v.groupPrices[String(g.id)])}</td>)}</tr>)}</tbody>
+            <tbody>{p.variations.map((v) => <tr key={v.id} className="border-t border-line-soft"><td className="py-2">{v.name === "DEFAULT" ? (p.variations.length > 1 && p.type === "single" ? <span className="text-ink-soft">Main item</span> : "—") : v.baseVariationId ? <span className="inline-flex items-center gap-1.5">↳ {v.name}{!v.ownPrice && <Badge>main price</Badge>}{!v.ownStock && p.manageStock && <Badge>main stock</Badge>}</span> : v.name}</td><td className="font-mono text-xs">{v.sku}</td>{showCost && <td className="text-right tabular-nums">{m(v.purchasePriceExc)}</td>}<td className="text-right tabular-nums font-semibold">{m(v.sellPriceInc)}</td>{opts.priceGroups.map((g) => <td key={g.id} className="text-right tabular-nums">{m(v.groupPrices[String(g.id)])}</td>)}</tr>)}</tbody>
           </table>
         </Card>
         <Card className="lg:col-span-2">
@@ -52,7 +52,7 @@ export default async function ProductDetail({ params }: { params: Promise<{ id: 
               <thead><tr><th className="py-1">Variation</th><th className="py-1">Location</th><th className="py-1 text-right">On hand</th><th className="py-1 text-right">In batches</th><th className="py-1">Last movement</th><th className="py-1 text-right">History</th></tr></thead>
               <tbody>
                 {levels.map((l, i) => <tr key={i} className="border-t border-line-soft">
-                  <td className="py-2">{l.variation === "DEFAULT" ? "—" : l.variation}</td><td>{l.location}</td>
+                  <td className="py-2">{l.variation === "DEFAULT" ? (p.variations.length > 1 ? "Main item" : "—") : l.variation}</td><td>{l.location}</td>
                   <td className={`text-right tabular-nums font-semibold ${Number(l.qty) < 0 ? "text-red-700" : Number(l.qty) <= 0 ? "text-ink-soft" : ""}`}>{num2(l.qty)} {unit}</td>
                   <td className="text-right tabular-nums text-ink-soft">{num2(l.layers)}</td>
                   <td className="text-ink-soft">{l.last_at ? `${fmtDateTime(l.last_at)} · ${l.last_type?.replace("_", " ")}` : "—"}</td>

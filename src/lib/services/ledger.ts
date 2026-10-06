@@ -54,7 +54,7 @@ export async function contactLedger(tx: Tx, contactId: number, kind: "customer" 
   const docIds = range?.items ? out.filter((r) => r.paymentId == null && r.docId != null).map((r) => Number(r.docId)) : [];
   if (docIds.length) {
     const lines = await tx.execute<{ doc_id: number; name: string; qty: string; unit: string | null; rate: string; amount: string }>(sql`
-      select dl.document_id as doc_id, coalesce(nullif(dl.description, ''), p.name) || case when v.name is not null and v.name <> 'DEFAULT' then ' · ' || v.name else '' end as name,
+      select dl.document_id as doc_id, coalesce(nullif(dl.description, ''), p.name || case when v.name is not null and v.name <> 'DEFAULT' then ' - ' || v.name else '' end) as name,
              dl.quantity as qty, coalesce(lu.short_name, pu.short_name) as unit, dl.unit_price_inc as rate, dl.line_total as amount
         from document_lines dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id
         left join units lu on lu.id = dl.unit_id left join units pu on pu.id = p.unit_id

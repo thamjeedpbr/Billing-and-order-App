@@ -19,7 +19,7 @@ export function OpeningStockForm({ locations, defaultLocationId, sym }: { locati
   useEffect(() => { if (err && err.code !== "VALIDATION") toast(err.message, "error"); }, [err]);
   const [lines, setLines] = useState<L[]>([]);
   const set = (k: string, p: Partial<L>) => setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...p } : l)));
-  const add = (v: PickedVariation) => setLines((ls) => [...ls, { key: `${v.variationId}-${Date.now()}`, variationId: v.variationId, name: v.name + (v.variation !== "DEFAULT" ? ` · ${v.variation}` : ""), sku: v.sku, unit: v.unit ?? "", locationId: String(defaultLocationId ?? locations[0]?.id ?? ""), quantity: "", unitCost: String(v.purchasePriceExc ?? "0"), lotNumber: "", mfgDate: "", expiryDate: "", trackBatches: !!v.trackBatches, trackExpiry: !!v.trackExpiry }]);
+  const add = (v: PickedVariation) => setLines((ls) => [...ls, { key: `${v.variationId}-${Date.now()}`, variationId: v.variationId, name: v.name + (v.variation !== "DEFAULT" ? ` - ${v.variation}` : ""), sku: v.sku, unit: v.unit ?? "", locationId: String(defaultLocationId ?? locations[0]?.id ?? ""), quantity: "", unitCost: String(v.purchasePriceExc ?? "0"), lotNumber: "", mfgDate: "", expiryDate: "", trackBatches: !!v.trackBatches, trackExpiry: !!v.trackExpiry }]);
   const dup = (l: L) => setLines((ls) => { const i = ls.findIndex((x) => x.key === l.key); const c = { ...l, key: `${l.variationId}-${Date.now()}`, quantity: "", lotNumber: "", expiryDate: "" }; return [...ls.slice(0, i + 1), c, ...ls.slice(i + 1)]; });
   const value = lines.reduce((a, l) => a + Number(l.quantity || 0) * Number(l.unitCost || 0), 0);
   const num = "h-[28px] !px-1.5 text-right tabular-nums";

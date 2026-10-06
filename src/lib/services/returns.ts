@@ -39,7 +39,7 @@ export async function listReturns(session: Session, type: ReturnKind, q: ReturnL
     parentId: s.documents.parentId, parentNo: parent.docNo, contactId: s.documents.contactId, contact: s.contacts.displayName, mobile: s.contacts.mobile, location: s.locations.name, by: s.users.firstName,
     // how the value went: money handed back vs set against the bill (the rest is open credit)
     applied: sql<string>`coalesce((${s.documents.meta}->>'creditApplied')::numeric, 0)`,
-    items: sql<string | null>`(select string_agg(coalesce(nullif(dl.description, ''), p.name) || ' ' || trim(to_char(dl.quantity, 'FM999999990.###')), ', ' order by dl.line_no) from (select * from document_lines where document_id = ${s.documents.id} order by line_no limit 4) dl join products p on p.id = dl.product_id)`,
+    items: sql<string | null>`(select string_agg(coalesce(nullif(dl.description, ''), p.name || case when v.name <> 'DEFAULT' then ' - ' || v.name else '' end) || ' ' || trim(to_char(dl.quantity, 'FM999999990.###')), ', ' order by dl.line_no) from (select * from document_lines where document_id = ${s.documents.id} order by line_no limit 4) dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id)`,
   }).from(s.documents)
     .leftJoin(parent, eq(parent.id, s.documents.parentId)).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId))
     .leftJoin(s.locations, eq(s.locations.id, s.documents.locationId)).leftJoin(s.users, eq(s.users.id, s.documents.createdBy))

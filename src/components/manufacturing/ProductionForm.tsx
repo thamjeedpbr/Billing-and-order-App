@@ -9,7 +9,7 @@ import { ProductPicker, type PickedVariation } from "@/components/documents/Prod
 import { num2, qty } from "@/lib/format";
 
 const k = () => Math.random().toString(36).slice(2);
-const label = (name: string, variation: string) => name + (variation && variation !== "DEFAULT" ? ` · ${variation}` : "");
+const label = (name: string, variation: string) => name + (variation && variation !== "DEFAULT" ? ` - ${variation}` : "");
 type Opts = Awaited<ReturnType<typeof manufacturingOptions>>;
 type Prod = NonNullable<Awaited<ReturnType<typeof getProduction>>>;
 type RecipeLines = NonNullable<Awaited<ReturnType<typeof getRecipeForProduction>>>;

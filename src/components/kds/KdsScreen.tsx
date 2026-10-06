@@ -255,7 +255,7 @@ function WorkArea({ ticket, canVoid, onChanged, onClear }: { ticket: Ticket; can
             <div key={l.id} onClick={() => !done && !lineWeighed(l) && l.qtyEditable && setActiveId(l.id)} className={`rounded-xl border p-4 ${active?.id === l.id ? "ring-2 ring-sky-400 " : ""}${voided ? "border-zinc-800 bg-zinc-900/40 opacity-60" : done ? "border-emerald-800 bg-emerald-950/30" : l.status === "preparing" ? "border-amber-700 bg-zinc-900" : "border-zinc-700 bg-zinc-900"}`}>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <div className="min-w-0 flex-1">
-                  <div className={`text-2xl font-bold leading-tight ${voided ? "line-through" : ""}`}>{l.productName}{l.variationName && <span className="text-base font-normal text-zinc-400"> · {l.variationName}</span>}</div>
+                  <div className={`text-2xl font-bold leading-tight ${voided ? "line-through" : ""}`}>{l.productName}{l.variationName && <span className="text-base font-normal text-zinc-400"> - {l.variationName}</span>}</div>
                   <div className="mt-0.5 text-sm text-zinc-400">Ordered <b className="text-amber-300">{n(l.quantity)} {l.unit}</b>{l.kitchenNote && <span className="ml-2 rounded bg-amber-950/60 px-1.5 py-0.5 text-amber-300">Note: {l.kitchenNote}</span>}</div>
                   {done && !voided && <div className="mt-1 text-sm font-semibold text-emerald-400">✓ Ready to deliver{l.confirmedQty ? ` — ${n(l.confirmedQty)} ${l.unit}` : ""}</div>}
                   {lineWeighed(l) && !done && <div className="mt-1 text-sm font-semibold text-amber-300">⚖ Weighed {n(l.confirmedQty)} {l.unit} — in process</div>}

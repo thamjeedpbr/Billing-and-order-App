@@ -80,6 +80,21 @@ Features (all from the reference): list accounts with balance; **activate / clos
 - Payment links (public `/s/[token]` with UPI intent/QR; gateway later) — reference `/pay/{token}`, `paid_through_link`, `gateway`.
 - **Import payments** CSV (v1.5).
 
+## 3a. Money window — Receive / Pay vouchers (built 2026-10-06)
+`/money?tab=receive|pay` (dashboard chips **Receive payment** / **Make payment**, `payment.create`). One screen, Excel-style rows (`components/grid/useGridNav.ts` + `TypeAheadCell.tsx`): **who** (type-ahead over customers & suppliers, expense heads, staff, cash/bank accounts; "+ New expense head" quick-add) · **what** · amount · paid via (method · account) · ref/cheque · narration · balance after. Enter moves to the next cell, a new row starts by itself, Ctrl+Delete removes a row, Ctrl+S saves. The right panel follows the focused row: balance, advance held, open bills (oldest first), last entries.
+
+| Who | Receive | Pay | Posts through |
+|---|---|---|---|
+| Customer | Against dues (opening/oldest first, excess → advance) · Advance only · Opening balance | Refund | `settleContactTx` (`advanceOnly`) / `refundContactTx` |
+| Supplier | Refund from supplier | Against dues · Advance · Opening balance | same |
+| Expense head | — | Expense (document created **and** paid in the row) | `createExpenseTx` (`expense-post.ts`) |
+| Staff | — | Salary · Salary advance · Other — an expense under the category of that name (created on first use) with `expense_for_user_id` | `createExpenseTx` |
+| Cash / bank account | Transfer from (party account → paid-via account) | Transfer to | `transferFundsTx`: two contact-less payments sharing `payments.transfer_id` |
+
+All rows of a save are **one voucher** (`money_vouchers`, numbers `RV-{fy}-{seq}` / `PV-{fy}-{seq}`, drizzle/0019) in **one transaction**: a failing row rolls the whole voucher back and the error names the row. `payments.voucher_id` links each payment; expenses created by a voucher carry `documents.meta.voucherId`. **Cancel voucher** (`payment.delete`) soft-deletes its payments, reopens what they paid and cancels the expenses it created. Services: `money-post.ts` (posting, server-only), `money.ts` (actions: party search, side panel, entries of the day, statements).
+
+**Statement button** (dashboard chip + Money header) opens one modal for every statement: customer / supplier (bill-wise, PDF/CSV via the contact statement export), expense head (all entries with running total), staff (salary, advances, other money given), cash / bank account (`paymentAccountStatement`; transfers labelled "Transfer in/out"). `partyStatement()` returns one shape (opening → rows → closing).
+
 ## 4. Cash register
 Open (opening cash) → all POS payments by `is_cash` methods tagged to the register → close: expected per method vs counted (denominations), variance, note; expenses paid from drawer subtract; **register report** per user/date (totals by method, refunds, expenses, opening/closing) — reference `register-report`, `cash_register_transactions` (we derive from `payments.cash_register_id` instead of a separate table).
 

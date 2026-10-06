@@ -43,7 +43,8 @@ export async function stockReport(session: Session, q: { search?: string; locati
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 50;
-  const conds = [eq(s.products.businessId, bid), isNull(s.products.deletedAt), isNull(s.variations.deletedAt), eq(s.products.manageStock, true)];
+  const conds = [eq(s.products.businessId, bid), isNull(s.products.deletedAt), isNull(s.variations.deletedAt), eq(s.products.manageStock, true),
+    sql`(${s.variations.baseVariationId} is null or ${s.variations.ownStock})`]; // a variant on the main item's stock holds none of its own
   if (q.locationId) conds.push(eq(s.stockLevels.locationId, q.locationId));
   const lf = locFilter(session); if (lf) conds.push(lf);
   if (q.categoryId) conds.push(eq(s.products.categoryId, q.categoryId));
@@ -73,7 +74,10 @@ export async function stockHistory(session: Session, q: { variationId: number; l
   const conds = [eq(s.stockMovements.businessId, bid), eq(s.stockMovements.variationId, q.variationId)];
   if (q.locationId) conds.push(eq(s.stockMovements.locationId, q.locationId));
   const lf = can(session, "location.access_all") ? undefined : inArray(s.stockMovements.locationId, session.locationIds.length ? session.locationIds : [-1]); if (lf) conds.push(lf);
-  const rows = await db.select({ m: s.stockMovements, balance: sql<string>`sum(${s.stockMovements.quantity}) over (order by ${s.stockMovements.movedAt}, ${s.stockMovements.id})`, docNo: s.documents.docNo, docType: s.documents.type, docParentId: s.documents.parentId, location: s.locations.name, by: s.users.firstName, lot: s.documentLines.lotNumber })
+  const rows = await db.select({ m: s.stockMovements, balance: sql<string>`sum(${s.stockMovements.quantity}) over (order by ${s.stockMovements.movedAt}, ${s.stockMovements.id})`, docNo: s.documents.docNo, docType: s.documents.type, docParentId: s.documents.parentId, location: s.locations.name, by: s.users.firstName, lot: s.documentLines.lotNumber,
+    // the item billed when it isn't this one: a variant on the main item's stock ("Broiler - Alpha") or a cut item
+    soldAs: sql<string | null>`(select p2.name || case when v2.name <> 'DEFAULT' then ' - ' || v2.name else '' end from variations v2 join products p2 on p2.id = v2.product_id
+      where v2.id = ${s.documentLines.variationId} and v2.id <> ${s.stockMovements.variationId})` })
     .from(s.stockMovements).leftJoin(s.documents, eq(s.documents.id, s.stockMovements.documentId)).leftJoin(s.documentLines, eq(s.documentLines.id, s.stockMovements.documentLineId)).leftJoin(s.locations, eq(s.locations.id, s.stockMovements.locationId)).leftJoin(s.users, eq(s.users.id, s.stockMovements.createdBy))
     // the running balance is a window over every movement, evaluated before LIMIT/OFFSET — so it stays right on page 7
     .where(and(...conds)).orderBy(desc(s.stockMovements.movedAt), desc(s.stockMovements.id)).limit(pageSize).offset((page - 1) * pageSize);
@@ -104,7 +108,9 @@ export async function batchReport(session: Session, q: { search?: string; locati
 export async function layersFor(variationId: number, locationId: number) {
   const { requirePermission } = await import("@/lib/auth/session"); const session = await requirePermission("stock.view"); assertLoc(session, locationId);
   const db = await getDb();
-  return (await availableLayers(db, variationId, locationId)).map((l) => ({ id: Number(l.id), lotNumber: l.lot_number, expiryDate: l.expiry_date, qty: l.qty_remaining, unitCost: l.unit_cost }));
+  // a variant on its main item's stock picks from the main item's batches
+  const [v] = await db.execute<{ id: number }>(sql`select coalesce(case when not own_stock then base_variation_id end, id) as id from variations where id = ${variationId} and business_id = ${session.business!.id}`);
+  return (await availableLayers(db, Number(v?.id ?? variationId), locationId)).map((l) => ({ id: Number(l.id), lotNumber: l.lot_number, expiryDate: l.expiry_date, qty: l.qty_remaining, unitCost: l.unit_cost }));
 }
 
 // ---------- adjustments ----------

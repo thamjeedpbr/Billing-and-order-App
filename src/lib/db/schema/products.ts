@@ -101,6 +101,12 @@ export const variations = pgTable("variations", {
   profitPercent: numeric("profit_percent", pct).notNull().default("0"),
   sellPriceExc: numeric("sell_price_exc", money).notNull().default("0"),
   sellPriceInc: numeric("sell_price_inc", money).notNull().default("0"),
+  // A variant of the product's core item (e.g. "Broiler" → "Alpha", "Shawai"): sold as "Broiler - Alpha". By default it
+  // follows the core's prices (copied on every price change — services/variants.ts) and sells from the core's stock.
+  baseVariationId: fk("base_variation_id"),            // self ref, no .references()
+  ownPrice: boolean("own_price").notNull().default(true),
+  ownStock: boolean("own_stock").notNull().default(true),
+  isFeatured: boolean("is_featured").notNull().default(false), // ★ Featured tab on the POS (core item or variant)
   comboItems: jsonb("combo_items").$type<Array<{ variationId: number; quantity: number }>>(),
   barcode: text("barcode"),
   isActive: boolean("is_active").notNull().default(true),
@@ -108,6 +114,7 @@ export const variations = pgTable("variations", {
 }, (t) => [
   uniqueIndex("variations_sku_uq").on(t.businessId, t.sku).where(notDeleted),
   index("variations_product_idx").on(t.productId),
+  index("variations_base_idx").on(t.baseVariationId).where(sql`base_variation_id is not null`),
 ]);
 
 export const variationPrices = pgTable("variation_prices", {

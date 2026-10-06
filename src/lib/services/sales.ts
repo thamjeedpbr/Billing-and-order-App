@@ -1,5 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import { itemName } from "@/lib/format";
 import { createSalesOrder } from "./sales-orders";
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -175,7 +176,14 @@ export const createSaleReturn = action({
         await tx.update(s.documentLines).set({ sourceLineId: op.line.id }).where(eq(s.documentLines.id, ret.lineIds[i]!));
         await tx.update(s.documentLines).set({ quantityReturned: sql`${s.documentLines.quantityReturned} + ${op.qty.toString()}` }).where(eq(s.documentLines.id, op.line.id));
         // Only stock-managed products move stock (docs/06 §4). Non-resalable units are scrap: they never come back on hand.
-        const target = targets.get(op.line.variationId);
+        // Where the sale really took the stock from (its movements), not where the item points today: a variant can since
+        // have switched between its own and the main item's stock, or been removed (products.md §Variants).
+        const [orig] = await tx.execute<{ variation_id: number; product_id: number; q: string }>(sql`
+          select variation_id, product_id, -sum(quantity) as q from stock_movements where document_line_id = ${op.line.id}
+          group by variation_id, product_id having sum(quantity) < 0 order by -sum(quantity) desc limit 1`);
+        const target = orig && new Decimal(op.line.quantity).gt(0)
+          ? { variationId: Number(orig.variation_id), productId: Number(orig.product_id), factor: new Decimal(orig.q).div(op.line.quantity) }
+          : targets.get(op.line.variationId);
         if (!target || !op.resalable) continue;
         // back into the batches they were sold from, last consumed first (stock.ts returnStock)
         const fallback = (await tx.execute<{ c: string | null }>(sql`select coalesce((select unit_cost from stock_movements where document_line_id = ${op.line.id} and type = 'sale' order by id limit 1), (select purchase_price_exc from variations where id = ${target.variationId})) as c`))[0]?.c ?? "0";
@@ -449,9 +457,11 @@ export async function posCatalog(session: Session, locationId: number) {
     db.select({ variationId: s.variations.id, productId: s.products.id, name: s.products.name, variation: s.variations.name, sku: s.variations.sku, barcode: s.variations.barcode, unit: s.units.shortName, categoryId: s.products.categoryId, image: s.products.imageUrl,
       sellPriceInc: s.variations.sellPriceInc, taxCategoryId: s.products.taxCategoryId, taxRate: s.taxCategories.nominalRate, taxMode: s.products.taxMode, soldByWeight: s.products.soldByWeight, requiresProcessing: s.products.requiresProcessing, manageStock: sql<boolean>`(${s.products.manageStock} or ${s.products.stockFromVariationId} is not null)`, trackBatches: s.products.trackBatches,
       groupPrices: sql<Record<string, string> | null>`(select json_object_agg(vp.price_group_id, case when vp.price_type = 'percentage' then round(${s.variations.sellPriceInc} * (1 - vp.value / 100), 2) else vp.value end) from variation_prices vp where vp.variation_id = ${s.variations.id})`,
-      stock: sql<string>`coalesce((select qty_on_hand from stock_levels sl where sl.variation_id = coalesce(${s.products.stockFromVariationId}, ${s.variations.id}) and sl.location_id = ${locationId}), 0) / (case when ${s.products.stockFromVariationId} is not null and ${s.products.stockFromFactor} > 0 then ${s.products.stockFromFactor} else 1 end)` })
+      // product variants (modules/products.md §Variants): grouped under their core item on the POS; one sharing the core's stock shows it
+      baseVariationId: s.variations.baseVariationId, isFeatured: s.variations.isFeatured,
+      stock: sql<string>`coalesce((select qty_on_hand from stock_levels sl where sl.variation_id = coalesce(${s.products.stockFromVariationId}, case when not ${s.variations.ownStock} then ${s.variations.baseVariationId} end, ${s.variations.id}) and sl.location_id = ${locationId}), 0) / (case when ${s.products.stockFromVariationId} is not null and ${s.products.stockFromFactor} > 0 then ${s.products.stockFromFactor} else 1 end)` })
       .from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId)).leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.taxCategories, eq(s.taxCategories.id, s.products.taxCategoryId))
-      .where(and(eq(s.variations.businessId, bid), isNull(s.variations.deletedAt), isNull(s.products.deletedAt), eq(s.products.isActive, true), eq(s.variations.isActive, true), eq(s.products.notForSelling, false))).orderBy(s.products.name, s.variations.id).limit(2000),
+      .where(and(eq(s.variations.businessId, bid), isNull(s.variations.deletedAt), isNull(s.products.deletedAt), eq(s.products.isActive, true), eq(s.variations.isActive, true), eq(s.products.notForSelling, false))).orderBy(s.products.name, sql`${s.variations.baseVariationId} is not null`, s.variations.id).limit(2000),
     db.select({ id: s.categories.id, name: s.categories.name, parentId: s.categories.parentId }).from(s.categories).where(and(eq(s.categories.businessId, bid), isNull(s.categories.deletedAt))).orderBy(s.categories.name),
     db.select({ id: s.paymentMethods.id, name: s.paymentMethods.name, kind: s.paymentMethods.kind, defaultAccountId: s.paymentMethods.defaultAccountId, accountTypeId: s.paymentMethods.accountTypeId }).from(s.paymentMethods).where(and(eq(s.paymentMethods.businessId, bid), isNull(s.paymentMethods.deletedAt), eq(s.paymentMethods.isActive, true))).orderBy(s.paymentMethods.sortOrder),
     db.select({ id: s.paymentAccounts.id, name: s.paymentAccounts.name, accountTypeId: s.paymentAccounts.accountTypeId, accountTypeName: s.accountTypes.name }).from(s.paymentAccounts).leftJoin(s.accountTypes, eq(s.accountTypes.id, s.paymentAccounts.accountTypeId)).where(and(eq(s.paymentAccounts.businessId, bid), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false))).orderBy(s.paymentAccounts.name),
@@ -529,7 +539,7 @@ export async function loadDraftAction(id: number) {
     notes: d.notes,
     lines: d.lines.map((r) => ({
       variationId: r.l.variationId,
-      name: r.productName + (r.variationName !== "DEFAULT" ? ` · ${r.variationName}` : ""),
+      name: itemName(r.productName, r.variationName),
       sku: r.sku,
       unit: r.unit ?? "",
       quantity: Number(r.l.quantity),

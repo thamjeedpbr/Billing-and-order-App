@@ -24,7 +24,7 @@ export function StockTable({ initial, loadMore, sym, showValue, canAdjust, empty
           ? <img src={r.imageUrl} alt="" loading="lazy" className="h-9 w-9 shrink-0 rounded-md border border-line-soft object-cover" />
           : <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-brand-soft text-[13px] font-semibold text-brand-2" aria-hidden>{r.name.slice(0, 1).toUpperCase()}</span>}
         <div className="min-w-0">
-          <div><Link prefetch={false} href={`/products/${r.productId}`} className="font-medium text-brand hover:underline">{r.name}</Link>{r.variation !== "DEFAULT" && <span className="text-ink-soft"> · {r.variation}</span>}</div>
+          <div><Link prefetch={false} href={`/products/${r.productId}`} className="font-medium text-brand hover:underline">{r.name}</Link>{r.variation !== "DEFAULT" && <span className="text-ink-soft"> - {r.variation}</span>}</div>
           <div className="text-[11.5px] text-ink-soft"><span className="font-mono">{r.sku}</span>{r.category && <> · {r.category}</>}</div>
         </div>
       </div>) },

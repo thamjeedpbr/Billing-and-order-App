@@ -52,8 +52,10 @@ export const settleSchema = z.object({
   allocations: z.array(z.object({ documentId: z.coerce.number().int(), amount: z.coerce.number().min(0) })).nullable().default(null),
   /** Clear the opening balance first, or the open invoices / bills first; null = the business default (openingFirstDefault). */
   applyTo: z.enum(["opening", "invoices"]).nullable().default(null),
+  /** Keep the whole amount as an advance (wallet) — no bill and no opening balance is touched (Money window "Advance"). */
+  advanceOnly: z.boolean().default(false),
 });
-export type SettleInput = z.infer<typeof settleSchema>;
+export type SettleInput = Omit<z.infer<typeof settleSchema>, "advanceOnly"> & { advanceOnly?: boolean };
 
 /**
  * The posting itself, inside a caller-supplied transaction. Collecting on a van round is the same money movement as
@@ -76,15 +78,16 @@ export async function settleContactTx(tx: Tx, session: Session, input: SettleInp
   const openingDue = await openingDueFor(tx, bid, c, input.direction);
   const takeOpening = () => { const amt = Decimal.min(openingDue.minus(opening), remaining); if (amt.gt(0)) { opening = opening.plus(amt); remaining = remaining.minus(amt); } };
   const explicit = Boolean(input.allocations && input.allocations.length);
-  const openingFirst = !explicit && (input.applyTo ? input.applyTo === "opening" : openingFirstDefault(session.business!.settings));
+  const openingFirst = !input.advanceOnly && !explicit && (input.applyTo ? input.applyTo === "opening" : openingFirstDefault(session.business!.settings));
   if (openingFirst) takeOpening();
-  if (explicit) {
+  if (input.advanceOnly) { /* nothing allocated: it all stays as an advance */ }
+  else if (explicit) {
     for (const a of input.allocations!) { const d = docs.find((x) => x.id === a.documentId); if (!d || a.amount <= 0) continue; const due = new Decimal(d.grandTotal).minus(d.paidTotal); const amt = Decimal.min(new Decimal(a.amount), due, remaining); if (amt.lte(0)) continue; allocs.push({ documentId: d.id, amount: amt.toFixed(4) }); remaining = remaining.minus(amt); }
   } else {
     for (const d of docs) { if (remaining.lte(0)) break; const due = new Decimal(d.grandTotal).minus(d.paidTotal); const amt = Decimal.min(due, remaining); allocs.push({ documentId: d.id, amount: amt.toFixed(4) }); remaining = remaining.minus(amt); }
   }
   // invoices first (or named bills): what is left clears the opening balance before anything becomes an advance
-  takeOpening();
+  if (!input.advanceOnly) takeOpening();
   const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: session.user.defaultLocationId ?? null, contactId: c.id, direction: input.direction, paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? m?.defaultAccountId ?? null, amount: String(input.amount), openingAmount: opening.toFixed(4), paidAt: new Date(input.paidAt), referenceNo: input.referenceNo, note: input.note, laneId: stamp?.laneId ?? null, tripId: stamp?.tripId ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
   for (const a of allocs) { await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: a.documentId, amount: a.amount }); await refreshPaid(tx, a.documentId); }
   await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: "created", changes: { contact: c.id, direction: input.direction, amount: input.amount, openingFirst, opening: opening.toFixed(2), allocated: allocs.length, unallocated: remaining.toFixed(2) } });

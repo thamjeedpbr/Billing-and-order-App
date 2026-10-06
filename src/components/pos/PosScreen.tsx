@@ -18,6 +18,7 @@ import { isBilled, isKitchenDone } from "@/lib/orders";
 import { useCoalesced, useLiveUpdates } from "@/lib/live-client";
 import type { LiveChannel } from "@/lib/live";
 import { useNow } from "@/components/ui/useNow";
+import { itemName } from "@/lib/format";
 
 type Catalog = Awaited<ReturnType<typeof posCatalog>>;
 type Item = Catalog["items"][number];
@@ -106,8 +107,15 @@ export function PosScreen({
   const [discountValue, setDiscountValue] = useState("");
   /** Cart line whose rate is being typed over (needs `pos.edit_price`); `text` is the raw input. */
   const [priceEdit, setPriceEdit] = useState<{ key: string; text: string } | null>(null);
-  const [cat, setCat] = useState<number | null>(null);
+  // ★ Featured (products.md §Featured) is the opening tab when anything is featured; null = All
+  const [cat, setCat] = useState<number | null | "featured">(() => (catalog.items.some((i) => i.isFeatured) ? "featured" : null));
   const [q, setQ] = useState("");
+  // Product variants (modules/products.md §Variants): grouped = one tile per product with its variants as chips;
+  // separate = every variant is its own tile ("Broiler - Alpha"). Remembered per device.
+  const [groupVariants, setGroupVariantsState] = useState(true);
+  useEffect(() => { try { if (localStorage.getItem("pos.variants") === "separate") setGroupVariantsState(false); } catch {} }, []);
+  const setGroupVariants = (v: boolean) => { setGroupVariantsState(v); try { localStorage.setItem("pos.variants", v ? "grouped" : "separate"); } catch {} };
+  const [variantSheet, setVariantSheet] = useState<Item | null>(null);
   const [payOpen, setPayOpen] = useState(false);
   const [custOpen, setCustOpen] = useState(false);
   const [creditFlow, setCreditFlow] = useState<
@@ -172,12 +180,23 @@ export function PosScreen({
   const laterLabel = laterAt ? whenLabel(laterAt) : "";
 
   // ----- catalogue -----
+  /** core item variation id → its variants */
+  const variantsOf = useMemo(() => {
+    const m = new Map<number, Item[]>();
+    for (const i of catalog.items) if (i.baseVariationId) m.set(i.baseVariationId, [...(m.get(i.baseVariationId) ?? []), i]);
+    return m;
+  }, [catalog.items]);
   const items = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return catalog.items.filter(
-      (i) => (cat == null || i.categoryId === cat) && (!t || i.name.toLowerCase().includes(t) || i.sku.toLowerCase().includes(t) || i.barcode === q.trim())
+    const shown = catalog.items.filter(
+      // a search looks through everything, not just the Featured tab
+      (i) => (cat == null || (cat === "featured" ? !!t || i.isFeatured : i.categoryId === cat)) && (!t || itemName(i.name, i.variation).toLowerCase().includes(t) || i.sku.toLowerCase().includes(t) || i.barcode === q.trim())
     );
-  }, [catalog.items, cat, q]);
+    if (!groupVariants) return shown;
+    // grouped: a variant rides on its core item's tile; it gets a tile of its own only when the search found it but not its core ("alpha")
+    const ids = new Set(shown.map((i) => i.variationId));
+    return shown.filter((i) => !i.baseVariationId || !ids.has(i.baseVariationId));
+  }, [catalog.items, cat, q, groupVariants]);
 
   const priceOf = useCallback((i: Item, pg: number | null = priceGroupId) => Number((pg != null && i.groupPrices[String(pg)]) || i.sellPriceInc), [priceGroupId]);
 
@@ -203,7 +222,7 @@ export function PosScreen({
           {
             key: `${i.variationId}-${Date.now()}`,
             variationId: i.variationId,
-            name: i.name + (i.variation !== "DEFAULT" ? ` · ${i.variation}` : ""),
+            name: itemName(i.name, i.variation),
             sku: i.sku,
             unit: i.unit ?? "",
             quantity: qty,
@@ -224,6 +243,19 @@ export function PosScreen({
   );
 
   const setLine = (k: string, p: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...p } : l)));
+  /** The core item and its variants a cart line can switch between (none → the item has no variants). */
+  const variantChoices = (variationId: number) => {
+    const it = catalog.items.find((i) => i.variationId === variationId);
+    const coreId = it?.baseVariationId ?? variationId;
+    const vs = variantsOf.get(coreId);
+    const core = catalog.items.find((i) => i.variationId === coreId);
+    return vs?.length && core ? [core, ...vs] : [];
+  };
+  /** Switch a cart line to another variant of the same item; a hand-changed rate is kept, otherwise the new item's price applies. */
+  const switchVariant = (l: Line, to: Item) => {
+    const rateChanged = Math.abs(l.unitPrice - listPriceOf(l)) > 0.00005;
+    setLine(l.key, { variationId: to.variationId, name: itemName(to.name, to.variation), sku: to.sku, ...(rateChanged ? {} : { unitPrice: priceOf(to) }) });
+  };
   /** Price the line would carry untouched (catalog / price group) — to show that a rate was changed. */
   const listPriceOf = (l: Line) => { const it = catalog.items.find((i) => i.variationId === l.variationId); return it ? priceOf(it) : l.unitPrice; };
   const commitPrice = () => {
@@ -908,7 +940,7 @@ export function PosScreen({
       // A guard is itself a <dialog>, so the cart hotkeys stay off while one is open.
       if (document.querySelector("dialog[open]")) return;
       // One sheet at a time: while any sheet is up (or a bill is posting) the cart hotkeys are off.
-      const sheetOpen = payOpen || custOpen || settleOrder != null || settleParked != null || drawerOpen || done != null || creditFlow != null;
+      const sheetOpen = payOpen || custOpen || settleOrder != null || settleParked != null || drawerOpen || done != null || creditFlow != null || variantSheet != null;
       if ((sheetOpen || busy) && ["F9", "F4", "F6", "Escape"].includes(e.key)) { if (e.key !== "Escape") e.preventDefault(); return; }
       if (e.repeat) return;
       if (e.key === "F9") {
@@ -933,7 +965,7 @@ export function PosScreen({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [lines.length, payOpen, custOpen, settleOrder, settleParked, drawerOpen, done, creditFlow, busy, clear, ask]);
+  }, [lines.length, payOpen, custOpen, settleOrder, settleParked, drawerOpen, done, creditFlow, variantSheet, busy, clear, ask]);
 
   const topCats = catalog.categories.filter((c) => !c.parentId);
 
@@ -976,6 +1008,11 @@ export function PosScreen({
         </div>
       </div>
       <div className="flex gap-1 overflow-x-auto border-b border-line bg-white px-3 py-1.5">
+        {catalog.items.some((i) => i.isFeatured) && (
+          <button onClick={() => setCat("featured")} title="Featured items" className={`shrink-0 rounded-full px-3 py-1 text-[12.5px] font-medium ${cat === "featured" ? "bg-amber-500 text-white" : "bg-amber-50 text-amber-700 hover:bg-amber-100"}`}>
+            ★ Featured
+          </button>
+        )}
         <button onClick={() => setCat(null)} className={`shrink-0 rounded-full px-3 py-1 text-[12.5px] font-medium ${cat == null ? "bg-brand text-white" : "bg-zebra hover:bg-line-soft"}`}>
           All
         </button>
@@ -984,31 +1021,70 @@ export function PosScreen({
             {c.name}
           </button>
         ))}
+        {variantsOf.size > 0 && (
+          <div className="ml-auto flex shrink-0 items-center rounded-full bg-zebra p-0.5 text-[12px] font-medium" title="How variants (e.g. Broiler - Alpha) show">
+            <span className="px-2 text-ink-soft">Variants</span>
+            {([[true, "Grouped"], [false, "Separate"]] as const).map(([v, label]) => (
+              <button key={label} onClick={() => setGroupVariants(v)} className={`rounded-full px-2.5 py-0.5 ${groupVariants === v ? "bg-brand text-white" : "text-ink-soft hover:text-ink"}`}>{label}</button>
+            ))}
+          </div>
+        )}
       </div>
       <div className="grid flex-1 auto-rows-min grid-cols-2 gap-2 overflow-auto p-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
         {items.map((i) => {
           const out = i.manageStock && i.stock <= 0;
+          const vs = groupVariants && !i.baseVariationId ? variantsOf.get(i.variationId) ?? [] : [];
+          const MAX_CHIPS = 4;
           return (
-            <button
+            <div
               key={i.variationId}
-              onClick={() => add(i, 1)}
-              className={`group flex h-24 flex-col justify-between rounded-lg border border-line bg-white p-2.5 text-left shadow-[var(--shadow)] hover:border-brand hover:bg-brand-soft active:scale-[.98] ${out ? "opacity-60" : ""}`}
+              className={`flex flex-col rounded-lg border border-line bg-white shadow-[var(--shadow)] hover:border-brand ${out && !vs.length ? "opacity-60" : ""}`}
             >
-              <div className="line-clamp-2 text-[13px] font-semibold leading-tight">
-                {i.name}
-                {i.variation !== "DEFAULT" && <span className="font-normal text-ink-soft"> · {i.variation}</span>}
-              </div>
-              <div className="flex items-end justify-between">
-                <span className="text-[15px] font-bold tabular-nums text-brand-2">
-                  {fmt(priceOf(i), sym)}
-                  <span className="text-[10.5px] font-medium text-ink-soft">/{i.unit}</span>
-                </span>
-                <span className="text-[10.5px] text-ink-soft">
-                  {i.manageStock ? out ? <Badge tone="red">out</Badge> : `${i.stock} ${i.unit}` : ""}
-                  {i.requiresProcessing ? " ✂" : ""}
-                </span>
-              </div>
-            </button>
+              <button
+                onClick={() => add(i, 1)}
+                title={vs.length ? `Add ${i.name} (no variant) — or tap a variant below` : undefined}
+                className={`group flex h-24 flex-col justify-between rounded-lg p-2.5 text-left hover:bg-brand-soft active:scale-[.98] ${vs.length ? "rounded-b-none" : ""} ${out && vs.length ? "opacity-60" : ""}`}
+              >
+                <div className="line-clamp-2 text-[13px] font-semibold leading-tight">
+                  {i.name}
+                  {i.variation !== "DEFAULT" && <span className="font-normal text-ink-soft"> - {i.variation}</span>}
+                </div>
+                <div className="flex items-end justify-between">
+                  <span className="text-[15px] font-bold tabular-nums text-brand-2">
+                    {fmt(priceOf(i), sym)}
+                    <span className="text-[10.5px] font-medium text-ink-soft">/{i.unit}</span>
+                  </span>
+                  <span className="text-[10.5px] text-ink-soft">
+                    {i.manageStock ? out ? <Badge tone="red">out</Badge> : `${i.stock} ${i.unit}` : ""}
+                    {i.requiresProcessing ? " ✂" : ""}
+                  </span>
+                </div>
+              </button>
+              {vs.length > 0 && (
+                <div className="flex flex-wrap gap-1 border-t border-dashed border-line px-1.5 py-1.5">
+                  {vs.slice(0, vs.length > MAX_CHIPS ? MAX_CHIPS - 1 : MAX_CHIPS).map((v) => {
+                    const vOut = v.manageStock && v.stock <= 0;
+                    const own = Math.abs(priceOf(v) - priceOf(i)) > 0.00005;
+                    return (
+                      <button
+                        key={v.variationId}
+                        onClick={() => add(v, 1)}
+                        title={`Add ${itemName(v.name, v.variation)} · ${fmt(priceOf(v), sym)}`}
+                        className={`max-w-full truncate rounded-full border border-brand/30 bg-brand-soft px-2 py-0.5 text-[11.5px] font-medium text-brand-2 hover:bg-brand hover:text-white active:scale-95 ${vOut ? "opacity-50" : ""}`}
+                      >
+                        {v.variation}
+                        {own && <span className="ml-1 tabular-nums opacity-75">{fmt(priceOf(v), sym)}</span>}
+                      </button>
+                    );
+                  })}
+                  {vs.length > MAX_CHIPS && (
+                    <button onClick={() => setVariantSheet(i)} className="rounded-full border border-line bg-zebra px-2 py-0.5 text-[11.5px] font-medium text-ink-soft hover:border-brand hover:text-brand">
+                      +{vs.length - (MAX_CHIPS - 1)} more
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           );
         })}
         {items.length === 0 && <div className="col-span-full py-10 text-center text-ink-soft">No products match.</div>}
@@ -1099,6 +1175,24 @@ export function PosScreen({
                         <span>{l.name}</span>
                         {l.requiresProcessing && <Badge tone="amber">kitchen</Badge>}
                       </div>
+                      {(() => {
+                        const choices = variantChoices(l.variationId);
+                        if (!choices.length) return null;
+                        return (
+                          <div className="my-1 flex flex-wrap gap-1.5">
+                            {choices.map((c) => (
+                              <button
+                                key={c.variationId}
+                                type="button"
+                                onClick={() => c.variationId !== l.variationId && switchVariant(l, c)}
+                                className={`min-h-[24px] rounded-full px-2.5 py-0.5 text-[11.5px] font-medium ${c.variationId === l.variationId ? "bg-brand text-white" : "bg-zebra text-ink-soft hover:bg-brand-soft hover:text-brand"}`}
+                              >
+                                {c.baseVariationId ? c.variation : "Plain"}
+                              </button>
+                            ))}
+                          </div>
+                        );
+                      })()}
                       <div className="flex flex-wrap items-center gap-x-1 text-[11px] text-ink-soft">
                         {priceEdit?.key === l.key ? (
                           <span className="inline-flex items-center gap-1">
@@ -1753,6 +1847,25 @@ export function PosScreen({
           }}
           sym={sym}
         />
+      )}
+      {variantSheet && (
+        <Sheet title={`${variantSheet.name} — pick a variant`} onClose={() => setVariantSheet(null)} width="w-[460px]">
+          <div className="grid grid-cols-2 gap-2">
+            {[variantSheet, ...(variantsOf.get(variantSheet.variationId) ?? [])].map((v) => {
+              const vOut = v.manageStock && v.stock <= 0;
+              return (
+                <button
+                  key={v.variationId}
+                  onClick={() => { add(v, 1); setVariantSheet(null); }}
+                  className={`flex flex-col items-start gap-0.5 rounded-lg border p-2.5 text-left hover:border-brand hover:bg-brand-soft active:scale-[.98] ${v.baseVariationId ? "border-line" : "border-dashed border-brand/40"} ${vOut ? "opacity-60" : ""}`}
+                >
+                  <span className="text-[13.5px] font-semibold">{v.baseVariationId ? v.variation : `${v.name} (plain)`}</span>
+                  <span className="text-[12px] tabular-nums text-brand-2">{fmt(priceOf(v), sym)}/{v.unit}{v.manageStock ? <span className="text-ink-soft"> · {vOut ? "out" : `${v.stock} ${v.unit}`}</span> : null}</span>
+                </button>
+              );
+            })}
+          </div>
+        </Sheet>
       )}
       {done && (
         <DoneSheet

@@ -24,7 +24,7 @@ const LINE_DISCOUNT = sql`(case dl.line_discount_type when 'percentage' then dl.
 /** How a line-level report is grouped: key, label, link. All joins below are always present so any group works. */
 const GROUPS = {
   product:   { label: "Product",   key: sql`p.id`,   name: sql`p.name`, href: sql`'/products/' || p.id`, col: "Product" },
-  variation: { label: "Variation", key: sql`v.id`,   name: sql`p.name || case when v.name = 'DEFAULT' then '' else ' — ' || v.name end`, href: sql`'/products/' || p.id`, col: "Variation" },
+  variation: { label: "Variation", key: sql`v.id`,   name: sql`p.name || case when v.name = 'DEFAULT' then '' else ' - ' || v.name end`, href: sql`'/products/' || p.id`, col: "Variation" },
   category:  { label: "Category",  key: sql`coalesce(cat.id, 0)`, name: sql`coalesce(cat.name, 'Uncategorised')`, href: sql`null`, col: "Category" },
   brand:     { label: "Brand",     key: sql`coalesce(b.id, 0)`,   name: sql`coalesce(b.name, 'No brand')`, href: sql`null`, col: "Brand" },
   customer:  { label: "Customer",  key: sql`coalesce(c.id, 0)`,   name: sql`coalesce(c.display_name, 'Walk-in')`, href: sql`'/contacts/' || c.id`, col: "Customer" },
@@ -111,7 +111,7 @@ async function salesReport(session: Session, f: ReportFilters): Promise<ReportRe
 }
 
 /** Item name as printed on the bill: product, plus the variation unless it is the default one. */
-const ITEM_NAME = sql`p.name || case when v.name = 'DEFAULT' then '' else ' — ' || v.name end`;
+const ITEM_NAME = sql`p.name || case when v.name = 'DEFAULT' then '' else ' - ' || v.name end`;
 /** Free-text match on item name, SKU or the line's own description. */
 function itemSearch(q: string): SQL {
   if (!q) return sql``;

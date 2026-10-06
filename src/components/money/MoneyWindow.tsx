@@ -1,0 +1,297 @@
+"use client";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
+import { Alert, Badge, Button, Field, Input, Select } from "@/components/ui";
+import { toast } from "@/components/ui/toast";
+import { useConfirm } from "@/components/ui/useConfirm";
+import { fmt } from "@/components/documents/money";
+import { fmtDate } from "@/lib/format";
+import { getAccountsForMethod, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
+import { TypeAheadCell } from "@/components/grid/TypeAheadCell";
+import { gridCell, useGridNav } from "@/components/grid/useGridNav";
+import { StatementButton } from "@/components/money/StatementModal";
+import { cancelMoneyVoucher, createExpenseHead, partySnapshot, postMoneyVoucher, searchMoneyParties, voucherEntries, type PartyOption, type PartySnapshot, type VoucherEntry } from "@/lib/services/money";
+import type { RowMode } from "@/lib/services/money-post";
+
+type Dir = "in" | "out";
+type Row = { key: number; party: PartyOption | null; mode: RowMode | ""; amount: string; via: string; ref: string; narration: string };
+
+const MODE_LABEL: Record<RowMode, string> = {
+  dues: "Against dues", advance: "Advance", opening: "Opening balance", refund: "Refund",
+  expense: "Expense", salary: "Salary", staff_advance: "Salary advance", staff_other: "Other (staff)", transfer: "Transfer",
+};
+const KIND_TAG: Record<string, string> = { contact: "", expense: "expense", staff: "staff", account: "account" };
+const COLS = 6; // who · kind · amount · paid via · ref · narration
+
+let seq = 1;
+const blank = (via: string): Row => ({ key: seq++, party: null, mode: "", amount: "", via, ref: "", narration: "" });
+const filled = (r: Row) => r.party != null || Number(r.amount) > 0;
+
+/** The side a contact row is seen from: dues on Receive are a customer's, on Pay a supplier's; a refund flips it. */
+const sideOf = (dir: Dir, r: Row): "customer" | "supplier" | null => {
+  if (r.party?.kind !== "contact") return null;
+  const refund = r.mode === "refund";
+  return (dir === "in") !== refund ? "customer" : "supplier";
+};
+const snapKey = (dir: Dir, r: Row) => (r.party ? `${r.party.kind}:${r.party.id}:${sideOf(dir, r) ?? ""}` : "");
+
+export function MoneyWindow({ initialTab, methods, accounts, locations, defaultLocationId, sym, today, canCancel, canStatement, canNewHead }: {
+  initialTab: Dir; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; locations: Array<{ id: number; name: string }>;
+  defaultLocationId: number | null; sym: string; today: string; canCancel: boolean; canStatement: boolean; canNewHead: boolean;
+}) {
+  const router = useRouter();
+  const { ask, confirmDialog } = useConfirm();
+  const [tab, setTab] = useState<Dir>(initialTab);
+  const [date, setDate] = useState(today);
+  const [locationId, setLocationId] = useState(String(defaultLocationId ?? locations[0]?.id ?? ""));
+  const [note, setNote] = useState("");
+
+  // "Paid via" = method, or method · account when the method has accounts (cash drawer, HDFC current, GPay…)
+  const viaOptions = useMemo(() => methods.filter((m) => m.kind !== "credit").flatMap((m) => {
+    const accs = getAccountsForMethod(m, accounts);
+    return accs.length ? accs.map((a) => ({ value: `${m.id}:${a.id}`, label: `${m.name} · ${a.name}` })) : [{ value: `${m.id}:`, label: m.name }];
+  }), [methods, accounts]);
+  const cashVia = useMemo(() => {
+    const cash = methods.find((m) => m.kind === "cash");
+    return viaOptions.find((o) => cash && o.value.startsWith(`${cash.id}:`))?.value ?? viaOptions[0]?.value ?? "";
+  }, [viaOptions, methods]);
+  /** New rows start with the last "paid via" used on this tab (remembered on this device), else cash. Event handlers only — never during render. */
+  const defaultVia = (d: Dir) => {
+    try { const v = localStorage.getItem(`money.via.${d}`); if (v && viaOptions.some((o) => o.value === v)) return v; } catch { /* private mode */ }
+    return cashVia;
+  };
+
+  // there is always one empty row at the bottom to type into: filling the last row adds the next (with the same "paid via")
+  const withTail = (rs: Row[]) => (rs.length && !filled(rs.at(-1)!) ? rs : [...rs, blank(rs.at(-1)?.via ?? cashVia)]);
+  const [rows, setRows] = useState<Row[]>(() => [blank(cashVia)]);
+
+  const [focusRow, setFocusRow] = useState(0);
+  const [snaps, setSnaps] = useState<Record<string, PartySnapshot | null>>({});
+  const [rowErr, setRowErr] = useState<Record<number, string>>({});
+  const [formErr, setFormErr] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [entries, setEntries] = useState<VoucherEntry[] | null>(null);
+
+  const loadSnap = useCallback((dir: Dir, r: Row) => {
+    const k = snapKey(dir, r); if (!k || k in snaps) return;
+    setSnaps((m) => ({ ...m, [k]: null }));
+    partySnapshot(r.party!.kind, r.party!.id, sideOf(dir, r)).then((s) => setSnaps((m) => ({ ...m, [k]: s })), () => {});
+  }, [snaps]);
+  const refreshEntries = useCallback(() => { voucherEntries(tab, date).then(setEntries, () => setEntries([])); }, [tab, date]);
+  useEffect(() => { refreshEntries(); }, [refreshEntries]);
+
+  const switchTab = async (d: Dir) => {
+    if (d === tab) return;
+    if (rows.some(filled) && !(await ask({ title: `Switch to ${d === "in" ? "Receive" : "Pay"}?`, message: "The rows you typed here are not saved and will be cleared.", confirmLabel: "Clear and switch" }))) return;
+    setTab(d); setEntries(null); setRows([blank(defaultVia(d))]); setRowErr({}); setFormErr(null); setFocusRow(0);
+    router.replace(`/money?tab=${d === "in" ? "receive" : "pay"}`, { scroll: false });
+  };
+
+  const patch = (i: number, p: Partial<Row>) => { setRows((rs) => withTail(rs.map((r, j) => (j === i ? { ...r, ...p } : r)))); setRowErr((e) => { const n = { ...e }; delete n[i]; return n; }); };
+  const remove = (i: number) => setRows((rs) => withTail(rs.filter((_, j) => j !== i)));
+  const table = useRef<HTMLTableElement>(null);
+  const grid = useGridNav(table, { cols: COLS, rows: rows.length, onDeleteRow: remove, onDuplicateRow: (i) => setRows((rs) => withTail([...rs.slice(0, i + 1), { ...rs[i]!, key: seq++ }, ...rs.slice(i + 1)])) });
+
+  const pickParty = (i: number, p: PartyOption) => {
+    const mode: RowMode | "" = p.modes[0] ?? "";
+    const r = { ...rows[i]!, party: p, mode };
+    patch(i, { party: p, mode });
+    loadSnap(tab, r);
+    grid.focusCell(i, p.modes.length > 1 ? 1 : 2);
+  };
+  const newHead = async (i: number, name: string) => {
+    if (!name) { toast("Type the expense head's name first", "error"); return; }
+    const res = await createExpenseHead({ name });
+    if (!res.ok) { toast(res.error.message, "error"); return; }
+    pickParty(i, { kind: "expense", id: res.data.id, name: res.data.name, sub: "Expense", modes: ["expense"] });
+  };
+
+  const live = rows.filter(filled);
+  const total = live.reduce((a, r) => a + (Number(r.amount) || 0), 0);
+  const focused = rows[focusRow];
+  const snap = focused?.party ? snaps[snapKey(tab, focused)] : undefined;
+
+  /** What the party's figure becomes after this row (shown in the grid and the side panel). */
+  const after = (r: Row) => {
+    const s = r.party ? snaps[snapKey(tab, r)] : null; const amt = Number(r.amount) || 0;
+    if (!s || s.balance == null || !amt) return null;
+    const b = Number(s.balance);
+    if (r.party!.kind === "contact") return r.mode === "refund" ? b + amt : b - amt;
+    if (r.party!.kind === "account") return tab === "out" ? b + amt : b - amt;
+    return b + amt;
+  };
+
+  const save = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (saving) return;
+    setFormErr(null); setRowErr({});
+    const errs: Record<number, string> = {};
+    rows.forEach((r, i) => {
+      if (!filled(r)) return;
+      if (!r.party) errs[i] = "Pick who"; else if (!r.mode) errs[i] = "Pick what it is"; else if (!(Number(r.amount) > 0)) errs[i] = "Enter the amount"; else if (!r.via) errs[i] = "Pick how";
+    });
+    if (Object.keys(errs).length) { setRowErr(errs); toast("Check the highlighted rows", "error"); return; }
+    if (!live.length) { toast("Add at least one row", "error"); grid.focusCell(0, 0); return; }
+    const idx = rows.map((r, i) => (filled(r) ? i : -1)).filter((i) => i >= 0);
+    setSaving(true);
+    const res = await postMoneyVoucher({
+      direction: tab, date, locationId, note: note || null,
+      rows: live.map((r) => { const [m, a] = r.via.split(":"); return { partyKind: r.party!.kind, partyId: r.party!.id, mode: r.mode, amount: r.amount, paymentMethodId: m, accountId: a || null, referenceNo: r.ref || null, narration: r.narration || null }; }),
+    });
+    setSaving(false);
+    if (!res.ok) {
+      const fe = res.error.fieldErrors ?? {};
+      const m: Record<number, string> = {};
+      for (const [k, v] of Object.entries(fe)) { const hit = /^rows\.(\d+)/.exec(k); if (hit) m[idx[Number(hit[1])]!] = v[0] ?? res.error.message; }
+      if (Object.keys(m).length) setRowErr(m); else setFormErr(res.error.message);
+      toast(res.error.message, "error");
+      return;
+    }
+    try { localStorage.setItem(`money.via.${tab}`, live.at(-1)!.via); } catch { /* ignore */ }
+    toast(`${res.data.docNo} saved · ${fmt(res.data.total, sym)}`);
+    setRows([blank(defaultVia(tab))]); setSnaps({}); setNote(""); setFocusRow(0);
+    refreshEntries(); router.refresh(); grid.focusCell(0, 0);
+  };
+
+  const cancelVoucher = async (id: number, docNo: string) => {
+    if (!(await ask({ title: `Cancel ${docNo}?`, message: "Every entry on this voucher is reversed: bills it paid reopen and expenses it created are cancelled.", confirmLabel: "Cancel voucher" }))) return;
+    const res = await cancelMoneyVoucher({ id });
+    if (!res.ok) { toast(res.error.message, "error"); return; }
+    toast(`${docNo} cancelled`); setSnaps({}); refreshEntries(); router.refresh();
+  };
+
+  const cellCls = "h-[30px] w-full rounded-none border-0 bg-transparent px-2 text-[13px] focus:bg-white focus:outline focus:outline-2 focus:outline-brand/50";
+  const isIn = tab === "in";
+
+  return (
+    <form onSubmit={save} data-hotkey-form className="contents">
+      {confirmDialog}
+      <EditorLayout backHref="/dashboard" title="Money" subtitle={isIn ? "Receive — collections, advances, refunds from suppliers, money into an account" : "Pay — suppliers, expenses, salary, refunds, transfers between accounts"}
+        hints={[["Enter", "Next cell"], ["Ctrl+Del", "Remove row"], ["Ctrl+S", "Save"]]}
+        actions={canStatement ? <StatementButton variant="secondary" sym={sym} /> : undefined}
+        side={<>
+          <SideSection title={focused?.party ? `Row ${focusRow + 1}` : "Selected party"}>
+            {!focused?.party && <p className="text-[12.5px] text-ink-soft">Pick who in a row to see their balance, advance and open bills here.</p>}
+            {focused?.party && snap === null && <p className="text-[12.5px] text-ink-soft">Loading…</p>}
+            {focused?.party && snap && (
+              <div className="flex flex-col gap-2 text-[13px]">
+                <div><div className="font-semibold">{snap.title}</div>{snap.sub && <div className="text-[11.5px] text-ink-soft">{snap.sub}</div>}</div>
+                {snap.balance != null && <div className="flex justify-between"><span className="text-ink-soft">{snap.balanceLabel}</span><span className={`font-semibold tabular-nums ${Number(snap.balance) > 0 && snap.side ? "text-amber-700" : ""}`}>{fmt(snap.balance, sym)}</span></div>}
+                {snap.advance != null && Number(snap.advance) > 0 && <div className="flex justify-between"><span className="text-ink-soft">Advance held</span><span className="tabular-nums text-green-700">{fmt(snap.advance, sym)}</span></div>}
+                {after(focused) != null && <div className="flex justify-between border-t border-line-soft pt-1"><span className="text-ink-soft">After this row</span><span className="font-semibold tabular-nums">{fmt(after(focused)!, sym)}</span></div>}
+                {snap.openBills.length > 0 && (
+                  <div><div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Open bills (oldest first)</div>
+                    <ul className="divide-y divide-line-soft text-[12.5px]">{snap.openBills.map((b) => <li key={b.id} className="flex justify-between py-1"><span><span className="font-mono">{b.docNo ?? `#${b.id}`}</span> <span className="text-ink-soft">{fmtDate(b.date)}</span></span><span className="tabular-nums">{fmt(b.due, sym)}</span></li>)}</ul></div>
+                )}
+                {snap.recent.length > 0 && (
+                  <div><div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Last entries</div>
+                    <ul className="divide-y divide-line-soft text-[12px]">{snap.recent.map((r, k) => <li key={k} className="flex justify-between gap-2 py-1"><span className="truncate"><span className="text-ink-soft">{fmtDate(r.date)}</span> {r.label}</span><span className="tabular-nums">{fmt(r.amount, sym)}</span></li>)}</ul></div>
+                )}
+              </div>
+            )}
+          </SideSection>
+          <SideSection title="Voucher">
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Date" required><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></Field>
+              <Field label="Branch" required><Select value={locationId} onChange={(e) => setLocationId(e.target.value)}>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
+            </div>
+            <Field label="Note"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Printed on the voucher" /></Field>
+          </SideSection>
+        </>}
+        footer={<div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between"><span className="text-[12.5px] text-ink-soft">{live.length} {live.length === 1 ? "row" : "rows"} · {isIn ? "received" : "paid"}</span><span className="text-[18px] font-bold tabular-nums">{fmt(total, sym)}</span></div>
+          <Button type="submit" disabled={saving || !live.length} hotkey="Ctrl+S" className="w-full justify-center">{saving ? "Saving…" : isIn ? "Save receipt" : "Save payment"}</Button>
+        </div>}
+      >
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <div role="tablist" className="inline-flex rounded-md border border-line bg-white p-0.5 shadow-[var(--shadow)]">
+            {(["in", "out"] as Dir[]).map((d) => (
+              <button key={d} type="button" role="tab" aria-selected={tab === d} onClick={() => void switchTab(d)}
+                className={`rounded px-4 py-1.5 text-[13px] font-semibold ${tab === d ? (d === "in" ? "bg-green-600 text-white" : "bg-red-600 text-white") : "text-ink-soft hover:bg-zebra"}`}>
+                {d === "in" ? "↓ Receive" : "↑ Pay"}
+              </button>
+            ))}
+          </div>
+          <span className="text-[12px] text-ink-soft">One row per entry — type a name, pick what it is, enter the amount. Everything is saved together as one {isIn ? "receipt" : "payment"} voucher.</span>
+        </div>
+        {formErr && <div className="mb-2"><Alert>{formErr}</Alert></div>}
+
+        <div className="overflow-x-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
+          <table ref={table} onKeyDown={grid.onKeyDown} className="dt min-w-[900px] [&_td]:!p-0 [&_td]:align-middle">
+            <thead><tr>
+              <th className="w-8">#</th><th className="min-w-[220px]">{isIn ? "Received from" : "Paid to"}</th><th className="w-[150px]">What</th><th className="num w-[120px]">Amount</th>
+              <th className="w-[190px]">{isIn ? "Received in" : "Paid from"}</th><th className="w-[120px]">Ref / cheque</th><th>Narration</th><th className="num w-[120px]">Balance after</th><th className="w-8" />
+            </tr></thead>
+            <tbody>
+              {rows.map((r, i) => {
+                const a = after(r); const err = rowErr[i];
+                return (
+                  <tr key={r.key} className={`${err ? "bg-red-50" : focusRow === i ? "bg-sel/40" : ""}`} onFocus={() => { setFocusRow(i); if (r.party) loadSnap(tab, r); }}>
+                    <td className="!px-2 text-center text-[12px] text-ink-soft">{i + 1}</td>
+                    <td className="relative">
+                      <TypeAheadCell<PartyOption>
+                        value={r.party ? r.party.name : ""}
+                        placeholder={i === rows.length - 1 ? "Type a name…" : ""}
+                        className={cellCls}
+                        inputProps={{ ...gridCell(i, 0), "aria-label": `Row ${i + 1} party` }}
+                        search={(q) => searchMoneyParties(q, tab)}
+                        optionKey={(o) => `${o.kind}:${o.id}`}
+                        renderOption={(o) => <div className="flex items-center justify-between gap-2"><span className="truncate font-medium">{o.name}</span><span className="shrink-0 text-[11px] text-ink-soft">{o.sub}</span></div>}
+                        onPick={(o) => pickParty(i, o)}
+                        extras={(t) => (!isIn && canNewHead && t ? [{ label: `+ New expense head "${t}"`, hint: "creates it", onSelect: (name) => void newHead(i, name) }] : [])}
+                      />
+                      {r.party && KIND_TAG[r.party.kind] && <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 rounded bg-zebra px-1 text-[10px] uppercase text-ink-soft">{KIND_TAG[r.party.kind]}</span>}
+                      {err && <div className="px-2 pb-1 text-[11.5px] text-red-700">{err}</div>}
+                    </td>
+                    <td>
+                      <select {...gridCell(i, 1)} value={r.mode} onChange={(e) => { const m = e.target.value as RowMode; patch(i, { mode: m }); if (r.party) loadSnap(tab, { ...r, mode: m }); }} disabled={!r.party} className={cellCls} aria-label={`Row ${i + 1} what`}>
+                        {!r.party && <option value="">—</option>}
+                        {(r.party?.modes ?? []).map((m) => <option key={m} value={m}>{m === "transfer" ? (isIn ? "Transfer from" : "Transfer to") : MODE_LABEL[m]}</option>)}
+                      </select>
+                    </td>
+                    <td><input {...gridCell(i, 2)} value={r.amount} onChange={(e) => patch(i, { amount: e.target.value.replace(/[^\d.]/g, "") })} onFocus={(e) => e.currentTarget.select()} inputMode="decimal" className={`${cellCls} text-right tabular-nums`} aria-label={`Row ${i + 1} amount`} /></td>
+                    <td>
+                      <select {...gridCell(i, 3)} value={r.via} onChange={(e) => patch(i, { via: e.target.value })} className={cellCls} aria-label={`Row ${i + 1} paid via`}>
+                        {viaOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                      </select>
+                    </td>
+                    <td><input {...gridCell(i, 4)} value={r.ref} onChange={(e) => patch(i, { ref: e.target.value })} className={cellCls} aria-label={`Row ${i + 1} reference`} /></td>
+                    <td><input {...gridCell(i, 5)} value={r.narration} onChange={(e) => patch(i, { narration: e.target.value })} className={cellCls} aria-label={`Row ${i + 1} narration`} /></td>
+                    <td className="!px-2 text-right text-[12.5px] tabular-nums text-ink-soft">{a != null ? fmt(a, sym) : ""}</td>
+                    <td className="text-center">{filled(r) && <button type="button" tabIndex={-1} onClick={() => remove(i)} className="px-1.5 text-red-700" title="Remove row (Ctrl+Delete)">✕</button>}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot><tr><td colSpan={3} className="!px-2 py-1.5 text-right text-[12.5px] font-semibold">Total</td><td className="!px-2 text-right font-bold tabular-nums">{fmt(total, sym)}</td><td colSpan={5} /></tr></tfoot>
+          </table>
+        </div>
+
+        <div className="mt-5">
+          <div className="mb-1.5 flex items-baseline gap-2"><h2 className="text-[13.5px] font-semibold">{isIn ? "Received" : "Paid"} on {fmtDate(date)}</h2><span className="text-[12px] text-ink-soft">entries saved from this window</span></div>
+          {entries == null ? <p className="text-[12.5px] text-ink-soft">Loading…</p> : !entries.length ? <p className="text-[12.5px] text-ink-soft">Nothing yet.</p> : (
+            <div className="overflow-x-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
+              <table className="dt">
+                <thead><tr><th>Voucher</th><th>Party</th><th>What</th><th>Via</th><th>Ref</th><th>Narration</th><th className="num">Amount</th><th /></tr></thead>
+                <tbody>
+                  {entries.map((e, k) => {
+                    const first = k === 0 || entries[k - 1]!.voucherId !== e.voucherId;
+                    return (
+                      <tr key={e.paymentId} className={e.cancelled ? "text-ink-soft line-through" : undefined}>
+                        <td className="font-mono">{first ? e.docNo : ""}{first && e.cancelled && <> <Badge tone="red">cancelled</Badge></>}</td>
+                        <td>{e.party}</td><td>{e.what}</td><td>{[e.method, e.account].filter(Boolean).join(" · ")}</td><td>{e.ref ?? ""}</td><td className="max-w-[240px] truncate">{e.note ?? ""}</td>
+                        <td className="num font-semibold">{fmt(e.amount, sym)}</td>
+                        <td className="text-right">{first && canCancel && !e.cancelled && <button type="button" onClick={() => void cancelVoucher(e.voucherId, e.docNo)} className="text-[12px] text-red-700 hover:underline">Cancel</button>}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </EditorLayout>
+    </form>
+  );
+}

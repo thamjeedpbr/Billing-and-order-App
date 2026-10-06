@@ -275,7 +275,7 @@ async function postStock(tx: Tx, session: Session, docId: number, lineIds: numbe
   const targets = await stockTargetsFor(tx, bid, lines.map((l) => l.variationId));
   for (const [i, l] of lines.entries()) {
     const target = targets.get(l.variationId); if (!target) continue;
-    const own = target.variationId === l.variationId;
+    const own = target.own; // a batch picked on the line belongs to this product (its own or its main item's stock)
     await issueStock(tx, { businessId: bid, locationId: input.locationId, variationId: target.variationId, productId: target.productId, type: "sale", qty: new Decimal(l.quantity).mul(target.factor).toDecimalPlaces(4).toString(), layerId: own ? input.lines[i]?.layerId ?? null : null, documentId: docId, documentLineId: lineIds[i]!, movedAt: at, createdBy: session.user.id, allowNegative, skipExpired: true });
     await tx.update(s.documentLines).set({ ...(await lotsForLine(tx, lineIds[i]!)), note: l.note ?? null }).where(eq(s.documentLines.id, lineIds[i]!));
   }

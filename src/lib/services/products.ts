@@ -10,6 +10,7 @@ import type { Tx } from "./stock";
 import { productSchema, type ProductInput, type VariationInput } from "@/lib/validation/products";
 import type { ActionResult } from "@/lib/validation/common";
 import { rulesForCategory, pickRule } from "./tax";
+import { syncVariantPrices } from "./variants";
 
 function fail(parsedErr: { issues: Array<{ path: PropertyKey[]; message: string }> }): ActionResult<never> {
   const fieldErrors: Record<string, string[]> = {};
@@ -76,24 +77,46 @@ async function assertRefs(db: Tx, bid: number, i: ProductInput, selfId: number |
 }
 class RefError extends Error { constructor(message: string, public field: string) { super(message); } }
 
+/**
+ * Single product: row 0 is the core item (DEFAULT), every further row is a variant of it ("Broiler" → "Alpha") that
+ * follows its price / stock unless switched to its own (services/variants.ts). Variable product: one row per size etc.
+ */
 async function saveVariations(db: Tx, session: Session, productId: number, productSku: string, input: ProductInput, rate: number, existingIds: number[]) {
   const bid = session.business!.id;
+  const single = input.type === "single";
+  const names = input.variations.slice(1).map((v) => v.name.trim().toLowerCase());
+  if (single && names.some((n) => !n || n === "default")) throw new RefError("Give every variant a name", "variations");
+  if (single && new Set(names).size !== names.length) throw new RefError("Two variants have the same name", "variations");
   const keep: number[] = [];
+  let coreId: number | null = null;
   for (const [idx, v] of input.variations.entries()) {
+    const variant = single && idx > 0;
     const prices = derivePrices(v, rate);
-    const sku = v.sku || (input.type === "single" ? productSku : `${productSku}-${idx + 1}`);
-    const values = { name: input.type === "single" ? "DEFAULT" : v.name || Object.values(v.attributeValues).join(" / ") || `V${idx + 1}`, sku, attributeValues: v.attributeValues, barcode: v.barcode, ...prices, updatedAt: new Date() };
-    let id = v.id && existingIds.includes(v.id) ? v.id : null;
-    if (id) await db.update(s.variations).set(values).where(eq(s.variations.id, id));
+    const sku = v.sku || (single && idx === 0 ? productSku : `${productSku}-${idx + (single ? 0 : 1)}`);
+    const name = single ? (variant ? v.name.trim() : "DEFAULT") : v.name || Object.values(v.attributeValues).join(" / ") || `V${idx + 1}`;
+    const values = {
+      name, sku, attributeValues: v.attributeValues, barcode: v.barcode, ...prices, updatedAt: new Date(),
+      isFeatured: v.isFeatured, baseVariationId: variant ? (coreId as number | null) : null, ownPrice: variant ? v.ownPrice : true, ownStock: variant ? v.ownStock : true,
+    };
+    let id: number;
+    if (v.id && existingIds.includes(v.id)) { id = v.id; await db.update(s.variations).set(values).where(eq(s.variations.id, id)); }
     else { const [r] = await db.insert(s.variations).values({ ...values, businessId: bid, productId }).returning({ id: s.variations.id }); id = r!.id; }
+    if (idx === 0) coreId = id;
     keep.push(id);
     // price-group prices
     await db.delete(s.variationPrices).where(eq(s.variationPrices.variationId, id));
-    const gp = Object.entries(v.groupPrices).filter(([, p]) => p != null).map(([g, p]) => ({ variationId: id!, priceGroupId: Number(g), priceType: "fixed", value: String(p) }));
+    const gp = Object.entries(v.groupPrices).filter(([, p]) => p != null).map(([g, p]) => ({ variationId: id, priceGroupId: Number(g), priceType: "fixed", value: String(p) }));
     if (gp.length) await db.insert(s.variationPrices).values(gp);
   }
   const remove = existingIds.filter((id) => !keep.includes(id));
   if (remove.length) await db.update(s.variations).set({ deletedAt: new Date() }).where(inArray(s.variations.id, remove));
+  // A variant now selling from the core's stock must not be left holding stock of its own (it would never move again).
+  const held = await db.execute<{ name: string; q: string }>(sql`
+    select v.name, sum(sl.qty_on_hand)::text q from variations v join stock_levels sl on sl.variation_id = v.id
+    where v.product_id = ${productId} and v.deleted_at is null and v.base_variation_id is not null and not v.own_stock
+    group by v.name having sum(sl.qty_on_hand) <> 0`);
+  if (held.length) throw new RefError(`Variant ${held.map((r) => `${r.name} still holds ${Number(r.q)}`).join(", ")} — adjust it to zero before it uses the main stock`, "variations");
+  await syncVariantPrices(db, [productId]);
 }
 
 export async function createProduct(raw: unknown): Promise<ActionResult<{ id: number }>> {
@@ -192,7 +215,9 @@ export async function listProducts(session: Session, q: { search?: string; page?
   const rows = await db.select({
     id: s.products.id, name: s.products.name, sku: s.products.sku, type: s.products.type, isActive: s.products.isActive, requiresProcessing: s.products.requiresProcessing, soldByWeight: s.products.soldByWeight,
     unit: s.units.shortName, category: s.categories.name, brand: s.brands.name, taxCategory: s.taxCategories.name,
-    sellPrice: sql<string>`(select min(sell_price_inc) from variations v where v.product_id = ${s.products.id} and v.deleted_at is null)`,
+    // single product: the main item's price (its variants may differ); variable: the lowest size price
+    sellPrice: sql<string>`case when ${s.products.type} = 'single' then (select sell_price_inc from variations v where v.product_id = ${s.products.id} and v.deleted_at is null and v.base_variation_id is null order by v.id limit 1)
+      else (select min(sell_price_inc) from variations v where v.product_id = ${s.products.id} and v.deleted_at is null) end`,
     variationCount: sql<number>`(select count(*) from variations v where v.product_id = ${s.products.id} and v.deleted_at is null)`,
     imageUrl: s.products.imageUrl, brandName: s.brands.name, manageStock: s.products.manageStock, alertQuantity: s.products.alertQuantity,
     stockFrom: sql<string | null>`(select p2.name from variations v2 join products p2 on p2.id = v2.product_id where v2.id = ${s.products.stockFromVariationId})`,
@@ -215,7 +240,7 @@ export async function getProduct(session: Session, id: number) {
   const db = await getDb();
   const [p] = await db.select().from(s.products).where(and(eq(s.products.id, id), eq(s.products.businessId, session.business!.id))).limit(1);
   if (!p) return null;
-  const vars = await db.select().from(s.variations).where(and(eq(s.variations.productId, id), isNull(s.variations.deletedAt))).orderBy(s.variations.id);
+  const vars = await db.select().from(s.variations).where(and(eq(s.variations.productId, id), isNull(s.variations.deletedAt))).orderBy(sql`${s.variations.baseVariationId} is not null`, s.variations.id);
   const prices = vars.length ? await db.select().from(s.variationPrices).where(inArray(s.variationPrices.variationId, vars.map((v) => v.id))) : [];
   return { ...p, variations: vars.map((v) => ({ ...v, groupPrices: Object.fromEntries(prices.filter((x) => x.variationId === v.id).map((x) => [String(x.priceGroupId), x.value])) })) };
 }
@@ -236,5 +261,5 @@ export async function productFormOptions(session: Session) {
     db.select({ id: s.variations.id, productId: s.products.id, name: s.products.name, variation: s.variations.name, unit: s.units.shortName }).from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId)).leftJoin(s.units, eq(s.units.id, s.products.unitId))
       .where(and(eq(s.variations.businessId, bid), isNull(s.variations.deletedAt), isNull(s.products.deletedAt), eq(s.products.manageStock, true), isNull(s.products.stockFromVariationId))).orderBy(s.products.name).limit(500),
   ]);
-  return { units, brands, categories, taxCats, priceGroups, attrs, stations, stockSources: stockSources.map((v) => ({ id: v.id, productId: v.productId, label: `${v.name}${v.variation !== "DEFAULT" ? ` · ${v.variation}` : ""}${v.unit ? ` (${v.unit})` : ""}` })) };
+  return { units, brands, categories, taxCats, priceGroups, attrs, stations, stockSources: stockSources.map((v) => ({ id: v.id, productId: v.productId, label: `${v.name}${v.variation !== "DEFAULT" ? ` - ${v.variation}` : ""}${v.unit ? ` (${v.unit})` : ""}` })) };
 }

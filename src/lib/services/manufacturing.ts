@@ -861,7 +861,7 @@ export async function listProductions(session: Session, filters: { page?: number
       ...d,
       primaryOutput: primary
         ? {
-            name: `${primary.productName}${primary.variationName !== "DEFAULT" ? ` · ${primary.variationName}` : ""}`,
+            name: `${primary.productName}${primary.variationName !== "DEFAULT" ? ` - ${primary.variationName}` : ""}`,
             quantity: primary.quantity,
             expectedQty: primary.expectedQty,
             wastedQty: primary.wastedQty,

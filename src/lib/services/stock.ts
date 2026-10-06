@@ -49,10 +49,18 @@ async function settleBacklog(tx: Tx, businessId: number, variationId: number, lo
   }
 }
 
+/** A variant that sells from its main item's stock holds none of its own: stock moves on the main item. */
+async function refuseSharedVariant(tx: Tx, variationId: number) {
+  const [shared] = await tx.execute<{ product: string; variant: string }>(sql`select p.name as product, v.name as variant from variations v join products p on p.id = v.product_id
+    where v.id = ${variationId} and v.base_variation_id is not null and not v.own_stock`);
+  if (shared) throw new AppError(`${shared.product} - ${shared.variant} uses the stock of ${shared.product} — receive / adjust stock on ${shared.product} instead`, undefined, "STOCK");
+}
+
 /** Stock IN: creates the movement and a new cost layer (= the batch). Returns the layer id. */
 export async function receiveStock(tx: Tx, m: Common & { type: Extract<MoveType, "purchase" | "sale_return" | "adjustment_in" | "transfer_in" | "opening" | "production_in">; qty: string | number; unitCost: string | number; batch?: Batch; receivedAt?: Date }) {
   const qty = D(m.qty); if (qty.lte(0)) throw new AppError("Quantity must be positive");
   const cost = D(m.unitCost); if (cost.lt(0)) throw new AppError("Cost cannot be negative");
+  await refuseSharedVariant(tx, m.variationId);
   await tx.execute(sql`insert into stock_movements (business_id, location_id, variation_id, product_id, type, quantity, unit_cost, document_id, document_line_id, moved_at, created_by)
     values (${m.businessId}, ${m.locationId}, ${m.variationId}, ${m.productId}, ${m.type}, ${s4(qty)}, ${s4(cost)}, ${m.documentId}, ${m.documentLineId}, ${ts(m.movedAt)}, ${m.createdBy})`);
   const rows = await tx.execute<{ id: number }>(sql`insert into stock_layers (business_id, location_id, variation_id, product_id, source_line_id, source_document_id, received_at, unit_cost, qty_in, qty_remaining, lot_number, mfg_date, expiry_date)
@@ -78,6 +86,8 @@ export async function receiveStock(tx: Tx, m: Common & { type: Extract<MoveType,
  */
 export async function issueStock(tx: Tx, m: Common & { type: Extract<MoveType, "sale" | "purchase_return" | "adjustment_out" | "transfer_out" | "production_out">; qty: string | number; layerId?: number | null; /** restrict to these batches (e.g. every receipt layer of a purchase line) */ layerIds?: number[]; allowNegative?: boolean; skipExpired?: boolean }) {
   let need = D(m.qty); if (need.lte(0)) throw new AppError("Quantity must be positive");
+  // sales / production resolve a variant to its main item first (stockTargetsFor); counting it out directly is refused
+  if (m.type !== "sale" && m.type !== "production_out") await refuseSharedVariant(tx, m.variationId);
   const layers = await tx.execute<{ id: number; qty_remaining: string; unit_cost: string; expiry_date: string | null }>(sql`
     select id, qty_remaining, unit_cost, expiry_date from stock_layers
     where business_id = ${m.businessId} and variation_id = ${m.variationId} and location_id = ${m.locationId} and qty_remaining > 0 and not not_resalable
@@ -117,20 +127,23 @@ export async function issueStock(tx: Tx, m: Common & { type: Extract<MoveType, "
 
 /**
  * Where a sold line's stock really lives (docs/15): a cut / prepared product draws `factor` × qty from its raw product's
- * variation; any other stock-tracked product from itself. null = the line moves no stock.
+ * variation; a variant that shares stock (variations.own_stock = false) from its core item; any other stock-tracked
+ * product from itself. null = the line moves no stock.
  */
-export type StockTarget = { variationId: number; productId: number; factor: Decimal; name: string; /** false = the stock lives on another product (cut to order) */ own: boolean };
+export type StockTarget = { variationId: number; productId: number; factor: Decimal; name: string; /** false = the stock lives on another product (cut to order); a variant on its main item's stock counts as own */ own: boolean };
 export async function stockTargetsFor(tx: Tx, businessId: number, variationIds: number[]) {
   const out = new Map<number, StockTarget | null>();
   if (!variationIds.length) return out;
-  const rows = await tx.execute<{ id: number; product_id: number; manage_stock: boolean; src_var: number | null; src_product: number | null; src_managed: boolean | null; src_name: string | null; own_name: string; factor: string }>(sql`
-    select v.id, v.product_id, p.manage_stock, sv.id as src_var, sv.product_id as src_product, sp.manage_stock as src_managed, sp.name as src_name, p.name as own_name, p.stock_from_factor as factor
+  const rows = await tx.execute<{ id: number; product_id: number; manage_stock: boolean; src_var: number | null; src_product: number | null; src_managed: boolean | null; src_name: string | null; own_name: string; factor: string; core_var: number | null }>(sql`
+    select v.id, v.product_id, p.manage_stock, sv.id as src_var, sv.product_id as src_product, sp.manage_stock as src_managed, sp.name as src_name, p.name as own_name, p.stock_from_factor as factor,
+      (select cv.id from variations cv where cv.id = v.base_variation_id and not v.own_stock and cv.product_id = v.product_id) as core_var
     from variations v join products p on p.id = v.product_id
     left join variations sv on sv.id = p.stock_from_variation_id and sv.business_id = v.business_id and sv.deleted_at is null
     left join products sp on sp.id = sv.product_id
     where v.business_id = ${businessId} and v.id in ${[...new Set(variationIds)]}`);
   for (const r of rows) {
     if (r.src_var && r.src_managed) out.set(Number(r.id), { variationId: Number(r.src_var), productId: Number(r.src_product), factor: D(r.factor).gt(0) ? D(r.factor) : new Decimal(1), name: r.src_name ?? "", own: false });
+    else if (r.manage_stock && r.core_var) out.set(Number(r.id), { variationId: Number(r.core_var), productId: Number(r.product_id), factor: new Decimal(1), name: r.own_name, own: true }); // same product: its batches can be picked
     else if (r.manage_stock) out.set(Number(r.id), { variationId: Number(r.id), productId: Number(r.product_id), factor: new Decimal(1), name: r.own_name, own: true });
     else out.set(Number(r.id), null);
   }

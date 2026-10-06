@@ -87,7 +87,7 @@ export default async function SharedInvoice({ params }: { params: Promise<{ publ
             {lines.map((l) => (
               <li key={l.id} className="flex items-start gap-3 px-3 py-2.5">
                 <div className="min-w-0 flex-1">
-                  <div className="text-[13.5px] font-semibold">{l.name}{l.variation ? <span className="font-normal text-ink-soft"> · {l.variation}</span> : null}</div>
+                  <div className="text-[13.5px] font-semibold">{l.name}{l.variation ? <span className="font-normal text-ink-soft"> - {l.variation}</span> : null}</div>
                   {l.note && <div className="whitespace-pre-wrap text-[12px] text-ink-soft">{l.note}</div>}<div className="text-[12px] tabular-nums text-ink-soft">{qty(l.quantity)}{l.unit ? ` ${l.unit}` : ""} × {fmt(l.unitPriceInc, sym)}</div>
                   {Number(l.quantityReturned) > 0 && <div className="text-[11.5px] text-amber-700">{qty(l.quantityReturned)} returned</div>}
                 </div>
@@ -102,7 +102,7 @@ export default async function SharedInvoice({ params }: { params: Promise<{ publ
                 {lines.map((l, i) => (
                   <tr key={l.id} className="break-inside-avoid">
                     <td className="px-3 py-2 text-ink-soft">{i + 1}</td>
-                    <td className="px-3 py-2"><span className="font-medium">{l.name}</span>{l.variation ? <span className="text-ink-soft"> · {l.variation}</span> : null}{l.note && <div className="whitespace-pre-wrap text-[12px] text-ink-soft">{l.note}</div>}{Number(l.quantityReturned) > 0 && <div className="text-[11.5px] text-amber-700">{qty(l.quantityReturned)} returned</div>}</td>
+                    <td className="px-3 py-2"><span className="font-medium">{l.name}</span>{l.variation ? <span className="text-ink-soft"> - {l.variation}</span> : null}{l.note && <div className="whitespace-pre-wrap text-[12px] text-ink-soft">{l.note}</div>}{Number(l.quantityReturned) > 0 && <div className="text-[11.5px] text-amber-700">{qty(l.quantityReturned)} returned</div>}</td>
                     <td className="px-3 py-2 font-mono text-[12px] text-ink-soft">{l.hsn ?? "—"}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{qty(l.quantity)}{l.unit ? ` ${l.unit}` : ""}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{fmt(l.unitPriceInc, sym)}</td>

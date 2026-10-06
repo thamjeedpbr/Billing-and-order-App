@@ -10,6 +10,8 @@ const DEFAULT_SEQUENCES: Record<string, { prefix: string; pattern: string; seqPa
   stock_adjustment: { prefix: "ADJ-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
   stock_transfer: { prefix: "TR-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
   production: { prefix: "PR-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  receipt_voucher: { prefix: "RV-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  payment_voucher: { prefix: "PV-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
   expense: { prefix: "EXP-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
   token: { prefix: "", pattern: "{seq}", seqPadding: 3, resetPeriod: "daily" },
 };

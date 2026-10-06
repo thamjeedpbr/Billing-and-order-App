@@ -36,7 +36,7 @@ export default async function ProductionView({ params }: { params: Promise<{ id:
               <tbody>{d.outputs.map((l, i) => { const exp = Number(l.expectedQty ?? 0), act = Number(l.quantity); return (
                 <tr key={l.id}>
                   <td className="num text-ink-soft">{i + 1}</td>
-                  <td><Link href={`/inventory/history?variation=${l.variationId}&loc=${d.locationId}`} className="font-medium text-brand hover:underline">{l.productName}</Link>{l.variationName !== "DEFAULT" && ` · ${l.variationName}`}</td>
+                  <td><Link href={`/inventory/history?variation=${l.variationId}&loc=${d.locationId}`} className="font-medium text-brand hover:underline">{l.productName}</Link>{l.variationName !== "DEFAULT" && ` - ${l.variationName}`}</td>
                   <td className="num">{qty(exp)}</td><td className="num font-semibold text-green-700">+{qty(act)} {l.unit}</td><td className="num">{Number(l.wastedQty) ? qty(Number(l.wastedQty)) : "—"}</td>
                   <td className={`num ${exp > 0 && act / exp < 0.9 ? "text-amber-700" : ""}`}>{exp > 0 ? `${num2((act / exp) * 100)}%` : "—"}</td>
                   <td className="num">{l.costSharePercent ? `${num2(Number(l.costSharePercent))}%` : "—"}</td>
@@ -52,7 +52,7 @@ export default async function ProductionView({ params }: { params: Promise<{ id:
               <tbody>{d.ingredients.map((l, i) => (
                 <tr key={l.id}>
                   <td className="num text-ink-soft">{i + 1}</td>
-                  <td><Link href={`/inventory/history?variation=${l.variationId}&loc=${d.locationId}`} className="font-medium text-brand hover:underline">{l.productName}</Link>{l.variationName !== "DEFAULT" && ` · ${l.variationName}`}</td>
+                  <td><Link href={`/inventory/history?variation=${l.variationId}&loc=${d.locationId}`} className="font-medium text-brand hover:underline">{l.productName}</Link>{l.variationName !== "DEFAULT" && ` - ${l.variationName}`}</td>
                   <td className="num font-semibold text-red-700">−{qty(Number(l.quantity))} {l.unit}</td>
                   {showCost && <><td className="num">{d.status !== "draft" ? fmt(l.unitPriceExc, sym) : "—"}</td><td className="num">{d.status !== "draft" ? fmt(l.lineTotal, sym) : "—"}</td></>}
                   <td className="text-ink-soft">{l.note ?? ""}</td>

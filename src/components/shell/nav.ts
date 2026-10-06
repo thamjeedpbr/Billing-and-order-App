@@ -41,6 +41,8 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/manufacturing/recipes", label: "Recipes (BOM)", perm: "manufacturing.recipe.view", icon: "box" },
   ]},
   { title: "Accounts", items: [
+    { href: "/money?tab=receive", label: "Receive payment", perm: "payment.create", icon: "cash" },
+    { href: "/money?tab=pay", label: "Make payment", perm: "payment.create", icon: "cash" },
     { href: "/payments/accounts", label: "Payment accounts", perm: "account.view", icon: "bank" },
     { href: "/expenses", label: "Expenses", perm: "expense.view_own", icon: "expense" },
   ]},
@@ -66,6 +68,8 @@ export const QUICK_NEW: Array<{ href: string; label: string; perm: string; icon:
   { href: "/contacts/new?kind=customer", label: "Customer", perm: "contact.customer.create", icon: "users", group: "People", desc: "Person or business you sell to" },
   { href: "/contacts/new?kind=supplier", label: "Supplier", perm: "contact.supplier.create", icon: "truck", group: "People", desc: "Who you buy from" },
   { href: "/products/new", label: "Product", perm: "product.create", icon: "box", group: "Inventory", desc: "Item, with prices and tax" },
+  { href: "/money?tab=receive", label: "Receive payment", perm: "payment.create", icon: "cash", group: "Money", desc: "Collect dues / advances — many parties in one go" },
+  { href: "/money?tab=pay", label: "Make payment", perm: "payment.create", icon: "cash", group: "Money", desc: "Suppliers, expenses, salary, transfers" },
   { href: "/expenses/new", label: "Expense", perm: "expense.create", icon: "expense", group: "Money", desc: "Rent, salary, transport…" },
   { href: "/manufacturing/productions/new", label: "Production", perm: "manufacturing.production.create", icon: "adjust", group: "Inventory", desc: "Turn raw materials into finished goods" },
   { href: "/lanes/new", label: "Lane", perm: "lanes.create", icon: "pin", group: "Lanes", desc: "A van-sales or collection round" },

@@ -40,7 +40,8 @@ export function ProductPicker({
         setLoading(true);
         const r = await searchVariationsAction(q);
         if (id === seq.current) {
-          setRows(r);
+          // a variant that sells from its core item's stock is a sale-only choice: stock is bought / counted on the core
+          setRows(priceKind === "sale" ? r : r.filter((x) => !x.baseVariationId || x.ownStock));
           setHi(0);
           setOpen(true);
           setLoading(false);
@@ -49,7 +50,7 @@ export function ProductPicker({
       q.trim() ? 180 : 0
     );
     return () => clearTimeout(t);
-  }, [q]);
+  }, [q, priceKind]);
 
   const pick = (v: PickedVariation) => {
     onPick(v);
@@ -144,9 +145,10 @@ export function ProductPicker({
                     }`}
                   >
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate">{r.name}</span>
-                        {r.variation !== "DEFAULT" && (
+                      <div className={`flex items-center gap-2 ${r.baseVariationId ? "pl-3" : ""}`}>
+                        {r.baseVariationId ? <span className="text-slate-400">↳</span> : null}
+                        <span className="truncate">{r.baseVariationId ? `${r.name} - ${r.variation}` : r.name}</span>
+                        {r.variation !== "DEFAULT" && !r.baseVariationId && (
                           <span className="shrink-0 text-[11px] text-slate-500 rounded bg-slate-100 px-1.5 py-0.5">
                             {r.variation}
                           </span>

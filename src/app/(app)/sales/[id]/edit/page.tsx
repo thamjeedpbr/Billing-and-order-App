@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { itemName } from "@/lib/format";
 import { storedPriceMode } from "@/lib/services/documents";
 import { redirect } from "next/navigation";
 import { can, ForbiddenError, requirePermission } from "@/lib/auth/session";
@@ -37,7 +38,7 @@ export default async function EditSalePage({ params }: { params: Promise<{ id: s
     lines: sale.lines.map((r) => ({
       key: `${r.l.variationId}-${r.l.id}`,
       variationId: r.l.variationId,
-      name: r.productName + (r.variationName !== "DEFAULT" ? ` · ${r.variationName}` : ""),
+      name: itemName(r.productName, r.variationName),
       sku: r.sku,
       unit: r.unit ?? "",
       // "20.0000" → "20": numeric(18,4) strings read badly in the grid

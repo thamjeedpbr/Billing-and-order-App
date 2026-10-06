@@ -2,6 +2,8 @@ import { and, eq, isNull, or } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import type { Session } from "@/lib/auth/session";
+import { supplierBillRule, type SupplierBillRule } from "@/lib/supplier-bill";
+export type { SupplierBillRule };
 
 export async function purchaseFormOptions(session: Session) {
   const db = await getDb(); const bid = session.business!.id;
@@ -13,7 +15,7 @@ export async function purchaseFormOptions(session: Session) {
   ]);
   const locations = session.permissions.has("location.access_all") ? locs : locs.filter((l) => session.locationIds.includes(l.id));
   const taxCats = taxCatsRaw.map((c) => ({ ...c, rate: Number(c.rate) }));
-  return { suppliers, locations, taxCats, methods, accounts, defaultLocationId: session.user.defaultLocationId ?? locations[0]?.id ?? null, sym: session.business!.currencySymbol };
+  return { suppliers, locations, taxCats, methods, accounts, billRule: supplierBillRule(session.business!.settings), defaultLocationId: session.user.defaultLocationId ?? locations[0]?.id ?? null, sym: session.business!.currencySymbol };
 }
 
 /** Active payment methods and open accounts — what a payment sheet needs, without the rest of a document form. */

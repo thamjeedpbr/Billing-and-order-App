@@ -56,6 +56,7 @@ export function ProductPricesModal({ productId, name, sym, onClose }: { productI
           <p className="text-[12px] text-ink-soft">
             Selling prices{sheet.product.taxRate > 0 ? ` include ${sheet.product.taxRate}% tax` : ""}. Leave a price group empty to use the default price for it.
             {sheet.groups.length === 0 && <> No price groups yet — add them under Products → Price groups.</>}
+            {sheet.followers > 0 && <> {sheet.followers} variant{sheet.followers > 1 ? "s" : ""} use the main item&apos;s prices (incl. price groups) and update with it.</>}
           </p>
           {single ? (
             <div className="flex flex-col gap-2">
@@ -74,10 +75,10 @@ export function ProductPricesModal({ productId, name, sym, onClose }: { productI
                 <tbody>
                   {sheet.variations.map((v, i) => (
                     <tr key={v.id}>
-                      <td><div className="font-medium">{v.name}</div><div className="font-mono text-[11px] text-ink-soft">{v.sku}</div></td>
-                      <td className="num"><CellInput value={draft[v.id]?.sell ?? ""} onChange={(x) => set(v.id, "sell", x)} strong autoFocus={i === 0} label={`${v.name} default price`} /></td>
+                      <td><div className="font-medium">{v.name === "DEFAULT" ? "Main item" : v.name}</div><div className="font-mono text-[11px] text-ink-soft">{v.sku}</div></td>
+                      <td className="num"><CellInput value={draft[v.id]?.sell ?? ""} onChange={(x) => set(v.id, "sell", x)} strong autoFocus={i === 0} label={`${v.name === "DEFAULT" ? "Main item" : v.name} default price`} /></td>
                       {sheet.groups.map((g) => (
-                        <td key={g.id} className="num"><CellInput value={draft[v.id]?.prices[String(g.id)] ?? ""} placeholder={draft[v.id]?.sell || "0"} onChange={(x) => set(v.id, String(g.id), x)} label={`${v.name} ${g.name} price`} /></td>
+                        <td key={g.id} className="num"><CellInput value={draft[v.id]?.prices[String(g.id)] ?? ""} placeholder={draft[v.id]?.sell || "0"} onChange={(x) => set(v.id, String(g.id), x)} label={`${v.name === "DEFAULT" ? "Main item" : v.name} ${g.name} price`} /></td>
                       ))}
                     </tr>
                   ))}

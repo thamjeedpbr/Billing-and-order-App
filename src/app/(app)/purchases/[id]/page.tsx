@@ -40,7 +40,7 @@ export default async function PurchaseView({ params }: { params: Promise<{ id: s
               <tbody>{p.lines.map((r) => (
                 <tr key={r.l.id}>
                   <td className="num text-ink-soft">{r.l.lineNo}</td>
-                  <td><Link href={`/products/${r.l.productId}`} className="font-medium text-brand hover:underline">{r.productName}</Link>{r.variationName !== "DEFAULT" && <span className="text-ink-soft"> · {r.variationName}</span>}<div className="font-mono text-[11px] text-ink-soft">{r.sku}</div></td>
+                  <td><Link href={`/products/${r.l.productId}`} className="font-medium text-brand hover:underline">{r.productName}</Link>{r.variationName !== "DEFAULT" && <span className="text-ink-soft"> - {r.variationName}</span>}<div className="font-mono text-[11px] text-ink-soft">{r.sku}</div></td>
                   <td className="num">{Number(r.l.quantityOrdered ?? r.l.quantity)} {r.unit}</td>
                   <td className={`num ${r.l.quantityReceived && Number(r.l.quantityReceived) < Number(r.l.quantityOrdered ?? r.l.quantity) ? "text-amber-700" : ""}`}>{r.l.quantityReceived ? Number(r.l.quantityReceived) : "—"}{Number(r.l.quantityReturned) > 0 && <div className="text-[10.5px] text-ink-soft">−{Number(r.l.quantityReturned)} returned</div>}</td>
                   <td className="num">{fmt(r.l.unitPriceExc, sym)}</td>

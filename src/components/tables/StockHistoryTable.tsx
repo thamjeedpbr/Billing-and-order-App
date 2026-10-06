@@ -26,6 +26,7 @@ export function StockHistoryTable({ initial, loadMore, unit, sym }: { initial: P
           <Badge tone={TYPE_TONE[r.m.type] ?? "neutral"}>{TYPE_LABEL[r.m.type] ?? r.m.type.replace("_", " ")}</Badge>
         </div>
         <div className="whitespace-nowrap text-[11.5px] tabular-nums text-ink-soft">{fmtDateTime(r.m.movedAt)}{r.by && <> · {r.by}</>}</div>
+        {r.soldAs && <div className="text-[11.5px] text-ink-soft">as <span className="font-medium text-ink">{r.soldAs}</span></div>}
       </div>);
     } },
     { key: "loc", label: "Location", render: (r) => (<>

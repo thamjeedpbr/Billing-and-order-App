@@ -20,8 +20,8 @@ const MAX = 2000;
 /** Local calendar date "today" in the business time zone (the DB session is UTC). */
 const today = (f: ReportFilters) => sql`(now() at time zone ${f.tz})::date`;
 
-/** Stock-holding variations of the business: not deleted, not a cut/prepared product that draws from another variation. */
-const OWN_STOCK = sql`p.deleted_at is null and v.deleted_at is null and p.stock_from_variation_id is null`;
+/** Stock-holding variations of the business: not deleted, not a cut/prepared product that draws from another variation, not a variant selling from its core item's stock. */
+const OWN_STOCK = sql`p.deleted_at is null and v.deleted_at is null and p.stock_from_variation_id is null and (v.base_variation_id is null or v.own_stock)`;
 
 /** Cost value of a variation × location: open layers when there are any, otherwise level × purchase price. */
 const COST_VALUE = sql`coalesce(lay.cost_value, sl.qty_on_hand * v.purchase_price_exc)`;

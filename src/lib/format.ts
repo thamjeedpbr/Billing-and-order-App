@@ -22,3 +22,5 @@ export const fmtDate = (d: Date | string | number | null | undefined) => (d ? df
 export const fmtDateShort = (d: Date | string | number | null | undefined) => (d ? df("short").format(toDate(d)) : "—");
 export const fmtDateTime = (d: Date | string | number | null | undefined) => (d ? df("datetime").format(toDate(d)) : "—");
 export const fmtTime = (d: Date | string | number | null | undefined) => (d ? df("time").format(toDate(d)) : "—");
+/** How a sold item is named: "Broiler" for the core item, "Broiler - Alpha" for a variant / size (modules/products.md §Variants). */
+export const itemName = (product: string, variation: string | null | undefined) => (variation && variation !== "DEFAULT" ? `${product} - ${variation}` : product);

@@ -45,7 +45,7 @@ export default async function Receipt({ params, searchParams }: { params: Promis
           <table><thead><tr><td className="b">Item</td><td className="r b">Qty</td><td className="r b">Amt</td></tr></thead><tbody>
             {order.lines.map((l) => (
               <tr key={l.id}>
-                <td style={{ width: "60%" }}>{l.productName}{l.variationName !== "DEFAULT" ? ` ${l.variationName}` : ""}{l.kitchenNote ? ` (${l.kitchenNote})` : ""}</td>
+                <td style={{ width: "60%" }}>{l.productName}{l.variationName !== "DEFAULT" ? ` - ${l.variationName}` : ""}{l.kitchenNote ? ` (${l.kitchenNote})` : ""}</td>
                 <td className="r">{Number(l.quantity)}{l.unit ? ` ${l.unit}` : ""}</td>
                 <td className="r">{fmt(l.lineTotal, sym)}</td>
               </tr>
@@ -98,7 +98,7 @@ export default async function Receipt({ params, searchParams }: { params: Promis
       </tbody></table>
       <hr />
       <table><thead><tr><td className="b">Item</td><td className="r b">Qty</td><td className="r b">Rate</td><td className="r b">Amt</td></tr></thead><tbody>
-        {sale.lines.map((r) => <tr key={r.l.id}><td style={{ width: "44%" }}>{r.productName}{r.variationName !== "DEFAULT" ? ` ${r.variationName}` : ""}{r.l.note && <div style={{ fontSize: "0.85em", whiteSpace: "pre-wrap" }}>{r.l.note}</div>}</td><td className="r">{Number(r.l.quantity)}{r.unit ? ` ${r.unit}` : ""}</td><td className="r">{Number(r.l.unitPriceInc).toFixed(2)}</td><td className="r">{Number(r.l.lineTotal).toFixed(2)}</td></tr>)}
+        {sale.lines.map((r) => <tr key={r.l.id}><td style={{ width: "44%" }}>{r.productName}{r.variationName !== "DEFAULT" ? ` - ${r.variationName}` : ""}{r.l.note && <div style={{ fontSize: "0.85em", whiteSpace: "pre-wrap" }}>{r.l.note}</div>}</td><td className="r">{Number(r.l.quantity)}{r.unit ? ` ${r.unit}` : ""}</td><td className="r">{Number(r.l.unitPriceInc).toFixed(2)}</td><td className="r">{Number(r.l.lineTotal).toFixed(2)}</td></tr>)}
       </tbody></table>
       <hr />
       <table><tbody>

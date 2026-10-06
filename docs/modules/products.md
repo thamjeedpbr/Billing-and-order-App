@@ -18,6 +18,19 @@ Reference: `ProductController`, `products`, `variations`, `product_variations`, 
 - **/products/import** — wizard (same as contacts). Template CSV downloadable. Supports variable products via rows sharing a parent SKU. Opening stock import separately.
 - **Quick add** — from POS/purchase line: name, unit, price, tax → creates single product with default variation.
 
+## Variants
+A single product can carry **variants**: types of the same item that staff need to tell apart, e.g. *Broiler fresh meat* → *Alpha*, *Shawai*. They are variations of the product with `base_variation_id` pointing at its core item (the DEFAULT variation).
+- **Naming:** sold, printed and shown on the KDS as `Product - Variant` ("Broiler - Alpha"). The core item can still be sold on its own ("Broiler").
+- **Price:** by default a variant uses the core item's price and price-group prices (`own_price = false`; `services/variants.ts syncVariantPrices` copies them after every price change: product form, price sheet, purchase receive). Tick **Own price** to price it separately.
+- **Stock:** by default a variant sells from the core item's stock (`own_stock = false`; `stockTargetsFor` routes the sale/return to the core). Stock can't be received on it: purchase / adjustment / opening pickers hide it and `receiveStock` refuses. Tick **Own stock** to buy and count it separately (it must hold zero stock before switching back).
+- **Product form:** a "Variants" card under the prices (single products only): name, SKU, barcode, Own price, Own stock.
+- **POS:** grouped (default) = one tile per product, its variants as chips under it (tap the tile = core item, tap a chip = that variant; 5+ variants → "+N more" sheet); separate = every variant is its own tile. The choice is remembered per device. Search matches variant names too ("alpha" finds Broiler - Alpha). A cart line of an item with variants shows chips to switch it (Plain / Alpha / Shawai); a hand-changed rate is kept.
+- **Detailed bill:** the product picker lists variants indented under their product.
+- **Price groups:** a variant that follows the main price also takes the main item's price-group prices (Retail, Wholesale…); one with its own price has its own price-group columns on the form. The quick price editor lists the main item and own-priced variants only. The POS and the detailed bill both price lines by the bill's price group (the detailed bill re-prices untouched lines when the group changes).
+
+## Featured
+`variations.is_featured` — star (★) the main item or any variant on the product form. The POS shows a **★ Featured** tab before All and opens on it when anything is featured; a search always looks through every item. In grouped mode a featured main item shows its variants as chips; a featured variant whose main item isn't featured gets its own tile.
+
 ## Identity on the POS
 Every product/variation shows **name + SKU** (and barcode) on tiles and in search; POS search matches name, SKU, barcode and the weighing-scale barcode; SKU is printed on labels, KOTs and bills (setting).
 

@@ -15,7 +15,7 @@ type Ing = { key: string; productId: number; variationId: number; name: string; 
 type Grp = { key: string; name: string; description: string };
 
 const k = () => Math.random().toString(36).slice(2);
-const label = (name: string, variation: string) => name + (variation && variation !== "DEFAULT" ? ` · ${variation}` : "");
+const label = (name: string, variation: string) => name + (variation && variation !== "DEFAULT" ? ` - ${variation}` : "");
 
 /** Recipe / BOM editor (docs/modules/manufacturing.md § Screens). `initial` = edit; `duplicate` = "Save as copy". */
 export function RecipeForm({ initial, duplicate, sym, canSeeCost }: { initial?: Recipe | null; duplicate?: boolean; sym: string; canSeeCost: boolean }) {

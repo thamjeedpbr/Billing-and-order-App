@@ -22,7 +22,7 @@ export function TransferForm({ locations, allLocations, defaultLocationId, canSe
   const [mode, setMode] = useState<"send" | "draft">(canSend ? "send" : "draft");
   const [lines, setLines] = useState<L[]>([]);
   const set = (k: string, p: Partial<L>) => setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...p } : l)));
-  const add = (v: PickedVariation) => setLines((ls) => [...ls, { key: `${v.variationId}-${Date.now()}`, variationId: v.variationId, name: v.name + (v.variation !== "DEFAULT" ? ` · ${v.variation}` : ""), sku: v.sku, unit: v.unit ?? "", quantity: "1", layerId: "", note: "" }]);
+  const add = (v: PickedVariation) => setLines((ls) => [...ls, { key: `${v.variationId}-${Date.now()}`, variationId: v.variationId, name: v.name + (v.variation !== "DEFAULT" ? ` - ${v.variation}` : ""), sku: v.sku, unit: v.unit ?? "", quantity: "1", layerId: "", note: "" }]);
   return (
     <form action={formAction} data-hotkey-form className="contents">
       <EditorLayout backHref="/inventory/transfers" title="Stock transfer" subtitle="Send = stock leaves the source now; the destination receives it later" hints={[["F3", "Find product"], ["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
