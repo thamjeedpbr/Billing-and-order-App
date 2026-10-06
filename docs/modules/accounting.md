@@ -30,6 +30,16 @@ The other side of a payment is, in order: the chart ledger a Money-window row na
 
 The groups (Tally-style) are fixed in code (`GROUPS`), with nature asset / liability / equity / income / expense and the trading flag for gross profit.
 
+## Staff ledgers
+Every staff member is a ledger, `staff:<userId>`. It sits under **Salary & Staff Payable** while in credit (salary due to them) and under **Staff Advances** while in debit (they owe us).
+- **Expense for a staff member** (Money › Pay › staff › *Salary (paid now)* or *Other expense*, or an expense with "for user"): Dr expense head, Cr staff. Paying it: Dr staff, Cr cash. A salary paid on the spot therefore nets to 0 on their ledger, and both lines show on it.
+- **Pay balance / advance** (Pay tab): Dr staff, Cr cash (`payments.ledger_key = staff:<id>`). This clears salary due or creates an advance. **Advance returned** (Receive tab): Dr cash, Cr staff.
+- **Salary due:** a journal row Dr Salaries & wages, Cr the staff member. Staff are in the journal picker.
+- The Statement modal's staff statement is this ledger.
+
+## Pay / Receive from a ledger
+On `/accounts` rows and the ledger page, **↑ Pay** / **↓ Receive** open `/money?tab=pay|receive&party=<key>` with that ledger already in row 1 (`partyOptionForKey`). This works for customers / suppliers, cash / bank, expense heads (Pay only), staff and chart ledgers. Built-in and tax ledgers are adjusted by journal only.
+
 ## Journal (`/money?tab=journal`)
 SherAcc-style rows: Debit account · Credit account · Amount · Narration, saved as one **JV-{fy}-{seq}** voucher (`journals`, `journal_lines`, drizzle/0020), and cancellable. Accounts are picked with a type-ahead over parties (per side), cash / bank, chart ledgers, expense heads and built-in ledgers.
 - **Customer paid our supplier directly:** Dr supplier, Cr customer. Both dues drop and cash is untouched.

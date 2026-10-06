@@ -5,6 +5,7 @@ import * as s from "@/lib/db/schema";
 import { paymentOptions } from "@/lib/services/purchase-options";
 import { localDate } from "@/lib/reports/range";
 import { MoneyWindow } from "@/components/money/MoneyWindow";
+import { partyOptionForKey } from "@/lib/services/money";
 import { JournalWindow } from "@/components/money/JournalWindow";
 import type { SPRec } from "@/lib/list-params";
 
@@ -22,9 +23,13 @@ export default async function MoneyPage({ searchParams }: { searchParams: Promis
     return <JournalWindow locations={locations} defaultLocationId={session.user.defaultLocationId ?? locations[0]?.id ?? null} sym={session.business!.currencySymbol}
       today={localDate(session.business!.timeZone ?? "Asia/Kolkata")} canCancel={can(session, "account.journal.cancel")} />;
   }
+  const direction = sp.tab === "pay" ? "out" : "in";
+  // Pay / Receive from a ledger (/accounts): that party is already in row 1
+  const party = typeof sp.party === "string" ? await partyOptionForKey(sp.party, direction) : null;
   return (
     <MoneyWindow
-      initialTab={sp.tab === "pay" ? "out" : "in"}
+      key={`${direction}:${party ? `${party.kind}:${party.id}` : ""}`}
+      initialTab={direction} initialParty={party}
       methods={methods} accounts={accounts} locations={locations}
       defaultLocationId={session.user.defaultLocationId ?? locations[0]?.id ?? null}
       sym={session.business!.currencySymbol} today={localDate(session.business!.timeZone ?? "Asia/Kolkata")}

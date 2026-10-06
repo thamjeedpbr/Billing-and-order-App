@@ -20,10 +20,10 @@ type Row = { key: number; party: PartyOption | null; mode: RowMode | ""; amount:
 
 const MODE_LABEL: Record<RowMode, string> = {
   dues: "Against dues", advance: "Advance", opening: "Opening balance", refund: "Refund",
-  expense: "Expense", salary: "Salary", staff_advance: "Salary advance", staff_other: "Other (staff)", transfer: "Transfer", ledger: "Ledger entry",
+  expense: "Expense", salary: "Salary (paid now)", staff_advance: "Pay balance / advance", staff_other: "Other expense (staff)", transfer: "Transfer", ledger: "Ledger entry",
 };
 const KIND_TAG: Record<string, string> = { contact: "", expense: "expense", staff: "staff", account: "account", ledger: "ledger" };
-const COLS = 6; // who · kind · amount · paid via · ref · narration
+const COLS = 7; // who · kind · amount · method · account · ref · narration
 
 let seq = 1;
 const nextKey = () => Date.now() * 1000 + (seq++ % 1000);
@@ -38,8 +38,8 @@ const sideOf = (dir: Dir, r: Row): "customer" | "supplier" | null => {
 };
 const snapKey = (dir: Dir, r: Row) => (r.party ? `${r.party.kind}:${r.party.id}:${sideOf(dir, r) ?? ""}` : "");
 
-export function MoneyWindow({ initialTab, methods, accounts, locations, defaultLocationId, sym, today, canCancel, canStatement, canNewHead }: {
-  initialTab: Dir; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; locations: Array<{ id: number; name: string }>;
+export function MoneyWindow({ initialTab, initialParty = null, methods, accounts, locations, defaultLocationId, sym, today, canCancel, canStatement, canNewHead }: {
+  initialTab: Dir; initialParty?: PartyOption | null; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; locations: Array<{ id: number; name: string }>;
   defaultLocationId: number | null; sym: string; today: string; canCancel: boolean; canStatement: boolean; canNewHead: boolean;
 }) {
   const router = useRouter();
@@ -49,24 +49,36 @@ export function MoneyWindow({ initialTab, methods, accounts, locations, defaultL
   const [locationId, setLocationId] = useState(String(defaultLocationId ?? locations[0]?.id ?? ""));
   const [note, setNote] = useState("");
 
-  // "Paid via" = method, or method · account when the method has accounts (cash drawer, HDFC current, GPay…)
-  const viaOptions = useMemo(() => methods.filter((m) => m.kind !== "credit").flatMap((m) => {
-    const accs = getAccountsForMethod(m, accounts);
-    return accs.length ? accs.map((a) => ({ value: `${m.id}:${a.id}`, label: `${m.name} · ${a.name}` })) : [{ value: `${m.id}:`, label: m.name }];
-  }), [methods, accounts]);
+  // How + where: a method (cash, UPI, card, bank…) and the account the money lands in / leaves from. A row's `via` is
+  // "methodId:accountId". The account list is the method's linked accounts (all open accounts when none are linked);
+  // with exactly one — or the method's default — it is picked for you, otherwise it must be chosen.
+  const payMethods = useMemo(() => methods.filter((m) => m.kind !== "credit"), [methods]);
+  const accountsFor = useCallback((methodId: string) => {
+    const m = payMethods.find((x) => String(x.id) === methodId);
+    if (!m) return [];
+    const linked = getAccountsForMethod(m, accounts);
+    return linked.length ? linked : accounts;
+  }, [payMethods, accounts]);
+  const viaFor = useCallback((methodId: string) => {
+    const m = payMethods.find((x) => String(x.id) === methodId);
+    const opts = accountsFor(methodId);
+    const def = m?.defaultAccountId && opts.some((a) => a.id === m.defaultAccountId) ? m.defaultAccountId : opts.length === 1 ? opts[0]!.id : "";
+    return `${methodId}:${def}`;
+  }, [payMethods, accountsFor]);
+  const validVia = (v: string) => { const [m, a] = v.split(":"); return payMethods.some((x) => String(x.id) === m) && (!a || accountsFor(m!).some((x) => String(x.id) === a)); };
   const cashVia = useMemo(() => {
-    const cash = methods.find((m) => m.kind === "cash");
-    return viaOptions.find((o) => cash && o.value.startsWith(`${cash.id}:`))?.value ?? viaOptions[0]?.value ?? "";
-  }, [viaOptions, methods]);
-  /** New rows start with the last "paid via" used on this tab (remembered on this device), else cash. Event handlers only — never during render. */
+    const cash = payMethods.find((m) => m.kind === "cash") ?? payMethods[0];
+    return cash ? viaFor(String(cash.id)) : "";
+  }, [payMethods, viaFor]);
+  /** New rows start with the last method + account used on this tab (remembered on this device), else cash. Event handlers only — never during render. */
   const defaultVia = (d: Dir) => {
-    try { const v = localStorage.getItem(`money.via.${d}`); if (v && viaOptions.some((o) => o.value === v)) return v; } catch { /* private mode */ }
+    try { const v = localStorage.getItem(`money.via.${d}`); if (v && validVia(v)) return v; } catch { /* private mode */ }
     return cashVia;
   };
 
   // there is always one empty row at the bottom to type into: filling the last row adds the next (with the same "paid via")
   const withTail = (rs: Row[]) => (rs.length && !filled(rs.at(-1)!) ? rs : [...rs, blank(rs.at(-1)?.via ?? cashVia)]);
-  const [rows, setRows] = useState<Row[]>(() => [blank(cashVia)]);
+  const [rows, setRows] = useState<Row[]>(() => (initialParty ? withTail([{ ...blank(cashVia), party: initialParty, mode: initialParty.modes[0] ?? "" }]) : [blank(cashVia)]));
 
   const [focusRow, setFocusRow] = useState(0);
   const [snaps, setSnaps] = useState<Record<string, PartySnapshot | null | "loading">>({});
@@ -123,6 +135,7 @@ export function MoneyWindow({ initialTab, methods, accounts, locations, defaultL
     if (r.party!.kind === "contact") return r.mode === "refund" ? b + amt : b - amt;
     if (r.party!.kind === "account") return tab === "out" ? b + amt : b - amt;
     if (r.party!.kind === "ledger") return null;
+    if (r.party!.kind === "staff") return s.side ? null : (Number(s.balance) || 0) + (tab === "out" ? amt : -amt) * (r.mode === "staff_advance" ? 1 : 0);
     return b + amt;
   };
 
@@ -133,7 +146,7 @@ export function MoneyWindow({ initialTab, methods, accounts, locations, defaultL
     const errs: Record<number, string> = {};
     rows.forEach((r, i) => {
       if (!filled(r)) return;
-      if (!r.party) errs[i] = "Pick who"; else if (!r.mode) errs[i] = "Pick what it is"; else if (!(Number(r.amount) > 0)) errs[i] = "Enter the amount"; else if (!r.via) errs[i] = "Pick how";
+      if (!r.party) errs[i] = "Pick who"; else if (!r.mode) errs[i] = "Pick what it is"; else if (!(Number(r.amount) > 0)) errs[i] = "Enter the amount"; else if (!r.via.split(":")[0]) errs[i] = "Pick how it was paid"; else if (!r.via.split(":")[1] && accountsFor(r.via.split(":")[0]!).length > 1) errs[i] = "Pick the account (cash drawer, which bank…)";
     });
     if (Object.keys(errs).length) { setRowErr(errs); toast("Check the highlighted rows", "error"); return; }
     if (!live.length) { toast("Add at least one row", "error"); grid.focusCell(0, 0); return; }
@@ -219,7 +232,7 @@ export function MoneyWindow({ initialTab, methods, accounts, locations, defaultL
           <table ref={table} onKeyDown={grid.onKeyDown} className="dt min-w-[900px] [&_td]:!p-0 [&_td]:align-middle">
             <thead><tr>
               <th className="w-8">#</th><th className="min-w-[220px]">{isIn ? "Received from" : "Paid to"}</th><th className="w-[150px]">What</th><th className="num w-[120px]">Amount</th>
-              <th className="w-[190px]">{isIn ? "Received in" : "Paid from"}</th><th className="w-[120px]">Ref / cheque</th><th>Narration</th><th className="num w-[120px]">Balance after</th><th className="w-8" />
+              <th className="w-[110px]">{isIn ? "Received by" : "Paid by"}</th><th className="w-[160px]">{isIn ? "Into account" : "From account"}</th><th className="w-[120px]">Ref / cheque</th><th>Narration</th><th className="num w-[120px]">Balance after</th><th className="w-8" />
             </tr></thead>
             <tbody>
               {rows.map((r, i) => {
@@ -245,24 +258,35 @@ export function MoneyWindow({ initialTab, methods, accounts, locations, defaultL
                     <td>
                       <select {...gridCell(i, 1)} value={r.mode} onChange={(e) => { const m = e.target.value as RowMode; patch(i, { mode: m }); if (r.party) loadSnap(tab, { ...r, mode: m }); }} className={cellCls} aria-label={`Row ${i + 1} what`}>
                         {!r.party && <option value="">—</option>}
-                        {(r.party?.modes ?? []).map((m) => <option key={m} value={m}>{m === "transfer" ? (isIn ? "Transfer from" : "Transfer to") : MODE_LABEL[m]}</option>)}
+                        {(r.party?.modes ?? []).map((m) => <option key={m} value={m}>{m === "transfer" ? (isIn ? "Transfer from" : "Transfer to") : m === "staff_advance" && isIn ? "Advance returned" : MODE_LABEL[m]}</option>)}
                       </select>
                     </td>
                     <td><input {...gridCell(i, 2)} value={r.amount} onChange={(e) => patch(i, { amount: e.target.value.replace(/[^\d.]/g, "") })} onFocus={(e) => e.currentTarget.select()} inputMode="decimal" className={`${cellCls} text-right tabular-nums`} aria-label={`Row ${i + 1} amount`} /></td>
                     <td>
-                      <select {...gridCell(i, 3)} value={r.via} onChange={(e) => patch(i, { via: e.target.value })} className={cellCls} aria-label={`Row ${i + 1} paid via`}>
-                        {viaOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                      <select {...gridCell(i, 3)} value={r.via.split(":")[0]} onChange={(e) => patch(i, { via: viaFor(e.target.value) })} className={cellCls} aria-label={`Row ${i + 1} method`}>
+                        {payMethods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                       </select>
                     </td>
-                    <td><input {...gridCell(i, 4)} value={r.ref} onChange={(e) => patch(i, { ref: e.target.value })} className={cellCls} aria-label={`Row ${i + 1} reference`} /></td>
-                    <td><input {...gridCell(i, 5)} value={r.narration} onChange={(e) => patch(i, { narration: e.target.value })} className={cellCls} aria-label={`Row ${i + 1} narration`} /></td>
+                    <td>
+                      {(() => {
+                        const [mId = "", aId = ""] = r.via.split(":"); const opts = accountsFor(mId);
+                        return (
+                          <select {...gridCell(i, 4)} value={aId} onChange={(e) => patch(i, { via: `${mId}:${e.target.value}` })} className={`${cellCls} ${!aId && opts.length > 1 ? "text-amber-700" : ""}`} aria-label={`Row ${i + 1} account`}>
+                            {(!aId || opts.length > 1) && <option value="">{opts.length > 1 ? "— pick account —" : "Default"}</option>}
+                            {opts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                          </select>
+                        );
+                      })()}
+                    </td>
+                    <td><input {...gridCell(i, 5)} value={r.ref} onChange={(e) => patch(i, { ref: e.target.value })} className={cellCls} aria-label={`Row ${i + 1} reference`} /></td>
+                    <td><input {...gridCell(i, 6)} value={r.narration} onChange={(e) => patch(i, { narration: e.target.value })} className={cellCls} aria-label={`Row ${i + 1} narration`} /></td>
                     <td className="!px-2 text-right text-[12.5px] tabular-nums text-ink-soft">{a != null ? fmt(a, sym) : ""}</td>
                     <td className="text-center">{filled(r) && <button type="button" tabIndex={-1} onClick={() => remove(i)} className="px-1.5 text-red-700" title="Remove row (Ctrl+Delete)">✕</button>}</td>
                   </tr>
                 );
               })}
             </tbody>
-            <tfoot><tr><td colSpan={3} className="!px-2 py-1.5 text-right text-[12.5px] font-semibold">Total</td><td className="!px-2 text-right font-bold tabular-nums">{fmt(total, sym)}</td><td colSpan={5} /></tr></tfoot>
+            <tfoot><tr><td colSpan={3} className="!px-2 py-1.5 text-right text-[12.5px] font-semibold">Total</td><td className="!px-2 text-right font-bold tabular-nums">{fmt(total, sym)}</td><td colSpan={6} /></tr></tfoot>
           </table>
         </div>
 

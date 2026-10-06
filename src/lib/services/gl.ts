@@ -14,7 +14,7 @@ import { GROUPS, SYS, groupOf, parseKey, type Nature } from "@/lib/accounts/char
  *   sale return     the mirror, to Sales Return
  *   purchase        Cr party = grand · Cr Discount Received · Dr Input tax · Dr/Cr Round off · Dr Purchase (incl. freight)
  *   purchase return the mirror, to Purchase Return
- *   expense         Dr expense head (net) · Dr Input tax · Cr Expenses Payable
+ *   expense         Dr expense head (net) · Dr Input tax · Cr Expenses Payable (Cr the staff member when it is for one)
  *   payment         money in: Dr cash/bank account, Cr the other side; out: the reverse. The other side is the ledger a
  *                   Money window row named, else Contra for a transfer, else Expenses Payable when it paid an expense,
  *                   else the contact, else Suspense.
@@ -29,7 +29,7 @@ export type GlRow = { at: string; key: string; amt: string; src: string; src_id:
 export function glSql(bid: number): SQL {
   return sql`(
   with d as (
-    select d.id, d.type, d.doc_no, d.doc_date as at, d.contact_id, d.expense_category_id, d.notes,
+    select d.id, d.type, d.doc_no, d.doc_date as at, d.contact_id, d.expense_category_id, d.expense_for_user_id, d.notes,
            d.grand_total as g, d.discount_amount as disc, d.tax_amount as tx, d.round_off as ro,
            d.shipping_charges + coalesce((select sum((o->>'amount')::numeric) from jsonb_array_elements(d.other_charges) o), 0) as chg,
            d.tax_breakup as tb
@@ -49,7 +49,7 @@ export function glSql(bid: number): SQL {
   ),
   sign as (select d.*, case when d.type in ('sale', 'purchase_return') then 1 else -1 end as party_sign from d)
   -- party side of each document
-  select d.at, case when d.type = 'expense' then 'sys:expenses_payable' else coalesce('contact:' || d.contact_id, 'sys:suspense') end as key,
+  select d.at, case when d.type = 'expense' then coalesce('staff:' || d.expense_for_user_id, 'sys:expenses_payable') else coalesce('contact:' || d.contact_id, 'sys:suspense') end as key,
          d.party_sign * d.g as amt, 'doc' as src, d.id as src_id, d.doc_no as ref, d.type as note from sign d
   union all
   select d.at, case when d.type like 'sale%' then 'sys:discount_allowed' else 'sys:discount_received' end,
@@ -80,7 +80,9 @@ export function glSql(bid: number): SQL {
   select p.paid_at,
          case when p.ledger_key is not null then p.ledger_key
               when p.transfer_id is not null then 'sys:contra'
-              when exists (select 1 from payment_allocations ea join documents ed on ed.id = ea.document_id where ea.payment_id = p.id and ed.type = 'expense') then 'sys:expenses_payable'
+              when exists (select 1 from payment_allocations ea join documents ed on ed.id = ea.document_id where ea.payment_id = p.id and ed.type = 'expense')
+                then coalesce((select 'staff:' || ed.expense_for_user_id from payment_allocations ea join documents ed on ed.id = ea.document_id
+                                where ea.payment_id = p.id and ed.type = 'expense' and ed.expense_for_user_id is not null limit 1), 'sys:expenses_payable')
               when p.contact_id is not null then 'contact:' || p.contact_id
               else 'sys:suspense' end,
          case when p.direction = 'in' then -p.amount else p.amount end, 'pay', p.id, p.reference_no, p.note
@@ -176,11 +178,12 @@ export async function describeLedgers(session: Session, keys: string[], balances
   const db = await getDb(); const bid = session.business!.id;
   const ids = (kind: string) => [...new Set(keys.map(parseKey).filter((p) => p.kind === kind && p.id != null).map((p) => p.id!))];
   const list = (a: number[]) => sql`(${sql.join(a.map((n) => sql`${n}`), sql`, `)})`;
-  const [contacts, accounts, cats, ledgers] = await Promise.all([
+  const [contacts, accounts, cats, ledgers, staff] = await Promise.all([
     ids("contact").length ? db.execute<{ id: number; name: string; kind: string; mobile: string | null }>(sql`select id, display_name as name, kind, mobile from contacts where business_id = ${bid} and id in ${list(ids("contact"))}`) : [],
     ids("account").length ? db.execute<{ id: number; name: string; type: string | null; bank: string | null }>(sql`select a.id, a.name, t.name as type, a.bank_name as bank from payment_accounts a left join account_types t on t.id = a.account_type_id where a.business_id = ${bid} and a.id in ${list(ids("account"))}`) : [],
     ids("expense").length ? db.execute<{ id: number; name: string }>(sql`select id, name from expense_categories where business_id = ${bid} and id in ${list(ids("expense"))}`) : [],
     ids("ledger").length ? db.execute<{ id: number; name: string; group_key: string }>(sql`select id, name, group_key from ledgers where business_id = ${bid} and id in ${list(ids("ledger"))}`) : [],
+    ids("staff").length ? db.execute<{ id: number; name: string; username: string }>(sql`select id, trim(first_name || ' ' || coalesce(last_name, '')) as name, username from users where business_id = ${bid} and id in ${list(ids("staff"))}`) : [],
   ]);
   const out = new Map<string, LedgerInfo>();
   const put = (key: string, name: string, group: string, sub?: string | null) => out.set(key, { key, name, group, nature: groupOf(group)?.nature ?? "asset", sub: sub ?? null });
@@ -201,6 +204,10 @@ export async function describeLedgers(session: Session, keys: string[], balances
     } else if (p.kind === "ledger") {
       const l = ledgers.find((x) => Number(x.id) === p.id);
       put(key, l?.name ?? `Ledger #${p.id}`, l?.group_key ?? "suspense");
+    } else if (p.kind === "staff") {
+      const u = staff.find((x) => Number(x.id) === p.id);
+      const bal = balances?.get(key);
+      put(key, u?.name ?? `Staff #${p.id}`, bal && bal.gt(0) ? "staff_adv" : "staff_payable", u ? `Staff · ${u.username}` : "Staff");
     } else if (p.kind === "tax") {
       const [dir, ...name] = p.rest.split(":");
       put(key, `${dir === "out" ? "Output" : "Input"} ${name.join(":")}`, "duties");

@@ -6,7 +6,7 @@ import { str, type SPRec } from "@/lib/list-params";
 import { resolveRange } from "@/lib/reports/range";
 import { PageHeader } from "@/components/ui";
 import { fmt } from "@/components/documents/money";
-import { AccountsTabs, DateFilter, DrCr, LedgerLink } from "@/components/accounts/AccountsChrome";
+import { AccountsTabs, DateFilter, DrCr, LedgerLink, PayReceive } from "@/components/accounts/AccountsChrome";
 import { LedgerEditor, type EditableLedger } from "@/components/accounts/LedgerEditor";
 import { ensureDefaultLedgers, trialBalance } from "@/lib/services/accounts-reports";
 
@@ -25,6 +25,7 @@ export default async function ChartOfAccounts({ searchParams }: { searchParams: 
   ]);
   const editable = new Map<string, EditableLedger>(chart.map((l) => [`ledger:${l.id}`, { id: l.id, name: l.name, groupKey: l.groupKey, openingBalance: l.openingBalance, openingDc: l.openingDc as "dr" | "cr", note: l.note }]));
   const manage = can(session, "account.chart.manage");
+  const pay = can(session, "payment.create");
   const sym = b.currencySymbol;
   const balanced = Math.abs(Number(tb.difference)) < 0.01;
   return (
@@ -33,10 +34,10 @@ export default async function ChartOfAccounts({ searchParams }: { searchParams: 
       <DateFilter from={from} to={to} extra={<span className={`ml-auto text-[12.5px] font-medium ${balanced ? "text-green-700" : "text-red-700"}`}>{balanced ? "✓ Debits = credits" : `Out by ${fmt(tb.difference, sym)}`}</span>} />
       <div className="overflow-x-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
         <table className="dt">
-          <thead><tr><th>Ledger</th><th className="num">Opening</th><th className="num">Debit</th><th className="num">Credit</th><th className="num">Closing</th><th className="w-12" /></tr></thead>
+          <thead><tr><th>Ledger</th><th className="num">Opening</th><th className="num">Debit</th><th className="num">Credit</th><th className="num">Closing</th><th className="w-40" /></tr></thead>
           <tbody>
             {tb.groups.map((g) => (
-              <GroupRows key={g.key} g={g} sym={sym} from={from} to={to} editable={editable} manage={manage} />
+              <GroupRows key={g.key} g={g} sym={sym} from={from} to={to} editable={editable} manage={manage} pay={pay} />
             ))}
           </tbody>
           <tfoot><tr className="font-semibold"><td>Total (closing)</td><td /><td className="num">{fmt(tb.totalDebit, sym)} Dr</td><td className="num">{fmt(tb.totalCredit, sym)} Cr</td><td className="num">{balanced ? "Balanced" : fmt(tb.difference, sym)}</td><td /></tr></tfoot>
@@ -47,7 +48,7 @@ export default async function ChartOfAccounts({ searchParams }: { searchParams: 
   );
 }
 
-function GroupRows({ g, sym, from, to, editable, manage }: { g: Awaited<ReturnType<typeof trialBalance>>["groups"][number]; sym: string; from: string | null; to: string | null; editable: Map<string, EditableLedger>; manage: boolean }) {
+function GroupRows({ g, sym, from, to, editable, manage, pay }: { g: Awaited<ReturnType<typeof trialBalance>>["groups"][number]; sym: string; from: string | null; to: string | null; editable: Map<string, EditableLedger>; manage: boolean; pay: boolean }) {
   return (
     <>
       <tr className="bg-zebra"><td colSpan={4} className="font-semibold">{g.name}<span className="ml-2 text-[11px] font-normal uppercase text-ink-soft">{g.nature}</span></td><td className="num font-semibold"><DrCr v={g.total} sym={sym} /></td><td /></tr>
@@ -58,7 +59,7 @@ function GroupRows({ g, sym, from, to, editable, manage }: { g: Awaited<ReturnTy
           <td className="num">{Number(l.debit) ? fmt(l.debit, sym) : ""}</td>
           <td className="num">{Number(l.credit) ? fmt(l.credit, sym) : ""}</td>
           <td className="num font-medium"><DrCr v={l.closing} sym={sym} /></td>
-          <td className="text-right">{manage && editable.has(l.key) && <LedgerEditor ledger={editable.get(l.key)} label="Edit" variant="link" />}</td>
+          <td className="whitespace-nowrap text-right"><span className="inline-flex items-center gap-2">{pay && <PayReceive k={l.key} compact />}{manage && editable.has(l.key) && <LedgerEditor ledger={editable.get(l.key)} label="Edit" variant="link" />}</span></td>
         </tr>
       ))}
     </>

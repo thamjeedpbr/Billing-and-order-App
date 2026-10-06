@@ -31,7 +31,7 @@ export async function assertLedgerKeys(tx: Tx, businessId: number, keys: string[
   const want = (kind: string) => [...new Set(keys.map(parseKey).filter((p) => p.kind === kind).map((p) => p.id))].filter((n): n is number => n != null);
   for (const k of keys) {
     const p = parseKey(k);
-    if (p.kind === "sys" ? !SYS[p.rest] : !["contact", "account", "expense", "ledger"].includes(p.kind) || p.id == null) throw new AppError(`Unknown account "${k}"`);
+    if (p.kind === "sys" ? !SYS[p.rest] : !["contact", "account", "expense", "ledger", "staff"].includes(p.kind) || p.id == null) throw new AppError(`Unknown account "${k}"`);
     if (p.kind === "contact" && !/^contact:\d+:[cs]$/.test(k)) throw new AppError("Pick the customer / supplier from the list");
   }
   const check = async (ids: number[], q: () => Promise<Array<{ id: number }>>, label: string) => {
@@ -41,6 +41,7 @@ export async function assertLedgerKeys(tx: Tx, businessId: number, keys: string[
   await check(want("contact"), () => tx.select({ id: s.contacts.id }).from(s.contacts).where(and(eq(s.contacts.businessId, businessId), inArray(s.contacts.id, want("contact")))), "customer / supplier");
   await check(want("account"), () => tx.select({ id: s.paymentAccounts.id }).from(s.paymentAccounts).where(and(eq(s.paymentAccounts.businessId, businessId), inArray(s.paymentAccounts.id, want("account")))), "cash / bank account");
   await check(want("expense"), () => tx.select({ id: s.expenseCategories.id }).from(s.expenseCategories).where(and(eq(s.expenseCategories.businessId, businessId), inArray(s.expenseCategories.id, want("expense")))), "expense head");
+  await check(want("staff"), () => tx.select({ id: s.users.id }).from(s.users).where(and(eq(s.users.businessId, businessId), inArray(s.users.id, want("staff")))), "staff member");
   await check(want("ledger"), () => tx.select({ id: s.ledgers.id }).from(s.ledgers).where(and(eq(s.ledgers.businessId, businessId), isNull(s.ledgers.deletedAt), inArray(s.ledgers.id, want("ledger")))), "ledger");
 }
 

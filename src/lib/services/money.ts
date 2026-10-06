@@ -27,13 +27,14 @@ export async function searchMoneyParties(q: string, direction: "in" | "out"): Pr
   const term = `%${q.trim()}%`; const has = q.trim().length > 0;
   const contactsOk = can(session, "payment.pay_contact_due") || can(session, "payment.refund");
   const expenseOk = direction === "out" && can(session, "expense.create");
+  const staffOk = can(session, "expense.create") || can(session, "payment.create");
   const [contacts, cats, staff, accounts, ledgers] = await Promise.all([
     contactsOk ? db.select({ id: s.contacts.id, name: s.contacts.displayName, kind: s.contacts.kind, mobile: s.contacts.mobile, code: s.contacts.code }).from(s.contacts)
       .where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isDefault, false), has ? or(ilike(s.contacts.displayName, term), ilike(s.contacts.mobile, term), ilike(s.contacts.code, term)) : undefined))
       .orderBy(sql`${s.contacts.kind} = ${direction === "in" ? "supplier" : "customer"}`, s.contacts.displayName).limit(has ? 20 : 12) : [],
     expenseOk ? db.select({ id: s.expenseCategories.id, name: s.expenseCategories.name }).from(s.expenseCategories)
       .where(and(eq(s.expenseCategories.businessId, bid), isNull(s.expenseCategories.deletedAt), eq(s.expenseCategories.isActive, true), has ? ilike(s.expenseCategories.name, term) : undefined)).orderBy(s.expenseCategories.name).limit(20) : [],
-    expenseOk ? db.select({ id: s.users.id, first: s.users.firstName, last: s.users.lastName, username: s.users.username }).from(s.users)
+    staffOk ? db.select({ id: s.users.id, first: s.users.firstName, last: s.users.lastName, username: s.users.username }).from(s.users)
       .where(and(eq(s.users.businessId, bid), isNull(s.users.deletedAt), eq(s.users.isActive, true), has ? or(ilike(s.users.firstName, term), ilike(s.users.lastName, term), ilike(s.users.username, term)) : undefined)).orderBy(s.users.firstName).limit(20) : [],
     can(session, "account.transfer") ? db.select({ id: s.paymentAccounts.id, name: s.paymentAccounts.name, bank: s.paymentAccounts.bankName }).from(s.paymentAccounts)
       .where(and(eq(s.paymentAccounts.businessId, bid), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false), has ? ilike(s.paymentAccounts.name, term) : undefined)).orderBy(s.paymentAccounts.name).limit(20) : [],
@@ -44,7 +45,7 @@ export async function searchMoneyParties(q: string, direction: "in" | "out"): Pr
   const groups: PartyGroup[] = [
     { label: "Customers & suppliers", options: contacts.map((c) => ({ kind: "contact" as const, id: c.id, name: c.name, sub: [KIND[c.kind], c.mobile].filter(Boolean).join(" · "), contactKind: c.kind, modes: modesFor("contact", direction, c.kind) })).filter((o) => o.modes.length) },
     { label: "Expense heads", options: cats.map((c) => ({ kind: "expense" as const, id: c.id, name: c.name, sub: "Expense", modes: modesFor("expense", direction) })) },
-    { label: "Staff (salary)", options: staff.map((u) => ({ kind: "staff" as const, id: u.id, name: [u.first, u.last].filter(Boolean).join(" "), sub: `Staff · ${u.username}`, modes: modesFor("staff", direction) })) },
+    { label: "Staff (salary, advances)", options: staff.map((u) => ({ kind: "staff" as const, id: u.id, name: [u.first, u.last].filter(Boolean).join(" "), sub: `Staff · ${u.username}`, modes: modesFor("staff", direction) })) },
     { label: "Other ledgers (capital, loans, income…)", options: ledgers.map((l) => ({ kind: "ledger" as const, id: l.id, name: l.name, sub: groupOf(l.group)?.name ?? null, modes: modesFor("ledger", direction) })) },
     { label: "Cash & bank accounts", options: accounts.map((a) => ({ kind: "account" as const, id: a.id, name: a.name, sub: `Transfer ${direction === "out" ? "to" : "from"} this account${a.bank ? ` · ${a.bank}` : ""}`, modes: modesFor("account", direction) })) },
   ];
@@ -112,7 +113,18 @@ export async function partySnapshot(kind: PartyKind, id: number, side: "customer
     return { title: st.account.name, sub: st.account.bankName, balance: st.closing, balanceLabel: "Balance", advance: null, openBills: [],
       recent: st.rows.slice(-6).reverse().map((r) => ({ date: r.at, label: [r.kind, r.contactName].filter(Boolean).join(" · "), amount: r.inflow || `-${r.outflow}` })) };
   }
-  // expense head / staff: what was spent this month and the last entries
+  if (kind === "staff") {
+    if (!can(session, "expense.view_all") && !can(session, "account.view") && !can(session, "payment.create")) return null;
+    const [u] = await db.select({ f: s.users.firstName, l: s.users.lastName, username: s.users.username }).from(s.users).where(and(eq(s.users.id, id), eq(s.users.businessId, bid)));
+    if (!u) return null;
+    const st = await ledgerStatement(session, `staff:${id}`, {});
+    const n = new Decimal(st.closing);
+    return { title: [u.f, u.l].filter(Boolean).join(" "), sub: `Staff · ${u.username}`,
+      // + = they owe us (advance given), − = we owe them (salary due); shown as a positive figure with its meaning
+      balance: n.toFixed(2), balanceLabel: n.gt(0.004) ? "Advance given (they owe)" : n.lt(-0.004) ? "Salary / dues payable" : "Balance", advance: null, openBills: [],
+      recent: st.lines.slice(-6).reverse().map((x) => ({ date: x.at, label: [x.ref, x.note].filter(Boolean).join(" · "), amount: x.debit || `-${x.credit}` })) };
+  }
+  // expense head: what was spent this month and the last entries
   if (!can(session, "expense.view_all") && !can(session, "expense.view_own")) return null;
   const own = can(session, "expense.view_all") ? undefined : eq(s.documents.createdBy, session.user.id);
   const where = and(eq(s.documents.businessId, bid), eq(s.documents.type, "expense"), eq(s.documents.status, "final"), kind === "expense" ? eq(s.documents.expenseCategoryId, id) : eq(s.documents.expenseForUserId, id), own);
@@ -126,8 +138,8 @@ export async function partySnapshot(kind: PartyKind, id: number, side: "customer
       .leftJoin(s.expenseCategories, eq(s.expenseCategories.id, s.documents.expenseCategoryId)).where(where).orderBy(desc(s.documents.docDate)).limit(6),
   ]);
   if (!name) return null;
-  return { title: name, sub: kind === "staff" ? "Staff" : "Expense head", balance: new Decimal(m?.total ?? 0).toFixed(2), balanceLabel: "Paid this month", advance: null, openBills: [],
-    recent: recent.map((r) => ({ date: new Date(r.at).toISOString(), label: [r.docNo, kind === "staff" ? r.cat : r.notes].filter(Boolean).join(" · "), amount: new Decimal(r.total).toFixed(2) })) };
+  return { title: name, sub: "Expense head", balance: new Decimal(m?.total ?? 0).toFixed(2), balanceLabel: "Paid this month", advance: null, openBills: [],
+    recent: recent.map((r) => ({ date: new Date(r.at).toISOString(), label: [r.docNo, r.notes].filter(Boolean).join(" · "), amount: new Decimal(r.total).toFixed(2) })) };
 }
 
 export const postMoneyVoucher = action({
@@ -162,9 +174,10 @@ export async function voucherEntries(direction: "in" | "out", date: string): Pro
   const rows = await db.execute<{ voucher_id: number; doc_no: string; cancelled: boolean; payment_id: number; paid_at: string; party: string | null; what: string; method: string; account: string | null; amount: string; ref: string | null; note: string | null }>(sql`
     select v.id as voucher_id, v.doc_no, v.cancelled_at is not null as cancelled, p.id as payment_id, p.paid_at,
       coalesce(c.display_name, ed.party, (select l.name from ledgers l where 'ledger:' || l.id = p.ledger_key),
+        (select trim(u.first_name || ' ' || coalesce(u.last_name, '')) from users u where 'staff:' || u.id = p.ledger_key),
         case when p.transfer_id is not null then (select (case when p2.direction = 'in' then 'To ' else 'From ' end) || a2.name from payments p2 join payment_accounts a2 on a2.id = p2.account_id
                                                    where p2.transfer_id = p.transfer_id and p2.id <> p.id limit 1) end) as party,
-      case when p.transfer_id is not null then 'Transfer' when p.ledger_key is not null then 'Ledger'
+      case when p.transfer_id is not null then 'Transfer' when p.ledger_key like 'staff:%' then (case when p.direction = 'out' then 'Salary / advance paid' else 'Advance returned' end) when p.ledger_key is not null then 'Ledger'
            when ed.party is not null then ed.what
            when p.is_refund then 'Refund'
            when p.opening_amount > 0 then 'Opening balance'
@@ -277,7 +290,15 @@ export async function partyStatement(raw: { kind: StatementKind; id: number; key
       debitLabel: "In", creditLabel: "Out", balanceLabel: "Balance", opening: st.opening, closing: st.closing, totalDebit: st.totalIn, totalCredit: st.totalOut, rows };
   }
 
-  // expense head / staff member: every final expense in the period with a running total; staff rows name the category (salary, advance…)
+  if (p.kind === "staff") {
+    const [u] = await db.select({ f: s.users.firstName, l: s.users.lastName }).from(s.users).where(and(eq(s.users.id, p.id), eq(s.users.businessId, bid)));
+    if (!u) throw new AppError("Not found");
+    const st = await ledgerStatement(session, `staff:${p.id}`, range);
+    return { kind: "staff", id: p.id, title: [u.f, u.l].filter(Boolean).join(" "), sub: "Staff ledger — Dr = given / advance, Cr = salary due", from: p.from, to: p.to,
+      debitLabel: "Given (Dr)", creditLabel: "Due to them (Cr)", balanceLabel: "Balance (+ advance / − payable)", opening: st.opening, closing: st.closing, totalDebit: st.debit, totalCredit: st.credit,
+      rows: st.lines.map((l) => ({ at: l.at, ref: l.ref, href: l.docType === "expense" && l.srcId ? `/expenses/${l.srcId}` : null, particulars: l.note ?? "", debit: l.debit, credit: l.credit, balance: l.balance })) };
+  }
+  // expense head: every final expense in the period with a running total
   const who = p.kind === "expense"
     ? (await db.select({ name: s.expenseCategories.name }).from(s.expenseCategories).where(and(eq(s.expenseCategories.id, p.id), eq(s.expenseCategories.businessId, bid))))[0]?.name
     : await db.select({ f: s.users.firstName, l: s.users.lastName }).from(s.users).where(and(eq(s.users.id, p.id), eq(s.users.businessId, bid))).then((r) => (r[0] ? [r[0].f, r[0].l].filter(Boolean).join(" ") : undefined));
@@ -296,9 +317,42 @@ export async function partyStatement(raw: { kind: StatementKind; id: number; key
     bal = bal.plus(r.total);
     const unpaid = new Decimal(r.total).minus(r.paid);
     return { at: new Date(r.at).toISOString(), ref: r.docNo, href: `/expenses/${r.id}`,
-      particulars: [p.kind === "staff" ? r.cat : r.fu ? `for ${r.fu}` : null, r.contact, r.notes, unpaid.gt(0.005) ? `unpaid ${unpaid.toFixed(2)}` : null].filter(Boolean).join(" · ") || "Expense",
+      particulars: [r.fu ? `for ${r.fu}` : null, r.contact, r.notes, unpaid.gt(0.005) ? `unpaid ${unpaid.toFixed(2)}` : null].filter(Boolean).join(" · ") || "Expense",
       debit: new Decimal(r.total).toFixed(2), credit: "", balance: bal.toFixed(2) };
   });
-  return { kind: p.kind, id: p.id, title: who, sub: p.kind === "staff" ? "Salary, advances and other money given" : null, from: p.from, to: p.to,
+  return { kind: p.kind, id: p.id, title: who, sub: null, from: p.from, to: p.to,
     debitLabel: "Amount", creditLabel: "", balanceLabel: "Running total", opening, closing: bal.toFixed(2), totalDebit: sum(rows, "debit"), totalCredit: "0.00", rows };
+}
+
+/**
+ * A chart ledger key as a Money-window party (Pay / Receive buttons on /accounts): contacts, cash / bank accounts,
+ * expense heads (Pay only), staff and chart ledgers. Built-in / tax ledgers are not paid directly (use a journal).
+ */
+export async function partyOptionForKey(key: string, direction: "in" | "out"): Promise<PartyOption | null> {
+  const session = await requireSession();
+  const db = await getDb(); const bid = session.business!.id;
+  const m = /^(contact|account|expense|staff|ledger):(\d+)(?::[cs])?$/.exec(key);
+  if (!m) return null;
+  const kind = m[1] as PartyKind, id = Number(m[2]);
+  if (kind === "contact") {
+    const [c] = await db.select({ name: s.contacts.displayName, kind: s.contacts.kind, mobile: s.contacts.mobile }).from(s.contacts).where(and(eq(s.contacts.id, id), eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt)));
+    if (!c) return null;
+    const modes = modesFor("contact", direction, c.kind);
+    return modes.length ? { kind, id, name: c.name, sub: c.mobile, contactKind: c.kind, modes } : null;
+  }
+  if (kind === "expense") {
+    if (direction !== "out") return null;
+    const [c] = await db.select({ name: s.expenseCategories.name }).from(s.expenseCategories).where(and(eq(s.expenseCategories.id, id), eq(s.expenseCategories.businessId, bid)));
+    return c ? { kind, id, name: c.name, sub: "Expense", modes: modesFor("expense", direction) } : null;
+  }
+  if (kind === "staff") {
+    const [u] = await db.select({ f: s.users.firstName, l: s.users.lastName, username: s.users.username }).from(s.users).where(and(eq(s.users.id, id), eq(s.users.businessId, bid)));
+    return u ? { kind, id, name: [u.f, u.l].filter(Boolean).join(" "), sub: `Staff · ${u.username}`, modes: modesFor("staff", direction) } : null;
+  }
+  if (kind === "account") {
+    const [a] = await db.select({ name: s.paymentAccounts.name, bank: s.paymentAccounts.bankName }).from(s.paymentAccounts).where(and(eq(s.paymentAccounts.id, id), eq(s.paymentAccounts.businessId, bid), isNull(s.paymentAccounts.deletedAt)));
+    return a ? { kind, id, name: a.name, sub: a.bank, modes: modesFor("account", direction) } : null;
+  }
+  const [l] = await db.select({ name: s.ledgers.name, group: s.ledgers.groupKey }).from(s.ledgers).where(and(eq(s.ledgers.id, id), eq(s.ledgers.businessId, bid), isNull(s.ledgers.deletedAt)));
+  return l ? { kind: "ledger", id, name: l.name, sub: groupOf(l.group)?.name ?? null, modes: modesFor("ledger", direction) } : null;
 }

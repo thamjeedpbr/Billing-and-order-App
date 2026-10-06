@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requirePermission } from "@/lib/auth/session";
+import { can, requirePermission } from "@/lib/auth/session";
 import { str, type SPRec } from "@/lib/list-params";
 import { resolveRange } from "@/lib/reports/range";
 import { PageHeader } from "@/components/ui";
 import { fmt } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
-import { DateFilter, DrCr } from "@/components/accounts/AccountsChrome";
+import { DateFilter, DrCr, PayReceive } from "@/components/accounts/AccountsChrome";
 import { describeLedgers, ledgerStatement } from "@/lib/services/gl";
 import { groupOf } from "@/lib/accounts/chart";
 
@@ -25,7 +25,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
   const sym = b.currencySymbol;
   return (
     <div>
-      <PageHeader title={i?.name ?? key} subtitle={`${groupOf(i?.group ?? "")?.name ?? ""} · ledger statement`} actions={<Link href={`/accounts?from=${from ?? ""}&to=${to ?? ""}`} className="text-[12.5px] font-medium text-brand hover:underline">← Chart of accounts</Link>} />
+      <PageHeader title={i?.name ?? key} subtitle={`${groupOf(i?.group ?? "")?.name ?? ""} · ledger statement`} actions={<span className="flex items-center gap-3">{can(session, "payment.create") && <PayReceive k={key} />}<Link href={`/accounts?from=${from ?? ""}&to=${to ?? ""}`} className="text-[12.5px] font-medium text-brand hover:underline">← Chart of accounts</Link></span>} />
       <DateFilter from={from} to={to} extra={<input type="hidden" name="key" value={key} />} />
       <div className="overflow-x-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
         <table className="dt">

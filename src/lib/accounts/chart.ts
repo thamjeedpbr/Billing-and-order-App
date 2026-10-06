@@ -4,6 +4,7 @@
  *   contact:<id>[:c|:s]  customer / supplier (journal lines carry the side for a contact that is both)
  *   account:<id>         cash / bank / UPI payment account (account:none = money with no account picked)
  *   expense:<id>         expense category (expense:none = no category)
+ *   staff:<userId>       staff member: salary due (Cr, payable) / advance given (Dr) — salary posts Dr expense, Cr staff
  *   ledger:<id>          ledger created on the chart (capital, drawings, loans, fixed assets, other income…)
  *   tax:out:<name> / tax:in:<name>   GST components collected / paid
  *   sys:<key>            built-in ledgers (sales, purchase, discounts, round off…)
@@ -19,12 +20,14 @@ export const GROUPS: GroupDef[] = [
   { key: "debtors", name: "Sundry Debtors", parent: "current_assets", nature: "asset" },
   { key: "stock", name: "Stock-in-hand", parent: "current_assets", nature: "asset" },
   { key: "supp_adv", name: "Advances to Suppliers", parent: "current_assets", nature: "asset" },
+  { key: "staff_adv", name: "Staff Advances", parent: "current_assets", nature: "asset" },
   { key: "loans_adv", name: "Loans & Advances (Asset)", parent: "current_assets", nature: "asset" },
   { key: "deposits", name: "Deposits (Asset)", parent: "current_assets", nature: "asset" },
   { key: "fixed_assets", name: "Fixed Assets", parent: null, nature: "asset" },
   { key: "current_liab", name: "Current Liabilities", parent: null, nature: "liability" },
   { key: "creditors", name: "Sundry Creditors", parent: "current_liab", nature: "liability" },
   { key: "cust_adv", name: "Advances from Customers", parent: "current_liab", nature: "liability" },
+  { key: "staff_payable", name: "Salary & Staff Payable", parent: "current_liab", nature: "liability" },
   { key: "duties", name: "Duties & Taxes", parent: "current_liab", nature: "liability" },
   { key: "provisions", name: "Provisions & Payables", parent: "current_liab", nature: "liability" },
   { key: "loans_liab", name: "Loans (Liability)", parent: null, nature: "liability" },
@@ -40,7 +43,7 @@ export const GROUPS: GroupDef[] = [
 ];
 export const groupOf = (key: string) => GROUPS.find((g) => g.key === key);
 /** Groups a ledger created on the chart may go under (party, cash/bank, tax and stock groups are filled automatically). */
-export const CUSTOM_GROUPS = GROUPS.filter((g) => !["current_assets", "current_liab", "cash", "bank", "debtors", "creditors", "stock", "duties", "supp_adv", "cust_adv"].includes(g.key));
+export const CUSTOM_GROUPS = GROUPS.filter((g) => !["current_assets", "current_liab", "cash", "bank", "debtors", "creditors", "stock", "duties", "supp_adv", "cust_adv", "staff_adv", "staff_payable"].includes(g.key));
 
 export const SYS: Record<string, { name: string; group: string }> = {
   sales: { name: "Sales", group: "sales_acc" },

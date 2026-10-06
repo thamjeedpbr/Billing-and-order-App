@@ -93,6 +93,8 @@ Features (all from the reference): list accounts with balance; **activate / clos
 
 All rows of a save are **one voucher** (`money_vouchers`, numbers `RV-{fy}-{seq}` / `PV-{fy}-{seq}`, drizzle/0019) in **one transaction**: a failing row rolls the whole voucher back and the error names the row. `payments.voucher_id` links each payment; expenses created by a voucher carry `documents.meta.voucherId`. **Cancel voucher** (`payment.delete`) soft-deletes its payments, reopens what they paid and cancels the expenses it created. Services: `money-post.ts` (posting, server-only), `money.ts` (actions: party search, side panel, entries of the day, statements).
 
+**Method + account:** each row picks the method (cash, UPI, card, bank…) and then the account the money comes from or goes to. The account list is the method's linked accounts, or every open account when none is linked. It is pre-picked when there is exactly one (or it is the method's default); otherwise "— pick account —" must be chosen before saving.
+
 **Statement button** (dashboard chip + Money header) opens one modal for every statement: customer / supplier (bill-wise, PDF/CSV via the contact statement export), expense head (all entries with running total), staff (salary, advances, other money given), cash / bank account (`paymentAccountStatement`; transfers labelled "Transfer in/out"). `partyStatement()` returns one shape (opening → rows → closing).
 
 ## 4. Cash register

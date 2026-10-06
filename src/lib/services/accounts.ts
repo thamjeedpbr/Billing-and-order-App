@@ -22,7 +22,7 @@ export async function searchLedgersAction(q: string): Promise<LedgerGroupOpt[]> 
   if (!can(session, "account.journal.create") && !can(session, "account.view")) return [];
   const db = await getDb(); const bid = session.business!.id;
   const term = `%${q.trim()}%`; const has = q.trim().length > 0; const lim = has ? 15 : 8;
-  const [contacts, accounts, cats, ledgers] = await Promise.all([
+  const [contacts, accounts, cats, ledgers, staff] = await Promise.all([
     db.select({ id: s.contacts.id, name: s.contacts.displayName, kind: s.contacts.kind, mobile: s.contacts.mobile }).from(s.contacts)
       .where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isDefault, false), has ? or(ilike(s.contacts.displayName, term), ilike(s.contacts.mobile, term), ilike(s.contacts.code, term)) : undefined)).orderBy(s.contacts.displayName).limit(lim * 2),
     db.select({ id: s.paymentAccounts.id, name: s.paymentAccounts.name, bank: s.paymentAccounts.bankName }).from(s.paymentAccounts)
@@ -31,6 +31,8 @@ export async function searchLedgersAction(q: string): Promise<LedgerGroupOpt[]> 
       .where(and(eq(s.expenseCategories.businessId, bid), isNull(s.expenseCategories.deletedAt), has ? ilike(s.expenseCategories.name, term) : undefined)).orderBy(s.expenseCategories.name).limit(lim),
     db.select({ id: s.ledgers.id, name: s.ledgers.name, group: s.ledgers.groupKey }).from(s.ledgers)
       .where(and(eq(s.ledgers.businessId, bid), isNull(s.ledgers.deletedAt), has ? ilike(s.ledgers.name, term) : undefined)).orderBy(s.ledgers.name).limit(lim),
+    db.select({ id: s.users.id, first: s.users.firstName, last: s.users.lastName, username: s.users.username }).from(s.users)
+      .where(and(eq(s.users.businessId, bid), isNull(s.users.deletedAt), has ? or(ilike(s.users.firstName, term), ilike(s.users.lastName, term), ilike(s.users.username, term)) : undefined)).orderBy(s.users.firstName).limit(lim),
   ]);
   const parties: LedgerOption[] = contacts.flatMap((c) => {
     const out: LedgerOption[] = [];
@@ -43,6 +45,7 @@ export async function searchLedgersAction(q: string): Promise<LedgerGroupOpt[]> 
   return [
     { label: "Customers & suppliers", options: parties.slice(0, lim * 2) },
     { label: "Cash & bank", options: accounts.map((a) => ({ key: `account:${a.id}`, name: a.name, sub: a.bank })) },
+    { label: "Staff", options: staff.map((u) => ({ key: `staff:${u.id}`, name: [u.first, u.last].filter(Boolean).join(" "), sub: "Staff ledger" })) },
     { label: "Chart ledgers", options: ledgers.map((l) => ({ key: `ledger:${l.id}`, name: l.name, sub: groupOf(l.group)?.name ?? null })) },
     { label: "Expense heads", options: cats.map((c) => ({ key: `expense:${c.id}`, name: c.name, sub: "Indirect Expenses" })) },
     { label: "Built-in", options: sys.slice(0, lim) },

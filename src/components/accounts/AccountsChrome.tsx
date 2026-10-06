@@ -39,3 +39,16 @@ export const ledgerHref = (key: string, from?: string | null, to?: string | null
 export function LedgerLink({ k, name, from, to }: { k: string; name: string; from?: string | null; to?: string | null }) {
   return <Link href={ledgerHref(k, from, to)} className="text-brand hover:underline">{name}</Link>;
 }
+
+/** Pay / Receive straight from a ledger: opens the Money window with that ledger in row 1 (parties, cash / bank, expense heads, staff, chart ledgers). */
+export function PayReceive({ k, compact }: { k: string; compact?: boolean }) {
+  const kind = k.split(":")[0];
+  if (!["contact", "account", "expense", "staff", "ledger"].includes(kind ?? "")) return null;
+  const base = compact ? "rounded px-1.5 py-0.5 text-[11px] font-semibold" : "inline-flex h-[30px] items-center rounded-md border px-3 text-[13px] font-semibold";
+  return (
+    <span className="inline-flex gap-1 print:hidden">
+      <Link href={`/money?tab=pay&party=${encodeURIComponent(k)}`} className={`${base} border-red-200 bg-red-50 text-red-700 hover:bg-red-100`}>↑ Pay</Link>
+      {kind !== "expense" && <Link href={`/money?tab=receive&party=${encodeURIComponent(k)}`} className={`${base} border-green-200 bg-green-50 text-green-700 hover:bg-green-100`}>↓ Receive</Link>}
+    </span>
+  );
+}

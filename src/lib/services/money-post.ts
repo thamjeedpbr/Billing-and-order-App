@@ -44,17 +44,20 @@ export type VoucherInput = z.infer<typeof voucherSchema>;
 export type VoucherRow = z.infer<typeof voucherRowSchema>;
 
 /**
- * Staff rows post as expenses with expense_for_user_id = the staff user, under the first existing category of these
- * names (the seeded "Salaries & wages" is reused), else the first name is created.
+ * Staff (modules/accounting.md §Staff): every staff member is a ledger (`staff:<userId>`).
+ *   salary / staff_other  an expense for the staff member, paid now: Dr expense head, Cr staff · Dr staff, Cr cash → nets to 0
+ *                         (category: the first existing of these names — the seeded "Salaries & wages" is reused — else created)
+ *   staff_advance         money against their balance: Pay = salary due paid / advance given (Dr staff, Cr cash);
+ *                         Receive = advance returned (Dr cash, Cr staff). Salary due is posted by journal: Dr Salaries, Cr staff.
  */
-export const STAFF_CATEGORY: Record<"salary" | "staff_advance" | "staff_other", string[]> = {
-  salary: ["Salaries & wages", "Salary", "Salaries"], staff_advance: ["Salary advance", "Staff advance"], staff_other: ["Staff expense", "Staff welfare"],
+export const STAFF_CATEGORY: Record<"salary" | "staff_other", string[]> = {
+  salary: ["Salaries & wages", "Salary", "Salaries"], staff_other: ["Staff expense", "Staff welfare"],
 };
 
 /** Which modes a party kind allows on each tab — the grid offers exactly these. */
 export function modesFor(kind: PartyKind, direction: "in" | "out", contactKind?: string | null): RowMode[] {
   if (kind === "expense") return direction === "out" ? ["expense"] : [];
-  if (kind === "staff") return direction === "out" ? ["salary", "staff_advance", "staff_other"] : [];
+  if (kind === "staff") return direction === "out" ? ["staff_advance", "salary", "staff_other"] : ["staff_advance"];
   if (kind === "account") return ["transfer"];
   if (kind === "ledger") return ["ledger"];
   // contact: the side we trade with on this tab settles dues; the other side gets money back
@@ -106,6 +109,15 @@ async function postRow(tx: Tx, session: Session, v: { id: number; direction: "in
     need(session, "payment.pay_contact_due");
     const res = await settleContactTx(tx, session, { contactId: r.partyId, direction: v.direction, amount: r.amount, paymentMethodId: r.paymentMethodId, accountId: r.accountId, paidAt, referenceNo: r.referenceNo, note: r.narration, allocations: null, applyTo: r.mode === "opening" ? "opening" : null, advanceOnly: r.mode === "advance" });
     return [res.id];
+  }
+  if (r.partyKind === "staff" && r.mode === "staff_advance") {
+    const [u] = await tx.select({ id: s.users.id }).from(s.users).where(and(eq(s.users.id, r.partyId), eq(s.users.businessId, bid)));
+    if (!u) throw new AppError("Staff member not found");
+    need(session, "payment.create");
+    const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: r.paymentMethodId, accountId: r.accountId, amount: r.amount, referenceNo: null, tendered: null }]);
+    if (m?.kind === "credit") throw new AppError("'Credit' is not money — pick how it was paid", "paymentMethodId");
+    const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: v.locationId, contactId: null, ledgerKey: `staff:${u.id}`, direction: v.direction, paymentMethodId: r.paymentMethodId, accountId: r.accountId ?? m?.defaultAccountId ?? null, amount: String(r.amount), paidAt: v.at, referenceNo: r.referenceNo, note: r.narration, createdBy: session.user.id }).returning({ id: s.payments.id });
+    return [p!.id];
   }
   if (r.partyKind === "expense" || r.partyKind === "staff") {
     if (v.direction !== "out") throw new AppError("Expenses and salary go on the Pay tab");
