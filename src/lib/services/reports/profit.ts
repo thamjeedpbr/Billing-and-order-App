@@ -58,6 +58,7 @@ async function profitLoss(session: Session, f: ReportFilters): Promise<ReportRes
       ${lineSum("sale", FINAL)} as sales,
       ${lineSum("sale_return", FINAL)} + ${docSum(MONEY_ONLY_AMOUNT, "sale_return", FINAL)} as sales_returns,
       ${docSum(sql`d.discount_amount`, "sale", FINAL)} - ${docSum(sql`d.discount_amount`, "sale_return", FINAL)} as discounts,
+      ${docSum(sql`d.shipping_charges + d.delivery_charge + d.packing_charge + ${OTHER_CHARGES}`, "sale", FINAL)} - ${docSum(sql`d.shipping_charges + d.delivery_charge + d.packing_charge + ${OTHER_CHARGES}`, "sale_return", FINAL)} as sale_charges,
       ${moveSum(sql`-${STOCK_VALUE}`, sql`('sale', 'sale_return')`, window(f, "m.moved_at"))} as cogs,
       ${docSum(sql`d.grand_total`, "expense", FINAL)} as expenses,
       ${moveSum(sql`-${STOCK_VALUE}`, sql`('adjustment_out', 'adjustment_in')`, window(f, "m.moved_at"))} as adjustments,
@@ -66,7 +67,8 @@ async function profitLoss(session: Session, f: ReportFilters): Promise<ReportRes
   const v = (k: string) => Number(t?.[k] ?? 0);
   const netPurchases = v("purchases") + v("purchase_charges") - v("purchase_returns");
   const netSales = v("sales") - v("sales_returns") - v("discounts");
-  const grossProfit = netSales - v("cogs");
+  // delivery / packing / other charges billed on invoices are income too (the accounts P&L books them to "Charges collected")
+  const grossProfit = netSales + v("sale_charges") - v("cogs");
   const stockLosses = v("adjustments") - v("recovered");
   const netProfit = grossProfit - v("expenses") - stockLosses - v("production_losses");
   const margin = netSales ? (netProfit / netSales) * 100 : 0;
@@ -84,6 +86,7 @@ async function profitLoss(session: Session, f: ReportFilters): Promise<ReportRes
     { item: "Sales returns", amount: n2(v("sales_returns")), _href: "/reports/sales-returns" },
     { item: "Invoice discounts", amount: n2(v("discounts")) },
     { item: "Net sales", amount: n2(netSales) },
+    { item: "Delivery & other charges collected", amount: n2(v("sale_charges")) },
     { item: "Cost of goods sold", amount: n2(v("cogs")), _href: "/reports/sales-profit" },
     { item: "Gross profit", amount: n2(grossProfit) },
     { item: "OVERHEADS", amount: null },

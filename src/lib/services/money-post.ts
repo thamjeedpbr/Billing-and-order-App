@@ -117,6 +117,8 @@ async function postRow(tx: Tx, session: Session, v: { id: number; direction: "in
     const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: r.paymentMethodId, accountId: r.accountId, amount: r.amount, referenceNo: null, tendered: null }]);
     if (m?.kind === "credit") throw new AppError("'Credit' is not money — pick how it was paid", "paymentMethodId");
     const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: v.locationId, contactId: null, ledgerKey: `staff:${u.id}`, direction: v.direction, paymentMethodId: r.paymentMethodId, accountId: r.accountId ?? m?.defaultAccountId ?? null, amount: String(r.amount), paidAt: v.at, referenceNo: r.referenceNo, note: r.narration, createdBy: session.user.id }).returning({ id: s.payments.id });
+    // paid out: settles their unpaid salary / staff expenses first (the Expenses list shows them paid); the rest is an advance
+    if (v.direction === "out") await allocateStaffPayment(tx, bid, u.id, p!.id, r.amount);
     return [p!.id];
   }
   if (r.partyKind === "expense" || r.partyKind === "staff") {
@@ -157,9 +159,9 @@ async function postRow(tx: Tx, session: Session, v: { id: number; direction: "in
 export async function postMoneyVoucherTx(tx: Tx, session: Session, input: VoucherInput) {
   const bid = session.business!.id;
   if (!can(session, "location.access_all") && !session.locationIds.includes(input.locationId)) throw new AppError("No access to this location", "locationId");
-  const at = docDateOf(input.date);
+  const at = docDateOf(input.date, new Date(), session.business!.timeZone);
   const total = input.rows.reduce((a, r) => a.plus(r.amount), new Decimal(0)).toDecimalPlaces(2);
-  const docNo = await nextUniqueNumber(tx as never, { businessId: bid, docType: input.direction === "in" ? "receipt_voucher" : "payment_voucher", fyStartMonth: session.business!.fyStartMonth ?? 4, now: at },
+  const docNo = await nextUniqueNumber(tx as never, { businessId: bid, docType: input.direction === "in" ? "receipt_voucher" : "payment_voucher", fyStartMonth: session.business!.fyStartMonth ?? 4 },
     async (n) => (await tx.select({ id: s.moneyVouchers.id }).from(s.moneyVouchers).where(and(eq(s.moneyVouchers.businessId, bid), eq(s.moneyVouchers.docNo, n))).limit(1)).length > 0);
   const [v] = await tx.insert(s.moneyVouchers).values({ businessId: bid, locationId: input.locationId, direction: input.direction, docNo, voucherDate: at, total: total.toFixed(4), note: input.note, createdBy: session.user.id }).returning({ id: s.moneyVouchers.id });
   const ids: number[] = [];
@@ -184,6 +186,12 @@ export async function cancelMoneyVoucherTx(tx: Tx, session: Session, id: number)
   const pays = await tx.select({ id: s.payments.id }).from(s.payments).where(and(eq(s.payments.voucherId, id), isNull(s.payments.deletedAt)));
   const pids = pays.map((p) => p.id);
   if (pids.length) {
+    // an advance from this voucher that a later invoice already used (customer wallet, documents.meta.walletPaid) would
+    // silently reopen that invoice — it has to be reversed there first
+    const used = await tx.execute<{ doc_no: string | null; id: number }>(sql`select distinct d.doc_no, d.id from payment_allocations pa join documents d on d.id = pa.document_id
+      where pa.payment_id in (${sql.join(pids.map((x) => sql`${x}`), sql`, `)})
+        and exists (select 1 from jsonb_array_elements(coalesce(d.meta->'walletPaid', '[]'::jsonb)) e where (e->>'paymentId')::bigint = pa.payment_id)`);
+    if (used.length) throw new AppError(`An advance on ${v.docNo} was already used on ${used.map((u) => u.doc_no ?? `#${u.id}`).join(", ")} — take it off that bill first`);
     const allocs = await tx.select({ documentId: s.paymentAllocations.documentId, type: s.documents.type, meta: s.documents.meta }).from(s.paymentAllocations)
       .innerJoin(s.documents, eq(s.documents.id, s.paymentAllocations.documentId)).where(inArray(s.paymentAllocations.paymentId, pids));
     await tx.delete(s.paymentAllocations).where(inArray(s.paymentAllocations.paymentId, pids));
@@ -197,4 +205,85 @@ export async function cancelMoneyVoucherTx(tx: Tx, session: Session, id: number)
   await tx.update(s.moneyVouchers).set({ cancelledAt: new Date(), updatedAt: new Date() }).where(eq(s.moneyVouchers.id, id));
   await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "money_voucher", entityId: id, action: "cancelled", changes: { docNo: v.docNo, payments: pids.length } });
   return { id, docNo: v.docNo };
+}
+
+// ------------------------------------------------------------------ staff: salary sheet, advances (modules/accounting.md §Staff ledgers)
+
+/** Open (unpaid) expenses for a staff member — salary due first in date order. */
+async function openStaffExpenses(tx: Tx, businessId: number, userId: number) {
+  return tx.select({ id: s.documents.id, due: sql<string>`${s.documents.grandTotal} - ${s.documents.paidTotal}` }).from(s.documents)
+    .where(and(eq(s.documents.businessId, businessId), eq(s.documents.type, "expense"), eq(s.documents.status, "final"), eq(s.documents.expenseForUserId, userId), sql`${s.documents.grandTotal} - ${s.documents.paidTotal} > 0.005`))
+    .orderBy(s.documents.docDate, s.documents.id).for("update");
+}
+
+/** Money paid to a staff member settles their oldest unpaid salary / staff expenses; what is left stays an advance. */
+export async function allocateStaffPayment(tx: Tx, businessId: number, userId: number, paymentId: number, amount: Decimal.Value) {
+  let left = new Decimal(amount);
+  for (const d of await openStaffExpenses(tx, businessId, userId)) {
+    if (left.lte(0.005)) break;
+    const take = Decimal.min(left, new Decimal(d.due));
+    await tx.insert(s.paymentAllocations).values({ paymentId, documentId: d.id, amount: take.toFixed(4) });
+    await refreshPaid(tx, d.id);
+    left = left.minus(take);
+  }
+}
+
+/**
+ * An advance a staff member already took (staff-ledger money paid out and not yet set against an expense, less what they
+ * returned) is set against a new salary / staff expense of theirs.
+ */
+export async function applyStaffAdvance(tx: Tx, businessId: number, userId: number, documentId: number) {
+  const key = `staff:${userId}`;
+  const pays = await tx.execute<{ id: number; free: string }>(sql`
+    select p.id, p.amount - coalesce((select sum(a.amount) from payment_allocations a where a.payment_id = p.id), 0) as free
+      from payments p where p.business_id = ${businessId} and p.ledger_key = ${key} and p.direction = 'out' and p.deleted_at is null
+     order by p.paid_at, p.id for update`);
+  const [ret] = await tx.execute<{ v: string }>(sql`select coalesce(sum(amount), 0) as v from payments where business_id = ${businessId} and ledger_key = ${key} and direction = 'in' and deleted_at is null`);
+  let avail = pays.reduce((a, p) => a.plus(Decimal.max(new Decimal(p.free), 0)), new Decimal(0)).minus(ret?.v ?? 0);
+  const [doc] = await tx.select({ due: sql<string>`${s.documents.grandTotal} - ${s.documents.paidTotal}` }).from(s.documents).where(eq(s.documents.id, documentId));
+  let due = new Decimal(doc?.due ?? 0);
+  for (const p of pays) {
+    if (avail.lte(0.005) || due.lte(0.005)) break;
+    const take = Decimal.min(new Decimal(p.free), avail, due);
+    if (take.lte(0.005)) continue;
+    await tx.insert(s.paymentAllocations).values({ paymentId: Number(p.id), documentId, amount: take.toFixed(4) });
+    avail = avail.minus(take); due = due.minus(take);
+  }
+  await refreshPaid(tx, documentId);
+}
+
+export const salaryPostSchema = z.object({
+  month: z.string().regex(/^\d{4}-\d{2}$/, "Pick a month"),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date"),
+  headId: z.coerce.number({ message: "Pick the salary expense head" }).int(),
+  label: z.string().trim().min(1).max(40),
+  rows: z.array(z.object({ userId: z.coerce.number().int(), amount: z.coerce.number().positive("Amount must be > 0") })).min(1, "Enter at least one salary"),
+});
+
+/**
+ * Post salaries: one unpaid expense per staff member (salary head, "for" that person, meta.salaryMonth) — Dr salary,
+ * Cr their staff ledger — then any advance they took is set against it. A month is posted once per person.
+ */
+export async function postSalariesTx(tx: Tx, session: Session, input: z.infer<typeof salaryPostSchema>) {
+  const bid = session.business!.id;
+  const [loc] = await tx.select({ id: s.locations.id }).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt)))
+    .orderBy(sql`${s.locations.id} = ${session.user.defaultLocationId ?? 0} desc`, s.locations.id).limit(1);
+  if (!loc) throw new AppError("Add a location first");
+  const done = await tx.execute<{ uid: number; name: string }>(sql`select d.expense_for_user_id as uid, trim(u.first_name || ' ' || coalesce(u.last_name, '')) as name
+      from documents d join users u on u.id = d.expense_for_user_id
+     where d.business_id = ${bid} and d.type = 'expense' and d.status = 'final' and d.meta->>'salaryMonth' = ${input.month}
+       and d.expense_for_user_id in (${sql.join(input.rows.map((r) => sql`${r.userId}`), sql`, `)})`);
+  if (done.length) throw new AppError(`Salary for ${input.label} is already posted for ${done.map((d) => d.name).join(", ")}`);
+  const out: Array<{ docNo: string; userId: number }> = [];
+  let total = new Decimal(0);
+  for (const r of input.rows) {
+    const res = await createExpenseTx(tx, session, {
+      expenseCategoryId: input.headId, locationId: (session.user.defaultLocationId && (can(session, "location.access_all") || session.locationIds.includes(session.user.defaultLocationId))) ? session.user.defaultLocationId : loc.id,
+      docDate: input.date, amount: r.amount, taxAmount: 0, contactId: null, expenseForUserId: r.userId, referenceNo: null, notes: `Salary for ${input.label}`,
+      payNow: false, paymentMethodId: null, accountId: null, paymentRef: null, meta: { salaryMonth: input.month },
+    });
+    await applyStaffAdvance(tx, bid, r.userId, res.id);
+    out.push({ docNo: res.docNo, userId: r.userId }); total = total.plus(r.amount);
+  }
+  return { count: out.length, total: total.toFixed(2), docs: out };
 }

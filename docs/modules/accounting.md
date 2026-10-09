@@ -35,7 +35,12 @@ Every staff member is a ledger, `staff:<userId>`. It sits under **Salary & Staff
 - **Expense for a staff member** (Money › Pay › staff › *Salary (paid now)* or *Other expense*, or an expense with "for user"): Dr expense head, Cr staff. Paying it: Dr staff, Cr cash. A salary paid on the spot therefore nets to 0 on their ledger, and both lines show on it.
 - **Pay balance / advance** (Pay tab): Dr staff, Cr cash (`payments.ledger_key = staff:<id>`). This clears salary due or creates an advance. **Advance returned** (Receive tab): Dr cash, Cr staff.
 - **Salary due:** a journal row Dr Salaries & wages, Cr the staff member. Staff are in the journal picker.
-- **Post salaries** (button on `/accounts` and the Journal tab, `components/money/PostSalaries.tsx`): pick the month, the date and the salary head, then enter an amount per active staff member. Each person's balance is shown, and the amount is pre-filled from the last salary posted to them. A person already posted this month is flagged, and their amount is left empty. The result is **one** journal, "Salary for <Month YYYY>", with a row per person: Dr salary head, Cr staff.
+- **Post salaries** (button on `/accounts` and the Journal tab): pick the month, date and salary head, then enter an amount per active staff member. Each person's balance and last salary are shown; their last salary pre-fills the amount.
+  - It creates one **unpaid salary expense per person** (`meta.salaryMonth`, "for" that person). In the books this is Dr salary head, Cr their staff ledger, and it also shows in Expenses and the expense reports.
+  - Any advance they already took is set against the new salary (`applyStaffAdvance`).
+  - A month can be posted only once per person.
+  - Paying a staff member (*Pay balance / advance*) settles their oldest unpaid salary first (`allocateStaffPayment`); what is left stays an advance.
+  - Cancelling a salary expense keeps the staff payments: they simply become the person's balance again.
 - The Statement modal's staff statement is this ledger.
 
 ## Pay / Receive from a ledger
@@ -43,6 +48,8 @@ On `/accounts` rows and the ledger page, **↑ Pay** / **↓ Receive** open `/mo
 
 ## Journal (`/money?tab=journal`)
 Numbers: journals (JV-) and receipt / payment vouchers (RV- / PV-) are unique across the business. They use one business-wide sequence, and a number already taken is skipped (`nextUniqueNumber`).
+
+**What a journal can name:** customers and suppliers on their own side (a contact that is both, either side), staff, chart ledgers, built-in ledgers and GST ledgers (to set off input against output). Cash / bank and expense heads are **not** journalled; use Money › Receive / Pay and Expenses, so the cash book and expense reports always show them. Keys are validated strictly (`assertLedgerKeys`).
 
 SherAcc-style rows: Debit account · Credit account · Amount · Narration, saved as one **JV-{fy}-{seq}** voucher (`journals`, `journal_lines`, drizzle/0020), and cancellable. Accounts are picked with a type-ahead over parties (per side), cash / bank, chart ledgers, expense heads and built-in ledgers.
 - **Customer paid our supplier directly:** Dr supplier, Cr customer. Both dues drop and cash is untouched.
@@ -65,6 +72,14 @@ Receive / Pay rows can name a chart ledger: capital brought in, a loan taken / r
 ## Checking the books
 `pnpm gl:probe [from=] [to=]` (read-only) prints Σ Dr = Σ Cr, every ledger's balance and each contact's GL balance against its statement balance.
 
+## Dates and numbers
+- **Dates:** a date picked on any form is stored on the business clock (`lib/dates.ts` `atLocalDate`). The server runs in UTC; before this fix, anything entered between 00:00 and 05:30 IST was stored on the next day.
+- **Numbers:** JV / RV / PV are numbered by when they are entered, like every other document, so a backdated entry can't reset the year's sequence.
+
+## Audit (2026-10-09)
+- `pnpm gl:probe` reconciles the books on live data. It checks Dr = Cr; every contact against its statement; every cash/bank account against the cash & bank book; every expense head against its expenses; billed sales; unplaced money (no account / suspense / no party); and journals on deleted ledgers.
+- **Reports aligned:** the Customer & supplier summary now includes journals and excludes expense-paying payments, matching the statement. The old Profit & Loss report now counts delivery / packing / other charges collected (it matches Accounts › P&L). Payment reports and account statements name staff, ledger and transfer payments.
+
 ## Not built yet
 - Custom groups (the group list is fixed).
 - An opening-balance entry grid (opening balances are set on contacts, payment accounts and chart ledgers).
@@ -72,3 +87,7 @@ Receive / Pay rows can name a chart ledger: capital brought in, a loan taken / r
 - Year-end closing (all reports work on date ranges).
 - A scheduled integrity check.
 - Customer advances held in journals are not part of the wallet figure.
+- Journals are not set against individual bills, so ageing and the dashboard's "receivable" (open invoices) don't reflect them. Statements and balances do.
+- Cash register variances (counted vs expected at close) are not posted (no Cash short / excess entry yet).
+- Periodic stock timing: a purchase posts on its order date once received, and a cancelled sale / purchase leaves the books retroactively while its stock reversal is dated at cancel time. A past period's P&L can therefore differ slightly from what was shown before.
+- A contact that is both customer and supplier: each side's trade balance counts the whole opening balance and all payments (predates the books).

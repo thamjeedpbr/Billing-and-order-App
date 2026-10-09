@@ -12,6 +12,7 @@ import { nextToken, sendToKitchen, voidOrderTickets } from "./kitchen";
 import { nextNumber } from "./numbering";
 import { ulid } from "ulid";
 import { customerBalanceSql, spendWallet, tagWalletUse, walletBalance, walletPaymentIds } from "./customer-balance";
+import { atLocalDate } from "@/lib/dates";
 
 /**
  * Sale posting (modules/sales.md): build lines/totals, issue stock, record payments, send to kitchen — all on the caller's
@@ -188,7 +189,7 @@ async function buildSale(tx: Tx, session: Session, input: SaleInput) {
   const contactId = input.contactId ?? (await walkInId(tx, bid));
   const contact = (await tx.select().from(s.contacts).where(and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt))))[0];
   if (!contact || contact.kind === "supplier") throw new AppError("Pick a customer", "contactId");
-  const at = input.docDate ? new Date(input.docDate) : new Date(); if (input.docDate && input.docDate.length <= 10) { const n = new Date(); at.setHours(n.getHours(), n.getMinutes(), n.getSeconds(), 0); }
+  const at = input.docDate ? atLocalDate(input.docDate, session.business!.timeZone) : new Date();
   const ctx = await taxContextFor(tx, bid, input.locationId, contactId, at.toISOString().slice(0, 10));
   // Bills raised from an order were priced (and checked) when the order was taken.
   if (!input.fromOrder) await assertPricing(tx, session, input.lines, input.discountValue);

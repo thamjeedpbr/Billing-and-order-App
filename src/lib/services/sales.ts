@@ -18,6 +18,7 @@ import { openRegisterFor } from "./register";
 import { cancelSaleTx, paymentMethodsFor, saleSchema, saveSaleTx } from "./sale-post";
 import { notifyLocation } from "@/lib/live";
 import { customerBalanceSql, spendWallet, walletBalance } from "./customer-balance";
+import { atLocalDate } from "@/lib/dates";
 
 const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
 
@@ -158,7 +159,7 @@ export const createSaleReturn = action({
       if (!sale || !canSeeSale(session, sale)) throw new AppError("Invoice not found");
       const lines = await tx.select().from(s.documentLines).where(eq(s.documentLines.documentId, sale.id)).for("update");
       const targets = await stockTargetsFor(tx, bid, lines.map((l) => l.variationId)); // own stock, the raw product's, or none
-      const at = new Date(input.docDate); if (input.docDate.length <= 10) { const n = new Date(); at.setHours(n.getHours(), n.getMinutes(), n.getSeconds(), 0); }
+      const at = atLocalDate(input.docDate, session.business!.timeZone);
       const computed: import("./documents").ComputedLine[] = []; const ops: Array<{ line: typeof lines[number]; qty: Decimal; resalable: boolean }> = []; let n = 1;
       for (const inp of input.lines) {
         const l = lines.find((x) => x.id === inp.lineId); const qty = new Decimal(inp.quantity); if (!l || qty.lte(0)) continue;

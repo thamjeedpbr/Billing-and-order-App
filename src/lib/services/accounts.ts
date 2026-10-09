@@ -9,6 +9,7 @@ import { action, AppError } from "@/lib/actions";
 import { can, requireSession } from "@/lib/auth/session";
 import { CUSTOM_GROUPS, SYS, contactKey, groupOf } from "@/lib/accounts/chart";
 import { cancelJournalTx, createJournalTx, journalSchema, ledgerInUse } from "./journal-post";
+import { postSalariesTx, salaryPostSchema } from "./money-post";
 import { describeLedgers, ledgerStatement, type StatementLine } from "./gl";
 
 /** Accounting actions (modules/accounting.md): ledger picker, journal vouchers, chart ledgers, ledger statements. */
@@ -22,17 +23,14 @@ export async function searchLedgersAction(q: string): Promise<LedgerGroupOpt[]> 
   if (!can(session, "account.journal.create") && !can(session, "account.view")) return [];
   const db = await getDb(); const bid = session.business!.id;
   const term = `%${q.trim()}%`; const has = q.trim().length > 0; const lim = has ? 15 : 8;
-  const [contacts, accounts, cats, ledgers, staff] = await Promise.all([
+  const [contacts, ledgers, staff, comps] = await Promise.all([
     db.select({ id: s.contacts.id, name: s.contacts.displayName, kind: s.contacts.kind, mobile: s.contacts.mobile }).from(s.contacts)
       .where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isDefault, false), has ? or(ilike(s.contacts.displayName, term), ilike(s.contacts.mobile, term), ilike(s.contacts.code, term)) : undefined)).orderBy(s.contacts.displayName).limit(lim * 2),
-    db.select({ id: s.paymentAccounts.id, name: s.paymentAccounts.name, bank: s.paymentAccounts.bankName }).from(s.paymentAccounts)
-      .where(and(eq(s.paymentAccounts.businessId, bid), isNull(s.paymentAccounts.deletedAt), has ? ilike(s.paymentAccounts.name, term) : undefined)).orderBy(s.paymentAccounts.name).limit(lim),
-    db.select({ id: s.expenseCategories.id, name: s.expenseCategories.name }).from(s.expenseCategories)
-      .where(and(eq(s.expenseCategories.businessId, bid), isNull(s.expenseCategories.deletedAt), has ? ilike(s.expenseCategories.name, term) : undefined)).orderBy(s.expenseCategories.name).limit(lim),
     db.select({ id: s.ledgers.id, name: s.ledgers.name, group: s.ledgers.groupKey }).from(s.ledgers)
       .where(and(eq(s.ledgers.businessId, bid), isNull(s.ledgers.deletedAt), has ? ilike(s.ledgers.name, term) : undefined)).orderBy(s.ledgers.name).limit(lim),
     db.select({ id: s.users.id, first: s.users.firstName, last: s.users.lastName, username: s.users.username }).from(s.users)
       .where(and(eq(s.users.businessId, bid), isNull(s.users.deletedAt), has ? or(ilike(s.users.firstName, term), ilike(s.users.lastName, term), ilike(s.users.username, term)) : undefined)).orderBy(s.users.firstName).limit(lim),
+    db.execute<{ comp: string }>(sql`select distinct c->>'component' as comp from documents d, jsonb_array_elements(d.tax_breakup) c where d.business_id = ${bid} and c->>'component' is not null`),
   ]);
   const parties: LedgerOption[] = contacts.flatMap((c) => {
     const out: LedgerOption[] = [];
@@ -41,13 +39,15 @@ export async function searchLedgersAction(q: string): Promise<LedgerGroupOpt[]> 
     return out;
   });
   const lc = q.trim().toLowerCase();
+  // GST ledgers the books already carry (set off input against output, clear a liability)
+  const taxes: LedgerOption[] = [...new Set(["Tax", ...comps.map((c) => c.comp)])].flatMap((c) => [
+    { key: `tax:out:${c}`, name: `Output ${c}`, sub: "Duties & Taxes" }, { key: `tax:in:${c}`, name: `Input ${c}`, sub: "Duties & Taxes" }]);
   const sys = Object.entries(SYS).filter(([, v]) => !has || v.name.toLowerCase().includes(lc)).map(([k, v]) => ({ key: `sys:${k}`, name: v.name, sub: groupOf(v.group)?.name ?? null }));
   return [
     { label: "Customers & suppliers", options: parties.slice(0, lim * 2) },
-    { label: "Cash & bank", options: accounts.map((a) => ({ key: `account:${a.id}`, name: a.name, sub: a.bank })) },
     { label: "Staff", options: staff.map((u) => ({ key: `staff:${u.id}`, name: [u.first, u.last].filter(Boolean).join(" "), sub: "Staff ledger" })) },
     { label: "Chart ledgers", options: ledgers.map((l) => ({ key: `ledger:${l.id}`, name: l.name, sub: groupOf(l.group)?.name ?? null })) },
-    { label: "Expense heads", options: cats.map((c) => ({ key: `expense:${c.id}`, name: c.name, sub: "Indirect Expenses" })) },
+    { label: "GST", options: taxes.filter((x) => !has || x.name.toLowerCase().includes(lc)) },
     { label: "Built-in", options: sys.slice(0, lim) },
   ].filter((g) => g.options.length);
 }
@@ -153,7 +153,6 @@ export type SalarySheetRow = { userId: number; name: string; username: string; b
 export type SalarySheet = { month: string; label: string; heads: Array<{ id: number; name: string }>; headId: number | null; rows: SalarySheetRow[] };
 
 const monthLabel = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
-export const salaryNarration = async (month: string) => `Salary for ${monthLabel(month)}`;
 
 /**
  * Everything the Post salaries sheet needs: active staff, each one's ledger balance (+ advance / − payable), the amount
@@ -172,7 +171,6 @@ export async function salarySheet(month: string): Promise<SalarySheet> {
   ]);
   const prefer = ["salaries & wages", "salary", "salaries"];
   const head = prefer.map((n) => heads.find((h) => h.name.toLowerCase() === n)).find(Boolean) ?? null;
-  const narr = await salaryNarration(month);
   const ids = users.map((u) => u.id);
   const [bal, last, posted] = ids.length ? await Promise.all([
     db.execute<{ key: string; v: string }>(sql`select k as key, sum(v) as v from (
@@ -187,10 +185,12 @@ export async function salarySheet(month: string): Promise<SalarySheet> {
         union all
         select l.cr_key, -l.amount from journal_lines l join journals j on j.id = l.journal_id where j.business_id = ${bid} and j.cancelled_at is null and l.cr_key like 'staff:%'
       ) x group by k`),
-    db.execute<{ key: string; amount: string }>(sql`select distinct on (l.cr_key) l.cr_key as key, l.amount from journal_lines l join journals j on j.id = l.journal_id
-      where j.business_id = ${bid} and j.cancelled_at is null and l.cr_key like 'staff:%' and l.dr_key like 'expense:%' order by l.cr_key, j.journal_date desc, j.id desc`),
-    db.execute<{ key: string; amount: string }>(sql`select l.cr_key as key, sum(l.amount) as amount from journal_lines l join journals j on j.id = l.journal_id
-      where j.business_id = ${bid} and j.cancelled_at is null and l.cr_key like 'staff:%' and coalesce(l.narration, j.narration) = ${narr} group by l.cr_key`),
+    // last salary: the newest salary-head expense for the person (posted here or "Salary (paid now)" in the Money window)
+    head ? db.execute<{ key: string; amount: string }>(sql`select distinct on (d.expense_for_user_id) 'staff:' || d.expense_for_user_id as key, d.grand_total as amount from documents d
+      where d.business_id = ${bid} and d.type = 'expense' and d.status = 'final' and d.expense_for_user_id is not null and d.expense_category_id = ${head.id}
+      order by d.expense_for_user_id, d.doc_date desc, d.id desc`) : Promise.resolve([] as Array<{ key: string; amount: string }>),
+    db.execute<{ key: string; amount: string }>(sql`select 'staff:' || d.expense_for_user_id as key, sum(d.grand_total) as amount from documents d
+      where d.business_id = ${bid} and d.type = 'expense' and d.status = 'final' and d.meta->>'salaryMonth' = ${month} group by 1`),
   ]) : [[], [], []];
   const val = (rows: Array<{ key: string; [k: string]: string }>, key: string, f: string) => rows.find((r) => r.key === key)?.[f] ?? null;
   return {
@@ -202,3 +202,14 @@ export async function salarySheet(month: string): Promise<SalarySheet> {
     }),
   };
 }
+
+/** Post salaries for the month: an unpaid salary expense per person (advances set off) — money-post.ts postSalariesTx. */
+export const postSalaries = action({
+  schema: salaryPostSchema, permission: "expense.create",
+  run: async (input, session) => {
+    const db = await getDb();
+    const res = await db.transaction((tx) => postSalariesTx(tx, session, input));
+    revalidatePath("/money"); revalidatePath("/expenses"); revalidatePath("/accounts", "layout");
+    return res;
+  },
+});

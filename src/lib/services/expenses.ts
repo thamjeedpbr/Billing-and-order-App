@@ -3,19 +3,18 @@ import { revalidatePath } from "next/cache";
 import { and, desc, eq, ilike, inArray, isNull, or, sql, gte, lte } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
-import { ulid } from "ulid";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { can, type Session, assertServerSession } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
-import { nextNumber } from "./numbering";
 import { refreshPaid } from "./documents";
 import { paymentMethodsFor } from "./sale-post";
 import { openRegisterFor } from "./register";
 import { paymentOptions } from "./purchase-options";
 import type { Tx } from "./stock";
 import { assertOwned, createExpenseTx, docDateOf } from "./expense-post";
+import { localDay } from "@/lib/dates";
 
 /** Own-only / branch-restricted staff see and act on their own expenses only (same rule as the list). */
 const canSeeExpense = (session: Session, d: { createdBy: number; locationId: number | null }) =>
@@ -37,7 +36,7 @@ const schema = z.object({
 export const createExpense = action({
   schema, permission: "expense.create",
   run: async (input, session) => {
-    const db = await getDb(); const bid = session.business!.id;
+    const db = await getDb();
     if (input.payNow && !input.paymentMethodId) throw new AppError("Pick how it was paid", "paymentMethodId");
     if (input.payNow && !can(session, "expense.pay")) throw new AppError("You need permission: expense.pay");
     return db.transaction(async (tx) => { const r = await createExpenseTx(tx, session, input); return { id: r.id, docNo: r.docNo }; });
@@ -67,7 +66,7 @@ export const updateExpense = action({
       await assertOwned(tx, session, input);
       const total = new Decimal(input.amount).plus(input.taxAmount).toDecimalPlaces(2);
       if (total.lt(new Decimal(d.paidTotal).minus(0.005))) throw new AppError(`Total can't be less than what is already paid (${new Decimal(d.paidTotal).toFixed(2)})`, "amount");
-      const at = input.docDate === d.docDate.toISOString().slice(0, 10) ? d.docDate : docDateOf(input.docDate, d.docDate);
+      const at = input.docDate === localDay(d.docDate, session.business!.timeZone) ? d.docDate : docDateOf(input.docDate, d.docDate, session.business!.timeZone);
       await tx.update(s.documents).set({ locationId: input.locationId, contactId: input.contactId, expenseCategoryId: input.expenseCategoryId, expenseForUserId: input.expenseForUserId, docDate: at, finalisedAt: at,
         referenceNo: input.referenceNo, notes: input.notes, subtotal: total.toString(), taxAmount: String(input.taxAmount), grandTotal: total.toString(), updatedAt: new Date() }).where(eq(s.documents.id, id));
       if (input.contactId !== d.contactId) {
@@ -138,7 +137,9 @@ export const cancelExpense = action({
       // remove its payments (cash comes back to the account)
       const allocs = await tx.select({ paymentId: s.paymentAllocations.paymentId }).from(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, id));
       await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, id));
-      if (allocs.length) await tx.update(s.payments).set({ deletedAt: new Date() }).where(inArray(s.payments.id, allocs.map((a) => a.paymentId)));
+      // a payment on a staff ledger (salary paid / advance set off — money-post.ts) is the staff member's money, not this
+      // expense's: it stays and becomes their balance again; any other payment made for this expense is removed
+      if (allocs.length) await tx.update(s.payments).set({ deletedAt: new Date() }).where(and(inArray(s.payments.id, allocs.map((a) => a.paymentId)), isNull(s.payments.ledgerKey)));
       await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date(), paidTotal: "0", paymentStatus: "due" }).where(eq(s.documents.id, id));
       await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "expense", entityId: id, action: "cancelled" });
       revalidatePath("/expenses"); revalidatePath(`/expenses/${id}`);

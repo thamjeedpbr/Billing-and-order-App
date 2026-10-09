@@ -115,7 +115,8 @@ export function JournalWindow({ locations, defaultLocationId, sym, today, canCan
               <ul className="list-disc pl-4 text-[12px] leading-relaxed text-ink-soft">
                 <li><b>Customer paid our supplier</b>: Dr the supplier, Cr the customer.</li>
                 <li><b>Write off a small due</b>: Dr Discount Allowed, Cr the customer.</li>
-                <li><b>Owner put money in</b>: Dr Cash / Bank, Cr Capital.</li>
+                <li><b>Set off GST</b>: Dr Output CGST, Cr Input CGST.</li>
+                <li>Cash / bank and expenses are not journalled — use Money › Receive / Pay and Expenses, so the cash book and expense reports show them.</li>
                 <li>A customer who is also a supplier is listed per side.</li>
               </ul>
             </SideSection>

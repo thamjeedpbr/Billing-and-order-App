@@ -60,6 +60,18 @@ async function customerSupplier(session: Session, f: ReportFilters): Promise<Rep
     all_pay as (
       select p.contact_id, coalesce(sum(case when p.direction = 'in' then p.amount else -p.amount end), 0) as net_in, max(p.paid_at) as last_pay
       from payments p where p.business_id = ${bid} and p.deleted_at is null and p.contact_id is not null
+        -- paying an expense is not trade with the contact (as on the statement / balanceSql)
+        and not exists (select 1 from payment_allocations ea join documents ed on ed.id = ea.document_id where ea.payment_id = p.id and ed.type = 'expense')
+      group by 1),
+    -- journal vouchers on each side (contact:<id>:c / :s — modules/accounting.md §Journal): customer side Dr raises what
+    -- they owe, supplier side Cr raises what we owe
+    all_jv as (
+      select split_part(x.k, ':', 2)::bigint as contact_id,
+        coalesce(sum(x.amt) filter (where split_part(x.k, ':', 3) = 'c'), 0) as cust_jv,
+        coalesce(sum(-x.amt) filter (where split_part(x.k, ':', 3) = 's'), 0) as supp_jv
+      from (select l.dr_key as k, l.amount as amt from journal_lines l join journals j on j.id = l.journal_id where j.business_id = ${bid} and j.cancelled_at is null and l.dr_key like 'contact:%'
+            union all
+            select l.cr_key, -l.amount from journal_lines l join journals j on j.id = l.journal_id where j.business_id = ${bid} and j.cancelled_at is null and l.cr_key like 'contact:%') x
       group by 1)
     select * from (
       select c.id, c.display_name as name, '/contacts/' || c.id as _href, c.kind, g.name as grp, c.mobile,
@@ -67,8 +79,8 @@ async function customerSupplier(session: Session, f: ReportFilters): Promise<Rep
         coalesce(wd.purchases, 0) as purchases, coalesce(wd.purchase_returns, 0) as purchase_returns,
         coalesce(wp.received, 0) as received, coalesce(wp.paid, 0) as paid,
         ${OPENING} as opening,
-        case when c.kind in ('customer', 'both') then ${OPENING} + coalesce(ad.cust_docs, 0) - coalesce(ap.net_in, 0) end as customer_due,
-        case when c.kind in ('supplier', 'both') then -${OPENING} + coalesce(ad.supp_docs, 0) + coalesce(ap.net_in, 0) end as supplier_due,
+        case when c.kind in ('customer', 'both') then ${OPENING} + coalesce(ad.cust_docs, 0) - coalesce(ap.net_in, 0) + coalesce(jv.cust_jv, 0) end as customer_due,
+        case when c.kind in ('supplier', 'both') then -${OPENING} + coalesce(ad.supp_docs, 0) + coalesce(ap.net_in, 0) + coalesce(jv.supp_jv, 0) end as supplier_due,
         greatest(ad.last_doc, ap.last_pay) as last_activity,
         (wd.contact_id is not null or wp.contact_id is not null) as active
       from contacts c
@@ -77,6 +89,7 @@ async function customerSupplier(session: Session, f: ReportFilters): Promise<Rep
       left join win_pay wp on wp.contact_id = c.id
       left join all_docs ad on ad.contact_id = c.id
       left join all_pay ap on ap.contact_id = c.id
+      left join all_jv jv on jv.contact_id = c.id
       where c.business_id = ${bid} and c.deleted_at is null and ${kindWhere}) x
     where x.active or abs(coalesce(x.customer_due, 0)) > 0.005 or abs(coalesce(x.supplier_due, 0)) > 0.005
     order by x.name limit ${MAX + 1}`);

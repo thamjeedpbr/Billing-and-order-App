@@ -14,6 +14,7 @@ import { getOrCreateCustomProduct, paymentMethodsFor } from "./sale-post";
 import { syncVariantPrices } from "./variants";
 import { spendWallet, walletBalance, walletPaymentIds } from "./customer-balance";
 import { fyRange, normBillNo, supplierBillRule } from "@/lib/supplier-bill";
+import { atLocalDate } from "@/lib/dates";
 
 /** Branch-restricted staff act only on their own locations' purchases. */
 const inMyLocations = (session: Session, locationId: number | null) => locationId == null || can(session, "location.access_all") || session.locationIds.includes(locationId);
@@ -97,7 +98,7 @@ async function buildPurchase(tx: Parameters<typeof computeLine>[0], session: Ses
     lines.push(await computeLine(tx, ctx, { ...l, variationId: custom.variationId, description: l.description || "Custom Item" } as LineInput, n++));
   }
   const totals = computeTotals(lines, { discountType: input.discountType, discountValue: input.discountValue, shippingCharges: input.shippingCharges, otherCharges: input.otherCharges });
-  const dd = new Date(input.docDate); if (input.docDate.length <= 10) { const n = new Date(); dd.setHours(n.getHours(), n.getMinutes(), n.getSeconds(), 0); }
+  const dd = atLocalDate(input.docDate, session.business!.timeZone);
   const header = { locationId: input.locationId, contactId: input.contactId, docDate: dd, expectedAt: input.expectedAt || null, referenceNo: input.referenceNo, notes: input.notes };
   return { lines, totals, header };
 }
@@ -508,7 +509,7 @@ export const createPurchaseReturn = action({
       if (!doc || !inMyLocations(session, doc.locationId)) throw new AppError("Purchase not found");
       if (doc.status !== "received" && doc.status !== "partially_received") throw new AppError("Only received purchases can be returned");
       const lines = await tx.select().from(s.documentLines).where(eq(s.documentLines.documentId, doc.id));
-      const at = new Date(input.docDate); if (input.docDate.length <= 10) { const n = new Date(); at.setHours(n.getHours(), n.getMinutes(), n.getSeconds(), 0); }
+      const at = atLocalDate(input.docDate, session.business!.timeZone);
       const computed: import("./documents").ComputedLine[] = []; const stockOps: Array<{ line: typeof lines[number]; qty: Decimal }> = [];
       let n = 1;
       for (const inp of input.lines) {

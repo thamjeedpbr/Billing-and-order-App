@@ -7,7 +7,7 @@ import { Alert, Button, Field, Input, Select } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { createExpenseHead } from "@/lib/services/money";
-import { createJournal, salarySheet, type SalarySheet } from "@/lib/services/accounts";
+import { postSalaries, salarySheet, type SalarySheet } from "@/lib/services/accounts";
 
 const ym = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 /** Salary is posted on the last day of the month (or today, for the month that is still running). */
@@ -67,11 +67,10 @@ function PostSalaries({ sym, onClose }: { sym: string; onClose: () => void }) {
     if (!sheet || !chosen.length) return;
     if (!headId) { toast("Pick the salary expense head", "error"); return; }
     setBusy(true); setErr(null);
-    const narration = `Salary for ${sheet.label}`;
-    const res = await createJournal({ date, locationId: null, narration, rows: chosen.map((r) => ({ drKey: `expense:${headId}`, crKey: `staff:${r.userId}`, amount: amounts[r.userId], narration })) });
+    const res = await postSalaries({ month, date, headId, label: sheet.label, rows: chosen.map((r) => ({ userId: r.userId, amount: amounts[r.userId] })) });
     setBusy(false);
     if (!res.ok) { setErr(res.error.message); return; }
-    toast(`${res.data.docNo} — salary for ${sheet.label} posted for ${chosen.length} staff · ${fmt(res.data.total, sym)}`);
+    toast(`Salary for ${sheet.label} posted for ${res.data.count} staff · ${fmt(res.data.total, sym)}`);
     router.refresh(); onClose();
   };
 
@@ -91,7 +90,7 @@ function PostSalaries({ sym, onClose }: { sym: string; onClose: () => void }) {
           </Field>
         </div>
       </div>
-      <p className="mt-2 text-[12px] text-ink-soft">Posts the salary as <b>due</b> to each person (Dr salary head, Cr staff). Pay it — or set it off against an advance — from Money › Pay › the staff member › <i>Pay balance / advance</i>. Leave an amount empty to skip that person.</p>
+      <p className="mt-2 text-[12px] text-ink-soft">Records each person&apos;s salary as an <b>unpaid expense</b> (shows in Expenses and on their staff statement); any advance they took is set against it. Pay the rest from Money › Pay › the staff member › <i>Pay balance / advance</i>. Leave an amount empty to skip that person.</p>
       {err && <div className="mt-2"><Alert>{err}</Alert></div>}
       <div className="mt-3 max-h-[50vh] overflow-auto rounded-md border border-line">
         <table className="dt">

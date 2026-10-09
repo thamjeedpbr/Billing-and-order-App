@@ -13,6 +13,7 @@ import { issueStock, receiveStock, reverseDocumentStock, stockTargetsFor } from 
 import { nextNumber } from "./numbering";
 import { ulid } from "ulid";
 import { allocateBatchCost } from "./manufacturing-cost";
+import { atLocalDate } from "@/lib/dates";
 
 const D = (v: string | number | Decimal | null | undefined) => new Decimal(v ?? 0);
 const s4 = (v: Decimal) => v.toDecimalPlaces(4).toString();
@@ -536,11 +537,7 @@ export const saveProduction = action({
     if (input.status === "final" && !input.outputs.some((o) => o.quantity > 0)) throw new AppError("Enter the actual quantity produced for at least one output");
     const costAllocation = recipe?.costAllocation ?? "manual_percent";
 
-    const at = input.docDate ? new Date(input.docDate) : new Date();
-    if (input.docDate && input.docDate.length <= 10) {
-      const n = new Date();
-      at.setHours(n.getHours(), n.getMinutes(), n.getSeconds(), 0);
-    }
+    const at = input.docDate ? atLocalDate(input.docDate, session.business!.timeZone) : new Date();
 
     return db.transaction(async (tx) => {
       let docId = input.id;

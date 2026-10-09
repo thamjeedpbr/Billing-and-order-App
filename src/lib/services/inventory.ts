@@ -12,10 +12,12 @@ import type { ActionResult } from "@/lib/validation/common";
 import { nextNumber } from "./numbering";
 import { parseLinesForm } from "./documents";
 import { availableLayers, issueStock, lotsForLine, receiveStock, reverseDocumentStock, type Tx } from "./stock";
+import { atLocalDate } from "@/lib/dates";
 
 /** modules/inventory.md — stock view, history, adjustments (reasons, batches), transfers (send/receive), opening stock. */
 /** A date-only input becomes "that date at the current time" so same-day documents order correctly. */
-const atDate = (d: string) => { const x = new Date(d); if (d.length <= 10) { const n = new Date(); x.setHours(n.getHours(), n.getMinutes(), n.getSeconds(), 0); } return x; };
+/** A picked date on the business clock (lib/dates.ts — the server runs in UTC). */
+const atDate = (d: string, tz?: string | null) => atLocalDate(d, tz);
 const locFilter = (session: Session) => (can(session, "location.access_all") ? undefined : inArray(s.stockLevels.locationId, session.locationIds.length ? session.locationIds : [-1]));
 const assertLoc = (session: Session, locationId: number) => { if (!can(session, "location.access_all") && !session.locationIds.includes(locationId)) throw new AppError("No access to this location", "locationId"); };
 async function newDoc(tx: Tx, session: Session, type: string, status: string, docType: string, fields: Partial<typeof s.documents.$inferInsert>) {
@@ -127,7 +129,7 @@ export const createAdjustment = action({
       const reason = await tx.query.stockAdjustmentReasons.findFirst({ where: and(eq(s.stockAdjustmentReasons.id, input.reasonId), eq(s.stockAdjustmentReasons.businessId, bid)) });
       if (!reason) throw new AppError("Pick a reason", "reasonId");
       if (reason.requiresNote && !input.notes) throw new AppError(`Reason "${reason.name}" needs a note`, "notes");
-      const at = atDate(input.docDate);
+      const at = atDate(input.docDate, session.business!.timeZone);
       const doc = await newDoc(tx, session, "stock_adjustment", "final", "stock_adjustment", { locationId: input.locationId, docDate: at, referenceNo: input.referenceNo, notes: input.notes, finalisedAt: at, meta: { reasonId: reason.id, reasonCode: reason.code, category: reason.category, amountRecovered: input.amountRecovered } });
       let total = new Decimal(0), n = 1;
       for (const l of input.lines) {
@@ -187,7 +189,7 @@ export const createOpeningStock = action({
   run: async (input, session) => {
     const db = await getDb(); const bid = session.business!.id;
     return db.transaction(async (tx) => {
-      const at = atDate(input.docDate);
+      const at = atDate(input.docDate, session.business!.timeZone);
       const byLoc = new Map<number, typeof input.lines>(); for (const l of input.lines) { assertLoc(session, l.locationId); byLoc.set(l.locationId, [...(byLoc.get(l.locationId) ?? []), l]); }
       const out: Array<{ id: number; docNo: string }> = [];
       for (const [locationId, lines] of byLoc) {
@@ -227,7 +229,7 @@ export const createTransfer = action({
     if (input.fromLocationId === input.toLocationId) throw new AppError("From and To must differ", "toLocationId");
     if (input.send && !can(session, "stock.transfer.send")) throw new AppError("You need permission: stock.transfer.send");
     return db.transaction(async (tx) => {
-      const at = atDate(input.docDate);
+      const at = atDate(input.docDate, session.business!.timeZone);
       const doc = await newDoc(tx, session, "stock_transfer", input.send ? "in_transit" : "draft", "stock_transfer", { locationId: input.fromLocationId, docDate: at, expectedAt: input.expectedAt || null, referenceNo: input.referenceNo, notes: input.notes, shippingCharges: String(input.shippingCharges), meta: { toLocationId: input.toLocationId, sentAt: input.send ? at.toISOString() : null } });
       let total = new Decimal(0), n = 1;
       for (const l of input.lines) {

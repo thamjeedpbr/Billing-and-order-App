@@ -34,7 +34,12 @@ const PAY_JOINS = sql`
   left join lateral (select d.type from payment_allocations al join documents d on d.id = al.document_id where al.payment_id = p.id order by al.document_id limit 1) dt on true`;
 const DOCS = sql`(select string_agg(coalesce(d.doc_no, '#' || d.id), ', ' order by d.id) from payment_allocations al join documents d on d.id = al.document_id where al.payment_id = p.id)`;
 const KIND = sql`case when p.is_refund then 'Refund' when p.is_change_return then 'Change' when p.direction = 'in' then 'Received' else 'Paid' end`;
-const PARTICULARS = sql`coalesce(c.display_name, case when dt.type = 'expense' then 'Expense' when p.direction = 'in' then 'Deposit / transfer in' else 'Withdrawal / transfer out' end)
+// a payment with no contact: a staff member / chart ledger named by the Money window (modules/accounting.md), a transfer, an expense
+const PARTICULARS = sql`coalesce(c.display_name,
+    (select trim(su.first_name || ' ' || coalesce(su.last_name, '')) || ' (staff)' from users su where p.ledger_key = 'staff:' || su.id),
+    (select lg.name from ledgers lg where p.ledger_key = 'ledger:' || lg.id),
+    case when dt.type = 'expense' then 'Expense' when p.transfer_id is not null then (case when p.direction = 'in' then 'Transfer in' else 'Transfer out' end)
+         when p.direction = 'in' then 'Deposit / money in' else 'Withdrawal / money out' end)
   || case when p.is_refund then ' (refund)' when p.is_change_return then ' (change returned)' else '' end`;
 /** A receipt that is real collection: money in that is neither a refund we received nor change. */
 const COLLECTED = sql`p.direction = 'in' and not p.is_refund and not p.is_change_return`;

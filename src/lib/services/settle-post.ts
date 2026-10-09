@@ -11,6 +11,7 @@ import type { Tx } from "./stock";
 import { ulid } from "ulid";
 import { openRegisterFor } from "./register";
 import { nextNumber } from "./numbering";
+import { atLocalDate } from "@/lib/dates";
 
 /**
  * Settling a contact's dues — the posting itself, kept out of the "use server" action file so it is not reachable
@@ -196,7 +197,7 @@ export async function moneyReturnTx(tx: Tx, session: Session, input: MoneyReturn
   if (c.kind !== "both" && c.kind !== input.side) throw new AppError(`This contact is not a ${input.side}`);
   const type = RET_TYPE(input.side);
   const locationId = session.user.defaultLocationId ?? session.locationIds[0] ?? null;
-  const at = new Date(input.docDate); if (input.docDate.length <= 10) { const n = new Date(); at.setHours(n.getHours(), n.getMinutes(), n.getSeconds(), 0); }
+  const at = atLocalDate(input.docDate, session.business!.timeZone);
   const docNo = await nextNumber(tx as never, { businessId: bid, locationId, docType: type, fyStartMonth: session.business!.fyStartMonth ?? 4 });
   const amt = new Decimal(input.amount).toDecimalPlaces(2).toFixed(4);
   const [d] = await tx.insert(s.documents).values({

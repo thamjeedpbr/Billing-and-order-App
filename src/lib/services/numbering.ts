@@ -86,6 +86,8 @@ export async function nextNumber(tx: Db, opts: { businessId: number; locationId?
 /**
  * Number for a voucher whose number is unique across the business (journals JV-, receipt / payment vouchers RV- / PV-):
  * one business-wide sequence, and a number already taken (e.g. by an older per-branch sequence) is skipped.
+ * Numbered by when it is entered (no `now` = today), like every other document: passing a backdated date would flip
+ * the sequence's FY reset key and restart the current year's numbers.
  */
 export async function nextUniqueNumber(tx: Db, opts: { businessId: number; docType: string; now?: Date; fyStartMonth?: number }, taken: (docNo: string) => Promise<boolean>) {
   for (let i = 0; i < 100; i++) {

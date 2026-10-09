@@ -31,7 +31,8 @@ export function glSql(bid: number): SQL {
   with d as (
     select d.id, d.type, d.doc_no, d.doc_date as at, d.contact_id, d.expense_category_id, d.expense_for_user_id, d.notes,
            d.grand_total as g, d.discount_amount as disc, d.tax_amount as tx, d.round_off as ro,
-           d.shipping_charges + coalesce((select sum((o->>'amount')::numeric) from jsonb_array_elements(d.other_charges) o), 0) as chg,
+           -- shipping + delivery + packing (kitchen / delivery bills, kitchen.ts) + other charges: all inside grand_total
+           d.shipping_charges + d.delivery_charge + d.packing_charge + coalesce((select sum((o->>'amount')::numeric) from jsonb_array_elements(d.other_charges) o), 0) as chg,
            d.tax_breakup as tb
       from documents d
      where d.business_id = ${bid}

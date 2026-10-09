@@ -10,6 +10,7 @@ import { refreshPaid } from "./documents";
 import { paymentMethodsFor } from "./sale-post";
 import { openRegisterFor } from "./register";
 import type { Tx } from "./stock";
+import { atLocalDate } from "@/lib/dates";
 
 /** Expense posting, kept out of the "use server" file so the Money window can post it inside its own voucher transaction. */
 export type ExpenseInput = {
@@ -33,10 +34,8 @@ export async function assertOwned(tx: Tx, session: Session, input: Owned) {
   await owned(s.users, input.expenseForUserId, "user", "expenseForUserId");
 }
 /** A date-only input keeps the current time of day so same-day expenses stay in entry order. */
-export function docDateOf(v: string, keepTimeOf: Date = new Date()) {
-  const at = new Date(v);
-  if (v.length <= 10) at.setHours(keepTimeOf.getHours(), keepTimeOf.getMinutes(), keepTimeOf.getSeconds(), 0);
-  return at;
+export function docDateOf(v: string, keepTimeOf: Date = new Date(), tz?: string | null) {
+  return atLocalDate(v, tz, keepTimeOf);
 }
 
 
@@ -50,7 +49,7 @@ export async function createExpenseTx(tx: Tx, session: Session, input: ExpenseIn
   if (method?.kind === "credit") throw new AppError("Pick how it was paid", "paymentMethodId");
   // cash taken out of the drawer belongs to the cashier's open register (day-close variance)
   const reg = input.payNow ? await openRegisterFor(tx, session.user.id) : null;
-  const at = docDateOf(input.docDate);
+  const at = docDateOf(input.docDate, new Date(), session.business!.timeZone);
   const total = new Decimal(input.amount).plus(input.taxAmount).toDecimalPlaces(2);
   const docNo = await nextNumber(tx as never, { businessId: bid, locationId: input.locationId, docType: "expense", fyStartMonth: session.business!.fyStartMonth ?? 4 });
   const [d] = await tx.insert(s.documents).values({ publicId: ulid(), businessId: bid, type: "expense", status: "final", docNo, locationId: input.locationId, contactId: input.contactId, expenseCategoryId: input.expenseCategoryId, expenseForUserId: input.expenseForUserId, docDate: at, referenceNo: input.referenceNo, notes: input.notes,
