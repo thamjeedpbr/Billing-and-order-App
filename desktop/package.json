@@ -1,0 +1,29 @@
+{
+  "name": "billing-desktop",
+  "productName": "Billing & Orders",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Windows / Mac app for the Billing & Order App (docs/18-desktop-offline.md)",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p .",
+    "start": "pnpm build && electron .",
+    "dist:mac": "pnpm build && electron-builder --mac",
+    "dist:win": "pnpm build && electron-builder --win",
+    "dist": "pnpm build && electron-builder --mac --win"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.10"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.0",
+    "electron": "44.4.5",
+    "electron-builder": "26.17.0",
+    "typescript": "5.9.3"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron"
+    ]
+  }
+}

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+  <title>No connection</title>
+  <style>
+    :root { color-scheme: light dark; --bg: #f6f7f9; --card: #fff; --ink: #111827; --soft: #6b7280; --brand: #2563eb; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #0f1115; --card: #181b21; --ink: #e5e7eb; --soft: #9ca3af; } }
+    html, body { height: 100%; margin: 0; }
+    body { display: flex; align-items: center; justify-content: center; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    .card { background: var(--card); border-radius: 12px; padding: 32px 36px; max-width: 420px; box-shadow: 0 4px 24px rgba(0,0,0,.08); text-align: center; }
+    h1 { font-size: 20px; margin: 0 0 8px; }
+    p { color: var(--soft); margin: 0 0 20px; }
+    button { background: var(--brand); color: #fff; border: 0; border-radius: 8px; padding: 9px 20px; font: inherit; font-weight: 600; cursor: pointer; }
+    small { display: block; margin-top: 14px; color: var(--soft); }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>No internet connection</h1>
+    <p>The billing server can't be reached. Check the network — this screen goes back to where you were as soon as it's back.</p>
+    <button id="retry" autofocus>Try again</button>
+    <small id="status">Checking every 10 seconds…</small>
+  </div>
+  <script>
+    // back to the page that failed (the shell passes it as ?url=); only http(s) addresses are followed
+    const target = new URLSearchParams(location.search).get("url") || "";
+    const go = () => { if (/^https?:\/\//.test(target)) location.href = target; };
+    document.getElementById("retry").addEventListener("click", go);
+    window.addEventListener("online", go);
+    setInterval(() => { if (navigator.onLine) go(); }, 10000);
+  </script>
+</body>
+</html>

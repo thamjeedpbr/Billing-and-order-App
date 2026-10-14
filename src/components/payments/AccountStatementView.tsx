@@ -5,6 +5,7 @@ import { Badge, Button, Input, LinkButton } from "@/components/ui";
 import { fmt } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
 import type { AccountStatementRow } from "@/lib/services/account-statement";
+import { printPage } from "@/lib/desktop";
 
 const DOC_HREF: Record<string, string> = {
   sale: "/sales/",
@@ -70,7 +71,7 @@ export function AccountStatementView({
             type="button"
             variant="ghost"
             className="!h-8 text-[12px]"
-            onClick={() => window.print()}
+            onClick={() => printPage()}
           >
             🖨️ Print
           </Button>

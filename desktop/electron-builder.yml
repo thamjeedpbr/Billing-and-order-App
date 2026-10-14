@@ -1,0 +1,35 @@
+# electron-builder: Windows (NSIS installer) and macOS (dmg, universal) — docs/18-desktop-offline.md §Releasing.
+appId: com.quikpair.billing
+productName: Billing & Orders
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**
+  - static/**
+  - app.json
+  - package.json
+mac:
+  category: public.app-category.business
+  target:
+    - target: dmg
+      arch: [universal]
+  hardenedRuntime: true
+  # Signing + notarization come from the environment (CSC_LINK / CSC_KEY_PASSWORD, APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID).
+  notarize: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  # Code signing: WIN_CSC_LINK / WIN_CSC_KEY_PASSWORD (an EV or OV certificate), or Azure Trusted Signing.
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+publish:
+  # Auto-update feed: latest.yml / latest-mac.yml + the installers, served from this URL.
+  - provider: generic
+    url: ${env.DESKTOP_UPDATE_URL}

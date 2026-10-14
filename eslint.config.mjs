@@ -16,6 +16,8 @@ const eslintConfig = defineConfig([
     ".open-next/**",
     ".wrangler/**",
     "drizzle/**",
+    // Electron shell: its own package, tsconfig and dependencies (docs/18-desktop-offline.md)
+    "desktop/**",
   ]),
 ]);
 

@@ -208,7 +208,7 @@ export function A4Invoice({ sale, business: b, shop, billingAddress }: { sale: S
         </div>
       </footer>
 
-      <div className="no-print absolute -bottom-12 left-0 right-0"><ReceiptAutoPrint /></div>
+      <div className="no-print absolute -bottom-12 left-0 right-0"><ReceiptAutoPrint kind="document" /></div>
     </div>
   );
 }

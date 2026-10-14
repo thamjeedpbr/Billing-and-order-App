@@ -8,6 +8,7 @@ import { setContactActive } from "@/lib/services/contacts";
 import { statementForPdf, type LedgerRow } from "@/lib/services/ledger";
 import { downloadCsv } from "@/components/contacts/ContactListActions";
 import { fmtDate } from "@/lib/format";
+import { printPage } from "@/lib/desktop";
 
 /** Indian mobile → wa.me number: strip punctuation, drop a leading 0, assume +91 for a bare 10-digit number. */
 export const waNumber = (mobile: string | null | undefined) => (mobile ?? "").replace(/\D/g, "").replace(/^0+/, "").replace(/^(\d{10})$/, "91$1");
@@ -67,7 +68,7 @@ export function StatementExport({ contactId, from, to, items, rows, opening, clo
           ...rows.flatMap((r) => [[fmtDate(r.at), LABEL[r.kind] ?? r.kind, r.ref, r.method ?? r.note, "", "", r.debit, r.credit, r.balance],
             ...(r.lines ?? []).map((l) => ["", "Item", r.ref, l.name, `${Number(l.qty)}${l.unit ? ` ${l.unit}` : ""}`, l.rate, l.amount, "", ""])]),
           ["", "Closing balance", "", "", "", "", "", "", closing]])}>Export CSV</Button>
-      <Button variant="ghost" onClick={() => window.print()}>Print</Button>
+      <Button variant="ghost" onClick={() => printPage()}>Print</Button>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { printPage } from "@/lib/desktop";
 
 /** Print / save as PDF, and the phone share sheet when the browser has one (public statement page). */
 export function StatementToolbar({ title }: { title: string }) {
@@ -12,7 +13,7 @@ export function StatementToolbar({ title }: { title: string }) {
   const btn = "inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line bg-white px-3 text-[13px] font-semibold text-ink hover:bg-zebra sm:flex-none";
   return (
     <div className="flex gap-2 print:hidden">
-      <button type="button" onClick={() => window.print()} className={btn}>
+      <button type="button" onClick={() => printPage()} className={btn}>
         <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2M7 14h10v7H7z" /></svg>
         Print / PDF
       </button>
