@@ -4,8 +4,9 @@ import { getDb, schema } from "@/lib/db/client";
 import { eq, and } from "drizzle-orm";
 import { AppShell } from "@/components/shell/AppShell";
 import { NAV_GROUPS, QUICK_NEW } from "@/components/shell/nav";
+import { isDesktop } from "@/lib/runtime";
 
-async function signOut() { "use server"; const sb = await supabaseServer(); await sb.auth.signOut(); redirect("/login"); }
+async function signOut() { "use server"; if (isDesktop()) await (await import("@/lib/desktop/login")).desktopSignOut(); else await (await supabaseServer()).auth.signOut(); redirect("/login"); }
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const s = await getSession();

@@ -5,6 +5,7 @@ import { createServerClient } from "@supabase/ssr";
 import { sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db/client";
 import { CORE_MODULES, PERMISSION_KEYS } from "./permissions";
+import { isDesktop } from "@/lib/runtime";
 
 export class ForbiddenError extends Error {
   constructor(public permission: string) { super(`FORBIDDEN: ${permission}`); }
@@ -44,10 +45,21 @@ export function assertServerSession(session: Session): void {
   if (!session || typeof session !== "object" || !issued.has(session)) throw new UnauthenticatedError();
 }
 
-export const getSession = cache(async (): Promise<Session | null> => {
+/** The signed-in login's id: the Supabase Auth user online, the desktop's signed session cookie in the desktop app. */
+async function currentAuthUserId(): Promise<string | null> {
+  if (isDesktop()) {
+    const { readSessionToken, SESSION_COOKIE } = await import("@/lib/desktop/local-auth");
+    return readSessionToken((await cookies()).get(SESSION_COOKIE)?.value);
+  }
   const sb = await supabaseServer();
-  const { data: { user: authUser } } = await sb.auth.getUser();
-  if (!authUser) return null;
+  const { data: { user } } = await sb.auth.getUser();
+  return user?.id ?? null;
+}
+
+export const getSession = cache(async (): Promise<Session | null> => {
+  const authUserId = await currentAuthUserId();
+  if (!authUserId) return null;
+  const authUser = { id: authUserId };
   const db = await getDb();
   const rows = await db.execute<{ user: Session["user"]; business: Session["business"]; roles: Array<{ roleId: number; isSystem: boolean }>; perms: string[]; overrides: Array<{ key: string; effect: string }>; locs: number[] }>(sql`
     select row_to_json(u.*) as "user",

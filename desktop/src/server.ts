@@ -1,0 +1,65 @@
+import { app } from "electron";
+import { spawn, type ChildProcess } from "node:child_process";
+import { createWriteStream, mkdirSync } from "node:fs";
+import net from "node:net";
+import path from "node:path";
+
+/**
+ * The app server (docs/18 §B2): the Next.js standalone build in desktop/server/app, run by Electron's own Node
+ * (ELECTRON_RUN_AS_NODE). boot.cjs brings the database schema up to date first. Only the variables passed here reach
+ * the server — there is no .env in the build.
+ */
+export const serverDir = () => (app.isPackaged ? path.join(process.resourcesPath, "server") : path.join(app.getAppPath(), "server"));
+const logs = () => { const d = path.join(app.getPath("userData"), "logs"); mkdirSync(d, { recursive: true }); return d; };
+
+export function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.once("error", reject);
+    s.listen(0, "127.0.0.1", () => { const a = s.address(); s.close(() => resolve(typeof a === "object" && a ? a.port : 0)); });
+  });
+}
+
+/** The OS variables a Node process needs (Windows: SystemRoot for crypto / DNS) — nothing else of this user's env. */
+const OS_ENV = ["PATH", "Path", "SystemRoot", "SYSTEMROOT", "windir", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "LANG", "TZ"];
+const osEnv = () => Object.fromEntries(OS_ENV.filter((k) => process.env[k] != null).map((k) => [k, process.env[k]!]));
+
+function node(script: string, args: string[], env: Record<string, string>, log: string): ChildProcess {
+  const out = createWriteStream(path.join(logs(), log), { flags: "a" });
+  const child = spawn(process.execPath, [script, ...args], { cwd: path.dirname(script), env: { ...osEnv(), ...env, ELECTRON_RUN_AS_NODE: "1" }, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+  child.stdout?.pipe(out); child.stderr?.pipe(out);
+  return child;
+}
+
+/** boot.cjs: no args = bring the schema up to date; `backup <file>` / `restore <file>` (scripts/desktop-boot.ts). */
+export function runBoot(databaseUrl: string, args: string[] = []): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const c = node(path.join(serverDir(), "boot.cjs"), args, { DATABASE_URL: databaseUrl, DESKTOP_MIGRATIONS_DIR: path.join(serverDir(), "drizzle") }, "boot.log");
+    c.once("exit", (code) => (code === 0 ? resolve() : reject(new Error(`${args[0] ?? "database setup"} failed (code ${code}) — see logs/boot.log`))));
+  });
+}
+export const bootDatabase = (databaseUrl: string) => runBoot(databaseUrl);
+
+export type ServerEnv = { databaseUrl: string; appSecret: string; jobSecret: string; host: string; port: number };
+let child: ChildProcess | null = null;
+
+export async function startServer(e: ServerEnv): Promise<string> {
+  child = node(path.join(serverDir(), "app", "server.js"), [], {
+    NODE_ENV: "production", APP_RUNTIME: "desktop", PORT: String(e.port), HOSTNAME: e.host,
+    DATABASE_URL: e.databaseUrl, APP_SECRET: e.appSecret, JOB_RUNNER_SECRET: e.jobSecret,
+    DESKTOP_DATA_DIR: app.getPath("userData"), NEXT_TELEMETRY_DISABLED: "1",
+  }, "server.log");
+  const url = `http://127.0.0.1:${e.port}`;
+  for (let i = 0; i < 120; i++) {
+    if (child.exitCode != null) throw new Error("the app server stopped — see logs/server.log");
+    try { if ((await fetch(`${url}/api/health`)).ok) return url; } catch { /* not up yet */ }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error("the app server did not start within 60 s — see logs/server.log");
+}
+
+export function stopServer(): Promise<void> {
+  const c = child; child = null;
+  if (!c || c.exitCode != null) return Promise.resolve();
+  return new Promise((resolve) => { c.once("exit", () => resolve()); c.kill(); setTimeout(() => { if (c.exitCode == null) c.kill("SIGKILL"); resolve(); }, 5000); });
+}

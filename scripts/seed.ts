@@ -5,7 +5,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { eq, sql } from "drizzle-orm";
 import * as schema from "../src/lib/db/schema";
 import { PERMISSIONS, DEFAULT_ROLES } from "../src/lib/auth/permissions";
-import { seedBusinessDefaults } from "../src/lib/services/seed-defaults";
+import { provisionBusiness, seedPermissionRegistry } from "../src/lib/services/provision";
 
 /**
  * pnpm db:seed — idempotent. Applies custom SQL (functions, RLS), seeds the permission registry,
@@ -21,11 +21,7 @@ async function main() {
   await client.unsafe(readFileSync("drizzle/custom/0002_stock.sql", "utf8"));
   await client.unsafe(readFileSync("drizzle/custom/0003_lockdown.sql", "utf8"));
 
-  for (const [i, p] of PERMISSIONS.entries()) {
-    const [module, ...rest] = p.key.split(".");
-    await db.insert(schema.permissions).values({ key: p.key, module: module!, action: rest.join("."), label: p.label, groupLabel: p.group, isDangerous: !!p.dangerous, sortOrder: i })
-      .onConflictDoUpdate({ target: schema.permissions.key, set: { label: p.label, groupLabel: p.group, isDangerous: !!p.dangerous, sortOrder: i } });
-  }
+  await seedPermissionRegistry(db as never);
 
   let biz = await db.query.businesses.findFirst({ where: eq(schema.businesses.name, "Demo Chicken Stall") });
   if (!biz) {
@@ -39,25 +35,7 @@ async function main() {
   let loc = await db.query.locations.findFirst({ where: eq(schema.locations.businessId, b.id) });
   if (!loc) [loc] = await db.insert(schema.locations).values({ businessId: b.id, code: "KKD", name: "Kakkanad stall", state: "Kerala", stateCode: "32", country: "IN" }).returning();
 
-  for (const docType of ["sale", "sales_order", "purchase", "sale_return", "purchase_return", "stock_adjustment", "stock_transfer", "production", "expense", "token"]) {
-    const exists = await db.query.numberSequences.findFirst({ where: sql`business_id = ${b.id} and doc_type = ${docType}` });
-    if (!exists) await db.insert(schema.numberSequences).values({
-      businessId: b.id, docType, name: docType, isDefault: true,
-      prefix: { sale: "INV-", sales_order: "SO-", purchase: "PUR-", sale_return: "CN-", purchase_return: "DN-", stock_adjustment: "ADJ-", stock_transfer: "TR-", production: "PR-", expense: "EXP-", token: "" }[docType] ?? "",
-      pattern: docType === "token" ? "{seq}" : "{prefix}{fy}-{seq}", seqPadding: docType === "token" ? 3 : 4,
-      resetPeriod: docType === "token" ? "daily" : "fy",
-    });
-  }
-
-  await seedBusinessDefaults(db as never, b.id);
-
-  for (const [name, pick] of Object.entries(DEFAULT_ROLES)) {
-    let role = await db.query.roles.findFirst({ where: sql`business_id = ${b.id} and name = ${name} and deleted_at is null` });
-    if (!role) [role] = await db.insert(schema.roles).values({ businessId: b.id, name, isSystem: name === "Admin" }).returning();
-    if (name === "Admin") continue;
-    const keys = PERMISSIONS.map((p) => p.key).filter(pick);
-    if (keys.length) await db.insert(schema.rolePermissions).values(keys.map((k) => ({ roleId: role!.id, permissionKey: k }))).onConflictDoNothing();
-  }
+  await provisionBusiness(db as never, b.id);
 
   const authId = process.env.SEED_ADMIN_AUTH_USER_ID;
   if (authId) {

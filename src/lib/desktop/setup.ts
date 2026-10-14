@@ -1,0 +1,53 @@
+import "server-only";
+import { z } from "zod";
+import { eq } from "drizzle-orm";
+import { cookies } from "next/headers";
+import { getDb } from "@/lib/db/client";
+import * as s from "@/lib/db/schema";
+import { provisionBusiness } from "@/lib/services/provision";
+import { hashSecret, issueSessionToken, SESSION_COOKIE, SESSION_HOURS } from "./local-auth";
+import { desktopNeedsSetup } from "./login";
+
+/**
+ * First run of the desktop app (docs/18 §0 setup A): create the business, its first shop and the owner on this PC's
+ * own database, then sign the owner in. Refused once any user exists — it can never reset an install.
+ */
+export const setupSchema = z.object({
+  businessName: z.string().trim().min(2, "Enter the business name"),
+  shopName: z.string().trim().min(2, "Enter the shop name"),
+  state: z.string().trim().min(2).default("Kerala"),
+  stateCode: z.string().trim().regex(/^\d{2}$/, "Two digits, e.g. 32").default("32"),
+  gstin: z.string().trim().toUpperCase().regex(/^[0-9A-Z]{15}$/, "15 characters").nullable().default(null),
+  firstName: z.string().trim().min(1, "Enter your name"),
+  email: z.string().trim().toLowerCase().email("Enter a valid email"),
+  username: z.string().trim().toLowerCase().min(2).regex(/^[a-z0-9._-]+$/, "Letters, numbers, . _ - only"),
+  password: z.string().min(8, "At least 8 characters"),
+  pin: z.string().regex(/^\d{4,8}$/, "4 to 8 digits"),
+});
+export type SetupInput = z.infer<typeof setupSchema>;
+
+/** This PC's node code (docs/18 §3): setup A's hub is S1; registering with the cloud later keeps it. */
+export const FIRST_NODE = "S1";
+
+export async function createLocalBusiness(input: SetupInput) {
+  if (!(await desktopNeedsSetup())) throw new Error("This PC is already set up");
+  const db = await getDb();
+  const [passwordHash, pinHash] = await Promise.all([hashSecret(input.password), hashSecret(input.pin)]);
+  const authUserId = crypto.randomUUID();
+  await db.transaction(async (tx) => {
+    const [b] = await tx.insert(s.businesses).values({
+      name: input.businessName, taxLabel1: "GSTIN", taxNumber1: input.gstin,
+      enabledModules: { kitchen: true, printer: true, delivery: true, manufacturing: false, lanes: false, commissions: false },
+      settings: { setup: "offline_hub", node: { code: FIRST_NODE }, pos: { allow_overselling: true } },
+    }).returning();
+    const [loc] = await tx.insert(s.locations).values({ businessId: b!.id, code: input.shopName.replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase() || "SHOP", name: input.shopName, state: input.state, stateCode: input.stateCode, country: "IN" }).returning();
+    await provisionBusiness(tx as never, b!.id, { nodeCode: FIRST_NODE });
+    const [u] = await tx.insert(s.users).values({ authUserId, businessId: b!.id, username: input.username, email: input.email, firstName: input.firstName, defaultLocationId: loc!.id, passwordHash, servicePinHash: pinHash }).returning();
+    const admin = await tx.query.roles.findFirst({ where: (r, { and, eq: e }) => and(e(r.businessId, b!.id), e(r.isSystem, true)) });
+    await tx.insert(s.userRoles).values({ userId: u!.id, roleId: admin!.id });
+    await tx.insert(s.userLocations).values({ userId: u!.id, locationId: loc!.id });
+    await tx.insert(s.auditLogs).values({ businessId: b!.id, userId: u!.id, entity: "business", entityId: b!.id, action: "created", changes: { setup: "offline_hub", node: FIRST_NODE } });
+  });
+  (await cookies()).set(SESSION_COOKIE, await issueSessionToken(authUserId), { httpOnly: true, sameSite: "lax", path: "/", maxAge: SESSION_HOURS * 3600 });
+  await db.update(s.users).set({ lastLoginAt: new Date() }).where(eq(s.users.authUserId, authUserId));
+}

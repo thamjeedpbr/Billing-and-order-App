@@ -11,9 +11,11 @@ import type { PermissionDef } from "@/lib/auth/permissions";
 type Opt = { id: number; name: string };
 export type UserInitial = Record<string, unknown> & { roleIds: number[]; locationIds: number[]; overrides: Array<{ key: string; effect: string }> };
 
-export function UserForm({ id, initial, roles, locations, rolePerms, defs, modules, isSelf }: {
+export function UserForm({ id, initial, roles, locations, rolePerms, defs, modules, isSelf, pinField = false }: {
   id: number | null; initial: UserInitial | null; roles: Array<Opt & { isSystem: boolean; isDefaultForNewUsers: boolean }>; locations: Opt[];
   rolePerms: Record<number, string[]>; defs: PermissionDef[]; modules: string[]; isSelf: boolean;
+  /** Desktop app: the offline sign-in PIN (docs/18 §8). */
+  pinField?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(userFormAction.bind(null, id), null);
   const router = useRouter();
@@ -76,6 +78,7 @@ export function UserForm({ id, initial, roles, locations, rolePerms, defs, modul
             ) : (
               <div><Button type="button" variant="secondary" onClick={() => setShowPw(true)}>Reset password…</Button></div>
             )}
+            {pinField && <Field label={id ? "New PIN" : "PIN"} hint="4 to 8 digits — signs in with the username when the internet is down. Leave blank to keep it." error={err?.fieldErrors?.pin}><Input name="pin" type="password" inputMode="numeric" autoComplete="new-password" className="!w-40 font-mono" /></Field>}
           </Card>
           <Card className="flex flex-col gap-2">
             <h2>Permission overrides</h2>

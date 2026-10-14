@@ -3,12 +3,20 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 
 /**
- * Per-install settings in the user's app-data folder (config.json): which server this copy opens and the printers it
- * prints to without asking. The shipped default server is app.json; `DESKTOP_APP_URL` overrides it while developing.
+ * Per-install settings in the user's app-data folder (config.json).
+ * - mode: "local" = this PC runs the app and its own database (setup A, docs/18 §0); "remote" = the website (B1);
+ *   null = not chosen yet (the welcome screen asks).
+ * - shareOnLan: other PCs / tablets on the shop Wi-Fi may open this PC (hub) at http://<ip>:<lanPort>.
+ * The website address is app.json's appUrl (`DESKTOP_APP_URL` overrides it while developing).
  */
 export type DesktopConfig = {
+  mode: "local" | "remote" | null;
   appUrl: string;
-  /** Receipts (80 mm, /print/sales/… in receipt format) go here silently; null = ask every time. */
+  shareOnLan: boolean;
+  lanPort: number;
+  backupDir: string | null;
+  lastBackupAt: number | null;
+  /** Receipts (80 mm) go here silently; null = ask every time. */
   receiptPrinter: string | null;
   /** A4 invoices, statements and reports; null = ask every time. */
   documentPrinter: string | null;
@@ -23,18 +31,20 @@ function shippedUrl(): string {
 }
 
 export function loadConfig(): DesktopConfig {
-  const base: DesktopConfig = { appUrl: shippedUrl(), receiptPrinter: null, documentPrinter: null };
+  const base: DesktopConfig = { mode: null, appUrl: shippedUrl(), shareOnLan: false, lanPort: 3017, backupDir: null, lastBackupAt: null, receiptPrinter: null, documentPrinter: null };
   try {
     if (existsSync(file())) {
       const saved = JSON.parse(readFileSync(file(), "utf8")) as Partial<DesktopConfig>;
-      // the server is the shipped one unless DESKTOP_APP_URL says otherwise: a stale saved URL must not pin an install
-      return { ...base, receiptPrinter: saved.receiptPrinter ?? null, documentPrinter: saved.documentPrinter ?? null };
+      // the website is the shipped one unless DESKTOP_APP_URL says otherwise: a stale saved URL must not pin an install
+      const { appUrl: _ignored, ...rest } = saved;
+      return { ...base, ...rest, mode: process.env.DESKTOP_MODE === "local" || process.env.DESKTOP_MODE === "remote" ? process.env.DESKTOP_MODE : rest.mode ?? null };
     }
   } catch { /* unreadable config: start from defaults */ }
-  return base;
+  return { ...base, mode: process.env.DESKTOP_MODE === "local" || process.env.DESKTOP_MODE === "remote" ? process.env.DESKTOP_MODE : null };
 }
 
 export function saveConfig(c: DesktopConfig) {
   mkdirSync(path.dirname(file()), { recursive: true });
-  writeFileSync(file(), JSON.stringify({ receiptPrinter: c.receiptPrinter, documentPrinter: c.documentPrinter }, null, 2));
+  const { appUrl: _notSaved, ...rest } = c;
+  writeFileSync(file(), JSON.stringify(rest, null, 2));
 }

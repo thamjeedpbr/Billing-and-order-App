@@ -9,6 +9,13 @@ files:
   - static/**
   - app.json
   - package.json
+# the app server + migrations (`pnpm server` builds them into server/) sit next to the app, outside the asar
+extraResources:
+  - from: server
+    to: server
+# PostgreSQL binaries must be real files on disk to run
+asarUnpack:
+  - node_modules/@embedded-postgres/**
 mac:
   category: public.app-category.business
   target:

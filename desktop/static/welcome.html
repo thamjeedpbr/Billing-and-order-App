@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+  <title>Welcome</title>
+  <style>
+    :root { color-scheme: light dark; --bg: #f6f7f9; --card: #fff; --ink: #111827; --soft: #6b7280; --line: #e5e7eb; --brand: #2563eb; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #0f1115; --card: #181b21; --ink: #e5e7eb; --soft: #9ca3af; --line: #2a2f37; } }
+    html, body { height: 100%; margin: 0; }
+    body { display: flex; align-items: center; justify-content: center; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    main { max-width: 760px; padding: 24px; }
+    h1 { font-size: 24px; margin: 0 0 6px; }
+    p.lead { color: var(--soft); margin: 0 0 24px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    button.choice { text-align: left; background: var(--card); color: inherit; border: 1px solid var(--line); border-radius: 12px; padding: 20px; font: inherit; cursor: pointer; }
+    button.choice:hover, button.choice:focus-visible { border-color: var(--brand); outline: none; box-shadow: 0 0 0 3px rgba(37,99,235,.15); }
+    button.choice strong { display: block; font-size: 16px; margin-bottom: 6px; }
+    button.choice span { color: var(--soft); font-size: 13.5px; }
+    small { display: block; margin-top: 18px; color: var(--soft); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>How will this PC be used?</h1>
+    <p class="lead">You can change this later under File › Change setup.</p>
+    <div class="grid">
+      <button class="choice" data-mode="local" autofocus>
+        <strong>Run the shop on this PC</strong>
+        <span>The business is kept on this computer and works without internet. Other counters and tablets can use it over the shop Wi-Fi.</span>
+      </button>
+      <button class="choice" data-mode="remote">
+        <strong>Open the website</strong>
+        <span>Use your online account (erp.quikpair.com) in this window, with direct receipt printing. Needs internet.</span>
+      </button>
+    </div>
+    <small>Connecting this PC to your online account, so it works offline and syncs, comes with cloud sync.</small>
+  </main>
+  <script>
+    for (const b of document.querySelectorAll("button.choice")) b.addEventListener("click", () => { document.body.style.opacity = ".6"; window.desktop.chooseMode(b.dataset.mode); });
+  </script>
+</body>
+</html>

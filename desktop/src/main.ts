@@ -1,23 +1,33 @@
 import { app, BrowserWindow, Menu, dialog, ipcMain, session, shell, type MenuItemConstructorOptions, type WebContents } from "electron";
+import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { autoUpdater } from "electron-updater";
 import { loadConfig, saveConfig, type DesktopConfig } from "./config";
+import { loadSecrets, type Secrets } from "./secrets";
+import { startPostgres, stopPostgres } from "./postgres";
+import { bootDatabase, freePort, startServer, stopServer } from "./server";
+import { backupNow, defaultBackupDir, restoreFrom } from "./backup";
 
 /**
- * Desktop shell, phase B1 (docs/18-desktop-offline.md): the hosted app in a window of its own, with silent receipt
- * printing, the weighing scale over Web Serial, an offline screen and auto-update. It carries no database or server
- * keys — the app it opens does all of that. Phase B2 replaces the remote URL with a local server and database.
+ * Desktop app (docs/18-desktop-offline.md).
+ * - mode "local" (B2, setup A): this PC runs Postgres + the app server; works with no internet; with "Share on shop
+ *   Wi-Fi" other PCs / tablets open http://<this PC>:3017.
+ * - mode "remote" (B1): the website in a window, with silent printing and the scale.
+ * First launch asks which (static/welcome.html). Pages get no Node — only window.desktop from preload.ts.
  */
 
 let config: DesktopConfig;
+let secrets: Secrets | null = null;
 let main: BrowserWindow | null = null;
-const appOrigin = () => new URL(config.appUrl).origin;
-const isAppUrl = (url: string) => { try { return new URL(url).origin === appOrigin(); } catch { return false; } };
-const OFFLINE = path.join(__dirname, "..", "static", "offline.html");
-const isOfflinePage = (url: string) => url.split("?")[0] === pathToFileURL(OFFLINE).href;
+let origin = "";          // the app's origin: the website, or this PC's own server
+let pgPort = 0, appPort = 0, databaseUrl = "";
+let quitting = false;
+const timers: NodeJS.Timeout[] = [];
 
-/** Same preload and sandbox for the main window and the print windows the app opens. */
+const STATIC = (f: string) => path.join(__dirname, "..", "static", f);
+const isStaticPage = (url: string) => ["offline.html", "welcome.html", "starting.html"].some((f) => url.split("?")[0] === pathToFileURL(STATIC(f)).href);
+const isAppUrl = (url: string) => { try { return !!origin && new URL(url).origin === origin; } catch { return false; } };
 const webPreferences = () => ({ preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false });
 
 function lockDown(wc: WebContents) {
@@ -28,14 +38,14 @@ function lockDown(wc: WebContents) {
     return { action: "deny" };
   });
   wc.on("will-navigate", (e, url) => {
-    if (isAppUrl(url) || isOfflinePage(url)) return;
+    if (isAppUrl(url) || isStaticPage(url)) return;
     e.preventDefault();
     if (/^https?:/.test(url)) void shell.openExternal(url);
   });
-  // no connection: the offline screen, which comes back by itself once the server answers again
+  // the website can't be reached: the offline screen, which returns by itself (remote mode)
   wc.on("did-fail-load", (_e, code, _desc, url, isMainFrame) => {
-    if (!isMainFrame || code === -3 /* aborted (a navigation replaced this one) */ || !isAppUrl(url)) return;
-    void wc.loadFile(OFFLINE, { query: { url } });
+    if (!isMainFrame || code === -3 || !isAppUrl(url) || config.mode !== "remote") return;
+    void wc.loadFile(STATIC("offline.html"), { query: { url } });
   });
 }
 
@@ -44,17 +54,15 @@ function createWindow() {
   main.once("ready-to-show", () => main?.show());
   main.maximize();
   main.on("closed", () => { main = null; });
-  void main.loadURL(config.appUrl);
 }
 
-/** Web Serial for the scale (src/components/kds/useScale.ts) on the app's own pages only; nothing else is granted. */
+/** Web Serial for the scale (useScale.ts) on the app's own pages only; nothing else is granted. */
 function permissions() {
   const s = session.defaultSession;
   const allowed = new Set(["serial", "clipboard-sanitized-write", "fullscreen"]);
-  s.setPermissionCheckHandler((_wc, permission, origin) => allowed.has(permission) && isAppUrl(origin));
+  s.setPermissionCheckHandler((_wc, permission, o) => allowed.has(permission) && isAppUrl(o));
   s.setPermissionRequestHandler((wc, permission, cb) => cb(allowed.has(permission) && isAppUrl(wc.getURL())));
   s.setDevicePermissionHandler((d) => d.deviceType === "serial" && isAppUrl(d.origin));
-  // requestPort() shows no chooser in Electron: take the only port, or ask which one when there are several
   s.on("select-serial-port", (e, ports, _wc, cb) => {
     e.preventDefault();
     if (ports.length <= 1) return cb(ports[0]?.portId ?? "");
@@ -64,8 +72,8 @@ function permissions() {
   });
 }
 
-/** window.desktop.print(kind): silently to the chosen printer, or the system dialog when none is set for that kind. */
-function printing() {
+function ipc() {
+  // window.desktop.print(kind): silently to the chosen printer, or the system dialog when none is set for that kind
   ipcMain.handle("desktop:print", async (e, kind: "receipt" | "document") => {
     if (!isAppUrl(e.sender.getURL())) return { ok: false, error: "Not allowed" };
     const deviceName = kind === "receipt" ? config.receiptPrinter : config.documentPrinter;
@@ -74,6 +82,87 @@ function printing() {
         (ok, error) => resolve(ok ? { ok } : { ok, error: error || "Print cancelled" }));
     });
   });
+  // the welcome screen's choice — only that page may ask
+  ipcMain.handle("desktop:choose-mode", async (e, mode: "local" | "remote") => {
+    if (!isStaticPage(e.sender.getURL()) || (mode !== "local" && mode !== "remote")) return false;
+    config.mode = mode; saveConfig(config);
+    void start();
+    return true;
+  });
+}
+
+const lanAddresses = () => Object.values(os.networkInterfaces()).flat().filter((a): a is os.NetworkInterfaceInfoIPv4 => !!a && a.family === "IPv4" && !a.internal).map((a) => `http://${a.address}:${config.lanPort}`);
+
+async function startLocal() {
+  secrets ??= loadSecrets();
+  await main!.loadFile(STATIC("starting.html"), { query: { step: "Starting the database…" } });
+  pgPort = await freePort();
+  databaseUrl = await startPostgres(pgPort, secrets.dbPassword);
+  void main!.loadFile(STATIC("starting.html"), { query: { step: "Updating the database…" } });
+  await bootDatabase(databaseUrl);
+  void main!.loadFile(STATIC("starting.html"), { query: { step: "Starting the app…" } });
+  appPort = config.shareOnLan ? config.lanPort : await freePort();
+  const url = await startServer({ databaseUrl, appSecret: secrets.appSecret, jobSecret: secrets.jobSecret, host: config.shareOnLan ? "0.0.0.0" : "127.0.0.1", port: appPort });
+  origin = new URL(url).origin;
+  await main!.loadURL(url);
+  // the light job runner (stock drift check …) — what the cloud's cron worker does online
+  const cron = () => void fetch(`${url}/api/cron`, { method: "POST", headers: { Authorization: `Bearer ${secrets!.jobSecret}` } }).catch(() => {});
+  timers.push(setInterval(cron, 5 * 60_000));
+  // daily backup: at start when the last one is older than 20 h, then checked every 6 h
+  const maybeBackup = () => {
+    if (config.lastBackupAt && Date.now() - config.lastBackupAt < 20 * 3600_000) return;
+    backupNow(config.backupDir ?? defaultBackupDir(), databaseUrl)
+      .then(() => { config.lastBackupAt = Date.now(); saveConfig(config); void buildMenu(); })
+      .catch((err) => console.error("backup failed", err));
+  };
+  setTimeout(maybeBackup, 60_000);
+  timers.push(setInterval(maybeBackup, 6 * 3600_000));
+}
+
+async function start() {
+  if (!main) createWindow();
+  try {
+    if (config.mode === "remote") { origin = new URL(config.appUrl).origin; await main!.loadURL(config.appUrl); }
+    else if (config.mode === "local") await startLocal();
+    else await main!.loadFile(STATIC("welcome.html"));
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    void main?.loadFile(STATIC("starting.html"), { query: { error: msg } });
+  }
+  await buildMenu();
+}
+
+async function shutdown() {
+  timers.forEach(clearInterval);
+  await stopServer();
+  await stopPostgres();
+}
+
+/** Restart the local database and server (after turning Wi-Fi sharing on / off). */
+async function restartLocal() {
+  await shutdown();
+  await startLocal();
+  await buildMenu();
+}
+
+/** Replace this PC's data with a backup: a fresh backup of the current data is taken first, so it can be undone. */
+async function restoreFlow() {
+  const pick = await dialog.showOpenDialog({ title: "Choose a backup", defaultPath: config.backupDir ?? defaultBackupDir(), filters: [{ name: "Billing backup", extensions: ["gz"] }], properties: ["openFile"] });
+  const file = pick.filePaths[0];
+  if (pick.canceled || !file) return;
+  const ok = await dialog.showMessageBox({ type: "warning", buttons: ["Restore", "Cancel"], cancelId: 1, defaultId: 1, message: `Replace all data on this PC with ${path.basename(file)}?`, detail: "Everything entered after that backup is replaced. A backup of the current data is saved first." });
+  if (ok.response !== 0) return;
+  try {
+    const safety = await backupNow(config.backupDir ?? defaultBackupDir(), databaseUrl);
+    await stopServer();
+    void main?.loadFile(STATIC("starting.html"), { query: { step: "Restoring the backup…" } });
+    await restoreFrom(file, databaseUrl);
+    await restartLocal();
+    void dialog.showMessageBox({ type: "info", message: "Backup restored", detail: `The data before restoring was saved as ${path.basename(safety)}.` });
+  } catch (err) {
+    dialog.showErrorBox("Restore failed", err instanceof Error ? err.message : String(err));
+    await restartLocal().catch(() => {});
+  }
 }
 
 async function buildMenu() {
@@ -83,12 +172,41 @@ async function buildMenu() {
     { type: "separator" },
     ...printers.map((p): MenuItemConstructorOptions => ({ label: p.displayName || p.name, type: "radio", checked: config[key] === p.name, click: () => { config[key] = p.name; saveConfig(config); } })),
   ];
+  const local = config.mode === "local";
   const mac = process.platform === "darwin";
+  const shop: MenuItemConstructorOptions[] = local ? [{ label: "This PC", submenu: [
+    { label: "Share on shop Wi-Fi (hub)", type: "checkbox", checked: config.shareOnLan, click: async (item) => {
+      config.shareOnLan = item.checked; saveConfig(config);
+      try { await restartLocal(); } catch (err) { void dialog.showErrorBox("Could not restart", err instanceof Error ? err.message : String(err)); }
+    } },
+    { label: "Address for tablets and other PCs…", enabled: config.shareOnLan, click: () => void dialog.showMessageBox({ type: "info", message: "Open this address on the other devices (same Wi-Fi):", detail: lanAddresses().join("\n") || "No network connection found." }) },
+    { type: "separator" },
+    { label: "Back up now", click: () => void backupNow(config.backupDir ?? defaultBackupDir(), databaseUrl)
+      .then((f) => { config.lastBackupAt = Date.now(); saveConfig(config); void buildMenu(); void dialog.showMessageBox({ type: "info", message: "Backup saved", detail: f }); })
+      .catch((err) => dialog.showErrorBox("Backup failed", err instanceof Error ? err.message : String(err))) },
+    { label: "Choose backup folder…", click: async () => {
+      const r = await dialog.showOpenDialog({ properties: ["openDirectory", "createDirectory"], defaultPath: config.backupDir ?? defaultBackupDir() });
+      if (!r.canceled && r.filePaths[0]) { config.backupDir = r.filePaths[0]; saveConfig(config); void buildMenu(); }
+    } },
+    { label: "Open backup folder", click: () => void shell.openPath(config.backupDir ?? defaultBackupDir()) },
+    { label: "Restore from backup…", click: () => void restoreFlow() },
+    { label: config.lastBackupAt ? `Last backup: ${new Date(config.lastBackupAt).toLocaleString()}` : "No backup yet", enabled: false },
+  ] }] : [];
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(mac ? [{ role: "appMenu" } as MenuItemConstructorOptions] : []),
-    { label: "File", submenu: [{ label: "Home", accelerator: "CmdOrCtrl+Shift+H", click: () => main?.loadURL(config.appUrl) }, { type: "separator" }, mac ? { role: "close" } : { role: "quit" }] },
+    { label: "File", submenu: [
+      { label: "Home", accelerator: "CmdOrCtrl+Shift+H", click: () => { if (origin) void main?.loadURL(origin); } },
+      { type: "separator" },
+      { label: "Change setup (this PC / website)…", click: async () => {
+        const r = await dialog.showMessageBox({ type: "question", buttons: ["Change", "Cancel"], cancelId: 1, message: "Choose again between running on this PC and opening the website?", detail: "Nothing is deleted: this PC's data stays and comes back when you choose \"This PC\" again." });
+        if (r.response !== 0) return;
+        config.mode = null; saveConfig(config); await shutdown(); origin = ""; await start();
+      } },
+      { type: "separator" }, mac ? { role: "close" } : { role: "quit" },
+    ] },
     { role: "editMenu" },
     { label: "View", submenu: [{ role: "reload" }, { role: "forceReload" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }, ...(app.isPackaged ? [] : [{ role: "toggleDevTools" } as MenuItemConstructorOptions])] },
+    ...shop,
     { label: "Printers", submenu: [
       { label: "Receipt printer (80 mm)", submenu: pick("receiptPrinter") },
       { label: "Invoice / report printer (A4)", submenu: pick("documentPrinter") },
@@ -96,11 +214,15 @@ async function buildMenu() {
       { label: "Refresh printer list", click: () => void buildMenu() },
     ] },
     { role: "windowMenu" },
-    { role: "help", submenu: [{ label: `Version ${app.getVersion()}`, enabled: false }, { label: "Check for updates", enabled: app.isPackaged, click: () => void autoUpdater.checkForUpdatesAndNotify() }] },
+    { role: "help", submenu: [
+      { label: `Version ${app.getVersion()}`, enabled: false },
+      { label: "Open logs folder", click: () => void shell.openPath(path.join(app.getPath("userData"), "logs")) },
+      { label: "Check for updates", enabled: app.isPackaged, click: () => void autoUpdater.checkForUpdatesAndNotify() },
+    ] },
   ]));
 }
 
-// One copy at a time: a second launch brings the open window forward.
+// One copy at a time: a second launch brings the open window forward (two copies would fight over the database).
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on("second-instance", () => { if (main) { if (main.isMinimized()) main.restore(); main.focus(); } });
@@ -108,12 +230,16 @@ else {
   app.whenReady().then(async () => {
     config = loadConfig();
     permissions();
-    printing();
-    createWindow();
-    await buildMenu();
-    // published builds update themselves from DESKTOP_UPDATE_URL (electron-builder.yml); development copies don't
+    ipc();
+    await start();
     if (app.isPackaged) autoUpdater.checkForUpdatesAndNotify().catch(() => { /* offline or no feed yet */ });
-    app.on("activate", () => { if (!main) createWindow(); });
+    app.on("activate", () => { if (!main) { createWindow(); if (origin) void main!.loadURL(origin); } });
   });
-  app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
+  // the database is shut down cleanly before the app exits
+  app.on("before-quit", (e) => {
+    if (quitting) return;
+    e.preventDefault(); quitting = true;
+    void shutdown().finally(() => app.exit(0));
+  });
+  app.on("window-all-closed", () => { if (process.platform !== "darwin" || config.mode === "local") app.quit(); });
 }

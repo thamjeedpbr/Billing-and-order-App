@@ -1,0 +1,33 @@
+import { Badge, Card } from "@/components/ui";
+
+/**
+ * Settings › Business › Setup (docs/18 §0): how this business holds its data. Shown read-only until cloud sync (B3)
+ * ships: a desktop install is setup A from its first run; the hosted app is "Cloud".
+ */
+export type SetupMode = "cloud" | "offline_hub" | "hub_sync" | "per_pc";
+const MODES: Array<{ key: SetupMode; title: string; body: string; ready: boolean }> = [
+  { key: "cloud", title: "Cloud", body: "Everything on the website. Every counter needs the internet.", ready: true },
+  { key: "offline_hub", title: "A · Offline hub", body: "One PC in the shop holds the data — no internet needed. Other PCs, tablets and phones open the hub over the shop Wi-Fi.", ready: true },
+  { key: "hub_sync", title: "B · Hub + cloud sync", body: "Like A, and the hub syncs with the website whenever the internet is up. The shop keeps billing when it is down.", ready: false },
+  { key: "per_pc", title: "C · Every PC + cloud sync", body: "Every PC has its own copy and keeps billing alone; bills are saved on that PC and sync when the internet is back.", ready: false },
+];
+
+export function SetupCard({ current, nodeCode }: { current: SetupMode; nodeCode: string | null }) {
+  return (
+    <Card className="mt-4 flex flex-col gap-3">
+      <div>
+        <h2 className="font-bold">Setup</h2>
+        <p className="text-[12px] text-ink-soft">How this business keeps its data. {nodeCode ? <>This PC is node <span className="font-mono font-semibold">{nodeCode}</span> — its bill numbers read INV/26-27/{nodeCode}/0001.</> : null}</p>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {MODES.map((m) => (
+          <div key={m.key} className={`rounded-md border p-3 ${m.key === current ? "border-brand bg-brand-soft" : "border-line"}`}>
+            <div className="flex items-center gap-2 text-[13px] font-semibold">{m.title}{m.key === current && <Badge tone="blue">current</Badge>}{!m.ready && <Badge>with cloud sync</Badge>}</div>
+            <p className="mt-1 text-[12px] text-ink-soft">{m.body}</p>
+          </div>
+        ))}
+      </div>
+      <p className="text-[11.5px] text-ink-soft">Changing setup needs every PC fully synced first, so it becomes available together with cloud sync. Until then a desktop install runs as A and the website as Cloud.</p>
+    </Card>
+  );
+}

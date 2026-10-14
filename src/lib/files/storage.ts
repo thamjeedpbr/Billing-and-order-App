@@ -13,20 +13,27 @@ function admin() {
   return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
 }
 
+/** Desktop app: files live in the install's data folder and are served by /api/files with a signed, expiring link. */
+const desktop = () => process.env.APP_RUNTIME === "desktop";
+const local = () => import("@/lib/desktop/files");
+
 /** Key convention: <business_id>/<entity>/<id>/<filename> so per-tenant policies and cleanup are trivial. */
 export async function uploadFile(bucket: Bucket, key: string, body: Blob | ArrayBuffer | Uint8Array, contentType: string) {
+  if (desktop()) return (await local()).saveLocal(bucket, key, body);
   const { error } = await admin().storage.from(bucket).upload(key, body, { contentType, upsert: true });
   if (error) throw new Error(`upload failed: ${error.message}`);
   return key;
 }
 
 export async function signedUrl(bucket: Bucket, key: string, expiresInSeconds = 3600) {
+  if (desktop()) return (await local()).localUrl(bucket, key, expiresInSeconds);
   const { data, error } = await admin().storage.from(bucket).createSignedUrl(key, expiresInSeconds);
   if (error || !data) throw new Error(`sign failed: ${error?.message}`);
   return data.signedUrl;
 }
 
 export async function deleteFile(bucket: Bucket, key: string) {
+  if (desktop()) return (await local()).deleteLocal(bucket, key);
   const { error } = await admin().storage.from(bucket).remove([key]);
   if (error) throw new Error(`delete failed: ${error.message}`);
 }

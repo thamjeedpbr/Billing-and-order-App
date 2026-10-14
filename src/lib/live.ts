@@ -13,12 +13,18 @@ async function topicFor(locationId: number): Promise<string> {
 /** What a screen needs to listen (all public values; passed as props so the browser build needs no env vars). */
 export type LiveChannel = { topic: string; url: string; key: string };
 export async function liveTopic(locationId: number): Promise<LiveChannel> {
+  // desktop app: the screens listen to this server's own event stream (/api/live/[topic], lib/desktop/bus.ts)
+  if (process.env.APP_RUNTIME === "desktop") return { topic: await topicFor(locationId), url: "sse:", key: "local" };
   return { topic: await topicFor(locationId), url: process.env.NEXT_PUBLIC_SUPABASE_URL ?? "", key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "" };
 }
 
 const isWorkers = typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers";
 
 async function send(locationId: number) {
+  if (process.env.APP_RUNTIME === "desktop") {
+    (await import("@/lib/desktop/bus")).liveBus().emit(await topicFor(locationId));
+    return;
+  }
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return;
   const headers: Record<string, string> = { apikey: key, "Content-Type": "application/json" };

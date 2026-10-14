@@ -22,7 +22,10 @@ export const users = pgTable("users", {
   isCommissionAgent: boolean("is_commission_agent").notNull().default(false),
   defaultLocationId: fk("default_location_id").references(() => locations.id),
   defaultStationId: fk("default_station_id"),
+  // Desktop app (docs/18 §8): the PIN is the offline sign-in with the username; the password hash is the desktop's own
+  // email/username + password login (setup A has no Supabase). Both scrypt (lib/desktop/local-auth.ts).
   servicePinHash: text("service_pin_hash"),
+  passwordHash: text("password_hash"),
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
   ...timestamps,
   ...softDelete,

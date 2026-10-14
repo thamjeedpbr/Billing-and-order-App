@@ -21,7 +21,33 @@ type Entry = { channel: RealtimeChannel; listeners: Set<(e: LiveEvent) => void>;
  */
 const topics = new Map<string, Entry>();
 
+/** Desktop app (url "sse:"): the local server's event stream instead of Supabase; EventSource reconnects by itself. */
+type SseEntry = { source: EventSource; listeners: Set<(e: LiveEvent) => void>; up: boolean; everUp: boolean; closing?: ReturnType<typeof setTimeout> };
+const streams = new Map<string, SseEntry>();
+function joinSse(topic: string, listener: (e: LiveEvent) => void): () => void {
+  let entry = streams.get(topic);
+  if (entry) { clearTimeout(entry.closing); entry.closing = undefined; }
+  else {
+    const created: SseEntry = { source: new EventSource(`/api/live/${encodeURIComponent(topic)}`), listeners: new Set(), up: false, everUp: false };
+    const emit = (e: LiveEvent) => created.listeners.forEach((l) => l(e));
+    created.source.addEventListener("changed", () => emit("changed"));
+    created.source.onopen = () => { const again = created.everUp; created.up = created.everUp = true; emit("up"); if (again) emit("resync"); };
+    created.source.onerror = () => { if (created.up) { created.up = false; emit("down"); } };
+    streams.set(topic, created);
+    entry = created;
+  }
+  const e = entry;
+  e.listeners.add(listener);
+  if (e.up) listener("up");
+  return () => {
+    e.listeners.delete(listener);
+    if (e.listeners.size) return;
+    e.closing = setTimeout(() => { if (e.listeners.size || streams.get(topic) !== e) return; streams.delete(topic); e.source.close(); }, 2000);
+  };
+}
+
 function join(url: string, key: string, topic: string, listener: (e: LiveEvent) => void): () => void {
+  if (url === "sse:") return joinSse(topic, listener);
   let entry = topics.get(topic);
   if (entry) {
     clearTimeout(entry.closing);

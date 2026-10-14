@@ -4,6 +4,8 @@ import { createServerClient } from "@supabase/ssr";
 // Next 16 proxy (formerly middleware): refreshes the Supabase session cookie on every request (required by @supabase/ssr).
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
+  // the desktop app has its own signed session cookie and no Supabase (docs/18 §B2)
+  if (process.env.APP_RUNTIME === "desktop") return response;
   const sb = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     cookies: {
       getAll: () => request.cookies.getAll(),

@@ -4,6 +4,7 @@ import { and, asc, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
+import { isDesktop } from "@/lib/runtime";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
@@ -35,6 +36,8 @@ const base = z.object({
   locationIds: z.array(z.coerce.number().int()),
   overrides: z.array(z.object({ key: z.string(), effect: z.enum(["allow", "deny"]) })).transform((a) => a.filter((o) => PERMISSION_KEYS.has(o.key))),
   password: z.string().min(8, "Min 8 characters").nullable(),
+  /** Desktop app: offline sign-in PIN (docs/18 §8); blank = unchanged. */
+  pin: z.string().regex(/^\d{4,8}$/, "4 to 8 digits").nullable().default(null),
 });
 const createSchema = base.refine((d) => d.password, { path: ["password"], message: "Password is required for a new login" });
 const updateSchema = base.extend({ id: z.coerce.number().int() });
@@ -85,7 +88,7 @@ async function assertMayWrite(db: Awaited<ReturnType<typeof getDb>>, session: Se
     if (self) throw new AppError("You cannot change your own permission overrides");
   }
   if (!sameSet(curLocs.map((l) => l.id), [...new Set(input.locationIds)]) && !can(session, "user.assign_locations")) throw new AppError("You need permission: user.assign_locations", "locationIds");
-  if (id && !self && (input.password || cur!.email !== input.email) && !can(session, "user.reset_password")) throw new AppError("You need permission: user.reset_password (changing someone's password or login email)", "password");
+  if (id && !self && (input.password || input.pin || cur!.email !== input.email) && !can(session, "user.reset_password")) throw new AppError("You need permission: user.reset_password (changing someone's password, PIN or login email)", "password");
   // last Admin standing
   if (id && targetIsAdmin && (!input.roleIds.some((r) => sys.includes(r)) || !input.isActive || !input.allowLogin) && (await otherActiveAdmins(db, bid, id)) === 0) throw new AppError("This is the only active Admin — give another user the Admin role first");
 }
@@ -98,9 +101,20 @@ async function writeUser(session: Session, id: number | null, input: z.infer<typ
   if (input.defaultLocationId && !input.locationIds.includes(input.defaultLocationId)) input.locationIds.push(input.defaultLocationId);
   await assertMayWrite(db, session, id, input);
 
-  const sb = authAdmin();
+  // Desktop app: logins are local hashes, not Supabase Auth (docs/18 §8)
+  const desktop = isDesktop();
+  const local = desktop ? await import("@/lib/desktop/local-auth") : null;
+  const hashes: { passwordHash?: string; servicePinHash?: string } = {};
+  if (local && input.password) hashes.passwordHash = await local.hashSecret(input.password);
+  if (local && input.pin) hashes.servicePinHash = await local.hashSecret(input.pin);
+  if (input.pin && !desktop) throw new AppError("PINs are set in the desktop app", "pin");
   let authUserId: string;
-  if (id) {
+  if (desktop) {
+    const u = id ? await db.query.users.findFirst({ where: and(eq(s.users.id, id), eq(s.users.businessId, bid), isNull(s.users.deletedAt)) }) : null;
+    if (id && !u) throw new AppError("User not found");
+    authUserId = u?.authUserId ?? crypto.randomUUID();
+  } else if (id) {
+    const sb = authAdmin();
     const u = await db.query.users.findFirst({ where: and(eq(s.users.id, id), eq(s.users.businessId, bid), isNull(s.users.deletedAt)) });
     if (!u) throw new AppError("User not found");
     authUserId = u.authUserId;
@@ -112,6 +126,7 @@ async function writeUser(session: Session, id: number | null, input: z.infer<typ
       if (error) throw new AppError(`Login update failed: ${error.message}`, patch.email ? "email" : "password");
     }
   } else {
+    const sb = authAdmin();
     const { data, error } = await sb.auth.admin.createUser({ email: input.email, password: input.password!, email_confirm: true, user_metadata: { username: input.username, business_id: bid }, app_metadata: { business_id: bid } });
     if (error) throw new AppError(`Could not create login: ${error.message}`, "email");
     authUserId = data.user.id;
@@ -123,6 +138,7 @@ async function writeUser(session: Session, id: number | null, input: z.infer<typ
     maxSalesDiscountPercent: input.maxSalesDiscountPercent == null ? null : String(input.maxSalesDiscountPercent),
     maxRefundAmount: input.maxRefundAmount == null ? null : String(input.maxRefundAmount),
     defaultLocationId: input.defaultLocationId,
+    ...hashes,
   };
   return db.transaction(async (tx) => {
     let userId = id;
@@ -134,7 +150,7 @@ async function writeUser(session: Session, id: number | null, input: z.infer<typ
     if (input.locationIds.length) await tx.insert(s.userLocations).values([...new Set(input.locationIds)].map((locationId) => ({ userId: userId!, locationId })));
     await tx.delete(s.userPermissionOverrides).where(eq(s.userPermissionOverrides.userId, userId));
     if (input.overrides.length) await tx.insert(s.userPermissionOverrides).values(input.overrides.map((o) => ({ userId: userId!, permissionKey: o.key, effect: o.effect })));
-    await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "user", entityId: userId!, action: id ? "updated" : "created", changes: { username: input.username, roles: input.roleIds, locations: input.locationIds, passwordChanged: !!input.password } });
+    await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "user", entityId: userId!, action: id ? "updated" : "created", changes: { username: input.username, roles: input.roleIds, locations: input.locationIds, passwordChanged: !!input.password, pinChanged: !!input.pin } });
     return { id: userId! };
   });
 }
@@ -149,7 +165,7 @@ export async function userFormAction(id: number | null, _prev: ActionResult<{ id
     firstName: fd.get("firstName"), lastName: fd.get("lastName") || null, username: String(fd.get("username") ?? "").toLowerCase(), email: fd.get("email"), mobile: fd.get("mobile") || null, language: fd.get("language") || "en",
     isActive: fd.get("isActive"), allowLogin: fd.get("allowLogin"), isCommissionAgent: fd.get("isCommissionAgent"),
     maxSalesDiscountPercent: fd.get("maxSalesDiscountPercent"), maxRefundAmount: fd.get("maxRefundAmount"), defaultLocationId: fd.get("defaultLocationId"),
-    roleIds: fd.getAll("roleIds"), locationIds: fd.getAll("locationIds"), overrides, password: fd.get("password") || null,
+    roleIds: fd.getAll("roleIds"), locationIds: fd.getAll("locationIds"), overrides, password: fd.get("password") || null, pin: fd.get("pin") || null,
   };
   let res: ActionResult<{ id: number }>;
   try { res = id ? await updateUserAction({ ...input, id }) : await createUser(input); }

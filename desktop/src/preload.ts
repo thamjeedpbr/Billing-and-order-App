@@ -9,4 +9,6 @@ contextBridge.exposeInMainWorld("desktop", {
   platform: process.platform,
   /** Print the current page: silently to the chosen receipt / document printer, or with the dialog when none is set. */
   print: (kind: "receipt" | "document") => ipcRenderer.invoke("desktop:print", kind) as Promise<{ ok: boolean; error?: string }>,
+  /** Welcome screen only (the main process refuses anyone else): run on this PC, or open the website. */
+  chooseMode: (mode: "local" | "remote") => ipcRenderer.invoke("desktop:choose-mode", mode) as Promise<boolean>,
 });

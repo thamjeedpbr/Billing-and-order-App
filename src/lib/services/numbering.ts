@@ -80,6 +80,7 @@ export async function nextNumber(tx: Db, opts: { businessId: number; locationId?
 
   return seq.pattern
     .replace("{prefix}", seq.prefix).replace("{yyyy}", yyyy).replace("{yy}", yy).replace("{mm}", mm).replace("{dd}", dd)
+    .replace("{fy2}", `${String(fyYear).slice(2)}-${String(fyYear + 1).slice(2)}`) // 26-27 (desktop series INV/26-27/S1/0001)
     .replace("{fy}", fy).replace("{seq}", String(n).padStart(seq.seq_padding, "0"));
 }
 

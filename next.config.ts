@@ -5,15 +5,20 @@ import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 // binding present it demands a local connection string and would abort `next build` (CI / Workers Builds).
 if (process.env.NODE_ENV === "development") void initOpenNextCloudflareForDev();
 
+// Desktop app (docs/18 §B2): `pnpm build:desktop` builds a self-contained Node server for Electron to run.
+const desktop = process.env.BUILD_TARGET === "desktop";
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  ...(desktop ? { output: "standalone" as const } : {}),
   async headers() {
     const base = [
       { key: "X-Content-Type-Options", value: "nosniff" },
       { key: "X-Frame-Options", value: "SAMEORIGIN" },
       { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
       { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-      { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
+      // the desktop server is plain http on 127.0.0.1 / the shop LAN: HSTS there would lock tablets out
+      ...(desktop ? [] : [{ key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" }]),
       { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
     ];
     return [
