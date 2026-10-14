@@ -7,9 +7,13 @@ Goal: an installable app for the shop counter. It keeps billing when the interne
 | Phase | What | Status |
 |---|---|---|
 | **B1** | Electron shell around the hosted app: installers, silent receipt printing, weighing scale, offline screen, auto-update | ✅ scaffolded (`desktop/`) |
-| **B2** | Local server + local Postgres in the app; `APP_RUNTIME=desktop` adapters for db / auth / live / storage / cron; daily backup | not started |
-| **B3** | Sync with the cloud (see the sync design below) | not started |
-| **B4** | Hub mode (tablets on the shop LAN use the desktop as their server), print agent, offline banner + sync status in the app, two-device soak tests | not started |
+| **B2** | **One node, no sync yet = setup A (offline hub).** The desktop runs the app server and its own Postgres; other PCs / tablets use it over the LAN. Local password + PIN login, daily backup, the Setup setting | next |
+| **B3a** | Cloud prep: `uid` on synced tables, nodes registry, change log + version vectors, per-node bill series `INV/26-27/S1/0001` | planned |
+| **B3b** | First connection: register a PC, pull a snapshot, keep pulling (cloud → PC) | planned |
+| **B3c** | Push bills, payments, stock moves (PC → cloud). Owner rules, deterministic FIFO replay, oversell / overpay / over-allocation checks | planned |
+| **B3d** | Master-data merge, Conflicts screen, merge duplicate customers, edit / cancel a bill made on another PC (ownership lease) | planned |
+| **B3e** | LAN sync between PCs in the same shop (same protocol, PC ↔ PC), so counters see each other's bills when only the internet is down | planned |
+| **B4** | Hardening: file/image sync, replacing a broken PC, multi-day offline soak tests (3 PCs + web) | planned |
 
 ## B1 — the shell (`desktop/`)
 
@@ -56,36 +60,205 @@ cd desktop && pnpm dist:win
 - **Update feed:** upload `release/latest*.yml` and the installers to `DESKTOP_UPDATE_URL`.
 - **Version:** bump it in `desktop/package.json`.
 
-## B2 — local server and database
-- **Server:** `next build` with `output: "standalone"` behind a `BUILD_TARGET=desktop` switch. The Cloudflare `build` stays as it is. Electron starts the server on `127.0.0.1:<random port>` and loads it.
+## B2 — local server and database (delivers setup A)
+- **Server:** `next build` with `output: "standalone"` behind a `BUILD_TARGET=desktop` switch. The Cloudflare `build` stays as it is.
+  - Electron starts the server and loads it.
+  - **Hub on:** the server listens on the LAN at a fixed port, so other PCs, tablets and phones in the shop open `http://<hub>:<port>`; the app shows that address and a QR code.
+  - **Hub off:** it listens on `127.0.0.1` only.
+- **First run:** create the business, first shop and owner (setup A). Later phases add the alternative: sign in to an existing cloud business and register this PC (B3b).
 - **Database:** real Postgres via `embedded-postgres`, with binaries per OS and data in app-data. The app relies on Postgres-only SQL: `FOR UPDATE` / `SKIP LOCKED`, plpgsql, triggers, jsonb, `numeric(18,4)`, identity columns. SQLite would mean a rewrite, and PGlite is single-connection.
   - Migrations and `drizzle/custom/*` run at start. A stub `authenticated` role lets the RLS files apply.
 - **Adapters** (`APP_RUNTIME=desktop`):
   - `src/lib/db/client.ts`: a local pool.
-  - `src/lib/auth/session.ts` + `src/proxy.ts`: a local session, signed with a per-install secret.
+  - `src/lib/auth/session.ts` + `src/proxy.ts`: a local session (signed cookie, per-install secret). Login checks email + password, or username + PIN, against scrypt hashes on `users`.
+  - `src/lib/services/users.ts`: creating a user or setting a password writes the local hash instead of calling Supabase Auth.
   - `src/lib/live.ts` / `live-client.ts`: an in-process event bus + SSE instead of Supabase Realtime broadcast.
   - `src/lib/files/storage.ts`: a local folder, plus an upload queue.
   - Cron: `runLightJobs()` every 5 minutes from the main process.
 - **Backup:** daily `pg_dump` to a folder the owner picks.
 
-## B3 — sync design
-1. **Global ids.** A `uid` (ULID) column on every synced table, unique per business. Sync payloads refer to rows by `uid`, and each side maps it to its own integer id.
-2. **Device registry.** A `devices` table: business, location, name, number prefix, last synced. The first run needs an online login; it registers the device and pulls a snapshot.
-3. **Outbox.** Every write already runs in one service transaction. `recordChange(tx, table, uid, op)`, or a trigger per synced table, fills `sync_outbox`. `/api/sync/push` and `/api/sync/pull` take ordered batches with idempotency keys and a device token.
-4. **Conflict rules.**
-   - **Facts are append-only:** documents, lines, payments, allocations, journals, stock movements. They are created on one device and never conflict. Only the device or cloud that created a document (`origin_device_id`) can cancel or edit it; elsewhere it is read-only while offline.
-   - **Master data** (products, prices, contacts, settings): last writer wins per field by `updated_at`, with a conflicts screen.
-   - **Derived state is never synced:** `stock_levels`, `stock_layers`, `paid_total`, balances. Each side rebuilds them from the facts (stock ledger replay, `refreshPaid`), so the "stock only via stock.ts" rule holds.
-5. **Numbers.** Each device has its own series, e.g. `INV-D2-0001`, using `nextNumber()`'s per-series lock. Each series stays consecutive, as GST requires.
-6. **Stock offline.** A device may go negative while offline. After sync, the cloud replays FIFO for the items touched, and `stock_drift_check` flags anything left.
-7. **Login offline.** The first login is online. After that the device keeps a hash of the user's PIN / password and their permission snapshot. An offline login expires after N days without a sync.
-8. **Books.** The ledger is derived (gl.ts), so each side's reports are right once synced. Lock books (`books_locked_until`) syncs too, so a closed period stays closed offline.
+## Multi-device sync (B3) — the design
 
-### Verifying B3
-Two desktops plus the cloud, both billing offline for a while, then reconnected. Check:
-- no duplicate numbers;
-- the cloud trial balance equals the sum of the devices';
-- customer balances match;
-- `stock_drift_check` is clean.
+Decided 2026-10-14:
+- the organisation **chooses its setup** (section 0);
+- in the "every PC" setup each PC has **its own database**;
+- the **web can bill for any shop** whenever the cloud is in use;
+- staff sign in offline with a **PIN**;
+- each billing node has its own series, `INV/26-27/S1/0001`.
 
-`tests/sync.test.ts` drives push and pull between two local databases.
+### 0. Setups an organisation can choose (Settings › Business › Setup)
+
+There is one engine for all of them. A **node** is anything holding a copy of the data: a desktop PC or the cloud. A **hub** is a node that also serves the other screens in the shop over the LAN.
+
+| Setup | Who holds data | Internet | Other screens in the shop | Where users / settings are edited |
+|---|---|---|---|---|
+| **Cloud** (today) | cloud only | always needed | browsers → cloud | cloud |
+| **A. Offline hub** | one hub PC per shop; no cloud | never used | browsers / tablets / other PCs → hub over the LAN | the hub |
+| **B. Hub + cloud sync** | one hub per shop + the cloud | only for sync; the shop keeps billing without it | → hub over the LAN | cloud (pushed down); the hub only while it is online |
+| **C. Every PC + cloud sync** | every desktop PC + the cloud | only for sync; each PC keeps billing alone and saves on that PC until the internet is back | each PC is its own node; tablets → a PC or the cloud | cloud (pushed down) |
+
+- **A is B with sync switched off.** One hub per shop, and every counter shares its database. Inside the shop nothing needs merging; the cross-node rules below only matter between shops. In A, two shops of one business never meet, so each A hub is effectively its own business.
+- **C is the fully distributed case**, and the rules below exist for it. B is C with one node per shop, so B never hits the "two PCs in one shop" cases.
+- **Mixing:** a business may run B in one shop and C in another. The rules are the same per node.
+- **Changing setup** requires every node to be fully synced first:
+  - Cloud → B / C: register the hubs or PCs; each pulls a snapshot.
+  - A → B: the hub pushes its whole history to the cloud as the first sync. Its bills keep their numbers and its series code.
+  - B → C: register the extra PCs; each gets its own series.
+  - C → B: pick one PC per shop as the hub. The other PCs push everything, then become plain LAN screens, and their series are closed.
+  - Anything → A: allowed only for a single shop, and the cloud copy then stops updating.
+- **The setting and its enforcement:**
+  - The setup is stored as `businesses.settings.setup` (`cloud | offline_hub | hub_sync | per_pc`), plus a `sync_nodes` row per node with its role (`hub | pc | cloud`) and location.
+  - In A and B, a second data-holding PC can't be registered for a shop that already has a hub.
+  - In B, the cloud refuses stock-moving bills for a hub's shop while that hub is online and reachable; the web bills normally when the hub is unreachable.
+
+### 1. Who talks to whom
+
+```
+                ┌──────────── Cloud (Supabase Postgres + web app) = node "W" ────────────┐
+                │ owner / accountant on the web · all data · change log · FIFO replay      │
+                └───────▲─────────────────▲────────────────────────▲──────────────────────┘
+          push / pull   │                 │                        │   (internet)
+                ┌───────┴──────┐   ┌──────┴───────┐         ┌──────┴───────┐
+                │ PC S1 (own DB)│◀─▶│ PC S2 (own DB)│         │ PC S3 (own DB)│
+                │ Shop 1 counter│LAN│ Shop 1 counter│         │ Shop 2 counter│
+                └──▲───────────┘B3e└──────────────┘         └──────────────┘
+                   │ LAN
+            kitchen tablet / waiter phone (browser → a PC's server; no DB of their own)
+```
+
+- **Every desktop PC is a node** with a full copy of the business's data. It keeps billing with no internet and no LAN.
+- **The cloud is a node too** (`W`). Bills made on the web are ordinary facts owned by `W`.
+- **Tablets and phones** can't run a database. They open a PC's address on the shop Wi-Fi (or the cloud when online) and use that PC's data.
+- **Sync** runs through the cloud in B3c. B3e adds **PC ↔ PC over the LAN**, so the counters in a shop still see each other's bills (and the kitchen sees every counter's orders) when only the internet is down.
+  - The protocol is the same, because every change carries its origin and sequence number (section 5). Changes can therefore travel by any route and still be applied exactly once.
+
+### 2. What kind of data, what rule
+
+| Data | Examples | Rule |
+|---|---|---|
+| **Transactions** ("facts") | bills, credit notes, purchases, payments + allocations, stock movements, journals, vouchers, expenses, registers, kitchen tickets | **Single owner.** Each is created on one node and stamped `origin_node`. Only the owner edits or cancels it; other nodes get copies. A bill travels as one aggregate (header + lines + allocations) with a `version`, and the owner's newest version replaces the old one. To change a bill from another PC, see the lease in section 6. |
+| **Derived state** | `stock_levels`, `stock_layers` / FIFO, `paid_total`, `payment_status`, balances, wallet, credit used | **Never synced.** Each node rebuilds it from its facts. Stock quantity is a plain sum of movements, so it always merges. FIFO cost is rebuilt by the deterministic replay in section 4. |
+| **Shared master data** | products, variations, prices, contacts, addresses, categories, units | **Anyone edits, merged field by field.** On a clash the latest edit wins per field (by hybrid logical clock); the losing value goes to the **Conflicts** screen with "keep / restore". |
+| **Cloud-owned settings** | users, roles, permissions, PINs, business settings, tax rules, number-series setup, books lock | **Edited online only**, then pushed down. Read-only on a PC while it is offline. |
+
+### 3. Bill numbers
+- Each PC gets a **node code** when registered (`S1`, `S2`, …), and with it its own series for every document type: `INV/26-27/S1/0001`, `CN/26-27/S1/0001`, `PUR/…`, `RV/…`. GST allows several series as long as each is unique and consecutive; every series is gap-free because only that PC uses it.
+- The web keeps today's series.
+- A replaced PC gets a new code (`S4`), so a restored backup can never reissue a number.
+- Kitchen tokens are per PC per day, with the node code shown on the token where a shop has several billing PCs.
+
+### 4. Stock when several places sell the same shop's stock
+
+**Quantity.**
+- On-hand quantity = Σ movements per item and shop. It merges in any order.
+- When two places both sell the last unit while apart, the shop goes negative after sync. The item is listed on Conflicts as **oversold** with the bills involved, and is fixed with an adjustment or a purchase.
+- While offline, a PC never blocks a sale for "no stock" based on another PC's view: billing on a node allows negative stock for items whose stock is shared.
+
+**Cost (FIFO).**
+- Every node costs a sale from its own view straight away. That **provisional cost** is good enough for the bill and the counter.
+- Every node, the cloud included, rebuilds a shop's batches with the **same replay**. It takes every movement of that item at that shop and applies them in one fixed order, `(moved_at, hlc, origin_node, seq)`, with the same FIFO rules: explicit batch picks first, expired-batch skip, returns back to their source batch.
+- Once all nodes hold the same movements they reach the same layers and the same costs. Each replay touches only the (item, shop) pairs that changed, from the earliest new movement onwards.
+- The movement's quantity, item and document never change. Only `unit_cost` and the layer links are rewritten by the replay.
+  - The append-only ledger guard (`drizzle/0013`) gets one exception: `unit_cost` may change inside a replay (a transaction flag, `app.fifo_replay`). Nothing else may.
+- **Locked books freeze costs.** The replay starts from a saved batch snapshot taken at `books_locked_until`. A movement that arrives late, dated inside a locked period, is accepted (it did happen), costed at the snapshot, and flagged on Conflicts as "entry in a closed period".
+- So the gross profit of recent days can move slightly as late bills arrive. Reports on a PC show "costs final up to the last full sync".
+
+**Transfers.** Sent and received are two facts, each owned by whoever entered it.
+
+### 5. Money across PCs
+- **A customer pays on PC S2 for a bill made on S1.**
+  - The payment and its allocation are new facts owned by S2. They point at the bill by `uid`, and each node recomputes the bill's paid total.
+  - If both places collect the same due while apart, the bill ends up overpaid. The extra becomes the customer's **advance** and the case is flagged as "overpaid". The customer's balance comes from bills and payments, so it is right either way.
+- **The same advance spent on two PCs offline.** The customer's balance is still right, and they now owe the difference. The payment's allocations can then exceed its amount: the cloud trims the latest allocation, by clock, to what is left. That trim is a correction fact owned by the cloud. The bill it paid becomes partly due again, and it's flagged.
+- **Credit limit, wallet and dues** are checked against what the PC knows. The POS shows "balance as of last sync, hh:mm".
+- **Registers are per PC.** The day-close of a register only counts that PC's cash.
+
+### 6. Changing a bill made on another PC (ownership lease)
+- **Online:** PC S2 asks the cloud for the bill's **lease**. The cloud checks it holds the owner's latest version, moves ownership to S2 (version + 1) and tells S1. S2 can then edit, return against or cancel it.
+- **Offline:** no lease, so only the owner can change it. Other PCs show "Made on S1 — open it there, or go online to take it over".
+- **Returns and payments** against a bill don't need the lease: they are new facts.
+
+### 7. The sync protocol
+- **`uid` on every synced row** (ULID, unique per business). Each node keeps its own integer ids, and payloads refer to rows, and to the rows they reference, by `uid` only.
+- **Change log** (`sync_changes`) on every node. Every service write adds one row in the same transaction: `(origin_node, seq, entity, uid, op, payload, hlc)`.
+- **Version vectors.** Each node records the highest `seq` it has applied from each origin. Sync is "send me everything you have that I haven't", so it works cloud ↔ PC and PC ↔ PC (B3e) alike, and a change relayed twice is applied once.
+- **Push / pull** run in ordered batches, idempotent by `(origin_node, seq)`, every few seconds while online, straight after each bill, and on reconnect.
+  - Applying a batch is one transaction: insert or replace the facts, merge master data per field, run the derived rebuild (`refreshPaid`, stock levels, FIFO replay for the touched items), then record the checks (oversold, overpaid, over-allocated, closed period).
+- **Auth.** Each PC has a **device token**: issued when an admin registers it online, stored hashed in `sync_nodes`, revocable. LAN peers accept only peers of the same business, using the tokens issued by the cloud. A PC never holds the cloud's database password or service key.
+- **Versions.** Every batch carries the app/schema version. An outdated node is told to update (auto-update, B1) before its changes are accepted.
+
+### 8. Logging in on a PC
+- Online: email + password, as today. The PC keeps a local session after that.
+- Offline: **username + PIN**. The PIN is stored only as a hash on the users table. It is set online (B / C) or on the hub (A), and synced. Permissions are the copy the node last synced.
+- Setup A has no cloud login at all: email + password is checked by the hub itself (a scrypt hash on the users table).
+- Deactivating a user online reaches the PCs at the next sync.
+
+### 8a. Counters that become derived
+Several document fields are running totals today, updated in place by whoever acts on them. On a single node that's fine. Across nodes two places would overwrite each other, so from B3a they are **rebuilt from the facts** on every node, never edited in place or synced:
+
+| Field | Rebuilt from |
+|---|---|
+| `document_lines.quantity_returned` | Σ quantities of final return lines pointing at the line (`source_line_id` by uid) |
+| `document_lines.quantity_received` | Σ the purchase's receipt movements per line |
+| `documents.paid_total`, `payment_status` | allocations + return credit (`refreshPaid`, as today) |
+| `documents.meta.creditApplied` | recomputed per return against its bill's due, oldest return first |
+| `documents.meta.walletPaid` | the bill's allocations from advance payments |
+| `stock_levels`, `stock_layers`, `stock_layer_allocations`, `movements.unit_cost` | the FIFO replay (section 4) |
+| `cash_registers` totals / expected cash | that register's payments (registers are per node) |
+| contact balance, wallet, credit used | bills, returns and payments (as today) |
+
+### 8b. Every transaction, case by case
+
+The **owner** is the node that created the record. An action "needs the owner" when it is allowed on the owner, or on a node holding the lease (section 6, online only). Every row below holds in all setups. In A and B, two counters in one shop share a node, so the cross-PC cases only arise between shops or with the web.
+
+| Action | Offline on a node | When the copies meet | If both sides acted |
+|---|---|---|---|
+| **POS bill / invoice** (+ collect payment) | Bills and takes money; stock may go negative | Bill, lines, payments, allocations and movements inserted everywhere; stock rebuilt | Same last unit sold twice → **oversold** flag |
+| **Edit a billed invoice** | Owner only | Owner's new version replaces the old (lines, revisions, allocations) | Not possible: no lease while apart |
+| **Cancel an invoice** (refund / advance / apply) | Owner only | Cancel + released money travel with the bill's version | A **return** or **payment** made elsewhere meanwhile → the return's credit / payment becomes the customer's **advance**, flagged "acted on a cancelled bill" |
+| **Merge invoices** | Owner of every source (or leases) | The target and the cancelled sources travel together | n/a |
+| **Collect a due on a bill** (any node) | Allowed on any node | New payment + allocation; the bill's paid total rebuilt | Collected twice → bill **overpaid**, extra = advance, flagged |
+| **Receive dues / Pay supplier** (contact-level, RV/PV) | Any node; allocated oldest-first against the bills it knows | Payment + allocations + voucher inserted | Overlaps with another node's collection → overpaid bills; the over-allocation is trimmed by the cloud (section 5), the money stays as advance, flagged |
+| **Sales return** (credit note), any node | Allowed on any node; the returnable qty is checked against the returns it knows | Return inserted; the bill's `quantity_returned` and `paid_total` rebuilt; stock goes back to the source batch via the replay | Same items returned on two nodes → **over-returned** flag listing both notes; the second can be cancelled |
+| **Refund on a return** | Any node, capped by the money it knows was received | Refund payment inserted | Refunds above what was received → flagged |
+| **Cancel a return** | Owner of the return | Cancel travels with the return's version; derived fields rebuilt | n/a |
+| **Money-only credit / debit note** | Any node | Inserted | n/a |
+| **Wallet top-up / withdraw / spend advance** | Any node | Inserted | Same advance spent twice → the later allocation is trimmed, the bill becomes partly due, flagged (section 5) |
+| **Purchase order / receive / revert receipt** | Owner (receiving moves stock at that shop) | New version + receipt movements; FIFO replayed | n/a |
+| **Supplier payment / remove payment** | Pay: any node. Remove: owner of the payment | Inserted / soft-deleted | Same as "collect a due" |
+| **Purchase return** (debit note) + refund | Any node; returnable qty checked against what it knows | Inserted; `quantity_returned` rebuilt; stock out of the source batches via replay | Over-returned → flagged |
+| **Expense, salary posting, staff advance** | Any node | Inserted | n/a |
+| **Money voucher, transfer, journal** | Create: any node. Cancel: owner | Inserted / new version | n/a |
+| **Stock adjustment, opening stock, production** | Any node, for a shop it may access | Movements inserted; FIFO replayed | Negative stock → oversold flag |
+| **Stock transfer** send / receive | Send: any node at the source shop; receive: any node at the destination | Two facts, each owner's own | n/a |
+| **Cash register** open / close | That node's own registers only | Inserted; the close variance posts as today | n/a |
+| **Sales order / kitchen ticket / KDS** | On the node where it was taken; its kitchen screens are that node's LAN screens | Copied for reports | Per-PC (C): another counter's orders reach this kitchen after a sync (cloud or LAN, B3e) |
+| **Lanes / trips / stop collections** | The node that started the trip | Inserted | n/a |
+| **Products, prices, contacts** | Any node | Merged per field (latest wins) | Shown on Conflicts; duplicate customers → **Merge** |
+| **Users, roles, PINs, settings, tax rules, number series** | A: the hub. B / C: online only | Pushed down | n/a (single writer) |
+| **Lock books** | A: the hub. B / C: cloud | Pushed down; enforced on every node | A late fact dated in the closed period → accepted, costed at the snapshot, flagged |
+
+Every flag lands on **Conflicts**: a per-business list with the records involved and a one-click fix where there is one (cancel note, merge contacts, adjust stock). The flags are themselves facts owned by the cloud (or the hub in A), so they show the same on every node.
+
+### 9. What can go wrong, and the answer
+| Situation | What happens |
+|---|---|
+| Internet down for days | Each PC keeps billing (and, with B3e, syncs with the other PCs on the LAN). On reconnect it pushes, oldest first. |
+| Last unit sold on two PCs | Stock goes negative after sync; the item is listed as **oversold** with both bills. |
+| Same price edited in two places | The latest edit wins per field; the other is shown on Conflicts. |
+| Same new customer created on two PCs | Two contacts with one mobile are flagged with **Merge**. Merging re-points their bills and payments, and balances follow. |
+| Cancel a bill made on another PC while offline | Not allowed. Open it on its own PC, or go online and take the lease. |
+| PC breaks | Install the app on a new PC and register it as a replacement. It pulls everything from the cloud (and LAN peers) and gets a new code / series; anything unsynced comes from its daily backup. |
+| PC clock wrong | Ordering uses hybrid logical clocks. A PC warns when its clock is far from the cloud's or its peers'. |
+| Books locked online | The lock syncs down; PCs refuse changes in the closed period, and late arrivals are flagged. |
+
+### 10. Checks before it ships
+- Three PCs plus the web, billing offline for a day, including the same item and the same customer, then reconnected in different orders. `tests/sync.test.ts` drives this on local databases. Afterwards, on every node:
+  - no duplicate bill numbers;
+  - every bill exists once;
+  - identical stock quantity and FIFO cost per item and shop;
+  - trial balance equal everywhere;
+  - customer statements equal;
+  - oversold / overpaid flagged as expected.
+- Kill the connection mid-push and retry: nothing is duplicated.
+- Relay the same changes through two routes (cloud and LAN): each is applied once.
