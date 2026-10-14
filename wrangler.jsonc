@@ -24,7 +24,9 @@
 	"vars": {
 		"APP_URL": "https://billing-and-order-app.adamclientdata1.workers.dev",
 		"NEXT_PUBLIC_SUPABASE_URL": "https://fnxzwjmfzivafrkojgxu.supabase.co",
-		"NEXT_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_khsew-jrsI-rt8451BDQuQ_ik4A5fzU"
+		"NEXT_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_khsew-jrsI-rt8451BDQuQ_ik4A5fzU",
+		// public address of the desktop installers (R2 bucket, docs/18 §Releasing) — Settings › Desktop app
+		"DESKTOP_DOWNLOAD_URL": ""
 		// Secrets (dashboard → Settings → Variables and Secrets): DATABASE_URL (pooler URI with password),
 		// SUPABASE_SERVICE_ROLE_KEY, JOB_RUNNER_SECRET
 	},

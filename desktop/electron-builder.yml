@@ -16,27 +16,40 @@ extraResources:
 # PostgreSQL binaries must be real files on disk to run
 asarUnpack:
   - node_modules/@embedded-postgres/**
+# file names on the download storage: one per version, so old releases stay downloadable
+artifactName: Billing-and-Orders-${version}-${os}-${arch}.${ext}
 mac:
   category: public.app-category.business
   target:
+    # dmg to install; zip is what auto-update downloads
     - target: dmg
       arch: [universal]
+    - target: zip
+      arch: [universal]
   hardenedRuntime: true
-  # Signing + notarization come from the environment (CSC_LINK / CSC_KEY_PASSWORD, APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID).
+  # each installer carries only its own PostgreSQL build (CI installs all three, see package.json supportedArchitectures)
+  files:
+    - "!node_modules/@embedded-postgres/windows-x64/**"
+  # Signing + notarization come from the environment (CSC_LINK / CSC_KEY_PASSWORD, APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD /
+  # APPLE_TEAM_ID); the release workflow turns both off while there is no certificate.
   notarize: true
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
 win:
+  files:
+    - "!node_modules/@embedded-postgres/darwin-arm64/**"
+    - "!node_modules/@embedded-postgres/darwin-x64/**"
   target:
     - target: nsis
       arch: [x64]
   # Code signing: WIN_CSC_LINK / WIN_CSC_KEY_PASSWORD (an EV or OV certificate), or Azure Trusted Signing.
 nsis:
+  artifactName: Billing-and-Orders-Setup-${version}.${ext}
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
 publish:
-  # Auto-update feed: latest.yml / latest-mac.yml + the installers, served from this URL.
+  # Auto-update feed: latest.yml / latest-mac.yml + the installers, served from the download storage (R2).
   - provider: generic
-    url: ${env.DESKTOP_UPDATE_URL}
+    url: ${env.DESKTOP_DOWNLOAD_URL}

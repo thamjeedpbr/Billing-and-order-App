@@ -1,0 +1,134 @@
+name: Desktop release
+# Builds the desktop app (docs/18-desktop-offline.md §Releasing) and publishes it to the download storage (Cloudflare R2):
+# the Windows installer, the Mac dmg (+ zip for auto-update), the update feeds (latest.yml / latest-mac.yml) and desktop.json,
+# which Settings › Desktop app reads. Installed apps update themselves from the same address.
+#
+# Release:  git tag -a desktop-v0.2.0 -m "What changed…" && git push origin desktop-v0.2.0
+#      or:  Actions → Desktop release → Run workflow (version + notes)
+#
+# Repository secrets (Settings → Secrets and variables → Actions):
+#   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET   — an R2 API token with write access to the bucket
+#   DESKTOP_DOWNLOAD_URL                                               — the bucket's public address, e.g. https://downloads.quikpair.com
+# Optional, for signed builds (without them the installers are unsigned — see the Settings page's install notes):
+#   CSC_LINK, CSC_KEY_PASSWORD, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID   (Mac: Developer ID + notarization)
+#   WIN_CSC_LINK, WIN_CSC_KEY_PASSWORD                                                 (Windows: code-signing certificate)
+on:
+  push: { tags: ["desktop-v*"] }
+  workflow_dispatch:
+    inputs:
+      version: { description: "Version (e.g. 0.2.0)", required: true }
+      notes: { description: "What's new (shown on the download page)", required: false }
+
+permissions: { contents: read }
+concurrency: { group: desktop-release, cancel-in-progress: false }
+
+env:
+  DESKTOP_DOWNLOAD_URL: ${{ secrets.DESKTOP_DOWNLOAD_URL }}
+  AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+  AWS_DEFAULT_REGION: auto
+  R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+  R2_BUCKET: ${{ secrets.R2_BUCKET }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: macos-14, target: mac, files: "*.dmg *.zip *.blockmap latest-mac.yml" }
+          - { os: windows-latest, target: win, files: "*.exe *.blockmap latest.yml" }
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+
+      - name: Version
+        id: v
+        run: |
+          V="${{ github.event.inputs.version }}"; [ -z "$V" ] && V="${GITHUB_REF_NAME#desktop-v}"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          for s in DESKTOP_DOWNLOAD_URL AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY R2_BUCKET; do [ -n "${!s}" ] || { echo "::error::secret for $s is not set"; exit 1; }; done
+
+      - name: App server (Next standalone + database boot)
+        run: pnpm install --frozen-lockfile && NODE_OPTIONS=--max-old-space-size=8192 pnpm build:desktop
+
+      - name: Desktop app
+        working-directory: desktop
+        run: |
+          pnpm install --ignore-workspace --frozen-lockfile
+          npm version "${{ steps.v.outputs.version }}" --no-git-tag-version --allow-same-version
+          pnpm build
+
+      - name: Package (${{ matrix.target }})
+        working-directory: desktop
+        env:
+          MAC_CSC_LINK: ${{ secrets.CSC_LINK }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          EXTRA=""; SIGNED=true
+          if [ "${{ matrix.target }}" = "mac" ]; then
+            # each platform signs only with its own certificate
+            unset WIN_CSC_LINK WIN_CSC_KEY_PASSWORD
+            if [ -n "$MAC_CSC_LINK" ]; then export CSC_LINK="$MAC_CSC_LINK" CSC_KEY_PASSWORD="$MAC_CSC_KEY_PASSWORD"
+            else export CSC_IDENTITY_AUTO_DISCOVERY=false; SIGNED=false; EXTRA="-c.mac.identity=null -c.mac.notarize=false"; fi
+          else
+            [ -n "$WIN_CSC_LINK" ] || { export CSC_IDENTITY_AUTO_DISCOVERY=false; SIGNED=false; unset WIN_CSC_LINK WIN_CSC_KEY_PASSWORD; }
+          fi
+          npx electron-builder --${{ matrix.target }} --publish never $EXTRA
+          echo "SIGNED=$SIGNED" >> "$GITHUB_ENV"
+
+      - name: Upload to R2
+        working-directory: desktop/release
+        run: |
+          shopt -s nullglob
+          for f in ${{ matrix.files }}; do
+            case "$f" in *.yml) CC="no-cache";; *) CC="public, max-age=31536000, immutable";; esac
+            aws s3 cp "$f" "s3://$R2_BUCKET/$f" --endpoint-url "$R2_ENDPOINT" --cache-control "$CC"
+          done
+          # what the manifest job needs: the installer's name and size, and whether it was signed
+          F=$(ls ${{ matrix.target == 'mac' && '*.dmg' || '*.exe' }} | head -1)
+          SIZE=$(wc -c < "$F" | tr -d ' ')
+          printf '{"file":"%s","size":%s,"signed":%s}\n' "$F" "$SIZE" "$SIGNED" > ../../${{ matrix.target }}.json
+
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.target }}", path: "${{ matrix.target }}.json", retention-days: 7 }
+
+  manifest:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/download-artifact@v4
+        with: { path: parts }
+      - name: desktop.json
+        env:
+          VERSION_INPUT: ${{ github.event.inputs.version }}
+          NOTES_INPUT: ${{ github.event.inputs.notes }}
+        run: |
+          V="${VERSION_INPUT:-${GITHUB_REF_NAME#desktop-v}}"
+          NOTES="$NOTES_INPUT"
+          if [ -z "$NOTES" ] && [ "${GITHUB_REF_TYPE}" = "tag" ]; then git fetch --tags --force >/dev/null 2>&1; NOTES=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME"); fi
+          python3 - "$V" "$NOTES" <<'PY'
+          import json, sys, datetime
+          v, notes = sys.argv[1], sys.argv[2].strip() or None
+          part = lambda t: json.load(open(f"parts/{t}/{t}.json"))
+          w, m = part("win"), part("mac")
+          out = {"version": v, "date": datetime.date.today().isoformat(), "notes": notes,
+                 "signed": {"windows": w["signed"], "mac": m["signed"]},
+                 "windows": {"file": w["file"], "size": w["size"]}, "mac": {"file": m["file"], "size": m["size"]}}
+          json.dump(out, open("desktop.json", "w"), indent=2)
+          print(json.dumps(out, indent=2))
+          PY
+      - name: Publish
+        run: aws s3 cp desktop.json "s3://$R2_BUCKET/desktop.json" --endpoint-url "$R2_ENDPOINT" --cache-control no-cache --content-type application/json

@@ -47,18 +47,31 @@ cd desktop && pnpm start
 cd desktop && DESKTOP_APP_URL=http://localhost:3000 pnpm start
 ```
 
-### Releasing
+### Releasing (download page + auto-update)
+- **Storage.** Installers live in a **Cloudflare R2** bucket with a public address (custom domain, e.g. `https://downloads.quikpair.com`).
+  - Each release uploads, per version:
+    - `Billing-and-Orders-Setup-<v>.exe`
+    - `Billing-and-Orders-<v>-mac-universal.dmg`, plus a `.zip` that auto-update uses
+    - the blockmaps
+  - It also replaces the update feeds (`latest.yml`, `latest-mac.yml`) and **`desktop.json`**.
+  - Old versions stay downloadable.
+- **Download page:** **Settings › Desktop app** (`settings.business`) reads `DESKTOP_DOWNLOAD_URL/desktop.json` and shows the Windows / Mac buttons, version, date and "what's new". Set `DESKTOP_DOWNLOAD_URL` in `wrangler.jsonc` vars (and Vercel's env).
+- **Auto-update:** installed apps check the same address on start (`electron-updater`). Windows updates itself; Mac does once the app is signed (Apple requires a signed app).
+- **Publishing a release** (`.github/workflows/desktop-release.yml`): push a tag `git tag -a desktop-v0.2.0 -m "What changed" && git push origin desktop-v0.2.0`, or run the workflow by hand with a version and notes.
+  - GitHub builds the server (`pnpm build:desktop`, with the secret scan), then the `.exe` on Windows and the `.dmg` on macOS.
+  - It uploads everything to R2 and writes `desktop.json` last.
+- **Secrets the workflow needs:** `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `DESKTOP_DOWNLOAD_URL`.
+- **Signing**, optional, picked up when present:
+  - **Mac:** `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`.
+  - **Windows:** `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD`.
+  - Without them the installers are unsigned. The download page then tells users how to open them: Windows "More info → Run anyway"; Mac "right-click → Open".
+- **Local build** (testing):
 ```bash
-cd desktop && pnpm dist:mac
+pnpm build:desktop
 ```
 ```bash
-cd desktop && pnpm dist:win
+cd desktop && CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac dir -c.mac.identity=null
 ```
-
-- **Mac:** a universal `.dmg`, signed and notarized. It needs an Apple Developer ID in the environment: `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`.
-- **Windows:** an NSIS `.exe`. Sign it with `WIN_CSC_LINK` / `WIN_CSC_KEY_PASSWORD`, or with Azure Trusted Signing. Unsigned builds work but show SmartScreen warnings.
-- **Update feed:** upload `release/latest*.yml` and the installers to `DESKTOP_UPDATE_URL`.
-- **Version:** bump it in `desktop/package.json`.
 
 ## B2 — local server and database (delivers setup A)
 - **Server:** `next build` with `output: "standalone"` behind a `BUILD_TARGET=desktop` switch. The Cloudflare `build` stays as it is.

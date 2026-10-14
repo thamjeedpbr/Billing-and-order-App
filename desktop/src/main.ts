@@ -27,7 +27,16 @@ const timers: NodeJS.Timeout[] = [];
 
 const STATIC = (f: string) => path.join(__dirname, "..", "static", f);
 const isStaticPage = (url: string) => ["offline.html", "welcome.html", "starting.html"].some((f) => url.split("?")[0] === pathToFileURL(STATIC(f)).href);
-const isAppUrl = (url: string) => { try { return !!origin && new URL(url).origin === origin; } catch { return false; } };
+const isAppUrl = (url: string) => {
+  try {
+    const u = new URL(url);
+    if (!origin) return false;
+    if (u.origin === origin) return true;
+    // the local server is the same app whether it is reached as 127.0.0.1 or localhost
+    const o = new URL(origin);
+    return config.mode === "local" && o.port === u.port && u.protocol === "http:" && ["127.0.0.1", "localhost"].includes(u.hostname);
+  } catch { return false; }
+};
 const webPreferences = () => ({ preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false });
 
 function lockDown(wc: WebContents) {
