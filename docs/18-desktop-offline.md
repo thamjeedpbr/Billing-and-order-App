@@ -97,6 +97,10 @@ There is one engine for all of them. A **node** is anything holding a copy of th
 | **B. Hub + cloud sync** | one hub per shop + the cloud | only for sync; the shop keeps billing without it | → hub over the LAN | cloud (pushed down); the hub only while it is online |
 | **C. Every PC + cloud sync** | every desktop PC + the cloud | only for sync; each PC keeps billing alone and saves on that PC until the internet is back | each PC is its own node; tablets → a PC or the cloud | cloud (pushed down) |
 
+- **There is no "switch to offline mode".** In B and C the app always reads and writes the local database, even with internet. Sync runs in the background, every few seconds and straight after each bill.
+  - When the internet drops, billing carries on exactly the same. Changes queue up and go out when it's back; nobody presses anything, and a bill being saved at that moment is never lost.
+  - The app shows a status chip: "Synced 10:42", "Offline — 12 waiting", or "Syncing…".
+  - Only a few actions need the internet in B / C: editing users, roles and settings, and taking over a bill made on another PC.
 - **A is B with sync switched off.** One hub per shop, and every counter shares its database. Inside the shop nothing needs merging; the cross-node rules below only matter between shops. In A, two shops of one business never meet, so each A hub is effectively its own business.
 - **C is the fully distributed case**, and the rules below exist for it. B is C with one node per shop, so B never hits the "two PCs in one shop" cases.
 - **Mixing:** a business may run B in one shop and C in another. The rules are the same per node.
