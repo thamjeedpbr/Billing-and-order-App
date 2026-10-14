@@ -197,6 +197,21 @@ There is one engine for all of them. A **node** is anything holding a copy of th
 - **Auth.** Each PC has a **device token**: issued when an admin registers it online, stored hashed in `sync_nodes`, revocable. LAN peers accept only peers of the same business, using the tokens issued by the cloud. A PC never holds the cloud's database password or service key.
 - **Versions.** Every batch carries the app/schema version. An outdated node is told to update (auto-update, B1) before its changes are accepted.
 
+### 7a. Connecting a PC to the cloud (first run)
+- **Domain, not database.** The desktop app talks only to the web app's own domain (`app.json → appUrl`, e.g. `https://erp.quikpair.com`), over HTTPS on port 443.
+  - The sync endpoints are `/api/sync/register`, `/push`, `/pull`, `/check` and `/events`. The hosted app serves them and runs the same services and validations against Supabase.
+  - A PC never connects to Supabase's database and never holds its password or service key.
+  - Only outgoing HTTPS is needed: no port forwarding, no static IP, and it works on a mobile hotspot.
+- **First-run wizard:**
+  1. Choose **"Start an offline business on this PC" (A)** or **"Connect to my cloud business" (B / C)**.
+  2. To connect, the server address is pre-filled from the build and can be changed for another domain. Sign in with an admin's email + password.
+  3. Pick the shop (location) this PC belongs to and its role, **hub** or **PC**. The cloud refuses a second hub for a shop in setup B.
+  4. The cloud creates the `sync_nodes` row and returns a **device token**, a node code (`S1`) and that node's bill series. The token is stored with the OS keychain (Electron `safeStorage`: Windows DPAPI / macOS Keychain), never in a plain file.
+  5. **First download**, with a progress bar: settings, users, products, prices, customers / suppliers with opening balances, open bills, and the current financial year's documents and stock movements. FIFO is replayed locally, then the PC is ready.
+- **After that:** sync is automatic. The cloud's "changed" ping triggers an immediate pull, with a pull every 5 s as a fallback.
+- **Settings › Devices** on the web lists every PC: shop, role, last sync, changes waiting, app version. It also has **Revoke**: the token dies, and the PC stops syncing until it is re-registered.
+- **Hub mode:** the hub shows its LAN address and a QR code (`http://192.168.1.20:3017`) for tablets and other screens to open.
+
 ### 8. Logging in on a PC
 - Online: email + password, as today. The PC keeps a local session after that.
 - Offline: **username + PIN**. The PIN is stored only as a hash on the users table. It is set online (B / C) or on the hub (A), and synced. Permissions are the copy the node last synced.
