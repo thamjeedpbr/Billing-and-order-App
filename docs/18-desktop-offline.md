@@ -101,6 +101,12 @@ There is one engine for all of them. A **node** is anything holding a copy of th
   - When the internet drops, billing carries on exactly the same. Changes queue up and go out when it's back; nobody presses anything, and a bill being saved at that moment is never lost.
   - The app shows a status chip: "Synced 10:42", "Offline — 12 waiting", or "Syncing…".
   - Only a few actions need the internet in B / C: editing users, roles and settings, and taking over a bill made on another PC.
+- **Live checks when online** (decided 2026-10-14; the alternative was to use the cloud database directly and switch on failure).
+  - Bills are always saved on the node first.
+  - Before an action that another node could also affect, a node that is online asks the cloud for the current figures, with a short timeout (~1.5 s).
+  - These checks are: the item's stock at that shop; the customer's due, credit limit and wallet; an invoice's due before collecting; returnable quantity before a return; a customer already existing with that mobile.
+  - **Online**, a check is as exact as working on the cloud directly. **Offline, or on timeout**, the same check uses the local copy, and any clash shows on Conflicts.
+  - B uses this only across shops; setup A never does.
 - **A is B with sync switched off.** One hub per shop, and every counter shares its database. Inside the shop nothing needs merging; the cross-node rules below only matter between shops. In A, two shops of one business never meet, so each A hub is effectively its own business.
 - **C is the fully distributed case**, and the rules below exist for it. B is C with one node per shop, so B never hits the "two PCs in one shop" cases.
 - **Mixing:** a business may run B in one shop and C in another. The rules are the same per node.
