@@ -9,6 +9,7 @@ import { PurchasePaymentForm, DeletePaymentButton } from "@/components/purchases
 import { PurchaseStatusActions } from "@/components/purchases/StatusActions";
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime, fmtDate } from "@/lib/format";
+import { CancelReturnButton } from "@/components/returns/CancelReturnButton";
 
 const STATUS_TONE: Record<string, "neutral" | "green" | "amber" | "red" | "blue"> = { ordered: "blue", partially_received: "amber", received: "green", cancelled: "red" };
 
@@ -52,7 +53,7 @@ export default async function PurchaseView({ params }: { params: Promise<{ id: s
             </table>
           </div>
           {receipts.length > 0 && <Card><h2>Receipts</h2><ul className="text-[12.5px]">{receipts.map((r, i) => <li key={i} className="flex gap-3 py-1"><span className="tabular-nums text-ink-soft">{fmtDateTime(r.at)}</span><span>{r.lines.length} line(s): {r.lines.map((l) => `${l.quantity}${l.lotNumber ? ` (${l.lotNumber})` : ""}`).join(", ")}</span></li>)}</ul></Card>}
-          {returns.length > 0 && <Card><h2>Returns</h2><ul className="text-[12.5px]">{returns.map((r) => <li key={r.d.id} className="flex gap-3 py-1"><span className="font-mono font-semibold">{r.d.docNo}</span><span className="tabular-nums text-ink-soft">{fmtDate(r.d.docDate)}</span><span className="flex-1">{Number(r.lines)} line(s){r.d.referenceNo ? ` · CN ${r.d.referenceNo}` : ""}{r.d.paymentStatus === "paid" ? " · refunded" : ""}</span><span className="font-semibold tabular-nums">{fmt(r.d.grandTotal, sym)}</span></li>)}</ul></Card>}
+          {returns.length > 0 && <Card><h2>Returns</h2><ul className="text-[12.5px]">{returns.map((r) => <li key={r.d.id} className="flex gap-3 py-1"><span className="font-mono font-semibold">{r.d.docNo}</span><span className="tabular-nums text-ink-soft">{fmtDate(r.d.docDate)}</span><span className="flex-1">{Number(r.lines)} line(s){r.d.referenceNo ? ` · CN ${r.d.referenceNo}` : ""}{r.d.paymentStatus === "paid" ? " · refunded" : ""}</span><span className="font-semibold tabular-nums">{fmt(r.d.grandTotal, sym)}</span>{can(session, "purchase.return.delete") && <CancelReturnButton id={r.d.id} docNo={r.d.docNo} kind="purchase_return" />}</li>)}</ul></Card>}
           {p.notes && <Card><h2>Notes</h2><p className="text-[13px] whitespace-pre-wrap">{p.notes}</p></Card>}
         </div>
         <div className="flex flex-col gap-3">

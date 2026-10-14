@@ -80,14 +80,41 @@ Receive / Pay rows can name a chart ledger: capital brought in, a loan taken / r
 - `pnpm gl:probe` reconciles the books on live data. It checks Dr = Cr; every contact against its statement; every cash/bank account against the cash & bank book; every expense head against its expenses; billed sales; unplaced money (no account / suspense / no party); and journals on deleted ledgers.
 - **Reports aligned:** the Customer & supplier summary now includes journals and excludes expense-paying payments, matching the statement. The old Profit & Loss report now counts delivery / packing / other charges collected (it matches Accounts › P&L). Payment reports and account statements name staff, ledger and transfer payments.
 
+## Audit fixes (2026-10-14)
+- **Returns can be cancelled.** A credit note or debit note can be cancelled from the Returns card on its invoice or purchase (`return-post.ts` `cancelReturnTx`, permissions `sale.return.delete` / `purchase.return.delete`). Cancelling does three things:
+  - stock goes back (this is blocked if a returned batch has since been used);
+  - the parent lines become returnable again;
+  - a refund made for that note alone is voided, and the credit it set against the bill is taken off.
+
+  Once its returns are cancelled, an invoice can be cancelled or edited again.
+- **Purchase returns follow the same rules as sales returns.** The refund method and account are checked against the business, "Credit" is refused, and the refund belongs to the open register. The debit note carries its share of the bill-level discount.
+- **Lock books** (Accounts › Lock books, `account.lock_books`, `businesses.books_locked_until`): nothing dated on or before the lock date can be created, cancelled, edited or deleted. This covers bills, returns, expenses, purchase receipts and payments, vouchers, journals, wallet entries, and stock adjustments and productions. The check is `period-lock.ts` `assertOpenPeriod`, inside each transaction.
+- **Receipt numbers.** Receive dues and Pay supplier on a contact create a Money-window voucher. Each receipt gets an RV / PV number from the same series (`money-post.ts` `stampVoucherTx`) and can be cancelled from the Money window.
+- **Cash short / excess.** Closing a register whose counted cash differs from what was expected posts the difference to `sys:cash_short_excess` (Indirect Expenses), on the cash account the register used.
+- **Dates.**
+  - Contact statements use local days on the business clock, the same days as the ledger.
+  - `datetime-local` values (purchase "Received on", payment "paid on") are read as business wall time, not as server UTC (`atLocalDate`).
+- **Reports › Profit & Loss** (FIFO-cost management view):
+  - expenses now exclude their input tax;
+  - purchase discounts and round-off are included;
+  - figures are computed in decimal.js.
+
+  The books P&L remains Accounts › Profit & Loss.
+- **A bill-level discount lowers GST** (GST §15(3)).
+  - **New bills:** on new sales, purchases and orders, the discount's share comes off the tax too (`computeTotals`). The grand total is unchanged: taxable value and tax both drop by the same share. Lines keep their own figures; `documents.tax_amount` / `tax_breakup` are the tax charged.
+  - **Ledger:** Discount Allowed / Received takes only the taxable part of the discount.
+  - **Tax and GST reports:** these scale each line by the document's factor (tax_amount ÷ Σ line tax).
+  - **A4 invoice:** shows Items total → Discount → Taxable value → Tax.
+  - **Older bills** keep the old rule (factor 1), and so do their returns.
+- `tests/accounts.test.ts` checks every step against the ledger: Σ debit = Σ credit, statement closing = GL contact balance, cancel paths, RV numbering and the lock.
+
 ## Not built yet
 - Custom groups (the group list is fixed).
 - An opening-balance entry grid (opening balances are set on contacts, payment accounts and chart ledgers).
 - GL-based day book / cash book (the existing payment-based ones remain).
-- Year-end closing (all reports work on date ranges).
+- Year-end closing (all reports work on date ranges; Lock books freezes a closed period).
 - A scheduled integrity check.
 - Customer advances held in journals are not part of the wallet figure.
 - Journals are not set against individual bills, so ageing and the dashboard's "receivable" (open invoices) don't reflect them. Statements and balances do.
-- Cash register variances (counted vs expected at close) are not posted (no Cash short / excess entry yet).
 - Periodic stock timing: a purchase posts on its order date once received, and a cancelled sale / purchase leaves the books retroactively while its stock reversal is dated at cancel time. A past period's P&L can therefore differ slightly from what was shown before.
 - A contact that is both customer and supplier: each side's trade balance counts the whole opening balance and all payments (predates the books).

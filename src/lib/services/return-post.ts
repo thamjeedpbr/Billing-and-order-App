@@ -1,0 +1,172 @@
+import "server-only";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { z } from "zod";
+import Decimal from "decimal.js";
+import * as s from "@/lib/db/schema";
+import { AppError } from "@/lib/errors";
+import { can, type Session } from "@/lib/auth/session";
+import { atLocalDate } from "@/lib/dates";
+import { applyReturnCredit, computeTotals, insertDocument, refreshPaid, taxDiscountFactor, type ComputedLine } from "./documents";
+import { issueStock, returnStock, reverseDocumentStock, stockTargetsFor, type Tx } from "./stock";
+import { paymentMethodsFor, voidDocumentPayments } from "./sale-post";
+import { openRegisterFor } from "./register";
+import { assertOpenPeriod } from "./period-lock";
+
+/**
+ * Credit notes (sale_return) and debit notes (purchase_return) against their invoice / purchase: create and cancel.
+ * Not a "use server" file — sales.ts / purchases.ts / returns.ts wrap these in actions.
+ */
+const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
+const inMyLocations = (session: Session, locationId: number | null) => locationId == null || can(session, "location.access_all") || session.locationIds.includes(locationId);
+function canSeeSale(session: Session, d: { locationId: number | null; createdBy: number; status: string }) {
+  return inMyLocations(session, d.locationId) && (d.status === "draft" || can(session, "sale.view_all") || d.createdBy === session.user.id);
+}
+
+
+export const saleReturnSchema = z.object({ saleId: z.coerce.number().int(), docDate: z.string().min(1), notes: z.string().trim().nullable().default(null), refundNow: z.boolean().default(false), paymentMethodId: optInt, accountId: optInt,
+    lines: z.array(z.object({ lineId: z.coerce.number().int(), quantity: z.coerce.number().min(0), resalable: z.boolean().default(true), note: z.string().trim().nullable().default(null) })) });
+/** Credit note against a final invoice: items back into the batches they were sold from (resalable ones), optional refund. */
+export async function createSaleReturnTx(tx: Tx, session: Session, input: z.infer<typeof saleReturnSchema>) {
+  const bid = session.business!.id;
+  // Row locks: two returns (or a return racing a cancel) must not both pass the returnable-quantity check.
+  const [sale] = await tx.select().from(s.documents).where(and(eq(s.documents.id, input.saleId), eq(s.documents.businessId, bid), eq(s.documents.type, "sale"), eq(s.documents.status, "final"))).for("update");
+  if (!sale || !canSeeSale(session, sale)) throw new AppError("Invoice not found");
+  const lines = await tx.select().from(s.documentLines).where(eq(s.documentLines.documentId, sale.id)).for("update");
+  const targets = await stockTargetsFor(tx, bid, lines.map((l) => l.variationId)); // own stock, the raw product's, or none
+  const at = atLocalDate(input.docDate, session.business!.timeZone);
+  const computed: ComputedLine[] = []; const ops: Array<{ line: typeof lines[number]; qty: Decimal; resalable: boolean }> = []; let n = 1;
+  for (const inp of input.lines) {
+    const l = lines.find((x) => x.id === inp.lineId); const qty = new Decimal(inp.quantity); if (!l || qty.lte(0)) continue;
+    const returnable = new Decimal(l.quantity).minus(l.quantityReturned); if (qty.gt(returnable)) throw new AppError(`Line ${l.lineNo}: only ${returnable} can be returned`);
+    computed.push({ lineNo: n++, variationId: l.variationId, description: null, note: inp.note, unitId: l.unitId, quantity: qty.toString(), unitPriceBeforeDiscount: l.unitPriceBeforeDiscount, lineDiscountType: l.lineDiscountType as "fixed" | "percentage" | null, lineDiscountValue: l.lineDiscountValue, unitPriceExc: l.unitPriceExc, taxCategoryId: l.taxCategoryId, taxRate: l.taxRate, unitTax: l.unitTax,
+      taxBreakup: l.taxBreakup.map((c) => ({ ...c, amount: new Decimal(c.amount).div(l.quantity).mul(qty).toDecimalPlaces(4).toString() })), unitPriceInc: l.unitPriceInc, lineTotal: qty.mul(l.unitPriceInc).toDecimalPlaces(4).toString(), lineTax: qty.mul(l.unitTax).toDecimalPlaces(4).toString(), lineExc: qty.mul(l.unitPriceExc).toDecimalPlaces(4).toString(), lotNumber: l.lotNumber, mfgDate: l.mfgDate, expiryDate: l.expiryDate, sellPriceInc: null });
+    ops.push({ line: l, qty, resalable: inp.resalable });
+  }
+  if (!computed.length) throw new AppError("Enter a quantity on at least one line");
+  // proportional share of the invoice-level discount
+  const share = new Decimal(sale.subtotal).gt(0) ? new Decimal(sale.discountAmount).div(sale.subtotal) : new Decimal(0);
+  const totals = computeTotals(computed, { discountType: "fixed", discountValue: share.mul(computed.reduce((a, l) => a.plus(l.lineTotal), new Decimal(0))).toDecimalPlaces(2).toString(), discountReducesTax: taxDiscountFactor(sale, lines).lt(0.99995) });
+  const ret = await insertDocument(tx, session, { type: "sale_return", status: "final", docType: "sale_return", header: { locationId: sale.locationId, contactId: sale.contactId, parentId: sale.id, docDate: at, notes: input.notes, finalisedAt: at }, lines: computed, totals });
+  for (const [i, op] of ops.entries()) {
+    await tx.update(s.documentLines).set({ sourceLineId: op.line.id }).where(eq(s.documentLines.id, ret.lineIds[i]!));
+    await tx.update(s.documentLines).set({ quantityReturned: sql`${s.documentLines.quantityReturned} + ${op.qty.toString()}` }).where(eq(s.documentLines.id, op.line.id));
+    // Only stock-managed products move stock (docs/06 §4). Non-resalable units are scrap: they never come back on hand.
+    // Where the sale really took the stock from (its movements), not where the item points today: a variant can since
+    // have switched between its own and the main item's stock, or been removed (products.md §Variants).
+    const [orig] = await tx.execute<{ variation_id: number; product_id: number; q: string }>(sql`
+      select variation_id, product_id, -sum(quantity) as q from stock_movements where document_line_id = ${op.line.id}
+      group by variation_id, product_id having sum(quantity) < 0 order by -sum(quantity) desc limit 1`);
+    const target = orig && new Decimal(op.line.quantity).gt(0)
+      ? { variationId: Number(orig.variation_id), productId: Number(orig.product_id), factor: new Decimal(orig.q).div(op.line.quantity) }
+      : targets.get(op.line.variationId);
+    if (!target || !op.resalable) continue;
+    // back into the batches they were sold from, last consumed first (stock.ts returnStock)
+    const fallback = (await tx.execute<{ c: string | null }>(sql`select coalesce((select unit_cost from stock_movements where document_line_id = ${op.line.id} and type = 'sale' order by id limit 1), (select purchase_price_exc from variations where id = ${target.variationId})) as c`))[0]?.c ?? "0";
+    await returnStock(tx, { businessId: bid, locationId: sale.locationId!, variationId: target.variationId, productId: target.productId, soldLineId: op.line.id, qty: op.qty.mul(target.factor).toDecimalPlaces(4).toString(), fallbackCost: fallback, documentId: ret.id, documentLineId: ret.lineIds[i]!, movedAt: at, createdBy: session.user.id });
+  }
+  if (input.refundNow) {
+    if (!input.paymentMethodId) throw new AppError("Pick how the refund was given", "paymentMethodId");
+    if (!can(session, "sale.return.refund_cash")) throw new AppError("You need permission: sale.return.refund_cash");
+    const [rm] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }]);
+    if (rm?.kind === "credit") throw new AppError("Pick how the refund was given", "paymentMethodId");
+    // Money can only go back if it came in: received on the invoice, less refunds already given on earlier returns.
+    const money = await tx.execute<{ received: string; refunded: string }>(sql`select
+      coalesce((select sum(amount) from payment_allocations where document_id = ${sale.id}), 0) as received,
+      coalesce((select sum(pa.amount) from payment_allocations pa join documents r on r.id = pa.document_id where r.parent_id = ${sale.id} and r.type = 'sale_return' and r.status = 'final' and r.id <> ${ret.id}), 0) as refunded`);
+    const refundable = Decimal.max(new Decimal(money[0]?.received ?? 0).minus(money[0]?.refunded ?? 0), 0);
+    if (new Decimal(totals.grandTotal).gt(refundable.plus(0.005))) throw new AppError(`Only ${refundable.toFixed(2)} was received on this invoice — untick "refund now"; the rest is credited to the customer's account`, "refundNow");
+    // cash handed back leaves the cashier's drawer: the refund belongs to the open register (day-close variance)
+    const reg = await openRegisterFor(tx, session.user.id);
+    const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: sale.locationId, contactId: sale.contactId, direction: "out", paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? rm?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: totals.grandTotal, paidAt: at, isRefund: true, note: `Refund ${ret.docNo}`, createdBy: session.user.id }).returning({ id: s.payments.id });
+    await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: ret.id, amount: totals.grandTotal });
+  }
+  // The credit note clears what is still owed on the invoice; the rest is the customer's open credit.
+  await applyReturnCredit(tx, ret.id, sale.id);
+  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale_return", entityId: ret.id, action: "created", changes: { sale: sale.id, total: totals.grandTotal } });
+  return { id: ret.id, docNo: ret.docNo };
+}
+
+export const purchaseReturnSchema = z.object({
+  purchaseId: z.coerce.number().int(), docDate: z.string().min(1), referenceNo: z.string().trim().nullable().default(null), notes: z.string().trim().nullable().default(null),
+  lines: z.array(z.object({ lineId: z.coerce.number().int(), quantity: z.coerce.number().min(0), note: z.string().trim().nullable().default(null) })),
+  refundNow: z.boolean().default(false), paymentMethodId: optInt, accountId: optInt,
+});
+/** Debit note against a received purchase: items out of the batches they came in on, optional refund received. */
+export async function createPurchaseReturnTx(tx: Tx, session: Session, input: z.infer<typeof purchaseReturnSchema>) {
+  const bid = session.business!.id;
+  const doc = (await tx.select().from(s.documents).where(and(eq(s.documents.id, input.purchaseId), eq(s.documents.businessId, bid), eq(s.documents.type, "purchase"))).for("update"))[0];
+  if (!doc || !inMyLocations(session, doc.locationId)) throw new AppError("Purchase not found");
+  if (doc.status !== "received" && doc.status !== "partially_received") throw new AppError("Only received purchases can be returned");
+  // how the refund comes back is checked before anything moves
+  if (input.refundNow && !input.paymentMethodId) throw new AppError("Pick how the refund was received", "paymentMethodId");
+  const [rm] = input.refundNow ? await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId!, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }]) : [];
+  if (rm?.kind === "credit") throw new AppError("'Credit' is not money — pick how the refund was received", "paymentMethodId");
+  const lines = await tx.select().from(s.documentLines).where(eq(s.documentLines.documentId, doc.id));
+  const at = atLocalDate(input.docDate, session.business!.timeZone);
+  const computed: ComputedLine[] = []; const stockOps: Array<{ line: typeof lines[number]; qty: Decimal }> = [];
+  let n = 1;
+  for (const inp of input.lines) {
+    const l = lines.find((x) => x.id === inp.lineId); const qty = new Decimal(inp.quantity);
+    if (!l || qty.lte(0)) continue;
+    const returnable = new Decimal(l.quantityReceived ?? 0).minus(l.quantityReturned);
+    if (qty.gt(returnable)) throw new AppError(`Line ${l.lineNo}: only ${returnable} can be returned`);
+    computed.push({ lineNo: n++, variationId: l.variationId, description: null, note: inp.note, unitId: l.unitId, quantity: qty.toString(), unitPriceBeforeDiscount: l.unitPriceBeforeDiscount, lineDiscountType: l.lineDiscountType as "fixed" | "percentage" | null, lineDiscountValue: l.lineDiscountValue,
+      unitPriceExc: l.unitPriceExc, taxCategoryId: l.taxCategoryId, taxRate: l.taxRate, unitTax: l.unitTax, taxBreakup: l.taxBreakup.map((c) => ({ ...c, amount: new Decimal(c.amount).div(l.quantity).mul(qty).toDecimalPlaces(4).toString() })),
+      unitPriceInc: l.unitPriceInc, lineTotal: qty.mul(l.unitPriceInc).toDecimalPlaces(4).toString(), lineTax: qty.mul(l.unitTax).toDecimalPlaces(4).toString(), lineExc: qty.mul(l.unitPriceExc).toDecimalPlaces(4).toString(),
+      lotNumber: l.lotNumber, mfgDate: l.mfgDate, expiryDate: l.expiryDate, sellPriceInc: null });
+    stockOps.push({ line: l, qty });
+  }
+  if (!computed.length) throw new AppError("Enter a quantity on at least one line");
+  // proportional share of the bill-level discount, as on a sales return
+  const share = new Decimal(doc.subtotal).gt(0) ? new Decimal(doc.discountAmount).div(doc.subtotal) : new Decimal(0);
+  const totals = computeTotals(computed, { discountType: "fixed", discountValue: share.mul(computed.reduce((a, l) => a.plus(l.lineTotal), new Decimal(0))).toDecimalPlaces(2).toString(), discountReducesTax: taxDiscountFactor(doc, lines).lt(0.99995) });
+  const ret = await insertDocument(tx, session, { type: "purchase_return", status: "final", docType: "purchase_return", header: { locationId: doc.locationId, contactId: doc.contactId, parentId: doc.id, docDate: at, referenceNo: input.referenceNo, notes: input.notes, finalisedAt: at }, lines: computed, totals });
+  for (const [i, op] of stockOps.entries()) {
+    // A line received in parts has one layer per receipt — the return may draw on all of them.
+    const layers = await tx.select({ id: s.stockLayers.id }).from(s.stockLayers).where(and(eq(s.stockLayers.sourceLineId, op.line.id), eq(s.stockLayers.businessId, bid))).orderBy(s.stockLayers.id);
+    const layer = layers.length === 1 ? layers[0] : undefined;
+    await tx.update(s.documentLines).set({ sourceLineId: op.line.id, layerId: layer?.id ?? null }).where(eq(s.documentLines.id, ret.lineIds[i]!));
+    await issueStock(tx, { businessId: bid, locationId: doc.locationId!, variationId: op.line.variationId, productId: op.line.productId, type: "purchase_return", qty: op.qty.toString(), layerIds: layers.map((l) => l.id), documentId: ret.id, documentLineId: ret.lineIds[i]!, movedAt: at, createdBy: session.user.id });
+    await tx.update(s.documentLines).set({ quantityReturned: sql`${s.documentLines.quantityReturned} + ${op.qty.toString()}` }).where(eq(s.documentLines.id, op.line.id));
+  }
+  if (input.refundNow) {
+    const money = await tx.execute<{ paid: string; refunded: string }>(sql`select
+      coalesce((select sum(amount) from payment_allocations where document_id = ${doc.id}), 0) as paid,
+      coalesce((select sum(pa.amount) from payment_allocations pa join documents r on r.id = pa.document_id where r.parent_id = ${doc.id} and r.type = 'purchase_return' and r.status = 'final' and r.id <> ${ret.id}), 0) as refunded`);
+    const refundable = Decimal.max(new Decimal(money[0]?.paid ?? 0).minus(money[0]?.refunded ?? 0), 0);
+    if (new Decimal(totals.grandTotal).gt(refundable.plus(0.005))) throw new AppError(`Only ${refundable.toFixed(2)} was paid on this purchase — untick "refund now"; the rest reduces what is owed to the supplier`, "refundNow");
+    const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: doc.locationId, contactId: doc.contactId, direction: "in", paymentMethodId: input.paymentMethodId!, accountId: input.accountId ?? rm?.defaultAccountId ?? null, cashRegisterId: (await openRegisterFor(tx, session.user.id))?.id ?? null, amount: totals.grandTotal, paidAt: at, isRefund: true, note: `Refund for ${ret.docNo}`, createdBy: session.user.id }).returning({ id: s.payments.id });
+    await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: ret.id, amount: totals.grandTotal });
+  }
+  // The debit note clears what we still owe on the bill; the rest is our open credit with the supplier.
+  await applyReturnCredit(tx, ret.id, doc.id);
+  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "purchase_return", entityId: ret.id, action: "created", changes: { purchase: doc.id, total: totals.grandTotal } });
+  return { id: ret.id, docNo: ret.docNo };
+}
+
+/**
+ * Cancel a credit note (sale_return) or debit note (purchase_return), with or without items. Stock goes back the way
+ * it came (blocked if a returned batch has since been used), the parent lines can be returned again, a refund made for
+ * this note alone is voided, and the credit it set against the parent is taken off — the invoice / purchase is due again.
+ * Caller checks `sale.return.delete` / `purchase.return.delete`.
+ */
+export async function cancelReturnTx(tx: Tx, session: Session, id: number, type: "sale_return" | "purchase_return", reason: string | null) {
+  const bid = session.business!.id;
+  const [r] = await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, type))).for("update");
+  if (!r || (r.locationId != null && !can(session, "location.access_all") && !session.locationIds.includes(r.locationId))) throw new AppError("Return not found");
+  if (r.status !== "final") throw new AppError("Already cancelled");
+  await assertOpenPeriod(tx, bid, r.docDate);
+  if (r.parentId) await tx.select({ id: s.documents.id }).from(s.documents).where(eq(s.documents.id, r.parentId)).for("update");
+
+  await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
+  const lines = await tx.select({ sourceLineId: s.documentLines.sourceLineId, quantity: s.documentLines.quantity }).from(s.documentLines).where(and(eq(s.documentLines.documentId, id), isNotNull(s.documentLines.sourceLineId)));
+  for (const l of lines) {
+    await tx.update(s.documentLines).set({ quantityReturned: sql`greatest(${s.documentLines.quantityReturned} - ${l.quantity}, 0)` }).where(eq(s.documentLines.id, l.sourceLineId!));
+  }
+
+  const refundVoided = await voidDocumentPayments(tx, id);
+  await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date(), cancelledReason: reason, paidTotal: "0", paymentStatus: "due", meta: sql`${s.documents.meta} - 'creditApplied'`, updatedAt: new Date() }).where(eq(s.documents.id, id));
+  if (r.parentId) await refreshPaid(tx, r.parentId);
+  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: type, entityId: id, action: "cancelled", changes: { reason, total: r.grandTotal, refundVoided, parent: r.parentId } });
+  return r;
+}

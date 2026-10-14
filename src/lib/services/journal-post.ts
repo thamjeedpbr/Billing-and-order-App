@@ -9,6 +9,7 @@ import { SYS } from "@/lib/accounts/chart";
 import { nextUniqueNumber } from "./numbering";
 import { docDateOf } from "./expense-post";
 import type { Tx } from "./stock";
+import { assertOpenPeriod } from "./period-lock";
 
 /** Journal voucher (modules/accounting.md §Journal): rows of debit ledger · credit ledger · amount, all in one transaction. */
 export const journalSchema = z.object({
@@ -80,6 +81,7 @@ export async function createJournalTx(tx: Tx, session: Session, input: JournalIn
   }
   await assertLedgerKeys(tx, bid, input.rows.flatMap((r) => [r.drKey, r.crKey]));
   const at = docDateOf(input.date, new Date(), session.business!.timeZone);
+  await assertOpenPeriod(tx, bid, at);
   const total = input.rows.reduce((a, r) => a.plus(r.amount), new Decimal(0)).toDecimalPlaces(2);
   const docNo = await nextUniqueNumber(tx as never, { businessId: bid, docType: "journal", fyStartMonth: session.business!.fyStartMonth ?? 4 },
     async (n) => (await tx.select({ id: s.journals.id }).from(s.journals).where(and(eq(s.journals.businessId, bid), eq(s.journals.docNo, n))).limit(1)).length > 0);
@@ -94,6 +96,7 @@ export async function cancelJournalTx(tx: Tx, session: Session, id: number) {
   const [j] = await tx.select().from(s.journals).where(and(eq(s.journals.id, id), eq(s.journals.businessId, bid))).for("update");
   if (!j) throw new AppError("Journal not found");
   if (j.cancelledAt) throw new AppError("This journal is already cancelled");
+  await assertOpenPeriod(tx, bid, j.journalDate);
   await tx.update(s.journals).set({ cancelledAt: new Date(), updatedAt: new Date() }).where(eq(s.journals.id, id));
   await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "journal", entityId: id, action: "cancelled", changes: { docNo: j.docNo } });
   return { id, docNo: j.docNo };

@@ -224,7 +224,7 @@ const linesLocked = (status: string, type: string) => status === 'invoiced' || s
 
 /**
  * Re-total an unbilled order after kitchen changed line quantities (confirmed weight / cancelled item):
- * subtotal, tax + breakup, % discount, round-off (business POS setting) and payment status — same maths as computeTotals.
+ * subtotal, tax + breakup (less the bill discount's share), % discount, round-off (business POS setting) and payment status — same maths as computeTotals.
  * One statement: every value is derived from the line sums in the CTE.
  */
 export async function recomputeOrderTotals(tx: Tx, documentId: number): Promise<void> {
@@ -247,10 +247,13 @@ export async function recomputeOrderTotals(tx: Tx, documentId: number): Promise<
            lateral (select case when d.discount_type = 'percentage' then round(l.subtotal * d.discount_value::numeric / 100, 4) else d.discount_amount::numeric end as discount) x
       where d.id = ${documentId}
     ), g as (
-      select t.*, case when t.whole then round(t.raw, 0) else round(t.raw, 2) end as grand from t
+      -- a bill discount lowers the taxable value: tax keeps (1 − discount ÷ subtotal), as in computeTotals
+      select t.*, case when t.whole then round(t.raw, 0) else round(t.raw, 2) end as grand,
+             case when t.discount > 0 and t.subtotal > 0 then 1 - t.discount / t.subtotal else 1 end as keep from t
     )
     update documents d
-    set subtotal = g.subtotal, tax_amount = g.tax, tax_breakup = g.breakup, discount_amount = g.discount,
+    set subtotal = g.subtotal, tax_amount = round(g.tax * g.keep, 4), discount_amount = g.discount,
+        tax_breakup = coalesce((select jsonb_agg(jsonb_set(e, '{amount}', to_jsonb(round((e->>'amount')::numeric * g.keep, 4)::text))) from jsonb_array_elements(g.breakup) e), '[]'::jsonb),
         grand_total = g.grand, round_off = g.grand - g.raw,
         payment_status = case when d.paid_total::numeric >= g.grand - 0.005 and g.grand > 0 then 'paid'
                               when d.paid_total::numeric > 0 then 'partial' else 'due' end,

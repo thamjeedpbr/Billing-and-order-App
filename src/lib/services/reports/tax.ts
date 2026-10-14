@@ -12,7 +12,8 @@ import { window, locScope, pick, n2 } from "@/lib/reports/sql";
  *     its tax is qty × unit_tax;
  *   • `document_lines.tax_breakup` is `[{component, rate, amount}]` where `amount` is already the whole line's amount
  *     for that component (services/documents.ts multiplies the per-unit breakup by qty), so Σ amounts = qty × unit_tax;
- *   • `documents.tax_amount` is Σ line tax and `documents.tax_breakup` the same components aggregated per document.
+ *   • `documents.tax_amount` is Σ line tax and `documents.tax_breakup` the same components aggregated per document —
+ *     less a bill discount's share since 2026-10-14, so every line figure here is scaled by the document's factor (KF).
  * Output tax = sales side (invoices − credit notes); input tax = purchase side (billed purchases − debit notes) plus the
  * tax on final expenses.
  */
@@ -26,6 +27,14 @@ const PURCHASE_DOCS = sql`((d.type = 'purchase' and d.status in ('received', 'pa
 /** Returns count negative on their side. */
 const SIGN = sql`(case when d.type in ('sale_return', 'purchase_return') then -1 else 1 end)`;
 
+/**
+ * Per document: the share of its lines' tax it actually charges (tax_amount ÷ Σ line tax). A bill discount lowers the
+ * taxable value and the tax of every line by the same share (documents.ts computeTotals); 1 when there is none and for
+ * documents billed before 2026-10-14. Alias `kf.k`, on a query with `d`.
+ */
+const KF = sql`cross join lateral (select case when s.lt > 0.0001 then least(d.tax_amount / s.lt, 1) else 1 end as k
+  from (select sum(x.quantity * x.unit_tax) as lt from document_lines x where x.document_id = d.id) s) kf`;
+
 function docWhere(session: Session, f: ReportFilters, docs: SQL): SQL {
   return sql`d.business_id = ${bidOf(session)} and ${docs} and ${window(f, "d.doc_date")} and ${locScope(session, f, "d.location_id")}`;
 }
@@ -35,13 +44,14 @@ async function taxReport(session: Session, f: ReportFilters): Promise<ReportResu
   const db = await getDb(); const bid = bidOf(session);
   const rows = await db.execute<Row>(sql`
     select coalesce(tc.name, 'No tax') as category, coalesce(tc.nominal_rate, 0) as rate,
-      sum(case d.type when 'sale' then dl.quantity * dl.unit_price_exc when 'sale_return' then -dl.quantity * dl.unit_price_exc else 0 end) as taxable_sales,
-      sum(case d.type when 'sale' then dl.quantity * dl.unit_tax when 'sale_return' then -dl.quantity * dl.unit_tax else 0 end) as output_tax,
-      sum(case d.type when 'purchase' then dl.quantity * dl.unit_price_exc when 'purchase_return' then -dl.quantity * dl.unit_price_exc else 0 end) as taxable_purchases,
-      sum(case d.type when 'purchase' then dl.quantity * dl.unit_tax when 'purchase_return' then -dl.quantity * dl.unit_tax else 0 end) as input_tax
+      sum(case d.type when 'sale' then dl.quantity * dl.unit_price_exc * kf.k when 'sale_return' then -dl.quantity * dl.unit_price_exc * kf.k else 0 end) as taxable_sales,
+      sum(case d.type when 'sale' then dl.quantity * dl.unit_tax * kf.k when 'sale_return' then -dl.quantity * dl.unit_tax * kf.k else 0 end) as output_tax,
+      sum(case d.type when 'purchase' then dl.quantity * dl.unit_price_exc * kf.k when 'purchase_return' then -dl.quantity * dl.unit_price_exc * kf.k else 0 end) as taxable_purchases,
+      sum(case d.type when 'purchase' then dl.quantity * dl.unit_tax * kf.k when 'purchase_return' then -dl.quantity * dl.unit_tax * kf.k else 0 end) as input_tax
     from document_lines dl
     join documents d on d.id = dl.document_id
     left join tax_categories tc on tc.id = dl.tax_category_id
+    ${KF}
     where ${docWhere(session, f, sql`(${SALES_DOCS} or ${PURCHASE_DOCS})`)}
     group by tc.id, tc.name, tc.nominal_rate
     order by coalesce(tc.nominal_rate, 0), 1`);
@@ -102,14 +112,15 @@ async function gstReport(session: Session, f: ReportFilters, side: Side): Promis
       coalesce(c.id, 0) as contact_id, coalesce(c.display_name, ${noParty}) as party, c.tax_number as gstin,
       (select coalesce(a.state, a.state_code) from contact_addresses a where a.contact_id = c.id order by a.is_default_billing desc, a.id limit 1) as place,
       p.hsn_code as hsn, dl.tax_rate as rate,
-      ${SIGN} * dl.quantity * dl.unit_price_exc as taxable,
-      ${SIGN} * dl.quantity * dl.unit_tax as tax,
-      ${SIGN} * b.cgst as cgst, ${SIGN} * b.sgst as sgst, ${SIGN} * b.igst as igst, ${SIGN} * b.cess as cess,
-      ${SIGN} * (dl.quantity * dl.unit_tax - b.known) as other
+      ${SIGN} * kf.k * dl.quantity * dl.unit_price_exc as taxable,
+      ${SIGN} * kf.k * dl.quantity * dl.unit_tax as tax,
+      ${SIGN} * kf.k * b.cgst as cgst, ${SIGN} * kf.k * b.sgst as sgst, ${SIGN} * kf.k * b.igst as igst, ${SIGN} * kf.k * b.cess as cess,
+      ${SIGN} * kf.k * (dl.quantity * dl.unit_tax - b.known) as other
     from document_lines dl
     join documents d on d.id = dl.document_id
     join products p on p.id = dl.product_id
     left join contacts c on c.id = d.contact_id
+    ${KF}
     cross join lateral (
       select
         coalesce(sum((e->>'amount')::numeric) filter (where lower(e->>'component') = 'cgst'), 0) as cgst,

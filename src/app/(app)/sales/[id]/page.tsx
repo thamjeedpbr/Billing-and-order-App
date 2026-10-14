@@ -11,6 +11,7 @@ import { Badge, Card, LinkButton, RecordHeader } from "@/components/ui";
 import { SalePayForm, CancelSaleButton, PrintButton } from "@/components/sales/SaleActions";
 import { defaultPrintFormat } from "@/lib/print-sale";
 import { ShareInvoiceButton } from "@/components/sales/ShareInvoice";
+import { CancelReturnButton } from "@/components/returns/CancelReturnButton";
 import { MergeInvoicesButton } from "@/components/sales/MergeInvoices";
 import { finalEditable } from "@/lib/sale-rules";
 import { fmt } from "@/components/documents/money";
@@ -85,7 +86,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
                   <td className="text-ink-soft">{Number(r.l.taxRate) ? `${Number(r.l.taxRate)}%` : "—"}</td><td className="num font-semibold">{fmt(r.l.lineTotal, sym)}</td><td className="font-mono text-[12px]">{r.l.lotNumber ?? "—"}</td></tr>))}</tbody>
             </table>
           </div>
-          {sale.returns.length > 0 && <Card><h2>Returns</h2><ul className="text-[12.5px]">{sale.returns.map((r) => <li key={r.id} className="flex gap-3 py-1"><span className="font-mono font-semibold">{r.docNo}</span><span className="tabular-nums text-ink-soft">{fmtDate(r.docDate)}</span><span className="flex-1">{returnSummary(r)}</span><span className="font-semibold tabular-nums">{fmt(r.grandTotal, sym)}</span></li>)}</ul></Card>}
+          {sale.returns.length > 0 && <Card><h2>Returns</h2><ul className="text-[12.5px]">{sale.returns.map((r) => <li key={r.id} className="flex gap-3 py-1"><span className="font-mono font-semibold">{r.docNo}</span><span className="tabular-nums text-ink-soft">{fmtDate(r.docDate)}</span><span className="flex-1">{returnSummary(r)}</span><span className="font-semibold tabular-nums">{fmt(r.grandTotal, sym)}</span>{can(session, "sale.return.delete") && <CancelReturnButton id={r.id} docNo={r.docNo} kind="sale_return" />}</li>)}</ul></Card>}
           {sale.status !== "cancelled" && !!merge?.mergedFrom?.length && <Card><h2>Merged invoices</h2><ul className="text-[12.5px]">{merge.mergedFrom.map((m) => <li key={m.id} className="flex gap-3 py-1"><Link href={`/sales/${m.id}`} className="font-mono font-semibold text-brand hover:underline">{m.docNo}</Link><span className="tabular-nums text-ink-soft">{fmtDateTime(m.docDate)}</span><span className="flex-1" /><span className="font-semibold tabular-nums">{fmt(m.grandTotal, sym)}</span></li>)}</ul></Card>}
           {sale.notes && <Card><h2>Notes</h2><p className="whitespace-pre-wrap text-[13px]">{sale.notes}</p></Card>}
         </div>

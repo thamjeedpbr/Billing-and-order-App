@@ -13,6 +13,7 @@ import { nextNumber } from "./numbering";
 import { ulid } from "ulid";
 import { customerBalanceSql, spendWallet, tagWalletUse, walletBalance, walletPaymentIds } from "./customer-balance";
 import { atLocalDate } from "@/lib/dates";
+import { assertOpenPeriod } from "./period-lock";
 
 /**
  * Sale posting (modules/sales.md): build lines/totals, issue stock, record payments, send to kitchen — all on the caller's
@@ -448,6 +449,7 @@ export async function cancelSaleTx(tx: Tx, session: Session, id: number, reason:
   const bid = session.business!.id;
   const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale"))).for("update");
   if (!d || d.status === "cancelled") throw new AppError("Not found or already cancelled");
+  if (d.status === "final") await assertOpenPeriod(tx, bid, d.docDate);
   const ret = await tx.select({ n: sql<number>`count(*)` }).from(s.documents).where(and(eq(s.documents.parentId, id), eq(s.documents.type, "sale_return"), sql`status <> 'cancelled'`));
   if (Number(ret[0]?.n) > 0) throw new AppError("This invoice has returns — cancel those first");
   if (d.status === "final") await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
@@ -471,11 +473,11 @@ export async function cancelSaleTx(tx: Tx, session: Session, id: number, reason:
  * Cancel money on a document: its allocations are removed; a payment that paid only this document is soft-deleted.
  * A payment shared with other documents (settle-contact) stays — the freed part becomes the customer's unallocated advance.
  */
-export async function voidDocumentPayments(tx: Tx, documentId: number): Promise<number> {
+export async function voidDocumentPayments(tx: Tx, documentId: number): Promise<string> {
   // Taken from the wallet (an earlier advance) → back to the wallet, never deleted with this document.
   const fromWallet = await walletPaymentIds(tx, documentId);
   const allocs = await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, documentId)).returning({ paymentId: s.paymentAllocations.paymentId, amount: s.paymentAllocations.amount });
-  if (!allocs.length) return 0;
+  if (!allocs.length) return "0.00";
   const ids = [...new Set(allocs.map((a) => a.paymentId))];
   const shared = new Set((await tx.select({ paymentId: s.paymentAllocations.paymentId }).from(s.paymentAllocations).where(inArray(s.paymentAllocations.paymentId, ids))).map((r) => r.paymentId));
   // only a payment made for this document alone (all of it used here) is voided; a part-used advance keeps the rest
@@ -483,7 +485,8 @@ export async function voidDocumentPayments(tx: Tx, documentId: number): Promise<
     .filter((p) => new Decimal(p.amount).minus(p.opening).minus(allocs.filter((a) => a.paymentId === p.id).reduce((x, a) => x.plus(a.amount), new Decimal(0))).abs().lte(0.004)).map((p) => p.id));
   const sole = ids.filter((id) => !shared.has(id) && !fromWallet.has(id) && whole.has(id));
   if (sole.length) await tx.update(s.payments).set({ deletedAt: new Date() }).where(inArray(s.payments.id, sole));
-  return allocs.length;
+  // what really went back: only the voided payments — a shared / wallet / part-used one stays with the customer
+  return allocs.filter((a) => sole.includes(a.paymentId)).reduce((x, a) => x.plus(a.amount), new Decimal(0)).toFixed(2);
 }
 
 /** What happens to the money on an invoice that is cancelled: handed back, kept as the customer's advance, or set against their other open invoices. */
@@ -551,6 +554,7 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
   if (Number(ret[0]?.n) > 0) throw new AppError("This invoice has returns — edit is not possible. Cancel the return first, or return more items.", undefined, "CONFLICT");
   if (d.isKitchenOrder || d.tokenNo || d.parentId) throw new AppError("Kitchen bills can't be edited — cancel and bill again", undefined, "CONFLICT");
   if (input.locationId !== d.locationId) throw new AppError("The location of a billed invoice can't change", "locationId");
+  await assertOpenPeriod(tx, bid, d.docDate);
 
   // The round, register and source stay the invoice's own; the browser can't restamp them.
   const { lines, totals, header, contact, at } = await buildSale(tx, session, { ...input, subType: (d.subType ?? "invoice") as SaleInput["subType"], laneId: d.laneId, tripId: d.tripId, orderType: null, fromOrder: null });

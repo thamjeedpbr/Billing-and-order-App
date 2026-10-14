@@ -39,6 +39,11 @@ export function A4Invoice({ sale, business: b, shop, billingAddress }: { sale: S
   const showDisc = rows.some((r) => r.discExc.gt(0.004));
   const showTax = rows.some((r) => r.tax.gt(0.004));
   const sum = (k: "taxable" | "tax" | "amount" | "discExc") => rows.reduce((a, r) => a.plus(r[k]), new Decimal(0));
+  // A bill discount since 2026-10-14 also lowers the tax (documents.ts computeTotals): the taxable value and tax charged
+  // are the line sums × the share kept. 1 for bills without one, and for older bills.
+  const lineTax = sum("tax");
+  const keep = lineTax.gt(0.0001) ? Decimal.min(D(sale.taxAmount).div(lineTax), 1) : new Decimal(1);
+  const afterDiscount = keep.lt(0.99995);
   const others = (sale.otherCharges ?? []).filter((c) => Number(c.amount));
   const due = D(sale.grandTotal).minus(D(sale.paidTotal));
   const cancelled = sale.status === "cancelled";
@@ -178,10 +183,12 @@ export function A4Invoice({ sale, business: b, shop, billingAddress }: { sale: S
           )}
         </div>
         <table className="self-start text-[12px]"><tbody>
-          <TotalRow label="Taxable value" value={`${sym}${n2(sum("taxable"))}`} />
-          {showTax && <TotalRow label="Tax" value={`${sym}${n2(sum("tax"))}`} />}
+          {!afterDiscount && <TotalRow label="Taxable value" value={`${sym}${n2(sum("taxable"))}`} />}
+          {!afterDiscount && showTax && <TotalRow label="Tax" value={`${sym}${n2(sum("tax"))}`} />}
           <TotalRow label="Items total" value={`${sym}${n2(sale.subtotal)}`} strong />
           {D(sale.discountAmount).gt(0.004) && <TotalRow label={`Discount${sale.discountType === "percentage" ? ` (${Number(sale.discountValue)}%)` : ""}`} value={`−${sym}${n2(sale.discountAmount)}`} />}
+          {afterDiscount && <TotalRow label="Taxable value" value={`${sym}${n2(sum("taxable").mul(keep))}`} />}
+          {afterDiscount && <TotalRow label="Tax" value={`${sym}${n2(sale.taxAmount)}`} />}
           {D(sale.shippingCharges).gt(0.004) && <TotalRow label="Shipping" value={`${sym}${n2(sale.shippingCharges)}`} />}
           {others.map((c, i) => <TotalRow key={i} label={c.label || "Other charges"} value={`${sym}${n2(c.amount)}`} />)}
           {D(sale.roundOff).abs().gte(0.005) && <TotalRow label="Round off" value={`${sym}${n2(sale.roundOff)}`} />}

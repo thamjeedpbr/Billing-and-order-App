@@ -12,6 +12,7 @@ import { paymentMethodsFor } from "./sale-post";
 import { refundContactTx, settleContactTx } from "./settle-post";
 import { createExpenseTx, docDateOf } from "./expense-post";
 import type { Tx } from "./stock";
+import { assertOpenPeriod } from "./period-lock";
 
 /**
  * Money window (modules/payments.md §Money window) — one receipt (RV) or payment (PV) voucher holds many rows; each row
@@ -156,6 +157,23 @@ async function postRow(tx: Tx, session: Session, v: { id: number; direction: "in
   });
 }
 
+/**
+ * Give payments taken outside the Money window (Receive dues / Pay supplier on a contact) a receipt (RV) or payment
+ * (PV) number: one voucher over them, numbered from the same series, so they print and list like any voucher and can be
+ * cancelled from the Money window. The payments must already be inserted, all in one direction.
+ */
+export async function stampVoucherTx(tx: Tx, session: Session, input: { direction: "in" | "out"; paymentIds: number[]; note: string | null }) {
+  if (!input.paymentIds.length) return null;
+  const bid = session.business!.id;
+  const pays = await tx.select({ amount: s.payments.amount, paidAt: s.payments.paidAt, locationId: s.payments.locationId }).from(s.payments).where(and(eq(s.payments.businessId, bid), inArray(s.payments.id, input.paymentIds)));
+  const total = pays.reduce((a, p) => a.plus(p.amount), new Decimal(0));
+  const docNo = await nextUniqueNumber(tx as never, { businessId: bid, docType: input.direction === "in" ? "receipt_voucher" : "payment_voucher", fyStartMonth: session.business!.fyStartMonth ?? 4 },
+    async (n) => (await tx.select({ id: s.moneyVouchers.id }).from(s.moneyVouchers).where(and(eq(s.moneyVouchers.businessId, bid), eq(s.moneyVouchers.docNo, n))).limit(1)).length > 0);
+  const [v] = await tx.insert(s.moneyVouchers).values({ businessId: bid, locationId: pays[0]?.locationId ?? null, direction: input.direction, docNo, voucherDate: pays[0]?.paidAt ?? new Date(), total: total.toFixed(4), note: input.note, createdBy: session.user.id }).returning({ id: s.moneyVouchers.id });
+  await tx.update(s.payments).set({ voucherId: v!.id }).where(inArray(s.payments.id, input.paymentIds));
+  return { id: v!.id, docNo };
+}
+
 export async function postMoneyVoucherTx(tx: Tx, session: Session, input: VoucherInput) {
   const bid = session.business!.id;
   if (!can(session, "location.access_all") && !session.locationIds.includes(input.locationId)) throw new AppError("No access to this location", "locationId");
@@ -183,6 +201,7 @@ export async function cancelMoneyVoucherTx(tx: Tx, session: Session, id: number)
   const [v] = await tx.select().from(s.moneyVouchers).where(and(eq(s.moneyVouchers.id, id), eq(s.moneyVouchers.businessId, bid))).for("update");
   if (!v) throw new AppError("Voucher not found");
   if (v.cancelledAt) throw new AppError("This voucher is already cancelled");
+  await assertOpenPeriod(tx, bid, v.voucherDate);
   const pays = await tx.select({ id: s.payments.id }).from(s.payments).where(and(eq(s.payments.voucherId, id), isNull(s.payments.deletedAt)));
   const pids = pays.map((p) => p.id);
   if (pids.length) {

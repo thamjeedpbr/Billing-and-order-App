@@ -7,6 +7,7 @@ import { resolveLineTax, supplyTypeFor, type SupplyType } from "./tax";
 import { nextNumber } from "./numbering";
 import { AppError } from "@/lib/errors";
 import type { Session } from "@/lib/auth/session";
+import { assertOpenPeriod } from "./period-lock";
 
 /**
  * Shared document maths (docs/06 §1–2): line discount → exc price → tax (dynamic engine) → inc price → line total;
@@ -18,7 +19,9 @@ export type LineInput = {
   taxCategoryId?: number | null; description?: string | null; note?: string | null;
   lotNumber?: string | null; mfgDate?: string | null; expiryDate?: string | null; sellPriceInc?: string | number | null; unitId?: number | null;
 };
-export type HeaderInput = { discountType?: "fixed" | "percentage" | null; discountValue?: string | number | null; shippingCharges?: string | number | null; otherCharges?: Array<{ label: string; amount: string | number }> | null; roundToWhole?: boolean };
+export type HeaderInput = { discountType?: "fixed" | "percentage" | null; discountValue?: string | number | null; shippingCharges?: string | number | null; otherCharges?: Array<{ label: string; amount: string | number }> | null; roundToWhole?: boolean;
+  /** false = the bill discount is taken off after tax (documents billed before 2026-10-14 — their returns follow them). */
+  discountReducesTax?: boolean };
 export type TaxCtx = { businessId: number; locationId: number | null; supplyType: SupplyType; customerType: "registered" | "unregistered"; date?: string };
 
 const D = (v: string | number | Decimal | null | undefined) => new Decimal(v ?? 0);
@@ -61,14 +64,27 @@ export function computeTotals(lines: ComputedLine[], h: HeaderInput) {
   const otherSum = other.reduce((a, c) => a.plus(c.amount), new Decimal(0));
   const raw = subtotal.minus(discount).plus(shipping).plus(otherSum);
   const rounded = h.roundToWhole ? raw.toDecimalPlaces(0) : raw.toDecimalPlaces(2);
+  // A bill-level discount shown on the invoice lowers the taxable value (GST §15(3)): every line gives up the same share
+  // of its tax-inclusive total, so its tax drops by that share and the grand total is unchanged. Lines keep their own
+  // figures; the document's tax_amount / tax_breakup are the payable tax, and taxDiscountFactor() reads it back.
+  const keep = h.discountReducesTax !== false && discount.gt(0) && subtotal.gt(0) ? new Decimal(1).minus(discount.div(subtotal)) : new Decimal(1);
   // aggregate tax components across lines
   const comps = new Map<string, { component: string; rate: number; amount: Decimal }>();
   for (const l of lines) for (const c of l.taxBreakup) { const k = `${c.component}:${c.rate}`; const e = comps.get(k) ?? { component: c.component, rate: c.rate, amount: new Decimal(0) }; e.amount = e.amount.plus(c.amount); comps.set(k, e); }
   return {
     subtotal: s4(subtotal), discountType: h.discountType ?? null, discountValue: s4(D(h.discountValue)), discountAmount: s4(discount),
-    taxAmount: s4(lineTax), taxBreakup: [...comps.values()].map((c) => ({ ...c, amount: s4(c.amount) })),
+    taxAmount: s4(lineTax.mul(keep)), taxBreakup: [...comps.values()].map((c) => ({ ...c, amount: s4(c.amount.mul(keep)) })),
     shippingCharges: s4(shipping), otherCharges: other, roundOff: s4(rounded.minus(raw)), grandTotal: s4(rounded),
   };
+}
+
+/**
+ * Share of each line's tax (and taxable value) a document actually charges: tax_amount ÷ Σ line tax. 1 for documents
+ * without a bill discount and for those billed before the discount reduced GST; (1 − discount ÷ subtotal) after.
+ */
+export function taxDiscountFactor(d: { taxAmount: string | number }, lines: Array<{ quantity: string | number; unitTax: string | number }>) {
+  const lt = lines.reduce((a, l) => a.plus(D(l.quantity).mul(D(l.unitTax))), new Decimal(0));
+  return lt.gt(0.0001) ? Decimal.min(D(d.taxAmount).div(lt), 1) : new Decimal(1);
 }
 
 /** Tax context for a document with a counter-party (supplier/customer) at a location. */
@@ -105,6 +121,8 @@ export async function insertDocument(tx: Tx, session: Session, args: { type: str
   if (locId != null && !(await tx.select({ id: s.locations.id }).from(s.locations).where(and(eq(s.locations.id, locId), eq(s.locations.businessId, bid))))[0]) throw new AppError("Unknown location", "locationId");
   const docNo = args.docNo ?? (args.docType ? await nextNumber(tx as never, { businessId: bid, locationId: (args.header.locationId as number | null) ?? null, docType: args.docType, fyStartMonth: session.business!.fyStartMonth ?? 4 }) : null);
   const docDate = (args.header.docDate as Date | null | undefined) ?? new Date();
+  // nothing new may land in a closed period (back-dated bills / returns / expenses)
+  if (args.status !== "draft") await assertOpenPeriod(tx, bid, docDate);
   const [doc] = await tx.insert(s.documents).values({ publicId: ulid(), businessId: bid, type: args.type, status: args.status, docNo, docDate, createdBy: session.user.id, ...args.totals, ...(args.header as object) } as typeof s.documents.$inferInsert).returning({ id: s.documents.id });
   const ids = await insertLines(tx, bid, doc!.id, args.lines);
   return { id: doc!.id, docNo, lineIds: ids };

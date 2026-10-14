@@ -10,6 +10,7 @@ import { paymentMethodsFor } from "./sale-post";
 import { openRegisterFor } from "./register";
 import { editWalletEntryTx, walletContact, walletEditSchema, type WalletEditInput } from "./wallet-post";
 import { WALLET_TOP_UP as TOP_UP, WALLET_WITHDRAW as WITHDRAW, walletBalance, walletEntries, type WalletEntry, type WalletSide } from "./customer-balance";
+import { atLocalDate } from "@/lib/dates";
 
 /**
  * Contact wallet — add funds, withdraw, history. The wallet is not a stored balance: it is the contact's advance
@@ -50,7 +51,7 @@ async function postMove(session: Session, input: z.infer<typeof moveSchema>, kin
         businessId: bid, locationId: session.user.defaultLocationId ?? session.locationIds[0] ?? null, contactId: c.id,
         direction: kind === "top_up" ? PAY_DIR(input.side) : REFUND_DIR(input.side), isRefund: kind === "withdraw",
         paymentMethodId: l.paymentMethodId, accountId: l.accountId ?? m.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null,
-        amount: new Decimal(l.amount).toFixed(2), paidAt: new Date(input.paidAt), referenceNo: l.referenceNo || null, note: label, createdBy: session.user.id,
+        amount: new Decimal(l.amount).toFixed(2), paidAt: atLocalDate(input.paidAt, session.business!.timeZone), referenceNo: l.referenceNo || null, note: label, createdBy: session.user.id,
       }).returning({ id: s.payments.id });
       await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: kind === "top_up" ? "wallet_top_up" : "wallet_withdrawal", changes: { contact: c.id, side: input.side, amount: l.amount } });
     }

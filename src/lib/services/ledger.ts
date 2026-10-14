@@ -11,6 +11,8 @@ import { assertServerSession, type Session } from "@/lib/auth/session";
 import { moneyReturnSchema, moneyReturnTx, openingDueFor, openingFirstDefault, payLineSchema, refundContactTx, refundSchema, settleContactTx, settleSchema } from "./settle-post";
 import type { Tx } from "./stock";
 import { publicShop } from "./public-docs";
+import { stampVoucherTx } from "./money-post";
+import { localDay } from "@/lib/dates";
 
 /**
  * modules/contacts.md §Statement & sharing + modules/payments.md — one ledger per contact:
@@ -46,13 +48,16 @@ export async function contactLedger(tx: Tx, contactId: number, kind: "customer" 
   const openingSign = (c.openingBalanceType === "receivable") === (kind === "customer") ? 1 : -1;
   let bal = new Decimal(c.openingBalance).mul(openingSign);
   const out: LedgerRow[] = [];
-  const from = range?.from ? new Date(range.from) : null, to = range?.to ? new Date(range.to + "T23:59:59") : null;
+  // the window is local calendar days on the business clock — the same days the ledger (gl.ts) and reports use
+  const from = range?.from ?? null, to = range?.to ?? null;
+  const tz = from || to ? (await tx.select({ tz: s.businesses.timeZone }).from(s.businesses).where(eq(s.businesses.id, c.businessId)))[0]?.tz : null;
   // rows before `from` are folded into the opening balance
   let opening = bal;
   for (const r of rows) {
     const at = new Date(r.at); const amt = new Decimal(r.amount).mul(r.dir);
-    if (from && at < from) { opening = opening.plus(amt); continue; }
-    if (to && at > to) break;
+    const day = from || to ? localDay(at, tz) : "";
+    if (from && day < from) { opening = opening.plus(amt); continue; }
+    if (to && day > to) break;
     bal = (out.length ? bal : opening).plus(amt);
     out.push({ at: at.toISOString(), kind: r.kind, ref: r.ref, docId: r.doc_id, paymentId: r.payment_id, note: r.note, debit: amt.gt(0) ? amt.toFixed(2) : "", credit: amt.lt(0) ? amt.neg().toFixed(2) : "", balance: bal.toFixed(2), method: r.method, account: r.account });
   }
@@ -117,8 +122,12 @@ export const settleContact = action({
   permission: "payment.pay_contact_due",
   run: async (input, session) => {
     const db = await getDb();
-    const res = await db.transaction((tx) => settleContactTx(tx, session, input));
-    revalidatePath(`/contacts/${res.contactId}`); revalidatePath("/sales"); revalidatePath("/purchases");
+    const res = await db.transaction(async (tx) => {
+      const r = await settleContactTx(tx, session, input);
+      const voucher = await stampVoucherTx(tx, session, { direction: input.direction, paymentIds: [r.id], note: input.note });
+      return { ...r, voucherNo: voucher?.docNo ?? null };
+    });
+    revalidatePath(`/contacts/${res.contactId}`); revalidatePath("/sales"); revalidatePath("/purchases"); revalidatePath("/money");
     return res;
   },
 });
@@ -142,12 +151,14 @@ export const settleContactSplit = action({
   run: async ({ lines, ...input }, session) => {
     const db = await getDb();
     const res = await db.transaction(async (tx) => {
-      let unallocated = new Decimal(0), opening = new Decimal(0), total = new Decimal(0);
+      let unallocated = new Decimal(0), opening = new Decimal(0), total = new Decimal(0); const ids: number[] = [];
       for (const l of lines) {
         const r = await settleContactTx(tx, session, { ...input, ...l, referenceNo: l.referenceNo || null, note: input.note, allocations: null });
-        unallocated = unallocated.plus(r.unallocated); opening = opening.plus(r.opening); total = total.plus(l.amount);
+        unallocated = unallocated.plus(r.unallocated); opening = opening.plus(r.opening); total = total.plus(l.amount); ids.push(r.id);
       }
-      return { contactId: input.contactId, total: total.toFixed(2), opening: opening.toFixed(2), unallocated: unallocated.toFixed(2) };
+      // one receipt / payment voucher for the whole split (cash + UPI … = one RV)
+      const voucher = await stampVoucherTx(tx, session, { direction: input.direction, paymentIds: ids, note: input.note });
+      return { contactId: input.contactId, total: total.toFixed(2), opening: opening.toFixed(2), unallocated: unallocated.toFixed(2), voucherNo: voucher?.docNo ?? null };
     });
     revalidatePath(`/contacts/${res.contactId}`); revalidatePath("/contacts/customers"); revalidatePath("/contacts/suppliers"); revalidatePath("/sales"); revalidatePath("/purchases");
     return res;

@@ -13,6 +13,7 @@ import { nextNumber } from "./numbering";
 import { parseLinesForm } from "./documents";
 import { availableLayers, issueStock, lotsForLine, receiveStock, reverseDocumentStock, type Tx } from "./stock";
 import { atLocalDate } from "@/lib/dates";
+import { assertOpenPeriod } from "./period-lock";
 
 /** modules/inventory.md — stock view, history, adjustments (reasons, batches), transfers (send/receive), opening stock. */
 /** A date-only input becomes "that date at the current time" so same-day documents order correctly. */
@@ -170,6 +171,7 @@ export const cancelAdjustment = action({
     return db.transaction(async (tx) => {
       const d = (await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "stock_adjustment"))).for("update"))[0];
       if (!d || d.status === "cancelled") throw new AppError("Not found or already cancelled");
+      await assertOpenPeriod(tx, bid, d.docDate);
       await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
       await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date() }).where(eq(s.documents.id, id));
       await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "stock_adjustment", entityId: id, action: "cancelled" });

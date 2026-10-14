@@ -89,7 +89,7 @@ export async function settleContactTx(tx: Tx, session: Session, input: SettleInp
   }
   // invoices first (or named bills): what is left clears the opening balance before anything becomes an advance
   if (!input.advanceOnly) takeOpening();
-  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: session.user.defaultLocationId ?? null, contactId: c.id, direction: input.direction, paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? m?.defaultAccountId ?? null, amount: String(input.amount), openingAmount: opening.toFixed(4), paidAt: new Date(input.paidAt), referenceNo: input.referenceNo, note: input.note, laneId: stamp?.laneId ?? null, tripId: stamp?.tripId ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
+  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: session.user.defaultLocationId ?? null, contactId: c.id, direction: input.direction, paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? m?.defaultAccountId ?? null, amount: String(input.amount), openingAmount: opening.toFixed(4), paidAt: atLocalDate(input.paidAt, session.business!.timeZone), referenceNo: input.referenceNo, note: input.note, laneId: stamp?.laneId ?? null, tripId: stamp?.tripId ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
   for (const a of allocs) { await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: a.documentId, amount: a.amount }); await refreshPaid(tx, a.documentId); }
   await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: "created", changes: { contact: c.id, direction: input.direction, amount: input.amount, openingFirst, opening: opening.toFixed(2), allocated: allocs.length, unallocated: remaining.toFixed(2) } });
   return { id: p!.id, contactId: c.id, allocated: allocs.length, opening: opening.toFixed(2), unallocated: remaining.toFixed(2) };
@@ -157,7 +157,7 @@ export async function refundContactTx(tx: Tx, session: Session, input: RefundInp
   const [p] = await tx.insert(s.payments).values({
     businessId: bid, locationId: session.user.defaultLocationId ?? null, contactId: c.id, direction: BACK(input.side), isRefund: true,
     paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? m?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null,
-    amount: String(input.amount), paidAt: new Date(input.paidAt), referenceNo: input.referenceNo, note: input.note, createdBy: session.user.id,
+    amount: String(input.amount), paidAt: atLocalDate(input.paidAt, session.business!.timeZone), referenceNo: input.referenceNo, note: input.note, createdBy: session.user.id,
   }).returning({ id: s.payments.id });
   // open credit / debit notes first — the named one, then oldest first
   const notes = await tx.select({ id: s.documents.id, open: sql<string>`${s.documents.grandTotal} - ${s.documents.paidTotal}` }).from(s.documents)

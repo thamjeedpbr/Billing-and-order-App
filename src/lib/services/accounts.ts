@@ -213,3 +213,18 @@ export const postSalaries = action({
     return res;
   },
 });
+
+/** Close the books up to a date (inclusive) or reopen them (null) — period-lock.ts enforces it on every change. */
+export const setBooksLock = action({
+  schema: z.object({ until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date").nullable() }), permission: "account.lock_books",
+  run: async ({ until }, session) => {
+    const db = await getDb(); const bid = session.business!.id;
+    await db.transaction(async (tx) => {
+      const [b] = await tx.select({ was: s.businesses.booksLockedUntil }).from(s.businesses).where(eq(s.businesses.id, bid)).for("update");
+      await tx.update(s.businesses).set({ booksLockedUntil: until, updatedAt: new Date() }).where(eq(s.businesses.id, bid));
+      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "business", entityId: bid, action: until ? "books_locked" : "books_unlocked", changes: { from: b?.was ?? null, to: until } });
+    });
+    revalidatePath("/accounts", "layout");
+    return { until };
+  },
+});

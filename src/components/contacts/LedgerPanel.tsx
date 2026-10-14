@@ -113,7 +113,7 @@ export function ContactPaySheet({ contactId, name, kind, due, methods, accounts,
           lines: pays.map((p) => ({ paymentMethodId: p.paymentMethodId, accountId: p.accountId, amount: p.amount, referenceNo: p.referenceNo || null })) });
         if (!r.ok) { toast(r.error.message, "error"); return; }
         const parts = [Number(r.data.opening) > 0.005 && `${fmt(r.data.opening, sym)} to opening balance`, Number(r.data.unallocated) > 0.005 && `${fmt(r.data.unallocated, sym)} kept as advance`].filter(Boolean);
-        toast(`${customer ? `Received ${fmt(r.data.total, sym)} from` : `Paid ${fmt(r.data.total, sym)} to`} ${name}${parts.length ? ` (${parts.join(", ")})` : ""}`);
+        toast(`${r.data.voucherNo ? `${r.data.voucherNo}: ` : ""}${customer ? `Received ${fmt(r.data.total, sym)} from` : `Paid ${fmt(r.data.total, sym)} to`} ${name}${parts.length ? ` (${parts.join(", ")})` : ""}`);
         onDone();
       })}
     />

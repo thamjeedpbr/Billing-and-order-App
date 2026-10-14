@@ -8,13 +8,15 @@ import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { can, getSession, type Session, assertServerSession } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
-import { applyReturnCredit, computeLine, computeTotals, insertDocument, insertLines, parseLinesForm, refreshPaid, taxContextFor, type LineInput } from "./documents";
-import { issueStock, receiveStock, reverseDocumentStock, type Tx } from "./stock";
+import { computeLine, computeTotals, insertDocument, insertLines, parseLinesForm, refreshPaid, taxContextFor, type LineInput } from "./documents";
+import { receiveStock, reverseDocumentStock, type Tx } from "./stock";
 import { getOrCreateCustomProduct, paymentMethodsFor } from "./sale-post";
 import { syncVariantPrices } from "./variants";
 import { spendWallet, walletBalance, walletPaymentIds } from "./customer-balance";
 import { fyRange, normBillNo, supplierBillRule } from "@/lib/supplier-bill";
 import { atLocalDate } from "@/lib/dates";
+import { assertOpenPeriod } from "./period-lock";
+import { createPurchaseReturnTx, purchaseReturnSchema } from "./return-post";
 
 /** Branch-restricted staff act only on their own locations' purchases. */
 const inMyLocations = (session: Session, locationId: number | null) => locationId == null || can(session, "location.access_all") || session.locationIds.includes(locationId);
@@ -171,7 +173,7 @@ export const receivePurchase = action({
       if (doc.status !== "ordered" && doc.status !== "partially_received") throw new AppError(`Cannot receive a purchase in status '${doc.status}'`);
       const lines = await tx.select({ l: s.documentLines, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry, expiryPeriod: s.products.expiryPeriod, expiryPeriodUnit: s.products.expiryPeriodUnit, taxMode: s.products.taxMode, manageStock: s.products.manageStock })
         .from(s.documentLines).innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).where(eq(s.documentLines.documentId, input.id));
-      const at = new Date(input.receivedAt);
+      const at = atLocalDate(String(input.receivedAt), session.business!.timeZone);
       let allDone = true, anyReceived = false;
       for (const row of lines) {
         const l = row.l; const inp = input.lines.find((x) => x.lineId === l.id);
@@ -227,6 +229,7 @@ export const changePurchaseStatus = action({
       const doc = (await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "purchase"))).for("update"))[0];
       if (!doc || !inMyLocations(session, doc.locationId)) throw new AppError("Purchase not found");
       if (doc.status === "cancelled") throw new AppError("Already cancelled");
+      if (doc.status === "received" || doc.status === "partially_received") await assertOpenPeriod(tx, bid, doc.docDate);
       if (to === "cancelled" && !can(session, "purchase.delete")) throw new AppError("You need permission: purchase.delete");
       if ((doc.status === "received" || doc.status === "partially_received")) {
         if (!can(session, "purchase.revert_receipt")) throw new AppError("You need permission: purchase.revert_receipt");
@@ -256,7 +259,7 @@ async function payPurchaseTx(tx: Tx, session: Session, id: number, line: PayLine
   if (new Decimal(line.amount).gt(due.plus(0.005))) throw new AppError(`Amount exceeds due (${due.toFixed(2)})`, "amount");
   const [method] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: line.paymentMethodId, accountId: line.accountId, amount: line.amount, referenceNo: null, tendered: null }]);
   if (method?.kind === "credit") throw new AppError("'Credit' is not money — pick how it was paid", "paymentMethodId");
-  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: doc.locationId, contactId: doc.contactId, direction: "out", paymentMethodId: line.paymentMethodId, accountId: line.accountId ?? method?.defaultAccountId ?? null, amount: String(line.amount), paidAt: new Date(line.paidAt), referenceNo: line.referenceNo, note: line.note, createdBy: session.user.id }).returning({ id: s.payments.id });
+  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: doc.locationId, contactId: doc.contactId, direction: "out", paymentMethodId: line.paymentMethodId, accountId: line.accountId ?? method?.defaultAccountId ?? null, amount: String(line.amount), paidAt: atLocalDate(line.paidAt, session.business!.timeZone), referenceNo: line.referenceNo, note: line.note, createdBy: session.user.id }).returning({ id: s.payments.id });
   await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: doc.id, amount: String(line.amount) });
   await refreshPaid(tx, doc.id);
   await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: "created", changes: { purchase: doc.id, amount: line.amount } });
@@ -345,6 +348,7 @@ export const deletePayment = action({
     return db.transaction(async (tx) => {
       const p = await tx.query.payments.findFirst({ where: and(eq(s.payments.id, paymentId), eq(s.payments.businessId, bid), isNull(s.payments.deletedAt)) });
       if (!p) throw new AppError("Payment not found");
+      await assertOpenPeriod(tx, bid, p.paidAt);
       const allocs = await tx.select({ documentId: s.paymentAllocations.documentId, type: s.documents.type }).from(s.paymentAllocations).innerJoin(s.documents, eq(s.documents.id, s.paymentAllocations.documentId)).where(eq(s.paymentAllocations.paymentId, paymentId));
       // purchase.delete_payment covers money paid to suppliers only — never a customer's receipt.
       if (p.direction !== "out" || p.isRefund || allocs.some((a) => a.type !== "purchase")) throw new AppError("Only payments made on purchases can be removed here");
@@ -495,61 +499,13 @@ export async function searchVariationsAction(q: string) {
 }
 
 // ---------- purchase return (debit note) against a received purchase ----------
-const returnSchema = z.object({
-  purchaseId: z.coerce.number().int(), docDate: z.string().min(1), referenceNo: z.string().trim().nullable().default(null), notes: z.string().trim().nullable().default(null),
-  lines: z.array(z.object({ lineId: z.coerce.number().int(), quantity: z.coerce.number().min(0), note: z.string().trim().nullable().default(null) })),
-  refundNow: z.boolean().default(false), paymentMethodId: optInt, accountId: optInt,
-});
 export const createPurchaseReturn = action({
-  schema: returnSchema, permission: "purchase.return.create",
+  schema: purchaseReturnSchema, permission: "purchase.return.create",
   run: async (input, session) => {
-    const db = await getDb(); const bid = session.business!.id;
-    return db.transaction(async (tx) => {
-      const doc = (await tx.select().from(s.documents).where(and(eq(s.documents.id, input.purchaseId), eq(s.documents.businessId, bid), eq(s.documents.type, "purchase"))).for("update"))[0];
-      if (!doc || !inMyLocations(session, doc.locationId)) throw new AppError("Purchase not found");
-      if (doc.status !== "received" && doc.status !== "partially_received") throw new AppError("Only received purchases can be returned");
-      const lines = await tx.select().from(s.documentLines).where(eq(s.documentLines.documentId, doc.id));
-      const at = atLocalDate(input.docDate, session.business!.timeZone);
-      const computed: import("./documents").ComputedLine[] = []; const stockOps: Array<{ line: typeof lines[number]; qty: Decimal }> = [];
-      let n = 1;
-      for (const inp of input.lines) {
-        const l = lines.find((x) => x.id === inp.lineId); const qty = new Decimal(inp.quantity);
-        if (!l || qty.lte(0)) continue;
-        const returnable = new Decimal(l.quantityReceived ?? 0).minus(l.quantityReturned);
-        if (qty.gt(returnable)) throw new AppError(`Line ${l.lineNo}: only ${returnable} can be returned`);
-        computed.push({ lineNo: n++, variationId: l.variationId, description: null, note: inp.note, unitId: l.unitId, quantity: qty.toString(), unitPriceBeforeDiscount: l.unitPriceBeforeDiscount, lineDiscountType: l.lineDiscountType as "fixed" | "percentage" | null, lineDiscountValue: l.lineDiscountValue,
-          unitPriceExc: l.unitPriceExc, taxCategoryId: l.taxCategoryId, taxRate: l.taxRate, unitTax: l.unitTax, taxBreakup: l.taxBreakup.map((c) => ({ ...c, amount: new Decimal(c.amount).div(l.quantity).mul(qty).toDecimalPlaces(4).toString() })),
-          unitPriceInc: l.unitPriceInc, lineTotal: qty.mul(l.unitPriceInc).toDecimalPlaces(4).toString(), lineTax: qty.mul(l.unitTax).toDecimalPlaces(4).toString(), lineExc: qty.mul(l.unitPriceExc).toDecimalPlaces(4).toString(),
-          lotNumber: l.lotNumber, mfgDate: l.mfgDate, expiryDate: l.expiryDate, sellPriceInc: null });
-        stockOps.push({ line: l, qty });
-      }
-      if (!computed.length) throw new AppError("Enter a quantity on at least one line");
-      const totals = computeTotals(computed, {});
-      const ret = await insertDocument(tx, session, { type: "purchase_return", status: "final", docType: "purchase_return", header: { locationId: doc.locationId, contactId: doc.contactId, parentId: doc.id, docDate: at, referenceNo: input.referenceNo, notes: input.notes, finalisedAt: at }, lines: computed, totals });
-      for (const [i, op] of stockOps.entries()) {
-        // A line received in parts has one layer per receipt — the return may draw on all of them.
-        const layers = await tx.select({ id: s.stockLayers.id }).from(s.stockLayers).where(and(eq(s.stockLayers.sourceLineId, op.line.id), eq(s.stockLayers.businessId, bid))).orderBy(s.stockLayers.id);
-        const layer = layers.length === 1 ? layers[0] : undefined;
-        await tx.update(s.documentLines).set({ sourceLineId: op.line.id, layerId: layer?.id ?? null }).where(eq(s.documentLines.id, ret.lineIds[i]!));
-        await issueStock(tx, { businessId: bid, locationId: doc.locationId!, variationId: op.line.variationId, productId: op.line.productId, type: "purchase_return", qty: op.qty.toString(), layerIds: layers.map((l) => l.id), documentId: ret.id, documentLineId: ret.lineIds[i]!, movedAt: at, createdBy: session.user.id });
-        await tx.update(s.documentLines).set({ quantityReturned: sql`${s.documentLines.quantityReturned} + ${op.qty.toString()}` }).where(eq(s.documentLines.id, op.line.id));
-      }
-      if (input.refundNow) {
-        if (!input.paymentMethodId) throw new AppError("Pick how the refund was received", "paymentMethodId");
-        const money = await tx.execute<{ paid: string; refunded: string }>(sql`select
-          coalesce((select sum(amount) from payment_allocations where document_id = ${doc.id}), 0) as paid,
-          coalesce((select sum(pa.amount) from payment_allocations pa join documents r on r.id = pa.document_id where r.parent_id = ${doc.id} and r.type = 'purchase_return' and r.status = 'final' and r.id <> ${ret.id}), 0) as refunded`);
-        const refundable = Decimal.max(new Decimal(money[0]?.paid ?? 0).minus(money[0]?.refunded ?? 0), 0);
-        if (new Decimal(totals.grandTotal).gt(refundable.plus(0.005))) throw new AppError(`Only ${refundable.toFixed(2)} was paid on this purchase — untick "refund now"; the rest reduces what is owed to the supplier`, "refundNow");
-        const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: doc.locationId, contactId: doc.contactId, direction: "in", paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: totals.grandTotal, paidAt: at, isRefund: true, note: `Refund for ${ret.docNo}`, createdBy: session.user.id }).returning({ id: s.payments.id });
-        await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: ret.id, amount: totals.grandTotal });
-      }
-      // The debit note clears what we still owe on the bill; the rest is our open credit with the supplier.
-      await applyReturnCredit(tx, ret.id, doc.id);
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "purchase_return", entityId: ret.id, action: "created", changes: { purchase: doc.id, total: totals.grandTotal } });
-      revalidatePath(`/purchases/${doc.id}`); revalidatePath("/purchases"); revalidatePath("/inventory/stock");
-      return { id: ret.id, docNo: ret.docNo };
-    });
+    const db = await getDb();
+    const r = await db.transaction((tx) => createPurchaseReturnTx(tx, session, input));
+    revalidatePath(`/purchases/${input.purchaseId}`); revalidatePath("/purchases"); revalidatePath("/inventory/stock");
+    return r;
   },
 });
 export async function purchaseReturnFormAction(purchaseId: number, _prev: ActionResult<{ id: number; docNo: string | null }> | null, fd: FormData): Promise<ActionResult<{ id: number; docNo: string | null }>> {

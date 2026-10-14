@@ -22,10 +22,12 @@ function offsetMs(at: Date, tz: string) {
  * `keepTimeOf` (now by default) — so same-day entries keep their order. A full date-time value is taken as is.
  */
 export function atLocalDate(v: string, tz: string | null | undefined = "Asia/Kolkata", keepTimeOf: Date = new Date()): Date {
-  if (v.length > 10) return new Date(v);
+  // a `datetime-local` value ("2026-10-06T09:30") has no zone: it is wall time on the business clock, not the server's
+  const naive = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(v);
+  if (v.length > 10 && !naive) return new Date(v);
   const zone = tz || "Asia/Kolkata";
-  const [y, m, d] = v.split("-").map(Number) as [number, number, number];
-  const t = zoned(keepTimeOf, zone);
+  const [y, m, d] = v.slice(0, 10).split("-").map(Number) as [number, number, number];
+  const t = naive ? { h: Number(naive[4]), mi: Number(naive[5]), s: Number(naive[6] ?? 0) } : zoned(keepTimeOf, zone);
   const guess = Date.UTC(y, m - 1, d, t.h, t.mi, t.s);
   let at = guess - offsetMs(new Date(guess), zone);
   const again = guess - offsetMs(new Date(at), zone); // across a DST change the offset at the real instant can differ

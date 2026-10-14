@@ -1,5 +1,6 @@
 import "server-only";
 import { sql, type SQL } from "drizzle-orm";
+import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
@@ -7,8 +8,8 @@ import { window, localDay, locScope, n2 } from "@/lib/reports/sql";
 
 /**
  * Profit reports (modules/reports.md §Profit, docs/06 §4). Revenue is Σ qty × unit_price_exc on final documents (net
- * of line discounts, before tax) less the invoice-level discount, which services/documents.ts takes off the invoice
- * total after tax and never folds into the line prices. Cost is the frozen FIFO `unit_cost` on the stock ledger:
+ * of line discounts, before tax) less the taxable part of the invoice-level discount (DISC_EXC), which
+ * services/documents.ts never folds into the line prices. Cost is the frozen FIFO `unit_cost` on the stock ledger:
  * COGS = Σ −quantity × unit_cost over sale / sale_return movements, stock on hand at a moment = Σ quantity × unit_cost
  * of every movement before it. A product that does not track stock has no movements, so it carries no cost.
  */
@@ -32,6 +33,8 @@ const OTHER_CHARGES = sql`coalesce((select sum((o->>'amount')::numeric) from jso
 const DEAD_OUTPUT_COST = sql`(case when dl.is_output and dl.quantity = 0 then dl.line_total else 0 end)`;
 const MONEY_ONLY = sql`d.meta->>'moneyOnly' = 'true'`;
 const MONEY_ONLY_AMOUNT = sql`(case when ${MONEY_ONLY} then d.subtotal else 0 end)`;
+/** The taxable part of a bill discount: a discount that also lowered the tax (documents.ts computeTotals) is net of it. */
+const DISC_EXC = sql`(d.discount_amount - case when d.discount_amount > 0 then greatest(coalesce((select sum(x.quantity * x.unit_tax) from document_lines x where x.document_id = d.id), 0) - d.tax_amount, 0) else 0 end)`;
 const RECOVERED = sql`coalesce(nullif(d.meta->>'amountRecovered', '')::numeric, 0)`;
 
 // ---------------------------------------------------------------- profit & loss statement
@@ -53,58 +56,65 @@ async function profitLoss(session: Session, f: ReportFilters): Promise<ReportRes
       ${beforeStart ? moveSum(STOCK_VALUE, ALL_MOVES, beforeStart) : sql`0`} as opening_stock,
       ${lineSum("purchase", BILLED)} as purchases,
       ${docSum(sql`d.shipping_charges + ${OTHER_CHARGES}`, "purchase", BILLED)} as purchase_charges,
+      ${docSum(DISC_EXC, "purchase", BILLED)} - ${docSum(DISC_EXC, "purchase_return", FINAL)} as purchase_discounts,
+      ${docSum(sql`d.round_off`, "purchase", BILLED)} - ${docSum(sql`d.round_off`, "purchase_return", FINAL)} as purchase_round_off,
+      ${docSum(sql`d.round_off`, "sale", FINAL)} - ${docSum(sql`d.round_off`, "sale_return", FINAL)} as sale_round_off,
       ${lineSum("purchase_return", FINAL)} + ${docSum(MONEY_ONLY_AMOUNT, "purchase_return", FINAL)} as purchase_returns,
       ${moveSum(STOCK_VALUE, ALL_MOVES, beforeEnd)} as closing_stock,
       ${lineSum("sale", FINAL)} as sales,
       ${lineSum("sale_return", FINAL)} + ${docSum(MONEY_ONLY_AMOUNT, "sale_return", FINAL)} as sales_returns,
-      ${docSum(sql`d.discount_amount`, "sale", FINAL)} - ${docSum(sql`d.discount_amount`, "sale_return", FINAL)} as discounts,
+      ${docSum(DISC_EXC, "sale", FINAL)} - ${docSum(DISC_EXC, "sale_return", FINAL)} as discounts,
       ${docSum(sql`d.shipping_charges + d.delivery_charge + d.packing_charge + ${OTHER_CHARGES}`, "sale", FINAL)} - ${docSum(sql`d.shipping_charges + d.delivery_charge + d.packing_charge + ${OTHER_CHARGES}`, "sale_return", FINAL)} as sale_charges,
       ${moveSum(sql`-${STOCK_VALUE}`, sql`('sale', 'sale_return')`, window(f, "m.moved_at"))} as cogs,
-      ${docSum(sql`d.grand_total`, "expense", FINAL)} as expenses,
+      ${docSum(sql`d.grand_total - d.tax_amount`, "expense", FINAL)} as expenses,
       ${moveSum(sql`-${STOCK_VALUE}`, sql`('adjustment_out', 'adjustment_in')`, window(f, "m.moved_at"))} as adjustments,
       ${docSum(RECOVERED, "stock_adjustment", FINAL)} as recovered,
       ${lineSum("production", FINAL, DEAD_OUTPUT_COST)} as production_losses`);
-  const v = (k: string) => Number(t?.[k] ?? 0);
-  const netPurchases = v("purchases") + v("purchase_charges") - v("purchase_returns");
-  const netSales = v("sales") - v("sales_returns") - v("discounts");
+  // money in decimal.js, formatted only at the end
+  const v = (k: string) => new Decimal(t?.[k] ?? 0);
+  const netPurchases = v("purchases").plus(v("purchase_charges")).minus(v("purchase_discounts")).plus(v("purchase_round_off")).minus(v("purchase_returns"));
+  const netSales = v("sales").minus(v("sales_returns")).minus(v("discounts")).plus(v("sale_round_off"));
   // delivery / packing / other charges billed on invoices are income too (the accounts P&L books them to "Charges collected")
-  const grossProfit = netSales + v("sale_charges") - v("cogs");
-  const stockLosses = v("adjustments") - v("recovered");
-  const netProfit = grossProfit - v("expenses") - stockLosses - v("production_losses");
-  const margin = netSales ? (netProfit / netSales) * 100 : 0;
+  const grossProfit = netSales.plus(v("sale_charges")).minus(v("cogs"));
+  const stockLosses = v("adjustments").minus(v("recovered"));
+  const netProfit = grossProfit.minus(v("expenses")).minus(stockLosses).minus(v("production_losses"));
+  const margin = netSales.isZero() ? 0 : netProfit.div(netSales).mul(100).toNumber();
 
   const rows: Row[] = [
     { item: "STOCK", amount: null },
-    { item: "Opening stock", amount: n2(v("opening_stock")), _href: "/reports/stock-value" },
-    { item: "Purchases", amount: n2(v("purchases")), _href: "/reports/purchase-items" },
-    { item: "Purchase charges (shipping, other)", amount: n2(v("purchase_charges")) },
-    { item: "Purchase returns", amount: n2(v("purchase_returns")), _href: "/reports/purchase-returns" },
-    { item: "Net purchases", amount: n2(netPurchases) },
-    { item: "Closing stock", amount: n2(v("closing_stock")), _href: "/reports/stock-value" },
+    { item: "Opening stock", amount: v("opening_stock").toFixed(2), _href: "/reports/stock-value" },
+    { item: "Purchases", amount: v("purchases").toFixed(2), _href: "/reports/purchase-items" },
+    { item: "Purchase charges (shipping, other)", amount: v("purchase_charges").toFixed(2) },
+    { item: "Purchase discounts", amount: v("purchase_discounts").toFixed(2) },
+    { item: "Purchase round-off", amount: v("purchase_round_off").toFixed(2) },
+    { item: "Purchase returns", amount: v("purchase_returns").toFixed(2), _href: "/reports/purchase-returns" },
+    { item: "Net purchases", amount: netPurchases.toFixed(2) },
+    { item: "Closing stock", amount: v("closing_stock").toFixed(2), _href: "/reports/stock-value" },
     { item: "TRADING", amount: null },
-    { item: "Sales", amount: n2(v("sales")), _href: "/reports/sales-items" },
-    { item: "Sales returns", amount: n2(v("sales_returns")), _href: "/reports/sales-returns" },
-    { item: "Invoice discounts", amount: n2(v("discounts")) },
-    { item: "Net sales", amount: n2(netSales) },
-    { item: "Delivery & other charges collected", amount: n2(v("sale_charges")) },
-    { item: "Cost of goods sold", amount: n2(v("cogs")), _href: "/reports/sales-profit" },
-    { item: "Gross profit", amount: n2(grossProfit) },
+    { item: "Sales", amount: v("sales").toFixed(2), _href: "/reports/sales-items" },
+    { item: "Sales returns", amount: v("sales_returns").toFixed(2), _href: "/reports/sales-returns" },
+    { item: "Invoice discounts", amount: v("discounts").toFixed(2) },
+    { item: "Round-off", amount: v("sale_round_off").toFixed(2) },
+    { item: "Net sales", amount: netSales.toFixed(2) },
+    { item: "Delivery & other charges collected", amount: v("sale_charges").toFixed(2) },
+    { item: "Cost of goods sold", amount: v("cogs").toFixed(2), _href: "/reports/sales-profit" },
+    { item: "Gross profit", amount: grossProfit.toFixed(2) },
     { item: "OVERHEADS", amount: null },
-    { item: "Expenses", amount: n2(v("expenses")), _href: "/reports/expenses" },
-    { item: "Stock losses (adjustments, net of recovered)", amount: n2(stockLosses), _href: "/reports/stock-adjustments" },
-    { item: "Production losses (batches with no good output)", amount: n2(v("production_losses")), _href: "/reports/production" },
-    { item: "Net profit", amount: n2(netProfit) },
+    { item: "Expenses", amount: v("expenses").toFixed(2), _href: "/reports/expenses" },
+    { item: "Stock losses (adjustments, net of recovered)", amount: stockLosses.toFixed(2), _href: "/reports/stock-adjustments" },
+    { item: "Production losses (batches with no good output)", amount: v("production_losses").toFixed(2), _href: "/reports/production" },
+    { item: "Net profit", amount: netProfit.toFixed(2) },
   ];
   return {
     columns: [{ key: "item", label: "Item", href: "_href" }, { key: "amount", label: "Amount", kind: "money" }],
     rows, totals: null,
     kpis: [
-      { label: "Net sales", value: n2(netSales) },
-      { label: "Gross profit", value: n2(grossProfit), tone: grossProfit >= 0 ? "green" : "red" },
-      { label: "Net profit", value: n2(netProfit), tone: netProfit >= 0 ? "green" : "red" },
+      { label: "Net sales", value: netSales.toFixed(2) },
+      { label: "Gross profit", value: grossProfit.toFixed(2), tone: grossProfit.gte(0) ? "green" : "red" },
+      { label: "Net profit", value: netProfit.toFixed(2), tone: netProfit.gte(0) ? "green" : "red" },
       { label: "Net margin", value: String(margin), kind: "pct" },
     ],
-    note: "All figures before tax. Sales, returns and purchases are line values net of line discounts; the invoice-level discount is taken off the invoice total after tax (it is not inside the line prices), so it is deducted once here. Returns include money-only credit / debit notes (a rate difference or short delivery, no items). "
+    note: "A management view on FIFO cost of goods sold; the books (with journals, other incomes and capital entries) are in Accounts › Profit & Loss. All figures before tax — expenses exclude the input tax on them. Sales, returns and purchases are line values net of line discounts; the invoice-level discount is deducted once here, net of the tax it saved (since 2026-10-14 a bill discount also lowers the GST charged). Returns include money-only credit / debit notes (a rate difference or short delivery, no items). "
       + "Opening and closing stock and cost of goods sold are the FIFO cost frozen on the stock ledger (opening = everything moved before the window, closing = before its end; opening is 0 for all time); items that do not track stock have no cost, so their sales show as pure profit. "
       + "Gross profit = net sales − cost of goods sold; net profit = gross profit − expenses − stock losses − production losses (the cost of a batch whose outputs all came out with no good units).",
   };
@@ -120,13 +130,13 @@ async function profitByDay(session: Session, f: ReportFilters): Promise<ReportRe
       select ${localDay(f, "d.doc_date")} as day, count(distinct d.id) filter (where d.type = 'sale')::int as invoices, sum(${SIGN} * ${LINE_EXC}) as sales, 0::numeric as discount, 0::numeric as cogs, 0::numeric as expenses, 0::numeric as losses
       from document_lines dl join documents d on d.id = dl.document_id where (${sales}) or (${returns}) group by 1
       union all
-      select ${localDay(f, "d.doc_date")}, 0, 0, sum(${SIGN} * d.discount_amount + ${MONEY_ONLY_AMOUNT}), 0, 0, 0
+      select ${localDay(f, "d.doc_date")}, 0, 0, sum(${SIGN} * ${DISC_EXC} + ${MONEY_ONLY_AMOUNT}), 0, 0, 0
       from documents d where (${sales}) or (${returns}) group by 1
       union all
       select ${localDay(f, "m.moved_at")}, 0, 0, 0, sum(-m.quantity * coalesce(m.unit_cost, 0)), 0, 0
       from stock_movements m where m.type in ('sale', 'sale_return') and ${movesOf(session, f, window(f, "m.moved_at"))} group by 1
       union all
-      select ${localDay(f, "d.doc_date")}, 0, 0, 0, 0, sum(d.grand_total), 0
+      select ${localDay(f, "d.doc_date")}, 0, 0, 0, 0, sum(d.grand_total - d.tax_amount), 0
       from documents d where ${docsOf(session, f, "expense", FINAL)} group by 1
       union all
       select ${localDay(f, "m.moved_at")}, 0, 0, 0, 0, 0, sum(-m.quantity * coalesce(m.unit_cost, 0))

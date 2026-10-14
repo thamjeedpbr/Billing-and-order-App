@@ -30,7 +30,10 @@ export function glSql(bid: number): SQL {
   return sql`(
   with d as (
     select d.id, d.type, d.doc_no, d.doc_date as at, d.contact_id, d.expense_category_id, d.expense_for_user_id, d.notes,
-           d.grand_total as g, d.discount_amount as disc, d.tax_amount as tx, d.round_off as ro,
+           d.grand_total as g, d.tax_amount as tx, d.round_off as ro,
+           -- a bill discount that also lowered the tax (computeTotals) books only its taxable part as Discount: the tax
+           -- part is simply tax not charged (Σ line tax − tax_amount). 0 for documents billed before, and for those without lines.
+           d.discount_amount - case when d.discount_amount > 0 then greatest(coalesce((select sum(dl.quantity * dl.unit_tax) from document_lines dl where dl.document_id = d.id), 0) - d.tax_amount, 0) else 0 end as disc,
            -- shipping + delivery + packing (kitchen / delivery bills, kitchen.ts) + other charges: all inside grand_total
            d.shipping_charges + d.delivery_charge + d.packing_charge + coalesce((select sum((o->>'amount')::numeric) from jsonb_array_elements(d.other_charges) o), 0) as chg,
            d.tax_breakup as tb

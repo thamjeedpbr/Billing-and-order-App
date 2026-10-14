@@ -1,4 +1,4 @@
-import { pgTable, text, boolean, smallint, integer, jsonb, timestamp, numeric, char, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, boolean, smallint, integer, jsonb, timestamp, numeric, char, uniqueIndex, date } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { id, fk, timestamps, softDelete, pct } from "./_shared";
 
@@ -25,6 +25,8 @@ export const businesses = pgTable("businesses", {
   enableProductExpiry: boolean("enable_product_expiry").notNull().default(false),
   stopSellingBeforeDays: integer("stop_selling_before_days").notNull().default(0),
   transactionEditDays: integer("transaction_edit_days").notNull().default(30),
+  // books closed up to and including this local date: nothing dated on or before it can be cancelled, edited or deleted
+  booksLockedUntil: date("books_locked_until", { mode: "string" }),
   logoUrl: text("logo_url"),
   // module toggles + all jsonb settings (docs/03, modules/settings.md)
   enabledModules: jsonb("enabled_modules").notNull().default(sql`'{}'::jsonb`).$type<Record<string, boolean>>(),

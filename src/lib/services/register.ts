@@ -40,6 +40,25 @@ export const openRegister = action({
     return { id: r!.id };
   },
 });
+/**
+ * A drawer that counts short / over at close: the cash book is set to what was counted, the difference goes to the
+ * "Cash Short / Excess" ledger (sys:cash_short_excess). Posted as a payment on the cash account the register's cash
+ * went into, outside the register itself (no cash_register_id) so the closed totals stay as counted.
+ */
+async function postCashVariance(tx: Tx, session: Session, r: typeof s.cashRegisters.$inferSelect, variance: Decimal) {
+  if (variance.abs().lt(0.01)) return null;
+  const bid = session.business!.id;
+  const [used] = await tx.execute<{ method_id: number; account_id: number | null }>(sql`
+    select p.payment_method_id as method_id, p.account_id from payments p join payment_methods pm on pm.id = p.payment_method_id
+     where p.cash_register_id = ${r.id} and pm.is_cash and p.deleted_at is null group by 1, 2 order by count(*) desc limit 1`);
+  const [cash] = used ? [{ id: used.method_id, defaultAccountId: used.account_id }]
+    : await tx.select({ id: s.paymentMethods.id, defaultAccountId: s.paymentMethods.defaultAccountId }).from(s.paymentMethods).where(and(eq(s.paymentMethods.businessId, bid), eq(s.paymentMethods.isCash, true))).limit(1);
+  if (!cash) return null;
+  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: r.locationId, contactId: null, direction: variance.gt(0) ? "in" : "out", paymentMethodId: cash.id, accountId: cash.defaultAccountId ?? null,
+    amount: variance.abs().toFixed(2), paidAt: new Date(), ledgerKey: "sys:cash_short_excess", note: `Register #${r.id} ${variance.gt(0) ? "excess" : "short"} at close`, createdBy: session.user.id }).returning({ id: s.payments.id });
+  return p!.id;
+}
+
 export const closeRegister = action({
   schema: z.object({ id: z.coerce.number().int(), closingAmount: z.coerce.number().min(0), note: z.string().trim().nullable().default(null), denominations: z.record(z.string(), z.coerce.number()).nullable().default(null) }), permission: "cash_register.close",
   run: async (input, session) => {
@@ -51,7 +70,9 @@ export const closeRegister = action({
       const t = await registerTotals(tx, r.id);
       const expected = new Decimal(r.openingAmount).plus(t.cashNet);
       await tx.update(s.cashRegisters).set({ status: "closed", closedAt: new Date(), closingAmount: String(input.closingAmount), expectedAmount: expected.toFixed(2), denominations: input.denominations, closingNote: input.note, summary: t as unknown as Record<string, unknown> }).where(eq(s.cashRegisters.id, r.id));
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "cash_register", entityId: r.id, action: "closed", changes: { expected: expected.toFixed(2), counted: input.closingAmount, variance: new Decimal(input.closingAmount).minus(expected).toFixed(2) } });
+      const variance = new Decimal(input.closingAmount).minus(expected).toDecimalPlaces(2);
+      const varianceId = await postCashVariance(tx, session, r, variance);
+      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "cash_register", entityId: r.id, action: "closed", changes: { expected: expected.toFixed(2), counted: input.closingAmount, variance: variance.toFixed(2), varianceId } });
       revalidatePath("/pos"); revalidatePath("/register");
       return { id: r.id, expected: expected.toFixed(2), variance: new Decimal(input.closingAmount).minus(expected).toFixed(2) };
     });

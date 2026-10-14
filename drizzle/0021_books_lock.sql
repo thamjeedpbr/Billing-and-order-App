@@ -1,0 +1,1 @@
+ALTER TABLE "businesses" ADD COLUMN "books_locked_until" date;

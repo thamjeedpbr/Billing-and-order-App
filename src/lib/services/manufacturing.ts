@@ -14,6 +14,7 @@ import { nextNumber } from "./numbering";
 import { ulid } from "ulid";
 import { allocateBatchCost } from "./manufacturing-cost";
 import { atLocalDate } from "@/lib/dates";
+import { assertOpenPeriod } from "./period-lock";
 
 const D = (v: string | number | Decimal | null | undefined) => new Decimal(v ?? 0);
 const s4 = (v: Decimal) => v.toDecimalPlaces(4).toString();
@@ -758,6 +759,7 @@ export const cancelProduction = action({
       if (doc.status === "cancelled") throw new AppError("Already cancelled");
 
       if (doc.status === "final") {
+        await assertOpenPeriod(tx, bid, doc.docDate);
         await reverseDocumentStock(tx, doc.id, {
           businessId: bid,
           createdBy: session.user.id,

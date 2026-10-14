@@ -4,6 +4,10 @@ import { alias } from "drizzle-orm/pg-core";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { assertServerSession, can, type Session } from "@/lib/auth/session";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { action } from "@/lib/actions";
+import { cancelReturnTx } from "./return-post";
 
 /**
  * Sales returns (credit notes) and purchase returns (debit notes) as one list each — modules/returns.md. Item returns
@@ -48,3 +52,31 @@ export async function listReturns(session: Session, type: ReturnKind, q: ReturnL
     .from(s.documents).leftJoin(parent, eq(parent.id, s.documents.parentId)).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).where(where);
   return { rows, total: Number(agg?.n ?? 0), page, pageSize, kpi: { value: agg?.total ?? "0", open: agg?.open ?? "0" } };
 }
+
+const cancelSchema = z.object({ id: z.coerce.number().int(), reason: z.string().trim().nullable().default(null) });
+function revalidateReturn(kind: ReturnKind, parentId: number | null, contactId: number | null) {
+  const base = kind === "sale_return" ? "/sales" : "/purchases";
+  revalidatePath(`${base}/returns`); revalidatePath(base); revalidatePath("/inventory/stock");
+  if (parentId) revalidatePath(`${base}/${parentId}`);
+  if (contactId) revalidatePath(`/contacts/${contactId}`);
+}
+/** Cancel a credit note: stock out again, refund voided, the invoice is due again (return-post.ts). */
+export const cancelSaleReturn = action({
+  schema: cancelSchema, permission: "sale.return.delete",
+  run: async ({ id, reason }, session) => {
+    const db = await getDb();
+    const r = await db.transaction((tx) => cancelReturnTx(tx, session, id, "sale_return", reason));
+    revalidateReturn("sale_return", r.parentId, r.contactId);
+    return { id };
+  },
+});
+/** Cancel a debit note: stock back in, refund voided, the purchase is owed again. */
+export const cancelPurchaseReturn = action({
+  schema: cancelSchema, permission: "purchase.return.delete",
+  run: async ({ id, reason }, session) => {
+    const db = await getDb();
+    const r = await db.transaction((tx) => cancelReturnTx(tx, session, id, "purchase_return", reason));
+    revalidateReturn("purchase_return", r.parentId, r.contactId);
+    return { id };
+  },
+});

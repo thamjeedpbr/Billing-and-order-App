@@ -14,7 +14,8 @@ import { openRegisterFor } from "./register";
 import { paymentOptions } from "./purchase-options";
 import type { Tx } from "./stock";
 import { assertOwned, createExpenseTx, docDateOf } from "./expense-post";
-import { localDay } from "@/lib/dates";
+import { atLocalDate, localDay } from "@/lib/dates";
+import { assertOpenPeriod } from "./period-lock";
 
 /** Own-only / branch-restricted staff see and act on their own expenses only (same rule as the list). */
 const canSeeExpense = (session: Session, d: { createdBy: number; locationId: number | null }) =>
@@ -63,6 +64,8 @@ export const updateExpense = action({
       const d = (await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "expense"))).for("update"))[0];
       if (!d || !canSeeExpense(session, d)) throw new AppError("Expense not found");
       if (d.status === "cancelled") throw new AppError("A cancelled expense cannot be edited");
+      await assertOpenPeriod(tx, bid, d.docDate);
+      await assertOpenPeriod(tx, bid, input.docDate);
       await assertOwned(tx, session, input);
       const total = new Decimal(input.amount).plus(input.taxAmount).toDecimalPlaces(2);
       if (total.lt(new Decimal(d.paidTotal).minus(0.005))) throw new AppError(`Total can't be less than what is already paid (${new Decimal(d.paidTotal).toFixed(2)})`, "amount");
@@ -100,7 +103,7 @@ async function payExpenseTx(tx: Tx, session: Session, id: number, line: PayLine 
   if (method?.kind === "credit") throw new AppError("Pick how it was paid", "paymentMethodId");
   const reg = await openRegisterFor(tx, session.user.id);
   const due = new Decimal(d.grandTotal).minus(d.paidTotal); if (new Decimal(line.amount).gt(due.plus(0.005))) throw new AppError(`Amount exceeds due (${due.toFixed(2)})`, "amount");
-  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: d.locationId, contactId: d.contactId, direction: "out", paymentMethodId: line.paymentMethodId, accountId: line.accountId ?? method?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: String(line.amount), paidAt: new Date(line.paidAt), referenceNo: line.referenceNo, createdBy: session.user.id }).returning({ id: s.payments.id });
+  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: d.locationId, contactId: d.contactId, direction: "out", paymentMethodId: line.paymentMethodId, accountId: line.accountId ?? method?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: String(line.amount), paidAt: atLocalDate(line.paidAt, session.business!.timeZone), referenceNo: line.referenceNo, createdBy: session.user.id }).returning({ id: s.payments.id });
   await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: d.id, amount: String(line.amount) });
   await refreshPaid(tx, d.id);
   return p!.id;
@@ -134,6 +137,7 @@ export const cancelExpense = action({
     return db.transaction(async (tx) => {
       const d = (await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "expense"))).for("update"))[0];
       if (!d || d.status === "cancelled" || !canSeeExpense(session, d)) throw new AppError("Not found");
+      await assertOpenPeriod(tx, bid, d.docDate);
       // remove its payments (cash comes back to the account)
       const allocs = await tx.select({ paymentId: s.paymentAllocations.paymentId }).from(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, id));
       await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, id));

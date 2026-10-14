@@ -8,6 +8,8 @@ import type { Session } from "@/lib/auth/session";
 import { paymentMethodsFor } from "./sale-post";
 import type { Tx } from "./stock";
 import { WALLET_TOP_UP, WALLET_WITHDRAW, walletBalance, walletEntries, type WalletSide } from "./customer-balance";
+import { assertOpenPeriod } from "./period-lock";
+import { atLocalDate } from "@/lib/dates";
 
 /** Wallet postings kept out of the "use server" action file (wallet.ts) so they are not reachable from the browser. */
 
@@ -43,6 +45,7 @@ export async function editWalletEntryTx(tx: Tx, session: Session, input: WalletE
   if (!last || last.paymentId !== input.paymentId || !kinds.includes(last.kind)) throw new AppError("Only the latest wallet entry can be changed — later entries build on its balance. Record a new entry to correct it.");
   const [p] = await tx.select().from(s.payments).where(and(eq(s.payments.id, input.paymentId), eq(s.payments.businessId, bid), eq(s.payments.contactId, c.id), isNull(s.payments.deletedAt))).for("update");
   if (!p) throw new AppError("Wallet entry not found");
+  await assertOpenPeriod(tx, bid, p.paidAt);
   const [used] = await tx.select({ n: sql<string>`coalesce(sum(${s.paymentAllocations.amount}), 0)` }).from(s.paymentAllocations).where(eq(s.paymentAllocations.paymentId, p.id));
   if (new Decimal(used?.n ?? 0).plus(p.openingAmount).gt(0.004)) throw new AppError("Part of this money is already used on a bill — it can no longer be changed");
   if (p.cashRegisterId) {
@@ -54,7 +57,7 @@ export async function editWalletEntryTx(tx: Tx, session: Session, input: WalletE
   if (m.kind === "credit") throw new AppError("'Credit' is not money — pick cash, bank, UPI…", "paymentMethodId");
   const to = {
     amount: new Decimal(input.amount).toFixed(2), paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? m.defaultAccountId ?? null,
-    paidAt: new Date(input.paidAt), referenceNo: input.referenceNo || null,
+    paidAt: atLocalDate(input.paidAt, session.business!.timeZone), referenceNo: input.referenceNo || null,
     // a top-up / withdrawal keeps its label (the wallet history reads it); an advance / refund keeps a plain note
     note: last.kind === "top_up" || last.kind === "withdraw" ? `${kind === "top_up" ? WALLET_TOP_UP : WALLET_WITHDRAW} — ${c.displayName}${input.note ? ` · ${input.note}` : ""}` : input.note,
   };

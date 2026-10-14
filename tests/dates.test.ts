@@ -21,6 +21,10 @@ describe("atLocalDate (business clock, server in UTC)", () => {
   it("passes full date-times through", () => {
     expect(atLocalDate("2026-10-06T10:00:00.000Z").toISOString()).toBe("2026-10-06T10:00:00.000Z");
   });
+  it("reads a datetime-local value (no zone) as wall time on the business clock", () => {
+    expect(atLocalDate("2026-10-06T09:30", "Asia/Kolkata").toISOString()).toBe("2026-10-06T04:00:00.000Z");
+    expect(atLocalDate("2026-10-07T00:15:30", "Asia/Kolkata").toISOString()).toBe("2026-10-06T18:45:30.000Z");
+  });
   it("works for other zones", () => {
     const now = new Date("2026-10-06T03:00:00Z"); // 23:00 on 5 Oct in New York (EDT)
     expect(localDay(atLocalDate("2026-10-05", "America/New_York", now), "America/New_York")).toBe("2026-10-05");
