@@ -4,7 +4,7 @@ import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import * as s from "@/lib/db/schema";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
-import { schemaFromFields, type SimpleCrudConfig, type FieldDef } from "../simple";
+import { limitReached, schemaFromFields, type SimpleCrudConfig, type FieldDef } from "../simple";
 import { accountCell, balanceCell, statusCell, typeCell } from "./payment-account-cells";
 
 // ---- option loaders (tenant-scoped) ----
@@ -165,6 +165,13 @@ export const warranties = simple({
 
 export const locations = simple({
   key: "locations", title: "Locations", singular: "location", table: s.locations,
+  beforeCreate: async (session) => {
+    const max = session.sub?.features.maxLocations;
+    if (!max) return;
+    const db = await getDb();
+    const [c] = await db.select({ n: sql<number>`count(*)::int` }).from(s.locations).where(and(eq(s.locations.businessId, session.business!.id), isNull(s.locations.deletedAt)));
+    if (Number(c?.n ?? 0) >= max) throw limitReached(`Your plan allows ${max} shop${max === 1 ? "" : "s"} — ask us to upgrade the plan`);
+  },
   permissions: { view: "settings.locations", create: "settings.locations", update: "settings.locations", delete: "settings.locations" },
   fields: [
     { name: "name", label: "Name", type: "text", required: true, placeholder: "Kakkanad stall" }, { name: "code", label: "Code", type: "text", placeholder: "KKD" },

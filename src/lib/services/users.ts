@@ -97,6 +97,11 @@ async function writeUser(session: Session, id: number | null, input: z.infer<typ
   const db = await getDb(); const bid = session.business!.id;
   const dupU = await db.query.users.findFirst({ where: and(eq(s.users.businessId, bid), eq(s.users.username, input.username), isNull(s.users.deletedAt), id ? sql`id <> ${id}` : undefined) });
   if (dupU) throw new AppError("Username already taken", "username");
+  const maxUsers = session.sub?.features.maxUsers;
+  if (!id && maxUsers) {
+    const [c] = await db.select({ n: sql<number>`count(*)::int` }).from(s.users).where(and(eq(s.users.businessId, bid), isNull(s.users.deletedAt), eq(s.users.isActive, true)));
+    if (Number(c?.n ?? 0) >= maxUsers) throw new AppError(`Your plan allows ${maxUsers} users — deactivate one, or ask us to upgrade the plan`);
+  }
   await assertOwned(db, session, input.roleIds, s.roles); await assertOwned(db, session, input.locationIds, s.locations);
   if (input.defaultLocationId && !input.locationIds.includes(input.defaultLocationId)) input.locationIds.push(input.defaultLocationId);
   await assertMayWrite(db, session, id, input);

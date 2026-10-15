@@ -48,6 +48,14 @@ async function main() {
   } else {
     console.log("Set SEED_ADMIN_AUTH_USER_ID=<supabase auth uuid> to link an admin user.");
   }
+  // the platform's super admin (docs/19 §9): no business of its own; create the auth user first, then paste its UUID
+  const superId = process.env.SEED_SUPER_ADMIN_AUTH_USER_ID;
+  if (superId) {
+    const u = await db.query.users.findFirst({ where: eq(schema.users.authUserId, superId) });
+    if (!u) await db.insert(schema.users).values({ authUserId: superId, businessId: null, username: "superadmin", firstName: "Super admin", isSuperAdmin: true });
+    else if (!u.isSuperAdmin) await db.update(schema.users).set({ isSuperAdmin: true }).where(eq(schema.users.id, u.id));
+    console.log("Super admin linked");
+  }
   console.log(`Seeded: business ${b.id} (${b.name}), location ${loc!.id}, ${PERMISSIONS.length} permissions, ${Object.keys(DEFAULT_ROLES).length} roles`);
   await client.end();
 }

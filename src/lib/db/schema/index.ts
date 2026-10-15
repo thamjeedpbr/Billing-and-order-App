@@ -9,3 +9,4 @@ export * from "./kitchen";
 export * from "./manufacturing";
 export * from "./lanes";
 export * from "./accounts";
+export * from "./platform";

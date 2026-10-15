@@ -5,7 +5,7 @@ import { z } from "zod";
 import { SALE_COLUMNS } from "@/lib/sale-settings";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
-import { action } from "@/lib/actions";
+import { action, AppError } from "@/lib/actions";
 import { OPTIONAL_MODULES } from "@/lib/auth/permissions";
 import type { ActionResult } from "@/lib/validation/common";
 
@@ -44,6 +44,10 @@ export const saveBusiness = action({
   run: async (input, session) => {
     const db = await getDb();
     const { enabledModules, pos, manufacturing, payments, purchases, sales, ...rest } = input;
+    // the plan decides which optional modules can be switched on (docs/19 §2)
+    const allowed = session.sub?.features.modules;
+    const notInPlan = allowed ? Object.entries(enabledModules ?? {}).filter(([k, on]) => on && !allowed.includes(k)).map(([k]) => k) : [];
+    if (notInPlan.length) throw new AppError(`Your plan doesn't include: ${notInPlan.join(", ")}. Ask us to upgrade the plan.`);
     const cur = (session.business!.settings as Record<string, unknown>) ?? {};
     const settings = { ...cur, pos: { ...((cur.pos as Record<string, unknown>) ?? {}), ...pos }, manufacturing: { ...((cur.manufacturing as Record<string, unknown>) ?? {}), ...manufacturing }, payments: { ...((cur.payments as Record<string, unknown>) ?? {}), ...payments }, purchases: { ...((cur.purchases as Record<string, unknown>) ?? {}), ...purchases }, sales: { ...((cur.sales as Record<string, unknown>) ?? {}), ...sales } };
     await db.update(s.businesses).set({ ...rest, defaultProfitPercent: String(rest.defaultProfitPercent), enabledModules, settings, updatedAt: new Date() }).where(eq(s.businesses.id, session.business!.id));

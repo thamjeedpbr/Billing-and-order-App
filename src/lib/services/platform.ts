@@ -1,0 +1,203 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
+import Decimal from "decimal.js";
+import { createClient } from "@supabase/supabase-js";
+import { getDb } from "@/lib/db/client";
+import * as s from "@/lib/db/schema";
+import { AppError, superAction } from "@/lib/actions";
+import { requireSuperAdmin } from "@/lib/auth/session";
+import { isDesktop } from "@/lib/runtime";
+import { extendPeriod, subscriptionState } from "@/lib/platform/subscription";
+import { provisionBusiness } from "./provision";
+import { OPTIONAL_MODULES, SETUPS } from "@/lib/platform/constants";
+
+/**
+ * Super admin (docs/19): plans, businesses and their subscriptions, payments recorded by hand. Platform-wide — these
+ * queries are not scoped to one business, and only `users.is_super_admin` reaches them (superAction / requireSuperAdmin).
+ * Plan changes are logged under business 0 (the platform); subscription changes under the business itself.
+ */
+
+
+const int = (min = 0) => z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().min(min).nullable());
+const planSchema = z.object({
+  id: int(1),
+  name: z.string().trim().min(2, "Enter a name"),
+  description: z.string().trim().nullable().default(null),
+  pricingStyle: z.enum(["per_business", "per_device", "one_time"]),
+  price: z.coerce.number().min(0),
+  currency: z.string().trim().length(3).default("INR"),
+  period: z.enum(["monthly", "quarterly", "yearly", "none"]),
+  devicesIncluded: z.coerce.number().int().min(0).default(1),
+  extraDevicePrice: z.coerce.number().min(0).default(0),
+  maxDevices: int(1),
+  setups: z.array(z.enum(SETUPS)).min(1, "Pick at least one setup"),
+  modules: z.array(z.enum(OPTIONAL_MODULES)).nullable().default(null),
+  maxUsers: int(1), maxLocations: int(1),
+  trialDays: z.coerce.number().int().min(0).default(0),
+  checkinDays: z.coerce.number().int().min(1).default(30),
+  graceDays: z.coerce.number().int().min(0).default(15),
+  offlineLicenceDays: z.coerce.number().int().min(1).default(365),
+  updatesMonths: int(1),
+  isActive: z.boolean().default(true),
+}).refine((p) => (p.pricingStyle === "one_time") === (p.period === "none"), { path: ["period"], message: "One-time plans have no period; subscriptions need one" });
+export type PlanInput = z.input<typeof planSchema>;
+
+export const savePlan = superAction({
+  schema: planSchema,
+  run: async ({ id, modules, maxUsers, maxLocations, price, extraDevicePrice, ...p }, session) => {
+    const db = await getDb();
+    const values = { ...p, price: new Decimal(price).toFixed(4), extraDevicePrice: new Decimal(extraDevicePrice).toFixed(4), features: { ...(modules ? { modules } : {}), maxUsers, maxLocations } };
+    let planId = id;
+    if (id) await db.update(s.plans).set({ ...values, updatedAt: new Date() }).where(eq(s.plans.id, id));
+    else planId = (await db.insert(s.plans).values(values).returning({ id: s.plans.id }))[0]!.id;
+    await db.insert(s.auditLogs).values({ businessId: 0, userId: session.user.id, entity: "plan", entityId: planId!, action: id ? "updated" : "created", changes: { name: p.name, price: values.price, period: p.period } });
+    revalidatePath("/admin", "layout");
+    return { id: planId! };
+  },
+});
+
+export async function listPlans() {
+  await requireSuperAdmin();
+  const db = await getDb();
+  return db.select({ p: s.plans, businesses: sql<number>`(select count(*)::int from subscriptions x where x.plan_id = ${s.plans.id})` }).from(s.plans).orderBy(asc(s.plans.sortOrder), asc(s.plans.id));
+}
+
+export async function getPlan(id: number) {
+  await requireSuperAdmin();
+  const db = await getDb();
+  return (await db.select().from(s.plans).where(eq(s.plans.id, id)))[0] ?? null;
+}
+
+/** Every business with its plan standing and usage — the super admin's list. */
+export async function listBusinessesAdmin() {
+  await requireSuperAdmin();
+  const db = await getDb();
+  const rows = await db.execute<{ id: number; name: string; created_at: string; is_active: boolean; plan: string | null; grace_days: number | null; status: string | null; period_end: string | null;
+    users: number; locations: number; owner: string | null; last_sale: string | null }>(sql`
+    select b.id, b.name, b.created_at, b.is_active, p.name as plan, p.grace_days, sub.status, sub.period_end,
+      (select count(*)::int from users u where u.business_id = b.id and u.deleted_at is null and u.is_active) as users,
+      (select count(*)::int from locations l where l.business_id = b.id and l.deleted_at is null) as locations,
+      (select u.email from users u join user_roles ur on ur.user_id = u.id join roles r on r.id = ur.role_id where u.business_id = b.id and r.is_system and u.deleted_at is null order by u.id limit 1) as owner,
+      (select max(d.doc_date) from documents d where d.business_id = b.id and d.type = 'sale' and d.status = 'final') as last_sale
+    from businesses b left join subscriptions sub on sub.business_id = b.id left join plans p on p.id = sub.plan_id
+    order by b.id desc`);
+  return rows.map((r) => ({ ...r, sub: subscriptionState(r.status ? { status: r.status, periodEnd: r.period_end } : null, r.plan ? { name: r.plan, graceDays: r.grace_days ?? 0, features: {} } : null) }));
+}
+
+export async function getBusinessAdmin(id: number) {
+  await requireSuperAdmin();
+  const db = await getDb();
+  const b = (await db.select().from(s.businesses).where(eq(s.businesses.id, id)))[0];
+  if (!b) return null;
+  const [sub] = await db.select({ sub: s.subscriptions, plan: s.plans }).from(s.subscriptions).innerJoin(s.plans, eq(s.plans.id, s.subscriptions.planId)).where(eq(s.subscriptions.businessId, id));
+  const payments = sub ? await db.select({ p: s.subscriptionPayments, by: s.users.firstName }).from(s.subscriptionPayments).leftJoin(s.users, eq(s.users.id, s.subscriptionPayments.recordedBy)).where(eq(s.subscriptionPayments.subscriptionId, sub.sub.id)).orderBy(desc(s.subscriptionPayments.paidAt)) : [];
+  const [usage] = await db.execute<{ users: number; locations: number }>(sql`select
+    (select count(*)::int from users u where u.business_id = ${id} and u.deleted_at is null and u.is_active) as users,
+    (select count(*)::int from locations l where l.business_id = ${id} and l.deleted_at is null) as locations`);
+  const owners = await db.select({ id: s.users.id, name: s.users.firstName, email: s.users.email, lastLoginAt: s.users.lastLoginAt }).from(s.users)
+    .innerJoin(s.userRoles, eq(s.userRoles.userId, s.users.id)).innerJoin(s.roles, eq(s.roles.id, s.userRoles.roleId))
+    .where(and(eq(s.users.businessId, id), eq(s.roles.isSystem, true), isNull(s.users.deletedAt)));
+  return {
+    business: b, subscription: sub?.sub ?? null, plan: sub?.plan ?? null, payments, usage: usage ?? { users: 0, locations: 0 }, owners,
+    state: subscriptionState(sub ? { status: sub.sub.status, periodEnd: sub.sub.periodEnd } : null, sub ? { name: sub.plan.name, graceDays: sub.plan.graceDays, features: sub.plan.features } : null),
+  };
+}
+
+/** Put a business on a plan: as a trial (plan's trial days), or with an end date (the first payment usually follows). */
+export const assignPlan = superAction({
+  schema: z.object({ businessId: z.coerce.number().int(), planId: z.coerce.number().int(), start: z.enum(["trial", "until"]), until: z.string().nullable().default(null), devicesAllowed: int(0) }),
+  run: async ({ businessId, planId, start, until, devicesAllowed }, session) => {
+    const db = await getDb();
+    const plan = (await db.select().from(s.plans).where(eq(s.plans.id, planId)))[0];
+    if (!plan) throw new AppError("Plan not found", "planId");
+    if (!(await db.select({ id: s.businesses.id }).from(s.businesses).where(eq(s.businesses.id, businessId)))[0]) throw new AppError("Business not found");
+    if (start === "trial" && plan.trialDays <= 0) throw new AppError("This plan has no trial — set an end date instead", "start");
+    const periodEnd = start === "trial" ? new Date(Date.now() + plan.trialDays * 86400_000) : until ? new Date(`${until}T23:59:59`) : plan.period === "none" ? null : new Date();
+    const values = { planId, status: start === "trial" ? "trial" : "active", periodStart: new Date(), periodEnd, devicesAllowed: devicesAllowed ?? plan.devicesIncluded, updatesUntil: plan.updatesMonths ? extendPeriod(null, "monthly", plan.updatesMonths) : null, updatedAt: new Date() };
+    const [row] = await db.insert(s.subscriptions).values({ businessId, ...values })
+      .onConflictDoUpdate({ target: s.subscriptions.businessId, set: values }).returning({ id: s.subscriptions.id });
+    await db.insert(s.auditLogs).values({ businessId, userId: session.user.id, entity: "subscription", entityId: row!.id, action: "plan_assigned", changes: { plan: plan.name, start, periodEnd } });
+    revalidatePath("/admin", "layout");
+    return { id: row!.id };
+  },
+});
+
+/** A payment received outside the app (cash / UPI / bank): extends the period by N plan periods from the later of now and the current end. */
+export const recordPayment = superAction({
+  schema: z.object({
+    subscriptionId: z.coerce.number().int(), amount: z.coerce.number().positive("Enter the amount"), method: z.enum(["cash", "upi", "bank", "card", "other"]),
+    reference: z.string().trim().nullable().default(null), paidAt: z.string().min(10), periods: z.coerce.number().int().min(0).max(36).default(1), note: z.string().trim().nullable().default(null),
+  }),
+  run: async (input, session) => {
+    const db = await getDb();
+    return db.transaction(async (tx) => {
+      const [row] = await tx.select({ sub: s.subscriptions, plan: s.plans }).from(s.subscriptions).innerJoin(s.plans, eq(s.plans.id, s.subscriptions.planId)).where(eq(s.subscriptions.id, input.subscriptionId)).for("update", { of: s.subscriptions });
+      if (!row) throw new AppError("Subscription not found");
+      const before = row.sub.periodEnd;
+      const after = input.periods > 0 ? extendPeriod(before, row.plan.period, input.periods) : before;
+      // a one-time plan's payment buys updates for its months
+      const updatesUntil = row.plan.period === "none" && row.plan.updatesMonths ? extendPeriod(row.sub.updatesUntil, "monthly", row.plan.updatesMonths * Math.max(1, input.periods)) : row.sub.updatesUntil;
+      await tx.update(s.subscriptions).set({ periodEnd: after, status: row.sub.status === "cancelled" ? "cancelled" : "active", updatesUntil, updatedAt: new Date() }).where(eq(s.subscriptions.id, row.sub.id));
+      const [p] = await tx.insert(s.subscriptionPayments).values({ subscriptionId: row.sub.id, amount: new Decimal(input.amount).toFixed(4), method: input.method, reference: input.reference, paidAt: new Date(input.paidAt), periods: input.periods, periodEndBefore: before, periodEndAfter: after, note: input.note, recordedBy: session.user.id }).returning({ id: s.subscriptionPayments.id });
+      await tx.insert(s.auditLogs).values({ businessId: row.sub.businessId, userId: session.user.id, entity: "subscription", entityId: row.sub.id, action: "payment_recorded", changes: { amount: input.amount, method: input.method, periods: input.periods, periodEnd: after } });
+      revalidatePath("/admin", "layout");
+      return { id: p!.id, periodEnd: after?.toISOString() ?? null };
+    });
+  },
+});
+
+export const setSubscriptionStatus = superAction({
+  schema: z.object({ subscriptionId: z.coerce.number().int(), status: z.enum(["active", "suspended", "cancelled"]), reason: z.string().trim().nullable().default(null) }),
+  run: async ({ subscriptionId, status, reason }, session) => {
+    const db = await getDb();
+    const [sub] = await db.update(s.subscriptions).set({ status, updatedAt: new Date() }).where(eq(s.subscriptions.id, subscriptionId)).returning({ businessId: s.subscriptions.businessId });
+    if (!sub) throw new AppError("Subscription not found");
+    await db.insert(s.auditLogs).values({ businessId: sub.businessId, userId: session.user.id, entity: "subscription", entityId: subscriptionId, action: `status_${status}`, changes: { reason } });
+    revalidatePath("/admin", "layout");
+    return { status };
+  },
+});
+
+/** A new customer: business + first shop + owner login (Supabase Auth) + defaults, optionally on a plan's trial. */
+export const createBusinessAdmin = superAction({
+  schema: z.object({
+    businessName: z.string().trim().min(2), shopName: z.string().trim().min(2), state: z.string().trim().default("Kerala"), stateCode: z.string().trim().regex(/^\d{2}$/).default("32"),
+    ownerName: z.string().trim().min(1), ownerEmail: z.string().trim().toLowerCase().email(), ownerPassword: z.string().min(8, "At least 8 characters"),
+    planId: int(1), trial: z.boolean().default(true),
+  }),
+  run: async (input, session) => {
+    if (isDesktop()) throw new AppError("Create businesses on the website");
+    const db = await getDb();
+    const plan = input.planId ? (await db.select().from(s.plans).where(eq(s.plans.id, input.planId)))[0] : null;
+    if (input.planId && !plan) throw new AppError("Plan not found", "planId");
+    const sb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
+    const { data, error } = await sb.auth.admin.createUser({ email: input.ownerEmail, password: input.ownerPassword, email_confirm: true });
+    if (error || !data.user) throw new AppError(`Could not create the owner's login: ${error?.message ?? "unknown error"}`, "ownerEmail");
+    try {
+      const id = await db.transaction(async (tx) => {
+        const [b] = await tx.insert(s.businesses).values({ name: input.businessName, taxLabel1: "GSTIN", enabledModules: { kitchen: true, printer: true, delivery: true }, settings: { setup: "cloud" } }).returning();
+        const [loc] = await tx.insert(s.locations).values({ businessId: b!.id, code: input.shopName.replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase() || "SHOP", name: input.shopName, state: input.state, stateCode: input.stateCode, country: "IN" }).returning();
+        await provisionBusiness(tx as never, b!.id);
+        const [u] = await tx.insert(s.users).values({ authUserId: data.user.id, businessId: b!.id, username: "owner", email: input.ownerEmail, firstName: input.ownerName, defaultLocationId: loc!.id }).returning();
+        const admin = await tx.query.roles.findFirst({ where: (r, { and: a, eq: e }) => a(e(r.businessId, b!.id), e(r.isSystem, true)) });
+        await tx.insert(s.userRoles).values({ userId: u!.id, roleId: admin!.id });
+        await tx.insert(s.userLocations).values({ userId: u!.id, locationId: loc!.id });
+        if (plan) {
+          // trial when asked and the plan has one; otherwise paid until today — the first payment extends it
+          const trial = input.trial && plan.trialDays > 0;
+          await tx.insert(s.subscriptions).values({ businessId: b!.id, planId: plan.id, status: trial ? "trial" : "active", periodEnd: plan.period === "none" ? null : new Date(Date.now() + (trial ? plan.trialDays : 0) * 86400_000),
+            devicesAllowed: plan.devicesIncluded, updatesUntil: plan.updatesMonths ? extendPeriod(null, "monthly", plan.updatesMonths) : null });
+        }
+        await tx.insert(s.auditLogs).values({ businessId: b!.id, userId: session.user.id, entity: "business", entityId: b!.id, action: "created_by_super_admin", changes: { owner: input.ownerEmail, plan: plan?.name ?? null } });
+        return b!.id;
+      });
+      revalidatePath("/admin", "layout");
+      return { id };
+    } catch (e) {
+      await sb.auth.admin.deleteUser(data.user.id); // nothing half-made: the login goes if the business could not be created
+      throw e;
+    }
+  },
+});

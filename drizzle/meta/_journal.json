@@ -162,6 +162,13 @@
       "when": 1791979130567,
       "tag": "0022_user_password_hash",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1792040301240,
+      "tag": "0023_platform_plans",
+      "breakpoints": true
     }
   ]
 }

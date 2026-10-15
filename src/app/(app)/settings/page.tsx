@@ -9,6 +9,7 @@ const GROUPS: Array<{ title: string; items: Array<{ href: string; label: string;
     { href: "/settings/kitchen-stations", label: "Kitchen stations", perm: "kitchen.stations.manage", desc: "Cutting stations, KDS displays, prep counters" },
     { href: "/settings/printers", label: "Printers", perm: "printer.manage", desc: "Thermal receipt & KOT printers (network, USB)" },
     { href: "/settings/desktop", label: "Desktop app", perm: "settings.business", desc: "Download for Windows / Mac — works offline" },
+    { href: "/settings/subscription", label: "Subscription", perm: "dashboard.view", desc: "Your plan, paid until, payments" },
   ]},
   { title: "Tax", items: [
     { href: "/settings/taxes", label: "Tax categories & rules", perm: "settings.taxes", desc: "GST 5/12/18/28, intra/inter-state rules" },

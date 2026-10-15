@@ -10,13 +10,15 @@ import { NewPanel } from "./NewPanel";
 import { fmtDateTime } from "@/lib/format";
 
 type Quick = (typeof QUICK_NEW)[number];
-type Props = { nav: NavGroup[]; quickNew: Quick[]; business: string; location: string; user: string; roles: string; signOut: () => Promise<void>; children: React.ReactNode };
+type Props = { nav: NavGroup[]; quickNew: Quick[]; business: string; location: string; user: string; roles: string; signOut: () => Promise<void>; children: React.ReactNode;
+  /** plan standing (docs/19 §6): trial ending, past due, read-only */
+  notice?: { tone: "info" | "warn" | "error"; text: string } | null };
 
 const isActive = (path: string, href: string) => path === href || (href !== "/settings" && path.startsWith(href + "/"));
 const isDesktop = () => window.matchMedia("(min-width: 1024px)").matches;
 
 /** Native-app frame: header (brand · menus · New · user) → [sidebar | work area] → status bar. */
-export function AppShell({ nav, quickNew, business, location, user, roles, signOut, children }: Props) {
+export function AppShell({ nav, quickNew, business, location, user, roles, signOut, children, notice }: Props) {
   const path = usePathname();
   // Hidden by default; on desktop the ☰ choice is remembered (per browser). On tablets/phones it is an overlay.
   const [sidebar, setSidebar] = useState(false);
@@ -52,7 +54,12 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
           </div>
         )}
         {sidebar && <button aria-label="Close menu" className="absolute inset-0 z-30 bg-black/20 lg:hidden" onClick={() => setSidebar(false)} />}
-        <main className="min-w-0 flex-1 overflow-auto p-2 sm:p-4">{children}</main>
+        <main className="min-w-0 flex-1 overflow-auto p-2 sm:p-4">
+          {notice && (
+            <Link href="/settings/subscription" className={`mb-2 block rounded-md border px-3 py-1.5 text-[12.5px] font-medium ${notice.tone === "error" ? "border-red-200 bg-red-50 text-red-800" : notice.tone === "warn" ? "border-amber-200 bg-amber-50 text-amber-900" : "border-blue-200 bg-blue-50 text-blue-900"}`}>{notice.text} →</Link>
+          )}
+          {children}
+        </main>
       </div>
       <div className="flex h-6 shrink-0 items-center gap-4 border-t border-line bg-white px-3 text-[11.5px] text-ink-soft">
         <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-accent" /><b className="font-semibold text-ink">{user}</b> · {roles}</span>

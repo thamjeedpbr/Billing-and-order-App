@@ -1,0 +1,58 @@
+/**
+ * A business's standing on its plan (docs/19 §6), worked out from the subscription's dates — nothing to keep in sync
+ * by a cron. No subscription at all = "unmanaged" (businesses from before plans existed, and desktop setup A without a
+ * licence yet): full access, no limits.
+ */
+export type SubState = "unmanaged" | "trial" | "active" | "past_due" | "expired" | "suspended" | "cancelled";
+export type SubInfo = {
+  state: SubState;
+  readOnly: boolean;
+  planName: string | null;
+  periodEnd: string | null;
+  /** last day before read-only (period end + grace) */
+  graceUntil: string | null;
+  daysLeft: number | null;
+  features: { modules?: string[]; maxUsers?: number | null; maxLocations?: number | null };
+};
+
+const DAY = 86400_000;
+
+export function subscriptionState(
+  sub: { status: string; periodEnd: string | Date | null } | null,
+  plan: { name: string; graceDays: number; features: SubInfo["features"] } | null,
+  now = new Date(),
+): SubInfo {
+  if (!sub || !plan) return { state: "unmanaged", readOnly: false, planName: null, periodEnd: null, graceUntil: null, daysLeft: null, features: {} };
+  const end = sub.periodEnd ? new Date(sub.periodEnd) : null;
+  const grace = end ? new Date(end.getTime() + plan.graceDays * DAY) : null;
+  const base = { planName: plan.name, periodEnd: end?.toISOString() ?? null, graceUntil: grace?.toISOString() ?? null, features: plan.features ?? {} };
+  if (sub.status === "suspended" || sub.status === "cancelled") return { ...base, state: sub.status, readOnly: true, daysLeft: 0 };
+  if (!end || now <= end) return { ...base, state: sub.status === "trial" ? "trial" : "active", readOnly: false, daysLeft: end ? Math.ceil((end.getTime() - now.getTime()) / DAY) : null };
+  if (grace && now <= grace) return { ...base, state: "past_due", readOnly: false, daysLeft: Math.ceil((grace.getTime() - now.getTime()) / DAY) };
+  return { ...base, state: "expired", readOnly: true, daysLeft: 0 };
+}
+
+/**
+ * Read-only: only permissions that look, print or export stay — every write needs a create / update / delete / … key
+ * (CLAUDE.md: every action references a registered key), so one filter closes all of them and their buttons.
+ */
+const READ_KEYS = /(^|\.)(view|view_all|view_own|view_ledger|view_attachments|view_profit_on_sale|journal\.view|print|download_pdf|export|export_statement|share|share_statement|reports|access)$/;
+// the POS and the cutting stations exist to enter data — they close too; seeing every shop's records stays
+const CLOSED = new Set(["pos.access", "kitchen.kds.access"]);
+export const keepWhenReadOnly = (key: string) => !CLOSED.has(key) && (key.startsWith("dashboard.") || key === "location.access_all" || key.startsWith("report.") || READ_KEYS.test(key));
+
+/** Optional modules a plan doesn't include are switched off whatever the business's own toggles say. */
+export function planModules(enabled: Record<string, boolean>, features: SubInfo["features"]): Record<string, boolean> {
+  if (!features.modules) return enabled;
+  return Object.fromEntries(Object.entries(enabled).map(([k, v]) => [k, v && features.modules!.includes(k)]));
+}
+
+/** "add 1 month" etc. for a payment: from the later of now and the current end, so paying early never loses days. */
+export function extendPeriod(currentEnd: Date | null, period: string, periods: number, now = new Date()): Date | null {
+  if (period === "none") return null;
+  const from = currentEnd && currentEnd > now ? new Date(currentEnd) : new Date(now);
+  const months = { monthly: 1, quarterly: 3, yearly: 12 }[period] ?? 1;
+  const d = new Date(from);
+  d.setUTCMonth(d.getUTCMonth() + months * periods);
+  return d;
+}

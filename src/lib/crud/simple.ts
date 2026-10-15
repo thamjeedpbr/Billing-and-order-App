@@ -2,7 +2,7 @@ import { and, asc, desc, eq, getTableColumns, ilike, isNull, or, sql, type SQL }
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { z, type ZodObject, type ZodRawShape } from "zod";
 import { getDb } from "@/lib/db/client";
-import { requirePermission, type Session } from "@/lib/auth/session";
+import { requirePermission, type Session, ReadOnlyError, READ_ONLY_MESSAGE } from "@/lib/auth/session";
 import { auditLogs } from "@/lib/db/schema";
 import type { ActionResult } from "@/lib/validation/common";
 import { ForbiddenError, UnauthenticatedError } from "@/lib/auth/session";
@@ -39,6 +39,8 @@ export type SimpleCrudConfig = {
   columns: ColumnDef[];
   searchColumns: PgColumn[];
   orderBy?: { column: PgColumn; dir?: "asc" | "desc" };
+  /** checked before a new record is created (plan limits, docs/19); throw `limitReached(message)` to refuse */
+  beforeCreate?: (session: Session) => Promise<void>;
   /** hook to transform validated input before insert/update (e.g. derive display names) */
   beforeSave?: (input: Record<string, unknown>, session: Session) => Record<string, unknown>;
   rowActions?: (row: Record<string, unknown>, session: Session) => ReactNode;
@@ -73,6 +75,7 @@ export async function getSimple(cfg: SimpleCrudConfig, session: Session, id: num
 function wrap<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
   return fn().then((data) => ({ ok: true as const, data })).catch((e) => {
     if (e instanceof UnauthenticatedError) return { ok: false as const, error: { code: "UNAUTHENTICATED" as const, message: "Please sign in." } };
+    if (e instanceof ReadOnlyError) return { ok: false as const, error: { code: "FORBIDDEN" as const, message: READ_ONLY_MESSAGE } };
     if (e instanceof ForbiddenError) return { ok: false as const, error: { code: "FORBIDDEN" as const, message: `You need permission: ${e.permission}` } };
     if (e instanceof RefError) return { ok: false as const, error: { code: "VALIDATION" as const, message: e.message, fieldErrors: { [e.field]: [e.message] } } };
     if (e instanceof GuardError) return { ok: false as const, error: { code: "CONFLICT" as const, message: e.message } };
@@ -103,6 +106,8 @@ async function assertRefs(cfg: SimpleCrudConfig, session: Session, data: Record<
   }
 }
 class GuardError extends Error {}
+/** A refusal shown to the user as is (a plan limit …). */
+export const limitReached = (message: string) => new GuardError(message);
 class RefError extends Error { constructor(public field: string, label: string) { super(`Pick a valid ${label.toLowerCase()}`); } }
 /** Secrets never go into the audit trail. */
 const redact = (values: Record<string, unknown>) => Object.fromEntries(Object.entries(values).map(([k, v]) => [k, /pin|password|secret|apikey/i.test(k) && v ? "•••" : v]));
@@ -111,6 +116,7 @@ export async function createSimple(cfg: SimpleCrudConfig, raw: unknown): Promise
   const parsed = parse(cfg, raw); if (!parsed.ok) return parsed;
   return wrap(async () => {
     const session = await requirePermission(cfg.permissions.create);
+    if (cfg.beforeCreate) await cfg.beforeCreate(session);
     await assertRefs(cfg, session, parsed.data);
     const db = await getDb();
     const values = { ...(cfg.beforeSave ? cfg.beforeSave(parsed.data, session) : parsed.data), businessId: session.business!.id };

@@ -6,11 +6,15 @@ import { sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db/client";
 import { CORE_MODULES, PERMISSION_KEYS } from "./permissions";
 import { isDesktop } from "@/lib/runtime";
+import { keepWhenReadOnly, planModules, subscriptionState, type SubInfo } from "@/lib/platform/subscription";
 
 export class ForbiddenError extends Error {
   constructor(public permission: string) { super(`FORBIDDEN: ${permission}`); }
 }
 export class UnauthenticatedError extends Error {}
+/** Refused only because the business's plan is read-only (docs/19 §6) — shown as such, not as a missing permission. */
+export class ReadOnlyError extends ForbiddenError {}
+export const READ_ONLY_MESSAGE = "Your plan has ended — the account is read-only (view, print, export). Renew to enter new records.";
 
 export type Session = {
   user: typeof schema.users.$inferSelect;
@@ -18,6 +22,8 @@ export type Session = {
   permissions: Set<string>;
   denied: Set<string>;
   locationIds: number[];
+  /** The business's plan standing (docs/19): read-only and plan limits are already applied to the fields above. */
+  sub?: SubInfo;
 };
 
 export async function supabaseServer() {
@@ -61,13 +67,16 @@ export const getSession = cache(async (): Promise<Session | null> => {
   if (!authUserId) return null;
   const authUser = { id: authUserId };
   const db = await getDb();
-  const rows = await db.execute<{ user: Session["user"]; business: Session["business"]; roles: Array<{ roleId: number; isSystem: boolean }>; perms: string[]; overrides: Array<{ key: string; effect: string }>; locs: number[] }>(sql`
+  const rows = await db.execute<{ user: Session["user"]; business: Session["business"]; roles: Array<{ roleId: number; isSystem: boolean }>; perms: string[]; overrides: Array<{ key: string; effect: string }>; locs: number[];
+    sub: { status: string; period_end: string | null } | null; plan: { name: string; grace_days: number; features: SubInfo["features"] } | null }>(sql`
     select row_to_json(u.*) as "user",
            (select row_to_json(b.*) from businesses b where b.id = u.business_id) as business,
            coalesce((select json_agg(json_build_object('roleId', r.id, 'isSystem', r.is_system)) from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = u.id), '[]') as roles,
            coalesce((select json_agg(distinct rp.permission_key) from user_roles ur join role_permissions rp on rp.role_id = ur.role_id where ur.user_id = u.id), '[]') as perms,
            coalesce((select json_agg(json_build_object('key', o.permission_key, 'effect', o.effect)) from user_permission_overrides o where o.user_id = u.id), '[]') as overrides,
-           coalesce((select json_agg(ul.location_id) from user_locations ul where ul.user_id = u.id), '[]') as locs
+           coalesce((select json_agg(ul.location_id) from user_locations ul where ul.user_id = u.id), '[]') as locs,
+           (select json_build_object('status', s.status, 'period_end', s.period_end) from subscriptions s where s.business_id = u.business_id) as sub,
+           (select json_build_object('name', p.name, 'grace_days', p.grace_days, 'features', p.features) from subscriptions s join plans p on p.id = s.plan_id where s.business_id = u.business_id) as plan
     from users u where u.auth_user_id = ${authUser.id} and u.deleted_at is null limit 1`);
   const r = rows[0];
   if (!r) return null;
@@ -75,10 +84,14 @@ export const getSession = cache(async (): Promise<Session | null> => {
   if (!user.isActive || !user.allowLogin) return null;
   const business = r.business ? (camel(r.business as unknown as Record<string, unknown>) as Session["business"]) : null;
   const isAdmin = user.isSuperAdmin || r.roles.some((x) => x.isSystem);
-  const perms = new Set<string>(isAdmin ? PERMISSION_KEYS : r.perms);
+  let perms = new Set<string>(isAdmin ? PERMISSION_KEYS : r.perms);
   const denied = new Set<string>();
   r.overrides.forEach((o) => (o.effect === "deny" ? denied.add(o.key) : perms.add(o.key)));
-  const session: Session = { user, business, permissions: perms, denied, locationIds: r.locs.map(Number) };
+  // the plan (docs/19 §6): modules it doesn't include are off; an expired / suspended plan leaves only looking
+  const sub = subscriptionState(r.sub ? { status: r.sub.status, periodEnd: r.sub.period_end } : null, r.plan ? { name: r.plan.name, graceDays: r.plan.grace_days, features: r.plan.features ?? {} } : null);
+  if (business) business.enabledModules = planModules(business.enabledModules ?? {}, sub.features);
+  if (sub.readOnly) perms = new Set([...perms].filter(keepWhenReadOnly));
+  const session: Session = { user, business, permissions: perms, denied, locationIds: r.locs.map(Number), sub };
   issued.add(session);
   return session;
 });
@@ -110,6 +123,13 @@ export async function requireSession(): Promise<Session> {
 /** Every server action / route: parse → requirePermission → service (docs/05). */
 export async function requirePermission(key: string, ctx?: { locationId?: number }): Promise<Session> {
   const s = await requireSession();
-  if (!can(s, key, ctx)) throw new ForbiddenError(key);
+  if (!can(s, key, ctx)) throw s.sub?.readOnly && !keepWhenReadOnly(key) ? new ReadOnlyError(key) : new ForbiddenError(key);
+  return s;
+}
+
+/** Super admin area (docs/19 §9): platform users only; never through a business's roles. */
+export async function requireSuperAdmin(): Promise<Session> {
+  const s = await requireSession();
+  if (!s.user.isSuperAdmin) throw new ForbiddenError("super admin");
   return s;
 }

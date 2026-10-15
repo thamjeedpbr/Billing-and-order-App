@@ -5,19 +5,33 @@ import { eq, and } from "drizzle-orm";
 import { AppShell } from "@/components/shell/AppShell";
 import { NAV_GROUPS, QUICK_NEW } from "@/components/shell/nav";
 import { isDesktop } from "@/lib/runtime";
+import type { SubInfo } from "@/lib/platform/subscription";
+
+/** The banner over every screen while the plan needs attention (docs/19 §6). */
+function planNotice(sub: SubInfo | undefined): { tone: "info" | "warn" | "error"; text: string } | null {
+  if (!sub || sub.state === "unmanaged") return null;
+  const d = (n: number | null) => `${n} day${n === 1 ? "" : "s"}`;
+  if (sub.state === "trial" && sub.daysLeft != null && sub.daysLeft <= 7) return { tone: "info", text: `Free trial ends in ${d(sub.daysLeft)}` };
+  if (sub.state === "active" && sub.daysLeft != null && sub.daysLeft <= 5) return { tone: "info", text: `Your plan renews in ${d(sub.daysLeft)} — renew to keep billing without a break` };
+  if (sub.state === "past_due") return { tone: "warn", text: `Payment due — billing stops in ${d(sub.daysLeft)} (read-only after that)` };
+  if (sub.readOnly) return { tone: "error", text: sub.state === "expired" ? "Your plan has ended — read-only: you can view and print, but not enter anything new. Renew to continue" : `Your account is ${sub.state} — read-only. Contact us to reactivate` };
+  return null;
+}
 
 async function signOut() { "use server"; if (isDesktop()) await (await import("@/lib/desktop/login")).desktopSignOut(); else await (await supabaseServer()).auth.signOut(); redirect("/login"); }
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const s = await getSession();
   if (!s) redirect("/login");
+  // a platform user with no business of their own works in the super admin area (docs/19 §9)
+  if (!s.business) redirect(s.user.isSuperAdmin ? "/admin" : "/login");
   const db = await getDb();
   const loc = s.user.defaultLocationId ? await db.query.locations.findFirst({ where: and(eq(schema.locations.id, s.user.defaultLocationId), eq(schema.locations.businessId, s.business!.id)) }) : null;
   const roleRows = await db.select({ name: schema.roles.name }).from(schema.userRoles).innerJoin(schema.roles, eq(schema.roles.id, schema.userRoles.roleId)).where(eq(schema.userRoles.userId, s.user.id));
   const nav = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => i.perm.endsWith(".*") ? [...s.permissions].some((k) => k.startsWith(i.perm.slice(0, -1)) && can(s, k)) : can(s, i.perm)) })).filter((g) => g.items.length);
   const quickNew = QUICK_NEW.filter((q) => can(s, q.perm));
   return (
-    <AppShell nav={nav} quickNew={quickNew} business={s.business?.name ?? "Billing App"} location={loc?.name ?? "No location"} user={`${s.user.firstName} ${s.user.lastName ?? ""}`.trim()} roles={roleRows.map((r) => r.name).join(", ") || "—"} signOut={signOut}>
+    <AppShell nav={nav} quickNew={quickNew} business={s.business?.name ?? "Billing App"} location={loc?.name ?? "No location"} user={`${s.user.firstName} ${s.user.lastName ?? ""}`.trim()} roles={roleRows.map((r) => r.name).join(", ") || "—"} signOut={signOut} notice={planNotice(s.sub)}>
       {children}
     </AppShell>
   );

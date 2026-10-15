@@ -1,5 +1,5 @@
 import type { ZodType } from "zod";
-import { requirePermission, ForbiddenError, UnauthenticatedError, type Session } from "@/lib/auth/session";
+import { requirePermission, requireSuperAdmin, ForbiddenError, ReadOnlyError, READ_ONLY_MESSAGE, UnauthenticatedError, type Session } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
 import { AppError } from "@/lib/errors";
 export { AppError };
@@ -8,6 +8,16 @@ export { AppError };
  * docs/05 — wrapper for every server action: parse (Zod) → permission → service → typed result. Never throws to the client.
  */
 export function action<I, O>(opts: { schema: ZodType<I>; permission: string; run: (input: I, session: Session) => Promise<O> }) {
+  return guarded(opts.schema, () => requirePermission(opts.permission), opts.run);
+}
+
+/** The super admin area's actions (docs/19 §9): same contract, guarded by `users.is_super_admin` instead of a permission. */
+export function superAction<I, O>(opts: { schema: ZodType<I>; run: (input: I, session: Session) => Promise<O> }) {
+  return guarded(opts.schema, requireSuperAdmin, opts.run);
+}
+
+function guarded<I, O>(schema: ZodType<I>, auth: () => Promise<Session>, run: (input: I, session: Session) => Promise<O>) {
+  const opts = { schema, run };
   return async (raw: unknown): Promise<ActionResult<O>> => {
     const parsed = opts.schema.safeParse(raw);
     if (!parsed.success) {
@@ -16,10 +26,11 @@ export function action<I, O>(opts: { schema: ZodType<I>; permission: string; run
       return { ok: false, error: { code: "VALIDATION", message: "Please check the highlighted fields.", fieldErrors } };
     }
     try {
-      const session = await requirePermission(opts.permission);
+      const session = await auth();
       return { ok: true, data: await opts.run(parsed.data, session) };
     } catch (e) {
       if (e instanceof UnauthenticatedError) return { ok: false, error: { code: "UNAUTHENTICATED", message: "Please sign in." } };
+      if (e instanceof ReadOnlyError) return { ok: false, error: { code: "FORBIDDEN", message: READ_ONLY_MESSAGE } };
       if (e instanceof ForbiddenError) return { ok: false, error: { code: "FORBIDDEN", message: `You need permission: ${e.permission}` } };
       if (e instanceof AppError) return { ok: false, error: e.field ? { code: "VALIDATION", message: e.message, fieldErrors: { [e.field]: [e.message] } } : { code: (e.code as "STOCK" | undefined) ?? "CONFLICT", message: e.message } };
       console.error(e);

@@ -2,7 +2,7 @@
 
 **Goal.** An installer copied to anyone is useless without us: the desktop app needs an **activation** we issue, tied to a plan the **super admin** sets up. Downloads and updates are private.
 
-Status: **plan — not built yet** (2026-10-15).
+Status (2026-10-15): **L1 built**. That covers the super admin area (`/admin`), plans, subscriptions, recorded payments, read-only and plan limits on the website; L2–L4 are not started.
 
 Decided:
 - Plans are defined by the super admin, and every pricing style is possible.
@@ -120,9 +120,28 @@ These are platform tables. Super-admin queries are not scoped by business; busin
 
 | Phase | What |
 |---|---|
-| **L1** | Super admin area: plans, businesses & subscriptions, recorded payments. Plan limits and expiry enforced on the hosted website. |
+| **L1** ✅ | Super admin area: plans, businesses & subscriptions, recorded payments. Plan limits and expiry enforced on the hosted website. |
 | **L2** | Licences: Ed25519 signing, device registration, activation by **sign-in** and by **key**, licence check in the desktop app, read-only mode, Settings › Devices. Private R2 downloads + licensed updates. |
 | **L3** | Offline activation codes, clock-rollback check, Electron fuses + `utilityProcess`, obfuscation. |
 | **L4** | Online payments (Razorpay), auto-renew, subscription invoices, web installer. |
 
 L2's device registration is the same step as sync registration (docs/18 B3b), so L1–L2 come before B3.
+
+## L1 as built
+- **Super admin:** create the auth user in Supabase, then `SEED_SUPER_ADMIN_AUTH_USER_ID=<uuid> pnpm db:seed`. It signs in on the normal login page and lands on `/admin`. A super admin has no business; the area is website-only.
+- **`/admin` screens:**
+  - dashboard: counts, plus what ends soon;
+  - **Plans:** every pricing style, setups, modules, users / shops / PC limits, trial, licence days;
+  - **Businesses:** plan, status, paid until, usage;
+  - **business page:** assign or change plan, record payment (extends from the later of now and the current end), suspend / cancel / reactivate, payment history, owners;
+  - **New business:** business, shop, owner login, plan / trial in one step.
+- **Standing** (`lib/platform/subscription.ts`) is worked out from dates, with no cron: trial / active → past due during the plan's grace days → expired.
+  - Suspended or cancelled is read-only at once.
+  - **No subscription = unmanaged:** full access. That covers existing businesses and desktop setup A.
+- **Enforcement** is in `getSession()`, in one place:
+  - Read-only keeps only the view / print / export / report / dashboard permissions (and drops POS and KDS).
+  - Every write and its button disappears, and refused writes say why (`ReadOnlyError`).
+  - Optional modules outside the plan are switched off.
+  - Max users (`users.ts`) and max shops (crud `beforeCreate`) refuse new ones.
+- **Banners:** trial ending, renewal due, payment due (grace) and read-only, all linking to **Settings › Subscription**, where the business sees its plan and payments.
+- **Tests:** `tests/subscription.test.ts`. Checked in the browser: read-only, banner, the hidden write screens, the subscription page, and past due.
