@@ -16,6 +16,7 @@
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
     "db:seed": "tsx scripts/seed.ts",
+    "db:superadmin": "tsx scripts/make-super-admin.ts",
     "db:seed:users": "tsx scripts/seed-users.ts",
     "report:probe": "tsx --tsconfig tsconfig.probe.json scripts/report-probe.ts",
     "gl:probe": "tsx --tsconfig tsconfig.probe.json scripts/gl-probe.ts",
@@ -27,7 +28,7 @@
     "cron:tail": "wrangler tail --config workers/cron/wrangler.jsonc",
     "build:desktop": "node scripts/build-desktop.mjs",
     "db:embed": "node scripts/gen-migrations.mjs",
-    "db:migrate:tenants": "tsx scripts/migrate-tenants.ts",
+    "db:migrate:tenants": "tsx --tsconfig tsconfig.probe.json scripts/migrate-tenants.ts",
     "licence:keygen": "node scripts/licence-keygen.mjs"
   },
   "dependencies": {
