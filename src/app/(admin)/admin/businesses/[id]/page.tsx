@@ -4,6 +4,7 @@ import { getBusinessAdmin, listPlans } from "@/lib/services/platform";
 import { SubBadge } from "@/components/admin/SubBadge";
 import { SubscriptionActions } from "@/components/admin/SubscriptionActions";
 import { TenantActions } from "@/components/admin/TenantActions";
+import { MoveBusiness } from "@/components/admin/MoveBusiness";
 import { SCHEMA_VERSION } from "@/lib/db/migrate";
 import { fmt } from "@/components/documents/money";
 import { fmtDate, fmtDateTime } from "@/lib/format";
@@ -50,6 +51,7 @@ export default async function BusinessAdminPage({ params }: { params: Promise<{ 
               )}
             {d.tenant?.lastError && <p className="rounded-md bg-red-50 px-2 py-1 text-[12px] text-red-800">{d.tenant.lastError}</p>}
             {d.tenant?.kind === "cloud" && <TenantActions businessId={b.id} behind={d.tenant.schemaVersion < SCHEMA_VERSION || d.tenant.status !== "ready"} />}
+            {(!d.tenant || (d.tenant.kind === "cloud" && d.tenant.status === "ready")) && <MoveBusiness businessId={b.id} mode={d.tenant ? "moved" : "shared"} />}
           </Card>
           <Card>
             <h2>Payments</h2>

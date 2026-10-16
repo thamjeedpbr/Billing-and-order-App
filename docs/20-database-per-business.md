@@ -2,7 +2,7 @@
 
 Decided 2026-10-16: every business gets **its own database** instead of sharing one with `business_id` on every row.
 
-Status (2026-10-16): **D1 built**: control / business split, supplied databases, offline-only, subdomains, migrations. D2 (moving today's businesses) is next.
+Status (2026-10-16): **D1 and D2 built**: control / business split, supplied databases, offline-only, subdomains, migrations, moving existing businesses, per-business export.
 
 ## 1. The shape: one control database + one database per business
 
@@ -134,3 +134,16 @@ The business shows **"Setting up…"** until it's ready. If a step fails, nothin
   - the `DB_CRED_KEY` secret (Worker + GitHub);
   - `APP_BASE_DOMAIN`;
   - a wildcard DNS `*.quikpair.com` with a Worker route for it.
+
+## D2 as built
+- **`src/lib/services/tenant-move.ts`:** every table is mapped to a business — its own `business_id`, through a parent (`VIA_PARENT`), or control-only. An unmapped table stops the run.
+- **Move** (Super admin › business › Data › Move to its own database):
+  1. The business is paused (status provisioning).
+  2. The empty database is migrated and the permission registry seeded.
+  3. Rows are copied with COPY in one transaction, with FKs held off; identities continue after the copied ids.
+  4. Counts are checked per table.
+  5. Then the directory points every login of the business at the new database.
+  - On any failure it stays where it was.
+- **Remove old copy** deletes the business's rows from the control database; its directory record stays.
+- **Export data** (`/api/admin/export/<id>`) streams the business's rows plus the permission registry, gzipped, in the desktop backup format. It restores with the desktop app's Restore, or `boot.cjs restore`.
+- **Tests:** `tests/tenant-move.test.ts`: move, switch, the other business untouched, sequences, refusal to move twice, remove old copy, export → restore.

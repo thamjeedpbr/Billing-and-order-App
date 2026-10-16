@@ -270,3 +270,28 @@ export const runTenantMigration = superAction({
     return { version: r.version };
   },
 });
+
+/** Move a business that is still in the control database into its own (empty) PostgreSQL database (docs/20 §6). */
+export const moveBusinessToDatabase = superAction({
+  schema: z.object({ businessId: z.coerce.number().int(), databaseUrl: z.string().trim().min(10, "Paste the PostgreSQL address"), directUrl: z.string().trim().nullable().default(null) }),
+  run: async ({ businessId, databaseUrl, directUrl }, session) => {
+    if (isDesktop()) throw new AppError("Moves run on the website");
+    const { moveBusiness } = await import("./tenant-move");
+    const r = await moveBusiness(businessId, databaseUrl, directUrl);
+    await (await getControlDb()).insert(s.auditLogs).values({ businessId, userId: session.user.id, entity: "tenant_database", entityId: businessId, action: "move_started_by", changes: { rows: r.rows } });
+    revalidatePath("/admin", "layout");
+    return r;
+  },
+});
+
+/** After a move: remove the business's old copy from the control database. */
+export const removeOldCopy = superAction({
+  schema: z.object({ businessId: z.coerce.number().int(), confirm: z.literal("DELETE") }),
+  run: async ({ businessId }, session) => {
+    const { removeMovedRows } = await import("./tenant-move");
+    await removeMovedRows(businessId);
+    await (await getControlDb()).insert(s.auditLogs).values({ businessId, userId: session.user.id, entity: "tenant_database", entityId: businessId, action: "old_copy_removed" });
+    revalidatePath("/admin", "layout");
+    return { ok: true };
+  },
+});
