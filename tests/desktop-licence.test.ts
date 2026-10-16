@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -34,6 +34,16 @@ describe("desktop licence standing", () => {
       expect((await desktopLicenceSub())?.readOnly).toBe(true);
       await write("not.a-licence");
       expect((await desktopLicenceSub())?.readOnly).toBe(true);
+      // clock tricks: set back more than a day behind the latest time seen → read-only until it is right again
+      await write(base);
+      expect((await desktopLicenceSub())?.readOnly).toBe(false);
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.now() - 3 * day);
+      expect(await desktopLicenceSub()).toMatchObject({ readOnly: true, licenceStatus: "clock" });
+      vi.useRealTimers();
+      expect((await desktopLicenceSub())?.readOnly).toBe(false);
+      await write({ ...base, issuedAt: new Date(Date.now() + 3 * day).toISOString() }); // a licence "from the future"
+      expect(await desktopLicenceSub()).toMatchObject({ readOnly: true, licenceStatus: "clock" });
       rmSync(file);
       expect((await desktopLicenceSub())?.readOnly).toBe(true); // missing file = read-only
       delete process.env.DESKTOP_LICENCE_FILE;

@@ -8,7 +8,7 @@ import { loadSecrets, type Secrets } from "./secrets";
 import { startPostgres, stopPostgres } from "./postgres";
 import { bootDatabase, freePort, startServer, stopServer } from "./server";
 import { backupNow, defaultBackupDir, restoreFrom } from "./backup";
-import { activate as activateLicence, currentLicence, licenceFile, machineHash, readToken, renew as renewLicence } from "./licence";
+import { activate as activateLicence, activateWithCode, currentLicence, licenceFile, machineHash, pcCode, readToken, renew as renewLicence } from "./licence";
 
 /**
  * Desktop app (docs/18-desktop-offline.md).
@@ -94,6 +94,8 @@ function ipc() {
         (ok, error) => resolve(ok ? { ok } : { ok, error: error || "Print cancelled" }));
     });
   });
+  // offline activation: the PC code to send us (the activation screen only)
+  ipcMain.handle("desktop:pc-code", async (e) => (isStaticPage(e.sender.getURL()) ? pcCode() : null));
   // the welcome screen's choice — only that page may ask
   ipcMain.handle("desktop:choose-mode", async (e, mode: "local" | "remote") => {
     if (!isStaticPage(e.sender.getURL()) || (mode !== "local" && mode !== "remote")) return false;
@@ -102,10 +104,12 @@ function ipc() {
     return true;
   });
   // the activation screen (static/activate.html): sign-in or key → the website → saved licence → start
-  ipcMain.handle("desktop:activate", async (e, input: { method: "login"; email: string; password: string } | { method: "key"; key: string }) => {
+  ipcMain.handle("desktop:activate", async (e, input: { method: "login"; email: string; password: string } | { method: "key"; key: string } | { method: "code"; code: string }) => {
     if (!isStaticPage(e.sender.getURL())) return { ok: false, error: "Not allowed" };
-    const r = await activateLicence(config.appUrl, input);
-    if (r.ok) setTimeout(() => void start(), 800); // let the screen say "activated" first
+    // "code": offline activation — the code we sent back for this PC's PC code (docs/19 §4.3)
+    const r = input.method === "code" ? await activateWithCode(String(input.code ?? ""), config.licencePublicKey) : await activateLicence(config.appUrl, input);
+    // let the screen say "activated" first; a renewal from the menu goes back to the running app (it re-reads the licence)
+    if (r.ok) setTimeout(() => void (databaseUrl && origin ? main!.loadURL(origin) : start()), 800);
     return r.ok ? { ok: true, business: r.business, nodeCode: r.nodeCode } : r;
   });
 }
@@ -258,6 +262,8 @@ async function buildMenu() {
     } },
     { label: "Open backup folder", click: () => void shell.openPath(config.backupDir ?? defaultBackupDir()) },
     { label: "Restore from backup…", click: () => void restoreFlow() },
+    { type: "separator" },
+    { label: "Renew licence without internet…", click: () => void main?.loadFile(STATIC("activate.html"), { query: { site: new URL(config.appUrl).host, tab: "code" } }) },
     { label: config.lastBackupAt ? `Last backup: ${new Date(config.lastBackupAt).toLocaleString()}` : "No backup yet", enabled: false },
   ] }] : [];
   Menu.setApplicationMenu(Menu.buildFromTemplate([

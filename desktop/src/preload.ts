@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld("desktop", {
   /** Welcome screen only (the main process refuses anyone else): run on this PC, or open the website. */
   chooseMode: (mode: "local" | "remote") => ipcRenderer.invoke("desktop:choose-mode", mode) as Promise<boolean>,
   /** Activation screen only: sign in or enter a key; the main process talks to the website. */
-  activate: (input: { method: "login"; email: string; password: string } | { method: "key"; key: string }) =>
+  pcCode: () => ipcRenderer.invoke("desktop:pc-code") as Promise<string | null>,
+  activate: (input: { method: "login"; email: string; password: string } | { method: "key"; key: string } | { method: "code"; code: string }) =>
     ipcRenderer.invoke("desktop:activate", input) as Promise<{ ok: boolean; error?: string; business?: string; nodeCode?: string }>,
 });

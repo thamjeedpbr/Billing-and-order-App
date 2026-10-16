@@ -1,7 +1,7 @@
 import { app, safeStorage } from "electron";
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -97,4 +97,31 @@ export async function renew(appUrl: string): Promise<boolean> {
   const r = await call(appUrl, "/api/licence/renew", { appVersion: app.getVersion() }, token);
   if (r.ok) { saveLicence(r.licence); return true; }
   return false;
+}
+
+// ---- offline activation (docs/19 §4.3): no internet on this PC ----
+const pendingFile = () => path.join(dir(), "offline-request.json");
+const b64u = (s: string) => Buffer.from(s, "utf8").toString("base64url");
+
+/** The PC code to send to us: this PC's id + a one-time number (kept here until the matching activation code comes). */
+export async function pcCode(): Promise<string> {
+  const n = randomBytes(6).toString("hex");
+  mkdirSync(dir(), { recursive: true });
+  writeFileSync(pendingFile(), JSON.stringify({ n, at: Date.now() }));
+  return `BOPC-${b64u(JSON.stringify({ v: 1, m: await machineHash(), n, h: os.hostname().slice(0, 40), p: process.platform, a: app.getVersion() }))}`;
+}
+
+/** Paste-in of the activation code (BOACT-…): it must answer this PC's latest PC code and carry a licence for this PC. */
+export async function activateWithCode(code: string, publicKeyB64: string): Promise<Result> {
+  let c: { v?: number; n?: string; l?: string; t?: string };
+  try { c = JSON.parse(Buffer.from(code.replace(/\s+/g, "").replace(/^BOACT-/i, ""), "base64url").toString("utf8")); }
+  catch { return { ok: false, error: "That isn't an activation code — paste the whole code, starting BOACT-" }; }
+  const pending = existsSync(pendingFile()) ? (JSON.parse(readFileSync(pendingFile(), "utf8")) as { n: string }) : null;
+  if (!c.l || !c.t || c.v !== 1) return { ok: false, error: "That activation code is incomplete — paste it again" };
+  if (!pending || pending.n !== c.n) return { ok: false, error: "That code was made for a different PC code — send the PC code shown now and use the code you get back" };
+  const lic = await verify(c.l, publicKeyB64);
+  if (!lic || lic.machine !== (await machineHash())) return { ok: false, error: "That activation code is not for this PC" };
+  saveActivation(c.l, c.t);
+  rmSync(pendingFile(), { force: true });
+  return { ok: true, licence: c.l, nodeCode: lic.node ?? undefined, business: lic.business };
 }

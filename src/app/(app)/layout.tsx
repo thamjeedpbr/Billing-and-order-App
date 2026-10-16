@@ -14,7 +14,8 @@ function planNotice(sub: SubInfo | undefined): { tone: "info" | "warn" | "error"
   if (sub.source === "licence") {
     // the desktop app: its licence renews over the internet (docs/19 §6)
     if (sub.state === "past_due") return { tone: "warn", text: `This PC's licence couldn't renew — connect it to the internet within ${d(sub.daysLeft)} (read-only after that)` };
-    if (sub.readOnly) return { tone: "error", text: sub.state === "suspended" ? "This PC has been blocked or the account suspended — read-only. Contact us" : "This PC's licence has ended — read-only: you can view and print, but not enter anything new. Connect to the internet to renew" };
+    if (sub.licenceStatus === "clock") return { tone: "error", text: "This PC's date and time are behind — read-only until the clock is set right (Settings › Date & time on the PC)" };
+    if (sub.readOnly) return { tone: "error", text: sub.state === "suspended" ? "This PC has been blocked or the account suspended — read-only. Contact us" : "This PC's licence has ended — read-only: you can view and print, but not enter anything new. Connect to the internet to renew, or This PC › Renew licence without internet" };
     return null;
   }
   if (sub.state === "trial" && sub.daysLeft != null && sub.daysLeft <= 7) return { tone: "info", text: `Free trial ends in ${d(sub.daysLeft)}` };

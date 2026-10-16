@@ -23,16 +23,19 @@
     .msg { margin-top: 12px; font-size: 13px; min-height: 1.2em; }
     .msg.err { color: var(--red); } .msg.ok { color: var(--green); }
     small { display: block; margin-top: 14px; color: var(--soft); font-size: 12px; }
+    textarea.code { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: transparent; color: inherit; font: 11.5px/1.4 ui-monospace, Menlo, Consolas, monospace; word-break: break-all; resize: vertical; }
+    button.copy { margin-top: 6px; background: none; color: var(--brand); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; font: inherit; font-size: 13px; cursor: pointer; }
     [hidden] { display: none !important; }
   </style>
 </head>
 <body>
   <div class="card">
     <h1>Activate this PC</h1>
-    <p class="lead">One time, with internet. After that the app works offline.</p>
+    <p class="lead">One time. After that the app works offline.</p>
     <div class="tabs" role="tablist">
       <button role="tab" data-tab="login" aria-selected="true">Sign in</button>
       <button role="tab" data-tab="key" aria-selected="false">Activation key</button>
+      <button role="tab" data-tab="code" aria-selected="false">No internet</button>
     </div>
     <form id="login">
       <label for="email">Business admin's email</label><input id="email" type="email" autocomplete="username" required />
@@ -43,6 +46,14 @@
       <label for="k">Activation key</label><input id="k" class="key" placeholder="BOAPP-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" required />
       <button class="go" type="submit">Activate</button>
     </form>
+    <form id="code" hidden>
+      <label>1. Send us this PC code (WhatsApp or phone)</label>
+      <textarea id="pc" class="code" rows="3" readonly></textarea>
+      <button class="copy" type="button" id="copy">Copy PC code</button>
+      <label for="act">2. Paste the activation code we send back</label>
+      <textarea id="act" class="code" rows="4" placeholder="BOACT-…" spellcheck="false" required></textarea>
+      <button class="go" type="submit">Activate</button>
+    </form>
     <div class="msg" id="msg" role="status"></div>
     <small id="site"></small>
   </div>
@@ -50,20 +61,26 @@
     const site = new URLSearchParams(location.search).get("site");
     if (site) document.getElementById("site").textContent = "Your account on " + site + " — ask us for a key if you don't have a sign-in.";
     const msg = document.getElementById("msg");
-    for (const t of document.querySelectorAll("[data-tab]")) t.addEventListener("click", () => {
-      for (const o of document.querySelectorAll("[data-tab]")) o.setAttribute("aria-selected", String(o === t));
-      document.getElementById("login").hidden = t.dataset.tab !== "login";
-      document.getElementById("key").hidden = t.dataset.tab !== "key";
+    let pcShown = false;
+    function show(tab) {
+      for (const o of document.querySelectorAll("[data-tab]")) o.setAttribute("aria-selected", String(o.dataset.tab === tab));
+      for (const f of ["login", "key", "code"]) document.getElementById(f).hidden = tab !== f;
       msg.textContent = ""; msg.className = "msg";
-    });
+      // a new PC code each time the tab is first opened; the activation code must answer the latest one
+      if (tab === "code" && !pcShown) { pcShown = true; window.desktop.pcCode().then((c) => { document.getElementById("pc").value = c || ""; }); }
+    }
+    for (const t of document.querySelectorAll("[data-tab]")) t.addEventListener("click", () => show(t.dataset.tab));
+    if (new URLSearchParams(location.search).get("tab") === "code") show("code");
+    document.getElementById("copy").addEventListener("click", () => { const pc = document.getElementById("pc"); pc.select(); navigator.clipboard.writeText(pc.value).then(() => { msg.className = "msg ok"; msg.textContent = "PC code copied"; }); });
     async function go(form, input) {
-      const btn = form.querySelector("button"); btn.disabled = true; btn.textContent = "Activating…"; msg.textContent = ""; msg.className = "msg";
+      const btn = form.querySelector("button.go"); btn.disabled = true; btn.textContent = "Activating…"; msg.textContent = ""; msg.className = "msg";
       const r = await window.desktop.activate(input);
       if (r.ok) { msg.className = "msg ok"; msg.textContent = "Activated for " + (r.business || "your business") + (r.nodeCode ? " (this PC: " + r.nodeCode + ")" : "") + " — starting…"; return; }
       btn.disabled = false; btn.textContent = "Activate"; msg.className = "msg err"; msg.textContent = r.error || "Activation failed";
     }
     document.getElementById("login").addEventListener("submit", (e) => { e.preventDefault(); go(e.target, { method: "login", email: document.getElementById("email").value, password: document.getElementById("password").value }); });
     document.getElementById("key").addEventListener("submit", (e) => { e.preventDefault(); go(e.target, { method: "key", key: document.getElementById("k").value }); });
+    document.getElementById("code").addEventListener("submit", (e) => { e.preventDefault(); go(e.target, { method: "code", code: document.getElementById("act").value }); });
   </script>
 </body>
 </html>

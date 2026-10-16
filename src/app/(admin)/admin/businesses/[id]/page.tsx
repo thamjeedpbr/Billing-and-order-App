@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { Card, PageHeader } from "@/components/ui";
 import { getBusinessAdmin, licensingOf, listPlans } from "@/lib/services/platform";
 import { AdminDevices } from "@/components/admin/AdminDevices";
+import { OfflineActivation } from "@/components/admin/OfflineActivation";
 import { SubBadge } from "@/components/admin/SubBadge";
 import { SubscriptionActions } from "@/components/admin/SubscriptionActions";
 import { TenantActions } from "@/components/admin/TenantActions";
@@ -55,6 +56,7 @@ export default async function BusinessAdminPage({ params }: { params: Promise<{ 
             {(!d.tenant || (d.tenant.kind === "cloud" && d.tenant.status === "ready")) && <MoveBusiness businessId={b.id} mode={d.tenant ? "moved" : "shared"} />}
           </Card>
           <AdminDevices businessId={b.id} devices={lic.devices} keys={lic.keys} />
+          <OfflineActivation businessId={b.id} />
           <Card>
             <h2>Payments</h2>
             {d.payments.length === 0 ? <p className="text-[12.5px] text-ink-soft">No payments recorded.</p> : (

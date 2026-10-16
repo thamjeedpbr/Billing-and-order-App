@@ -122,7 +122,7 @@ These are platform tables. Super-admin queries are not scoped by business; busin
 |---|---|
 | **L1** ✅ | Super admin area: plans, businesses & subscriptions, recorded payments. Plan limits and expiry enforced on the hosted website. |
 | **L2** ✅ (core) | Licences: Ed25519 signing, device registration, activation by **sign-in** and by **key**, licence check in the desktop app, read-only mode, Settings › Devices. Private R2 downloads + licensed updates. |
-| **L3** | Offline activation codes, clock-rollback check, Electron fuses + `utilityProcess`, obfuscation. |
+| **L3** 🟡 | ✅ Offline activation codes, offline licence period, clock-rollback check. Not yet: Electron fuses + `utilityProcess`, obfuscation. |
 | **L4** | Online payments (Razorpay), auto-renew, subscription invoices, web installer. |
 
 L2's device registration is the same step as sync registration (docs/18 B3b), so L1–L2 come before B3.
@@ -178,3 +178,12 @@ L2's device registration is the same step as sync registration (docs/18 B3b), so
   - `tests/desktop-licence.test.ts`: the local server's reading of the licence.
   - End to end on this Mac: activate by key → app starts; block the PC → read-only banner after restart.
 - **Still to do (L2b):** private downloads and licensed updates (need the R2 bucket).
+
+## L3 as built (2026-10-16)
+- **Offline licence period.** A PC activated by code, or any PC of an offline-only business, gets a licence for the plan's **offline licence days** (Super admin › Plans) instead of its check-in days — still never past the paid period. Online PCs keep the check-in days.
+- **Offline activation (no internet on the PC).**
+  1. On the PC: Activate → **No internet** shows a **PC code** (`BOPC-…`: the PC's hashed machine id, a one-time number, its name). Copy → WhatsApp.
+  2. Super admin › Businesses › the business › **Offline activation**: paste it → **Make activation code** (`BOACT-…`). Same checks as any activation (plan, PC limit, bill series).
+  3. Paste it on the PC → activated. The code only fits that PC and only answers its latest PC code. Spaces / line breaks added by a chat app are ignored.
+  - **Renewing** without internet: menu **This PC › Renew licence without internet…**, same steps. The code also carries the PC's device token, so if the PC ever gets internet it renews by itself.
+- **Clock check.** The app server keeps the latest time it has seen (`clock.json` next to the licence). A clock more than a day behind it — or behind the licence's issue date — makes the PC read-only with "This PC's date and time are behind" until the clock is right.

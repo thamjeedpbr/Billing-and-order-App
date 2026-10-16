@@ -84,6 +84,20 @@ run("desktop licences", () => {
       await expect(lic.activateWithKey(one, pc(5))).rejects.toThrow(/isn't valid/);
       await expect(lic.activateWithKey("BOAPP-NOPE-NOPE-NOPE", pc(5))).rejects.toThrow(/isn't valid/);
 
+      // offline activation: a PC code in, an activation code out; the licence runs for the plan's offline period
+      await db.update(s.plans).set({ offlineLicenceDays: 200 }).where(eq(s.plans.id, plan!.id));
+      await db.update(s.subscriptions).set({ periodEnd: new Date(Date.now() + 365 * 86400_000) }).where(eq(s.subscriptions.businessId, b!.id));
+      const pcCode = `BOPC-${Buffer.from(JSON.stringify({ v: 1, m: machine(9), n: "0123456789ab", h: "Back office", p: "win32", a: "0.2.0" })).toString("base64url")}`;
+      const off = await lic.activateOffline(b!.id, `${pcCode.slice(0, 30)}\n ${pcCode.slice(30)}`, null); // broken over lines by a chat app
+      expect(off.code).toMatch(/^BOACT-/);
+      const back = JSON.parse(Buffer.from(off.code.slice(6), "base64url").toString());
+      expect(back.n).toBe("0123456789ab");
+      const offLic = await verifyLicence(back.l, PUB);
+      expect(offLic).toMatchObject({ machine: machine(9), status: "active" });
+      expect(Math.round((new Date(offLic!.renewBy).getTime() - Date.now()) / 86400_000)).toBe(200);
+      expect((await lic.renewLicence(back.t, { appVersion: null })).licence).toBeTruthy(); // its token renews online too
+      await expect(lic.activateOffline(b!.id, "BOPC-garbage", null)).rejects.toThrow(/PC code/);
+
       // forging: a changed payload or another key fails the signature
       const [body, sig] = a2.licence.split(".");
       const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(body!, "base64url").toString()), status: "active", renewBy: "2099-01-01T00:00:00Z" })).toString("base64url");

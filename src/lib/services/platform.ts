@@ -321,3 +321,12 @@ export const revokeDeviceAdmin = superAction({
   schema: z.object({ businessId: z.coerce.number().int(), deviceId: z.coerce.number().int() }),
   run: async ({ businessId, deviceId }, session) => { const { revokeDevice } = await import("./licensing"); await revokeDevice(businessId, deviceId, session.user.id); revalidatePath("/admin", "layout"); return { ok: true }; },
 });
+export const activateOfflineAdmin = superAction({
+  schema: z.object({ businessId: z.coerce.number().int(), pcCode: z.string().trim().min(20).max(4000) }),
+  run: async ({ businessId, pcCode }, session) => {
+    const { activateOffline } = await import("./licensing");
+    const r = await activateOffline(businessId, pcCode, session.user.id);
+    revalidatePath("/admin", "layout");
+    return r;
+  },
+});
