@@ -22,15 +22,46 @@ jobs:
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         with: { name: open-next, path: .open-next, retention-days: 1 }
 
-  deploy:
+  # Database updates on every merge to main, whichever host serves the app (Vercel or Cloudflare): the control database
+  # (Drizzle migrations + custom SQL incl. the sync change log), then every business with its own database (docs/20 §4;
+  # a failure marks that business "needs attention" in Super admin). Needs the DATABASE_DIRECT_URL secret; additive only.
+  migrate:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     needs: check
     runs-on: ubuntu-latest
     environment: production
     env:
+      DATABASE_DIRECT_URL: ${{ secrets.DATABASE_DIRECT_URL }}
+      DATABASE_URL: ${{ secrets.DATABASE_DIRECT_URL }}
+      DB_CRED_KEY: ${{ secrets.DB_CRED_KEY }}
+    steps:
+      - name: Check secrets
+        id: gate
+        run: if [ -z "$DATABASE_DIRECT_URL" ]; then echo "DATABASE_DIRECT_URL not set — skipping database updates."; echo "run=false" >> "$GITHUB_OUTPUT"; else echo "run=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'true'
+      - uses: pnpm/action-setup@v4
+        if: steps.gate.outputs.run == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.run == 'true'
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+        if: steps.gate.outputs.run == 'true'
+      - run: pnpm db:migrate
+        if: steps.gate.outputs.run == 'true'
+      - run: pnpm db:custom
+        if: steps.gate.outputs.run == 'true'
+      - run: pnpm db:migrate:tenants
+        if: steps.gate.outputs.run == 'true'
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [check, migrate]
+    runs-on: ubuntu-latest
+    environment: production
+    env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      DATABASE_DIRECT_URL: ${{ secrets.DATABASE_DIRECT_URL }}
     steps:
       - name: Check secrets
         id: gate
@@ -50,17 +81,6 @@ jobs:
       - uses: actions/download-artifact@v4
         if: steps.gate.outputs.run == 'true'
         with: { name: open-next, path: .open-next }
-      - name: Migrate database (direct Supabase connection, docs/10 §3)
-        if: steps.gate.outputs.run == 'true' && env.DATABASE_DIRECT_URL != ''
-        run: pnpm db:migrate
-      - name: Custom SQL on the control database (functions, RLS, sync change log)
-        if: steps.gate.outputs.run == 'true' && env.DATABASE_DIRECT_URL != ''
-        run: pnpm db:custom
-      # every business's own database (docs/20 §4); a failure marks that business "needs attention" in Super admin
-      - name: Migrate business databases
-        if: steps.gate.outputs.run == 'true' && env.DATABASE_DIRECT_URL != ''
-        env: { DATABASE_URL: "${{ secrets.DATABASE_DIRECT_URL }}", DB_CRED_KEY: "${{ secrets.DB_CRED_KEY }}" }
-        run: pnpm db:migrate:tenants
       - name: Deploy worker
         if: steps.gate.outputs.run == 'true'
         run: npx opennextjs-cloudflare deploy
