@@ -1,5 +1,6 @@
 import type { Sql } from "postgres";
 import { CUSTOM_SQL, MIGRATIONS } from "./migrations.generated";
+import { ensureWebNode } from "../sync/node";
 
 /**
  * Bring one database to the current schema from the migrations embedded in the build (migrations.generated.ts) — a
@@ -24,6 +25,7 @@ export async function migrateDatabase(sql: Sql): Promise<{ applied: number; vers
     }
   });
   for (const c of CUSTOM_SQL) await sql.unsafe(c.sql);
+  await ensureWebNode(sql); // a database the website runs is sync node "W" (docs/18 §B3a)
   return { applied, version: await schemaVersion(sql) };
 }
 

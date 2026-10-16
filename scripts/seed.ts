@@ -1,11 +1,12 @@
 import "../src/lib/env/load";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { eq, sql } from "drizzle-orm";
 import * as schema from "../src/lib/db/schema";
 import { PERMISSIONS, DEFAULT_ROLES } from "../src/lib/auth/permissions";
 import { provisionBusiness, seedPermissionRegistry } from "../src/lib/services/provision";
+import { ensureWebNode } from "../src/lib/sync/node";
 
 /**
  * pnpm db:seed — idempotent. Applies custom SQL (functions, RLS), seeds the permission registry,
@@ -17,9 +18,8 @@ async function main() {
   const client = postgres(url, { prepare: false, max: 1 });
   const db = drizzle(client, { schema, casing: "snake_case" });
 
-  await client.unsafe(readFileSync("drizzle/custom/0001_functions_and_rls.sql", "utf8"));
-  await client.unsafe(readFileSync("drizzle/custom/0002_stock.sql", "utf8"));
-  await client.unsafe(readFileSync("drizzle/custom/0003_lockdown.sql", "utf8"));
+  for (const f of readdirSync("drizzle/custom").filter((f) => f.endsWith(".sql")).sort()) await client.unsafe(readFileSync(`drizzle/custom/${f}`, "utf8"));
+  await ensureWebNode(client); // the website's database is sync node "W" (docs/18 §B3a)
 
   await seedPermissionRegistry(db as never);
 

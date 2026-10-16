@@ -1,0 +1,45 @@
+import type { Sql } from "postgres";
+
+/**
+ * Sync bookkeeping (docs/18 §B3a, drizzle/custom/0004_sync.sql). Every synced table has `uid` (global id) and
+ * `origin_node`; a trigger logs each change in sync_changes. These tables stay on the node that has them:
+ */
+export const LOCAL_TABLES = [
+  "sync_meta", "sync_changes", "permissions", "plans", "subscriptions", "subscription_payments", "tenant_databases",
+  "login_directory", "devices", "activation_keys", "licences", "jobs", "number_sequences", "print_jobs", "print_agents",
+  "auth_audit", "stock_levels",
+] as const;
+
+/** The website's databases. A PC's node is its licence series ("S1"…); "L" before it has one (development). */
+export const WEB_NODE = "W";
+export const UNLICENSED_NODE = "L";
+
+export async function nodeOf(sql: Sql): Promise<string | null> {
+  const [r] = await sql<{ v: string }[]>`select value as v from sync_meta where key = 'node'`;
+  return r?.v ?? null;
+}
+
+/**
+ * Set this database's node code. Rows made under the placeholder ("L") take the new code — they were never sent
+ * anywhere. Rows made under another real code (a backup restored from a replaced PC) keep it: they belong to that node.
+ */
+export async function setNode(sql: Sql, code: string): Promise<void> {
+  if (!/^[A-Z][A-Z0-9]{0,7}$/.test(code)) throw new Error(`bad node code ${code}`);
+  await sql.begin(async (tx) => {
+    const [cur] = await tx<{ v: string }[]>`select value as v from sync_meta where key = 'node' for update`;
+    if (cur?.v === code) return;
+    await tx`insert into sync_meta (key, value) values ('node', ${code}) on conflict (key) do update set value = excluded.value`;
+    if (cur?.v === UNLICENSED_NODE) {
+      const tables = await tx<{ t: string }[]>`select table_name as t from information_schema.columns where table_schema = 'public' and column_name = 'origin_node'`;
+      // not a change to log (the rows go out with their new code on the first sync anyway); ledger guards off too.
+      // Only ever on a PC's own database, where the app is the superuser.
+      await tx.unsafe(`set local session_replication_role = replica`);
+      for (const { t } of tables) await tx.unsafe(`update "${t}" set origin_node = $1 where origin_node = $2`, [code, UNLICENSED_NODE]);
+    }
+  });
+}
+
+/** For a database the website owns: node "W" unless it already has one. */
+export async function ensureWebNode(sql: Sql): Promise<void> {
+  await sql`insert into sync_meta (key, value) values ('node', ${WEB_NODE}) on conflict (key) do nothing`;
+}

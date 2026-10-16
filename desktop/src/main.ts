@@ -118,7 +118,9 @@ async function startLocal() {
   pgPort = await freePort();
   databaseUrl = await startPostgres(pgPort, secrets.dbPassword);
   void main!.loadFile(STATIC("starting.html"), { query: { step: "Updating the database…" } });
-  await bootDatabase(databaseUrl);
+  // this PC's sync node is its licence series (S1, S2…; docs/18 §B3a); "L" until it has one (development)
+  const node = noLicence() ? null : (await currentLicence(config.licencePublicKey))?.node ?? null;
+  await bootDatabase(databaseUrl, node ?? "L");
   void main!.loadFile(STATIC("starting.html"), { query: { step: "Starting the app…" } });
   appPort = config.shareOnLan ? config.lanPort : await freePort();
   const licence = noLicence() ? undefined : { file: licenceFile(), publicKey: config.licencePublicKey, machine: await machineHash() };

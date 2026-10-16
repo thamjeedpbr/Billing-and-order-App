@@ -32,13 +32,14 @@ function node(script: string, args: string[], env: Record<string, string>, log: 
 }
 
 /** boot.cjs: no args = bring the schema up to date; `backup <file>` / `restore <file>` (scripts/desktop-boot.ts). */
-export function runBoot(databaseUrl: string, args: string[] = []): Promise<void> {
+export function runBoot(databaseUrl: string, args: string[] = [], env: Record<string, string> = {}): Promise<void> {
   return new Promise((resolve, reject) => {
-    const c = node(path.join(serverDir(), "boot.cjs"), args, { DATABASE_URL: databaseUrl, DESKTOP_MIGRATIONS_DIR: path.join(serverDir(), "drizzle") }, "boot.log");
+    const c = node(path.join(serverDir(), "boot.cjs"), args, { DATABASE_URL: databaseUrl, DESKTOP_MIGRATIONS_DIR: path.join(serverDir(), "drizzle"), ...env }, "boot.log");
     c.once("exit", (code) => (code === 0 ? resolve() : reject(new Error(`${args[0] ?? "database setup"} failed (code ${code}) — see logs/boot.log`))));
   });
 }
-export const bootDatabase = (databaseUrl: string) => runBoot(databaseUrl);
+/** Bring the local database up to date and set its sync node (the licence series). */
+export const bootDatabase = (databaseUrl: string, nodeCode: string) => runBoot(databaseUrl, [], { DESKTOP_NODE: nodeCode });
 
 export type ServerEnv = { databaseUrl: string; appSecret: string; jobSecret: string; host: string; port: number;
   /** the licence the app server enforces (docs/19 §6); absent only in development with DESKTOP_NO_LICENCE */
