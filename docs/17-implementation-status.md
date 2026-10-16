@@ -21,6 +21,7 @@ Live: https://billing-and-order-app.adamclientdata1.workers.dev (Cloudflare Work
 | 5 Polish & launch | ⬜ | GST reports, offline-lite POS, print agent, migration from aipos, tests |
 | 6 Desktop app + offline | 🟡 B1 scaffolded | docs/18-desktop-offline.md. **B1 (2026-10-14):** `desktop/` Electron shell around the hosted app — Windows NSIS / Mac dmg via electron-builder, silent receipt / A4 printing (`printPage`, Printers menu), Web Serial scale, offline screen, single instance, auto-update feed. **Next:** B2 local server + embedded Postgres, B3 sync, B4 LAN hub mode |
 | 7 Plans & licences (SaaS) | 🟡 L1 done | docs/19-licensing-and-plans.md. **L1 (2026-10-15):** super admin `/admin` (plans, businesses, subscriptions, recorded payments, new business), plan standing → banners and read-only, plan limits (users, shops, modules), Settings › Subscription. **Next:** L2 desktop activation + licences, L3 offline activation, L4 online payments |
+| 8 Database per business | 🟡 D1 done | docs/20-database-per-business.md. **D1 (2026-10-16):** control database + one PostgreSQL per business (supplied by the super admin) or offline-only; business-aware `getDb`, login directory, sealed addresses, embedded migrations + `db:migrate:tenants`, subdomains, business-scoped public links / screen links / KDS tokens. **Next:** D2 move existing businesses + per-business export |
 
 ## Where things live
 

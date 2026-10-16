@@ -2,7 +2,7 @@
 
 Decided 2026-10-16: every business gets **its own database** instead of sharing one with `business_id` on every row.
 
-Status: **plan, not built yet.**
+Status (2026-10-16): **D1 built**: control / business split, supplied databases, offline-only, subdomains, migrations. D2 (moving today's businesses) is next.
 
 ## 1. The shape: one control database + one database per business
 
@@ -106,3 +106,31 @@ The business shows **"Setting up…"** until it's ready. If a step fails, nothin
 3. **L2** activation: devices, keys and licences live in the control database.
 4. **L3**, then sync **B3** (a PC syncs with its business's database).
 5. A "create a database for me" button and custom domains, when needed.
+
+## D1 as built
+- **Routing:**
+  - `src/lib/db/client.ts`: `getDb()` (business-aware) and `getControlDb()`.
+  - `src/lib/db/tenant.ts`: explicit `withBusiness()` scope → subdomain (`APP_BASE_DOMAIN`) → signed `bo_b` hint from shared screen links (set by `proxy.ts`) → login directory.
+  - A business that can't be used now (offline only / setting up / behind / failed) raises `TenantUnavailableError`, and the app shows `/unavailable`.
+- **Control tables:**
+  - `tenant_databases`: kind, sealed address, host, status, schema version, last error.
+  - `login_directory`.
+  - `businesses.subdomain`.
+- **Addresses** are sealed with AES-GCM (`src/lib/db/secret-box.ts`, secret `DB_CRED_KEY`).
+- **Migrations are embedded** (`scripts/gen-migrations.mjs` → `src/lib/db/migrations.generated.ts`, run by `pnpm db:generate`). `src/lib/db/migrate.ts` applies them with drizzle-kit's bookkeeping.
+  - `pnpm db:migrate:tenants` runs after `db:migrate` (also in CI).
+  - Super admin › business › **Update database** does it for one business.
+- **New business** (`platform.ts` `createBusinessAdmin`, `services/tenants.ts`) supports two setups:
+  - **cloud:** check the database (PostgreSQL ≥ 15, CREATE rights, empty or ours) → migrate → create the business with the same id → directory;
+  - **offline-only:** no cloud database.
+  - On failure, the login and control records are removed.
+- **Things that must not collide** between business databases (every database numbers from 1):
+  - public invoice / statement links are `<businessId>-<ulid>`, and old links still open in the control database;
+  - KDS PIN cookies, live topics and queue / KDS screen links carry the business, but only for businesses with their own database, so existing ones keep their tokens.
+- **Plans and subscriptions** are always read from the control database; the session does this for businesses with their own database.
+- **Cron** runs the job queue in the control database, then in every ready business database.
+- **Tests:** `tests/tenants.test.ts` builds a control database + two business databases. It checks migrations, the database check, routing, isolation (a product in A is invisible in B) and the "being updated" gate.
+- **Set up on the live site:**
+  - the `DB_CRED_KEY` secret (Worker + GitHub);
+  - `APP_BASE_DOMAIN`;
+  - a wildcard DNS `*.quikpair.com` with a Worker route for it.

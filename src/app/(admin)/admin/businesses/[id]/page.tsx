@@ -3,6 +3,8 @@ import { Card, PageHeader } from "@/components/ui";
 import { getBusinessAdmin, listPlans } from "@/lib/services/platform";
 import { SubBadge } from "@/components/admin/SubBadge";
 import { SubscriptionActions } from "@/components/admin/SubscriptionActions";
+import { TenantActions } from "@/components/admin/TenantActions";
+import { SCHEMA_VERSION } from "@/lib/db/migrate";
 import { fmt } from "@/components/documents/money";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 
@@ -33,6 +35,21 @@ export default async function BusinessAdminPage({ params }: { params: Promise<{ 
                 <div><dt className="text-ink-soft">Price</dt><dd className="font-medium">{fmt(plan.price, "₹")}</dd></div>
               </dl>
             )}
+          </Card>
+          <Card className="flex flex-col gap-2">
+            <h2 className="font-bold">Data</h2>
+            {!d.tenant ? <p className="text-[12.5px] text-ink-soft">In the shared (control) database — the way businesses were kept before each got its own.</p>
+              : d.tenant.kind === "offline" ? <p className="text-[12.5px] text-ink-soft">Offline only: the data is on the business&apos;s desktop PCs; there is no cloud database.</p>
+              : (
+                <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-[12.5px] sm:grid-cols-4">
+                  <div><dt className="text-ink-soft">Database host</dt><dd className="font-mono font-medium">{d.tenant.host ?? "—"}</dd></div>
+                  <div><dt className="text-ink-soft">Status</dt><dd className="font-medium">{d.tenant.status}</dd></div>
+                  <div><dt className="text-ink-soft">Schema version</dt><dd className="font-medium">{d.tenant.schemaVersion} / {SCHEMA_VERSION}</dd></div>
+                  <div><dt className="text-ink-soft">Subdomain</dt><dd className="font-medium">{b.subdomain ?? "—"}</dd></div>
+                </dl>
+              )}
+            {d.tenant?.lastError && <p className="rounded-md bg-red-50 px-2 py-1 text-[12px] text-red-800">{d.tenant.lastError}</p>}
+            {d.tenant?.kind === "cloud" && <TenantActions businessId={b.id} behind={d.tenant.schemaVersion < SCHEMA_VERSION || d.tenant.status !== "ready"} />}
           </Card>
           <Card>
             <h2>Payments</h2>

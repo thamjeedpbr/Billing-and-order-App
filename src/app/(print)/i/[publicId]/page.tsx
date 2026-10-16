@@ -3,6 +3,7 @@ import { fmt } from "@/components/documents/money";
 import { CopyUpi, StatementToolbar } from "@/components/contacts/PublicStatementActions";
 import { ContactShopCard, ShopHeader } from "@/components/public/PublicShop";
 import { publicShop, publicUpi, saleByPublicId } from "@/lib/services/public-docs";
+import { PUBLIC_TOKEN_RE, businessOfPublicToken, withBusiness } from "@/lib/db/tenant";
 
 /**
  * Shared invoice (no login) — the link the "Share invoice" action sends over WhatsApp. `publicId` is the document's
@@ -12,9 +13,9 @@ import { publicShop, publicUpi, saleByPublicId } from "@/lib/services/public-doc
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Invoice", robots: { index: false, follow: false } };
 
-export default async function SharedInvoice({ params }: { params: Promise<{ publicId: string }> }) {
+async function SharedInvoicePage({ params }: { params: Promise<{ publicId: string }> }) {
   const { publicId } = await params;
-  if (!/^[0-9a-z]{20,32}$/i.test(publicId)) notFound();
+  if (!PUBLIC_TOKEN_RE.test(publicId)) notFound();
   const inv = await saleByPublicId(publicId);
   if (!inv) notFound();
   const { doc: d, business: b, customer, lines, payments } = inv;
@@ -144,4 +145,10 @@ export default async function SharedInvoice({ params }: { params: Promise<{ publ
       </article>
     </div>
   );
+}
+
+/** The link carries its business (`<id>-…`): render against that business's database (docs/20 §2). */
+export default async function SharedInvoice(props: { params: Promise<{ publicId: string }> }) {
+  const { publicId } = await props.params;
+  return withBusiness(businessOfPublicToken(publicId), () => SharedInvoicePage(props));
 }

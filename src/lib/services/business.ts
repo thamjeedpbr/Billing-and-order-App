@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { SALE_COLUMNS } from "@/lib/sale-settings";
-import { getDb } from "@/lib/db/client";
+import { getControlDb, getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { OPTIONAL_MODULES } from "@/lib/auth/permissions";
@@ -51,6 +51,10 @@ export const saveBusiness = action({
     const cur = (session.business!.settings as Record<string, unknown>) ?? {};
     const settings = { ...cur, pos: { ...((cur.pos as Record<string, unknown>) ?? {}), ...pos }, manufacturing: { ...((cur.manufacturing as Record<string, unknown>) ?? {}), ...manufacturing }, payments: { ...((cur.payments as Record<string, unknown>) ?? {}), ...payments }, purchases: { ...((cur.purchases as Record<string, unknown>) ?? {}), ...purchases }, sales: { ...((cur.sales as Record<string, unknown>) ?? {}), ...sales } };
     await db.update(s.businesses).set({ ...rest, defaultProfitPercent: String(rest.defaultProfitPercent), enabledModules, settings, updatedAt: new Date() }).where(eq(s.businesses.id, session.business!.id));
+    // a business with its own database: the control database's record keeps its name (sign-in page, admin)
+    if (await (await import("@/lib/db/tenant")).currentTenant()) {
+      await (await getControlDb()).update(s.businesses).set({ name: rest.name, updatedAt: new Date() }).where(eq(s.businesses.id, session.business!.id));
+    }
     revalidatePath("/", "layout");
     return { ok: true };
   },

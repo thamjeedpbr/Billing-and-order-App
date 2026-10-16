@@ -3,13 +3,24 @@ import { createServerClient } from "@supabase/ssr";
 
 // Next 16 proxy (formerly middleware): refreshes the Supabase session cookie on every request (required by @supabase/ssr).
 export async function proxy(request: NextRequest) {
+  // A shared screen link (KDS / queue) carries its business: ?b=<id>.<sig> becomes the bo_b cookie, so the screen's
+  // later requests and actions open that business's database (docs/20 §2). Checked where it is read (lib/db/tenant.ts).
+  const hint = request.nextUrl.searchParams.get("b");
+  if (hint && /^\d+\.[0-9a-f]{24}$/.test(hint)) request.cookies.set("bo_b", hint);
   let response = NextResponse.next({ request });
+  if (hint && /^\d+\.[0-9a-f]{24}$/.test(hint)) response.cookies.set("bo_b", hint, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 365 });
   // the desktop app has its own signed session cookie and no Supabase (docs/18 §B2)
   if (process.env.APP_RUNTIME === "desktop") return response;
   const sb = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     cookies: {
       getAll: () => request.cookies.getAll(),
-      setAll: (list) => { list.forEach(({ name, value }) => request.cookies.set(name, value)); response = NextResponse.next({ request }); list.forEach(({ name, value, options }) => response.cookies.set(name, value, options)); },
+      setAll: (list) => {
+        list.forEach(({ name, value }) => request.cookies.set(name, value));
+        const hinted = response.cookies.get("bo_b");
+        response = NextResponse.next({ request });
+        if (hinted) response.cookies.set(hinted);
+        list.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
+      },
     },
   });
   await sb.auth.getUser();

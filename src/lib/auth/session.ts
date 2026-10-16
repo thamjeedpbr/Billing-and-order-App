@@ -3,7 +3,7 @@ import { cache } from "react";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 import { sql } from "drizzle-orm";
-import { getDb, schema } from "@/lib/db/client";
+import { getControlDb, getDb, schema } from "@/lib/db/client";
 import { CORE_MODULES, PERMISSION_KEYS } from "./permissions";
 import { isDesktop } from "@/lib/runtime";
 import { keepWhenReadOnly, planModules, subscriptionState, type SubInfo } from "@/lib/platform/subscription";
@@ -51,8 +51,11 @@ export function assertServerSession(session: Session): void {
   if (!session || typeof session !== "object" || !issued.has(session)) throw new UnauthenticatedError();
 }
 
-/** The signed-in login's id: the Supabase Auth user online, the desktop's signed session cookie in the desktop app. */
-async function currentAuthUserId(): Promise<string | null> {
+/**
+ * The signed-in login's id: the Supabase Auth user online, the desktop's signed session cookie in the desktop app.
+ * Cached per request — the database routing (lib/db/tenant.ts) and getSession both ask.
+ */
+export const currentAuthUserId = cache(async (): Promise<string | null> => {
   if (isDesktop()) {
     const { readSessionToken, SESSION_COOKIE } = await import("@/lib/desktop/local-auth");
     return readSessionToken((await cookies()).get(SESSION_COOKIE)?.value);
@@ -60,7 +63,7 @@ async function currentAuthUserId(): Promise<string | null> {
   const sb = await supabaseServer();
   const { data: { user } } = await sb.auth.getUser();
   return user?.id ?? null;
-}
+});
 
 export const getSession = cache(async (): Promise<Session | null> => {
   const authUserId = await currentAuthUserId();
@@ -83,12 +86,25 @@ export const getSession = cache(async (): Promise<Session | null> => {
   const user = camel(r.user as unknown as Record<string, unknown>) as Session["user"];
   if (!user.isActive || !user.allowLogin) return null;
   const business = r.business ? (camel(r.business as unknown as Record<string, unknown>) as Session["business"]) : null;
+  // on a business's own subdomain (docs/20 §3) only that business's logins count as signed in
+  if (!isDesktop()) {
+    const host = await (await import("@/lib/db/tenant")).businessForHost();
+    if (host && host.id !== business?.id) return null;
+  }
   const isAdmin = user.isSuperAdmin || r.roles.some((x) => x.isSystem);
   let perms = new Set<string>(isAdmin ? PERMISSION_KEYS : r.perms);
   const denied = new Set<string>();
   r.overrides.forEach((o) => (o.effect === "deny" ? denied.add(o.key) : perms.add(o.key)));
   // the plan (docs/19 §6): modules it doesn't include are off; an expired / suspended plan leaves only looking
-  const sub = subscriptionState(r.sub ? { status: r.sub.status, periodEnd: r.sub.period_end } : null, r.plan ? { name: r.plan.name, graceDays: r.plan.grace_days, features: r.plan.features ?? {} } : null);
+  // plans and subscriptions live in the control database: a business with its own database reads them there (docs/20)
+  let subRow = r.sub, planRow = r.plan;
+  if (!isDesktop() && business && (await (await import("@/lib/db/tenant")).currentTenant())) {
+    const [x] = await (await getControlDb()).execute<{ sub: typeof r.sub; plan: typeof r.plan }>(sql`
+      select json_build_object('status', s.status, 'period_end', s.period_end) as sub, json_build_object('name', p.name, 'grace_days', p.grace_days, 'features', p.features) as plan
+      from subscriptions s join plans p on p.id = s.plan_id where s.business_id = ${business.id}`);
+    subRow = x?.sub ?? null; planRow = x?.plan ?? null;
+  }
+  const sub = subscriptionState(subRow ? { status: subRow.status, periodEnd: subRow.period_end } : null, planRow ? { name: planRow.name, graceDays: planRow.grace_days, features: planRow.features ?? {} } : null);
   if (business) business.enabledModules = planModules(business.enabledModules ?? {}, sub.features);
   if (sub.readOnly) perms = new Set([...perms].filter(keepWhenReadOnly));
   const session: Session = { user, business, permissions: perms, denied, locationIds: r.locs.map(Number), sub };

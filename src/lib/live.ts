@@ -7,7 +7,9 @@ import { sign } from "@/lib/auth/signing";
  * authorised actions. The topic carries an HMAC so it can't be guessed from the location id.
  */
 async function topicFor(locationId: number): Promise<string> {
-  return `orders-${locationId}-${(await sign("live", String(locationId))).slice(0, 32)}`;
+  // businesses with their own database number locations from 1 too: their topics carry the business (docs/20)
+  const scope = await (await import("@/lib/db/tenant")).tenantScopeKey();
+  return `orders-${locationId}-${(await sign("live", `${scope}${locationId}`)).slice(0, 32)}`;
 }
 
 /** What a screen needs to listen (all public values; passed as props so the browser build needs no env vars). */

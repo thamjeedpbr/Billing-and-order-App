@@ -27,13 +27,15 @@ export const businesses = pgTable("businesses", {
   transactionEditDays: integer("transaction_edit_days").notNull().default(30),
   // books closed up to and including this local date: nothing dated on or before it can be cancelled, edited or deleted
   booksLockedUntil: date("books_locked_until", { mode: "string" }),
+  // <subdomain>.quikpair.com opens this business directly (docs/20 §3); control database
+  subdomain: text("subdomain"),
   logoUrl: text("logo_url"),
   // module toggles + all jsonb settings (docs/03, modules/settings.md)
   enabledModules: jsonb("enabled_modules").notNull().default(sql`'{}'::jsonb`).$type<Record<string, boolean>>(),
   settings: jsonb("settings").notNull().default(sql`'{}'::jsonb`).$type<Record<string, unknown>>(),
   isActive: boolean("is_active").notNull().default(true),
   ...timestamps,
-});
+}, (t) => [uniqueIndex("businesses_subdomain_uq").on(t.subdomain).where(sql`subdomain is not null`)]);
 
 export const locations = pgTable("locations", {
   id: id(),

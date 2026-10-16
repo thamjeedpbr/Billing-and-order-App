@@ -2,7 +2,7 @@ import "server-only";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { can, type Session } from "@/lib/auth/session";
-import { queueKeyFor } from "./sales-orders";
+import { queuePathFor } from "./sales-orders";
 
 export type ScreenStation = { id: number; name: string; code: string | null; color: string | null; pin: boolean; open: number };
 export type ScreenLocation = { id: number; name: string; queuePath: string; stations: ScreenStation[] };
@@ -27,7 +27,7 @@ export async function displayScreens(session: Session): Promise<ScreenLocation[]
       : [],
   ]);
   return Promise.all(locations.map(async (l) => ({
-    id: Number(l.id), name: l.name, queuePath: `/queue/${l.id}?k=${await queueKeyFor(session, Number(l.id))}`,
+    id: Number(l.id), name: l.name, queuePath: await queuePathFor(session, Number(l.id)),
     stations: stations.filter((s) => Number(s.location_id) === Number(l.id))
       .map((s) => ({ id: Number(s.id), name: s.name, code: s.code, color: s.color, pin: Boolean(s.pin), open: Number(s.open) })),
   })));

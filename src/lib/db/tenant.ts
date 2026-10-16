@@ -1,0 +1,127 @@
+import "server-only";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { cache } from "react";
+import { cookies, headers } from "next/headers";
+import { eq } from "drizzle-orm";
+import { getControlDb } from "./client";
+import * as s from "./schema";
+import { open } from "./secret-box";
+import { SCHEMA_VERSION } from "./migrate";
+import { sign, verify } from "@/lib/auth/signing";
+
+/**
+ * Which business's database a request works on (docs/20 §2), in this order:
+ *   1. an explicit scope — withBusiness() (cron loops, public links that carry their business);
+ *   2. the host — <subdomain>.<APP_BASE_DOMAIN>;
+ *   3. the signed business hint cookie `bo_b` (KDS / queue screens opened from a shared link, see proxy.ts);
+ *   4. the signed-in login, through the control database's directory.
+ * Nothing found, or no `tenant_databases` row → the control database (super admins, businesses not moved yet).
+ * The desktop app has one database and never comes here (client.ts).
+ */
+export type Tenant = { businessId: number; kind: "cloud" | "offline"; url: string | null; status: string; schemaVersion: number };
+
+const scope = new AsyncLocalStorage<{ businessId: number | null }>();
+/** Run `fn` against one business's database (null = the control database), whatever the request would pick. */
+export const withBusiness = <T>(businessId: number | null, fn: () => Promise<T>) => scope.run({ businessId }, fn);
+
+/** A tenant row by business id; null = the business lives in the control database. One lookup per request. */
+export const tenantById = cache(async (businessId: number): Promise<Tenant | null> => {
+  const db = await getControlDb();
+  const [t] = await db.select().from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, businessId));
+  if (!t) return null;
+  const sealed = t.urlSealed;
+  return { businessId, kind: t.kind as Tenant["kind"], url: sealed ? await open(sealed) : null, status: t.status, schemaVersion: t.schemaVersion };
+});
+
+const RESERVED = new Set(["www", "erp", "app", "admin", "api", "mail"]);
+/** `rahmanstores` of rahmanstores.quikpair.com (APP_BASE_DOMAIN=quikpair.com); null on the shared address. */
+export function subdomainOf(host: string | null | undefined): string | null {
+  const base = process.env.APP_BASE_DOMAIN?.toLowerCase();
+  const h = host?.toLowerCase().split(":")[0];
+  if (!base || !h || !h.endsWith(`.${base}`)) return null;
+  const sub = h.slice(0, -(base.length + 1));
+  return sub && !sub.includes(".") && !RESERVED.has(sub) ? sub : null;
+}
+
+/** The business a subdomain opens — null when the host is the shared address or unknown. */
+export const businessForHost = cache(async (): Promise<{ id: number; name: string; logoUrl: string | null } | null> => {
+  let host: string | null = null;
+  try { host = (await headers()).get("host"); } catch { return null; } // outside a request
+  const sub = subdomainOf(host);
+  if (!sub) return null;
+  const db = await getControlDb();
+  const [b] = await db.select({ id: s.businesses.id, name: s.businesses.name, logoUrl: s.businesses.logoUrl }).from(s.businesses).where(eq(s.businesses.subdomain, sub));
+  return b ?? null;
+});
+
+// The business hint carried by shared screen links: `b=<id>.<sig>` → cookie bo_b (proxy.ts). Signed, so it can't be
+// pointed at another business; it only says which database to open — the screen's own PIN / key still decides access.
+export const HINT_COOKIE = "bo_b";
+export async function businessHint(businessId: number) { return `${businessId}.${(await sign("tenant-hint", String(businessId))).slice(0, 24)}`; }
+export async function readHint(value: string | null | undefined): Promise<number | null> {
+  const [id, sig] = (value ?? "").split(".");
+  if (!id || !sig || !/^\d+$/.test(id)) return null;
+  const full = await sign("tenant-hint", id);
+  return (await verify("tenant-hint-cmp", full.slice(0, 24), await sign("tenant-hint-cmp", sig))) ? Number(id) : null;
+}
+
+/** The business this request belongs to, by host, hint or login (see above). Cached per request. */
+export const requestBusinessId = cache(async (): Promise<number | null> => {
+  const host = await businessForHost();
+  if (host) return host.id;
+  try {
+    const hinted = await readHint((await cookies()).get(HINT_COOKIE)?.value);
+    if (hinted) return hinted;
+  } catch { return null; } // outside a request
+  const { currentAuthUserId } = await import("@/lib/auth/session");
+  const authId = await currentAuthUserId();
+  if (!authId) return null;
+  const db = await getControlDb();
+  const [d] = await db.select({ businessId: s.loginDirectory.businessId }).from(s.loginDirectory).where(eq(s.loginDirectory.authUserId, authId));
+  return d?.businessId ?? null;
+});
+
+/** The tenant for this call: the explicit scope first, else the request's. null = control database. */
+export async function currentTenant(): Promise<Tenant | null> {
+  const scoped = scope.getStore();
+  const bid = scoped ? scoped.businessId : await requestBusinessId();
+  return bid == null ? null : tenantById(bid);
+}
+
+export class TenantUnavailableError extends Error {
+  constructor(public reason: "offline_only" | "setting_up" | "updating" | "failed", public businessId: number) { super(`business ${businessId}: ${reason}`); }
+}
+
+/** A tenant whose database can be used now — or why not (shown by the app layout as a friendly screen). */
+export function tenantReady(t: Tenant): TenantUnavailableError | null {
+  if (t.kind === "offline") return new TenantUnavailableError("offline_only", t.businessId);
+  if (t.status === "provisioning") return new TenantUnavailableError("setting_up", t.businessId);
+  if (t.status === "failed") return new TenantUnavailableError("failed", t.businessId);
+  if (t.status === "needs_attention" || t.schemaVersion < SCHEMA_VERSION) return new TenantUnavailableError("updating", t.businessId);
+  return null;
+}
+
+/**
+ * Prefix for values that must not collide between businesses with their own databases (every database numbers its
+ * stations / locations from 1): `<businessId>:` for those, "" for businesses in the control database — whose tokens
+ * (KDS PIN cookies, live topics) therefore stay exactly as they were.
+ */
+export async function tenantScopeKey(): Promise<string> {
+  if (process.env.APP_RUNTIME === "desktop") return "";
+  const t = await currentTenant().catch(() => null);
+  return t ? `${t.businessId}:` : "";
+}
+
+/** `b=<hint>` for a screen link (KDS / queue) of this business — "" when it has no database of its own. */
+export async function screenLinkHint(businessId: number): Promise<string> {
+  if (process.env.APP_RUNTIME === "desktop") return "";
+  return (await tenantById(businessId)) ? `b=${await businessHint(businessId)}` : "";
+}
+
+/**
+ * Public links (shared invoice /i/…, statement /s/…) start with their business — `<businessId>-<ulid>` — so the page
+ * opens the right database without a login (docs/20 §2). Older links have no prefix and live in the control database.
+ */
+export const publicToken = (businessId: number, id: string) => `${businessId}-${id}`;
+export const businessOfPublicToken = (token: string): number | null => { const m = /^(\d+)-/.exec(token); return m ? Number(m[1]) : null; };
+export const PUBLIC_TOKEN_RE = /^(\d+-)?[0-9a-z]{20,32}$/i;

@@ -790,6 +790,11 @@ export async function queueKeyFor(session: Session, locationId: number) {
   assertServerSession(session);
   return sign("queue", String(locationId));
 }
+/** The shareable link of a location's token queue screen: its key, plus the business hint when it has its own database. */
+export async function queuePathFor(session: Session, locationId: number) {
+  const hint = await (await import("@/lib/db/tenant")).screenLinkHint(session.business!.id);
+  return `/queue/${locationId}?k=${await queueKeyFor(session, locationId)}${hint ? `&${hint}` : ""}`;
+}
 
 /**
  * Public token display (/queue/[locationId]?k=…): no login, so the signed key is required and only token numbers

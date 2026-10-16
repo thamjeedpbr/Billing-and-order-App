@@ -1,6 +1,6 @@
 import { desc, eq } from "drizzle-orm";
 import { requireSession, can } from "@/lib/auth/session";
-import { getDb } from "@/lib/db/client";
+import { getControlDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { Alert, Card, PageHeader } from "@/components/ui";
 import { SubBadge } from "@/components/admin/SubBadge";
@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 export default async function SubscriptionPage() {
   const session = await requireSession();
   const bid = session.business!.id;
-  const db = await getDb();
+  const db = await getControlDb(); // plans and payments are in the control database (docs/20)
   const [row] = await db.select({ sub: s.subscriptions, plan: s.plans }).from(s.subscriptions).innerJoin(s.plans, eq(s.plans.id, s.subscriptions.planId)).where(eq(s.subscriptions.businessId, bid));
   const payments = row && can(session, "account.view") ? await db.select().from(s.subscriptionPayments).where(eq(s.subscriptionPayments.subscriptionId, row.sub.id)).orderBy(desc(s.subscriptionPayments.paidAt)).limit(24) : [];
   const st = session.sub;

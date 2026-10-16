@@ -143,6 +143,9 @@ async function writeUser(session: Session, id: number | null, input: z.infer<typ
     const { data, error } = await sb.auth.admin.createUser({ email: input.email, password: input.password!, email_confirm: true, user_metadata: { username: input.username, business_id: bid }, app_metadata: { business_id: bid } });
     if (error) throw new AppError(`Could not create login: ${error.message}`, "email");
     authUserId = data.user.id;
+    // a business with its own database: the control database's directory says where this login's data is (docs/20)
+    const { currentTenant } = await import("@/lib/db/tenant");
+    if (await currentTenant()) await (await import("./tenants")).addToDirectory(authUserId, bid);
   }
 
   const fields = {

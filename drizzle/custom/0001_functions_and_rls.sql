@@ -36,9 +36,9 @@ begin
     if t in ('users', 'roles', 'number_sequences', 'audit_logs') then continue; end if;
     execute format('drop policy if exists tenant_isolation on %I', t);
     if t = 'businesses' then
-      execute 'create policy tenant_isolation on businesses for select to authenticated using (id = current_business_id())';
+      if exists (select 1 from pg_roles where rolname = 'authenticated') then execute 'create policy tenant_isolation on businesses for select to authenticated using (id = current_business_id())'; end if;
     else
-      execute format('create policy tenant_isolation on %I for select to authenticated using (business_id = current_business_id())', t);
+      if exists (select 1 from pg_roles where rolname = 'authenticated') then execute format('create policy tenant_isolation on %I for select to authenticated using (business_id = current_business_id())', t); end if;
     end if;
   end loop;
 end $$;
@@ -58,10 +58,15 @@ begin
                            'payment_methods','account_types','payment_accounts','expense_categories','warranties','contacts','attribute_sets','products','variations'] loop
     execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists tenant_isolation on %I', t);
-    execute format('create policy tenant_isolation on %I for select to authenticated using (business_id = current_business_id())', t);
+    if exists (select 1 from pg_roles where rolname = 'authenticated') then execute format('create policy tenant_isolation on %I for select to authenticated using (business_id = current_business_id())', t); end if;
   end loop;
 end $$;
 -- search helpers
-create extension if not exists pg_trgm;
-create index if not exists products_name_trgm_idx on products using gin (name gin_trgm_ops);
-create index if not exists contacts_name_trgm_idx on contacts using gin (display_name gin_trgm_ops);
+-- (a business's own PostgreSQL may not allow extensions: search still works, only without these indexes — docs/20)
+do $$ begin
+  create extension if not exists pg_trgm;
+  create index if not exists products_name_trgm_idx on products using gin (name gin_trgm_ops);
+  create index if not exists contacts_name_trgm_idx on contacts using gin (display_name gin_trgm_ops);
+exception when insufficient_privilege or undefined_file or feature_not_supported then
+  raise notice 'pg_trgm not available — search indexes skipped';
+end $$;

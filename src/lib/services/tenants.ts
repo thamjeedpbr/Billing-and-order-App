@@ -1,0 +1,141 @@
+import "server-only";
+import postgres from "postgres";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { and, eq, sql } from "drizzle-orm";
+import { getControlDb } from "@/lib/db/client";
+import * as schema from "@/lib/db/schema";
+import { migrateDatabase, schemaVersion, SCHEMA_VERSION } from "@/lib/db/migrate";
+import { maskUrl, open, seal } from "@/lib/db/secret-box";
+import { AppError } from "@/lib/errors";
+import { provisionBusiness, seedPermissionRegistry } from "./provision";
+
+/**
+ * A business's own database (docs/20 §3): test the address the super admin supplied, bring it to the current schema,
+ * create the business in it, and keep the control database's record (tenant_databases) in step. Also the per-business
+ * migration run after a deploy (§4).
+ */
+const s = schema;
+const connect = (url: string) => postgres(url, { prepare: false, max: 1, connect_timeout: 15, idle_timeout: 5, onnotice: () => {}, ssl: tlsFor(url) });
+/** TLS for anything but this machine, unless the address says otherwise (?sslmode=…). */
+export function tlsFor(url: string): "require" | undefined {
+  if (/[?&]sslmode=/.test(url)) return undefined;
+  try { return ["localhost", "127.0.0.1", "::1"].includes(new URL(url).hostname) ? undefined : "require"; } catch { return undefined; }
+}
+
+export type DbCheck = { ok: true; version: string; fresh: boolean; host: string } | { ok: false; error: string };
+
+/** PostgreSQL ≥ 15, may create tables, and empty — or already ours with no business but `businessId` in it. */
+export async function checkDatabase(url: string, businessId?: number): Promise<DbCheck> {
+  let host = "";
+  try { host = new URL(url).host; } catch { return { ok: false, error: "That isn't a PostgreSQL address (postgres://user:password@host:5432/database)" }; }
+  const sql = connect(url);
+  try {
+    const [v] = await sql<{ num: number; version: string }[]>`select current_setting('server_version_num')::int as num, current_setting('server_version') as version`;
+    if (!v || v.num < 150000) return { ok: false, error: `PostgreSQL 15 or newer is needed — this server is ${v?.version ?? "unknown"}` };
+    const [p] = await sql<{ db: boolean; sch: boolean }[]>`select has_database_privilege(current_user, current_database(), 'CREATE') as db, has_schema_privilege(current_user, 'public', 'CREATE') as sch`;
+    if (!p?.db || !p?.sch) return { ok: false, error: "This login can't create tables in the database (it needs CREATE on the database and on schema public)" };
+    const [tables] = await sql<{ n: number }[]>`select count(*)::int as n from information_schema.tables where table_schema = 'public'`;
+    if (!tables?.n) return { ok: true, version: v.version, fresh: true, host };
+    // not empty: only a database of ours (earlier attempt, or this same business again) may be reused
+    const ours = (await schemaVersion(sql)) > 0 && (await sql<{ ok: boolean }[]>`select to_regclass('public.businesses') is not null as ok`)[0]?.ok;
+    if (!ours) return { ok: false, error: "This database already has other tables. Use an empty database — nothing in it will be overwritten." };
+    const others = await sql<{ id: number }[]>`select id from businesses ${businessId ? sql`where id <> ${businessId}` : sql``} limit 1`;
+    if (others.length) return { ok: false, error: "This database already holds another business" };
+    return { ok: true, version: v.version, fresh: false, host };
+  } catch (e) {
+    return { ok: false, error: `Could not connect: ${e instanceof Error ? e.message.replace(url, maskUrl(url)) : String(e)}` };
+  } finally {
+    await sql.end({ timeout: 2 }).catch(() => {});
+  }
+}
+
+export type NewTenant = {
+  businessId: number; name: string; shopName: string; state: string; stateCode: string;
+  owner: { authUserId: string; name: string; email: string };
+};
+
+/**
+ * Migrate the supplied database and create the business in it — same id as in the control database — with its first
+ * shop, defaults, roles and owner. One transaction for the business rows, so a failure leaves no half business.
+ */
+export async function createBusinessInDatabase(url: string, t: NewTenant) {
+  const client = connect(url);
+  try {
+    await migrateDatabase(client);
+    const db = drizzle(client, { schema, casing: "snake_case" });
+    await seedPermissionRegistry(db as never);
+    await db.transaction(async (tx) => {
+      if ((await tx.select({ id: s.businesses.id }).from(s.businesses).where(eq(s.businesses.id, t.businessId))).length) return; // done on an earlier try
+      await tx.execute(sql`insert into businesses (id, name, tax_label_1, enabled_modules, settings) overriding system value
+        values (${t.businessId}, ${t.name}, 'GSTIN', ${JSON.stringify({ kitchen: true, printer: true, delivery: true })}::jsonb, ${JSON.stringify({ setup: "cloud" })}::jsonb)`);
+      const [loc] = await tx.insert(s.locations).values({ businessId: t.businessId, code: t.shopName.replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase() || "SHOP", name: t.shopName, state: t.state, stateCode: t.stateCode, country: "IN" }).returning();
+      await provisionBusiness(tx as never, t.businessId);
+      const [u] = await tx.insert(s.users).values({ authUserId: t.owner.authUserId, businessId: t.businessId, username: "owner", email: t.owner.email, firstName: t.owner.name, defaultLocationId: loc!.id }).returning();
+      const admin = await tx.query.roles.findFirst({ where: (r, { and: a, eq: e }) => a(e(r.businessId, t.businessId), e(r.isSystem, true)) });
+      await tx.insert(s.userRoles).values({ userId: u!.id, roleId: admin!.id });
+      await tx.insert(s.userLocations).values({ userId: u!.id, locationId: loc!.id });
+    });
+    return { version: await schemaVersion(client) };
+  } finally {
+    await client.end({ timeout: 5 }).catch(() => {});
+  }
+}
+
+/** Store a business's database address (sealed) in the control database. */
+export async function recordTenant(businessId: number, kind: "cloud" | "offline", url: string | null, directUrl: string | null) {
+  const db = await getControlDb();
+  const values = { kind, urlSealed: url ? await seal(url) : null, directUrlSealed: directUrl ? await seal(directUrl) : null, host: url ? new URL(url).host : null, status: kind === "offline" ? "ready" : "provisioning", updatedAt: new Date() };
+  await db.insert(s.tenantDatabases).values({ businessId, ...values }).onConflictDoUpdate({ target: s.tenantDatabases.businessId, set: values });
+}
+
+export async function markTenant(businessId: number, status: "ready" | "failed" | "needs_attention", version: number | null, error: string | null) {
+  const db = await getControlDb();
+  await db.update(s.tenantDatabases).set({ status, ...(version != null ? { schemaVersion: version } : {}), lastError: error, updatedAt: new Date() }).where(eq(s.tenantDatabases.businessId, businessId));
+}
+
+/** The address migrations use: the direct one when given (poolers can't always run DDL), else the normal one. */
+async function migrationUrl(t: typeof s.tenantDatabases.$inferSelect) {
+  const sealed = t.directUrlSealed ?? t.urlSealed;
+  if (!sealed) throw new AppError("This business has no cloud database");
+  return open(sealed);
+}
+
+/** Bring one business's database to this version (§4). Marks it ready, or needs_attention with the error. */
+export async function migrateTenant(businessId: number): Promise<{ ok: boolean; version: number; error?: string }> {
+  const db = await getControlDb();
+  const [t] = await db.select().from(s.tenantDatabases).where(and(eq(s.tenantDatabases.businessId, businessId), eq(s.tenantDatabases.kind, "cloud")));
+  if (!t) throw new AppError("This business has no cloud database");
+  const client = connect(await migrationUrl(t));
+  try {
+    const { version } = await migrateDatabase(client);
+    await seedPermissionRegistry(drizzle(client, { schema, casing: "snake_case" }) as never);
+    await markTenant(businessId, "ready", version, null);
+    return { ok: true, version };
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e);
+    await markTenant(businessId, "needs_attention", null, error.slice(0, 500));
+    return { ok: false, version: t.schemaVersion, error };
+  } finally {
+    await client.end({ timeout: 5 }).catch(() => {});
+  }
+}
+
+/** Every cloud business behind this version — run after each deploy (scripts/migrate-tenants.ts, CI). */
+export async function tenantsToMigrate() {
+  const db = await getControlDb();
+  return db.select({ businessId: s.tenantDatabases.businessId, version: s.tenantDatabases.schemaVersion, status: s.tenantDatabases.status })
+    .from(s.tenantDatabases).where(and(eq(s.tenantDatabases.kind, "cloud"), sql`(${s.tenantDatabases.schemaVersion} < ${SCHEMA_VERSION} or ${s.tenantDatabases.status} = 'needs_attention')`));
+}
+
+/** Cloud businesses whose database can be used now — the cron job runner works through them. */
+export async function readyTenants() {
+  const db = await getControlDb();
+  return (await db.select({ businessId: s.tenantDatabases.businessId }).from(s.tenantDatabases)
+    .where(and(eq(s.tenantDatabases.kind, "cloud"), eq(s.tenantDatabases.status, "ready"), sql`${s.tenantDatabases.schemaVersion} >= ${SCHEMA_VERSION}`))).map((r) => r.businessId);
+}
+
+/** Login → business, read before that business's database is opened (lib/db/tenant.ts). */
+export async function addToDirectory(authUserId: string, businessId: number) {
+  const db = await getControlDb();
+  await db.insert(s.loginDirectory).values({ authUserId, businessId }).onConflictDoUpdate({ target: s.loginDirectory.authUserId, set: { businessId } });
+}

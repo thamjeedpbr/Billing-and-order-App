@@ -21,7 +21,12 @@ function planNotice(sub: SubInfo | undefined): { tone: "info" | "warn" | "error"
 async function signOut() { "use server"; if (isDesktop()) await (await import("@/lib/desktop/login")).desktopSignOut(); else await (await supabaseServer()).auth.signOut(); redirect("/login"); }
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const s = await getSession();
+  const s = await getSession().catch(async (e) => {
+    // the business's own database can't be used now (offline only, setting up, updating): say so, not an error (docs/20)
+    const { TenantUnavailableError } = await import("@/lib/db/tenant");
+    if (e instanceof TenantUnavailableError) redirect(`/unavailable?r=${e.reason}`);
+    throw e;
+  });
   if (!s) redirect("/login");
   // a platform user with no business of their own works in the super admin area (docs/19 §9)
   if (!s.business) redirect(s.user.isSuperAdmin ? "/admin" : "/login");

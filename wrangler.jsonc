@@ -26,9 +26,11 @@
 		"NEXT_PUBLIC_SUPABASE_URL": "https://fnxzwjmfzivafrkojgxu.supabase.co",
 		"NEXT_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_khsew-jrsI-rt8451BDQuQ_ik4A5fzU",
 		// public address of the desktop installers (R2 bucket, docs/18 §Releasing) — Settings › Desktop app
-		"DESKTOP_DOWNLOAD_URL": ""
+		"DESKTOP_DOWNLOAD_URL": "",
+		// businesses' own subdomains: <name>.quikpair.com (docs/20 §3) — needs a wildcard DNS record + route to this worker
+		"APP_BASE_DOMAIN": "quikpair.com"
 		// Secrets (dashboard → Settings → Variables and Secrets): DATABASE_URL (pooler URI with password),
-		// SUPABASE_SERVICE_ROLE_KEY, JOB_RUNNER_SECRET
+		// SUPABASE_SERVICE_ROLE_KEY, JOB_RUNNER_SECRET, DB_CRED_KEY (32 bytes base64 — seals each business's database address, docs/20)
 	},
 	// Hyperdrive "billing-db": pooled connection to the Supabase session pooler (5432). The app prefers this over DATABASE_URL.
 	// localConnectionString is a placeholder: wrangler/OpenNext demand one even for `deploy` (never connected there).

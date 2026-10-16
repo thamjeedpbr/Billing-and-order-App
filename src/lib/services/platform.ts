@@ -4,13 +4,14 @@ import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
 import { createClient } from "@supabase/supabase-js";
-import { getDb } from "@/lib/db/client";
+import { getControlDb, getDb } from "@/lib/db/client";
+import { withBusiness } from "@/lib/db/tenant";
 import * as s from "@/lib/db/schema";
 import { AppError, superAction } from "@/lib/actions";
 import { requireSuperAdmin } from "@/lib/auth/session";
 import { isDesktop } from "@/lib/runtime";
 import { extendPeriod, subscriptionState } from "@/lib/platform/subscription";
-import { provisionBusiness } from "./provision";
+import { addToDirectory, checkDatabase, createBusinessInDatabase, markTenant, migrateTenant, recordTenant } from "./tenants";
 import { OPTIONAL_MODULES, SETUPS } from "@/lib/platform/constants";
 
 /**
@@ -47,7 +48,7 @@ export type PlanInput = z.input<typeof planSchema>;
 export const savePlan = superAction({
   schema: planSchema,
   run: async ({ id, modules, maxUsers, maxLocations, price, extraDevicePrice, ...p }, session) => {
-    const db = await getDb();
+    const db = await getControlDb();
     const values = { ...p, price: new Decimal(price).toFixed(4), extraDevicePrice: new Decimal(extraDevicePrice).toFixed(4), features: { ...(modules ? { modules } : {}), maxUsers, maxLocations } };
     const planId = await db.transaction(async (tx) => {
       let pid = id;
@@ -63,47 +64,56 @@ export const savePlan = superAction({
 
 export async function listPlans() {
   await requireSuperAdmin();
-  const db = await getDb();
+  const db = await getControlDb();
   return db.select({ p: s.plans, businesses: sql<number>`(select count(*)::int from subscriptions x where x.plan_id = ${s.plans.id})` }).from(s.plans).orderBy(asc(s.plans.sortOrder), asc(s.plans.id));
 }
 
 export async function getPlan(id: number) {
   await requireSuperAdmin();
-  const db = await getDb();
+  const db = await getControlDb();
   return (await db.select().from(s.plans).where(eq(s.plans.id, id)))[0] ?? null;
 }
 
 /** Every business with its plan standing and usage — the super admin's list. */
 export async function listBusinessesAdmin() {
   await requireSuperAdmin();
-  const db = await getDb();
+  const db = await getControlDb();
+  // counts are of the control database's rows: a business with its own database shows its data kind instead (docs/20)
   const rows = await db.execute<{ id: number; name: string; created_at: string; is_active: boolean; plan: string | null; grace_days: number | null; status: string | null; period_end: string | null;
-    users: number; locations: number; owner: string | null; last_sale: string | null }>(sql`
-    select b.id, b.name, b.created_at, b.is_active, p.name as plan, p.grace_days, sub.status, sub.period_end,
+    users: number; locations: number; owner: string | null; last_sale: string | null; data_kind: string | null; data_status: string | null; subdomain: string | null }>(sql`
+    select b.id, b.name, b.created_at, b.is_active, p.name as plan, p.grace_days, sub.status, sub.period_end, td.kind as data_kind, td.status as data_status, b.subdomain,
       (select count(*)::int from users u where u.business_id = b.id and u.deleted_at is null and u.is_active) as users,
       (select count(*)::int from locations l where l.business_id = b.id and l.deleted_at is null) as locations,
       (select u.email from users u join user_roles ur on ur.user_id = u.id join roles r on r.id = ur.role_id where u.business_id = b.id and r.is_system and u.deleted_at is null order by u.id limit 1) as owner,
       (select max(d.doc_date) from documents d where d.business_id = b.id and d.type = 'sale' and d.status = 'final') as last_sale
     from businesses b left join subscriptions sub on sub.business_id = b.id left join plans p on p.id = sub.plan_id
+      left join tenant_databases td on td.business_id = b.id
     order by b.id desc`);
   return rows.map((r) => ({ ...r, sub: subscriptionState(r.status ? { status: r.status, periodEnd: r.period_end } : null, r.plan ? { name: r.plan, graceDays: r.grace_days ?? 0, features: {} } : null) }));
 }
 
 export async function getBusinessAdmin(id: number) {
   await requireSuperAdmin();
-  const db = await getDb();
+  const db = await getControlDb();
   const b = (await db.select().from(s.businesses).where(eq(s.businesses.id, id)))[0];
   if (!b) return null;
   const [sub] = await db.select({ sub: s.subscriptions, plan: s.plans }).from(s.subscriptions).innerJoin(s.plans, eq(s.plans.id, s.subscriptions.planId)).where(eq(s.subscriptions.businessId, id));
   const payments = sub ? await db.select({ p: s.subscriptionPayments, by: s.users.firstName }).from(s.subscriptionPayments).leftJoin(s.users, eq(s.users.id, s.subscriptionPayments.recordedBy)).where(eq(s.subscriptionPayments.subscriptionId, sub.sub.id)).orderBy(desc(s.subscriptionPayments.paidAt)) : [];
-  const [usage] = await db.execute<{ users: number; locations: number }>(sql`select
-    (select count(*)::int from users u where u.business_id = ${id} and u.deleted_at is null and u.is_active) as users,
-    (select count(*)::int from locations l where l.business_id = ${id} and l.deleted_at is null) as locations`);
-  const owners = await db.select({ id: s.users.id, name: s.users.firstName, email: s.users.email, lastLoginAt: s.users.lastLoginAt }).from(s.users)
-    .innerJoin(s.userRoles, eq(s.userRoles.userId, s.users.id)).innerJoin(s.roles, eq(s.roles.id, s.userRoles.roleId))
-    .where(and(eq(s.users.businessId, id), eq(s.roles.isSystem, true), isNull(s.users.deletedAt)));
+  const [tenant] = await db.select({ kind: s.tenantDatabases.kind, status: s.tenantDatabases.status, host: s.tenantDatabases.host, schemaVersion: s.tenantDatabases.schemaVersion, lastError: s.tenantDatabases.lastError }).from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, id));
+  // usage and owners come from wherever the business's data is: its own database, or this one (docs/20)
+  const fromData = async () => {
+    const data = await getDb();
+    const [usage] = await data.execute<{ users: number; locations: number }>(sql`select
+      (select count(*)::int from users u where u.business_id = ${id} and u.deleted_at is null and u.is_active) as users,
+      (select count(*)::int from locations l where l.business_id = ${id} and l.deleted_at is null) as locations`);
+    const owners = await data.select({ id: s.users.id, name: s.users.firstName, email: s.users.email, lastLoginAt: s.users.lastLoginAt }).from(s.users)
+      .innerJoin(s.userRoles, eq(s.userRoles.userId, s.users.id)).innerJoin(s.roles, eq(s.roles.id, s.userRoles.roleId))
+      .where(and(eq(s.users.businessId, id), eq(s.roles.isSystem, true), isNull(s.users.deletedAt)));
+    return { usage: usage ?? { users: 0, locations: 0 }, owners };
+  };
+  const data = await withBusiness(tenant ? id : null, fromData).catch(() => ({ usage: { users: 0, locations: 0 }, owners: [] as Array<{ id: number; name: string; email: string | null; lastLoginAt: Date | null }> }));
   return {
-    business: b, subscription: sub?.sub ?? null, plan: sub?.plan ?? null, payments, usage: usage ?? { users: 0, locations: 0 }, owners,
+    business: b, subscription: sub?.sub ?? null, plan: sub?.plan ?? null, payments, usage: data.usage, owners: data.owners, tenant: tenant ?? null,
     state: subscriptionState(sub ? { status: sub.sub.status, periodEnd: sub.sub.periodEnd } : null, sub ? { name: sub.plan.name, graceDays: sub.plan.graceDays, features: sub.plan.features } : null),
   };
 }
@@ -112,7 +122,7 @@ export async function getBusinessAdmin(id: number) {
 export const assignPlan = superAction({
   schema: z.object({ businessId: z.coerce.number().int(), planId: z.coerce.number().int(), start: z.enum(["trial", "until"]), until: z.string().nullable().default(null), devicesAllowed: int(0) }),
   run: async ({ businessId, planId, start, until, devicesAllowed }, session) => {
-    const db = await getDb();
+    const db = await getControlDb();
     const plan = (await db.select().from(s.plans).where(eq(s.plans.id, planId)))[0];
     if (!plan) throw new AppError("Plan not found", "planId");
     if (!(await db.select({ id: s.businesses.id }).from(s.businesses).where(eq(s.businesses.id, businessId)))[0]) throw new AppError("Business not found");
@@ -140,7 +150,7 @@ export const recordPayment = superAction({
     reference: z.string().trim().nullable().default(null), paidAt: z.string().min(10), periods: z.coerce.number().int().min(0).max(36).default(1), note: z.string().trim().nullable().default(null),
   }),
   run: async (input, session) => {
-    const db = await getDb();
+    const db = await getControlDb();
     return db.transaction(async (tx) => {
       const [row] = await tx.select({ sub: s.subscriptions, plan: s.plans }).from(s.subscriptions).innerJoin(s.plans, eq(s.plans.id, s.subscriptions.planId)).where(eq(s.subscriptions.id, input.subscriptionId)).for("update", { of: s.subscriptions });
       if (!row) throw new AppError("Subscription not found");
@@ -162,7 +172,7 @@ export const recordPayment = superAction({
 export const setSubscriptionStatus = superAction({
   schema: z.object({ subscriptionId: z.coerce.number().int(), status: z.enum(["active", "suspended", "cancelled"]), reason: z.string().trim().nullable().default(null) }),
   run: async ({ subscriptionId, status, reason }, session) => {
-    const db = await getDb();
+    const db = await getControlDb();
     await db.transaction(async (tx) => {
       const [sub] = await tx.update(s.subscriptions).set({ status, updatedAt: new Date() }).where(eq(s.subscriptions.id, subscriptionId)).returning({ businessId: s.subscriptions.businessId });
       if (!sub) throw new AppError("Subscription not found");
@@ -173,44 +183,90 @@ export const setSubscriptionStatus = superAction({
   },
 });
 
-/** A new customer: business + first shop + owner login (Supabase Auth) + defaults, optionally on a plan's trial. */
+/**
+ * A new customer (docs/20 §3): the business in the control database (directory, plan), its owner's login, and its data
+ * either in the PostgreSQL database the super admin supplies — migrated and set up here — or nowhere in the cloud
+ * (offline only: the desktop app keeps it). Nothing is left half-made: a failure removes the login and the records.
+ */
+const SUBDOMAIN = /^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$/;
+const RESERVED_SUBDOMAINS = new Set(["www", "erp", "app", "admin", "api", "mail", "downloads", "static"]);
 export const createBusinessAdmin = superAction({
   schema: z.object({
     businessName: z.string().trim().min(2), shopName: z.string().trim().min(2), state: z.string().trim().default("Kerala"), stateCode: z.string().trim().regex(/^\d{2}$/).default("32"),
     ownerName: z.string().trim().min(1), ownerEmail: z.string().trim().toLowerCase().email(), ownerPassword: z.string().min(8, "At least 8 characters"),
     planId: int(1), trial: z.boolean().default(true),
+    dataSetup: z.enum(["cloud", "offline"]),
+    databaseUrl: z.string().trim().nullable().default(null), directUrl: z.string().trim().nullable().default(null),
+    subdomain: z.string().trim().toLowerCase().nullable().default(null),
   }),
   run: async (input, session) => {
     if (isDesktop()) throw new AppError("Create businesses on the website");
-    const db = await getDb();
+    const db = await getControlDb();
     const plan = input.planId ? (await db.select().from(s.plans).where(eq(s.plans.id, input.planId)))[0] : null;
     if (input.planId && !plan) throw new AppError("Plan not found", "planId");
+    if (input.subdomain) {
+      if (!SUBDOMAIN.test(input.subdomain) || RESERVED_SUBDOMAINS.has(input.subdomain)) throw new AppError("3–30 letters, numbers or -, not starting or ending with -", "subdomain");
+      if ((await db.select({ id: s.businesses.id }).from(s.businesses).where(eq(s.businesses.subdomain, input.subdomain))).length) throw new AppError("That subdomain is taken", "subdomain");
+    }
+    if (input.dataSetup === "cloud") {
+      if (!input.databaseUrl) throw new AppError("Paste the business's PostgreSQL address", "databaseUrl");
+      const check = await checkDatabase(input.databaseUrl);
+      if (!check.ok) throw new AppError(check.error, "databaseUrl");
+      if (input.directUrl) { const d = await checkDatabase(input.directUrl); if (!d.ok) throw new AppError(d.error, "directUrl"); }
+    }
     const sb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
     const { data, error } = await sb.auth.admin.createUser({ email: input.ownerEmail, password: input.ownerPassword, email_confirm: true });
     if (error || !data.user) throw new AppError(`Could not create the owner's login: ${error?.message ?? "unknown error"}`, "ownerEmail");
+    let id: number | null = null;
     try {
-      const id = await db.transaction(async (tx) => {
-        const [b] = await tx.insert(s.businesses).values({ name: input.businessName, taxLabel1: "GSTIN", enabledModules: { kitchen: true, printer: true, delivery: true }, settings: { setup: "cloud" } }).returning();
-        const [loc] = await tx.insert(s.locations).values({ businessId: b!.id, code: input.shopName.replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase() || "SHOP", name: input.shopName, state: input.state, stateCode: input.stateCode, country: "IN" }).returning();
-        await provisionBusiness(tx as never, b!.id);
-        const [u] = await tx.insert(s.users).values({ authUserId: data.user.id, businessId: b!.id, username: "owner", email: input.ownerEmail, firstName: input.ownerName, defaultLocationId: loc!.id }).returning();
-        const admin = await tx.query.roles.findFirst({ where: (r, { and: a, eq: e }) => a(e(r.businessId, b!.id), e(r.isSystem, true)) });
-        await tx.insert(s.userRoles).values({ userId: u!.id, roleId: admin!.id });
-        await tx.insert(s.userLocations).values({ userId: u!.id, locationId: loc!.id });
+      id = await db.transaction(async (tx) => {
+        // the control database's record: name, subdomain, setup — the business's own rows live in its database
+        const [b] = await tx.insert(s.businesses).values({ name: input.businessName, subdomain: input.subdomain, taxLabel1: "GSTIN", settings: { setup: input.dataSetup === "cloud" ? "cloud" : "offline_hub" } }).returning();
         if (plan) {
           // trial when asked and the plan has one; otherwise paid until today — the first payment extends it
           const trial = input.trial && plan.trialDays > 0;
           await tx.insert(s.subscriptions).values({ businessId: b!.id, planId: plan.id, status: trial ? "trial" : "active", periodEnd: plan.period === "none" ? null : new Date(Date.now() + (trial ? plan.trialDays : 0) * 86400_000),
             devicesAllowed: plan.devicesIncluded, updatesUntil: plan.updatesMonths ? extendPeriod(null, "monthly", plan.updatesMonths) : null });
         }
-        await tx.insert(s.auditLogs).values({ businessId: b!.id, userId: session.user.id, entity: "business", entityId: b!.id, action: "created_by_super_admin", changes: { owner: input.ownerEmail, plan: plan?.name ?? null } });
+        await tx.insert(s.auditLogs).values({ businessId: b!.id, userId: session.user.id, entity: "business", entityId: b!.id, action: "created_by_super_admin", changes: { owner: input.ownerEmail, plan: plan?.name ?? null, dataSetup: input.dataSetup, subdomain: input.subdomain } });
         return b!.id;
       });
+      await recordTenant(id, input.dataSetup, input.databaseUrl, input.directUrl);
+      if (input.dataSetup === "cloud") {
+        const { version } = await createBusinessInDatabase(input.directUrl ?? input.databaseUrl!, { businessId: id, name: input.businessName, shopName: input.shopName, state: input.state, stateCode: input.stateCode, owner: { authUserId: data.user.id, name: input.ownerName, email: input.ownerEmail } });
+        await markTenant(id, "ready", version, null);
+      }
+      await addToDirectory(data.user.id, id);
       revalidatePath("/admin", "layout");
       return { id };
     } catch (e) {
-      await sb.auth.admin.deleteUser(data.user.id); // nothing half-made: the login goes if the business could not be created
-      throw e;
+      // nothing half-made: the login, the directory and the control records go (tables already created in the supplied
+      // database stay — it can be used again for this business, never silently wiped)
+      await sb.auth.admin.deleteUser(data.user.id).catch(() => {});
+      if (id) {
+        const bid = id;
+        await db.transaction(async (tx) => {
+          await tx.delete(s.loginDirectory).where(eq(s.loginDirectory.businessId, bid));
+          await tx.delete(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, bid));
+          await tx.delete(s.subscriptions).where(eq(s.subscriptions.businessId, bid));
+          await tx.delete(s.businesses).where(eq(s.businesses.id, bid));
+        }).catch(() => {});
+      }
+      if (e instanceof AppError) throw e;
+      throw new AppError(`Setting up the business's database failed: ${e instanceof Error ? e.message : String(e)}`, input.dataSetup === "cloud" ? "databaseUrl" : undefined);
     }
+  },
+});
+
+/** Bring one business's own database up to this version now (Super admin › business › Update database). */
+export const runTenantMigration = superAction({
+  schema: z.object({ businessId: z.coerce.number().int() }),
+  run: async ({ businessId }, session) => {
+    const r = await migrateTenant(businessId);
+    const db = await getControlDb();
+    await db.insert(s.auditLogs).values({ businessId, userId: session.user.id, entity: "tenant_database", entityId: businessId, action: r.ok ? "migrated" : "migration_failed", changes: { version: r.version, error: r.error ?? null } });
+    revalidatePath("/admin", "layout");
+    if (!r.ok) throw new AppError(`Update failed: ${r.error}`);
+    return { version: r.version };
   },
 });

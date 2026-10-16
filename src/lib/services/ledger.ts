@@ -13,6 +13,7 @@ import type { Tx } from "./stock";
 import { publicShop } from "./public-docs";
 import { stampVoucherTx } from "./money-post";
 import { localDay } from "@/lib/dates";
+import { publicToken } from "@/lib/db/tenant";
 
 /**
  * modules/contacts.md §Statement & sharing + modules/payments.md — one ledger per contact:
@@ -231,7 +232,7 @@ export const ensurePublicToken = action({
     const c = await db.query.contacts.findFirst({ where: and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, session.business!.id)) });
     if (!c) throw new AppError("Contact not found");
     let token = c.publicToken;
-    if (!token || rotate) { token = ulid().toLowerCase(); await db.update(s.contacts).set({ publicToken: token }).where(eq(s.contacts.id, contactId)); }
+    if (!token || rotate) { token = publicToken(session.business!.id, ulid().toLowerCase()); await db.update(s.contacts).set({ publicToken: token }).where(eq(s.contacts.id, contactId)); }
     revalidatePath(`/contacts/${contactId}`);
     return { token, url: `${process.env.APP_URL ?? ""}/s/${token}` };
   },

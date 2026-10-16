@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { can, requirePermission } from "@/lib/auth/session";
 import { displayScreens } from "@/lib/services/screens";
+import { screenLinkHint } from "@/lib/db/tenant";
 import { Badge, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
 import { ScreenLinkButtons } from "@/components/kitchen/ScreenLinkButtons";
@@ -11,6 +12,8 @@ import { ScreenLinkButtons } from "@/components/kitchen/ScreenLinkButtons";
  */
 export default async function DisplayScreensPage() {
   const session = await requirePermission("sales_order.view_all");
+  // a business with its own database: shared screen links say which one (lib/db/tenant.ts)
+  const hint = await screenLinkHint(session.business!.id);
   const locations = await displayScreens(session);
   const canManage = can(session, "kitchen.stations.manage");
   const canKds = can(session, "kitchen.kds.access");
@@ -58,7 +61,7 @@ export default async function DisplayScreensPage() {
                           <div className="text-[11.5px] text-ink-soft">{s.pin ? "Opens with the station PIN — no staff login needed" : "Needs a kitchen staff login (set a display PIN to use it on a shared device)"}</div>
                         </div>
                       </div>
-                      <ScreenLinkButtons path={`/kds/${s.id}`} what={`${s.name} display`} />
+                      <ScreenLinkButtons path={`/kds/${s.id}${hint ? `?${hint}` : ""}`} what={`${s.name} display`} />
                     </div>
                   ))}
                 </div>

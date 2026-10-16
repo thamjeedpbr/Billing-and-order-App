@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { requirePermission, can, type Session } from "@/lib/auth/session";
-import { listSalesOrders, queueKeyFor, salesOrdersKpis } from "@/lib/services/sales-orders";
+import { listSalesOrders, queuePathFor, salesOrdersKpis } from "@/lib/services/sales-orders";
 import {
   Button,
   EmptyState,
@@ -45,7 +45,7 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
     .where(and(eq(schema.locations.businessId, bid), isNull(schema.locations.deletedAt)))
     .orderBy(schema.locations.id);
   const [locations, topics] = await Promise.all([
-    Promise.all(locationRows.map(async (l) => ({ ...l, path: `/queue/${l.id}?k=${await queueKeyFor(session, l.id)}` }))),
+    Promise.all(locationRows.map(async (l) => ({ ...l, path: await queuePathFor(session, l.id) }))),
     Promise.all(locationRows.map((l) => liveTopic(l.id))),
   ]);
 

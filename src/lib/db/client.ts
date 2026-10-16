@@ -28,23 +28,54 @@ const poolOpts = {
   idle_timeout: isWorkers ? 5 : isServerless ? 10 : 20,
   connect_timeout: 10,
 } as const;
+// a business's own database (docs/20): fewer connections each — there may be many of them in one process
+const tenantPoolOpts = { ...poolOpts, max: isWorkers ? 1 : 2, idle_timeout: isWorkers ? 5 : 30 } as const;
 
-function make() {
-  return drizzle(postgres(process.env.DATABASE_URL ?? "", poolOpts), { schema, casing: "snake_case" });
-}
-async function makeAsync() {
-  return drizzle(postgres(await connectionString(), poolOpts), { schema, casing: "snake_case" });
-}
+const make = (url: string, opts: postgres.Options<Record<string, never>> = poolOpts) => drizzle(postgres(url, opts), { schema, casing: "snake_case" });
+export type Db = ReturnType<typeof make>;
 
-let _shared: ReturnType<typeof make> | undefined;
+let _shared: Db | undefined;
 /** Per-request on Workers (React cache() memoises within one render/request); process-wide singleton elsewhere. */
-const perRequest = cache(() => makeAsync());
+const perRequest = cache(async () => make(await connectionString()));
 
-export async function getDb() {
+/**
+ * The control database (docs/20): logins, the business directory, plans, subscriptions, licences — and the data of
+ * every business that has no database of its own yet. Also the only database of the desktop app.
+ */
+export async function getControlDb(): Promise<Db> {
   if (isWorkers) return perRequest();
-  if (!_shared) _shared = process.env.DATABASE_URL ? make() : await makeAsync();
+  if (!_shared) _shared = make(process.env.DATABASE_URL ?? (await connectionString()));
   return _shared;
 }
 
-export type Db = Awaited<ReturnType<typeof getDb>>;
+// Businesses' own databases: one client per address — per request on Workers, per process elsewhere.
+const tenantClients = new Map<string, Db>();
+const tenantClientsPerRequest = cache(() => new Map<string, Db>());
+function tenantDb(url: string): Db {
+  const m = isWorkers ? tenantClientsPerRequest() : tenantClients;
+  let db = m.get(url);
+  if (!db) {
+    // TLS to a business's database unless it is on this machine or the address says (?sslmode=…)
+    const local = /\/\/[^/@]*@?(localhost|127\.0\.0\.1)[:/]/.test(url);
+    db = make(url, { ...tenantPoolOpts, ...(local || /[?&]sslmode=/.test(url) ? {} : { ssl: "require" as const }) });
+    m.set(url, db);
+  }
+  return db;
+}
+
+/**
+ * The database for this request: the business's own database when it has one (lib/db/tenant.ts decides which
+ * business), else the control database. Throws TenantUnavailableError while that database can't be used (offline-only
+ * business, being set up or updated) — the app layout shows that as a friendly screen.
+ */
+export async function getDb(): Promise<Db> {
+  if (process.env.APP_RUNTIME === "desktop") return getControlDb();
+  const { currentTenant, tenantReady } = await import("./tenant");
+  const t = await currentTenant();
+  if (!t) return getControlDb();
+  const unavailable = tenantReady(t);
+  if (unavailable) throw unavailable;
+  return tenantDb(t.url!);
+}
+
 export { schema };

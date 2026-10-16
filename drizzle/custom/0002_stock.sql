@@ -17,6 +17,6 @@ do $$ declare t text; begin
     execute format('alter table %I enable row level security', t);
     if t = 'payments' then continue; end if; -- closed table: RLS on, no Data API policy (0003_lockdown.sql §4)
     execute format('drop policy if exists tenant_isolation on %I', t);
-    execute format('create policy tenant_isolation on %I for select to authenticated using (business_id = current_business_id())', t);
+    if exists (select 1 from pg_roles where rolname = 'authenticated') then execute format('create policy tenant_isolation on %I for select to authenticated using (business_id = current_business_id())', t); end if;
   end loop;
 end $$;

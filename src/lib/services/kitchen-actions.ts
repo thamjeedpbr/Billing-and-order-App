@@ -7,6 +7,7 @@ import { actorName, can, getSession } from "@/lib/auth/session";
 import { sign, verify } from "@/lib/auth/signing";
 import { AppError } from "@/lib/errors";
 import { liveTopic, notifyLocation } from "@/lib/live";
+import { tenantScopeKey } from "@/lib/db/tenant";
 import {
   getKdsTickets,
   updateLineStatus,
@@ -20,7 +21,8 @@ import {
  * Cookie value proving this browser unlocked a station with its display PIN (kitchen-orders.md §4: device login, no user account).
  * HMAC with a server secret — it can't be computed offline; changing the PIN invalidates it.
  */
-const pinToken = (stationId: number, pin: string) => sign("kds-pin", `${stationId}:${pin}`);
+// prefixed with the business for those with their own database, where station ids repeat (lib/db/tenant.ts)
+const pinToken = async (stationId: number, pin: string) => sign("kds-pin", `${await tenantScopeKey()}${stationId}:${pin}`);
 const PIN_MAX_FAILS = 5, PIN_MAX_FAILS_STATION = 25, PIN_WINDOW_MIN = 15, PIN_LOCK_NS = 7341;
 
 type Result<T = undefined> = { ok: true; data?: T } | { ok: false; error: string };
@@ -49,7 +51,7 @@ async function kdsGuard(stationId: number, opts?: { counter?: boolean }): Promis
     const [b] = await db.execute<{ on: boolean }>(sql`select coalesce((enabled_modules->>'kitchen')::boolean, false) as "on" from businesses where id = ${station.businessId}`);
     if (!b?.on) throw new AppError("The kitchen module is switched off for this business");
     const jar = await cookies();
-    if (await verify("kds-pin", `${stationId}:${station.displayPin}`, jar.get(`kds_${stationId}`)?.value)) return { businessId: station.businessId, locationId: station.locationId, actor: `KDS ${station.code ?? station.name}`, userId: null, session: null };
+    if (await verify("kds-pin", `${await tenantScopeKey()}${stationId}:${station.displayPin}`, jar.get(`kds_${stationId}`)?.value)) return { businessId: station.businessId, locationId: station.locationId, actor: `KDS ${station.code ?? station.name}`, userId: null, session: null };
   }
   throw new AppError("Not allowed: sign in with a kitchen user or unlock the station with its PIN");
 }

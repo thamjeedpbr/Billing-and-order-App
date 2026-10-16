@@ -169,6 +169,13 @@
       "when": 1792040301240,
       "tag": "0023_platform_plans",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1792140334311,
+      "tag": "0024_ordinary_wrecking_crew",
+      "breakpoints": true
     }
   ]
 }

@@ -7,6 +7,7 @@ import { fmt } from "@/components/documents/money";
 import { CopyUpi, StatementToolbar } from "@/components/contacts/PublicStatementActions";
 import { ContactShopCard, ShopHeader } from "@/components/public/PublicShop";
 import { publicShop, publicUpi } from "@/lib/services/public-docs";
+import { PUBLIC_TOKEN_RE, businessOfPublicToken, withBusiness } from "@/lib/db/tenant";
 
 /**
  * Public statement (magic link) — modules/contacts.md §Sharing. Read-only, no login; the token is a 26-char ULID that
@@ -20,9 +21,9 @@ export const metadata = { title: "Account statement", robots: { index: false, fo
 const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund", journal: "Journal" };
 const PERIODS = [["3m", "3 months"], ["6m", "6 months"], ["fy", "This FY"], ["all", "All time"]] as const;
 
-export default async function PublicStatement({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+async function PublicStatementPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { token } = await params; const sp = await searchParams;
-  if (!/^[0-9a-z]{20,32}$/i.test(token)) notFound();
+  if (!PUBLIC_TOKEN_RE.test(token)) notFound();
   const c = await contactByToken(token);
   if (!c || !c.isActive) notFound();
   const db = await getDb();
@@ -247,4 +248,10 @@ export default async function PublicStatement({ params, searchParams }: { params
       </article>
     </div>
   );
+}
+
+/** The link carries its business (`<id>-…`): render against that business's database (docs/20 §2). */
+export default async function PublicStatement(props: { params: Promise<{ token: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const { token } = await props.params;
+  return withBusiness(businessOfPublicToken(token), () => PublicStatementPage(props));
 }

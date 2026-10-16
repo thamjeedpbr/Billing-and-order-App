@@ -1,4 +1,4 @@
-import { pgTable, text, boolean, integer, jsonb, timestamp, numeric, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, boolean, integer, jsonb, timestamp, numeric, index, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { id, fk, money, timestamps } from "./_shared";
 import { businesses } from "./tenant";
@@ -69,3 +69,27 @@ export const subscriptionPayments = pgTable("subscription_payments", {
   recordedBy: fk("recorded_by").notNull().references(() => users.id),
   ...timestamps,
 }, (t) => [index("subscription_payments_sub_idx").on(t.subscriptionId, t.paidAt)]);
+
+// docs/20 — where each business's data lives. Control database only. No row = the business is in this (control)
+// database, as every business was before the split.
+export const tenantDatabases = pgTable("tenant_databases", {
+  businessId: fk("business_id").primaryKey().references(() => businesses.id),
+  // cloud: its own PostgreSQL (address below) · offline: desktop PCs only, no cloud database
+  kind: text("kind").notNull(),
+  urlSealed: text("url_sealed"),          // lib/db/secret-box.ts — never stored or shown in clear
+  directUrlSealed: text("direct_url_sealed"), // for migrations, when `url` goes through a pooler
+  host: text("host"),                     // shown to the super admin (no credentials)
+  // provisioning | ready | failed | needs_attention (a migration failed)
+  status: text("status").notNull().default("provisioning"),
+  schemaVersion: integer("schema_version").notNull().default(0),
+  lastError: text("last_error"),
+  ...timestamps,
+});
+
+// docs/20 §2 — which business a login belongs to, read before the business's own database is opened. No row = the
+// login's user lives in this (control) database (super admins, businesses not moved yet).
+export const loginDirectory = pgTable("login_directory", {
+  authUserId: uuid("auth_user_id").primaryKey(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("login_directory_business_idx").on(t.businessId)]);

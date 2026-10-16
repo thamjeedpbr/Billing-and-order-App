@@ -20,7 +20,11 @@ async function signIn(formData: FormData) {
     const { error } = await sb.auth.signInWithPassword({ email: String(formData.get("email")), password: String(formData.get("password")) });
     if (error) redirect(`/login?error=${encodeURIComponent(error.message)}`);
   }
-  const s = await getSession();
+  const s = await getSession().catch(async (e) => {
+    const { TenantUnavailableError } = await import("@/lib/db/tenant");
+    if (e instanceof TenantUnavailableError) redirect(`/unavailable?r=${e.reason}`);
+    throw e;
+  });
   const next = String(formData.get("next") ?? "");
   // Same-site paths only: "/\\evil.com" and "//evil.com" both leave the site once the browser normalises them.
   const safeNext = /^\/(?![\/\\])[^\\\s]*$/.test(next);
@@ -32,15 +36,17 @@ const POINTS = ["Counter billing with kitchen & cutting stations", "Stock, batch
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; next?: string; method?: string }> }) {
   const desktop = isDesktop();
   if (desktop && (await (await import("@/lib/desktop/login")).desktopNeedsSetup())) redirect("/setup");
-  const existing = await getSession();
+  const existing = await getSession().catch(() => null); // an unavailable business still gets the sign-in page
   if (existing) redirect(await landingPath(existing));
+  // <subdomain>.quikpair.com: the business's own sign-in page (docs/20 §3)
+  const hostBusiness = desktop ? null : await (await import("@/lib/db/tenant")).businessForHost();
   const { error, next, method } = await searchParams;
   const pin = desktop && method === "pin";
   return (
     <main className="grid min-h-screen lg:grid-cols-[1.1fr_1fr]">
       <section className="relative hidden flex-col justify-between overflow-hidden bg-title p-10 text-white lg:flex">
         <div className="absolute -right-32 -top-32 h-96 w-96 rounded-full bg-brand/30 blur-3xl" /><div className="absolute -bottom-40 -left-20 h-96 w-96 rounded-full bg-accent/20 blur-3xl" />
-        <div className="relative flex items-center gap-2 text-[14px] font-semibold"><span className="flex h-7 w-7 items-center justify-center rounded-md bg-brand text-[13px] font-bold">B</span>Billing &amp; Order</div>
+        <div className="relative flex items-center gap-2 text-[14px] font-semibold"><span className="flex h-7 w-7 items-center justify-center rounded-md bg-brand text-[13px] font-bold">B</span>{hostBusiness?.name ?? "Billing & Order"}</div>
         <div className="relative">
           <h1 className="max-w-md text-[34px] font-semibold leading-tight tracking-tight">Run the counter, the kitchen and the books from one screen.</h1>
           <ul className="mt-6 flex flex-col gap-2 text-[13.5px] text-white/75">{POINTS.map((p) => <li key={p} className="flex items-center gap-2"><span className="h-1.5 w-1.5 rounded-full bg-accent" />{p}</li>)}</ul>
@@ -49,8 +55,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       </section>
       <section className="flex items-center justify-center p-6">
         <div className="w-full max-w-[360px]">
-          <div className="mb-6 flex items-center gap-2 text-[14px] font-semibold lg:hidden"><span className="flex h-7 w-7 items-center justify-center rounded-md bg-brand text-[13px] font-bold text-white">B</span>Billing &amp; Order</div>
-          <h2 className="text-[22px] font-semibold tracking-tight">Sign in</h2>
+          <div className="mb-6 flex items-center gap-2 text-[14px] font-semibold lg:hidden"><span className="flex h-7 w-7 items-center justify-center rounded-md bg-brand text-[13px] font-bold text-white">B</span>{hostBusiness?.name ?? "Billing & Order"}</div>
+          <h2 className="text-[22px] font-semibold tracking-tight">{hostBusiness ? `Sign in to ${hostBusiness.name}` : "Sign in"}</h2>
           <p className="mb-5 text-[12.5px] text-ink-soft">{pin ? "Use your username and the PIN your admin set for you." : desktop ? "Use your email or username and password." : "Use the email and password your admin gave you."}</p>
           <form action={signIn} className="flex flex-col gap-3">{next && <input type="hidden" name="next" value={next} />}<input type="hidden" name="method" value={pin ? "pin" : "password"} />
             {error && <Alert>{error}</Alert>}
