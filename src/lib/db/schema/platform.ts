@@ -93,3 +93,45 @@ export const loginDirectory = pgTable("login_directory", {
   businessId: fk("business_id").notNull().references(() => businesses.id),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("login_directory_business_idx").on(t.businessId)]);
+
+// docs/19 §1, §4–5 — desktop PCs, activation keys and the licences issued to them. Control database only.
+export const devices = pgTable("devices", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  machineHash: text("machine_hash").notNull(),        // sha256 of the PC's hardware id — never the id itself
+  name: text("name"),                                 // the PC's name, as it reported itself
+  nodeCode: text("node_code"),                        // S1, S2 … (docs/18 §3) — bill series of this PC
+  tokenHash: text("token_hash").notNull(),            // sha256 of the device token the PC renews with
+  appVersion: text("app_version"),
+  platform: text("platform"),
+  activatedVia: text("activated_via").notNull(),      // login | key | offline
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  ...timestamps,
+}, (t) => [
+  uniqueIndex("devices_machine_uq").on(t.businessId, t.machineHash).where(sql`revoked_at is null`),
+  uniqueIndex("devices_token_uq").on(t.tokenHash),
+]);
+
+export const activationKeys = pgTable("activation_keys", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  keyHash: text("key_hash").notNull(),                // sha256 of BOAPP-XXXX-XXXX-XXXX — shown once when made
+  hint: text("hint").notNull(),                       // last 4 characters, to tell keys apart
+  usesAllowed: integer("uses_allowed").notNull().default(1),
+  uses: integer("uses").notNull().default(0),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  note: text("note"),
+  createdBy: fk("created_by").references(() => users.id),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  ...timestamps,
+}, (t) => [uniqueIndex("activation_keys_hash_uq").on(t.keyHash)]);
+
+export const licences = pgTable("licences", {
+  id: id(),
+  deviceId: fk("device_id").notNull().references(() => devices.id),
+  payload: jsonb("payload").notNull().$type<Record<string, unknown>>(),
+  issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().defaultNow(),
+  renewBy: timestamp("renew_by", { withTimezone: true }).notNull(),
+  graceUntil: timestamp("grace_until", { withTimezone: true }).notNull(),
+}, (t) => [index("licences_device_idx").on(t.deviceId, t.issuedAt)]);

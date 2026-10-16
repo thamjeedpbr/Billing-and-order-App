@@ -295,3 +295,29 @@ export const removeOldCopy = superAction({
     return { ok: true };
   },
 });
+
+// ---------- desktop PCs and activation keys (docs/19 §9) ----------
+export async function licensingOf(businessId: number) {
+  await requireSuperAdmin();
+  const { devicesOf, keysOf } = await import("./licensing");
+  const [devices, keys] = await Promise.all([devicesOf(businessId), keysOf(businessId)]);
+  // the key hash never leaves the server
+  return { devices, keys: keys.map((k) => ({ id: k.id, hint: k.hint, usesAllowed: k.usesAllowed, uses: k.uses, expiresAt: k.expiresAt, note: k.note, revokedAt: k.revokedAt, createdAt: k.createdAt })) };
+}
+export const createKeyAdmin = superAction({
+  schema: z.object({ businessId: z.coerce.number().int(), usesAllowed: z.coerce.number().int().min(1).max(100).default(1), expiresAt: z.string().nullable().default(null), note: z.string().trim().nullable().default(null) }),
+  run: async ({ businessId, usesAllowed, expiresAt, note }, session) => {
+    const { createActivationKey } = await import("./licensing");
+    const key = await createActivationKey(businessId, { usesAllowed, expiresAt: expiresAt ? new Date(`${expiresAt}T23:59:59`) : null, note }, session.user.id);
+    revalidatePath("/admin", "layout");
+    return { key };
+  },
+});
+export const revokeKeyAdmin = superAction({
+  schema: z.object({ businessId: z.coerce.number().int(), keyId: z.coerce.number().int() }),
+  run: async ({ businessId, keyId }, session) => { const { revokeKey } = await import("./licensing"); await revokeKey(businessId, keyId, session.user.id); revalidatePath("/admin", "layout"); return { ok: true }; },
+});
+export const revokeDeviceAdmin = superAction({
+  schema: z.object({ businessId: z.coerce.number().int(), deviceId: z.coerce.number().int() }),
+  run: async ({ businessId, deviceId }, session) => { const { revokeDevice } = await import("./licensing"); await revokeDevice(businessId, deviceId, session.user.id); revalidatePath("/admin", "layout"); return { ok: true }; },
+});

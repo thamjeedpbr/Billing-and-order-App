@@ -11,6 +11,12 @@ import type { SubInfo } from "@/lib/platform/subscription";
 function planNotice(sub: SubInfo | undefined): { tone: "info" | "warn" | "error"; text: string } | null {
   if (!sub || sub.state === "unmanaged") return null;
   const d = (n: number | null) => `${n} day${n === 1 ? "" : "s"}`;
+  if (sub.source === "licence") {
+    // the desktop app: its licence renews over the internet (docs/19 §6)
+    if (sub.state === "past_due") return { tone: "warn", text: `This PC's licence couldn't renew — connect it to the internet within ${d(sub.daysLeft)} (read-only after that)` };
+    if (sub.readOnly) return { tone: "error", text: sub.state === "suspended" ? "This PC has been blocked or the account suspended — read-only. Contact us" : "This PC's licence has ended — read-only: you can view and print, but not enter anything new. Connect to the internet to renew" };
+    return null;
+  }
   if (sub.state === "trial" && sub.daysLeft != null && sub.daysLeft <= 7) return { tone: "info", text: `Free trial ends in ${d(sub.daysLeft)}` };
   if (sub.state === "active" && sub.daysLeft != null && sub.daysLeft <= 5) return { tone: "info", text: `Your plan renews in ${d(sub.daysLeft)} — renew to keep billing without a break` };
   if (sub.state === "past_due") return { tone: "warn", text: `Payment due — billing stops in ${d(sub.daysLeft)} (read-only after that)` };

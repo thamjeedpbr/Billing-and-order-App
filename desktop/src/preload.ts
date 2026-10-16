@@ -11,4 +11,7 @@ contextBridge.exposeInMainWorld("desktop", {
   print: (kind: "receipt" | "document") => ipcRenderer.invoke("desktop:print", kind) as Promise<{ ok: boolean; error?: string }>,
   /** Welcome screen only (the main process refuses anyone else): run on this PC, or open the website. */
   chooseMode: (mode: "local" | "remote") => ipcRenderer.invoke("desktop:choose-mode", mode) as Promise<boolean>,
+  /** Activation screen only: sign in or enter a key; the main process talks to the website. */
+  activate: (input: { method: "login"; email: string; password: string } | { method: "key"; key: string }) =>
+    ipcRenderer.invoke("desktop:activate", input) as Promise<{ ok: boolean; error?: string; business?: string; nodeCode?: string }>,
 });

@@ -13,6 +13,9 @@ export type SubInfo = {
   graceUntil: string | null;
   daysLeft: number | null;
   features: { modules?: string[]; maxUsers?: number | null; maxLocations?: number | null };
+  /** the desktop app's standing comes from its licence (lib/desktop/licence-state.ts) */
+  source?: "licence";
+  licenceStatus?: string;
 };
 
 const DAY = 86400_000;

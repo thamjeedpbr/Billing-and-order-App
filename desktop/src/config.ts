@@ -20,23 +20,27 @@ export type DesktopConfig = {
   receiptPrinter: string | null;
   /** A4 invoices, statements and reports; null = ask every time. */
   documentPrinter: string | null;
+  /** Ed25519 public key that verifies licences (docs/19 §5) — built in (app.json), not saved per install. */
+  licencePublicKey: string;
 };
 
 const file = () => path.join(app.getPath("userData"), "config.json");
 
+const shipped = (): { appUrl?: string; licencePublicKey?: string } => {
+  try { return JSON.parse(readFileSync(path.join(app.getAppPath(), "app.json"), "utf8")); } catch { return {}; }
+};
 function shippedUrl(): string {
-  if (process.env.DESKTOP_APP_URL) return process.env.DESKTOP_APP_URL;
-  try { return (JSON.parse(readFileSync(path.join(app.getAppPath(), "app.json"), "utf8")) as { appUrl: string }).appUrl; }
-  catch { return "https://erp.quikpair.com"; }
+  return process.env.DESKTOP_APP_URL || shipped().appUrl || "https://erp.quikpair.com";
 }
 
 export function loadConfig(): DesktopConfig {
-  const base: DesktopConfig = { mode: null, appUrl: shippedUrl(), shareOnLan: false, lanPort: 3017, backupDir: null, lastBackupAt: null, receiptPrinter: null, documentPrinter: null };
+  const base: DesktopConfig = { mode: null, appUrl: shippedUrl(), shareOnLan: false, lanPort: 3017, backupDir: null, lastBackupAt: null, receiptPrinter: null, documentPrinter: null,
+    licencePublicKey: process.env.DESKTOP_LICENCE_PUBLIC_KEY || shipped().licencePublicKey || "" };
   try {
     if (existsSync(file())) {
       const saved = JSON.parse(readFileSync(file(), "utf8")) as Partial<DesktopConfig>;
       // the website is the shipped one unless DESKTOP_APP_URL says otherwise: a stale saved URL must not pin an install
-      const { appUrl: _ignored, ...rest } = saved;
+      const { appUrl: _ignored, licencePublicKey: _builtIn, ...rest } = saved;
       return { ...base, ...rest, mode: process.env.DESKTOP_MODE === "local" || process.env.DESKTOP_MODE === "remote" ? process.env.DESKTOP_MODE : rest.mode ?? null };
     }
   } catch { /* unreadable config: start from defaults */ }
@@ -45,6 +49,6 @@ export function loadConfig(): DesktopConfig {
 
 export function saveConfig(c: DesktopConfig) {
   mkdirSync(path.dirname(file()), { recursive: true });
-  const { appUrl: _notSaved, ...rest } = c;
+  const { appUrl: _notSaved, licencePublicKey: _builtIn, ...rest } = c;
   writeFileSync(file(), JSON.stringify(rest, null, 2));
 }

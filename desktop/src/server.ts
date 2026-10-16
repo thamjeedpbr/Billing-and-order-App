@@ -40,7 +40,9 @@ export function runBoot(databaseUrl: string, args: string[] = []): Promise<void>
 }
 export const bootDatabase = (databaseUrl: string) => runBoot(databaseUrl);
 
-export type ServerEnv = { databaseUrl: string; appSecret: string; jobSecret: string; host: string; port: number };
+export type ServerEnv = { databaseUrl: string; appSecret: string; jobSecret: string; host: string; port: number;
+  /** the licence the app server enforces (docs/19 §6); absent only in development with DESKTOP_NO_LICENCE */
+  licence?: { file: string; publicKey: string; machine: string } };
 let child: ChildProcess | null = null;
 
 export async function startServer(e: ServerEnv): Promise<string> {
@@ -48,6 +50,7 @@ export async function startServer(e: ServerEnv): Promise<string> {
     NODE_ENV: "production", APP_RUNTIME: "desktop", PORT: String(e.port), HOSTNAME: e.host,
     DATABASE_URL: e.databaseUrl, APP_SECRET: e.appSecret, JOB_RUNNER_SECRET: e.jobSecret,
     DESKTOP_DATA_DIR: app.getPath("userData"), NEXT_TELEMETRY_DISABLED: "1",
+    ...(e.licence ? { DESKTOP_LICENCE_FILE: e.licence.file, LICENCE_PUBLIC_KEY: e.licence.publicKey, DESKTOP_MACHINE_HASH: e.licence.machine } : {}),
   }, "server.log");
   const url = `http://127.0.0.1:${e.port}`;
   for (let i = 0; i < 120; i++) {

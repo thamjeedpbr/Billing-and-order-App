@@ -49,7 +49,7 @@ const VIA_PARENT: Record<string, string> = {
   variation_prices: "variation_id in (select id from variations where business_id = $b)",
 };
 /** Platform tables: they stay in the control database (the permission registry is re-seeded in the new one). */
-const CONTROL_ONLY = new Set(["permissions", "plans", "subscriptions", "subscription_payments", "tenant_databases", "login_directory"]);
+const CONTROL_ONLY = new Set(["permissions", "plans", "subscriptions", "subscription_payments", "tenant_databases", "login_directory", "devices", "activation_keys", "licences"]);
 
 export type TablePlan = { table: string; columns: string[]; where: string };
 

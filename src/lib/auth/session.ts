@@ -104,7 +104,9 @@ export const getSession = cache(async (): Promise<Session | null> => {
       from subscriptions s join plans p on p.id = s.plan_id where s.business_id = ${business.id}`);
     subRow = x?.sub ?? null; planRow = x?.plan ?? null;
   }
-  const sub = subscriptionState(subRow ? { status: subRow.status, periodEnd: subRow.period_end } : null, planRow ? { name: planRow.name, graceDays: planRow.grace_days, features: planRow.features ?? {} } : null);
+  // the desktop app: its licence decides (docs/19 §6); the website: the subscription
+  const sub = (isDesktop() ? await (await import("@/lib/desktop/licence-state")).desktopLicenceSub() : null)
+    ?? subscriptionState(subRow ? { status: subRow.status, periodEnd: subRow.period_end } : null, planRow ? { name: planRow.name, graceDays: planRow.grace_days, features: planRow.features ?? {} } : null);
   if (business) business.enabledModules = planModules(business.enabledModules ?? {}, sub.features);
   if (sub.readOnly) perms = new Set([...perms].filter(keepWhenReadOnly));
   const session: Session = { user, business, permissions: perms, denied, locationIds: r.locs.map(Number), sub };

@@ -23,7 +23,17 @@ export default async function SubscriptionPage() {
   return (
     <div>
       <PageHeader title="Subscription" subtitle="Your plan with us" />
-      {!row || !st || st.state === "unmanaged" ? <Alert tone="info">No plan is set for this business — everything is available.</Alert> : (
+      {st?.source === "licence" ? (
+        // the desktop app: this PC's licence (docs/19 §6)
+        <Card className="flex max-w-xl flex-col gap-2">
+          <h2 className="flex items-center gap-2 font-bold">{st.planName ?? "Licence"} <SubBadge state={st.state} /></h2>
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-[12.5px]">
+            <div><dt className="text-ink-soft">Renews (online) by</dt><dd className="font-medium">{st.periodEnd ? fmtDate(st.periodEnd) : "—"}</dd></div>
+            <div><dt className="text-ink-soft">Read-only after</dt><dd className="font-medium">{st.graceUntil ? fmtDate(st.graceUntil) : "—"}</dd></div>
+          </dl>
+          <p className="text-[12px] text-ink-soft">The licence renews by itself whenever this PC is online.</p>
+        </Card>
+      ) : !row || !st || st.state === "unmanaged" ? <Alert tone="info">No plan is set for this business — everything is available.</Alert> : (
         <div className="grid gap-3 lg:grid-cols-2">
           <Card className="flex flex-col gap-2">
             <h2 className="flex items-center gap-2 font-bold">{row.plan.name} <SubBadge state={st.state} /></h2>

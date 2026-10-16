@@ -515,6 +515,24 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE INDEX \"login_directory_business_idx\" ON \"login_directory\" USING btree (\"business_id\");",
    "CREATE UNIQUE INDEX \"businesses_subdomain_uq\" ON \"businesses\" USING btree (\"subdomain\") WHERE subdomain is not null;"
   ]
+ },
+ {
+  "tag": "0025_married_hiroim",
+  "when": 1792141209711,
+  "hash": "0e2215f9e91af056ecd272d0018f98961cbf0cbe174db1e0f9b063329e21f5bf",
+  "statements": [
+   "CREATE TABLE \"activation_keys\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"activation_keys_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"key_hash\" text NOT NULL,\n\t\"hint\" text NOT NULL,\n\t\"uses_allowed\" integer DEFAULT 1 NOT NULL,\n\t\"uses\" integer DEFAULT 0 NOT NULL,\n\t\"expires_at\" timestamp with time zone,\n\t\"note\" text,\n\t\"created_by\" bigint,\n\t\"revoked_at\" timestamp with time zone,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"devices\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"devices_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"machine_hash\" text NOT NULL,\n\t\"name\" text,\n\t\"node_code\" text,\n\t\"token_hash\" text NOT NULL,\n\t\"app_version\" text,\n\t\"platform\" text,\n\t\"activated_via\" text NOT NULL,\n\t\"last_seen_at\" timestamp with time zone,\n\t\"revoked_at\" timestamp with time zone,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"licences\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"licences_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"device_id\" bigint NOT NULL,\n\t\"payload\" jsonb NOT NULL,\n\t\"issued_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"renew_by\" timestamp with time zone NOT NULL,\n\t\"grace_until\" timestamp with time zone NOT NULL\n);",
+   "ALTER TABLE \"activation_keys\" ADD CONSTRAINT \"activation_keys_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"activation_keys\" ADD CONSTRAINT \"activation_keys_created_by_users_id_fk\" FOREIGN KEY (\"created_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"devices\" ADD CONSTRAINT \"devices_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"licences\" ADD CONSTRAINT \"licences_device_id_devices_id_fk\" FOREIGN KEY (\"device_id\") REFERENCES \"public\".\"devices\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE UNIQUE INDEX \"activation_keys_hash_uq\" ON \"activation_keys\" USING btree (\"key_hash\");",
+   "CREATE UNIQUE INDEX \"devices_machine_uq\" ON \"devices\" USING btree (\"business_id\",\"machine_hash\") WHERE revoked_at is null;",
+   "CREATE UNIQUE INDEX \"devices_token_uq\" ON \"devices\" USING btree (\"token_hash\");",
+   "CREATE INDEX \"licences_device_idx\" ON \"licences\" USING btree (\"device_id\",\"issued_at\");"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

@@ -121,7 +121,7 @@ These are platform tables. Super-admin queries are not scoped by business; busin
 | Phase | What |
 |---|---|
 | **L1** ✅ | Super admin area: plans, businesses & subscriptions, recorded payments. Plan limits and expiry enforced on the hosted website. |
-| **L2** | Licences: Ed25519 signing, device registration, activation by **sign-in** and by **key**, licence check in the desktop app, read-only mode, Settings › Devices. Private R2 downloads + licensed updates. |
+| **L2** ✅ (core) | Licences: Ed25519 signing, device registration, activation by **sign-in** and by **key**, licence check in the desktop app, read-only mode, Settings › Devices. Private R2 downloads + licensed updates. |
 | **L3** | Offline activation codes, clock-rollback check, Electron fuses + `utilityProcess`, obfuscation. |
 | **L4** | Online payments (Razorpay), auto-renew, subscription invoices, web installer. |
 
@@ -145,3 +145,36 @@ L2's device registration is the same step as sync registration (docs/18 B3b), so
   - Max users (`users.ts`) and max shops (crud `beforeCreate`) refuse new ones.
 - **Banners:** trial ending, renewal due, payment due (grace) and read-only, all linking to **Settings › Subscription**, where the business sees its plan and payments.
 - **Tests:** `tests/subscription.test.ts`. Checked in the browser: read-only, banner, the hidden write screens, the subscription page, and past due.
+
+## L2 as built (2026-10-16)
+- **Keys:** `pnpm licence:keygen` makes the pair.
+  - `LICENCE_PRIVATE_KEY` is a website secret.
+  - `LICENCE_PUBLIC_KEY` goes into `desktop/app.json` → `licencePublicKey`; the release workflow writes it from the `LICENCE_PUBLIC_KEY` secret and refuses to build without it.
+- **Control tables:** `devices` (machine hash, node code, token hash, last seen, revoked), `activation_keys` (hash, uses, expiry, withdrawn), and `licences` (history of what was issued).
+- **Website:**
+  - `POST /api/licence/activate`, by admin sign-in or key; 20 failures per address per 15 min.
+  - `POST /api/licence/renew`, with the device token.
+  - **`src/lib/services/licensing.ts`:**
+    - **Plan rules:** a plan is required, and it must include a desktop setup; activation is refused when the plan has ended or is suspended.
+    - **PC limit:** `min(devicesAllowed, maxDevices)`, under a lock.
+    - **Reinstall:** the same PC keeps its slot and series `S<n>`; a new PC never reuses a series.
+    - **Keys:** a use is spent only by a successful activation.
+    - **Licence dates:** renew-by is the plan's check-in days, never past the paid period, plus grace days.
+    - **Blocking:** a blocked PC gets a "revoked" licence (read-only) at its next renewal.
+  - **`src/lib/licence/licence.ts`:** the Ed25519 format, signing, checking, and the state for a date.
+- **Desktop app (`desktop/src/licence.ts`):**
+  - The machine id is hashed: macOS IOPlatformUUID, Windows MachineGuid.
+  - The device token is kept encrypted with the OS keychain; the licence in `licence.txt`.
+  - Local mode refuses to start without a licence for this PC and shows `static/activate.html` (sign-in / key).
+  - It renews at start and every 6 h.
+  - The local server reads the licence (`src/lib/desktop/licence-state.ts`): valid → normal, grace → amber banner, ended / blocked / other PC / forged / missing → read-only.
+  - Development: `DESKTOP_NO_LICENCE=1` (unpackaged only).
+- **Screens:**
+  - **Super admin › business:** desktop PCs (remove) and activation keys (new key shown once; withdraw).
+  - **Settings › Devices:** the owner removes a lost or replaced PC.
+  - Settings › Subscription shows the licence in the desktop app.
+- **Tests:**
+  - `tests/licensing.test.ts`: plan rules, PC limit, reinstall, renew, block, ended plan, keys, forging.
+  - `tests/desktop-licence.test.ts`: the local server's reading of the licence.
+  - End to end on this Mac: activate by key → app starts; block the PC → read-only banner after restart.
+- **Still to do (L2b):** private downloads and licensed updates (need the R2 bucket).

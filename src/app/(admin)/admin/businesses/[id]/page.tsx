@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { Card, PageHeader } from "@/components/ui";
-import { getBusinessAdmin, listPlans } from "@/lib/services/platform";
+import { getBusinessAdmin, licensingOf, listPlans } from "@/lib/services/platform";
+import { AdminDevices } from "@/components/admin/AdminDevices";
 import { SubBadge } from "@/components/admin/SubBadge";
 import { SubscriptionActions } from "@/components/admin/SubscriptionActions";
 import { TenantActions } from "@/components/admin/TenantActions";
@@ -13,7 +14,7 @@ export const dynamic = "force-dynamic";
 
 export default async function BusinessAdminPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [d, plans] = await Promise.all([getBusinessAdmin(Number(id)), listPlans()]);
+  const [d, plans, lic] = await Promise.all([getBusinessAdmin(Number(id)), listPlans(), licensingOf(Number(id))]);
   if (!d) notFound();
   const { business: b, subscription: sub, plan, state } = d;
   const lim = (n: number, max: number | null | undefined) => `${n}${max ? ` / ${max}` : ""}`;
@@ -53,6 +54,7 @@ export default async function BusinessAdminPage({ params }: { params: Promise<{ 
             {d.tenant?.kind === "cloud" && <TenantActions businessId={b.id} behind={d.tenant.schemaVersion < SCHEMA_VERSION || d.tenant.status !== "ready"} />}
             {(!d.tenant || (d.tenant.kind === "cloud" && d.tenant.status === "ready")) && <MoveBusiness businessId={b.id} mode={d.tenant ? "moved" : "shared"} />}
           </Card>
+          <AdminDevices businessId={b.id} devices={lic.devices} keys={lic.keys} />
           <Card>
             <h2>Payments</h2>
             {d.payments.length === 0 ? <p className="text-[12.5px] text-ink-soft">No payments recorded.</p> : (

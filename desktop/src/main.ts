@@ -8,6 +8,7 @@ import { loadSecrets, type Secrets } from "./secrets";
 import { startPostgres, stopPostgres } from "./postgres";
 import { bootDatabase, freePort, startServer, stopServer } from "./server";
 import { backupNow, defaultBackupDir, restoreFrom } from "./backup";
+import { activate as activateLicence, currentLicence, licenceFile, machineHash, renew as renewLicence } from "./licence";
 
 /**
  * Desktop app (docs/18-desktop-offline.md).
@@ -26,7 +27,9 @@ let quitting = false;
 const timers: NodeJS.Timeout[] = [];
 
 const STATIC = (f: string) => path.join(__dirname, "..", "static", f);
-const isStaticPage = (url: string) => ["offline.html", "welcome.html", "starting.html"].some((f) => url.split("?")[0] === pathToFileURL(STATIC(f)).href);
+const isStaticPage = (url: string) => ["offline.html", "welcome.html", "starting.html", "activate.html"].some((f) => url.split("?")[0] === pathToFileURL(STATIC(f)).href);
+// development only: run the local app without activating (never in an installed build)
+const noLicence = () => !app.isPackaged && process.env.DESKTOP_NO_LICENCE === "1";
 const isAppUrl = (url: string) => {
   try {
     const u = new URL(url);
@@ -98,6 +101,13 @@ function ipc() {
     void start();
     return true;
   });
+  // the activation screen (static/activate.html): sign-in or key → the website → saved licence → start
+  ipcMain.handle("desktop:activate", async (e, input: { method: "login"; email: string; password: string } | { method: "key"; key: string }) => {
+    if (!isStaticPage(e.sender.getURL())) return { ok: false, error: "Not allowed" };
+    const r = await activateLicence(config.appUrl, input);
+    if (r.ok) setTimeout(() => void start(), 800); // let the screen say "activated" first
+    return r.ok ? { ok: true, business: r.business, nodeCode: r.nodeCode } : r;
+  });
 }
 
 const lanAddresses = () => Object.values(os.networkInterfaces()).flat().filter((a): a is os.NetworkInterfaceInfoIPv4 => !!a && a.family === "IPv4" && !a.internal).map((a) => `http://${a.address}:${config.lanPort}`);
@@ -111,7 +121,8 @@ async function startLocal() {
   await bootDatabase(databaseUrl);
   void main!.loadFile(STATIC("starting.html"), { query: { step: "Starting the app…" } });
   appPort = config.shareOnLan ? config.lanPort : await freePort();
-  const url = await startServer({ databaseUrl, appSecret: secrets.appSecret, jobSecret: secrets.jobSecret, host: config.shareOnLan ? "0.0.0.0" : "127.0.0.1", port: appPort });
+  const licence = noLicence() ? undefined : { file: licenceFile(), publicKey: config.licencePublicKey, machine: await machineHash() };
+  const url = await startServer({ databaseUrl, appSecret: secrets.appSecret, jobSecret: secrets.jobSecret, host: config.shareOnLan ? "0.0.0.0" : "127.0.0.1", port: appPort, licence });
   origin = new URL(url).origin;
   await main!.loadURL(url);
   // the light job runner (stock drift check …) — what the cloud's cron worker does online
@@ -126,13 +137,26 @@ async function startLocal() {
   };
   timers.push(setTimeout(maybeBackup, 60_000));
   timers.push(setInterval(maybeBackup, 6 * 3600_000));
+  // licence: renew now and every 6 hours whenever the website can be reached (the app server re-reads the file)
+  if (!noLicence()) {
+    const renewNow = () => void renewLicence(config.appUrl).catch(() => {});
+    renewNow();
+    timers.push(setInterval(renewNow, 6 * 3600_000));
+  }
 }
 
 async function start() {
   if (!main) createWindow();
   try {
     if (config.mode === "remote") { origin = new URL(config.appUrl).origin; await main!.loadURL(config.appUrl); }
-    else if (config.mode === "local") await startLocal();
+    else if (config.mode === "local") {
+      // a PC must be activated before it runs the business here (docs/19 §4)
+      if (!noLicence()) {
+        if (!config.licencePublicKey) throw new Error("This build has no licence key (app.json licencePublicKey) — it can't be activated");
+        if (!(await currentLicence(config.licencePublicKey))) { await main!.loadFile(STATIC("activate.html"), { query: { site: new URL(config.appUrl).host } }); await buildMenu(); return; }
+      }
+      await startLocal();
+    }
     else await main!.loadFile(STATIC("welcome.html"));
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
