@@ -49,12 +49,15 @@ export const savePlan = superAction({
   run: async ({ id, modules, maxUsers, maxLocations, price, extraDevicePrice, ...p }, session) => {
     const db = await getDb();
     const values = { ...p, price: new Decimal(price).toFixed(4), extraDevicePrice: new Decimal(extraDevicePrice).toFixed(4), features: { ...(modules ? { modules } : {}), maxUsers, maxLocations } };
-    let planId = id;
-    if (id) await db.update(s.plans).set({ ...values, updatedAt: new Date() }).where(eq(s.plans.id, id));
-    else planId = (await db.insert(s.plans).values(values).returning({ id: s.plans.id }))[0]!.id;
-    await db.insert(s.auditLogs).values({ businessId: 0, userId: session.user.id, entity: "plan", entityId: planId!, action: id ? "updated" : "created", changes: { name: p.name, price: values.price, period: p.period } });
+    const planId = await db.transaction(async (tx) => {
+      let pid = id;
+      if (id) await tx.update(s.plans).set({ ...values, updatedAt: new Date() }).where(eq(s.plans.id, id));
+      else pid = (await tx.insert(s.plans).values(values).returning({ id: s.plans.id }))[0]!.id;
+      await tx.insert(s.auditLogs).values({ businessId: 0, userId: session.user.id, entity: "plan", entityId: pid!, action: id ? "updated" : "created", changes: { name: p.name, price: values.price, period: p.period } });
+      return pid!;
+    });
     revalidatePath("/admin", "layout");
-    return { id: planId! };
+    return { id: planId };
   },
 });
 
@@ -116,11 +119,17 @@ export const assignPlan = superAction({
     if (start === "trial" && plan.trialDays <= 0) throw new AppError("This plan has no trial — set an end date instead", "start");
     const periodEnd = start === "trial" ? new Date(Date.now() + plan.trialDays * 86400_000) : until ? new Date(`${until}T23:59:59`) : plan.period === "none" ? null : new Date();
     const values = { planId, status: start === "trial" ? "trial" : "active", periodStart: new Date(), periodEnd, devicesAllowed: devicesAllowed ?? plan.devicesIncluded, updatesUntil: plan.updatesMonths ? extendPeriod(null, "monthly", plan.updatesMonths) : null, updatedAt: new Date() };
-    const [row] = await db.insert(s.subscriptions).values({ businessId, ...values })
-      .onConflictDoUpdate({ target: s.subscriptions.businessId, set: values }).returning({ id: s.subscriptions.id });
-    await db.insert(s.auditLogs).values({ businessId, userId: session.user.id, entity: "subscription", entityId: row!.id, action: "plan_assigned", changes: { plan: plan.name, start, periodEnd } });
+    const row = await db.transaction(async (tx) => {
+      // a suspended or cancelled business stays so: changing its plan is not reactivating it (that is its own action)
+      const [cur] = await tx.select({ status: s.subscriptions.status }).from(s.subscriptions).where(eq(s.subscriptions.businessId, businessId)).for("update");
+      const set = cur && (cur.status === "suspended" || cur.status === "cancelled") ? { ...values, status: cur.status } : values;
+      const [r] = await tx.insert(s.subscriptions).values({ businessId, ...values })
+        .onConflictDoUpdate({ target: s.subscriptions.businessId, set }).returning({ id: s.subscriptions.id });
+      await tx.insert(s.auditLogs).values({ businessId, userId: session.user.id, entity: "subscription", entityId: r!.id, action: "plan_assigned", changes: { plan: plan.name, start, periodEnd } });
+      return r!;
+    });
     revalidatePath("/admin", "layout");
-    return { id: row!.id };
+    return { id: row.id };
   },
 });
 
@@ -139,7 +148,9 @@ export const recordPayment = superAction({
       const after = input.periods > 0 ? extendPeriod(before, row.plan.period, input.periods) : before;
       // a one-time plan's payment buys updates for its months
       const updatesUntil = row.plan.period === "none" && row.plan.updatesMonths ? extendPeriod(row.sub.updatesUntil, "monthly", row.plan.updatesMonths * Math.max(1, input.periods)) : row.sub.updatesUntil;
-      await tx.update(s.subscriptions).set({ periodEnd: after, status: row.sub.status === "cancelled" ? "cancelled" : "active", updatesUntil, updatedAt: new Date() }).where(eq(s.subscriptions.id, row.sub.id));
+      // a payment ends a trial; it never lifts a suspension or a cancellation — Reactivate does that, on purpose
+      const status = row.sub.status === "trial" ? "active" : row.sub.status;
+      await tx.update(s.subscriptions).set({ periodEnd: after, status, updatesUntil, updatedAt: new Date() }).where(eq(s.subscriptions.id, row.sub.id));
       const [p] = await tx.insert(s.subscriptionPayments).values({ subscriptionId: row.sub.id, amount: new Decimal(input.amount).toFixed(4), method: input.method, reference: input.reference, paidAt: new Date(input.paidAt), periods: input.periods, periodEndBefore: before, periodEndAfter: after, note: input.note, recordedBy: session.user.id }).returning({ id: s.subscriptionPayments.id });
       await tx.insert(s.auditLogs).values({ businessId: row.sub.businessId, userId: session.user.id, entity: "subscription", entityId: row.sub.id, action: "payment_recorded", changes: { amount: input.amount, method: input.method, periods: input.periods, periodEnd: after } });
       revalidatePath("/admin", "layout");
@@ -152,9 +163,11 @@ export const setSubscriptionStatus = superAction({
   schema: z.object({ subscriptionId: z.coerce.number().int(), status: z.enum(["active", "suspended", "cancelled"]), reason: z.string().trim().nullable().default(null) }),
   run: async ({ subscriptionId, status, reason }, session) => {
     const db = await getDb();
-    const [sub] = await db.update(s.subscriptions).set({ status, updatedAt: new Date() }).where(eq(s.subscriptions.id, subscriptionId)).returning({ businessId: s.subscriptions.businessId });
-    if (!sub) throw new AppError("Subscription not found");
-    await db.insert(s.auditLogs).values({ businessId: sub.businessId, userId: session.user.id, entity: "subscription", entityId: subscriptionId, action: `status_${status}`, changes: { reason } });
+    await db.transaction(async (tx) => {
+      const [sub] = await tx.update(s.subscriptions).set({ status, updatedAt: new Date() }).where(eq(s.subscriptions.id, subscriptionId)).returning({ businessId: s.subscriptions.businessId });
+      if (!sub) throw new AppError("Subscription not found");
+      await tx.insert(s.auditLogs).values({ businessId: sub.businessId, userId: session.user.id, entity: "subscription", entityId: subscriptionId, action: `status_${status}`, changes: { reason } });
+    });
     revalidatePath("/admin", "layout");
     return { status };
   },

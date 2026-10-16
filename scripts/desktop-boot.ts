@@ -9,7 +9,7 @@
  *                            keys held off while loading; identity sequences moved past the restored ids).
  * Env: DATABASE_URL (the local Postgres), DESKTOP_MIGRATIONS_DIR (the bundled drizzle/ folder).
  */
-import { createReadStream, createWriteStream, readFileSync } from "node:fs";
+import { createReadStream, createWriteStream, readFileSync, renameSync } from "node:fs";
 import path from "node:path";
 import { createGunzip, createGzip } from "node:zlib";
 import readline from "node:readline";
@@ -36,26 +36,38 @@ export async function bootSchema(url: string, dir = migrationsDir()) {
 
 const tablesOf = async (sql: postgres.Sql | postgres.TransactionSql) =>
   (await sql<{ t: string }[]>`select table_name as t from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by 1`).map((r) => r.t);
+/** Each table's columns in order — the backup records them so a later version (with added / dropped columns) can load it. */
+const columnsOf = async (sql: postgres.Sql | postgres.TransactionSql) => {
+  const rows = await sql<{ t: string; c: string }[]>`select table_name as t, column_name as c from information_schema.columns where table_schema = 'public' order by table_name, ordinal_position`;
+  const out: Record<string, string[]> = {};
+  for (const r of rows) (out[r.t] ??= []).push(r.c);
+  return out;
+};
+const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
 /** Line format: a JSON header, then per table `\TABLE <name>`, its COPY text rows, and `\.` — rows can't be `\.` (COPY escapes backslashes). */
 export async function backup(url: string, file: string) {
   const sql = connect(url);
   const gz = createGzip();
-  const out = gz.pipe(createWriteStream(file));
+  // written under a temporary name and renamed when complete: a failed backup never looks like a good one
+  const part = `${file}.part`;
+  const out = gz.pipe(createWriteStream(part));
   const write = (s: string) => new Promise<void>((res) => (gz.write(s) ? res() : gz.once("drain", () => res())));
   await sql.begin("isolation level repeatable read read only", async (tx) => {
     const tables = await tablesOf(tx);
+    const columns = await columnsOf(tx);
     const [m] = await tx<{ n: number }[]>`select count(*)::int as n from drizzle.__drizzle_migrations`;
-    await write(JSON.stringify({ format: FORMAT, at: new Date().toISOString(), migrations: m?.n ?? 0, tables }) + "\n");
+    await write(JSON.stringify({ format: FORMAT, at: new Date().toISOString(), migrations: m?.n ?? 0, tables, columns }) + "\n");
     for (const t of tables) {
       await write(`\\TABLE ${t}\n`);
-      const stream = await tx.unsafe(`copy "${t}" to stdout`).readable();
+      const stream = await tx.unsafe(`copy ${q(t)} (${(columns[t] ?? []).map(q).join(", ")}) to stdout`).readable();
       for await (const chunk of stream) await write(chunk.toString());
       await write("\\.\n");
     }
   });
   await sql.end();
   await new Promise<void>((res, rej) => { out.on("finish", () => res()); out.on("error", rej); gz.end(); });
+  renameSync(part, file);
 }
 
 export async function restore(url: string, file: string, dir = migrationsDir()) {
@@ -64,25 +76,34 @@ export async function restore(url: string, file: string, dir = migrationsDir()) 
   const lines = readline.createInterface({ input: createReadStream(file).pipe(createGunzip()), crlfDelay: Infinity });
   const it = lines[Symbol.asyncIterator]();
   const first = await it.next();
-  const head = JSON.parse(String(first.value ?? "{}")) as { format?: string; tables?: string[] };
+  const head = JSON.parse(String(first.value ?? "{}")) as { format?: string; tables?: string[]; columns?: Record<string, string[]> };
   if (head.format !== FORMAT) throw new Error("not a billing backup");
   await sql.begin(async (tx) => {
     await tx.unsafe("set local session_replication_role = replica"); // no FK checks / ledger guards while loading
     const tables = await tablesOf(tx);
+    const current = await columnsOf(tx);
     await tx.unsafe(`truncate ${tables.map((t) => `"${t}"`).join(", ")} restart identity cascade`);
-    let cur: { t: string; w: import("node:stream").Writable; done: Promise<void> } | null = null;
+    // keep: positions of the backup's fields that still exist (null = all of them, in order)
+    let cur: { t: string; w: import("node:stream").Writable; done: Promise<void>; keep: number[] | null } | null = null;
     for (let r = await it.next(); !r.done; r = await it.next()) {
       const line = r.value;
       if (!cur) {
         const m = /^\\TABLE (\w+)$/.exec(line);
         if (!m) continue;
-        if (!tables.includes(m[1]!)) { cur = { t: m[1]!, w: null as never, done: Promise.resolve() }; continue; } // a table this version dropped
-        const w = await tx.unsafe(`copy "${m[1]}" from stdin`).writable();
-        cur = { t: m[1]!, w, done: new Promise((res, rej) => { w.on("finish", () => res()); w.on("error", rej); }) };
+        if (!tables.includes(m[1]!)) { cur = { t: m[1]!, w: null as never, done: Promise.resolve(), keep: null }; continue; } // a table this version dropped
+        // load by column name: columns added since the backup take their defaults, dropped ones are skipped
+        const had = head.columns?.[m[1]!] ?? current[m[1]!] ?? [];
+        const now = new Set(current[m[1]!] ?? []);
+        const keepIdx = had.map((c, i) => (now.has(c) ? i : -1)).filter((i) => i >= 0);
+        const cols = keepIdx.map((i) => had[i]!);
+        const w = await tx.unsafe(`copy ${q(m[1]!)} (${cols.map(q).join(", ")}) from stdin`).writable();
+        cur = { t: m[1]!, w, done: new Promise((res, rej) => { w.on("finish", () => res()); w.on("error", rej); }), keep: keepIdx.length === had.length ? null : keepIdx };
         continue;
       }
       if (line === "\\.") { if (cur.w) { cur.w.end(); await cur.done; } cur = null; continue; }
-      if (cur.w && !cur.w.write(line + "\n")) await new Promise((res) => cur!.w.once("drain", res));
+      // COPY text format: fields split on a real tab (a tab inside a value is escaped as \t)
+      const row = cur.keep ? ((f) => cur!.keep!.map((i) => f[i]).join("\t"))(line.split("\t")) : line;
+      if (cur.w && !cur.w.write(row + "\n")) await new Promise((res) => cur!.w.once("drain", res));
     }
     // identity columns continue after the highest restored id
     const ids = await tx<{ t: string; c: string }[]>`select table_name as t, column_name as c from information_schema.columns where table_schema = 'public' and is_identity = 'YES'`;

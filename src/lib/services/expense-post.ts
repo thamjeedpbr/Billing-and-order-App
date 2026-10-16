@@ -11,6 +11,7 @@ import { paymentMethodsFor } from "./sale-post";
 import { openRegisterFor } from "./register";
 import type { Tx } from "./stock";
 import { atLocalDate } from "@/lib/dates";
+import { assertOpenPeriod } from "./period-lock";
 
 /** Expense posting, kept out of the "use server" file so the Money window can post it inside its own voucher transaction. */
 export type ExpenseInput = {
@@ -50,6 +51,7 @@ export async function createExpenseTx(tx: Tx, session: Session, input: ExpenseIn
   // cash taken out of the drawer belongs to the cashier's open register (day-close variance)
   const reg = input.payNow ? await openRegisterFor(tx, session.user.id) : null;
   const at = docDateOf(input.docDate, new Date(), session.business!.timeZone);
+  await assertOpenPeriod(tx, bid, at); // nothing new in a closed period (Lock books)
   const total = new Decimal(input.amount).plus(input.taxAmount).toDecimalPlaces(2);
   const docNo = await nextNumber(tx as never, { businessId: bid, locationId: input.locationId, docType: "expense", fyStartMonth: session.business!.fyStartMonth ?? 4 });
   const [d] = await tx.insert(s.documents).values({ publicId: ulid(), businessId: bid, type: "expense", status: "final", docNo, locationId: input.locationId, contactId: input.contactId, expenseCategoryId: input.expenseCategoryId, expenseForUserId: input.expenseForUserId, docDate: at, referenceNo: input.referenceNo, notes: input.notes,

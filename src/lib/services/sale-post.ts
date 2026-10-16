@@ -343,6 +343,8 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
     };
   }
   const { lines, totals, header, contact, at, isKitchenOrder } = await buildSale(tx, session, input);
+  // billing a parked draft updates it in place (no insertDocument), so the closed-period check is made here too
+  if (input.status === "final") await assertOpenPeriod(tx, bid, at);
   const methodRows = await paymentMethodsFor(tx, bid, input.payments);
   // Wallet: counts as already paid (like an order's advance) — capped at what the customer holds and what the bill needs.
   const wallet = input.status === "final" && input.walletAmount > 0 && !contact.isDefault
@@ -558,6 +560,7 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
 
   // The round, register and source stay the invoice's own; the browser can't restamp them.
   const { lines, totals, header, contact, at } = await buildSale(tx, session, { ...input, subType: (d.subType ?? "invoice") as SaleInput["subType"], laneId: d.laneId, tripId: d.tripId, orderType: null, fromOrder: null });
+  await assertOpenPeriod(tx, bid, at); // the new date too: an invoice can't be moved into a closed period
   // A named customer's bill keeps its customer (the payments are theirs). A walk-in bill may be moved onto a customer's
   // account — its payments go with it — which is how a walk-in bill can take a higher total without collecting now.
   const [was] = d.contactId ? await tx.select({ isDefault: s.contacts.isDefault }).from(s.contacts).where(eq(s.contacts.id, d.contactId)) : [];

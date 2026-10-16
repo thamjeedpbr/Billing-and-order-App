@@ -20,6 +20,7 @@ import { notifyLocation } from "@/lib/live";
 import { customerBalanceSql, spendWallet, walletBalance } from "./customer-balance";
 import { atLocalDate } from "@/lib/dates";
 import { createSaleReturnTx, saleReturnSchema } from "./return-post";
+import { assertOpenPeriod } from "./period-lock";
 
 const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
 
@@ -68,6 +69,7 @@ async function paySaleTx(tx: Tx, session: Session, id: number, line: SalePayLine
   if (m?.kind === "credit") throw new AppError("'Credit' is not money received — pick how it was paid", "paymentMethodId");
   const reg = await openRegisterFor(tx, session.user.id);
   const due = new Decimal(d.grandTotal).minus(d.paidTotal); if (new Decimal(line.amount).gt(due.plus(0.005))) throw new AppError(`Amount exceeds due (${due.toFixed(2)})`, "amount");
+  await assertOpenPeriod(tx, bid, atLocalDate(line.paidAt, session.business!.timeZone));
   const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: d.locationId, contactId: d.contactId, direction: "in", paymentMethodId: line.paymentMethodId, accountId: line.accountId ?? m?.defaultAccountId ?? null, amount: String(line.amount), paidAt: atLocalDate(line.paidAt, session.business!.timeZone), referenceNo: line.referenceNo, cashRegisterId: reg?.id ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
   await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: d.id, amount: String(line.amount) });
   await refreshPaid(tx, d.id);

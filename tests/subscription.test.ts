@@ -45,6 +45,11 @@ describe("periods and modules", () => {
     expect(extendPeriod(day(-40), "monthly", 1, now)?.toISOString().slice(0, 10)).toBe("2026-11-15");
     expect(extendPeriod(null, "yearly", 2, now)?.toISOString().slice(0, 10)).toBe("2028-10-15");
     expect(extendPeriod(null, "none", 1, now)).toBeNull();
+    // month ends clamp instead of spilling into the next month
+    const jan31 = new Date("2027-01-31T10:00:00Z");
+    expect(extendPeriod(jan31, "monthly", 1, new Date("2027-01-01T00:00:00Z"))?.toISOString()).toBe("2027-02-28T10:00:00.000Z");
+    expect(extendPeriod(new Date("2028-01-31T10:00:00Z"), "monthly", 1, new Date("2028-01-01T00:00:00Z"))?.toISOString().slice(0, 10)).toBe("2028-02-29");
+    expect(extendPeriod(new Date("2027-08-31T10:00:00Z"), "quarterly", 1, new Date("2027-08-01T00:00:00Z"))?.toISOString().slice(0, 10)).toBe("2027-11-30");
   });
   it("modules outside the plan are off; no list = the business's own choice", () => {
     expect(planModules({ kitchen: true, lanes: true }, { modules: ["kitchen"] })).toEqual({ kitchen: true, lanes: false });

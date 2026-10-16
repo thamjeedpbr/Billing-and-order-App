@@ -10,10 +10,11 @@ export const dynamic = "force-dynamic";
 async function signIn(formData: FormData) {
   "use server";
   if (isDesktop()) {
-    const { desktopSignIn } = await import("@/lib/desktop/login");
+    const { desktopSignIn, LOCK_MINUTES } = await import("@/lib/desktop/login");
     const pin = formData.get("method") === "pin";
-    const ok = await desktopSignIn(String(formData.get("email") ?? ""), String(formData.get(pin ? "pin" : "password") ?? ""), pin ? "pin" : "password");
-    if (!ok) redirect(`/login?error=${encodeURIComponent(pin ? "Wrong username or PIN" : "Wrong email / username or password")}${pin ? "&method=pin" : ""}`);
+    const r = await desktopSignIn(String(formData.get("email") ?? ""), String(formData.get(pin ? "pin" : "password") ?? ""), pin ? "pin" : "password");
+    const msg = r === "locked" ? `Too many wrong tries — sign-in for this name is paused for ${LOCK_MINUTES} minutes` : pin ? "Wrong username or PIN" : "Wrong email / username or password";
+    if (r !== "ok") redirect(`/login?error=${encodeURIComponent(msg)}${pin ? "&method=pin" : ""}`);
   } else {
     const sb = await supabaseServer();
     const { error } = await sb.auth.signInWithPassword({ email: String(formData.get("email")), password: String(formData.get("password")) });

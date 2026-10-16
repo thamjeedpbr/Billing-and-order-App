@@ -11,6 +11,7 @@ import { openRegisterFor } from "./register";
 import { editWalletEntryTx, walletContact, walletEditSchema, type WalletEditInput } from "./wallet-post";
 import { WALLET_TOP_UP as TOP_UP, WALLET_WITHDRAW as WITHDRAW, walletBalance, walletEntries, type WalletEntry, type WalletSide } from "./customer-balance";
 import { atLocalDate } from "@/lib/dates";
+import { assertOpenPeriod } from "./period-lock";
 
 /**
  * Contact wallet — add funds, withdraw, history. The wallet is not a stored balance: it is the contact's advance
@@ -44,6 +45,7 @@ async function postMove(session: Session, input: z.infer<typeof moveSchema>, kin
     const methods = await paymentMethodsFor(tx, bid, input.lines.map((l) => ({ ...l, referenceNo: null, tendered: null })));
     if (methods.some((m) => m.kind === "credit")) throw new AppError("'Credit' is not money — pick cash, bank, UPI…", "paymentMethodId");
     const reg = await openRegisterFor(tx, session.user.id);
+    await assertOpenPeriod(tx, bid, atLocalDate(input.paidAt, session.business!.timeZone));
     const label = `${kind === "top_up" ? TOP_UP : WITHDRAW} — ${c.displayName}${input.note ? ` · ${input.note}` : ""}`;
     for (const l of input.lines) {
       const m = methods.find((x) => x.id === l.paymentMethodId)!;

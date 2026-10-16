@@ -49,8 +49,11 @@ jobs:
 
       - name: Version
         id: v
+        # the hand-typed version goes through env, never straight into the script
+        env: { VERSION_INPUT: "${{ github.event.inputs.version }}" }
         run: |
-          V="${{ github.event.inputs.version }}"; [ -z "$V" ] && V="${GITHUB_REF_NAME#desktop-v}"
+          V="$VERSION_INPUT"; [ -z "$V" ] && V="${GITHUB_REF_NAME#desktop-v}"
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must look like 1.2.3"; exit 1; }
           echo "version=$V" >> "$GITHUB_OUTPUT"
           for s in DESKTOP_DOWNLOAD_URL AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY R2_BUCKET; do [ -n "${!s}" ] || { echo "::error::secret for $s is not set"; exit 1; }; done
 

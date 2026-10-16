@@ -1,5 +1,5 @@
 import "server-only";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
@@ -8,26 +8,40 @@ import { issueSessionToken, SESSION_COOKIE, SESSION_HOURS, verifySecret } from "
 /**
  * Desktop sign-in (docs/18 §8): email or username + password, or username + PIN — checked against the local `users`
  * hashes. On success the signed session cookie is set; the reason for a refusal is never more specific than "wrong".
+ * Guessing is capped like the KDS station PIN (kitchen-actions.ts): failures are counted under an advisory lock, so a
+ * parallel burst can't slip past — 5 per login name and 25 per device (IP) in 15 minutes, then locked for the window.
+ * That matters once "Share on shop Wi-Fi" puts this server on the LAN.
  */
-export async function desktopSignIn(login: string, secret: string, method: "password" | "pin"): Promise<boolean> {
+const MAX_FAILS_LOGIN = 5, MAX_FAILS_IP = 25, WINDOW_MIN = 15, LOCK_NS = 7342;
+export type SignInResult = "ok" | "wrong" | "locked";
+
+export async function desktopSignIn(login: string, secret: string, method: "password" | "pin"): Promise<SignInResult> {
   const db = await getDb();
   const who = login.trim().toLowerCase();
-  if (!who || !secret) return false;
-  const rows = await db.select({ id: s.users.id, authUserId: s.users.authUserId, passwordHash: s.users.passwordHash, pinHash: s.users.servicePinHash })
-    .from(s.users)
-    .where(and(isNull(s.users.deletedAt), eq(s.users.isActive, true), eq(s.users.allowLogin, true),
-      method === "pin" ? eq(sql`lower(${s.users.username})`, who) : or(eq(sql`lower(${s.users.email})`, who), eq(sql`lower(${s.users.username})`, who))))
-    .limit(5);
-  for (const u of rows) {
-    if (await verifySecret(secret, method === "pin" ? u.pinHash : u.passwordHash)) {
-      (await cookies()).set(SESSION_COOKIE, await issueSessionToken(u.authUserId), { httpOnly: true, sameSite: "lax", path: "/", maxAge: SESSION_HOURS * 3600 });
-      await db.update(s.users).set({ lastLoginAt: new Date() }).where(eq(s.users.id, u.id));
-      return true;
-    }
-  }
-  await new Promise((r) => setTimeout(r, 400)); // slow down guessing
-  return false;
+  if (!who || !secret) return "wrong";
+  const h = await headers();
+  const ip = h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip") || "local";
+  const verdict = await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${LOCK_NS}, hashtext(${who}))`);
+    const [f] = await tx.execute<{ mine: number; ipn: number }>(sql`select
+      count(*) filter (where changes->>'login' = ${who})::int as mine, count(*) filter (where changes->>'ip' = ${ip})::int as ipn
+      from audit_logs where business_id = 0 and entity = 'desktop_login' and action = 'failed' and created_at > now() - make_interval(mins => ${WINDOW_MIN})`);
+    if (Number(f?.mine ?? 0) >= MAX_FAILS_LOGIN || Number(f?.ipn ?? 0) >= MAX_FAILS_IP) return { r: "locked" as const };
+    const rows = await tx.select({ id: s.users.id, authUserId: s.users.authUserId, passwordHash: s.users.passwordHash, pinHash: s.users.servicePinHash })
+      .from(s.users)
+      .where(and(isNull(s.users.deletedAt), eq(s.users.isActive, true), eq(s.users.allowLogin, true),
+        method === "pin" ? eq(sql`lower(${s.users.username})`, who) : or(eq(sql`lower(${s.users.email})`, who), eq(sql`lower(${s.users.username})`, who))))
+      .limit(5);
+    for (const u of rows) if (await verifySecret(secret, method === "pin" ? u.pinHash : u.passwordHash)) return { r: "ok" as const, u };
+    await tx.insert(s.auditLogs).values({ businessId: 0, userId: null, entity: "desktop_login", entityId: 0, action: "failed", changes: { login: who, ip, method } });
+    return { r: "wrong" as const };
+  });
+  if (verdict.r !== "ok") return verdict.r;
+  (await cookies()).set(SESSION_COOKIE, await issueSessionToken(verdict.u.authUserId), { httpOnly: true, sameSite: "lax", path: "/", maxAge: SESSION_HOURS * 3600 });
+  await db.update(s.users).set({ lastLoginAt: new Date() }).where(eq(s.users.id, verdict.u.id));
+  return "ok";
 }
+export const LOCK_MINUTES = WINDOW_MIN;
 
 export async function desktopSignOut() {
   (await cookies()).delete(SESSION_COOKIE);

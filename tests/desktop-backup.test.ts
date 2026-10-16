@@ -42,7 +42,21 @@ run("desktop backup and restore", () => {
       expect((await sql2`select first_name from users where id = ${u1!.id}`)[0]?.first_name).toBe("Ówner");
       const [nb] = await sql2`insert into businesses (name) values ('next') returning id`;
       expect(Number(nb!.id)).toBeGreaterThan(Number(b!.id));
+      // a backup from an older version: a column added since takes its default, one dropped since is skipped
+      await sql2`alter table contacts add column zz_old text default 'gone'`;
+      await sql2`update contacts set zz_old = 'was here'`;
       await sql2.end();
+      const file2 = path.join(dir, "older.dump.gz");
+      await backup(dbUrl, file2);
+      const sql3 = postgres(dbUrl, { prepare: false, max: 1, onnotice: () => {} });
+      await sql3`alter table contacts drop column zz_old`;
+      await sql3`alter table contacts add column zz_new text not null default 'fresh'`;
+      await sql3.end();
+      await restore(dbUrl, file2);
+      const sql4 = postgres(dbUrl, { prepare: false, max: 1, onnotice: () => {} });
+      expect((await sql4`select display_name, zz_new from contacts`)[0]).toEqual({ display_name: "Tab\tand 'quote' \\ back", zz_new: "fresh" });
+      expect((await sql4`select count(*)::int n from users`)[0]?.n).toBe(before!.u);
+      await sql4.end();
     } finally {
       rmSync(dir, { recursive: true, force: true });
       await admin.unsafe(`drop database if exists ${name} with (force)`);

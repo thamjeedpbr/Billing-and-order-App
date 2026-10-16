@@ -178,6 +178,7 @@ export async function postMoneyVoucherTx(tx: Tx, session: Session, input: Vouche
   const bid = session.business!.id;
   if (!can(session, "location.access_all") && !session.locationIds.includes(input.locationId)) throw new AppError("No access to this location", "locationId");
   const at = docDateOf(input.date, new Date(), session.business!.timeZone);
+  await assertOpenPeriod(tx, bid, at);
   const total = input.rows.reduce((a, r) => a.plus(r.amount), new Decimal(0)).toDecimalPlaces(2);
   const docNo = await nextUniqueNumber(tx as never, { businessId: bid, docType: input.direction === "in" ? "receipt_voucher" : "payment_voucher", fyStartMonth: session.business!.fyStartMonth ?? 4 },
     async (n) => (await tx.select({ id: s.moneyVouchers.id }).from(s.moneyVouchers).where(and(eq(s.moneyVouchers.businessId, bid), eq(s.moneyVouchers.docNo, n))).limit(1)).length > 0);

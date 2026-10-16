@@ -113,6 +113,8 @@ run("accounts: returns, cancels, receipts and the period lock keep the ledger ba
         await tx.execute(sql`update businesses set books_locked_until = ${today}::date where id = ${bid}`);
         await refused((sp) => cancelSaleTx(sp, session, due.id, null, "refund"), /Books are locked/);
         await refused((sp) => saveSaleTx(sp, session, sale), /Books are locked/);
+        // a receipt dated in the closed period is refused too, not only bills
+        await refused((sp) => settleContactTx(sp, session, settleSchema.parse({ contactId: Number(cust!.id), direction: "in", amount: 10, paymentMethodId: CASH, paidAt: `${today}T09:00` })), /Books are locked/);
         await tx.execute(sql`update businesses set books_locked_until = null where id = ${bid}`);
         await cancelSaleTx(tx, session, due.id, null, "advance");
         await expectBalanced();

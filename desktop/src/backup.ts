@@ -15,7 +15,8 @@ export async function backupNow(dir: string, databaseUrl: string): Promise<strin
   mkdirSync(dir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 16);
   const file = path.join(dir, `billing-${stamp}.backup.gz`);
-  await runBoot(databaseUrl, ["backup", file]);
+  try { await runBoot(databaseUrl, ["backup", file]); }
+  catch (e) { rmSync(`${file}.part`, { force: true }); throw e; } // a failed backup leaves nothing behind
   const old = readdirSync(dir).filter((f) => /^billing-.*\.backup\.gz$/.test(f)).sort().reverse().slice(KEEP);
   for (const f of old) rmSync(path.join(dir, f), { force: true });
   return file;

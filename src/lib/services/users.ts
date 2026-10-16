@@ -93,14 +93,22 @@ async function assertMayWrite(db: Awaited<ReturnType<typeof getDb>>, session: Se
   if (id && targetIsAdmin && (!input.roleIds.some((r) => sys.includes(r)) || !input.isActive || !input.allowLogin) && (await otherActiveAdmins(db, bid, id)) === 0) throw new AppError("This is the only active Admin — give another user the Admin role first");
 }
 
+/** The plan's user limit (docs/19 §2): counts active users; checked whenever one more becomes active. */
+async function assertUserSeat(db: Awaited<ReturnType<typeof getDb>>, session: Session) {
+  const maxUsers = session.sub?.features.maxUsers;
+  if (!maxUsers) return;
+  const [c] = await db.select({ n: sql<number>`count(*)::int` }).from(s.users).where(and(eq(s.users.businessId, session.business!.id), isNull(s.users.deletedAt), eq(s.users.isActive, true)));
+  if (Number(c?.n ?? 0) >= maxUsers) throw new AppError(`Your plan allows ${maxUsers} active users — deactivate one, or ask us to upgrade the plan`);
+}
+
 async function writeUser(session: Session, id: number | null, input: z.infer<typeof base>) {
   const db = await getDb(); const bid = session.business!.id;
   const dupU = await db.query.users.findFirst({ where: and(eq(s.users.businessId, bid), eq(s.users.username, input.username), isNull(s.users.deletedAt), id ? sql`id <> ${id}` : undefined) });
   if (dupU) throw new AppError("Username already taken", "username");
-  const maxUsers = session.sub?.features.maxUsers;
-  if (!id && maxUsers) {
-    const [c] = await db.select({ n: sql<number>`count(*)::int` }).from(s.users).where(and(eq(s.users.businessId, bid), isNull(s.users.deletedAt), eq(s.users.isActive, true)));
-    if (Number(c?.n ?? 0) >= maxUsers) throw new AppError(`Your plan allows ${maxUsers} users — deactivate one, or ask us to upgrade the plan`);
+  // a new active user, or an inactive one switched back on, takes a plan seat
+  if (input.isActive) {
+    const wasActive = id ? (await db.select({ a: s.users.isActive }).from(s.users).where(and(eq(s.users.id, id), eq(s.users.businessId, bid))))[0]?.a : false;
+    if (!wasActive) await assertUserSeat(db, session);
   }
   await assertOwned(db, session, input.roleIds, s.roles); await assertOwned(db, session, input.locationIds, s.locations);
   if (input.defaultLocationId && !input.locationIds.includes(input.defaultLocationId)) input.locationIds.push(input.defaultLocationId);
@@ -184,6 +192,10 @@ export const setUserActive = action({
   run: async ({ id, active }, session) => {
     const db = await getDb();
     if (id === session.user.id && !active) throw new AppError("You cannot deactivate yourself");
+    if (active) {
+      const [u] = await db.select({ a: s.users.isActive }).from(s.users).where(and(eq(s.users.id, id), eq(s.users.businessId, session.business!.id)));
+      if (u && !u.a) await assertUserSeat(db, session);
+    }
     const bid = session.business!.id;
     const sys = await systemRoleIds(db, bid);
     const roles = await db.select({ id: s.userRoles.roleId, userId: s.userRoles.userId }).from(s.userRoles).where(sql`${s.userRoles.userId} in (${id}, ${session.user.id})`);

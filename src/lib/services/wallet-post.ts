@@ -46,6 +46,7 @@ export async function editWalletEntryTx(tx: Tx, session: Session, input: WalletE
   const [p] = await tx.select().from(s.payments).where(and(eq(s.payments.id, input.paymentId), eq(s.payments.businessId, bid), eq(s.payments.contactId, c.id), isNull(s.payments.deletedAt))).for("update");
   if (!p) throw new AppError("Wallet entry not found");
   await assertOpenPeriod(tx, bid, p.paidAt);
+  await assertOpenPeriod(tx, bid, atLocalDate(input.paidAt, session.business!.timeZone)); // and where it moves to
   const [used] = await tx.select({ n: sql<string>`coalesce(sum(${s.paymentAllocations.amount}), 0)` }).from(s.paymentAllocations).where(eq(s.paymentAllocations.paymentId, p.id));
   if (new Decimal(used?.n ?? 0).plus(p.openingAmount).gt(0.004)) throw new AppError("Part of this money is already used on a bill — it can no longer be changed");
   if (p.cashRegisterId) {

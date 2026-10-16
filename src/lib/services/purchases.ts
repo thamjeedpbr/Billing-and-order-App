@@ -174,6 +174,7 @@ export const receivePurchase = action({
       const lines = await tx.select({ l: s.documentLines, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry, expiryPeriod: s.products.expiryPeriod, expiryPeriodUnit: s.products.expiryPeriodUnit, taxMode: s.products.taxMode, manageStock: s.products.manageStock })
         .from(s.documentLines).innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).where(eq(s.documentLines.documentId, input.id));
       const at = atLocalDate(String(input.receivedAt), session.business!.timeZone);
+      await assertOpenPeriod(tx, bid, at);
       let allDone = true, anyReceived = false;
       for (const row of lines) {
         const l = row.l; const inp = input.lines.find((x) => x.lineId === l.id);
@@ -259,6 +260,7 @@ async function payPurchaseTx(tx: Tx, session: Session, id: number, line: PayLine
   if (new Decimal(line.amount).gt(due.plus(0.005))) throw new AppError(`Amount exceeds due (${due.toFixed(2)})`, "amount");
   const [method] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: line.paymentMethodId, accountId: line.accountId, amount: line.amount, referenceNo: null, tendered: null }]);
   if (method?.kind === "credit") throw new AppError("'Credit' is not money — pick how it was paid", "paymentMethodId");
+  await assertOpenPeriod(tx, bid, atLocalDate(line.paidAt, session.business!.timeZone));
   const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: doc.locationId, contactId: doc.contactId, direction: "out", paymentMethodId: line.paymentMethodId, accountId: line.accountId ?? method?.defaultAccountId ?? null, amount: String(line.amount), paidAt: atLocalDate(line.paidAt, session.business!.timeZone), referenceNo: line.referenceNo, note: line.note, createdBy: session.user.id }).returning({ id: s.payments.id });
   await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: doc.id, amount: String(line.amount) });
   await refreshPaid(tx, doc.id);
@@ -349,6 +351,12 @@ export const deletePayment = action({
       const p = await tx.query.payments.findFirst({ where: and(eq(s.payments.id, paymentId), eq(s.payments.businessId, bid), isNull(s.payments.deletedAt)) });
       if (!p) throw new AppError("Payment not found");
       await assertOpenPeriod(tx, bid, p.paidAt);
+      // a payment entered on a receipt / payment voucher (Money window, Pay supplier) is undone with its voucher, which
+      // keeps the voucher's total and number honest
+      if (p.voucherId) {
+        const [v] = await tx.select({ docNo: s.moneyVouchers.docNo }).from(s.moneyVouchers).where(eq(s.moneyVouchers.id, p.voucherId));
+        throw new AppError(`This payment is on voucher ${v?.docNo ?? `#${p.voucherId}`} — cancel the voucher in the Money window instead`);
+      }
       const allocs = await tx.select({ documentId: s.paymentAllocations.documentId, type: s.documents.type }).from(s.paymentAllocations).innerJoin(s.documents, eq(s.documents.id, s.paymentAllocations.documentId)).where(eq(s.paymentAllocations.paymentId, paymentId));
       // purchase.delete_payment covers money paid to suppliers only — never a customer's receipt.
       if (p.direction !== "out" || p.isRefund || allocs.some((a) => a.type !== "purchase")) throw new AppError("Only payments made on purchases can be removed here");

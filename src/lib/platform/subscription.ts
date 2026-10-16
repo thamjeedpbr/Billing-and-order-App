@@ -52,7 +52,8 @@ export function extendPeriod(currentEnd: Date | null, period: string, periods: n
   if (period === "none") return null;
   const from = currentEnd && currentEnd > now ? new Date(currentEnd) : new Date(now);
   const months = { monthly: 1, quarterly: 3, yearly: 12 }[period] ?? 1;
-  const d = new Date(from);
-  d.setUTCMonth(d.getUTCMonth() + months * periods);
-  return d;
+  // same day N months on, clamped to the target month's last day: 31 Jan + 1 month = 28/29 Feb, not 3 Mar
+  const target = from.getUTCMonth() + months * periods;
+  const lastDay = new Date(Date.UTC(from.getUTCFullYear(), target + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(from.getUTCFullYear(), target, Math.min(from.getUTCDate(), lastDay), from.getUTCHours(), from.getUTCMinutes(), from.getUTCSeconds()));
 }

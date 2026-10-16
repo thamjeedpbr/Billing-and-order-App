@@ -124,7 +124,7 @@ async function startLocal() {
       .then(() => { config.lastBackupAt = Date.now(); saveConfig(config); void buildMenu(); })
       .catch((err) => console.error("backup failed", err));
   };
-  setTimeout(maybeBackup, 60_000);
+  timers.push(setTimeout(maybeBackup, 60_000));
   timers.push(setInterval(maybeBackup, 6 * 3600_000));
 }
 
@@ -141,8 +141,10 @@ async function start() {
   await buildMenu();
 }
 
+function stopTimers() { timers.forEach(clearInterval); timers.length = 0; }
+
 async function shutdown() {
-  timers.forEach(clearInterval);
+  stopTimers();
   await stopServer();
   await stopPostgres();
 }
@@ -163,6 +165,8 @@ async function restoreFlow() {
   if (ok.response !== 0) return;
   try {
     const safety = await backupNow(config.backupDir ?? defaultBackupDir(), databaseUrl);
+    config.lastBackupAt = Date.now(); saveConfig(config);
+    stopTimers(); // no scheduled backup or job may run while the tables are being replaced
     await stopServer();
     void main?.loadFile(STATIC("starting.html"), { query: { step: "Restoring the backup…" } });
     await restoreFrom(file, databaseUrl);
