@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { requireSession, can } from "@/lib/auth/session";
 import { Card, PageHeader } from "@/components/ui";
+import { isDesktop } from "@/lib/runtime";
 
-const GROUPS: Array<{ title: string; items: Array<{ href: string; label: string; perm: string; desc: string }> }> = [
+const GROUPS: Array<{ title: string; items: Array<{ href: string; label: string; perm: string; desc: string; desktop?: true }> }> = [
   { title: "Business", items: [
     { href: "/settings/business", label: "Business profile", perm: "settings.business", desc: "Name, currency, GSTIN, financial year, costing" },
     { href: "/settings/locations", label: "Locations", perm: "settings.locations", desc: "Shops, godowns, counters" },
     { href: "/settings/kitchen-stations", label: "Kitchen stations", perm: "kitchen.stations.manage", desc: "Cutting stations, KDS displays, prep counters" },
     { href: "/settings/printers", label: "Printers", perm: "printer.manage", desc: "Thermal receipt & KOT printers (network, USB)" },
+    { href: "/settings/shop-wifi", label: "Shop Wi-Fi", perm: "settings.business", desc: "Open this PC on tablets, other PCs and the TV — address and QR code", desktop: true },
     { href: "/settings/desktop", label: "Desktop app", perm: "settings.business", desc: "Download for Windows / Mac — works offline" },
     { href: "/settings/subscription", label: "Subscription", perm: "dashboard.view", desc: "Your plan, paid until, payments" },
     { href: "/settings/devices", label: "Devices", perm: "settings.business", desc: "Activated desktop PCs — remove a lost or replaced one" },
@@ -47,7 +49,7 @@ export default async function SettingsHome() {
           <Card key={g.title}>
             <h2>{g.title}</h2>
             <ul className="divide-y divide-line-soft">
-              {g.items.filter((i) => can(s, i.perm)).map((i) => (
+              {g.items.filter((i) => can(s, i.perm) && (!i.desktop || isDesktop())).map((i) => (
                 <li key={i.href}><Link href={i.href} className="-mx-2 block rounded-md px-2 py-1.5 hover:bg-sel"><div className="font-medium text-brand">{i.label}</div>{i.desc && <div className="text-[11.5px] text-ink-soft">{i.desc}</div>}</Link></li>
               ))}
             </ul>

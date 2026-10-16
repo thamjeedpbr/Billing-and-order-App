@@ -1,5 +1,4 @@
 import { app, BrowserWindow, Menu, dialog, ipcMain, session, shell, type MenuItemConstructorOptions, type WebContents } from "electron";
-import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { autoUpdater } from "electron-updater";
@@ -114,7 +113,6 @@ function ipc() {
   });
 }
 
-const lanAddresses = () => Object.values(os.networkInterfaces()).flat().filter((a): a is os.NetworkInterfaceInfoIPv4 => !!a && a.family === "IPv4" && !a.internal).map((a) => `http://${a.address}:${config.lanPort}`);
 
 async function startLocal() {
   secrets ??= loadSecrets();
@@ -251,7 +249,8 @@ async function buildMenu() {
       config.shareOnLan = item.checked; saveConfig(config);
       try { await restartLocal(); } catch (err) { void dialog.showErrorBox("Could not restart", err instanceof Error ? err.message : String(err)); }
     } },
-    { label: "Address for tablets and other PCs…", enabled: config.shareOnLan, click: () => void dialog.showMessageBox({ type: "info", message: "Open this address on the other devices (same Wi-Fi):", detail: lanAddresses().join("\n") || "No network connection found." }) },
+    // address + QR code for tablets, other PCs and the TV (Settings › Shop Wi-Fi)
+    { label: "Address and QR code for other devices…", enabled: config.shareOnLan, click: () => { if (origin) void main?.loadURL(`${origin}/settings/shop-wifi`); } },
     { type: "separator" },
     { label: "Back up now", click: () => void backupNow(config.backupDir ?? defaultBackupDir(), databaseUrl)
       .then((f) => { config.lastBackupAt = Date.now(); saveConfig(config); void buildMenu(); void dialog.showMessageBox({ type: "info", message: "Backup saved", detail: f }); })

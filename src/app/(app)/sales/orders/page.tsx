@@ -19,6 +19,7 @@ import { fmt } from "@/components/documents/money";
 import { SalesOrdersTable } from "@/components/tables/SalesOrdersTable";
 import { salesOrdersPage } from "@/lib/services/list-actions";
 import { QueueLinkCard } from "@/components/sales-orders/QueueLinkCard";
+import { shareOrigin } from "@/lib/desktop/lan";
 import { LiveRefresh } from "@/components/sales-orders/LiveRefresh";
 import { liveTopic } from "@/lib/live";
 import { linker, str, PAGE_SIZE } from "@/lib/list-params";
@@ -133,7 +134,7 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
       </Suspense>
 
       <div className="mt-6">
-        <QueueLinkCard locations={locations} />
+        <QueueLinkCard locations={locations} origin={await shareOrigin()} />
       </div>
     </div>
   );

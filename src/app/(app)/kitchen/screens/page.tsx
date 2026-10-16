@@ -5,6 +5,7 @@ import { screenLinkHint } from "@/lib/db/tenant";
 import { Badge, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
 import { ScreenLinkButtons } from "@/components/kitchen/ScreenLinkButtons";
+import { qrSvg, shareOrigin } from "@/lib/desktop/lan";
 
 /**
  * Display screens per location: the customer order-status (token) screen and each kitchen station's display.
@@ -17,6 +18,11 @@ export default async function DisplayScreensPage() {
   const locations = await displayScreens(session);
   const canManage = can(session, "kitchen.stations.manage");
   const canKds = can(session, "kitchen.kds.access");
+  // links and QR codes carry the address the TVs use (a desktop hub: its Wi-Fi address)
+  const origin = await shareOrigin();
+  const qrs = new Map<string, string>();
+  const qr = async (path: string) => { if (!qrs.has(path)) qrs.set(path, await qrSvg(origin + path)); return qrs.get(path)!; };
+  for (const l of locations) { await qr(l.queuePath); for (const st of l.stations) await qr(`/kds/${st.id}${hint ? `?${hint}` : ""}`); }
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -41,7 +47,7 @@ export default async function DisplayScreensPage() {
                     <div className="text-[11.5px] text-ink-soft">Shows token numbers being prepared and ready. No login — anyone with the link can view it, so share it only with your screens.</div>
                   </div>
                 </div>
-                <ScreenLinkButtons path={l.queuePath} what="Order status screen" />
+                <ScreenLinkButtons path={l.queuePath} what="Order status screen" origin={origin} qr={qrs.get(l.queuePath)} />
               </div>
 
               <div className="mt-3 mb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-ink-soft">Kitchen display · for staff</div>
@@ -61,7 +67,7 @@ export default async function DisplayScreensPage() {
                           <div className="text-[11.5px] text-ink-soft">{s.pin ? "Opens with the station PIN — no staff login needed" : "Needs a kitchen staff login (set a display PIN to use it on a shared device)"}</div>
                         </div>
                       </div>
-                      <ScreenLinkButtons path={`/kds/${s.id}${hint ? `?${hint}` : ""}`} what={`${s.name} display`} />
+                      <ScreenLinkButtons path={`/kds/${s.id}${hint ? `?${hint}` : ""}`} what={`${s.name} display`} origin={origin} qr={qrs.get(`/kds/${s.id}${hint ? `?${hint}` : ""}`)} />
                     </div>
                   ))}
                 </div>

@@ -8,11 +8,12 @@ import { toast } from "@/components/ui/toast";
  * Renders a "Copy link" button and an "Open" button per location.
  */
 /** `path` is the signed display link (`/queue/{id}?k=…`) built on the server. */
-export function QueueLinkCard({ locations }: { locations: Array<{ id: number; name: string; path: string }> }) {
+/** `origin`: the address the TVs use (a desktop hub: its Wi-Fi address, not 127.0.0.1). */
+export function QueueLinkCard({ locations, origin }: { locations: Array<{ id: number; name: string; path: string }>; origin?: string }) {
   const [copiedId, setCopiedId] = useState<number | null>(null);
 
   const copyLink = async (locId: number, path: string) => {
-    const url = `${window.location.origin}${path}`;
+    const url = `${origin ?? window.location.origin}${path}`;
     await navigator.clipboard.writeText(url);
     setCopiedId(locId);
     toast("Queue display link copied");
