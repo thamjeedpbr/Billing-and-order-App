@@ -9,11 +9,13 @@ import { sign, verify } from "@/lib/auth/signing";
  */
 const scrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number, opts: { N: number; r: number; p: number }) => Promise<Buffer>;
 const N = 16384, R = 8, P = 1, LEN = 32;
+// base64 of raw bytes without Buffer#toString's overloads (they type differently across @types/node versions)
+const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
 
 export async function hashSecret(secret: string): Promise<string> {
   const salt = randomBytes(16);
   const key = await scrypt(secret, salt, LEN, { N, r: R, p: P });
-  return `scrypt$${N}$${R}$${P}$${salt.toString("base64")}$${key.toString("base64")}`;
+  return `scrypt$${N}$${R}$${P}$${b64(salt)}$${b64(key)}`;
 }
 
 export async function verifySecret(secret: string, stored: string | null | undefined): Promise<boolean> {
