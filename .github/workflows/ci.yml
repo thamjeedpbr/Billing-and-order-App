@@ -53,6 +53,9 @@ jobs:
       - name: Migrate database (direct Supabase connection, docs/10 §3)
         if: steps.gate.outputs.run == 'true' && env.DATABASE_DIRECT_URL != ''
         run: pnpm db:migrate
+      - name: Custom SQL on the control database (functions, RLS, sync change log)
+        if: steps.gate.outputs.run == 'true' && env.DATABASE_DIRECT_URL != ''
+        run: pnpm db:custom
       # every business's own database (docs/20 §4); a failure marks that business "needs attention" in Super admin
       - name: Migrate business databases
         if: steps.gate.outputs.run == 'true' && env.DATABASE_DIRECT_URL != ''

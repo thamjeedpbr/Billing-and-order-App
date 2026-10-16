@@ -12,6 +12,7 @@
     "test": "vitest run",
     "db:generate": "drizzle-kit generate && node scripts/gen-migrations.mjs",
     "db:migrate": "drizzle-kit migrate",
+    "db:custom": "tsx scripts/apply-custom-sql.ts",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
     "db:seed": "tsx scripts/seed.ts",
