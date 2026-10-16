@@ -33,6 +33,9 @@ export const KEY_COLUMNS: Record<string, string[]> = { payments: ["ledger_key"],
 /** The table behind each ledger-key kind that carries a row id. */
 export const KEY_TABLES: Record<string, string> = { contact: "contacts", account: "payment_accounts", ledger: "ledgers", staff: "users", expense: "expense_categories" };
 
+/** Columns that stay on their node: a PC's own copy of a password hash (set at its first online sign-in). */
+export const LOCAL_COLUMNS: Record<string, string[]> = { users: ["password_hash"] };
+
 /** Facts that are never changed once written (the stock ledger): received copies are inserted, never updated. */
 export const APPEND_ONLY = new Set(["stock_movements"]);
 
@@ -58,7 +61,7 @@ export async function readMeta(sql: Q): Promise<SyncMeta> {
   for (const r of cols) {
     if (!synced.has(r.t)) continue;
     const m = tables.get(r.t) ?? { name: r.t, columns: [], notNull: new Set<string>(), refs: [] };
-    if (!r.gen) m.columns.push(r.c);
+    if (!r.gen && !LOCAL_COLUMNS[r.t]?.includes(r.c)) m.columns.push(r.c);
     if (r.nn) m.notNull.add(r.c);
     tables.set(r.t, m);
   }

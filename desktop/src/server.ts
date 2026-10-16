@@ -41,7 +41,7 @@ export function runBoot(databaseUrl: string, args: string[] = [], env: Record<st
 /** Bring the local database up to date and set its sync node (the licence series). */
 export const bootDatabase = (databaseUrl: string, nodeCode: string) => runBoot(databaseUrl, [], { DESKTOP_NODE: nodeCode });
 
-export type ServerEnv = { databaseUrl: string; appSecret: string; jobSecret: string; host: string; port: number;
+export type ServerEnv = { databaseUrl: string; appSecret: string; jobSecret: string; host: string; port: number; appUrl?: string;
   /** the licence the app server enforces (docs/19 §6); absent only in development with DESKTOP_NO_LICENCE */
   licence?: { file: string; publicKey: string; machine: string } };
 let child: ChildProcess | null = null;
@@ -51,6 +51,8 @@ export async function startServer(e: ServerEnv): Promise<string> {
     NODE_ENV: "production", APP_RUNTIME: "desktop", PORT: String(e.port), HOSTNAME: e.host,
     DATABASE_URL: e.databaseUrl, APP_SECRET: e.appSecret, JOB_RUNNER_SECRET: e.jobSecret,
     DESKTOP_DATA_DIR: app.getPath("userData"), NEXT_TELEMETRY_DISABLED: "1",
+    // the website (cloud sync, docs/18 §B3): a synced PC checks a website user's first sign-in there
+    ...(e.appUrl ? { DESKTOP_APP_URL: e.appUrl } : {}),
     ...(e.licence ? { DESKTOP_LICENCE_FILE: e.licence.file, LICENCE_PUBLIC_KEY: e.licence.publicKey, DESKTOP_MACHINE_HASH: e.licence.machine } : {}),
   }, "server.log");
   const url = `http://127.0.0.1:${e.port}`;

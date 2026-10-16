@@ -3,7 +3,7 @@ import { cookies, headers } from "next/headers";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
-import { issueSessionToken, SESSION_COOKIE, SESSION_HOURS, verifySecret } from "./local-auth";
+import { hashSecret, issueSessionToken, SESSION_COOKIE, SESSION_HOURS, verifySecret } from "./local-auth";
 
 /**
  * Desktop sign-in (docs/18 §8): email or username + password, or username + PIN — checked against the local `users`
@@ -11,6 +11,8 @@ import { issueSessionToken, SESSION_COOKIE, SESSION_HOURS, verifySecret } from "
  * Guessing is capped like the KDS station PIN (kitchen-actions.ts): failures are counted under an advisory lock, so a
  * parallel burst can't slip past — 5 per login name and 25 per device (IP) in 15 minutes, then locked for the window.
  * That matters once "Share on shop Wi-Fi" puts this server on the LAN.
+ * On a PC with cloud sync, a website user's first password sign-in here is checked by the website (it has no hash on
+ * this PC yet); the hash is then kept on this PC only (never synced), so the next sign-ins work offline.
  */
 const MAX_FAILS_LOGIN = 5, MAX_FAILS_IP = 25, WINDOW_MIN = 15, LOCK_NS = 7342;
 export type SignInResult = "ok" | "wrong" | "locked";
@@ -33,6 +35,11 @@ export async function desktopSignIn(login: string, secret: string, method: "pass
         method === "pin" ? eq(sql`lower(${s.users.username})`, who) : or(eq(sql`lower(${s.users.email})`, who), eq(sql`lower(${s.users.username})`, who))))
       .limit(5);
     for (const u of rows) if (await verifySecret(secret, method === "pin" ? u.pinHash : u.passwordHash)) return { r: "ok" as const, u };
+    if (method === "password") {
+      const online = await checkOnWebsite(who, secret, rows.filter((u) => !u.passwordHash).map((u) => u.authUserId));
+      const u = rows.find((x) => x.authUserId === online);
+      if (u) { await tx.update(s.users).set({ passwordHash: await hashSecret(secret) }).where(eq(s.users.id, u.id)); return { r: "ok" as const, u }; }
+    }
     await tx.insert(s.auditLogs).values({ businessId: 0, userId: null, entity: "desktop_login", entityId: 0, action: "failed", changes: { login: who, ip, method } });
     return { r: "wrong" as const };
   });
@@ -52,4 +59,21 @@ export async function desktopNeedsSetup(): Promise<boolean> {
   const db = await getDb();
   const [u] = await db.select({ id: s.users.id }).from(s.users).limit(1);
   return !u;
+}
+
+/**
+ * The website's answer for a login this PC has no password for (only for an email, only once the business was
+ * downloaded from the website, only users with no hash here). Null when offline, wrong, or not one of `candidates`.
+ */
+async function checkOnWebsite(email: string, password: string, candidates: string[]): Promise<string | null> {
+  const site = process.env.DESKTOP_APP_URL;
+  if (!site || !candidates.length || !email.includes("@")) return null;
+  const db = await getDb();
+  const [synced] = await db.execute<{ v: string }>(sql`select value as v from sync_meta where key = 'sync.state'`);
+  if (!synced || !(JSON.parse(synced.v) as { pull?: unknown }).pull) return null;
+  try {
+    const r = await fetch(new URL("/api/sync/login", site), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }), signal: AbortSignal.timeout(10_000) });
+    const j = (await r.json()) as { ok: boolean; authUserId?: string };
+    return j.ok && j.authUserId && candidates.includes(j.authUserId) ? j.authUserId : null;
+  } catch { return null; }
 }

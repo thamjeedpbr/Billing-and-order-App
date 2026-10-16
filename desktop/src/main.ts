@@ -124,7 +124,7 @@ async function startLocal() {
   void main!.loadFile(STATIC("starting.html"), { query: { step: "Starting the app…" } });
   appPort = config.shareOnLan ? config.lanPort : await freePort();
   const licence = noLicence() ? undefined : { file: licenceFile(), publicKey: config.licencePublicKey, machine: await machineHash() };
-  const url = await startServer({ databaseUrl, appSecret: secrets.appSecret, jobSecret: secrets.jobSecret, host: config.shareOnLan ? "0.0.0.0" : "127.0.0.1", port: appPort, licence });
+  const url = await startServer({ databaseUrl, appSecret: secrets.appSecret, jobSecret: secrets.jobSecret, host: config.shareOnLan ? "0.0.0.0" : "127.0.0.1", port: appPort, licence, appUrl: config.appUrl });
   origin = new URL(url).origin;
   await startSync(url);
   await main!.loadURL(url);
@@ -291,6 +291,10 @@ async function buildMenu() {
 }
 
 // One copy at a time: a second launch brings the open window forward (two copies would fight over the database).
+// development: DESKTOP_PROFILE=<name> runs with a separate data folder (its own database, licence and settings)
+if (!app.isPackaged && process.env.DESKTOP_PROFILE && /^[a-z0-9-]{1,20}$/.test(process.env.DESKTOP_PROFILE)) {
+  app.setPath("userData", path.join(app.getPath("appData"), `${app.getName()}-${process.env.DESKTOP_PROFILE}`));
+}
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on("second-instance", () => { if (main) { if (main.isMinimized()) main.restore(); main.focus(); } });

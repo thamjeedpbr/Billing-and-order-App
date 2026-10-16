@@ -62,6 +62,8 @@ run("sync engine", () => {
         pos = page.next;
       }
       expect(pcBid).toBeGreaterThan(0);
+      // a PC's own password hash never travels
+      expect((await snapshot(web, biz!.id, SNAP_START, 5000)).changes.filter((c) => c.t === "users").every((c) => !("password_hash" in c.r!))).toBe(true);
       expect(await count(pc, "sync_inbox")).toBe(0);
       expect(await pc`select tbl, error from sync_conflicts`).toEqual([]);
       expect(await count(pc, "businesses")).toBe(1); // only this business

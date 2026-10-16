@@ -189,3 +189,16 @@ export async function deviceForSync(token: string) {
   await db.update(s.devices).set({ lastSeenAt: new Date() }).where(eq(s.devices.id, d.id));
   return { device: d, canWrite: !st.readOnly && st.state !== "suspended" && st.state !== "cancelled" };
 }
+
+/**
+ * A PC with cloud sync checks a password it doesn't know yet (docs/18 §8): the first sign-in of a website user on that
+ * PC. Returns the login's auth id; the PC signs in only a user of its own business with that id, then keeps a hash of
+ * the password for signing in offline.
+ */
+export async function checkLoginForPc(email: string, password: string): Promise<{ authUserId: string }> {
+  const sb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { data, error } = await sb.auth.signInWithPassword({ email: email.trim(), password });
+  if (error || !data.user) throw new AppError("Wrong email or password");
+  await sb.auth.signOut().catch(() => {});
+  return { authUserId: data.user.id };
+}
