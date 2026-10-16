@@ -1,0 +1,128 @@
+import "../src/lib/env/load";
+import { describe, it, expect, vi } from "vitest";
+import postgres from "postgres";
+
+/**
+ * A PC's sync runs (docs/18 §B3b) against the website's real sync services — the HTTP hop replaced by a direct call:
+ * an activated PC downloads its business in pages, stock on hand is rebuilt from the synced movements, what the PC
+ * makes goes up, what the website changes comes down, a blocked PC is refused, and a PC that already has data of its
+ * own is not mixed into the cloud business.
+ */
+const url = process.env.DATABASE_DIRECT_URL ?? process.env.DATABASE_URL;
+const run = url ? describe : describe.skip;
+// a change goes out once every older transaction on the server has finished — another test's can hold it a moment
+async function until<T>(fn: () => Promise<T>, ok: (v: T) => boolean): Promise<T> {
+  for (let n = 0; ; n++) { const v = await fn(); if (ok(v) || n > 100) return v; await new Promise((r) => setTimeout(r, 100)); }
+}
+const dbUrl = (name: string) => { const u = new URL(url!); u.pathname = `/${name}`; return u.toString(); };
+
+run("PC sync runs", () => {
+  it("downloads, uploads, pulls, and refuses what it must", async () => {
+    const stamp = Date.now();
+    const names = { web: `bo_cweb_${stamp}`, pc: `bo_cpc_${stamp}`, pc2: `bo_cpc2_${stamp}` };
+    const admin = postgres(url!, { max: 1, onnotice: () => {} });
+    for (const n of Object.values(names)) await admin.unsafe(`create database ${n}`);
+    process.env.DATABASE_URL = dbUrl(names.web);
+    process.env.DATABASE_DIRECT_URL = dbUrl(names.web);
+    const { privateKey } = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+    process.env.LICENCE_PRIVATE_KEY = Buffer.from(await crypto.subtle.exportKey("pkcs8", privateKey)).toString("base64");
+    const web = postgres(dbUrl(names.web), { max: 2, onnotice: () => {} });
+    const pc = postgres(dbUrl(names.pc), { max: 2, onnotice: () => {} });
+    const pc2 = postgres(dbUrl(names.pc2), { max: 2, onnotice: () => {} });
+    try {
+      const { migrateDatabase } = await import("../src/lib/db/migrate");
+      const { setNode } = await import("../src/lib/sync/node");
+      const { seedPermissionRegistry, provisionBusiness } = await import("../src/lib/services/provision");
+      const { getControlDb } = await import("../src/lib/db/client");
+      const lic = await import("../src/lib/services/licensing");
+      const { syncPull, syncPush } = await import("../src/lib/services/sync");
+      const { runSync, syncStatus } = await import("../src/lib/sync/client");
+      const { drizzle } = await import("drizzle-orm/postgres-js");
+      const s = await import("../src/lib/db/schema");
+      const { eq } = await import("drizzle-orm");
+
+      await migrateDatabase(web);
+      const db = await getControlDb();
+      await seedPermissionRegistry(db as never);
+      for (const x of [pc, pc2]) {
+        await migrateDatabase(x);
+        await x`update sync_meta set value = 'L' where key = 'node'`;
+        await seedPermissionRegistry(drizzle(x, { schema: s, casing: "snake_case" }) as never);
+      }
+      // the business on the website, with a product in stock
+      const [biz] = await db.insert(s.businesses).values({ name: "Cloud Shop" }).returning();
+      await provisionBusiness(db as never, biz!.id);
+      const [loc] = await db.insert(s.locations).values({ businessId: biz!.id, name: "Counter" }).returning();
+      const [owner] = await db.insert(s.users).values({ authUserId: crypto.randomUUID(), businessId: biz!.id, username: "owner", firstName: "O" }).returning();
+      const [unit] = await db.select({ id: s.units.id }).from(s.units).where(eq(s.units.businessId, biz!.id)).limit(1);
+      const [prod] = await web<{ id: string }[]>`insert into products (business_id, name, sku, unit_id) values (${biz!.id}, 'Rice 1kg', 'R1', ${unit!.id}) returning id::text`;
+      const [vari] = await web<{ id: string; uid: string }[]>`insert into variations (business_id, product_id, sku) values (${biz!.id}, ${prod!.id}, 'R1') returning id::text, uid::text`;
+      await web`insert into stock_movements (business_id, location_id, variation_id, product_id, type, quantity, moved_at) values (${biz!.id}, ${loc!.id}, ${vari!.id}, ${prod!.id}, 'opening', '25', now())`;
+      await web`insert into stock_movements (business_id, location_id, variation_id, product_id, type, quantity, moved_at) values (${biz!.id}, ${loc!.id}, ${vari!.id}, ${prod!.id}, 'sale', '-3.5', now())`;
+
+      // a plan with cloud sync, and this PC activated with a key
+      const [plan] = await db.insert(s.plans).values({ name: "Sync", setups: ["per_pc"], checkinDays: 30, graceDays: 15, devicesIncluded: 3 }).returning();
+      await db.insert(s.subscriptions).values({ businessId: biz!.id, planId: plan!.id, status: "active", periodEnd: new Date(Date.now() + 365 * 86400_000), devicesAllowed: 3 });
+      const key = await lic.createActivationKey(biz!.id, { usesAllowed: 3, expiresAt: null, note: null }, null);
+      const a = await lic.activateWithKey(key, { machineHash: "a".repeat(64), name: "Till 1", platform: "win32", appVersion: "0.1.0" });
+      await setNode(pc, a.nodeCode!);
+
+      // the network: /api/sync/* straight into the services, as the routes do
+      vi.stubGlobal("fetch", async (u: URL | string, init: RequestInit) => {
+        const token = String((init.headers as Record<string, string>).Authorization).replace("Bearer ", "");
+        const body = JSON.parse(String(init.body));
+        try {
+          const out = String(u).endsWith("/api/sync/pull") ? await syncPull(token, body) : await syncPush(token, body.changes);
+          return Response.json({ ok: true, ...JSON.parse(JSON.stringify(out)) });
+        } catch (e) { return Response.json({ ok: false, error: (e as Error).message }, { status: 400 }); }
+      });
+      const opts = { appUrl: "https://erp.example.test", token: a.token };
+
+      // 1. first runs: the download (resumable; usually one run), then synced
+      let r = await runSync(pc, opts);
+      for (let n = 0; r.phase === "download" && n < 10; n++) r = await runSync(pc, opts);
+      expect(r).toMatchObject({ ok: true, phase: "synced", conflicts: 0 });
+      expect((await syncStatus(pc)).downloaded).toBe(true);
+      expect((await pc`select count(*)::int as n from businesses`)[0]!.n).toBe(1);
+      // stock on hand rebuilt here from the movements (stock_levels itself is never synced)
+      const [lvl] = await pc<{ q: string }[]>`select qty_on_hand::text as q from stock_levels where variation_id = (select id from variations where uid = ${vari!.uid})`;
+      expect(Number(lvl!.q)).toBe(21.5);
+
+      // 2. the PC sells 2 (its own movement) and takes a payment → both reach the website; stock there follows
+      const [pv] = await pc<{ id: string; product_id: string; bid: string }[]>`select id::text, product_id::text, business_id::text as bid from variations where uid = ${vari!.uid}`;
+      const [pl] = await pc<{ id: string }[]>`select id::text from locations where name = 'Counter'`;
+      await pc`insert into stock_movements (business_id, location_id, variation_id, product_id, type, quantity, moved_at) values (${pv!.bid}, ${pl!.id}, ${pv!.id}, ${pv!.product_id}, 'sale', '-2', now())`;
+      const [pm] = await pc<{ id: string }[]>`select id::text from payment_methods order by id limit 1`;
+      const [pu] = await pc<{ id: string }[]>`select id::text from users where username = 'owner'`;
+      const [pay] = await pc<{ uid: string }[]>`insert into payments (business_id, direction, payment_method_id, amount, paid_at, created_by) values (${pv!.bid}, 'in', ${pm!.id}, '500', now(), ${pu!.id}) returning uid::text`;
+      let pushed = 0;
+      r = await until(() => runSync(pc, opts), (x) => (pushed += x.pushed) >= 2 || !x.ok);
+      expect(r.ok).toBe(true);
+      expect(pushed).toBe(2);
+      expect((await web`select origin_node from payments where uid = ${pay!.uid}`)[0]!.origin_node).toBe("S1");
+      expect((await web`select qty_on_hand::text as q from stock_levels where variation_id = ${vari!.id}`)[0]!.q).toMatch(/^19\.5/);
+
+      // 3. the website renames the product → the PC gets it; its own rows don't come back
+      await web`update products set name = 'Rice 1 kg bag' where id = ${prod!.id}`;
+      r = await until(() => runSync(pc, opts), (x) => x.pulled > 0 || !x.ok);
+      expect(r).toMatchObject({ ok: true, pulled: 1, pushed: 0 });
+      expect((await pc`select name from products where id = ${pv!.product_id}`)[0]!.name).toBe("Rice 1 kg bag");
+
+      // 4. a PC that already has its own business is not mixed in
+      await pc2`insert into businesses (name) values ('Offline Shop')`;
+      const b2 = await lic.activateWithKey(key, { machineHash: "b".repeat(64), name: "Till 2", platform: "win32", appVersion: "0.1.0" });
+      expect((await runSync(pc2, { ...opts, token: b2.token })).error).toMatch(/already has its own data/);
+
+      // 5. a blocked PC can't sync
+      const [dev] = await db.select().from(s.devices).where(eq(s.devices.nodeCode, "S1"));
+      await lic.revokeDevice(biz!.id, dev!.id, owner!.id);
+      expect((await runSync(pc, opts)).error).toMatch(/blocked/);
+    } finally {
+      vi.unstubAllGlobals();
+      await web.end(); await pc.end(); await pc2.end();
+      await new Promise((r) => setTimeout(r, 300));
+      for (const n of Object.values(names)) await admin.unsafe(`drop database if exists ${n} with (force)`).catch(() => {});
+      await admin.end();
+    }
+  }, 180_000);
+});

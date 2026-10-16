@@ -1,0 +1,90 @@
+import type { Sql } from "postgres";
+import { AppError } from "@/lib/errors";
+import { apply, collect, START, SNAP_START, type Change, type Cursor, type SnapPos } from "./engine";
+import { WEB_NODE } from "./node";
+
+/**
+ * A PC's side of cloud sync (docs/18 §B3b), run by its local app server every minute or so (/api/sync/run, called by
+ * the desktop shell with the device token). First a full download of the business — resumable, page by page — then each
+ * run: pull the website's changes, push this PC's. Where it got to is kept in sync_meta, so a run cut short by a lost
+ * connection simply carries on next time; applying a page twice is harmless (upserts by uid).
+ */
+type State = { snap?: SnapPos; start?: Cursor; pull?: Cursor; push?: Cursor };
+export type SyncStatus = { ok: boolean; phase: "download" | "synced"; pulled: number; pushed: number; waiting: number; conflicts: number; error?: string; at: string };
+
+async function getMeta<T>(sql: Sql, key: string): Promise<T | undefined> {
+  const [r] = await sql<{ v: string }[]>`select value as v from sync_meta where key = ${key}`;
+  return r ? (JSON.parse(r.v) as T) : undefined;
+}
+async function setMeta(sql: Sql, key: string, value: unknown) {
+  await sql`insert into sync_meta (key, value) values (${key}, ${JSON.stringify(value)}) on conflict (key) do update set value = excluded.value`;
+}
+
+type Remote = { ok: true; [k: string]: unknown } | { ok: false; error: string };
+async function call<T>(appUrl: string, path: string, token: string, body: unknown): Promise<T> {
+  let r: Response;
+  try {
+    r = await fetch(new URL(path, appUrl), { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(body), signal: AbortSignal.timeout(60_000) });
+  } catch { throw new AppError("Offline — will sync when the internet is back"); }
+  const j = (await r.json().catch(() => ({ ok: false, error: `The website answered ${r.status}` }))) as Remote;
+  if (!j.ok) throw new AppError(j.error);
+  return j as unknown as T;
+}
+
+export async function runSync(sql: Sql, opts: { appUrl: string; token: string; budgetMs?: number }): Promise<SyncStatus> {
+  const until = Date.now() + (opts.budgetMs ?? 45_000);
+  const st: State = (await getMeta<State>(sql, "sync.state")) ?? {};
+  const out: SyncStatus = { ok: true, phase: "synced", pulled: 0, pushed: 0, waiting: 0, conflicts: 0, at: new Date().toISOString() };
+  const save = () => setMeta(sql, "sync.state", st);
+  const [b] = await sql<{ id: string }[]>`select id::text from businesses order by id limit 1`;
+  let bid: number | null = b ? Number(b.id) : null;
+  try {
+    // 1. first download
+    if (!st.pull && !st.snap) {
+      if (bid != null) throw new AppError("This PC already has its own data (set up offline). Moving that data to cloud sync isn't available yet — ask us to load its backup into the cloud.");
+      st.snap = SNAP_START;
+    }
+    while (st.snap && Date.now() < until) {
+      out.phase = "download";
+      const page = await call<{ changes: Change[]; snap: SnapPos | null; start?: Cursor }>(opts.appUrl, "/api/sync/pull", opts.token, { snap: st.snap });
+      if (page.start) st.start = page.start;
+      const r = await apply(sql, WEB_NODE, page.changes, bid);
+      bid = r.businessId;
+      out.pulled += r.applied; out.waiting = r.waiting; out.conflicts += r.conflicts;
+      if (page.snap) st.snap = page.snap;
+      else { delete st.snap; st.pull = st.start ?? START; delete st.start; out.phase = "synced"; }
+      await save();
+    }
+    if (st.snap || bid == null) return out; // download continues next run
+    // 2. the website's changes
+    for (let more = true; more && Date.now() < until; ) {
+      const page = await call<{ changes: Change[]; cursor: Cursor; more: boolean }>(opts.appUrl, "/api/sync/pull", opts.token, { cursor: st.pull });
+      if (page.changes.length) { const r = await apply(sql, WEB_NODE, page.changes, bid); out.pulled += r.applied; out.waiting = r.waiting; out.conflicts += r.conflicts; }
+      st.pull = page.cursor; more = page.more;
+      await save();
+    }
+    // 3. this PC's changes
+    for (let more = true; more && Date.now() < until; ) {
+      const page = await collect(sql, bid, st.push ?? START, (origin) => origin === null, 300);
+      if (page.changes.length) {
+        const r = await call<{ applied: number; waiting: number; conflicts: number }>(opts.appUrl, "/api/sync/push", opts.token, { changes: page.changes });
+        out.pushed += r.applied;
+      }
+      st.push = page.next; more = page.more;
+      await save();
+    }
+  } catch (e) {
+    out.ok = false;
+    out.error = e instanceof AppError ? e.message : "Sync failed — will try again";
+    if (!(e instanceof AppError)) console.error("sync", e);
+  }
+  await setMeta(sql, "sync.status", out);
+  return out;
+}
+
+/** The last run's result and whether the first download is done — for Settings › Sync and the sync badge. */
+export async function syncStatus(sql: Sql): Promise<{ last: SyncStatus | null; downloaded: boolean; conflicts: number }> {
+  const st = (await getMeta<State>(sql, "sync.state")) ?? {};
+  const [c] = await sql<{ n: number }[]>`select count(*)::int as n from sync_conflicts where resolved_at is null`;
+  return { last: (await getMeta<SyncStatus>(sql, "sync.status")) ?? null, downloaded: !!st.pull, conflicts: c?.n ?? 0 };
+}

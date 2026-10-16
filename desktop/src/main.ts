@@ -8,7 +8,7 @@ import { loadSecrets, type Secrets } from "./secrets";
 import { startPostgres, stopPostgres } from "./postgres";
 import { bootDatabase, freePort, startServer, stopServer } from "./server";
 import { backupNow, defaultBackupDir, restoreFrom } from "./backup";
-import { activate as activateLicence, currentLicence, licenceFile, machineHash, renew as renewLicence } from "./licence";
+import { activate as activateLicence, currentLicence, licenceFile, machineHash, readToken, renew as renewLicence } from "./licence";
 
 /**
  * Desktop app (docs/18-desktop-offline.md).
@@ -126,6 +126,7 @@ async function startLocal() {
   const licence = noLicence() ? undefined : { file: licenceFile(), publicKey: config.licencePublicKey, machine: await machineHash() };
   const url = await startServer({ databaseUrl, appSecret: secrets.appSecret, jobSecret: secrets.jobSecret, host: config.shareOnLan ? "0.0.0.0" : "127.0.0.1", port: appPort, licence });
   origin = new URL(url).origin;
+  await startSync(url);
   await main!.loadURL(url);
   // the light job runner (stock drift check …) — what the cloud's cron worker does online
   const cron = () => void fetch(`${url}/api/cron`, { method: "POST", headers: { Authorization: `Bearer ${secrets!.jobSecret}` } }).catch(() => {});
@@ -145,6 +146,34 @@ async function startLocal() {
     renewNow();
     timers.push(setInterval(renewNow, 6 * 3600_000));
   }
+}
+
+/**
+ * Cloud sync (setups B and C, docs/18 §B3b) when the plan includes it: the app server does the work (/api/sync/run);
+ * this shell holds the device token and says when. On the first start the business is downloaded before the app opens —
+ * an empty PC must never offer to set up a new business of its own.
+ */
+type SyncRun = { ok: boolean; phase?: "download" | "synced"; pulled?: number; error?: string; busy?: boolean } | null;
+async function startSync(url: string) {
+  const lic = noLicence() ? null : await currentLicence(config.licencePublicKey);
+  const token = lic?.setups?.some((x) => x === "hub_sync" || x === "per_pc") ? readToken() : null;
+  if (!token) return;
+  const once = (budgetMs?: number): Promise<SyncRun> => fetch(`${url}/api/sync/run`, {
+    method: "POST", headers: { Authorization: `Bearer ${secrets!.jobSecret}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ appUrl: config.appUrl, token, budgetMs }),
+  }).then((r) => r.json() as Promise<SyncRun>).catch(() => null);
+  let got = 0;
+  for (let r = await once(120_000); ; r = await once(120_000)) {
+    got += r?.pulled ?? 0;
+    if (r?.ok && r.phase === "download") { void main!.loadFile(STATIC("starting.html"), { query: { step: `Downloading your business… ${got.toLocaleString()} records` } }); continue; }
+    if (r && !r.ok && r.phase === "download") {
+      await main!.loadFile(STATIC("starting.html"), { query: { error: `Can't download your business yet: ${r.error ?? "no answer"}. Retrying in 30 seconds…` } });
+      await new Promise((ok) => setTimeout(ok, 30_000));
+      continue;
+    }
+    break;
+  }
+  timers.push(setInterval(() => void once(), 60_000));
 }
 
 async function start() {

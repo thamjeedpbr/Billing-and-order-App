@@ -47,14 +47,14 @@ export function saveActivation(licence: string, token: string) {
 }
 export const saveLicence = (licence: string) => writeFileSync(licenceFile(), licence);
 export const readLicence = (): string | null => (existsSync(licenceFile()) ? readFileSync(licenceFile(), "utf8").trim() : null);
-function readToken(): string | null {
+export function readToken(): string | null {
   if (!existsSync(tokenFile())) return null;
   const raw = readFileSync(tokenFile());
   try { return safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(raw) : raw.toString(); } catch { return null; }
 }
 
 // ---- verification (same format as src/lib/licence/licence.ts) ----
-export type Licence = { bid: number; business: string; machine: string; node: string | null; plan: string; status: string; renewBy: string; graceUntil: string; updatesUntil: string | null };
+export type Licence = { bid: number; business: string; machine: string; node: string | null; plan: string; setups?: string[]; status: string; renewBy: string; graceUntil: string; updatesUntil: string | null };
 const unb64u = (s: string) => Uint8Array.from(Buffer.from(s.replace(/-/g, "+").replace(/_/g, "/"), "base64"));
 
 export async function verify(token: string | null, publicKeyB64: string): Promise<Licence | null> {

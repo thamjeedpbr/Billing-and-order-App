@@ -1,7 +1,7 @@
 import type { ZodType } from "zod";
 import { requirePermission, requireSuperAdmin, ForbiddenError, ReadOnlyError, READ_ONLY_MESSAGE, UnauthenticatedError, type Session } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
-import { AppError } from "@/lib/errors";
+import { AppError, syncOwnerMessage, syncOwnerOf } from "@/lib/errors";
 export { AppError };
 
 /**
@@ -33,6 +33,8 @@ function guarded<I, O>(schema: ZodType<I>, auth: () => Promise<Session>, run: (i
       if (e instanceof ReadOnlyError) return { ok: false, error: { code: "FORBIDDEN", message: READ_ONLY_MESSAGE } };
       if (e instanceof ForbiddenError) return { ok: false, error: { code: "FORBIDDEN", message: `You need permission: ${e.permission}` } };
       if (e instanceof AppError) return { ok: false, error: e.field ? { code: "VALIDATION", message: e.message, fieldErrors: { [e.field]: [e.message] } } : { code: (e.code as "STOCK" | undefined) ?? "CONFLICT", message: e.message } };
+      const owner = syncOwnerOf(e);
+      if (owner) return { ok: false, error: { code: "CONFLICT", message: syncOwnerMessage(owner) } };
       console.error(e);
       // Never forward a raw error: driver messages carry SQL, table and constraint names. Services use AppError for user-facing text.
       return { ok: false, error: { code: "INTERNAL", message: "Something went wrong. Try again." } };

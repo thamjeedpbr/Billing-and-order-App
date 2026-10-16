@@ -173,3 +173,19 @@ export async function revokeKey(businessId: number, keyId: number, by: number) {
   await db.update(s.activationKeys).set({ revokedAt: new Date(), updatedAt: new Date() }).where(and(eq(s.activationKeys.id, keyId), eq(s.activationKeys.businessId, businessId)));
   await db.insert(s.auditLogs).values({ businessId, userId: by, entity: "activation_key", entityId: keyId, action: "revoked" });
 }
+
+/**
+ * The registered PC behind a device token, for cloud sync (services/sync.ts): blocked PCs get nothing; `canWrite` is
+ * false when the licence would be read-only (plan ended / suspended) — such a PC may still download, not upload.
+ */
+export async function deviceForSync(token: string) {
+  const db = await getControlDb();
+  const [d] = await db.select().from(s.devices).where(eq(s.devices.tokenHash, await sha256(token)));
+  if (!d) throw new AppError("This PC isn't registered — activate it again");
+  if (d.revokedAt) throw new AppError("This PC was blocked from the business — it can't sync");
+  if (!d.nodeCode) throw new AppError("This PC has no bill series yet — activate it again");
+  const { plan, st } = await standing(d.businessId);
+  if (!plan.setups.some((x) => x === "hub_sync" || x === "per_pc")) throw new AppError(`The ${plan.name} plan doesn't include cloud sync`);
+  await db.update(s.devices).set({ lastSeenAt: new Date() }).where(eq(s.devices.id, d.id));
+  return { device: d, canWrite: !st.readOnly && st.state !== "suspended" && st.state !== "cancelled" };
+}

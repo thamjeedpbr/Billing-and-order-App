@@ -7,11 +7,11 @@ Goal: an installable app for the shop counter. It keeps billing when the interne
 | Phase | What | Status |
 |---|---|---|
 | **B1** | Electron shell around the hosted app: installers, silent receipt printing, weighing scale, offline screen, auto-update | ✅ scaffolded (`desktop/`) |
-| **B2** | **One node, no sync yet = setup A (offline hub).** The desktop runs the app server and its own Postgres; other PCs / tablets use it over the LAN. Local password + PIN login, daily backup, the Setup setting | next |
-| **B3a** | Cloud prep: `uid` on synced tables, nodes registry, change log + version vectors, per-node bill series `INV/26-27/S1/0001` | planned |
-| **B3b** | First connection: register a PC, pull a snapshot, keep pulling (cloud → PC) | planned |
-| **B3c** | Push bills, payments, stock moves (PC → cloud). Owner rules, deterministic FIFO replay, oversell / overpay / over-allocation checks | planned |
-| **B3d** | Master-data merge, Conflicts screen, merge duplicate customers, edit / cancel a bill made on another PC (ownership lease) | planned |
+| **B2** | **One node, no sync yet = setup A (offline hub).** The desktop runs the app server and its own Postgres; other PCs / tablets use it over the LAN. Local password + PIN login, daily backup, the Setup setting | ✅ done |
+| **B3a** | Cloud prep: `uid` on synced tables, node codes, change log, per-node bill series `INV/26-27/S1/0001` | ✅ done (see "As built") |
+| **B3b** | First connection: an activated PC downloads its business, then pulls and pushes every minute | ✅ done |
+| **B3c** | Bills, payments, stock moves both ways; a bill belongs to the node that made it; stock on hand and paid totals rebuilt on each node | ✅ core done — oversell / overpay checks and FIFO replay not yet |
+| **B3d** | Master-data merge per field, Conflicts screen with actions, merge duplicate customers, edit / cancel a bill made on another PC (ownership lease) | 🟡 conflicts listed (Settings › Business), no actions yet |
 | **B3e** | LAN sync between PCs in the same shop (same protocol, PC ↔ PC), so counters see each other's bills when only the internet is down | planned |
 | **B4** | Hardening: file/image sync, replacing a broken PC, multi-day offline soak tests (3 PCs + web) | planned |
 
@@ -224,6 +224,18 @@ There is one engine for all of them. A **node** is anything holding a copy of th
 - **After that:** sync is automatic. The cloud's "changed" ping triggers an immediate pull, with a pull every 5 s as a fallback.
 - **Settings › Devices** on the web lists every PC: shop, role, last sync, changes waiting, app version. It also has **Revoke**: the token dies, and the PC stops syncing until it is re-registered.
 - **Hub mode:** the hub shows its LAN address and a QR code (`http://192.168.1.20:3017`) for tablets and other screens to open.
+
+### 7b. As built (B3a–B3c, 2026-10-16)
+The design above, simplified where the simple form is as safe:
+- **Global ids and the change log are in the database itself** (`drizzle/custom/0004_sync.sql`): every synced table has `uid uuid` and `origin_node` (S1, S2… = a PC's licence series, W = the website, L = a PC not activated yet), and one generic trigger logs every insert / update / delete in `sync_changes` — so none of the services had to change. Tables that never sync are listed in `LOCAL_TABLES` (`src/lib/sync/node.ts`; platform rows, permissions, jobs, number series, print queues, `stock_levels`); a test fails if a new table is in neither list.
+- **State, not operations.** A change carries the row as it is now. Integer ids never leave a database: every reference (foreign keys, plus the id-like columns without one — `EXTRA_REFS` in `src/lib/sync/meta.ts`, and the id inside ledger keys such as `contact:12:c`) travels as the referenced row's uid and becomes the receiver's own id on arrival. Applying is an upsert by uid, parents first; a row whose parent hasn't arrived waits in `sync_inbox`; a row that breaks a rule (same mobile on two PCs offline…) goes to `sync_conflicts`. Everything stays inside one business: rows outside it are never read, and a received row can't point at, or overwrite, another business's rows.
+- **Cursors are transaction ids, not times.** A reader only takes changes of transactions that have all finished, so a long transaction can never be skipped. (The horizon is server-wide, so a long write elsewhere on the same server only delays sync.)
+- **Endpoints:** `/api/sync/pull` (full copy page by page, then changes) and `/api/sync/push`, authenticated by the PC's device token from activation (docs/19). The website records each pushed change as coming from that PC, so it is never echoed back. A blocked PC gets nothing; a PC whose plan has ended may still download, not upload. Needs a plan that includes setup B or C, and a business with a cloud database.
+- **On the PC:** the shell holds the token and calls the local server's `/api/sync/run` every minute; the first start downloads the business before the app opens (an empty synced PC never offers to create a business of its own). Progress is kept in `sync_meta`, so a run cut short simply continues.
+- **Derived numbers are rebuilt, never copied:** stock on hand = Σ movements for the touched items, a bill's paid total from its allocations (`src/lib/sync/derived.ts`). Stock batches travel as rows; a mismatch shows up in the nightly stock check.
+- **A bill belongs to the node that made it** (sale, return, expense): a database trigger refuses any other node's change except the money fields, and the app says "This bill was made on PC S1 — change it on that PC".
+
+**Not yet:** per-field merge of master data (today the last copy to arrive wins for the whole row); conflict actions; ownership lease; oversell / overpay checks; files and images; LAN sync (B3e); moving a business that started offline (A) onto the website — for now we load its backup into the business's cloud database.
 
 ### 8. Logging in on a PC
 - Online: email + password, as today. The PC keeps a local session after that.

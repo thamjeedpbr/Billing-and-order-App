@@ -1,0 +1,47 @@
+import "server-only";
+import { getDb } from "@/lib/db/client";
+import { tenantById, withBusiness } from "@/lib/db/tenant";
+import { AppError } from "@/lib/errors";
+import { apply, collect, logPosition, snapshot, SNAP_START, type Change, type Cursor, type SnapPos } from "@/lib/sync/engine";
+import { deviceForSync } from "./licensing";
+
+/**
+ * The website's side of cloud sync (docs/18 §B3b), called by a PC with its device token (/api/sync/pull, /push):
+ * the PC's business database is found from the device, never from the request. A PC downloads a full copy once
+ * (pull with `snap`), then the changes after it; it uploads what it made. Every change it sends is recorded as coming
+ * from its node (S1, S2…), so it is never sent back to it.
+ */
+const PAGE = 1000;
+/** Uploads are applied row by row (each checked inside the business), so they come in smaller pages. */
+export const PUSH_PAGE = 300;
+
+async function businessSql(businessId: number) {
+  const t = await tenantById(businessId);
+  if (t?.kind === "offline") throw new AppError("This business is set up offline-only — it has no cloud database to sync with");
+  return withBusiness(businessId, async () => (await getDb()).$client);
+}
+
+export type PullRequest = { snap?: SnapPos; cursor?: Cursor };
+export async function syncPull(token: string, req: PullRequest) {
+  const { device } = await deviceForSync(token);
+  const sql = await businessSql(device.businessId);
+  const bid = device.businessId;
+  if (req.snap) {
+    // the log position is taken before the first page: whatever changes during the copy comes in the changes after it
+    const start = req.snap.i === 0 && req.snap.after === SNAP_START.after ? await logPosition(sql) : undefined;
+    const page = await snapshot(sql, bid, req.snap, PAGE);
+    return { node: device.nodeCode!, changes: page.changes, snap: page.next, start };
+  }
+  const node = device.nodeCode!;
+  const page = await collect(sql, bid, req.cursor ?? { x: "0", s: "0" }, (origin) => origin !== node, PAGE);
+  return { node, changes: page.changes, cursor: page.next, more: page.more };
+}
+
+export async function syncPush(token: string, changes: Change[]) {
+  const { device, canWrite } = await deviceForSync(token);
+  if (!canWrite) throw new AppError("The plan has ended — this PC can't upload until it is renewed");
+  if (changes.length > PUSH_PAGE) throw new AppError(`Send at most ${PUSH_PAGE} changes at a time`);
+  const sql = await businessSql(device.businessId);
+  const r = await apply(sql, device.nodeCode!, changes, device.businessId);
+  return { applied: r.applied, waiting: r.waiting, conflicts: r.conflicts };
+}

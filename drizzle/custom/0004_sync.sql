@@ -14,9 +14,26 @@ create table if not exists sync_changes (
   origin text,                                  -- null = made on this node; else the node it was received from
   at timestamptz not null default now()
 );
-create index if not exists sync_changes_local_idx on sync_changes (seq) where origin is null;
+-- the transaction that made the change: a reader only takes changes of transactions that have all finished
+-- (xid < the oldest one still running), so a slow transaction can never be skipped by a cursor that moved past it
+alter table sync_changes add column if not exists xid xid8 not null default pg_current_xact_id();
+create index if not exists sync_changes_xid_idx on sync_changes (xid, seq);
+drop index if exists sync_changes_local_idx;
+-- rows received before what they point at (a parent in a later batch) wait here and are retried with every batch
+create table if not exists sync_inbox (
+  tbl text not null, uid uuid not null, from_node text not null, row jsonb, received_at timestamptz not null default now(),
+  primary key (tbl, uid)
+);
+-- rows that could not be applied (same mobile / number made on two PCs offline, …): Settings › Sync lists them
+create table if not exists sync_conflicts (
+  id bigint generated always as identity primary key,
+  tbl text not null, uid uuid not null, from_node text not null, row jsonb, error text not null,
+  at timestamptz not null default now(), resolved_at timestamptz
+);
 alter table sync_meta enable row level security;
 alter table sync_changes enable row level security;
+alter table sync_inbox enable row level security;
+alter table sync_conflicts enable row level security;
 
 -- This database's node code; null until set (the website's databases: "W", set by migrate; a PC: its licence series).
 create or replace function sync_node() returns text language sql stable as $$
@@ -36,13 +53,13 @@ begin
   return null;
 end $$;
 
--- Tables that are NOT synced (keep in step with LOCAL_TABLES in src/lib/sync/tables.ts — a test checks):
+-- Tables that are NOT synced (keep in step with LOCAL_TABLES in src/lib/sync/node.ts — a test checks):
 --   platform / control rows, the permission registry, background jobs, per-node number series, print queues, sign-in
 --   attempts, and derived state that each node rebuilds from synced facts (stock_levels).
 do $$
 declare
   t text;
-  local_only text[] := array['sync_meta', 'sync_changes', 'permissions', 'plans', 'subscriptions', 'subscription_payments',
+  local_only text[] := array['sync_meta', 'sync_changes', 'sync_inbox', 'sync_conflicts', 'permissions', 'plans', 'subscriptions', 'subscription_payments',
     'tenant_databases', 'login_directory', 'devices', 'activation_keys', 'licences', 'jobs', 'number_sequences',
     'print_jobs', 'print_agents', 'auth_audit', 'stock_levels'];
 begin
@@ -58,3 +75,22 @@ begin
     execute format('create or replace trigger sync_capture after insert or update or delete on public.%I for each row execute function sync_capture()', t);
   end loop;
 end $$;
+
+-- B3c: a bill belongs to the node that made it (docs/18 §B3c). Only that node changes it — cancel, edit, re-date — so
+-- two offline PCs can never change one bill differently. Others may still record money against it (paid total,
+-- payment status, return credit in meta). A synced copy being applied (app.sync_origin set) always passes.
+-- The app maps SYNC_OWNER:<node> to "made on PC S1 — change it there" (lib/errors.ts syncOwnerOf).
+create or replace function sync_guard_owner() returns trigger language plpgsql as $$
+declare
+  me text := coalesce(sync_node(), 'W');
+  owner text := coalesce(old.origin_node, 'W');
+  free constant text[] := array['paid_total', 'payment_status', 'updated_at', 'meta'];
+begin
+  if nullif(current_setting('app.sync_origin', true), '') is not null or owner = me or owner = 'L' then return new; end if;
+  if old.type not in ('sale', 'sale_return', 'purchase_return', 'expense') then return new; end if;
+  if (to_jsonb(new) - free) is distinct from (to_jsonb(old) - free) then
+    raise exception 'SYNC_OWNER:%', owner using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+create or replace trigger sync_guard_owner before update on documents for each row execute function sync_guard_owner();
