@@ -1,7 +1,7 @@
 {
   "name": "billing-desktop",
   "productName": "Billing & Orders",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Windows / Mac app for the Billing & Order App (docs/18-desktop-offline.md)",
   "main": "dist/main.js",
