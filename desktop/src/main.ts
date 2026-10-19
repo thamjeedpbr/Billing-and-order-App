@@ -7,6 +7,7 @@ import { loadSecrets, type Secrets } from "./secrets";
 import { startPostgres, stopPostgres } from "./postgres";
 import { bootDatabase, freePort, startServer, stopServer } from "./server";
 import { backupNow, defaultBackupDir, restoreFrom } from "./backup";
+import { listen, type Live } from "./realtime";
 import { activate as activateLicence, activateWithCode, currentLicence, licenceFile, machineHash, pcCode, readToken, renew as renewLicence } from "./licence";
 
 /**
@@ -155,7 +156,7 @@ async function startLocal() {
  * this shell holds the device token and says when. On the first start the business is downloaded before the app opens —
  * an empty PC must never offer to set up a new business of its own.
  */
-type SyncRun = { ok: boolean; phase?: "download" | "synced"; pulled?: number; error?: string; busy?: boolean } | null;
+type SyncRun = { ok: boolean; phase?: "download" | "synced"; pulled?: number; error?: string; busy?: boolean; live?: Live | null } | null;
 async function startSync(url: string) {
   const lic = noLicence() ? null : await currentLicence(config.licencePublicKey);
   const token = lic?.setups?.some((x) => x === "hub_sync" || x === "per_pc") ? readToken() : null;
@@ -175,8 +176,35 @@ async function startSync(url: string) {
     }
     break;
   }
-  timers.push(setInterval(() => void once(), 60_000));
+  // near-instant sync (docs/18 §7c): this PC's saves go up within seconds, the website's come down when it pings;
+  // the every-5-minutes run is the safety net (every minute while the ping channel is down)
+  let running = false, again = false, live: Live | null = null, liveKey = "", liveUp = false, lastRun = Date.now();
+  let unlisten: (() => void) | null = null;
+  const sync = async () => {
+    if (running) { again = true; return; }
+    running = true;
+    try {
+      do {
+        again = false;
+        const r = await once();
+        lastRun = Date.now();
+        if (r?.live !== undefined) live = r.live ?? null;
+        const key = live ? `${live.url}|${live.topic}` : "";
+        if (key !== liveKey) {
+          unlisten?.(); unlisten = null; liveKey = key; liveUp = false;
+          if (live) unlisten = listen(live, () => { again = true; void sync(); }, (up) => { liveUp = up; });
+        }
+      } while (again);
+    } finally { running = false; }
+  };
+  const pending = () => fetch(`${url}/api/sync/pending`, { headers: { Authorization: `Bearer ${secrets!.jobSecret}` } })
+    .then((r) => r.json() as Promise<{ pending?: boolean }>).then((j) => { if (j.pending) void sync(); }).catch(() => {});
+  timers.push(setInterval(() => void pending(), 3_000));
+  timers.push(setInterval(() => { if (Date.now() - lastRun >= (liveUp ? 5 * 60_000 : 60_000)) void sync(); }, 15_000));
+  stopListening = () => { unlisten?.(); unlisten = null; };
+  void sync();
 }
+let stopListening: () => void = () => {};
 
 async function start() {
   if (!main) createWindow();
@@ -198,7 +226,7 @@ async function start() {
   await buildMenu();
 }
 
-function stopTimers() { timers.forEach(clearInterval); timers.length = 0; }
+function stopTimers() { timers.forEach(clearInterval); timers.length = 0; stopListening(); }
 
 async function shutdown() {
   stopTimers();

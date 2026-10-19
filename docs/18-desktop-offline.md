@@ -238,6 +238,17 @@ The design above, simplified where the simple form is as safe:
 
 **Not yet:** per-field merge of master data (today the last copy to arrive wins for the whole row); conflict actions; ownership lease; oversell / overpay checks; files and images; LAN sync (B3e); moving a business that started offline (A) onto the website — for now we load its backup into the business's cloud database.
 
+### 7c. Near-instant sync (2026-10-19)
+- **PC → website within ~3 s:** the shell asks the local server every 3 s whether this PC logged anything not yet sent
+  (`/api/sync/pending` — a local query, no internet call) and syncs as soon as it has. Saves from LAN tablets on a hub
+  count too.
+- **Website → PC within ~1 s:** after a website save that changed data, and after a PC's upload, the website sends a
+  data-free "changed" ping on a Supabase Realtime broadcast topic signed per company (`src/lib/sync/notify.ts`; only
+  when the company has a PC seen in the last 15 minutes). The shell listens (`desktop/src/realtime.ts`, plain
+  WebSocket, Phoenix protocol) and pulls at once through its device token. The pull answer tells the shell the topic.
+- **Safety net:** a full run every 5 minutes while the ping channel is up, every minute while it is down — far fewer
+  website calls than the old once-a-minute polling.
+
 ### 8. Logging in on a PC
 - Online: email + password, as today. The PC keeps a local session after that.
 - Offline: **username + PIN**. The PIN is stored only as a hash on the users table. It is set online (B / C) or on the hub (A), and synced. Permissions are the copy the node last synced.

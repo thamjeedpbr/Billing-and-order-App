@@ -10,7 +10,9 @@ import { WEB_NODE } from "./node";
  * connection simply carries on next time; applying a page twice is harmless (upserts by uid).
  */
 type State = { snap?: SnapPos; start?: Cursor; pull?: Cursor; push?: Cursor };
-export type SyncStatus = { ok: boolean; phase: "download" | "synced"; pulled: number; pushed: number; waiting: number; conflicts: number; error?: string; at: string };
+/** Where the website pings this PC when something changed (near-instant sync, lib/sync/notify.ts). */
+export type SyncLive = { url: string; key: string; topic: string };
+export type SyncStatus = { ok: boolean; phase: "download" | "synced"; pulled: number; pushed: number; waiting: number; conflicts: number; error?: string; at: string; live?: SyncLive | null };
 
 async function getMeta<T>(sql: Sql, key: string): Promise<T | undefined> {
   const [r] = await sql<{ v: string }[]>`select value as v from sync_meta where key = ${key}`;
@@ -58,7 +60,8 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
     if (st.snap || bid == null) return out; // download continues next run
     // 2. the website's changes
     for (let more = true; more && Date.now() < until; ) {
-      const page = await call<{ changes: Change[]; cursor: Cursor; more: boolean }>(opts.appUrl, "/api/sync/pull", opts.token, { cursor: st.pull });
+      const page = await call<{ changes: Change[]; cursor: Cursor; more: boolean; live?: SyncLive | null }>(opts.appUrl, "/api/sync/pull", opts.token, { cursor: st.pull });
+      if (page.live !== undefined) out.live = page.live;
       if (page.changes.length) { const r = await apply(sql, WEB_NODE, page.changes, bid); out.pulled += r.applied; out.waiting = r.waiting; out.conflicts += r.conflicts; }
       st.pull = page.cursor; more = page.more;
       await save();
@@ -87,4 +90,17 @@ export async function syncStatus(sql: Sql): Promise<{ last: SyncStatus | null; d
   const st = (await getMeta<State>(sql, "sync.state")) ?? {};
   const [c] = await sql<{ n: number }[]>`select count(*)::int as n from sync_conflicts where resolved_at is null`;
   return { last: (await getMeta<SyncStatus>(sql, "sync.status")) ?? null, downloaded: !!st.pull, conflicts: c?.n ?? 0 };
+}
+
+/**
+ * Has this PC made anything not yet sent? Local only — checked every few seconds by the desktop shell, so a bill goes up
+ * within seconds of being saved while costing the website nothing when there is nothing to send.
+ */
+export async function pendingLocal(sql: Sql): Promise<boolean> {
+  const st = (await getMeta<State>(sql, "sync.state")) ?? {};
+  if (!st.pull) return false; // not downloaded yet: the first runs do that
+  const from = st.push ?? START;
+  const [r] = await sql<{ p: boolean }[]>`select exists (select 1 from sync_changes where origin is null
+    and (xid, seq) > (${from.x}::xid8, ${from.s}::bigint)) as p`;
+  return !!r?.p;
 }

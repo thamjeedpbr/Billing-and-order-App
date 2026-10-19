@@ -27,7 +27,9 @@ function guarded<I, O>(schema: ZodType<I>, auth: () => Promise<Session>, run: (i
     }
     try {
       const session = await auth();
-      return { ok: true, data: await opts.run(parsed.data, session) };
+      const data = await opts.run(parsed.data, session);
+      pingSync(session.business?.id);
+      return { ok: true, data };
     } catch (e) {
       if (e instanceof UnauthenticatedError) return { ok: false, error: { code: "UNAUTHENTICATED", message: "Please sign in." } };
       if (e instanceof ReadOnlyError) return { ok: false, error: { code: "FORBIDDEN", message: READ_ONLY_MESSAGE } };
@@ -40,4 +42,18 @@ function guarded<I, O>(schema: ZodType<I>, auth: () => Promise<Session>, run: (i
       return { ok: false, error: { code: "INTERNAL", message: "Something went wrong. Try again." } };
     }
   };
+}
+
+/**
+ * After a successful action on the website: tell the company's PCs to pull now (near-instant sync, lib/sync/notify.ts).
+ * Runs after the response is sent; outside a request (tests, scripts) it is simply skipped.
+ */
+function pingSync(businessId: number | null | undefined) {
+  if (!businessId || process.env.APP_RUNTIME === "desktop") return;
+  void (async () => {
+    try {
+      const { after } = await import("next/server");
+      after(async () => (await import("@/lib/sync/notify")).notifySync(businessId, { onlyIfChanged: true }));
+    } catch { /* not in a request */ }
+  })();
 }

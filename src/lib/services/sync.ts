@@ -4,6 +4,7 @@ import { tenantById, withBusiness } from "@/lib/db/tenant";
 import { AppError } from "@/lib/errors";
 import { apply, collect, logPosition, snapshot, SNAP_START, type Change, type Cursor, type SnapPos } from "@/lib/sync/engine";
 import { deviceForSync } from "./licensing";
+import { notifySync, syncLive } from "@/lib/sync/notify";
 
 /**
  * The website's side of cloud sync (docs/18 §B3b), called by a PC with its device token (/api/sync/pull, /push):
@@ -34,7 +35,8 @@ export async function syncPull(token: string, req: PullRequest) {
   }
   const node = device.nodeCode!;
   const page = await collect(sql, bid, req.cursor ?? { x: "0", s: "0" }, (origin) => origin !== node, PAGE);
-  return { node, changes: page.changes, cursor: page.next, more: page.more };
+  // where to listen for "something changed" (near-instant sync); null when the site has no Realtime configured
+  return { node, changes: page.changes, cursor: page.next, more: page.more, live: await syncLive(bid) };
 }
 
 export async function syncPush(token: string, changes: Change[]) {
@@ -43,5 +45,7 @@ export async function syncPush(token: string, changes: Change[]) {
   if (changes.length > PUSH_PAGE) throw new AppError(`Send at most ${PUSH_PAGE} changes at a time`);
   const sql = await businessSql(device.businessId);
   const r = await apply(sql, device.nodeCode!, changes, device.businessId);
+  // the company's other PCs pull this at once (this PC hears it too; its pull then simply finds nothing new)
+  if (r.applied) await notifySync(device.businessId);
   return { applied: r.applied, waiting: r.waiting, conflicts: r.conflicts };
 }

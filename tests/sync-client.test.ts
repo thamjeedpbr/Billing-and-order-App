@@ -36,7 +36,7 @@ run("PC sync runs", () => {
       const { getControlDb } = await import("../src/lib/db/client");
       const lic = await import("../src/lib/services/licensing");
       const { syncPull, syncPush } = await import("../src/lib/services/sync");
-      const { runSync, syncStatus } = await import("../src/lib/sync/client");
+      const { runSync, syncStatus, pendingLocal } = await import("../src/lib/sync/client");
       const { drizzle } = await import("drizzle-orm/postgres-js");
       const s = await import("../src/lib/db/schema");
       const { eq } = await import("drizzle-orm");
@@ -95,10 +95,14 @@ run("PC sync runs", () => {
       const [pm] = await pc<{ id: string }[]>`select id::text from payment_methods order by id limit 1`;
       const [pu] = await pc<{ id: string }[]>`select id::text from users where username = 'owner'`;
       const [pay] = await pc<{ uid: string }[]>`insert into payments (business_id, direction, payment_method_id, amount, paid_at, created_by) values (${pv!.bid}, 'in', ${pm!.id}, '500', now(), ${pu!.id}) returning uid::text`;
+      expect(await pendingLocal(pc)).toBe(true); // the shell's 3-second local check sees it before any internet call
       let pushed = 0;
       r = await until(() => runSync(pc, opts), (x) => (pushed += x.pushed) >= 2 || !x.ok);
       expect(r.ok).toBe(true);
       expect(pushed).toBe(2);
+      expect(await pendingLocal(pc)).toBe(false);
+      // where the website pings this PC (near-instant sync): a company-scoped, signed topic
+      if (process.env.NEXT_PUBLIC_SUPABASE_URL) expect(r.live?.topic).toMatch(new RegExp(`^sync-${biz!.id}-[0-9a-f]{32}$`));
       expect((await web`select origin_node from payments where uid = ${pay!.uid}`)[0]!.origin_node).toBe("S1");
       expect((await web`select qty_on_hand::text as q from stock_levels where variation_id = ${vari!.id}`)[0]!.q).toMatch(/^19\.5/);
 

@@ -18,6 +18,8 @@ create table if not exists sync_changes (
 -- (xid < the oldest one still running), so a slow transaction can never be skipped by a cursor that moved past it
 alter table sync_changes add column if not exists xid xid8 not null default pg_current_xact_id();
 create index if not exists sync_changes_xid_idx on sync_changes (xid, seq);
+-- "did this company just change something?" (the website's near-instant ping to PCs, src/lib/sync/notify.ts)
+create index if not exists sync_changes_local_at_idx on sync_changes (at) where origin is null;
 drop index if exists sync_changes_local_idx;
 -- rows received before what they point at (a parent in a later batch) wait here and are retried with every batch
 create table if not exists sync_inbox (
@@ -72,7 +74,10 @@ begin
       execute format('alter table public.%I alter column origin_node set default sync_node()', t);
       execute format('create unique index %I on public.%I (uid)', t || '_uid_key', t);
     end if;
-    execute format('create or replace trigger sync_capture after insert or update or delete on public.%I for each row execute function sync_capture()', t);
+    -- only where missing: re-creating it on every run would lock all these tables at once (writes would queue behind it)
+    if not exists (select 1 from pg_trigger where tgname = 'sync_capture' and tgrelid = format('public.%I', t)::regclass) then
+      execute format('create trigger sync_capture after insert or update or delete on public.%I for each row execute function sync_capture()', t);
+    end if;
   end loop;
 end $$;
 
@@ -93,4 +98,8 @@ begin
   end if;
   return new;
 end $$;
-create or replace trigger sync_guard_owner before update on documents for each row execute function sync_guard_owner();
+do $$ begin
+  if not exists (select 1 from pg_trigger where tgname = 'sync_guard_owner' and tgrelid = 'public.documents'::regclass) then
+    create trigger sync_guard_owner before update on documents for each row execute function sync_guard_owner();
+  end if;
+end $$;
