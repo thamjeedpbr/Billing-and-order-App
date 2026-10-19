@@ -10,7 +10,7 @@ export function NewBusinessForm({ plans }: { plans: Array<{ id: number; name: st
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<Record<string, string[]>>({});
-  const [setup, setSetup] = useState<"cloud" | "offline">("cloud");
+  const [setup, setSetup] = useState<"cloud" | "offline" | "shared">("cloud");
   const save = async (fd: FormData) => {
     setBusy(true); setErr({});
     const r = await createBusinessAdmin({
@@ -39,8 +39,8 @@ export function NewBusinessForm({ plans }: { plans: Array<{ id: number; name: st
         <div className="col-span-2"><Checkbox name="trial" label="Start on the plan's free trial" defaultChecked /></div>
         <div className="col-span-2 mt-2 border-t border-line pt-3">
           <div className="mb-2 text-[12.5px] font-semibold">Where the business&apos;s data is kept</div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {([["cloud", "Its own cloud database", "Paste a PostgreSQL address (Supabase or your own server). Website + desktop apps."], ["offline", "Offline only (desktop)", "No cloud database — data stays on the shop's PCs. A cloud database can be added later."]] as const).map(([k, title, body]) => (
+          <div className="grid gap-2 sm:grid-cols-3">
+            {([["cloud", "Its own cloud database", "Paste a PostgreSQL address (Supabase or your own server). Website + desktop apps."], ["shared", "This server's main database", "No extra database — for a company on its own dedicated server, or a small one. Website + desktop apps."], ["offline", "Offline only (desktop)", "No cloud database — data stays on the shop's PCs. A cloud database can be added later."]] as const).map(([k, title, body]) => (
               <button key={k} type="button" onClick={() => setSetup(k)} className={`rounded-md border p-3 text-left ${setup === k ? "border-brand bg-brand-soft" : "border-line"}`}>
                 <div className="text-[13px] font-semibold">{title}</div><div className="mt-0.5 text-[11.5px] text-ink-soft">{body}</div>
               </button>

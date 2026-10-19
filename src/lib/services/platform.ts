@@ -11,7 +11,7 @@ import { AppError, superAction } from "@/lib/actions";
 import { requireSuperAdmin } from "@/lib/auth/session";
 import { isDesktop } from "@/lib/runtime";
 import { extendPeriod, subscriptionState } from "@/lib/platform/subscription";
-import { addToDirectory, checkDatabase, createBusinessInDatabase, markTenant, migrateTenant, recordTenant } from "./tenants";
+import { addToDirectory, checkDatabase, createBusinessInDatabase, markTenant, migrateTenant, recordTenant, seedCompany } from "./tenants";
 import { OPTIONAL_MODULES, SETUPS } from "@/lib/platform/constants";
 import { companyLimit } from "@/lib/platform/deployment";
 import { headers } from "next/headers";
@@ -206,7 +206,8 @@ export const createBusinessAdmin = superAction({
     businessName: z.string().trim().min(2), shopName: z.string().trim().min(2), state: z.string().trim().default("Kerala"), stateCode: z.string().trim().regex(/^\d{2}$/).default("32"),
     ownerName: z.string().trim().min(1), ownerEmail: z.string().trim().toLowerCase().email(), ownerPassword: z.string().min(8, "At least 8 characters"),
     planId: int(1), trial: z.boolean().default(true),
-    dataSetup: z.enum(["cloud", "offline"]),
+    // shared = in this installation's main database (a dedicated server's company, or a small one) — no database of its own
+    dataSetup: z.enum(["cloud", "offline", "shared"]),
     databaseUrl: z.string().trim().nullable().default(null), directUrl: z.string().trim().nullable().default(null),
     subdomain: z.string().trim().toLowerCase().nullable().default(null),
   }),
@@ -235,17 +236,19 @@ export const createBusinessAdmin = superAction({
     try {
       id = await db.transaction(async (tx) => {
         // the control database's record: name, subdomain, setup — the business's own rows live in its database
-        const [b] = await tx.insert(s.businesses).values({ name: input.businessName, subdomain: input.subdomain, taxLabel1: "GSTIN", settings: { setup: input.dataSetup === "cloud" ? "cloud" : "offline_hub" } }).returning();
+        const [b] = await tx.insert(s.businesses).values({ name: input.businessName, subdomain: input.subdomain, taxLabel1: "GSTIN", settings: { setup: input.dataSetup === "offline" ? "offline_hub" : "cloud" } }).returning();
         if (plan) {
           // trial when asked and the plan has one; otherwise paid until today — the first payment extends it
           const trial = input.trial && plan.trialDays > 0;
           await tx.insert(s.subscriptions).values({ businessId: b!.id, planId: plan.id, status: trial ? "trial" : "active", periodEnd: plan.period === "none" ? null : new Date(Date.now() + (trial ? plan.trialDays : 0) * 86400_000),
             devicesAllowed: plan.devicesIncluded, updatesUntil: plan.updatesMonths ? extendPeriod(null, "monthly", plan.updatesMonths) : null });
         }
+        // kept in the main database: its shop, defaults, roles and owner are made here, in the same transaction
+        if (input.dataSetup === "shared") await seedCompany(tx as never, { businessId: b!.id, name: input.businessName, shopName: input.shopName, state: input.state, stateCode: input.stateCode, owner: { authUserId: data.user.id, name: input.ownerName, email: input.ownerEmail } });
         await tx.insert(s.auditLogs).values({ businessId: b!.id, userId: session.user.id, entity: "business", entityId: b!.id, action: "created_by_super_admin", changes: { owner: input.ownerEmail, plan: plan?.name ?? null, dataSetup: input.dataSetup, subdomain: input.subdomain } });
         return b!.id;
       });
-      await recordTenant(id, input.dataSetup, input.databaseUrl, input.directUrl);
+      if (input.dataSetup !== "shared") await recordTenant(id, input.dataSetup, input.databaseUrl, input.directUrl);
       if (input.dataSetup === "cloud") {
         const { version } = await createBusinessInDatabase(input.directUrl ?? input.databaseUrl!, { businessId: id, name: input.businessName, shopName: input.shopName, state: input.state, stateCode: input.stateCode, owner: { authUserId: data.user.id, name: input.ownerName, email: input.ownerEmail } });
         await markTenant(id, "ready", version, null);

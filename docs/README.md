@@ -26,6 +26,10 @@ The goal is **not** to clone UltimatePOS. The goal is to keep the proven busines
 | 15 | [15-example-chicken-stall.md](15-example-chicken-stall.md) | Worked example: one day in a chicken stall — how orders, kitchen, scale, delivery, credit, cancellations and closing fit together with minimum taps; industry presets |
 | 16 | [16-pos-tablet-flow-and-ui.md](16-pos-tablet-flow-and-ui.md) | Sales/sales-order flow cross-check (5 gaps fixed), the simplified rules, and the **tablet POS UI plan** (orders board, sell screen, bill sheet, cancel sheet, design rules) |
 | 17 | [17-implementation-status.md](17-implementation-status.md) | **What is built** (by phase), where code lives, ops facts, known gaps — updated with every phase commit |
+| 18 | [18-desktop-offline.md](18-desktop-offline.md) | Desktop app (Windows / Mac), offline mode, LAN hub, cloud sync — design and as built |
+| 19 | [19-licensing-and-plans.md](19-licensing-and-plans.md) | Plans, subscriptions, desktop licences and activation, deployment licence (company limit) |
+| 20 | [20-database-per-business.md](20-database-per-business.md) | Control database + one database per company, login directory, subdomains |
+| 21 | [21-dedicated-server.md](21-dedicated-server.md) | **Runbook:** deploy a separate server for one customer — Supabase, secrets, Vercel, Super admin, company limit, desktop installers |
 | — | [mockups/](mockups/) | Clickable HTML mock-ups (open in a browser): counter tablet + cutting station |
 | — | [modules/](modules/) | One spec per module: contacts, products, pricing, purchases, sales, returns, inventory, payments, **expenses**, **manufacturing**, **kitchen-orders (KDS / auto-print)**, **tax-and-invoice-templates (dynamic tax rules, admin-editable templates)**, **lanes-field-sales (van sales / collection routes)**, **sales-orders (order → fulfil → invoice, reservation)**, **commissions**, **dashboard**, **permissions-roles (authoritative permission catalogue, roles, users, scopes)**, reports, settings — WhatsApp statement/document sharing and message templates live inside **contacts.md** |
 

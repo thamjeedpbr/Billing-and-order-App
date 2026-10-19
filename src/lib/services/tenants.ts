@@ -2,7 +2,7 @@ import "server-only";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { and, eq, sql } from "drizzle-orm";
-import { getControlDb } from "@/lib/db/client";
+import { getControlDb, type Db } from "@/lib/db/client";
 import * as schema from "@/lib/db/schema";
 import { migrateDatabase, schemaVersion, SCHEMA_VERSION } from "@/lib/db/migrate";
 import { maskUrl, open, seal } from "@/lib/db/secret-box";
@@ -68,17 +68,25 @@ export async function createBusinessInDatabase(url: string, t: NewTenant) {
       if ((await tx.select({ id: s.businesses.id }).from(s.businesses).where(eq(s.businesses.id, t.businessId))).length) return; // done on an earlier try
       await tx.execute(sql`insert into businesses (id, name, tax_label_1, enabled_modules, settings) overriding system value
         values (${t.businessId}, ${t.name}, 'GSTIN', ${JSON.stringify({ kitchen: true, printer: true, delivery: true })}::jsonb, ${JSON.stringify({ setup: "cloud" })}::jsonb)`);
-      const [loc] = await tx.insert(s.locations).values({ businessId: t.businessId, code: t.shopName.replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase() || "SHOP", name: t.shopName, state: t.state, stateCode: t.stateCode, country: "IN" }).returning();
-      await provisionBusiness(tx as never, t.businessId);
-      const [u] = await tx.insert(s.users).values({ authUserId: t.owner.authUserId, businessId: t.businessId, username: "owner", email: t.owner.email, firstName: t.owner.name, defaultLocationId: loc!.id }).returning();
-      const admin = await tx.query.roles.findFirst({ where: (r, { and: a, eq: e }) => a(e(r.businessId, t.businessId), e(r.isSystem, true)) });
-      await tx.insert(s.userRoles).values({ userId: u!.id, roleId: admin!.id });
-      await tx.insert(s.userLocations).values({ userId: u!.id, locationId: loc!.id });
+      await seedCompany(tx as never, t);
     });
     return { version: await schemaVersion(client) };
   } finally {
     await client.end({ timeout: 5 }).catch(() => {});
   }
+}
+
+/**
+ * A new company's own rows, after its `businesses` row: first shop, defaults and roles, the owner with the Admin role.
+ * Used for a company in its own database (above) and for one kept in the main database (Super admin › New business).
+ */
+export async function seedCompany(tx: Db, t: NewTenant) {
+  const [loc] = await tx.insert(s.locations).values({ businessId: t.businessId, code: t.shopName.replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase() || "SHOP", name: t.shopName, state: t.state, stateCode: t.stateCode, country: "IN" }).returning();
+  await provisionBusiness(tx as never, t.businessId);
+  const [u] = await tx.insert(s.users).values({ authUserId: t.owner.authUserId, businessId: t.businessId, username: "owner", email: t.owner.email, firstName: t.owner.name, defaultLocationId: loc!.id }).returning();
+  const admin = await tx.query.roles.findFirst({ where: (r, { and: a, eq: e }) => a(e(r.businessId, t.businessId), e(r.isSystem, true)) });
+  await tx.insert(s.userRoles).values({ userId: u!.id, roleId: admin!.id });
+  await tx.insert(s.userLocations).values({ userId: u!.id, locationId: loc!.id });
 }
 
 /** Store a business's database address (sealed) in the control database. */

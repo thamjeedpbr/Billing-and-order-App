@@ -19,7 +19,7 @@ export default async function BusinessesPage() {
             <tr key={r.id}>
               <td><Link className="font-medium text-brand hover:underline" href={`/admin/businesses/${r.id}`}>{r.name}</Link><div className="text-[11.5px] text-ink-soft">#{r.id} · since {fmtDate(r.created_at)}</div></td>
               <td className="text-[12px]">{r.owner ?? "—"}</td>
-              <td className="text-[12px]">{r.data_kind === "cloud" ? <>Own database{r.data_status !== "ready" && <> · <Badge tone={r.data_status === "provisioning" ? "blue" : "red"}>{r.data_status}</Badge></>}</> : r.data_kind === "offline" ? "Offline (PCs)" : "Shared"}{r.subdomain && <div className="text-ink-soft">{r.subdomain}.…</div>}</td>
+              <td className="text-[12px]">{r.data_kind === "cloud" ? <>Own database{r.data_status !== "ready" && <> · <Badge tone={r.data_status === "provisioning" ? "blue" : "red"}>{r.data_status}</Badge></>}</> : r.data_kind === "offline" ? "Offline (PCs)" : "Main database"}{r.subdomain && <div className="text-ink-soft">{r.subdomain}.…</div>}</td>
               <td>{r.plan ?? "—"}</td>
               <td><SubBadge state={r.sub.state} /></td>
               <td>{r.sub.periodEnd ? fmtDate(r.sub.periodEnd) : r.plan ? "no end" : "—"}</td>
