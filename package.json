@@ -29,6 +29,7 @@
     "build:desktop": "node scripts/build-desktop.mjs",
     "db:embed": "node scripts/gen-migrations.mjs",
     "db:migrate:tenants": "tsx --tsconfig tsconfig.probe.json scripts/migrate-tenants.ts",
+    "deployment:licence": "node scripts/deployment-licence.mjs",
     "licence:keygen": "node scripts/licence-keygen.mjs"
   },
   "dependencies": {

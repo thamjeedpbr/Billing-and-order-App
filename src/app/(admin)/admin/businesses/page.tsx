@@ -1,16 +1,17 @@
 import Link from "next/link";
 import { Badge, Card, LinkButton, PageHeader } from "@/components/ui";
-import { listBusinessesAdmin } from "@/lib/services/platform";
+import { companyCapacity, listBusinessesAdmin } from "@/lib/services/platform";
 import { SubBadge } from "@/components/admin/SubBadge";
 import { fmtDate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
 export default async function BusinessesPage() {
-  const rows = await listBusinessesAdmin();
+  const [rows, cap] = await Promise.all([listBusinessesAdmin(), companyCapacity()]);
+  const limitNote = cap.max == null ? `${cap.used} companies · no limit${cap.issuedTo ? ` (licensed to ${cap.issuedTo})` : ""}` : `${cap.used} of ${cap.max} compan${cap.max === 1 ? "y" : "ies"} allowed${cap.issuedTo ? ` (licensed to ${cap.issuedTo})` : " (no deployment licence)"}`;
   return (
     <div>
-      <PageHeader title="Businesses" subtitle="Every customer, its plan and how far it has paid" actions={<LinkButton variant="primary" href="/admin/businesses/new">+ New business</LinkButton>} />
+      <PageHeader title="Businesses" subtitle={`Every customer, its plan and how far it has paid — ${limitNote}`} actions={cap.full ? <span className="text-[12.5px] text-ink-soft">Company limit reached ({cap.used} of {cap.max})</span> : <LinkButton variant="primary" href="/admin/businesses/new">+ New business</LinkButton>} />
       <Card>
         <table className="dt">
           <thead><tr><th>Business</th><th>Owner</th><th>Data</th><th>Plan</th><th>Status</th><th>Paid until</th><th className="num">Users</th><th className="num">Shops</th><th>Last sale</th></tr></thead>

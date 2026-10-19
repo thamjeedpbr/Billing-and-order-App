@@ -13,6 +13,8 @@ import { isDesktop } from "@/lib/runtime";
 import { extendPeriod, subscriptionState } from "@/lib/platform/subscription";
 import { addToDirectory, checkDatabase, createBusinessInDatabase, markTenant, migrateTenant, recordTenant } from "./tenants";
 import { OPTIONAL_MODULES, SETUPS } from "@/lib/platform/constants";
+import { companyLimit } from "@/lib/platform/deployment";
+import { headers } from "next/headers";
 
 /**
  * Super admin (docs/19): plans, businesses and their subscriptions, payments recorded by hand. Platform-wide — these
@@ -75,6 +77,15 @@ export async function getPlan(id: number) {
 }
 
 /** Every business with its plan standing and usage — the super admin's list. */
+/** How many companies this installation may hold (its signed deployment licence) and how many it has. */
+export async function companyCapacity() {
+  await requireSuperAdmin();
+  const h = await headers();
+  const limit = await companyLimit(h.get("x-forwarded-host") ?? h.get("host"));
+  const [{ n }] = (await (await getControlDb()).execute<{ n: number }>(sql`select count(*)::int as n from businesses`)) as unknown as [{ n: number }];
+  return { ...limit, used: Number(n), full: limit.max != null && Number(n) >= limit.max };
+}
+
 export async function listBusinessesAdmin() {
   await requireSuperAdmin();
   const db = await getControlDb();
@@ -201,6 +212,9 @@ export const createBusinessAdmin = superAction({
   }),
   run: async (input, session) => {
     if (isDesktop()) throw new AppError("Create businesses on the website");
+    // the installation's company limit (deployment licence, lib/platform/deployment.ts)
+    const cap = await companyCapacity();
+    if (cap.full) throw new AppError(`This installation is licensed for ${cap.max} compan${cap.max === 1 ? "y" : "ies"} — it has ${cap.used}. Ask Quikpair to extend the licence.`);
     const db = await getControlDb();
     const plan = input.planId ? (await db.select().from(s.plans).where(eq(s.plans.id, input.planId)))[0] : null;
     if (input.planId && !plan) throw new AppError("Plan not found", "planId");

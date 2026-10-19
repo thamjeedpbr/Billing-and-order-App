@@ -187,3 +187,18 @@ L2's device registration is the same step as sync registration (docs/18 B3b), so
   3. Paste it on the PC → activated. The code only fits that PC and only answers its latest PC code. Spaces / line breaks added by a chat app are ignored.
   - **Renewing** without internet: menu **This PC › Renew licence without internet…**, same steps. The code also carries the PC's device token, so if the PC ever gets internet it renews by itself.
 - **Clock check.** The app server keeps the latest time it has seen (`clock.json` next to the licence). A clock more than a day behind it — or behind the licence's issue date — makes the PC read-only with "This PC's date and time are behind" until the clock is right.
+
+## 12. Deployment licence — company limit per installation (2026-10-19)
+A copy of the website installed for one customer (their server, their domain) must not be resold as a SaaS, so each
+installation carries a **signed** limit on how many companies it may hold (`src/lib/platform/deployment.ts`).
+- `DEPLOYMENT_LICENCE` (env) = a token signed with our `LICENCE_PRIVATE_KEY`: `{ issuedTo, maxBusinesses (null = no
+  limit), domain }`. The public key is built into the code (`PLATFORM_PUBLIC_KEY`, the same as `desktop/app.json`), so
+  an edited number breaks the signature.
+- No licence, an invalid one, or a request on another domain → the installation holds **1 company**. Deleting the env
+  unlocks nothing.
+- At the limit, Super admin › Businesses shows "Company limit reached (n of n)" instead of **New business**, the New
+  business page explains it, and the server refuses a creation.
+- Make one: `pnpm deployment:licence --to "Customer" --max 1 --domain theirdomain.com --keys ~/quikpair-licence-keys.env`
+  (`--unlimited` for our own site). erp.quikpair.com carries an unlimited licence for `quikpair.com`.
+- Limit: whoever holds the **source code** can remove the check — hand dedicated customers a deployment we build, not
+  the repository.
