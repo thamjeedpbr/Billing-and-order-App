@@ -8,6 +8,7 @@ import { startPostgres, stopPostgres } from "./postgres";
 import { bootDatabase, freePort, startServer, stopServer } from "./server";
 import { backupNow, defaultBackupDir, restoreFrom } from "./backup";
 import { listen, type Live } from "./realtime";
+import { agentStatus, clearAgentKey, collectOnce, KEY_FORMAT, readAgentKey, runLocalPrinting, saveAgentKey, startAgent } from "./print-agent";
 import { activate as activateLicence, activateWithCode, currentLicence, licenceFile, machineHash, pcCode, readToken, renew as renewLicence } from "./licence";
 
 /**
@@ -27,7 +28,7 @@ let quitting = false;
 const timers: NodeJS.Timeout[] = [];
 
 const STATIC = (f: string) => path.join(__dirname, "..", "static", f);
-const isStaticPage = (url: string) => ["offline.html", "welcome.html", "starting.html", "activate.html"].some((f) => url.split("?")[0] === pathToFileURL(STATIC(f)).href);
+const isStaticPage = (url: string) => ["offline.html", "welcome.html", "starting.html", "activate.html", "print-agent.html"].some((f) => url.split("?")[0] === pathToFileURL(STATIC(f)).href);
 // development only: run the local app without activating (never in an installed build)
 const noLicence = () => !app.isPackaged && process.env.DESKTOP_NO_LICENCE === "1";
 const isAppUrl = (url: string) => {
@@ -84,6 +85,22 @@ function permissions() {
   });
 }
 
+let stopAgent: (() => void) | null = null;
+/** (Re)start the website print agent from the saved key; nothing runs without one. */
+function restartAgent() {
+  stopAgent?.(); stopAgent = null;
+  const key = readAgentKey();
+  if (key) stopAgent = startAgent(config.appUrl, key);
+  else Object.assign(agentStatus, { state: "off", message: "Not set up" });
+}
+let agentWin: BrowserWindow | null = null;
+function openPrintAgent() {
+  if (agentWin) { agentWin.focus(); return; }
+  agentWin = new BrowserWindow({ width: 560, height: 600, parent: main ?? undefined, title: "Print website orders", autoHideMenuBar: true, webPreferences: webPreferences() });
+  agentWin.on("closed", () => { agentWin = null; });
+  void agentWin.loadFile(STATIC("print-agent.html"));
+}
+
 function ipc() {
   // window.desktop.print(kind): silently to the chosen printer, or the system dialog when none is set for that kind
   ipcMain.handle("desktop:print", async (e, kind: "receipt" | "document") => {
@@ -102,6 +119,17 @@ function ipc() {
     config.mode = mode; saveConfig(config);
     void start();
     return true;
+  });
+  // Printing › Print website orders… (static/print-agent.html): the website print agent's key
+  ipcMain.handle("desktop:print-agent", async (e, op: { op: "get" } | { op: "set"; key: string } | { op: "clear" }) => {
+    if (!isStaticPage(e.sender.getURL())) return { ok: false, error: "Not allowed" };
+    if (op.op === "set") {
+      const key = String(op.key ?? "").trim();
+      if (!KEY_FORMAT.test(key)) return { ok: false, error: "That isn't a print-agent key — copy the whole key, starting BOPA-" };
+      try { await collectOnce(config.appUrl, key); } catch (err) { return { ok: false, error: (err as Error).message }; }
+      saveAgentKey(key); restartAgent();
+    } else if (op.op === "clear") { clearAgentKey(); restartAgent(); }
+    return { ok: true, hasKey: !!readAgentKey(), site: new URL(config.appUrl).host, status: { ...agentStatus } };
   });
   // the activation screen (static/activate.html): sign-in or key → the website → saved licence → start
   ipcMain.handle("desktop:activate", async (e, input: { method: "login"; email: string; password: string } | { method: "key"; key: string } | { method: "code"; code: string }) => {
@@ -130,6 +158,8 @@ async function startLocal() {
   const url = await startServer({ databaseUrl, appSecret: secrets.appSecret, jobSecret: secrets.jobSecret, host: config.shareOnLan ? "0.0.0.0" : "127.0.0.1", port: appPort, licence, appUrl: config.appUrl });
   origin = new URL(url).origin;
   await startSync(url);
+  // kitchen tickets of this PC's orders → its network printers (kitchen-orders.md §3)
+  timers.push(runLocalPrinting(url, secrets.jobSecret));
   await main!.loadURL(url);
   // the light job runner (stock drift check …) — what the cloud's cron worker does online
   const cron = () => void fetch(`${url}/api/cron`, { method: "POST", headers: { Authorization: `Bearer ${secrets!.jobSecret}` } }).catch(() => {});
@@ -313,6 +343,8 @@ async function buildMenu() {
       { label: "Invoice / report printer (A4)", submenu: pick("documentPrinter") },
       { type: "separator" },
       { label: "Refresh printer list", click: () => void buildMenu() },
+      { type: "separator" },
+      { label: "Print website orders (kitchen)…", click: () => openPrintAgent() },
     ] },
     { role: "windowMenu" },
     { role: "help", submenu: [
@@ -336,6 +368,7 @@ else {
     config = loadConfig();
     permissions();
     ipc();
+    restartAgent();
     await start();
     if (app.isPackaged) autoUpdater.checkForUpdatesAndNotify().catch(() => { /* offline or no feed yet */ });
     app.on("activate", () => { if (!main) { createWindow(); if (origin) void main!.loadURL(origin); } });

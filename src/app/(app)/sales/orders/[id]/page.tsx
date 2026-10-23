@@ -23,6 +23,7 @@ export default async function SalesOrderDetailPage({
       canConfirmCounter={can(session, "kitchen.confirm_from_counter")}
       canInvoice={can(session, "sales_order.create_invoice")}
       canCancel={can(session, "sales_order.cancel")}
+      canReprint={can(session, "kitchen.orders.reprint")}
     />
   );
 }

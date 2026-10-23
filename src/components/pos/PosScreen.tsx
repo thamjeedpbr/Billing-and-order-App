@@ -17,6 +17,7 @@ import { useConfirm } from "@/components/ui/useConfirm";
 import { isBilled, isKitchenDone } from "@/lib/orders";
 import { useCoalesced, useLiveUpdates } from "@/lib/live-client";
 import type { LiveChannel } from "@/lib/live";
+import { KitchenPrintAlert } from "@/components/print/KitchenPrintAlert";
 import { useNow } from "@/components/ui/useNow";
 import { itemName } from "@/lib/format";
 
@@ -1489,6 +1490,7 @@ export function PosScreen({
   return (
     <div className="-m-2 flex h-[calc(100%+1rem)] min-h-0 flex-col sm:-m-4 sm:h-[calc(100%+2rem)]">
       {billChoice.dialog}
+      <KitchenPrintAlert channel={liveTopic} locationId={locationId} />
       <header className="flex h-10 shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-line bg-white px-3 shadow-[var(--shadow)] sm:gap-3">
         <span className="text-[14px] font-semibold tracking-tight">Sell</span>
         <span className="hidden text-[12px] text-ink-soft sm:inline">{locationName}</span>

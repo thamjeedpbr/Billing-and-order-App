@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { queueKot } from "./print";
 import Decimal from "decimal.js";
 import type { Tx } from "./stock";
 import { AppError } from "@/lib/errors";
@@ -153,6 +154,8 @@ export async function sendToKitchen(tx: Tx, documentId: number, businessId: numb
       insert into kitchen_events (ticket_id, event, actor, at)
       values (${ticket!.id}, 'sent', ${userId.toString()}, now())
     `);
+    // the station's printer, if it has one: the paper ticket commits with the ticket itself
+    await queueKot(tx, Number(ticket!.id), kind);
   }
 
   await rollUpKitchenStatus(tx, documentId);
@@ -341,6 +344,8 @@ async function voidTicketLines(tx: Tx, lines: OpenLine[], reason: string, userId
   const ids = lines.map((l) => l.id);
   const ticketIds = [...new Set(lines.map((l) => l.ticket_id))];
   await tx.execute(sql`update kitchen_ticket_lines set status = 'voided', voided_at = now(), void_reason = ${reason} where id in ${ids}`);
+  // a CANCEL slip for stations that print, listing only what was just cancelled
+  for (const t of ticketIds) await queueKot(tx, Number(t), "void", lines.filter((l) => l.ticket_id === t).map((l) => Number(l.id)));
   await tx.execute(sql`
     insert into kitchen_events (line_id, event, reason, actor, at)
     select document_line_id, 'voided', ${reason}, ${userId.toString()}, now() from kitchen_ticket_lines where id in ${ids}

@@ -15,4 +15,7 @@ contextBridge.exposeInMainWorld("desktop", {
   pcCode: () => ipcRenderer.invoke("desktop:pc-code") as Promise<string | null>,
   activate: (input: { method: "login"; email: string; password: string } | { method: "key"; key: string } | { method: "code"; code: string }) =>
     ipcRenderer.invoke("desktop:activate", input) as Promise<{ ok: boolean; error?: string; business?: string; nodeCode?: string }>,
+  /** Print-agent screen only: the key that lets this PC print the website's kitchen tickets. */
+  printAgent: (op: { op: "get" } | { op: "set"; key: string } | { op: "clear" }) => ipcRenderer.invoke("desktop:print-agent", op) as Promise<{ ok: boolean; error?: string; hasKey?: boolean; site?: string;
+    status?: { state: string; message: string; printed: number; failed: number; lastAt: number | null } }>,
 });

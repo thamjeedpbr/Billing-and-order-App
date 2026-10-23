@@ -21,6 +21,7 @@ import { salesOrdersPage } from "@/lib/services/list-actions";
 import { QueueLinkCard } from "@/components/sales-orders/QueueLinkCard";
 import { shareOrigin } from "@/lib/desktop/lan";
 import { LiveRefresh } from "@/components/sales-orders/LiveRefresh";
+import { KitchenPrintAlert } from "@/components/print/KitchenPrintAlert";
 import { liveTopic } from "@/lib/live";
 import { linker, str, PAGE_SIZE } from "@/lib/list-params";
 import { getDb, schema } from "@/lib/db/client";
@@ -53,6 +54,7 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
   return (
     <div>
       <LiveRefresh topics={topics} />
+      {locationRows.map((l, i) => <KitchenPrintAlert key={l.id} channel={topics[i] ?? null} locationId={Number(l.id)} />)}
       <PageHeader
         title="Sales Orders"
         subtitle="Kitchen, dine-in, takeaway & delivery orders"

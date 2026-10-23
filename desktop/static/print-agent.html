@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+  <title>Print website orders</title>
+  <style>
+    :root { color-scheme: light dark; --bg: #f6f7f9; --card: #fff; --ink: #111827; --soft: #6b7280; --line: #e5e7eb; --brand: #2563eb; --red: #b91c1c; --green: #15803d; --amber: #b45309; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #0f1115; --card: #181b21; --ink: #e5e7eb; --soft: #9ca3af; --line: #2a2f37; --red: #f87171; --green: #4ade80; --amber: #fbbf24; } }
+    html, body { margin: 0; }
+    body { background: var(--bg); color: var(--ink); font: 14.5px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 20px; }
+    .card { background: var(--card); border-radius: 12px; padding: 22px 24px; box-shadow: 0 4px 24px rgba(0,0,0,.08); }
+    h1 { font-size: 18px; margin: 0 0 6px; }
+    p { color: var(--soft); margin: 0 0 12px; font-size: 13px; }
+    ol { margin: 0 0 14px; padding-left: 20px; font-size: 13px; color: var(--soft); }
+    label { display: block; font-size: 12.5px; font-weight: 600; margin: 10px 0 4px; }
+    textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: transparent; color: inherit; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; word-break: break-all; resize: vertical; }
+    .row { display: flex; gap: 8px; margin-top: 12px; }
+    button { border-radius: 8px; padding: 9px 14px; font: inherit; font-weight: 600; cursor: pointer; border: 1px solid var(--line); background: none; color: inherit; }
+    button.go { background: var(--brand); color: #fff; border: 0; flex: 1; }
+    button:disabled { opacity: .6; cursor: default; }
+    .status { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-bottom: 12px; }
+    .on { color: var(--green); } .error { color: var(--red); } .connecting, .off { color: var(--amber); }
+    .msg { margin-top: 10px; font-size: 13px; min-height: 1.2em; } .msg.err { color: var(--red); } .msg.ok { color: var(--green); }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Print website orders in the kitchen</h1>
+    <p>Orders taken on this PC already print by themselves. This lets the PC also print the kitchen tickets of orders taken on <b id="site">the website</b> — browsers, tablets and online orders — on this shop's network printers.</p>
+    <div class="status" id="status">…</div>
+    <div id="setup">
+      <ol>
+        <li>On the website open <b>Settings › Printers › Print agents</b> and click <b>Create key</b> for this PC.</li>
+        <li>Copy the key and paste it here. Keep this app running at the shop.</li>
+      </ol>
+      <label for="key">Print-agent key</label>
+      <textarea id="key" rows="3" placeholder="BOPA-…" spellcheck="false"></textarea>
+      <div class="row"><button class="go" id="save">Save and start printing</button></div>
+    </div>
+    <div class="row" id="remove" hidden><button id="clear">Stop printing website orders on this PC</button></div>
+    <div class="msg" id="msg"></div>
+  </div>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    function show(r) {
+      if (!r || !r.ok) return;
+      $("site").textContent = r.site || "the website";
+      const s = r.status || { state: "off", message: "Not set up", printed: 0, failed: 0 };
+      $("status").innerHTML = "";
+      const b = document.createElement("b"); b.className = s.state; b.textContent = s.state === "on" ? "● On" : s.state === "error" ? "● Problem" : s.state === "connecting" ? "● Connecting" : "● Off";
+      $("status").append(b, " — " + s.message + (r.hasKey ? ` · ${s.printed} printed${s.failed ? `, ${s.failed} failed` : ""}` : ""));
+      $("setup").hidden = !!r.hasKey && s.state !== "error";
+      $("remove").hidden = !r.hasKey;
+    }
+    const refresh = () => window.desktop.printAgent({ op: "get" }).then(show);
+    $("save").onclick = async () => {
+      $("save").disabled = true; $("msg").className = "msg"; $("msg").textContent = "Checking the key with the website…";
+      const r = await window.desktop.printAgent({ op: "set", key: $("key").value });
+      $("save").disabled = false;
+      if (r.ok) { $("msg").className = "msg ok"; $("msg").textContent = "Saved — this PC now prints the website's kitchen tickets."; $("key").value = ""; show(r); }
+      else { $("msg").className = "msg err"; $("msg").textContent = r.error; }
+    };
+    $("clear").onclick = async () => { show(await window.desktop.printAgent({ op: "clear" })); $("msg").textContent = ""; };
+    void refresh(); setInterval(refresh, 3000);
+  </script>
+</body>
+</html>

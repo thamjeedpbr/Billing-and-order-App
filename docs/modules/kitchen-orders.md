@@ -61,6 +61,29 @@ Scope here is **only** the order → kitchen → ready → served loop with auto
 - **Auto-print rules** per station: on new ticket, on void, reprint on demand from KDS/orders screen. Also the **customer bill** can auto-print to the counter printer on finalise (existing POS receipt path reuses the same job queue).
 - Job statuses: `queued → sent → printed | failed (retry n) | cancelled`; failures raise an alert on the POS ("KOT not printed — printer offline") so staff can reprint or hand-write.
 
+#### What is built (2026-10-23)
+- **Station output:** Settings › Kitchen stations — "Show orders on the kitchen screen" and "Kitchen printer" → Screen,
+  Printer only, or Screen + printer (at least one; list column "Output").
+- **Tickets:** Send queues one KOT per printing station in the same transaction (`queueKot`, `services/print.ts`):
+  NEW, then ADDED for items sent later; cancelling items queues a CANCEL slip with only those items; Reprint (order
+  page, `kitchen.orders.reprint`) queues REPRINT copies. Qty shows the unit (1.5kg); width = the printer's characters
+  per line; times in the business time zone.
+- **Bytes:** `lib/print/escpos.ts` — ESC/POS (init, bold double-height header and Token lines, feed, partial cut, buzzer
+  `ESC B 3 2`), Star line mode, or plain text; non-ASCII prints as "?".
+- **Who prints** (jobs never sync — each job is printed from the database it was made in, exactly once):
+  - desktop app, "This PC": `/api/print/run` (desktop only, job secret) prints the PC's own queue to its network printers
+    over TCP 9100; the shell calls it every 2 s (`desktop/src/print-agent.ts`). Works with no internet.
+  - website orders: a **print agent** — Settings › Printers › Print agents creates a key `BOPA-<business>-<secret>` (shown
+    once); the desktop app's Printers › Print website orders… stores it (encrypted) and collects from
+    `/api/print/jobs/claim` (printer-ready bytes + the location's live channel) the moment the website pings, every
+    minute as a safety net (10 s while the live channel is down), and reports each job to `/api/print/jobs/[id]/ack`.
+    An agent only collects its own location's jobs; the key's business part picks the company's database.
+- **Failures:** 5 tries; a job that failed for good or waits over 90 s shows on the POS and the orders board ("Kitchen
+  ticket not printed" — Retry / Dismiss, `printer.retry_jobs`). Settings › Printers › Test print follows the test page
+  to "Printed" or the printer's reason.
+- **Not yet:** USB printers (use a network printer), Malayalam / ₹ on raw tickets (code page), auto-print of the customer
+  bill to a counter printer, printing from the KDS itself, station reassignment slips.
+
 ### 4. Kitchen Display (KDS)
 - A URL per station (`/kds/[stationId]`, device-login with a PIN, no full user account needed) showing live tickets as cards: token/table, elapsed time (colour escalation at configurable minutes, e.g. amber 10, red 20), items with qty/notes/modifiers, "ADDED"/"VOID" markers.
 - **Real-time**: KDS subscribes to **Supabase Realtime** (Postgres changes on `kitchen_tickets` / `kitchen_ticket_lines`, filtered by `station_id`, RLS-protected); fallback to 3-second polling. (Hosting: Cloudflare + Supabase, see doc 10.) Sound on new ticket. Works on a cheap Android tablet / TV browser.

@@ -6,6 +6,7 @@ import { toast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/useConfirm";
 import { fmt } from "@/components/documents/money";
 import { confirmLineQtyAction } from "@/lib/services/kitchen-actions";
+import { reprintKitchenTickets } from "@/lib/services/print-actions";
 import { confirmOrder, cancelOrder, invoiceFromOrder, deliverOrder } from "@/lib/services/sales-orders";
 import { useBillChoice } from "@/components/sales-orders/BillChoice";
 import { isKitchenDone } from "@/lib/orders";
@@ -20,12 +21,14 @@ export function OrderDetailView({
   canConfirmCounter,
   canInvoice,
   canCancel,
+  canReprint = false,
 }: {
   order: Order;
   sym: string;
   canConfirmCounter: boolean;
   canInvoice: boolean;
   canCancel: boolean;
+  canReprint?: boolean;
 }) {
   const router = useRouter();
   const { ask, confirmDialog } = useConfirm();
@@ -152,6 +155,16 @@ export function OrderDetailView({
             <LinkButton href="/sales/orders" variant="secondary">
               ← Back to orders
             </LinkButton>
+            {canReprint && order.status !== "draft" && order.status !== "cancelled" && (
+              <Button variant="secondary" disabled={busy} onClick={async () => {
+                setBusy(true);
+                const r = await reprintKitchenTickets({ documentId: order.id });
+                setBusy(false);
+                toast(r.ok ? `Reprinting ${r.data.tickets} kitchen ticket${r.data.tickets === 1 ? "" : "s"}` : r.error.message, r.ok ? "success" : "error");
+              }}>
+                🖨 Reprint kitchen tickets
+              </Button>
+            )}
             {order.status === "draft" && (
               <Button variant="primary" disabled={busy} onClick={handleConfirmOrder}>
                 Send to Kitchen

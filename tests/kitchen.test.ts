@@ -49,9 +49,9 @@ describe("printing logic", () => {
     expect(kot).toContain("Token: 042");
     expect(kot).toContain("STATION: CUTTING STATION 1");
     expect(kot).toContain("TAKEAWAY");
-    expect(kot).toContain("1.5 Fresh Chicken");
+    expect(kot).toContain("1.5kg Fresh Chicken");
     expect(kot).toContain("Note: skinless, curry cut");
-    expect(kot).toContain("0.5 Chicken Liver");
+    expect(kot).toContain("0.5kg Chicken Liver");
   });
 
   it("renders plain-text bill with totals and payments", () => {

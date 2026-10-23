@@ -1,0 +1,33 @@
+/**
+ * Plain-text ticket (renderKot / test page) → the bytes a thermal printer understands (kitchen-orders.md §3).
+ * ESC/POS for almost every 58/80 mm printer (Epson, TVS-E, Xprinter, Retsol…); Star line mode for Star printers;
+ * "text" sends the words only. Lines starting with "***" (NEW / ADDED / CANCEL header) and "Token:" print bold and
+ * double height so they are seen across a kitchen. Characters outside plain ASCII print as "?" (the printer's code page
+ * can't show them).
+ */
+export type PrinterProfile = { profile?: string | null; cut?: boolean | null; buzzer?: boolean | null };
+
+const ESC = 0x1b, GS = 0x1d;
+const ascii = (s: string) => Array.from(s, (c) => { const n = c.charCodeAt(0); return n >= 0x20 && n <= 0x7e ? n : 0x3f; });
+const loud = (line: string) => line.startsWith("***") || line.startsWith("Token:");
+
+export function toPrinterBytes(text: string, p: PrinterProfile): Uint8Array {
+  const out: number[] = [];
+  const profile = p.profile === "star" || p.profile === "text" ? p.profile : "escpos";
+  if (profile !== "text") out.push(ESC, 0x40); // initialise
+  for (const line of text.split("\n")) {
+    const big = profile !== "text" && loud(line);
+    if (big) out.push(...(profile === "star" ? [ESC, 0x45, ESC, 0x68, 0x01] : [ESC, 0x45, 0x01, GS, 0x21, 0x01]));
+    out.push(...ascii(line), 0x0a);
+    if (big) out.push(...(profile === "star" ? [ESC, 0x46, ESC, 0x68, 0x00] : [ESC, 0x45, 0x00, GS, 0x21, 0x00]));
+  }
+  out.push(0x0a, 0x0a, 0x0a, 0x0a); // feed past the cutter
+  if (profile === "escpos") {
+    if (p.cut ?? true) out.push(GS, 0x56, 0x42, 0x00); // feed + partial cut
+    if (p.buzzer) out.push(ESC, 0x42, 0x03, 0x02); // kitchen buzzer: 3 beeps (ESC B n t)
+  } else if (profile === "star") {
+    if (p.cut ?? true) out.push(ESC, 0x64, 0x03);
+    if (p.buzzer) out.push(0x07);
+  }
+  return Uint8Array.from(out);
+}

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { Tx } from "./stock";
+import { AppError } from "@/lib/errors";
 
 export async function enqueueJob(tx: Tx, opts: {
   businessId: number; locationId: number; printerId: number;
@@ -77,21 +78,24 @@ function center(str: string, length: number): string {
 
 export function renderKot(ticket: {
   tokenNo: string | null; orderType: string | null; tableName: string | null;
-  kind: string; // new | added | void
+  kind: string; // new | added | void | reprint
   stationName: string;
   promisedAt: Date | null;
   lines: Array<{ name: string; quantity: string; unit: string; note: string | null; modifiers: string | null }>;
   serverName: string;
   createdAt: Date;
+  width?: number; timeZone?: string;
 }): string {
-  const WIDTH = 48;
+  const WIDTH = Math.max(24, Math.min(64, ticket.width ?? 48));
+  const TZ = ticket.timeZone ?? 'Asia/Kolkata';
   const DASHES = '-'.repeat(WIDTH);
   const EQUALS = '='.repeat(WIDTH);
   
   const lines: string[] = [];
   
-  if (ticket.kind === 'void') lines.push(center('*** VOID ***', WIDTH));
+  if (ticket.kind === 'void') lines.push(center('*** CANCEL ***', WIDTH));
   else if (ticket.kind === 'added') lines.push(center('*** ADDED ***', WIDTH));
+  else if (ticket.kind === 'reprint') lines.push(center('*** REPRINT ***', WIDTH));
   else lines.push(center('*** NEW ORDER ***', WIDTH));
   
   lines.push(center(`STATION: ${ticket.stationName.toUpperCase()}`, WIDTH));
@@ -101,11 +105,11 @@ export function renderKot(ticket: {
   if (ticket.orderType) lines.push(`Type:  ${ticket.orderType.toUpperCase()}`);
   if (ticket.tableName) lines.push(`Table: ${ticket.tableName}`);
   
-  const formattedDate = ticket.createdAt.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'short', timeStyle: 'short' });
+  const formattedDate = ticket.createdAt.toLocaleString('en-IN', { timeZone: TZ, dateStyle: 'short', timeStyle: 'short' });
   lines.push(`Date:  ${formattedDate}`);
   
   if (ticket.promisedAt) {
-    const promised = ticket.promisedAt.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', timeStyle: 'short' });
+    const promised = ticket.promisedAt.toLocaleTimeString('en-IN', { timeZone: TZ, timeStyle: 'short' });
     lines.push(`Promised: ${promised}`);
   }
   
@@ -114,12 +118,12 @@ export function renderKot(ticket: {
   lines.push(DASHES);
   
   for (const l of ticket.lines) {
-    const qtyStr = padLeft(Number(l.quantity).toString(), 3);
-    const itemLines = l.name.match(/.{1,40}/g) || [];
+    const qtyStr = padLeft(`${Number(l.quantity)}${l.unit && !/^(pc|pcs|nos?)$/i.test(l.unit) ? l.unit : ''}`, 6);
+    const itemLines = l.name.match(new RegExp(`.{1,${WIDTH - 7}}`, 'g')) || [];
     
     lines.push(`${qtyStr} ${itemLines[0]}`);
     for (let i = 1; i < itemLines.length; i++) {
-      lines.push(`    ${itemLines[i]}`);
+      lines.push(`       ${itemLines[i]}`);
     }
     
     if (l.modifiers && l.modifiers !== '[]' && l.modifiers !== 'null') {
@@ -230,4 +234,143 @@ export function renderBill(doc: {
   lines.push(center('Thank You! Visit Again!', WIDTH));
   
   return lines.join('\n');
+}
+
+// ---- kitchen tickets on paper (kitchen-orders.md §3) ----
+
+export type KotKind = "new" | "added" | "void" | "reprint";
+
+/**
+ * Queue the paper copy of one kitchen ticket, when its station prints (Settings › Kitchen stations › Printer). `void`
+ * lists only `lineIds` (the items just cancelled); the others list the ticket's items still to make. Runs inside the
+ * caller's transaction, so a ticket and its print job commit together. Returns the job id, or null when nothing prints.
+ */
+export async function queueKot(tx: Tx, ticketId: number, kind: KotKind, lineIds?: number[]): Promise<number | null> {
+  const [t] = await tx.execute<{ business_id: number; location_id: number; created_at: Date; station: string; printer_id: number | null; chars: number | null;
+    token_no: string | null; order_type: string | null; promised_at: Date | null; table_name: string | null; server: string | null; tz: string | null }>(sql`
+    select kt.business_id, kt.location_id, kt.created_at, st.name as station, p.id as printer_id, p.chars_per_line as chars,
+      d.token_no, d.order_type, d.promised_at, tb.name as table_name, trim(coalesce(u.first_name, '') || ' ' || coalesce(u.last_name, '')) as server, b.time_zone as tz
+    from kitchen_tickets kt
+    join kitchen_stations st on st.id = kt.station_id
+    left join printers p on p.id = st.printer_id and p.is_active and p.business_id = kt.business_id
+    join documents d on d.id = kt.document_id
+    left join tables_ tb on tb.id = d.table_id
+    left join users u on u.id = kt.created_by
+    join businesses b on b.id = kt.business_id
+    where kt.id = ${ticketId}`);
+  if (!t?.printer_id) return null;
+  const lines = await tx.execute<{ name: string; quantity: string; unit: string | null; note: string | null; modifiers: unknown }>(sql`
+    select coalesce(nullif(dl.description, ''), pr.name) as name, coalesce(tl.quantity, dl.quantity)::text as quantity, un.short_name as unit,
+      dl.kitchen_note as note, dl.modifiers
+    from kitchen_ticket_lines tl join document_lines dl on dl.id = tl.document_line_id
+    left join products pr on pr.id = dl.product_id left join units un on un.id = dl.unit_id
+    where tl.ticket_id = ${ticketId} and ${kind === "void" ? sql`tl.id in ${lineIds?.length ? lineIds : [0]}` : sql`tl.status not in ('voided', 'moved')`}
+    order by tl.id`);
+  if (!lines.length) return null;
+  const text = renderKot({
+    tokenNo: t.token_no, orderType: t.order_type, tableName: t.table_name, kind, stationName: t.station, promisedAt: t.promised_at ? new Date(t.promised_at) : null,
+    lines: lines.map((l) => ({ name: l.name, quantity: l.quantity, unit: l.unit ?? "", note: l.note, modifiers: l.modifiers == null ? null : JSON.stringify(l.modifiers) })),
+    serverName: t.server || "-", createdAt: kind === "new" || kind === "added" ? new Date(t.created_at) : new Date(), width: t.chars ?? 48, timeZone: t.tz ?? undefined,
+  });
+  return enqueueJob(tx, { businessId: Number(t.business_id), locationId: Number(t.location_id), printerId: Number(t.printer_id), kind: kind === "void" ? "void" : "kot",
+    payload: text, previewText: text, refTable: "kitchen_tickets", refId: ticketId });
+}
+
+/** Print every kitchen ticket of an order again (counter › Reprint). Returns how many tickets were queued. */
+export async function reprintOrderKots(tx: Tx, businessId: number, documentId: number): Promise<number> {
+  const tickets = await tx.execute<{ id: number }>(sql`select id from kitchen_tickets where document_id = ${documentId} and business_id = ${businessId}
+    and status <> 'voided' order by ticket_no`);
+  let n = 0;
+  for (const t of tickets) if (await queueKot(tx, Number(t.id), "reprint")) n++;
+  return n;
+}
+
+/** A test page for one printer (Settings › Printers › Test print). */
+export async function queueTestPrint(tx: Tx, businessId: number, printerId: number): Promise<number> {
+  const [p] = await tx.execute<{ id: number; name: string; location_id: number | null; ip: string | null; port: number; chars: number }>(sql`
+    select p.id, p.name, coalesce(p.location_id, (select id from locations where business_id = ${businessId} order by id limit 1)) as location_id,
+      p.ip_address as ip, p.port, p.chars_per_line as chars from printers p where p.id = ${printerId} and p.business_id = ${businessId}`);
+  if (!p) throw new AppError("Printer not found");
+  if (!p.location_id) throw new AppError("Give the printer a location first");
+  const w = Math.max(24, Math.min(64, p.chars ?? 48));
+  const text = [center("*** TEST PRINT ***", w), center(p.name, w), "-".repeat(w), `Address: ${p.ip ?? "-"}:${p.port}`, `Width:   ${w} characters`,
+    "1234567890".repeat(Math.ceil(w / 10)).slice(0, w), "If this line is complete, the width is right.", "-".repeat(w), new Date().toISOString()].join("\n");
+  return enqueueJob(tx, { businessId, locationId: Number(p.location_id), printerId, kind: "test", payload: text, previewText: text, refTable: "printers", refId: printerId });
+}
+
+/**
+ * Print jobs that need staff attention at a location: failed for good (5 tries), or still not printed after 90 s.
+ * The counter shows them as "Kitchen ticket not printed" with Retry / Dismiss.
+ */
+export async function printProblems(tx: Tx, businessId: number, locationId: number) {
+  const rows = await tx.execute<{ id: number; kind: string; printer: string; last_error: string | null; created_at: Date; token_no: string | null; status: string }>(sql`
+    select j.id, j.kind, p.name as printer, j.last_error, j.created_at, d.token_no, j.status
+    from print_jobs j join printers p on p.id = j.printer_id
+    left join kitchen_tickets kt on j.ref_table = 'kitchen_tickets' and kt.id = j.ref_id
+    left join documents d on d.id = kt.document_id
+    where j.business_id = ${businessId} and j.location_id = ${locationId} and j.created_at > now() - interval '12 hours'
+      and ((j.status = 'failed' and j.attempts >= ${MAX_PRINT_ATTEMPTS}) or (j.status in ('queued', 'sent', 'failed') and j.created_at < now() - interval '90 seconds'))
+    order by j.id desc limit 20`);
+  return rows.map((r) => ({ id: Number(r.id), kind: r.kind, printer: r.printer, error: r.last_error, at: new Date(r.created_at), token: r.token_no, status: r.status }));
+}
+
+/** Retry (back in the queue, tries reset) or dismiss (cancelled) a job from the counter alert. */
+export async function settlePrintJob(tx: Tx, businessId: number, jobId: number, how: "retry" | "dismiss"): Promise<boolean> {
+  const r = await tx.execute<{ id: number }>(how === "retry"
+    ? sql`update print_jobs set status = 'queued', attempts = 0, last_error = null, claimed_at = null where id = ${jobId} and business_id = ${businessId} and status <> 'printed' returning id`
+    : sql`update print_jobs set status = 'cancelled' where id = ${jobId} and business_id = ${businessId} and status <> 'printed' returning id`);
+  return r.length > 0;
+}
+
+export type ClaimedJob = { id: number; kind: string; payload: string; printer: { id: number; name: string; ip: string | null; port: number; profile: string; cut: boolean; buzzer: boolean } };
+
+/**
+ * Hand queued jobs of network printers to whoever prints them: a print agent (its location's printers) or the desktop
+ * app's own runner (agentId 0, every network printer in this database). Same rules as claimJobs (one statement, skip
+ * locked, 5 tries, a lost claim re-issued after 2 minutes).
+ */
+export async function claimNetworkJobs(tx: Tx, who: { agentId: number; businessId: number; locationId: number | null }): Promise<ClaimedJob[]> {
+  const rows = await tx.execute<{ id: number; kind: string; payload: string; printer_id: number; name: string; ip: string | null; port: number; profile: string; cut: boolean; buzzer: boolean }>(sql`
+    with c as (
+      update print_jobs set status = 'sent', claimed_at = now(), attempts = attempts + 1
+      where id in (
+        select j.id from print_jobs j join printers p on p.id = j.printer_id
+        where j.business_id = ${who.businessId} and p.business_id = ${who.businessId} and p.connection = 'network' and p.is_active
+          and coalesce(p.ip_address, '') <> '' ${who.locationId == null ? sql`` : sql`and j.location_id = ${who.locationId}`}
+          and j.attempts < ${MAX_PRINT_ATTEMPTS}
+          and (j.status in ('queued', 'failed') or (j.status = 'sent' and j.claimed_at < now() - interval '2 minutes'))
+        order by j.id asc limit 20
+        for update of j skip locked)
+      returning id, kind, payload, printer_id)
+    select c.id, c.kind, c.payload, p.id as printer_id, p.name, p.ip_address as ip, p.port, p.profile, p.cut, p.buzzer
+    from c join printers p on p.id = c.printer_id order by c.id`);
+  return rows.map((r) => ({ id: Number(r.id), kind: r.kind, payload: r.payload,
+    printer: { id: Number(r.printer_id), name: r.name, ip: r.ip, port: Number(r.port), profile: r.profile, cut: r.cut, buzzer: r.buzzer } }));
+}
+
+// ---- print agents: a shop PC that prints the website's orders (Settings › Printers › Print agents) ----
+
+/** `BOPA-<business>-<secret>`: the business part tells the website which company's database to open. */
+export const agentKeyBusiness = (key: string): number | null => { const m = /^BOPA-(\d+)-[A-Za-z0-9_-]{30,}$/.exec(key.trim()); return m ? Number(m[1]) : null; };
+
+export async function createPrintAgent(tx: Tx, businessId: number, locationId: number, name: string): Promise<string> {
+  const [loc] = await tx.execute<{ id: number }>(sql`select id from locations where id = ${locationId} and business_id = ${businessId}`);
+  if (!loc) throw new AppError("Pick a location", "locationId");
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  const key = `BOPA-${businessId}-${btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
+  const hash = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  await tx.execute(sql`insert into print_agents (business_id, location_id, name, api_key_hash, is_active) values (${businessId}, ${locationId}, ${name}, ${hash}, true)`);
+  return key; // shown once
+}
+
+export async function listPrintAgents(tx: Tx, businessId: number) {
+  const rows = await tx.execute<{ id: number; name: string; location: string; last_seen_at: Date | null; version: string | null; is_active: boolean }>(sql`
+    select a.id, a.name, l.name as location, a.last_seen_at, a.version, a.is_active from print_agents a join locations l on l.id = a.location_id
+    where a.business_id = ${businessId} order by a.is_active desc, a.id desc`);
+  return rows.map((r) => ({ id: Number(r.id), name: r.name, location: r.location, lastSeenAt: r.last_seen_at ? new Date(r.last_seen_at) : null, version: r.version, isActive: r.is_active }));
+}
+
+export async function revokePrintAgent(tx: Tx, businessId: number, agentId: number): Promise<void> {
+  await tx.execute(sql`update print_agents set is_active = false where id = ${agentId} and business_id = ${businessId}`);
 }

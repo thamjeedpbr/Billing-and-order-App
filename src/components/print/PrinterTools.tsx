@@ -1,0 +1,80 @@
+"use client";
+import { useState } from "react";
+import { Alert, Badge, Button, Card, Field, Input, Select } from "@/components/ui";
+import { toast } from "@/components/ui/toast";
+import { createPrintAgentKey, printJobStatus, revokePrintAgentKey, testPrinter } from "@/lib/services/print-actions";
+
+type PrinterRow = { id: number; name: string; connection: string; ip: string | null; port: number };
+type AgentRow = { id: number; name: string; location: string; lastSeenAt: string | null; version: string | null; isActive: boolean };
+
+/** Settings › Printers, under the list: Test print per printer, and the print agents that print the website's orders. */
+export function PrinterTools({ printers, agents, locations, canTest, canAgents }: {
+  printers: PrinterRow[]; agents: AgentRow[]; locations: Array<{ id: number; name: string }>; canTest: boolean; canAgents: boolean;
+}) {
+  const [test, setTest] = useState<Record<number, string>>({});
+  const [key, setKey] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function runTest(p: PrinterRow) {
+    setTest((t) => ({ ...t, [p.id]: "Sending…" }));
+    const r = await testPrinter({ printerId: p.id });
+    if (!r.ok) { setTest((t) => ({ ...t, [p.id]: r.error.message })); return; }
+    // the shop PC prints it (desktop app); follow it for up to 30 s
+    for (let i = 0; i < 20; i++) {
+      await new Promise((ok) => setTimeout(ok, 1500));
+      const s = await printJobStatus({ jobId: r.data.jobId });
+      if (!s.ok) break;
+      if (s.data.status === "printed") { setTest((t) => ({ ...t, [p.id]: "✓ Printed" })); return; }
+      if (s.data.status === "failed" && s.data.error) setTest((t) => ({ ...t, [p.id]: `Not printed yet: ${s.data.error}` }));
+    }
+    setTest((t) => ({ ...t, [p.id]: t[p.id]?.startsWith("Not printed") ? t[p.id]! : "Waiting — no PC has collected it. Is the desktop app running at the shop (and, for website orders, a print agent set up below)?" }));
+  }
+
+  async function addAgent(fd: FormData) {
+    setBusy(true);
+    const r = await createPrintAgentKey({ name: String(fd.get("name") ?? ""), locationId: Number(fd.get("locationId")) });
+    setBusy(false);
+    if (r.ok) setKey(r.data.key); else toast(r.error.message, "error");
+  }
+
+  return (
+    <div className="mt-4 grid gap-4">
+      {canTest && printers.length > 0 && (
+        <Card>
+          <h2 className="mb-1 font-bold">Test print</h2>
+          <p className="mb-2 text-[12px] text-ink-soft">Prints a short test page. Network printers are printed by the desktop app on the shop&apos;s network.</p>
+          <table className="dt"><tbody>{printers.map((p) => (
+            <tr key={p.id}>
+              <td className="font-medium">{p.name}<div className="text-[11.5px] text-ink-soft">{p.connection === "network" ? `${p.ip ?? "no IP"}:${p.port}` : p.connection === "agent_usb" ? "USB — not supported yet, use a network printer" : "browser"}</div></td>
+              <td className="text-[12.5px]">{test[p.id] ?? ""}</td>
+              <td className="text-right"><Button variant="secondary" disabled={p.connection !== "network" || !p.ip} onClick={() => void runTest(p)}>Test print</Button></td>
+            </tr>
+          ))}</tbody></table>
+        </Card>
+      )}
+      {canAgents && (
+        <Card>
+          <h2 className="mb-1 font-bold">Print agents — kitchen tickets for website orders</h2>
+          <p className="mb-2 text-[12px] text-ink-soft">
+            Orders taken on a shop PC print from that PC by themselves. Orders taken on the website (browser, tablets on the website, online orders) need a PC at the
+            shop to print them: create a key here, then in the desktop app open <b>Printing › Print website orders…</b> and paste it.
+          </p>
+          {key && <Alert tone="success"><div className="font-semibold">Copy this key now — it is shown only once</div><code className="mt-1 block select-all break-all font-mono text-[12px]">{key}</code>
+            <Button variant="secondary" className="mt-2" onClick={() => { void navigator.clipboard.writeText(key); toast("Key copied"); }}>Copy key</Button></Alert>}
+          <form action={addAgent} className="mb-3 flex flex-wrap items-end gap-2">
+            <Field label="PC name"><Input name="name" placeholder="Counter PC" required /></Field>
+            <Field label="Location"><Select name="locationId">{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
+            <Button type="submit" disabled={busy}>Create key</Button>
+          </form>
+          {agents.length > 0 && <table className="dt"><thead><tr><th>PC</th><th>Location</th><th>Last seen</th><th /></tr></thead><tbody>{agents.map((a) => (
+            <tr key={a.id}>
+              <td>{a.name}{a.version && <span className="text-[11.5px] text-ink-soft"> · v{a.version}</span>}</td><td>{a.location}</td>
+              <td>{!a.isActive ? <Badge tone="red">removed</Badge> : a.lastSeenAt ? new Date(a.lastSeenAt).toLocaleString() : <Badge tone="amber">never connected</Badge>}</td>
+              <td className="text-right">{a.isActive && <Button variant="secondary" onClick={async () => { const r = await revokePrintAgentKey({ agentId: a.id }); if (!r.ok) toast(r.error.message, "error"); }}>Remove</Button>}</td>
+            </tr>
+          ))}</tbody></table>}
+        </Card>
+      )}
+    </div>
+  );
+}
