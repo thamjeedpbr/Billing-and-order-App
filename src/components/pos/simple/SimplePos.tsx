@@ -10,7 +10,7 @@ import { LANGS, useT } from "@/lib/i18n";
 import { SimpleCatalog } from "./SimpleCatalog";
 import { SimpleCart, type Ghost } from "./SimpleCart";
 import { QtySheet } from "./QtySheet";
-import { SimpleOrders, isReadyOrder } from "./SimpleOrders";
+import { SimpleOrders, isReadyOrder, itemLines, when } from "./SimpleOrders";
 import { SimpleGuide } from "./SimpleGuide";
 import { SimpleOpenRegister, SimpleCloseRegister } from "./SimpleRegisterSheet";
 import { Sheet } from "../Sheet";
@@ -223,7 +223,8 @@ export function SimplePos({
         {tab === "more" && (
           <section className="flex-1 overflow-auto p-5">
             <h2 className="mb-4 text-[22px] font-bold">{locationName}</h2>
-            <div className="grid max-w-2xl gap-3">
+            <div className="grid gap-4 md:grid-cols-2 md:items-start">
+              <div className="grid gap-3">
               {(register ? canRegister.close : canRegister.open) ? (
                 <button type="button" onClick={() => setRegisterSheet(true)} className="flex min-h-[72px] items-center justify-between rounded-2xl bg-white px-5 text-left ring-1 ring-line active:bg-zebra">
                   <span>
@@ -258,6 +259,17 @@ export function SimplePos({
                 </span>
                 <button type="button" onClick={() => pref("practice", practice ? "0" : "1")} className={toggle(practice)} aria-pressed={practice}>{practice ? t("On") : t("Off")}</button>
               </div>
+              <button type="button" onClick={switchToClassic} className="flex min-h-[72px] items-center justify-between rounded-2xl bg-white px-5 text-left ring-1 ring-line active:bg-zebra">
+                <span>
+                  <span className="block text-[18px] font-semibold">{t("Use the classic screen on this device")}</span>
+                  <span className="block text-[14px] text-ink-soft">{t("Dense layout with keyboard hotkeys. Switch back any time from its top bar.")}</span>
+                </span>
+                <span className="text-[22px] text-ink-soft">›</span>
+              </button>
+              <Link href="/dashboard" className="flex min-h-[64px] items-center rounded-2xl bg-white px-5 text-[18px] font-semibold ring-1 ring-line active:bg-zebra">{t("Back to the office screens")}</Link>
+              <Link href="/logout" className="flex min-h-[64px] items-center rounded-2xl bg-white px-5 text-[18px] font-semibold text-red-700 ring-1 ring-red-200 active:bg-red-50">{t("Sign out")}</Link>
+              </div>
+              <div className="grid gap-3">
               <div className="rounded-2xl bg-white px-5 py-4 ring-1 ring-line">
                 <div className="mb-2 text-[18px] font-semibold">{t("Language")}</div>
                 <div className="flex flex-wrap gap-2">
@@ -286,15 +298,7 @@ export function SimplePos({
                 </span>
                 <button type="button" onClick={() => pref("speak", prefs.speak ? "0" : "1")} className={toggle(prefs.speak)} aria-pressed={prefs.speak}>{prefs.speak ? t("On") : t("Off")}</button>
               </div>
-              <button type="button" onClick={switchToClassic} className="flex min-h-[72px] items-center justify-between rounded-2xl bg-white px-5 text-left ring-1 ring-line active:bg-zebra">
-                <span>
-                  <span className="block text-[18px] font-semibold">{t("Use the classic screen on this device")}</span>
-                  <span className="block text-[14px] text-ink-soft">{t("Dense layout with keyboard hotkeys. Switch back any time from its top bar.")}</span>
-                </span>
-                <span className="text-[22px] text-ink-soft">›</span>
-              </button>
-              <Link href="/dashboard" className="flex min-h-[64px] items-center rounded-2xl bg-white px-5 text-[18px] font-semibold ring-1 ring-line active:bg-zebra">{t("Back to the office screens")}</Link>
-              <Link href="/logout" className="flex min-h-[64px] items-center rounded-2xl bg-white px-5 text-[18px] font-semibold text-red-700 ring-1 ring-red-200 active:bg-red-50">{t("Sign out")}</Link>
+              </div>
             </div>
           </section>
         )}
@@ -309,10 +313,11 @@ export function SimplePos({
         <Sheet title={`${t("Kept for later")} · ${parkedList.length}`} onClose={() => setKeptOpen(false)} width="w-[560px]" zIndex="z-[160]">
           <div className="grid gap-3">
             {parkedList.map((p) => (
-              <button key={p.id} type="button" onClick={() => { setKeptOpen(false); onResumeParked(p.id); }} className="flex min-h-[72px] items-center justify-between rounded-2xl border-2 border-amber-200 bg-white px-4 text-left active:bg-amber-50">
+              <button key={p.id} type="button" onClick={() => { setKeptOpen(false); onResumeParked(p.id); }} className="flex min-h-[72px] items-start justify-between gap-3 rounded-2xl border-2 border-amber-200 bg-white px-4 py-3 text-left active:bg-amber-50">
                 <span className="min-w-0">
                   <span className="block text-[17px] font-semibold">{p.customer ?? t("Walk-in")}</span>
-                  {p.itemsSummary && <span className="line-clamp-1 block text-[13px] text-ink-soft">{p.itemsSummary.replace(/\((\d+)(?:\.(\d*?[1-9])?0*)\)/g, (_m, a: string, b?: string) => `(${a}${b ? "." + b : ""})`)}</span>}
+                  {p.itemsSummary && <span className="block text-[14px] leading-snug text-ink">{itemLines(p.itemsSummary, 3).map((line, i) => <span key={i} className={`block ${line.startsWith("+") ? "text-ink-soft" : ""}`}>{line.startsWith("+") ? t("{n} more", { n: line.slice(1) }) : `• ${line}`}</span>)}</span>}
+                  <span className="block text-[13px] font-semibold text-ink-soft">🕒 {when(p.createdAt, t)}</span>
                 </span>
                 <span className="shrink-0 text-[19px] font-bold tabular-nums">{fmt(p.grandTotal, sym)}</span>
               </button>

@@ -188,5 +188,8 @@ export const hi: Record<string, string> = {
   "✓ Keep it open": "✓ खुला रहने दें",
   "✕ Yes, close it": "✕ हाँ, बंद करें",
   "Register closed": "रजिस्टर बंद हो गया",
+  "today {time}": "आज {time}",
+  "{n} more": "+{n} और",
+  "You cannot keep bills for later": "बिल बाद के लिए रखने की अनुमति नहीं",
   "Token #{n} is ready": "टोकन #{n} तैयार है",
 };

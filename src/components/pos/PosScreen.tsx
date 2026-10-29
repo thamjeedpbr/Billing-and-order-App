@@ -1001,7 +1001,7 @@ export function PosScreen({
           onCustomer={() => setCustOpen(true)}
           onPay={() => setPayOpen(true)}
           onSend={() => void submit("final", [], undefined, "advance_order")}
-          onPark={() => { if (practice) void practiceSubmit("draft", []); else void handleParkClick(); }}
+          onPark={() => { if (practice) void practiceSubmit("draft", []); else void (async () => { if (!can.park) return toast(translate(prefs.lang, "You cannot keep bills for later"), "error"); if (await handleSubmit("draft", [])) await refreshParked(); })(); }}
           practice={practice}
           onStartAgain={async () => { if (await ask({ title: translate(prefs.lang, "Start again?"), message: translate(prefs.lang, "Everything in the cart is removed."), confirmLabel: translate(prefs.lang, "Start again") })) clear(); }}
           onCollectOrder={realOnly((o) => (isBilled(o.type, o.status) ? void handleDeliverOrder(o) : handlePayOrder(o)))}

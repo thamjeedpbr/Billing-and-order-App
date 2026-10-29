@@ -17,6 +17,10 @@ const mins = (from: string | Date | null | undefined, now: number) => (from ? Ma
 /** "Broiler (1.0000)" → "Broiler (1)", "(1.5000)" → "(1.5)": the server summary keeps the 4-decimal quantity. */
 const tidy = (t: string) => t.replace(/\((\d+)(?:\.(\d*?[1-9])?0*)\)/g, (_m, a: string, b?: string) => `(${a}${b ? "." + b : ""})`);
 type T = (key: string, vars?: Record<string, string | number>) => string;
+/** "today 10:42" / "Sat 28 Sep, 10:42" for the time the order was taken. */
+export const when = (d: string | Date, t: T) => { const x = new Date(d); const time = x.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }); return x.toDateString() === new Date().toDateString() ? t("today {time}", { time }) : `${x.toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short" })}, ${time}`; };
+/** Item lines of a card: "A (1), B (2)" → ["A (1)", "B (2)"], at most `max` with a "+n more" tail. */
+export const itemLines = (summary: string, max = 4) => { const all = tidy(summary).split(", ").filter(Boolean); return all.length > max ? [...all.slice(0, max - 1), `+${all.length - (max - 1)}`] : all; };
 const ago = (m: number | null, t: T) => (m == null ? "" : m < 1 ? t("just now") : m < 60 ? t("{n} min", { n: m }) : t("{h} h {m} min", { h: Math.floor(m / 60), m: m % 60 }));
 
 /**
@@ -76,7 +80,12 @@ export function SimpleOrders({
           </div>
         </div>
         <div className="text-[17px] font-semibold">{o.customer ?? t("Walk-in")}{o.orderType === "delivery" ? ` · ${t("🛵 Delivery")}` : o.orderType === "dine_in" ? ` · ${t("🍽 Dine-in")}` : ""}</div>
-        {o.itemsSummary && <div className="line-clamp-2 text-[15px] text-ink-soft">{tidy(o.itemsSummary)}</div>}
+        {o.itemsSummary && (
+          <ul className="text-[15px] leading-snug text-ink">
+            {itemLines(o.itemsSummary).map((line, i) => <li key={i} className={line.startsWith("+") ? "text-ink-soft" : ""}>{line.startsWith("+") ? t("{n} more", { n: line.slice(1) }) : `• ${line}`}</li>)}
+          </ul>
+        )}
+        <div className="text-[14px] font-semibold text-ink-soft">🕒 {when(o.createdAt, t)}</div>
         <div className="flex items-center justify-between text-[14px] text-ink-soft">
           <span>{age ? t("{age} ago", { age }) : ""}{late && kind === "waiting" ? <b className="ml-2 text-red-700">{t("late")}</b> : ""}</span>
           <span>{Number(o.paidTotal) > 0 ? t("Paid {paid} of {total}", { paid: fmt(o.paidTotal, sym), total: fmt(o.grandTotal, sym) }) : t("Total {amount}", { amount: fmt(o.grandTotal, sym) })}</span>
@@ -98,10 +107,11 @@ export function SimpleOrders({
       <h3 className="mb-2 mt-4 text-[15px] font-bold uppercase tracking-wide text-ink-soft">{t("Kept for later")} · {parked.length}</h3>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {parked.map((p) => (
-          <button key={p.id} type="button" onClick={() => onResumeParked(p.id)} className="flex min-h-[72px] items-center justify-between rounded-2xl border-2 border-amber-200 bg-white px-4 text-left active:bg-amber-50">
+          <button key={p.id} type="button" onClick={() => onResumeParked(p.id)} className="flex min-h-[72px] items-start justify-between gap-3 rounded-2xl border-2 border-amber-200 bg-white px-4 py-3 text-left active:bg-amber-50">
             <span className="min-w-0">
               <span className="block text-[17px] font-semibold">{p.customer ?? t("Walk-in")}</span>
-              {p.itemsSummary && <span className="line-clamp-1 block text-[13px] text-ink-soft">{tidy(p.itemsSummary)}</span>}
+              {p.itemsSummary && <span className="block text-[14px] leading-snug text-ink">{itemLines(p.itemsSummary, 3).map((line, i) => <span key={i} className={`block ${line.startsWith("+") ? "text-ink-soft" : ""}`}>{line.startsWith("+") ? t("{n} more", { n: line.slice(1) }) : `• ${line}`}</span>)}</span>}
+              <span className="block text-[13px] font-semibold text-ink-soft">🕒 {when(p.createdAt, t)}</span>
             </span>
             <span className="shrink-0 text-[19px] font-bold tabular-nums">{fmt(p.grandTotal, sym)}</span>
           </button>

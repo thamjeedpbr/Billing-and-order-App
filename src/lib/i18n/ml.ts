@@ -188,5 +188,8 @@ export const ml: Record<string, string> = {
   "✓ Keep it open": "✓ തുറന്നിരിക്കട്ടെ",
   "✕ Yes, close it": "✕ അതെ, അടയ്ക്കുക",
   "Register closed": "രജിസ്റ്റർ അടച്ചു",
+  "today {time}": "ഇന്ന് {time}",
+  "{n} more": "+{n} കൂടി",
+  "You cannot keep bills for later": "ബില്ലുകൾ പിന്നീടേക്ക് വയ്ക്കാൻ അനുവാദമില്ല",
   "Token #{n} is ready": "ടോക്കൺ #{n} റെഡി",
 };
