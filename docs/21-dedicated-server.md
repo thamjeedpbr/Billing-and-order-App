@@ -183,15 +183,17 @@ The installer carries the website address and the licence public key inside it, 
    { "appUrl": "https://erp.rahmanstores.com", "licencePublicKey": "<LICENCE_PUBLIC_KEY from keys.env>" }
    ```
 2. Optional name: in `desktop/electron-builder.yml` set `productName: Rahman ERP` (also not committed).
+   **Required:** in the same file replace the `publish:` block with `- provider: generic` / `url: https://downloads.invalid`
+   (also not committed). Otherwise their PCs auto-update to the public Billing & Orders releases (docs/18 §Releasing).
 3. Build (needs ~6 GB free disk; check `df -h /System/Volumes/Data`):
    ```bash
    NODE_OPTIONS=--max-old-space-size=12288 pnpm build:desktop
    ```
    ```bash
-   cd desktop && pnpm build && CSC_IDENTITY_AUTO_DISCOVERY=false DESKTOP_DOWNLOAD_URL=https://downloads.invalid npx electron-builder --win --x64 --publish never
+   cd desktop && pnpm build && CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --win --x64 --publish never
    ```
    ```bash
-   CSC_IDENTITY_AUTO_DISCOVERY=false DESKTOP_DOWNLOAD_URL=https://downloads.invalid npx electron-builder --mac dmg --arm64 -c.mac.notarize=false --publish never
+   CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac dmg --arm64 -c.mac.notarize=false --publish never
    ```
    Outputs in `desktop/release/`: `…-Setup-<version>.exe` (Windows x64) and `…-<version>-mac-arm64.dmg` (Apple
    Silicon). An Intel / universal Mac build is `--mac` with the config's own targets and needs more disk. The
@@ -212,8 +214,8 @@ S1) and opens; with a plan including B/C it downloads the company first.
 - **Subdomains for their companies** (`shopname.rahmanstores.com`): set `APP_BASE_DOMAIN=rahmanstores.com`, add
   `*.rahmanstores.com` under the Vercel project's Domains, and point their DNS to Vercel.
 - **Download page + auto-update** (Settings › Desktop app): host the installers and the update files
-  (`latest.yml`, `latest-mac.yml`) at a public address, set `DESKTOP_DOWNLOAD_URL` to it, and build with the same value
-  instead of `https://downloads.invalid`.
+  (`latest.yml`, `latest-mac.yml`) at a public address, set `DESKTOP_DOWNLOAD_URL` to it, and build with that address as
+  the `publish:` url instead of `https://downloads.invalid`.
 - **GitHub database step on each release:** the repository's workflow updates erp.quikpair.com's database only. For
   this customer, run step 3's two commands against their database after each release that changes tables.
 

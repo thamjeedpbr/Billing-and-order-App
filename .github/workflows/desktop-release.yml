@@ -1,12 +1,17 @@
 name: Desktop release
-# Builds the desktop app (docs/18-desktop-offline.md §Releasing) and publishes it to the download storage (Cloudflare R2):
-# the Windows installer, the Mac dmg (+ zip for auto-update), the update feeds (latest.yml / latest-mac.yml) and desktop.json,
-# which Settings › Desktop app reads. Installed apps update themselves from the same address.
+# Builds the desktop app (docs/18-desktop-offline.md §Releasing) and publishes it as a release (tag vX.Y.Z) of the public
+# releases repo (vars.RELEASES_REPO, default thamjeedpbr/Billing-App-Release — no source there, only the installers):
+# the Windows installer, the Mac dmg (+ zip for auto-update) and the update feeds (latest.yml / latest-mac.yml), with what
+# changed. Installed apps update themselves from that repo (electron-builder.yml → publish).
+# Optional: with the R2 secrets set, the same files + desktop.json (read by Settings › Desktop app) also go to R2.
 #
 # Release:  git tag -a desktop-v0.2.0 -m "What changed…" && git push origin desktop-v0.2.0
 #      or:  Actions → Desktop release → Run workflow (version + notes)
 #
 # Repository secrets (Settings → Secrets and variables → Actions):
+#   RELEASES_TOKEN — a classic token with public_repo, or a fine-grained token from the releases repo's owner with
+#                    Contents read/write on it. Without it the build still runs (files under the run's Artifacts) but nothing is published.
+# Optional, R2 download storage:
 #   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET   — an R2 API token with write access to the bucket
 #   DESKTOP_DOWNLOAD_URL                                               — the bucket's public address, e.g. https://downloads.quikpair.com
 # Optional, for signed builds (without them the installers are unsigned — see the Settings page's install notes):
@@ -55,7 +60,9 @@ jobs:
           V="$VERSION_INPUT"; [ -z "$V" ] && V="${GITHUB_REF_NAME#desktop-v}"
           [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must look like 1.2.3"; exit 1; }
           echo "version=$V" >> "$GITHUB_OUTPUT"
-          for s in DESKTOP_DOWNLOAD_URL AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY R2_BUCKET; do [ -n "${!s}" ] || { echo "::error::secret for $s is not set"; exit 1; }; done
+          # R2 is optional: all of its secrets, or none
+          R2=true; for s in DESKTOP_DOWNLOAD_URL AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY R2_BUCKET; do [ -n "${!s}" ] || R2=false; done
+          echo "r2=$R2" >> "$GITHUB_OUTPUT"
 
       - name: App server (Next standalone + database boot)
         run: pnpm install --frozen-lockfile && NODE_OPTIONS=--max-old-space-size=8192 pnpm build:desktop
@@ -94,7 +101,19 @@ jobs:
           npx electron-builder --${{ matrix.target }} --publish never $EXTRA
           echo "SIGNED=$SIGNED" >> "$GITHUB_ENV"
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: "installers-${{ matrix.target }}"
+          path: |
+            desktop/release/*.dmg
+            desktop/release/*.zip
+            desktop/release/*.exe
+            desktop/release/*.blockmap
+            desktop/release/latest*.yml
+          retention-days: 30
+
       - name: Upload to R2
+        if: steps.v.outputs.r2 == 'true'
         working-directory: desktop/release
         run: |
           shopt -s nullglob
@@ -108,6 +127,7 @@ jobs:
           printf '{"file":"%s","size":%s,"signed":%s}\n' "$F" "$SIZE" "$SIGNED" > ../../${{ matrix.target }}.json
 
       - uses: actions/upload-artifact@v4
+        if: steps.v.outputs.r2 == 'true'
         with: { name: "${{ matrix.target }}", path: "${{ matrix.target }}.json", retention-days: 7 }
 
   manifest:
@@ -115,10 +135,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        if: env.R2_BUCKET != ''
         with: { fetch-depth: 0 }
       - uses: actions/download-artifact@v4
-        with: { path: parts }
+        if: env.R2_BUCKET != ''
+        with: { path: parts, pattern: "{mac,win}" }
       - name: desktop.json
+        if: env.R2_BUCKET != ''
         env:
           VERSION_INPUT: ${{ github.event.inputs.version }}
           NOTES_INPUT: ${{ github.event.inputs.notes }}
@@ -138,4 +161,56 @@ jobs:
           print(json.dumps(out, indent=2))
           PY
       - name: Publish
+        if: env.R2_BUCKET != ''
         run: aws s3 cp desktop.json "s3://$R2_BUCKET/desktop.json" --endpoint-url "$R2_ENDPOINT" --cache-control no-cache --content-type application/json
+
+  # One release of the public releases repo with both installers, the update feeds and what changed.
+  public-release:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+      RELEASES_REPO: ${{ vars.RELEASES_REPO || 'thamjeedpbr/Billing-App-Release' }}
+    steps:
+      - name: Token set?
+        id: token
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::warning::RELEASES_TOKEN secret not set: not published to $RELEASES_REPO"; echo "ok=false" >> "$GITHUB_OUTPUT"; else echo "ok=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.token.outputs.ok == 'true'
+        with: { fetch-depth: 0 }
+      - uses: actions/download-artifact@v4
+        if: steps.token.outputs.ok == 'true'
+        with: { path: dist, pattern: "installers-*", merge-multiple: true }
+      - name: What changed
+        if: steps.token.outputs.ok == 'true'
+        env:
+          VERSION_INPUT: ${{ github.event.inputs.version }}
+          NOTES_INPUT: ${{ github.event.inputs.notes }}
+        run: |
+          V="${VERSION_INPUT:-${GITHUB_REF_NAME#desktop-v}}"
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+          NOTES="$NOTES_INPUT"
+          if [ -z "$NOTES" ] && [ "${GITHUB_REF_TYPE}" = "tag" ]; then git fetch --tags --force >/dev/null 2>&1; NOTES=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME"); fi
+          PREV="$(git describe --tags --abbrev=0 --match 'desktop-v*' HEAD^ 2>/dev/null || true)"
+          {
+            echo "## Billing & Orders $V"
+            echo
+            echo "**Windows:** the setup \`.exe\` · **Mac:** the \`.dmg\`. Not code-signed yet: see the README for the first open."
+            echo
+            if [ -n "$NOTES" ]; then echo "$NOTES"; echo; fi
+            echo "### What changed"
+            if [ -n "$PREV" ]; then git log "$PREV"..HEAD --no-merges --pretty='- %s' | { grep -viE '^- (docs|ci|test|chore)' || true; } | head -40; else git log --no-merges --pretty='- %s' -15; fi
+          } > notes.md
+          cat notes.md
+      - name: Publish
+        if: steps.token.outputs.ok == 'true'
+        run: |
+          ls -la dist
+          # publishing a version again replaces its files and notes
+          if gh release view "v$VERSION" -R "$RELEASES_REPO" >/dev/null 2>&1; then
+            gh release edit "v$VERSION" -R "$RELEASES_REPO" --notes-file notes.md --latest
+            gh release upload "v$VERSION" -R "$RELEASES_REPO" --clobber dist/*
+          else
+            gh release create "v$VERSION" -R "$RELEASES_REPO" --target main --title "Billing & Orders $VERSION" --notes-file notes.md --latest dist/*
+          fi

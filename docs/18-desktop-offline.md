@@ -48,19 +48,18 @@ cd desktop && DESKTOP_APP_URL=http://localhost:3000 pnpm start
 ```
 
 ### Releasing (download page + auto-update)
-- **Storage.** Installers live in a **Cloudflare R2** bucket with a public address (custom domain, e.g. `https://downloads.quikpair.com`).
-  - Each release uploads, per version:
-    - `Billing-and-Orders-Setup-<v>.exe`
-    - `Billing-and-Orders-<v>-mac-universal.dmg`, plus a `.zip` that auto-update uses
-    - the blockmaps
-  - It also replaces the update feeds (`latest.yml`, `latest-mac.yml`) and **`desktop.json`**.
-  - Old versions stay downloadable.
-- **Download page:** **Settings › Desktop app** (`settings.business`) reads `DESKTOP_DOWNLOAD_URL/desktop.json` and shows the Windows / Mac buttons, version, date and "what's new". Set `DESKTOP_DOWNLOAD_URL` in `wrangler.jsonc` vars (and Vercel's env).
-- **Auto-update:** installed apps check the same address on start (`electron-updater`). Windows updates itself; Mac does once the app is signed (Apple requires a signed app).
+- **Public releases repo.** Installers are published as GitHub Releases of **[thamjeedpbr/Billing-App-Release](https://github.com/thamjeedpbr/Billing-App-Release)** (public, no source code: a README with install steps, and one release per version, tag `v<v>`). Each release has:
+  - `Billing-and-Orders-Setup-<v>.exe`
+  - `Billing-and-Orders-<v>-mac-<arch>.dmg`, plus a `.zip` that auto-update uses
+  - the blockmaps and the update feeds (`latest.yml`, `latest-mac.yml`)
+  - Old versions stay downloadable. The newest is always at `…/releases/latest`.
+- **Download page:** **Settings › Desktop app** (`settings.business`) reads the newest release (GitHub API, falling back to its `latest.yml` / `latest-mac.yml`) and shows the Windows / Mac buttons, version, date and "what changed". `DESKTOP_RELEASES_REPO` overrides the repo.
+- **Auto-update:** installed apps check that repo on start (`electron-updater`, `electron-builder.yml` → `publish: github`, no token needed to read). Windows updates itself; Mac does once the app is signed (Apple requires a signed app).
 - **Publishing a release** (`.github/workflows/desktop-release.yml`): push a tag `git tag -a desktop-v0.2.0 -m "What changed" && git push origin desktop-v0.2.0`, or run the workflow by hand with a version and notes.
   - GitHub builds the server (`pnpm build:desktop`, with the secret scan), then the `.exe` on Windows and the `.dmg` on macOS.
-  - It uploads everything to R2 and writes `desktop.json` last.
-- **Secrets the workflow needs:** `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `DESKTOP_DOWNLOAD_URL`.
+  - The `public-release` job creates release `v<v>` in the releases repo (`vars.RELEASES_REPO` overrides the repo) with the tag's notes and the commits since the previous `desktop-v*` tag. Re-running a version replaces its files.
+- **Secret the workflow needs:** `RELEASES_TOKEN`, a classic token with `public_repo` (or a fine-grained token from the releases repo's owner with Contents read/write). Without it the build runs and the files are under the run's Artifacts, but nothing is published.
+- **Optional R2 copy:** with `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `DESKTOP_DOWNLOAD_URL` set, the files also go to R2 with `desktop.json`; with `DESKTOP_DOWNLOAD_URL` in `wrangler.jsonc` vars, the download page reads that instead of GitHub.
 - **Signing**, optional, picked up when present:
   - **Mac:** `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`.
   - **Windows:** `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD`.

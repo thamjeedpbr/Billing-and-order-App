@@ -1,24 +1,71 @@
 import "server-only";
 
 /**
- * The desktop app's published releases (docs/18 §Releasing): every release uploads its installers and a `desktop.json`
- * manifest to the download storage (Cloudflare R2) at DESKTOP_DOWNLOAD_URL — the same address installed apps update
- * from. The Settings › Desktop app page reads the manifest; a new release replaces it, so the buttons always give
- * the newest version.
+ * The desktop app's published releases (docs/18 §Releasing). Every release is a GitHub Release (tag vX.Y.Z) of the public
+ * releases repo (DESKTOP_RELEASES_REPO, default thamjeedpbr/Billing-App-Release) — the same place installed apps update
+ * from. The Settings › Desktop app page reads the newest release (GitHub API, falling back to its update feeds
+ * latest.yml / latest-mac.yml), so the buttons always give the newest version.
+ * With DESKTOP_DOWNLOAD_URL set, the R2 copy's `desktop.json` manifest is read instead.
  */
 export type DesktopRelease = {
   version: string; date: string; notes: string | null; signed: { windows: boolean; mac: boolean };
-  windows: { file: string; size: number } | null; mac: { file: string; size: number } | null;
+  windows: { url: string; size: number } | null; mac: { url: string; size: number } | null;
 };
 
+type Manifest = Omit<DesktopRelease, "windows" | "mac"> & { windows: { file: string; size: number } | null; mac: { file: string; size: number } | null };
+
 export const downloadBase = () => (process.env.DESKTOP_DOWNLOAD_URL ?? "").replace(/\/+$/, "");
+export const releasesRepo = () => process.env.DESKTOP_RELEASES_REPO || "thamjeedpbr/Billing-App-Release";
+export const releasesPage = () => `https://github.com/${releasesRepo()}/releases`;
+
+/** electron-builder's update feed (latest.yml / latest-mac.yml): the version, its date and each file with its size. */
+export function parseFeed(yml: string): { version: string; date: string; files: { name: string; size: number }[] } | null {
+  const version = /^version:\s*['"]?([^'"\s]+)/m.exec(yml)?.[1];
+  if (!version) return null;
+  const date = /^releaseDate:\s*['"]?([^'"\s]+)/m.exec(yml)?.[1] ?? "";
+  const files = [...yml.matchAll(/-\s*url:\s*['"]?([^'"\s]+)['"]?\s*\n(?:\s+\w+:.*\n)*?\s+size:\s*(\d+)/g)].map((m) => ({ name: m[1]!, size: Number(m[2]) }));
+  return { version, date, files };
+}
+
+const get = async (url: string, ms = 5000) => {
+  const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(ms) }).catch(() => null);
+  return r?.ok ? r : null;
+};
+
+async function fromR2(base: string): Promise<DesktopRelease | null> {
+  const m = (await (await get(`${base}/desktop.json`))?.json()) as Manifest | undefined;
+  if (!m) return null;
+  const at = (f: { file: string; size: number } | null) => f && { url: `${base}/${encodeURIComponent(f.file)}`, size: f.size };
+  return { ...m, windows: at(m.windows), mac: at(m.mac) };
+}
+
+type GhRelease = { tag_name: string; published_at: string; body: string | null; assets: { name: string; size: number; browser_download_url: string }[] };
+
+async function fromGitHub(repo: string): Promise<DesktopRelease | null> {
+  // not code-signed yet: the page shows the first-open steps (docs/18 §Signing)
+  const signed = { windows: false, mac: false };
+  // one API call has everything; unauthenticated it allows 60 an hour per address, so the update feeds are the fallback
+  const rel = (await (await get(`https://api.github.com/repos/${repo}/releases/latest`))?.json().catch(() => null)) as GhRelease | null;
+  if (rel?.tag_name) {
+    const file = (ext: string) => {
+      const a = rel.assets.find((x) => x.name.endsWith(ext));
+      return a ? { url: a.browser_download_url, size: a.size } : null;
+    };
+    const notes = (rel.body ?? "").split(/^###\s*What changed\s*$/m)[1]?.trim() || null;
+    return { version: rel.tag_name.replace(/^v/, ""), date: rel.published_at, notes, signed, windows: file(".exe"), mac: file(".dmg") };
+  }
+  const latest = `https://github.com/${repo}/releases/latest/download`;
+  const [win, mac] = await Promise.all(["latest.yml", "latest-mac.yml"].map(async (f) => parseFeed((await (await get(`${latest}/${f}`, 15000))?.text()) ?? "")));
+  const newest = [win, mac].filter((x): x is NonNullable<typeof x> => x !== null).sort((a, b) => b.date.localeCompare(a.date))[0];
+  if (!newest) return null;
+  const file = (feed: typeof win, ext: string) => {
+    const f = feed?.files.find((x) => x.name.endsWith(ext));
+    return f ? { url: `https://github.com/${repo}/releases/download/v${feed!.version}/${encodeURIComponent(f.name)}`, size: f.size } : null;
+  };
+  return { version: newest.version, date: newest.date, notes: null, signed, windows: file(win, ".exe"), mac: file(mac, ".dmg") };
+}
 
 export async function latestRelease(): Promise<DesktopRelease | null> {
   const base = downloadBase();
-  if (!base) return null;
-  try {
-    const r = await fetch(`${base}/desktop.json`, { cache: "no-store", signal: AbortSignal.timeout(4000) });
-    if (!r.ok) return null;
-    return (await r.json()) as DesktopRelease;
-  } catch { return null; }
+  try { return base ? await fromR2(base) : await fromGitHub(releasesRepo()); } catch { return null; }
 }

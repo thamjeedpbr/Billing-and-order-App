@@ -50,6 +50,9 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
 publish:
-  # Auto-update feed: latest.yml / latest-mac.yml + the installers, served from the download storage (R2).
-  - provider: generic
-    url: ${env.DESKTOP_DOWNLOAD_URL}
+  # Auto-update feed: the public releases repo (no source there, only the installers + latest.yml / latest-mac.yml on each
+  # vX.Y.Z release). Installed apps read it without a token; the release workflow publishes there.
+  - provider: github
+    owner: thamjeedpbr
+    repo: Billing-App-Release
+    releaseType: release
