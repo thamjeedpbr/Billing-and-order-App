@@ -12,6 +12,7 @@ import { SimpleCart, type Ghost } from "./SimpleCart";
 import { QtySheet } from "./QtySheet";
 import { SimpleOrders, isReadyOrder } from "./SimpleOrders";
 import { SimpleGuide } from "./SimpleGuide";
+import { Sheet } from "../Sheet";
 import type { Catalog, Customer, Item, Line, Parked, Pending } from "../types";
 
 export type SimpleTab = "orders" | "sell" | "more";
@@ -118,6 +119,7 @@ export function SimplePos({
   const [editing, setEditing] = useState<string | null>(null); // cart line key in the quantity sheet
   // the five-step walkthrough: once per device, again from More
   const [guide, setGuide] = useState(!prefs.guideSeen);
+  const [keptOpen, setKeptOpen] = useState(false); // bills kept for later, from the chip on SELL
   const closeGuide = () => { setDevicePref("guide", "1"); setGuide(false); };
   const startPractice = () => { setDevicePref("guide", "1"); setDevicePref("practice", "1"); setGuide(false); router.refresh(); };
   const editingLine = editing ? lines.find((l) => l.key === editing) ?? null : null;
@@ -204,6 +206,8 @@ export function SimplePos({
               onSend={onSend}
               onPark={onPark}
               onStartAgain={onStartAgain}
+              keptCount={parkedList.length}
+              onKept={() => setKeptOpen(true)}
             />
           </>
         )}
@@ -277,10 +281,26 @@ export function SimplePos({
         )}
       </div>
       <nav className="grid shrink-0 grid-cols-3 border-t-2 border-line bg-white">
-        {tabBtn("orders", `🧾 ${t("ORDERS")}`, ordersList.length)}
+        {tabBtn("orders", `🧾 ${t("ORDERS")}`, ordersList.length + parkedList.length)}
         {tabBtn("sell", `🛒 ${t("SELL")}`, lines.length)}
         {tabBtn("more", `☰ ${t("MORE")}`)}
       </nav>
+      {keptOpen && (
+        <Sheet title={`${t("Kept for later")} · ${parkedList.length}`} onClose={() => setKeptOpen(false)} width="w-[560px]" zIndex="z-[160]">
+          <div className="grid gap-3">
+            {parkedList.map((p) => (
+              <button key={p.id} type="button" onClick={() => { setKeptOpen(false); onResumeParked(p.id); }} className="flex min-h-[72px] items-center justify-between rounded-2xl border-2 border-amber-200 bg-white px-4 text-left active:bg-amber-50">
+                <span className="min-w-0">
+                  <span className="block text-[17px] font-semibold">{p.customer ?? t("Walk-in")}</span>
+                  {p.itemsSummary && <span className="line-clamp-1 block text-[13px] text-ink-soft">{p.itemsSummary.replace(/\((\d+)(?:\.(\d*?[1-9])?0*)\)/g, (_m, a: string, b?: string) => `(${a}${b ? "." + b : ""})`)}</span>}
+                </span>
+                <span className="shrink-0 text-[19px] font-bold tabular-nums">{fmt(p.grandTotal, sym)}</span>
+              </button>
+            ))}
+            {parkedList.length === 0 && <p className="py-6 text-center text-[16px] text-ink-soft">{t("Nothing kept for later")}</p>}
+          </div>
+        </Sheet>
+      )}
       {guide && <SimpleGuide onClose={closeGuide} onPractice={startPractice} />}
       {editingLine && (
         <QtySheet

@@ -165,5 +165,7 @@ export const hi: Record<string, string> = {
   "Turn off": "बंद करें",
   "Practice — nothing is saved": "अभ्यास — कुछ सेव नहीं हुआ",
   "Practice mode — real orders are not touched. Turn it off under MORE.": "अभ्यास मोड — असली ऑर्डर नहीं छुए जाते। और में जाकर बंद करें।",
+  "tap to bring one back": "वापस लाने के लिए छुएँ",
+  "Nothing kept for later": "बाद के लिए कुछ नहीं रखा",
   "Token #{n} is ready": "टोकन #{n} तैयार है",
 };

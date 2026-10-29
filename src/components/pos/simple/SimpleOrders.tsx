@@ -93,6 +93,23 @@ export function SimpleOrders({
     );
   };
 
+  const kept = !typed && parked.length > 0 && (
+    <>
+      <h3 className="mb-2 mt-4 text-[15px] font-bold uppercase tracking-wide text-ink-soft">{t("Kept for later")} · {parked.length}</h3>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {parked.map((p) => (
+          <button key={p.id} type="button" onClick={() => onResumeParked(p.id)} className="flex min-h-[72px] items-center justify-between rounded-2xl border-2 border-amber-200 bg-white px-4 text-left active:bg-amber-50">
+            <span className="min-w-0">
+              <span className="block text-[17px] font-semibold">{p.customer ?? t("Walk-in")}</span>
+              {p.itemsSummary && <span className="line-clamp-1 block text-[13px] text-ink-soft">{tidy(p.itemsSummary)}</span>}
+            </span>
+            <span className="shrink-0 text-[19px] font-bold tabular-nums">{fmt(p.grandTotal, sym)}</span>
+          </button>
+        ))}
+      </div>
+    </>
+  );
+
   const section = (title: string, list: Order[], kind: "ready" | "waiting" | "handover") =>
     list.length > 0 && (
       <>
@@ -124,24 +141,10 @@ export function SimpleOrders({
         )}
         {typed && shown.length === 0 && <p className="py-10 text-center text-[18px] text-ink-soft">{t("No token starting with {n}", { n: typed })}</p>}
         {section(t("Ready — collect"), ready, "ready")}
+        {ready.length === 0 && kept}
         {section(t("Paid — hand over"), toHandOver, "handover")}
         {section(t("At the station"), waiting, "waiting")}
-        {!typed && parked.length > 0 && (
-          <>
-            <h3 className="mb-2 mt-4 text-[15px] font-bold uppercase tracking-wide text-ink-soft">{t("Kept for later")} · {parked.length}</h3>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {parked.map((p) => (
-                <button key={p.id} type="button" onClick={() => onResumeParked(p.id)} className="flex min-h-[72px] items-center justify-between rounded-2xl border-2 border-amber-200 bg-white px-4 text-left active:bg-amber-50">
-                  <span className="min-w-0">
-                    <span className="block text-[17px] font-semibold">{p.customer ?? t("Walk-in")}</span>
-                    {p.itemsSummary && <span className="line-clamp-1 block text-[13px] text-ink-soft">{tidy(p.itemsSummary)}</span>}
-                  </span>
-                  <span className="shrink-0 text-[19px] font-bold tabular-nums">{fmt(p.grandTotal, sym)}</span>
-                </button>
-              ))}
-            </div>
-          </>
-        )}
+        {ready.length > 0 && kept}
       </div>
 
       {cancelling && (

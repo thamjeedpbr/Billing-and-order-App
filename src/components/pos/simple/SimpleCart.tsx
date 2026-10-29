@@ -27,6 +27,8 @@ export function SimpleCart({
   onSend,
   onPark,
   onStartAgain,
+  keptCount = 0,
+  onKept,
 }: {
   lines: Line[];
   /** A line just removed, shown greyed with Undo for a few seconds. */
@@ -47,6 +49,9 @@ export function SimpleCart({
   onSend: () => void;
   onPark: () => void;
   onStartAgain: () => void;
+  /** Bills kept for later on this counter; the chip opens them. */
+  keptCount?: number;
+  onKept?: () => void;
 }) {
   const t = useT();
   const empty = lines.length === 0 && !ghost;
@@ -56,6 +61,11 @@ export function SimpleCart({
 
   return (
     <aside className="flex w-full min-w-0 flex-col bg-white md:w-[clamp(320px,38%,460px)] md:shrink-0 md:border-l md:border-line">
+      {keptCount > 0 && onKept && (
+        <button type="button" onClick={onKept} className="flex h-12 shrink-0 items-center justify-center gap-2 border-b border-amber-200 bg-amber-50 text-[16px] font-bold text-amber-900 active:bg-amber-100">
+          ⏸ {t("Kept for later")} · {keptCount} <span className="text-[14px] font-semibold text-amber-700">— {t("tap to bring one back")}</span>
+        </button>
+      )}
       <button type="button" onClick={onCustomer} className="flex h-16 items-center gap-3 border-b border-line px-4 text-left active:bg-zebra">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[18px] font-bold text-brand-2">{(customer?.name ?? "W")[0]}</span>
         <span className="min-w-0 flex-1">

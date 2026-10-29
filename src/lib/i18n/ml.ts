@@ -165,5 +165,7 @@ export const ml: Record<string, string> = {
   "Turn off": "ഓഫ് ചെയ്യുക",
   "Practice — nothing is saved": "പരിശീലനം — ഒന്നും സേവ് ആയില്ല",
   "Practice mode — real orders are not touched. Turn it off under MORE.": "പരിശീലന മോഡ് — യഥാർത്ഥ ഓർഡറുകൾ തൊടില്ല. കൂടുതൽ എന്നതിൽ ഓഫ് ചെയ്യുക.",
+  "tap to bring one back": "തിരികെ എടുക്കാൻ തൊടുക",
+  "Nothing kept for later": "പിന്നീടേക്ക് ഒന്നും വച്ചിട്ടില്ല",
   "Token #{n} is ready": "ടോക്കൺ #{n} റെഡി",
 };
