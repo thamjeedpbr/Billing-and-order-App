@@ -1,0 +1,95 @@
+"use client";
+import { useEffect, useState } from "react";
+import { fmt } from "@/components/documents/money";
+import { useConfirm } from "@/components/ui/useConfirm";
+import { useT } from "@/lib/i18n";
+import { speak } from "@/lib/pos-sounds";
+import type { Done } from "../types";
+
+/** Seconds before the screen closes by itself; longer when change has to be counted out. */
+const AUTO_CLOSE_S = 8;
+const AUTO_CLOSE_CHANGE_S = 15;
+
+/**
+ * Simple POS "done" screen (docs/22 §4.3): full-screen green tick, the change to give back and the token in very
+ * large type, so the helper can read it to the customer from a step away. Closes by itself unless the order still
+ * needs a hand-over, and on any tap.
+ */
+export function SimpleDone({ done, sym, onNew, onCompleteOrder, onDeliver }: { done: Done; sym: string; onNew: () => void; onCompleteOrder?: (orderId: number) => Promise<void>; onDeliver?: (orderId: number, force: boolean) => Promise<void> }) {
+  const { ask, confirmDialog } = useConfirm();
+  const t = useT();
+  const [working, setWorking] = useState(false);
+  const needsHandOver = !done.practice && !done.delivered && ((done.deliverOrderId != null && !!onDeliver) || (!!done.isOrder && !!onCompleteOrder));
+  const [left, setLeft] = useState(Number(done.change) > 0.005 ? AUTO_CLOSE_CHANGE_S : AUTO_CLOSE_S);
+  useEffect(() => {
+    if (needsHandOver) return;
+    const t = setInterval(() => setLeft((n) => n - 1), 1000);
+    return () => clearInterval(t);
+  }, [needsHandOver]);
+  useEffect(() => { if (left <= 0) onNew(); }, [left, onNew]);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape" || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (!working) onNew(); } };
+    window.addEventListener("keydown", k, true);
+    return () => window.removeEventListener("keydown", k, true);
+  }, [onNew, working]);
+  const change = Number(done.change) > 0.005;
+  // say the change (or the total) once, in the screen's language — only when "Speak the total" is on
+  useEffect(() => {
+    speak(change ? t("Change {amount} rupees", { amount: Number(done.change) }) : t("Total {amount} rupees", { amount: Number(done.total) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per done screen
+  }, [done.id]);
+
+  return (
+    <div className="fixed inset-0 z-[210] flex flex-col bg-emerald-600 text-white" onClick={() => { if (!needsHandOver && !working) onNew(); }}>
+      {done.practice && <div className="shrink-0 bg-amber-400 py-1.5 text-center text-[16px] font-black text-amber-950">🎓 {t("PRACTICE — nothing is saved")}</div>}
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+        <div className="flex h-28 w-28 items-center justify-center rounded-full bg-white text-[64px] text-emerald-600">✓</div>
+        <div className="text-[28px] font-bold">{done.isOrder ? t("Sent to cutting") : done.delivered ? t("Done — handed over") : t("Paid")}</div>
+        {done.tokenNo && (
+          <div className="mt-2">
+            <div className="text-[18px] font-semibold uppercase tracking-widest text-emerald-100">{t("Token")}</div>
+            <div className="text-[120px] font-black leading-none tabular-nums">#{done.tokenNo}</div>
+          </div>
+        )}
+        {change ? (
+          <div className="mt-3 rounded-3xl bg-amber-300 px-10 py-5 text-amber-950 shadow-xl">
+            <div className="text-[20px] font-bold uppercase tracking-wide">{t("Give back")}</div>
+            <div className="text-[84px] font-black leading-none tabular-nums">{fmt(done.change, sym)}</div>
+          </div>
+        ) : (
+          <div className="mt-2 text-[40px] font-bold tabular-nums">{fmt(done.total, sym)}</div>
+        )}
+        {change && <div className="text-[18px] text-emerald-100">{t("Bill {amount}", { amount: fmt(done.total, sym) })}{done.docNo ? ` · ${done.docNo}` : ""}</div>}
+        {!change && done.docNo && <div className="text-[16px] text-emerald-100">{done.docNo}</div>}
+      </div>
+      <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4" onClick={(e) => e.stopPropagation()}>
+        {!done.practice && <button type="button" onClick={() => window.open(`/print/sales/${done.id}`, "_blank", "width=420,height=700")} className="h-16 rounded-2xl bg-emerald-700 text-[18px] font-bold text-white ring-2 ring-emerald-400 active:scale-95">{t("🖨 Print again")}</button>}
+        {!done.practice && !done.delivered && done.deliverOrderId != null && onDeliver && (
+          <button
+            type="button"
+            disabled={working}
+            onClick={async () => {
+              setWorking(true);
+              try {
+                if (!done.kitchenDone && !(await ask({ title: t("Cutting is still working"), message: t("The cutting station has not finished this order. Hand it over anyway?"), confirmLabel: t("Hand over") }))) return;
+                await onDeliver(done.deliverOrderId!, !done.kitchenDone);
+              } finally { setWorking(false); }
+            }}
+            className="h-16 rounded-2xl bg-white text-[18px] font-bold text-emerald-700 active:scale-95 disabled:opacity-50"
+          >
+            {working ? t("Saving…") : t("✓ Handed over")}
+          </button>
+        )}
+        {!done.practice && done.isOrder && onCompleteOrder && (
+          <button type="button" disabled={working} onClick={async () => { setWorking(true); try { await onCompleteOrder(done.id); } finally { setWorking(false); } }} className="h-16 rounded-2xl bg-white text-[18px] font-bold text-emerald-700 active:scale-95 disabled:opacity-50">
+            {working ? t("Saving…") : t("✓ Complete order")}
+          </button>
+        )}
+        <button type="button" onClick={onNew} className="col-span-2 h-16 rounded-2xl bg-white text-[20px] font-black text-emerald-700 active:scale-95 sm:col-span-1 sm:col-start-4">
+          {t("Next customer")} {!needsHandOver && left > 0 ? `(${left})` : ""}
+        </button>
+      </div>
+      {confirmDialog}
+    </div>
+  );
+}

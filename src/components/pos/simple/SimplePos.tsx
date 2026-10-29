@@ -1,0 +1,296 @@
+"use client";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import type Decimal from "decimal.js";
+import { fmt } from "@/components/documents/money";
+import { setDeviceUiMode } from "../ui-mode";
+import { setDevicePref, TEXT_ZOOM, type DevicePrefs, type TextSize } from "../device-prefs";
+import { LANGS, useT } from "@/lib/i18n";
+import { SimpleCatalog } from "./SimpleCatalog";
+import { SimpleCart, type Ghost } from "./SimpleCart";
+import { QtySheet } from "./QtySheet";
+import { SimpleOrders, isReadyOrder } from "./SimpleOrders";
+import { SimpleGuide } from "./SimpleGuide";
+import type { Catalog, Customer, Item, Line, Parked, Pending } from "../types";
+
+export type SimpleTab = "orders" | "sell" | "more";
+const UNDO_MS = 6000;
+
+/**
+ * The Simple POS (docs/22 §4): three screens on a bottom bar — ORDERS, SELL, MORE — over the same cart hooks and
+ * server actions as the Classic screen. Full-screen: it covers the app shell so nothing else competes for attention.
+ */
+export function SimplePos({
+  sym,
+  locationName,
+  register,
+  prefs,
+  catalog,
+  items,
+  cat,
+  setCat,
+  q,
+  setQ,
+  searchRef,
+  onSearchEnter,
+  variantsOf,
+  priceOf,
+  add,
+  onPickVariant,
+  lines,
+  setLines,
+  setLine,
+  customer,
+  total,
+  isKitchenCart,
+  isFuture,
+  laterLabel,
+  busy,
+  canPark,
+  ordersList,
+  parkedList,
+  onCustomer,
+  onPay,
+  onSend,
+  onPark,
+  onStartAgain,
+  onCollectOrder,
+  onDeliverOrder,
+  onCancelOrder,
+  onResumeParked,
+  practice,
+}: {
+  sym: string;
+  locationName: string;
+  register: { id: number; cash: string; sales: number } | null;
+  /** Language, text size, sounds for this device (More tab). */
+  prefs: DevicePrefs;
+  catalog: Catalog;
+  items: Item[];
+  cat: number | null | "featured";
+  setCat: (c: number | null | "featured") => void;
+  q: string;
+  setQ: (q: string) => void;
+  searchRef: RefObject<HTMLInputElement | null>;
+  onSearchEnter: () => void;
+  variantsOf: Map<number, Item[]>;
+  priceOf: (i: Item) => number;
+  add: (i: Item, qty?: number) => void;
+  /** A tile with variants was tapped: open the picker for it. */
+  onPickVariant: (i: Item) => void;
+  lines: Line[];
+  setLines: (f: (ls: Line[]) => Line[]) => void;
+  setLine: (key: string, patch: Partial<Line>) => void;
+  customer: Customer | null;
+  total: Decimal;
+  isKitchenCart: boolean;
+  isFuture: boolean;
+  laterLabel: string;
+  busy: boolean;
+  canPark: boolean;
+  ordersList: Pending;
+  parkedList: Parked;
+  onCustomer: () => void;
+  onPay: () => void;
+  onSend: () => void;
+  onPark: () => void;
+  onStartAgain: () => void;
+  /** Collect the balance for an order (opens the collect sheet). */
+  onCollectOrder: (o: Pending[number]) => void;
+  /** Hand over an order that is already billed. */
+  onDeliverOrder: (o: Pending[number]) => void;
+  /** Cancel with the reason the ORDERS sheet collected. */
+  onCancelOrder: (o: Pending[number], reason: string) => void;
+  onResumeParked: (id: number) => void;
+  /** Practice mode is on: banner, and nothing is saved. */
+  practice: boolean;
+}) {
+  const router = useRouter();
+  const t = useT();
+  // Simple mode always groups variants under their core tile (the picker handles the choice); the Classic
+  // "Separate" preference on this device does not apply here.
+  const shownIds = new Set(items.map((i) => i.variationId));
+  const tiles = items.filter((i) => !i.baseVariationId || !shownIds.has(i.baseVariationId));
+  const readyCount = ordersList.filter(isReadyOrder).length;
+  // open on ORDERS when a token is already waiting to be collected (docs/22 §4.1)
+  const [tab, setTab] = useState<SimpleTab>(() => (readyCount > 0 ? "orders" : "sell"));
+  const [editing, setEditing] = useState<string | null>(null); // cart line key in the quantity sheet
+  // the five-step walkthrough: once per device, again from More
+  const [guide, setGuide] = useState(!prefs.guideSeen);
+  const closeGuide = () => { setDevicePref("guide", "1"); setGuide(false); };
+  const startPractice = () => { setDevicePref("guide", "1"); setDevicePref("practice", "1"); setGuide(false); router.refresh(); };
+  const editingLine = editing ? lines.find((l) => l.key === editing) ?? null : null;
+
+  // ----- remove with Undo -----
+  const [ghost, setGhost] = useState<Ghost | null>(null);
+  const ghostTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const remove = (l: Line) => {
+    const index = lines.findIndex((x) => x.key === l.key);
+    setLines((ls) => ls.filter((x) => x.key !== l.key));
+    setGhost({ line: l, index: Math.max(index, 0) });
+    if (ghostTimer.current) clearTimeout(ghostTimer.current);
+    ghostTimer.current = setTimeout(() => setGhost(null), UNDO_MS);
+  };
+  const undo = () => {
+    if (!ghost) return;
+    const g = ghost;
+    setLines((ls) => { const next = ls.slice(); next.splice(Math.min(g.index, next.length), 0, g.line); return next; });
+    setGhost(null);
+    if (ghostTimer.current) clearTimeout(ghostTimer.current);
+  };
+  useEffect(() => () => { if (ghostTimer.current) clearTimeout(ghostTimer.current); }, []);
+
+  const switchToClassic = () => { setDeviceUiMode("classic"); router.refresh(); };
+  const pref = (name: Parameters<typeof setDevicePref>[0], value: string) => { setDevicePref(name, value); router.refresh(); };
+  const chip = (active: boolean) => `h-12 rounded-full px-5 text-[16px] font-semibold active:scale-95 ${active ? "bg-brand text-white" : "bg-white ring-1 ring-line"}`;
+  const toggle = (on: boolean) => `flex h-12 min-w-[88px] items-center justify-center rounded-full text-[16px] font-bold ${on ? "bg-accent text-white" : "bg-zinc-200 text-zinc-700"}`;
+
+  const tabBtn = (t: SimpleTab, label: string, badge?: number) => (
+    <button
+      type="button"
+      onClick={() => setTab(t)}
+      aria-current={tab === t ? "page" : undefined}
+      className={`relative flex h-16 flex-1 items-center justify-center gap-2 text-[17px] font-bold tracking-wide transition ${tab === t ? "bg-brand text-white" : "text-ink-soft active:bg-zebra"}`}
+    >
+      {label}
+      {badge != null && badge > 0 && (
+        <span className={`rounded-full px-2.5 py-0.5 text-[14px] font-black ${tab === t ? "bg-white text-brand" : t === "orders" && readyCount > 0 ? "animate-pulse bg-amber-400 text-amber-950" : "bg-zinc-200 text-zinc-800"}`}>{badge}</span>
+      )}
+    </button>
+  );
+
+  return (
+    <div className="fixed inset-0 z-[100] flex flex-col bg-app text-ink">
+      {practice && (
+        <div className="flex shrink-0 items-center justify-center gap-3 bg-amber-400 px-3 py-1.5 text-[15px] font-black text-amber-950">
+          🎓 {t("PRACTICE — nothing is saved")}
+          <button type="button" onClick={() => pref("practice", "0")} className="rounded-full bg-amber-950 px-3 py-0.5 text-[13px] font-bold text-amber-50 active:scale-95">{t("Turn off")}</button>
+        </div>
+      )}
+      <div className="flex min-h-0 flex-1">
+        {tab === "sell" && (
+          <>
+            <SimpleCatalog
+              catalog={catalog}
+              items={tiles}
+              cat={cat}
+              setCat={setCat}
+              q={q}
+              setQ={setQ}
+              searchRef={searchRef}
+              onSearchEnter={onSearchEnter}
+              variantsOf={variantsOf}
+              priceOf={priceOf}
+              sym={sym}
+              onTap={(i, vs) => (vs.length ? onPickVariant(i) : add(i, 1))}
+            />
+            <SimpleCart
+              lines={lines}
+              ghost={ghost}
+              sym={sym}
+              customer={customer}
+              total={total}
+              isKitchenCart={isKitchenCart}
+              isFuture={isFuture}
+              laterLabel={laterLabel}
+              busy={busy}
+              canPark={canPark}
+              onLineTap={(l) => setEditing(l.key)}
+              onRemove={remove}
+              onUndo={undo}
+              onCustomer={onCustomer}
+              onPay={onPay}
+              onSend={onSend}
+              onPark={onPark}
+              onStartAgain={onStartAgain}
+            />
+          </>
+        )}
+        {tab === "orders" && (
+          <SimpleOrders sym={sym} orders={ordersList} parked={parkedList} busy={busy} onCollect={onCollectOrder} onDeliver={onDeliverOrder} onCancel={onCancelOrder} onResumeParked={(id) => { onResumeParked(id); setTab("sell"); }} />
+        )}
+        {tab === "more" && (
+          <section className="flex-1 overflow-auto p-5">
+            <h2 className="mb-4 text-[22px] font-bold">{locationName}</h2>
+            <div className="grid max-w-2xl gap-3">
+              <Link href="/register" className="flex min-h-[72px] items-center justify-between rounded-2xl bg-white px-5 ring-1 ring-line active:bg-zebra">
+                <span>
+                  <span className="block text-[18px] font-semibold">{register ? t("Cash register is open") : t("Cash register is closed")}</span>
+                  <span className="block text-[14px] text-ink-soft">{register ? t("{n} bills today · {cash} in the drawer", { n: register.sales, cash: fmt(register.cash, sym) }) : t("Open it before you start the day")}</span>
+                </span>
+                <span className={`h-4 w-4 rounded-full ${register ? "bg-accent" : "bg-red-500"}`} />
+              </Link>
+              <button type="button" onClick={() => setGuide(true)} className="flex min-h-[72px] items-center justify-between rounded-2xl bg-white px-5 text-left ring-1 ring-line active:bg-zebra">
+                <span>
+                  <span className="block text-[18px] font-semibold">{t("Show me how")}</span>
+                  <span className="block text-[14px] text-ink-soft">{t("The five steps of a sale, one screen each")}</span>
+                </span>
+                <span className="text-[28px]">🎬</span>
+              </button>
+              <div className="flex items-center justify-between gap-4 rounded-2xl bg-white px-5 py-4 ring-1 ring-line">
+                <span>
+                  <span className="block text-[18px] font-semibold">{t("Practice mode")}</span>
+                  <span className="block text-[14px] text-ink-soft">{t("Try selling without saving anything — no bills, no stock, no money")}</span>
+                </span>
+                <button type="button" onClick={() => pref("practice", practice ? "0" : "1")} className={toggle(practice)} aria-pressed={practice}>{practice ? t("On") : t("Off")}</button>
+              </div>
+              <div className="rounded-2xl bg-white px-5 py-4 ring-1 ring-line">
+                <div className="mb-2 text-[18px] font-semibold">{t("Language")}</div>
+                <div className="flex flex-wrap gap-2">
+                  {LANGS.map((l) => <button key={l.code} type="button" onClick={() => pref("lang", l.code)} className={chip(prefs.lang === l.code)}>{l.label}</button>)}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-white px-5 py-4 ring-1 ring-line">
+                <div className="mb-2 text-[18px] font-semibold">{t("Text size")}</div>
+                <div className="flex flex-wrap gap-2">
+                  {(["normal", "large", "xl"] as TextSize[]).map((sz) => (
+                    <button key={sz} type="button" onClick={() => pref("textSize", sz)} className={chip(prefs.textSize === sz)} style={{ fontSize: `${16 * TEXT_ZOOM[sz]}px` }}>{sz === "normal" ? t("Normal") : sz === "large" ? t("Large") : t("Extra large")}</button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-4 rounded-2xl bg-white px-5 py-4 ring-1 ring-line">
+                <span>
+                  <span className="block text-[18px] font-semibold">{t("Sounds")}</span>
+                  <span className="block text-[14px] text-ink-soft">{t("A tick when an item is added and a chime when a token is ready")}</span>
+                </span>
+                <button type="button" onClick={() => pref("sound", prefs.sound ? "0" : "1")} className={toggle(prefs.sound)} aria-pressed={prefs.sound}>{prefs.sound ? t("On") : t("Off")}</button>
+              </div>
+              <div className="flex items-center justify-between gap-4 rounded-2xl bg-white px-5 py-4 ring-1 ring-line">
+                <span>
+                  <span className="block text-[18px] font-semibold">{t("Speak the total")}</span>
+                  <span className="block text-[14px] text-ink-soft">{t("After each bill the tablet says the change or the total out loud")}</span>
+                </span>
+                <button type="button" onClick={() => pref("speak", prefs.speak ? "0" : "1")} className={toggle(prefs.speak)} aria-pressed={prefs.speak}>{prefs.speak ? t("On") : t("Off")}</button>
+              </div>
+              <button type="button" onClick={switchToClassic} className="flex min-h-[72px] items-center justify-between rounded-2xl bg-white px-5 text-left ring-1 ring-line active:bg-zebra">
+                <span>
+                  <span className="block text-[18px] font-semibold">{t("Use the classic screen on this device")}</span>
+                  <span className="block text-[14px] text-ink-soft">{t("Dense layout with keyboard hotkeys. Switch back any time from its top bar.")}</span>
+                </span>
+                <span className="text-[22px] text-ink-soft">›</span>
+              </button>
+              <Link href="/dashboard" className="flex min-h-[64px] items-center rounded-2xl bg-white px-5 text-[18px] font-semibold ring-1 ring-line active:bg-zebra">{t("Back to the office screens")}</Link>
+              <Link href="/logout" className="flex min-h-[64px] items-center rounded-2xl bg-white px-5 text-[18px] font-semibold text-red-700 ring-1 ring-red-200 active:bg-red-50">{t("Sign out")}</Link>
+            </div>
+          </section>
+        )}
+      </div>
+      <nav className="grid shrink-0 grid-cols-3 border-t-2 border-line bg-white">
+        {tabBtn("orders", `🧾 ${t("ORDERS")}`, ordersList.length)}
+        {tabBtn("sell", `🛒 ${t("SELL")}`, lines.length)}
+        {tabBtn("more", `☰ ${t("MORE")}`)}
+      </nav>
+      {guide && <SimpleGuide onClose={closeGuide} onPractice={startPractice} />}
+      {editingLine && (
+        <QtySheet
+          line={editingLine}
+          sym={sym}
+          onChange={(qty) => setLine(editingLine.key, { qtyText: undefined, quantity: qty })}
+          onRemove={() => remove(editingLine)}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </div>
+  );
+}
