@@ -128,6 +128,8 @@ Not a redesign of the existing screen. A **second layout** for the same cart sta
 
 Order of value if time is short: **S1 → S3 → S4** gives a usable Simple direct-sale screen; S5 completes the chicken-stall loop; S6 is what actually unlocks the non-English helper.
 
+**After S7 (2026-10-29):** a *Kept for later* chip on SELL opens the parked bills (ORDERS badge counts them); the cash register opens and closes from More in big type (`simple/SimpleRegisterSheet.tsx`: keypad for the opening cash; note counting with + / − or a typed total, Should be / Counted / Short-Extra, red-green confirm) — same `openRegister` / `closeRegister` actions and permissions as `/register`.
+
 ## 6. Decisions to confirm with the owner
 
 1. Simple mode is the **default for new businesses**, Classic stays for existing ones until they switch? (Recommended: yes.)

@@ -12,6 +12,7 @@ import { SimpleCart, type Ghost } from "./SimpleCart";
 import { QtySheet } from "./QtySheet";
 import { SimpleOrders, isReadyOrder } from "./SimpleOrders";
 import { SimpleGuide } from "./SimpleGuide";
+import { SimpleOpenRegister, SimpleCloseRegister } from "./SimpleRegisterSheet";
 import { Sheet } from "../Sheet";
 import type { Catalog, Customer, Item, Line, Parked, Pending } from "../types";
 
@@ -26,6 +27,8 @@ export function SimplePos({
   sym,
   locationName,
   register,
+  locationId,
+  canRegister,
   prefs,
   catalog,
   items,
@@ -64,7 +67,9 @@ export function SimplePos({
 }: {
   sym: string;
   locationName: string;
-  register: { id: number; cash: string; sales: number } | null;
+  register: { id: number; opening: string; cash: string; sales: number } | null;
+  locationId: number;
+  canRegister: { open: boolean; close: boolean };
   /** Language, text size, sounds for this device (More tab). */
   prefs: DevicePrefs;
   catalog: Catalog;
@@ -119,7 +124,8 @@ export function SimplePos({
   const [editing, setEditing] = useState<string | null>(null); // cart line key in the quantity sheet
   // the five-step walkthrough: once per device, again from More
   const [guide, setGuide] = useState(!prefs.guideSeen);
-  const [keptOpen, setKeptOpen] = useState(false); // bills kept for later, from the chip on SELL
+  const [keptOpen, setKeptOpen] = useState(false);
+  const [registerSheet, setRegisterSheet] = useState(false); // open / close the cash register from More // bills kept for later, from the chip on SELL
   const closeGuide = () => { setDevicePref("guide", "1"); setGuide(false); };
   const startPractice = () => { setDevicePref("guide", "1"); setDevicePref("practice", "1"); setGuide(false); router.refresh(); };
   const editingLine = editing ? lines.find((l) => l.key === editing) ?? null : null;
@@ -218,6 +224,18 @@ export function SimplePos({
           <section className="flex-1 overflow-auto p-5">
             <h2 className="mb-4 text-[22px] font-bold">{locationName}</h2>
             <div className="grid max-w-2xl gap-3">
+              {(register ? canRegister.close : canRegister.open) ? (
+                <button type="button" onClick={() => setRegisterSheet(true)} className="flex min-h-[72px] items-center justify-between rounded-2xl bg-white px-5 text-left ring-1 ring-line active:bg-zebra">
+                  <span>
+                    <span className="block text-[18px] font-semibold">{register ? t("Cash register is open") : t("Cash register is closed")}</span>
+                    <span className="block text-[14px] text-ink-soft">{register ? t("{n} bills today · {cash} in the drawer", { n: register.sales, cash: fmt(register.cash, sym) }) : t("Open it before you start the day")}</span>
+                  </span>
+                  <span className="flex items-center gap-3">
+                    <span className={`rounded-full px-4 py-2 text-[15px] font-bold ${register ? "bg-red-50 text-red-700 ring-1 ring-red-200" : "bg-accent text-white"}`}>{register ? t("Close") : t("Open")}</span>
+                    <span className={`h-4 w-4 rounded-full ${register ? "bg-accent" : "bg-red-500"}`} />
+                  </span>
+                </button>
+              ) : (
               <Link href="/register" className="flex min-h-[72px] items-center justify-between rounded-2xl bg-white px-5 ring-1 ring-line active:bg-zebra">
                 <span>
                   <span className="block text-[18px] font-semibold">{register ? t("Cash register is open") : t("Cash register is closed")}</span>
@@ -225,6 +243,7 @@ export function SimplePos({
                 </span>
                 <span className={`h-4 w-4 rounded-full ${register ? "bg-accent" : "bg-red-500"}`} />
               </Link>
+              )}
               <button type="button" onClick={() => setGuide(true)} className="flex min-h-[72px] items-center justify-between rounded-2xl bg-white px-5 text-left ring-1 ring-line active:bg-zebra">
                 <span>
                   <span className="block text-[18px] font-semibold">{t("Show me how")}</span>
@@ -285,6 +304,7 @@ export function SimplePos({
         {tabBtn("sell", `🛒 ${t("SELL")}`, lines.length)}
         {tabBtn("more", `☰ ${t("MORE")}`)}
       </nav>
+      {registerSheet && (register ? <SimpleCloseRegister register={register} sym={sym} onClose={() => setRegisterSheet(false)} /> : <SimpleOpenRegister locationId={locationId} sym={sym} onClose={() => setRegisterSheet(false)} />)}
       {keptOpen && (
         <Sheet title={`${t("Kept for later")} · ${parkedList.length}`} onClose={() => setKeptOpen(false)} width="w-[560px]" zIndex="z-[160]">
           <div className="grid gap-3">

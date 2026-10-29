@@ -58,7 +58,7 @@ export function PosScreen({
   prefs?: DevicePrefs;
   /** Classic (dense) or Simple (touch, docs/22) sell screen — Settings → Business, per-device override under More. */
   uiMode?: PosUiMode;
-  register: { id: number; openedAt: string; cash: string; sales: number } | null;
+  register: { id: number; openedAt: string; opening: string; cash: string; sales: number } | null;
   requireRegister: boolean;
   /** Live-update channel for this location (lib/live.ts). */
   liveTopic: LiveChannel;
@@ -71,7 +71,7 @@ export function PosScreen({
   locationId: number;
   locationName: string;
   sym: string;
-  can: { discount: boolean; editPrice: boolean; credit: boolean; park: boolean; changePriceGroup: boolean };
+  can: { discount: boolean; editPrice: boolean; credit: boolean; park: boolean; changePriceGroup: boolean; openRegister?: boolean; closeRegister?: boolean };
   defaultPriceGroupId: number | null;
   roundToWhole: boolean;
   /** Settings → Sale screen: the bill discount type a new POS bill starts with. */
@@ -971,6 +971,8 @@ export function PosScreen({
           sym={sym}
           locationName={locationName}
           register={register}
+          locationId={locationId}
+          canRegister={{ open: can.openRegister === true, close: can.closeRegister === true }}
           prefs={prefs}
           catalog={catalog}
           items={items}
