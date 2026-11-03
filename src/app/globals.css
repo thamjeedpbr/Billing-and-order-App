@@ -58,6 +58,8 @@ a, button { transition: background-color .12s ease, color .12s ease, border-colo
   font-weight: 500; font-size: 13px; text-align: left; white-space: nowrap;
   padding: 7px 12px; border-bottom: 1px solid var(--line);
 }
+/* A grid inside its own scroll box (reports, panels, modals) pins to the top of that box, not under the page header. */
+main :is(.overflow-auto, .overflow-x-auto, .overflow-y-auto, .overflow-scroll, .overflow-hidden) .dt { --pin-h: 0px; }
 .dt thead th a { color: inherit; display: inline-flex; gap: 4px; align-items: center; }
 .dt thead th a:hover { color: var(--ink); }
 .dt tbody td { padding: 7px 12px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
