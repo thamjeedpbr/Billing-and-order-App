@@ -71,9 +71,13 @@ jobs:
         working-directory: desktop
         env: { LICENCE_PUBLIC_KEY: "${{ secrets.LICENCE_PUBLIC_KEY }}" }
         run: |
-          # the public half of the licence key pair is built in (docs/19 §5); a build without it can't be activated
-          [ -n "$LICENCE_PUBLIC_KEY" ] || { echo "::error::secret LICENCE_PUBLIC_KEY is not set"; exit 1; }
-          node -e 'const f="app.json",j=require("./"+f);j.licencePublicKey=process.env.LICENCE_PUBLIC_KEY;require("fs").writeFileSync(f,JSON.stringify(j,null,2)+"\n")'
+          # the public half of the licence key pair is built in (docs/19 §5); a build without it can't be activated.
+          # The secret overrides the key committed in app.json; one of the two must be there.
+          if [ -n "$LICENCE_PUBLIC_KEY" ]; then
+            node -e 'const f="app.json",j=require("./"+f);j.licencePublicKey=process.env.LICENCE_PUBLIC_KEY;require("fs").writeFileSync(f,JSON.stringify(j,null,2)+"\n")'
+          else
+            node -e 'process.exit(require("./app.json").licencePublicKey ? 0 : 1)' || { echo "::error::no licence key: set the LICENCE_PUBLIC_KEY secret or app.json licencePublicKey"; exit 1; }
+          fi
           pnpm install --ignore-workspace --frozen-lockfile
           npm version "${{ steps.v.outputs.version }}" --no-git-tag-version --allow-same-version
           pnpm build
