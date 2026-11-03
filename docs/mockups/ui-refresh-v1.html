@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UI Refresh Mock-ups</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+<script src="https://cdn.tailwindcss.com/3.4.16"></script>
+<script>
+tailwind.config = { theme: { extend: {
+  fontFamily: { sans: ["Inter", "ui-sans-serif", "system-ui"] },
+  colors: { brand: { DEFAULT: "#2f5cff", 600: "#1f45d1", 50: "#eef2ff", 100: "#dfe7ff" }, money: { DEFAULT: "#15803d", 600: "#166534", 50: "#ecfdf3" }, ink: { DEFAULT: "#0f172a", soft: "#64748b" }, line: "#e2e8f0", app: "#f5f7fb" },
+} } };
+</script>
+<style>
+  body { font-family: Inter, system-ui, sans-serif; font-feature-settings: "cv11", "tnum"; -webkit-font-smoothing: antialiased; }
+  .screen { width: 1440px; height: 900px; overflow: hidden; position: relative; background: #f5f7fb; margin: 0 auto 48px; box-shadow: 0 10px 40px rgba(15,23,42,.12); }
+  body.only { background: #f5f7fb; }
+  body.only .screen { display: none; margin: 0; box-shadow: none; }
+  body.only .screen.on { display: block; }
+  body.only .caption { display: none; }
+  .caption { max-width: 1440px; margin: 32px auto 12px; font: 600 15px Inter; color: #334155; }
+  .caption small { display: block; font-weight: 400; color: #64748b; margin-top: 2px; }
+  .nav-i { display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 12px; border-radius: 10px; color: #334155; font-weight: 500; font-size: 14.5px; }
+  .nav-i svg { width: 20px; height: 20px; color: #64748b; }
+  .nav-i.on { background: #eef2ff; color: #1f45d1; font-weight: 600; }
+  .nav-i.on svg { color: #2f5cff; }
+  .nav-h { font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #94a3b8; padding: 12px 12px 4px; }
+  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+  .pill { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600; }
+  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 99px; background: currentColor; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 42px; padding: 0 18px; border-radius: 10px; font-weight: 600; font-size: 14.5px; white-space: nowrap; }
+  .btn svg { width: 18px; height: 18px; }
+  .btn-p { background: #2f5cff; color: #fff; box-shadow: 0 1px 2px rgba(47,92,255,.4); }
+  .btn-m { background: #15803d; color: #fff; box-shadow: 0 1px 2px rgba(21,128,61,.4); }
+  .btn-s { background: #fff; color: #0f172a; border: 1px solid #e2e8f0; }
+  .inp { height: 44px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; padding: 0 14px; display: flex; align-items: center; gap: 10px; font-size: 15px; color: #0f172a; }
+  .inp.ph { color: #94a3b8; }
+  .lbl { font-size: 13.5px; font-weight: 600; color: #334155; margin-bottom: 6px; display: block; }
+  .help { font-size: 12.5px; color: #64748b; margin-top: 6px; }
+  .tbl th { font-size: 12.5px; font-weight: 600; color: #64748b; text-align: left; padding: 12px 16px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; }
+  .tbl td { padding: 14px 16px; border-bottom: 1px solid #f1f5f9; font-size: 14.5px; vertical-align: middle; }
+  .tbl .r { text-align: right; }
+  .kbd { display: inline-block; padding: 0 6px; border: 1px solid #cbd5e1; border-bottom-width: 2px; border-radius: 5px; font: 600 11px/18px ui-monospace, monospace; color: #64748b; background: #fff; }
+  .ico { width: 20px; height: 20px; }
+  .num { font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+
+<!-- ======================================================= 1. HOME -->
+<div class="caption">1 · Home — a "What do you want to do?" start page for everyone<small>Top menu bar only — no side menu · big task tiles · today's numbers · a "needs attention" list · recent bills</small></div>
+<section class="screen" id="home">
+  <div class="flex h-full">
+    <div data-sidebar="home"></div>
+    <div class="flex min-w-0 flex-1 flex-col">
+      <div data-topbar></div>
+      <main class="flex-1 overflow-hidden px-8 py-6">
+        <div class="flex items-end justify-between">
+          <div>
+            <h1 class="text-[26px] font-bold tracking-tight text-ink">Good evening, Owner</h1>
+            <p class="mt-1 text-[15px] text-ink-soft">Tuesday, 3 November · Here's how Kakkanad stall is doing today</p>
+          </div>
+          <div class="flex gap-2">
+            <span class="btn btn-s"><i data-lucide="calendar"></i>Today <i data-lucide="chevron-down"></i></span>
+          </div>
+        </div>
+
+        <h2 class="mt-6 mb-3 text-[15px] font-semibold text-ink">Start something</h2>
+        <div class="grid grid-cols-6 gap-4">
+          <a class="card flex flex-col gap-3 p-4 ring-2 ring-money/70"><span class="flex h-11 w-11 items-center justify-center rounded-xl bg-money text-white"><i data-lucide="shopping-cart"></i></span><div><div class="text-[15.5px] font-semibold">Sell at counter</div><div class="text-[13px] text-ink-soft">Quick bill, scan or tap</div></div></a>
+          <a class="card flex flex-col gap-3 p-4"><span class="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 text-brand"><i data-lucide="file-text"></i></span><div><div class="text-[15.5px] font-semibold">New invoice</div><div class="text-[13px] text-ink-soft">Detailed bill with GST</div></div></a>
+          <a class="card flex flex-col gap-3 p-4"><span class="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><i data-lucide="hand-coins"></i></span><div><div class="text-[15.5px] font-semibold">Receive money</div><div class="text-[13px] text-ink-soft">From a customer</div></div></a>
+          <a class="card flex flex-col gap-3 p-4"><span class="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-50 text-amber-700"><i data-lucide="truck"></i></span><div><div class="text-[15.5px] font-semibold">Buy stock</div><div class="text-[13px] text-ink-soft">From a supplier</div></div></a>
+          <a class="card flex flex-col gap-3 p-4"><span class="flex h-11 w-11 items-center justify-center rounded-xl bg-violet-50 text-violet-700"><i data-lucide="package-plus"></i></span><div><div class="text-[15.5px] font-semibold">Add product</div><div class="text-[13px] text-ink-soft">Item, price and tax</div></div></a>
+          <a class="card flex flex-col gap-3 p-4"><span class="flex h-11 w-11 items-center justify-center rounded-xl bg-rose-50 text-rose-700"><i data-lucide="receipt"></i></span><div><div class="text-[15.5px] font-semibold">Add expense</div><div class="text-[13px] text-ink-soft">Rent, salary, fuel…</div></div></a>
+        </div>
+
+        <div class="mt-5 grid grid-cols-4 gap-4">
+          <div class="card p-5"><div class="flex items-center justify-between text-[13.5px] font-medium text-ink-soft">Sales today <i data-lucide="trending-up" class="ico text-money"></i></div><div class="num mt-2 text-[28px] font-bold tracking-tight">₹18,420</div><div class="mt-1 text-[13px]"><span class="font-semibold text-money">▲ 12%</span> <span class="text-ink-soft">vs yesterday · 46 bills</span></div></div>
+          <div class="card p-5"><div class="flex items-center justify-between text-[13.5px] font-medium text-ink-soft">Cash in drawer <i data-lucide="wallet" class="ico text-brand"></i></div><div class="num mt-2 text-[28px] font-bold tracking-tight">₹11,250</div><div class="mt-1 text-[13px] text-ink-soft">UPI ₹6,320 · Card ₹850</div></div>
+          <div class="card p-5"><div class="flex items-center justify-between text-[13.5px] font-medium text-ink-soft">Customers owe you <i data-lucide="clock" class="ico text-amber-600"></i></div><div class="num mt-2 text-[28px] font-bold tracking-tight text-amber-700">₹7,066</div><div class="mt-1 text-[13px] text-ink-soft">5 customers · <a class="font-semibold text-brand">Collect →</a></div></div>
+          <div class="card p-5"><div class="flex items-center justify-between text-[13.5px] font-medium text-ink-soft">Running low <i data-lucide="package-x" class="ico text-rose-600"></i></div><div class="num mt-2 text-[28px] font-bold tracking-tight text-rose-700">3 items</div><div class="mt-1 text-[13px] text-ink-soft">Broiler, Eggs, Masala · <a class="font-semibold text-brand">Reorder →</a></div></div>
+        </div>
+
+        <div class="mt-5 grid grid-cols-3 gap-4">
+          <div class="card col-span-2 p-5">
+            <div class="flex items-center justify-between"><h3 class="text-[15.5px] font-semibold">Recent bills</h3><a class="text-[13.5px] font-semibold text-brand">See all bills →</a></div>
+            <table class="tbl mt-3 w-full">
+              <tbody id="recent"></tbody>
+            </table>
+          </div>
+          <div class="card p-5">
+            <h3 class="text-[15.5px] font-semibold">Needs your attention</h3>
+            <ul class="mt-3 space-y-2.5">
+              <li class="flex items-start gap-3 rounded-xl bg-rose-50 p-3"><i data-lucide="alert-triangle" class="ico mt-0.5 shrink-0 text-rose-600"></i><div class="text-[14px]"><b>Broiler chicken</b> — only 6 kg left<div class="text-[13px] text-ink-soft">Usually sells 40 kg a day</div></div></li>
+              <li class="flex items-start gap-3 rounded-xl bg-amber-50 p-3"><i data-lucide="chef-hat" class="ico mt-0.5 shrink-0 text-amber-700"></i><div class="text-[14px]"><b>2 orders</b> waiting in the kitchen<div class="text-[13px] text-ink-soft">Oldest: 14 min ago</div></div></li>
+              <li class="flex items-start gap-3 rounded-xl bg-slate-50 p-3"><i data-lucide="user-round" class="ico mt-0.5 shrink-0 text-slate-600"></i><div class="text-[14px]"><b>Rafeeq</b> owes ₹2,400 for 12 days<div class="text-[13px] font-semibold text-brand">Send reminder on WhatsApp</div></div></li>
+            </ul>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================= 2. SALES LIST -->
+<div class="caption">2 · Sales bills — find any bill in seconds<small>One big search · date shortcuts · status tabs with counts · coloured status · labelled actions (no mystery icons)</small></div>
+<section class="screen" id="sales">
+  <div class="flex h-full">
+    <div data-sidebar="bills"></div>
+    <div class="flex min-w-0 flex-1 flex-col">
+      <div data-topbar></div>
+      <main class="flex-1 overflow-hidden px-8 py-6">
+        <div class="flex items-start justify-between">
+          <div>
+            <div class="text-[13px] font-medium text-ink-soft">Sell › Sales bills</div>
+            <h1 class="mt-0.5 text-[26px] font-bold tracking-tight">Sales bills</h1>
+            <p class="mt-1 text-[14.5px] text-ink-soft">Every bill you've made. Click a bill to open, print or share it.</p>
+          </div>
+          <div class="flex gap-2 pt-5"><span class="btn btn-s"><i data-lucide="download"></i>Export</span><span class="btn btn-p"><i data-lucide="plus"></i>New bill <span class="kbd !border-white/40 !bg-white/15 !text-white">F2</span></span></div>
+        </div>
+
+        <div class="mt-5 grid grid-cols-4 gap-4">
+          <div class="card px-5 py-4"><div class="text-[13px] font-medium text-ink-soft">Today</div><div class="num mt-1 text-[22px] font-bold">₹18,420 <span class="text-[13px] font-medium text-ink-soft">· 46 bills</span></div></div>
+          <div class="card px-5 py-4"><div class="text-[13px] font-medium text-ink-soft">This month</div><div class="num mt-1 text-[22px] font-bold">₹2,14,860</div></div>
+          <div class="card px-5 py-4"><div class="text-[13px] font-medium text-ink-soft">Still to collect</div><div class="num mt-1 text-[22px] font-bold text-amber-700">₹7,066 <span class="text-[13px] font-medium text-ink-soft">· 9 bills</span></div></div>
+          <div class="card px-5 py-4"><div class="text-[13px] font-medium text-ink-soft">Kept for later</div><div class="num mt-1 text-[22px] font-bold">3 <span class="text-[13px] font-medium text-ink-soft">drafts</span></div></div>
+        </div>
+
+        <div class="card mt-5 overflow-hidden">
+          <div class="flex items-center gap-3 border-b border-line p-4">
+            <div class="inp ph w-[420px]"><i data-lucide="search" class="ico"></i>Search bill no., customer name or phone…<span class="kbd ml-auto">F3</span></div>
+            <div class="flex rounded-[10px] border border-line bg-slate-50 p-1 text-[13.5px] font-semibold">
+              <span class="rounded-lg px-3 py-1.5 text-ink-soft">Yesterday</span><span class="rounded-lg bg-white px-3 py-1.5 text-ink shadow-sm">Today</span><span class="rounded-lg px-3 py-1.5 text-ink-soft">This week</span><span class="rounded-lg px-3 py-1.5 text-ink-soft">This month</span><span class="flex items-center gap-1 rounded-lg px-3 py-1.5 text-ink-soft"><i data-lucide="calendar" class="h-4 w-4"></i>Pick dates</span>
+            </div>
+            <span class="btn btn-s ml-auto !h-[38px]"><i data-lucide="sliders-horizontal"></i>More filters</span>
+          </div>
+          <div class="flex gap-1 border-b border-line px-4 text-[14px] font-semibold">
+            <span class="border-b-2 border-brand px-3 py-3 text-brand">All <span class="ml-1 rounded-full bg-brand-50 px-2 py-0.5 text-[12px]">46</span></span>
+            <span class="px-3 py-3 text-ink-soft">Paid <span class="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-[12px]">37</span></span>
+            <span class="px-3 py-3 text-ink-soft">Not paid <span class="ml-1 rounded-full bg-rose-50 px-2 py-0.5 text-[12px] text-rose-700">5</span></span>
+            <span class="px-3 py-3 text-ink-soft">Part paid <span class="ml-1 rounded-full bg-amber-50 px-2 py-0.5 text-[12px] text-amber-700">4</span></span>
+            <span class="px-3 py-3 text-ink-soft">Cancelled <span class="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-[12px]">0</span></span>
+          </div>
+          <table class="tbl w-full">
+            <thead><tr><th>Bill</th><th>Customer</th><th>Items</th><th class="r">Amount</th><th>Payment</th><th class="r">Actions</th></tr></thead>
+            <tbody id="bills"></tbody>
+          </table>
+          <div class="flex items-center justify-between px-5 py-3 text-[13.5px] text-ink-soft"><span>Showing 7 of 46 bills · scroll for more</span><span>Total shown <b class="num text-ink">₹9,842.00</b></span></div>
+        </div>
+      </main>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================= 3. NEW INVOICE -->
+<div class="caption">3 · New invoice — three clear steps, one big total<small>Customer → Items → Payment · inline product search with stock &amp; price · summary always visible on the right · one obvious "Save &amp; print"</small></div>
+<section class="screen" id="invoice">
+  <div class="flex h-full">
+    <div data-sidebar="invoice"></div>
+    <div class="flex min-w-0 flex-1 flex-col">
+      <div data-topbar></div>
+      <div class="flex min-h-0 flex-1">
+        <main class="min-w-0 flex-1 overflow-hidden px-8 py-6">
+          <div class="flex items-center justify-between">
+            <div><div class="text-[13px] font-medium text-ink-soft">Sell › Sales bills › New</div><h1 class="mt-0.5 text-[26px] font-bold tracking-tight">New invoice <span class="ml-2 align-middle text-[14px] font-medium text-ink-soft">INV-2026-27-0047</span></h1></div>
+            <div class="flex items-center gap-2 text-[14px] font-semibold">
+              <span class="flex items-center gap-2 rounded-full bg-money-50 px-3 py-1.5 text-money"><i data-lucide="check-circle-2" class="h-4 w-4"></i>1 Customer</span><span class="h-px w-6 bg-line"></span>
+              <span class="flex items-center gap-2 rounded-full bg-brand px-3 py-1.5 text-white">2 Items</span><span class="h-px w-6 bg-line"></span>
+              <span class="flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1.5 text-ink-soft">3 Payment</span>
+            </div>
+          </div>
+
+          <div class="card mt-5 flex items-center gap-4 p-4">
+            <span class="flex h-12 w-12 items-center justify-center rounded-full bg-brand-50 text-[16px] font-bold text-brand">RS</span>
+            <div class="flex-1"><div class="text-[16px] font-semibold">Rafeeq Stores <span class="ml-2 rounded-md bg-slate-100 px-2 py-0.5 text-[12px] font-semibold text-ink-soft">Wholesale price</span></div><div class="text-[13.5px] text-ink-soft">+91 98470 12345 · Kakkanad · GSTIN 32ABCDE1234F1Z5</div></div>
+            <div class="text-right"><div class="text-[13px] text-ink-soft">Already owes</div><div class="num text-[17px] font-bold text-amber-700">₹2,400.00</div></div>
+            <span class="btn btn-s">Change</span>
+          </div>
+
+          <div class="card mt-4 overflow-visible">
+            <table class="tbl w-full">
+              <thead><tr><th class="w-10">#</th><th>Item</th><th class="r w-36">Qty</th><th class="r w-32">Rate</th><th class="r w-28">Tax</th><th class="r w-36">Amount</th><th class="w-12"></th></tr></thead>
+              <tbody>
+                <tr><td class="text-ink-soft">1</td><td><div class="font-semibold">Broiler chicken — whole</div><div class="text-[12.5px] text-ink-soft">BRL-01 · 42 kg in stock</div></td><td class="r"><span class="inline-flex h-10 w-28 items-center justify-end rounded-lg border border-line px-3 num">12.500 kg</span></td><td class="r num">₹170.00</td><td class="r text-ink-soft">0%</td><td class="r num font-semibold">₹2,125.00</td><td><i data-lucide="trash-2" class="ico text-slate-400"></i></td></tr>
+                <tr><td class="text-ink-soft">2</td><td><div class="font-semibold">Chicken breast — boneless</div><div class="text-[12.5px] text-ink-soft">BRS-02 · 8 kg in stock</div></td><td class="r"><span class="inline-flex h-10 w-28 items-center justify-end rounded-lg border border-line px-3 num">3.000 kg</span></td><td class="r num">₹320.00</td><td class="r text-ink-soft">0%</td><td class="r num font-semibold">₹960.00</td><td><i data-lucide="trash-2" class="ico text-slate-400"></i></td></tr>
+                <tr><td class="text-ink-soft">3</td><td><div class="font-semibold">Chicken masala 100 g</div><div class="text-[12.5px] text-ink-soft">MSL-10 · 24 packs in stock</div></td><td class="r"><span class="inline-flex h-10 w-28 items-center justify-end rounded-lg border border-line px-3 num">5 pack</span></td><td class="r num">₹45.00</td><td class="r text-ink-soft">5%</td><td class="r num font-semibold">₹236.25</td><td><i data-lucide="trash-2" class="ico text-slate-400"></i></td></tr>
+                <tr><td class="text-ink-soft">4</td><td colspan="6" class="relative">
+                  <div class="inp w-[520px] border-brand ring-4 ring-brand/15"><i data-lucide="search" class="ico text-brand"></i>egg<span class="ml-auto text-[12.5px] text-ink-soft">Enter to add · Esc to close</span></div>
+                  <div class="absolute left-4 top-[62px] z-10 w-[520px] rounded-xl border border-line bg-white p-1.5 shadow-xl">
+                    <div class="flex items-center gap-3 rounded-lg bg-brand-50 px-3 py-2.5"><span class="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-100 font-bold text-amber-800">E</span><div class="flex-1"><div class="font-semibold">Eggs — tray of 30</div><div class="text-[12.5px] text-ink-soft">EGG-30 · 4 trays left</div></div><div class="num font-semibold">₹195.00</div></div>
+                    <div class="flex items-center gap-3 rounded-lg px-3 py-2.5"><span class="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-100 font-bold text-amber-800">E</span><div class="flex-1"><div class="font-semibold">Eggs — single</div><div class="text-[12.5px] text-ink-soft">EGG-01 · 120 pcs</div></div><div class="num font-semibold">₹7.00</div></div>
+                    <div class="flex items-center gap-2 border-t border-line px-3 pt-2.5 pb-1.5 text-[13.5px] font-semibold text-brand"><i data-lucide="plus" class="h-4 w-4"></i>Create new product "egg"</div>
+                  </div>
+                </td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="mt-3 flex items-center gap-2 text-[13px] text-ink-soft"><i data-lucide="lightbulb" class="h-4 w-4 text-amber-500"></i>Tip: scan a barcode anywhere on this screen to add the item.</p>
+        </main>
+
+        <aside class="flex w-[380px] shrink-0 flex-col border-l border-line bg-white">
+          <div class="flex-1 overflow-hidden p-6">
+            <h3 class="text-[16px] font-semibold">Bill summary</h3>
+            <dl class="mt-4 space-y-3 text-[14.5px]">
+              <div class="flex justify-between"><dt class="text-ink-soft">Items (3)</dt><dd class="num">₹3,310.00</dd></div>
+              <div class="flex justify-between"><dt class="text-ink-soft">Tax</dt><dd class="num">₹11.25</dd></div>
+              <div class="flex items-center justify-between"><dt class="text-ink-soft">Discount</dt><dd><span class="inline-flex h-9 w-28 items-center justify-end rounded-lg border border-line px-3 num">₹ 21.25</span></dd></div>
+              <div class="flex justify-between"><dt class="font-medium text-brand">+ Add delivery or other charge</dt></div>
+            </dl>
+            <div class="mt-5 rounded-2xl bg-slate-900 px-5 py-4 text-white"><div class="text-[13px] text-slate-300">Total to pay</div><div class="num text-[34px] font-bold tracking-tight">₹3,300.00</div></div>
+
+            <h3 class="mt-6 text-[15px] font-semibold">How is the customer paying?</h3>
+            <div class="mt-3 grid grid-cols-3 gap-2 text-[14px] font-semibold">
+              <span class="rounded-xl border-2 border-money bg-money-50 py-2.5 text-center text-money">Paid now</span>
+              <span class="rounded-xl border border-line py-2.5 text-center">Pay later</span>
+              <span class="rounded-xl border border-line py-2.5 text-center">Part paid</span>
+            </div>
+            <div class="mt-3 grid grid-cols-3 gap-2 text-[14px] font-semibold">
+              <span class="flex items-center justify-center gap-1.5 rounded-xl border-2 border-brand bg-brand-50 py-2.5 text-brand"><i data-lucide="banknote" class="h-4 w-4"></i>Cash</span>
+              <span class="flex items-center justify-center gap-1.5 rounded-xl border border-line py-2.5"><i data-lucide="smartphone" class="h-4 w-4"></i>UPI</span>
+              <span class="flex items-center justify-center gap-1.5 rounded-xl border border-line py-2.5"><i data-lucide="credit-card" class="h-4 w-4"></i>Card</span>
+            </div>
+            <div class="mt-4 flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3 text-[14px]"><span class="text-ink-soft">Cash received</span><span class="num font-semibold">₹3,500.00</span></div>
+            <div class="mt-2 flex items-center justify-between px-4 text-[14px]"><span class="text-ink-soft">Give back</span><span class="num font-bold text-money">₹200.00</span></div>
+          </div>
+          <div class="space-y-2 border-t border-line p-5">
+            <span class="btn btn-m w-full !h-[52px] !text-[16px]"><i data-lucide="printer"></i>Save &amp; print <span class="kbd !border-white/40 !bg-white/15 !text-white">Ctrl S</span></span>
+            <div class="grid grid-cols-2 gap-2"><span class="btn btn-s">Save only</span><span class="btn btn-s">Keep as draft</span></div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================= 4. POS -->
+<div class="caption">4 · Sell at counter (POS) — made for fast fingers<small>Category chips · big product tiles with colour, price and stock · weight-friendly cart with + / − · one huge PAY button</small></div>
+<section class="screen" id="pos">
+  <div class="flex h-full flex-col">
+    <header class="flex h-16 shrink-0 items-center gap-4 border-b border-line bg-white px-5">
+      <span class="btn btn-s !h-10 !px-3"><i data-lucide="arrow-left"></i>Home</span>
+      <div class="inp ph !h-11 w-[520px]"><i data-lucide="scan-barcode" class="ico"></i>Search or scan a product…<span class="kbd ml-auto">F3</span></div>
+      <div class="ml-auto flex items-center gap-3 text-[14px]">
+        <span class="flex items-center gap-2 rounded-full bg-money-50 px-3 py-1.5 font-semibold text-money"><span class="h-2 w-2 rounded-full bg-money"></span>Register open · Cathy</span>
+        <span class="flex items-center gap-2 rounded-full bg-amber-50 px-3 py-1.5 font-semibold text-amber-800"><i data-lucide="pause-circle" class="h-4 w-4"></i>3 kept for later</span>
+      </div>
+    </header>
+    <div class="flex min-h-0 flex-1">
+      <main class="min-w-0 flex-1 overflow-hidden p-5">
+        <div class="flex gap-2 text-[14.5px] font-semibold">
+          <span class="flex items-center gap-2 rounded-full bg-ink px-4 py-2 text-white"><i data-lucide="star" class="h-4 w-4"></i>Favourites</span>
+          <span class="rounded-full border border-line bg-white px-4 py-2">All items</span>
+          <span class="rounded-full border border-line bg-white px-4 py-2">Chicken</span>
+          <span class="rounded-full border border-line bg-white px-4 py-2">Mutton</span>
+          <span class="rounded-full border border-line bg-white px-4 py-2">Fish</span>
+          <span class="rounded-full border border-line bg-white px-4 py-2">Eggs</span>
+          <span class="rounded-full border border-line bg-white px-4 py-2">Masala &amp; more</span>
+        </div>
+        <div id="tiles" class="mt-4 grid grid-cols-5 gap-3"></div>
+      </main>
+      <aside class="flex w-[420px] shrink-0 flex-col border-l border-line bg-white">
+        <div class="flex items-center gap-3 border-b border-line px-5 py-3.5">
+          <span class="flex h-10 w-10 items-center justify-center rounded-full bg-brand-50 text-brand"><i data-lucide="user-round"></i></span>
+          <div class="flex-1"><div class="text-[15px] font-semibold">Walk-in customer</div><div class="text-[13px] text-ink-soft">Tap to add a name or phone</div></div>
+          <span class="text-[13.5px] font-semibold text-brand">Change</span>
+        </div>
+        <div id="cart" class="flex-1 overflow-hidden divide-y divide-slate-100 px-5"></div>
+        <div class="border-t border-line p-5">
+          <div class="space-y-1.5 text-[14.5px]"><div class="flex justify-between text-ink-soft"><span>4 items</span><span class="num">₹1,183.00</span></div><div class="flex justify-between text-ink-soft"><span>Discount</span><span class="num">− ₹13.00</span></div></div>
+          <div class="mt-2 flex items-end justify-between"><span class="text-[15px] font-semibold">Total</span><span class="num text-[34px] font-bold tracking-tight">₹1,170.00</span></div>
+          <span class="btn btn-m mt-3 w-full !h-[64px] !rounded-2xl !text-[20px]"><i data-lucide="banknote" class="!h-6 !w-6"></i>PAY ₹1,170.00 <span class="kbd !border-white/40 !bg-white/15 !text-white">F9</span></span>
+          <div class="mt-2 grid grid-cols-2 gap-2"><span class="btn btn-s"><i data-lucide="pause"></i>Keep for later</span><span class="btn btn-s !text-rose-600"><i data-lucide="x"></i>Start again</span></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================= 5. ADD PRODUCT -->
+<div class="caption">5 · Add product — plain questions, advanced options folded away<small>"What is it? How do you sell it? What does it cost?" · helper text under every field · live preview of the counter tile</small></div>
+<section class="screen" id="product">
+  <div class="flex h-full">
+    <div data-sidebar="products"></div>
+    <div class="flex min-w-0 flex-1 flex-col">
+      <div data-topbar></div>
+      <div class="flex min-h-0 flex-1">
+        <main class="min-w-0 flex-1 overflow-hidden px-8 py-6">
+          <div class="text-[13px] font-medium text-ink-soft">Stock › Products › New</div>
+          <h1 class="mt-0.5 text-[26px] font-bold tracking-tight">Add a product</h1>
+          <p class="mt-1 text-[14.5px] text-ink-soft">Only the name and price are required. You can change everything later.</p>
+
+          <div class="mt-5 grid gap-4">
+            <div class="card p-6">
+              <h2 class="flex items-center gap-2 text-[16px] font-semibold"><span class="flex h-7 w-7 items-center justify-center rounded-full bg-brand text-[13px] text-white">1</span>What is it?</h2>
+              <div class="mt-4 grid grid-cols-[1fr_1fr_120px] gap-4">
+                <div><span class="lbl">Product name <span class="text-rose-600">*</span></span><div class="inp border-brand ring-4 ring-brand/15">Country chicken — whole</div></div>
+                <div><span class="lbl">Category</span><div class="inp justify-between">Chicken <i data-lucide="chevron-down" class="ico text-slate-400"></i></div><p class="help">Groups items on the counter screen</p></div>
+                <div><span class="lbl">Photo</span><div class="flex h-[44px] items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-slate-300 text-[13.5px] font-medium text-ink-soft"><i data-lucide="image-plus" class="h-4 w-4"></i>Add</div></div>
+              </div>
+            </div>
+            <div class="card p-6">
+              <h2 class="flex items-center gap-2 text-[16px] font-semibold"><span class="flex h-7 w-7 items-center justify-center rounded-full bg-brand text-[13px] text-white">2</span>How do you sell it?</h2>
+              <div class="mt-4 grid grid-cols-3 gap-3">
+                <div class="rounded-xl border border-line p-4"><i data-lucide="box" class="ico text-slate-500"></i><div class="mt-2 font-semibold">By piece</div><div class="text-[13px] text-ink-soft">Packs, bottles, trays</div></div>
+                <div class="rounded-xl border-2 border-brand bg-brand-50 p-4"><i data-lucide="scale" class="ico text-brand"></i><div class="mt-2 font-semibold text-brand-600">By weight (kg)</div><div class="text-[13px] text-ink-soft">Weighed on the scale</div></div>
+                <div class="rounded-xl border border-line p-4"><i data-lucide="layers" class="ico text-slate-500"></i><div class="mt-2 font-semibold">In sizes / cuts</div><div class="text-[13px] text-ink-soft">Curry cut, boneless…</div></div>
+              </div>
+            </div>
+            <div class="card p-6">
+              <h2 class="flex items-center gap-2 text-[16px] font-semibold"><span class="flex h-7 w-7 items-center justify-center rounded-full bg-brand text-[13px] text-white">3</span>Price and stock</h2>
+              <div class="mt-4 grid grid-cols-4 gap-4">
+                <div><span class="lbl">Selling price <span class="text-rose-600">*</span></span><div class="inp num">₹ 420.00 <span class="ml-auto text-[13px] text-ink-soft">/ kg</span></div></div>
+                <div><span class="lbl">Tax (GST)</span><div class="inp justify-between">None — 0% <i data-lucide="chevron-down" class="ico text-slate-400"></i></div></div>
+                <div><span class="lbl">Stock now</span><div class="inp num">18.000 <span class="ml-auto text-[13px] text-ink-soft">kg</span></div></div>
+                <div><span class="lbl">Warn me below</span><div class="inp num">5.000 <span class="ml-auto text-[13px] text-ink-soft">kg</span></div><p class="help">Shows on Home when low</p></div>
+              </div>
+            </div>
+            <div class="flex items-center justify-between rounded-2xl border border-dashed border-slate-300 bg-white/60 px-6 py-4">
+              <div><div class="flex items-center gap-2 font-semibold"><i data-lucide="chevron-right" class="ico"></i>More options</div><div class="ml-7 text-[13px] text-ink-soft">Barcode / SKU, purchase cost, brand, HSN code, price groups, kitchen station, warranty</div></div>
+            </div>
+          </div>
+        </main>
+        <aside class="flex w-[340px] shrink-0 flex-col border-l border-line bg-white">
+          <div class="flex-1 p-6">
+            <h3 class="text-[13px] font-semibold uppercase tracking-wider text-ink-soft">Preview on the counter</h3>
+            <div class="mt-3 w-[180px] overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
+              <div class="flex h-24 items-center justify-center bg-gradient-to-br from-orange-400 to-rose-500 text-[30px] font-bold text-white">CC</div>
+              <div class="p-3"><div class="text-[14.5px] font-semibold leading-tight">Country chicken — whole</div><div class="mt-1 flex items-end justify-between"><span class="num text-[16px] font-bold text-brand">₹420<span class="text-[12px] font-medium text-ink-soft">/kg</span></span><span class="text-[12px] text-ink-soft">18 kg</span></div></div>
+            </div>
+            <div class="mt-6 rounded-xl bg-amber-50 p-4 text-[13.5px] text-amber-900"><div class="flex items-center gap-2 font-semibold"><i data-lucide="lightbulb" class="h-4 w-4"></i>Good to know</div><p class="mt-1.5">Weighed items take the weight straight from the scale on the counter screen.</p></div>
+          </div>
+          <div class="space-y-2 border-t border-line p-5">
+            <span class="btn btn-p w-full !h-[50px] !text-[16px]"><i data-lucide="check"></i>Save product <span class="kbd !border-white/40 !bg-white/15 !text-white">Ctrl S</span></span>
+            <span class="btn btn-s w-full">Save and add another</span>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================= 6. MOBILE -->
+<div class="caption">6 · On a phone or tablet — the same app, sized for thumbs<small>Bottom tab bar · big tap targets · lists turn into cards</small></div>
+<section class="screen" id="mobile">
+  <div class="flex h-full items-center justify-center gap-16 bg-gradient-to-br from-slate-100 to-brand-50">
+    <div class="relative h-[800px] w-[380px] overflow-hidden rounded-[48px] border-[10px] border-slate-900 bg-app shadow-2xl">
+      <div class="flex items-center justify-between bg-white px-5 pt-9 pb-3"><div><div class="text-[12px] text-ink-soft">Demo Chicken Stall</div><div class="text-[19px] font-bold">Good evening</div></div><span class="flex h-10 w-10 items-center justify-center rounded-full bg-brand text-[13px] font-bold text-white">OD</span></div>
+      <div class="space-y-3 p-4">
+        <div class="rounded-2xl bg-slate-900 p-4 text-white"><div class="text-[13px] text-slate-300">Sales today</div><div class="num text-[30px] font-bold">₹18,420</div><div class="text-[13px] text-emerald-300">▲ 12% vs yesterday · 46 bills</div></div>
+        <div class="grid grid-cols-2 gap-3">
+          <div class="rounded-2xl bg-money p-4 text-white"><i data-lucide="shopping-cart"></i><div class="mt-2 text-[15px] font-semibold">Sell</div></div>
+          <div class="rounded-2xl border border-line bg-white p-4"><i data-lucide="hand-coins" class="text-emerald-700"></i><div class="mt-2 text-[15px] font-semibold">Receive money</div></div>
+          <div class="rounded-2xl border border-line bg-white p-4"><i data-lucide="truck" class="text-amber-700"></i><div class="mt-2 text-[15px] font-semibold">Buy stock</div></div>
+          <div class="rounded-2xl border border-line bg-white p-4"><i data-lucide="receipt" class="text-rose-700"></i><div class="mt-2 text-[15px] font-semibold">Add expense</div></div>
+        </div>
+        <div class="rounded-2xl border border-line bg-white p-4"><div class="text-[14.5px] font-semibold">Needs your attention</div><div class="mt-2 flex items-center gap-2 text-[14px]"><span class="h-2 w-2 rounded-full bg-rose-500"></span>Broiler — 6 kg left</div><div class="mt-1.5 flex items-center gap-2 text-[14px]"><span class="h-2 w-2 rounded-full bg-amber-500"></span>2 orders in kitchen</div></div>
+      </div>
+      <nav class="absolute inset-x-0 bottom-0 grid grid-cols-5 border-t border-line bg-white px-2 pt-2 pb-6 text-center text-[11.5px] font-semibold text-ink-soft">
+        <span class="text-brand"><i data-lucide="home" class="mx-auto"></i>Home</span><span><i data-lucide="file-text" class="mx-auto"></i>Bills</span>
+        <span class="-mt-6"><span class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-money text-white shadow-lg"><i data-lucide="plus"></i></span></span>
+        <span><i data-lucide="package" class="mx-auto"></i>Stock</span><span><i data-lucide="menu" class="mx-auto"></i>More</span>
+      </nav>
+    </div>
+    <div class="relative h-[800px] w-[380px] overflow-hidden rounded-[48px] border-[10px] border-slate-900 bg-app shadow-2xl">
+      <div class="bg-white px-5 pt-9 pb-3"><div class="text-[19px] font-bold">Sales bills</div><div class="inp ph mt-3 !h-11"><i data-lucide="search" class="ico"></i>Search bills…</div>
+        <div class="mt-3 flex gap-2 text-[13px] font-semibold"><span class="rounded-full bg-ink px-3 py-1.5 text-white">All 46</span><span class="rounded-full border border-line px-3 py-1.5">Not paid 5</span><span class="rounded-full border border-line px-3 py-1.5">Part 4</span></div></div>
+      <div id="mbills" class="space-y-2.5 p-4"></div>
+      <nav class="absolute inset-x-0 bottom-0 grid grid-cols-5 border-t border-line bg-white px-2 pt-2 pb-6 text-center text-[11.5px] font-semibold text-ink-soft">
+        <span><i data-lucide="home" class="mx-auto"></i>Home</span><span class="text-brand"><i data-lucide="file-text" class="mx-auto"></i>Bills</span>
+        <span class="-mt-6"><span class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-money text-white shadow-lg"><i data-lucide="plus"></i></span></span>
+        <span><i data-lucide="package" class="mx-auto"></i>Stock</span><span><i data-lucide="menu" class="mx-auto"></i>More</span>
+      </nav>
+    </div>
+  </div>
+</section>
+
+<script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+<script>
+const NAV = [
+  [null, [["home", "home", "Home"]]],
+  ["Sell", [["pos", "shopping-cart", "Sell at counter"], ["bills", "file-text", "Sales bills"], ["orders", "clipboard-list", "Orders & kitchen", "2"], ["returns", "undo-2", "Returns"], ["customers", "users", "Customers"]]],
+  ["Buy", [["purchases", "truck", "Purchases"], ["suppliers", "building-2", "Suppliers"]]],
+  ["Stock", [["products", "package", "Products"], ["stock", "boxes", "Stock levels", "3"]]],
+  ["Money", [["money", "hand-coins", "Receive & pay"], ["expenses", "receipt", "Expenses"], ["register", "wallet", "Cash register"]]],
+  [null, [["reports", "bar-chart-3", "Reports"], ["settings", "settings", "Settings"]]],
+];
+const DESC = { pos: "Quick bill — scan or tap", bills: "Every bill you've made", orders: "Kitchen and delivery orders", returns: "Take back items, refund", customers: "People you sell to", purchases: "Stock you bought", suppliers: "Who you buy from", products: "Items, prices and tax", stock: "What's on the shelf", money: "Collect dues, pay bills", expenses: "Rent, salary, fuel…", register: "Open and close the drawer" };
+const GROUP_OF = (k) => (NAV.find(([, items]) => items.some(([key]) => key === k)) ?? [null, [[k]]]);
+// One top bar: business · menus (each opens a panel) · search · New · help · alerts · user. No side menu.
+function topnav(active, open) {
+  const act = active === "invoice" ? "bills" : active;
+  const tabs = NAV.flatMap(([h, items]) => h ? [[h, items]] : items.map((i) => [i[2], null, i]));
+  return `<header class="relative z-20 flex h-16 shrink-0 items-center gap-1 border-b border-line bg-white px-6">
+    <div class="mr-4 flex items-center gap-3"><span class="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-white"><i data-lucide="store" class="h-5 w-5"></i></span><div class="leading-tight"><div class="text-[15px] font-bold">Demo Chicken Stall</div><div class="flex items-center gap-1 text-[12.5px] text-ink-soft"><i data-lucide="map-pin" class="h-3.5 w-3.5"></i>Kakkanad stall<i data-lucide="chevron-down" class="h-3.5 w-3.5"></i></div></div></div>
+    ${tabs.map(([label, items, single]) => {
+      const on = items ? items.some(([k]) => k === act) : single[0] === act;
+      const badge = items && items.map((i) => i[3]).find(Boolean);
+      const isOpen = open === label;
+      return `<div class="relative"><a class="flex h-10 items-center gap-1.5 rounded-xl px-3.5 text-[15px] font-semibold ${isOpen ? "bg-slate-100 text-ink" : on ? "bg-brand-50 text-brand" : "text-slate-600"}">${single ? "" : ""}${label}${badge ? `<span class="rounded-full bg-rose-500 px-1.5 text-[11px] font-bold leading-[18px] text-white">${badge}</span>` : ""}${items ? `<i data-lucide="chevron-down" class="h-4 w-4 ${isOpen ? "rotate-180" : "opacity-60"}"></i>` : ""}</a>
+      ${isOpen ? `<div class="absolute left-0 top-[52px] w-[600px] rounded-2xl border border-line bg-white p-3 shadow-[0_20px_50px_rgba(15,23,42,.18)]"><div class="grid grid-cols-2 gap-1">${items.map(([k, ic, l, b]) => `<a class="flex items-start gap-3 rounded-xl p-3 ${k === "pos" ? "bg-slate-50" : ""}"><span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${k === "pos" ? "bg-money text-white" : "bg-brand-50 text-brand"}"><i data-lucide="${ic}" class="h-5 w-5"></i></span><div><div class="flex items-center gap-2 text-[15px] font-semibold">${l}${b ? `<span class="rounded-full bg-rose-100 px-2 text-[12px] font-semibold text-rose-700">${b} waiting</span>` : ""}</div><div class="text-[13px] text-ink-soft">${DESC[k]}</div></div></a>`).join("")}</div>
+        <div class="mt-2 flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3 text-[13.5px]"><span class="font-semibold text-brand">+ New invoice</span><span class="text-ink-soft">Shortcut <span class="kbd">F2</span></span></div></div>` : ""}</div>`;
+    }).join("")}
+    <div class="ml-auto flex items-center gap-2">
+      <div class="inp ph !h-10 w-[230px] !bg-slate-50 !border-line !text-[14px]"><i data-lucide="search" class="h-[18px] w-[18px]"></i>Search…<span class="kbd ml-auto">Ctrl K</span></div>
+      <span class="btn btn-p !h-10 !px-4"><i data-lucide="plus"></i>New</span>
+      <span class="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500"><i data-lucide="circle-help" class="ico"></i></span>
+      <span class="relative flex h-10 w-10 items-center justify-center rounded-xl text-slate-500"><i data-lucide="bell" class="ico"></i><span class="absolute right-2 top-2 h-2 w-2 rounded-full bg-rose-500"></span></span>
+      <span class="flex items-center gap-1 rounded-full p-1"><span class="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-brand to-brand-600 text-[12px] font-bold text-white">OD</span><i data-lucide="chevron-down" class="h-4 w-4 text-slate-400"></i></span>
+    </div>
+  </header>`;
+}
+// A copy of Home with the Sell menu open, to show how the menus work.
+const home = document.getElementById("home");
+const menuShot = home.cloneNode(true); menuShot.id = "menu"; menuShot.querySelector("[data-sidebar]").dataset.open = "Sell";
+const cap = document.createElement("div"); cap.className = "caption"; cap.innerHTML = "1b · Top menu opened — every page in plain words with a one-line explanation<small>Grouped as Sell / Buy / Stock / Money · red counts show what is waiting · the most used action is highlighted</small>";
+home.after(cap, menuShot);
+document.querySelectorAll("section.screen").forEach((sec) => {
+  const sb = sec.querySelector("[data-sidebar]"); if (!sb) return;
+  sec.querySelector("[data-topbar]").outerHTML = topnav(sb.dataset.sidebar, sb.dataset.open);
+  sb.remove();
+});
+
+const PILL = { paid: ["Paid", "bg-emerald-50 text-emerald-700"], due: ["Not paid", "bg-rose-50 text-rose-700"], part: ["Part paid", "bg-amber-50 text-amber-800"] };
+const BILLS = [
+  ["0046", "6:42 pm", "Walk-in customer", "", 3, "420.00", "paid", "Cash"],
+  ["0045", "6:31 pm", "Rafeeq Stores", "98470 12345", 6, "3,300.00", "part", "₹1,000 paid"],
+  ["0044", "6:12 pm", "Anitha Menon", "94460 55120", 2, "760.00", "paid", "UPI"],
+  ["0043", "5:58 pm", "Hotel Paragon", "0484 240 1122", 12, "4,182.00", "due", "Due in 7 days"],
+  ["0042", "5:40 pm", "Walk-in customer", "", 1, "170.00", "paid", "Cash"],
+  ["0041", "5:22 pm", "Suresh Kumar", "98950 33001", 4, "640.00", "paid", "Card"],
+  ["0040", "5:05 pm", "Walk-in customer", "", 2, "370.00", "paid", "UPI"],
+];
+const initials = (n) => n.split(" ").filter((w) => /^[A-Za-z]/.test(w)).map((w) => w[0]).join("").slice(0, 2);
+const avatar = (n) => n.startsWith("Walk") ? `<span class="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-500"><i data-lucide="user-round" class="h-4 w-4"></i></span>` : `<span class="flex h-9 w-9 items-center justify-center rounded-full bg-brand-50 text-[12.5px] font-bold text-brand">${initials(n)}</span>`;
+document.getElementById("bills").innerHTML = BILLS.map(([no, t, c, ph, items, amt, st, how]) => `<tr>
+  <td><div class="font-semibold text-brand">INV-0${no}</div><div class="text-[12.5px] text-ink-soft">Today, ${t}</div></td>
+  <td><div class="flex items-center gap-3">${avatar(c)}<div><div class="font-medium">${c}</div><div class="text-[12.5px] text-ink-soft">${ph || "No phone"}</div></div></div></td>
+  <td class="text-ink-soft">${items} item${items > 1 ? "s" : ""}</td>
+  <td class="r num font-semibold">₹${amt}</td>
+  <td><span class="pill ${PILL[st][1]}">${PILL[st][0]}</span><div class="mt-1 text-[12.5px] text-ink-soft">${how}</div></td>
+  <td class="r"><div class="inline-flex gap-1.5">
+    <span class="btn btn-s !h-9 !px-3 !text-[13.5px]"><i data-lucide="printer" class="!h-4 !w-4"></i>Print</span>
+    <span class="btn btn-s !h-9 !px-3 !text-[13.5px] !text-emerald-700"><i data-lucide="message-circle" class="!h-4 !w-4"></i>WhatsApp</span>
+    ${st !== "paid" ? `<span class="btn btn-s !h-9 !px-3 !text-[13.5px] !text-brand"><i data-lucide="hand-coins" class="!h-4 !w-4"></i>Get paid</span>` : `<span class="btn btn-s !h-9 !w-9 !px-0"><i data-lucide="more-horizontal" class="!h-4 !w-4"></i></span>`}
+  </div></td></tr>`).join("");
+const RECENT = BILLS.slice(0, 5).map(([no, t, c, ph, items, amt, st]) => `<tr>
+  <td class="!py-3"><div class="flex items-center gap-3">${avatar(c)}<div><div class="font-medium">${c}</div><div class="text-[12.5px] text-ink-soft">INV-0${no} · ${t}</div></div></div></td>
+  <td class="!py-3"><span class="pill ${PILL[st][1]}">${PILL[st][0]}</span></td>
+  <td class="r !py-3 num font-semibold">₹${amt}</td></tr>`).join("");
+document.querySelectorAll("#recent").forEach((el) => (el.innerHTML = RECENT));
+document.getElementById("mbills").innerHTML = BILLS.slice(0, 6).map(([no, t, c, ph, items, amt, st]) => `<div class="flex items-center gap-3 rounded-2xl border border-line bg-white p-3.5">${avatar(c)}<div class="min-w-0 flex-1"><div class="truncate text-[14.5px] font-semibold">${c}</div><div class="text-[12.5px] text-ink-soft">INV-0${no} · ${t}</div></div><div class="text-right"><div class="num text-[15px] font-bold">₹${amt}</div><span class="pill !h-[22px] !text-[11.5px] ${PILL[st][1]}">${PILL[st][0]}</span></div></div>`).join("");
+
+const TILES = [
+  ["Broiler chicken", "170", "kg", "6 kg left", "from-orange-400 to-amber-500", "low"],
+  ["Curry cut", "190", "kg", "14 kg", "from-orange-500 to-rose-500"],
+  ["Chicken breast", "320", "kg", "8 kg", "from-rose-400 to-pink-500"],
+  ["Leg piece", "260", "kg", "11 kg", "from-amber-500 to-orange-600"],
+  ["Wings", "210", "kg", "5 kg", "from-yellow-400 to-orange-500"],
+  ["Country chicken", "420", "kg", "18 kg", "from-red-500 to-rose-600"],
+  ["Mutton curry cut", "780", "kg", "9 kg", "from-red-700 to-rose-800"],
+  ["Seer fish", "900", "kg", "4 kg", "from-sky-500 to-blue-600"],
+  ["Eggs — tray 30", "195", "tray", "4 trays", "from-yellow-300 to-amber-400", "low"],
+  ["Chicken masala", "45", "pack", "24", "from-emerald-500 to-teal-600"],
+  ["Boneless cubes", "340", "kg", "7 kg", "from-pink-500 to-rose-600"],
+  ["Liver & gizzard", "140", "kg", "3 kg", "from-amber-700 to-red-800"],
+  ["Mutton boneless", "980", "kg", "5 kg", "from-rose-700 to-red-900"],
+  ["Prawns medium", "560", "kg", "6 kg", "from-cyan-500 to-sky-600"],
+  ["Eggs — single", "7", "pc", "120", "from-amber-300 to-yellow-500"],
+];
+document.getElementById("tiles").innerHTML = TILES.map(([n, p, u, s, g, low], i) => `<div class="overflow-hidden rounded-2xl border ${i === 0 ? "border-brand ring-2 ring-brand/30" : "border-line"} bg-white shadow-sm">
+  <div class="relative flex h-[92px] items-center justify-center bg-gradient-to-br ${g} text-[26px] font-bold text-white/95">${initials(n).toUpperCase()}${i === 0 ? `<span class="absolute right-2 top-2 rounded-full bg-white px-2 py-0.5 text-[12px] font-bold text-brand">× 1.250</span>` : ""}</div>
+  <div class="p-3"><div class="truncate text-[15px] font-semibold">${n}</div><div class="mt-1 flex items-end justify-between"><span class="num text-[17px] font-bold text-brand">₹${p}<span class="text-[12px] font-medium text-ink-soft">/${u}</span></span><span class="text-[12.5px] ${low ? "font-semibold text-rose-600" : "text-ink-soft"}">${s}</span></div></div></div>`).join("");
+
+document.getElementById("cart").innerHTML = [["Broiler chicken", "1.250", "kg", "₹170", "212.50"], ["Mutton curry cut", "1.000", "kg", "₹780", "780.00"], ["Eggs — tray 30", "1", "tray", "₹195", "195.00"], ["Chicken masala", "2", "pack", "₹45", "90.00"]].map(([n, q, u, r, a], i) => `<div class="flex items-center gap-3 py-3.5 ${i === 0 ? "-mx-5 bg-brand-50/60 px-5" : ""}">
+  <div class="min-w-0 flex-1"><div class="truncate text-[15px] font-semibold">${n}</div><div class="text-[13px] text-ink-soft">${r} / ${u}</div></div>
+  <div class="flex items-center rounded-xl border border-line bg-white"><span class="flex h-10 w-10 items-center justify-center text-slate-500"><i data-lucide="minus" class="h-4 w-4"></i></span><span class="num min-w-[64px] text-center text-[15px] font-semibold">${q}<span class="text-[11.5px] font-medium text-ink-soft"> ${u}</span></span><span class="flex h-10 w-10 items-center justify-center text-slate-500"><i data-lucide="plus" class="h-4 w-4"></i></span></div>
+  <div class="num w-[84px] text-right text-[15.5px] font-bold">₹${a}</div></div>`).join("");
+
+lucide.createIcons({ attrs: { "stroke-width": 2 } });
+const id = location.hash.slice(1);
+if (id) { document.body.classList.add("only"); document.getElementById(id)?.classList.add("on"); }
+</script>
+</body>
+</html>

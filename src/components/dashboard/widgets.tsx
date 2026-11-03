@@ -26,8 +26,8 @@ function Widget({ title, action, children, className }: { title: string; action?
     </Card>
   );
 }
-const More = ({ href, children = "View report" }: { href: string; children?: ReactNode }) => <Link href={href} className="text-[11px] font-semibold normal-case tracking-normal text-brand-2 hover:underline">{children} →</Link>;
-const Empty = ({ children }: { children: ReactNode }) => <p className="py-6 text-center text-[12.5px] text-ink-soft">{children}</p>;
+const More = ({ href, children = "View report" }: { href: string; children?: ReactNode }) => <Link href={href} className="text-[13px] font-semibold normal-case tracking-normal text-accent hover:underline">{children}</Link>;
+const Empty = ({ children }: { children: ReactNode }) => <p className="py-6 text-center text-[13.5px] text-ink-soft">{children}</p>;
 
 function change(now: string | null, before: string | null) {
   const a = Number(now ?? 0), b = Number(before ?? 0);
@@ -55,7 +55,7 @@ export async function KpiTiles({ session, f, access }: { session: Session; f: Re
   if (t.payable) tiles.push(<Stat key="pay" label="To pay" value={money(k.payable, sym)} tone={Number(k.payable) > 0.005 ? "amber" : "neutral"} href={reportHref("payables-ageing", f)} hint="Open supplier bills" />);
   if (t.stockValue) tiles.push(<Stat key="stock" label="Stock value" value={money(k.stockValue, sym)} tone="blue" href={reportHref("stock-value", f)} hint="At FIFO cost" />);
   if (!tiles.length) return null;
-  return <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">{tiles}</div>;
+  return <div className="mb-3 grid grid-cols-2 gap-2 lg:grid-cols-4">{tiles}</div>;
 }
 
 // ---------------------------------------------------------------- revenue
@@ -65,8 +65,8 @@ export async function RevenueWidget({ session, f }: { session: Session; f: Repor
   return (
     <Widget title={`Sales · ${rangeLabel(f)}`} action={<More href={reportHref("daily-sales", f, f.range === "custom" ? `from=${f.from}&to=${f.to}` : `range=${f.range}`)} />}>
       <div className="mb-2 flex items-baseline gap-3">
-        <span className="text-[20px] font-bold tabular-nums">{money(total, symOf(session))}</span>
-        <span className="text-[12px] text-ink-soft">{bills} bills{bills ? ` · avg ${money(total / bills, symOf(session))}` : ""}</span>
+        <span className="text-[22px] font-semibold tabular-nums">{money(total, symOf(session))}</span>
+        <span className="text-[13px] text-ink-soft">{bills} bills{bills ? ` · avg ${money(total / bills, symOf(session))}` : ""}</span>
       </div>
       {bills === 0 && total === 0 ? <Empty>No sales in this period.</Empty> : <RevenueChart points={r.points} unit={r.unit} sym={symOf(session)} />}
     </Widget>
@@ -76,11 +76,11 @@ export async function RevenueWidget({ session, f }: { session: Session; f: Repor
 // ---------------------------------------------------------------- credit analysis
 export async function CreditWidget({ session, f }: { session: Session; f: ReportFilters }) {
   const c = await creditSummary(session, f), sym = symOf(session);
-  const tone = ["bg-[#9db4ff]", "bg-brand", "bg-amber-400", "bg-orange-500", "bg-red-600"];
+  const tone = ["bg-[#CFE0FA]", "bg-[#9DBCF5]", "bg-[#5B8DEF]", "bg-[#1A5FE0]", "bg-[#0B3D91]"];
   return (
     <Widget title="Money to collect" action={<More href={reportHref("receivables-ageing", f)} />}>
       {c.total <= 0.005 ? <Empty>Nothing outstanding — every invoice is paid.</Empty> : (<>
-        <div className="mb-2 flex items-baseline gap-2"><span className="text-[20px] font-bold tabular-nums text-red-700">{money(c.total, sym)}</span><span className="text-[12px] text-ink-soft">from {c.customers} customer{c.customers === 1 ? "" : "s"}</span></div>
+        <div className="mb-2 flex items-baseline gap-2"><span className="text-[22px] font-semibold tabular-nums text-accent">{money(c.total, sym)}</span><span className="text-[13px] text-ink-soft">from {c.customers} customer{c.customers === 1 ? "" : "s"}</span></div>
         <div className="mb-2 flex h-2.5 gap-[2px] overflow-hidden rounded-full" aria-hidden>
           {c.buckets.filter((b) => b.amount > 0).map((b) => <div key={b.key} className={tone[c.buckets.indexOf(b)]} style={{ width: `${(b.amount / c.total) * 100}%` }} />)}
         </div>
@@ -89,8 +89,8 @@ export async function CreditWidget({ session, f }: { session: Session; f: Report
             <li key={b.key} className="flex items-center gap-2"><span className={`h-2 w-2 rounded-sm ${tone[i]}`} /><span className="text-ink-soft">{b.label}</span><span className="ml-auto tabular-nums">{money(b.amount, sym)}</span></li>
           ))}
         </ul>
-        <div className="border-t border-line-soft pt-2 text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Top customers</div>
-        <ul className="mt-1 text-[12.5px]">
+        <div className="border-t border-line-soft pt-2 text-[13px] font-semibold text-ink-soft">Top customers</div>
+        <ul className="mt-1 text-[13.5px]">
           {c.top.map((t) => (
             <li key={t.id} className="flex items-center gap-2 py-0.5"><Link href={`/contacts/${t.id}`} className="truncate hover:text-brand-2 hover:underline">{t.name}</Link><span className="shrink-0 text-[11px] text-ink-soft">since {fmtDateShort(t.oldest)}</span><span className="ml-auto shrink-0 font-semibold tabular-nums">{money(t.total, sym)}</span></li>
           ))}
@@ -105,14 +105,14 @@ function DueList({ title, docs, sym, empty }: { title: string; docs: Awaited<Ret
   if (!docs) return null;
   return (
     <div>
-      <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-soft">{title}</div>
-      {!docs.length ? <p className="py-3 text-[12.5px] text-ink-soft">{empty}</p> : (
-        <ul className="text-[12.5px]">
+      <div className="mb-1 text-[13px] font-semibold text-ink-soft">{title}</div>
+      {!docs.length ? <p className="py-3 text-[13.5px] text-ink-soft">{empty}</p> : (
+        <ul className="text-[13.5px]">
           {docs.map((d) => (
             <li key={d.id} className="flex items-center gap-2 border-b border-line-soft py-1.5 last:border-0">
-              <Link href={d.href} className="hidden shrink-0 whitespace-nowrap font-mono text-[12px] text-brand-2 hover:underline sm:inline">{d.docNo}</Link>
+              <Link href={d.href} className="hidden shrink-0 whitespace-nowrap text-[13px] font-semibold text-accent hover:underline sm:inline">{d.docNo}</Link>
               <span className="min-w-0 truncate">{d.contactId ? <Link href={`/contacts/${d.contactId}`} className="hover:underline">{d.contact}</Link> : d.contact}</span>
-              <span className="ml-auto shrink-0">{d.daysOver > 0 ? <Badge tone="red">{d.daysOver}d overdue</Badge> : d.daysOver === 0 ? <Badge tone="amber">due today</Badge> : <span className="text-[11.5px] text-ink-soft">due {fmtDate(d.dueOn)}</span>}</span>
+              <span className="ml-auto shrink-0">{d.daysOver > 0 ? <Badge tone="red">{d.daysOver}d overdue</Badge> : d.daysOver === 0 ? <Badge tone="amber">due today</Badge> : <span className="text-[12.5px] text-ink-soft">due {fmtDate(d.dueOn)}</span>}</span>
               <span className="shrink-0 text-right font-semibold tabular-nums sm:w-24">{money(d.due, sym)}</span>
             </li>
           ))}
@@ -126,7 +126,7 @@ export async function DuesWidget({ session, f, access }: { session: Session; f: 
   const overdue = [d.customers && `${money(d.overdueIn, sym)} overdue from customers`, d.suppliers && `${money(d.overdueOut, sym)} overdue to suppliers`].filter(Boolean).join(" · ");
   return (
     <Widget title="Pending payments" action={access.tiles.receivable ? <More href="/contacts/customers">Customers</More> : undefined}>
-      <p className="mb-2 text-[12px] text-ink-soft">{overdue}. Oldest first.</p>
+      <p className="mb-2 text-[13px] text-ink-soft">{overdue}. Oldest first.</p>
       <div className="grid gap-4">
         <DueList title="Customers owe" docs={d.customers} sym={sym} empty="No open customer invoices." />
         <DueList title="We owe suppliers" docs={d.suppliers} sym={sym} empty="No open supplier bills." />
@@ -146,7 +146,7 @@ export async function StockWidget({ session, f }: { session: Session; f: ReportF
         <Link href={reportHref("stock-expiry", f)} className="rounded-md border border-line px-2 py-1.5 hover:border-brand-2"><div className={`text-[18px] font-bold tabular-nums ${s.expiredCount ? "text-red-700" : s.expiringCount ? "text-amber-700" : ""}`}>{s.expiringCount}</div><div className="text-[11px] text-ink-soft">Expiring ≤ 30d</div></Link>
       </div>
       {!s.low.length && !s.expiring.length ? <Empty>All stock is above its reorder level and nothing is expiring.</Empty> : (
-        <ul className="text-[12.5px]">
+        <ul className="text-[13.5px]">
           {s.low.map((r) => (
             <li key={`l${r.productId}-${r.location}`} className="flex items-center gap-2 border-b border-line-soft py-1.5 last:border-0">
               <Link href={`/products/${r.productId}`} className="min-w-0 truncate hover:text-brand-2 hover:underline">{r.product}</Link>
@@ -177,7 +177,7 @@ export async function RecentWidget({ session, f }: { session: Session; f: Report
   return (
     <Widget title="Recent activity">
       {!rows.length ? <Empty>No sales, purchases or expenses yet.</Empty> : (
-        <ul className="text-[12.5px]">
+        <ul className="text-[13.5px]">
           {rows.map((r) => (
             <li key={`${r.kind}${r.id}`} className="flex items-center gap-2 border-b border-line-soft py-1.5 last:border-0">
               <Badge tone={KIND[r.kind].tone}>{KIND[r.kind].label}</Badge>
@@ -201,7 +201,7 @@ export async function TopWidget({ session, f }: { session: Session; f: ReportFil
   return (
     <Widget title={`Top sellers · ${rangeLabel(f)}`} action={<More href={reportHref("trending-products", f, `by=value${f.range === "custom" ? `&from=${f.from}&to=${f.to}` : `&range=${f.range}`}`)} />}>
       {!t.products.length ? <Empty>No sales in this period.</Empty> : (<>
-        <ul className="mb-3 text-[12.5px]">
+        <ul className="mb-3 text-[13.5px]">
           {t.products.map((p) => (
             <li key={p.id} className="py-1">
               <div className="flex items-center gap-2"><Link href={`/products/${p.id}`} className="min-w-0 truncate hover:text-brand-2 hover:underline">{p.name}</Link><span className="shrink-0 text-[11px] text-ink-soft">× {qty(p.qty)}</span><span className="ml-auto shrink-0 font-semibold tabular-nums">{money(p.total, sym)}</span></div>
@@ -210,8 +210,8 @@ export async function TopWidget({ session, f }: { session: Session; f: ReportFil
           ))}
         </ul>
         {t.customers.length > 0 && (<>
-          <div className="border-t border-line-soft pt-2 text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Top customers</div>
-          <ul className="mt-1 text-[12.5px]">
+          <div className="border-t border-line-soft pt-2 text-[13px] font-semibold text-ink-soft">Top customers</div>
+          <ul className="mt-1 text-[13.5px]">
             {t.customers.map((c) => (
               <li key={c.id} className="flex items-center gap-2 py-0.5"><Link href={`/contacts/${c.id}`} className="min-w-0 truncate hover:text-brand-2 hover:underline">{c.name}</Link><span className="shrink-0 text-[11px] text-ink-soft">{c.invoices} bills</span><span className="ml-auto shrink-0 font-semibold tabular-nums">{money(c.total, sym)}</span></li>
             ))}
@@ -236,15 +236,15 @@ export async function SystemWidget({ session, f }: { session: Session; f: Report
           </div>
           {s.jobs.lastErrors.length > 0 && (
             <ul className="mt-2 text-[12px]">
-              {s.jobs.lastErrors.map((e) => <li key={e.id} className="truncate py-0.5" title={e.error ?? ""}><span className="font-mono text-[11.5px]">{e.kind}</span> <span className="text-ink-soft">· {fmtDateTime(e.at)} · {e.error ?? "no message"}</span></li>)}
+              {s.jobs.lastErrors.map((e) => <li key={e.id} className="truncate py-0.5" title={e.error ?? ""}><span className="font-mono text-[12.5px]">{e.kind}</span> <span className="text-ink-soft">· {fmtDateTime(e.at)} · {e.error ?? "no message"}</span></li>)}
             </ul>
           )}
         </div>
       )}
       {s.registers && (<>
-        <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Open registers</div>
-        {!s.registers.length ? <p className="py-1 text-[12.5px] text-ink-soft">No register is open.</p> : (
-          <ul className="text-[12.5px]">
+        <div className="mb-1 text-[13px] font-semibold text-ink-soft">Open registers</div>
+        {!s.registers.length ? <p className="py-1 text-[13.5px] text-ink-soft">No register is open.</p> : (
+          <ul className="text-[13.5px]">
             {s.registers.map((r) => <li key={r.id} className="flex items-center gap-2 py-0.5"><span className="truncate">{r.user}</span><span className="shrink-0 text-[11px] text-ink-soft">{r.location} · since {fmtDateTime(r.openedAt)}</span><span className="ml-auto shrink-0 tabular-nums text-ink-soft">float {money(r.opening, sym)}</span></li>)}
           </ul>
         )}

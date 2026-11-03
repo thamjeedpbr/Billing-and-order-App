@@ -1,0 +1,643 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UI Refresh Mock-ups</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+  /* Tokens — a ledger: deep green chrome, paper work surfaces, one red rule before every amount column. */
+  :root {
+    --chrome: #0B3D91; --chrome-2: #124AA6; --chrome-3: #1A58BE;
+    --money: #1A5FE0; --money-2: #124AA6; --money-soft: #E8F0FD;
+    --owed: #1A5FE0; --owed-soft: #E8F0FD;
+    --stop: #C62828; --stop-soft: #FBEAEA;
+    --khata: #1A5FE0;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #FFFFFF; --rule: #D5DEEA; --rule-soft: #E6ECF5; --well: #F4F7FC;
+    --r-ctl: 8px; --r-panel: 10px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 15px; line-height: 1.4; font-feature-settings: "tnum"; -webkit-font-smoothing: antialiased; }
+  h1, h2, h3, p { margin: 0; }
+  a { color: inherit; text-decoration: none; }
+  .screen { width: 1440px; height: 900px; overflow: hidden; position: relative; background: var(--floor); margin: 0 auto 56px; display: flex; flex-direction: column; }
+  .caption { max-width: 1440px; margin: 40px auto 12px; font-weight: 600; color: #2f3b35; }
+  .caption small { display: block; font-weight: 400; color: #5b6660; margin-top: 2px; }
+  body.only { background: var(--floor); }
+  body.only .screen { display: none; margin: 0; }
+  body.only .screen.on { display: flex; }
+  body.only .caption { display: none; }
+  svg.i { width: 20px; height: 20px; flex: none; }
+
+  /* Top band */
+  .top { height: 52px; flex: none; background: var(--chrome); color: #fff; display: flex; align-items: stretch; padding: 0 24px; gap: 4px; position: relative; z-index: 20; }
+  .top .biz { display: flex; align-items: center; gap: 12px; padding-right: 20px; margin-right: 12px; border-right: 1px solid rgba(255,255,255,.14); }
+  .top .biz .mark { width: 34px; height: 34px; border-radius: 8px; background: #fff; color: var(--chrome); display: grid; place-items: center; font-weight: 700; font-size: 16px; }
+  .top .biz b { display: block; font-size: 15px; font-weight: 600; line-height: 1.15; white-space: nowrap; }
+  .top .biz span { font-size: 13px; color: rgba(255,255,255,.72); display: flex; align-items: center; gap: 4px; }
+  .tab { position: relative; display: flex; align-items: center; gap: 6px; padding: 0 14px; font-size: 15px; font-weight: 500; color: rgba(255,255,255,.82); }
+  .tab.on { color: #fff; box-shadow: inset 0 -3px 0 #fff; }
+  .tab.open { background: var(--chrome-2); color: #fff; }
+  .tab .n { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--owed); color: #fff; font-size: 12px; font-weight: 700; display: grid; place-items: center; }
+  .tab svg.i { width: 16px; height: 16px; opacity: .7; }
+  .top .tools { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .top .search { height: 38px; width: 220px; white-space: nowrap; border-radius: var(--r-ctl); background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.18); display: flex; align-items: center; gap: 8px; padding: 0 12px; color: rgba(255,255,255,.7); font-size: 14px; }
+  .top .ibtn { width: 38px; height: 38px; display: grid; place-items: center; border-radius: var(--r-ctl); color: rgba(255,255,255,.85); position: relative; }
+  .top .ibtn .dot { position: absolute; top: 8px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--owed); border: 2px solid var(--chrome); }
+  .top .me { display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 4px; border-radius: 999px; }
+  .top .me .av { width: 30px; height: 30px; border-radius: 50%; background: #fff; color: var(--chrome); font-weight: 700; font-size: 12px; display: grid; place-items: center; }
+  .kbd { display: inline-block; padding: 0 6px; border: 1px solid currentColor; border-radius: 5px; font-size: 11px; line-height: 17px; font-weight: 600; opacity: .7; }
+
+  /* Menu panel */
+  .panel { position: absolute; top: 52px; left: 0; width: 640px; background: var(--paper); color: var(--ink); border-radius: 0 0 var(--r-panel) var(--r-panel); box-shadow: 0 24px 48px rgba(11,61,145,.28); padding: 8px; }
+  .panel .grid { display: grid; grid-template-columns: 1fr 1fr; }
+  .panel a { display: flex; gap: 12px; padding: 12px; border-radius: 8px; align-items: flex-start; }
+  .panel a:first-child { background: var(--money-soft); }
+  .panel a .ic { width: 38px; height: 38px; border-radius: 8px; background: var(--well); display: grid; place-items: center; color: var(--chrome); flex: none; }
+  .panel a:first-child .ic { background: var(--money); color: #fff; }
+  .panel a b { display: block; font-size: 15px; font-weight: 600; }
+  .panel a span { font-size: 13px; color: var(--ink-2); }
+  .panel .foot { border-top: 1px solid var(--rule-soft); margin-top: 6px; padding: 12px 12px 6px; display: flex; justify-content: space-between; font-size: 14px; color: var(--ink-2); }
+
+  /* Work area */
+  .work { flex: 1; min-height: 0; padding: 14px 20px; overflow: hidden; }
+  .crumb { font-size: 13px; color: var(--ink-3); }
+  h1.t { font-size: 24px; font-weight: 600; letter-spacing: -.01em; line-height: 1.15; }
+  .lede { color: var(--ink-2); margin-top: 4px; }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+  h2.s { font-size: 17px; font-weight: 600; }
+
+  /* Buttons & controls */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; padding: 0 14px; border-radius: 10px; font-weight: 600; font-size: 15px; white-space: nowrap; border: 1px solid transparent; }
+  .btn svg.i { width: 18px; height: 18px; }
+  .btn.p { background: var(--chrome); color: #fff; }
+  .btn.m { background: var(--money); color: #fff; }
+  .btn.s { background: var(--paper); border-color: var(--rule); color: var(--ink); }
+  .btn.q { background: transparent; color: var(--chrome); }
+  .btn.sm { height: 36px; padding: 0 12px; font-size: 14px; border-radius: 8px; }
+  .btn .kbd { border-color: rgba(255,255,255,.5); color: #fff; }
+  .btn.s .kbd { border-color: var(--rule); color: var(--ink-3); }
+  .inp { height: 38px; border: 1px solid var(--rule); border-radius: var(--r-ctl); background: var(--paper); padding: 0 12px; display: flex; align-items: center; gap: 10px; font-size: 15px; }
+  .inp.ph { color: var(--ink-3); }
+  .inp.focus { border-color: var(--money); box-shadow: 0 0 0 3px rgba(26,95,224,.18); }
+  .lbl { display: block; font-size: 13.5px; font-weight: 500; color: var(--ink-2); margin-bottom: 4px; }
+  .help { font-size: 12.5px; color: var(--ink-3); margin-top: 3px; }
+  .seg { display: inline-flex; border: 1px solid var(--rule); border-radius: var(--r-ctl); background: var(--paper); padding: 3px; font-size: 14px; font-weight: 500; }
+  .seg span { padding: 7px 12px; border-radius: 6px; color: var(--ink-2); display: flex; align-items: center; gap: 6px; }
+  .seg span.on { background: var(--chrome); color: #fff; }
+  .req { color: var(--khata); }
+
+  /* Ledger table — the red rule sits before the amount column */
+  .ledger { width: 100%; border-collapse: collapse; background: var(--paper); }
+  .ledger th { text-align: left; font-size: 13px; font-weight: 500; color: var(--ink-3); padding: 7px 12px; border-bottom: 1px solid var(--rule); }
+  .ledger td { padding: 7px 12px; border-bottom: 1px solid var(--rule-soft); vertical-align: middle; }
+  .ledger .amt { text-align: right; font-weight: 600; white-space: nowrap; }
+  .ledger th.amt { font-weight: 500; }
+  .ledger .num { text-align: right; white-space: nowrap; }
+  .ledger tr.sumrow td { border-bottom: 0; border-top: 1px solid var(--rule); background: var(--well); font-weight: 600; }
+  .sub { font-size: 13px; color: var(--ink-3); }
+  .who { display: flex; align-items: center; gap: 10px; }
+  .av { width: 30px; height: 30px; border-radius: 50%; background: var(--well); color: var(--chrome); font-weight: 600; font-size: 12.5px; display: grid; place-items: center; flex: none; border: 1px solid var(--rule-soft); }
+  .av.walk { color: var(--ink-3); }
+  .st { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .st.paid { background: var(--money-soft); color: var(--money-2); } .st.due { background: var(--stop-soft); color: var(--stop); } .st.part { background: #fff; color: var(--money-2); box-shadow: inset 0 0 0 1px var(--money); }
+
+  .surface { background: var(--paper); border: 1px solid var(--rule); border-radius: var(--r-panel); overflow: hidden; }
+  .surface .bar { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--rule-soft); }
+
+  /* Home "today" ledger strip */
+  .today { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--paper); border: 1px solid var(--rule); border-radius: var(--r-panel); overflow: hidden; }
+  .today > div { padding: 10px 14px; border-right: 1px solid var(--rule-soft); }
+  .today > div:last-child { border-right: 0; }
+  .today .k { font-size: 14px; color: var(--ink-2); display: flex; justify-content: space-between; align-items: center; }
+  .today .v { font-size: 26px; font-weight: 600; letter-spacing: -.02em; line-height: 1.1; margin-top: 2px; }
+  .today .d { font-size: 13px; color: var(--ink-2); margin-top: 2px; }
+  .today .v.owed { color: var(--owed); } .today .v.low { color: var(--stop); }
+  .today a { color: var(--money); font-weight: 600; }
+  .keys { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+  .key { height: 52px; border-radius: 10px; border: 1px solid var(--rule); background: var(--paper); display: flex; align-items: center; gap: 12px; padding: 0 16px; }
+  .key svg.i { color: var(--chrome); }
+  .key b { display: block; font-size: 15px; font-weight: 600; } .key span { font-size: 13px; color: var(--ink-2); }
+  .key.go { background: var(--money); border-color: var(--money); color: #fff; } .key.go svg.i { color: #fff; } .key.go span { color: rgba(255,255,255,.8); }
+  .attn { list-style: none; margin: 0; padding: 0; }
+  .attn li { display: flex; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--rule-soft); }
+  .attn li:last-child { border-bottom: 0; }
+  .attn .mark { width: 4px; border-radius: 2px; flex: none; }
+  .attn b { font-weight: 600; } .attn p { font-size: 13.5px; color: var(--ink-2); margin-top: 2px; }
+  .attn a { color: var(--money); font-weight: 600; }
+
+  /* Launcher: every action, grouped, compact */
+  .launch { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 14px; }
+  .launch h3 { font-size: 12.5px; font-weight: 600; color: var(--ink-3); margin: 0 0 4px; padding-bottom: 4px; border-bottom: 1px solid var(--rule-soft); }
+  .launch a { display: flex; align-items: center; gap: 9px; height: 38px; padding: 0 8px; border-radius: 7px; font-size: 14.5px; font-weight: 500; white-space: nowrap; }
+  .launch a svg.i { width: 18px; height: 18px; color: var(--money); }
+  .launch a .kbd { margin-left: auto; font-size: 10.5px; }
+  .launch a.go { background: var(--money); color: #fff; font-weight: 600; } .launch a.go svg.i { color: #fff; }
+  .launch a:not(.go):hover { background: var(--money-soft); }
+  .newpanel { position: absolute; top: 52px; right: 0; width: 880px; background: var(--paper); color: var(--ink); border-radius: 0 0 var(--r-panel) var(--r-panel); box-shadow: 0 24px 48px rgba(11,61,145,.28); padding: 12px 14px 14px; }
+  .newpanel .ttl { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 14px; color: var(--ink-2); }
+  /* Left sidebar (☰ in the top bar, Ctrl+B). Pushes the page on desktop; overlays on tablets. */
+  .sidebar { position: absolute; top: 52px; left: 0; bottom: 0; width: 224px; background: var(--paper); border-right: 1px solid var(--rule); z-index: 24; display: flex; flex-direction: column; }
+  .sidebar .list { flex: 1; overflow: hidden; padding: 6px 8px; }
+  .sidebar h3 { font-size: 11.5px; font-weight: 600; color: var(--ink-3); margin: 8px 8px 2px; }
+  .sidebar a { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 8px; border-radius: 6px; font-size: 14px; font-weight: 500; color: var(--ink); white-space: nowrap; }
+  .sidebar a svg.i { width: 17px; height: 17px; color: var(--ink-3); }
+  .sidebar a.on { background: var(--money-soft); color: var(--money-2); } .sidebar a.on svg.i { color: var(--money); }
+  .sidebar a .n { margin-left: auto; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--money); color: #fff; font-size: 11.5px; font-weight: 700; display: grid; place-items: center; }
+  .sidebar .ft { padding: 8px 12px; border-top: 1px solid var(--rule-soft); font-size: 12.5px; color: var(--ink-3); }
+  .screen[data-side] > main.work, .screen[data-side] > div > main.work { margin-left: 224px; }
+  .top .burger { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 8px; color: #fff; margin-right: 6px; }
+  .top .burger.on { background: rgba(255,255,255,.18); }
+  /* Lists: everything above the rows is pinned; only the rows scroll */
+  .pin { box-shadow: 0 3px 10px rgba(11,61,145,.10); position: relative; z-index: 3; background: var(--paper); }
+  .scroll { overflow: auto; min-height: 0; flex: 1; }
+  .scroll thead th { position: sticky; top: 0; background: var(--paper); z-index: 2; box-shadow: 0 1px 0 var(--rule); }
+  /* Side panel of every action, opened from the top bar on any page */
+  .drawer-bg { position: absolute; inset: 52px 0 0 0; background: rgba(11,61,145,.28); z-index: 25; }
+  .drawer { position: absolute; top: 52px; right: 0; bottom: 0; width: 380px; background: var(--paper); z-index: 26; box-shadow: -16px 0 40px rgba(11,61,145,.22); display: flex; flex-direction: column; }
+  .drawer .hd { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px 8px; }
+  .drawer .hd b { font-size: 16px; }
+  .drawer .list { flex: 1; overflow: hidden; padding: 4px 8px 8px; }
+  .drawer h3 { font-size: 12px; font-weight: 600; color: var(--ink-3); margin: 8px 6px 2px; }
+  .drawer a { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 8px; border-radius: 7px; font-size: 14.5px; font-weight: 500; white-space: nowrap; }
+  .drawer a svg.i { width: 18px; height: 18px; color: var(--money); }
+  .drawer a .kbd { margin-left: auto; font-size: 10.5px; }
+  .drawer a.go { background: var(--money); color: #fff; font-weight: 600; } .drawer a.go svg.i { color: #fff; }
+  .drawer .list { column-count: 2; column-gap: 8px; }
+  .drawer .list > div { break-inside: avoid; }
+  .appsbtn { display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 10px; border-radius: 8px; color: #fff; font-weight: 600; font-size: 14.5px; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.2); }
+  .appsbtn.open { background: #fff; color: var(--chrome); }
+  /* Dock: minimised screens wait here, like the Mac Dock */
+  .dock { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 14px; background: rgba(255,255,255,.72); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(11,61,145,.14); box-shadow: 0 10px 30px rgba(11,61,145,.22); z-index: 30; }
+  .dock .it { display: flex; align-items: center; gap: 9px; height: 46px; padding: 0 12px 0 8px; border-radius: 10px; background: #fff; border: 1px solid var(--rule); }
+  .dock .it .ic { width: 30px; height: 30px; border-radius: 8px; background: var(--money-soft); color: var(--chrome); display: grid; place-items: center; }
+  .dock .it .ic svg.i { width: 17px; height: 17px; }
+  .dock .it b { display: block; font-size: 13.5px; line-height: 1.15; white-space: nowrap; } .dock .it small { font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+  .dock .it .x { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; color: var(--ink-3); margin-left: 4px; }
+  .dock .it .x svg.i { width: 12px; height: 12px; }
+  .dock .lbl2 { font-size: 12px; color: var(--ink-2); padding: 0 6px 0 8px; }
+  .minbtn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--rule); background: #fff; font-size: 13.5px; font-weight: 500; color: var(--ink-2); }
+  .minbtn svg.i { width: 16px; height: 16px; }
+  @keyframes to-dock { 0% { transform: none; opacity: 1; } 100% { transform: translate(-30%, 60vh) scale(.08); opacity: .2; } }
+  .minimising { animation: to-dock .45s cubic-bezier(.4,0,.2,1) forwards; transform-origin: center; }
+  /* Steps (invoice) */
+  .steps { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 500; }
+  .steps span { display: flex; align-items: center; gap: 8px; color: var(--ink-3); }
+  .steps span i { width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--rule); display: grid; place-items: center; font-style: normal; font-size: 12.5px; }
+  .steps span.done { color: var(--money); } .steps span.done i { background: var(--money); border-color: var(--money); color: #fff; }
+  .steps span.now { color: var(--ink); } .steps span.now i { border-color: var(--chrome); background: var(--chrome); color: #fff; }
+  .steps hr { width: 28px; border: 0; border-top: 1px solid var(--rule); margin: 0; }
+  .side { width: 360px; flex: none; background: var(--paper); border-left: 1px solid var(--rule); display: flex; flex-direction: column; }
+  .side .body { flex: 1; padding: 14px 16px; overflow: hidden; }
+  .side .foot { padding: 10px 16px 14px; border-top: 1px solid var(--rule-soft); display: grid; gap: 8px; }
+  .sum { display: grid; gap: 10px; }
+  .sum div { display: flex; justify-content: space-between; align-items: center; color: var(--ink-2); }
+  .sum div b { color: var(--ink); font-weight: 500; }
+  .total { background: var(--chrome); color: #fff; border-radius: 8px; padding: 8px 14px; margin-top: 10px; }
+  .total small { font-size: 13.5px; color: rgba(255,255,255,.75); } .total b { display: block; font-size: 30px; font-weight: 600; letter-spacing: -.02em; line-height: 1.1; }
+  .choice { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .choice span { height: 38px; border: 1px solid var(--rule); border-radius: 8px; display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 500; font-size: 14.5px; }
+  .choice span.on { border-color: var(--money); background: var(--money-soft); color: var(--money-2); box-shadow: inset 0 0 0 1px var(--money); }
+  .choice svg.i { width: 16px; height: 16px; }
+  .qty { display: inline-flex; height: 32px; min-width: 110px; border: 1px solid var(--rule); border-radius: 8px; align-items: center; justify-content: flex-end; padding: 0 10px; font-weight: 500; gap: 4px; }
+  .qty small { color: var(--ink-3); font-size: 12.5px; }
+  .drop { position: absolute; left: 0; top: 50px; width: 540px; background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; box-shadow: 0 16px 40px rgba(18,28,46,.16); padding: 6px; z-index: 5; }
+  .drop div { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 8px; }
+  .drop div.on { background: var(--well); }
+  .drop .sw { width: 36px; height: 36px; border-radius: 8px; background: var(--money-soft); color: var(--chrome); display: grid; place-items: center; font-weight: 600; }
+  .drop .new { border-top: 1px solid var(--rule-soft); color: var(--money); font-weight: 600; margin-top: 4px; border-radius: 0; }
+
+  /* POS */
+  .pos-top { height: 52px; flex: none; background: var(--chrome); color: #fff; display: flex; align-items: center; gap: 16px; padding: 0 20px; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: 8px; font-size: 14px; font-weight: 500; background: rgba(255,255,255,.1); }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; }
+  .cats { display: flex; gap: 8px; }
+  .cat { height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--rule); background: var(--paper); display: flex; align-items: center; font-weight: 500; }
+  .cat.on { background: var(--chrome); color: #fff; border-color: var(--chrome); }
+  .tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 10px; }
+  .tile { height: 92px; border-radius: 8px; background: var(--paper); border: 1px solid var(--rule); padding: 8px 10px; display: flex; flex-direction: column; position: relative; border-top-width: 5px; }
+  .tile.c1 { border-top-color: #0B3D91; } .tile.c2 { border-top-color: #1A5FE0; } .tile.c3 { border-top-color: #5B8DEF; } .tile.c4 { border-top-color: #9DBCF5; } .tile.c5 { border-top-color: #CFE0FA; }
+  .tile > b { font-size: 15px; font-weight: 600; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .tile .pr small { white-space: nowrap; }
+  .tile .pr { margin-top: auto; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .tile .pr b { font-size: 17px; white-space: nowrap; } .tile .pr small { font-size: 12.5px; color: var(--ink-3); font-weight: 400; }
+  .tile .st { font-size: 12.5px; }
+  .tile.in > b { padding-right: 86px; }
+  .tile.in { box-shadow: 0 0 0 2px var(--money); border-color: var(--money); }
+  .tile .badge { position: absolute; top: 10px; right: 10px; background: var(--money); color: #fff; font-size: 12.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+  .cart { flex: 1; overflow: hidden; }
+  .cart .ln { display: flex; align-items: center; gap: 8px; padding: 7px 14px; border-bottom: 1px solid var(--rule-soft); }
+  .cart .ln.hi { background: var(--money-soft); }
+  .cart .ln b { font-size: 15px; font-weight: 600; display: block; } .cart .ln small { color: var(--ink-2); font-size: 13px; }
+  .stepper { display: inline-flex; align-items: center; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); height: 34px; }
+  .stepper span { width: 34px; display: grid; place-items: center; color: var(--ink-2); font-size: 20px; }
+  .stepper b { min-width: 72px; text-align: center; font-size: 15px; } .stepper b small { font-weight: 400; color: var(--ink-3); font-size: 12px; }
+  .cart .amt { width: 86px; text-align: right; font-weight: 600; }
+  .pay { height: 60px; border-radius: 12px; background: var(--money); color: #fff; display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 21px; font-weight: 600; }
+
+  /* Form sections (product) */
+  .sec { background: var(--paper); border: 1px solid var(--rule); border-radius: var(--r-panel); padding: 12px 16px; }
+  .sec h2 { display: flex; align-items: center; gap: 10px; font-size: 17px; }
+  .sec h2 i { width: 26px; height: 26px; border-radius: 50%; background: var(--chrome); color: #fff; font-style: normal; font-size: 13px; display: grid; place-items: center; }
+  .opt { border: 1px solid var(--rule); border-radius: 8px; padding: 10px 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .opt b { font-size: 15px; } .opt span { font-size: 13px; color: var(--ink-2); flex-basis: 100%; margin-left: 30px; }
+  .opt.on { border-color: var(--money); box-shadow: inset 0 0 0 1px var(--money); background: var(--money-soft); }
+  .opt.on svg.i { color: var(--money); }
+
+  /* Phones */
+  .phone { width: 376px; height: 790px; border-radius: 44px; border: 10px solid #121C2E; background: var(--floor); overflow: hidden; position: relative; box-shadow: 0 30px 60px rgba(18,28,46,.25); }
+  .phone .ph-top { background: var(--chrome); color: #fff; padding: 40px 20px 16px; }
+  .phone .nav { position: absolute; left: 0; right: 0; bottom: 0; background: var(--paper); border-top: 1px solid var(--rule); display: grid; grid-template-columns: repeat(5, 1fr); padding: 8px 8px 24px; text-align: center; font-size: 11.5px; font-weight: 500; color: var(--ink-2); }
+  .phone .nav svg.i { display: block; margin: 0 auto 2px; width: 22px; height: 22px; }
+  .phone .nav .on { color: var(--chrome); }
+  .phone .nav .plus { margin-top: -26px; width: 56px; height: 56px; border-radius: 50%; background: var(--money); color: #fff; display: grid; place-items: center; margin-left: auto; margin-right: auto; box-shadow: 0 8px 20px rgba(26,95,224,.4); }
+  .mrow { display: flex; align-items: center; gap: 10px; background: var(--paper); border-bottom: 1px solid var(--rule-soft); padding: 12px 16px; }
+  .mrow .amt { margin-left: auto; text-align: right; font-weight: 600; }
+</style>
+</head>
+<body>
+
+<!-- ===================================================== 1 HOME -->
+<div class="caption">1 · Home<small>Today's numbers, the six most-used actions, recent bills and what needs attention. Everything else is behind the Actions button at the top.</small></div>
+<section class="screen" id="home">
+  <div data-top="home"></div>
+  <main class="work">
+    <div class="head">
+      <div><div class="crumb">Tuesday 3 November, Kakkanad stall</div><h1 class="t">Good evening, Owner</h1></div>
+      <span class="seg"><span>Yesterday</span><span class="on">Today</span><span>This week</span><span>This month</span></span>
+    </div>
+
+    <div class="today" style="margin-top:10px">
+      <div><div class="k">Sold today <svg class="i" data-ic="receipt"></svg></div><div class="v">₹18,420</div><div class="d">46 bills, 12% more than yesterday</div></div>
+      <div><div class="k">Received <svg class="i" data-ic="wallet"></svg></div><div class="v">₹17,420</div><div class="d">Cash ₹11,250, UPI ₹6,170</div></div>
+      <div><div class="k">Customers owe you <svg class="i" data-ic="clock"></svg></div><div class="v owed">₹7,066</div><div class="d">5 customers. <a>Collect</a></div></div>
+      <div><div class="k">Running low <svg class="i" data-ic="alert"></svg></div><div class="v low">3 items</div><div class="d">Broiler, eggs, masala. <a>Reorder</a></div></div>
+    </div>
+
+    <div class="keys" style="margin-top:10px">
+      <a class="key go"><svg class="i" data-ic="cart"></svg><div><b>Sell at counter</b><span>Scan or tap, then pay</span></div></a>
+      <a class="key"><svg class="i" data-ic="file"></svg><div><b>New invoice</b><span>Detailed bill with GST</span></div></a>
+      <a class="key"><svg class="i" data-ic="coins"></svg><div><b>Receive payment</b><span>From a customer</span></div></a>
+      <a class="key"><svg class="i" data-ic="wallet"></svg><div><b>Make payment</b><span>Supplier, salary, rent</span></div></a>
+      <a class="key"><svg class="i" data-ic="bill"></svg><div><b>Add expense</b><span>Rent, salary, fuel</span></div></a>
+      <a class="key"><svg class="i" data-ic="truck"></svg><div><b>Buy stock</b><span>From a supplier</span></div></a>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 400px;gap:12px;margin-top:10px">
+      <div class="surface">
+        <div class="bar"><h2 class="s">Recent bills</h2><a class="btn q sm">See all 46 bills</a></div>
+        <table class="ledger"><tbody id="recent"></tbody></table>
+      </div>
+      <div class="surface">
+        <div class="bar"><h2 class="s">Needs your attention</h2></div>
+        <ul class="attn">
+          <li><span class="mark" style="background:var(--stop)"></span><div><b>Broiler chicken is down to 6 kg</b><p>You usually sell about 40 kg a day. <a>Order from Sabu Farms</a></p></div></li>
+          <li><span class="mark" style="background:var(--money)"></span><div><b>2 orders waiting at the cutting station</b><p>The oldest has been waiting 14 minutes.</p></div></li>
+          <li><span class="mark" style="background:var(--money)"></span><div><b>Rafeeq Stores owes ₹2,400 from 12 days ago</b><p><a>Send a WhatsApp reminder</a></p></div></li>
+          <li><span class="mark" style="background:var(--rule)"></span><div><b>Register has been open since 7:15 am</b><p>Close it at the end of the day to count cash.</p></div></li>
+        </ul>
+      </div>
+    </div>
+  </main>
+</section>
+
+<!-- ===================================================== 2 SALES -->
+<div class="caption">2 · Sales bills<small>One search box, date buttons, status tabs with counts, and a ledger and clear status labels. Row actions are words, not icons.</small></div>
+<section class="screen" id="sales">
+  <div data-top="bills"></div>
+  <main class="work" style="display:flex;flex-direction:column">
+    <div class="head">
+      <div><div class="crumb">Sell</div><h1 class="t">Sales bills</h1><p class="lede">Every bill you've made. Open one to print it, share it on WhatsApp or take a payment.</p></div>
+      <div style="display:flex;gap:8px"><a class="btn s"><svg class="i" data-ic="download"></svg>Export</a><a class="btn p"><svg class="i" data-ic="plus"></svg>New bill <span class="kbd">F2</span></a></div>
+    </div>
+    <div class="surface" style="margin-top:10px;display:flex;flex-direction:column;min-height:0;flex:1">
+      <div class="pin">
+      <div class="bar" style="gap:12px">
+        <div class="inp ph" style="width:440px"><svg class="i" data-ic="search"></svg>Bill number, customer name or phone<span class="kbd" style="margin-left:auto">F3</span></div>
+        <span class="seg"><span>Yesterday</span><span class="on">Today</span><span>This week</span><span>This month</span><span><svg class="i" data-ic="calendar" style="width:15px;height:15px"></svg>Pick dates</span></span>
+        <a class="btn s sm" style="margin-left:auto"><svg class="i" data-ic="filter"></svg>More filters</a>
+      </div>
+      <div style="display:flex;gap:4px;padding:0 8px;border-bottom:1px solid var(--rule);font-weight:500;font-size:14px">
+        <span style="padding:8px 10px;box-shadow:inset 0 -2px 0 var(--chrome)">All <span class="sub">46</span></span>
+        <span style="padding:8px 10px;color:var(--ink-2)">Paid <span class="sub">37</span></span>
+        <span style="padding:8px 10px;color:var(--ink-2)">Not paid <span class="sub" style="color:var(--stop)">5</span></span>
+        <span style="padding:8px 10px;color:var(--ink-2)">Part paid <span class="sub" style="color:var(--owed)">4</span></span>
+        <span style="padding:8px 10px;color:var(--ink-2)">Kept for later <span class="sub">3</span></span>
+      </div>
+      </div>
+      <div class="scroll"><table class="ledger">
+        <thead><tr><th style="width:150px">Bill</th><th>Customer</th><th>Items</th><th>Payment</th><th class="amt" style="width:130px">Amount</th><th style="width:400px;text-align:right">Actions</th></tr></thead>
+        <tbody id="bills"></tbody>
+      </table></div>
+    </div>
+  </main>
+  <div class="dock"><span class="lbl2">Minimised</span>
+    <a class="it"><span class="ic"><svg class="i" data-ic="file"></svg></span><span><b>New invoice, Rafeeq Stores</b><small>3 items, ₹3,300. Not saved yet</small></span><span class="x"><svg class="i" data-ic="x"></svg></span></a>
+    <a class="it"><span class="ic"><svg class="i" data-ic="truck"></svg></span><span><b>Purchase, Sabu Farms</b><small>120 kg broiler, receiving</small></span><span class="x"><svg class="i" data-ic="x"></svg></span></a>
+    <a class="it"><span class="ic"><svg class="i" data-ic="coins"></svg></span><span><b>Receive payment</b><small>Hotel Paragon, ₹4,182</small></span><span class="x"><svg class="i" data-ic="x"></svg></span></a>
+  </div>
+</section>
+
+<!-- ===================================================== 3 INVOICE -->
+<div class="caption">3 · New invoice<small>Customer, items, payment in that order. Product search shows stock and price. The total and the save button never scroll away.</small></div>
+<section class="screen" id="invoice">
+  <div data-top="bills"></div>
+  <div style="display:flex;flex:1;min-height:0">
+    <main class="work">
+      <div class="head">
+        <div><div class="crumb">Sell, Sales bills</div><h1 class="t">New invoice <span style="font-size:15px;font-weight:400;color:var(--ink-3);margin-left:8px">INV-2026-27-0047</span></h1></div>
+        <div style="display:flex;align-items:center;gap:14px"><div class="steps"><span class="done"><i>✓</i>Customer</span><hr><span class="now"><i>2</i>Items</span><hr><span><i>3</i>Payment</span></div><a class="minbtn" onclick="demoMin(this)" title="Keep this open in the dock and go elsewhere"><svg class="i" data-ic="min"></svg>Minimise</a></div>
+      </div>
+      <div class="surface" style="margin-top:10px;display:flex;align-items:center;gap:12px;padding:8px 12px">
+        <span class="av" style="width:44px;height:44px;font-size:15px">RS</span>
+        <div style="flex:1"><div style="font-size:16px;font-weight:600">Rafeeq Stores <span style="font-weight:500;font-size:13px;color:var(--ink-2);background:var(--well);padding:2px 8px;border-radius:6px;margin-left:6px">Wholesale price</span></div><div class="sub">+91 98470 12345, Kakkanad. GSTIN 32ABCDE1234F1Z5</div></div>
+        <div style="text-align:right"><div class="sub">Already owes</div><div style="font-weight:600;color:var(--owed);font-size:17px">₹2,400.00</div></div>
+        <a class="btn s sm">Change</a>
+      </div>
+      <div class="surface" style="margin-top:8px;overflow:visible">
+        <table class="ledger">
+          <thead><tr><th style="width:44px">#</th><th>Item</th><th class="num" style="width:150px">Qty</th><th class="num" style="width:120px">Rate</th><th class="num" style="width:90px">Tax</th><th class="amt" style="width:150px">Amount</th><th style="width:48px"></th></tr></thead>
+          <tbody>
+            <tr><td class="sub">1</td><td><b>Broiler chicken, whole</b><div class="sub">BRL-01. 42 kg in stock</div></td><td class="num"><span class="qty">12.500 <small>kg</small></span></td><td class="num">₹170.00</td><td class="num sub">0%</td><td class="amt">₹2,125.00</td><td><svg class="i" data-ic="trash" style="color:var(--ink-3)"></svg></td></tr>
+            <tr><td class="sub">2</td><td><b>Chicken breast, boneless</b><div class="sub">BRS-02. 8 kg in stock</div></td><td class="num"><span class="qty">3.000 <small>kg</small></span></td><td class="num">₹320.00</td><td class="num sub">0%</td><td class="amt">₹960.00</td><td><svg class="i" data-ic="trash" style="color:var(--ink-3)"></svg></td></tr>
+            <tr><td class="sub">3</td><td><b>Chicken masala 100 g</b><div class="sub">MSL-10. 24 packs in stock</div></td><td class="num"><span class="qty">5 <small>pack</small></span></td><td class="num">₹45.00</td><td class="num sub">5%</td><td class="amt">₹236.25</td><td><svg class="i" data-ic="trash" style="color:var(--ink-3)"></svg></td></tr>
+            <tr><td class="sub">4</td><td colspan="6" style="position:relative;padding:10px 14px">
+              <div class="inp focus" style="width:540px"><svg class="i" data-ic="search" style="color:var(--money)"></svg>egg<span class="sub" style="margin-left:auto">Enter adds it, Esc closes</span></div>
+              <div class="drop">
+                <div class="on"><span class="sw">E</span><div style="flex:1"><b>Eggs, tray of 30</b><div class="sub">EGG-30. 4 trays left</div></div><b>₹195.00</b></div>
+                <div><span class="sw">E</span><div style="flex:1"><b>Eggs, single</b><div class="sub">EGG-01. 120 pieces</div></div><b>₹7.00</b></div>
+                <div class="new"><svg class="i" data-ic="plus" style="width:16px;height:16px"></svg>Add "egg" as a new product</div>
+              </div>
+            </td></tr>
+          </tbody>
+        </table>
+      </div>
+    </main>
+    <aside class="side">
+      <div class="body">
+        <h2 class="s">Bill summary</h2>
+        <div class="sum" style="margin-top:14px">
+          <div>Items (3) <b>₹3,321.25</b></div>
+          <div>Tax included <b>₹11.25</b></div>
+          <div>Discount <span class="qty" style="height:36px;min-width:120px">₹ 21.25</span></div>
+          <div><a style="color:var(--money);font-weight:600">Add delivery or another charge</a></div>
+        </div>
+        <div class="total"><small>Total to pay</small><b>₹3,300.00</b></div>
+        <h2 class="s" style="margin-top:12px">How is the customer paying?</h2>
+        <div class="choice" style="margin-top:10px"><span class="on">Paid now</span><span>Pay later</span><span>Part now</span></div>
+        <div class="choice" style="margin-top:8px"><span class="on"><svg class="i" data-ic="cash"></svg>Cash</span><span><svg class="i" data-ic="phone"></svg>UPI</span><span><svg class="i" data-ic="card"></svg>Card</span></div>
+        <div class="sum" style="margin-top:16px;background:var(--well);border-radius:8px;padding:12px 14px"><div>Cash received <b>₹3,500.00</b></div><div>Give back <b style="color:var(--money);font-weight:600">₹200.00</b></div></div>
+      </div>
+      <div class="foot">
+        <a class="btn m" style="height:54px;font-size:16px"><svg class="i" data-ic="printer"></svg>Save and print <span class="kbd">Ctrl S</span></a>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><a class="btn s">Save only</a><a class="btn s">Keep for later</a></div>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- ===================================================== 4 POS -->
+<div class="caption">4 · Sell at counter<small>Categories, product tiles coloured by category with price and stock, a cart with plus and minus, and one large Pay button</small></div>
+<section class="screen" id="pos">
+  <div class="pos-top">
+    <a class="btn sm" style="background:rgba(255,255,255,.1);color:#fff"><svg class="i" data-ic="back"></svg>Home</a>
+    <div class="inp ph" style="width:520px;height:40px;background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.18);color:rgba(255,255,255,.75)"><svg class="i" data-ic="scan"></svg>Search or scan a product<span class="kbd" style="margin-left:auto;color:#fff">F3</span></div>
+    <div style="margin-left:auto;display:flex;gap:8px">
+      <span class="chip"><span class="dot" style="background:#8FB8FF"></span>Register open, Cathy</span>
+      <span class="chip"><svg class="i" data-ic="pause" style="width:16px;height:16px"></svg>3 kept for later</span>
+      <span class="chip"><svg class="i" data-ic="tv" style="width:16px;height:16px"></svg>Orders <b style="margin-left:2px">2</b></span>
+    </div>
+  </div>
+  <div style="display:flex;flex:1;min-height:0">
+    <main class="work" style="padding:12px 16px">
+      <div class="cats"><span class="cat on">Favourites</span><span class="cat">All items</span><span class="cat">Chicken</span><span class="cat">Mutton</span><span class="cat">Fish</span><span class="cat">Eggs</span><span class="cat">Masala and more</span></div>
+      <div class="tiles" id="tiles"></div>
+    </main>
+    <aside class="side" style="width:420px">
+      <div style="display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--rule)">
+        <span class="av walk"><svg class="i" data-ic="user" style="width:18px;height:18px"></svg></span>
+        <div style="flex:1"><b>Walk-in customer</b><div class="sub">Tap to add a name or phone number</div></div>
+        <a style="color:var(--money);font-weight:600">Change</a>
+      </div>
+      <div class="cart" id="cart"></div>
+      <div class="foot" style="padding:10px 14px 14px;border-top:1px solid var(--rule)">
+        <div class="sum"><div>4 items <b>₹1,277.50</b></div><div>Discount <b>₹7.50</b></div></div>
+        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:6px"><span style="font-weight:600">Total</span><span style="font-size:30px;font-weight:600;letter-spacing:-.02em">₹1,270.00</span></div>
+        <a class="pay"><svg class="i" data-ic="cash" style="width:26px;height:26px"></svg>Pay ₹1,270.00 <span class="kbd" style="color:#fff">F9</span></a>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><a class="btn s"><svg class="i" data-ic="pause"></svg>Keep for later</a><a class="btn s" style="color:var(--stop)"><svg class="i" data-ic="x"></svg>Start again</a></div>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- ===================================================== 5 PRODUCT -->
+<div class="caption">5 · Add a product<small>Three plain questions. Only name and price are required. Rarely used fields are folded under "More options". The counter tile preview updates as you type.</small></div>
+<section class="screen" id="product">
+  <div data-top="products"></div>
+  <div style="display:flex;flex:1;min-height:0">
+    <main class="work">
+      <div class="crumb">Stock, Products</div><h1 class="t">Add a product</h1><p class="lede">Only the name and selling price are required. Everything else can be changed later.</p>
+      <div style="display:grid;gap:8px;margin-top:10px">
+        <div class="sec">
+          <h2><i>1</i>What is it?</h2>
+          <div style="display:grid;grid-template-columns:1fr 1fr 130px;gap:12px;margin-top:10px">
+            <div><span class="lbl">Product name <span class="req">*</span></span><div class="inp focus">Country chicken, whole</div></div>
+            <div><span class="lbl">Category</span><div class="inp" style="justify-content:space-between">Chicken <svg class="i" data-ic="chev" style="color:var(--ink-3)"></svg></div><p class="help">Groups items on the counter screen</p></div>
+            <div><span class="lbl">Photo</span><div class="inp" style="border-style:dashed;justify-content:center;color:var(--ink-2);font-weight:500"><svg class="i" data-ic="image"></svg>Add</div></div>
+          </div>
+        </div>
+        <div class="sec">
+          <h2><i>2</i>How do you sell it?</h2>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px">
+            <div class="opt"><svg class="i" data-ic="box"></svg><b>By piece</b><span>Packs, bottles, trays</span></div>
+            <div class="opt on"><svg class="i" data-ic="scale"></svg><b>By weight</b><span>Weighed on the scale, sold per kg</span></div>
+            <div class="opt"><svg class="i" data-ic="layers"></svg><b>In cuts or sizes</b><span>Curry cut, boneless, small, large</span></div>
+          </div>
+        </div>
+        <div class="sec">
+          <h2><i>3</i>Price and stock</h2>
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:10px">
+            <div><span class="lbl">Selling price <span class="req">*</span></span><div class="inp">₹ 420.00<span class="sub" style="margin-left:auto">per kg</span></div></div>
+            <div><span class="lbl">GST</span><div class="inp" style="justify-content:space-between">None, 0% <svg class="i" data-ic="chev" style="color:var(--ink-3)"></svg></div></div>
+            <div><span class="lbl">Stock now</span><div class="inp">18.000<span class="sub" style="margin-left:auto">kg</span></div></div>
+            <div><span class="lbl">Warn me below</span><div class="inp">5.000<span class="sub" style="margin-left:auto">kg</span></div><p class="help">Shows on Home when stock is low</p></div>
+          </div>
+        </div>
+        <div class="sec" style="border-style:dashed;background:transparent;padding:10px 16px;display:flex;align-items:center;gap:12px"><svg class="i" data-ic="chevr"></svg><div><b style="font-size:15.5px">More options</b><div class="sub">Barcode, purchase cost, brand, HSN code, price groups, cutting station, warranty</div></div></div>
+      </div>
+    </main>
+    <aside class="side" style="width:360px">
+      <div class="body">
+        <h2 class="s">How it looks on the counter</h2>
+        <div class="tile c2" style="width:190px;margin-top:12px"><b>Country chicken, whole</b><div class="pr"><b>₹420<small> per kg</small></b><small class="sub">18 kg</small></div></div>
+        <div style="margin-top:22px;padding:14px;border-radius:8px;background:var(--well);font-size:14px;color:var(--ink-2)"><b style="color:var(--ink);display:block;margin-bottom:4px">Weighed items</b>The counter screen reads the weight straight from the scale, so the cashier never types it.</div>
+      </div>
+      <div class="foot">
+        <a class="btn p" style="height:50px;font-size:16px"><svg class="i" data-ic="check"></svg>Save product <span class="kbd">Ctrl S</span></a>
+        <a class="btn s">Save and add another</a>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- ===================================================== 6 PHONE -->
+<div class="caption">6 · On a phone<small>Same app, sized for thumbs. A bottom bar with Home, Bills, a green plus, Stock and More.</small></div>
+<section class="screen" id="mobile">
+  <div style="flex:1;display:flex;align-items:center;justify-content:center;gap:72px;background:#E1E8F3">
+    <div class="phone">
+      <div class="ph-top"><div style="font-size:13px;opacity:.75">Demo Chicken Stall</div><div style="font-size:22px;font-weight:600">Good evening, Owner</div>
+        <div style="margin-top:14px;display:flex;justify-content:space-between;align-items:flex-end"><div><div style="font-size:13px;opacity:.75">Sold today</div><div style="font-size:34px;font-weight:600;letter-spacing:-.02em;line-height:1.1">₹18,420</div></div><div style="text-align:right"><div style="font-size:13px;opacity:.75">Owed to you</div><div style="font-size:22px;font-weight:600;color:#BFD4FF">₹7,066</div></div></div>
+      </div>
+      <div style="padding:14px 16px;display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <a class="key go" style="height:72px;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px"><svg class="i" data-ic="cart"></svg><b>Sell</b></a>
+        <a class="key" style="height:72px;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px"><svg class="i" data-ic="coins"></svg><b>Receive money</b></a>
+        <a class="key" style="height:72px;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px"><svg class="i" data-ic="truck"></svg><b>Buy stock</b></a>
+        <a class="key" style="height:72px;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px"><svg class="i" data-ic="bill"></svg><b>Add expense</b></a>
+      </div>
+      <div class="surface" style="margin:4px 16px"><div class="bar" style="padding:12px 16px"><h2 class="s" style="font-size:15px">Needs your attention</h2></div><ul class="attn" style="font-size:14px"><li><span class="mark" style="background:var(--stop)"></span><div><b>Broiler chicken, 6 kg left</b></div></li><li><span class="mark" style="background:var(--money)"></span><div><b>2 orders waiting</b></div></li><li><span class="mark" style="background:var(--money)"></span><div><b>Rafeeq owes ₹2,400</b></div></li></ul></div>
+      <nav class="nav"><span class="on"><svg class="i" data-ic="home"></svg>Home</span><span><svg class="i" data-ic="file"></svg>Bills</span><span><span class="plus"><svg class="i" data-ic="plus"></svg></span></span><span><svg class="i" data-ic="box"></svg>Stock</span><span><svg class="i" data-ic="menu"></svg>More</span></nav>
+    </div>
+    <div class="phone">
+      <div class="ph-top" style="padding-bottom:12px"><div style="font-size:22px;font-weight:600">Sales bills</div>
+        <div class="inp ph" style="margin-top:12px;height:42px;background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.18);color:rgba(255,255,255,.75)"><svg class="i" data-ic="search"></svg>Bill number, name or phone</div>
+        <div style="display:flex;gap:6px;margin-top:10px;font-size:13px;font-weight:500"><span style="background:#fff;color:var(--chrome);padding:6px 12px;border-radius:999px">All 46</span><span style="border:1px solid rgba(255,255,255,.35);padding:6px 12px;border-radius:999px">Not paid 5</span><span style="border:1px solid rgba(255,255,255,.35);padding:6px 12px;border-radius:999px">Part paid 4</span></div>
+      </div>
+      <div id="mbills"></div>
+      <nav class="nav"><span><svg class="i" data-ic="home"></svg>Home</span><span class="on"><svg class="i" data-ic="file"></svg>Bills</span><span><span class="plus"><svg class="i" data-ic="plus"></svg></span></span><span><svg class="i" data-ic="box"></svg>Stock</span><span><svg class="i" data-ic="menu"></svg>More</span></nav>
+    </div>
+  </div>
+</section>
+
+<script>
+// Icons: a tiny inline set (24-box, stroke 2) so the page has no external script dependency.
+const IC = {
+  home: '<path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>', cart: '<circle cx="9" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2 2h3l3 13h11l3-8H7"/>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/>', coins: '<circle cx="8" cy="8" r="6"/><path d="M18.1 10a6 6 0 1 1-8 8M7 6h1v4M16.7 14H18v4"/>',
+  truck: '<path d="M1 3h15v13H1zM16 8h4l3 3v5h-7z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/>', box: '<path d="M21 16V8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7l7 4a2 2 0 0 0 2 0l7-4a2 2 0 0 0 1-1.7z"/><path d="M3.3 7l8.7 5 8.7-5M12 22V12"/>',
+  bill: '<path d="M4 2v20l3-2 3 2 3-2 3 2 3-2V2l-3 2-3-2-3 2-3-2z"/><path d="M8 8h8M8 12h8M8 16h5"/>', receipt: '<path d="M4 2v20l3-2 3 2 3-2 3 2 3-2V2l-3 2-3-2-3 2-3-2z"/><path d="M14 8H8M16 12H8M13 16H8"/>',
+  wallet: '<path d="M20 7H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2z"/><path d="M16 3H6a2 2 0 0 0-2 2v2M16 14h2"/>', clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  alert: '<path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>', search: '<circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>', bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/>', help: '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/>',
+  chev: '<path d="M6 9l6 6 6-6"/>', chevr: '<path d="M9 6l6 6-6 6"/>', pin: '<path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>', calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>', filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
+  printer: '<path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/>', whatsapp: '<path d="M21 11.5a8.4 8.4 0 0 1-12.5 7.4L3 21l2.1-5.3A8.4 8.4 0 1 1 21 11.5z"/>',
+  more: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>', trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/>',
+  cash: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/>', phone: '<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/>', card: '<rect x="1" y="4" width="22" height="16" rx="2"/><path d="M1 10h22"/>',
+  back: '<path d="M19 12H5M12 19l-7-7 7-7"/>', scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M11 8v8M15 8v8"/>',
+  pause: '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>', tv: '<rect x="2" y="7" width="20" height="13" rx="2"/><path d="M17 2l-5 5-5-5"/>', user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  x: '<path d="M18 6L6 18M6 6l12 12"/>', apps: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>', min: '<path d="M5 12h14"/>', image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>', scale: '<path d="M12 3v18M3 7h18M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/>',
+  layers: '<path d="M12 2l10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5"/>', check: '<path d="M20 6L9 17l-5-5"/>', menu: '<path d="M3 12h18M3 6h18M3 18h18"/>',
+};
+document.querySelectorAll("svg[data-ic]").forEach((el) => { el.setAttribute("viewBox", "0 0 24 24"); el.setAttribute("fill", "none"); el.setAttribute("stroke", "currentColor"); el.setAttribute("stroke-width", "2"); el.setAttribute("stroke-linecap", "round"); el.setAttribute("stroke-linejoin", "round"); el.innerHTML = IC[el.dataset.ic] ?? ""; });
+const ic = (n, extra = "") => `<svg class="i" ${extra} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${IC[n]}</svg>`;
+const sm = (n, px) => ic(n, `style="width:${px}px;height:${px}px"`);
+
+const LAUNCH = [
+  ["Sell", [["cart", "Sell at counter", "F4", "go"], ["file", "New invoice", "F2"], ["tv", "Sales order"], ["back", "Sales return"]]],
+  ["Money", [["coins", "Receive payment"], ["wallet", "Make payment"], ["bill", "Expense"], ["file", "Journal entry"], ["wallet", "Open or close register"]]],
+  ["Buy and stock", [["truck", "Purchase"], ["back", "Purchase return"], ["box", "Product"], ["layers", "Stock adjustment"], ["truck", "Stock transfer"], ["box", "Production"]]],
+  ["People and more", [["user", "Customer"], ["user", "Supplier"], ["pin", "Lane trip"], ["printer", "Print labels"], ["download", "Import from Excel"]]],
+];
+const launchHtml = () => LAUNCH.map(([g, items]) => `<div><h3>${g}</h3>${items.map(([i, l, k, c]) => `<a class="${c ?? ""}">${ic(i)}${l}${k ? `<span class="kbd">${k}</span>` : ""}</a>`).join("")}</div>`).join("");
+document.querySelectorAll("[data-launch]").forEach((el) => (el.innerHTML = launchHtml()));
+function demoMin(btn) { const sec = btn.closest("section"); const card = sec.querySelector("main"); card.classList.add("minimising"); setTimeout(() => { card.classList.remove("minimising"); }, 1400); }
+// Top band: business, menus, tools. Sell / Buy / Stock / Money open a panel.
+const MENUS = {
+  Sell: [["pos", "cart", "Sell at counter", "Scan or tap, then pay"], ["bills", "file", "Sales bills", "Every bill you've made"], ["orders", "tv", "Orders and kitchen", "Cutting station and delivery orders", "2 waiting"], ["returns", "back", "Returns", "Take items back, refund"], ["customers", "user", "Customers", "People you sell to, what they owe"]],
+  Buy: [["purchases", "truck", "Purchases", "Stock you bought"], ["suppliers", "box", "Suppliers", "Who you buy from, what you owe"]],
+  Stock: [["products", "box", "Products", "Items, prices and tax"], ["stock", "layers", "Stock levels", "What is on the shelf", "3 low"]],
+  Money: [["money", "coins", "Receive and pay", "Collect dues, pay suppliers"], ["expenses", "bill", "Expenses", "Rent, salary, fuel"], ["register", "wallet", "Cash register", "Open and close the drawer"]],
+};
+function topband(active, open, side) {
+  const tab = (label, items) => {
+    const on = items ? items.some((i) => i[0] === active) : label.toLowerCase() === active;
+    const n = items && items.find((i) => i[4])?.[4].split(" ")[0];
+    return `<div style="display:flex;position:relative"><a class="tab ${open === label ? "open" : on ? "on" : ""}">${label}${n ? `<span class="n">${n}</span>` : ""}${items ? ic("chev") : ""}</a>
+      ${open === label ? `<div class="panel"><div class="grid">${items.map(([k, i, l, d, b]) => `<a><span class="ic">${ic(i)}</span><div><b>${l}${b ? ` <span style="color:var(--owed);font-size:13px">${b}</span>` : ""}</b><span>${d}</span></div></a>`).join("")}</div><div class="foot"><span style="color:var(--money);font-weight:600">New invoice</span><span>Press <span class="kbd">F2</span> from anywhere</span></div></div>` : ""}</div>`;
+  };
+  return `<header class="top">
+    <a class="burger ${side ? "on" : ""}" title="Menu (Ctrl+B)">${ic("menu")}</a>
+    <div class="biz"><span class="mark">D</span><div><b>Demo Chicken Stall</b><span>${sm("pin", 13)}Kakkanad stall ${sm("chev", 13)}</span></div></div>
+    ${tab("Home")}${Object.entries(MENUS).map(([l, items]) => tab(l, items)).join("")}${tab("Reports")}${tab("Settings")}
+    <div class="tools">
+      <div class="search">${sm("search", 17)}Search<span class="kbd" style="margin-left:auto;white-space:nowrap">Ctrl K</span></div>
+      <a class="appsbtn ${open === "New" ? "open" : ""}">${ic("apps")}Actions${sm("chev", 14)}</a>
+      <span class="ibtn">${ic("help")}</span><span class="ibtn">${ic("bell")}<span class="dot"></span></span>
+      <span class="me"><span class="av">OD</span>${sm("chev", 14)}</span>
+    </div>
+  </header>`;
+}
+// A second Home with the Sell menu open, to show how a menu looks.
+const home = document.getElementById("home"), menu = home.cloneNode(true); menu.id = "menu"; menu.querySelector("[data-top]").dataset.open = "Sell";
+const cap = document.createElement("div"); cap.className = "caption"; cap.innerHTML = "1b · The Sell menu opened<small>Every page named in plain words with one line saying what it is for. Counts show what is waiting.</small>";
+home.after(cap, menu);
+const sales = document.getElementById("sales"), np = sales.cloneNode(true); np.id = "newpanel"; np.querySelector("[data-top]").dataset.open = "New"; np.querySelector(".dock")?.remove();
+np.setAttribute("data-side", "");
+const scr = sales.cloneNode(true); scr.id = "scrolled"; scr.setAttribute("data-side", ""); scr.querySelector(".dock")?.remove();
+const cap3 = document.createElement("div"); cap3.className = "caption"; cap3.innerHTML = "2c · The same list scrolled down<small>Title, search, date buttons, tabs, More filters and the column headings stay pinned. Only the rows move.</small>";
+const cap2 = document.createElement("div"); cap2.className = "caption"; cap2.innerHTML = "2b · Sidebar on the left, Actions on the right<small>☰ (Ctrl+B) opens the page menu on the left and pushes the page over. The Actions button opens the start-something panel on the right. Both work from any page.</small>";
+sales.after(cap2, np); np.after(cap3, scr);
+const SIDEBAR = (active) => `<aside class="sidebar"><div class="list">
+  <a class="${active === "home" ? "on" : ""}">${ic("home")}Home</a>
+  ${Object.entries(MENUS).map(([g, items]) => `<h3>${g}</h3>${items.map(([k, i, l, , b]) => `<a class="${k === active ? "on" : ""}">${ic(i)}${l}${b ? `<span class="n">${b.split(" ")[0]}</span>` : ""}</a>`).join("")}`).join("")}
+  <h3>More</h3><a>${ic("tv")}Kitchen display</a><a>${ic("layers")}Manufacturing</a><a>${ic("pin")}Lanes</a><a>${ic("wallet")}Accounts</a><a>${ic("file")}Reports</a><a>${ic("help")}Settings</a>
+</div><div class="ft">Ctrl+B hides this menu</div></aside>`;
+document.querySelectorAll("[data-top]").forEach((el) => {
+  const open = el.dataset.open, side = el.closest("section").hasAttribute("data-side");
+  el.outerHTML = topband(el.dataset.top, open, side) + (side ? SIDEBAR(el.dataset.top) : "") + (open === "New" ? `<div class="drawer-bg"></div><aside class="drawer"><div class="hd"><b>All actions</b><span class="sub">Esc closes</span></div><div class="inp ph" style="margin:0 12px 4px;height:36px;font-size:14px">${sm("search", 16)}Type to find an action</div><div class="list">${LAUNCH.map(([g, items]) => `<div><h3>${g}</h3>${items.map(([i, l, k, c]) => `<a class="${c ?? ""}">${ic(i)}${l}${k ? `<span class="kbd">${k}</span>` : ""}</a>`).join("")}</div>`).join("")}</div></aside>` : "");
+});
+
+// Data
+const BILLS = [
+  ["0046", "6:42 pm", "Walk-in customer", "", 3, "420.00", "paid", "Cash"],
+  ["0045", "6:31 pm", "Rafeeq Stores", "98470 12345", 6, "3,300.00", "part", "₹1,000 paid, ₹2,300 due"],
+  ["0044", "6:12 pm", "Anitha Menon", "94460 55120", 2, "760.00", "paid", "UPI"],
+  ["0043", "5:58 pm", "Hotel Paragon", "0484 240 1122", 12, "4,182.00", "due", "Due by 10 November"],
+  ["0042", "5:40 pm", "Walk-in customer", "", 1, "170.00", "paid", "Cash"],
+  ["0041", "5:22 pm", "Suresh Kumar", "98950 33001", 4, "640.00", "paid", "Card"],
+  ["0040", "5:05 pm", "Walk-in customer", "", 2, "370.00", "paid", "UPI"],
+  ["0039", "4:48 pm", "Meera Nair", "97450 88210", 3, "510.00", "paid", "Cash"],
+  ["0038", "4:30 pm", "Hotel Blue Lagoon", "0484 233 9900", 9, "2,960.00", "part", "₹2,000 paid, ₹960 due"],
+  ["0037", "4:12 pm", "Walk-in customer", "", 1, "190.00", "paid", "UPI"],
+  ["0036", "3:55 pm", "Jiju Thomas", "98460 11223", 2, "340.00", "paid", "Cash"],
+  ["0035", "3:41 pm", "Walk-in customer", "", 5, "1,120.00", "paid", "UPI"],
+  ["0034", "3:20 pm", "Greenleaf Caterers", "0484 255 7788", 14, "6,480.00", "due", "Due by 8 November"],
+  ["0033", "3:02 pm", "Walk-in customer", "", 1, "210.00", "paid", "Cash"],
+  ["0032", "2:48 pm", "Fathima Beevi", "97460 20011", 3, "585.00", "paid", "UPI"],
+  ["0031", "2:30 pm", "Walk-in customer", "", 2, "390.00", "paid", "Cash"],
+];
+const ST = { paid: "Paid", due: "Not paid", part: "Part paid" };
+const ini = (n) => n.split(" ").map((w) => w[0]).join("").slice(0, 2);
+const av = (n) => n.startsWith("Walk") ? `<span class="av walk">${sm("user", 17)}</span>` : `<span class="av">${ini(n)}</span>`;
+const BILLROWS = BILLS.map(([no, t, c, ph, items, amt, st, how]) => `<tr>
+  <td><b>INV-0${no}</b><div class="sub">Today ${t}</div></td>
+  <td><div class="who">${av(c)}<div>${c}<div class="sub">${ph || "No phone"}</div></div></div></td>
+  <td class="sub">${items} item${items > 1 ? "s" : ""}</td>
+  <td><span class="st ${st}">${ST[st]}</span><div class="sub" style="margin-top:4px">${how}</div></td>
+  <td class="amt">₹${amt}</td>
+  <td style="text-align:right;white-space:nowrap"><a class="btn s sm">${ic("printer")}Print</a> <a class="btn s sm">${ic("whatsapp")}WhatsApp</a> ${st !== "paid" ? `<a class="btn m sm">${ic("coins")}Take payment</a>` : `<a class="btn s sm" style="padding:0 8px">${ic("more")}</a>`}</td></tr>`).join("")
+  + `<tr class="sumrow"><td colspan="4">46 bills today</td><td class="amt">₹18,420.00</td><td></td></tr>`;
+document.querySelectorAll("#bills").forEach((el) => (el.innerHTML = BILLROWS));
+const RECENT = BILLS.slice(0, 10).map(([no, t, c, , , amt, st]) => `<tr><td><div class="who">${av(c)}<div>${c}<div class="sub">INV-0${no}, ${t}</div></div></div></td><td><span class="st ${st}">${ST[st]}</span></td><td class="amt" style="width:120px">₹${amt}</td></tr>`).join("");
+document.querySelectorAll("#recent").forEach((el) => (el.innerHTML = RECENT));
+document.getElementById("mbills").innerHTML = BILLS.slice(0, 8).map(([no, t, c, , , amt, st]) => `<div class="mrow">${av(c)}<div style="min-width:0"><b style="font-size:14.5px">${c}</b><div class="sub">INV-0${no}, ${t}</div></div><div class="amt">₹${amt}<div style="margin-top:3px"><span class="st ${st}" style="height:20px;font-size:11.5px;padding:0 7px">${ST[st]}</span></div></div></div>`).join("");
+
+const TILES = [
+  ["Broiler chicken", "170", "kg", "6 kg left", "c1", 1], ["Curry cut", "190", "kg", "14 kg", "c1"], ["Chicken breast", "320", "kg", "8 kg", "c1"], ["Leg piece", "260", "kg", "11 kg", "c1"], ["Wings", "210", "kg", "5 kg", "c1"],
+  ["Country chicken", "420", "kg", "18 kg", "c1"], ["Mutton curry cut", "780", "kg", "9 kg", "c2"], ["Mutton boneless", "980", "kg", "5 kg", "c2"], ["Seer fish", "900", "kg", "4 kg", "c3"], ["Prawns, medium", "560", "kg", "6 kg", "c3"],
+  ["Eggs, tray of 30", "195", "tray", "4 left", "c4", 0, 1], ["Eggs, single", "7", "each", "120", "c4"], ["Chicken masala", "45", "pack", "24", "c5"], ["Liver and gizzard", "140", "kg", "3 kg", "c1"], ["Boneless cubes", "340", "kg", "7 kg", "c1"],
+  ["Skinless chicken", "200", "kg", "12 kg", "c1"], ["Drumsticks", "240", "kg", "6 kg", "c1"], ["Mince (keema)", "360", "kg", "4 kg", "c1"], ["Mutton liver", "520", "kg", "2 kg", "c2"], ["Mutton chops", "860", "kg", "3 kg", "c2"], ["Sardine", "180", "kg", "10 kg", "c3"],
+  ["Pomfret", "650", "kg", "5 kg", "c3"], ["Squid", "420", "kg", "3 kg", "c3"], ["Duck eggs, 12", "150", "pack", "6", "c4"], ["Ginger garlic paste", "60", "jar", "15", "c5"], ["Pepper powder 50 g", "70", "pack", "30", "c5"], ["Charcoal 5 kg", "120", "bag", "8", "c5"],
+  ["Bones for stock", "40", "kg", "9 kg", "c1"], ["Chicken feet", "60", "kg", "4 kg", "c1"], ["Fish curry masala", "55", "pack", "20", "c5"], ["Lemon, 6", "30", "pack", "25", "c5"], ["Coconut", "35", "each", "40", "c5"], ["Banana leaf", "5", "each", "60", "c5"],
+];
+document.getElementById("tiles").innerHTML = TILES.map(([n, p, u, s, c, inCart, low]) => `<div class="tile ${c} ${inCart ? "in" : ""}">${inCart ? `<span class="badge">1.250 kg</span>` : ""}<b>${n}</b><div class="pr"><b>₹${p}<small> per ${u}</small></b><small style="color:${low || s.endsWith("left") ? "var(--stop)" : "var(--ink-3)"};font-weight:${low || s.endsWith("left") ? 600 : 400}">${s}</small></div></div>`).join("");
+document.getElementById("cart").innerHTML = [["Broiler chicken", "1.250", "kg", "170", "212.50", 1], ["Mutton curry cut", "1.000", "kg", "780", "780.00"], ["Eggs, tray of 30", "1", "tray", "195", "195.00"], ["Chicken masala", "2", "pack", "45", "90.00"]].map(([n, q, u, r, a, hi]) => `<div class="ln ${hi ? "hi" : ""}"><div style="flex:1;min-width:0"><b>${n}</b><small>₹${r} per ${u}</small></div><span class="stepper"><span>−</span><b>${q} <small>${u}</small></b><span>+</span></span><div class="amt">₹${a}</div></div>`).join("");
+
+const id = location.hash.slice(1);
+if (id) { document.body.classList.add("only"); document.getElementById(id)?.classList.add("on"); }
+document.querySelector("#scrolled .scroll")?.scrollTo(0, 330);
+</script>
+</body>
+</html>

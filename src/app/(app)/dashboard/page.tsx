@@ -3,7 +3,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireSession, can, type Session } from "@/lib/auth/session";
 import { landingPath } from "@/lib/auth/landing";
-import { Button, PageHeader, Segmented, Select, StatsSkeleton, Toolbar } from "@/components/ui";
+import { Button, Key, PageHeader, Segmented, Select, StatsSkeleton, Toolbar } from "@/components/ui";
+import { fmtDate } from "@/lib/format";
 import { Icon } from "@/components/shell/icons";
 import { QUICK_NEW } from "@/components/shell/nav";
 import { StatementButton } from "@/components/money/StatementModal";
@@ -14,14 +15,9 @@ import { linker, type SPRec } from "@/lib/list-params";
 import { DASH_RANGES, dashAccess, dashFilters } from "@/lib/services/dashboard";
 import { KpiTiles, RevenueWidget, CreditWidget, DuesWidget, StockWidget, RecentWidget, TopWidget, SystemWidget, WidgetSkeleton } from "@/components/dashboard/widgets";
 
-/** Dashboard shortcuts = the "+ New" options, except these open their list (the list has its own New button). */
-const AS_LIST: Record<string, { href: string; label: string; perm: string; icon: string; desc: string; soon?: boolean }> = {
-  "/contacts/new?kind=customer": { href: "/contacts/customers", label: "Customers", perm: "contact.customer.view_all", icon: "users", desc: "All customers and their balances" },
-  "/contacts/new?kind=supplier": { href: "/contacts/suppliers", label: "Suppliers", perm: "contact.supplier.view_all", icon: "truck", desc: "All suppliers and what you owe" },
-  "/products/new": { href: "/products", label: "Products", perm: "product.view", icon: "box", desc: "All products, stock and prices" },
-};
-const CHIP = "group inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-line bg-white pl-1.5 pr-3 text-[12.5px] font-medium shadow-[var(--shadow)] hover:border-brand hover:bg-brand-soft";
-const CHIP_ICON = "flex h-6 w-6 items-center justify-center rounded group-hover:bg-white";
+const CHIP = "group inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-line bg-white pl-1.5 pr-3 text-[13.5px] font-medium hover:border-accent";
+const CHIP_ICON = "flex h-6 w-6 items-center justify-center rounded";
+const greeting = () => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; };
 
 /** Display-screen shortcuts: each location's customer order-status screen and each kitchen station's display (open in a new tab for the TV / tablet). */
 async function ScreenShortcuts({ session }: { session: Session }) {
@@ -31,7 +27,6 @@ async function ScreenShortcuts({ session }: { session: Session }) {
   const canKds = can(session, "kitchen.kds.access");
   return (
     <>
-      <span className="mx-1 hidden w-px shrink-0 self-stretch bg-line sm:block" aria-hidden />
       {locations.map((l) => (
         <Fragment key={l.id}>
           <a href={l.queuePath} target="_blank" rel="noopener" className={CHIP} title="Customer order status screen — opens in a new tab">
@@ -40,12 +35,12 @@ async function ScreenShortcuts({ session }: { session: Session }) {
           {canKds && l.stations.map((st) => (
             <a key={st.id} href={`/kds/${st.id}`} target="_blank" rel="noopener" className={CHIP} title={`${st.name} kitchen display${many ? ` · ${l.name}` : ""} — opens in a new tab`}>
               <span className={`${CHIP_ICON} text-[10px] font-bold uppercase text-white`} style={{ backgroundColor: st.color ?? "#e11d48" }}>{st.code ?? st.name.slice(0, 2)}</span>{st.name} display
-              {st.open > 0 && <span className="rounded-full bg-amber-100 px-1.5 text-[10.5px] font-semibold text-amber-800">{st.open}</span>}
+              {st.open > 0 && <span className="rounded-full bg-accent px-1.5 text-[11px] font-semibold text-white">{st.open}</span>}
             </a>
           ))}
         </Fragment>
       ))}
-      <Link href="/kitchen/screens" className="inline-flex h-9 shrink-0 items-center whitespace-nowrap px-2 text-[12.5px] font-medium text-brand hover:underline">All screens →</Link>
+      <Link href="/kitchen/screens" className="inline-flex h-9 shrink-0 items-center whitespace-nowrap px-2 text-[13.5px] font-medium text-accent hover:underline">All screens</Link>
     </>
   );
 }
@@ -61,23 +56,25 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const href = linker("/dashboard", current, { range: "month" });
   const key = `${f.from}|${f.to}|${f.locationId ?? ""}`; // re-suspend the widgets when the filters change
   const anyTile = a.kpis && Object.values(a.tiles).some(Boolean);
-  const shortcuts = QUICK_NEW.map((x) => AS_LIST[x.href] ?? x).filter((x) => !x.soon && can(s, x.perm));
+  // The six most-used actions as big keys; everything else is one tap away in the Actions panel.
+  const keys = QUICK_NEW.filter((x) => x.home && !x.soon && can(s, x.perm)).slice(0, 6);
   const screens = can(s, "sales_order.view_all");
   const location = f.locationId ? locations.find((l) => l.id === f.locationId)?.name : null;
+  const first = s.user.firstName?.trim() || s.user.username || "there";
 
   return (
     <div>
-      <PageHeader title="Dashboard" subtitle={`${s.business?.name}${location ? ` · ${location}` : ""}`} />
-      {(shortcuts.length > 0 || screens) && (
-        <nav aria-label="Quick access" className="-mx-1 mb-3 flex gap-2 overflow-x-auto px-1 pb-1 sm:flex-wrap sm:overflow-visible">
-          {shortcuts.map((x) => (
-            <Link key={x.href} href={x.href} title={x.desc} className={CHIP}>
-              <span className={`${CHIP_ICON} bg-brand-soft text-brand-2`}><Icon name={x.icon} className="h-4 w-4" /></span>{x.label}
-            </Link>
-          ))}
+      <PageHeader title={`${greeting()}, ${first}`} subtitle={`${fmtDate(new Date())}, ${location ?? s.business?.name}`} />
+      {keys.length > 0 && (
+        <nav aria-label="Start" className={`mb-3 grid gap-2 grid-cols-2 sm:grid-cols-3 ${keys.length >= 6 ? "xl:grid-cols-6" : "xl:grid-cols-4"}`}>
+          {keys.map((x, i) => <Key key={x.href} href={x.href} icon={<Icon name={x.icon} />} label={x.label} hint={x.desc} go={i === 0} />)}
+        </nav>
+      )}
+      {(screens || ["contact.view_ledger", "account.view", "expense.view_all"].some((k) => can(s, k))) && (
+        <nav aria-label="Screens and statements" className="-mx-1 mb-3 flex gap-2 overflow-x-auto px-1 pb-1 sm:flex-wrap sm:overflow-visible">
           {["contact.view_ledger", "account.view", "expense.view_all"].some((k) => can(s, k)) && (
             <StatementButton variant="chip" className={CHIP} sym={s.business?.currencySymbol}>
-              <span className={`${CHIP_ICON} bg-brand-soft text-brand-2`}><Icon name="chart" className="h-4 w-4" /></span>Statement
+              <span className={`${CHIP_ICON} bg-brand-soft text-accent`}><Icon name="chart" className="h-4 w-4" /></span>Statement
             </StatementButton>
           )}
           {screens && <Suspense fallback={null}><ScreenShortcuts session={s} /></Suspense>}
@@ -101,13 +98,13 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
       {anyTile && <Suspense key={`k${key}`} fallback={<StatsSkeleton n={4} />}><KpiTiles session={s} f={f} access={a} /></Suspense>}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="grid min-w-0 grid-cols-1 content-start gap-4">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="grid min-w-0 grid-cols-1 content-start gap-3">
           {a.revenue && <Suspense key={`r${key}`} fallback={<WidgetSkeleton h={300} />}><RevenueWidget session={s} f={f} /></Suspense>}
           {a.dues && <Suspense key={`d${key}`} fallback={<WidgetSkeleton />}><DuesWidget session={s} f={f} access={a} /></Suspense>}
           {a.recent && <Suspense key={`a${key}`} fallback={<WidgetSkeleton />}><RecentWidget session={s} f={f} /></Suspense>}
         </div>
-        <div className="grid min-w-0 grid-cols-1 content-start gap-4">
+        <div className="grid min-w-0 grid-cols-1 content-start gap-3">
           {a.credit && <Suspense key={`c${key}`} fallback={<WidgetSkeleton />}><CreditWidget session={s} f={f} /></Suspense>}
           {a.top && <Suspense key={`t${key}`} fallback={<WidgetSkeleton />}><TopWidget session={s} f={f} /></Suspense>}
           {a.stock && <Suspense key={`s${key}`} fallback={<WidgetSkeleton />}><StockWidget session={s} f={f} /></Suspense>}

@@ -7,7 +7,7 @@ import { Icon } from "./icons";
 import { ToastHost } from "@/components/ui/toast";
 import { NavigationProgress } from "./NavigationProgress";
 import { NewPanel } from "./NewPanel";
-import { fmtDateTime } from "@/lib/format";
+import { Dock } from "./Dock";
 
 type Quick = (typeof QUICK_NEW)[number];
 type Props = { nav: NavGroup[]; quickNew: Quick[]; business: string; location: string; user: string; roles: string; signOut: () => Promise<void>; children: React.ReactNode;
@@ -17,7 +17,7 @@ type Props = { nav: NavGroup[]; quickNew: Quick[]; business: string; location: s
 const isActive = (path: string, href: string) => path === href || (href !== "/settings" && path.startsWith(href + "/"));
 const isDesktop = () => window.matchMedia("(min-width: 1024px)").matches;
 
-/** Native-app frame: header (brand · menus · New · user) → [sidebar | work area] → status bar. */
+/** App frame: blue top band (☰ · business · menus · Actions · user) → [sidebar | work area] → dock of minimised screens. */
 export function AppShell({ nav, quickNew, business, location, user, roles, signOut, children, notice }: Props) {
   const path = usePathname();
   // Hidden by default; on desktop the ☰ choice is remembered (per browser). On tablets/phones it is an overlay.
@@ -54,27 +54,20 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
           </div>
         )}
         {sidebar && <button aria-label="Close menu" className="absolute inset-0 z-30 bg-black/20 lg:hidden" onClick={() => setSidebar(false)} />}
-        <main className="min-w-0 flex-1 overflow-auto p-2 sm:p-4">
+        <main className="min-w-0 flex-1 overflow-auto p-3 sm:p-4">
           {notice && (
-            <Link href="/settings/subscription" className={`mb-2 block rounded-md border px-3 py-1.5 text-[12.5px] font-medium ${notice.tone === "error" ? "border-red-200 bg-red-50 text-red-800" : notice.tone === "warn" ? "border-amber-200 bg-amber-50 text-amber-900" : "border-blue-200 bg-blue-50 text-blue-900"}`}>{notice.text} →</Link>
+            <Link href="/settings/subscription" className={`mb-2 block rounded-lg border px-3 py-2 text-[13.5px] font-medium ${notice.tone === "error" ? "border-[#f3c6c6] bg-stop-soft text-stop" : notice.tone === "warn" ? "border-[#f3c6c6] bg-stop-soft text-stop" : "border-[#c9d9f8] bg-brand-soft text-accent-2"}`}>{notice.text}</Link>
           )}
           {children}
         </main>
       </div>
-      <div className="flex h-6 shrink-0 items-center gap-4 border-t border-line bg-white px-3 text-[11.5px] text-ink-soft">
-        <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-accent" /><b className="font-semibold text-ink">{user}</b> · {roles}</span>
-        <span>{location}</span>
-        <Clock className="hidden tabular-nums sm:inline" />
-        <span className="ml-auto hidden gap-3 md:flex"><Hint k="Ctrl+B">Menu</Hint><Hint k="F2">New</Hint><Hint k="F3">Search</Hint><Hint k="Ctrl+S">Save</Hint><Hint k="Esc">Cancel</Hint></span>
-      </div>
+      <Dock />
       <Hotkeys />
       <ToastHost />
       <Suspense fallback={null}><NavigationProgress /></Suspense>
     </div>
   );
 }
-
-function Hint({ k, children }: { k: string; children: React.ReactNode }) { return <span><span className="kbd">{k}</span> {children}</span>; }
 
 /** Close an open dropdown on outside click or Esc. Esc stops there so the global "Esc = back" hotkey doesn't also fire. */
 function useDismiss(open: boolean, onClose: () => void) {
@@ -96,22 +89,22 @@ function UserMenu({ user, roles, location, signOut }: { user: string; roles: str
   return (
     <div ref={ref} className="relative flex">
       <button onClick={() => setOpen((o) => !o)} title={user} aria-expanded={open}
-        className={`my-1.5 flex items-center gap-2 rounded-full py-0.5 pr-2 pl-0.5 transition-colors ${open ? "bg-sel" : "hover:bg-zebra"}`}>
-        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-brand to-brand-2 text-[11px] font-bold text-white">{initials}</span>
-        <span className="hidden max-w-32 truncate text-[12.5px] font-medium text-ink xl:block">{user}</span>
-        <Icon name="chevron" className={`h-3 w-3 text-ink-soft transition-transform ${open ? "rotate-180" : ""}`} />
+        className={`my-2 flex items-center gap-1.5 rounded-full py-0.5 pr-1.5 pl-0.5 transition-colors ${open ? "bg-white/20" : "hover:bg-white/10"}`}>
+        <span className="flex h-[30px] w-[30px] items-center justify-center rounded-full bg-white text-[12px] font-bold text-brand">{initials}</span>
+        <Icon name="chevron" className={`h-3.5 w-3.5 text-white/70 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       {/* Closing on click must skip the form: unmounting it here clears the button's form owner before the
           browser submits, so the sign-out action never runs. The redirect to /login unmounts the shell anyway. */}
       {open && (
-        <div className="menu menu-right !min-w-60 text-ink" onClick={(e) => { if (!(e.target as HTMLElement).closest("form")) setOpen(false); }}>
+        <div className="menu menu-right !top-full !min-w-64 text-ink" onClick={(e) => { if (!(e.target as HTMLElement).closest("form")) setOpen(false); }}>
           <div className="flex items-center gap-2.5 px-2.5 py-2">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand to-brand-2 text-[12px] font-bold text-white">{initials}</span>
-            <div className="min-w-0"><div className="truncate font-semibold">{user}</div><div className="truncate text-[11.5px] text-ink-soft">{roles}</div></div>
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[12px] font-bold text-brand">{initials}</span>
+            <div className="min-w-0"><div className="truncate font-semibold">{user}</div><div className="truncate text-[12.5px] text-ink-soft">{roles}</div></div>
           </div>
-          <div className="!flex !justify-start !gap-2 px-2.5 pb-2 text-[11.5px] text-ink-soft"><Icon name="pin" className="h-3.5 w-3.5" />{location}</div>
+          <div className="!flex !justify-start !gap-2 px-2.5 pb-2 text-[12.5px] text-ink-soft"><Icon name="pin" className="h-3.5 w-3.5" />{location}</div>
           <hr className="my-1 border-line-soft" />
-          <form action={signOut}><button className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-red-600 hover:bg-red-50"><Icon name="logout" />Sign out</button></form>
+          <Link href="/settings" className="!text-ink"><span className="flex items-center gap-2"><Icon name="cog" className="h-4 w-4 text-ink-soft" />Settings</span></Link>
+          <form action={signOut}><button className="flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-stop hover:bg-stop-soft"><Icon name="logout" />Sign out</button></form>
         </div>
       )}
     </div>
@@ -131,22 +124,21 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
     window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
   }, [quickNew.length]);
   const tab = (active: boolean, isOpen = false) =>
-    `relative my-2 flex items-center gap-1 rounded-md px-2 text-[13px] xl:px-2.5 font-medium transition-colors ${isOpen ? "bg-sel text-brand-2" : active ? "text-brand-2" : "text-ink/80 hover:bg-zebra hover:text-ink"}`;
-  const underline = <span className="absolute inset-x-2 -bottom-2 h-0.5 rounded-full bg-brand" />;
+    `relative flex items-center gap-1 px-2.5 text-[14.5px] xl:px-3 font-medium transition-colors ${isOpen ? "bg-brand-2 text-white" : active ? "text-white shadow-[inset_0_-3px_0_#fff]" : "text-white/80 hover:bg-white/10 hover:text-white"}`;
   return (
-    <header ref={ref} className="relative z-50 flex h-12 shrink-0 items-stretch gap-1 border-b border-line bg-white px-2 shadow-[0_1px_2px_rgba(16,24,40,.04)] select-none">
-      <button onClick={onToggleSidebar} title="Toggle menu (Ctrl+B)" aria-label="Toggle menu" aria-pressed={sidebarOpen}
-        className={`my-2 flex w-9 items-center justify-center rounded-md transition-colors ${sidebarOpen ? "bg-sel text-brand-2" : "text-ink-soft hover:bg-zebra hover:text-ink"}`}>
+    <header ref={ref} className="relative z-50 flex h-[52px] shrink-0 items-stretch gap-0.5 bg-brand px-2 text-white select-none">
+      <button onClick={onToggleSidebar} title="Menu (Ctrl+B)" aria-label="Toggle menu" aria-pressed={sidebarOpen}
+        className={`my-2 flex w-9 items-center justify-center rounded-md transition-colors ${sidebarOpen ? "bg-white/20 text-white" : "text-white/85 hover:bg-white/10 hover:text-white"}`}>
         <Icon name="menu" className="h-5 w-5" />
       </button>
-      <Link href="/dashboard" title={`${business} · ${location}`} className="mr-2 flex min-w-0 items-center gap-2 pl-1">
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-brand to-brand-2 text-[13px] font-bold text-white shadow-sm">B</span>
+      <Link href="/dashboard" title={`${business} · ${location}`} className="mr-2 flex min-w-0 items-center gap-2.5 pl-1">
+        <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg bg-white text-[16px] font-bold text-brand">{business.trim().charAt(0).toUpperCase() || "B"}</span>
         <span className="min-w-0 leading-tight lg:hidden xl:block">
-          <span className="block max-w-40 truncate text-[13px] font-semibold text-ink">{business}</span>
-          <span className="flex max-w-40 items-center gap-0.5 truncate text-[11px] text-ink-soft"><Icon name="pin" className="h-3 w-3 shrink-0" />{location}</span>
+          <span className="block max-w-48 truncate text-[15px] font-semibold text-white">{business}</span>
+          <span className="flex max-w-48 items-center gap-1 truncate text-[12.5px] text-white/70"><Icon name="pin" className="h-3 w-3 shrink-0" />{location}</span>
         </span>
       </Link>
-      <span className="my-3 hidden w-px bg-line lg:block" />
+      <span className="my-3 hidden w-px bg-white/15 lg:block" />
       {/* Below lg the same links live in the ☰ sidebar. */}
       <nav className="hidden min-w-0 items-stretch gap-0.5 lg:flex">
         {nav.map((g) => {
@@ -155,22 +147,21 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
           const only = g.items.length === 1 && !g.items[0]?.soon ? g.items[0] : undefined;
           if (only) return (
             <Link key={g.title} href={only.href} onClick={() => setOpen(null)} onMouseEnter={() => open && setOpen(null)} className={tab(active)}>
-              {g.title}{active && underline}
+              {g.title}
             </Link>
           );
           const isOpen = open === g.title;
           return (
             <div key={g.title} className="relative flex">
               <button onClick={() => setOpen(isOpen ? null : g.title)} onMouseEnter={() => open && setOpen(g.title)} aria-expanded={isOpen} className={tab(active, isOpen)}>
-                {g.title}<Icon name="chevron" className={`h-3 w-3 opacity-60 transition-transform ${isOpen ? "rotate-180" : ""}`} />{active && !isOpen && underline}
+                {g.title}<Icon name="chevron" className={`h-3.5 w-3.5 opacity-70 transition-transform ${isOpen ? "rotate-180" : ""}`} />
               </button>
               {isOpen && (
-                <div className="menu !top-[calc(100%-4px)]" onClick={() => setOpen(null)}>
-                  <div className="px-2.5 pt-1 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-ink-soft">{g.title}</div>
+                <div className="menu !top-full !rounded-t-none text-ink" onClick={() => setOpen(null)}>
                   {g.items.map((i) => i.soon
                     ? <span key={i.href}><span className="flex items-center gap-2"><Icon name={i.icon} className="h-4 w-4" />{i.label}</span><em className="not-italic text-[10px]">soon</em></span>
-                    : <Link key={i.href} href={i.href} className={isActive(path, i.href) ? "!bg-brand-soft font-semibold !text-brand-2" : ""}>
-                        <span className="flex items-center gap-2"><Icon name={i.icon} className={`h-4 w-4 ${isActive(path, i.href) ? "text-brand" : "text-ink-soft"}`} />{i.label}</span>{i.hotkey && <span className="kbd">{i.hotkey}</span>}
+                    : <Link key={i.href} href={i.href} className={isActive(path, i.href) ? "!bg-brand-soft font-semibold !text-accent-2" : ""}>
+                        <span className="flex items-center gap-2.5"><Icon name={i.icon} className={`h-[18px] w-[18px] ${isActive(path, i.href) ? "text-accent" : "text-ink-soft"}`} />{i.label}</span>{i.hotkey && <span className="kbd text-ink-soft">{i.hotkey}</span>}
                       </Link>)}
                 </div>
               )}
@@ -178,15 +169,14 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
           );
         })}
       </nav>
-      <div className="ml-auto flex items-stretch gap-2">
+      <div className="ml-auto flex items-stretch gap-1.5">
         {quickNew.length > 0 && (
-          <button onClick={() => { setOpen(null); setNewOpen(true); }} aria-haspopup="dialog" aria-expanded={newOpen} title="Create new (Alt+N)"
-            className={`my-2 flex items-center gap-1.5 rounded-md px-3 text-[13px] font-semibold text-white shadow-sm transition-colors ${newOpen ? "bg-brand-2" : "bg-brand hover:bg-brand-2"}`}>
-            <Icon name="plus" className="h-4 w-4" /><span className="hidden sm:inline">New</span>
+          <button onClick={() => { setOpen(null); setNewOpen(true); }} aria-haspopup="dialog" aria-expanded={newOpen} title="All actions (Alt+N)"
+            className={`my-[7px] flex items-center gap-1.5 rounded-lg border px-2.5 text-[14.5px] font-semibold transition-colors ${newOpen ? "border-white bg-white text-brand" : "border-white/20 bg-white/10 text-white hover:bg-white/20"}`}>
+            <Icon name="apps" className="h-[18px] w-[18px]" /><span className="hidden sm:inline">Actions</span><Icon name="chevron" className="hidden h-3.5 w-3.5 opacity-70 sm:block" />
           </button>
         )}
         {newOpen && <NewPanel items={quickNew} onClose={() => setNewOpen(false)} />}
-        <span className="my-3 w-px bg-line" />
         <UserMenu user={user} roles={roles} location={location} signOut={signOut} />
       </div>
     </header>
@@ -226,40 +216,40 @@ function Sidebar({ nav, path, autoFocus, onNavigate }: { nav: NavGroup[]; path: 
 
   let n = -1;
   return (
-    <aside className="flex w-[220px] shrink-0 flex-col border-r border-line bg-white text-[12.5px]">
+    <aside className="flex w-[224px] shrink-0 flex-col border-r border-line bg-white text-[14px]">
       <div className="border-b border-line-soft p-2">
-        <label className="flex h-8 items-center gap-1.5 rounded-md border border-line bg-zebra px-2 focus-within:border-brand focus-within:bg-white focus-within:ring-2 focus-within:ring-brand/15">
+        <label className="flex h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-2 focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/15">
           <Icon name="search" className="h-3.5 w-3.5 shrink-0 text-ink-soft" />
           <input ref={input} value={q} onChange={(e) => { setQ(e.target.value); setActive(0); }} onKeyDown={onKey}
             placeholder="Search menu…" aria-label="Search menu" className="h-full min-w-0 flex-1 bg-transparent !outline-none placeholder:text-ink-soft/70" />
           {q && <button onClick={() => { setQ(""); input.current?.focus(); }} aria-label="Clear search" className="rounded p-0.5 text-ink-soft hover:bg-line-soft hover:text-ink"><Icon name="x" className="h-3.5 w-3.5" /></button>}
         </label>
       </div>
-      <nav className="min-h-0 flex-1 overflow-auto py-2">
+      <nav className="min-h-0 flex-1 overflow-auto py-1.5">
         {term && hits.length === 0 && <p className="px-4 py-6 text-center text-ink-soft">No menu item matches &ldquo;{q}&rdquo;</p>}
         {shown.map((g) => {
           const hasActive = g.items.some((i) => isActive(path, i.href));
           const open = !!term || !hydrated || !collapsed[g.title] || hasActive;
           return (
-            <div key={g.title} className="mb-1 px-2">
-              <button onClick={() => toggle(g.title)} disabled={!!term} className="flex w-full items-center gap-1 rounded px-2 pt-2 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-ink-soft hover:text-ink disabled:hover:text-ink-soft">
+            <div key={g.title} className="mb-0.5 px-2">
+              <button onClick={() => toggle(g.title)} disabled={!!term} className="flex w-full items-center gap-1 rounded px-2 pt-2 pb-0.5 text-[12px] font-semibold text-ink-soft hover:text-ink disabled:hover:text-ink-soft">
                 {!term && <span className={`inline-block text-[9px] transition-transform ${open ? "rotate-90" : ""}`}>▶</span>}{g.title}
               </button>
               {open && g.items.map((i) => {
                 const current = isActive(path, i.href);
                 const hit = term ? ++n === active : false;
                 return i.soon
-                  ? <div key={i.href} className="flex items-center gap-2 rounded-md px-2 py-[5px] text-[#a1a7b0]" title="Coming soon"><Icon name={i.icon} className="h-4 w-4" />{i.label}</div>
+                  ? <div key={i.href} className="flex h-8 items-center gap-2.5 rounded-md px-2 text-[#a1a7b0]" title="Coming soon"><Icon name={i.icon} className="h-[17px] w-[17px]" />{i.label}</div>
                   : <Link key={i.href} href={i.href} onClick={() => setQ("")}
-                      className={`flex items-center gap-2 rounded-md px-2 py-[5px] ${current ? "bg-brand-soft font-semibold text-brand-2" : hit ? "bg-sel text-brand-2 ring-1 ring-brand/30" : "text-ink hover:bg-zebra"}`}>
-                      <Icon name={i.icon} className={`h-4 w-4 ${current || hit ? "text-brand" : "text-ink-soft"}`} /><Highlight text={i.label} term={term} />
+                      className={`flex h-8 items-center gap-2.5 rounded-md px-2 font-medium ${current ? "bg-brand-soft text-accent-2" : hit ? "bg-sel text-accent-2 ring-1 ring-accent/30" : "text-ink hover:bg-zebra"}`}>
+                      <Icon name={i.icon} className={`h-[17px] w-[17px] ${current || hit ? "text-accent" : "text-ink-soft"}`} /><Highlight text={i.label} term={term} />
                     </Link>;
               })}
             </div>
           );
         })}
       </nav>
-      {term && hits.length > 0 && <div className="border-t border-line-soft px-3 py-1.5 text-[11px] text-ink-soft"><span className="kbd">↑</span><span className="kbd">↓</span> move · <span className="kbd">Enter</span> open</div>}
+      <div className="border-t border-line-soft px-3 py-1.5 text-[12px] text-ink-soft">{term && hits.length > 0 ? <><span className="kbd">↑</span><span className="kbd">↓</span> move, <span className="kbd">Enter</span> open</> : <><span className="kbd">Ctrl+B</span> hides this menu</>}</div>
     </aside>
   );
 }
@@ -268,16 +258,7 @@ function Sidebar({ nav, path, autoFocus, onNavigate }: { nav: NavGroup[]; path: 
 function Highlight({ text, term }: { text: string; term: string }) {
   const at = term ? text.toLowerCase().indexOf(term) : -1;
   if (at < 0) return <>{text}</>;
-  return <>{text.slice(0, at)}<mark className="rounded-sm bg-amber-100 text-inherit">{text.slice(at, at + term.length)}</mark>{text.slice(at + term.length)}</>;
-}
-
-function Clock({ className }: { className?: string }) {
-  const [now, setNow] = useState<string>("");
-  useEffect(() => {
-    const tick = () => setNow(fmtDateTime(new Date()));
-    tick(); const t = setInterval(tick, 15000); return () => clearInterval(t);
-  }, []);
-  return <span className={className}>{now}</span>;
+  return <>{text.slice(0, at)}<mark className="rounded-sm bg-brand-soft text-inherit">{text.slice(at, at + term.length)}</mark>{text.slice(at + term.length)}</>;
 }
 
 /** Global keys. Pages opt in with data-hotkey="new|search|cancel"; tables with data-href rows become clickable. */
@@ -289,6 +270,7 @@ function Hotkeys() {
       if (document.querySelector("dialog[open]")) return;
       const inField = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement).tagName);
       if (e.key === "F2") { if (click("new")) e.preventDefault(); }
+      else if (e.key === "F4" && !window.location.pathname.startsWith("/pos")) { if (document.querySelector('a[href="/pos"]')) { e.preventDefault(); router.push("/pos"); } }
       else if (e.key === "F3" || (e.key === "/" && !inField)) { const s = document.querySelector<HTMLInputElement>('[data-hotkey="search"]'); if (s) { e.preventDefault(); s.focus(); s.select(); } }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { const f = (e.target as HTMLElement).closest("form") ?? document.querySelector("form[data-hotkey-form]"); if (f) { e.preventDefault(); (f as HTMLFormElement).requestSubmit(); } }
       else if (e.key === "Escape") { if (inField && (e.target as HTMLElement).closest("form")) (e.target as HTMLElement).blur(); else if (!click("cancel") && !window.location.pathname.startsWith("/pos")) router.back(); } // the POS owns Esc (clear cart / close sheet): leaving would lose the cart

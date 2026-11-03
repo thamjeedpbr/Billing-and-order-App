@@ -39,7 +39,8 @@ export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, 
   }, [more, hasMore]);
 
   return (
-    <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
+    // no overflow here: the page (<main>) is the one scroll container, so the column headings can pin under the toolbar
+    <div className="rounded-[10px] border border-line bg-white">
       <table className="dt">
         <thead><tr>{columns.map((c) => {
           const active = c.sort && sort && (sort === c.sort || sort === `-${c.sort}`); const desc = sort === `-${c.sort}`;
