@@ -811,11 +811,18 @@ export async function getQueueTokensAction(locationId: number, key: string) {
       token_no: string | null;
       status: string;
       kitchen_status: string | null;
+      created_at: string;
+      customer_name: string | null;
+      customer_mobile: string | null;
     }>(sql`
-      select d.id, d.token_no, d.status, d.kitchen_status
+      select d.id, d.token_no, d.status, d.kitchen_status, d.created_at::text,
+             -- a named customer is shown on the tile (name, phone ending, time); the walk-in customer is not
+             case when c.is_default then null else c.display_name end as customer_name,
+             case when c.is_default then null else c.mobile end as customer_mobile
       from documents d
       join locations l on l.id = d.location_id and l.business_id = d.business_id
       join businesses b on b.id = d.business_id
+      left join contacts c on c.id = d.contact_id
       where d.location_id = ${locId}
         and d.token_no is not null
         -- today's tokens only, on the shop's clock: numbers restart daily, so yesterday's #043 must never sit next to today's #001
@@ -835,10 +842,17 @@ export async function getQueueTokensAction(locationId: number, key: string) {
   const isReady = (o: { status: string; kitchen_status: string | null }) =>
     o.status === "ready" || o.kitchen_status === "ready" || o.kitchen_status === "served" || o.kitchen_status == null;
 
+  // Public screen: only the last 4 digits of the phone leave the server.
+  const tile = (o: (typeof orders)[number]) => ({
+    id: o.id,
+    tokenNo: o.token_no!,
+    orderedAt: o.created_at,
+    customer: o.customer_name ? { name: o.customer_name, phoneEnd: (o.customer_mobile ?? "").replace(/\D/g, "").slice(-4) || null } : null,
+  });
   return {
     topic: await liveTopic(locId),
     locationName: loc.name ?? "Store",
-    ready: orders.filter(isReady).map((o) => ({ id: o.id, tokenNo: o.token_no! })),
-    preparing: orders.filter((o) => !isReady(o) && o.kitchen_status !== "voided").map((o) => ({ id: o.id, tokenNo: o.token_no! })),
+    ready: orders.filter(isReady).map(tile),
+    preparing: orders.filter((o) => !isReady(o) && o.kitchen_status !== "voided").map(tile),
   };
 }

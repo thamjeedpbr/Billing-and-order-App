@@ -247,7 +247,8 @@ Optional third strip: **NOW CALLING 042 → Counter 2** (when staff press *Call*
 - Screens can be scoped: whole location, one station, a station group, or an order type (separate takeaway board).
 - Multiple screens per location (front counter, waiting area) — each a `display_screens` row with its own scope/settings.
 - Offline/disconnect: shows last state with a "reconnecting…" badge; never shows stale tokens as ready beyond TTL.
-- Privacy: token + first name only; no items, no amounts.
+- Privacy: token, plus for a named (non walk-in) customer their name, the last 4 digits of the phone and the order date/time; no items, no amounts. Only the phone ending leaves the server.
+- **Built (v1) — design for walk-in customers who may not read well:** amber PREPARING (cooking-pot icon) | green READY (bag-with-tick icon, wider column), numbers sized to fill each tile, newest ready first and flashing; a full-screen green call-out of the number (chime + spoken "Token number … is ready") for ~7 s when a token turns ready; footer pictograms *your number → wait → ready → collect*. The station screen (KDS) uses the same colours: blue NEW → amber CUTTING → green READY, with header counts, per-item dots and icons.
 
 **Customer's phone (optional)**: receipt/CFD shows a QR to `/t/[token-token]` (public, short-lived link) with the same status for that one order; optional WhatsApp/SMS "your order 042 is ready" via the Cloud API when READY (setting per location, `notify_on_ready`).
 

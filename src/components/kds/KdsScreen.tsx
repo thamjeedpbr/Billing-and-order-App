@@ -9,6 +9,7 @@ import { toast } from "@/components/ui/toast";
 import { useScale } from "./useScale";
 import { useCoalesced, useLiveUpdates } from "@/lib/live-client";
 import type { LiveChannel } from "@/lib/live";
+import { BellIcon, CheckIcon, ClockIcon, KnifeIcon, OrderTypeIcon, PhoneIcon, ScaleIcon, UserIcon, XIcon } from "@/components/display/icons";
 
 type Ticket = Awaited<ReturnType<typeof getKdsDataAction>>["data"] extends (infer T)[] ? T : never;
 type Line = Ticket["lines"][number];
@@ -28,6 +29,16 @@ const lineDone = (l: Line) => l.status === "ready" || l.status === "served" || l
 /** Weight confirmed, cutting in progress — waiting for "Complete". */
 const lineWeighed = (l: Line) => l.status === "preparing" && l.confirmedQty != null;
 const n = (v: string | number | null | undefined) => Number(v ?? 0);
+/** Where an order stands, as shown in colour on the screen: blue new → amber cutting → green ready. */
+type Stage = "new" | "cutting" | "ready";
+const stageOf = (t: Ticket): Stage => t.lines.every(lineDone) ? "ready" : t.lines.some((l) => l.status !== "sent") ? "cutting" : "new";
+const STAGE = {
+  new: { label: "New", Icon: BellIcon, solid: "bg-sky-500 text-sky-950", soft: "border-sky-700 bg-sky-950/40", text: "text-sky-300" },
+  cutting: { label: "Cutting", Icon: KnifeIcon, solid: "bg-amber-400 text-amber-950", soft: "border-amber-700 bg-amber-950/30", text: "text-amber-300" },
+  ready: { label: "Ready", Icon: CheckIcon, solid: "bg-emerald-500 text-emerald-950", soft: "border-emerald-600 bg-emerald-950/40", text: "text-emerald-300" },
+} as const;
+const fmtDateTime = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" });
+const mmss = (secs: number) => `${String(Math.floor(secs / 60)).padStart(2, "0")}:${String(secs % 60).padStart(2, "0")}`;
 
 /**
  * Cutter / kitchen station screen (kitchen-orders.md §4, §4b, §4c).
@@ -107,20 +118,23 @@ export function KdsScreen({ station, user }: { station: Station; user?: User | n
 
   return (
     <div className="flex h-screen select-none flex-col overflow-hidden bg-zinc-950 text-zinc-100">
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-zinc-800 bg-zinc-900 px-4">
-        <span className="flex h-8 items-center rounded-md px-3 text-xs font-bold uppercase tracking-wider shadow" style={{ backgroundColor: station.color || "#e11d48" }}>{station.code || station.name}</span>
-        <span className="text-lg font-bold">{station.name}</span>
-        <span className="flex items-center gap-1.5 text-xs text-zinc-400"><span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />Live</span>
+      <header className="flex h-16 shrink-0 items-center gap-3 border-b border-zinc-800 bg-zinc-900 px-4">
+        <span className="flex h-10 items-center rounded-lg px-3 text-sm font-black uppercase tracking-wider shadow" style={{ backgroundColor: station.color || "#e11d48" }}>{station.code || station.name}</span>
+        <span className="text-xl font-bold">{station.name}</span>
+        <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-zinc-400"><span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-500" />Live</span>
         <span className="flex-1" />
-        <span className="font-mono text-xs text-zinc-400">{tickets.length} waiting</span>
-        <button onClick={recall} className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1 text-xs font-semibold hover:bg-zinc-700" title="Bring back the last cleared order">↩ Undo clear</button>
+        {/* At a glance: how many orders are new / being cut / ready — colour + icon + number. */}
+        {(["new", "cutting", "ready"] as const).map((k) => { const S = STAGE[k]; const c = tickets.filter((t) => stageOf(t) === k).length; return (
+          <span key={k} title={S.label} className={`flex h-10 items-center gap-2 rounded-lg px-3 text-lg font-black tabular-nums ${c ? S.solid : "bg-zinc-800 text-zinc-500"}`}><S.Icon className="h-5 w-5" />{c}<span className="hidden text-xs uppercase tracking-wider xl:inline">{S.label}</span></span>
+        ); })}
+        <button onClick={recall} className="h-10 rounded-lg border border-zinc-700 bg-zinc-800 px-3 text-xs font-semibold hover:bg-zinc-700" title="Bring back the last cleared order">↩ Undo clear</button>
         {user && user.locations.length > 1 && (
-          <select aria-label="Location" value={user.locations.find((l) => l.current)?.id ?? ""} onChange={(e) => { const l = user.locations.find((x) => String(x.id) === e.target.value); if (l) window.location.href = l.stationId ? `/kds/${l.stationId}` : "/kds"; }} className="h-8 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs font-medium text-zinc-100">
+          <select aria-label="Location" value={user.locations.find((l) => l.current)?.id ?? ""} onChange={(e) => { const l = user.locations.find((x) => String(x.id) === e.target.value); if (l) window.location.href = l.stationId ? `/kds/${l.stationId}` : "/kds"; }} className="h-10 rounded-lg border border-zinc-700 bg-zinc-800 px-2 text-xs font-medium text-zinc-100">
             {user.locations.map((l) => <option key={l.id} value={l.id}>{l.name}{l.stationId ? "" : " (no station)"}</option>)}
           </select>
         )}
         {user && <span className="flex items-center gap-2 border-l border-zinc-800 pl-3 text-xs text-zinc-400">{user.name}{user.exitHref && <a href={user.exitHref} className="rounded border border-zinc-700 px-2 py-1 text-zinc-300 hover:bg-zinc-800">Back to app</a>}<a href="/logout" className="rounded border border-zinc-700 px-2 py-1 text-zinc-300 hover:bg-zinc-800">Sign out</a></span>}
-        <button onClick={() => setSoundEnabled(!soundEnabled)} className={`rounded border px-2.5 py-1 text-xs ${soundEnabled ? "border-zinc-700 bg-zinc-800" : "border-zinc-800 text-zinc-500"}`}>{soundEnabled ? "🔔" : "🔕"}</button>
+        <button onClick={() => setSoundEnabled(!soundEnabled)} title={soundEnabled ? "Sound on" : "Sound off"} className={`h-10 rounded-lg border px-3 text-base ${soundEnabled ? "border-zinc-700 bg-zinc-800" : "border-zinc-800 text-zinc-500"}`}>{soundEnabled ? "🔔" : "🔕"}</button>
       </header>
 
       {denied ? (
@@ -130,17 +144,17 @@ export function KdsScreen({ station, user }: { station: Station; user?: User | n
       ) : (
         <div className="flex min-h-0 flex-1">
           {/* Queue */}
-          <aside className="flex w-72 shrink-0 flex-col border-r border-zinc-800 bg-zinc-900/60">
-            <div className="border-b border-zinc-800 px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Orders — oldest first</div>
+          <aside className="flex w-80 shrink-0 flex-col border-r border-zinc-800 bg-zinc-900/60 xl:w-96">
+            <div className="flex items-center justify-between border-b border-zinc-800 px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500"><span>Orders — oldest first</span><span className="tabular-nums">{tickets.length}</span></div>
             <div className="min-h-0 flex-1 overflow-y-auto p-2">
-              {tickets.length === 0 && <p className="p-4 text-center text-sm text-zinc-500">No orders waiting.</p>}
+              {tickets.length === 0 && <div className="flex flex-col items-center gap-2 p-8 text-zinc-600"><CheckIcon className="h-14 w-14" /><p className="text-sm">No orders waiting.</p></div>}
               {tickets.map((t, i) => <QueueCard key={t.id} ticket={t} index={i + 1} active={selected?.id === t.id} escalation={station.escalationMinutes} onClick={() => setSelectedId(t.id)} />)}
             </div>
           </aside>
           {/* Work area */}
           <main className="min-w-0 flex-1 overflow-y-auto">
             {selected ? <WorkArea key={selected.id} ticket={selected} canVoid={!!user?.canVoid} onChanged={poll} onClear={() => clearTicket(selected.id)} /> : (
-              <div className="flex h-full flex-col items-center justify-center gap-2 text-zinc-600"><span className="text-4xl">🔪</span><p className="text-lg font-medium text-zinc-500">All clear — nothing to cut.</p><p className="text-xs">New orders from the counter appear here automatically.</p></div>
+              <div className="flex h-full flex-col items-center justify-center gap-3 text-zinc-600"><span className="flex h-32 w-32 items-center justify-center rounded-full bg-emerald-950/50 text-emerald-700"><CheckIcon className="h-20 w-20" /></span><p className="text-2xl font-bold text-zinc-400">All clear</p><p className="text-sm">New orders from the counter appear here automatically.</p></div>
             )}
           </main>
         </div>
@@ -155,22 +169,52 @@ function useElapsed(iso: string) {
   return secs;
 }
 
+/** A named customer: name, phone, and when the order was placed. Walk-in orders show nothing. */
+function CustomerInfo({ ticket, className = "" }: { ticket: Ticket; className?: string }) {
+  if (!ticket.customerName) return null;
+  return (
+    <span className={`flex flex-wrap items-center gap-x-3 gap-y-0.5 ${className}`}>
+      <span className="flex min-w-0 items-center gap-1 font-semibold"><UserIcon className="h-[1.1em] w-[1.1em] shrink-0" /><span className="truncate">{ticket.customerName}</span></span>
+      {ticket.customerMobile && <span className="flex items-center gap-1 tabular-nums"><PhoneIcon className="h-[1em] w-[1em]" />{ticket.customerMobile}</span>}
+      <span className="flex items-center gap-1 tabular-nums" suppressHydrationWarning><ClockIcon className="h-[1em] w-[1em]" />{fmtDateTime(ticket.createdAt)}</span>
+    </span>
+  );
+}
+
+/** One dot per item: grey waiting, amber weighed / cutting, green ready, red cancelled. */
+function LineDots({ lines }: { lines: Line[] }) {
+  return (
+    <span className="flex flex-wrap gap-1">
+      {lines.map((l) => <span key={l.id} className={`h-2.5 w-5 rounded-full ${l.status === "voided" ? "bg-red-500/70" : lineDone(l) ? "bg-emerald-400" : l.status === "preparing" ? "bg-amber-400" : "bg-zinc-600"}`} />)}
+    </span>
+  );
+}
+
 function QueueCard({ ticket, index, active, escalation, onClick }: { ticket: Ticket; index: number; active: boolean; escalation: number[]; onClick: () => void }) {
   const secs = useElapsed(ticket.createdAt); const mins = Math.floor(secs / 60);
   const done = ticket.lines.filter(lineDone).length, total = ticket.lines.length;
-  const tone = done === total ? "border-emerald-700 bg-emerald-950/40" : mins >= (escalation[1] ?? 20) ? "border-red-800 bg-red-950/40" : mins >= (escalation[0] ?? 10) ? "border-amber-800 bg-amber-950/30" : "border-zinc-800 bg-zinc-900";
+  const stage = stageOf(ticket), S = STAGE[stage];
+  // Waiting time escalates amber → red at the station's minutes; a ready order no longer counts as late.
+  const late = stage === "ready" ? 0 : mins >= (escalation[1] ?? 20) ? 2 : mins >= (escalation[0] ?? 10) ? 1 : 0;
   return (
-    <button onClick={onClick} className={`mb-2 w-full rounded-lg border p-2.5 text-left transition ${tone} ${active ? "ring-2 ring-sky-400" : "hover:border-zinc-600"}`}>
-      <div className="flex items-baseline justify-between">
-        <span className="text-2xl font-black tracking-tight">#{ticket.tokenNo ?? ticket.ticketNo}{ticket.paid && <span className="ml-2 align-middle rounded bg-sky-600 px-1.5 py-0.5 text-[10px] font-bold uppercase">Paid</span>}</span>
-        <span className="font-mono text-xs text-zinc-300">{String(mins).padStart(2, "0")}:{String(secs % 60).padStart(2, "0")}</span>
-      </div>
-      <div className="mt-0.5 flex items-center justify-between text-[11px] text-zinc-400">
-        <span>{index}. {ticket.orderType?.replace("_", " ") ?? "order"}{ticket.kind !== "new" ? ` · ${ticket.kind}` : ""}{forLater(ticket.promisedAt) && <span className="ml-1.5 rounded bg-amber-400 px-1 font-bold text-black">For {forLater(ticket.promisedAt)}</span>}</span>
-        <span className="tabular-nums">{fmtTime(ticket.createdAt)}</span>
-      </div>
-      <div className="mt-1 truncate text-xs text-zinc-300">{ticket.lines.map((l) => `${n(l.quantity)} ${l.unit} ${l.productName}`).join(" · ")}</div>
-      <div className="mt-1 text-[11px] font-semibold text-zinc-400">{done}/{total} ready{ticket.lines.some(lineWeighed) ? " · cutting" : ""}{ticket.customerName ? ` · ${ticket.customerName}` : ""}</div>
+    <button onClick={onClick} className={`mb-2 flex w-full overflow-hidden rounded-xl border text-left transition ${S.soft} ${active ? "ring-[3px] ring-white" : "hover:brightness-125"} ${stage === "ready" ? "animate-[ready-flash_1.1s_ease-in-out_3]" : ""}`}>
+      <span className={`flex w-24 shrink-0 flex-col items-center justify-center gap-1 py-2 ${S.solid}`}>
+        <span className="text-[2.6rem] font-black leading-none tabular-nums">{ticket.tokenNo ?? ticket.ticketNo}</span>
+        <span className="flex items-center gap-1 text-[11px] font-black uppercase tracking-wider"><S.Icon className="h-3.5 w-3.5" />{S.label}</span>
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-1 p-2.5">
+        <span className="flex items-center justify-between gap-2">
+          <span className="flex min-w-0 items-center gap-1.5 text-xs font-semibold uppercase text-zinc-300">
+            <OrderTypeIcon type={ticket.orderType} className="h-4 w-4 shrink-0" />{index}. {ticket.orderType?.replace("_", " ") ?? "order"}{ticket.kind !== "new" ? ` · ${ticket.kind}` : ""}
+            {ticket.paid && <span className="rounded bg-sky-600 px-1.5 py-0.5 text-[10px] font-bold text-white">Paid</span>}
+          </span>
+          <span className={`flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-sm font-bold tabular-nums ${late === 2 ? "bg-red-600 text-white" : late === 1 ? "bg-amber-400 text-black" : "text-zinc-300"}`}><ClockIcon className="h-3.5 w-3.5" />{mmss(secs)}</span>
+        </span>
+        {forLater(ticket.promisedAt) && <span className="self-start rounded bg-amber-400 px-1.5 text-[11px] font-bold text-black">For {forLater(ticket.promisedAt)}</span>}
+        <span className="truncate text-sm text-zinc-200">{ticket.lines.map((l) => `${n(l.quantity)} ${l.unit} ${l.productName}`).join(" · ")}</span>
+        <CustomerInfo ticket={ticket} className="text-xs text-zinc-300" />
+        <span className="flex items-center justify-between gap-2"><LineDots lines={ticket.lines} /><span className={`text-xs font-bold tabular-nums ${S.text}`}>{done}/{total}{!ticket.customerName ? <span className="ml-2 font-normal text-zinc-500">{fmtTime(ticket.createdAt)}</span> : null}</span></span>
+      </span>
     </button>
   );
 }
@@ -183,6 +227,7 @@ function WorkArea({ ticket, canVoid, onChanged, onClear }: { ticket: Ticket; can
   const [cancel, setCancel] = useState<Line | null>(null);
   const started = useRef<Set<number>>(new Set());
   const allDone = ticket.lines.every(lineDone);
+  const S = STAGE[stageOf(ticket)];
   // Keypad target: the line being weighed (tap an item to switch); defaults to the first pending weighable item.
   const [activeId, setActiveId] = useState<number | null>(null);
   const pending = ticket.lines.filter((l) => !lineDone(l) && !lineWeighed(l) && l.qtyEditable && !ticket.paid);
@@ -235,28 +280,46 @@ function WorkArea({ ticket, canVoid, onChanged, onClear }: { ticket: Ticket; can
   };
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-4 p-5">
-      <div className="flex items-end justify-between gap-4 border-b border-zinc-800 pb-3">
-        <div>
-          <div className="flex items-baseline gap-3"><span className="text-5xl font-black tracking-tight">#{ticket.tokenNo ?? ticket.ticketNo}</span><span className="rounded bg-zinc-800 px-2 py-0.5 text-xs font-bold uppercase tracking-wider">{ticket.orderType?.replace("_", " ") ?? "order"}</span>{ticket.kind !== "new" && <span className="rounded bg-amber-500 px-2 py-0.5 text-xs font-bold uppercase text-black">{ticket.kind}</span>}{ticket.paid && <span className="rounded bg-sky-600 px-2 py-0.5 text-xs font-bold uppercase" title="Billed at the counter already — quantities are locked">Paid</span>}</div>
-          <div className="mt-1 text-sm text-zinc-400">{ticket.customerName ?? "Walk-in customer"} · ordered {fmtTime(ticket.createdAt)}{forLater(ticket.promisedAt) && <span className="ml-2 rounded bg-amber-400 px-1.5 py-0.5 text-xs font-bold uppercase text-black">For {forLater(ticket.promisedAt)}</span>}</div>
-          {ticket.notes && <div className="mt-1 text-sm italic text-amber-300">“{ticket.notes}”</div>}
+    <div className="mx-auto flex max-w-4xl flex-col gap-4 p-5 xl:max-w-6xl 2xl:max-w-7xl">
+      {/* Big coloured banner: token + where it stands, readable from across the counter. */}
+      <div className={`flex items-stretch overflow-hidden rounded-2xl ${S.soft} border`}>
+        <div className={`flex min-w-44 flex-col items-center justify-center gap-1 px-5 py-3 ${S.solid}`}>
+          <span className="text-7xl font-black leading-none tracking-tight tabular-nums">{ticket.tokenNo ?? ticket.ticketNo}</span>
+          <span className="flex items-center gap-1.5 text-lg font-black uppercase tracking-wider"><S.Icon className="h-6 w-6" />{S.label}</span>
         </div>
-        <div className="text-right"><div className="font-mono text-3xl font-bold tabular-nums">{String(Math.floor(secs / 60)).padStart(2, "0")}:{String(secs % 60).padStart(2, "0")}</div><div className="text-[11px] text-zinc-500">waiting</div></div>
+        <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 px-5 py-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="flex items-center gap-1.5 rounded-md bg-zinc-800 px-2 py-1 text-sm font-bold uppercase tracking-wider"><OrderTypeIcon type={ticket.orderType} className="h-5 w-5" />{ticket.orderType?.replace("_", " ") ?? "order"}</span>
+            {ticket.kind !== "new" && <span className="rounded-md bg-amber-500 px-2 py-1 text-sm font-bold uppercase text-black">{ticket.kind}</span>}
+            {ticket.paid && <span className="rounded-md bg-sky-600 px-2 py-1 text-sm font-bold uppercase" title="Billed at the counter already — quantities are locked">Paid</span>}
+            {forLater(ticket.promisedAt) && <span className="rounded-md bg-amber-400 px-2 py-1 text-sm font-bold uppercase text-black">For {forLater(ticket.promisedAt)}</span>}
+          </div>
+          {ticket.customerName
+            ? <CustomerInfo ticket={ticket} className="text-lg text-zinc-100" />
+            : <div className="text-base text-zinc-400">Walk-in customer · ordered {fmtTime(ticket.createdAt)}</div>}
+          {ticket.notes && <div className="text-base italic text-amber-300">“{ticket.notes}”</div>}
+        </div>
+        <div className="flex flex-col items-end justify-center px-5 py-3">
+          <div className="flex items-center gap-2 font-mono text-4xl font-bold tabular-nums"><ClockIcon className="h-8 w-8 text-zinc-500" />{mmss(secs)}</div>
+          <div className="mt-1 flex items-center gap-2"><LineDots lines={ticket.lines} /><span className={`text-sm font-bold tabular-nums ${S.text}`}>{ticket.lines.filter(lineDone).length}/{ticket.lines.length}</span></div>
+        </div>
       </div>
 
       {scale.supported && <div className="flex items-center gap-3 text-xs text-zinc-400"><span className={`h-2 w-2 rounded-full ${scale.connected ? "bg-emerald-500" : "bg-zinc-600"}`} />{scale.connected ? <>Scale connected · live {scale.weight ?? "—"} {scale.stable ? <span className="text-emerald-400">steady</span> : <span className="text-amber-400">moving</span>}</> : <button onClick={() => void scale.connect()} className="underline hover:text-zinc-200">Connect weighing scale</button>}</div>}
 
-      <div className={`grid gap-4 ${active ? "lg:grid-cols-[1fr_230px]" : ""}`}>
+      <div className={`grid gap-4 ${active ? "lg:grid-cols-[1fr_230px] 2xl:grid-cols-[1fr_300px]" : ""}`}>
       <div className="flex flex-col gap-3">
         {ticket.lines.map((l) => {
           const done = lineDone(l); const voided = l.status === "voided";
           return (
-            <div key={l.id} onClick={() => !done && !lineWeighed(l) && l.qtyEditable && setActiveId(l.id)} className={`rounded-xl border p-4 ${active?.id === l.id ? "ring-2 ring-sky-400 " : ""}${voided ? "border-zinc-800 bg-zinc-900/40 opacity-60" : done ? "border-emerald-800 bg-emerald-950/30" : l.status === "preparing" ? "border-amber-700 bg-zinc-900" : "border-zinc-700 bg-zinc-900"}`}>
+            <div key={l.id} onClick={() => !done && !lineWeighed(l) && l.qtyEditable && setActiveId(l.id)} className={`rounded-xl border-2 p-4 ${active?.id === l.id ? "ring-2 ring-sky-400 " : ""}${voided ? "border-zinc-800 bg-zinc-900/40 opacity-60" : done ? "border-emerald-600 bg-emerald-950/40" : l.status === "preparing" ? "border-amber-600 bg-amber-950/20" : "border-zinc-700 bg-zinc-900"}`}>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <span className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full ${voided ? "bg-red-950 text-red-400" : done ? "bg-emerald-500 text-emerald-950" : lineWeighed(l) ? "bg-amber-400 text-amber-950" : l.status === "preparing" ? "bg-amber-950 text-amber-300" : "bg-zinc-800 text-zinc-400"}`}>
+                  {voided ? <XIcon className="h-7 w-7" /> : done ? <CheckIcon className="h-8 w-8" /> : lineWeighed(l) ? <KnifeIcon className="h-7 w-7" /> : l.status === "preparing" ? <ScaleIcon className="h-7 w-7" /> : <BellIcon className="h-7 w-7" />}
+                </span>
                 <div className="min-w-0 flex-1">
-                  <div className={`text-2xl font-bold leading-tight ${voided ? "line-through" : ""}`}>{l.productName}{l.variationName && <span className="text-base font-normal text-zinc-400"> - {l.variationName}</span>}</div>
-                  <div className="mt-0.5 text-sm text-zinc-400">Ordered <b className="text-amber-300">{n(l.quantity)} {l.unit}</b>{l.kitchenNote && <span className="ml-2 rounded bg-amber-950/60 px-1.5 py-0.5 text-amber-300">Note: {l.kitchenNote}</span>}</div>
+                  <div className={`text-2xl font-bold leading-tight xl:text-3xl ${voided ? "line-through" : ""}`}>{l.productName}{l.variationName && <span className="text-base font-normal text-zinc-400"> - {l.variationName}</span>}</div>
+                  <div className="mt-0.5 text-base text-zinc-400">Ordered <b className="text-lg text-amber-300">{n(l.quantity)} {l.unit}</b>{l.kitchenNote && <span className="ml-2 rounded bg-amber-950/60 px-1.5 py-0.5 text-amber-300">Note: {l.kitchenNote}</span>}</div>
                   {done && !voided && <div className="mt-1 text-sm font-semibold text-emerald-400">✓ Ready to deliver{l.confirmedQty ? ` — ${n(l.confirmedQty)} ${l.unit}` : ""}</div>}
                   {lineWeighed(l) && !done && <div className="mt-1 text-sm font-semibold text-amber-300">⚖ Weighed {n(l.confirmedQty)} {l.unit} — in process</div>}
                   {voided && <div className="mt-1 text-sm font-semibold text-zinc-400">Cancelled</div>}
@@ -305,8 +368,8 @@ function WorkArea({ ticket, canVoid, onChanged, onClear }: { ticket: Ticket; can
       </div>
 
       <div className="sticky bottom-0 mt-2 flex items-center justify-between gap-3 border-t border-zinc-800 bg-zinc-950/95 py-3">
-        <span className="text-sm text-zinc-400">{ticket.lines.filter(lineDone).length} of {ticket.lines.length} items ready</span>
-        <button onClick={onClear} disabled={!allDone} className={`h-12 rounded-lg px-6 text-base font-black uppercase tracking-wider ${allDone ? "bg-emerald-600 text-white hover:bg-emerald-500" : "bg-zinc-800 text-zinc-500"}`} title={allDone ? "Remove this order from the screen — the counter bills it" : "Finish every item first"}>✓ Done — next order</button>
+        <span className={`flex items-center gap-2 text-base font-semibold ${allDone ? "text-emerald-300" : "text-zinc-400"}`}>{allDone && <CheckIcon className="h-6 w-6" />}{ticket.lines.filter(lineDone).length} of {ticket.lines.length} items ready</span>
+        <button onClick={onClear} disabled={!allDone} className={`h-14 rounded-xl px-8 text-lg font-black uppercase tracking-wider ${allDone ? "animate-[ready-flash_1.1s_ease-in-out_3] bg-emerald-500 text-emerald-950 hover:bg-emerald-400" : "bg-zinc-800 text-zinc-500"}`} title={allDone ? "Remove this order from the screen — the counter bills it" : "Finish every item first"}>✓ Done — next order</button>
       </div>
 
       <ConfirmDialog open={!!cancel} title="Cancel this item?" message={cancel ? `${cancel.productName} (${n(cancel.quantity)} ${cancel.unit}) will be removed from token #${ticket.tokenNo ?? ticket.ticketNo}. The counter is told to fix the bill.` : ""} confirmLabel="Yes, cancel item" pending={busy === cancel?.id} onCancel={() => setCancel(null)} onConfirm={() => void doCancel()} />

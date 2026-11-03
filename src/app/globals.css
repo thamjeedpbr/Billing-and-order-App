@@ -88,6 +88,12 @@ a, button { transition: background-color .12s ease, color .12s ease, border-colo
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { [class*="animate-[slide-"], [class*="animate-[fade-"] { animation-duration: 1ms !important; } }
+/* Customer-facing displays (queue / kitchen): a token that just turned ready flashes, the call-out pops in. */
+@keyframes ready-flash { 0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(52,211,153,0); } 50% { transform: scale(1.06); box-shadow: 0 0 0 1.2vh rgba(52,211,153,.55); } }
+@keyframes callout-in { 0% { opacity: 0; transform: scale(.6); } 60% { opacity: 1; transform: scale(1.04); } 100% { transform: scale(1); } }
+@keyframes steam { 0%, 100% { transform: translateY(0); opacity: 1; } 50% { transform: translateY(-8%); opacity: .7; } }
+@keyframes callout-bar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { [class*="animate-[ready-flash"], [class*="animate-[steam"] { animation: none !important; } }
 
 /* Sticky actions column on wide grids */
 .dt th.act, .dt td.act { position: sticky; right: 0; background: #fff; box-shadow: -1px 0 0 var(--line-soft); }
