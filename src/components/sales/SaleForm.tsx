@@ -14,6 +14,7 @@ import type { PickedVariation } from "@/components/documents/ProductPicker";
 import { LineGrid } from "@/components/documents/LineGrid";
 import { fmt, totalsMath, type EditLine } from "@/components/documents/money";
 import type { CustomerOption } from "@/lib/services/sale-options";
+import { CustomerPicker } from "./CustomerPicker";
 import {
   CollectPaymentModal,
   type PaymentMethodOption,
@@ -121,9 +122,6 @@ export function SaleForm({
   // columns chosen in Settings → Sale screen; a custom item has no list price, so its price column always shows
   const col = { ...ui.columns, unit_price: ui.columns.unit_price || lines.some((l) => l.isCustom || l.variationId === 0) };
   const [custList, setCustList] = useState<CustomerOption[]>(customers);
-  const [showAddCust, setShowAddCust] = useState(false);
-  const [newCustName, setNewCustName] = useState("");
-  const [newCustMobile, setNewCustMobile] = useState("");
   const [contactId, setContactId] = useState<string>(
     // A sale started from a lane stop opens on that shop, not on walk-in.
     initial?.contactId ? String(initial.contactId) : prefillContactId ? String(prefillContactId) : walkInId ? String(walkInId) : ""
@@ -345,100 +343,24 @@ export function SaleForm({
   const choosePay = (mode: Exclude<PayMode, "multi">) => { setPayMode(mode); setMultiPayments([]); };
   const num = "!h-[34px] !px-2 text-right tabular-nums";
 
-  const customerStrip = (
-    <div className="mb-2 rounded-[10px] border border-line bg-white px-3 py-2">
-      <div className="flex flex-wrap items-center gap-3">
-        <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[15px] font-semibold ${selectedCustomer && !isWalkIn ? "bg-brand-soft text-accent-2" : "bg-zebra text-ink-soft"}`}>
-          {selectedCustomer && !isWalkIn ? initials(selectedCustomer.name) : <Icon name="user" className="h-5 w-5" />}
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            {lockCustomer && <input type="hidden" name="contactId" value={contactId} />}
-            <Select
-              name={lockCustomer ? undefined : "contactId"}
-              value={contactId}
-              onChange={(e) => {
-                setContactId(e.target.value);
-                // like the POS: the bill takes the customer's price group (lines with a hand-typed rate keep it)
-                const pg = custList.find((c) => String(c.id) === e.target.value)?.priceGroupId;
-                const next = pg != null && priceGroups.some((g) => g.id === Number(pg)) ? String(pg) : "";
-                if (next !== priceGroup) changePriceGroup(next);
-              }}
-              required
-              autoFocus={!id}
-              disabled={lockCustomer}
-              aria-label="Customer"
-              title={lockCustomer ? "The customer can't change on a billed invoice: its payments belong to them" : undefined}
-              className="!w-auto min-w-[260px] max-w-full font-semibold"
-            >
-              <option value="">Pick a customer</option>
-              {custList.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name}{o.mobile ? ` (${o.mobile})` : ""}{o.isDefault ? " [Walk-in]" : ""}
-                </option>
-              ))}
-            </Select>
-            {priceGroupName && <span className="rounded-md bg-zebra px-2 py-0.5 text-[13px] font-medium text-ink-soft">{priceGroupName} price</span>}
-          </div>
-          <div className="mt-1 text-[13px] text-ink-soft">
-            {editFinal?.walkIn
-              ? "Walk-in bill. Pick a customer to move it, with its payments, onto their account."
-              : selectedCustomer
-              ? isWalkIn
-                ? "Walk-in customer. Cash sale, no account."
-                : [selectedCustomer.mobile, selectedCustomer.creditLimit ? `Credit limit ${fmt(selectedCustomer.creditLimit, sym)}` : null].filter(Boolean).join(", ") || "No mobile number on file"
-              : "Who is this bill for?"}
-          </div>
-        </div>
-        {Math.abs(customerDue) > 0.005 && (
-          <div className="text-right">
-            <div className="text-[13px] text-ink-soft">{customerDue > 0 ? "Already owes" : "Advance held"}</div>
-            <div className={`text-[17px] font-semibold tabular-nums ${customerDue > 0 ? "text-accent" : "text-ink"}`}>{fmt(Math.abs(customerDue), sym)}</div>
-          </div>
-        )}
-        {!editFinal && (
-          <Button type="button" variant="secondary" className="!h-[34px] !text-[13px]" onClick={() => setShowAddCust((v) => !v)}>
-            {showAddCust ? "Cancel" : "Quick add customer"}
-          </Button>
-        )}
-      </div>
-      {showAddCust && (
-        <div className="mt-2 grid grid-cols-[1fr_1fr_auto] gap-2 rounded-lg border border-line bg-zebra p-2">
-          <Input placeholder="Customer name" value={newCustName} onChange={(e) => setNewCustName(e.target.value)} className="!h-[34px]" />
-          <Input placeholder="Mobile number (at least 6 digits)" value={newCustMobile} onChange={(e) => setNewCustMobile(e.target.value)} className="!h-[34px]" inputMode="tel" />
-          <Button
-            type="button"
-            className="!h-[34px] !text-[13px]"
-            onClick={async () => {
-              if (!newCustName.trim()) return toast("Customer name is required", "error");
-              if (newCustMobile.trim().length < 6) return toast("Mobile number must be at least 6 digits", "error");
-              const { quickAddCustomerAction } = await import("@/lib/services/sales");
-              const r = await quickAddCustomerAction({ name: newCustName.trim(), mobile: newCustMobile.trim() });
-              if (!r.ok) {
-                const msg = r.error.fieldErrors ? Object.values(r.error.fieldErrors).flat().join(", ") : r.error.message;
-                return toast(msg || "Could not add customer", "error");
-              }
-              const newOpt: CustomerOption = {
-                id: r.data.id,
-                name: newCustName.trim(),
-                mobile: newCustMobile.trim(),
-                isDefault: false,
-                creditLimit: null,
-                due: "0",
-              };
-              setCustList((prev) => [newOpt, ...prev]);
-              setContactId(String(r.data.id));
-              setShowAddCust(false);
-              setNewCustName("");
-              setNewCustMobile("");
-              toast(`Customer "${newCustName.trim()}" added and selected`);
-            }}
-          >
-            Save and select
-          </Button>
-        </div>
-      )}
-    </div>
+  // Customer: in the side panel, like every other choice on the bill (search, balance, add on the spot)
+  const customerSection = (
+    <SideSection title="Customer">
+      {editFinal?.walkIn && <p className="text-[13px] text-ink-soft">Walk-in bill. Pick a customer to move it, with its payments, onto their account.</p>}
+      <CustomerPicker
+        customers={custList} value={contactId} sym={sym} priceGroupName={priceGroupName}
+        locked={lockCustomer} lockedHint={lockCustomer ? "The customer can't change on a billed invoice: its payments belong to them" : undefined}
+        autoOpen={!id && !prefillContactId && !walkInId}
+        onAdded={(c) => setCustList((prev) => [c, ...prev])}
+        onChange={(v) => {
+          setContactId(v);
+          // like the POS: the bill takes the customer's price group (lines with a hand-typed rate keep it)
+          const pg = custList.find((c) => String(c.id) === v)?.priceGroupId;
+          const next = pg != null && priceGroups.some((g) => g.id === Number(pg)) ? String(pg) : "";
+          if (next !== priceGroup) changePriceGroup(next);
+        }}
+      />
+    </SideSection>
   );
 
   return (
@@ -489,6 +411,7 @@ export function SaleForm({
         </>}
         side={
           <>
+            {customerSection}
             {canOrder && (
               <SideSection title="Bill or order">
                 <div className="grid grid-cols-2 gap-2">
@@ -829,8 +752,6 @@ export function SaleForm({
           </div>
         )}
 
-        {customerStrip}
-
         <LineGrid
           kind="sale" lines={lines} setLines={setLines} sym={sym} taxCats={taxCats}
           cols={{ unitPrice: col.unit_price, taxMode: col.tax_mode, discount: col.discount, tax: col.tax }}
@@ -907,7 +828,6 @@ function SumRow({ label, value }: { label: string; value: string }) {
 
 const methodIcon = (kind: string) => ({ cash: "cash", card: "wallet", upi: "coins", bank: "bank", cheque: "doc", wallet: "wallet" } as Record<string, string>)[kind] ?? "coins";
 
-const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
 
 /** Local calendar date as YYYY-MM-DD (what <input type="date"> uses). */
 function localYmd(d: Date) {
