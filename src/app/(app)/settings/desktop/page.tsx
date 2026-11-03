@@ -26,7 +26,7 @@ export default async function DesktopAppPage() {
                 {r.windows && <a className={btn} href={r.windows.url}>⬇ Download for Windows <span className="text-[11.5px] font-normal opacity-80">{mb(r.windows.size)}</span></a>}
                 {r.mac && <a className={btn} href={r.mac.url}>⬇ Download for Mac <span className="text-[11.5px] font-normal opacity-80">{mb(r.mac.size)}</span></a>}
               </div>
-              <a className="text-[12px] text-ink-soft underline" href={releasesPage()} target="_blank" rel="noreferrer">All versions</a>
+              <p className="text-[12px] text-ink-soft">Share with the shop: <a className="font-semibold text-brand underline" href="/download" target="_blank" rel="noreferrer">/download</a> (no login) · <a className="underline" href={releasesPage()} target="_blank" rel="noreferrer">All versions</a></p>
               {r.notes && <div><div className="mb-1 text-[12px] font-semibold">What&apos;s new</div><p className="whitespace-pre-wrap text-[12.5px] text-ink-soft">{r.notes}</p></div>}
             </Card>
             <Card className="flex flex-col gap-2 text-[12.5px]">

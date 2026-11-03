@@ -65,7 +65,16 @@ async function fromGitHub(repo: string): Promise<DesktopRelease | null> {
   return { version: newest.version, date: newest.date, notes: null, signed, windows: file(win, ".exe"), mac: file(mac, ".dmg") };
 }
 
+// The public /download page is open to anyone and GitHub allows 60 unauthenticated API calls an hour, so the answer is
+// kept for a few minutes per isolate (plain data, no I/O object — safe at module scope).
+const TTL = 5 * 60_000;
+let memo: { at: number; release: DesktopRelease } | null = null;
+
 export async function latestRelease(): Promise<DesktopRelease | null> {
   const base = downloadBase();
-  try { return base ? await fromR2(base) : await fromGitHub(releasesRepo()); } catch { return null; }
+  if (memo && Date.now() - memo.at < TTL) return memo.release;
+  let release: DesktopRelease | null = null;
+  try { release = base ? await fromR2(base) : await fromGitHub(releasesRepo()); } catch { /* none right now */ }
+  if (release) memo = { at: Date.now(), release };
+  return release ?? memo?.release ?? null;
 }

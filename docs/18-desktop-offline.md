@@ -53,7 +53,8 @@ cd desktop && DESKTOP_APP_URL=http://localhost:3000 pnpm start
   - `Billing-and-Orders-<v>-mac-<arch>.dmg`, plus a `.zip` that auto-update uses
   - the blockmaps and the update feeds (`latest.yml`, `latest-mac.yml`)
   - Old versions stay downloadable. The newest is always at `…/releases/latest`.
-- **Download page:** **Settings › Desktop app** (`settings.business`) reads the newest release (GitHub API, falling back to its `latest.yml` / `latest-mac.yml`) and shows the Windows / Mac buttons, version, date and "what changed". `DESKTOP_RELEASES_REPO` overrides the repo.
+- **Public download page:** **`/download`** (no login, e.g. `erp.quikpair.com/download`) shows the newest Windows / Mac installer with install steps, the visitor's own system first. **`/download/windows`** and **`/download/mac`** redirect straight to the newest file — links that never go stale. The release is remembered for 5 minutes per isolate (GitHub's unauthenticated API limit).
+- **In the app:** **Settings › Desktop app** (`settings.business`) reads the newest release (GitHub API, falling back to its `latest.yml` / `latest-mac.yml`) and shows the Windows / Mac buttons, version, date and "what changed". `DESKTOP_RELEASES_REPO` overrides the repo.
 - **Auto-update:** installed apps check that repo on start (`electron-updater`, `electron-builder.yml` → `publish: github`, no token needed to read). Windows updates itself; Mac does once the app is signed (Apple requires a signed app).
 - **Publishing a release** (`.github/workflows/desktop-release.yml`): push a tag `git tag -a desktop-v0.2.0 -m "What changed" && git push origin desktop-v0.2.0`, or run the workflow by hand with a version and notes.
   - GitHub builds the server (`pnpm build:desktop`, with the secret scan), then the `.exe` on Windows and the `.dmg` on macOS.
