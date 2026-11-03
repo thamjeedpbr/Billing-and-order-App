@@ -69,7 +69,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
           {sale.status !== "cancelled" && can(session, "sale.cancel") && <CancelSaleButton id={sale.id} sym={sym} />}
         </>} />
       {merge?.mergedInto && (
-        <div className="mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
+        <div className="mb-3 rounded-md border border-[#c9d9f8] bg-brand-soft px-3 py-2 text-[13px] text-accent-2">
           This invoice was merged into <Link href={`/sales/${merge.mergedInto.id}`} className="font-mono font-semibold text-brand hover:underline">{merge.mergedInto.docNo}</Link> — its items and payments are there.
         </div>
       )}
@@ -95,15 +95,15 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
             <div className="flex h-9 items-center justify-between border-b border-line-soft px-3"><span className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Money</span>{sale.status === "final" && <Badge tone={payTone}>{sale.paymentStatus}</Badge>}</div>
             <dl className="grid grid-cols-[1fr_auto] gap-y-1 px-3 py-2 text-[13px]">
               <dt className="text-ink-soft">Subtotal</dt><dd className="text-right tabular-nums">{fmt(sale.subtotal, sym)}</dd>
-              {Number(sale.discountAmount) > 0 && <><dt className="text-ink-soft">Discount</dt><dd className="text-right tabular-nums text-green-700">−{fmt(sale.discountAmount, sym)}</dd></>}
+              {Number(sale.discountAmount) > 0 && <><dt className="text-ink-soft">Discount</dt><dd className="text-right tabular-nums text-accent">−{fmt(sale.discountAmount, sym)}</dd></>}
               <dt className="text-ink-soft">Tax (included)</dt><dd className="text-right tabular-nums">{fmt(sale.taxAmount, sym)}</dd>
               {sale.taxBreakup.map((c) => <Fragment key={c.component + c.rate}><dt className="pl-3 text-[11.5px] text-ink-soft">{c.component} {c.rate}%</dt><dd className="text-right text-[11.5px] tabular-nums text-ink-soft">{fmt(c.amount, sym)}</dd></Fragment>)}
               {Math.abs(Number(sale.roundOff)) >= 0.005 && <><dt className="text-ink-soft">Round off</dt><dd className="text-right tabular-nums">{fmt(sale.roundOff, sym)}</dd></>}
               <dt className="border-t border-line-soft pt-1 font-semibold">Grand total</dt><dd className="border-t border-line-soft pt-1 text-right font-semibold tabular-nums">{fmt(sale.grandTotal, sym)}</dd>
-              {returned > 0 && <><dt className="text-ink-soft">Returned</dt><dd className="text-right tabular-nums text-green-700">−{fmt(returned, sym)}</dd></>}
+              {returned > 0 && <><dt className="text-ink-soft">Returned</dt><dd className="text-right tabular-nums text-accent">−{fmt(returned, sym)}</dd></>}
               <dt className="text-ink-soft">Paid</dt><dd className="text-right tabular-nums">{fmt(sale.paidTotal, sym)}</dd>
             </dl>
-            <div className="flex items-end justify-between border-t border-line bg-zebra px-3 py-2"><span className="text-[12.5px] font-semibold text-ink-soft">{due > 0.005 ? "Balance due" : "Settled"}</span><span className={`text-[22px] font-semibold leading-none tabular-nums ${due > 0.005 ? "text-amber-700" : "text-accent"}`}>{fmt(Math.max(due, 0), sym)}</span></div>
+            <div className="flex items-end justify-between border-t border-line bg-zebra px-3 py-2"><span className="text-[12.5px] font-semibold text-ink-soft">{due > 0.005 ? "Balance due" : "Settled"}</span><span className={`text-[22px] font-semibold leading-none tabular-nums ${due > 0.005 ? "text-accent-2" : "text-accent"}`}>{fmt(Math.max(due, 0), sym)}</span></div>
             {sale.status === "final" && can(session, "sale.add_payment") && (
               <div className="p-3">
                 <SalePayForm

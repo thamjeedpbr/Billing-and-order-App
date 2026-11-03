@@ -13,7 +13,7 @@ export type RowAction =
   | { kind: "button"; icon: string; title: string; tone?: "brand" | "green" | "amber" | "red"; onClick: () => void }
   | { kind: "soon"; icon: string; title: string };
 
-const TONE = { brand: "hover:bg-brand-soft hover:text-brand-2", green: "hover:bg-green-50 hover:text-green-700", amber: "hover:bg-amber-50 hover:text-amber-700", red: "hover:bg-red-50 hover:text-red-700" };
+const TONE = { brand: "hover:bg-brand-soft hover:text-brand-2", green: "hover:bg-brand-soft hover:text-accent", amber: "hover:bg-brand-soft hover:text-accent-2", red: "hover:bg-red-50 hover:text-red-700" };
 const base = "inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-soft";
 
 export function RowActions({ items }: { items: RowAction[] }) {

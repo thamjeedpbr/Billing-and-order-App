@@ -117,8 +117,8 @@ export function TripScreen({ trip, stops: initialStops, figures, lane, repName, 
       />
 
       {nearest && (
-        <div className="flex items-center gap-3 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-[13px]">
-          <span className="font-semibold text-green-700">Nearest</span>
+        <div className="flex items-center gap-3 rounded-md border border-[#c9d9f8] bg-brand-soft px-3 py-2 text-[13px]">
+          <span className="font-semibold text-accent">Nearest</span>
           <span className="min-w-0 flex-1 truncate">{nearest.stop.name} · {formatDistance(nearest.d)} away</span>
           {canCollect && live && isMine && <Button type="button" variant="money" onClick={() => setSheet({ kind: "collect", stop: nearest.stop })}>Collect</Button>}
         </div>
@@ -134,10 +134,10 @@ export function TripScreen({ trip, stops: initialStops, figures, lane, repName, 
               key={s.id}
               id={`trip-stop-${s.contactId}`}
               onMouseEnter={() => setActiveStop(s.contactId)}
-              className={`rounded-md border bg-white px-3 py-2 shadow-[var(--shadow)] ${activeStop === s.contactId ? "border-brand-2 ring-1 ring-brand/30" : near ? "border-green-300 ring-1 ring-green-200" : "border-line"} ${s.status !== "pending" ? "opacity-70" : ""}`}
+              className={`rounded-md border bg-white px-3 py-2 shadow-[var(--shadow)] ${activeStop === s.contactId ? "border-brand-2 ring-1 ring-brand/30" : near ? "border-[#c9d9f8] ring-1 ring-[#c9d9f8]" : "border-line"} ${s.status !== "pending" ? "opacity-70" : ""}`}
             >
               <div className="flex flex-wrap items-start gap-2">
-                <span className={`mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${s.status === "visited" ? "bg-green-100 text-green-700" : s.status === "skipped" ? "bg-[#f1f3f6] text-ink-soft" : "bg-brand-soft text-brand-2"}`}>
+                <span className={`mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${s.status === "visited" ? "bg-brand-soft text-accent" : s.status === "skipped" ? "bg-[#f1f3f6] text-ink-soft" : "bg-brand-soft text-brand-2"}`}>
                   {s.status === "visited" ? "✓" : s.status === "skipped" ? "–" : i + 1}
                 </span>
 
@@ -145,7 +145,7 @@ export function TripScreen({ trip, stops: initialStops, figures, lane, repName, 
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Link href={`/contacts/${s.contactId}`} className="truncate font-medium text-brand hover:underline">{s.name}</Link>
                     {near && <Badge tone="green">{formatDistance(d)}</Badge>}
-                    {!hasCoords(s) && <span className="text-[11px] text-amber-700">no map pin</span>}
+                    {!hasCoords(s) && <span className="text-[11px] text-accent-2">no map pin</span>}
                   </div>
                   <p className="truncate text-[11.5px] text-ink-soft">
                     {s.mobile ? <a href={`tel:${s.mobile}`} className="text-brand">{s.mobile}</a> : null}
@@ -154,9 +154,9 @@ export function TripScreen({ trip, stops: initialStops, figures, lane, repName, 
                   <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px]">
                     {due > 0.005
                       ? <span className="font-semibold text-red-700">Due {fmt(s.due, sym)}</span>
-                      : due < -0.005 ? <span className="font-semibold text-green-700">In credit {fmt(-due, sym)}</span>
-                        : <span className="text-green-700">No due</span>}
-                    {Number(s.collectedHere) > 0.005 && <span className="text-green-700">· took {fmt(s.collectedHere, sym)} here</span>}
+                      : due < -0.005 ? <span className="font-semibold text-accent">In credit {fmt(-due, sym)}</span>
+                        : <span className="text-accent">No due</span>}
+                    {Number(s.collectedHere) > 0.005 && <span className="text-accent">· took {fmt(s.collectedHere, sym)} here</span>}
                     {Number(s.soldHere) > 0.005 && <span className="text-ink-soft">· sold {fmt(s.soldHere, sym)}</span>}
                     {s.status === "skipped" && s.skipReason && <span className="text-ink-soft">· skipped: {s.skipReason}</span>}
                     {s.note && <span className="text-ink-soft">· {s.note}</span>}
@@ -187,7 +187,7 @@ export function TripScreen({ trip, stops: initialStops, figures, lane, repName, 
 }
 
 function Cell({ label, value, hint, tone = "neutral" }: { label: string; value: React.ReactNode; hint?: string; tone?: "neutral" | "green" | "amber" }) {
-  const t = { neutral: "text-ink", green: "text-green-700", amber: "text-amber-700" }[tone];
+  const t = { neutral: "text-ink", green: "text-accent", amber: "text-accent-2" }[tone];
   return (
     <div className="px-3 py-2.5">
       <div className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-soft">{label}</div>
@@ -434,7 +434,7 @@ function NearbySheet({ laneId, tripId, sym, canSell, onClose }: { laneId: number
           <span className="ml-auto text-[11.5px] text-ink-soft">{pending ? "Looking…" : rows ? `${rows.length} found` : ""}</span>
         </div>
 
-        {problem && <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12.5px] text-amber-800">{problem}</p>}
+        {problem && <p className="rounded-md border border-[#c9d9f8] bg-brand-soft px-3 py-2 text-[12.5px] text-accent-2">{problem}</p>}
 
         <div className="max-h-[50vh] overflow-auto rounded-md border border-line">
           {!rows || rows.length === 0 ? (
@@ -480,13 +480,13 @@ function EndSheet({ tripId, figures, pending: pendingStops, sym, onClose }: { tr
         });
       }}>
         <div className="rounded-md border border-line bg-zebra p-3 text-[13px]">
-          <div className="flex justify-between"><span className="text-ink-soft">Collected</span><span className="font-semibold tabular-nums text-green-700">{fmt(figures.collected, sym)}</span></div>
+          <div className="flex justify-between"><span className="text-ink-soft">Collected</span><span className="font-semibold tabular-nums text-accent">{fmt(figures.collected, sym)}</span></div>
           {figures.byMethod.map((m) => <div key={m.method} className="flex justify-between text-[11.5px] text-ink-soft"><span>· {m.method}</span><span className="tabular-nums">{fmt(m.amount, sym)}</span></div>)}
           <div className="mt-1 flex justify-between"><span className="text-ink-soft">Sold</span><span className="font-semibold tabular-nums">{fmt(figures.salesTotal, sym)}</span></div>
           <div className="flex justify-between"><span className="text-ink-soft">Stops visited / skipped</span><span className="tabular-nums">{figures.visited} / {figures.skipped}</span></div>
         </div>
         {pendingStops > 0 && (
-          <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12.5px] text-amber-800">
+          <div className="rounded-md border border-[#c9d9f8] bg-brand-soft px-3 py-2 text-[12.5px] text-accent-2">
             {pendingStops} stop{pendingStops === 1 ? "" : "s"} never called on. Ending now records them as not visited.
           </div>
         )}

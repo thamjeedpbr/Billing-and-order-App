@@ -25,7 +25,7 @@ export function LedgerTable({ rows, opening, sym, kind, items = false }: { rows:
           <th className="num">{kind === "customer" ? "Billed" : "Bill"}</th><th className="num">{kind === "customer" ? "Received" : "Paid"}</th><th className="num">Balance</th></tr></thead>
         <tbody>
           {/* newest first; each balance is the balance right after that entry, so the latest one is the closing balance */}
-          {rows.length > 0 && <tr><td colSpan={span} className="font-semibold">Closing balance</td><td className={`num font-semibold ${Number(rows.at(-1)!.balance) > 0 ? "text-amber-700" : ""}`}>{fmt(rows.at(-1)!.balance, sym)}</td></tr>}
+          {rows.length > 0 && <tr><td colSpan={span} className="font-semibold">Closing balance</td><td className={`num font-semibold ${Number(rows.at(-1)!.balance) > 0 ? "text-accent-2" : ""}`}>{fmt(rows.at(-1)!.balance, sym)}</td></tr>}
           {[...rows].reverse().map((r, i) => (
             <Fragment key={i}>
               <tr className={items && r.lines?.length ? "font-medium" : undefined}>
@@ -34,8 +34,8 @@ export function LedgerTable({ rows, opening, sym, kind, items = false }: { rows:
                 <td>{r.docId && HREF[r.kind] && (r.kind === "sale" || r.kind === "purchase") ? <Link prefetch={false} href={`${HREF[r.kind]}${r.docId}`} className="font-mono text-brand hover:underline">{r.ref}</Link> : <span className="font-mono">{r.ref ?? "—"}</span>}</td>
                 <td className="max-w-[280px] font-normal text-ink-soft">{[r.account ?? r.method, r.note].filter(Boolean).join(" · ")}</td>
                 {items && <td colSpan={3} />}
-                <td className="num">{r.debit && fmt(r.debit, sym)}</td><td className="num text-green-700">{r.credit && fmt(r.credit, sym)}</td>
-                <td className={`num font-semibold ${Number(r.balance) > 0 ? "text-amber-700" : ""}`}>{fmt(r.balance, sym)}</td>
+                <td className="num">{r.debit && fmt(r.debit, sym)}</td><td className="num text-accent">{r.credit && fmt(r.credit, sym)}</td>
+                <td className={`num font-semibold ${Number(r.balance) > 0 ? "text-accent-2" : ""}`}>{fmt(r.balance, sym)}</td>
               </tr>
               {items && (r.lines ?? []).map((l, j) => (
                 <tr key={j} className="text-[12.5px]">

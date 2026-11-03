@@ -1,10 +1,11 @@
 "use client";
 import type Decimal from "decimal.js";
 import { Button, Input, Select } from "@/components/ui";
+import { Icon } from "@/components/shell/icons";
 import { fmt } from "@/components/documents/money";
 import type { Customer } from "./types";
 
-/** Totals, bill discount and the action buttons of the Classic POS cart (Park / Send / Credit / Pay). */
+/** Totals, bill discount and the buttons of the Classic POS cart: Pay (or Send) · Keep for later · Credit · Start again. */
 export function CartFooter({
   lineCount,
   sub,
@@ -27,6 +28,7 @@ export function CartFooter({
   onSend,
   onCredit,
   onPay,
+  onStartAgain,
 }: {
   lineCount: number;
   sub: Decimal;
@@ -45,169 +47,98 @@ export function CartFooter({
   busy: boolean;
   parkedCount: number;
   customer: Customer | null;
-  /** Park the cart (or open the parked list when the cart is empty). */
+  /** Keep the cart for later (or open the kept bills when the cart is empty). */
   onPark: () => void;
-  /** Send the kitchen cart as an order without taking money. */
+  /** Send the cutting items to the station as an order without taking money. */
   onSend: () => void;
   /** Bill on credit to the selected customer. */
   onCredit: () => void;
   /** Open the pay sheet. */
   onPay: () => void;
+  /** Empty the cart (asks first). */
+  onStartAgain: () => void;
 }) {
+  const row = "flex items-center justify-between gap-2 text-[13px] text-ink-soft";
+  const payTitle = isKitchenCart ? "Take the payment now as an advance and send to the station; the bill is raised at the actual weight" : undefined;
   return (
-      <div className="border-t border-line bg-zebra p-3">
-        <div className="mb-1 flex items-center justify-between text-[12.5px] text-ink-soft">
-          <span>Subtotal · {lineCount} {lineCount === 1 ? "item" : "items"}</span>
-          <span className="tabular-nums">{fmt(sub, sym)}</span>
-        </div>
-        <div className="mb-1 flex items-center justify-between text-[12.5px] text-ink-soft">
-          <span>Tax included</span>
-          <span className="tabular-nums">{fmt(tax, sym)}</span>
-        </div>
-        {can.discount && (
-          <div className="mb-1 flex items-center justify-between gap-2 text-[12.5px] text-ink-soft">
-            <span>Discount</span>
-            <span className="flex items-center gap-1">
-              <Select value={discountType} onChange={(e) => setDiscountType(e.target.value as "" | "fixed" | "percentage")} className="!h-7 !w-14 !px-1 !text-[12px]">
-                <option value="">—</option>
-                <option value="percentage">%</option>
-                <option value="fixed">{sym}</option>
-              </Select>
-              <Input value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} className="!h-7 !w-16 text-right !text-[12px]" inputMode="decimal" disabled={!discountType} />
-              <span className="w-16 text-right tabular-nums text-green-700">−{fmt(disc, sym)}</span>
-            </span>
+      <div className="border-t border-line bg-white px-3.5 pb-3.5 pt-2.5">
+        <div className="grid gap-1">
+          <div className={row}>
+            <span>{lineCount} {lineCount === 1 ? "item" : "items"}{tax.gt(0) ? <span className="text-ink-soft"> · GST {fmt(tax, sym)} included</span> : null}</span>
+            <b className="font-medium tabular-nums text-ink">{fmt(sub, sym)}</b>
           </div>
-        )}
-        <div className="mt-1 flex items-end justify-between">
-          <span className="text-[13px] font-semibold text-ink-soft">{isFuture ? `ORDER FOR ${laterLabel.toUpperCase()}` : isKitchenCart ? "EST. TOTAL" : "TOTAL"}</span>
-          <span className="text-[30px] font-bold leading-none tabular-nums text-ink">{fmt(total, sym)}</span>
+          {can.discount && (
+            <div className={row}>
+              <span>Discount</span>
+              <span className="flex items-center gap-1">
+                <Select value={discountType} onChange={(e) => setDiscountType(e.target.value as "" | "fixed" | "percentage")} className="!h-7 !w-14 !px-1 !text-[12.5px]" aria-label="Discount type">
+                  <option value="">—</option>
+                  <option value="percentage">%</option>
+                  <option value="fixed">{sym}</option>
+                </Select>
+                <Input value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} className="!h-7 !w-16 text-right !text-[12.5px]" inputMode="decimal" disabled={!discountType} aria-label="Discount" />
+                <b className="w-16 text-right font-medium tabular-nums text-ink">−{fmt(disc, sym)}</b>
+              </span>
+            </div>
+          )}
+        </div>
+        <div className="mt-1.5 flex items-baseline justify-between">
+          <span className="text-[14px] font-semibold">{isFuture ? `Order for ${laterLabel}` : isKitchenCart ? "Total, estimated" : "Total"}</span>
+          <span className="text-[30px] font-semibold leading-none tracking-tight tabular-nums text-ink">{fmt(total, sym)}</span>
         </div>
 
-        {/* Buttons: Park / Credit / Pay or Send */}
+        {/* One big blue button to take money. A cutting cart adds Send (to the station, pay at hand-over) beside it. */}
         {isKitchenCart ? (
-          <div className="mt-3 flex flex-col gap-1.5">
-            {/* Row 1: Send to kitchen, pay after cutting */}
-            <div className="grid grid-cols-5 gap-1.5">
-              {can.park ? (
-                <Button
-                  variant="secondary"
-                  className="col-span-1 !h-10 !gap-1 !px-1 !text-[13px] font-bold"
-                  disabled={busy}
-                  onClick={onPark}
-                  title="Park cart or view parked bills (F6)"
-                  aria-keyshortcuts="F6"
-                >
-                  Park
-                  {parkedCount > 0 && (
-                    <span className="rounded-full bg-amber-200 px-1.5 text-[11px] font-extrabold leading-4 text-amber-900">{parkedCount}</span>
-                  )}
-                </Button>
-              ) : (
-                <span className="col-span-1" />
-              )}
-              <Button
-                variant="primary"
-                className="col-span-4 !h-10 !text-[13px] font-medium"
-                disabled={!lineCount || busy}
-                onClick={onSend}
-                title={isFuture ? `Book the order for ${laterLabel}; cutting items go to the kitchen now with the delivery date` : "Send cutting items to the kitchen now; collect payment on the actual weight when it is ready"}
-              >
-                {isFuture ? "Book order — pay on delivery" : "Send (KOT) — pay after cutting"}
-              </Button>
-            </div>
-
-            {/* Row 2: Direct Final Sale Actions (Complete Sale Immediately) */}
-            <div className="grid grid-cols-5 gap-1.5">
-              {can.credit && !isFuture ? (
-                <>
-                  <Button
-                    variant="secondary"
-                    className="col-span-2 !h-11 !text-[13px] font-bold border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 transition"
-                    disabled={!lineCount || busy}
-                    onClick={onCredit}
-                    title={customer && !customer.isDefault ? `Bill directly on credit to ${customer.name}` : "Bill on credit (select customer)"}
-                  >
-                    Credit
-                  </Button>
-                  <Button
-                    variant="money"
-                    className="col-span-3 !h-11 !text-[14px] font-bold"
-                    disabled={!lineCount || busy}
-                    onClick={onPay}
-                    hotkey="F9"
-                    title="Take the payment now as an advance and send to the kitchen; the bill is raised at the actual weight"
-                  >
-                    Pay {fmt(total, sym)}
-                  </Button>
-                </>
-              ) : (
-                <Button
-                  variant="money"
-                  className="col-span-5 !h-11 !text-[15px] font-bold"
-                  disabled={!lineCount || busy}
-                  onClick={onPay}
-                  hotkey="F9"
-                  title="Take the payment now as an advance and send to the kitchen; the bill is raised at the actual weight"
-                >
-                  {isFuture ? "Take advance / pay" : `Pay ${fmt(total, sym)}`}
-                </Button>
-              )}
-            </div>
+          <div className="mt-2.5 grid grid-cols-2 gap-2">
+            <Button
+              variant="primary"
+              className="!h-[60px] !rounded-xl !px-3 !text-[17px] leading-tight"
+              disabled={!lineCount || busy}
+              onClick={onSend}
+              title={isFuture ? `Book the order for ${laterLabel}; cutting items go to the station now with the delivery date` : "Send cutting items to the station now; collect payment on the actual weight when it is ready"}
+            >
+              <Icon name="scale" className="h-6 w-6 shrink-0" />
+              <span className="text-left">{isFuture ? "Book order" : "Send"}<span className="block text-[12px] font-normal opacity-80">{isFuture ? "pay on delivery" : "pay after cutting"}</span></span>
+            </Button>
+            <Button variant="money" className="!h-[60px] !rounded-xl !px-3 !text-[17px]" disabled={!lineCount || busy} onClick={onPay} hotkey="F9" title={payTitle}>
+              <Icon name="cash" className="h-6 w-6 shrink-0" />
+              {isFuture ? "Take advance" : `Pay ${fmt(total, sym)}`}
+            </Button>
           </div>
         ) : (
-          <div className="mt-3 grid grid-cols-5 gap-2">
-            {can.park ? (
-              <Button
-                variant="secondary"
-                className="col-span-1 !h-11 !gap-1 !px-1 !text-[13px] font-bold"
-                disabled={busy}
-                onClick={onPark}
-                title="Park cart or view parked bills (F6)"
-                aria-keyshortcuts="F6"
-              >
-                Park
-                {parkedCount > 0 && (
-                  <span className="rounded-full bg-amber-200 px-1.5 text-[11px] font-extrabold leading-4 text-amber-900">{parkedCount}</span>
-                )}
-              </Button>
-            ) : (
-              <span className="col-span-1" />
-            )}
-
-            {can.credit ? (
-              <>
-                <Button
-                  variant="secondary"
-                  className="col-span-2 !h-11 !text-[12.5px] font-bold border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 transition"
-                  disabled={!lineCount || busy}
-                  onClick={onCredit}
-                  title={customer && !customer.isDefault ? `Bill directly on credit to ${customer.name}` : "Bill on credit (select customer)"}
-                >
-                  Credit
-                </Button>
-                <Button
-                  variant="money"
-                  className="col-span-2 !h-11 !text-[14px]"
-                  disabled={!lineCount || busy}
-                  onClick={onPay}
-                  hotkey="F9"
-                >
-                  Pay {fmt(total, sym)}
-                </Button>
-              </>
-            ) : (
-              <Button
-                variant="money"
-                className="col-span-4 !h-11 !text-[15px]"
-                disabled={!lineCount || busy}
-                onClick={onPay}
-                hotkey="F9"
-              >
-                Pay {fmt(total, sym)}
-              </Button>
-            )}
-          </div>
+          <Button variant="money" className="mt-2.5 !h-[60px] w-full !rounded-xl !text-[20px]" disabled={!lineCount || busy} onClick={onPay} hotkey="F9">
+            <Icon name="cash" className="h-[26px] w-[26px] shrink-0" />
+            Pay {fmt(total, sym)}
+          </Button>
         )}
+
+        <div className={`mt-2 grid gap-2 ${can.credit && !isFuture ? "grid-cols-3" : "grid-cols-2"}`}>
+          {can.park ? (
+            <Button variant="secondary" className="!px-2 !text-[14px]" disabled={busy} onClick={onPark} title="Keep this cart for later, or open the kept bills (F6)" aria-keyshortcuts="F6">
+              <Icon name="pause" className="h-[18px] w-[18px] shrink-0" />
+              Keep for later
+              {parkedCount > 0 && <span className="rounded-full bg-brand-soft px-1.5 text-[12px] font-bold leading-[18px] text-accent-2 tabular-nums">{parkedCount}</span>}
+            </Button>
+          ) : (
+            <span />
+          )}
+          {can.credit && !isFuture && (
+            <Button
+              variant="secondary"
+              className="!px-2 !text-[14px]"
+              disabled={!lineCount || busy}
+              onClick={onCredit}
+              title={customer && !customer.isDefault ? `Bill on credit to ${customer.name}` : "Bill on credit (pick a customer first)"}
+            >
+              <Icon name="receipt" className="h-[18px] w-[18px] shrink-0" />
+              Credit
+            </Button>
+          )}
+          <Button variant="secondary" className="!px-2 !text-[14px] !text-stop" disabled={!lineCount || busy} onClick={onStartAgain} title="Empty the cart (Esc)">
+            <Icon name="x" className="h-[18px] w-[18px] shrink-0" />
+            Start again
+          </Button>
+        </div>
       </div>
   );
 }

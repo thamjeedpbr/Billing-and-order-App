@@ -30,7 +30,7 @@ export function WalletCard({ side = "customer", contactId, wallet, credit, openB
       <h2>💳 Wallet</h2>
       <div className="flex items-end justify-between gap-3">
         <div>
-          <div className={`text-[22px] font-bold tabular-nums ${wallet > 0.005 ? "text-emerald-700" : "text-ink-soft"}`}>{fmt(wallet, sym)}</div>
+          <div className={`text-[22px] font-bold tabular-nums ${wallet > 0.005 ? "text-accent" : "text-ink-soft"}`}>{fmt(wallet, sym)}</div>
           <div className="text-[11.5px] text-ink-soft">{sup ? "advance paid to them, not yet used" : "advance received, not yet used"}</div>
         </div>
         {credit > 0.005 && <div className="text-right text-[12px]"><div className="font-semibold tabular-nums">{fmt(credit, sym)}</div><div className="text-ink-soft">open {sup ? "debit" : "credit"} notes</div></div>}

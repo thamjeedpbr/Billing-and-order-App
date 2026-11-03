@@ -45,6 +45,8 @@ export function useCart({
   const [discountValue, setDiscountValue] = useState("");
   /** Cart line whose rate is being typed over (needs `pos.edit_price`); `text` is the raw input. */
   const [priceEdit, setPriceEdit] = useState<{ key: string; text: string } | null>(null);
+  /** Variation most recently added (tap or scan): its cart line is highlighted. */
+  const [lastAddedId, setLastAddedId] = useState<number | null>(null);
   // ★ Featured (products.md §Featured) is the opening tab when anything is featured; null = All
   const [cat, setCat] = useState<number | null | "featured">(() => (catalog.items.some((i) => i.isFeatured) ? "featured" : null));
   const [q, setQ] = useState("");
@@ -105,6 +107,7 @@ export function useCart({
 
   const add = useCallback(
     (i: Item, qty = 1) => {
+      setLastAddedId(i.variationId);
       setLines((ls) => {
         const ex = ls.find((l) => l.variationId === i.variationId);
         if (ex) return ls.map((l) => (l === ex ? { ...l, quantity: +(l.quantity + qty).toFixed(3) } : l));
@@ -173,6 +176,7 @@ export function useCart({
 
   const clear = useCallback(() => {
     setLines([]);
+    setLastAddedId(null);
     setCustomer(null);
     setDraftId(null);
     setDraftOrigin(null);
@@ -186,6 +190,7 @@ export function useCart({
 
   /** Load a parked / office draft into the cart (prices and customer as saved). */
   const applyDraft = (d: LoadedDraft) => {
+    setLastAddedId(null);
     setDraftId(d.id);
     setDraftOrigin(d.source ?? d.subType ?? "pos");
     // Saved lines keep their saved prices: mark the group as "already applied" so the re-price effect stays quiet.
@@ -224,7 +229,7 @@ export function useCart({
     orderType, setOrderType, promisedMins, setPromisedMins, later, setLater, stationId, setStationId,
     mobilePane, setMobilePane,
     isFuture, isKitchenCart, laterAt, now, laterLabel,
-    variantsOf, items, priceOf, add, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter,
+    variantsOf, items, priceOf, add, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
     sub, tax, disc, total,
     clear, applyDraft,
   };

@@ -50,7 +50,7 @@ export function PermissionMatrix({ defs, initial, mode = "checkbox", inherited, 
                       <>
                         <span className={`w-3 text-center ${inherited?.has(d.key) ? "text-accent" : "text-line"}`}>{inherited?.has(d.key) ? "✓" : "·"}</span>
                         <span className="flex-1">{short(d)}</span>
-                        <select name={`override.${d.key}`} value={ov[d.key] ?? ""} onChange={(e) => setOv((o) => ({ ...o, [d.key]: e.target.value as "allow" | "deny" | "" }))} className={`h-6 rounded border border-line px-1 text-[11.5px] ${ov[d.key] === "deny" ? "bg-red-50 text-red-700" : ov[d.key] === "allow" ? "bg-green-50 text-green-700" : "text-ink-soft"}`}>
+                        <select name={`override.${d.key}`} value={ov[d.key] ?? ""} onChange={(e) => setOv((o) => ({ ...o, [d.key]: e.target.value as "allow" | "deny" | "" }))} className={`h-6 rounded border border-line px-1 text-[11.5px] ${ov[d.key] === "deny" ? "bg-red-50 text-red-700" : ov[d.key] === "allow" ? "bg-brand-soft text-accent" : "text-ink-soft"}`}>
                           <option value="">inherit</option><option value="allow">allow</option><option value="deny">deny</option>
                         </select>
                       </>

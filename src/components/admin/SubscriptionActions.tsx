@@ -84,7 +84,7 @@ export function SubscriptionActions({ businessId, subscription, currentPlanId, p
       {subscription && (
         <Card className="flex flex-wrap gap-2">
           {subscription.status !== "active" && subscription.status !== "trial" && <Button variant="secondary" disabled={busy} onClick={() => void status("active")}>Reactivate</Button>}
-          {subscription.status !== "suspended" && <Button variant="ghost" className="!text-amber-700" disabled={busy} onClick={() => void status("suspended")}>Suspend</Button>}
+          {subscription.status !== "suspended" && <Button variant="ghost" className="!text-accent-2" disabled={busy} onClick={() => void status("suspended")}>Suspend</Button>}
           {subscription.status !== "cancelled" && <Button variant="ghost" className="!text-red-700" disabled={busy} onClick={() => void status("cancelled")}>Cancel subscription</Button>}
         </Card>
       )}

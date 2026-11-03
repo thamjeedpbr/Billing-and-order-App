@@ -196,7 +196,7 @@ export function LaneForm({ initial, staff, locations, priceGroups, canAssignReps
                       <td className="num text-ink-soft">{i + 1}</td>
                       <td><span className="font-medium">{s.name}</span>{s.mobile && <span className="ml-1.5 text-[11.5px] text-ink-soft">{s.mobile}</span>}</td>
                       <td className={`num ${Number(s.due) > 0.005 ? "font-semibold text-red-700" : "text-ink-soft"}`}>{Number(s.due) > 0.005 ? fmt(s.due, sym) : "—"}</td>
-                      <td className="text-[12px]">{s.latitude && s.longitude ? <span className="text-green-700">pinned</span> : <span className="text-amber-700">no pin</span>}</td>
+                      <td className="text-[12px]">{s.latitude && s.longitude ? <span className="text-accent">pinned</span> : <span className="text-accent-2">no pin</span>}</td>
                       <td className="act">
                         <span className="inline-flex gap-1">
                           <Mini title="Move up" onClick={() => drag.moveBy(i, -1)} disabled={i === 0}>↑</Mini>
@@ -211,7 +211,7 @@ export function LaneForm({ initial, staff, locations, priceGroups, canAssignReps
             )}
             {optimiseNote && <p className="border-t border-line-soft bg-brand-soft px-3 py-1.5 text-[11.5px] text-brand-2">{optimiseNote}</p>}
             {unmapped > 0 && (
-              <p className="border-t border-line-soft bg-amber-50 px-3 py-1.5 text-[11.5px] text-amber-800">
+              <p className="border-t border-line-soft bg-brand-soft px-3 py-1.5 text-[11.5px] text-accent-2">
                 {unmapped} stop{unmapped === 1 ? " has" : "s have"} no map pin, so the route cannot navigate to {unmapped === 1 ? "it" : "them"}. Set pins from the stop menu on the lane, or while standing there on a round.
               </p>
             )}
@@ -230,7 +230,7 @@ export function LaneForm({ initial, staff, locations, priceGroups, canAssignReps
 }
 
 function Row({ label, value, tone = "neutral" }: { label: string; value: string; tone?: "neutral" | "green" | "amber" | "red" }) {
-  const t = { neutral: "text-ink", green: "text-green-700", amber: "text-amber-700", red: "text-red-700" }[tone];
+  const t = { neutral: "text-ink", green: "text-accent", amber: "text-accent-2", red: "text-red-700" }[tone];
   return <div className="flex justify-between"><dt className="text-ink-soft">{label}</dt><dd className={`font-semibold tabular-nums ${t}`}>{value}</dd></div>;
 }
 
@@ -283,7 +283,7 @@ function StopPicker({ chosen, onClose, onAdd, sym }: { chosen: StopDraft[]; onCl
                       </td>
                       <td><span className="font-medium">{r.name}</span>{r.mobile && <span className="ml-1.5 text-[11.5px] text-ink-soft">{r.mobile}</span>}{already && <span className="ml-1.5 text-[11px] text-ink-soft">already on this round</span>}</td>
                       <td className={`num ${Number(r.due) > 0.005 ? "font-semibold text-red-700" : "text-ink-soft"}`}>{Number(r.due) > 0.005 ? fmt(r.due, sym) : "—"}</td>
-                      <td className="text-[12px]">{r.latitude ? <span className="text-green-700">pinned</span> : <span className="text-amber-700">no pin</span>}</td>
+                      <td className="text-[12px]">{r.latitude ? <span className="text-accent">pinned</span> : <span className="text-accent-2">no pin</span>}</td>
                     </tr>
                   );
                 })}

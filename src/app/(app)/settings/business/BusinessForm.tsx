@@ -73,7 +73,7 @@ export function BusinessForm({ b }: { b: Record<string, unknown> & { enabledModu
         </div>
         <div className="flex items-center gap-3 border-t border-line-soft pt-3">
           <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save settings"}</Button>
-          {state?.ok && !pending && <span className="text-[12px] font-medium text-green-700">Saved — reload any open sale screen to see it.</span>}
+          {state?.ok && !pending && <span className="text-[12px] font-medium text-accent">Saved — reload any open sale screen to see it.</span>}
           {err && !pending && <span className="text-[12px] font-medium text-red-700">{err.message}</span>}
         </div>
       </Card>

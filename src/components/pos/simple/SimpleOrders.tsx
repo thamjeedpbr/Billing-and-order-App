@@ -67,13 +67,13 @@ export function SimpleOrders({
     const due = Math.max(Number(o.grandTotal) - Number(o.paidTotal), 0);
     const age = ago(mins(o.createdAt, now), t);
     const late = o.promisedAt && new Date(o.promisedAt).getTime() < now - 60000;
-    const tone = kind === "ready" ? "border-amber-300 bg-amber-50" : kind === "handover" ? "border-sky-300 bg-sky-50" : "border-line bg-white";
+    const tone = kind === "ready" ? "border-accent bg-brand-soft" : kind === "handover" ? "border-[#9DBCF5] bg-white" : "border-line bg-white";
     return (
       <div key={o.id} className={`flex flex-col gap-2 rounded-2xl border-2 p-4 ${tone} ${exact?.id === o.id ? "ring-4 ring-brand/40" : ""}`}>
         <div className="flex items-start justify-between gap-2">
           <span className="text-[48px] font-black leading-none tabular-nums">#{o.tokenNo ?? o.id}</span>
           <div className="flex flex-col items-end gap-1">
-            <span className={`rounded-full px-3 py-1 text-[14px] font-bold ${kind === "ready" ? "bg-amber-400 text-amber-950" : kind === "handover" ? "bg-sky-500 text-white" : o.kitchenStatus === "preparing" ? "bg-zinc-800 text-white" : "bg-zinc-200 text-zinc-800"}`}>
+            <span className={`rounded-full px-3 py-1 text-[14px] font-bold ${kind === "ready" ? "bg-accent text-white" : kind === "handover" ? "bg-brand text-white" : o.kitchenStatus === "preparing" ? "bg-brand-soft text-accent-2" : "bg-line-soft text-ink-soft"}`}>
               {kind === "ready" ? t("READY") : kind === "handover" ? t("PAID · HAND OVER") : o.kitchenStatus === "preparing" ? t("At the station") : t("Waiting")}
             </span>
             <button type="button" onClick={() => { setCancelling(o); setReason(null); }} aria-label={t("More for token {n}", { n: tokenOf(o) })} className="flex h-10 w-10 items-center justify-center rounded-full text-[22px] text-ink-soft active:bg-black/10">⋯</button>
@@ -87,13 +87,13 @@ export function SimpleOrders({
         )}
         <div className="text-[14px] font-semibold text-ink-soft">🕒 {when(o.createdAt, t)}</div>
         <div className="flex items-center justify-between text-[14px] text-ink-soft">
-          <span>{age ? t("{age} ago", { age }) : ""}{late && kind === "waiting" ? <b className="ml-2 text-red-700">{t("late")}</b> : ""}</span>
+          <span>{age ? t("{age} ago", { age }) : ""}{late && kind === "waiting" ? <b className="ml-2 text-stop">{t("late")}</b> : ""}</span>
           <span>{Number(o.paidTotal) > 0 ? t("Paid {paid} of {total}", { paid: fmt(o.paidTotal, sym), total: fmt(o.grandTotal, sym) }) : t("Total {amount}", { amount: fmt(o.grandTotal, sym) })}</span>
         </div>
         {kind === "handover" ? (
-          <button type="button" disabled={busy} onClick={() => onDeliver(o)} className="h-16 rounded-xl bg-sky-600 text-[20px] font-black text-white active:scale-[.98] disabled:opacity-40">{t("✓ HANDED OVER")}</button>
+          <button type="button" disabled={busy} onClick={() => onDeliver(o)} className="h-16 rounded-xl bg-brand text-[20px] font-black text-white active:scale-[.98] disabled:opacity-40">{t("✓ HANDED OVER")}</button>
         ) : (
-          <button type="button" disabled={busy} onClick={() => onCollect(o)} className={`h-16 rounded-xl text-[20px] font-black text-white active:scale-[.98] disabled:opacity-40 ${kind === "ready" ? "bg-accent" : "bg-zinc-500"}`}>
+          <button type="button" disabled={busy} onClick={() => onCollect(o)} className={`h-16 rounded-xl text-[20px] font-black text-white active:scale-[.98] disabled:opacity-40 ${kind === "ready" ? "bg-accent" : "bg-brand"}`}>
             {due > 0.005 ? t("💵 COLLECT {amount}", { amount: fmt(due.toFixed(2), sym) }) : t("🧾 BILL & PRINT")}
           </button>
         )}
@@ -107,7 +107,7 @@ export function SimpleOrders({
       <h3 className="mb-2 mt-4 text-[15px] font-bold uppercase tracking-wide text-ink-soft">{t("Kept for later")} · {parked.length}</h3>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {parked.map((p) => (
-          <button key={p.id} type="button" onClick={() => onResumeParked(p.id)} className="flex min-h-[72px] items-start justify-between gap-3 rounded-2xl border-2 border-amber-200 bg-white px-4 py-3 text-left active:bg-amber-50">
+          <button key={p.id} type="button" onClick={() => onResumeParked(p.id)} className="flex min-h-[72px] items-start justify-between gap-3 rounded-2xl border-2 border-line bg-white px-4 py-3 text-left active:bg-brand-soft">
             <span className="min-w-0">
               <span className="block text-[17px] font-semibold">{p.customer ?? t("Walk-in")}</span>
               {p.itemsSummary && <span className="block text-[14px] leading-snug text-ink">{itemLines(p.itemsSummary, 3).map((line, i) => <span key={i} className={`block ${line.startsWith("+") ? "text-ink-soft" : ""}`}>{line.startsWith("+") ? t("{n} more", { n: line.slice(1) }) : `• ${line}`}</span>)}</span>}
@@ -167,10 +167,10 @@ export function SimpleOrders({
               <button key={r} type="button" onClick={() => setReason(r)} className={`h-12 rounded-full px-4 text-[16px] font-semibold active:scale-95 ${reason === r ? "bg-brand text-white" : "bg-white ring-1 ring-line"}`}>{t(r)}</button>
             ))}
           </div>
-          {isBilled(cancelling.type, cancelling.status) && <p className="mb-3 rounded-xl bg-amber-50 p-3 text-[14px] text-amber-900">{t("This order is already billed: the bill is cancelled too, its money is voided (give it back) and the stock returns.")}</p>}
+          {isBilled(cancelling.type, cancelling.status) && <p className="mb-3 rounded-xl bg-stop-soft p-3 text-[14px] text-stop">{t("This order is already billed: the bill is cancelled too, its money is voided (give it back) and the stock returns.")}</p>}
           <div className="grid grid-cols-2 gap-3">
             <button type="button" onClick={() => setCancelling(null)} className="h-16 rounded-2xl bg-accent text-[18px] font-black text-white active:scale-[.98]">{t("✓ Keep the order")}</button>
-            <button type="button" disabled={!reason || busy} onClick={() => { onCancel(cancelling, reason!); setCancelling(null); }} className="h-16 rounded-2xl bg-red-600 text-[18px] font-black text-white active:scale-[.98] disabled:opacity-40">{t("✕ Cancel the order")}</button>
+            <button type="button" disabled={!reason || busy} onClick={() => { onCancel(cancelling, reason!); setCancelling(null); }} className="h-16 rounded-2xl bg-stop text-[18px] font-black text-white active:scale-[.98] disabled:opacity-40">{t("✕ Cancel the order")}</button>
           </div>
         </Sheet>
       )}

@@ -59,7 +59,7 @@ export function ReportTable({ result, sym, sort, sortHref, print }: { result: Re
 
 export function KpiRow({ kpis, sym }: { kpis: ReportResult["kpis"]; sym: string }) {
   if (!kpis?.length) return null;
-  const tone = { neutral: "text-ink", green: "text-green-700", amber: "text-amber-700", red: "text-red-700", blue: "text-brand-2" };
+  const tone = { neutral: "text-ink", green: "text-accent", amber: "text-accent-2", red: "text-red-700", blue: "text-brand-2" };
   return (
     <div className="mb-3 grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(150px, 1fr))` }}>
       {kpis.map((k) => (

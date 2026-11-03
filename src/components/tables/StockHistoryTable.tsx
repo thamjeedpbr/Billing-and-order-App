@@ -36,7 +36,7 @@ export function StockHistoryTable({ initial, loadMore, unit, sym }: { initial: P
     { key: "chg", label: "Change", align: "right", render: (r) => {
       const q = Number(r.m.quantity);
       return (<div className="leading-tight">
-        <div className={`whitespace-nowrap font-semibold tabular-nums ${q > 0 ? "text-green-700" : q < 0 ? "text-red-700" : ""}`}>{q > 0 ? "+" : q < 0 ? "−" : ""}{qty(Math.abs(q))} <span className="font-normal text-ink-soft">{unit}</span></div>
+        <div className={`whitespace-nowrap font-semibold tabular-nums ${q > 0 ? "text-accent" : q < 0 ? "text-red-700" : ""}`}>{q > 0 ? "+" : q < 0 ? "−" : ""}{qty(Math.abs(q))} <span className="font-normal text-ink-soft">{unit}</span></div>
         {r.m.unitCost && Number(r.m.unitCost) > 0 && <div className="whitespace-nowrap text-[10.5px] tabular-nums text-ink-soft">@ {fmt(r.m.unitCost, sym)}</div>}
       </div>);
     } },

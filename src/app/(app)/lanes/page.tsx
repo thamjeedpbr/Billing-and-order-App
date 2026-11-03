@@ -77,8 +77,8 @@ export default async function LanesPage({ searchParams }: { searchParams: Promis
                   </td>
                   <td className="max-w-[200px] truncate text-ink-soft">{r.reps.length ? r.reps.join(", ") : "—"}</td>
                   <td className="num">{r.stops}</td>
-                  <td className="num">{r.mapped === r.stops ? r.stops : <span className="text-amber-700">{r.mapped} / {r.stops}</span>}</td>
-                  <td className={`num font-semibold ${Number(r.routeDue) > 0.005 ? "text-red-700" : "text-green-700"}`}>
+                  <td className="num">{r.mapped === r.stops ? r.stops : <span className="text-accent-2">{r.mapped} / {r.stops}</span>}</td>
+                  <td className={`num font-semibold ${Number(r.routeDue) > 0.005 ? "text-red-700" : "text-accent"}`}>
                     {Number(r.routeDue) > 0.005 ? fmt(r.routeDue, sym) : "Settled"}
                   </td>
                   <td>

@@ -73,7 +73,7 @@ export function SimpleCloseRegister({ register, sym, onClose }: { register: { id
       <div className="mb-3 grid grid-cols-3 gap-2 text-center">
         <div className="rounded-2xl bg-zebra px-2 py-3"><div className="text-[13px] font-semibold uppercase text-ink-soft">{t("Should be")}</div><div className="text-[22px] font-black tabular-nums">{fmt(expected.toFixed(2), sym)}</div></div>
         <div className="rounded-2xl bg-zebra px-2 py-3"><div className="text-[13px] font-semibold uppercase text-ink-soft">{t("Counted")}</div><div className="text-[22px] font-black tabular-nums">{fmt(counted.toFixed(2), sym)}</div></div>
-        <div className={`rounded-2xl px-2 py-3 ${Math.abs(diff) < 0.005 ? "bg-emerald-50 text-emerald-800" : diff < 0 ? "bg-red-50 text-red-800" : "bg-amber-50 text-amber-900"}`}>
+        <div className={`rounded-2xl px-2 py-3 ${Math.abs(diff) < 0.005 ? "bg-brand-soft text-accent-2" : diff < 0 ? "bg-stop-soft text-stop" : "bg-zebra text-ink"}`}>
           <div className="text-[13px] font-semibold uppercase">{Math.abs(diff) < 0.005 ? t("Matches") : diff < 0 ? t("Short") : t("Extra")}</div>
           <div className="text-[22px] font-black tabular-nums">{fmt(Math.abs(diff).toFixed(2), sym)}</div>
         </div>
@@ -102,7 +102,7 @@ export function SimpleCloseRegister({ register, sym, onClose }: { register: { id
       )}
 
       {!confirm ? (
-        <button type="button" disabled={pending || counted <= 0 && expected > 0} onClick={() => setConfirm(true)} className="mt-4 h-[72px] w-full rounded-2xl bg-red-600 text-[22px] font-black text-white shadow-lg active:scale-[.98] disabled:opacity-40">
+        <button type="button" disabled={pending || counted <= 0 && expected > 0} onClick={() => setConfirm(true)} className="mt-4 h-[72px] w-full rounded-2xl bg-brand text-[22px] font-black text-white shadow-lg active:scale-[.98] disabled:opacity-40">
           {t("✕ CLOSE THE REGISTER")}
         </button>
       ) : (
@@ -118,7 +118,7 @@ export function SimpleCloseRegister({ register, sym, onClose }: { register: { id
               onClose();
               router.refresh();
             })}
-            className="h-16 rounded-2xl bg-red-600 text-[18px] font-black text-white active:scale-[.98] disabled:opacity-40"
+            className="h-16 rounded-2xl bg-stop text-[18px] font-black text-white active:scale-[.98] disabled:opacity-40"
           >
             {pending ? t("Saving…") : t("✕ Yes, close it")}
           </button>

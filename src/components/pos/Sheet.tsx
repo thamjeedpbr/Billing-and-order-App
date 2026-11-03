@@ -1,6 +1,7 @@
 "use client";
 import { useEffect } from "react";
 
+/** Centred white sheet (radius 10px) for the counter screen: Esc and a tap outside close it. */
 export function Sheet({
   title,
   children,
@@ -31,14 +32,13 @@ export function Sheet({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className={`${width} max-h-[92vh] overflow-auto rounded-lg border border-line bg-white shadow-[0_16px_48px_rgba(16,24,40,.3)]`}>
-        <header className="flex h-10 items-center justify-between border-b border-line-soft px-4 text-[14px] font-semibold">
+      <div className={`${width} max-h-[92vh] max-w-full overflow-auto rounded-[10px] border border-line bg-white text-[14px] text-ink shadow-[0_24px_48px_rgba(11,61,145,.28)]`}>
+        <header className="flex h-11 items-center justify-between border-b border-line-soft px-4 text-[15px] font-semibold">
           {title}
-          <button onClick={onClose} className="rounded px-1.5 text-ink-soft hover:bg-zebra">✕</button>
+          <button type="button" onClick={onClose} aria-label="Close" className="-mr-1.5 grid h-8 w-8 place-items-center rounded-md text-ink-soft hover:bg-zebra hover:text-ink">✕</button>
         </header>
         <div className="p-4">{children}</div>
       </div>
     </div>
   );
 }
-

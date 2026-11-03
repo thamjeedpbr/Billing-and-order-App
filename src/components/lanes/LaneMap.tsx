@@ -189,7 +189,7 @@ export function LaneMap({ stops, height = 320, activeId, onPickStop }: {
         <div className={`${badge} border-line bg-white/95 text-ink`}>{routing ? "Finding the road route…" : summary}</div>
       )}
       {roadFailed && !routing && (
-        <div className={`${badge} border-amber-200 bg-amber-50 text-amber-800`}>Straight-line preview — road route unavailable</div>
+        <div className={`${badge} border-[#c9d9f8] bg-brand-soft text-accent-2`}>Straight-line preview — road route unavailable</div>
       )}
 
       <button type="button" onClick={() => setFull(!full)} className={`${ctrl} right-2 top-2`} title={full ? "Exit full screen (Esc)" : "Full screen"}>

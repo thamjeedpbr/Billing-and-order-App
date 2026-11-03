@@ -96,7 +96,7 @@ export function PageHeader({ title, subtitle, actions, tabs }: { title: string; 
     // Container query: inline only when the header itself is wide enough (a side form narrows it, not the window).
     <Pinned slot="ph" className="@container sticky -top-3 z-20 -mx-3 -mt-3 mb-2 bg-app px-3 pt-3 pb-2 sm:-top-4 sm:-mx-4 sm:-mt-4 sm:px-4 sm:pt-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex shrink-0 items-baseline gap-2"><h1 className="text-[22px] font-semibold tracking-tight text-ink">{title}</h1>{subtitle && <span className="text-[13px] text-ink-soft">{subtitle}</span>}</div>
+        <div className="flex min-w-0 items-baseline gap-2"><h1 className="shrink-0 text-[22px] font-semibold tracking-tight text-ink">{title}</h1>{subtitle && <span className="min-w-0 truncate text-[13px] text-ink-soft">{subtitle}</span>}</div>
         {tabs && <div className="order-last w-full min-w-0 overflow-x-auto @min-[62rem]:order-none @min-[62rem]:flex @min-[62rem]:w-auto @min-[62rem]:flex-1 @min-[62rem]:justify-center">{tabs}</div>}
         <div className="flex gap-2">{actions}</div>
       </div>

@@ -59,7 +59,7 @@ export async function SimpleCrudPage({ cfgKey, path, searchParams, tabs }: { cfg
                       })}
                       <td className="whitespace-nowrap !py-0.5 text-right">
                         {cfgKey === "payment-accounts" && (
-                          <Link href={`/payments/accounts/${id}`} className="mr-1.5 rounded-md px-2 py-1 text-[12px] font-semibold text-emerald-700 hover:bg-emerald-50">
+                          <Link href={`/payments/accounts/${id}`} className="mr-1.5 rounded-md px-2 py-1 text-[12px] font-semibold text-accent hover:bg-brand-soft">
                             Statement
                           </Link>
                         )}

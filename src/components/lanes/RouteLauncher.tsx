@@ -68,7 +68,7 @@ function RouteSheet({ laneId, located, onClose }: { laneId: number; located: Rou
         </label>
 
         {remaining.length === 0 ? (
-          <div className="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-green-700">
+          <div className="rounded-md border border-[#c9d9f8] bg-brand-soft px-3 py-2 text-accent">
             Every stop on this round is done. Set &ldquo;Reached up to&rdquo; back to start it again.
           </div>
         ) : (
@@ -96,7 +96,7 @@ function RouteSheet({ laneId, located, onClose }: { laneId: number; located: Rou
             })}
           </div>
         )}
-        {note && <p className="text-[11.5px] text-amber-700">{note}</p>}
+        {note && <p className="text-[11.5px] text-accent-2">{note}</p>}
         <div className="flex justify-end"><Button type="button" variant="secondary" onClick={onClose}>Close</Button></div>
       </div>
     </Modal>

@@ -2,11 +2,13 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Badge, Button } from "@/components/ui";
+import { Icon } from "@/components/shell/icons";
 import { fmt } from "@/components/documents/money";
 import { isBilled } from "@/lib/orders";
 import { Sheet } from "./Sheet";
 import type { Parked, Pending } from "./types";
 
+/** The drawer behind the "kept for later" and "Orders" chips on the top band: two tabs, a quick search, one card per bill / order. */
 export function BillsAndOrdersSheet({
   activeTab,
   onTabChange,
@@ -77,200 +79,134 @@ export function BillsAndOrdersSheet({
     });
   }, [orders, q]);
 
+  const tab = (key: "parked" | "orders", label: string, n: number) => (
+    <button
+      type="button"
+      onClick={() => onTabChange(key)}
+      className={`flex h-8 items-center gap-2 rounded-md px-3 text-[14px] font-semibold ${activeTab === key ? "bg-brand text-white" : "text-ink-soft hover:text-ink"}`}
+    >
+      {label}
+      <span className={`rounded-full px-1.5 text-[12px] font-bold tabular-nums leading-[18px] ${activeTab === key ? "bg-white/20 text-white" : "bg-line-soft text-ink-soft"}`}>{n}</span>
+    </button>
+  );
+  const card = "rounded-[10px] border border-line bg-white p-3.5";
+  const head = "flex items-start justify-between gap-3 border-b border-line-soft pb-2.5";
+  const meta = "flex items-center gap-1.5 text-[13px] text-ink-soft";
+  const chips = (summary: string | null | undefined) => {
+    const items = summary ? summary.split(", ") : [];
+    return items.length > 0 ? (
+      <div className="my-2.5 flex flex-wrap gap-1.5">
+        {items.map((item, idx) => (
+          <span key={idx} className="inline-flex items-center rounded-md bg-zebra px-2 py-0.5 text-[12.5px] font-medium text-ink">{item}</span>
+        ))}
+      </div>
+    ) : null;
+  };
+  // One line: a cashier reads this row left to right, and wrapped buttons jump under the thumb. Too narrow to fit scrolls sideways.
+  const actions = "mt-2.5 flex flex-nowrap items-center justify-end gap-2 overflow-x-auto border-t border-line-soft pt-2.5";
+  const sm = "shrink-0 !px-3 !text-[13.5px]";
+
   return (
     <Sheet
-      title={activeTab === "parked" ? `Parked Bills (${parked.length})` : `Kitchen Orders (${orders.length})`}
+      title={activeTab === "parked" ? `Kept for later (${parked.length})` : `Orders (${orders.length})`}
       onClose={onClose}
-      width="w-[620px]"
+      width="w-[640px]"
     >
-      {/* Top Segmented Tabs & Search */}
-      <div className="flex items-center justify-between gap-2 border-b border-line pb-3 mb-3">
-        <div className="flex items-center rounded-lg bg-zinc-100 p-1">
-          <button
-            type="button"
-            onClick={() => onTabChange("parked")}
-            className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
-              activeTab === "parked"
-                ? "bg-white text-ink shadow-sm"
-                : "text-ink-soft hover:text-ink"
-            }`}
-          >
-            <span>Parked Bills</span>
-            <span
-              className={`inline-flex items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                activeTab === "parked" ? "bg-amber-100 text-amber-900" : "bg-zinc-200 text-zinc-600"
-              }`}
-            >
-              {parked.length}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onTabChange("orders")}
-            className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
-              activeTab === "orders"
-                ? "bg-white text-ink shadow-sm"
-                : "text-ink-soft hover:text-ink"
-            }`}
-          >
-            <span>Kitchen &amp; Orders</span>
-            <span
-              className={`inline-flex items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                activeTab === "orders" ? "bg-brand-soft text-brand-2" : "bg-zinc-200 text-zinc-600"
-              }`}
-            >
-              {orders.length}
-            </span>
-          </button>
+      <div className="mb-3 flex items-center justify-between gap-2 border-b border-line pb-3">
+        <div className="inline-flex h-[38px] items-center rounded-lg border border-line bg-white p-[3px]">
+          {tab("parked", "Kept for later", parked.length)}
+          {tab("orders", "Orders", orders.length)}
         </div>
-
-        {/* Quick Search */}
-        <div className="relative flex-1 max-w-[200px]">
+        <div className="relative max-w-[220px] flex-1">
           <input
             type="text"
-            placeholder="Search..."
+            placeholder="Name, token or item"
+            aria-label="Search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full rounded-md border border-line bg-white px-2.5 py-1 text-xs text-ink placeholder:text-ink-soft/60 focus:border-brand focus:outline-none"
+            className="h-[38px] w-full rounded-lg border border-line bg-white px-3 pr-8 text-[14px] text-ink placeholder:text-[#8a97ad] focus:border-accent focus:outline-none focus:ring-[3px] focus:ring-accent/15"
           />
           {search && (
-            <button
-              onClick={() => setSearch("")}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-ink-soft hover:text-ink"
-            >
+            <button type="button" onClick={() => setSearch("")} aria-label="Clear search" className="absolute right-2 top-1/2 -translate-y-1/2 text-[13px] text-ink-soft hover:text-ink">
               ✕
             </button>
           )}
         </div>
       </div>
 
-      {/* Tab 1: Parked Bills */}
+      {/* Tab 1: bills kept for later */}
       {activeTab === "parked" && (
         <>
           {filteredParked.length === 0 ? (
             <div className="py-12 text-center text-ink-soft">
-              <div className="mb-2 text-xl font-bold text-ink">
-                {search ? "No matching parked bills" : "No parked bills"}
-              </div>
-              <p className="text-[13px]">
+              <div className="mb-1 text-[17px] font-semibold text-ink">{search ? "Nothing matches" : "Nothing kept for later"}</div>
+              <p className="text-[14px]">
                 {search
-                  ? "Try adjusting your search keywords."
-                  : "When a customer needs time, click \u201cPark\u201d to save their cart and serve the next person."}
+                  ? "Try another name or item."
+                  : "When a customer needs a moment, tap “Keep for later”: the cart is saved here and you can serve the next person."}
               </p>
             </div>
           ) : (
-            <div className="space-y-3 max-h-[68vh] overflow-y-auto pr-1">
+            <div className="max-h-[68vh] space-y-3 overflow-y-auto pr-1">
               {filteredParked.map((p) => {
-                const items = p.itemsSummary ? p.itemsSummary.split(", ") : [];
                 const timeStr = p.createdAt
                   ? new Date(p.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
                   : "";
                 return (
-                  <div
-                    key={p.id}
-                    className="rounded-lg border border-line bg-white p-3.5 shadow-sm transition hover:border-brand hover:shadow-md"
-                  >
-                    <div className="flex items-start justify-between gap-3 border-b border-line-soft pb-2.5">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-soft text-[12px] font-bold text-brand-2">
-                            {(p.customer ?? "W")[0]}
-                          </span>
-                          <div>
-                            <div className="font-semibold text-[14px] text-ink truncate">
-                              {p.customer ?? "Walk-in customer"}
-                            </div>
-                            <div className="flex items-center gap-2 text-[11px] text-ink-soft">
-                              <span className="font-mono font-medium">#{p.id}</span>
-                              {timeStr && (
-                                <>
-                                  <span>·</span>
-                                  <span>{timeStr}</span>
-                                </>
-                              )}
-                              <span>·</span>
-                              <span className="font-medium text-ink">
-                                {p.lines} {p.lines === 1 ? "item" : "items"}
-                              </span>
-                            </div>
+                  <div key={p.id} className={`${card} hover:border-accent`}>
+                    <div className={head}>
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                        <span className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full border border-line-soft bg-zebra text-[12.5px] font-semibold text-brand">
+                          {p.customer ? p.customer[0] : <Icon name="user" className="h-4 w-4 text-ink-soft" />}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="truncate text-[15px] font-semibold text-ink">{p.customer ?? "Walk-in customer"}</div>
+                          <div className={meta}>
+                            <span className="tabular-nums">#{p.id}</span>
+                            {timeStr && <><span>·</span><span>{timeStr}</span></>}
+                            <span>·</span>
+                            <span>{p.lines} {p.lines === 1 ? "item" : "items"}</span>
+                            {p.subType !== "pos" && p.source !== "pos" && <><span>·</span><span>from the Table screen</span></>}
                           </div>
                         </div>
                       </div>
-                      <div className="text-right flex flex-col items-end gap-1">
-                        <div className="text-[18px] font-bold tabular-nums text-brand-2">
-                          {fmt(p.grandTotal, sym)}
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <Badge tone="amber">Parked</Badge>
-                          <Badge tone={p.subType === "pos" || p.source === "pos" ? "blue" : "neutral"}>
-                            {p.subType === "pos" || p.source === "pos" ? "🖥️ POS" : "📄 Table"}
-                          </Badge>
-                        </div>
+                      <div className="flex flex-col items-end gap-1 text-right">
+                        <div className="text-[18px] font-semibold tabular-nums text-ink">{fmt(p.grandTotal, sym)}</div>
+                        <Badge tone="neutral">Kept</Badge>
                       </div>
                     </div>
 
-                    {/* Items list preview as badges */}
-                    {items.length > 0 && (
-                      <div className="my-2.5 flex flex-wrap gap-1.5">
-                        {items.map((item, idx) => (
-                          <span
-                            key={idx}
-                            className="inline-flex items-center rounded-md bg-zinc-100 px-2 py-0.5 text-[11.5px] font-medium text-zinc-800"
-                          >
-                            {item}
-                          </span>
-                        ))}
-                      </div>
-                    )}
+                    {chips(p.itemsSummary)}
 
-                    {/* One line: a cashier reads this row left to right, and wrapped buttons jump under the thumb.
-                        Too narrow to fit scrolls sideways rather than reflowing. */}
-                    <div className="mt-2.5 flex flex-nowrap items-center justify-end gap-2 overflow-x-auto pt-2 border-t border-line-soft">
-                      <Button
-                        variant="secondary"
-                        className="!h-8 shrink-0 !text-[12px] text-red-600 hover:bg-red-50 hover:text-red-700"
-                        onClick={() => onDiscardParked(p.id)}
-                      >
+                    <div className={actions}>
+                      <Button variant="secondary" className={`${sm} !text-stop`} onClick={() => onDiscardParked(p.id)}>
                         Discard
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        className="!h-8 shrink-0 !text-[12px] px-2.5"
-                        onClick={() => onResumeParked(p.id)}
-                      >
-                        Resume in POS
                       </Button>
                       <Link
                         href={`/sales/${p.id}/edit`}
-                        className="!h-8 shrink-0 !text-[12px] px-2.5 inline-flex items-center justify-center rounded-md border border-line bg-white hover:bg-zinc-50 text-ink font-medium transition"
-                        title="Open this parked bill in the detailed bill screen"
+                        className="inline-flex h-[38px] shrink-0 items-center justify-center rounded-lg border border-line bg-white px-3 text-[13.5px] font-semibold text-ink hover:bg-zebra"
+                        title="Open this bill in the detailed bill screen"
                       >
-                        📄 Edit in Table
+                        Open in Table
                       </Link>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        className="!h-8 shrink-0 !text-[12px] px-2.5 font-medium border-emerald-300 text-emerald-800 hover:bg-emerald-50"
-                        onClick={() => onQuickCashParked(p)}
-                      >
-                        Quick Cash
+                      <Button variant="secondary" className={sm} onClick={() => onResumeParked(p.id)}>
+                        Back to cart
+                      </Button>
+                      <Button type="button" variant="secondary" className={sm} onClick={() => onQuickCashParked(p)} title="Take the full amount in cash now">
+                        Cash
                       </Button>
                       {canCredit && (
                         <Button
                           type="button"
                           variant="secondary"
-                          className="!h-8 shrink-0 !text-[12px] px-2.5 font-medium border-amber-300 text-amber-900 hover:bg-amber-50"
+                          className={sm}
                           onClick={() => onCreditParked(p)}
-                          title={p.customer ? `Mark as credit to ${p.customer}` : "Mark as credit (requires customer)"}
+                          title={p.customer ? `Bill on credit to ${p.customer}` : "Bill on credit (needs a customer)"}
                         >
                           Credit
                         </Button>
                       )}
-                      <Button
-                        variant="money"
-                        className="!h-8 shrink-0 !text-[12.5px] px-3 font-semibold"
-                        onClick={() => onPayParked(p)}
-                      >
+                      <Button variant="money" className={sm} onClick={() => onPayParked(p)}>
                         Pay {fmt(p.grandTotal, sym)}
                       </Button>
                     </div>
@@ -282,26 +218,23 @@ export function BillsAndOrdersSheet({
         </>
       )}
 
-      {/* Tab 2: Kitchen & Orders */}
+      {/* Tab 2: orders at the station or waiting to be handed over */}
       {activeTab === "orders" && (
         <>
           {filteredOrders.length === 0 ? (
             <div className="py-12 text-center text-ink-soft">
-              <div className="mb-2 text-xl font-bold text-ink">
-                {search ? "No matching orders" : "No active kitchen orders"}
-              </div>
-              <p className="text-[13px]">
+              <div className="mb-1 text-[17px] font-semibold text-ink">{search ? "Nothing matches" : "No orders waiting"}</div>
+              <p className="text-[14px]">
                 {search
-                  ? "Try adjusting your search keywords."
-                  : "Confirmed orders sent to the kitchen will show up here for live tracking and settlement."}
+                  ? "Try another name, token or item."
+                  : "Orders sent to the station show up here until they are paid and handed over."}
               </p>
             </div>
           ) : (
-            <div className="space-y-3 max-h-[68vh] overflow-y-auto pr-1">
+            <div className="max-h-[68vh] space-y-3 overflow-y-auto pr-1">
               {filteredOrders.map((o) => {
                 const isReady = o.status === "ready" || o.kitchenStatus === "ready";
                 const isCooking = o.kitchenStatus === "preparing";
-                const items = o.itemsSummary ? o.itemsSummary.split(", ") : [];
                 const timeStr = o.createdAt
                   ? new Date(o.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
                   : "";
@@ -311,143 +244,66 @@ export function BillsAndOrdersSheet({
                 const settled = isBilled(o.type, o.status) || due <= 0.005;
 
                 return (
-                  <div
-                    key={o.id}
-                    className={`rounded-lg border p-3.5 shadow-sm transition hover:shadow-md ${
-                      isReady
-                        ? "border-emerald-300 bg-emerald-50/20"
-                        : "border-line bg-white hover:border-brand"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-3 border-b border-line-soft pb-2.5">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`flex h-8 items-center justify-center rounded-lg px-2 text-[13px] font-black tracking-tight ${
-                              isReady
-                                ? "bg-emerald-600 text-white"
-                                : "bg-brand text-white"
-                            }`}
-                          >
-                            {o.tokenNo ? `#${o.tokenNo}` : `Order ${o.id}`}
-                          </span>
-                          <div>
-                            <div className="font-semibold text-[14px] text-ink truncate flex items-center gap-1.5">
-                              <span>{o.customer ?? "Walk-in customer"}</span>
-                              {o.mobile && (
-                                <span className="text-[11px] font-normal text-ink-soft">
-                                  ({o.mobile})
-                                </span>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-2 text-[11px] text-ink-soft">
-                              {o.docNo && <span className="font-mono">{o.docNo}</span>}
-                              {timeStr && (
-                                <>
-                                  <span>·</span>
-                                  <span>{timeStr}</span>
-                                </>
-                              )}
-                              <span>·</span>
-                              <span className="font-medium text-ink">
-                                {o.lines} {o.lines === 1 ? "item" : "items"}
-                              </span>
-                              {o.orderType && (
-                                <>
-                                  <span>·</span>
-                                  <span className="capitalize font-medium text-brand-2">
-                                    {o.orderType.replace("_", " ")}
-                                  </span>
-                                </>
-                              )}
-                            </div>
+                  <div key={o.id} className={`${card} ${isReady ? "border-accent shadow-[0_0_0_1px_var(--accent)]" : "hover:border-accent"}`}>
+                    <div className={head}>
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                        <span className={`flex h-8 shrink-0 items-center justify-center rounded-lg px-2 text-[14px] font-bold tabular-nums ${isReady ? "bg-accent text-white" : "bg-brand text-white"}`}>
+                          {o.tokenNo ? `#${o.tokenNo}` : `Order ${o.id}`}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 truncate text-[15px] font-semibold text-ink">
+                            <span>{o.customer ?? "Walk-in customer"}</span>
+                            {o.mobile && <span className="text-[13px] font-normal text-ink-soft">{o.mobile}</span>}
+                          </div>
+                          <div className={meta}>
+                            {o.docNo && <span className="tabular-nums">{o.docNo}</span>}
+                            {timeStr && <><span>·</span><span>{timeStr}</span></>}
+                            <span>·</span>
+                            <span>{o.lines} {o.lines === 1 ? "item" : "items"}</span>
+                            {o.orderType && <><span>·</span><span className="capitalize">{o.orderType.replace("_", " ")}</span></>}
                           </div>
                         </div>
                       </div>
 
                       <div className="text-right">
-                        <div className="text-[18px] font-bold tabular-nums text-brand-2">
-                          {fmt(o.grandTotal, sym)}
-                        </div>
-                        <div className="flex items-center justify-end gap-1.5 mt-0.5">
-                          {paid > 0 && due > 0 && (
-                            <span className="text-[10.5px] font-semibold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded">
-                              Due: {fmt(due, sym)}
-                            </span>
-                          )}
-                          {due <= 0.005 && paid > 0 && (
-                            <span className="text-[10.5px] font-bold text-emerald-700 bg-emerald-100/80 px-1.5 py-0.5 rounded">
-                              ✓ Paid
-                            </span>
-                          )}
-                          <Badge tone={isReady ? "green" : isCooking ? "amber" : "blue"}>
-                            {isReady ? "Ready" : isCooking ? "Cooking" : "In Kitchen"}
-                          </Badge>
+                        <div className="text-[18px] font-semibold tabular-nums text-ink">{fmt(o.grandTotal, sym)}</div>
+                        <div className="mt-0.5 flex items-center justify-end gap-1.5">
+                          {paid > 0 && due > 0 && <Badge tone="amber">Due {fmt(due, sym)}</Badge>}
+                          {due <= 0.005 && paid > 0 && <Badge tone="blue">Paid</Badge>}
+                          <Badge tone={isReady ? "blue" : "neutral"}>{isReady ? "Ready" : isCooking ? "Being cut" : "At the station"}</Badge>
                         </div>
                       </div>
                     </div>
 
-                    {/* Items chips preview */}
-                    {items.length > 0 && (
-                      <div className="my-2.5 flex flex-wrap gap-1.5">
-                        {items.map((item, idx) => (
-                          <span
-                            key={idx}
-                            className="inline-flex items-center rounded-md bg-zinc-100 px-2 py-0.5 text-[11.5px] font-medium text-zinc-800"
-                          >
-                            {item}
-                          </span>
-                        ))}
-                      </div>
-                    )}
+                    {chips(o.itemsSummary)}
 
-                    {/* One line: a cashier reads this row left to right, and wrapped buttons jump under the thumb.
-                        Too narrow to fit scrolls sideways rather than reflowing. */}
-                    <div className="mt-2.5 flex flex-nowrap items-center justify-end gap-2 overflow-x-auto pt-2 border-t border-line-soft">
-                      <Button
-                        variant="secondary"
-                        className="!h-8 shrink-0 !text-[12px] text-red-600 hover:bg-red-50 hover:text-red-700"
-                        onClick={() => onCancelOrder(o)}
-                      >
+                    <div className={actions}>
+                      <Button variant="secondary" className={`${sm} !text-stop`} onClick={() => onCancelOrder(o)}>
                         Cancel
                       </Button>
                       {settled ? (
-                        <Button
-                          variant="money"
-                          className="!h-8 shrink-0 !text-[12.5px] px-4 font-bold bg-emerald-600 hover:bg-emerald-700 text-white border-none shadow-sm flex items-center gap-1.5"
-                          onClick={() => onDeliverOrder(o)}
-                          title="Order is already paid in full. Handover and complete order."
-                        >
-                          <span className="text-base leading-none">✓</span>
-                          <span>Deliver now</span>
+                        <Button variant="money" className={sm} onClick={() => onDeliverOrder(o)} title="Paid in full — hand it over and complete the order">
+                          <Icon name="check" className="h-[18px] w-[18px]" />
+                          Hand over
                         </Button>
                       ) : (
                         <>
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            className="!h-8 shrink-0 !text-[12px] px-2.5 font-medium border-emerald-300 text-emerald-800 hover:bg-emerald-50"
-                            onClick={() => onQuickCashOrder(o)}
-                          >
-                            Quick Cash
+                          <Button type="button" variant="secondary" className={sm} onClick={() => onQuickCashOrder(o)} title="Take the balance in cash now">
+                            Cash
                           </Button>
                           {canCredit && (
                             <Button
                               type="button"
                               variant="secondary"
-                              className="!h-8 shrink-0 !text-[12px] px-2.5 font-medium border-amber-300 text-amber-900 hover:bg-amber-50"
+                              className={sm}
                               onClick={() => onCreditOrder(o)}
-                              title={o.customer ? `Mark as credit to ${o.customer}` : "Mark as credit (requires customer)"}
+                              title={o.customer ? `Bill on credit to ${o.customer}` : "Bill on credit (needs a customer)"}
                             >
                               Credit
                             </Button>
                           )}
-                          <Button
-                            variant="money"
-                            className="!h-8 shrink-0 !text-[12.5px] px-3 font-semibold"
-                            onClick={() => onSettleOrder(o)}
-                          >
-                            {isReady ? "Collect & Settle" : "Collect & Bill"} ({fmt(due, sym)})
+                          <Button variant="money" className={sm} onClick={() => onSettleOrder(o)}>
+                            {isReady ? "Collect and bill" : "Bill"} {fmt(due, sym)}
                           </Button>
                         </>
                       )}
@@ -462,4 +318,3 @@ export function BillsAndOrdersSheet({
     </Sheet>
   );
 }
-

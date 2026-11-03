@@ -6,8 +6,8 @@ import type { LookupOption, LookupParams, LookupSource } from "@/lib/lookups";
 const cx = (...c: Array<string | false | undefined | null>) => c.filter(Boolean).join(" ");
 const TAG_TONE: Record<string, string> = {
   Supplier: "bg-brand-soft text-brand-2 ring-[#cdd9ff]",
-  Customer: "bg-green-50 text-green-700 ring-green-200",
-  "Customer & supplier": "bg-amber-50 text-amber-700 ring-amber-200",
+  Customer: "bg-brand-soft text-accent ring-[#c9d9f8]",
+  "Customer & supplier": "bg-brand-soft text-accent-2 ring-[#c9d9f8]",
 };
 
 /**

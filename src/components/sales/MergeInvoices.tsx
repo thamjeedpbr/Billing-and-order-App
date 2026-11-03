@@ -80,7 +80,7 @@ export function MergeInvoicesDialog({ id, sym, onClose, onDone }: { id: number; 
             </label>
           )}
           {otherDay.length > 0 && (
-            <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[12.5px] text-amber-900">
+            <div className="rounded-md border border-[#c9d9f8] bg-brand-soft px-3 py-2 text-[12.5px] text-accent-2">
               <b>{otherDay.map((r) => r.docNo).join(", ")}</b> {otherDay.length > 1 ? "were" : "was"} billed on another day. After merging, {otherDay.length > 1 ? "their" : "its"} sales count on <b>{info.target.day}</b> in the sales,
               day book and profit reports{otherMonth ? <> — and in <b>that month&apos;s tax (GST) return</b>, which may already be filed</> : null}. Stock history keeps the real dates.
               <label className="mt-1.5 flex items-center gap-2 font-semibold">
@@ -147,7 +147,7 @@ export function MergeSelectedDialog({ picks, sym, onClose, onDone }: { picks: Me
           </table>
         </div>
         {otherDay.length > 0 && (
-          <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[12.5px] text-amber-900">
+          <div className="rounded-md border border-[#c9d9f8] bg-brand-soft px-3 py-2 text-[12.5px] text-accent-2">
             <b>{otherDay.map((r) => r.docNo).join(", ")}</b> {otherDay.length > 1 ? "were" : "was"} billed on another day. After merging, {otherDay.length > 1 ? "their" : "its"} sales count on the kept invoice&apos;s date in the sales,
             day book and profit reports{otherMonth ? <> — and in <b>that month&apos;s tax (GST) return</b>, which may already be filed</> : null}. Stock history keeps the real dates.
             <label className="mt-1.5 flex items-center gap-2 font-semibold"><input type="checkbox" checked={okDates} onChange={(e) => setOkDates(e.target.checked)} /> Merge anyway</label>

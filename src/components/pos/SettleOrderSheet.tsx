@@ -39,30 +39,30 @@ export function SettleOrderSheet({
 
   if (balance.lte(0.005)) {
     return (
-      <Sheet title={`Collect & Bill — Token #${order.tokenNo ?? order.id}`} onClose={onClose} width="w-[520px]">
-        <div className="mb-3 rounded-md bg-zebra p-3 text-[13px]">
+      <Sheet title={`Bill — Token #${order.tokenNo ?? order.id}`} onClose={onClose} width="w-[520px]">
+        <div className="mb-3 rounded-lg bg-zebra p-3 text-[14px]">
           <div className="flex justify-between font-semibold">
             <span>Customer: {order.customer ?? "Walk-in"}</span>
-            <span className="font-mono">Token #{order.tokenNo ?? order.id}</span>
+            <span className="tabular-nums">Token #{order.tokenNo ?? order.id}</span>
           </div>
           <div className="mt-2 flex justify-between text-ink-soft">
             <span>Order total:</span>
             <span className="tabular-nums font-semibold text-ink">{fmt(order.grandTotal, sym)}</span>
           </div>
           {Number(order.paidTotal) > 0 && (
-            <div className="flex justify-between text-green-700">
+            <div className="flex justify-between text-accent-2">
               <span>Advance already paid:</span>
               <span className="tabular-nums">−{fmt(order.paidTotal, sym)}</span>
             </div>
           )}
         </div>
-        <div className="mb-4 rounded-md border border-green-200 bg-green-50 p-3 text-[13px] text-green-800">
-          ✓ Order is already fully prepaid. Click <b>Finalize bill</b> to print the receipt and mark it billed.
+        <div className="mb-4 rounded-lg border border-[#c9d9f8] bg-brand-soft p-3 text-[14px] text-accent-2">
+          ✓ Already paid in full. <b>Bill</b> prints the receipt and marks it billed.
         </div>
         <div className="grid grid-cols-5 gap-2">
           <Button variant="secondary" className={`col-span-2 ${simple ? "!h-16 !text-[18px]" : "!h-11"}`} onClick={onClose}>Cancel</Button>
           <Button variant="money" className={`col-span-3 font-bold ${simple ? "!h-16 !text-[20px]" : "!h-11"}`} disabled={busy} onClick={() => onConfirm([])}>
-            {busy ? "Finalizing…" : deliver ? "Complete & deliver" : "Finalize bill & print"}
+            {busy ? "Saving…" : deliver ? "Bill and hand over" : "Bill and print"}
           </Button>
         </div>
       </Sheet>
@@ -94,9 +94,9 @@ export function SettleOrderSheet({
       }
       canCredit={canCredit}
       busy={busy}
-      title={`${deliver ? "Pay & complete" : "Collect balance"} — Token #${order.tokenNo ?? order.id}`}
-      confirmLabel={deliver ? "Pay & deliver" : undefined}
-      subtitle={`Order Total: ${fmt(order.grandTotal, sym)}${Number(order.paidTotal) > 0 ? ` · Advance paid: ${fmt(order.paidTotal, sym)}` : ""} · Customer: ${order.customer ?? "Walk-in"}`}
+      title={`${deliver ? "Pay and hand over" : "Collect the balance"} — Token #${order.tokenNo ?? order.id}`}
+      confirmLabel={deliver ? "Pay and hand over" : undefined}
+      subtitle={`Order total ${fmt(order.grandTotal, sym)}${Number(order.paidTotal) > 0 ? ` · advance paid ${fmt(order.paidTotal, sym)}` : ""} · ${order.customer ?? "Walk-in customer"}`}
       onClose={onClose}
       onRequestCustomer={onRequestCustomer}
       onConfirm={onConfirm}

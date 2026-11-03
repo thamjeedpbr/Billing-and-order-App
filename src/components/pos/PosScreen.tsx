@@ -7,6 +7,7 @@ import { saveSale, loadDraftAction, deleteDraftAction } from "@/lib/services/sal
 import { createSalesOrder, invoiceFromOrder, getPendingOrdersAction, cancelOrder, deliverOrder } from "@/lib/services/sales-orders";
 import { useBillChoice } from "@/components/sales-orders/BillChoice";
 import { Badge, Kbd, Select } from "@/components/ui";
+import { Icon } from "@/components/shell/icons";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { CollectPaymentModal as PaySheet } from "@/components/payments/CollectPaymentModal";
@@ -58,7 +59,8 @@ export function PosScreen({
   prefs?: DevicePrefs;
   /** Classic (dense) or Simple (touch, docs/22) sell screen — Settings → Business, per-device override under More. */
   uiMode?: PosUiMode;
-  register: { id: number; openedAt: string; opening: string; cash: string; sales: number } | null;
+  /** `openedBy`: first name of the cashier who opened it — the top band says "Register open, Cathy". */
+  register: { id: number; openedAt: string; opening: string; cash: string; sales: number; openedBy?: string | null } | null;
   requireRegister: boolean;
   /** Live-update channel for this location (lib/live.ts). */
   liveTopic: LiveChannel;
@@ -104,7 +106,7 @@ export function PosScreen({
     orderType, setOrderType, promisedMins, setPromisedMins, later, setLater, stationId, setStationId,
     mobilePane, setMobilePane,
     isFuture, isKitchenCart, laterAt, now, laterLabel,
-    variantsOf, items, priceOf, add, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter,
+    variantsOf, items, priceOf, add, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
     sub, tax, disc, total,
     clear, applyDraft,
   } = useCart({ catalog, stations, initialCustomer, defaultPriceGroupId, roundToWhole, defaultBillDiscount, onAdd, onClear: onClearCart });
@@ -263,7 +265,7 @@ export function PosScreen({
       return;
     }
     if (status === "draft") {
-      toast("Parked");
+      toast("Kept for later");
       clear();
       router.refresh();
       return true;
@@ -327,13 +329,13 @@ export function PosScreen({
   const realOnly = <A extends unknown[]>(fn: (...a: A) => void) => (practice ? () => toast(translate(prefs.lang, "Practice mode — real orders are not touched. Turn it off under MORE."), "info") : fn);
 
   const resume = async (id: number) => {
-    if (lines.length && draftId !== id && !(await ask({ title: "Replace the cart?", message: "The cart has items. Replace it with the parked bill?\n\nPark the current cart first if you want to keep it.", confirmLabel: "Replace cart" }))) return;
+    if (lines.length && draftId !== id && !(await ask({ title: "Replace the cart?", message: "The cart has items. Replace it with the kept bill?\n\nKeep the current cart for later first if you want it back.", confirmLabel: "Replace cart" }))) return;
     const d = await loadDraftAction(id);
-    if (!d) return toast("That parked bill is no longer there", "error");
+    if (!d) return toast("That kept bill is no longer there", "error");
     applyDraft(d);
     setDone(null);
     setDrawerOpen(false);
-    toast(`Resumed parked bill #${id}`);
+    toast(`Bill #${id} is back in the cart`);
   };
 
   useEffect(() => {
@@ -347,7 +349,7 @@ export function PosScreen({
   const handleParkClick = async () => {
     if (lines.length > 0) {
       if (!can.park) {
-        toast("You do not have permission to park bills", "error");
+        toast("You do not have permission to keep bills for later", "error");
         return;
       }
       if (!(await handleSubmit("draft", []))) return;
@@ -377,7 +379,7 @@ export function PosScreen({
   };
 
   const handleDiscard = async (id: number) => {
-    if (!(await ask({ title: "Discard parked bill", message: `Discard parked bill #${id}? The cart on it is lost.`, confirmLabel: "Discard" }))) return;
+    if (!(await ask({ title: "Discard the kept bill", message: `Discard kept bill #${id}? The cart on it is lost.`, confirmLabel: "Discard" }))) return;
     await deleteDraftAction(id);
     if (draftId === id) clear(); // the cart was that bill — it no longer exists
     toast(`Bill #${id} discarded`);
@@ -740,6 +742,13 @@ export function PosScreen({
     handleParkClickRef.current = handleParkClick;
   });
 
+  /** "Start again" (button and Esc): empty the cart after asking. */
+  const startAgain = async () => {
+    if (lines.length && (await ask({ title: "Start again?", message: "Everything in the cart is removed. Keep it for later first if you want it back.", confirmLabel: "Start again" }))) clear();
+  };
+  const startAgainRef = useRef(startAgain);
+  useEffect(() => { startAgainRef.current = startAgain; });
+
   // ----- hotkeys -----
   useEffect(() => {
     const onKey = async (e: KeyboardEvent) => {
@@ -767,20 +776,20 @@ export function PosScreen({
       } else if (e.key === "Escape" && uiMode !== "simple") {
         // Simple mode has its own "Start again" button; a stray Esc from a scanner keyboard must not ask anything.
         e.preventDefault();
-        if (lines.length && (await ask({ title: "Clear the cart?", message: "Everything in the cart is removed. Park it first if you want it back.", confirmLabel: "Clear cart" }))) clear();
+        void startAgainRef.current();
       }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [lines.length, payOpen, custOpen, settleOrder, settleParked, drawerOpen, done, creditFlow, variantSheet, busy, clear, ask, uiMode]);
+  }, [lines.length, payOpen, custOpen, settleOrder, settleParked, drawerOpen, done, creditFlow, variantSheet, busy, uiMode]);
+
+  // variation id → qty in the cart, so the tile shows a ring and a qty pill
+  const inCart = new Map<number, { qty: number; unit: string }>();
+  for (const l of lines) { const cur = inCart.get(l.variationId); inCart.set(l.variationId, { qty: +((cur?.qty ?? 0) + l.quantity).toFixed(3), unit: l.unit }); }
 
   const mainCatalog = (
     <PosCatalog
       mobilePane={mobilePane}
-      searchRef={searchRef}
-      q={q}
-      setQ={setQ}
-      onSearchEnter={onSearchEnter}
       items={items}
       draftId={draftId}
       catalog={catalog}
@@ -793,70 +802,79 @@ export function PosScreen({
       priceOf={priceOf}
       sym={sym}
       onMoreVariants={setVariantSheet}
+      inCart={inCart}
     />
   );
 
+  /** Translucent chip on the deep-blue band (register state, kept bills, orders). */
+  const chip = "inline-flex h-[34px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-white/10 px-3 text-[14px] font-medium text-white hover:bg-white/15 active:translate-y-px";
+
   const cart = (
-    <aside className={`${mobilePane === "cart" ? "flex" : "hidden"} w-full min-w-0 flex-col bg-white md:flex md:w-[clamp(300px,40%,440px)] md:shrink-0`}>
-      {/* Customer + Price group header */}
-      <div className="flex items-center gap-2 border-b border-line p-2">
-        <button onClick={() => setCustOpen(true)} className="flex min-w-0 flex-1 items-center gap-2 rounded-md border border-line px-2.5 py-1.5 text-left hover:bg-zebra">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[12px] font-bold text-brand-2">{(customer?.name ?? "W")[0]}</span>
+    <aside className={`${mobilePane === "cart" ? "flex" : "hidden"} w-full min-w-0 flex-col bg-white md:flex md:w-[420px] md:shrink-0 md:border-l md:border-line`}>
+      {/* Customer strip */}
+      <div className="flex items-center gap-2 border-b border-line py-2 pl-3.5 pr-2.5">
+        <button type="button" onClick={() => setCustOpen(true)} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-0.5 text-left hover:bg-zebra" title="Pick or add a customer (F4)">
+          {customer ? (
+            <span className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full border border-line-soft bg-brand-soft text-[12.5px] font-semibold text-brand">{customer.name[0]}</span>
+          ) : (
+            <span className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full border border-line-soft bg-zebra text-ink-soft"><Icon name="user" className="h-[18px] w-[18px]" /></span>
+          )}
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[13px] font-semibold">{customer?.name ?? "Walk-in customer"}</span>
-            <span className="block truncate text-[11px] text-ink-soft">{customer ? `${customer.mobile}${Number(customer.due) > 0.005 ? ` · due ${fmt(customer.due, sym)}` : Number(customer.due) < -0.005 ? ` · advance ${fmt(Math.abs(Number(customer.due)), sym)}` : ""}` : "tap to pick a customer"}</span>
+            <b className="block truncate text-[14px] font-semibold">{customer?.name ?? "Walk-in customer"}</b>
+            <span className="block truncate text-[13px] text-ink-soft">{customer ? `${customer.mobile}${Number(customer.due) > 0.005 ? ` · owes ${fmt(customer.due, sym)}` : Number(customer.due) < -0.005 ? ` · advance ${fmt(Math.abs(Number(customer.due)), sym)}` : ""}` : "Tap to add a name or phone number"}</span>
           </span>
+          <span className="text-[14px] font-semibold text-accent">Change</span>
           <Kbd>F4</Kbd>
         </button>
-        {can.changePriceGroup && (
-          <Select value={priceGroupId ?? ""} onChange={(e) => setPriceGroupId(e.target.value ? Number(e.target.value) : null)} className="!h-[38px] !w-28 !px-1.5" title="Price group">
-            <option value="">Default price</option>
-            {catalog.priceGroups.map((g) => (
-              <option key={g.id} value={g.id}>{g.name}</option>
-            ))}
-          </Select>
-        )}
       </div>
 
-      {/* Order Mode selector: Dine-in, Takeaway, Delivery + Station */}
-      <div className="flex flex-col gap-1.5 border-b border-line bg-zebra/50 px-3 py-2 text-[12px]">
-        <div className="flex items-center justify-between gap-1">
-          <div className="flex items-center gap-1 font-medium text-ink-soft">
-            <span>Type:</span>
+      {/* How it goes out: Dine-in / Takeaway / Delivery, the station, now or later */}
+      <div className="flex flex-col gap-1.5 border-b border-line-soft bg-zebra px-3.5 py-2 text-[13px]">
+        <div className="flex items-center justify-between gap-2">
+          <div className="inline-flex h-8 items-center rounded-lg border border-line bg-white p-[2px] text-[13px] font-medium">
             {(["dine_in", "takeaway", "delivery"] as const).map((t) => (
               <button
                 key={t}
+                type="button"
                 onClick={() => setOrderType(orderType === t ? null : t)}
-                className={`rounded px-2 py-0.5 font-medium transition ${
-                  orderType === t ? "bg-brand text-white" : "bg-white text-ink border border-line hover:bg-line-soft"
-                }`}
+                className={`h-full rounded-md px-2.5 ${orderType === t ? "bg-brand text-white" : "text-ink-soft hover:text-ink"}`}
               >
                 {t === "dine_in" ? "Dine-in" : t === "takeaway" ? "Takeaway" : "Delivery"}
               </button>
             ))}
           </div>
-          {isKitchenCart && stations.length > 1 && (
-            <Select value={stationId ?? ""} onChange={(e) => setStationId(Number(e.target.value) || null)} className="!h-6 !text-[11px] !w-28">
-              {stations.map((st) => (
-                <option key={st.id} value={st.id}>{st.name}</option>
-              ))}
-            </Select>
-          )}
+          <span className="flex min-w-0 items-center gap-1.5">
+            {isKitchenCart && stations.length > 1 && (
+              <Select value={stationId ?? ""} onChange={(e) => setStationId(Number(e.target.value) || null)} className="!h-8 !w-28 !text-[13px]" aria-label="Station">
+                {stations.map((st) => (
+                  <option key={st.id} value={st.id}>{st.name}</option>
+                ))}
+              </Select>
+            )}
+            {can.changePriceGroup && (
+              <Select value={priceGroupId ?? ""} onChange={(e) => setPriceGroupId(e.target.value ? Number(e.target.value) : null)} className="!h-8 !w-[118px] !text-[13px]" title="Price group" aria-label="Price group">
+                <option value="">Default price</option>
+                {catalog.priceGroups.map((g) => (
+                  <option key={g.id} value={g.id}>{g.name}</option>
+                ))}
+              </Select>
+            )}
+          </span>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-soft">
-          <span>Deliver:</span>
-          <button onClick={() => setLater(null)} className={`rounded px-1.5 py-0.5 ${!later ? "bg-brand/10 font-bold text-brand" : "hover:underline"}`}>Now</button>
-          <button onClick={() => setLater({ date: ymd(addDays(new Date(), 1)), time: later?.time ?? "10:00" })} className={`rounded px-1.5 py-0.5 ${later && later.date === ymd(addDays(new Date(), 1)) ? "bg-amber-100 font-bold text-amber-800" : "hover:underline"}`}>Tomorrow</button>
-          <input type="date" min={ymd(new Date())} value={later?.date ?? ""} onChange={(e) => setLater(e.target.value ? { date: e.target.value, time: later?.time ?? "10:00" } : null)} aria-label="Delivery date" title="Book for a later date" className="h-6 rounded border border-line bg-white px-1 text-[11px] text-ink" />
-          {later && <input type="time" value={later.time} onChange={(e) => setLater({ ...later, time: e.target.value || "10:00" })} aria-label="Delivery time" className="h-6 rounded border border-line bg-white px-1 text-[11px] text-ink" />}
+        <div className="flex flex-wrap items-center gap-1.5 text-[13px] text-ink-soft">
+          <span>Deliver</span>
+          <button type="button" onClick={() => setLater(null)} className={`h-7 rounded-md px-2 ${!later ? "bg-brand-soft font-semibold text-accent-2" : "hover:bg-white hover:text-ink"}`}>Now</button>
+          <button type="button" onClick={() => setLater({ date: ymd(addDays(new Date(), 1)), time: later?.time ?? "10:00" })} className={`h-7 rounded-md px-2 ${later && later.date === ymd(addDays(new Date(), 1)) ? "bg-brand-soft font-semibold text-accent-2" : "hover:bg-white hover:text-ink"}`}>Tomorrow</button>
+          <input type="date" min={ymd(new Date())} value={later?.date ?? ""} onChange={(e) => setLater(e.target.value ? { date: e.target.value, time: later?.time ?? "10:00" } : null)} aria-label="Delivery date" title="Book for a later date" className="h-7 rounded-md border border-line bg-white px-1.5 text-[12.5px] text-ink" />
+          {later && <input type="time" value={later.time} onChange={(e) => setLater({ ...later, time: e.target.value || "10:00" })} aria-label="Delivery time" className="h-7 rounded-md border border-line bg-white px-1.5 text-[12.5px] text-ink" />}
           {!later && isKitchenCart && (<>
             <span className="ml-1">ready in</span>
             {[10, 20, 30, 60].map((m) => (
-              <button key={m} onClick={() => setPromisedMins(m)} className={`rounded px-1.5 py-0.5 ${promisedMins === m ? "bg-brand/10 font-bold text-brand" : "hover:underline"}`}>+{m}m</button>
+              <button key={m} type="button" onClick={() => setPromisedMins(m)} className={`h-7 rounded-md px-2 tabular-nums ${promisedMins === m ? "bg-brand-soft font-semibold text-accent-2" : "hover:bg-white hover:text-ink"}`}>+{m}m</button>
             ))}
           </>)}
         </div>
-        {later && laterAt && laterAt.getTime() < now - 15 * 60000 && <div className="text-[11px] font-semibold text-red-700">That time has passed — pick a later time.</div>}
+        {later && laterAt && laterAt.getTime() < now - 15 * 60000 && <div className="text-[13px] font-semibold text-stop">That time has passed — pick a later time.</div>}
       </div>
 
       {/* Cart lines */}
@@ -873,32 +891,32 @@ export function PosScreen({
         variantChoices={variantChoices}
         switchVariant={switchVariant}
         listPriceOf={listPriceOf}
+        highlightVariationId={lastAddedId}
       />
 
-      {/* Pending bills & parked bills panel */}
+      {/* Empty cart: the orders waiting and the bills kept for later, one tap away */}
       {(ordersList.length > 0 || parkedList.length > 0) && lines.length === 0 && (
-        <div className="border-t border-line p-2.5 max-h-48 overflow-auto">
+        <div className="max-h-48 overflow-auto border-t border-line-soft px-3.5 py-2.5">
           {ordersList.length > 0 && (
             <div className="mb-2">
-              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-brand">Pending kitchen orders</div>
+              <div className="mb-1 text-[12.5px] font-semibold text-ink-soft">Orders waiting</div>
               <div className="flex flex-wrap gap-1.5">
                 {ordersList.map((p) => {
                   const isReady = p.status === "ready" || p.kitchenStatus === "ready" || p.kitchenStatus === "served";
                   return (
                     <button
                       key={p.id}
+                      type="button"
                       onClick={() => (isBilled(p.type, p.status) ? void handleDeliverOrder(p) : handlePayOrder(p))}
-                      className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[12px] text-left transition hover:scale-[1.02] ${
-                        isReady ? "border-green-300 bg-green-50 text-green-900 font-bold" : "border-line bg-zebra text-ink"
+                      className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2 text-left text-[13px] active:translate-y-px ${
+                        isReady ? "border-accent bg-brand-soft font-semibold text-accent-2" : "border-line bg-white text-ink hover:border-accent"
                       }`}
                     >
-                      <span className="font-mono font-bold">#{p.tokenNo ?? p.id}</span>
-                      <span>·</span>
-                      <span className="truncate max-w-[80px]">{p.customer ?? "Walk-in"}</span>
-                      <span>·</span>
+                      <span className="font-bold tabular-nums">#{p.tokenNo ?? p.id}</span>
+                      <span className="max-w-[80px] truncate">{p.customer ?? "Walk-in"}</span>
                       <span className="tabular-nums">{fmt(p.grandTotal, sym)}</span>
-                      <Badge tone={isReady ? "green" : p.kitchenStatus === "preparing" ? "amber" : "blue"}>
-                        {isReady ? "Ready" : p.kitchenStatus === "preparing" ? "In process" : "Sent"}
+                      <Badge tone={isReady ? "blue" : p.kitchenStatus === "preparing" ? "amber" : "neutral"}>
+                        {isReady ? "Ready" : p.kitchenStatus === "preparing" ? "Being cut" : "Sent"}
                       </Badge>
                     </button>
                   );
@@ -908,18 +926,15 @@ export function PosScreen({
           )}
           {parkedList.length > 0 && (
             <div>
-              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Parked sales</div>
+              <div className="mb-1 text-[12.5px] font-semibold text-ink-soft">Kept for later</div>
               <div className="flex flex-wrap gap-1.5">
                 {parkedList.map((p) => (
-                  <span key={p.id} className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 text-[12px]">
-                    <button onClick={() => void resume(p.id)} className="px-2 py-1 font-medium text-amber-800 hover:underline">
-                      {p.customer ?? "Walk-in"} · {fmt(p.grandTotal, sym)}
+                  <span key={p.id} className="inline-flex h-8 items-center rounded-lg border border-line bg-white text-[13px] hover:border-accent">
+                    <button type="button" onClick={() => void resume(p.id)} className="flex h-full items-center gap-1.5 pl-2 pr-1.5 font-medium text-ink" title="Bring this bill back to the cart">
+                      <Icon name="pause" className="h-3.5 w-3.5 text-ink-soft" />
+                      {p.customer ?? "Walk-in"} · <span className="tabular-nums">{fmt(p.grandTotal, sym)}</span>
                     </button>
-                    <button
-                      onClick={() => void handleDiscard(p.id)}
-                      className="px-1.5 text-amber-700 hover:text-red-700"
-                      title="Discard"
-                    >
+                    <button type="button" onClick={() => void handleDiscard(p.id)} className="grid h-full w-7 place-items-center rounded-r-lg text-ink-soft hover:bg-stop-soft hover:text-stop" title="Discard" aria-label={`Discard kept bill #${p.id}`}>
                       ✕
                     </button>
                   </span>
@@ -953,6 +968,7 @@ export function PosScreen({
         onSend={() => void handleSubmit("final", [], undefined, "advance_order")}
         onCredit={() => void handleDirectCredit()}
         onPay={() => setPayOpen(true)}
+        onStartAgain={() => void startAgain()}
       />
     </aside>
   );
@@ -963,7 +979,7 @@ export function PosScreen({
 
   return (
     <I18nProvider lang={prefs.lang}>
-    <div className="-m-2 flex h-[calc(100%+1rem)] min-h-0 flex-col sm:-m-4 sm:h-[calc(100%+2rem)]" style={uiMode === "simple" && prefs.textSize !== "normal" ? { zoom: TEXT_ZOOM[prefs.textSize] } : undefined}>
+    <div className="-m-3 flex h-[calc(100%+1.5rem)] min-h-0 flex-col sm:-m-4 sm:h-[calc(100%+2rem)]" style={uiMode === "simple" && prefs.textSize !== "normal" ? { zoom: TEXT_ZOOM[prefs.textSize] } : undefined}>
       {billChoice.dialog}
       <KitchenPrintAlert channel={liveTopic} locationId={locationId} />
       {uiMode === "simple" ? (
@@ -1011,94 +1027,92 @@ export function PosScreen({
         />
       ) : (
         <>
-      <header className="flex h-10 shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-line bg-white px-3 shadow-[var(--shadow)] sm:gap-3">
-        <span className="text-[14px] font-semibold tracking-tight">Sell</span>
-        <span className="hidden text-[12px] text-ink-soft sm:inline">{locationName}</span>
+      {/* Top band: Home · search / scan · register, kept bills, orders */}
+      <header className="flex h-[52px] shrink-0 items-center gap-2.5 bg-brand px-3 text-white sm:gap-4 sm:px-5">
+        <Link href="/dashboard" className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-white/10 px-3 text-[14px] font-semibold text-white hover:bg-white/15 active:translate-y-px" title={locationName ? `Home · ${locationName}` : "Home"}>
+          <Icon name="back" className="h-[18px] w-[18px]" />
+          <span className="hidden sm:inline">Home</span>
+        </Link>
+        <div className="relative min-w-0 flex-1 sm:max-w-[520px]">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="pointer-events-none absolute left-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-white/75">
+            <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M11 8v8M15 8v8" />
+          </svg>
+          <input
+            ref={searchRef}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                onSearchEnter();
+              }
+            }}
+            autoFocus
+            placeholder="Search or scan a product"
+            title="Search or scan a product — Enter adds the first match"
+            aria-label="Search or scan a product"
+            className="h-10 w-full rounded-lg border border-white/20 bg-white/10 pl-10 pr-11 text-[15px] text-white placeholder:text-white/75 focus:border-white/50 focus:bg-white/15 focus:outline-none"
+          />
+          <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-white [&>.kbd]:opacity-100"><Kbd>F3</Kbd></span>
+        </div>
         {draftId && (
-          <div className="flex items-center gap-1.5">
-            <Badge tone="amber">
-              {draftOrigin === "invoice" ? "📄 Parked (office)" : "🖥️ Parked"} #{draftId}
-            </Badge>
-            <Link
-              href={`/sales/${draftId}/edit`}
-              className="text-[11px] font-medium text-brand hover:underline"
-              title="Open this parked bill in the detailed bill screen"
-            >
-              Open in Table ↗
-            </Link>
-          </div>
+          <Link href={`/sales/${draftId}/edit`} className={`${chip} hidden lg:inline-flex`} title="This cart is a kept bill — open it in the detailed bill screen">
+            <Icon name="pause" className="h-4 w-4" />
+            {draftOrigin === "invoice" ? "Kept from the office" : "Kept bill"} #{draftId} ↗
+          </Link>
         )}
-        {can.park && (
+        <span className="flex-1" />
+        <div className="flex shrink-0 items-center gap-2">
+          <a href="/register" className={chip} title={register ? `Register #${register.id} · ${register.sales} bills · drawer ${fmt(register.cash, sym)}` : "Cash register"}>
+            <span className={`h-2 w-2 rounded-full ${register ? "bg-[#8FB8FF]" : "bg-stop"}`} />
+            {register ? (
+              <>
+                <span className="sm:hidden">Open</span>
+                <span className="hidden sm:inline">Register open{register.openedBy ? `, ${register.openedBy}` : ""}</span>
+              </>
+            ) : (
+              <>
+                <span className="sm:hidden">Closed</span>
+                <span className="hidden sm:inline">{requireRegister ? "Register closed — open to bill" : "Register closed"}</span>
+              </>
+            )}
+          </a>
+          {can.park && (
+            <button
+              type="button"
+              onClick={() => {
+                setDrawerTab("parked");
+                setDrawerOpen(true);
+              }}
+              className={chip}
+              title="Bills kept for later (F6)"
+            >
+              <Icon name="pause" className="h-4 w-4" />
+              <span className="tabular-nums">{parkedList.length}</span>
+              <span className="hidden md:inline">kept for later</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
-              setDrawerTab("parked");
+              setDrawerTab("orders");
               setDrawerOpen(true);
             }}
-            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-[12px] font-semibold transition ${
-              parkedList.length > 0
-                ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
-                : "border-line bg-white text-ink-soft hover:bg-zebra hover:text-ink"
-            }`}
-            title="View all parked sales"
+            className={chip}
+            title="Orders waiting at the station or to be handed over"
           >
-            <span>Parked</span>
-            <span
-              className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
-                parkedList.length > 0 ? "bg-amber-200 text-amber-950" : "bg-zinc-200 text-zinc-700"
-              }`}
-            >
-              {parkedList.length}
-            </span>
+            <Icon name="tv" className="h-4 w-4" />
+            Orders <b className="tabular-nums">{ordersList.length}</b>
           </button>
-        )}
-        <button
-          type="button"
-          onClick={() => {
-            setDrawerTab("orders");
-            setDrawerOpen(true);
-          }}
-          className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-[12px] font-semibold transition ${
-            ordersList.length > 0
-              ? "border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100"
-              : "border-line bg-white text-ink-soft hover:bg-zebra hover:text-ink"
-          }`}
-          title="View kitchen orders"
-        >
-          <span>Orders</span>
-          <span
-            className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
-              ordersList.length > 0 ? "bg-sky-200 text-sky-950" : "bg-zinc-200 text-zinc-700"
-            }`}
-          >
-            {ordersList.length}
-          </span>
-        </button>
-        <a href="/register" className="ml-1 inline-flex items-center gap-1.5 rounded-md border border-line px-2 py-0.5 text-[12px] hover:bg-zebra" title="Cash register">
-          {register ? (
-            <>
-              <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-              <span className="sm:hidden">#{register.id}</span>
-              <span className="hidden sm:inline">Register #{register.id} · {register.sales} bills · drawer {fmt(register.cash, sym)}</span>
-            </>
-          ) : (
-            <>
-              <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
-              <span className="sm:hidden">Register</span>
-              <span className="hidden sm:inline">{requireRegister ? "Register closed — open to bill" : "No register open"}</span>
-            </>
-          )}
-        </a>
-        <span className="flex-1" />
-        <button type="button" onClick={() => { setDeviceUiMode("simple"); router.refresh(); }} className="rounded-md border border-line px-2 py-0.5 text-[11px] font-medium text-ink-soft hover:bg-zebra hover:text-ink" title="Big tiles, one button per step — for touch / new staff (docs/22)">
-          Simple screen
-        </button>
-        <span className="hidden gap-3 text-[11px] text-ink-soft xl:flex">
-          <span><Kbd>F3</Kbd> Search</span>
+          <button type="button" onClick={() => { setDeviceUiMode("simple"); router.refresh(); }} className={`${chip} hidden text-white/80 lg:inline-flex`} title="Big tiles, one button per step — for touch / new staff (docs/22)">
+            Simple screen
+          </button>
+        </div>
+        <span className="hidden gap-3 text-[12px] text-white/70 2xl:flex">
           <span><Kbd>F4</Kbd> Customer</span>
-          <span><Kbd>F6</Kbd> Park</span>
+          <span><Kbd>F6</Kbd> Keep</span>
           <span><Kbd>F9</Kbd> Pay</span>
-          <span><Kbd>Esc</Kbd> Clear</span>
+          <span><Kbd>Esc</Kbd> Start again</span>
         </span>
       </header>
       <div className="flex min-h-0 flex-1">
@@ -1107,12 +1121,12 @@ export function PosScreen({
       </div>
       {/* Phones: switch between products and cart */}
       <nav className="grid shrink-0 grid-cols-2 border-t border-line bg-white md:hidden">
-        <button type="button" onClick={() => setMobilePane("products")} className={`h-12 text-[14px] font-semibold ${mobilePane === "products" ? "bg-brand-soft text-brand-2" : "text-ink-soft"}`}>
+        <button type="button" onClick={() => setMobilePane("products")} className={`h-12 text-[14px] font-semibold ${mobilePane === "products" ? "bg-brand-soft text-brand" : "text-ink-soft"}`}>
           Products
         </button>
-        <button type="button" onClick={() => setMobilePane("cart")} className={`flex h-12 items-center justify-center gap-2 text-[14px] font-semibold ${mobilePane === "cart" ? "bg-brand-soft text-brand-2" : "text-ink-soft"}`}>
+        <button type="button" onClick={() => setMobilePane("cart")} className={`flex h-12 items-center justify-center gap-2 text-[14px] font-semibold ${mobilePane === "cart" ? "bg-brand-soft text-brand" : "text-ink-soft"}`}>
           Cart
-          {lines.length > 0 && <span className="rounded-full bg-brand px-2 py-0.5 text-[12px] text-white tabular-nums">{lines.length} · {fmt(total, sym)}</span>}
+          {lines.length > 0 && <span className="rounded-full bg-accent px-2 py-0.5 text-[12px] text-white tabular-nums">{lines.length} · {fmt(total, sym)}</span>}
         </button>
       </nav>
         </>
@@ -1377,18 +1391,19 @@ export function PosScreen({
         />
       )}
       {variantSheet && (
-        <Sheet title={uiMode === "simple" ? variantSheet.name : `${variantSheet.name} — pick a variant`} onClose={() => setVariantSheet(null)} width={uiMode === "simple" ? "w-[560px]" : "w-[460px]"}>
+        <Sheet title={uiMode === "simple" ? variantSheet.name : `${variantSheet.name} — which one?`} onClose={() => setVariantSheet(null)} width={uiMode === "simple" ? "w-[560px]" : "w-[460px]"}>
           <div className={`grid grid-cols-2 gap-2 ${uiMode === "simple" ? "[&>button]:min-h-[88px] [&>button]:rounded-2xl [&>button]:border-2 [&>button]:p-4 [&_span:first-child]:!text-[19px] [&_span:last-child]:!text-[16px]" : ""}`}>
             {[variantSheet, ...(variantsOf.get(variantSheet.variationId) ?? [])].map((v) => {
               const vOut = v.manageStock && v.stock <= 0;
               return (
                 <button
                   key={v.variationId}
+                  type="button"
                   onClick={() => { add(v, 1); setVariantSheet(null); }}
-                  className={`flex flex-col items-start gap-0.5 rounded-lg border p-2.5 text-left hover:border-brand hover:bg-brand-soft active:scale-[.98] ${v.baseVariationId ? "border-line" : "border-dashed border-brand/40"} ${vOut ? "opacity-60" : ""}`}
+                  className={`flex min-h-[56px] flex-col items-start justify-center gap-0.5 rounded-lg border bg-white p-2.5 text-left hover:border-accent hover:bg-brand-soft active:scale-[.98] ${v.baseVariationId ? "border-line" : "border-dashed border-accent/40"} ${vOut ? "opacity-60" : ""}`}
                 >
-                  <span className="text-[13.5px] font-semibold">{v.baseVariationId ? v.variation : `${v.name} (plain)`}</span>
-                  <span className="text-[12px] tabular-nums text-brand-2">{fmt(priceOf(v), sym)}/{v.unit}{v.manageStock ? <span className="text-ink-soft"> · {vOut ? "out" : `${v.stock} ${v.unit}`}</span> : null}</span>
+                  <span className="text-[15px] font-semibold">{v.baseVariationId ? v.variation : `${v.name} (plain)`}</span>
+                  <span className="text-[13px] tabular-nums text-accent-2">{fmt(priceOf(v), sym)} per {v.unit}{v.manageStock ? <span className={vOut ? "font-semibold text-stop" : "text-ink-soft"}> · {vOut ? "Out" : `${v.stock} ${v.unit}`}</span> : null}</span>
                 </button>
               );
             })}

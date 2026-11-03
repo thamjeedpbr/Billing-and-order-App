@@ -78,9 +78,9 @@ export function ContactTable({ initial, loadMore, sort, sortLink, empty, kind, c
       <Modal title={`Share statement — ${shareWith.displayName}`} onClose={() => setShareWith(null)}>
         <p className="mb-2 text-[12.5px] text-ink-soft">A read-only link the {side} can open any time — no login needed. Shows their statement and current balance.</p>
         <dl className="mb-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-md border border-line-soft bg-zebra px-3 py-2 text-[12.5px]">
-          <dt className="text-ink-soft">Mobile</dt><dd className="tabular-nums">{shareWith.mobile ?? <span className="text-amber-700">none — WhatsApp will ask who to send to</span>}</dd>
+          <dt className="text-ink-soft">Mobile</dt><dd className="tabular-nums">{shareWith.mobile ?? <span className="text-accent-2">none — WhatsApp will ask who to send to</span>}</dd>
           <dt className="text-ink-soft">{kind === "customer" ? "Balance due" : "We owe"}</dt><dd className="font-semibold tabular-nums">{fmt(Math.max(Number(shareWith.balance), 0), sym)}</dd>
-          {shareWith.whatsappOptOut && <><dt className="text-ink-soft">WhatsApp</dt><dd className="text-amber-700">opted out of messages</dd></>}
+          {shareWith.whatsappOptOut && <><dt className="text-ink-soft">WhatsApp</dt><dd className="text-accent-2">opted out of messages</dd></>}
         </dl>
         <ShareStatement contactId={shareWith.id} name={shareWith.displayName} mobile={shareWith.mobile} token={shareWith.publicToken} due={String(shareWith.balance)} sym={sym} businessName={businessName} />
         <div className="mt-3 border-t border-line-soft pt-2 text-[12px]"><Link prefetch={false} href={`/contacts/${shareWith.id}?as=${side}&tab=statement`} className="text-brand hover:underline">Open full statement →</Link></div>

@@ -436,7 +436,7 @@ export function CollectPaymentModal({
           </div>
 
           {walletOn && walletAvail && walletAvail.gt(0.005) && (
-            <div className={`mb-3 flex items-center gap-3 rounded-md border px-3 py-2 ${useWallet ? "border-emerald-300 bg-emerald-50/70" : "border-line"}`}>
+            <div className={`mb-3 flex items-center gap-3 rounded-md border px-3 py-2 ${useWallet ? "border-accent bg-brand-soft/70" : "border-line"}`}>
               <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
                 <input type="checkbox" checked={useWallet} onChange={(e) => setWallet(e.target.checked, walletAmt || Decimal.min(walletAvail, D(billStr)).toFixed(2))} className="h-4 w-4 accent-emerald-600" />
                 <span className="min-w-0">
@@ -449,7 +449,7 @@ export function CollectPaymentModal({
                   <span className="text-ink-soft">{sym}</span>
                   <input type="number" inputMode="decimal" step="any" min={0} max={Decimal.min(walletAvail, D(billStr)).toNumber()} value={walletAmt}
                     onChange={(e) => setWallet(true, e.target.value)} aria-label="Amount from wallet"
-                    className="h-8 w-28 rounded-md border border-line bg-white px-2 text-right font-semibold tabular-nums !outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20" />
+                    className="h-8 w-28 rounded-md border border-line bg-white px-2 text-right font-semibold tabular-nums !outline-none focus:border-accent focus:ring-2 focus:ring-accent/20" />
                 </span>
               )}
             </div>
@@ -487,7 +487,7 @@ export function CollectPaymentModal({
                   key={p.key}
                   className={`grid items-end gap-2 rounded-md border p-2 transition-colors ${
                     isLaneCredit
-                      ? "border-amber-300 bg-amber-50/60"
+                      ? "border-[#c9d9f8] bg-brand-soft/60"
                       : "border-line bg-surface"
                   } grid-cols-[1.1fr_1.1fr_95px_1fr_auto]`}
                 >
@@ -517,7 +517,7 @@ export function CollectPaymentModal({
                   <label className="text-[11px] text-ink-soft">
                     {isLaneCredit ? "Credit Account" : "Account"}
                     {isLaneCredit ? (
-                      <div className="flex h-8 items-center rounded border border-amber-200 bg-amber-50 px-2 text-[11px] font-medium text-amber-900">
+                      <div className="flex h-8 items-center rounded border border-[#c9d9f8] bg-brand-soft px-2 text-[11px] font-medium text-accent-2">
                         Customer credit account
                       </div>
                     ) : (
@@ -617,7 +617,7 @@ export function CollectPaymentModal({
           {/* Quick Mark Remaining as Credit Button */}
           {remainingDue.gt(0.005) && canCredit && (
             <div className="mt-1 flex items-center justify-between gap-2 px-1 text-[12px]">
-              <span className="text-amber-800 font-medium">
+              <span className="text-accent-2 font-medium">
                 Remaining balance: <b>{fmt(remainingDue, sym)}</b>
               </span>
               <button
@@ -636,7 +636,7 @@ export function CollectPaymentModal({
                     },
                   ]);
                 }}
-                className="rounded border border-dashed border-amber-300 bg-amber-50 px-2.5 py-1 text-[11.5px] font-semibold text-amber-900 hover:bg-amber-100 transition-colors"
+                className="rounded border border-dashed border-[#c9d9f8] bg-brand-soft px-2.5 py-1 text-[11.5px] font-semibold text-accent-2 hover:bg-brand-soft transition-colors"
               >
                 + Mark remaining {fmt(remainingDue, sym)} as Credit
               </button>
@@ -645,7 +645,7 @@ export function CollectPaymentModal({
 
           {/* Credit Information / Warning */}
           {!allowPartial && totalCredit.gt(0.005) && (
-            <div className="mt-2.5 rounded-md border border-amber-200 bg-amber-50 p-3 text-[13px] text-amber-800">
+            <div className="mt-2.5 rounded-md border border-[#c9d9f8] bg-brand-soft p-3 text-[13px] text-accent-2">
               {customer && !customer.isDefault ? (
                 <>
                   {paidMoney.gt(0) && (
@@ -726,7 +726,7 @@ export function CollectPaymentModal({
             </div>
             <div
               className={`rounded-md px-3 py-2 ${
-                totalCredit.gt(0.005) ? "border border-amber-200 bg-amber-50" : "bg-zebra"
+                totalCredit.gt(0.005) ? "border border-[#c9d9f8] bg-brand-soft" : "bg-zebra"
               }`}
             >
               <div className="text-[11px] uppercase tracking-wider text-ink-soft">
@@ -734,13 +734,13 @@ export function CollectPaymentModal({
               </div>
               <div
                 className={`text-[20px] font-bold tabular-nums ${
-                  totalCredit.gt(0.005) ? "text-amber-700" : ""
+                  totalCredit.gt(0.005) ? "text-accent-2" : ""
                 }`}
               >
                 {fmt(advance.gt(0.005) ? advance : totalCredit, sym)}
               </div>
               {!allowPartial && totalCredit.gt(0.005) && (
-                <div className="text-[11px] text-amber-800">
+                <div className="text-[11px] text-accent-2">
                   {customer && !customer.isDefault
                     ? canCredit
                       ? `Credit sale to ${customer.name}`
@@ -753,16 +753,16 @@ export function CollectPaymentModal({
 
           {/* Walk-in Credit prompt if partial payment left */}
           {totalCredit.gt(0.005) && (!customer || customer.isDefault) && (
-            <div className="mt-2.5 flex items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 p-2.5 text-[12px] text-amber-900">
+            <div className="mt-2.5 flex items-center justify-between gap-2 rounded-md border border-[#c9d9f8] bg-brand-soft p-2.5 text-[12px] text-accent-2">
               <div>
                 <span className="block font-semibold">Walk-in customers must pay in full</span>
-                <span className="text-[11px] text-amber-800">Select or add a customer to bill on credit.</span>
+                <span className="text-[11px] text-accent-2">Select or add a customer to bill on credit.</span>
               </div>
               {onRequestCustomer && (
                 <Button
                   type="button"
                   variant="secondary"
-                  className="!h-8 !text-xs font-semibold whitespace-nowrap border-amber-300 text-amber-900 hover:bg-amber-100"
+                  className="!h-8 !text-xs font-semibold whitespace-nowrap border-[#c9d9f8] text-accent-2 hover:bg-brand-soft"
                   onClick={() => onRequestCustomer()}
                 >
                   + Select / Add Customer
@@ -775,7 +775,7 @@ export function CollectPaymentModal({
             <Button
               type="button"
               variant="secondary"
-              className="mt-4 !h-11 w-full !border-green-300 !bg-green-50 !text-[14px] font-bold !text-green-800 hover:!bg-green-100"
+              className="mt-4 !h-11 w-full !border-[#c9d9f8] !bg-brand-soft !text-[14px] font-bold !text-accent hover:!bg-brand-soft"
               disabled={blocked}
               onClick={() => handleConfirm(true)}
               title="Bill it and mark it delivered now — nothing is sent to the kitchen"

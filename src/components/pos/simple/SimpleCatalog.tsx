@@ -2,12 +2,8 @@
 import type { RefObject } from "react";
 import { fmt } from "@/components/documents/money";
 import { useT } from "@/lib/i18n";
+import { TILE_COLOURS, tilePrice } from "../PosCatalog";
 import type { Catalog, Item } from "../types";
-
-/** Soft tile colours by category when a product has no photo (docs/22 §4.2). */
-const COLOURS = ["#2f6fed", "#d97706", "#059669", "#dc2626", "#7c3aed", "#0891b2", "#be185d", "#4d7c0f"];
-export const tileColour = (categoryId: number | null) => COLOURS[Math.abs(categoryId ?? 0) % COLOURS.length];
-const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
 
 /** SELL screen, left side of the Simple POS: big search, category chips, picture tiles. One tap = one unit added. */
 export function SimpleCatalog({
@@ -41,6 +37,11 @@ export function SimpleCatalog({
   const t = useT();
   const topCats = catalog.categories.filter((c) => !c.parentId);
   const hasFeatured = catalog.items.some((i) => i.isFeatured);
+  // the same blue top border per category as the classic tiles (docs/mockups/ui-refresh §4)
+  const colourOf = (categoryId: number | null) => {
+    const idx = categoryId == null ? -1 : catalog.categories.findIndex((c) => c.id === categoryId);
+    return TILE_COLOURS[(idx < 0 ? TILE_COLOURS.length - 1 : idx) % TILE_COLOURS.length];
+  };
   const chip = (active: boolean, extra = "") =>
     `h-12 shrink-0 rounded-full px-5 text-[16px] font-semibold transition active:scale-95 ${active ? "bg-brand text-white shadow" : "bg-white text-ink ring-1 ring-line"} ${extra}`;
   return (
@@ -67,7 +68,7 @@ export function SimpleCatalog({
         </div>
       </div>
       <div className="flex gap-2 overflow-x-auto border-b border-line bg-white px-3 py-2">
-        {hasFeatured && <button type="button" onClick={() => setCat("featured")} className={chip(cat === "featured", cat === "featured" ? "!bg-amber-500" : "!text-amber-700")}>{t("★ Favourites")}</button>}
+        {hasFeatured && <button type="button" onClick={() => setCat("featured")} className={chip(cat === "featured")}>{t("Favourites")}</button>}
         <button type="button" onClick={() => setCat(null)} className={chip(cat == null)}>{t("All")}</button>
         {topCats.map((c) => (
           <button key={c.id} type="button" onClick={() => setCat(c.id)} className={chip(cat === c.id)}>{c.name}</button>
@@ -83,28 +84,25 @@ export function SimpleCatalog({
               type="button"
               onClick={() => onTap(i, vs)}
               aria-label={t("Add {name}, {price} per {unit}", { name: `${i.name}${i.variation !== "DEFAULT" ? ` ${i.variation}` : ""}`, price: fmt(priceOf(i), sym), unit: i.unit ?? "" })}
-              className={`flex min-h-[150px] flex-col overflow-hidden rounded-2xl border-2 border-line bg-white text-left shadow-[var(--shadow)] transition active:scale-[.97] active:border-brand ${out ? "opacity-55" : ""}`}
+              style={{ borderTopColor: colourOf(i.categoryId) }}
+              className={`flex min-h-[120px] flex-col overflow-hidden rounded-xl border border-t-[6px] border-line bg-white text-left shadow-[var(--shadow)] transition active:scale-[.97] active:border-accent ${out ? "opacity-55" : ""}`}
             >
-              {i.image ? (
+              {i.image && (
                 // eslint-disable-next-line @next/next/no-img-element -- product photos are user uploads of any size/host
                 <img src={i.image} alt="" className="h-[72px] w-full object-cover" />
-              ) : (
-                <div className="flex h-[72px] w-full items-center justify-center text-[30px] font-black text-white" style={{ background: tileColour(i.categoryId) }}>
-                  {initials(i.name)}
-                </div>
               )}
-              <div className="flex flex-1 flex-col justify-between p-2.5">
+              <div className="flex flex-1 flex-col justify-between p-3">
                 <div className="line-clamp-2 text-[17px] font-semibold leading-tight">
                   {i.name}
                   {i.variation !== "DEFAULT" && <span className="font-normal text-ink-soft"> · {i.variation}</span>}
                 </div>
                 <div className="mt-1 flex items-end justify-between gap-1">
-                  <span className="text-[20px] font-bold tabular-nums leading-none text-brand-2">
-                    {fmt(priceOf(i), sym)}
-                    <span className="text-[12px] font-medium text-ink-soft">/{i.unit}</span>
+                  <span className="text-[20px] font-bold tabular-nums leading-none text-ink">
+                    {tilePrice(priceOf(i), sym)}
+                    <span className="text-[13px] font-normal text-ink-soft"> per {i.unit}</span>
                   </span>
                   <span className="text-[12px] font-semibold text-ink-soft">
-                    {out ? <span className="rounded-full bg-red-50 px-2 py-0.5 text-red-700">{t("Out")}</span> : vs.length ? t("{n} kinds", { n: vs.length + 1 }) : i.requiresProcessing ? t("✂ cut") : ""}
+                    {out ? <span className="rounded-full bg-stop-soft px-2 py-0.5 text-stop">{t("Out")}</span> : vs.length ? t("{n} kinds", { n: vs.length + 1 }) : i.requiresProcessing ? t("✂ cut") : ""}
                   </span>
                 </div>
               </div>

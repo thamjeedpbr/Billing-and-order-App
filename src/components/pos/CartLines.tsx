@@ -5,7 +5,7 @@ import { fmt } from "@/components/documents/money";
 import { lineMath } from "./types";
 import type { Item, Line } from "./types";
 
-/** The cart table of the Classic POS: name, variant chips, rate (editable with `pos.edit_price`), qty ±, amount, remove. */
+/** The cart of the Classic POS: name + rate (editable with `pos.edit_price`), variant chips, a qty stepper, amount, remove. */
 export function CartLines({
   lines,
   pendingCount,
@@ -19,6 +19,7 @@ export function CartLines({
   variantChoices,
   switchVariant,
   listPriceOf,
+  highlightVariationId = null,
 }: {
   lines: Line[];
   /** Pending kitchen orders (shown as a hint on the empty cart). */
@@ -33,114 +34,125 @@ export function CartLines({
   variantChoices: (variationId: number) => Item[];
   switchVariant: (l: Line, to: Item) => void;
   listPriceOf: (l: Line) => number;
+  /** The line added most recently is tinted so the eye lands on it. */
+  highlightVariationId?: number | null;
 }) {
+  const rate = (l: Line) => `${fmt(l.unitPrice, sym).replace(/\.00$/, "")} per ${l.unit}`;
   return (
       <div className="min-h-0 flex-1 overflow-auto">
         {lines.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center gap-2 text-ink-soft p-4 text-center">
+          <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center text-ink-soft">
             <Icon name="pos" className="h-8 w-8 text-line" />
-            <p className="text-[13px]">Cart is empty — tap a product or scan.</p>
-            {pendingCount > 0 && <p className="text-[12px] font-medium text-brand">{pendingCount} pending kitchen order(s) below.</p>}
+            <p className="text-[14px]">Nothing in the cart yet — tap a product or scan it.</p>
+            {pendingCount > 0 && <p className="text-[13px] font-medium text-accent">{pendingCount} {pendingCount === 1 ? "order is" : "orders are"} waiting below.</p>}
           </div>
         ) : (
-          <table className="dt">
-            <tbody>
-              {lines.map((l) => {
-                const m = lineMath(l);
-                return (
-                  <tr key={l.key}>
-                    <td className="!py-1.5">
-                      <div className="flex items-center gap-1 text-[13px] font-medium leading-tight">
-                        <span>{l.name}</span>
-                        {l.requiresProcessing && <Badge tone="amber">kitchen</Badge>}
-                      </div>
-                      {(() => {
-                        const choices = variantChoices(l.variationId);
-                        if (!choices.length) return null;
-                        return (
-                          <div className="my-1 flex flex-wrap gap-1.5">
-                            {choices.map((c) => (
-                              <button
-                                key={c.variationId}
-                                type="button"
-                                onClick={() => c.variationId !== l.variationId && switchVariant(l, c)}
-                                className={`min-h-[24px] rounded-full px-2.5 py-0.5 text-[11.5px] font-medium ${c.variationId === l.variationId ? "bg-brand text-white" : "bg-zebra text-ink-soft hover:bg-brand-soft hover:text-brand"}`}
-                              >
-                                {c.baseVariationId ? c.variation : "Plain"}
-                              </button>
-                            ))}
-                          </div>
-                        );
-                      })()}
-                      <div className="flex flex-wrap items-center gap-x-1 text-[11px] text-ink-soft">
-                        {priceEdit?.key === l.key ? (
-                          <span className="inline-flex items-center gap-1">
-                            <span className="text-ink">{sym}</span>
-                            <input
-                              autoFocus
-                              value={priceEdit.text}
-                              onChange={(e) => setPriceEdit({ key: l.key, text: e.target.value.replace(/[^0-9.]/g, "") })}
-                              onFocus={(e) => e.target.select()}
-                              onBlur={commitPrice}
-                              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commitPrice(); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setPriceEdit(null); } }}
-                              inputMode="decimal"
-                              aria-label={`Rate for ${l.name}`}
-                              className="h-6 w-20 rounded border border-brand px-1.5 text-right text-[12px] font-semibold tabular-nums text-ink outline-none ring-2 ring-brand/20"
-                            />
-                            <span>/{l.unit}</span>
-                          </span>
-                        ) : can.editPrice ? (
+          <ul>
+            {lines.map((l) => {
+              const m = lineMath(l);
+              const choices = variantChoices(l.variationId);
+              const hi = l.variationId === highlightVariationId;
+              const step = l.soldByWeight ? 0.5 : 1;
+              const min = l.soldByWeight ? 0.1 : 1;
+              return (
+                <li key={l.key} className={`flex items-center gap-2 border-b border-line-soft px-3 py-1.5 ${hi ? "bg-brand-soft" : ""}`}>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 text-[15px] font-semibold leading-tight">
+                      <span className="line-clamp-2">{l.name}</span>
+                      {l.requiresProcessing && <Badge tone="blue">Cutting</Badge>}
+                    </div>
+                    {choices.length > 0 && (
+                      <div className="my-1 flex flex-wrap gap-1">
+                        {choices.map((c) => (
                           <button
+                            key={c.variationId}
                             type="button"
-                            onClick={() => setPriceEdit({ key: l.key, text: String(l.unitPrice) })}
-                            title="Change rate"
-                            className="group inline-flex items-center gap-1 rounded border border-dashed border-line px-1 py-px hover:border-brand hover:bg-sel hover:text-brand"
+                            onClick={() => c.variationId !== l.variationId && switchVariant(l, c)}
+                            className={`min-h-[24px] rounded-full px-2.5 text-[12px] font-medium ${c.variationId === l.variationId ? "bg-brand text-white" : "bg-white text-ink-soft ring-1 ring-line hover:bg-brand-soft hover:text-accent-2"}`}
                           >
-                            <span className="tabular-nums">{fmt(l.unitPrice, sym)}/{l.unit}</span>
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-3 w-3 opacity-60 group-hover:opacity-100"><path strokeLinecap="round" strokeLinejoin="round" d="m16.9 4.1 3 3L8 19H5v-3L16.9 4.1Z" /></svg>
+                            {c.baseVariationId ? c.variation : "Plain"}
                           </button>
-                        ) : (
-                          <span>{fmt(l.unitPrice, sym)}/{l.unit}</span>
-                        )}
-                        {priceEdit?.key !== l.key && Math.abs(l.unitPrice - listPriceOf(l)) > 0.00005 && (
-                          <span className="inline-flex items-center gap-1">
-                            <s className="tabular-nums">{fmt(listPriceOf(l), sym)}</s>
-                            <Badge tone="amber">rate changed</Badge>
-                          </span>
-                        )}
-                        {l.discountValue > 0 && ` · −${l.discountValue}${l.discountType === "percentage" ? "%" : ""}`}
-                        {l.taxRate ? ` · GST ${l.taxRate}%` : ""}
+                        ))}
                       </div>
-                    </td>
-                    <td className="w-32 !py-1.5">
-                      <div className="flex items-center gap-1">
-                        <button onClick={() => setLine(l.key, { qtyText: undefined, quantity: Math.max(l.soldByWeight ? 0.1 : 1, +(l.quantity - (l.soldByWeight ? 0.5 : 1)).toFixed(3)) })} className="h-7 w-7 rounded-md border border-line hover:bg-zebra">
-                          −
+                    )}
+                    <div className="flex flex-wrap items-center gap-x-1.5 text-[13px] text-ink-soft">
+                      {priceEdit?.key === l.key ? (
+                        <span className="inline-flex items-center gap-1">
+                          <span className="text-ink">{sym}</span>
+                          <input
+                            autoFocus
+                            value={priceEdit.text}
+                            onChange={(e) => setPriceEdit({ key: l.key, text: e.target.value.replace(/[^0-9.]/g, "") })}
+                            onFocus={(e) => e.target.select()}
+                            onBlur={commitPrice}
+                            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commitPrice(); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setPriceEdit(null); } }}
+                            inputMode="decimal"
+                            aria-label={`Rate for ${l.name}`}
+                            className="h-7 w-20 rounded-md border border-accent px-1.5 text-right text-[13px] font-semibold tabular-nums text-ink outline-none ring-[3px] ring-accent/15"
+                          />
+                          <span>per {l.unit}</span>
+                        </span>
+                      ) : can.editPrice ? (
+                        <button
+                          type="button"
+                          onClick={() => setPriceEdit({ key: l.key, text: String(l.unitPrice) })}
+                          title="Change the rate"
+                          className="group inline-flex items-center gap-1 rounded border border-dashed border-transparent px-1 py-px -ml-1 tabular-nums hover:border-line hover:bg-white hover:text-accent"
+                        >
+                          <span>{rate(l)}</span>
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-3 w-3 opacity-50 group-hover:opacity-100"><path strokeLinecap="round" strokeLinejoin="round" d="m16.9 4.1 3 3L8 19H5v-3L16.9 4.1Z" /></svg>
                         </button>
-                        <input
-                          value={l.qtyText ?? l.quantity}
-                          onChange={(e) => { const t = e.target.value.replace(/[^0-9.]/g, ""); const num = Number(t); setLine(l.key, { qtyText: t, quantity: t === "" || Number.isNaN(num) ? 0 : num }); }}
-                          onBlur={() => setLine(l.key, { qtyText: undefined, quantity: l.quantity || (l.soldByWeight ? 0.1 : 1) })}
-                          onFocus={(e) => e.target.select()}
-                          inputMode="decimal"
-                          className="h-7 w-14 rounded-md border border-line text-center text-[13px] font-semibold tabular-nums"
-                        />
-                        <button onClick={() => setLine(l.key, { qtyText: undefined, quantity: +(l.quantity + (l.soldByWeight ? 0.5 : 1)).toFixed(3) })} className="h-7 w-7 rounded-md border border-line hover:bg-zebra">
-                          +
-                        </button>
-                      </div>
-                    </td>
-                    <td className="w-24 !py-1.5 text-right font-semibold tabular-nums">{fmt(m.total, sym)}</td>
-                    <td className="w-8 !px-1 !py-1.5 text-center">
-                      <button onClick={() => onRemove(l.key)} className="rounded px-1 text-ink-soft hover:bg-red-50 hover:text-red-700">
-                        ✕
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                      ) : (
+                        <span className="tabular-nums">{rate(l)}</span>
+                      )}
+                      {priceEdit?.key !== l.key && Math.abs(l.unitPrice - listPriceOf(l)) > 0.00005 && (
+                        <span className="inline-flex items-center gap-1">
+                          <s className="tabular-nums">{fmt(listPriceOf(l), sym)}</s>
+                          <Badge tone="amber">rate changed</Badge>
+                        </span>
+                      )}
+                      {l.discountValue > 0 && <span>· −{l.discountValue}{l.discountType === "percentage" ? "%" : ""}</span>}
+                      {l.taxRate ? <span>· GST {l.taxRate}%</span> : null}
+                    </div>
+                  </div>
+                  <span className="inline-flex h-[34px] shrink-0 items-stretch rounded-lg border border-line bg-white">
+                    <button
+                      type="button"
+                      aria-label="Less"
+                      onClick={() => setLine(l.key, { qtyText: undefined, quantity: Math.max(min, +(l.quantity - step).toFixed(3)) })}
+                      className="grid w-[34px] place-items-center rounded-l-[7px] text-[20px] leading-none text-ink-soft hover:bg-zebra hover:text-ink"
+                    >
+                      −
+                    </button>
+                    <span className="flex min-w-[58px] items-baseline justify-center gap-0.5 px-0.5">
+                      <input
+                        value={l.qtyText ?? l.quantity}
+                        onChange={(e) => { const t = e.target.value.replace(/[^0-9.]/g, ""); const num = Number(t); setLine(l.key, { qtyText: t, quantity: t === "" || Number.isNaN(num) ? 0 : num }); }}
+                        onBlur={() => setLine(l.key, { qtyText: undefined, quantity: l.quantity || min })}
+                        onFocus={(e) => e.target.select()}
+                        inputMode="decimal"
+                        aria-label={`Quantity of ${l.name}`}
+                        className="h-full w-[42px] bg-transparent text-center text-[15px] font-semibold tabular-nums text-ink outline-none"
+                      />
+                      <small className="text-[12px] text-ink-soft">{l.unit}</small>
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="More"
+                      onClick={() => setLine(l.key, { qtyText: undefined, quantity: +(l.quantity + step).toFixed(3) })}
+                      className="grid w-[34px] place-items-center rounded-r-[7px] text-[20px] leading-none text-ink-soft hover:bg-zebra hover:text-ink"
+                    >
+                      +
+                    </button>
+                  </span>
+                  <div className="w-[74px] shrink-0 text-right text-[15px] font-semibold tabular-nums">{fmt(m.total, sym)}</div>
+                  <button type="button" onClick={() => onRemove(l.key)} aria-label={`Remove ${l.name}`} title="Remove" className="-mr-1 grid h-[34px] w-7 shrink-0 place-items-center rounded-md text-[14px] text-ink-soft hover:bg-stop-soft hover:text-stop">
+                    ✕
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </div>
   );

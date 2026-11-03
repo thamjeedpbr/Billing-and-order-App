@@ -1,18 +1,17 @@
 "use client";
-import type { RefObject } from "react";
 import Link from "next/link";
-import { Badge, Kbd } from "@/components/ui";
 import { fmt } from "@/components/documents/money";
 import { itemName } from "@/lib/format";
 import type { Catalog, Item } from "./types";
 
-/** Left pane of the Classic POS: search / scan box, category chips and the product tiles. */
+/** Tile top-border colours, one per category in catalog order (docs/mockups/ui-refresh §4). */
+export const TILE_COLOURS = ["#0B3D91", "#1A5FE0", "#5B8DEF", "#9DBCF5", "#CFE0FA"];
+/** "₹170.00" reads as "₹170" on a tile; a price with paise keeps them. */
+export const tilePrice = (v: number, sym: string) => fmt(v, sym).replace(/\.00$/, "");
+
+/** Left pane of the Classic POS: category chips and the product tiles (the search / scan box lives in the top band). */
 export function PosCatalog({
   mobilePane,
-  searchRef,
-  q,
-  setQ,
-  onSearchEnter,
   items,
   draftId,
   catalog,
@@ -25,12 +24,9 @@ export function PosCatalog({
   priceOf,
   sym,
   onMoreVariants,
+  inCart,
 }: {
   mobilePane: "products" | "cart";
-  searchRef: RefObject<HTMLInputElement | null>;
-  q: string;
-  setQ: (q: string) => void;
-  onSearchEnter: () => void;
   /** Tiles to show (already filtered by tab / search / grouping). */
   items: Item[];
   draftId: number | null;
@@ -46,97 +42,88 @@ export function PosCatalog({
   sym: string;
   /** "+n more" on a tile: open the variant picker sheet for that item. */
   onMoreVariants: (i: Item) => void;
+  /** variation id → quantity already in the cart (the tile gets a blue ring and a qty pill). */
+  inCart: Map<number, { qty: number; unit: string }>;
 }) {
   const topCats = catalog.categories.filter((c) => !c.parentId);
+  const colourOf = (categoryId: number | null) => {
+    const idx = categoryId == null ? -1 : catalog.categories.findIndex((c) => c.id === categoryId);
+    return TILE_COLOURS[(idx < 0 ? TILE_COLOURS.length - 1 : idx) % TILE_COLOURS.length];
+  };
+  const chip = (on: boolean) =>
+    `flex h-9 shrink-0 items-center rounded-lg border px-3.5 text-[14px] font-medium whitespace-nowrap active:translate-y-px ${on ? "border-brand bg-brand text-white" : "border-line bg-white text-ink hover:border-[#b9c6d8] hover:bg-zebra"}`;
+  const small = "inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-2.5 text-[13px] font-medium text-ink-soft hover:border-[#b9c6d8] hover:text-ink";
   return (
-    <section className={`${mobilePane === "products" ? "flex" : "hidden"} min-w-0 flex-1 flex-col border-line bg-app md:flex md:border-r`}>
-      <div className="flex items-center gap-2 border-b border-line bg-white px-3 py-2">
-        <div className="relative flex-1">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft">
-            <path strokeLinecap="round" strokeLinejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
-          </svg>
-          <input
-            ref={searchRef}
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                onSearchEnter();
-              }
-            }}
-            autoFocus
-            placeholder="Search or scan barcode…"
-            title="Search or scan barcode — Enter adds the first match"
-            className="h-10 w-full rounded-md border border-line bg-white pl-8 pr-12 text-[14px] focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
-          />
-          <span className="absolute right-2 top-1/2 -translate-y-1/2">
-            <Kbd>F3</Kbd>
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="hidden text-[12px] text-ink-soft sm:inline">{items.length} items</span>
-          <Link
-            href={draftId ? `/sales/${draftId}/edit` : "/sales/new"}
-            className="flex items-center gap-1.5 rounded-md border border-line bg-zinc-50 px-2.5 py-1 text-xs font-medium text-ink transition hover:border-brand hover:bg-brand-soft hover:text-brand"
-            title={draftId ? "Open this parked bill in the detailed bill screen" : "Switch to the detailed bill screen"}
-          >
-            <span className="text-[13px]">📄</span>
-            <span className="hidden sm:inline">{draftId ? "Edit in detail" : "Detailed bill"}</span>
-          </Link>
-        </div>
-      </div>
-      <div className="flex gap-1 overflow-x-auto border-b border-line bg-white px-3 py-1.5">
+    <section className={`${mobilePane === "products" ? "flex" : "hidden"} min-w-0 flex-1 flex-col bg-app md:flex`}>
+      <div className="flex items-center gap-2 overflow-x-auto px-3 pt-3 sm:px-4">
         {catalog.items.some((i) => i.isFeatured) && (
-          <button onClick={() => setCat("featured")} title="Featured items" className={`shrink-0 rounded-full px-3 py-1 text-[12.5px] font-medium ${cat === "featured" ? "bg-amber-500 text-white" : "bg-amber-50 text-amber-700 hover:bg-amber-100"}`}>
-            ★ Featured
+          <button type="button" onClick={() => setCat("featured")} title="Favourites" className={chip(cat === "featured")}>
+            Favourites
           </button>
         )}
-        <button onClick={() => setCat(null)} className={`shrink-0 rounded-full px-3 py-1 text-[12.5px] font-medium ${cat == null ? "bg-brand text-white" : "bg-zebra hover:bg-line-soft"}`}>
-          All
+        <button type="button" onClick={() => setCat(null)} className={chip(cat == null)}>
+          All items
         </button>
         {topCats.map((c) => (
-          <button key={c.id} onClick={() => setCat(c.id)} className={`shrink-0 rounded-full px-3 py-1 text-[12.5px] font-medium ${cat === c.id ? "bg-brand text-white" : "bg-zebra hover:bg-line-soft"}`}>
+          <button key={c.id} type="button" onClick={() => setCat(c.id)} className={chip(cat === c.id)}>
             {c.name}
           </button>
         ))}
-        {variantsOf.size > 0 && (
-          <div className="ml-auto flex shrink-0 items-center rounded-full bg-zebra p-0.5 text-[12px] font-medium" title="How variants (e.g. Broiler - Alpha) show">
-            <span className="px-2 text-ink-soft">Variants</span>
-            {([[true, "Grouped"], [false, "Separate"]] as const).map(([v, label]) => (
-              <button key={label} onClick={() => setGroupVariants(v)} className={`rounded-full px-2.5 py-0.5 ${groupVariants === v ? "bg-brand text-white" : "text-ink-soft hover:text-ink"}`}>{label}</button>
-            ))}
-          </div>
-        )}
+        <span className="ml-auto flex shrink-0 items-center gap-2 pl-2">
+          <span className="hidden text-[13px] text-ink-soft lg:inline">{items.length} items</span>
+          {variantsOf.size > 0 && (
+            <span className="inline-flex h-9 items-center rounded-lg border border-line bg-white p-[3px] text-[13px] font-medium" title="How variants (e.g. Broiler - Alpha) show">
+              {([[true, "Grouped"], [false, "Separate"]] as const).map(([v, label]) => (
+                <button key={label} type="button" onClick={() => setGroupVariants(v)} className={`rounded-md px-2.5 py-1 ${groupVariants === v ? "bg-brand text-white" : "text-ink-soft hover:text-ink"}`}>{label}</button>
+              ))}
+            </span>
+          )}
+          <Link
+            href={draftId ? `/sales/${draftId}/edit` : "/sales/new"}
+            className={small}
+            title={draftId ? "Open this bill in the detailed bill screen" : "Switch to the detailed bill screen"}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-4 w-4"><path strokeLinecap="round" strokeLinejoin="round" d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path strokeLinecap="round" strokeLinejoin="round" d="M14 2v6h6M8 13h8M8 17h8" /></svg>
+            <span className="hidden sm:inline">{draftId ? "Edit in detail" : "Detailed bill"}</span>
+          </Link>
+        </span>
       </div>
-      <div className="grid flex-1 auto-rows-min grid-cols-2 gap-2 overflow-auto p-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+      <div className="grid flex-1 auto-rows-min grid-cols-2 gap-2 overflow-auto px-3 pb-3 pt-2.5 sm:grid-cols-4 sm:px-4 lg:grid-cols-5 xl:grid-cols-6">
         {items.map((i) => {
           const out = i.manageStock && i.stock <= 0;
           const vs = groupVariants && !i.baseVariationId ? variantsOf.get(i.variationId) ?? [] : [];
           const MAX_CHIPS = 4;
+          const held = inCart.get(i.variationId);
           return (
             <div
               key={i.variationId}
-              className={`flex flex-col rounded-lg border border-line bg-white shadow-[var(--shadow)] hover:border-brand ${out && !vs.length ? "opacity-60" : ""}`}
+              style={{ borderTopColor: colourOf(i.categoryId) }}
+              className={`relative flex flex-col rounded-lg border border-t-[5px] bg-white ${held ? "border-accent shadow-[0_0_0_2px_var(--accent)]" : "border-line hover:border-accent"} ${out && !vs.length ? "opacity-60" : ""}`}
             >
+              {held && (
+                <span className="pointer-events-none absolute right-1.5 top-1.5 z-[1] rounded-full bg-accent px-2 py-px text-[12px] font-semibold text-white tabular-nums">
+                  {held.qty} {held.unit}
+                </span>
+              )}
               <button
+                type="button"
                 onClick={() => add(i, 1)}
                 title={vs.length ? `Add ${i.name} (no variant) — or tap a variant below` : undefined}
-                className={`group flex h-24 flex-col justify-between rounded-lg p-2.5 text-left hover:bg-brand-soft active:scale-[.98] ${vs.length ? "rounded-b-none" : ""} ${out && vs.length ? "opacity-60" : ""}`}
+                className={`flex min-h-[87px] flex-1 flex-col rounded-[0_0_7px_7px] px-2.5 pb-2 pt-1.5 text-left hover:bg-brand-soft active:scale-[.98] ${vs.length ? "rounded-b-none" : ""} ${out && vs.length ? "opacity-60" : ""}`}
               >
-                <div className="line-clamp-2 text-[13px] font-semibold leading-tight">
+                <div className={`line-clamp-2 text-[15px] font-semibold leading-[1.2] ${held ? "pr-14" : ""}`}>
                   {i.name}
-                  {i.variation !== "DEFAULT" && <span className="font-normal text-ink-soft"> - {i.variation}</span>}
+                  {i.variation !== "DEFAULT" && <span className="font-normal text-ink-soft"> · {i.variation}</span>}
                 </div>
-                <div className="flex items-end justify-between">
-                  <span className="text-[15px] font-bold tabular-nums text-brand-2">
-                    {fmt(priceOf(i), sym)}
-                    <span className="text-[10.5px] font-medium text-ink-soft">/{i.unit}</span>
-                  </span>
-                  <span className="text-[10.5px] text-ink-soft">
-                    {i.manageStock ? out ? <Badge tone="red">out</Badge> : `${i.stock} ${i.unit}` : ""}
+                <div className="mt-auto flex items-baseline justify-between gap-2 pt-1">
+                  <b className="whitespace-nowrap text-[17px] font-bold tabular-nums leading-none text-ink">
+                    {tilePrice(priceOf(i), sym)}
+                    <small className="text-[12.5px] font-normal text-ink-soft"> per {i.unit}</small>
+                  </b>
+                  <small className={`whitespace-nowrap text-[12.5px] ${out ? "font-semibold text-stop" : "text-ink-soft"}`}>
+                    {i.manageStock ? (out ? "Out" : `${i.stock} ${i.unit}`) : ""}
                     {i.requiresProcessing ? " ✂" : ""}
-                  </span>
+                  </small>
                 </div>
               </button>
               {vs.length > 0 && (
@@ -144,20 +131,23 @@ export function PosCatalog({
                   {vs.slice(0, vs.length > MAX_CHIPS ? MAX_CHIPS - 1 : MAX_CHIPS).map((v) => {
                     const vOut = v.manageStock && v.stock <= 0;
                     const own = Math.abs(priceOf(v) - priceOf(i)) > 0.00005;
+                    const vHeld = inCart.get(v.variationId);
                     return (
                       <button
                         key={v.variationId}
+                        type="button"
                         onClick={() => add(v, 1)}
                         title={`Add ${itemName(v.name, v.variation)} · ${fmt(priceOf(v), sym)}`}
-                        className={`max-w-full truncate rounded-full border border-brand/30 bg-brand-soft px-2 py-0.5 text-[11.5px] font-medium text-brand-2 hover:bg-brand hover:text-white active:scale-95 ${vOut ? "opacity-50" : ""}`}
+                        className={`max-w-full truncate rounded-full border px-2 py-0.5 text-[12px] font-medium active:scale-95 ${vHeld ? "border-accent bg-accent text-white" : "border-[#c9d9f8] bg-brand-soft text-accent-2 hover:border-accent hover:bg-accent hover:text-white"} ${vOut ? "opacity-50" : ""}`}
                       >
                         {v.variation}
-                        {own && <span className="ml-1 tabular-nums opacity-75">{fmt(priceOf(v), sym)}</span>}
+                        {own && <span className="ml-1 tabular-nums opacity-80">{tilePrice(priceOf(v), sym)}</span>}
+                        {vHeld && <span className="ml-1 tabular-nums">× {vHeld.qty}</span>}
                       </button>
                     );
                   })}
                   {vs.length > MAX_CHIPS && (
-                    <button onClick={() => onMoreVariants(i)} className="rounded-full border border-line bg-zebra px-2 py-0.5 text-[11.5px] font-medium text-ink-soft hover:border-brand hover:text-brand">
+                    <button type="button" onClick={() => onMoreVariants(i)} className="rounded-full border border-line bg-white px-2 py-0.5 text-[12px] font-medium text-ink-soft hover:border-accent hover:text-accent">
                       +{vs.length - (MAX_CHIPS - 1)} more
                     </button>
                   )}
@@ -166,7 +156,7 @@ export function PosCatalog({
             </div>
           );
         })}
-        {items.length === 0 && <div className="col-span-full py-10 text-center text-ink-soft">No products match.</div>}
+        {items.length === 0 && <div className="col-span-full py-10 text-center text-[14px] text-ink-soft">No products match.</div>}
       </div>
     </section>
   );

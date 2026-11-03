@@ -38,18 +38,18 @@ export function DoneSheet({
   }, [onNew, done.isOrder]);
 
   return (
-    <Sheet title={done.tokenNo ? `Order Token #${done.tokenNo}` : "Sale complete"} onClose={onNew} width="w-[420px]" zIndex="z-[210]">
+    <Sheet title={done.tokenNo ? `Token #${done.tokenNo}` : "Paid"} onClose={onNew} width="w-[420px]" zIndex="z-[210]">
       <div className="text-center">
-        <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-green-50 text-2xl text-accent">✓</div>
+        <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-brand-soft text-2xl text-accent">✓</div>
         {done.tokenNo ? (
           <div className="mb-2">
-            <span className="text-[12px] uppercase tracking-wider text-ink-soft">Token Number</span>
-            <div className="text-[44px] font-black text-brand leading-none">#{done.tokenNo}</div>
+            <span className="text-[13px] text-ink-soft">Token</span>
+            <div className="text-[44px] font-bold leading-none tracking-tight text-brand">#{done.tokenNo}</div>
           </div>
         ) : (
-          <div className="font-mono text-[15px] font-semibold">{done.docNo}</div>
+          <div className="text-[15px] font-semibold tabular-nums text-ink-soft">{done.docNo}</div>
         )}
-        <div className="mt-1 text-[28px] font-bold tabular-nums">{fmt(done.total, sym)}</div>
+        <div className="mt-1 text-[30px] font-semibold tabular-nums tracking-tight">{fmt(done.total, sym)}</div>
         {Number(done.change) > 0 && (
           <div className="mt-1 text-[15px] text-accent">
             Change to return: <b className="tabular-nums">{fmt(done.change, sym)}</b>
@@ -58,8 +58,8 @@ export function DoneSheet({
       </div>
 
       {done.delivered && (
-        <div className="mt-4 rounded-md border border-green-200 bg-green-50 p-2.5 text-center text-[14px] font-bold text-green-800">
-          ✓ Delivered to customer
+        <div className="mt-4 rounded-lg border border-[#c9d9f8] bg-brand-soft p-2.5 text-center text-[14px] font-semibold text-accent-2">
+          ✓ Handed over to the customer
         </div>
       )}
 
@@ -67,7 +67,7 @@ export function DoneSheet({
         <div className="mt-4">
           <Button
             variant="money"
-            className="w-full py-2.5 text-[15px] font-bold shadow-sm"
+            className="!h-11 w-full !text-[15px]"
             disabled={delivering}
             title={done.kitchenDone ? "Hand the order to the customer" : "The kitchen is still working — this completes it anyway"}
             onClick={async () => {
@@ -80,10 +80,10 @@ export function DoneSheet({
               }
             }}
           >
-            {delivering ? "Saving…" : "✓ Mark delivered"}
+            {delivering ? "Saving…" : "Hand over"}
           </Button>
           {!done.kitchenDone && (
-            <p className="mt-1 text-center text-[12px] text-ink-soft">Kitchen is still working — delivering now clears it from the kitchen screen.</p>
+            <p className="mt-1 text-center text-[13px] text-ink-soft">The station is still working — handing over now clears it from the station screen.</p>
           )}
         </div>
       )}
@@ -92,7 +92,7 @@ export function DoneSheet({
         <div className="mt-4">
           <Button
             variant="money"
-            className="w-full py-2.5 text-[15px] font-bold shadow-sm"
+            className="!h-11 w-full !text-[15px]"
             disabled={completing}
             onClick={async () => {
               setCompleting(true);
@@ -103,7 +103,7 @@ export function DoneSheet({
               }
             }}
           >
-            {completing ? "Completing order..." : "✓ Complete Order"}
+            {completing ? "Completing…" : "Complete order"}
           </Button>
         </div>
       )}
@@ -122,7 +122,7 @@ export function DoneSheet({
           {done.isOrder ? "View order" : "View"}
         </Button>
         <Button onClick={onNew} hotkey={done.isOrder ? undefined : "Enter"}>
-          New sale
+          Next customer
         </Button>
       </div>
       {confirmDialog}

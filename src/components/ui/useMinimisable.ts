@@ -22,25 +22,27 @@ export function useMinimisable<S>({ title, subtitle, icon, href, getState, apply
   const path = usePathname();
   const sp = useSearchParams();
   const restoreId = sp.get("restore");
-  const id = useRef<string>(restoreId ?? newDockId());
-  const [restored, setRestored] = useState(false);
-  const apply = useRef(applyState); apply.current = applyState;
+  const [id] = useState<string>(() => restoreId ?? newDockId());
+  // `restored` is true when this mount came back from the dock (plays the "from dock" animation).
+  const [restored] = useState(() => !!restoreId && dock.list().some((i) => i.id === restoreId));
+  const apply = useRef(applyState);
+  useEffect(() => { apply.current = applyState; });
 
   // Reopen from the dock: apply the saved state once, then drop the param so a reload starts clean.
   useEffect(() => {
     if (!restoreId) return;
     const item = dock.take(restoreId);
-    if (item) { apply.current(item.state as S); setRestored(true); }
+    if (item) apply.current(item.state as S);
     const q = new URLSearchParams(sp.toString()); q.delete("restore");
     router.replace(q.size ? `${path}?${q}` : path);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restoreId]);
 
   const minimise = useCallback((el?: HTMLElement | null) => {
-    dock.put({ id: id.current, title, subtitle: subtitle?.(), icon, href: href ?? path, state: getState() });
+    dock.put({ id, title, subtitle: subtitle?.(), icon, href: href ?? path, state: getState() });
     const go = () => { if (window.history.length > 1) router.back(); else router.push("/dashboard"); };
     if (el && !matchMedia("(prefers-reduced-motion: reduce)").matches) { el.classList.add("minimising"); setTimeout(go, 380); } else go();
-  }, [title, subtitle, icon, href, path, getState, router]);
+  }, [id, title, subtitle, icon, href, path, getState, router]);
 
-  return { minimise, restored, id: id.current };
+  return { minimise, restored, id };
 }

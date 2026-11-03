@@ -48,7 +48,15 @@ Live: https://billing-and-order-app.adamclientdata1.workers.dev (Cloudflare Work
 | Lists (infinite scroll) | `list-actions.ts` (one page per grid) | `components/tables/*` + `components/ui/InfiniteTable.tsx` |
 
 ## UI building blocks (see docs/16 §Desktop UI conventions)
-`AppShell` (title bar · menu bar · sidebar · status bar · hotkeys · progress bar) · `EditorLayout` + `SideSection` (create/edit workspace) · `RecordHeader` (detail pages) · `InfiniteTable` (server-paged grids) · `RowActions` · `Modal` / `ConfirmDialog` · `toast()` · `SearchBox`/`Segmented`/`Stat`/skeletons.
+`AppShell` (blue top band: ☰ sidebar · menus · **Actions** panel · user; `Dock` of minimised screens; hotkeys · progress bar) · `EditorLayout` + `SideSection` (create/edit workspace; `onMinimise` from `useMinimisable`) · `RecordHeader` (detail pages) · `InfiniteTable` (server-paged grids; the page `<main>` is the only scroll container so column headings pin under `PageHeader` + `Toolbar`, which publish their heights as `--pin-h` via `Pinned`) · `RowActions` · `Modal` / `ConfirmDialog` · `toast()` · `SearchBox`/`Segmented`/`Stat`/`Key`/`Badge`/skeletons.
+
+### UI refresh, 2026-11-03 (blue and white)
+Mock-ups the design was approved from: `docs/mockups/ui-refresh.html` (+ PNGs in `docs/mockups/ui-refresh/`; the first draft is kept as `ui-refresh-v1`).
+- Tokens (`globals.css`): `--brand #0B3D91` top band and primary buttons, `--accent #1A5FE0` money / confirm / links / "Paid", `--stop` red only for "not paid", "running low", cancel. IBM Plex Sans, 14px root, 38px controls, 8–10px radii, no shadows except open menus and the dock.
+- Status is a filled pill (`Badge`): green tone = paid (blue tint), amber tone = part paid (outlined blue), red = not paid.
+- **Actions panel** (`NewPanel`, Alt+N): every action in `QUICK_NEW` (`shell/nav.ts`), grouped Sell / Money / Buy and stock / People and more, filtered by permission; the six `home: true` ones are the big keys on Home.
+- **Minimise / dock**: `lib/dock.ts` keeps minimised editors in `sessionStorage` (per browser tab). `useMinimisable({ getState, applyState })` saves the editor's client state on Minimise and restores it when the dock item is tapped (`?restore=<id>`). Wired in: sale invoice, purchase, expense editors.
+- Lists: title + search + date buttons + status tabs + "More filters" stay pinned; only rows scroll.
 
 ## Data & ops facts
 - Migrations: `drizzle/0000…0003` + `drizzle/custom/*.sql` (functions, RLS, type/status check) applied by `pnpm db:seed`.

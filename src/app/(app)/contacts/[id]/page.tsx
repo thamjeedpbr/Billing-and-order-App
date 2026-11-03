@@ -91,8 +91,8 @@ export default async function ContactDetail({ params, searchParams }: { params: 
         {c.creditLimit && Number(c.creditLimit) > 0 ? (
           <div className="block rounded-md border border-line bg-white px-4 py-3 shadow-[var(--shadow)]">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Credit used</div>
-            <div className={`mt-1 text-[22px] font-bold leading-none tabular-nums ${creditUsed! >= 100 ? "text-red-700" : creditUsed! >= 80 ? "text-amber-700" : "text-ink"}`}>{Math.round(creditUsed!)}%</div>
-            <div className="mt-2 h-1.5 w-full overflow-hidden rounded bg-zebra"><div className={`h-full ${creditUsed! >= 100 ? "bg-red-600" : creditUsed! >= 80 ? "bg-amber-500" : "bg-brand"}`} style={{ width: `${creditUsed}%` }} /></div>
+            <div className={`mt-1 text-[22px] font-bold leading-none tabular-nums ${creditUsed! >= 100 ? "text-red-700" : creditUsed! >= 80 ? "text-accent-2" : "text-ink"}`}>{Math.round(creditUsed!)}%</div>
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded bg-zebra"><div className={`h-full ${creditUsed! >= 100 ? "bg-red-600" : creditUsed! >= 80 ? "bg-[#5B8DEF]" : "bg-brand"}`} style={{ width: `${creditUsed}%` }} /></div>
             <div className="mt-1 text-[11px] text-ink-soft">{fmt(Math.max(closing, 0), sym)} of {fmt(c.creditLimit, sym)}{closing < Number(c.creditLimit) ? ` · ${fmt(Number(c.creditLimit) - Math.max(closing, 0), sym)} left` : " · limit reached"}</div>
           </div>
         ) : <Stat label="Avg. days to pay" value={ins.avgDaysToPay != null ? `${ins.avgDaysToPay}` : "—"} hint={c.payTermNumber ? `terms: ${c.payTermNumber} ${c.payTermUnit}` : "no pay terms set"} tone={ins.avgDaysToPay != null && ins.avgDaysToPay > overdueDays(c.payTermNumber, c.payTermUnit) ? "amber" : "neutral"} />}
@@ -121,7 +121,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
           {tab === "statement" && (ledger ? <>
             {(from || to) && <p className="text-[12px] text-ink-soft">{lastMonth ? "Showing the last month. " : ""}Everything before {from ? fmtDate(from) : "the start"} is folded into the opening balance{to ? "" : "; the closing balance is the full balance"}.</p>}
             <LedgerTable rows={ledger.rows} opening={ledger.opening} sym={sym} kind={side} items={view === "items"} />
-            <div className="flex justify-end gap-6 px-2 text-[12.5px]"><span className="text-ink-soft">Closing balance</span><span className={`font-semibold tabular-nums ${closing > 0.005 ? "text-amber-700" : ""}`}>{fmt(ledger.closing, sym)}</span></div>
+            <div className="flex justify-end gap-6 px-2 text-[12.5px]"><span className="text-ink-soft">Closing balance</span><span className={`font-semibold tabular-nums ${closing > 0.005 ? "text-accent-2" : ""}`}>{fmt(ledger.closing, sym)}</span></div>
           </> : <Card><p className="text-[12.5px] text-ink-soft">You do not have permission to view the statement.</p></Card>)}
 
           {(tab === "sales" || tab === "purchases") && <DocsTable session={session} contactId={c.id} type={tab === "sales" ? "sale" : "purchase"} sym={sym} />}
@@ -204,7 +204,7 @@ async function PaymentsTable({ session, contactId, sym, side }: { session: Await
               <td><div className="text-[12.5px]">{p.method ?? "—"}</div>{p.account && <div className="text-[11.5px] text-ink-soft">{p.account}</div>}</td>
               <td className="font-mono text-[12px]">{p.docs ?? <span className="font-sans text-ink-soft" title={p.is_refund ? "taken off the advance" : "not set against any document yet"}>{p.is_refund ? "from advance" : "advance (not set against a bill)"}</span>}</td>
               <td className="num">
-                <div className={`whitespace-nowrap font-semibold tabular-nums ${plus ? "text-green-700" : "text-amber-700"}`}>{plus ? "+" : "−"}{fmt(p.amount, sym)}</div>
+                <div className={`whitespace-nowrap font-semibold tabular-nums ${plus ? "text-accent" : "text-accent-2"}`}>{plus ? "+" : "−"}{fmt(p.amount, sym)}</div>
                 {Number(p.unallocated) > 0.005 && <div className="whitespace-nowrap text-[10.5px] tabular-nums text-ink-soft">{fmt(p.unallocated, sym)} unallocated</div>}
               </td>
             </tr>); })}

@@ -85,7 +85,7 @@ export function LaneStops({ laneId, stops: initial, sym, methods, accounts, canE
       <div className="flex flex-wrap items-center gap-2 border-b border-line-soft bg-zebra px-3 py-1.5">
         <span className="text-[12px] font-semibold text-ink-soft">Stops{canEdit ? " — drag the grip to reorder" : ", in visit order"}</span>
         <span className="flex-1" />
-        {dirty && <><span className="text-[11.5px] text-amber-700">Order changed</span><Button type="button" onClick={saveOrder} disabled={saving}>{saving ? "Saving…" : "Save order"}</Button></>}
+        {dirty && <><span className="text-[11.5px] text-accent-2">Order changed</span><Button type="button" onClick={saveOrder} disabled={saving}>{saving ? "Saving…" : "Save order"}</Button></>}
         <span className="text-[11.5px] text-ink-soft">Owed {fmt(owed, sym)}</span>
       </div>
 
@@ -110,7 +110,7 @@ export function LaneStops({ laneId, stops: initial, sym, methods, accounts, canE
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Link href={`/contacts/${s.contactId}`} className="font-medium text-brand hover:underline">{s.name}</Link>
                     {d != null && d <= 500 && <Badge tone="green">{formatDistance(d)}</Badge>}
-                    {!hasCoords(s) && <span className="text-[11px] text-amber-700">no map pin</span>}
+                    {!hasCoords(s) && <span className="text-[11px] text-accent-2">no map pin</span>}
                     {limit != null && limit > 0 && due > limit && <Badge tone="red">over credit limit</Badge>}
                   </div>
                   <div className="text-[11.5px] text-ink-soft">
@@ -118,7 +118,7 @@ export function LaneStops({ laneId, stops: initial, sym, methods, accounts, canE
                   </div>
                 </td>
                 <td className="whitespace-nowrap text-[12px] text-ink-soft">{s.lastVisitedAt ? fmtDate(s.lastVisitedAt) : "never"}</td>
-                <td className={`num font-semibold ${due > 0.005 ? "text-red-700" : due < -0.005 ? "text-green-700" : ""}`}>
+                <td className={`num font-semibold ${due > 0.005 ? "text-red-700" : due < -0.005 ? "text-accent" : ""}`}>
                   {due > 0.005 ? fmt(due, sym) : due < -0.005 ? `${fmt(-due, sym)} cr` : "—"}
                 </td>
                 <td className="act">

@@ -102,8 +102,8 @@ function PostSalaries({ sym, onClose }: { sym: string; onClose: () => void }) {
               const b = Number(r.balance);
               return (
                 <tr key={r.userId}>
-                  <td><div className="font-medium">{r.name}</div><div className="text-[11px] text-ink-soft">{r.username}{r.postedThisMonth && <span className="ml-2 font-semibold text-amber-700">already posted {fmt(r.postedThisMonth, sym)} this month</span>}</div></td>
-                  <td className="num text-[12.5px]">{Math.abs(b) < 0.005 ? "—" : b > 0 ? <span className="text-amber-700">{fmt(b, sym)} advance</span> : <span>{fmt(-b, sym)} payable</span>}</td>
+                  <td><div className="font-medium">{r.name}</div><div className="text-[11px] text-ink-soft">{r.username}{r.postedThisMonth && <span className="ml-2 font-semibold text-accent-2">already posted {fmt(r.postedThisMonth, sym)} this month</span>}</div></td>
+                  <td className="num text-[12.5px]">{Math.abs(b) < 0.005 ? "—" : b > 0 ? <span className="text-accent-2">{fmt(b, sym)} advance</span> : <span>{fmt(-b, sym)} payable</span>}</td>
                   <td className="num text-[12.5px] text-ink-soft">{r.lastAmount ? fmt(r.lastAmount, sym) : "—"}</td>
                   <td className="!p-0"><input value={amounts[r.userId] ?? ""} onChange={(e) => setAmounts((a) => ({ ...a, [r.userId]: e.target.value.replace(/[^\d.]/g, "") }))} onFocus={(e) => e.currentTarget.select()} inputMode="decimal" placeholder="0" aria-label={`Salary for ${r.name}`}
                     className="h-[32px] w-full border-0 bg-transparent px-2 text-right tabular-nums focus:bg-white focus:outline focus:outline-2 focus:outline-brand/50" /></td>

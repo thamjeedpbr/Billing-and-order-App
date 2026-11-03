@@ -43,17 +43,19 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
   }, []);
   // On small screens the sidebar is an overlay: close it after picking a page.
   const closeIfOverlay = () => { if (!isDesktop()) setSidebar(false); };
+  // The counter screen is full-bleed: it has its own blue band with Home, search and the register chips.
+  const bare = path.startsWith("/pos");
   return (
     <div className="flex h-screen flex-col overflow-hidden">
-      <Header nav={nav} quickNew={quickNew} path={path} business={business} location={location} user={user} roles={roles} signOut={signOut}
-        sidebarOpen={sidebar} onToggleSidebar={toggleSidebar} />
+      {!bare && <Header nav={nav} quickNew={quickNew} path={path} business={business} location={location} user={user} roles={roles} signOut={signOut}
+        sidebarOpen={sidebar} onToggleSidebar={toggleSidebar} />}
       <div className="relative flex min-h-0 flex-1">
-        {sidebar && (
+        {sidebar && !bare && (
           <div className="flex max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 max-lg:shadow-xl" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) closeIfOverlay(); }}>
             <Sidebar nav={nav} path={path} autoFocus={focusSearch} onNavigate={closeIfOverlay} />
           </div>
         )}
-        {sidebar && <button aria-label="Close menu" className="absolute inset-0 z-30 bg-black/20 lg:hidden" onClick={() => setSidebar(false)} />}
+        {sidebar && !bare && <button aria-label="Close menu" className="absolute inset-0 z-30 bg-black/20 lg:hidden" onClick={() => setSidebar(false)} />}
         <main className="min-w-0 flex-1 overflow-auto p-3 sm:p-4">
           {notice && (
             <Link href="/settings/subscription" className={`mb-2 block rounded-lg border px-3 py-2 text-[13.5px] font-medium ${notice.tone === "error" ? "border-[#f3c6c6] bg-stop-soft text-stop" : notice.tone === "warn" ? "border-[#f3c6c6] bg-stop-soft text-stop" : "border-[#c9d9f8] bg-brand-soft text-accent-2"}`}>{notice.text}</Link>
@@ -140,7 +142,7 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
       </Link>
       <span className="my-3 hidden w-px bg-white/15 lg:block" />
       {/* Below lg the same links live in the ☰ sidebar. */}
-      <nav className="hidden min-w-0 items-stretch gap-0.5 lg:flex">
+      <nav className="hidden min-w-0 items-stretch gap-0.5 overflow-hidden lg:flex">
         {nav.map((g) => {
           const active = g.items.some((i) => isActive(path, i.href));
           // A group with a single (built) item needs no dropdown — the title links straight to it.
@@ -169,7 +171,7 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
           );
         })}
       </nav>
-      <div className="ml-auto flex items-stretch gap-1.5">
+      <div className="ml-auto flex shrink-0 items-stretch gap-1.5">
         {quickNew.length > 0 && (
           <button onClick={() => { setOpen(null); setNewOpen(true); }} aria-haspopup="dialog" aria-expanded={newOpen} title="All actions (Alt+N)"
             className={`my-[7px] flex items-center gap-1.5 rounded-lg border px-2.5 text-[14.5px] font-semibold transition-colors ${newOpen ? "border-white bg-white text-brand" : "border-white/20 bg-white/10 text-white hover:bg-white/20"}`}>

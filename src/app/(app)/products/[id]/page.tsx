@@ -62,7 +62,7 @@ export default async function ProductDetail({ params }: { params: Promise<{ id: 
               </tbody>
             </table>
           )}
-          {levels.some((l) => Number(l.qty) < 0) && <p className="mt-2 text-[11.5px] text-amber-700">Negative on-hand: sold more than was received (overselling is allowed in POS settings). Receive a purchase or an adjustment to correct it.</p>}
+          {levels.some((l) => Number(l.qty) < 0) && <p className="mt-2 text-[11.5px] text-accent-2">Negative on-hand: sold more than was received (overselling is allowed in POS settings). Receive a purchase or an adjustment to correct it.</p>}
         </Card>
         <Card>
           <h2 className="mb-3 font-bold">Details</h2>

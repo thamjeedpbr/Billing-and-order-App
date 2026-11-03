@@ -16,7 +16,7 @@ export function TwoSided({ leftTitle, rightTitle, left, right, leftTotal, rightT
       <div className="flex-1">
         {items.map((it) => (
           <details key={it.label} className="border-b border-line-soft" open={false}>
-            <summary className={`flex cursor-pointer list-none justify-between px-3 py-1.5 text-[13px] ${it.bold ? "font-semibold" : ""} ${it.tone === "green" ? "text-green-700" : it.tone === "red" ? "text-red-700" : ""}`}>
+            <summary className={`flex cursor-pointer list-none justify-between px-3 py-1.5 text-[13px] ${it.bold ? "font-semibold" : ""} ${it.tone === "green" ? "text-accent" : it.tone === "red" ? "text-red-700" : ""}`}>
               <span>{it.ledgers?.length ? "▸ " : ""}{it.label}</span><span className="tabular-nums">{fmt(it.amount, sym)}</span>
             </summary>
             {it.ledgers?.length ? (

@@ -37,7 +37,7 @@ export function StockTable({ initial, loadMore, sym, showValue, canAdjust, empty
       return (
         <div className="flex items-center justify-end gap-2.5">
           <div className="text-right text-[12.5px] leading-tight">
-            <div className={`whitespace-nowrap font-semibold tabular-nums ${q <= 0 ? "text-red-700" : low ? "text-amber-700" : ""}`}>{qtyF(q)}{r.unit && <span className="font-normal text-ink-soft"> {r.unit}</span>}</div>
+            <div className={`whitespace-nowrap font-semibold tabular-nums ${q <= 0 ? "text-red-700" : low ? "text-accent-2" : ""}`}>{qtyF(q)}{r.unit && <span className="font-normal text-ink-soft"> {r.unit}</span>}</div>
             {sub && <div className="whitespace-nowrap text-[10.5px] text-ink-soft">{sub}</div>}
           </div>
           <div className="w-[88px] shrink-0 text-left">{badge}</div>

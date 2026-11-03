@@ -62,12 +62,12 @@ export function SimpleCart({
   return (
     <aside className="flex w-full min-w-0 flex-col bg-white md:w-[clamp(320px,38%,460px)] md:shrink-0 md:border-l md:border-line">
       {keptCount > 0 && onKept && (
-        <button type="button" onClick={onKept} className="flex h-12 shrink-0 items-center justify-center gap-2 border-b border-amber-200 bg-amber-50 text-[16px] font-bold text-amber-900 active:bg-amber-100">
-          ⏸ {t("Kept for later")} · {keptCount} <span className="text-[14px] font-semibold text-amber-700">— {t("tap to bring one back")}</span>
+        <button type="button" onClick={onKept} className="flex h-12 shrink-0 items-center justify-center gap-2 border-b border-[#c9d9f8] bg-brand-soft text-[16px] font-bold text-accent-2 active:bg-[#d9e5fb]">
+          ⏸ {t("Kept for later")} · {keptCount} <span className="text-[14px] font-semibold text-accent">— {t("tap to bring one back")}</span>
         </button>
       )}
       <button type="button" onClick={onCustomer} className="flex h-16 items-center gap-3 border-b border-line px-4 text-left active:bg-zebra">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[18px] font-bold text-brand-2">{(customer?.name ?? "W")[0]}</span>
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[18px] font-bold text-brand">{(customer?.name ?? "W")[0]}</span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[17px] font-semibold">{customer?.name ?? t("Walk-in customer")}</span>
           <span className="block truncate text-[13px] text-ink-soft">
@@ -104,7 +104,7 @@ export function SimpleCart({
                     </span>
                     <span className="text-[19px] font-bold tabular-nums">{fmt(lineMath(r.line).total, sym)}</span>
                   </button>
-                  <button type="button" onClick={() => onRemove(r.line)} aria-label={t("Remove {name}", { name: r.line.name })} className="flex w-14 shrink-0 items-center justify-center text-[22px] text-ink-soft active:bg-red-50 active:text-red-700">✕</button>
+                  <button type="button" onClick={() => onRemove(r.line)} aria-label={t("Remove {name}", { name: r.line.name })} className="flex w-14 shrink-0 items-center justify-center text-[22px] text-ink-soft active:bg-stop-soft active:text-stop">✕</button>
                 </li>
               )
             )}
@@ -135,7 +135,7 @@ export function SimpleCart({
           {canPark ? (
             <button type="button" disabled={!lines.length || busy} onClick={onPark} className="h-14 rounded-xl bg-white text-[16px] font-semibold text-ink ring-1 ring-line active:scale-[.98] disabled:opacity-40">{t("⏸ Keep for later")}</button>
           ) : <span />}
-          <button type="button" disabled={!lines.length || busy} onClick={onStartAgain} className="h-14 rounded-xl bg-white text-[16px] font-semibold text-red-700 ring-1 ring-red-200 active:scale-[.98] disabled:opacity-40">{t("✕ Start again")}</button>
+          <button type="button" disabled={!lines.length || busy} onClick={onStartAgain} className="h-14 rounded-xl bg-white text-[16px] font-semibold text-stop ring-1 ring-line active:scale-[.98] disabled:opacity-40">{t("✕ Start again")}</button>
         </div>
       </div>
     </aside>

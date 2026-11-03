@@ -141,9 +141,9 @@ export async function StockWidget({ session, f }: { session: Session; f: ReportF
   return (
     <Widget title="Stock alerts" action={<More href={reportHref("low-stock", f)}>Low stock</More>}>
       <div className="mb-3 grid grid-cols-3 gap-2 text-center">
-        <Link href={reportHref("low-stock", f)} className="rounded-md border border-line px-2 py-1.5 hover:border-brand-2"><div className={`text-[18px] font-bold tabular-nums ${s.lowCount ? "text-amber-700" : ""}`}>{s.lowCount}</div><div className="text-[11px] text-ink-soft">Low</div></Link>
+        <Link href={reportHref("low-stock", f)} className="rounded-md border border-line px-2 py-1.5 hover:border-brand-2"><div className={`text-[18px] font-bold tabular-nums ${s.lowCount ? "text-accent-2" : ""}`}>{s.lowCount}</div><div className="text-[11px] text-ink-soft">Low</div></Link>
         <Link href={reportHref("low-stock", f)} className="rounded-md border border-line px-2 py-1.5 hover:border-brand-2"><div className={`text-[18px] font-bold tabular-nums ${s.outCount ? "text-red-700" : ""}`}>{s.outCount}</div><div className="text-[11px] text-ink-soft">Out of stock</div></Link>
-        <Link href={reportHref("stock-expiry", f)} className="rounded-md border border-line px-2 py-1.5 hover:border-brand-2"><div className={`text-[18px] font-bold tabular-nums ${s.expiredCount ? "text-red-700" : s.expiringCount ? "text-amber-700" : ""}`}>{s.expiringCount}</div><div className="text-[11px] text-ink-soft">Expiring ≤ 30d</div></Link>
+        <Link href={reportHref("stock-expiry", f)} className="rounded-md border border-line px-2 py-1.5 hover:border-brand-2"><div className={`text-[18px] font-bold tabular-nums ${s.expiredCount ? "text-red-700" : s.expiringCount ? "text-accent-2" : ""}`}>{s.expiringCount}</div><div className="text-[11px] text-ink-soft">Expiring ≤ 30d</div></Link>
       </div>
       {!s.low.length && !s.expiring.length ? <Empty>All stock is above its reorder level and nothing is expiring.</Empty> : (
         <ul className="text-[13.5px]">

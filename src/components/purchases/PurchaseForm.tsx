@@ -1,10 +1,12 @@
 "use client";
-import { useActionState, useEffect, useState, type FocusEvent } from "react";
+import { useActionState, useEffect, useRef, useState, type FocusEvent } from "react";
 import { useRouter } from "next/navigation";
 import { checkSupplierBillAction, purchaseFormAction } from "@/lib/services/purchases";
 import type { SupplierBillRule } from "@/lib/supplier-bill";
 import { Alert, Button, Checkbox, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
 import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
+import { useMinimisable } from "@/components/ui/useMinimisable";
+import { readFields, writeFields } from "@/components/ui/formFields";
 import { toast } from "@/components/ui/toast";
 import type { PickedVariation } from "@/components/documents/ProductPicker";
 import { LineGrid } from "@/components/documents/LineGrid";
@@ -12,6 +14,10 @@ import { fmt, totalsMath, type EditLine } from "@/components/documents/money";
 
 type Opt = { id: number; name: string };
 export type PurchaseInitial = { id: number; contactId: number | null; locationId: number | null; docDate: string; expectedAt: string | null; referenceNo: string | null; notes: string | null; discountType: string | null; discountValue: string; shippingCharges: string; otherCharges: Array<{ label: string; amount: string }>; lines: EditLine[] };
+
+/** Dock snapshot: the controlled state, plus the plain inputs read from the form by name (see formFields.ts). */
+const PLAIN_FIELDS = ["referenceNo", "locationId", "docDate", "expectedAt", "notes"] as const;
+export type PurchaseDockState = { lines: EditLine[]; supplierId: string; receiveNow: boolean; discountType: string; discountValue: string; shipping: string; other: Array<{ label: string; amount: string }>; fields: Record<string, string> };
 
 export function PurchaseForm({ initial, suppliers, locations, taxCats, defaultLocationId, sym, billRule }: { initial: PurchaseInitial | null; suppliers: Opt[]; locations: Opt[]; taxCats: Array<Opt & { rate: number }>; defaultLocationId: number | null; sym: string; billRule?: SupplierBillRule }) {
   const id = initial?.id ?? null;
@@ -43,9 +49,22 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, defaultLo
   const t = totalsMath(lines, { discountType, discountValue, shippingCharges: shipping, other });
   const num = "h-[28px] !px-1.5 text-right tabular-nums";
 
+  // The dock: controlled state is saved as is; the plain inputs are read from the form by name and written back on restore.
+  const form = useRef<HTMLFormElement>(null);
+  const min = useMinimisable<PurchaseDockState>({
+    title: "Purchase", icon: "truck",
+    subtitle: () => `${suppliers.find((s) => String(s.id) === supplierId)?.name ?? "No supplier"}, ${lines.length} item${lines.length === 1 ? "" : "s"}, ${fmt(t.grand, sym)}`,
+    getState: () => ({ lines, supplierId, receiveNow, discountType, discountValue, shipping, other, fields: readFields(form.current, PLAIN_FIELDS) }),
+    applyState: (s) => {
+      setLines(s.lines); setSupplierId(s.supplierId); setReceiveNow(s.receiveNow); setDiscountType(s.discountType); setDiscountValue(s.discountValue); setShipping(s.shipping); setOther(s.other);
+      writeFields(form.current, s.fields);
+    },
+  });
+
   return (
-    <form action={formAction} data-hotkey-form className="contents">
+    <form ref={form} action={formAction} data-hotkey-form className="contents">
       <EditorLayout backHref={id ? `/purchases/${id}` : "/purchases"} title={id ? "Edit purchase" : "New purchase"} subtitle={id ? "Status: ordered — stock moves when you receive" : "Save as ordered, then receive when goods arrive"} hints={[["F3", "Find product"], ["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
+        onMinimise={min.minimise} restored={min.restored}
         side={<>
           <SideSection title="Supplier">
             <Field label="Supplier" required error={err?.fieldErrors?.contactId}><Select name="contactId" value={supplierId} onChange={(e) => setSupplierId(e.target.value)} required autoFocus={!id} onBlur={checkBill}><option value="">— pick supplier —</option>{suppliers.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</Select></Field>

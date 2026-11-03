@@ -61,7 +61,7 @@ export function SalesOrdersTable({ initial, loadMore, sym, canDeliver, canInvoic
   ];
   return (<>
     <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} empty={empty}
-      rowClassName={(r) => (r.status === "ready" || (isSale(r) && r.kitchenStatus === "ready") ? "[&>td]:!bg-green-50/60" : undefined)} />
+      rowClassName={(r) => (r.status === "ready" || (isSale(r) && r.kitchenStatus === "ready") ? "[&>td]:!bg-brand-soft/60" : undefined)} />
     {billChoice.dialog}
   </>);
 }
@@ -75,7 +75,7 @@ function DeliverOn({ at, done }: { at: string | Date | null; done: boolean }) {
   const label = dayDiff === 0 ? "Today" : dayDiff === 1 ? "Tomorrow" : dayDiff === -1 ? "Yesterday" : d.toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short" });
   const late = !done && d.getTime() < now.getTime();
   return (
-    <div className={`whitespace-nowrap text-[12.5px] ${late ? "font-semibold text-red-700" : dayDiff > 0 ? "font-medium text-amber-800" : ""}`}>
+    <div className={`whitespace-nowrap text-[12.5px] ${late ? "font-semibold text-red-700" : dayDiff > 0 ? "font-medium text-accent-2" : ""}`}>
       {label}<div className={`text-[11px] ${late ? "text-red-600" : "text-ink-soft"}`}>{time}{late ? " · late" : ""}</div>
     </div>
   );

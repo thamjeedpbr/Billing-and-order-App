@@ -111,7 +111,7 @@ export default async function LaneReportPage({ searchParams }: { searchParams: P
                   <td><Link href={`/lanes/${l.laneId}`} className="font-medium text-brand hover:underline">{l.name}</Link>{l.code && <span className="ml-1.5 font-mono text-[11.5px] text-ink-soft">{l.code}</span>}</td>
                   <td className="num">{l.salesCount}</td>
                   <td className="num">{fmt(l.salesTotal, sym)}</td>
-                  <td className="num font-semibold text-green-700">{fmt(l.collected, sym)}</td>
+                  <td className="num font-semibold text-accent">{fmt(l.collected, sym)}</td>
                   <td className={`num ${Number(l.pending) > 0.005 ? "text-red-700" : "text-ink-soft"}`}>{fmt(l.pending, sym)}</td>
                 </tr>
               ))}
@@ -128,7 +128,7 @@ export default async function LaneReportPage({ searchParams }: { searchParams: P
                   <td className="text-ink-soft">{c.method}</td>
                   <td className="text-ink-soft">{c.accountName}</td>
                   <td className="font-mono text-[11.5px] text-ink-soft">{c.reference ?? "—"}</td>
-                  <td className="num font-semibold text-green-700">{fmt(c.amount, sym)}</td>
+                  <td className="num font-semibold text-accent">{fmt(c.amount, sym)}</td>
                 </tr>
               ))}
             </Grid>
@@ -141,7 +141,7 @@ export default async function LaneReportPage({ searchParams }: { searchParams: P
                   <td className="font-medium">{a.accountName}</td>
                   <td className="num">{a.paymentsCount}</td>
                   <td className="text-ink-soft">{a.methods.map((m) => `${m.method} ${fmt(m.amount, sym)}`).join(" · ")}</td>
-                  <td className="num font-semibold text-green-700">{fmt(a.total, sym)}</td>
+                  <td className="num font-semibold text-accent">{fmt(a.total, sym)}</td>
                 </tr>
               ))}
             </Grid>
@@ -154,7 +154,7 @@ export default async function LaneReportPage({ searchParams }: { searchParams: P
                   <td><Link href={`/contacts/${c.contactId}`} className="text-brand hover:underline">{c.name}</Link>{c.mobile && <span className="ml-1.5 text-[11.5px] text-ink-soft">{c.mobile}</span>}</td>
                   <td className="num">{c.salesCount}</td>
                   <td className="num">{fmt(c.salesTotal, sym)}</td>
-                  <td className="num font-semibold text-green-700">{fmt(c.collected, sym)}</td>
+                  <td className="num font-semibold text-accent">{fmt(c.collected, sym)}</td>
                   <td className={`num ${Number(c.due) > 0.005 ? "text-red-700" : "text-ink-soft"}`}>{fmt(c.due, sym)}</td>
                 </tr>
               ))}
@@ -169,7 +169,7 @@ export default async function LaneReportPage({ searchParams }: { searchParams: P
                   <td className="num">{u.salesCount}</td>
                   <td className="num">{fmt(u.salesTotal, sym)}</td>
                   <td className="num">{u.paymentsCount}</td>
-                  <td className="num font-semibold text-green-700">{fmt(u.collected, sym)}</td>
+                  <td className="num font-semibold text-accent">{fmt(u.collected, sym)}</td>
                 </tr>
               ))}
             </Grid>
@@ -182,7 +182,7 @@ export default async function LaneReportPage({ searchParams }: { searchParams: P
                   <td className="whitespace-nowrap tabular-nums">{fmtDate(d.date)}</td>
                   <td className="num">{d.salesCount}</td>
                   <td className="num">{fmt(d.salesTotal, sym)}</td>
-                  <td className="num font-semibold text-green-700">{fmt(d.collected, sym)}</td>
+                  <td className="num font-semibold text-accent">{fmt(d.collected, sym)}</td>
                 </tr>
               ))}
             </Grid>
@@ -200,7 +200,7 @@ export default async function LaneReportPage({ searchParams }: { searchParams: P
                   <td className="text-ink-soft">{r2.userName}</td>
                   <td className="num">{r2.salesCount}</td>
                   <td className="num">{fmt(r2.salesTotal, sym)}</td>
-                  <td className="num font-semibold text-green-700">{fmt(r2.collected, sym)}</td>
+                  <td className="num font-semibold text-accent">{fmt(r2.collected, sym)}</td>
                 </tr>
               ))}
             </Grid>

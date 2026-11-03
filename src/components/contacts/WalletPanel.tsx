@@ -41,7 +41,7 @@ export function WalletPanel({ side, contactId, name, balance, entries, methods, 
       <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="!m-0 !border-0 !bg-transparent !p-0">💳 Wallet</h2>
-          <div className={`text-[26px] font-bold tabular-nums ${balance > 0.005 ? "text-emerald-700" : "text-ink-soft"}`}>{fmt(balance, sym)}</div>
+          <div className={`text-[26px] font-bold tabular-nums ${balance > 0.005 ? "text-accent" : "text-ink-soft"}`}>{fmt(balance, sym)}</div>
           <div className="text-[11.5px] text-ink-soft">{sup ? `money paid to ${name} ahead, not yet used on a purchase` : `money ${name} paid ahead, not yet used on a bill`}</div>
         </div>
         <div className="flex gap-1.5">
@@ -69,7 +69,7 @@ export function WalletPanel({ side, contactId, name, balance, entries, methods, 
                         : <><span className="font-medium">{[e.method, e.account].filter(Boolean).join(" · ") || "—"}</span>{e.ref && <span className="text-ink-soft"> · ref {e.ref}</span>}
                           {e.note && <div className="text-[11.5px] text-ink-soft">{e.note}</div>}</>}
                     </td>
-                    <td className="num font-semibold text-emerald-700">{amt > 0 ? fmt(amt, sym) : ""}</td>
+                    <td className="num font-semibold text-accent">{amt > 0 ? fmt(amt, sym) : ""}</td>
                     <td className="num font-semibold text-red-700">{amt < 0 ? fmt(-amt, sym) : ""}</td>
                     <td className="num font-semibold">{fmt(e.balance, sym)}</td>
                     {editable && <td className="w-px whitespace-nowrap">{i === 0 && <Button type="button" variant="ghost" className="!h-7 !px-2 !text-[12px]" title="Only the latest entry can be changed" onClick={() => setEdit(e)}>Edit</Button>}</td>}

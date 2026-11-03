@@ -33,7 +33,7 @@ export default async function ChartOfAccounts({ searchParams }: { searchParams: 
   return (
     <div>
       <PageHeader title="Accounts" subtitle="Double-entry books, built from your sales, purchases, expenses, payments and journals" tabs={<AccountsTabs current="chart" />} actions={<>{can(session, "account.lock_books") && <BooksLock until={b.booksLockedUntil ?? null} />}{can(session, "account.journal.create") && <PostSalariesButton sym={sym} />}{manage && <LedgerEditor />}</>} />
-      <DateFilter from={from} to={to} extra={<span className={`ml-auto text-[12.5px] font-medium ${balanced ? "text-green-700" : "text-red-700"}`}>{balanced ? "✓ Debits = credits" : `Out by ${fmt(tb.difference, sym)}`}</span>} />
+      <DateFilter from={from} to={to} extra={<span className={`ml-auto text-[12.5px] font-medium ${balanced ? "text-accent" : "text-red-700"}`}>{balanced ? "✓ Debits = credits" : `Out by ${fmt(tb.difference, sym)}`}</span>} />
       <div className="overflow-x-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
         <table className="dt">
           <thead><tr><th>Ledger</th><th className="num">Opening</th><th className="num">Debit</th><th className="num">Credit</th><th className="num">Closing</th><th className="w-40" /></tr></thead>

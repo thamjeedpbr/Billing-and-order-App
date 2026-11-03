@@ -96,7 +96,7 @@ export function AccountStatementView({
               <td colSpan={2} className="py-3 text-ink">
                 Closing balance
                 <div className="text-[11.5px] font-normal tabular-nums text-ink-soft">
-                  <span className="text-emerald-700">+{fmt(totalIn, sym)} in</span> · <span className="text-rose-700">−{fmt(totalOut, sym)} out</span>
+                  <span className="text-accent">+{fmt(totalIn, sym)} in</span> · <span className="text-rose-700">−{fmt(totalOut, sym)} out</span>
                 </div>
               </td>
               <td className="num py-3" />
@@ -126,7 +126,7 @@ export function AccountStatementView({
                     {r.detail && <div className="max-w-[320px] text-[11.5px] font-medium text-blue-700">{r.detail}</div>}
                     {r.note && <div className="max-w-[280px] truncate text-[11.5px] text-ink-soft" title={r.note}>{r.note}</div>}
                   </td>
-                  <td className={`num whitespace-nowrap font-semibold tabular-nums ${inflow ? "text-emerald-700" : "text-rose-700"}`}>
+                  <td className={`num whitespace-nowrap font-semibold tabular-nums ${inflow ? "text-accent" : "text-rose-700"}`}>
                     {inflow ? `+${fmt(r.inflow, sym)}` : Number(r.outflow) > 0 ? `−${fmt(r.outflow, sym)}` : "—"}
                   </td>
                   <td className={`num font-bold tabular-nums ${isPositive ? "text-ink" : "text-rose-700"}`}>

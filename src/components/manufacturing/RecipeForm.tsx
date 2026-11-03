@@ -87,7 +87,7 @@ export function RecipeForm({ initial, duplicate, sym, canSeeCost }: { initial?: 
               <dt className="font-semibold">Batch cost</dt><dd className="text-right font-semibold">{fmt(calc.batch, sym)}</dd>
             </dl>
             {outs.length > 0 && <table className="dt mt-1"><thead><tr><th>Output</th><th className="num">Share</th><th className="num">Unit cost</th><th className="num">Margin</th></tr></thead><tbody>
-              {outs.map((o, i) => <tr key={o.key}><td className="truncate">{o.name}</td><td className="num">{num2(calc.perOut[i]!.share)}%</td><td className="num font-semibold">{fmt(calc.perOut[i]!.unit, sym)}</td><td className={`num ${calc.perOut[i]!.margin != null && calc.perOut[i]!.margin < 0 ? "text-red-700" : "text-green-700"}`}>{calc.perOut[i]!.margin == null ? "—" : `${num2(calc.perOut[i]!.margin)}%`}</td></tr>)}
+              {outs.map((o, i) => <tr key={o.key}><td className="truncate">{o.name}</td><td className="num">{num2(calc.perOut[i]!.share)}%</td><td className="num font-semibold">{fmt(calc.perOut[i]!.unit, sym)}</td><td className={`num ${calc.perOut[i]!.margin != null && calc.perOut[i]!.margin < 0 ? "text-red-700" : "text-accent"}`}>{calc.perOut[i]!.margin == null ? "—" : `${num2(calc.perOut[i]!.margin)}%`}</td></tr>)}
             </tbody></table>}
             <p className="text-[11px] text-ink-soft">Actual productions use FIFO cost of the batches consumed.</p>
           </SideSection>}
@@ -115,7 +115,7 @@ export function RecipeForm({ initial, duplicate, sym, canSeeCost }: { initial?: 
                 </tr>
               ))}
             </tbody>
-            {outs.length > 1 && alloc === "manual_percent" && <tfoot><tr><td colSpan={3} className="text-right text-ink-soft">Shares total</td><td className={`num font-semibold ${shareBad ? "text-red-700" : "text-green-700"}`}>{num2(calc.shareSum)}%</td><td colSpan={3}>{shareBad && <span className="text-[11.5px] text-red-700">must be 100%</span>}</td></tr></tfoot>}
+            {outs.length > 1 && alloc === "manual_percent" && <tfoot><tr><td colSpan={3} className="text-right text-ink-soft">Shares total</td><td className={`num font-semibold ${shareBad ? "text-red-700" : "text-accent"}`}>{num2(calc.shareSum)}%</td><td colSpan={3}>{shareBad && <span className="text-[11.5px] text-red-700">must be 100%</span>}</td></tr></tfoot>}
           </table>
         </div>
 

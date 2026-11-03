@@ -88,7 +88,7 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Mobile" required error={err?.fieldErrors?.mobile} hint={dup ? undefined : "Duplicates are flagged, not blocked"}><Input name="mobile" inputMode="tel" defaultValue={v("mobile")} onBlur={(e) => void checkMobile(e.target.value)} />
-            {dup && <p className="mt-1 text-[12px] text-amber-700">This number belongs to <Link href={`/contacts/${dup.id}`} className="font-semibold underline">{dup.displayName}{dup.code ? ` (${dup.code})` : ""}</Link> — open it instead of creating a second contact?</p>}</Field>
+            {dup && <p className="mt-1 text-[12px] text-accent-2">This number belongs to <Link href={`/contacts/${dup.id}`} className="font-semibold underline">{dup.displayName}{dup.code ? ` (${dup.code})` : ""}</Link> — open it instead of creating a second contact?</p>}</Field>
           <Field label="Alternate number"><Input name="alternateNumber" inputMode="tel" defaultValue={v("alternateNumber")} /></Field>
         </div>
         <div className="grid grid-cols-2 gap-3">

@@ -152,7 +152,7 @@ export function SimplePos({
   const switchToClassic = () => { setDeviceUiMode("classic"); router.refresh(); };
   const pref = (name: Parameters<typeof setDevicePref>[0], value: string) => { setDevicePref(name, value); router.refresh(); };
   const chip = (active: boolean) => `h-12 rounded-full px-5 text-[16px] font-semibold active:scale-95 ${active ? "bg-brand text-white" : "bg-white ring-1 ring-line"}`;
-  const toggle = (on: boolean) => `flex h-12 min-w-[88px] items-center justify-center rounded-full text-[16px] font-bold ${on ? "bg-accent text-white" : "bg-zinc-200 text-zinc-700"}`;
+  const toggle = (on: boolean) => `flex h-12 min-w-[88px] items-center justify-center rounded-full text-[16px] font-bold ${on ? "bg-accent text-white" : "bg-line-soft text-ink-soft"}`;
 
   const tabBtn = (t: SimpleTab, label: string, badge?: number) => (
     <button
@@ -163,7 +163,7 @@ export function SimplePos({
     >
       {label}
       {badge != null && badge > 0 && (
-        <span className={`rounded-full px-2.5 py-0.5 text-[14px] font-black ${tab === t ? "bg-white text-brand" : t === "orders" && readyCount > 0 ? "animate-pulse bg-amber-400 text-amber-950" : "bg-zinc-200 text-zinc-800"}`}>{badge}</span>
+        <span className={`rounded-full px-2.5 py-0.5 text-[14px] font-black ${tab === t ? "bg-white text-brand" : t === "orders" && readyCount > 0 ? "animate-pulse bg-accent text-white" : "bg-line-soft text-ink"}`}>{badge}</span>
       )}
     </button>
   );
@@ -171,9 +171,9 @@ export function SimplePos({
   return (
     <div className="fixed inset-0 z-[100] flex flex-col bg-app text-ink">
       {practice && (
-        <div className="flex shrink-0 items-center justify-center gap-3 bg-amber-400 px-3 py-1.5 text-[15px] font-black text-amber-950">
+        <div className="flex shrink-0 items-center justify-center gap-3 bg-brand px-3 py-1.5 text-[15px] font-black text-white">
           🎓 {t("PRACTICE — nothing is saved")}
-          <button type="button" onClick={() => pref("practice", "0")} className="rounded-full bg-amber-950 px-3 py-0.5 text-[13px] font-bold text-amber-50 active:scale-95">{t("Turn off")}</button>
+          <button type="button" onClick={() => pref("practice", "0")} className="rounded-full bg-white px-3 py-0.5 text-[13px] font-bold text-brand active:scale-95">{t("Turn off")}</button>
         </div>
       )}
       <div className="flex min-h-0 flex-1">
@@ -232,8 +232,8 @@ export function SimplePos({
                     <span className="block text-[14px] text-ink-soft">{register ? t("{n} bills today · {cash} in the drawer", { n: register.sales, cash: fmt(register.cash, sym) }) : t("Open it before you start the day")}</span>
                   </span>
                   <span className="flex items-center gap-3">
-                    <span className={`rounded-full px-4 py-2 text-[15px] font-bold ${register ? "bg-red-50 text-red-700 ring-1 ring-red-200" : "bg-accent text-white"}`}>{register ? t("Close") : t("Open")}</span>
-                    <span className={`h-4 w-4 rounded-full ${register ? "bg-accent" : "bg-red-500"}`} />
+                    <span className={`rounded-full px-4 py-2 text-[15px] font-bold ${register ? "bg-white text-stop ring-1 ring-line" : "bg-accent text-white"}`}>{register ? t("Close") : t("Open")}</span>
+                    <span className={`h-4 w-4 rounded-full ${register ? "bg-accent" : "bg-stop"}`} />
                   </span>
                 </button>
               ) : (
@@ -242,7 +242,7 @@ export function SimplePos({
                   <span className="block text-[18px] font-semibold">{register ? t("Cash register is open") : t("Cash register is closed")}</span>
                   <span className="block text-[14px] text-ink-soft">{register ? t("{n} bills today · {cash} in the drawer", { n: register.sales, cash: fmt(register.cash, sym) }) : t("Open it before you start the day")}</span>
                 </span>
-                <span className={`h-4 w-4 rounded-full ${register ? "bg-accent" : "bg-red-500"}`} />
+                <span className={`h-4 w-4 rounded-full ${register ? "bg-accent" : "bg-stop"}`} />
               </Link>
               )}
               <button type="button" onClick={() => setGuide(true)} className="flex min-h-[72px] items-center justify-between rounded-2xl bg-white px-5 text-left ring-1 ring-line active:bg-zebra">
@@ -267,7 +267,7 @@ export function SimplePos({
                 <span className="text-[22px] text-ink-soft">›</span>
               </button>
               <Link href="/dashboard" className="flex min-h-[64px] items-center rounded-2xl bg-white px-5 text-[18px] font-semibold ring-1 ring-line active:bg-zebra">{t("Back to the office screens")}</Link>
-              <Link href="/logout" className="flex min-h-[64px] items-center rounded-2xl bg-white px-5 text-[18px] font-semibold text-red-700 ring-1 ring-red-200 active:bg-red-50">{t("Sign out")}</Link>
+              <Link href="/logout" className="flex min-h-[64px] items-center rounded-2xl bg-white px-5 text-[18px] font-semibold text-ink ring-1 ring-line active:bg-zebra">{t("Sign out")}</Link>
               </div>
               <div className="grid gap-3">
               <div className="rounded-2xl bg-white px-5 py-4 ring-1 ring-line">
@@ -313,7 +313,7 @@ export function SimplePos({
         <Sheet title={`${t("Kept for later")} · ${parkedList.length}`} onClose={() => setKeptOpen(false)} width="w-[560px]" zIndex="z-[160]">
           <div className="grid gap-3">
             {parkedList.map((p) => (
-              <button key={p.id} type="button" onClick={() => { setKeptOpen(false); onResumeParked(p.id); }} className="flex min-h-[72px] items-start justify-between gap-3 rounded-2xl border-2 border-amber-200 bg-white px-4 py-3 text-left active:bg-amber-50">
+              <button key={p.id} type="button" onClick={() => { setKeptOpen(false); onResumeParked(p.id); }} className="flex min-h-[72px] items-start justify-between gap-3 rounded-2xl border-2 border-line bg-white px-4 py-3 text-left active:bg-brand-soft">
                 <span className="min-w-0">
                   <span className="block text-[17px] font-semibold">{p.customer ?? t("Walk-in")}</span>
                   {p.itemsSummary && <span className="block text-[14px] leading-snug text-ink">{itemLines(p.itemsSummary, 3).map((line, i) => <span key={i} className={`block ${line.startsWith("+") ? "text-ink-soft" : ""}`}>{line.startsWith("+") ? t("{n} more", { n: line.slice(1) }) : `• ${line}`}</span>)}</span>}

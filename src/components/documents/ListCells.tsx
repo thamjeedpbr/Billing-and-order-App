@@ -17,7 +17,7 @@ const CHANNEL: Record<Channel, { icon: string; title: string; tone: string }> = 
   pos: { icon: "pos", title: "Counter sale (POS)", tone: "bg-sky-50 text-sky-700" },
   lanes: { icon: "truck", title: "Van sale (lanes)", tone: "bg-violet-50 text-violet-700" },
   invoice: { icon: "doc", title: "Detailed bill", tone: "bg-[#f1f3f6] text-ink-soft" },
-  order: { icon: "orders", title: "Order", tone: "bg-amber-50 text-amber-700" },
+  order: { icon: "orders", title: "Order", tone: "bg-brand-soft text-accent-2" },
   return: { icon: "returns", title: "Return", tone: "bg-red-50 text-red-700" },
   purchase: { icon: "box", title: "Purchase", tone: "bg-[#f1f3f6] text-ink-soft" },
 };
@@ -70,9 +70,9 @@ export function PaymentCell({ total, paid, sym, kind = "sale", status, cancelled
   const line = (label: string, v: number, cls: string) => <div className={`whitespace-nowrap tabular-nums ${cls}`}><span className="mr-1 text-[10.5px] font-normal uppercase tracking-wide text-ink-soft">{label}</span>{fmt(v, sym)}</div>;
   let body: ReactNode, badge: ReactNode;
   if (t <= 0.005) { body = <span className="text-ink-soft">—</span>; badge = null; }
-  else if (due <= 0.005) { body = <div className="whitespace-nowrap font-semibold tabular-nums text-green-700">{fmt(p, sym)}</div>; badge = <Badge tone="green">{w.settled}</Badge>; }
-  else if (p <= 0.005) { body = <div className="whitespace-nowrap font-semibold tabular-nums text-amber-700">{fmt(due, sym)}</div>; badge = <Badge tone="red">{w.due}</Badge>; }
-  else { body = <>{line(w.paid, p, "text-green-700")}{line(kind === "return" ? "Open" : w.due, due, "font-semibold text-amber-700")}</>; badge = <Badge tone="amber">{w.partial}</Badge>; }
+  else if (due <= 0.005) { body = <div className="whitespace-nowrap font-semibold tabular-nums text-accent">{fmt(p, sym)}</div>; badge = <Badge tone="green">{w.settled}</Badge>; }
+  else if (p <= 0.005) { body = <div className="whitespace-nowrap font-semibold tabular-nums text-accent-2">{fmt(due, sym)}</div>; badge = <Badge tone="red">{w.due}</Badge>; }
+  else { body = <>{line(w.paid, p, "text-accent")}{line(kind === "return" ? "Open" : w.due, due, "font-semibold text-accent-2")}</>; badge = <Badge tone="amber">{w.partial}</Badge>; }
   return (
     <div className="flex items-center justify-end gap-2.5">
       <div className="text-right text-[12.5px] leading-tight">{body}</div>
@@ -89,9 +89,9 @@ export function BalanceCell({ balance, overdue, side, sym, limit }: { balance: s
   const b = Number(balance);
   let body: ReactNode, badge: ReactNode;
   if (Math.abs(b) <= 0.005) { body = <span className="text-ink-soft">—</span>; badge = <Badge tone="green">Settled</Badge>; }
-  else if (b > 0) { body = <div className={`whitespace-nowrap font-semibold tabular-nums ${overdue ? "text-red-700" : "text-amber-700"}`}>{fmt(b, sym)}</div>; badge = overdue ? <Badge tone="red">Overdue</Badge> : <Badge tone="amber">{side === "customer" ? "Due" : "We owe"}</Badge>; }
+  else if (b > 0) { body = <div className={`whitespace-nowrap font-semibold tabular-nums ${overdue ? "text-red-700" : "text-accent-2"}`}>{fmt(b, sym)}</div>; badge = overdue ? <Badge tone="red">Overdue</Badge> : <Badge tone="amber">{side === "customer" ? "Due" : "We owe"}</Badge>; }
   // negative: a customer's advance / credit note, or a supplier who owes us (advance paid, debit note)
-  else { body = <div className="whitespace-nowrap font-semibold tabular-nums text-green-700">{fmt(-b, sym)}</div>; badge = <Badge tone="blue">{side === "customer" ? "Advance" : "They owe"}</Badge>; }
+  else { body = <div className="whitespace-nowrap font-semibold tabular-nums text-accent">{fmt(-b, sym)}</div>; badge = <Badge tone="blue">{side === "customer" ? "Advance" : "They owe"}</Badge>; }
   return (
     <div className="flex items-center justify-end gap-2.5">
       <div className="text-right text-[12.5px] leading-tight">{body}{limit != null && Number(limit) > 0 && <div className="whitespace-nowrap text-[10.5px] tabular-nums text-ink-soft">limit {fmt(limit, sym)}</div>}</div>

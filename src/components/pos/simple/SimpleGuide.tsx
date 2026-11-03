@@ -24,7 +24,7 @@ export function SimpleGuide({ onClose, onPractice }: { onClose: () => void; onPr
         <h2 className="mt-3 text-[28px] font-black leading-tight">{t(s.title)}</h2>
         <p className="mx-auto mt-2 max-w-md text-[18px] text-ink-soft">{t(s.text)}</p>
         <div className="mt-5 flex justify-center gap-2">
-          {STEPS.map((_, k) => <span key={k} className={`h-2.5 w-2.5 rounded-full ${k === i ? "bg-brand" : "bg-zinc-300"}`} />)}
+          {STEPS.map((_, k) => <span key={k} className={`h-2.5 w-2.5 rounded-full ${k === i ? "bg-brand" : "bg-line"}`} />)}
         </div>
         <div className="mt-5 grid grid-cols-2 gap-3">
           {i > 0 ? (
@@ -39,7 +39,7 @@ export function SimpleGuide({ onClose, onPractice }: { onClose: () => void; onPr
           )}
         </div>
         {last && (
-          <button type="button" onClick={onPractice} className="mt-3 h-14 w-full rounded-2xl bg-amber-100 text-[17px] font-bold text-amber-900 ring-1 ring-amber-300 active:scale-[.98]">
+          <button type="button" onClick={onPractice} className="mt-3 h-14 w-full rounded-2xl bg-brand-soft text-[17px] font-bold text-accent-2 ring-1 ring-[#c9d9f8] active:scale-[.98]">
             {t("🎓 Try it first — practice mode, nothing is saved")}
           </button>
         )}

@@ -185,7 +185,7 @@ export function MoneyTabs({ current, onSwitch }: { current: "in" | "out" | "jour
   return (
     <div className="mb-3 flex flex-wrap items-center gap-2">
       <div role="tablist" className="inline-flex rounded-md border border-line bg-white p-0.5 shadow-[var(--shadow)]">
-        {tab("in", "↓ Receive", "bg-green-600")}
+        {tab("in", "↓ Receive", "bg-accent")}
         {tab("out", "↑ Pay", "bg-red-600")}
         <Link href="/money?tab=journal" className={cls(current === "journal", "bg-indigo-600")}>⇄ Journal</Link>
       </div>

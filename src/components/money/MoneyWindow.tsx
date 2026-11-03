@@ -197,8 +197,8 @@ export function MoneyWindow({ initialTab, initialParty = null, methods, accounts
             {focused?.party && snap && (
               <div className="flex flex-col gap-2 text-[13px]">
                 <div><div className="font-semibold">{snap.title}</div>{snap.sub && <div className="text-[11.5px] text-ink-soft">{snap.sub}</div>}</div>
-                {snap.balance != null && <div className="flex justify-between"><span className="text-ink-soft">{snap.balanceLabel}</span><span className={`font-semibold tabular-nums ${Number(snap.balance) > 0 && snap.side ? "text-amber-700" : ""}`}>{fmt(snap.balance, sym)}</span></div>}
-                {snap.advance != null && Number(snap.advance) > 0 && <div className="flex justify-between"><span className="text-ink-soft">Advance held</span><span className="tabular-nums text-green-700">{fmt(snap.advance, sym)}</span></div>}
+                {snap.balance != null && <div className="flex justify-between"><span className="text-ink-soft">{snap.balanceLabel}</span><span className={`font-semibold tabular-nums ${Number(snap.balance) > 0 && snap.side ? "text-accent-2" : ""}`}>{fmt(snap.balance, sym)}</span></div>}
+                {snap.advance != null && Number(snap.advance) > 0 && <div className="flex justify-between"><span className="text-ink-soft">Advance held</span><span className="tabular-nums text-accent">{fmt(snap.advance, sym)}</span></div>}
                 {after(focused) != null && <div className="flex justify-between border-t border-line-soft pt-1"><span className="text-ink-soft">After this row</span><span className="font-semibold tabular-nums">{fmt(after(focused)!, sym)}</span></div>}
                 {snap.openBills.length > 0 && (
                   <div><div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Open bills (oldest first)</div>
@@ -271,7 +271,7 @@ export function MoneyWindow({ initialTab, initialParty = null, methods, accounts
                       {(() => {
                         const [mId = "", aId = ""] = r.via.split(":"); const opts = accountsFor(mId);
                         return (
-                          <select {...gridCell(i, 4)} value={aId} onChange={(e) => patch(i, { via: `${mId}:${e.target.value}` })} className={`${cellCls} ${!aId && opts.length > 1 ? "text-amber-700" : ""}`} aria-label={`Row ${i + 1} account`}>
+                          <select {...gridCell(i, 4)} value={aId} onChange={(e) => patch(i, { via: `${mId}:${e.target.value}` })} className={`${cellCls} ${!aId && opts.length > 1 ? "text-accent-2" : ""}`} aria-label={`Row ${i + 1} account`}>
                             {(!aId || opts.length > 1) && <option value="">{opts.length > 1 ? "— pick account —" : "Default"}</option>}
                             {opts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                           </select>

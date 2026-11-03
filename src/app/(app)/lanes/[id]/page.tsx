@@ -93,7 +93,7 @@ export default async function LanePage({ params, searchParams }: { params: Promi
                 {report.byAccount.map((a) => (
                   <span key={a.accountId ?? 0}>
                     <span className="font-semibold">{a.accountName}</span>{" "}
-                    <span className="tabular-nums text-green-700">{fmt(a.total, sym)}</span>{" "}
+                    <span className="tabular-nums text-accent">{fmt(a.total, sym)}</span>{" "}
                     <span className="text-ink-soft">({a.methods.map((m) => `${m.method} ${fmt(m.amount, sym)}`).join(", ")})</span>
                   </span>
                 ))}
@@ -106,7 +106,7 @@ export default async function LanePage({ params, searchParams }: { params: Promi
       {lane.description && <p className="mb-3 text-[12.5px] text-ink-soft">{lane.description}</p>}
 
       {openTrip && (
-        <div className="mb-3 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-[13px] text-green-800">
+        <div className="mb-3 rounded-md border border-[#c9d9f8] bg-brand-soft px-3 py-2 text-[13px] text-accent">
           You have a round running on this lane. <Link href={`/lanes/trips/${openTrip.id}`} className="font-semibold underline">Open it</Link> to collect, sell and tick off stops.
         </div>
       )}

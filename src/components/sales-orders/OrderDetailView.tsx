@@ -174,7 +174,7 @@ export function OrderDetailView({
               isPaidInFull ? (
                 <Button
                   variant="money"
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center gap-1.5"
+                  className="bg-accent hover:bg-accent-2 text-white font-bold flex items-center gap-1.5"
                   disabled={busy}
                   onClick={handleDeliver}
                 >
@@ -220,7 +220,7 @@ export function OrderDetailView({
             </Badge>
           </div>
           {order.promisedAt && (
-            <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[12px] text-amber-900">
+            <div className="mt-2 rounded-md border border-[#c9d9f8] bg-brand-soft px-2 py-1 text-[12px] text-accent-2">
               Deliver on <b>{new Date(order.promisedAt).toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short", year: "numeric" })}</b>
               {" · "}{new Date(order.promisedAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}
             </div>
@@ -231,7 +231,7 @@ export function OrderDetailView({
           <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Total Amount</div>
           <div className="mt-1 text-xl font-bold tabular-nums text-brand">{fmt(order.grandTotal, sym)}</div>
           {Number(order.paidTotal) > 0 && (
-            <div className="text-xs text-green-700">Advance paid: {fmt(order.paidTotal, sym)}</div>
+            <div className="text-xs text-accent">Advance paid: {fmt(order.paidTotal, sym)}</div>
           )}
         </Card>
       </div>
@@ -268,7 +268,7 @@ export function OrderDetailView({
         <div className="p-3 border-b border-line bg-zebra/30 flex items-center justify-between">
           <h2 className="font-bold text-sm">Order Items</h2>
           {canConfirmCounter && (
-            <span className="text-xs text-emerald-700 font-medium">
+            <span className="text-xs text-accent font-medium">
               ✓ Counter quantity confirmation enabled
             </span>
           )}
@@ -292,12 +292,12 @@ export function OrderDetailView({
               const isLineConfirmed = tl?.status === "ready" || tl?.status === "served";
 
               return (
-                <tr key={l.id} className={isLineConfirmed ? "bg-green-50/30" : ""}>
+                <tr key={l.id} className={isLineConfirmed ? "bg-brand-soft/30" : ""}>
                   <td className="text-ink-soft">{l.lineNo}</td>
                   <td>
                     <div className="font-semibold text-[13px]">{l.productName}</div>
                     {l.variationName !== "DEFAULT" && <div className="text-[11px] text-ink-soft">{l.variationName}</div>}
-                    {l.kitchenNote && <div className="text-[11px] text-amber-700 italic">Note: {l.kitchenNote}</div>}
+                    {l.kitchenNote && <div className="text-[11px] text-accent-2 italic">Note: {l.kitchenNote}</div>}
                   </td>
                   <td className="font-medium text-[13px] tabular-nums">
                     {Number(l.orderedQuantity ?? l.quantity)} {l.unit}
@@ -316,7 +316,7 @@ export function OrderDetailView({
                         <Button
                           type="button"
                           variant="secondary"
-                          className="!h-7 !px-2 !text-xs font-bold text-emerald-700"
+                          className="!h-7 !px-2 !text-xs font-bold text-accent"
                           disabled={busy}
                           onClick={() => handleConfirmQty(tl.id, l.id, String(Number(l.quantity)))}
                         >
@@ -328,7 +328,7 @@ export function OrderDetailView({
                         <span className="font-semibold tabular-nums text-[13px]">
                           {Number(tl?.confirmedQty ?? l.quantity)} {l.unit}
                         </span>
-                        {tl?.confirmedQty && <span className="text-xs text-emerald-600 font-bold">✓</span>}
+                        {tl?.confirmedQty && <span className="text-xs text-accent font-bold">✓</span>}
                         {tl?.confirmedFrom && (
                           <span className="text-[10px] text-ink-soft uppercase tracking-wider">
                             ({tl.confirmedFrom})

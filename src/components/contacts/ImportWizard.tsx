@@ -110,9 +110,9 @@ export function ImportWizard({ kind }: { kind: "customer" | "supplier" }) {
       </>}
       {results && <Card>
         <h2>Result</h2>
-        <div className="my-2 flex flex-wrap gap-4 text-[13px]"><span><b className="text-green-700">{results.filter((r) => r.ok).length}</b> imported</span><span><b className="text-amber-700">{results.filter((r) => r.skipped).length}</b> skipped (already exist)</span><span><b className="text-red-700">{results.filter((r) => !r.ok && !r.skipped).length}</b> failed</span></div>
+        <div className="my-2 flex flex-wrap gap-4 text-[13px]"><span><b className="text-accent">{results.filter((r) => r.ok).length}</b> imported</span><span><b className="text-accent-2">{results.filter((r) => r.skipped).length}</b> skipped (already exist)</span><span><b className="text-red-700">{results.filter((r) => !r.ok && !r.skipped).length}</b> failed</span></div>
         {failed.length > 0 && <>
-          <div className="max-h-72 overflow-auto rounded-md border border-line"><table className="dt"><thead><tr><th>Row</th><th>Name</th><th>Problem</th></tr></thead><tbody>{failed.map((r) => <tr key={r.row}><td className="text-ink-soft">{r.row}</td><td>{r.name}</td><td className={r.skipped ? "text-amber-700" : "text-red-700"}>{r.error}</td></tr>)}</tbody></table></div>
+          <div className="max-h-72 overflow-auto rounded-md border border-line"><table className="dt"><thead><tr><th>Row</th><th>Name</th><th>Problem</th></tr></thead><tbody>{failed.map((r) => <tr key={r.row}><td className="text-ink-soft">{r.row}</td><td>{r.name}</td><td className={r.skipped ? "text-accent-2" : "text-red-700"}>{r.error}</td></tr>)}</tbody></table></div>
           <div className="mt-2"><Button variant="ghost" onClick={() => downloadCsv(`${kind}-import-problems.csv`, ["Row", "Name", "Problem", ...header], failed.map((r) => [r.row, r.name, r.error, ...(body[r.row - 1] ?? [])]))}>Download problem rows</Button></div>
         </>}
         <div className="mt-3 flex gap-2"><LinkButton href={`/contacts/${kind}s`} variant="primary">Go to {kind}s</LinkButton><Button variant="secondary" onClick={() => { setResults(null); setText(""); setMap({}); }}>Import another file</Button></div>

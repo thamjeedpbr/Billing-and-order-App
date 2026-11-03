@@ -120,8 +120,8 @@ export function ProductionForm({ opts, initial, preset }: { opts: Opts; initial?
           </SideSection>
           <SideSection title="Check">
             {loadingRecipe ? <p className="text-[12px] text-ink-soft">Loading recipe…</p> : shortages.length ? (
-              <div className={`rounded-md border p-2 text-[12px] ${opts.allowNegative ? "border-amber-200 bg-amber-50 text-amber-900" : "border-red-200 bg-red-50 text-red-800"}`}><b>{opts.allowNegative ? "Short of stock — these inputs will go negative:" : "Short of stock at this location — finalise will be blocked:"}</b><ul className="mt-1 list-disc pl-4">{shortages.map((s) => <li key={s.key}>{s.name}: need {qty(Number(s.quantity))}, have {qty(stock[s.variationId] ?? 0)} {s.unit}</li>)}</ul><p className="mt-1">{opts.allowNegative ? "Allowed by Settings → Business → Manufacturing: the shortfall is costed at the last known cost and the next purchase of the input fills the gap." : "Finalising will be rejected — purchase or produce these first, save as draft, or allow negative inputs in Settings → Business → Manufacturing."}</p></div>
-            ) : <p className="text-[12px] text-green-700">{ings.length ? "All inputs available." : "Add inputs to check stock."}</p>}
+              <div className={`rounded-md border p-2 text-[12px] ${opts.allowNegative ? "border-[#c9d9f8] bg-brand-soft text-accent-2" : "border-red-200 bg-red-50 text-red-800"}`}><b>{opts.allowNegative ? "Short of stock — these inputs will go negative:" : "Short of stock at this location — finalise will be blocked:"}</b><ul className="mt-1 list-disc pl-4">{shortages.map((s) => <li key={s.key}>{s.name}: need {qty(Number(s.quantity))}, have {qty(stock[s.variationId] ?? 0)} {s.unit}</li>)}</ul><p className="mt-1">{opts.allowNegative ? "Allowed by Settings → Business → Manufacturing: the shortfall is costed at the last known cost and the next purchase of the input fills the gap." : "Finalising will be rejected — purchase or produce these first, save as draft, or allow negative inputs in Settings → Business → Manufacturing."}</p></div>
+            ) : <p className="text-[12px] text-accent">{ings.length ? "All inputs available." : "Add inputs to check stock."}</p>}
             {shareBad && <p className="text-[12px] text-red-700">Output cost shares total {num2(shareSum)}% — must be 100%.</p>}
           </SideSection>
           <SideSection title="Notes"><Textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></SideSection>
@@ -143,7 +143,7 @@ export function ProductionForm({ opts, initial, preset }: { opts: Opts; initial?
                   <td><Input value={o.expected} onChange={(e) => setO(o.key, { expected: e.target.value })} className={num} inputMode="decimal" /></td>
                   <td><Input value={o.actual} onChange={(e) => setO(o.key, { actual: e.target.value })} className={`${num} font-semibold`} inputMode="decimal" onFocus={(e) => e.target.select()} /></td>
                   <td><Input value={o.wasted} onChange={(e) => setO(o.key, { wasted: e.target.value })} className={num} inputMode="decimal" /></td>
-                  <td className={`num ${y != null && y < 90 ? "text-amber-700" : "text-ink-soft"}`}>{y == null ? "—" : `${num2(y)}%`}</td>
+                  <td className={`num ${y != null && y < 90 ? "text-accent-2" : "text-ink-soft"}`}>{y == null ? "—" : `${num2(y)}%`}</td>
                   <td><Input value={outs.length === 1 ? "100" : o.share} onChange={(e) => setO(o.key, { share: e.target.value })} className={num} inputMode="decimal" disabled={outs.length === 1} /></td>
                   <td><Input value={o.lot} onChange={(e) => setO(o.key, { lot: e.target.value })} className="!h-[28px] font-mono" placeholder="auto" /></td>
                   <td><Input type="date" value={o.expiry} onChange={(e) => setO(o.key, { expiry: e.target.value })} className="!h-[28px]" /></td>

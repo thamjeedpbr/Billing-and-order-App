@@ -110,8 +110,8 @@ export function SimplePaySheet({
         <span className="text-[36px] font-black tabular-nums leading-none">{fmt(toCollect.toFixed(2), sym)}</span>
       </div>
       {walletOn && walletAvail && walletAvail.gt(0.005) && (
-        <button type="button" onClick={() => setUseWallet((v) => !v)} className={`mb-3 flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left ring-1 ${useWallet ? "bg-emerald-50 ring-emerald-300" : "bg-white ring-line"}`}>
-          <span className={`flex h-7 w-7 items-center justify-center rounded-md text-[18px] ${useWallet ? "bg-emerald-600 text-white" : "bg-white ring-1 ring-line"}`}>{useWallet ? "✓" : ""}</span>
+        <button type="button" onClick={() => setUseWallet((v) => !v)} className={`mb-3 flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left ring-1 ${useWallet ? "bg-brand-soft ring-accent" : "bg-white ring-line"}`}>
+          <span className={`flex h-7 w-7 items-center justify-center rounded-md text-[18px] ${useWallet ? "bg-accent text-white" : "bg-white ring-1 ring-line"}`}>{useWallet ? "✓" : ""}</span>
           <span className="flex-1 text-[16px] font-semibold">{t("Use {amount} already paid by {name}", { amount: fmt(Decimal.min(walletAvail, D(billStr)).toFixed(2), sym), name: customer!.name })}</span>
         </button>
       )}
@@ -149,12 +149,12 @@ export function SimplePaySheet({
       )}
 
       {isCash && change.gt(0.005) && (
-        <div className="mt-3 flex items-center justify-between rounded-2xl bg-amber-100 px-5 py-4 text-amber-950">
+        <div className="mt-3 flex items-center justify-between rounded-2xl bg-brand-soft px-5 py-4 text-brand">
           <span className="text-[17px] font-bold">{t("Change to give back")}</span>
           <span className="text-[36px] font-black tabular-nums leading-none">{fmt(change.toFixed(2), sym)}</span>
         </div>
       )}
-      {short && <p className="mt-2 text-center text-[15px] font-semibold text-red-700">{t("Cash given is less than the bill")}</p>}
+      {short && <p className="mt-2 text-center text-[15px] font-semibold text-stop">{t("Cash given is less than the bill")}</p>}
 
       <button type="button" disabled={busy || short || !method} onClick={() => confirm(false)} className="mt-4 h-[72px] w-full rounded-2xl bg-accent text-[24px] font-black text-white shadow-lg active:scale-[.98] disabled:opacity-40">
         {busy ? t("Saving…") : confirmLabel ? `✅ ${t(confirmLabel)}` : t("✅ DONE & PRINT")}
@@ -163,7 +163,7 @@ export function SimplePaySheet({
         <button type="button" disabled={busy || short || !method} onClick={() => confirm(true)} className="mt-2 h-14 w-full rounded-xl bg-white text-[17px] font-bold text-ink ring-1 ring-line active:scale-[.98] disabled:opacity-40">{t("✓ Pay & hand over now")}</button>
       )}
       {canCredit && !allowPartial && (
-        <button type="button" disabled={busy} onClick={credit} className="mt-2 h-14 w-full rounded-xl bg-amber-50 text-[17px] font-bold text-amber-900 ring-1 ring-amber-300 active:scale-[.98] disabled:opacity-40">
+        <button type="button" disabled={busy} onClick={credit} className="mt-2 h-14 w-full rounded-xl bg-white text-[17px] font-bold text-accent-2 ring-1 ring-line active:scale-[.98] disabled:opacity-40">
           {named ? t("📒 Write in {name}'s book (pay later)", { name: customer!.name }) : t("📒 Pay later — pick the customer")}
         </button>
       )}

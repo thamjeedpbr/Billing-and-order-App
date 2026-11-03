@@ -50,7 +50,7 @@ export function DevicesPanel({ devices, keys, onRevoke, onCreateKey, onRevokeKey
       {keys && onCreateKey && onRevokeKey && (
         <>
           <h3 className="mt-2 text-[13px] font-semibold">Activation keys</h3>
-          {shown && <div className="rounded-md border border-green-300 bg-green-50 p-2 text-[13px] text-green-900">New key — copy it now, it is not shown again: <span className="select-all font-mono font-bold">{shown}</span></div>}
+          {shown && <div className="rounded-md border border-[#c9d9f8] bg-brand-soft p-2 text-[13px] text-accent">New key — copy it now, it is not shown again: <span className="select-all font-mono font-bold">{shown}</span></div>}
           {keys.length > 0 && (
             <table className="dt"><thead><tr><th>Key</th><th>Uses</th><th>Expires</th><th>Note</th><th /></tr></thead>
               <tbody>{keys.map((k) => (

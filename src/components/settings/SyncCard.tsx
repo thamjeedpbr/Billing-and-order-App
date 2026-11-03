@@ -15,7 +15,7 @@ export function SyncCard({ node, last, downloaded, conflicts }: { node: string |
       {last && (
         <p className="text-[12px] text-ink-soft">
           Last run {new Date(last.at).toLocaleString()} — {last.pulled} received, {last.pushed} sent{last.waiting ? `, ${last.waiting} waiting for related records` : ""}.
-          {last.error && <span className="block text-amber-700">{last.error}</span>}
+          {last.error && <span className="block text-accent-2">{last.error}</span>}
         </p>
       )}
       <p className="text-[11.5px] text-ink-soft">Runs every minute while the internet is up. Bills are always saved on this PC first; a bill can only be changed on the PC (or website) that made it.</p>

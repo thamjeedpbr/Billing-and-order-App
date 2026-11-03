@@ -24,7 +24,7 @@ export function DocLinesTable({ kind, initial, loadMore, sort, sortLink, sym, em
   const base = kind === "sale" ? "/sales" : "/purchases";
   const variant = (r: DocLine) => (r.variation && !/^(dummy|default)$/i.test(r.variation) ? r.variation : null);
   const cols: Col<DocLine>[] = [
-    { key: "no", label: kind === "sale" ? "Invoice" : "Purchase", sort: "date", render: (r) => r.first
+    { key: "no", label: kind === "sale" ? "Bill" : "Purchase", sort: "date", render: (r) => r.first
       ? <DocCell no={r.docNo ?? `#${r.id}`} href={`${base}/${r.id}`} date={r.docDate} channel={kind === "purchase" ? "purchase" : r.subType === "pos" ? "pos" : "invoice"} extra={r.referenceNo ?? undefined} />
       : <span className="pl-2 text-[11px] text-ink-soft/60" aria-hidden>↳</span> },
     { key: "party", label: kind === "sale" ? "Customer" : "Supplier", sort: kind === "sale" ? "customer" : "supplier", render: (r) => r.first
@@ -55,7 +55,7 @@ export function DocLinesTable({ kind, initial, loadMore, sort, sortLink, sym, em
 /** Status under the bill total: draft / cancelled / paid / how much is still due. */
 function BillStatus({ r, sym }: { r: DocLine; sym: string }) {
   if (r.status === "cancelled") return <Badge tone="red">Cancelled</Badge>;
-  if (r.status === "draft") return <Badge>Draft</Badge>;
+  if (r.status === "draft") return <Badge>Kept for later</Badge>;
   const due = Number(r.grandTotal) - Number(r.paidTotal);
   if (Number(r.grandTotal) <= 0.005) return null;
   if (due <= 0.005) return <Badge tone="green">Paid</Badge>;

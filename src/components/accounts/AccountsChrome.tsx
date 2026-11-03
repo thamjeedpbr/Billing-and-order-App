@@ -48,7 +48,7 @@ export function PayReceive({ k, compact }: { k: string; compact?: boolean }) {
   return (
     <span className="inline-flex gap-1 print:hidden">
       <Link href={`/money?tab=pay&party=${encodeURIComponent(k)}`} className={`${base} border-red-200 bg-red-50 text-red-700 hover:bg-red-100`}>↑ Pay</Link>
-      {kind !== "expense" && <Link href={`/money?tab=receive&party=${encodeURIComponent(k)}`} className={`${base} border-green-200 bg-green-50 text-green-700 hover:bg-green-100`}>↓ Receive</Link>}
+      {kind !== "expense" && <Link href={`/money?tab=receive&party=${encodeURIComponent(k)}`} className={`${base} border-[#c9d9f8] bg-brand-soft text-accent hover:bg-brand-soft`}>↓ Receive</Link>}
     </span>
   );
 }

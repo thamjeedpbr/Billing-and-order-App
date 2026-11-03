@@ -64,7 +64,7 @@ export function QtySheet({ line, sym, onChange, onRemove, onClose }: { line: Lin
         ))}
       </div>
       <div className="mt-4 grid grid-cols-3 gap-2">
-        <button type="button" onClick={() => { onRemove(); onClose(); }} className="h-14 rounded-xl border-2 border-red-200 bg-red-50 text-[17px] font-bold text-red-700 active:scale-95">{t("🗑 Remove")}</button>
+        <button type="button" onClick={() => { onRemove(); onClose(); }} className="h-14 rounded-xl border-2 border-[#f3c6c6] bg-stop-soft text-[17px] font-bold text-stop active:scale-95">{t("🗑 Remove")}</button>
         <button type="button" onClick={done} className="col-span-2 h-14 rounded-xl bg-brand text-[20px] font-bold text-white shadow active:scale-[.98]">{t("✓ Done")}</button>
       </div>
     </Sheet>

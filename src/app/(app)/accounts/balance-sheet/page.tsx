@@ -28,7 +28,7 @@ export default async function BalanceSheetPage({ searchParams }: { searchParams:
   return (
     <div>
       <PageHeader title="Balance Sheet" subtitle={`as of ${asOf}`} tabs={<AccountsTabs current="bs" />} />
-      <DateFilter asOf={asOf} extra={<span className={`ml-auto text-[12.5px] font-medium ${balanced ? "text-green-700" : "text-red-700"}`}>{balanced ? "✓ Balanced" : `Out by ${fmt(bs.difference, sym)}`}</span>} />
+      <DateFilter asOf={asOf} extra={<span className={`ml-auto text-[12.5px] font-medium ${balanced ? "text-accent" : "text-red-700"}`}>{balanced ? "✓ Balanced" : `Out by ${fmt(bs.difference, sym)}`}</span>} />
       <TwoSided leftTitle="Liabilities & capital" rightTitle="Assets" left={left} right={right} leftTotal={bs.liabTotal} rightTotal={bs.assetTotal} sym={sym} to={asOf} flipLeft />
       <p className="mt-2 text-[11.5px] text-ink-soft">A customer who paid in advance shows as a negative debtor, a supplier you paid ahead as a negative creditor.</p>
     </div>

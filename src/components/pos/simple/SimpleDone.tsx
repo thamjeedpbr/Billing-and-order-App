@@ -40,30 +40,30 @@ export function SimpleDone({ done, sym, onNew, onCompleteOrder, onDeliver }: { d
   }, [done.id]);
 
   return (
-    <div className="fixed inset-0 z-[210] flex flex-col bg-emerald-600 text-white" onClick={() => { if (!needsHandOver && !working) onNew(); }}>
-      {done.practice && <div className="shrink-0 bg-amber-400 py-1.5 text-center text-[16px] font-black text-amber-950">🎓 {t("PRACTICE — nothing is saved")}</div>}
+    <div className="fixed inset-0 z-[210] flex flex-col bg-accent text-white" onClick={() => { if (!needsHandOver && !working) onNew(); }}>
+      {done.practice && <div className="shrink-0 bg-brand py-1.5 text-center text-[16px] font-black text-white">🎓 {t("PRACTICE — nothing is saved")}</div>}
       <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-        <div className="flex h-28 w-28 items-center justify-center rounded-full bg-white text-[64px] text-emerald-600">✓</div>
+        <div className="flex h-28 w-28 items-center justify-center rounded-full bg-white text-[64px] text-accent">✓</div>
         <div className="text-[28px] font-bold">{done.isOrder ? t("Sent to cutting") : done.delivered ? t("Done — handed over") : t("Paid")}</div>
         {done.tokenNo && (
           <div className="mt-2">
-            <div className="text-[18px] font-semibold uppercase tracking-widest text-emerald-100">{t("Token")}</div>
+            <div className="text-[18px] font-semibold uppercase tracking-widest text-white/80">{t("Token")}</div>
             <div className="text-[120px] font-black leading-none tabular-nums">#{done.tokenNo}</div>
           </div>
         )}
         {change ? (
-          <div className="mt-3 rounded-3xl bg-amber-300 px-10 py-5 text-amber-950 shadow-xl">
+          <div className="mt-3 rounded-3xl bg-white px-10 py-5 text-brand shadow-xl">
             <div className="text-[20px] font-bold uppercase tracking-wide">{t("Give back")}</div>
             <div className="text-[84px] font-black leading-none tabular-nums">{fmt(done.change, sym)}</div>
           </div>
         ) : (
           <div className="mt-2 text-[40px] font-bold tabular-nums">{fmt(done.total, sym)}</div>
         )}
-        {change && <div className="text-[18px] text-emerald-100">{t("Bill {amount}", { amount: fmt(done.total, sym) })}{done.docNo ? ` · ${done.docNo}` : ""}</div>}
-        {!change && done.docNo && <div className="text-[16px] text-emerald-100">{done.docNo}</div>}
+        {change && <div className="text-[18px] text-white/80">{t("Bill {amount}", { amount: fmt(done.total, sym) })}{done.docNo ? ` · ${done.docNo}` : ""}</div>}
+        {!change && done.docNo && <div className="text-[16px] text-white/80">{done.docNo}</div>}
       </div>
       <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4" onClick={(e) => e.stopPropagation()}>
-        {!done.practice && <button type="button" onClick={() => window.open(`/print/sales/${done.id}`, "_blank", "width=420,height=700")} className="h-16 rounded-2xl bg-emerald-700 text-[18px] font-bold text-white ring-2 ring-emerald-400 active:scale-95">{t("🖨 Print again")}</button>}
+        {!done.practice && <button type="button" onClick={() => window.open(`/print/sales/${done.id}`, "_blank", "width=420,height=700")} className="h-16 rounded-2xl bg-brand text-[18px] font-bold text-white ring-2 ring-white/40 active:scale-95">{t("🖨 Print again")}</button>}
         {!done.practice && !done.delivered && done.deliverOrderId != null && onDeliver && (
           <button
             type="button"
@@ -75,17 +75,17 @@ export function SimpleDone({ done, sym, onNew, onCompleteOrder, onDeliver }: { d
                 await onDeliver(done.deliverOrderId!, !done.kitchenDone);
               } finally { setWorking(false); }
             }}
-            className="h-16 rounded-2xl bg-white text-[18px] font-bold text-emerald-700 active:scale-95 disabled:opacity-50"
+            className="h-16 rounded-2xl bg-white text-[18px] font-bold text-accent active:scale-95 disabled:opacity-50"
           >
             {working ? t("Saving…") : t("✓ Handed over")}
           </button>
         )}
         {!done.practice && done.isOrder && onCompleteOrder && (
-          <button type="button" disabled={working} onClick={async () => { setWorking(true); try { await onCompleteOrder(done.id); } finally { setWorking(false); } }} className="h-16 rounded-2xl bg-white text-[18px] font-bold text-emerald-700 active:scale-95 disabled:opacity-50">
+          <button type="button" disabled={working} onClick={async () => { setWorking(true); try { await onCompleteOrder(done.id); } finally { setWorking(false); } }} className="h-16 rounded-2xl bg-white text-[18px] font-bold text-accent active:scale-95 disabled:opacity-50">
             {working ? t("Saving…") : t("✓ Complete order")}
           </button>
         )}
-        <button type="button" onClick={onNew} className="col-span-2 h-16 rounded-2xl bg-white text-[20px] font-black text-emerald-700 active:scale-95 sm:col-span-1 sm:col-start-4">
+        <button type="button" onClick={onNew} className="col-span-2 h-16 rounded-2xl bg-white text-[20px] font-black text-accent active:scale-95 sm:col-span-1 sm:col-start-4">
           {t("Next customer")} {!needsHandOver && left > 0 ? `(${left})` : ""}
         </button>
       </div>
