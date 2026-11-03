@@ -126,7 +126,7 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
     window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
   }, [quickNew.length]);
   const tab = (active: boolean, isOpen = false) =>
-    `relative flex items-center gap-1 px-2.5 text-[14.5px] xl:px-3 font-medium transition-colors ${isOpen ? "bg-brand-2 text-white" : active ? "text-white shadow-[inset_0_-3px_0_#fff]" : "text-white/80 hover:bg-white/10 hover:text-white"}`;
+    `relative flex items-center gap-1 whitespace-nowrap px-2 text-[14px] xl:px-3 xl:text-[14.5px] font-medium transition-colors ${isOpen ? "bg-brand-2 text-white" : active ? "text-white shadow-[inset_0_-3px_0_#fff]" : "text-white/80 hover:bg-white/10 hover:text-white"}`;
   return (
     <header ref={ref} className="relative z-50 flex h-[52px] shrink-0 items-stretch gap-0.5 bg-brand px-2 text-white select-none">
       <button onClick={onToggleSidebar} title="Menu (Ctrl+B)" aria-label="Toggle menu" aria-pressed={sidebarOpen}
@@ -142,7 +142,8 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
       </Link>
       <span className="my-3 hidden w-px bg-white/15 lg:block" />
       {/* Below lg the same links live in the ☰ sidebar. */}
-      <nav className="hidden min-w-0 items-stretch gap-0.5 overflow-hidden lg:flex">
+      {/* no overflow clipping here: the dropdown menus are absolutely positioned inside the tabs */}
+      <nav className="hidden min-w-0 shrink items-stretch gap-0.5 lg:flex">
         {nav.map((g) => {
           const active = g.items.some((i) => isActive(path, i.href));
           // A group with a single (built) item needs no dropdown — the title links straight to it.
