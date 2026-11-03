@@ -41,6 +41,7 @@ async function fromR2(base: string): Promise<DesktopRelease | null> {
 
 type GhRelease = { tag_name: string; published_at: string; body: string | null; assets: { name: string; size: number; browser_download_url: string }[] };
 
+// Mac comes as one installer per chip (…-mac-arm64.dmg / …-mac-x64.dmg); the page offers Apple silicon, the common one.
 async function fromGitHub(repo: string): Promise<DesktopRelease | null> {
   // not code-signed yet: the page shows the first-open steps (docs/18 §Signing)
   const signed = { windows: false, mac: false };
@@ -48,7 +49,7 @@ async function fromGitHub(repo: string): Promise<DesktopRelease | null> {
   const rel = (await (await get(`https://api.github.com/repos/${repo}/releases/latest`))?.json().catch(() => null)) as GhRelease | null;
   if (rel?.tag_name) {
     const file = (ext: string) => {
-      const a = rel.assets.find((x) => x.name.endsWith(ext));
+      const a = rel.assets.find((x) => x.name.endsWith(`-arm64${ext}`)) ?? rel.assets.find((x) => x.name.endsWith(ext));
       return a ? { url: a.browser_download_url, size: a.size } : null;
     };
     const notes = (rel.body ?? "").split(/^###\s*What changed\s*$/m)[1]?.trim() || null;
@@ -59,7 +60,7 @@ async function fromGitHub(repo: string): Promise<DesktopRelease | null> {
   const newest = [win, mac].filter((x): x is NonNullable<typeof x> => x !== null).sort((a, b) => b.date.localeCompare(a.date))[0];
   if (!newest) return null;
   const file = (feed: typeof win, ext: string) => {
-    const f = feed?.files.find((x) => x.name.endsWith(ext));
+    const f = feed?.files.find((x) => x.name.endsWith(`-arm64${ext}`)) ?? feed?.files.find((x) => x.name.endsWith(ext));
     return f ? { url: `https://github.com/${repo}/releases/download/v${feed!.version}/${encodeURIComponent(f.name)}`, size: f.size } : null;
   };
   return { version: newest.version, date: newest.date, notes: null, signed, windows: file(win, ".exe"), mac: file(mac, ".dmg") };

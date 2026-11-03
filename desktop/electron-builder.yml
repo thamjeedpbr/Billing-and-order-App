@@ -1,4 +1,4 @@
-# electron-builder: Windows (NSIS installer) and macOS (dmg, universal) — docs/18-desktop-offline.md §Releasing.
+# electron-builder: Windows (NSIS installer) and macOS (dmg per chip) — docs/18-desktop-offline.md §Releasing.
 appId: com.quikpair.billing
 productName: Billing & Orders
 directories:
@@ -21,11 +21,12 @@ artifactName: Billing-and-Orders-${version}-${os}-${arch}.${ext}
 mac:
   category: public.app-category.business
   target:
-    # dmg to install; zip is what auto-update downloads
+    # dmg to install; zip is what auto-update downloads. One per chip, not universal: each build carries only its own
+    # PostgreSQL package, so the two halves can't be merged. latest-mac.yml lists both; the updater picks its own chip.
     - target: dmg
-      arch: [universal]
+      arch: [arm64, x64]
     - target: zip
-      arch: [universal]
+      arch: [arm64, x64]
   hardenedRuntime: true
   # each installer carries only its own PostgreSQL build (CI installs all three, see package.json supportedArchitectures)
   files:
