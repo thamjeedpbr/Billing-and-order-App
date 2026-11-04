@@ -32,6 +32,16 @@ create table if not exists sync_conflicts (
   tbl text not null, uid uuid not null, from_node text not null, row jsonb, error text not null,
   at timestamptz not null default now(), resolved_at timestamptz
 );
+-- rejected: not applied (Try again / Dismiss) · renamed: applied with a changed SKU / code · merged: taken as the same
+-- row as one here (sync_aliases) — the last two are applied, kept for the record
+alter table sync_conflicts add column if not exists kind text not null default 'rejected';
+-- a row received from another node that is the same thing as one already here (a category / unit / … of the same
+-- name made on two PCs offline): its uid points at the local row, so what refers to it lands on the local one
+create table if not exists sync_aliases (
+  tbl text not null, uid uuid not null, local_uid uuid not null, at timestamptz not null default now(),
+  primary key (tbl, uid)
+);
+alter table sync_aliases enable row level security;
 alter table sync_meta enable row level security;
 alter table sync_changes enable row level security;
 alter table sync_inbox enable row level security;
@@ -61,7 +71,7 @@ end $$;
 do $$
 declare
   t text;
-  local_only text[] := array['sync_meta', 'sync_changes', 'sync_inbox', 'sync_conflicts', 'permissions', 'plans', 'subscriptions', 'subscription_payments',
+  local_only text[] := array['sync_meta', 'sync_changes', 'sync_inbox', 'sync_conflicts', 'sync_aliases', 'permissions', 'plans', 'subscriptions', 'subscription_payments',
     'tenant_databases', 'login_directory', 'devices', 'activation_keys', 'licences', 'jobs', 'number_sequences',
     'print_jobs', 'print_agents', 'auth_audit', 'stock_levels'];
 begin
@@ -83,7 +93,8 @@ end $$;
 
 -- B3c: a bill belongs to the node that made it (docs/18 §B3c). Only that node changes it — cancel, edit, re-date — so
 -- two offline PCs can never change one bill differently. Others may still record money against it (paid total,
--- payment status, return credit in meta). A synced copy being applied (app.sync_origin set) always passes.
+-- payment status, return credit in meta). A synced copy being applied (app.sync_origin set) always passes, and so does
+-- re-pointing a bill to another customer when two customers are merged.
 -- The app maps SYNC_OWNER:<node> to "made on PC S1 — change it there" (lib/errors.ts syncOwnerOf).
 create or replace function sync_guard_owner() returns trigger language plpgsql as $$
 declare
@@ -92,6 +103,8 @@ declare
   free constant text[] := array['paid_total', 'payment_status', 'updated_at', 'meta'];
 begin
   if nullif(current_setting('app.sync_origin', true), '') is not null or owner = me or owner = 'L' then return new; end if;
+  -- merging two customers (services/duplicates.ts) moves every bill of the merged one, whoever made it — the customer only
+  if current_setting('app.merging', true) = 'on' and (to_jsonb(new) - free - 'contact_id') is not distinct from (to_jsonb(old) - free - 'contact_id') then return new; end if;
   if old.type not in ('sale', 'sale_return', 'purchase_return', 'expense') then return new; end if;
   if (to_jsonb(new) - free) is distinct from (to_jsonb(old) - free) then
     raise exception 'SYNC_OWNER:%', owner using errcode = 'P0001';

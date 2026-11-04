@@ -5,7 +5,7 @@ import type { Sql } from "postgres";
  * `origin_node`; a trigger logs each change in sync_changes. These tables stay on the node that has them:
  */
 export const LOCAL_TABLES = [
-  "sync_meta", "sync_changes", "sync_inbox", "sync_conflicts", "permissions", "plans", "subscriptions", "subscription_payments", "tenant_databases",
+  "sync_meta", "sync_changes", "sync_inbox", "sync_conflicts", "sync_aliases", "permissions", "plans", "subscriptions", "subscription_payments", "tenant_databases",
   "login_directory", "devices", "activation_keys", "licences", "jobs", "number_sequences", "print_jobs", "print_agents",
   "auth_audit", "stock_levels",
 ] as const;

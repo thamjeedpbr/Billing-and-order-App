@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Badge, Card } from "@/components/ui";
 import type { SyncStatus } from "@/lib/sync/client";
 
@@ -20,12 +21,10 @@ export function SyncCard({ node, last, downloaded, conflicts }: { node: string |
       )}
       <p className="text-[11.5px] text-ink-soft">Runs every minute while the internet is up. Bills are always saved on this PC first; a bill can only be changed on the PC (or website) that made it.</p>
       {conflicts.length > 0 && (
-        <div className="mt-1">
-          <div className="text-[12.5px] font-semibold text-red-700">{conflicts.length} record(s) could not be applied</div>
-          <ul className="mt-1 text-[12px]">
-            {conflicts.slice(0, 20).map((c) => <li key={c.id} className="border-t border-line py-1"><span className="font-mono">{c.tbl}</span> — {c.error} <span className="text-ink-soft">({new Date(c.at).toLocaleString()})</span></li>)}
-          </ul>
-        </div>
+        <p className="mt-1 text-[12.5px]">
+          <span className="font-semibold text-red-700">{conflicts.length} record(s) from sync need a look</span> —{" "}
+          <Link href="/settings/conflicts" className="text-brand hover:underline">Settings › Conflicts</Link>
+        </p>
       )}
     </Card>
   );

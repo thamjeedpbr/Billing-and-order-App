@@ -1,5 +1,6 @@
 import type { Sql, TransactionSql } from "postgres";
 import { scopeOf } from "@/lib/db/scope";
+import { CLASHES, renamed, uniqueClash } from "./clash";
 import { rebuildDerived } from "./derived";
 import { APPEND_ONLY, KEY_COLUMNS, KEY_TABLES, readMeta, type SyncMeta, type TableMeta } from "./meta";
 
@@ -8,8 +9,9 @@ import { APPEND_ONLY, KEY_COLUMNS, KEY_TABLES, readMeta, type SyncMeta, type Tab
  * Rows travel as their current state (not as SQL), keyed by uid. Integer ids never leave a database: every column
  * that points at another row is sent as that row's uid and turned back into the receiver's own id on arrival (also the
  * id inside a ledger key: "contact:12" → "contact:@<uid>"). A row is applied with an upsert by uid; a row whose parent
- * hasn't arrived yet waits in sync_inbox; a row that breaks a rule here (a mobile number already used, …) goes to
- * sync_conflicts. Everything stays inside one business: rows outside it are never read, and nothing received can land
+ * hasn't arrived yet waits in sync_inbox; a row that breaks a rule here goes to sync_conflicts — except the same thing
+ * made on two nodes while apart (a category of the same name: taken as the one here; a SKU already used: saved with a
+ * changed SKU and listed — lib/sync/clash.ts). Everything stays inside one business: rows outside it are never read, and nothing received can land
  * outside it.
  */
 type Q = Sql | TransactionSql;
@@ -147,10 +149,14 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
 
     const res: ApplyResult = { applied: 0, waiting: 0, conflicts: 0, businessId: bid, touched: new Map() };
     const touch = (t: string, id: string) => { const s = res.touched.get(t) ?? new Set(); s.add(id); res.touched.set(t, s); };
-    const conflict = async (c: Change, error: string) => {
-      res.conflicts++;
-      await tx`insert into sync_conflicts (tbl, uid, from_node, row, error) values (${c.t}, ${c.u}, ${from}, ${c.r ? JSON.stringify(c.r) : null}::text::jsonb, ${error.slice(0, 500)})`;
+    const conflict = async (c: Change, error: string, kind: "rejected" | "renamed" | "merged" = "rejected") => {
+      if (kind === "rejected") res.conflicts++;
+      await tx`insert into sync_conflicts (tbl, uid, from_node, row, error, kind, resolved_at)
+        values (${c.t}, ${c.u}, ${from}, ${c.r ? JSON.stringify(c.r) : null}::text::jsonb, ${error.slice(0, 500)}, ${kind}, case when ${kind} = 'merged' then now() end)`;
     };
+    // received uids taken as a row here (sync_aliases): "table:uid" → the local row's uid
+    const aliases = new Map<string, string>();
+    for (const a of await tx<{ tbl: string; uid: string; l: string }[]>`select tbl, uid::text as uid, local_uid::text as l from sync_aliases where uid = any(${[...all.values()].map((c) => c.u)}::uuid[])`) aliases.set(`${a.tbl}:${a.uid}`, a.l);
     const idCache = new Map<string, string | null>(); // "table:uid" → local id (null = not here)
     const scope = (t: string) => (res.businessId == null ? "true" : scopeOf(t, res.businessId));
     async function lookup(t: string, uids: string[]) {
@@ -159,12 +165,17 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
       const got = await tx.unsafe<{ u: string; id: string }[]>(`select uid::text as u, id::text as id from ${qi(t)} where uid = any($1::uuid[]) and ${scope(t)}`, [ask]);
       for (const u of ask) idCache.set(`${t}:${u}`, null);
       for (const g of got) idCache.set(`${t}:${g.u}`, g.id);
+      const miss = ask.filter((u) => idCache.get(`${t}:${u}`) == null);
+      if (!miss.length) return;
+      const al = await tx.unsafe<{ u: string; id: string }[]>(`select a.uid::text as u, t.id::text as id from sync_aliases a join ${qi(t)} t on t.uid = a.local_uid where a.tbl = $1 and a.uid = any($2::uuid[]) and ${scope(t)}`, [t, miss]);
+      for (const g of al) idCache.set(`${t}:${g.u}`, g.id);
     }
 
     const pairs: Array<[string, string]> = [];
     const docs = new Set<string>();
     let pending = [...all.values()].filter((c) => c.r).sort((a, b) => order.get(a.t)! - order.get(b.t)!);
     const inBatch = new Set(pending.map((c) => `${c.t}:${c.u}`));
+    const deferred = new Set<string>(); // rows put back once for a unique clash (below)
     for (let progress = true; pending.length && progress; ) {
       progress = false;
       // fetch the local ids this pass needs, table by table
@@ -181,6 +192,8 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
           else { res.waiting++; await tx`insert into sync_inbox (tbl, uid, from_node, row) values (${c.t}, ${c.u}, ${from}, ${JSON.stringify(c.r)}::text::jsonb) on conflict (tbl, uid) do update set row = excluded.row, received_at = now()`; }
           continue;
         }
+        const aliased = aliases.get(`${c.t}:${c.u}`);
+        if (aliased) local.uid = aliased; // the same thing as a row here: the change lands on that row
         const cols = m.columns.filter((col) => col in local);
         const set = cols.filter((col) => col !== "uid").map((col) => `${qi(col)} = excluded.${qi(col)}`).join(", ");
         const hasId = m.notNull.has("id");
@@ -190,10 +203,37 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
         try {
           if (res.businessId != null) {
             // a uid that exists here outside this business is never overwritten
-            const [o] = await tx.unsafe<{ out: boolean }[]>(`select exists (select 1 from ${qi(c.t)} where uid = $1::uuid) and not exists (select 1 from ${qi(c.t)} where uid = $1::uuid and ${scope(c.t)}) as out`, [c.u]);
+            const [o] = await tx.unsafe<{ out: boolean }[]>(`select exists (select 1 from ${qi(c.t)} where uid = $1::uuid) and not exists (select 1 from ${qi(c.t)} where uid = $1::uuid and ${scope(c.t)}) as out`, [String(local.uid)]);
             if (o?.out) { await conflict(c, "belongs to another business"); continue; }
           }
-          const out = await tx.savepoint((sp) => sp.unsafe<{ id: string }[]>(stmt, [JSON.stringify(local)]));
+          let out: { id: string }[];
+          try {
+            out = await tx.savepoint((sp) => sp.unsafe<{ id: string }[]>(stmt, [JSON.stringify(local)]));
+          } catch (e) {
+            const clash = CLASHES[uniqueClash(e) ?? ""];
+            if (!clash || clash.table !== c.t || res.businessId == null) throw e;
+            if ("merge" in clash) {
+              // made here too, while apart: take the received one as the row here
+              const same = await sameRow(tx, c.t, uniqueClash(e)!, clash.merge, local, scope(c.t));
+              if (!same) throw e;
+              await tx`insert into sync_aliases (tbl, uid, local_uid) values (${c.t}, ${c.u}, ${same.uid}::uuid) on conflict (tbl, uid) do update set local_uid = excluded.local_uid`;
+              aliases.set(`${c.t}:${c.u}`, same.uid);
+              idCache.set(`${c.t}:${c.u}`, same.id);
+              await conflict(c, `"${label(c.r!)}" was also made here — taken as the same one`, "merged");
+              res.applied++;
+              progress = true;
+              continue;
+            }
+            // a SKU / code already used here — maybe by a row this batch changes too (merged and removed elsewhere): try
+            // once more after the rest of the batch, then keep the code this row has here, else save it with a changed one
+            if (!deferred.has(`${c.t}:${c.u}`)) { deferred.add(`${c.t}:${c.u}`); later.push(c); progress = true; continue; }
+            const col = clash.rename;
+            const was = String(local[col] ?? "");
+            const [here] = await tx.unsafe<Row[]>(`select ${qi(col)} as v from ${qi(c.t)} where uid = $1::uuid`, [String(local.uid)]);
+            local[col] = here && here.v != null && here.v !== was ? here.v : renamed(was, from);
+            out = await tx.savepoint((sp) => sp.unsafe<{ id: string }[]>(stmt, [JSON.stringify(local)]));
+            if (!here) await conflict(c, `${col === "sku" ? "SKU" : "Code"} "${was}" of "${label(c.r!)}" is already used here — saved as "${local[col]}"`, "renamed");
+          }
           // what the derived numbers depend on (rebuilt below)
           if (c.t === "stock_movements") pairs.push([String(local.variation_id), String(local.location_id)]);
           if (c.t === "payment_allocations" && local.document_id != null) docs.add(String(local.document_id));
@@ -217,6 +257,12 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
     const deletes = [...all.values()].filter((c) => c.d).sort((a, b) => order.get(b.t)! - order.get(a.t)!);
     for (const c of deletes) {
       if (APPEND_ONLY.has(c.t)) continue;
+      if (aliases.has(`${c.t}:${c.u}`)) {
+        // the other node's copy of a row here was deleted: the row here stays
+        await tx`delete from sync_aliases where tbl = ${c.t} and uid = ${c.u}::uuid`;
+        res.applied++;
+        continue;
+      }
       try {
         const gone = await tx.savepoint((sp) => sp.unsafe<Row[]>(`delete from ${qi(c.t)} where uid = $1::uuid and ${scope(c.t)} returning *`, [c.u]));
         if (c.t === "payment_allocations" && gone[0]?.document_id != null) docs.add(String(gone[0].document_id));
@@ -226,6 +272,21 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
     if (res.businessId != null) await rebuildDerived(tx, res.businessId, pairs, [...docs]);
     return res;
   });
+}
+
+/** What a row is called, for the Conflicts list. */
+const label = (r: Row) => String(r.name ?? r.short_name ?? r.code ?? r.sku ?? r.uid ?? "");
+
+/**
+ * The row here that a received row clashed with on unique index `index` (lib/sync/clash.ts `merge`): rows inside the
+ * index (its WHERE, e.g. not deleted) and the business, matched by `match` (t = the row here, r = the received one).
+ */
+async function sameRow(tx: TransactionSql, table: string, index: string, match: string, local: Row, scope: string): Promise<{ uid: string; id: string } | null> {
+  const [ix] = await tx<{ pred: string | null }[]>`select pg_get_expr(i.indpred, i.indrelid) as pred from pg_index i join pg_class c on c.oid = i.indexrelid where c.relname = ${index}`;
+  const [row] = await tx.unsafe<{ uid: string; id: string }[]>(
+    `select t.uid::text as uid, t.id::text as id from (select * from ${qi(table)} where (${ix?.pred ?? "true"}) and ${scope}) t
+       cross join jsonb_populate_record(null::${qi(table)}, $1::text::jsonb) r where t.uid <> r.uid and ${match} limit 1`, [JSON.stringify(local)]);
+  return row ?? null;
 }
 
 /** The (table, uid) pairs a received row points at. */

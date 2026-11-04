@@ -11,7 +11,7 @@ Goal: an installable app for the shop counter. It keeps billing when the interne
 | **B3a** | Cloud prep: `uid` on synced tables, node codes, change log, per-node bill series `INV/26-27/S1/0001` | ✅ done (see "As built") |
 | **B3b** | First connection: an activated PC downloads its business, then pulls and pushes every minute | ✅ done |
 | **B3c** | Bills, payments, stock moves both ways; a bill belongs to the node that made it; stock on hand and paid totals rebuilt on each node | ✅ core done — oversell / overpay checks and FIFO replay not yet |
-| **B3d** | Master-data merge per field, Conflicts screen with actions, merge duplicate customers, edit / cancel a bill made on another PC (ownership lease) | 🟡 conflicts listed (Settings › Business), no actions yet |
+| **B3d** | Conflicts screen with actions, merge duplicate products / customers, same-name masters taken as one, SKU clashes renamed, oversold list; edit / cancel a bill made on another PC (ownership lease) | 🟡 conflicts + merge done (2026-11-04, §7f); per-field merge and the ownership lease not yet |
 | **B3e** | LAN sync between PCs in the same shop (same protocol, PC ↔ PC), so counters see each other's bills when only the internet is down | planned |
 | **B4** | Hardening: file/image sync, replacing a broken PC, multi-day offline soak tests (3 PCs + web) | planned |
 
@@ -236,7 +236,7 @@ The design above, simplified where the simple form is as safe:
 - **Signing in on a synced PC:** a website user's first password sign-in on a PC is checked by the website (`/api/sync/login`); the PC then keeps its own hash of that password (`users.password_hash` never syncs), so later sign-ins work offline. A password changed on the website reaches a PC only when that user signs in there with the new one while online.
 - **A bill belongs to the node that made it** (sale, return, expense): a database trigger refuses any other node's change except the money fields, and the app says "This bill was made on PC S1 — change it on that PC".
 
-**Not yet:** per-field merge of master data (today the last copy to arrive wins for the whole row); conflict actions; ownership lease; oversell / overpay checks; files and images; LAN sync (B3e); moving a business that started offline (A) onto the website — for now we load its backup into the business's cloud database.
+**Not yet:** per-field merge of master data (today the last copy to arrive wins for the whole row — see §7f); ownership lease; overpay checks; files and images; LAN sync (B3e); moving a business that started offline (A) onto the website — for now we load its backup into the business's cloud database.
 
 ### 7c. Near-instant sync (2026-10-19)
 - **PC → website within ~3 s:** the shell asks the local server every 3 s whether this PC logged anything not yet sent
@@ -308,6 +308,19 @@ For a shop whose counters use **Open the website** in the desktop app, with one 
 - **Which PC is the shop PC** is chosen on the PCs themselves (welcome / Change setup) and, for counters and tablets on
   the website, by the admin in Settings › Business › Shop PC for offline (§7d).
 
+### 7f. Conflicts and merging (B3d, 2026-11-04)
+What two nodes make while apart is checked on arrival, and anything that needs a person lands on **Settings › Conflicts** (`/settings/conflicts`, permission `settings.conflicts`, on every node; Settings › Business › Cloud sync links to it).
+- **Same name = the same thing, for small lists.** A category, brand, unit, tax category / component, price group, customer group, ledger, payment method, kitchen station / cancel reason, adjustment reason, role, recipe, attribute set or custom field that arrives with the name (or code) of one already here is **taken as that one**: its uid becomes an alias of the local row (`sync_aliases`, local to each node), so the products and bills that point at it land on the local row, and its later edits update that row. Listed on Conflicts as "taken as the same" for 30 days, nothing to do. The map of unique indexes → what to do is `src/lib/sync/clash.ts`.
+- **SKU / customer code used twice → renamed, then listed.** The arriving product (variation, contact) is saved with `<code>-<node>` (`0001-S1` — the same every time it arrives; if it was given a new code here, that is kept) and listed as **SKU changed** (Done when looked at). The clash is tried once more after the rest of the batch first, so a product merged and removed elsewhere in the same batch doesn't cause a rename.
+- **Possible duplicates** are a live look, not stored flags: products with the same name (trimmed, any case) or the same barcode, customers with the same mobile (last 10 digits). **Merge**: pick the one to keep, the others fold into it. **Not duplicates** remembers the group (`businesses.settings.dismissed_duplicates`, synced) until its members change.
+  - *Merge products* (`product.merge`, `services/duplicates.ts`): variations pair one-to-one or by name (a variation with no partner refuses the merge — add it first). Stock at each location moves on one **stock adjustment** (`meta.kind = merge`), batch by batch at its cost and lot, through `stock.ts`; stock sold below zero moves as such. Prices, recipes, racks and everything else that names the product are re-pointed (a row that would clash with the kept one's own stays put); the other product is soft-deleted. Bills and stock history keep their lines (the old name still prints on old bills).
+  - *Merge customers* (`contact.customer.merge`): bills, payments, addresses, rounds … are re-pointed, ledger keys `contact:<id>…` rewritten, opening balances added up, the other customer soft-deleted — the kept customer's balance and statement are both together. Re-pointing a bill made on another PC is the one change to another node's bill the guard allows (`app.merging`, contact only).
+  - Both are ordinary row changes, so they reach every node by sync; an audit-log entry records each.
+- **Sold below zero** lists every item whose stock is negative (with History and Adjust links): two counters each sold what they saw, or stock was billed before its purchase was entered.
+- **Rows sync couldn't save** (a real rule broken): **Try again** puts the row back in the inbox for the next sync (after fixing what it clashed with), **Keep this** dismisses it and keeps what is here.
+- **Bills never need merging:** each PC numbers from its own series (§3), so two bills never share a number.
+- **Per-field merge is not done:** rows travel as their whole current state (§7b), so two edits of one product made apart end as the last one to arrive. Merging per field needs a per-field clock on every master row and changes the wire format; the cases that matter in a shop — two new records for one thing, a price changed on one PC — are covered above. Revisit if shops report lost edits.
+
 ### 8. Logging in on a PC
 - Online: email + password, as today. The PC keeps a local session after that.
 - Offline: **username + PIN**. The PIN is stored only as a hash on the users table. It is set online (B / C) or on the hub (A), and synced. Permissions are the copy the node last synced.
@@ -367,7 +380,8 @@ Every flag lands on **Conflicts**: a per-business list with the records involved
 | Internet down for days | Each PC keeps billing (and, with B3e, syncs with the other PCs on the LAN). On reconnect it pushes, oldest first. |
 | Last unit sold on two PCs | Stock goes negative after sync; the item is listed as **oversold** with both bills. |
 | Same price edited in two places | The latest edit wins per field; the other is shown on Conflicts. |
-| Same new customer created on two PCs | Two contacts with one mobile are flagged with **Merge**. Merging re-points their bills and payments, and balances follow. |
+| Same new customer created on two PCs | Two contacts with one mobile are flagged with **Merge**. Merging re-points their bills and payments, and balances follow (§7f). |
+| Same new product / category on two PCs | A category (unit, brand …) of the same name is taken as one; two products with one name show as duplicates to **Merge**, a SKU used twice is saved as `SKU-S1` and listed (§7f). |
 | Cancel a bill made on another PC while offline | Not allowed. Open it on its own PC, or go online and take the lease. |
 | PC breaks | Install the app on a new PC and register it as a replacement. It pulls everything from the cloud (and LAN peers) and gets a new code / series; anything unsynced comes from its daily backup. |
 | PC clock wrong | Ordering uses hybrid logical clocks. A PC warns when its clock is far from the cloud's or its peers'. |
