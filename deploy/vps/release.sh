@@ -3,12 +3,13 @@
 # nothing is built here, so a deploy costs Quikpair a few seconds of disk work, not minutes of CPU/RAM.
 #   release.sh <bundle.tgz> <git sha>
 # Unpacks into releases/<time>-<sha>, points `current` at it, restarts billing@3101 then billing@3102 (each must pass
-# /api/health before the next one goes), and puts everything back if one fails. Keeps the last 5 releases.
+# /api/health before the next one goes), and puts everything back if one fails. Keeps the live release and the one
+# before it (for rollback.sh) — nothing older.
 set -euo pipefail
 TGZ=${1:?bundle}; REV=${2:?sha}
 APP=/var/www/billing
 PORTS=(3101 3102)
-KEEP=5
+KEEP=2
 SUDO=; [ "$(id -u)" -eq 0 ] || SUDO="sudo -n"
 low() { nice -n 19 ionice -c3 "$@"; }   # disk work at idle priority so Quikpair doesn't feel it
 
@@ -58,8 +59,8 @@ echo "==> Clean up"
 ls -1dt "$APP"/releases/*/ | tail -n +$((KEEP + 1)) | while read -r old; do
   [ "$(readlink -f "$old")" = "$(readlink -f "$APP/current")" ] || $SUDO rm -rf "$old"
 done
-# chunks no release has written in 30 days (the cp above refreshes the live ones' dates)
-low $SUDO find "$APP/shared/static" -type f -mtime +30 -delete
+# chunks no release has written in 7 days (the cp above refreshes the live ones' dates)
+low $SUDO find "$APP/shared/static" -type f -mtime +7 -delete
 low $SUDO find "$APP/shared/static" -mindepth 1 -type d -empty -delete
 rm -f "$TGZ"
 echo "==> Live: ${REV:0:7}"
