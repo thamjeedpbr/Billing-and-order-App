@@ -40,9 +40,10 @@
   --color-zebra: var(--zebra);
   --color-stop: var(--stop);
   --color-stop-soft: var(--stop-soft);
-  --font-sans: var(--font-plex), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: var(--font-mono), ui-monospace, "SF Mono", Menlo, monospace;
-  --font-brand: var(--font-poppins), var(--font-plex), ui-sans-serif, system-ui, sans-serif; /* the Quikpair wordmark only */
+  /* fonts ship with the app (@fontsource, imported in app/layout.tsx): no download from Google at build time */
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-brand: "Poppins", "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif; /* the Quikpair wordmark only */
 }
 
 html { font-size: 14px; }

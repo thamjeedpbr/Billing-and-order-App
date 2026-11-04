@@ -1,17 +1,20 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Sans, JetBrains_Mono, Poppins } from "next/font/google";
+// Fonts are packaged with the app (@fontsource), not fetched from Google during `next build`: that download failed
+// now and then in CI, and the desktop app has to build and run offline anyway. Names are set in globals.css.
+import "@fontsource/ibm-plex-sans/400.css";
+import "@fontsource/ibm-plex-sans/500.css";
+import "@fontsource/ibm-plex-sans/600.css";
+import "@fontsource/ibm-plex-sans/700.css";
+import "@fontsource/jetbrains-mono/400.css";
+import "@fontsource/jetbrains-mono/600.css";
+import "@fontsource/poppins/700.css"; // the "Quikpair" wordmark only (components/brand/Logo.tsx)
 import "./globals.css";
-
-const plex = IBM_Plex_Sans({ subsets: ["latin"], variable: "--font-plex", display: "swap", weight: ["400", "500", "600", "700"] });
-const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono", display: "swap", weight: ["400", "600"] });
-// the "Quikpair" wordmark only (components/brand/Logo.tsx), matching quikpair.com
-const poppins = Poppins({ subsets: ["latin"], variable: "--font-poppins", display: "swap", weight: ["700"] });
 
 export const metadata: Metadata = { title: "Quikpair ERP", description: "POS, orders, stock, kitchen, manufacturing" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${plex.variable} ${mono.variable} ${poppins.variable}`}>
+    <html lang="en">
       <body className="min-h-screen antialiased">{children}</body>
     </html>
   );
