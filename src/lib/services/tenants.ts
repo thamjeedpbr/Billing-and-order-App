@@ -49,6 +49,37 @@ export async function checkDatabase(url: string, businessId?: number): Promise<D
   }
 }
 
+/**
+ * A new address for a business that already has its own database (moved server, new password, pooler): it must reach
+ * a database of ours that already holds this very business — so a typo can't point the business at someone else's data.
+ */
+export async function checkSameBusiness(url: string, businessId: number): Promise<DbCheck> {
+  let host = "";
+  try { host = new URL(url).host; } catch { return { ok: false, error: "That isn't a PostgreSQL address (postgres://user:password@host:5432/database)" }; }
+  const sql = connect(url);
+  try {
+    const [v] = await sql<{ version: string }[]>`select current_setting('server_version') as version`;
+    const ours = (await schemaVersion(sql)) > 0 && (await sql<{ ok: boolean }[]>`select to_regclass('public.businesses') is not null as ok`)[0]?.ok;
+    if (!ours) return { ok: false, error: "This database isn't one of ours — it has no billing tables" };
+    const [b] = await sql<{ n: number }[]>`select count(*)::int as n from businesses where id = ${businessId}`;
+    if (!b?.n) return { ok: false, error: "This database doesn't hold this business — check the address" };
+    const [others] = await sql<{ n: number }[]>`select count(*)::int as n from businesses where id <> ${businessId}`;
+    if (others?.n) return { ok: false, error: "This database also holds other businesses — check the address" };
+    return { ok: true, version: v?.version ?? "", fresh: false, host };
+  } catch (e) {
+    return { ok: false, error: `Could not connect: ${e instanceof Error ? e.message.replace(url, maskUrl(url)) : String(e)}` };
+  } finally {
+    await sql.end({ timeout: 2 }).catch(() => {});
+  }
+}
+
+/** Store a new address for a business's own database — its status and schema version are left as they are. */
+export async function changeTenantAddress(businessId: number, url: string, directUrl: string | null) {
+  const db = await getControlDb();
+  await db.update(s.tenantDatabases).set({ urlSealed: await seal(url), directUrlSealed: directUrl ? await seal(directUrl) : null, host: new URL(url).host, updatedAt: new Date() })
+    .where(and(eq(s.tenantDatabases.businessId, businessId), eq(s.tenantDatabases.kind, "cloud")));
+}
+
 export type NewTenant = {
   businessId: number; name: string; shopName: string; state: string; stateCode: string;
   owner: { authUserId: string; name: string; email: string };

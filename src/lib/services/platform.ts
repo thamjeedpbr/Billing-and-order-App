@@ -8,13 +8,13 @@ import { getControlDb, getDb } from "@/lib/db/client";
 import { withBusiness } from "@/lib/db/tenant";
 import * as s from "@/lib/db/schema";
 import { AppError, superAction } from "@/lib/actions";
-import { requireSuperAdmin } from "@/lib/auth/session";
+import { IMPERSONATE_COOKIE, impersonationToken, realAuthUserId, requireSuperAdmin } from "@/lib/auth/session";
 import { isDesktop } from "@/lib/runtime";
 import { extendPeriod, subscriptionState } from "@/lib/platform/subscription";
-import { addToDirectory, checkDatabase, createBusinessInDatabase, markTenant, migrateTenant, recordTenant, seedCompany } from "./tenants";
+import { addToDirectory, changeTenantAddress, checkDatabase, checkSameBusiness, createBusinessInDatabase, markTenant, migrateTenant, recordTenant, seedCompany } from "./tenants";
 import { OPTIONAL_MODULES, SETUPS } from "@/lib/platform/constants";
 import { companyLimit } from "@/lib/platform/deployment";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 
 /**
  * Super admin (docs/19): plans, businesses and their subscriptions, payments recorded by hand. Platform-wide — these
@@ -103,6 +103,8 @@ export async function listBusinessesAdmin() {
   return rows.map((r) => ({ ...r, sub: subscriptionState(r.status ? { status: r.status, periodEnd: r.period_end } : null, r.plan ? { name: r.plan, graceDays: r.grace_days ?? 0, features: {} } : null) }));
 }
 
+export type AdminUser = { id: number; name: string; username: string; email: string | null; isActive: boolean; allowLogin: boolean; lastLoginAt: string | null; hasLogin: boolean; roles: string; isOwner: boolean };
+
 export async function getBusinessAdmin(id: number) {
   await requireSuperAdmin();
   const db = await getControlDb();
@@ -117,14 +119,18 @@ export async function getBusinessAdmin(id: number) {
     const [usage] = await data.execute<{ users: number; locations: number }>(sql`select
       (select count(*)::int from users u where u.business_id = ${id} and u.deleted_at is null and u.is_active) as users,
       (select count(*)::int from locations l where l.business_id = ${id} and l.deleted_at is null) as locations`);
-    const owners = await data.select({ id: s.users.id, name: s.users.firstName, email: s.users.email, lastLoginAt: s.users.lastLoginAt }).from(s.users)
-      .innerJoin(s.userRoles, eq(s.userRoles.userId, s.users.id)).innerJoin(s.roles, eq(s.roles.id, s.userRoles.roleId))
-      .where(and(eq(s.users.businessId, id), eq(s.roles.isSystem, true), isNull(s.users.deletedAt)));
-    return { usage: usage ?? { users: 0, locations: 0 }, owners };
+    const users = await data.execute<AdminUser>(sql`
+      select u.id, trim(u.first_name || ' ' || coalesce(u.last_name, '')) as name, u.username, u.email, u.is_active as "isActive", u.allow_login as "allowLogin",
+             u.last_login_at as "lastLoginAt", (u.auth_user_id is not null) as "hasLogin",
+             coalesce((select string_agg(r.name, ', ' order by r.name) from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = u.id), '') as roles,
+             exists (select 1 from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = u.id and r.is_system) as "isOwner"
+      from users u where u.business_id = ${id} and u.deleted_at is null and not u.is_super_admin
+      order by "isOwner" desc, u.is_active desc, u.first_name`);
+    return { usage: usage ?? { users: 0, locations: 0 }, users: [...users] };
   };
-  const data = await withBusiness(tenant ? id : null, fromData).catch(() => ({ usage: { users: 0, locations: 0 }, owners: [] as Array<{ id: number; name: string; email: string | null; lastLoginAt: Date | null }> }));
+  const data = await withBusiness(tenant ? id : null, fromData).catch(() => ({ usage: { users: 0, locations: 0 }, users: [] as AdminUser[], unreadable: true }));
   return {
-    business: b, subscription: sub?.sub ?? null, plan: sub?.plan ?? null, payments, usage: data.usage, owners: data.owners, tenant: tenant ?? null,
+    business: b, subscription: sub?.sub ?? null, plan: sub?.plan ?? null, payments, usage: data.usage, users: data.users, usersUnreadable: "unreadable" in data, tenant: tenant ?? null,
     state: subscriptionState(sub ? { status: sub.sub.status, periodEnd: sub.sub.periodEnd } : null, sub ? { name: sub.plan.name, graceDays: sub.plan.graceDays, features: sub.plan.features } : null),
   };
 }
@@ -345,5 +351,104 @@ export const activateOfflineAdmin = superAction({
     const r = await activateOffline(businessId, pcCode, session.user.id);
     revalidatePath("/admin", "layout");
     return r;
+  },
+});
+
+// ---------- running a business: on/off, database address, its users, "Log in as" ----------
+const audit = async (businessId: number, userId: number, entity: string, entityId: number, action: string, changes: Record<string, unknown> | null = null) =>
+  (await getControlDb()).insert(s.auditLogs).values({ businessId, userId, entity, entityId, action, changes });
+
+/** Switch a business off (nobody of it signs in; its PCs stop renewing) or back on. Its data is kept as it is. */
+export const setBusinessActive = superAction({
+  schema: z.object({ businessId: z.coerce.number().int(), active: z.boolean(), reason: z.string().trim().max(300).nullable().default(null) }),
+  run: async ({ businessId, active, reason }, session) => {
+    const db = await getControlDb();
+    const [b] = await db.update(s.businesses).set({ isActive: active, updatedAt: new Date() }).where(eq(s.businesses.id, businessId)).returning({ id: s.businesses.id });
+    if (!b) throw new AppError("No such business");
+    // its own database keeps a copy of the row: keep them alike (best effort — the control database decides)
+    const [t] = await db.select({ kind: s.tenantDatabases.kind }).from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, businessId));
+    if (t?.kind === "cloud") await withBusiness(businessId, async () => (await getDb()).update(s.businesses).set({ isActive: active }).where(eq(s.businesses.id, businessId))).catch(() => {});
+    await audit(businessId, session.user.id, "business", businessId, active ? "switched_on" : "switched_off", { reason });
+    revalidatePath("/admin", "layout");
+    return { active };
+  },
+});
+
+/** A business with its own database: a new address for it (moved server, new password). Same data, same status. */
+export const changeDatabaseAddress = superAction({
+  schema: z.object({ businessId: z.coerce.number().int(), databaseUrl: z.string().trim().min(10, "Paste the PostgreSQL address"), directUrl: z.string().trim().nullable().default(null) }),
+  run: async ({ businessId, databaseUrl, directUrl }, session) => {
+    if (isDesktop()) throw new AppError("Runs on the website");
+    const db = await getControlDb();
+    const [t] = await db.select({ kind: s.tenantDatabases.kind, host: s.tenantDatabases.host }).from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, businessId));
+    if (t?.kind !== "cloud") throw new AppError("Only a business with its own cloud database has an address to change");
+    const c = await checkSameBusiness(databaseUrl, businessId);
+    if (!c.ok) throw new AppError(c.error, "databaseUrl");
+    if (directUrl) {
+      const d = await checkSameBusiness(directUrl, businessId);
+      if (!d.ok) throw new AppError(d.error, "directUrl");
+    }
+    await changeTenantAddress(businessId, databaseUrl, directUrl || null);
+    // hosts only — never the addresses themselves (they carry the password)
+    await audit(businessId, session.user.id, "tenant_database", businessId, "address_changed", { from: t.host, to: c.host });
+    revalidatePath("/admin", "layout");
+    return { host: c.host };
+  },
+});
+
+/** One user of a business, read from wherever its data is; never a super admin. */
+async function businessUser(businessId: number, userId: number) {
+  const [t] = await (await getControlDb()).select({ kind: s.tenantDatabases.kind }).from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, businessId));
+  if (t?.kind === "offline") throw new AppError("This business runs on its own PCs — manage its users there");
+  const scoped = t ? businessId : null;
+  const [u] = await withBusiness(scoped, async () => (await getDb()).select().from(s.users).where(and(eq(s.users.id, userId), eq(s.users.businessId, businessId), isNull(s.users.deletedAt))));
+  if (!u || u.isSuperAdmin) throw new AppError("No such user in this business");
+  return { user: u, scoped };
+}
+
+const supabaseAdmin = () => createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
+
+/** Set a new password for a user's login (they should change it after). */
+export const resetUserPasswordAdmin = superAction({
+  schema: z.object({ businessId: z.coerce.number().int(), userId: z.coerce.number().int(), password: z.string().min(8, "At least 8 characters").max(72) }),
+  run: async ({ businessId, userId, password }, session) => {
+    const { user } = await businessUser(businessId, userId);
+    if (!user.authUserId) throw new AppError("This user has no login (PIN-only) — set a login in the business's Settings › Users");
+    const { error } = await supabaseAdmin().auth.admin.updateUserById(user.authUserId, { password });
+    if (error) throw new AppError(`Couldn't set the password: ${error.message}`, "password");
+    await audit(businessId, session.user.id, "user", userId, "password_reset_by_admin");
+    return { ok: true };
+  },
+});
+
+/** Turn a user of a business on or off (off: can't sign in; their records stay). */
+export const setUserActiveAdmin = superAction({
+  schema: z.object({ businessId: z.coerce.number().int(), userId: z.coerce.number().int(), active: z.boolean() }),
+  run: async ({ businessId, userId, active }, session) => {
+    const { scoped } = await businessUser(businessId, userId);
+    await withBusiness(scoped, async () => (await getDb()).update(s.users).set({ isActive: active, updatedAt: new Date() }).where(and(eq(s.users.id, userId), eq(s.users.businessId, businessId))));
+    await audit(businessId, session.user.id, "user", userId, active ? "activated_by_admin" : "deactivated_by_admin");
+    revalidatePath("/admin", "layout");
+    return { active };
+  },
+});
+
+/**
+ * "Log in as": this browser sees the business exactly as that user does, for up to an hour, until "Back to Super admin".
+ * Logged, start and end. The super admin's own sign-in stays; nothing is changed on the user's login.
+ */
+export const impersonateUser = superAction({
+  schema: z.object({ businessId: z.coerce.number().int(), userId: z.coerce.number().int() }),
+  run: async ({ businessId, userId }, session) => {
+    if (isDesktop()) throw new AppError("Runs on the website");
+    const { user } = await businessUser(businessId, userId);
+    if (!user.authUserId) throw new AppError("This user has no login (PIN-only) — pick a user who signs in with email or username");
+    if (!user.isActive) throw new AppError("This user is turned off — turn them on first");
+    const realId = await realAuthUserId();
+    if (!realId) throw new AppError("Sign in again");
+    const t = await impersonationToken(user.authUserId, realId);
+    (await cookies()).set(IMPERSONATE_COOKIE, t.value, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", expires: t.until });
+    await audit(businessId, session.user.id, "user", userId, "impersonate_start", { until: t.until.toISOString() });
+    return { ok: true };
   },
 });

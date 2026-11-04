@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { supabaseServer, getSession } from "@/lib/auth/session";
+import { supabaseServer, getSession, clearImpersonation } from "@/lib/auth/session";
 import { landingPath } from "@/lib/auth/landing";
 import { isDesktop } from "@/lib/runtime";
 import { Alert, Button, Field, Input } from "@/components/ui";
@@ -17,6 +17,7 @@ async function signIn(formData: FormData) {
     const msg = r === "locked" ? `Too many wrong tries — sign-in for this name is paused for ${LOCK_MINUTES} minutes` : pin ? "Wrong username or PIN" : "Wrong email / username or password";
     if (r !== "ok") redirect(`/login?error=${encodeURIComponent(msg)}${pin ? "&method=pin" : ""}`);
   } else {
+    await clearImpersonation(); // a fresh sign-in is always as yourself
     const sb = await supabaseServer();
     const { error } = await sb.auth.signInWithPassword({ email: String(formData.get("email")), password: String(formData.get("password")) });
     if (error) redirect(`/login?error=${encodeURIComponent(error.message)}`);

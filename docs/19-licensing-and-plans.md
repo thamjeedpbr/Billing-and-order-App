@@ -104,6 +104,15 @@ A reinstall on the same PC (same machine ID) reuses its slot. Moving to a new PC
   - **Activation keys**, **Devices** (all PCs; free a slot; revoke).
   - **Offline activation**.
   - **Releases** (versions on R2; send a download link).
+  - **Business › Switch off / on:** `businesses.is_active` on the control database. While off, nobody of the business signs in on the website (`/unavailable?r=disabled`; actions get a friendly refusal), and its PCs can't activate, renew or sync. Data is kept.
+  - **Business › Data › Change database address:** a new address for a business that has its own cloud database (moved server, new password, pooler). It is accepted only if it reaches a database of ours holding this business and no other; status and schema version stay. The audit log records hosts only.
+  - **Business › Users:** every user of the business, read from wherever its data is. Actions: **Log in as**, **Password** (sets a new Supabase password), and **Turn off / on** (`users.is_active`). Roles, shops and PINs stay in the business's own Settings › Users. Offline-only businesses manage users on their PCs.
+  - **Log in as (impersonation):** a signed `bo_imp` cookie, `<target auth id>.<super admin auth id>.<expiry>.<hmac>`, valid 60 minutes. Each request it counts only if all of these hold:
+    - the signature checks;
+    - it hasn't expired;
+    - the browser's real sign-in is that super admin;
+    - that login is still an active super admin.
+    `currentAuthUserId()` then answers the target, so database routing and the session follow that user. A banner on every screen offers **Back to Super admin** (`/admin/impersonate/stop`). Sign-out takes the super admin back to Super admin, and a new sign-in drops the cookie. It works for a business that is switched off, or a user without "allow login", so support can look. Start and end are written to the audit log. Website only.
 - **Business admins** get **Settings › Devices**: their PCs, last seen, version, Remove.
 
 ## 10. Data model (new tables)

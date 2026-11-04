@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { Card, PageHeader } from "@/components/ui";
+import { Badge, Card, PageHeader } from "@/components/ui";
 import { getBusinessAdmin, licensingOf, listPlans } from "@/lib/services/platform";
 import { AdminDevices } from "@/components/admin/AdminDevices";
 import { OfflineActivation } from "@/components/admin/OfflineActivation";
@@ -7,9 +7,12 @@ import { SubBadge } from "@/components/admin/SubBadge";
 import { SubscriptionActions } from "@/components/admin/SubscriptionActions";
 import { TenantActions } from "@/components/admin/TenantActions";
 import { MoveBusiness } from "@/components/admin/MoveBusiness";
+import { BusinessSwitch } from "@/components/admin/BusinessSwitch";
+import { BusinessUsers } from "@/components/admin/BusinessUsers";
+import { ChangeDatabaseAddress } from "@/components/admin/ChangeDatabaseAddress";
 import { SCHEMA_VERSION } from "@/lib/db/migrate";
 import { fmt } from "@/components/documents/money";
-import { fmtDate, fmtDateTime } from "@/lib/format";
+import { fmtDate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +24,8 @@ export default async function BusinessAdminPage({ params }: { params: Promise<{ 
   const lim = (n: number, max: number | null | undefined) => `${n}${max ? ` / ${max}` : ""}`;
   return (
     <div>
-      <PageHeader title={b.name} subtitle={`Business #${b.id} · created ${fmtDate(b.createdAt)}`} />
+      <PageHeader title={b.name} subtitle={`Business #${b.id} · created ${fmtDate(b.createdAt)}${b.isActive ? "" : " · switched off"}`}
+        actions={<div className="flex items-center gap-2">{!b.isActive && <Badge tone="red">Switched off</Badge>}<BusinessSwitch businessId={b.id} active={b.isActive} /></div>} />
       <div className="grid gap-3 lg:grid-cols-[1fr_380px]">
         <div className="flex flex-col gap-3">
           <Card className="flex flex-col gap-2">
@@ -53,6 +57,7 @@ export default async function BusinessAdminPage({ params }: { params: Promise<{ 
               )}
             {d.tenant?.lastError && <p className="rounded-md bg-red-50 px-2 py-1 text-[12px] text-red-800">{d.tenant.lastError}</p>}
             {d.tenant?.kind === "cloud" && <TenantActions businessId={b.id} behind={d.tenant.schemaVersion < SCHEMA_VERSION || d.tenant.status !== "ready"} />}
+            {d.tenant?.kind === "cloud" && <ChangeDatabaseAddress businessId={b.id} />}
             {(!d.tenant || (d.tenant.kind === "cloud" && d.tenant.status === "ready")) && <MoveBusiness businessId={b.id} mode={d.tenant ? "moved" : "shared"} />}
           </Card>
           <AdminDevices businessId={b.id} devices={lic.devices} keys={lic.keys} />
@@ -64,10 +69,7 @@ export default async function BusinessAdminPage({ params }: { params: Promise<{ 
                 <tbody>{d.payments.map(({ p, by }) => <tr key={p.id}><td>{fmtDate(p.paidAt)}</td><td className="num">{fmt(p.amount, "₹")}</td><td>{p.method}</td><td className="font-mono text-[12px]">{p.reference ?? "—"}</td><td>{p.periods}</td><td>{p.periodEndAfter ? fmtDate(p.periodEndAfter) : "—"}</td><td>{by ?? "—"}</td></tr>)}</tbody></table>
             )}
           </Card>
-          <Card>
-            <h2>Owners</h2>
-            <ul className="text-[12.5px]">{d.owners.map((o) => <li key={o.id} className="py-0.5">{o.name} · {o.email ?? "—"} · last sign-in {o.lastLoginAt ? fmtDateTime(o.lastLoginAt) : "never"}</li>)}</ul>
-          </Card>
+          <BusinessUsers businessId={b.id} users={d.users} canManage={d.tenant?.kind !== "offline"} unreadable={d.usersUnreadable && d.tenant?.kind !== "offline"} />
         </div>
         <SubscriptionActions businessId={b.id} subscription={sub ? { id: sub.id, status: sub.status, devicesAllowed: sub.devicesAllowed } : null} currentPlanId={plan?.id ?? null}
           plans={plans.filter(({ p }) => p.isActive || p.id === plan?.id).map(({ p }) => ({ id: p.id, name: p.name, trialDays: p.trialDays, price: p.price, period: p.period, devicesIncluded: p.devicesIncluded }))} />

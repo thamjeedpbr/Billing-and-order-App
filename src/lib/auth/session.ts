@@ -2,9 +2,10 @@ import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
-import { sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { getControlDb, getDb, schema } from "@/lib/db/client";
 import { CORE_MODULES, PERMISSION_KEYS } from "./permissions";
+import { sign, verify } from "./signing";
 import { isDesktop } from "@/lib/runtime";
 import { keepWhenReadOnly, planModules, subscriptionState, type SubInfo } from "@/lib/platform/subscription";
 import { resolveStart, type HomeScreen, type PosUiMode } from "./landing-screens";
@@ -27,6 +28,8 @@ export type Session = {
   start: { homeScreen: HomeScreen; posUiMode: PosUiMode | null };
   /** The business's plan standing (docs/19): read-only and plan limits are already applied to the fields above. */
   sub?: SubInfo;
+  /** Set while a super admin is signed in as this user ("Log in as", Super admin › business › Users). */
+  impersonatedBy?: { authUserId: string; until: Date };
 };
 
 export async function supabaseServer() {
@@ -54,11 +57,8 @@ export function assertServerSession(session: Session): void {
   if (!session || typeof session !== "object" || !issued.has(session)) throw new UnauthenticatedError();
 }
 
-/**
- * The signed-in login's id: the Supabase Auth user online, the desktop's signed session cookie in the desktop app.
- * Cached per request — the database routing (lib/db/tenant.ts) and getSession both ask.
- */
-export const currentAuthUserId = cache(async (): Promise<string | null> => {
+/** The login that actually signed in: the Supabase Auth user online, the desktop's signed session cookie in the app. */
+export const realAuthUserId = cache(async (): Promise<string | null> => {
   if (isDesktop()) {
     const { readSessionToken, SESSION_COOKIE } = await import("@/lib/desktop/local-auth");
     return readSessionToken((await cookies()).get(SESSION_COOKIE)?.value);
@@ -67,6 +67,58 @@ export const currentAuthUserId = cache(async (): Promise<string | null> => {
   const { data: { user } } = await sb.auth.getUser();
   return user?.id ?? null;
 });
+
+/**
+ * "Log in as" (Super admin › business › Users): a signed, short-lived cookie naming the business user a super admin is
+ * acting as. It counts only for the super admin who started it, while that login is still a super admin, and only until
+ * it expires — checked on every request. Website only; ended by "Back to Super admin" or signing out.
+ */
+export const IMPERSONATE_COOKIE = "bo_imp";
+export const IMPERSONATE_MINUTES = 60;
+type Impersonation = { realAuthUserId: string; targetAuthUserId: string; until: Date };
+
+export async function impersonationToken(targetAuthUserId: string, realId: string): Promise<{ value: string; until: Date }> {
+  const until = new Date(Date.now() + IMPERSONATE_MINUTES * 60_000);
+  const body = `${targetAuthUserId}.${realId}.${until.getTime()}`;
+  return { value: `${body}.${await sign("impersonate", body)}`, until };
+}
+
+export const impersonation = cache(async (): Promise<Impersonation | null> => {
+  if (isDesktop()) return null;
+  const raw = (await cookies()).get(IMPERSONATE_COOKIE)?.value;
+  if (!raw) return null;
+  const [target, real, exp, sig] = raw.split(".");
+  if (!target || !real || !exp || !(await verify("impersonate", `${target}.${real}.${exp}`, sig))) return null;
+  const until = new Date(Number(exp));
+  if (!(until.getTime() > Date.now()) || real !== (await realAuthUserId())) return null;
+  const [admin] = await (await getControlDb()).select({ id: schema.users.id }).from(schema.users)
+    .where(and(eq(schema.users.authUserId, real), eq(schema.users.isSuperAdmin, true), eq(schema.users.isActive, true), isNull(schema.users.deletedAt)));
+  return admin ? { realAuthUserId: real, targetAuthUserId: target, until } : null;
+});
+
+/** Drop the "Log in as" cookie in this browser (sign out, a new sign-in). */
+export async function clearImpersonation() {
+  try { (await cookies()).delete(IMPERSONATE_COOKIE); } catch { /* RSC render: read-only */ }
+}
+
+/** "Back to Super admin": end "Log in as", logged against the business looked at. Returns where to go next. */
+export async function endImpersonation(businessId: number | null): Promise<string> {
+  const imp = await impersonation();
+  await clearImpersonation();
+  const b = businessId != null && Number.isInteger(businessId) && businessId > 0 ? businessId : null;
+  if (imp && b) {
+    const db = await getControlDb();
+    const [admin] = await db.select({ id: schema.users.id }).from(schema.users).where(and(eq(schema.users.authUserId, imp.realAuthUserId), eq(schema.users.isSuperAdmin, true)));
+    if (admin) await db.insert(schema.auditLogs).values({ businessId: b, userId: admin.id, entity: "user", entityId: 0, action: "impersonate_end", changes: { authUserId: imp.targetAuthUserId } });
+  }
+  return b ? `/admin/businesses/${b}` : "/admin/businesses";
+}
+
+/**
+ * The login this request acts as: the impersonated user while a super admin uses "Log in as", else the real login.
+ * Cached per request — the database routing (lib/db/tenant.ts) and getSession both ask.
+ */
+export const currentAuthUserId = cache(async (): Promise<string | null> => (await impersonation())?.targetAuthUserId ?? realAuthUserId());
 
 export const getSession = cache(async (): Promise<Session | null> => {
   const authUserId = await currentAuthUserId();
@@ -87,7 +139,9 @@ export const getSession = cache(async (): Promise<Session | null> => {
   const r = rows[0];
   if (!r) return null;
   const user = camel(r.user as unknown as Record<string, unknown>) as Session["user"];
-  if (!user.isActive || !user.allowLogin) return null;
+  const imp = await impersonation();
+  // "Log in as" works even for a user who may not sign in themselves (a super admin looking at their screens)
+  if (!user.isActive || (!user.allowLogin && !imp)) return null;
   const business = r.business ? (camel(r.business as unknown as Record<string, unknown>) as Session["business"]) : null;
   // on a business's own subdomain (docs/20 §3) only that business's logins count as signed in
   if (!isDesktop()) {
@@ -100,19 +154,26 @@ export const getSession = cache(async (): Promise<Session | null> => {
   r.overrides.forEach((o) => (o.effect === "deny" ? denied.add(o.key) : perms.add(o.key)));
   // the plan (docs/19 §6): modules it doesn't include are off; an expired / suspended plan leaves only looking
   // plans and subscriptions live in the control database: a business with its own database reads them there (docs/20)
-  let subRow = r.sub, planRow = r.plan;
+  let subRow = r.sub, planRow = r.plan, businessOn = business?.isActive ?? true;
   if (!isDesktop() && business && (await (await import("@/lib/db/tenant")).currentTenant())) {
-    const [x] = await (await getControlDb()).execute<{ sub: typeof r.sub; plan: typeof r.plan }>(sql`
-      select json_build_object('status', s.status, 'period_end', s.period_end) as sub, json_build_object('name', p.name, 'grace_days', p.grace_days, 'features', p.features) as plan
-      from subscriptions s join plans p on p.id = s.plan_id where s.business_id = ${business.id}`);
-    subRow = x?.sub ?? null; planRow = x?.plan ?? null;
+    const [x] = await (await getControlDb()).execute<{ sub: typeof r.sub; plan: typeof r.plan; on: boolean | null }>(sql`
+      select (select json_build_object('status', s.status, 'period_end', s.period_end) from subscriptions s where s.business_id = ${business.id}) as sub,
+             (select json_build_object('name', p.name, 'grace_days', p.grace_days, 'features', p.features) from subscriptions s join plans p on p.id = s.plan_id where s.business_id = ${business.id}) as plan,
+             (select b.is_active from businesses b where b.id = ${business.id}) as "on"`);
+    subRow = x?.sub ?? null; planRow = x?.plan ?? null; businessOn = x?.on ?? true;
+  }
+  // turned off in Super admin (the switch lives on the control database): nobody of it signs in — except "Log in as"
+  if (!isDesktop() && business && !businessOn && !imp) {
+    const { TenantUnavailableError } = await import("@/lib/db/tenant");
+    throw new TenantUnavailableError("disabled", business.id);
   }
   // the desktop app: its licence decides (docs/19 §6); the website: the subscription
   const sub = (isDesktop() ? await (await import("@/lib/desktop/licence-state")).desktopLicenceSub() : null)
     ?? subscriptionState(subRow ? { status: subRow.status, periodEnd: subRow.period_end } : null, planRow ? { name: planRow.name, graceDays: planRow.grace_days, features: planRow.features ?? {} } : null);
   if (business) business.enabledModules = planModules(business.enabledModules ?? {}, sub.features);
   if (sub.readOnly) perms = new Set([...perms].filter(keepWhenReadOnly));
-  const session: Session = { user, business, permissions: perms, denied, locationIds: r.locs.map(Number), start: resolveStart(user, r.roles), sub };
+  const session: Session = { user, business, permissions: perms, denied, locationIds: r.locs.map(Number), start: resolveStart(user, r.roles), sub,
+    ...(imp ? { impersonatedBy: { authUserId: imp.realAuthUserId, until: imp.until } } : {}) };
   issued.add(session);
   return session;
 });

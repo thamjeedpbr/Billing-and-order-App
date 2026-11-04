@@ -11,6 +11,7 @@ const TEXT: Record<string, { title: string; body: string }> = {
   setting_up: { title: "Your business is being set up", body: "This takes a minute. Try again shortly." },
   updating: { title: "Being updated", body: "We're bringing your business to the new version. This usually takes a minute — try again shortly." },
   failed: { title: "Your business isn't available", body: "Setting up its database didn't finish. We've been told — please contact us." },
+  disabled: { title: "This business is switched off", body: "Its account has been paused. Please contact us to turn it back on." },
 };
 
 export default async function Unavailable({ searchParams }: { searchParams: Promise<{ r?: string }> }) {

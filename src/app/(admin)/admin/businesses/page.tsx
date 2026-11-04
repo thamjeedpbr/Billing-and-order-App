@@ -21,7 +21,7 @@ export default async function BusinessesPage() {
               <td className="text-[12px]">{r.owner ?? "—"}</td>
               <td className="text-[12px]">{r.data_kind === "cloud" ? <>Own database{r.data_status !== "ready" && <> · <Badge tone={r.data_status === "provisioning" ? "blue" : "red"}>{r.data_status}</Badge></>}</> : r.data_kind === "offline" ? "Offline (PCs)" : "Main database"}{r.subdomain && <div className="text-ink-soft">{r.subdomain}.…</div>}</td>
               <td>{r.plan ?? "—"}</td>
-              <td><SubBadge state={r.sub.state} /></td>
+              <td><SubBadge state={r.sub.state} />{!r.is_active && <span className="ml-1"><Badge tone="red">Off</Badge></span>}</td>
               <td>{r.sub.periodEnd ? fmtDate(r.sub.periodEnd) : r.plan ? "no end" : "—"}</td>
               <td className="num">{r.users}</td><td className="num">{r.locations}</td>
               <td>{r.last_sale ? fmtDate(r.last_sale) : "—"}</td>

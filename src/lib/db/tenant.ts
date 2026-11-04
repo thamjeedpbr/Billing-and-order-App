@@ -69,11 +69,12 @@ export async function readHint(value: string | null | undefined): Promise<number
 export const requestBusinessId = cache(async (): Promise<number | null> => {
   const host = await businessForHost();
   if (host) return host.id;
+  const { currentAuthUserId, impersonation } = await import("@/lib/auth/session");
   try {
-    const hinted = await readHint((await cookies()).get(HINT_COOKIE)?.value);
+    // "Log in as" goes by the user being looked at, never by a screen link this browser opened earlier
+    const hinted = (await impersonation()) ? null : await readHint((await cookies()).get(HINT_COOKIE)?.value);
     if (hinted) return hinted;
   } catch { return null; } // outside a request
-  const { currentAuthUserId } = await import("@/lib/auth/session");
   const authId = await currentAuthUserId();
   if (!authId) return null;
   const db = await getControlDb();
@@ -89,7 +90,7 @@ export async function currentTenant(): Promise<Tenant | null> {
 }
 
 export class TenantUnavailableError extends Error {
-  constructor(public reason: "offline_only" | "setting_up" | "updating" | "failed", public businessId: number) { super(`business ${businessId}: ${reason}`); }
+  constructor(public reason: "offline_only" | "setting_up" | "updating" | "failed" | "disabled", public businessId: number) { super(`business ${businessId}: ${reason}`); }
 }
 
 /** A tenant whose database can be used now — or why not (shown by the app layout as a friendly screen). */
