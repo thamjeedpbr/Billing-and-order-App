@@ -54,7 +54,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <h1 className="max-w-md text-[34px] font-semibold leading-tight tracking-tight">Run the counter, the kitchen and the books from one screen.</h1>
           <ul className="mt-6 flex flex-col gap-2 text-[13.5px] text-white/75">{POINTS.map((p) => <li key={p} className="flex items-center gap-2"><span className="h-1.5 w-1.5 rounded-full bg-accent" />{p}</li>)}</ul>
         </div>
-        <p className="relative text-[11.5px] text-white/40">Cloudflare · Supabase · Mumbai region</p>
+        <div aria-hidden className="h-5" />{/* keeps the headline in the middle (justify-between) */}
       </section>
       <section className="flex items-center justify-center p-6">
         <div className="w-full max-w-[360px]">

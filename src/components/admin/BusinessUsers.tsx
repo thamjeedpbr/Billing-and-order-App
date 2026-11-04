@@ -6,7 +6,8 @@ import { Badge, Button, Card, Field, Input } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/useConfirm";
-import { impersonateUser, resetUserPasswordAdmin, setUserActiveAdmin, type AdminUser } from "@/lib/services/platform";
+import { startLoginAs } from "@/lib/admin/login-as";
+import { resetUserPasswordAdmin, setUserActiveAdmin, type AdminUser } from "@/lib/services/platform";
 import { fmtDateTime } from "@/lib/format";
 
 /**
@@ -23,9 +24,8 @@ export function BusinessUsers({ businessId, users, canManage, unreadable, more }
   const loginAs = async (u: AdminUser) => {
     if (!(await ask({ title: `Log in as ${u.name}?`, message: "This browser will show the business exactly as this user sees it, for up to an hour. Anything you do is done as them and is logged. Use “Back to Super admin” at the top to return.", confirmLabel: "Log in as", danger: false }))) return;
     setBusy(u.id);
-    const r = await impersonateUser({ businessId, userId: u.id });
-    if (!r.ok) { setBusy(null); toast(r.error.message, "error"); return; }
-    window.location.replace("/"); // a full load: every screen and cookie now goes by that user
+    const err = await startLoginAs({ businessId, userId: u.id });
+    if (err) { setBusy(null); toast(err, "error"); }
   };
   const toggle = async (u: AdminUser) => {
     if (u.isActive && !(await ask({ title: `Turn off ${u.name}?`, message: "They can't sign in until turned on again. Their bills and records stay.", confirmLabel: "Turn off" }))) return;

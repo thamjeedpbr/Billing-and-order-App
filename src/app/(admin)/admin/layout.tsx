@@ -12,7 +12,8 @@ async function signOut() { "use server"; await clearImpersonation(); await (awai
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   if (isDesktop()) notFound();
-  // still "logged in as" a business user in this browser: end that first (a plain link — it's a route handler)
+  // still "logged in as" a business user in this browser: end that first (a plain link — it's a route handler).
+  // This is also why "Log in as" starts from a route handler, not a server action (admin/impersonate/start).
   if (await impersonation()) redirect("/admin/impersonate/stop");
   const s = await getSession();
   if (!s) redirect("/login?next=/admin");
