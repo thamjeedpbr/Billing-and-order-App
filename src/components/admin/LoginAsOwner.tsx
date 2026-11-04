@@ -14,7 +14,7 @@ export function LoginAsOwner({ businessId, name, label = "Log in as", variant = 
     setBusy(true);
     const r = await impersonateOwner({ businessId });
     if (!r.ok) { setBusy(false); toast(r.error.message, "error"); return; }
-    window.location.assign("/");
+    window.location.replace("/"); // a full load: every screen and cookie now goes by the owner
   };
   return <>
     <Button type="button" variant={variant} className={small ? "!h-7 !px-2.5 !text-[12.5px]" : ""} disabled={busy} onClick={() => void go()}>{busy ? "Opening…" : label}</Button>

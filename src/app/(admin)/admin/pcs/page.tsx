@@ -5,7 +5,6 @@ import { fmtDateShort, fmtDateTime } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 const VIA: Record<string, string> = { login: "Sign-in", key: "Activation key", offline: "Offline code" };
-const DAY = 86_400_000;
 
 /** Super admin › PCs & keys: every desktop PC and activation key of every business (docs/19 §9). Remove / withdraw on the business's PCs & keys tab. */
 export default async function PcsPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
@@ -23,13 +22,11 @@ export default async function PcsPage({ searchParams }: { searchParams: Promise<
               <table className="dt">
                 <thead><tr><th>PC</th><th>Business</th><th>Status</th><th>Last seen</th><th>Version</th><th>Activated by</th><th>Since</th></tr></thead>
                 <tbody>{devices.map((d) => {
-                  const seen = d.last_seen_at ? new Date(d.last_seen_at).getTime() : 0;
-                  const quiet = !d.revoked_at && Date.now() - (seen || new Date(d.created_at).getTime()) > 10 * DAY;
                   return (
                     <tr key={d.id} className={d.revoked_at ? "opacity-60" : ""}>
                       <td><b>{d.name ?? "PC"}</b>{d.node_code && <Sub>Bill series {d.node_code}{d.platform ? ` · ${d.platform}` : ""}</Sub>}</td>
                       <td><Link href={`/admin/businesses/${d.business_id}?tab=pcs`} className="font-semibold text-brand hover:underline">{d.business}</Link></td>
-                      <td>{d.revoked_at ? <Pill tone="grey">Removed</Pill> : quiet ? <Pill tone="redsoft">Not seen 10+ days</Pill> : <Pill tone="blue">Active</Pill>}</td>
+                      <td>{d.revoked_at ? <Pill tone="grey">Removed</Pill> : d.quiet ? <Pill tone="redsoft">Not seen 10+ days</Pill> : <Pill tone="blue">Active</Pill>}</td>
                       <td className="whitespace-nowrap">{d.last_seen_at ? fmtDateTime(d.last_seen_at) : "never"}</td>
                       <td>{d.app_version ?? "—"}</td>
                       <td>{VIA[d.activated_via] ?? d.activated_via}</td>

@@ -25,7 +25,7 @@ export function BusinessUsers({ businessId, users, canManage, unreadable, more }
     setBusy(u.id);
     const r = await impersonateUser({ businessId, userId: u.id });
     if (!r.ok) { setBusy(null); toast(r.error.message, "error"); return; }
-    window.location.assign("/"); // a full load: every screen and cookie now goes by that user
+    window.location.replace("/"); // a full load: every screen and cookie now goes by that user
   };
   const toggle = async (u: AdminUser) => {
     if (u.isActive && !(await ask({ title: `Turn off ${u.name}?`, message: "They can't sign in until turned on again. Their bills and records stay.", confirmLabel: "Turn off" }))) return;

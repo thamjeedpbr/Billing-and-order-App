@@ -45,7 +45,7 @@ export function NewBusinessForm({ plans, note }: { plans: Array<{ id: number; na
       data: setup !== "cloud" || v("databaseUrl").length > 10,
     });
   };
-  useEffect(recheck, [setup, password]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(recheck, [setup, password]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); form.current?.requestSubmit(); }

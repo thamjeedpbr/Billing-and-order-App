@@ -84,6 +84,7 @@ run("super admin overview", () => {
       expect((await ov.paymentTotals()).this_month).toBe("12000.0000");
       const pcs = await ov.listDevicesAndKeys();
       expect(pcs.devices.map((x) => x.name)).toEqual(["Counter 1"]);
+      expect(pcs.devices[0]!.quiet).toBe(true); // last seen 12 days ago
       expect(pcs.keys.map((x) => x.hint)).toEqual(["AB12"]);
       const act = await ov.listActivity({ businessId: paying.id });
       expect(act).toHaveLength(1);

@@ -161,14 +161,15 @@ export async function paymentTotals() {
   return t ?? { this_month: "0", last_month: "0", this_year: "0" };
 }
 
-export type DeviceRow = { id: number; business_id: number; business: string; name: string | null; node_code: string | null; app_version: string | null; platform: string | null; activated_via: string; last_seen_at: string | null; revoked_at: string | null; created_at: string };
+export type DeviceRow = { id: number; business_id: number; business: string; name: string | null; node_code: string | null; app_version: string | null; platform: string | null; activated_via: string; last_seen_at: string | null; revoked_at: string | null; created_at: string; quiet: boolean };
 export type KeyRow = { id: number; business_id: number; business: string; hint: string; uses: number; uses_allowed: number; expires_at: string | null; note: string | null; revoked_at: string | null; created_at: string };
 
 export async function listDevicesAndKeys() {
   await requireSuperAdmin();
   const db = await getControlDb();
   const devices = await db.execute<DeviceRow>(sql`
-    select d.id, d.business_id, b.name as business, d.name, d.node_code, d.app_version, d.platform, d.activated_via, d.last_seen_at, d.revoked_at, d.created_at
+    select d.id, d.business_id, b.name as business, d.name, d.node_code, d.app_version, d.platform, d.activated_via, d.last_seen_at, d.revoked_at, d.created_at,
+      (d.revoked_at is null and coalesce(d.last_seen_at, d.created_at) < now() - interval '10 days') as quiet
     from devices d join businesses b on b.id = d.business_id order by d.revoked_at nulls first, d.last_seen_at desc nulls last limit 500`);
   const keys = await db.execute<KeyRow>(sql`
     select k.id, k.business_id, b.name as business, k.hint, k.uses, k.uses_allowed, k.expires_at, k.note, k.revoked_at, k.created_at

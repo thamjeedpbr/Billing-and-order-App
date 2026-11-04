@@ -331,7 +331,6 @@ export function SaleForm({
   ];
   const priceGroupName = priceGroups.find((g) => String(g.id) === priceGroup)?.name ?? null;
   const locationName = locations.find((l) => String(l.id) === locationId)?.name ?? null;
-  const customerDue = selectedCustomer && !isWalkIn ? Number(selectedCustomer.due) : 0;
   const moreOpen = showMore || !!err?.fieldErrors?.locationId;
   const primaryDisabled = pending || !lines.length || (asOrder ? orderPast : dueAmount > 0 && isWalkIn);
   const topMethods = payMethods.slice(0, 3), restMethods = payMethods.slice(3);
