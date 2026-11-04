@@ -14,6 +14,7 @@ import { SimpleOrders, isReadyOrder, itemLines, when } from "./SimpleOrders";
 import { SimpleGuide } from "./SimpleGuide";
 import { SimpleOpenRegister, SimpleCloseRegister } from "./SimpleRegisterSheet";
 import { Sheet } from "../Sheet";
+import { Icon } from "@/components/shell/icons";
 import type { Catalog, Customer, Item, Line, Parked, Pending } from "../types";
 
 export type SimpleTab = "orders" | "sell" | "more";
@@ -24,6 +25,8 @@ const UNDO_MS = 6000;
  * server actions as the Classic screen. Full-screen: it covers the app shell so nothing else competes for attention.
  */
 export function SimplePos({
+  uiLocked = false,
+  screens = [],
   sym,
   locationName,
   register,
@@ -65,6 +68,10 @@ export function SimplePos({
   onResumeParked,
   practice,
 }: {
+  /** The user's POS screen is set for them (Settings › Users): no "use the classic screen" here. */
+  uiLocked?: boolean;
+  /** Other screens this user may open, under MORE; each has "Back to POS". */
+  screens?: Array<{ href: string; label: string; icon: string; group: string }>;
   sym: string;
   locationName: string;
   register: { id: number; opening: string; cash: string; sales: number } | null;
@@ -259,6 +266,7 @@ export function SimplePos({
                 </span>
                 <button type="button" onClick={() => pref("practice", practice ? "0" : "1")} className={toggle(practice)} aria-pressed={practice}>{practice ? t("On") : t("Off")}</button>
               </div>
+              {!uiLocked && (
               <button type="button" onClick={switchToClassic} className="flex min-h-[72px] items-center justify-between rounded-2xl bg-white px-5 text-left ring-1 ring-line active:bg-zebra">
                 <span>
                   <span className="block text-[18px] font-semibold">{t("Use the classic screen on this device")}</span>
@@ -266,7 +274,20 @@ export function SimplePos({
                 </span>
                 <span className="text-[22px] text-ink-soft">›</span>
               </button>
-              <Link href="/dashboard" className="flex min-h-[64px] items-center rounded-2xl bg-white px-5 text-[18px] font-semibold ring-1 ring-line active:bg-zebra">{t("Back to the office screens")}</Link>
+              )}
+              {screens.length > 0 && (
+                <div className="rounded-2xl bg-white px-5 py-4 ring-1 ring-line">
+                  <div className="text-[18px] font-semibold">{t("Other screens")}</div>
+                  <div className="mb-3 text-[14px] text-ink-soft">{t("Each one has a Back to POS button at the top")}</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {screens.map((s) => (
+                      <Link key={s.href} href={s.href} className="flex min-h-[56px] items-center gap-2 rounded-xl px-3 text-[16px] font-semibold ring-1 ring-line active:bg-brand-soft">
+                        <Icon name={s.icon} className="h-5 w-5 shrink-0 text-brand" /><span className="min-w-0 leading-tight">{t(s.label)}</span>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
               <Link href="/logout" className="flex min-h-[64px] items-center rounded-2xl bg-white px-5 text-[18px] font-semibold text-ink ring-1 ring-line active:bg-zebra">{t("Sign out")}</Link>
               </div>
               <div className="grid gap-3">

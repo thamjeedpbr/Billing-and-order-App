@@ -55,7 +55,7 @@ cd desktop && DESKTOP_APP_URL=http://localhost:3000 pnpm start
   - Old versions stay downloadable. The newest is always at `…/releases/latest`.
 - **Public download page:** **`/download`** (no login, e.g. `erp.quikpair.com/download`) shows the newest Windows / Mac installer with install steps, the visitor's own system first. **`/download/windows`** and **`/download/mac`** redirect straight to the newest file — links that never go stale. The release is remembered for 5 minutes per isolate (GitHub's unauthenticated API limit).
 - **In the app:** **Settings › Desktop app** (`settings.business`) reads the newest release (GitHub API, falling back to its `latest.yml` / `latest-mac.yml`) and shows the Windows / Mac buttons, version, date and "what changed". `DESKTOP_RELEASES_REPO` overrides the repo.
-- **Auto-update:** installed apps check that repo on start (`electron-updater`, `electron-builder.yml` → `publish: github`, no token needed to read). Windows updates itself; Mac does once the app is signed (Apple requires a signed app).
+- **Auto-update:** installed apps check that repo at start and every 4 hours (`desktop/src/updates.ts`, `electron-updater`, `electron-builder.yml` → `publish: github`, no token needed to read) and download a new version in the background. When it is downloaded the PC asks once per version: **Restart now** (closes the database cleanly, then the installer runs and starts the app again) or **Later** (installs when the app is closed); Help › **Restart to install version X** / **Check for updates**. Windows updates itself; an unsigned Mac can't, so it offers the download page instead (Apple requires a signed app). Tablets: docs/23 §Updates (`/download/latest`).
 - **Publishing a release** (`.github/workflows/desktop-release.yml`): push a tag `git tag -a desktop-v0.2.0 -m "What changed" && git push origin desktop-v0.2.0`, or run the workflow by hand with a version and notes.
   - GitHub builds the server (`pnpm build:desktop`, with the secret scan), then the `.exe` on Windows and the `.dmg` on macOS.
   - The `public-release` job creates release `v<v>` in the releases repo (`vars.RELEASES_REPO` overrides the repo) with the tag's notes and the commits since the previous `desktop-v*` tag. Re-running a version replaces its files.
@@ -248,6 +248,65 @@ The design above, simplified where the simple form is as safe:
   WebSocket, Phoenix protocol) and pulls at once through its device token. The pull answer tells the shell the topic.
 - **Safety net:** a full run every 5 minutes while the ping channel is up, every minute while it is down — far fewer
   website calls than the old once-a-minute polling.
+
+### 7d. Counters on the website that fall back to the shop PC (2026-11-04)
+For a shop whose counters use **Open the website** in the desktop app, with one shop PC running the business locally
+(hub, setup B) — the counters stay on the website while it answers, and use the shop PC while it doesn't.
+- **The company setting:** Settings › Business › **Shop PC for offline** (`settings.business`): a switch plus up to 5
+  addresses (name, IP or PC name, port — 3017 by default), saved in `businesses.settings.offline_hosts`
+  (`src/lib/offline-hosts.ts`, `saveOfflineHosts`). On the shop PC itself the card offers **Use this PC (ip:port)**.
+  **Check** (desktop app only — a browser on the website can't reach a shop PC) calls the shop PC's `/api/health`
+  from this PC and says what is wrong: nothing listening on the port, no answer, wrong business, not the app.
+- **Filling it in without typing** (desktop app): on the shop PC, **Use this PC** fills its own Wi-Fi address (private
+  addresses only, 192.168.x first; shown while Share on shop Wi-Fi is on). On any counter, **Find shop PC on this
+  Wi-Fi** tries every address of the counter's own network (the /24 around it) on the hub ports, keeps the ones whose
+  `/api/health` holds this business, and fills name (the PC's name), address and port (`desktop/src/lan-scan.ts`,
+  about 2.5 s for 254 addresses × 3 ports).
+- **The port:** 3017, with 3018 and 3019 as spares (`HUB_PORTS`). All three are below 49152, the range Windows and
+  macOS hand out on their own, and no Windows or macOS service uses them. Still, no port is free on every machine:
+  another program can hold one, and Windows reserves blocks of ports for Hyper-V / WSL / Docker (`netsh int ipv4 show
+  excludedportrange protocol=tcp`), sometimes in the 3000s. So the shop PC checks before it starts. If its port is
+  taken, it moves to the next free spare, saves it, and says so. Counters always look on all three.
+- **Handing it to the counters:** every page of the website, inside the desktop app, passes the list to the shell
+  (`DesktopHosts` → `window.desktop.rememberHosts`, accepted only from the website's own origin), which keeps it in
+  `config.json`, so it is known after the internet is gone. A counter therefore picks up a change the next time it
+  opens the website.
+- **The switch** (`desktop/src/fallback.ts`): every 5 s the counter asks the website for a static file. After two
+  misses, or a page that fails to load, it checks the shop PCs in order; if none of the saved addresses answers (the
+  router gave the shop PC a new one), it searches the Wi-Fi as **Find** does, at most every 30 s. It opens the first one that answers and
+  holds the same business on the same page (`/pos` stays `/pos`); the shop PC's `/api/health` returns the business's
+  global id, so a PC of another business or one never connected to the website is refused. A blue note at the bottom says
+  "No internet — working on the shop PC …". If no shop PC answers, the offline screen says so and both are retried.
+- **Back to the website:** once the website answers twice in a row and nobody has touched the counter for 15 s (so a
+  bill being typed is never cut off), it goes back to the website on the same page. File menu: status, **Switch to
+  the shop PC now**, **Back to the website now**.
+- **Data:** the counter copies nothing. On the shop PC, bills are saved in its database and synced up by the shop PC
+  (§7c, ~3 s after the internet returns). On the website, bills are saved in the cloud and reach the shop PC on its
+  next pull. Bills from both carry their own node series, so they never clash; the same last unit sold on both shows as
+  oversold (§4).
+- **Signing in:** the shop PC has its own session: staff sign in there once with **username + PIN** (set online).
+- **Scale:** the shop PCs' `http://` addresses are treated as secure (`unsafely-treat-insecure-origin-as-secure`), so
+  Web Serial works there. This is read at start: an address added later takes effect after the app restarts.
+- **Limits:** only the desktop and Android apps switch. A plain browser on the website can't (an https page can't
+  open an http address on the Wi-Fi), so a browser should open the shop PC's address directly. Closing the shop PC's app
+  window still stops it for every counter.
+
+### 7e. One shop PC per Wi-Fi, the rest counters (2026-11-04)
+- **Welcome screen** (first start, File › Change setup) has three choices — **This is the shop PC** (local, shared on
+  Wi-Fi), **A counter of the shop PC**, **Open the website** — and looks for shop PCs on the Wi-Fi as it opens. When it
+  finds one it asks "A shop PC is already running on this Wi-Fi: X — use this PC as a counter of it?" and warns on the
+  shop PC choice that one is usually enough. An address can be typed too.
+- **Counter of the shop PC** (`config.mode = "client"`, `config.shopPc` with the PC's business id): the shop PC's pages
+  in the window — no database, no activation on the counter (like a tablet). Shop PC off → the offline screen; asked
+  again every 5 s and looked for by business on the Wi-Fi every 30 s, followed to a new address (`retryShopPc`).
+- **Finding shop PCs:** a shop PC that shares on Wi-Fi answers a UDP broadcast (`answerDiscovery`, UDP 3017,
+  "BILLING-ORDERS?" → `{app, port, pc}`); `findHosts` combines it with the /24 port scan and checks every answer on
+  `/api/health` (which now also gives the business id to the asker). Tablets use the same question (docs/23).
+- **Two shop PCs of one business on the Wi-Fi:** 20 s after a shop PC starts sharing, it looks for another one holding
+  the same business; if found it asks once: **Make this PC a counter of it** (its own data stays, File › Change setup
+  goes back) or **Keep this PC as a shop PC too** (`config.secondHostSeen`).
+- **Which PC is the shop PC** is chosen on the PCs themselves (welcome / Change setup) and, for counters and tablets on
+  the website, by the admin in Settings › Business › Shop PC for offline (§7d).
 
 ### 8. Logging in on a PC
 - Online: email + password, as today. The PC keeps a local session after that.

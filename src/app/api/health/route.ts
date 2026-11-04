@@ -1,11 +1,19 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
+import { isDesktop } from "@/lib/runtime";
 
 // docs/10 — Cloudflare Health Check target; also the daily keep-alive ping that stops a free Supabase project from pausing.
+// On a shop PC (hub) it also says which business it holds, so a counter falling back to it (docs/18 §7d) can tell it
+// reached its own shop's PC and not some other machine on the Wi-Fi.
 export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const db = await getDb();
+    if (isDesktop()) {
+      const [b] = await db.$client<{ uid: string }[]>`select uid::text as uid from businesses order by id limit 1`;
+      const pc = (await import("node:os")).hostname().replace(/\.local$/i, "").slice(0, 40);
+      return Response.json({ ok: true, db: "up", at: new Date().toISOString(), hub: process.env.HOSTNAME === "0.0.0.0", business: b?.uid ?? null, pc });
+    }
     await db.execute(sql`select 1`);
     return Response.json({ ok: true, db: "up", at: new Date().toISOString() });
   } catch (e) {

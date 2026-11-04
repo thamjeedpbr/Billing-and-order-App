@@ -533,6 +533,19 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE UNIQUE INDEX \"devices_token_uq\" ON \"devices\" USING btree (\"token_hash\");",
    "CREATE INDEX \"licences_device_idx\" ON \"licences\" USING btree (\"device_id\",\"issued_at\");"
   ]
+ },
+ {
+  "tag": "0026_legal_pixie",
+  "when": 1793768073642,
+  "hash": "d1c605ff002f020417482a9cd8f5ff5d7633c15d475194ff4244128bccd1067e",
+  "statements": [
+   "ALTER TABLE \"roles\" ADD COLUMN \"home_screen\" text DEFAULT 'auto' NOT NULL;",
+   "ALTER TABLE \"roles\" ADD COLUMN \"pos_ui_mode\" text;",
+   "ALTER TABLE \"users\" ADD COLUMN \"home_screen\" text;",
+   "ALTER TABLE \"users\" ADD COLUMN \"pos_ui_mode\" text;",
+   "-- the counter and kitchen roles every business starts with: straight to the POS / the kitchen display\nUPDATE \"roles\" SET \"home_screen\" = 'pos' WHERE \"name\" = 'Cashier' AND NOT \"is_system\";",
+   "UPDATE \"roles\" SET \"home_screen\" = 'kds' WHERE \"name\" = 'Cutter' AND NOT \"is_system\";"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

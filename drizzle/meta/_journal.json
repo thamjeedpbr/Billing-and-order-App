@@ -183,6 +183,13 @@
       "when": 1792141209711,
       "tag": "0025_married_hiroim",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1793768073642,
+      "tag": "0026_legal_pixie",
+      "breakpoints": true
     }
   ]
 }

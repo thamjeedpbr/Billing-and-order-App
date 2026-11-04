@@ -9,8 +9,17 @@ contextBridge.exposeInMainWorld("desktop", {
   platform: process.platform,
   /** Print the current page: silently to the chosen receipt / document printer, or with the dialog when none is set. */
   print: (kind: "receipt" | "document") => ipcRenderer.invoke("desktop:print", kind) as Promise<{ ok: boolean; error?: string }>,
-  /** Welcome screen only (the main process refuses anyone else): run on this PC, or open the website. */
-  chooseMode: (mode: "local" | "remote") => ipcRenderer.invoke("desktop:choose-mode", mode) as Promise<boolean>,
+  /** The website only: the company's shop PC list, kept so this counter can switch to it offline (docs/18 §7d). */
+  rememberHosts: (v: unknown) => ipcRenderer.invoke("desktop:remember-hosts", v) as Promise<boolean>,
+  /** Can this PC reach that shop PC now, and does it hold this business? (Settings › Business) */
+  checkHost: (h: { address: string; port: number; business: string | null }) => ipcRenderer.invoke("desktop:check-host", h) as Promise<{ ok: true; ms: number; hub: boolean; pc: string | null } | { ok: false; error: string }>,
+  /** Look for this business's shop PC(s) on this PC's Wi-Fi (Settings › Business › Find). */
+  findHosts: (v: { business: string | null; ports: number[] }) => ipcRenderer.invoke("desktop:find-hosts", v) as Promise<Array<{ name: string; address: string; port: number; ms: number }>>,
+  /** Welcome screen only (the main process refuses anyone else): run on this PC (share: as the shop PC), or open the website. */
+  chooseMode: (mode: "local" | "remote", opts?: { share?: boolean }) => ipcRenderer.invoke("desktop:choose-mode", mode, opts) as Promise<boolean>,
+  /** Welcome screen: shop PCs already running on this Wi-Fi, and "use this PC as a counter of that one". */
+  findShopPcs: () => ipcRenderer.invoke("desktop:find-shop-pcs") as Promise<Array<{ name: string; address: string; port: number; ms: number; business: string | null }>>,
+  useShopPc: (h: { address: string; port: number; name?: string }) => ipcRenderer.invoke("desktop:use-shop-pc", h) as Promise<{ ok: boolean; error?: string }>,
   /** Activation screen only: sign in or enter a key; the main process talks to the website. */
   pcCode: () => ipcRenderer.invoke("desktop:pc-code") as Promise<string | null>,
   activate: (input: { method: "login"; email: string; password: string } | { method: "key"; key: string } | { method: "code"; code: string }) =>

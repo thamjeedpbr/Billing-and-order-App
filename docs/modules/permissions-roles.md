@@ -26,6 +26,8 @@ create table roles (
   name text not null, description text,
   is_system boolean not null default false,        -- Admin
   is_default_for_new_users boolean not null default false,
+  home_screen text not null default 'auto',     -- start screen: auto | dashboard | pos | kds | queue
+  pos_ui_mode text,                              -- simple | classic; null = business default
   created_at timestamptz not null default now(), updated_at timestamptz, deleted_at timestamptz
 );
 create unique index roles_name_uq on roles (business_id, name) where deleted_at is null;
@@ -93,7 +95,7 @@ Dynamic keys (`price_group.access.{id}`) are generated when the entity is create
 | **Viewer / Auditor** | view_* everything, report.* , no create/update/delete |
 
 ## Landing screen by role (built)
-`landingPath(session)`: `dashboard.view` → `/dashboard`; else `kitchen.kds.access` → `/kds/<default station>`; else `kitchen.queue_screen.access` → `/queue/<location>`; else the first menu item the role can open. `/`, `/login` (honours `?next=`) and `/dashboard` all route through it. Dashboard widgets are gated by `dashboard.widget.*` plus the underlying module permission. KDS actions accept a signed-in `kitchen.kds.access` user of the same business **or** a device that unlocked the station with its display PIN (httpOnly cookie).
+`landingPath(session)` (`lib/auth/landing.ts`): first the **Start screen** (Automatic / Dashboard / POS / Kitchen display / Queue screen) when their permissions allow it — the user's own (Settings › Users, `users.home_screen`, blank = **Same as role**), else their roles' (Settings › Roles, `roles.home_screen`; with several roles the most particular wins: POS › Kitchen display › Queue screen › Dashboard › Automatic; `resolveStart` in `lib/auth/landing-screens.ts`, resolved once into `session.start`). New businesses start with **Cashier → POS** and **Cutter → Kitchen display** (migration 0026 sets the same on existing businesses' roles of those names); otherwise `dashboard.view` → `/dashboard`; else `kitchen.kds.access` → `/kds/<default station>` (the user's **Kitchen station**, `users.default_station_id`); else `kitchen.queue_screen.access` → `/queue/<location>`; else `pos.access` → `/pos`; else the first menu item the role can open. A user whose landing is the POS / kitchen / queue screen gets **Back to POS** (or Kitchen / Queue screen) in the top band of every other screen, and the logo leads there when they can't see the dashboard. **POS screen** (Simple / Classic: the user's `users.pos_ui_mode`, else the role's `roles.pos_ui_mode` — the role that set the start screen first — else the business default, switchable per device) fixes their sell screen and hides the switch once set on the user or the role. From the POS, the other screens their roles allow are listed under **MORE › Other screens** (Simple) or **Screens** (Classic), with Sign out (`allowedScreens`). `/`, `/login` (honours `?next=`) and `/dashboard` all route through it. Dashboard widgets are gated by `dashboard.widget.*` plus the underlying module permission. KDS actions accept a signed-in `kitchen.kds.access` user of the same business **or** a device that unlocked the station with its display PIN (httpOnly cookie).
 
 ## Scopes & modifiers
 - **Location**: user sees/creates only in `user_locations` unless `location.access_all`; `report.view_all_locations` for cross-location reports.

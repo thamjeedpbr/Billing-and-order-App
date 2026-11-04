@@ -6,13 +6,15 @@ import "server-only";
  * from. The Settings › Desktop app page reads the newest release (GitHub API, falling back to its update feeds
  * latest.yml / latest-mac.yml), so the buttons always give the newest version.
  * With DESKTOP_DOWNLOAD_URL set, the R2 copy's `desktop.json` manifest is read instead.
+ * The Android tablet app (docs/23) is in the same release, as `Billing-and-Orders-<v>.apk`.
  */
 export type DesktopRelease = {
   version: string; date: string; notes: string | null; signed: { windows: boolean; mac: boolean };
   windows: { url: string; size: number } | null; mac: { url: string; size: number } | null;
+  android: { url: string; size: number } | null;
 };
 
-type Manifest = Omit<DesktopRelease, "windows" | "mac"> & { windows: { file: string; size: number } | null; mac: { file: string; size: number } | null };
+type Manifest = Omit<DesktopRelease, "windows" | "mac" | "android"> & { windows: { file: string; size: number } | null; mac: { file: string; size: number } | null; android?: { file: string; size: number } | null };
 
 export const downloadBase = () => (process.env.DESKTOP_DOWNLOAD_URL ?? "").replace(/\/+$/, "");
 export const releasesRepo = () => process.env.DESKTOP_RELEASES_REPO || "thamjeedpbr/Billing-App-Release";
@@ -36,7 +38,7 @@ async function fromR2(base: string): Promise<DesktopRelease | null> {
   const m = (await (await get(`${base}/desktop.json`))?.json()) as Manifest | undefined;
   if (!m) return null;
   const at = (f: { file: string; size: number } | null) => f && { url: `${base}/${encodeURIComponent(f.file)}`, size: f.size };
-  return { ...m, windows: at(m.windows), mac: at(m.mac) };
+  return { ...m, windows: at(m.windows), mac: at(m.mac), android: at(m.android ?? null) };
 }
 
 type GhRelease = { tag_name: string; published_at: string; body: string | null; assets: { name: string; size: number; browser_download_url: string }[] };
@@ -53,7 +55,7 @@ async function fromGitHub(repo: string): Promise<DesktopRelease | null> {
       return a ? { url: a.browser_download_url, size: a.size } : null;
     };
     const notes = (rel.body ?? "").split(/^###\s*What changed\s*$/m)[1]?.trim() || null;
-    return { version: rel.tag_name.replace(/^v/, ""), date: rel.published_at, notes, signed, windows: file(".exe"), mac: file(".dmg") };
+    return { version: rel.tag_name.replace(/^v/, ""), date: rel.published_at, notes, signed, windows: file(".exe"), mac: file(".dmg"), android: file(".apk") };
   }
   const latest = `https://github.com/${repo}/releases/latest/download`;
   const [win, mac] = await Promise.all(["latest.yml", "latest-mac.yml"].map(async (f) => parseFeed((await (await get(`${latest}/${f}`, 15000))?.text()) ?? "")));
@@ -63,7 +65,8 @@ async function fromGitHub(repo: string): Promise<DesktopRelease | null> {
     const f = feed?.files.find((x) => x.name.endsWith(`-arm64${ext}`)) ?? feed?.files.find((x) => x.name.endsWith(ext));
     return f ? { url: `https://github.com/${repo}/releases/download/v${feed!.version}/${encodeURIComponent(f.name)}`, size: f.size } : null;
   };
-  return { version: newest.version, date: newest.date, notes: null, signed, windows: file(win, ".exe"), mac: file(mac, ".dmg") };
+  // the APK has no update feed: whether it is in that release is only known from the API answer above
+  return { version: newest.version, date: newest.date, notes: null, signed, windows: file(win, ".exe"), mac: file(mac, ".dmg"), android: null };
 }
 
 // The public /download page is open to anyone and GitHub allows 60 unauthenticated API calls an hour, so the answer is

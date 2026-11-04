@@ -110,6 +110,8 @@ create table users (
   is_commission_agent boolean not null default false,
   commission_percent numeric(7,4) not null default 0,
   default_location_id bigint references locations(id),
+  default_station_id bigint,                     -- their kitchen display
+  home_screen text, pos_ui_mode text,            -- start screen / POS screen; null = as their role says
   last_login_at timestamptz,
   created_at timestamptz not null default now(), updated_at timestamptz, deleted_at timestamptz,
   unique (business_id, username), unique (business_id, email)
@@ -122,6 +124,8 @@ create table roles (
   name text not null, description text,
   is_system boolean not null default false,
   is_default_for_new_users boolean not null default false,
+  home_screen text not null default 'auto',     -- start screen: auto | dashboard | pos | kds | queue
+  pos_ui_mode text,                              -- simple | classic; null = business default
   created_at timestamptz not null default now(), updated_at timestamptz, deleted_at timestamptz
 );
 create unique index roles_name_uq on roles (business_id, name) where deleted_at is null;

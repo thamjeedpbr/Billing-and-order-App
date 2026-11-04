@@ -123,6 +123,8 @@ export const ml: Record<string, string> = {
   "Use the classic screen on this device": "ഈ ഉപകരണത്തിൽ ക്ലാസിക് സ്ക്രീൻ ഉപയോഗിക്കുക",
   "Dense layout with keyboard hotkeys. Switch back any time from its top bar.": "കീബോർഡ് ഷോർട്ട്കട്ടുകളുള്ള ഇടതൂർന്ന സ്ക്രീൻ. അതിന്റെ മുകളിലെ ബാറിൽ നിന്ന് എപ്പോൾ വേണമെങ്കിലും തിരികെ വരാം.",
   "Back to the office screens": "ഓഫീസ് സ്ക്രീനുകളിലേക്ക്",
+  "Other screens": "മറ്റ് സ്ക്രീനുകൾ",
+  "Each one has a Back to POS button at the top": "ഓരോന്നിലും മുകളിൽ POS-ലേക്ക് മടങ്ങാനുള്ള ബട്ടൺ ഉണ്ട്",
   "Sign out": "സൈൻ ഔട്ട്",
   "Language": "ഭാഷ",
   "Text size": "അക്ഷര വലുപ്പം",

@@ -1,22 +1,29 @@
-import { app, BrowserWindow, Menu, dialog, ipcMain, session, shell, type MenuItemConstructorOptions, type WebContents } from "electron";
+import { app, BrowserWindow, Menu, Notification, dialog, ipcMain, session, shell, type MenuItemConstructorOptions, type WebContents } from "electron";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { autoUpdater } from "electron-updater";
-import { loadConfig, saveConfig, type DesktopConfig } from "./config";
+import { loadConfig, saveConfig, type DesktopConfig, type ShopPc } from "./config";
 import { loadSecrets, type Secrets } from "./secrets";
 import { startPostgres, stopPostgres } from "./postgres";
 import { bootDatabase, freePort, startServer, stopServer } from "./server";
 import { backupNow, defaultBackupDir, restoreFrom } from "./backup";
 import { listen, type Live } from "./realtime";
 import { agentStatus, clearAgentKey, collectOnce, KEY_FORMAT, readAgentKey, runLocalPrinting, saveAgentKey, startAgent } from "./print-agent";
+import { checkHost, cleanHosts, findHosts, hostOrigin, startFallback, type Fallback } from "./fallback";
+import { answerDiscovery, HUB_PORTS, lanAddresses, portFree } from "./lan-scan";
+import { checkNow, startUpdates, updateState } from "./updates";
 import { activate as activateLicence, activateWithCode, currentLicence, licenceFile, machineHash, pcCode, readToken, renew as renewLicence } from "./licence";
 
 /**
  * Desktop app (docs/18-desktop-offline.md).
  * - mode "local" (B2, setup A): this PC runs Postgres + the app server; works with no internet; with "Share on shop
  *   Wi-Fi" other PCs / tablets open http://<this PC>:3017.
- * - mode "remote" (B1): the website in a window, with silent printing and the scale.
- * First launch asks which (static/welcome.html). Pages get no Node — only window.desktop from preload.ts.
+ * - mode "remote" (B1): the website in a window, with silent printing and the scale; with a shop PC set for the
+ *   company, it switches to that PC while the website can't be reached and back when it can (fallback.ts, docs/18 §7d).
+ * - mode "client": a counter of another shop PC on the Wi-Fi (one shop PC per Wi-Fi, the rest counters) — its pages in
+ *   this window; found again by its business if the router gives it a new address.
+ * First launch asks which (static/welcome.html), after looking for a shop PC already on the Wi-Fi. Pages get no Node —
+ * only window.desktop from preload.ts.
  */
 
 let config: DesktopConfig;
@@ -25,9 +32,13 @@ let main: BrowserWindow | null = null;
 let origin = "";          // the app's origin: the website, or this PC's own server
 let pgPort = 0, appPort = 0, databaseUrl = "";
 let quitting = false;
+let stopDiscovery = () => {};
+let fallback: Fallback | null = null;  // remote mode: website ⇄ shop PC
 const timers: NodeJS.Timeout[] = [];
 
 const STATIC = (f: string) => path.join(__dirname, "..", "static", f);
+const isOfflinePage = (url: string) => url.split("?")[0] === pathToFileURL(STATIC("offline.html")).href;
+const pcLabel = (h: { name: string; address: string; port: number }) => (h.name ? `${h.name} (${h.address})` : h.address) + (h.port !== 3017 ? `:${h.port}` : "");
 const isStaticPage = (url: string) => ["offline.html", "welcome.html", "starting.html", "activate.html", "print-agent.html"].some((f) => url.split("?")[0] === pathToFileURL(STATIC(f)).href);
 // development only: run the local app without activating (never in an installed build)
 const noLicence = () => !app.isPackaged && process.env.DESKTOP_NO_LICENCE === "1";
@@ -36,6 +47,8 @@ const isAppUrl = (url: string) => {
     const u = new URL(url);
     if (!origin) return false;
     if (u.origin === origin) return true;
+    // remote mode on the shop PC while the internet is down (docs/18 §7d)
+    if (config.mode === "remote" && fallback?.origin() === u.origin) return true;
     // the local server is the same app whether it is reached as 127.0.0.1 or localhost
     const o = new URL(origin);
     return config.mode === "local" && o.port === u.port && u.protocol === "http:" && ["127.0.0.1", "localhost"].includes(u.hostname);
@@ -57,8 +70,19 @@ function lockDown(wc: WebContents) {
   });
   // the website can't be reached: the offline screen, which returns by itself (remote mode)
   wc.on("did-fail-load", (_e, code, _desc, url, isMainFrame) => {
-    if (!isMainFrame || code === -3 || !isAppUrl(url) || config.mode !== "remote") return;
-    void wc.loadFile(STATIC("offline.html"), { query: { url } });
+    if (!isMainFrame || code === -3 || !isAppUrl(url)) return;
+    // a counter of a shop PC that is off or moved: the offline screen while it is asked again / looked for
+    if (config.mode === "client" && config.shopPc && wc === main?.webContents) {
+      void wc.loadFile(STATIC("offline.html"), { query: { url, host: pcLabel(config.shopPc), mode: "host" } });
+      retryShopPc(url);
+      return;
+    }
+    if (config.mode !== "remote") return;
+    // a shop PC page that failed: the offline screen goes back to the website's same page, never to that PC again
+    const pc = fallback?.origin();
+    const back = pc && url.startsWith(pc) ? new URL(url.slice(pc.length) || "/", config.appUrl).href : url;
+    void wc.loadFile(STATIC("offline.html"), { query: { url: back } });
+    if (wc === main?.webContents) fallback?.loadFailed();
   });
 }
 
@@ -67,6 +91,9 @@ function createWindow() {
   main.once("ready-to-show", () => main?.show());
   main.maximize();
   main.on("closed", () => { main = null; });
+  // the shop PC fallback: a counter in use never jumps back to the website mid-bill; a note on the shop PC's pages
+  main.webContents.on("before-input-event", () => fallback?.input());
+  main.webContents.on("did-finish-load", () => fallback?.pageLoaded());
 }
 
 /** Web Serial for the scale (useScale.ts) on the app's own pages only; nothing else is granted. */
@@ -111,14 +138,51 @@ function ipc() {
         (ok, error) => resolve(ok ? { ok } : { ok, error: error || "Print cancelled" }));
     });
   });
+  // the website (Settings › Business, every page) hands over the company's shop PC list — only the website itself may
+  ipcMain.handle("desktop:remember-hosts", async (e, v: unknown) => {
+    if (config.mode !== "remote" || new URL(e.sender.getURL()).origin !== new URL(config.appUrl).origin) return false;
+    const h = cleanHosts(v);
+    if (!h) return false;
+    const before = JSON.stringify(config.offlineHosts && { ...config.offlineHosts, savedAt: 0 });
+    if (before === JSON.stringify({ ...h, savedAt: 0 })) return true;
+    config.offlineHosts = h; saveConfig(config); void buildMenu();
+    return true;
+  });
+  // Settings › Business › Check: can this PC reach that shop PC now?
+  ipcMain.handle("desktop:check-host", async (e, v: { address?: unknown; port?: unknown; business?: unknown }) => {
+    if (!isAppUrl(e.sender.getURL())) return { ok: false, error: "Not allowed" };
+    return checkHost({ address: String(v?.address ?? "").trim().toLowerCase(), port: Number(v?.port) }, typeof v?.business === "string" ? v.business : null);
+  });
+  // Settings › Business › Find: this business's shop PCs on this PC's Wi-Fi
+  ipcMain.handle("desktop:find-hosts", async (e, v: { business?: unknown; ports?: unknown }) => {
+    if (!isAppUrl(e.sender.getURL())) return [];
+    const ports = Array.isArray(v?.ports) ? v.ports.map(Number).filter((p) => Number.isInteger(p) && p > 0 && p < 65536).slice(0, 5) : [];
+    return findHosts(typeof v?.business === "string" ? v.business : null, ports);
+  });
   // offline activation: the PC code to send us (the activation screen only)
   ipcMain.handle("desktop:pc-code", async (e) => (isStaticPage(e.sender.getURL()) ? pcCode() : null));
-  // the welcome screen's choice — only that page may ask
-  ipcMain.handle("desktop:choose-mode", async (e, mode: "local" | "remote") => {
+  // the welcome screen's choice — only that page may ask; "the shop PC" = this PC, shared on the Wi-Fi
+  ipcMain.handle("desktop:choose-mode", async (e, mode: "local" | "remote", opts?: { share?: boolean }) => {
     if (!isStaticPage(e.sender.getURL()) || (mode !== "local" && mode !== "remote")) return false;
-    config.mode = mode; saveConfig(config);
+    config.mode = mode;
+    if (mode === "local" && opts?.share === true) config.shareOnLan = true;
+    saveConfig(config);
     void start();
     return true;
+  });
+  // the welcome screen: shop PCs already running on this Wi-Fi (any business — the person picks theirs)
+  ipcMain.handle("desktop:find-shop-pcs", async (e) => (isStaticPage(e.sender.getURL()) ? findHosts(null, config.shopPc ? [config.shopPc.port] : []) : []));
+  // …and "use this PC as a counter of it": checked here, so only a running billing app is ever saved
+  ipcMain.handle("desktop:use-shop-pc", async (e, v: { address?: unknown; port?: unknown; name?: unknown }) => {
+    if (!isStaticPage(e.sender.getURL())) return { ok: false, error: "Not allowed" };
+    const h = { address: String(v?.address ?? "").trim().toLowerCase(), port: Number(v?.port) };
+    const r = await checkHost(h, null);
+    if (!r.ok) return r;
+    config.mode = "client";
+    config.shopPc = { name: (r.pc ?? String(v?.name ?? "")).slice(0, 40), ...h, business: r.business };
+    saveConfig(config);
+    void start();
+    return r;
   });
   // Printing › Print website orders… (static/print-agent.html): the website print agent's key
   ipcMain.handle("desktop:print-agent", async (e, op: { op: "get" } | { op: "set"; key: string } | { op: "clear" }) => {
@@ -143,6 +207,25 @@ function ipc() {
 }
 
 
+/**
+ * The shop Wi-Fi port (docs/18 §7d): the saved one (3017 normally), else the first spare that is free. Another program,
+ * or Windows reserving ports for Hyper-V / WSL / Docker, can hold 3017; counters look on all of HUB_PORTS.
+ */
+async function hubPort(): Promise<number> {
+  const tries = [config.lanPort, ...HUB_PORTS.filter((p) => p !== config.lanPort)];
+  for (const p of tries) {
+    if (!(await portFree(p))) continue;
+    if (p !== config.lanPort) {
+      const was = config.lanPort;
+      config.lanPort = p; saveConfig(config);
+      void dialog.showMessageBox({ type: "info", message: `The shop Wi-Fi port is now ${p}`,
+        detail: `Port ${was} is used by another program on this PC, so other devices now open this PC on port ${p}. Counters find it by themselves; if you typed the address in Settings › Business › Shop PC for offline, change the port there (or press Find), and update links on tablets and TVs.` });
+    }
+    return p;
+  }
+  throw new Error(`Ports ${tries.join(", ")} are all used by other programs on this PC — close them, or turn off This PC › Share on shop Wi-Fi`);
+}
+
 async function startLocal() {
   secrets ??= loadSecrets();
   await main!.loadFile(STATIC("starting.html"), { query: { step: "Starting the database…" } });
@@ -153,10 +236,15 @@ async function startLocal() {
   const node = noLicence() ? null : (await currentLicence(config.licencePublicKey))?.node ?? null;
   await bootDatabase(databaseUrl, node ?? "L");
   void main!.loadFile(STATIC("starting.html"), { query: { step: "Starting the app…" } });
-  appPort = config.shareOnLan ? config.lanPort : await freePort();
+  appPort = config.shareOnLan ? await hubPort() : await freePort();
   const licence = noLicence() ? undefined : { file: licenceFile(), publicKey: config.licencePublicKey, machine: await machineHash() };
   const url = await startServer({ databaseUrl, appSecret: secrets.appSecret, jobSecret: secrets.jobSecret, host: config.shareOnLan ? "0.0.0.0" : "127.0.0.1", port: appPort, licence, appUrl: config.appUrl });
   origin = new URL(url).origin;
+  // tablets and counters on the Wi-Fi find this PC by asking (lan-scan.ts) — no address to type
+  if (config.shareOnLan) {
+    stopDiscovery = answerDiscovery(() => (config.shareOnLan && appPort ? { port: appPort } : null));
+    timers.push(setTimeout(() => void warnSecondHost().catch(() => {}), 20_000));
+  }
   await startSync(url);
   // kitchen tickets of this PC's orders → its network printers (kitchen-orders.md §3)
   timers.push(runLocalPrinting(url, secrets.jobSecret));
@@ -236,10 +324,82 @@ async function startSync(url: string) {
 }
 let stopListening: () => void = () => {};
 
+/**
+ * Counter of a shop PC ("client"), while the PC's page can't be loaded: ask it again every 5 s; when it doesn't answer at
+ * its address, look for the same business on the Wi-Fi at most every 30 s (the router may have given it a new address).
+ */
+let clientRetry: NodeJS.Timeout | null = null;
+let lastFind = 0;
+function retryShopPc(failedUrl: string) {
+  if (clientRetry) clearTimeout(clientRetry);
+  const waiting = () => config.mode === "client" && !!config.shopPc && !!main && isOfflinePage(main.webContents.getURL());
+  const tick = async () => {
+    clientRetry = null;
+    const pc = config.shopPc;
+    if (!pc || !waiting()) return;
+    let to: ShopPc | null = (await checkHost(pc, pc.business)).ok ? pc : null;
+    if (!to && pc.business && Date.now() - lastFind >= 30_000) {
+      lastFind = Date.now();
+      const f = (await findHosts(pc.business, [pc.port]))[0];
+      if (f) to = { name: f.name || pc.name, address: f.address, port: f.port, business: pc.business };
+    }
+    if (!waiting()) return;
+    if (!to) { clientRetry = setTimeout(() => void tick(), 5_000); return; }
+    if (to.address !== pc.address || to.port !== pc.port) {
+      config.shopPc = to; saveConfig(config);
+      origin = hostOrigin(to);
+      new Notification({ title: "Shop PC found", body: `The shop PC is now at ${to.address} — this counter follows it.` }).show();
+      void buildMenu();
+    }
+    const u = new URL(failedUrl);
+    void main!.loadURL(hostOrigin(to) + u.pathname + u.search);
+  };
+  clientRetry = setTimeout(() => void tick(), 1_000);
+}
+
+/**
+ * The shop PC (local, shared on Wi-Fi): another shop PC of the same business on this Wi-Fi means bills split over two
+ * PCs. Asked once per other PC: make this PC a counter of it, or keep both.
+ */
+async function warnSecondHost() {
+  if (config.mode !== "local" || !config.shareOnLan || !appPort) return;
+  const me = await checkHost({ address: "127.0.0.1", port: appPort }, null);
+  if (!me.ok || !me.business) return;
+  const mine = new Set(lanAddresses().map((a) => a.address));
+  const other = (await findHosts(me.business)).find((h) => !(mine.has(h.address) && h.port === appPort));
+  if (!other || config.mode !== "local") return;
+  const key = `${other.address}:${other.port}`;
+  if (config.secondHostSeen === key) return;
+  const r = await dialog.showMessageBox({ type: "warning", title: "Two shop PCs", noLink: true, defaultId: 1, cancelId: 1,
+    message: `Another shop PC is already running this business on this Wi-Fi: ${pcLabel(other)}`,
+    detail: "Usually one PC per Wi-Fi is the shop PC and the others are its counters, so every bill is in one place.\n\n" +
+      "Make this PC a counter of it? This PC's own data stays on it, not deleted — choose File › Change setup to come back.",
+    buttons: [`Make this PC a counter of ${other.name || other.address}`, "Keep this PC as a shop PC too"] });
+  config.secondHostSeen = key; saveConfig(config);
+  if (r.response !== 0) return;
+  config.mode = "client";
+  config.shopPc = { name: other.name, address: other.address, port: other.port, business: other.business ?? me.business };
+  saveConfig(config);
+  await shutdown(); origin = ""; await start();
+}
+
 async function start() {
   if (!main) createWindow();
   try {
-    if (config.mode === "remote") { origin = new URL(config.appUrl).origin; await main!.loadURL(config.appUrl); }
+    if (config.mode === "remote") {
+      origin = new URL(config.appUrl).origin;
+      fallback ??= startFallback({
+        appUrl: config.appUrl, hosts: () => config.offlineHosts, window: () => main,
+        offlinePage: (query) => void main?.loadFile(STATIC("offline.html"), { query }),
+        isOfflinePage,
+        changed: () => void buildMenu(),
+      });
+      await main!.loadURL(config.appUrl).catch(() => { /* did-fail-load shows the offline screen / the shop PC */ });
+    }
+    else if (config.mode === "client" && config.shopPc) {
+      origin = hostOrigin(config.shopPc);
+      await main!.loadURL(origin).catch(() => { /* did-fail-load: the offline screen, and the shop PC is looked for */ });
+    }
     else if (config.mode === "local") {
       // a PC must be activated before it runs the business here (docs/19 §4)
       if (!noLicence()) {
@@ -256,7 +416,7 @@ async function start() {
   await buildMenu();
 }
 
-function stopTimers() { timers.forEach(clearInterval); timers.length = 0; stopListening(); }
+function stopTimers() { timers.forEach(clearInterval); timers.length = 0; if (clientRetry) clearTimeout(clientRetry); clientRetry = null; stopListening(); fallback?.stop(); fallback = null; stopDiscovery(); stopDiscovery = () => {}; }
 
 async function shutdown() {
   stopTimers();
@@ -302,6 +462,17 @@ async function buildMenu() {
   ];
   const local = config.mode === "local";
   const mac = process.platform === "darwin";
+  const u = updateState();
+  // remote mode: where this counter works now, and the shop PC it falls back to (docs/18 §7d)
+  const shopPc: MenuItemConstructorOptions[] = config.mode === "client" && config.shopPc ? [
+    { label: `Counter of the shop PC ${pcLabel(config.shopPc)}`, enabled: false },
+    { type: "separator" },
+  ] : config.mode === "remote" ? [
+    { label: fallback?.status() ?? "Shop PC for offline", enabled: false },
+    { label: "Switch to the shop PC now", enabled: !!config.offlineHosts?.enabled && !!config.offlineHosts.hosts.length && !fallback?.origin(), click: () => void fallback?.toHostNow() },
+    { label: "Back to the website now", enabled: !!fallback?.origin(), click: () => fallback?.toWebsiteNow() },
+    { type: "separator" },
+  ] : [];
   const shop: MenuItemConstructorOptions[] = local ? [{ label: "This PC", submenu: [
     { label: "Share on shop Wi-Fi (hub)", type: "checkbox", checked: config.shareOnLan, click: async (item) => {
       config.shareOnLan = item.checked; saveConfig(config);
@@ -326,10 +497,11 @@ async function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(mac ? [{ role: "appMenu" } as MenuItemConstructorOptions] : []),
     { label: "File", submenu: [
-      { label: "Home", accelerator: "CmdOrCtrl+Shift+H", click: () => { if (origin) void main?.loadURL(origin); } },
+      { label: "Home", accelerator: "CmdOrCtrl+Shift+H", click: () => { const o = fallback?.origin() ?? origin; if (o) void main?.loadURL(o); } },
       { type: "separator" },
-      { label: "Change setup (this PC / website)…", click: async () => {
-        const r = await dialog.showMessageBox({ type: "question", buttons: ["Change", "Cancel"], cancelId: 1, message: "Choose again between running on this PC and opening the website?", detail: "Nothing is deleted: this PC's data stays and comes back when you choose \"This PC\" again." });
+      ...shopPc,
+      { label: "Change setup (shop PC / counter / website)…", click: async () => {
+        const r = await dialog.showMessageBox({ type: "question", buttons: ["Change", "Cancel"], cancelId: 1, message: "Choose again how this PC is used — the shop PC, a counter of the shop PC, or the website?", detail: "Nothing is deleted: this PC's data stays and comes back when you choose \"This PC\" again." });
         if (r.response !== 0) return;
         config.mode = null; saveConfig(config); await shutdown(); origin = ""; await start();
       } },
@@ -350,15 +522,26 @@ async function buildMenu() {
     { role: "help", submenu: [
       { label: `Version ${app.getVersion()}`, enabled: false },
       { label: "Open logs folder", click: () => void shell.openPath(path.join(app.getPath("userData"), "logs")) },
-      { label: "Check for updates", enabled: app.isPackaged, click: () => void autoUpdater.checkForUpdatesAndNotify() },
+      ...(u.state === "ready" ? [{ label: `Restart to install version ${u.version}`, click: () => restartToUpdate() }] : []),
+      { label: u.state === "downloading" ? `Downloading version ${u.version}…` : "Check for updates", enabled: app.isPackaged, click: () => checkNow() },
     ] },
   ]));
 }
+
+/** Update ready (updates.ts): close cleanly — database first — then let the installer run. */
+let installing = false;
+function restartToUpdate() { installing = true; app.quit(); }
 
 // One copy at a time: a second launch brings the open window forward (two copies would fight over the database).
 // development: DESKTOP_PROFILE=<name> runs with a separate data folder (its own database, licence and settings)
 if (!app.isPackaged && process.env.DESKTOP_PROFILE && /^[a-z0-9-]{1,20}$/.test(process.env.DESKTOP_PROFILE)) {
   app.setPath("userData", path.join(app.getPath("appData"), `${app.getName()}-${process.env.DESKTOP_PROFILE}`));
+}
+// the shop PCs a counter may fall back to are plain http on the Wi-Fi: treat them as secure so the scale (Web Serial)
+// works there too. Read at start, before Electron is ready — an address added later takes effect on the next start.
+{
+  const h = loadConfig().offlineHosts;
+  if (h?.enabled && h.hosts.length) app.commandLine.appendSwitch("unsafely-treat-insecure-origin-as-secure", h.hosts.map(hostOrigin).join(","));
 }
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
@@ -370,14 +553,19 @@ else {
     ipc();
     restartAgent();
     await start();
-    if (app.isPackaged) autoUpdater.checkForUpdatesAndNotify().catch(() => { /* offline or no feed yet */ });
+    startUpdates({ window: () => main, changed: () => void buildMenu(), restart: restartToUpdate, downloadPage: `${config.appUrl.replace(/\/+$/, "")}/download` });
     app.on("activate", () => { if (!main) { createWindow(); if (origin) void main!.loadURL(origin); } });
   });
   // the database is shut down cleanly before the app exits
   app.on("before-quit", (e) => {
     if (quitting) return;
     e.preventDefault(); quitting = true;
-    void shutdown().finally(() => app.exit(0));
+    void shutdown().finally(() => {
+      if (!installing) return app.exit(0);
+      // the database is down: now the installer may replace the app (it starts it again when done)
+      autoUpdater.quitAndInstall(true, true);
+      setTimeout(() => app.exit(0), 15_000);
+    });
   });
   app.on("window-all-closed", () => { if (process.platform !== "darwin" || config.mode === "local") app.quit(); });
 }

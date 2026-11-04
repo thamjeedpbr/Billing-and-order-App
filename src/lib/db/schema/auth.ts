@@ -22,6 +22,10 @@ export const users = pgTable("users", {
   isCommissionAgent: boolean("is_commission_agent").notNull().default(false),
   defaultLocationId: fk("default_location_id").references(() => locations.id),
   defaultStationId: fk("default_station_id"),
+  // where this user lands after sign-in (lib/auth/landing.ts): auto | dashboard | pos | kds | queue; null = as their role says
+  homeScreen: text("home_screen"),
+  // this user's POS screen: simple | classic; null = as their role says, else the business's choice (Settings › Business)
+  posUiMode: text("pos_ui_mode"),
   // Desktop app (docs/18 §8): the PIN is the offline sign-in with the username; the password hash is the desktop's own
   // email/username + password login (setup A has no Supabase). Both scrypt (lib/desktop/local-auth.ts).
   servicePinHash: text("service_pin_hash"),
@@ -40,6 +44,9 @@ export const roles = pgTable("roles", {
   description: text("description"),
   isSystem: boolean("is_system").notNull().default(false),
   isDefaultForNewUsers: boolean("is_default_for_new_users").notNull().default(false),
+  // the start screen and POS screen of people with this role (lib/auth/landing.ts); a user's own choice wins
+  homeScreen: text("home_screen").notNull().default("auto"),
+  posUiMode: text("pos_ui_mode"),
   ...timestamps,
   ...softDelete,
 }, (t) => [uniqueIndex("roles_name_uq").on(t.businessId, t.name).where(sql`deleted_at is null`)]);

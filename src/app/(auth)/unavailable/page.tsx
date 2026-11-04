@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ConnectionSwitch } from "@/components/shell/ConnectionSwitch";
 
 /**
  * A business whose own database can't be used right now (docs/20): offline only (desktop PCs), being set up, being
@@ -6,7 +7,7 @@ import Link from "next/link";
  */
 export const dynamic = "force-dynamic";
 const TEXT: Record<string, { title: string; body: string }> = {
-  offline_only: { title: "This business runs on its own PCs", body: "Its data is kept on the shop's desktop app, not online. Open the Billing & Orders app on the shop's computer." },
+  offline_only: { title: "This business runs on its own PCs", body: "Its data is kept on the shop's desktop app, not online. Open the Billing & Orders app on the shop's computer — on a tablet, tap Change below and pick the shop PC." },
   setting_up: { title: "Your business is being set up", body: "This takes a minute. Try again shortly." },
   updating: { title: "Being updated", body: "We're bringing your business to the new version. This usually takes a minute — try again shortly." },
   failed: { title: "Your business isn't available", body: "Setting up its database didn't finish. We've been told — please contact us." },
@@ -24,6 +25,7 @@ export default async function Unavailable({ searchParams }: { searchParams: Prom
           <Link href="/" className="rounded-md border border-line px-3 py-1.5 hover:bg-sel">Try again</Link>
           <Link href="/logout" prefetch={false} className="rounded-md border border-line px-3 py-1.5 hover:bg-sel">Sign out</Link>
         </div>
+        <div className="flex justify-center"><ConnectionSwitch variant="login" /></div>
       </div>
     </main>
   );

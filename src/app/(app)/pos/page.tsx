@@ -12,6 +12,7 @@ import { saleUiSettings } from "@/lib/sale-settings";
 import { cookies } from "next/headers";
 import { POS_UI_COOKIE, type PosUiMode } from "@/components/pos/ui-mode";
 import { resolvePrefs } from "@/components/pos/device-prefs";
+import { allowedScreens } from "@/lib/auth/landing";
 
 export default async function PosPage({ searchParams }: { searchParams: SP }) {
   const session = await requirePermission("pos.access");
@@ -33,11 +34,15 @@ export default async function PosPage({ searchParams }: { searchParams: SP }) {
   ]);
   const initialCustomer = pre && pre.businessId === session.business!.id && !pre.isDefault ? (await searchCustomersAction(pre.mobile ?? pre.displayName)).find((c) => c.id === pre.id) ?? null : null;
   const pos = (session.business!.settings as Record<string, Record<string, unknown>> | null)?.pos ?? {};
-  // Classic or Simple sell screen (docs/22): the business default, overridden per device by a cookie set under More.
+  // Classic or Simple sell screen (docs/22): fixed by the user's own setting or their role's (Settings › Users / Roles), else the business
+  // default, overridden per device by a cookie set under More.
   const jar = await cookies();
   const deviceMode = jar.get(POS_UI_COOKIE)?.value;
-  const uiMode: PosUiMode = (deviceMode === "simple" || deviceMode === "classic" ? deviceMode : pos.ui_mode) === "simple" ? "simple" : "classic";
+  const userMode = session.start.posUiMode;
+  const uiMode: PosUiMode = (userMode ?? (deviceMode === "simple" || deviceMode === "classic" ? deviceMode : pos.ui_mode)) === "simple" ? "simple" : "classic";
+  // the other screens this user may open from the POS (MORE / Screens), each with a way back here
+  const screens = allowedScreens(session, ["/pos"]);
   const prefs = resolvePrefs((n) => jar.get(n)?.value, session.user.language, pos.language, uiMode === "simple");
-  return <PosScreen uiMode={uiMode} prefs={prefs} register={reg ? { id: reg.id, openedAt: reg.openedAt.toISOString(), opening: String(reg.openingAmount), cash: reg.totals.cashNet, sales: reg.totals.sales, openedBy: session.user.firstName } : null} requireRegister={pos.require_register === true} liveTopic={topic} initialCustomer={initialCustomer} initialDraftId={initialDraftId} catalog={catalog} parked={parked} pendingOrders={pending} stations={stations} locationId={locationId} locationName={loc?.name ?? ""} sym={session.business!.currencySymbol} defaultPriceGroupId={null} roundToWhole={pos.round_to_whole === true} defaultBillDiscount={saleUiSettings(session.business!.settings).posBillDiscount}
+  return <PosScreen uiMode={uiMode} uiLocked={!!userMode} screens={screens} prefs={prefs} register={reg ? { id: reg.id, openedAt: reg.openedAt.toISOString(), opening: String(reg.openingAmount), cash: reg.totals.cashNet, sales: reg.totals.sales, openedBy: session.user.firstName } : null} requireRegister={pos.require_register === true} liveTopic={topic} initialCustomer={initialCustomer} initialDraftId={initialDraftId} catalog={catalog} parked={parked} pendingOrders={pending} stations={stations} locationId={locationId} locationName={loc?.name ?? ""} sym={session.business!.currencySymbol} defaultPriceGroupId={null} roundToWhole={pos.round_to_whole === true} defaultBillDiscount={saleUiSettings(session.business!.settings).posBillDiscount}
     can={{ discount: can(session, "pos.discount"), editPrice: can(session, "pos.edit_price"), credit: can(session, "sale.credit_sale"), park: can(session, "pos.draft") || can(session, "pos.suspend"), changePriceGroup: can(session, "pos.change_price_group"), openRegister: can(session, "cash_register.open"), closeRegister: can(session, "cash_register.close") }} />;
 }

@@ -8,12 +8,16 @@ import { action, AppError } from "@/lib/actions";
 import { PERMISSION_KEYS } from "@/lib/auth/permissions";
 import { assertServerSession, type Session } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
+import { HOME_SCREENS } from "@/lib/auth/landing-screens";
 
 // modules/permissions-roles.md — roles are per business; Admin (is_system) always has everything and cannot be edited/deleted.
 const schema = z.object({
   name: z.string().trim().min(1, "Required").max(60),
   description: z.string().trim().nullable(),
   isDefaultForNewUsers: z.preprocess((v) => v === "on" || v === true, z.boolean()),
+  /** Where people with this role land after sign-in, and their POS look (lib/auth/landing.ts); a user's own choice wins. */
+  homeScreen: z.preprocess((v) => (v === "" || v == null ? "auto" : v), z.enum(HOME_SCREENS)),
+  posUiMode: z.preprocess((v) => (v === "" || v == null ? null : v), z.enum(["simple", "classic"]).nullable()),
   permissions: z.array(z.string()).transform((a) => a.filter((k) => PERMISSION_KEYS.has(k))),
 });
 
@@ -27,15 +31,15 @@ async function writeRole(session: Session, id: number | null, input: z.infer<typ
       const r = await tx.query.roles.findFirst({ where: and(eq(s.roles.id, roleId), eq(s.roles.businessId, bid)) });
       if (!r) throw new AppError("Role not found");
       if (r.isSystem) throw new AppError("The Admin role cannot be edited");
-      await tx.update(s.roles).set({ name: input.name, description: input.description, isDefaultForNewUsers: input.isDefaultForNewUsers, updatedAt: new Date() }).where(eq(s.roles.id, roleId));
+      await tx.update(s.roles).set({ name: input.name, description: input.description, isDefaultForNewUsers: input.isDefaultForNewUsers, homeScreen: input.homeScreen, posUiMode: input.posUiMode, updatedAt: new Date() }).where(eq(s.roles.id, roleId));
       await tx.delete(s.rolePermissions).where(eq(s.rolePermissions.roleId, roleId));
     } else {
-      const ins = await tx.insert(s.roles).values({ businessId: bid, name: input.name, description: input.description, isDefaultForNewUsers: input.isDefaultForNewUsers }).returning({ id: s.roles.id });
+      const ins = await tx.insert(s.roles).values({ businessId: bid, name: input.name, description: input.description, isDefaultForNewUsers: input.isDefaultForNewUsers, homeScreen: input.homeScreen, posUiMode: input.posUiMode }).returning({ id: s.roles.id });
       roleId = ins[0]!.id;
     }
     if (input.isDefaultForNewUsers) await tx.update(s.roles).set({ isDefaultForNewUsers: false }).where(and(eq(s.roles.businessId, bid), sql`id <> ${roleId}`));
     if (input.permissions.length) await tx.insert(s.rolePermissions).values(input.permissions.map((k) => ({ roleId: roleId!, permissionKey: k })));
-    await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "role", entityId: roleId!, action: id ? "updated" : "created", changes: { name: input.name, permissions: input.permissions.length } });
+    await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "role", entityId: roleId!, action: id ? "updated" : "created", changes: { name: input.name, homeScreen: input.homeScreen, posUiMode: input.posUiMode, permissions: input.permissions.length } });
     return { id: roleId! };
   });
 }
@@ -44,7 +48,7 @@ export const createRole = action({ schema, permission: "role.create", run: (i, s
 export const updateRoleAction = action({ schema: schema.extend({ id: z.coerce.number().int() }), permission: "role.update", run: ({ id, ...i }, sess) => writeRole(sess, id, i) });
 
 export async function roleFormAction(id: number | null, _prev: ActionResult<{ id: number }> | null, fd: FormData): Promise<ActionResult<{ id: number }>> {
-  const input = { name: fd.get("name"), description: fd.get("description") || null, isDefaultForNewUsers: fd.get("isDefaultForNewUsers"), permissions: fd.getAll("permissions").map(String) };
+  const input = { name: fd.get("name"), description: fd.get("description") || null, isDefaultForNewUsers: fd.get("isDefaultForNewUsers"), homeScreen: fd.get("homeScreen"), posUiMode: fd.get("posUiMode"), permissions: fd.getAll("permissions").map(String) };
   const res = id ? await updateRoleAction({ ...input, id }) : await createRole(input);
   if (res.ok) { revalidatePath("/settings/roles"); revalidatePath("/", "layout"); }
   return res;
@@ -76,7 +80,7 @@ export const cloneRole = action({
     const keys = r.isSystem ? [...PERMISSION_KEYS] : (await db.select({ k: s.rolePermissions.permissionKey }).from(s.rolePermissions).where(eq(s.rolePermissions.roleId, id))).map((x) => x.k);
     let name = `${r.name} (copy)`; let n = 2;
     while (await db.query.roles.findFirst({ where: and(eq(s.roles.businessId, bid), eq(s.roles.name, name), isNull(s.roles.deletedAt)) })) name = `${r.name} (copy ${n++})`;
-    const res = await writeRole(session, null, { name, description: r.description, isDefaultForNewUsers: false, permissions: keys });
+    const res = await writeRole(session, null, { name, description: r.description, isDefaultForNewUsers: false, homeScreen: r.homeScreen as (typeof HOME_SCREENS)[number], posUiMode: r.posUiMode as "simple" | "classic" | null, permissions: keys });
     revalidatePath("/settings/roles");
     return res;
   },

@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+  <title>Connect this tablet</title>
+  <style>
+    :root { --bg: #f4f7fc; --card: #fff; --ink: #0f172a; --soft: #64748b; --line: #dbe4f3; --brand: #0b3d91; --brand2: #2563eb; --ok: #15803d; --bad: #b91c1c; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body { background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    header { background: var(--brand); color: #fff; padding: 18px 20px; }
+    header h1 { margin: 0; font-size: 20px; }
+    header p { margin: 4px 0 0; opacity: .85; font-size: 13px; }
+    main { padding: 16px; display: grid; gap: 14px; grid-template-columns: 1fr; max-width: 980px; margin: 0 auto; }
+    @media (min-width: 760px) { main { grid-template-columns: 1fr 1fr; } }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+    h2 { margin: 0 0 4px; font-size: 16px; }
+    .soft { color: var(--soft); font-size: 13px; margin: 0 0 12px; }
+    button { font: inherit; font-weight: 600; border-radius: 8px; padding: 10px 16px; border: 1px solid var(--brand2); background: var(--brand2); color: #fff; }
+    button.ghost { background: #fff; color: var(--brand2); }
+    button:disabled { opacity: .55; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .found { border: 2px solid var(--brand2); background: #eff5ff; border-radius: 10px; padding: 12px; margin: 0 0 12px; }
+    .found b { font-size: 16px; }
+    ul { list-style: none; margin: 0 0 12px; padding: 0; }
+    li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); }
+    li:first-child { border-top: 0; }
+    .mono { font-family: ui-monospace, monospace; font-size: 13px; color: var(--soft); }
+    input { font: inherit; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+    #ip { flex: 1 1 150px; } #port { width: 90px; }
+    .msg { font-size: 13px; margin: 8px 0 0; }
+    .err { color: var(--bad); } .good { color: var(--ok); }
+    .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--brand2); border-radius: 50%; animation: s 0.8s linear infinite; vertical-align: -2px; margin-right: 6px; }
+    @keyframes s { to { transform: rotate(360deg); } }
+    details summary { color: var(--brand2); font-weight: 600; padding: 6px 0; }
+    .now { margin: 0 16px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Connect this tablet</h1>
+    <p id="sub">Choose once — you can change it later from the sign-in page.</p>
+  </header>
+  <main>
+    <section class="card" id="pcCard">
+      <h2>Shop PC on this Wi-Fi</h2>
+      <p class="soft">Works without internet. Bills are saved on the shop PC — the computer running the Billing &amp; Orders app with <b>This PC › Share on shop Wi-Fi</b> on.</p>
+      <div id="prompt" class="found" hidden></div>
+      <p id="pcStatus" class="msg"></p>
+      <ul id="list"></ul>
+      <div class="row"><button class="ghost" id="search">Search again</button></div>
+      <details style="margin-top:12px">
+        <summary>Type its address instead</summary>
+        <div class="row" style="margin-top:8px">
+          <input id="ip" inputmode="decimal" placeholder="e.g. 192.168.1.20" autocomplete="off" />
+          <input id="port" inputmode="numeric" value="3017" />
+          <button id="typed">Connect</button>
+        </div>
+        <p class="soft" style="margin:8px 0 0">The address is on the shop PC: This PC › Address and QR code for other devices.</p>
+        <p id="typedMsg" class="msg"></p>
+      </details>
+    </section>
+    <section class="card">
+      <h2>Online</h2>
+      <p class="soft">The website, <span id="site"></span>. Needs internet. If the company has a shop PC set up, the tablet switches to it by itself when the internet drops.</p>
+      <p id="net" class="msg"></p>
+      <div class="row" style="margin-top:12px"><button id="online">Use online</button></div>
+    </section>
+  </main>
+  <p class="soft now" id="ver"></p>
+  <script>
+    const C = window.BillingConnect;
+    const waits = {}; let next = 1;
+    window.__connect = { done: (id, json) => { const r = waits[id]; delete waits[id]; if (r) r(JSON.parse(json)); } };
+    const ask = (fn, ...args) => new Promise((res) => { const id = next++; waits[id] = res; C[fn](id, ...args); });
+    const $ = (id) => document.getElementById(id);
+    const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+    const st = JSON.parse(C.state() || "{}");
+    const label = (h) => (h.name ? `${h.name} (${h.address})` : h.address) + (h.port !== 3017 ? `:${h.port}` : "");
+
+    $("site").textContent = (st.website || "").replace(/^https?:\/\//, "");
+    $("ver").textContent = `App version ${st.version || ""}`;
+    if (st.mode) {
+      // changing an existing choice: say what it is now, and offer to keep it
+      const sub = $("sub"); sub.textContent = `Now: ${st.mode === "host" && st.shopPc ? "Shop PC " + label(st.shopPc) : "Online"}. `;
+      const keep = el("button", "Keep this", "ghost"); keep.style.cssText = "margin-left:8px;padding:4px 12px;font-size:13px;background:#fff";
+      keep.onclick = () => C.back(); sub.appendChild(keep);
+    }
+    if (st.shopPc) { $("ip").value = st.shopPc.address; $("port").value = st.shopPc.port; }
+
+    async function connect(h, btn, msg) {
+      if (btn) { btn.disabled = true; btn.textContent = "Connecting…"; }
+      const r = await ask("useShopPc", h.address, Number(h.port), h.name || "");
+      if (!r.ok) {
+        if (btn) { btn.disabled = false; btn.textContent = "Connect"; }
+        if (msg) { msg.className = "msg err"; msg.textContent = r.error; }
+      }
+      // on success the app opens the shop PC's sign-in page
+    }
+
+    async function search() {
+      const s = $("pcStatus"), list = $("list"), prompt = $("prompt");
+      list.replaceChildren(); prompt.hidden = true;
+      if (!JSON.parse(C.state() || "{}").onLan) {
+        s.className = "msg err"; s.textContent = "This tablet isn't on a Wi-Fi network. Connect it to the shop's Wi-Fi, then tap Search again.";
+        return;
+      }
+      s.className = "msg"; s.replaceChildren(el("span", null, "spin"), document.createTextNode("Looking for the shop PC on this Wi-Fi… (a few seconds)"));
+      $("search").disabled = true;
+      const found = await ask("find");
+      $("search").disabled = false;
+      if (!found.length) {
+        s.className = "msg err";
+        s.textContent = "No shop PC found on this Wi-Fi. On the shop PC: open the app and turn on This PC › Share on shop Wi-Fi — or type its address below.";
+        return;
+      }
+      s.className = "msg good"; s.textContent = found.length === 1 ? "Found 1 shop PC." : `Found ${found.length} shop PCs — pick yours.`;
+      if (found.length === 1) {
+        // the question the staff answer: connect to this one?
+        const h = found[0];
+        const b = el("button", "Yes, connect");
+        const m = el("p", null, "msg");
+        prompt.replaceChildren(el("div", "Found the shop PC"), el("b", label(h)), el("div", "Connect this tablet to it?"), el("div"), b, m);
+        prompt.children[3].style.height = "10px";
+        b.onclick = () => connect(h, b, m);
+        prompt.hidden = false;
+        return;
+      }
+      for (const h of found) {
+        const li = el("li"); const left = el("div");
+        left.append(el("div", h.name || "Shop PC"), el("div", `${h.address}:${h.port}`, "mono"));
+        const b = el("button", "Connect"); const m = el("p", null, "msg");
+        b.onclick = () => connect(h, b, m);
+        left.appendChild(m); li.append(left, b); list.appendChild(li);
+      }
+    }
+
+    $("search").onclick = search;
+    $("typed").onclick = () => connect({ address: $("ip").value.trim(), port: Number($("port").value) || 3017, name: "" }, $("typed"), $("typedMsg"));
+    $("online").onclick = () => C.useOnline();
+
+    (async () => {
+      const n = $("net"); n.replaceChildren(el("span", null, "spin"), document.createTextNode("Checking the internet…"));
+      const r = await ask("websiteUp");
+      n.className = r.ok ? "msg good" : "msg err";
+      n.textContent = r.ok ? "The website answers from this tablet." : "The website can't be reached from this tablet right now.";
+    })();
+    search();
+  </script>
+</body>
+</html>

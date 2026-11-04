@@ -24,7 +24,7 @@ async function main() {
   const db = drizzle(client, { schema, casing: "snake_case" });
   const business = (await db.select().from(schema.businesses).limit(1))[0]!;
   const user = (await db.select().from(schema.users).where(eq(schema.users.businessId, business.id)).limit(1))[0]!;
-  const session: Session = { user, business, permissions: new Set(PERMISSIONS.map((p) => p.key)), denied: new Set(), locationIds: [] };
+  const session: Session = { user, business, permissions: new Set(PERMISSIONS.map((p) => p.key)), denied: new Set(), locationIds: [], start: { homeScreen: "auto", posUiMode: null } };
 
   const report = getReport(slug);
   if (!report || !report.run) { console.error(`No such report: ${slug}`); process.exit(1); }

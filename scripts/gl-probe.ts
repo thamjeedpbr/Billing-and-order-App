@@ -20,7 +20,7 @@ async function main() {
   const db = drizzle(client, { schema, casing: "snake_case" });
   const business = (await db.select().from(schema.businesses).limit(1))[0]!;
   const user = (await db.select().from(schema.users).where(eq(schema.users.businessId, business.id)).limit(1))[0]!;
-  const session: Session = { user, business, permissions: new Set(PERMISSIONS.map((p) => p.key)), denied: new Set(), locationIds: [] };
+  const session: Session = { user, business, permissions: new Set(PERMISSIONS.map((p) => p.key)), denied: new Set(), locationIds: [], start: { homeScreen: "auto", posUiMode: null } };
 
   const bals = await ledgerBalances(session, { from: sp.from ?? null, to: sp.to ?? null });
   const info = await describeLedgers(session, bals.map((b) => b.key), new Map(bals.map((b) => [b.key, b.closing])));

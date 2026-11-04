@@ -1,0 +1,43 @@
+"use client";
+import Link from "next/link";
+import { useEffect, useRef } from "react";
+import { Icon } from "@/components/shell/icons";
+
+type Screen = { href: string; label: string; icon: string; group: string };
+
+/**
+ * Classic POS top band, left: "Screens" — every other screen this user may open (their roles decide), grouped as in
+ * the menu, and Sign out. Each of those screens has "Back to POS" in its top band (AppShell).
+ */
+export function ScreensMenu({ screens, locationName }: { screens: Screen[]; locationName: string }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  // close when clicking anywhere else
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => { if (ref.current?.open && !ref.current.contains(e.target as Node)) ref.current.open = false; };
+    document.addEventListener("mousedown", onDown); return () => document.removeEventListener("mousedown", onDown);
+  }, []);
+  const groups = [...new Set(screens.map((s) => s.group))];
+  return (
+    <details ref={ref} className="relative shrink-0">
+      <summary className="inline-flex h-9 cursor-pointer list-none items-center gap-1.5 rounded-lg bg-white/10 px-3 text-[14px] font-semibold text-white hover:bg-white/15 [&::-webkit-details-marker]:hidden" title={locationName ? `Screens · ${locationName}` : "Screens"}>
+        <Icon name="menu" className="h-[18px] w-[18px]" />
+        <span className="hidden sm:inline">Screens</span>
+      </summary>
+      <div className="absolute left-0 top-11 z-[200] max-h-[70vh] w-64 overflow-auto rounded-lg border border-line bg-white py-1 text-ink shadow-[var(--shadow)]">
+        {groups.map((g) => (
+          <div key={g} className="py-1">
+            <div className="px-3 pb-0.5 text-[11px] font-semibold uppercase tracking-wide text-ink-soft">{g}</div>
+            {screens.filter((s) => s.group === g).map((s) => (
+              <Link key={s.href} href={s.href} className="flex items-center gap-2 px-3 py-1.5 text-[14px] hover:bg-sel">
+                <Icon name={s.icon} className="h-4 w-4 text-ink-soft" />{s.label}
+              </Link>
+            ))}
+          </div>
+        ))}
+        <div className="border-t border-line-soft py-1">
+          <Link href="/logout" className="flex items-center gap-2 px-3 py-1.5 text-[14px] font-semibold hover:bg-sel">Sign out</Link>
+        </div>
+      </div>
+    </details>
+  );
+}

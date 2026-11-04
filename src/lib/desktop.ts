@@ -1,15 +1,56 @@
 /**
- * The Windows / Mac app (desktop/, docs/18-desktop-offline.md) exposes `window.desktop`; in a browser it is undefined.
- * Client-side only.
+ * The Windows / Mac app (desktop/, docs/18-desktop-offline.md) exposes `window.desktop`; the Android tablet app
+ * (android/, docs/23-android-app.md) exposes `window.BillingAndroid`, adapted here to the same shape. In a browser both
+ * are undefined. Client-side only.
  */
-type DesktopBridge = { isDesktop: true; platform: string; print: (kind: "receipt" | "document") => Promise<{ ok: boolean; error?: string }> };
-declare global { interface Window { desktop?: DesktopBridge } }
+export type HostCheck = { ok: true; ms: number; hub: boolean; pc: string | null } | { ok: false; error: string };
+type DesktopBridge = {
+  isDesktop: true; platform: string; print: (kind: "receipt" | "document") => Promise<{ ok: boolean; error?: string }>;
+  /** The company's shop PC list, handed to the shell while online so it knows where to go offline (docs/18 §7d). Older apps lack it. */
+  rememberHosts?: (v: { business: string; name: string; enabled: boolean; hosts: Array<{ name: string; address: string; port: number }> }) => Promise<boolean>;
+  /** Can this PC reach that shop PC right now, and does it hold this business? (Settings › Business) */
+  checkHost?: (h: { address: string; port: number; business: string | null }) => Promise<HostCheck>;
+  /** Look for this business's shop PC(s) on this PC's Wi-Fi — a few seconds. */
+  findHosts?: (v: { business: string | null; ports: number[] }) => Promise<Array<{ name: string; address: string; port: number; ms: number }>>;
+  /** Android only: how this tablet is connected (Online / a shop PC), and the screen to change it (docs/23). */
+  connection?: () => { mode: "online" | "host"; label: string } | null;
+  changeConnection?: () => void;
+};
+/** What the Android app puts on the page (MainActivity.Bridge): plain strings; slow calls answer through __billingAndroid.done. */
+type AndroidBridge = { rememberHosts: (json: string) => boolean; request: (id: number, op: string, json: string) => void; version: () => string;
+  /** Newer apps only. */ connection?: () => string; changeConnection?: () => void };
+declare global { interface Window { desktop?: DesktopBridge; BillingAndroid?: AndroidBridge; __billingAndroid?: { done: (id: number, json: string) => void } } }
 
-export const desktop = (): DesktopBridge | undefined => (typeof window === "undefined" ? undefined : window.desktop);
+let android: DesktopBridge | undefined;
+function fromAndroid(a: AndroidBridge): DesktopBridge {
+  const waiting = new Map<number, (v: unknown) => void>();
+  let next = 1;
+  window.__billingAndroid = { done: (id, json) => { const r = waiting.get(id); waiting.delete(id); r?.(JSON.parse(json)); } };
+  const ask = <T,>(op: string, v: unknown) => new Promise<T>((resolve) => { const id = next++; waiting.set(id, resolve as (v: unknown) => void); a.request(id, op, JSON.stringify(v)); });
+  return {
+    isDesktop: true, platform: "android",
+    print: (kind) => ask("print", { kind }),
+    rememberHosts: async (v) => a.rememberHosts(JSON.stringify(v)),
+    checkHost: (h) => ask("checkHost", h),
+    findHosts: (v) => ask("findHosts", v),
+    ...(a.connection && a.changeConnection ? {
+      connection: () => { try { const c = JSON.parse(a.connection!()) as { mode?: string; label?: string }; return c.mode ? { mode: c.mode === "host" ? "host" : "online", label: c.label ?? "" } : null; } catch { return null; } },
+      changeConnection: () => a.changeConnection!(),
+    } : {}),
+  };
+}
+
+export const desktop = (): DesktopBridge | undefined => {
+  if (typeof window === "undefined") return undefined;
+  if (window.desktop) return window.desktop;
+  if (window.BillingAndroid) return (android ??= fromAndroid(window.BillingAndroid));
+  return undefined;
+};
 
 /**
  * Print this page. In the desktop app a receipt / document goes straight to the printer chosen for it (Printers menu),
- * with the system dialog only when none is chosen; in a browser it is the usual print dialog.
+ * with the system dialog only when none is chosen; on the Android app it is Android's print screen; in a browser it is
+ * the usual print dialog.
  */
 export function printPage(kind: "receipt" | "document" = "document") {
   const d = desktop();

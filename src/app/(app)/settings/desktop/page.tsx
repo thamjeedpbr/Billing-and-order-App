@@ -25,6 +25,7 @@ export default async function DesktopAppPage() {
               <div className="flex flex-wrap gap-2">
                 {r.windows && <a className={btn} href={r.windows.url}>⬇ Download for Windows <span className="text-[11.5px] font-normal opacity-80">{mb(r.windows.size)}</span></a>}
                 {r.mac && <a className={btn} href={r.mac.url}>⬇ Download for Mac <span className="text-[11.5px] font-normal opacity-80">{mb(r.mac.size)}</span></a>}
+                {r.android && <a className={btn} href={r.android.url}>⬇ Android tablet <span className="text-[11.5px] font-normal opacity-80">{mb(r.android.size)}</span></a>}
               </div>
               <p className="text-[12px] text-ink-soft">Share with the shop: <a className="font-semibold text-brand underline" href="/download" target="_blank" rel="noreferrer">/download</a> (no login) · <a className="underline" href={releasesPage()} target="_blank" rel="noreferrer">All versions</a></p>
               {r.notes && <div><div className="mb-1 text-[12px] font-semibold">What&apos;s new</div><p className="whitespace-pre-wrap text-[12.5px] text-ink-soft">{r.notes}</p></div>}

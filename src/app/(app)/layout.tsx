@@ -6,6 +6,9 @@ import { AppShell } from "@/components/shell/AppShell";
 import { NAV_GROUPS, QUICK_NEW } from "@/components/shell/nav";
 import { isDesktop } from "@/lib/runtime";
 import type { SubInfo } from "@/lib/platform/subscription";
+import { DesktopHosts } from "@/components/shell/DesktopHosts";
+import { offlineHosts } from "@/lib/offline-hosts";
+import { homeLabel, landingPath } from "@/lib/auth/landing";
 
 /** The banner over every screen while the plan needs attention (docs/19 §6). */
 function planNotice(sub: SubInfo | undefined): { tone: "info" | "warn" | "error"; text: string } | null {
@@ -42,8 +45,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const roleRows = await db.select({ name: schema.roles.name }).from(schema.userRoles).innerJoin(schema.roles, eq(schema.roles.id, schema.userRoles.roleId)).where(eq(schema.userRoles.userId, s.user.id));
   const nav = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => i.perm.endsWith(".*") ? [...s.permissions].some((k) => k.startsWith(i.perm.slice(0, -1)) && can(s, k)) : can(s, i.perm)) })).filter((g) => g.items.length);
   const quickNew = QUICK_NEW.filter((q) => can(s, q.perm));
+  // a POS / kitchen user's own screen: every other screen offers a way back to it (Settings › Users › Start screen)
+  const landing = await landingPath(s);
+  const homeName = homeLabel(landing);
+  const home = { href: can(s, "dashboard.view") ? "/dashboard" : landing, back: homeName ? { href: landing, label: homeName } : null };
+  // the website: the shop PC a desktop counter falls back to offline (docs/18 §7d); the global id only when there is one
+  const hosts = isDesktop() ? null : offlineHosts(s.business.settings);
+  const [bu] = hosts?.enabled ? await db.$client<{ uid: string }[]>`select uid::text as uid from businesses where id = ${s.business.id}` : [];
   return (
-    <AppShell nav={nav} quickNew={quickNew} business={s.business?.name ?? "Billing App"} location={loc?.name ?? "No location"} user={`${s.user.firstName} ${s.user.lastName ?? ""}`.trim()} roles={roleRows.map((r) => r.name).join(", ") || "—"} signOut={signOut} notice={planNotice(s.sub)}>
+    <AppShell nav={nav} quickNew={quickNew} business={s.business?.name ?? "Billing App"} location={loc?.name ?? "No location"} user={`${s.user.firstName} ${s.user.lastName ?? ""}`.trim()} roles={roleRows.map((r) => r.name).join(", ") || "—"} signOut={signOut} notice={planNotice(s.sub)} home={home}>
+      {hosts && <DesktopHosts business={bu?.uid ?? ""} name={s.business.name} hosts={hosts} />}
       {children}
     </AppShell>
   );

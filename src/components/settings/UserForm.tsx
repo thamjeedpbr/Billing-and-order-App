@@ -7,12 +7,15 @@ import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { toast } from "@/components/ui/toast";
 import { PermissionMatrix } from "./PermissionMatrix";
 import type { PermissionDef } from "@/lib/auth/permissions";
+import { HOME_SCREENS, HOME_SCREEN_LABELS, resolveStart, type HomeScreen } from "@/lib/auth/landing-screens";
 
 type Opt = { id: number; name: string };
 export type UserInitial = Record<string, unknown> & { roleIds: number[]; locationIds: number[]; overrides: Array<{ key: string; effect: string }> };
 
-export function UserForm({ id, initial, roles, locations, rolePerms, defs, modules, isSelf, pinField = false }: {
-  id: number | null; initial: UserInitial | null; roles: Array<Opt & { isSystem: boolean; isDefaultForNewUsers: boolean }>; locations: Opt[];
+export function UserForm({ id, initial, roles, locations, stations = [], rolePerms, defs, modules, isSelf, pinField = false }: {
+  id: number | null; initial: UserInitial | null; roles: Array<Opt & { isSystem: boolean; isDefaultForNewUsers: boolean; homeScreen: string; posUiMode: string | null }>; locations: Opt[];
+  /** Kitchen stations, for a kitchen display user's own screen. */
+  stations?: Array<Opt & { locationId: number }>;
   rolePerms: Record<number, string[]>; defs: PermissionDef[]; modules: string[]; isSelf: boolean;
   /** Desktop app: the offline sign-in PIN (docs/18 §8). */
   pinField?: boolean;
@@ -28,6 +31,11 @@ export function UserForm({ id, initial, roles, locations, rolePerms, defs, modul
   const [showOverrides, setShowOverrides] = useState((initial?.overrides.length ?? 0) > 0);
   const [showPw, setShowPw] = useState(!id);
   const inherited = useMemo(() => { const s = new Set<string>(); roleIds.forEach((r) => (roles.find((x) => x.id === r)?.isSystem ? defs.forEach((d) => s.add(d.key)) : rolePerms[r]?.forEach((k) => s.add(k)))); return s; }, [roleIds, roles, rolePerms, defs]);
+  // "" = as their role says (Settings › Roles); what that comes to with the roles ticked now
+  const [home, setHome] = useState<HomeScreen | "">((initial?.homeScreen as HomeScreen | null | undefined) ?? "");
+  const fromRoles = resolveStart({ homeScreen: null, posUiMode: null }, roles.filter((r) => roleIds.includes(r.id)));
+  const shown = home || fromRoles.homeScreen;
+  const homePerm = HOME_SCREEN_LABELS[shown].perm;
   const overrideInit = Object.fromEntries((initial?.overrides ?? []).map((o) => [o.key, o.effect as "allow" | "deny"]));
 
   return (
@@ -41,6 +49,30 @@ export function UserForm({ id, initial, roles, locations, rolePerms, defs, modul
           <SideSection title="Locations">
             {locations.map((l) => <Checkbox key={l.id} name="locationIds" value={l.id} label={l.name} defaultChecked={initial ? initial.locationIds.includes(l.id) : locations.length === 1} />)}
             <Field label="Default location"><Select name="defaultLocationId" defaultValue={v("defaultLocationId") || (locations.length === 1 ? String(locations[0]!.id) : "")}><option value="">—</option>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
+          </SideSection>
+          <SideSection title="Start screen">
+            <Field label="After sign-in, open" hint={HOME_SCREEN_LABELS[shown].hint}>
+              <Select name="homeScreen" value={home} onChange={(e) => setHome(e.target.value as HomeScreen | "")}>
+                <option value="">Same as role ({HOME_SCREEN_LABELS[fromRoles.homeScreen].label})</option>
+                {HOME_SCREENS.map((h) => <option key={h} value={h}>{HOME_SCREEN_LABELS[h].label}</option>)}
+              </Select>
+            </Field>
+            {homePerm && !inherited.has(homePerm) && <p className="text-[11.5px] text-red-700">Their roles don&apos;t allow this screen ({homePerm}) — they get the automatic one until a role or override allows it.</p>}
+            <Field label="POS screen" hint="Simple: big tiles, for touch and new staff. Once set here or on the role, the switch on the POS is hidden.">
+              <Select name="posUiMode" defaultValue={v("posUiMode")}>
+                <option value="">Same as role ({fromRoles.posUiMode === "simple" ? "Simple" : fromRoles.posUiMode === "classic" ? "Classic" : "business default, switchable per device"})</option>
+                <option value="simple">Simple</option>
+                <option value="classic">Classic</option>
+              </Select>
+            </Field>
+            {stations.length > 0 && (
+              <Field label="Kitchen station" hint="The kitchen display this user opens">
+                <Select name="defaultStationId" defaultValue={v("defaultStationId")}>
+                  <option value="">First one at their location</option>
+                  {stations.map((st) => <option key={st.id} value={st.id}>{st.name}{locations.length > 1 ? ` · ${locations.find((l) => l.id === st.locationId)?.name ?? ""}` : ""}</option>)}
+                </Select>
+              </Field>
+            )}
           </SideSection>
           <SideSection title="Limits">
             <div className="grid grid-cols-2 gap-2"><Field label="Max discount %"><Input type="number" step="any" name="maxSalesDiscountPercent" defaultValue={v("maxSalesDiscountPercent")} /></Field><Field label="Max refund"><Input type="number" step="any" name="maxRefundAmount" defaultValue={v("maxRefundAmount")} /></Field></div>

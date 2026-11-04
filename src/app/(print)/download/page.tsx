@@ -2,12 +2,12 @@ import { headers } from "next/headers";
 import { latestRelease, releasesPage } from "@/lib/desktop/releases";
 
 /**
- * Public download page (no login): the newest Windows / Mac installer from the releases repo (docs/18 §Releasing), how to
- * install it, and what changed. /download/windows and /download/mac are short links straight to the newest file.
+ * Public download page (no login): the newest Windows / Mac installer and Android tablet app from the releases repo (docs/18 §Releasing), how to
+ * install it, and what changed. /download/windows, /download/mac and /download/android are short links straight to the newest file.
  * The visitor's own system is shown first.
  */
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Download Billing & Orders", description: "Billing & Orders for Windows and Mac" };
+export const metadata = { title: "Download Billing & Orders", description: "Billing & Orders for Windows, Mac and Android tablets" };
 
 const mb = (n: number) => `${Math.round(n / 1048576)} MB`;
 const day = (iso: string) => new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric" }).format(new Date(iso));
@@ -16,7 +16,8 @@ export default async function DownloadPage() {
   const [r, h] = await Promise.all([latestRelease(), headers()]);
   const ua = h.get("user-agent") ?? "";
   const macFirst = /Macintosh|Mac OS X/.test(ua) && !/iPhone|iPad/.test(ua);
-  const phone = /Android|iPhone|iPad/.test(ua);
+  const androidFirst = /Android/.test(ua);
+  const apple = /iPhone|iPad/.test(ua);
 
   const cards = [
     { key: "windows", name: "Windows", note: "Windows 10 or 11, 64-bit", file: r?.windows ?? null,
@@ -25,26 +26,30 @@ export default async function DownloadPage() {
     { key: "mac", name: "Mac", note: "Apple Silicon (M1 and later)", file: r?.mac ?? null,
       steps: ["Open the .dmg and drag Billing & Orders into Applications.", <>The first time only: <b>right-click</b> the app → <b>Open</b> → <b>Open</b>.</>],
       update: "To update, download the new version and replace the app." },
+    { key: "android", name: "Android tablet", note: "Android 8 or later — for counters and waiters", file: r?.android ?? null,
+      steps: ["Open the download on the tablet (Chrome → Downloads).", <>If Android asks, allow <b>Install unknown apps</b> for Chrome, then tap <b>Install</b>.</>, "Open Billing & Orders and sign in. With a shop PC set, it switches to it when the internet drops."],
+      update: "To update, download and install the new version over the old one — nothing is lost." },
   ];
-  if (macFirst) cards.reverse();
+  if (macFirst) cards.unshift(cards.splice(1, 1)[0]!);
+  if (androidFirst) cards.unshift(cards.splice(cards.findIndex((c) => c.key === "android"), 1)[0]!);
 
   return (
-    <div className="mx-auto max-w-3xl px-4">
+    <div className="mx-auto max-w-5xl px-4">
       <header className="mb-4 flex items-center gap-2 pt-2 text-[15px] font-semibold text-ink">
         <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand text-[14px] font-bold text-white">B</span>Billing &amp; Orders
       </header>
       <section className="rounded-2xl border border-line bg-white p-5 shadow-[var(--shadow)] sm:p-7">
-        <h1 className="text-[24px] font-bold tracking-tight text-ink sm:text-[28px]">Download the desktop app</h1>
-        <p className="mt-1 text-[13.5px] text-ink-soft">For the shop counter: keeps billing when the internet is down, prints receipts without a dialog, reads the weighing scale.</p>
+        <h1 className="text-[24px] font-bold tracking-tight text-ink sm:text-[28px]">Download the app</h1>
+        <p className="mt-1 text-[13.5px] text-ink-soft">For the shop counter and tablets: keeps billing when the internet is down; on a PC it also prints receipts without a dialog and reads the weighing scale.</p>
         {r && <p className="mt-2 text-[12.5px] text-ink-soft">Version <b className="text-ink">{r.version}</b>{r.date && <> · released {day(r.date)}</>}</p>}
-        {phone && <p className="mt-3 rounded-lg bg-brand-soft px-3 py-2 text-[12.5px] text-ink">This is for Windows and Mac computers. On a phone or tablet, open the website instead.</p>}
+        {apple && <p className="mt-3 rounded-lg bg-brand-soft px-3 py-2 text-[12.5px] text-ink">There is no iPhone / iPad app: open the website in Safari instead.</p>}
 
         {!r ? (
           <p className="mt-5 rounded-lg border border-line-soft bg-[#f8fafc] px-4 py-3 text-[13px] text-ink">
             The download could not be loaded right now. Every version is on <a className="font-semibold text-brand underline" href={releasesPage()}>the releases page</a>.
           </p>
         ) : (
-          <div className="mt-5 grid gap-3 sm:grid-cols-2">
+          <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {cards.map((c, i) => (
               <div key={c.key} className={`flex flex-col gap-3 rounded-xl border p-4 ${i === 0 ? "border-brand/40 bg-brand-soft/40" : "border-line-soft"}`}>
                 <div>

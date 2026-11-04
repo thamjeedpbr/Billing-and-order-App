@@ -8,6 +8,7 @@ import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { OPTIONAL_MODULES } from "@/lib/auth/permissions";
 import type { ActionResult } from "@/lib/validation/common";
+import { offlineHostsSchema } from "@/lib/offline-hosts";
 
 /** Default discount type: fixed amount, percentage, or none ("" = no type picked). */
 const DISC = z.enum(["", "fixed", "percentage"]);
@@ -73,3 +74,26 @@ export async function saveBusinessForm(_prev: ActionResult<{ ok: boolean }> | nu
   };
   return saveBusiness(o);
 }
+
+/**
+ * Settings › Business › Shop PC for offline (docs/18 §7d): the hub address(es) the desktop app on each counter falls
+ * back to while the website can't be reached. Only the company's own list — the counters pick it up the next time
+ * they are online.
+ */
+export const saveOfflineHosts = action({
+  schema: offlineHostsSchema, permission: "settings.business",
+  run: async (input, session) => {
+    const seen = new Set<string>();
+    for (const [i, h] of input.hosts.entries()) {
+      const key = `${h.address}:${h.port}`;
+      if (seen.has(key)) throw new AppError("This address is in the list twice", `hosts.${i}.address`);
+      seen.add(key);
+    }
+    if (input.enabled && !input.hosts.length) throw new AppError("Add the shop PC's address first, or switch this off");
+    const db = await getDb();
+    const cur = (session.business!.settings as Record<string, unknown>) ?? {};
+    await db.update(s.businesses).set({ settings: { ...cur, offline_hosts: input }, updatedAt: new Date() }).where(eq(s.businesses.id, session.business!.id));
+    revalidatePath("/", "layout");
+    return { ok: true };
+  },
+});

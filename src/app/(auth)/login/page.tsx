@@ -3,6 +3,7 @@ import { supabaseServer, getSession } from "@/lib/auth/session";
 import { landingPath } from "@/lib/auth/landing";
 import { isDesktop } from "@/lib/runtime";
 import { Alert, Button, Field, Input } from "@/components/ui";
+import { ConnectionSwitch } from "@/components/shell/ConnectionSwitch";
 
 // per request: the desktop app checks its own database for first-run setup before anything else
 export const dynamic = "force-dynamic";
@@ -68,6 +69,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           </form>
           {desktop && <p className="mt-4 text-[12px]"><a className="text-brand hover:underline" href={pin ? "/login" : "/login?method=pin"}>{pin ? "Sign in with password instead" : "Sign in with PIN instead"}</a></p>}
           <p className="mt-6 text-[11.5px] text-ink-soft">Forgot your password? Ask your admin to reset it under Settings → Users.</p>
+          <ConnectionSwitch variant="login" />
         </div>
       </section>
     </main>

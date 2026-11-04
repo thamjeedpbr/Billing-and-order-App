@@ -11,7 +11,9 @@ export async function lanUrls(): Promise<string[]> {
   if (!isDesktop() || process.env.HOSTNAME !== "0.0.0.0") return [];
   const os = await import("node:os");
   return Object.values(os.networkInterfaces()).flat()
-    .filter((a): a is NonNullable<typeof a> => !!a && a.family === "IPv4" && !a.internal)
+    // the shop network: private addresses only (no link-local 169.254, no public / VPN-assigned ones), 192.168 first
+    .filter((a): a is NonNullable<typeof a> => !!a && a.family === "IPv4" && !a.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address))
+    .sort((x, y) => Number(!x.address.startsWith("192.168.")) - Number(!y.address.startsWith("192.168.")))
     .map((a) => `http://${a.address}:${process.env.PORT ?? "3017"}`);
 }
 

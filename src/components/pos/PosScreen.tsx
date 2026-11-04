@@ -8,6 +8,7 @@ import { createSalesOrder, invoiceFromOrder, getPendingOrdersAction, cancelOrder
 import { useBillChoice } from "@/components/sales-orders/BillChoice";
 import { Badge, Kbd, Select } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
+import { ScreensMenu } from "./ScreensMenu";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { CollectPaymentModal as PaySheet } from "@/components/payments/CollectPaymentModal";
@@ -53,12 +54,18 @@ export function PosScreen({
   register,
   requireRegister,
   uiMode = "classic",
+  uiLocked = false,
+  screens = [],
   prefs = resolvePrefs(() => undefined, null, null, uiMode === "simple"),
 }: {
   /** Language, text size, sounds, spoken total for this device (docs/22 §4.5). */
   prefs?: DevicePrefs;
   /** Classic (dense) or Simple (touch, docs/22) sell screen — Settings → Business, per-device override under More. */
   uiMode?: PosUiMode;
+  /** The user's POS screen is set for them (Settings › Users): no switching between Simple and Classic here. */
+  uiLocked?: boolean;
+  /** Other screens this user may open (lib/auth/landing.ts allowedScreens); they come back with "Back to POS". */
+  screens?: Array<{ href: string; label: string; icon: string; group: string }>;
   /** `openedBy`: first name of the cashier who opened it — the top band says "Register open, Cathy". */
   register: { id: number; openedAt: string; opening: string; cash: string; sales: number; openedBy?: string | null } | null;
   requireRegister: boolean;
@@ -984,6 +991,8 @@ export function PosScreen({
       <KitchenPrintAlert channel={liveTopic} locationId={locationId} />
       {uiMode === "simple" ? (
         <SimplePos
+          uiLocked={uiLocked}
+          screens={screens}
           sym={sym}
           locationName={locationName}
           register={register}
@@ -1029,10 +1038,7 @@ export function PosScreen({
         <>
       {/* Top band: Home · search / scan · register, kept bills, orders */}
       <header className="flex h-[52px] shrink-0 items-center gap-2.5 bg-brand px-3 text-white sm:gap-4 sm:px-5">
-        <Link href="/dashboard" className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-white/10 px-3 text-[14px] font-semibold text-white hover:bg-white/15 active:translate-y-px" title={locationName ? `Home · ${locationName}` : "Home"}>
-          <Icon name="back" className="h-[18px] w-[18px]" />
-          <span className="hidden sm:inline">Home</span>
-        </Link>
+        <ScreensMenu screens={screens} locationName={locationName} />
         <div className="relative min-w-0 flex-1 sm:max-w-[520px]">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="pointer-events-none absolute left-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-white/75">
             <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M11 8v8M15 8v8" />
@@ -1104,9 +1110,11 @@ export function PosScreen({
             <Icon name="tv" className="h-4 w-4" />
             Orders <b className="tabular-nums">{ordersList.length}</b>
           </button>
-          <button type="button" onClick={() => { setDeviceUiMode("simple"); router.refresh(); }} className={`${chip} hidden text-white/80 lg:inline-flex`} title="Big tiles, one button per step — for touch / new staff (docs/22)">
-            Simple screen
-          </button>
+          {!uiLocked && (
+            <button type="button" onClick={() => { setDeviceUiMode("simple"); router.refresh(); }} className={`${chip} hidden text-white/80 lg:inline-flex`} title="Big tiles, one button per step — for touch / new staff (docs/22)">
+              Simple screen
+            </button>
+          )}
         </div>
         <span className="hidden gap-3 text-[12px] text-white/70 2xl:flex">
           <span><Kbd>F4</Kbd> Customer</span>

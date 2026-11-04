@@ -30,6 +30,7 @@ The goal is **not** to clone UltimatePOS. The goal is to keep the proven busines
 | 19 | [19-licensing-and-plans.md](19-licensing-and-plans.md) | Plans, subscriptions, desktop licences and activation, deployment licence (company limit) |
 | 20 | [20-database-per-business.md](20-database-per-business.md) | Control database + one database per company, login directory, subdomains |
 | 21 | [21-dedicated-server.md](21-dedicated-server.md) | **Runbook:** deploy a separate server for one customer — Supabase, secrets, Vercel, Super admin, company limit, desktop installers |
+| 23 | [23-android-app.md](23-android-app.md) | Android tablet app (APK): the website full-screen + shop PC fallback, building, signing, releasing |
 | — | [mockups/](mockups/) | Clickable HTML mock-ups (open in a browser): counter tablet + cutting station |
 | — | [modules/](modules/) | One spec per module: contacts, products, pricing, purchases, sales, returns, inventory, payments, **expenses**, **manufacturing**, **kitchen-orders (KDS / auto-print)**, **tax-and-invoice-templates (dynamic tax rules, admin-editable templates)**, **lanes-field-sales (van sales / collection routes)**, **sales-orders (order → fulfil → invoice, reservation)**, **commissions**, **dashboard**, **permissions-roles (authoritative permission catalogue, roles, users, scopes)**, reports, settings — WhatsApp statement/document sharing and message templates live inside **contacts.md** |
 

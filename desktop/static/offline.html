@@ -18,14 +18,24 @@
 </head>
 <body>
   <div class="card">
-    <h1>No internet connection</h1>
-    <p>The billing server can't be reached. Check the network — this screen goes back to where you were as soon as it's back.</p>
+    <h1 id="title">No internet connection</h1>
+    <p id="body">The billing server can't be reached. Check the network — this screen goes back to where you were as soon as it's back.</p>
     <button id="retry" autofocus>Try again</button>
+    <p id="host" hidden></p>
     <small id="status">Checking every 10 seconds…</small>
   </div>
   <script>
     // back to the page that failed (the shell passes it as ?url=); only http(s) addresses are followed
-    const target = new URLSearchParams(location.search).get("url") || "";
+    const q = new URLSearchParams(location.search);
+    const target = q.get("url") || "";
+    // the company's shop PC (docs/18 §7d) couldn't be reached either; the app keeps trying it and switches by itself
+    if (q.get("host")) { const h = document.getElementById("host"); h.hidden = false; h.textContent = `The shop PC (${q.get("host")}) can't be reached either — is it switched on, with the app open? This counter switches to it as soon as it answers.`; }
+    // a counter of the shop PC (File › Change setup): that PC is off or moved; the app asks it again and looks for it
+    if (q.get("mode") === "host") {
+      document.getElementById("title").textContent = "The shop PC can't be reached";
+      document.getElementById("body").textContent = `Is ${q.get("host") || "the shop PC"} switched on, with the app open and This PC › Share on shop Wi-Fi on? This counter keeps trying, and finds it again if its address changed.`;
+      document.getElementById("host").hidden = true;
+    }
     const go = () => { if (/^https?:\/\//.test(target)) location.href = target; };
     document.getElementById("retry").addEventListener("click", go);
     window.addEventListener("online", go);

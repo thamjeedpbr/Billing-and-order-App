@@ -7,6 +7,9 @@ import { getDb } from "@/lib/db/client";
 import { isDesktop } from "@/lib/runtime";
 import { nodeOf } from "@/lib/sync/node";
 import { syncStatus } from "@/lib/sync/client";
+import { OfflineHostsCard } from "@/components/settings/OfflineHostsCard";
+import { offlineHosts } from "@/lib/offline-hosts";
+import { lanUrls } from "@/lib/desktop/lan";
 
 export default async function BusinessSettings() {
   const s = await requirePermission("settings.business");
@@ -21,11 +24,15 @@ export default async function BusinessSettings() {
   })() : null;
   const syncing = !!pc?.last;
   const setup: SetupMode = settings.setup ?? (pc ? (syncing ? "hub_sync" : "offline_hub") : "cloud");
+  // the shop PC counters fall back to (docs/18 §7d): the business's global id lets a counter check it reached the right PC
+  const [uid] = await (await getDb()).$client<{ uid: string }[]>`select uid::text as uid from businesses where id = ${b.id}`;
+  const thisPc = (await lanUrls()).map((u) => new URL(u)).map((u) => ({ address: u.hostname, port: Number(u.port) }));
   return (
     <div>
       <PageHeader title="Business profile" />
       <BusinessForm b={{ ...b, enabledModules: b.enabledModules ?? {} }} />
       <SetupCard current={setup} nodeCode={pc?.node && pc.node !== "L" ? pc.node : null} />
+      <OfflineHostsCard initial={offlineHosts(b.settings)} business={uid?.uid ?? null} thisPc={thisPc} />
       {pc && syncing && <SyncCard node={pc.node} last={pc.last} downloaded={pc.downloaded} conflicts={pc.conflicts} />}
     </div>
   );

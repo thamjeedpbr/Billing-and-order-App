@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { NavGroup, QUICK_NEW } from "./nav";
 import { Icon } from "./icons";
+import { ConnectionSwitch } from "./ConnectionSwitch";
 import { ToastHost } from "@/components/ui/toast";
 import { NavigationProgress } from "./NavigationProgress";
 import { NewPanel } from "./NewPanel";
@@ -12,13 +13,15 @@ import { Dock } from "./Dock";
 type Quick = (typeof QUICK_NEW)[number];
 type Props = { nav: NavGroup[]; quickNew: Quick[]; business: string; location: string; user: string; roles: string; signOut: () => Promise<void>; children: React.ReactNode;
   /** plan standing (docs/19 §6): trial ending, past due, read-only */
-  notice?: { tone: "info" | "warn" | "error"; text: string } | null };
+  notice?: { tone: "info" | "warn" | "error"; text: string } | null;
+  /** The logo's link, and the user's own full-screen place (POS / kitchen) to go back to — Settings › Users › Start screen. */
+  home?: { href: string; back: { href: string; label: string } | null } };
 
 const isActive = (path: string, href: string) => path === href || (href !== "/settings" && path.startsWith(href + "/"));
 const isDesktop = () => window.matchMedia("(min-width: 1024px)").matches;
 
 /** App frame: blue top band (☰ · business · menus · Actions · user) → [sidebar | work area] → dock of minimised screens. */
-export function AppShell({ nav, quickNew, business, location, user, roles, signOut, children, notice }: Props) {
+export function AppShell({ nav, quickNew, business, location, user, roles, signOut, children, notice, home }: Props) {
   const path = usePathname();
   // Hidden by default; on desktop the ☰ choice is remembered (per browser). On tablets/phones it is an overlay.
   const [sidebar, setSidebar] = useState(false);
@@ -47,7 +50,7 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
   const bare = path.startsWith("/pos");
   return (
     <div className="flex h-screen flex-col overflow-hidden">
-      {!bare && <Header nav={nav} quickNew={quickNew} path={path} business={business} location={location} user={user} roles={roles} signOut={signOut}
+      {!bare && <Header nav={nav} quickNew={quickNew} path={path} business={business} location={location} user={user} roles={roles} signOut={signOut} home={home}
         sidebarOpen={sidebar} onToggleSidebar={toggleSidebar} />}
       <div className="relative flex min-h-0 flex-1">
         {sidebar && !bare && (
@@ -106,6 +109,7 @@ function UserMenu({ user, roles, location, signOut }: { user: string; roles: str
           <div className="!flex !justify-start !gap-2 px-2.5 pb-2 text-[12.5px] text-ink-soft"><Icon name="pin" className="h-3.5 w-3.5" />{location}</div>
           <hr className="my-1 border-line-soft" />
           <Link href="/settings" className="!text-ink"><span className="flex items-center gap-2"><Icon name="cog" className="h-4 w-4 text-ink-soft" />Settings</span></Link>
+          <ConnectionSwitch variant="menu" />
           <form action={signOut}><button className="flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-stop hover:bg-stop-soft"><Icon name="logout" />Sign out</button></form>
         </div>
       )}
@@ -113,9 +117,9 @@ function UserMenu({ user, roles, location, signOut }: { user: string; roles: str
   );
 }
 
-type HeaderProps = { nav: NavGroup[]; quickNew: Quick[]; path: string; business: string; location: string; user: string; roles: string; signOut: () => Promise<void>; sidebarOpen: boolean; onToggleSidebar: () => void };
+type HeaderProps = { nav: NavGroup[]; quickNew: Quick[]; path: string; business: string; location: string; user: string; roles: string; signOut: () => Promise<void>; sidebarOpen: boolean; onToggleSidebar: () => void; home?: Props["home"] };
 
-function Header({ nav, quickNew, path, business, location, user, roles, signOut, sidebarOpen, onToggleSidebar }: HeaderProps) {
+function Header({ nav, quickNew, path, business, location, user, roles, signOut, sidebarOpen, onToggleSidebar, home }: HeaderProps) {
   const [open, setOpen] = useState<string | null>(null);
   const ref = useDismiss(open !== null, () => setOpen(null));
   const [newOpen, setNewOpen] = useState(false);
@@ -133,13 +137,18 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
         className={`my-2 flex w-9 items-center justify-center rounded-md transition-colors ${sidebarOpen ? "bg-white/20 text-white" : "text-white/85 hover:bg-white/10 hover:text-white"}`}>
         <Icon name="menu" className="h-5 w-5" />
       </button>
-      <Link href="/dashboard" title={`${business} · ${location}`} className="mr-2 flex min-w-0 items-center gap-2.5 pl-1">
+      <Link href={home?.href ?? "/dashboard"} title={`${business} · ${location}`} className="mr-2 flex min-w-0 items-center gap-2.5 pl-1">
         <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg bg-white text-[16px] font-bold text-brand">{business.trim().charAt(0).toUpperCase() || "B"}</span>
         <span className="min-w-0 leading-tight lg:hidden xl:block">
           <span className="block max-w-48 truncate text-[15px] font-semibold text-white">{business}</span>
           <span className="flex max-w-48 items-center gap-1 truncate text-[12.5px] text-white/70"><Icon name="pin" className="h-3 w-3 shrink-0" />{location}</span>
         </span>
       </Link>
+      {home?.back && (
+        <Link href={home.back.href} className="my-2 mr-1 inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 text-[14px] font-semibold text-brand hover:bg-white/90" title={`Back to the ${home.back.label}`}>
+          <Icon name="back" className="h-4 w-4" />Back to {home.back.label}
+        </Link>
+      )}
       <span className="my-3 hidden w-px bg-white/15 lg:block" />
       {/* Below lg the same links live in the ☰ sidebar. */}
       {/* no overflow clipping here: the dropdown menus are absolutely positioned inside the tabs */}

@@ -14,6 +14,10 @@ name: Desktop release
 # Optional, R2 download storage:
 #   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET   — an R2 API token with write access to the bucket
 #   DESKTOP_DOWNLOAD_URL                                               — the bucket's public address, e.g. https://downloads.quikpair.com
+# Android tablet app (android/, docs/23): built in the same release as Billing-and-Orders-<v>.apk. Sign it with one
+# key forever — tablets refuse an update signed with another (without these the APK is signed with a throwaway key):
+#   ANDROID_KEYSTORE_BASE64 (base64 of the .jks), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+#   vars.APP_URL — the website the tablet app opens (default https://erp.quikpair.com)
 # Optional, for signed builds (without them the installers are unsigned — see the Settings page's install notes):
 #   CSC_LINK, CSC_KEY_PASSWORD, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID   (Mac: Developer ID + notarization)
 #   WIN_CSC_LINK, WIN_CSC_KEY_PASSWORD                                                 (Windows: code-signing certificate)
@@ -134,8 +138,56 @@ jobs:
         if: steps.v.outputs.r2 == 'true'
         with: { name: "${{ matrix.target }}", path: "${{ matrix.target }}.json", retention-days: 7 }
 
+  # The Android tablet app: the website in a WebView + the shop PC fallback (docs/23).
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.13" }
+      - name: Version
+        id: v
+        env: { VERSION_INPUT: "${{ github.event.inputs.version }}" }
+        run: |
+          V="$VERSION_INPUT"; [ -z "$V" ] && V="${GITHUB_REF_NAME#desktop-v}"
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must look like 1.2.3"; exit 1; }
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          R2=true; for s in DESKTOP_DOWNLOAD_URL AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY R2_BUCKET; do [ -n "${!s}" ] || R2=false; done
+          echo "r2=$R2" >> "$GITHUB_OUTPUT"
+      - name: Build the APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          APP_URL: ${{ vars.APP_URL || 'https://erp.quikpair.com' }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 not set: the APK is signed with a throwaway key, so a later version can't update it"
+          fi
+          gradle -p android --no-daemon assembleRelease -PappVersion="${{ steps.v.outputs.version }}" -PappUrl="$APP_URL"
+          mkdir -p out && cp android/app/build/outputs/apk/release/app-release.apk "out/Billing-and-Orders-${{ steps.v.outputs.version }}.apk"
+          rm -f "$RUNNER_TEMP/release.jks"
+      - uses: actions/upload-artifact@v4
+        with: { name: installers-android, path: out/*.apk, retention-days: 30 }
+      - name: Upload to R2
+        if: steps.v.outputs.r2 == 'true'
+        working-directory: out
+        run: |
+          F=$(ls *.apk | head -1)
+          aws s3 cp "$F" "s3://$R2_BUCKET/$F" --endpoint-url "$R2_ENDPOINT" --cache-control "public, max-age=31536000, immutable" --content-type application/vnd.android.package-archive
+          printf '{"file":"%s","size":%s,"signed":true}\n' "$F" "$(wc -c < "$F" | tr -d ' ')" > ../android.json
+      - uses: actions/upload-artifact@v4
+        if: steps.v.outputs.r2 == 'true'
+        with: { name: android, path: android.json, retention-days: 7 }
+
   manifest:
-    needs: build
+    needs: [build, android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -143,7 +195,7 @@ jobs:
         with: { fetch-depth: 0 }
       - uses: actions/download-artifact@v4
         if: env.R2_BUCKET != ''
-        with: { path: parts, pattern: "{mac,win}" }
+        with: { path: parts, pattern: "{mac,win,android}" }
       - name: desktop.json
         if: env.R2_BUCKET != ''
         env:
@@ -158,9 +210,12 @@ jobs:
           v, notes = sys.argv[1], sys.argv[2].strip() or None
           part = lambda t: json.load(open(f"parts/{t}/{t}.json"))
           w, m = part("win"), part("mac")
+          try: a = part("android")
+          except FileNotFoundError: a = None
           out = {"version": v, "date": datetime.date.today().isoformat(), "notes": notes,
                  "signed": {"windows": w["signed"], "mac": m["signed"]},
-                 "windows": {"file": w["file"], "size": w["size"]}, "mac": {"file": m["file"], "size": m["size"]}}
+                 "windows": {"file": w["file"], "size": w["size"]}, "mac": {"file": m["file"], "size": m["size"]},
+                 "android": {"file": a["file"], "size": a["size"]} if a else None}
           json.dump(out, open("desktop.json", "w"), indent=2)
           print(json.dumps(out, indent=2))
           PY
@@ -170,7 +225,7 @@ jobs:
 
   # One release of the public releases repo with both installers, the update feeds and what changed.
   public-release:
-    needs: build
+    needs: [build, android]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
@@ -200,7 +255,7 @@ jobs:
           {
             echo "## Billing & Orders $V"
             echo
-            echo "**Windows:** the setup \`.exe\` · **Mac:** the \`.dmg\`. Not code-signed yet: see the README for the first open."
+            echo "**Windows:** the setup \`.exe\` · **Mac:** the \`.dmg\` · **Android tablet:** the \`.apk\`. Not code-signed yet: see the README for the first open."
             echo
             if [ -n "$NOTES" ]; then echo "$NOTES"; echo; fi
             echo "### What changed"

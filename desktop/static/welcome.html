@@ -5,39 +5,105 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
   <title>Welcome</title>
   <style>
-    :root { color-scheme: light dark; --bg: #f6f7f9; --card: #fff; --ink: #111827; --soft: #6b7280; --line: #e5e7eb; --brand: #2563eb; }
-    @media (prefers-color-scheme: dark) { :root { --bg: #0f1115; --card: #181b21; --ink: #e5e7eb; --soft: #9ca3af; --line: #2a2f37; } }
-    html, body { height: 100%; margin: 0; }
+    :root { --bg: #f4f7fc; --card: #fff; --ink: #0f172a; --soft: #64748b; --line: #dbe4f3; --brand: #2563eb; --navy: #0b3d91; --bad: #b91c1c; --ok: #15803d; }
+    * { box-sizing: border-box; }
+    html, body { min-height: 100%; margin: 0; }
     body { display: flex; align-items: center; justify-content: center; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-    main { max-width: 760px; padding: 24px; }
+    main { max-width: 980px; padding: 24px; }
     h1 { font-size: 24px; margin: 0 0 6px; }
-    p.lead { color: var(--soft); margin: 0 0 24px; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-    button.choice { text-align: left; background: var(--card); color: inherit; border: 1px solid var(--line); border-radius: 12px; padding: 20px; font: inherit; cursor: pointer; }
+    p.lead { color: var(--soft); margin: 0 0 18px; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    .choice { text-align: left; background: var(--card); color: inherit; border: 1px solid var(--line); border-radius: 12px; padding: 18px; font: inherit; }
+    button.choice { cursor: pointer; }
     button.choice:hover, button.choice:focus-visible { border-color: var(--brand); outline: none; box-shadow: 0 0 0 3px rgba(37,99,235,.15); }
-    button.choice strong { display: block; font-size: 16px; margin-bottom: 6px; }
-    button.choice span { color: var(--soft); font-size: 13.5px; }
+    .choice strong { display: block; font-size: 16px; margin-bottom: 6px; }
+    .choice > span, .choice p { color: var(--soft); font-size: 13.5px; margin: 0; }
+    .found { border: 2px solid var(--brand); background: #eff5ff; border-radius: 12px; padding: 14px 16px; margin: 0 0 16px; }
+    .found b { font-size: 16px; }
+    .btn { font: inherit; font-weight: 600; border-radius: 8px; padding: 8px 14px; border: 1px solid var(--brand); background: var(--brand); color: #fff; cursor: pointer; }
+    .btn.ghost { background: #fff; color: var(--brand); }
+    .btn:disabled { opacity: .55; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+    ul { list-style: none; padding: 0; margin: 10px 0 0; }
+    li { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+    input { font: inherit; font-size: 13.5px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+    .msg { font-size: 12.5px; margin: 6px 0 0; } .err { color: var(--bad); } .good { color: var(--ok); }
+    .warn { color: #b45309; font-size: 12.5px; margin-top: 8px !important; }
+    .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--brand); border-radius: 50%; animation: s .8s linear infinite; vertical-align: -1px; margin-right: 6px; }
+    @keyframes s { to { transform: rotate(360deg); } }
     small { display: block; margin-top: 18px; color: var(--soft); }
   </style>
 </head>
 <body>
   <main>
     <h1>How will this PC be used?</h1>
-    <p class="lead">You can change this later under File › Change setup.</p>
+    <p class="lead">One PC on the shop's Wi-Fi is the <b>shop PC</b> — bills are saved there (and synced online with cloud sync); the other PCs and tablets are its <b>counters</b>. You can change this later under File › Change setup.</p>
+    <div id="prompt" class="found" hidden></div>
     <div class="grid">
-      <button class="choice" data-mode="local" autofocus>
-        <strong>Run the shop on this PC</strong>
-        <span>The business is kept on this computer and works without internet. Other counters and tablets can use it over the shop Wi-Fi.</span>
+      <button class="choice" id="host" autofocus>
+        <strong>This is the shop PC</strong>
+        <span>The business is kept on this computer and works without internet. Other counters and tablets on the Wi-Fi connect to it.</span>
+        <p id="hostWarn" class="warn" hidden></p>
       </button>
-      <button class="choice" data-mode="remote">
+      <div class="choice">
+        <strong>A counter of the shop PC</strong>
+        <p id="scan"><span class="spin"></span>Looking for the shop PC on this Wi-Fi…</p>
+        <ul id="list"></ul>
+        <div class="row"><input id="ip" placeholder="Or its address, e.g. 192.168.1.20" style="flex:1" /><input id="port" value="3017" style="width:64px" /><button class="btn" id="typed">Connect</button></div>
+        <p id="typedMsg" class="msg"></p>
+      </div>
+      <button class="choice" id="remote">
         <strong>Open the website</strong>
-        <span>Use your online account (erp.quikpair.com) in this window, with direct receipt printing. Needs internet.</span>
+        <span>Use your online account (erp.quikpair.com) in this window, with direct receipt printing. Needs internet; switches to the shop PC by itself when the internet drops.</span>
       </button>
     </div>
-    <small>Connecting this PC to your online account, so it works offline and syncs, comes with cloud sync.</small>
+    <small>Connecting the shop PC to your online account, so it syncs, comes with cloud sync (Settings › Business › Setup).</small>
   </main>
   <script>
-    for (const b of document.querySelectorAll("button.choice")) b.addEventListener("click", () => { document.body.style.opacity = ".6"; window.desktop.chooseMode(b.dataset.mode); });
+    const D = window.desktop;
+    const $ = (id) => document.getElementById(id);
+    const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+    const label = (h) => (h.name ? `${h.name} (${h.address})` : h.address) + (h.port !== 3017 ? `:${h.port}` : "");
+    const busy = () => { document.body.style.opacity = ".6"; };
+
+    $("host").addEventListener("click", () => { busy(); D.chooseMode("local", { share: true }); });
+    $("remote").addEventListener("click", () => { busy(); D.chooseMode("remote"); });
+
+    async function connect(h, btn, msg) {
+      btn.disabled = true; const was = btn.textContent; btn.textContent = "Connecting…";
+      const r = await D.useShopPc({ address: h.address, port: Number(h.port) || 3017, name: h.name || "" });
+      if (r.ok) return busy();
+      btn.disabled = false; btn.textContent = was;
+      msg.className = "msg err"; msg.textContent = r.error || "Couldn't connect";
+    }
+    $("typed").addEventListener("click", () => connect({ address: $("ip").value.trim(), port: $("port").value, name: "" }, $("typed"), $("typedMsg")));
+
+    (async () => {
+      const found = await D.findShopPcs().catch(() => []);
+      const scan = $("scan");
+      if (!found.length) {
+        scan.textContent = "No shop PC found on this Wi-Fi yet. If this is the first PC, make it the shop PC.";
+        return;
+      }
+      scan.className = "msg good"; scan.textContent = found.length === 1 ? "Found the shop PC:" : `Found ${found.length} shop PCs — pick yours:`;
+      for (const h of found) {
+        const li = el("li"); const b = el("button", "Connect", "btn ghost"); const m = el("p", null, "msg");
+        const left = el("div"); left.append(el("div", label(h)), m);
+        b.addEventListener("click", () => connect(h, b, m));
+        li.append(left, b); $("list").appendChild(li);
+      }
+      // one shop PC per Wi-Fi: say so on the "shop PC" choice, and ask the obvious question
+      $("hostWarn").hidden = false;
+      $("hostWarn").textContent = `There is already a shop PC on this Wi-Fi (${label(found[0])}). Usually one is enough.`;
+      if (found.length === 1) {
+        const h = found[0]; const p = $("prompt");
+        const yes = el("button", "Yes, make this PC its counter", "btn"); const m = el("p", null, "msg");
+        p.append(el("div", "A shop PC is already running on this Wi-Fi:"), el("b", label(h)), el("div", "Use this PC as a counter of it? Bills are saved on that shop PC."));
+        const row = el("div", null, "row"); row.append(yes); p.append(row, m);
+        yes.addEventListener("click", () => connect(h, yes, m));
+        p.hidden = false;
+      }
+    })();
   </script>
 </body>
 </html>

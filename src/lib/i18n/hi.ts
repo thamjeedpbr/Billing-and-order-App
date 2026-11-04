@@ -123,6 +123,8 @@ export const hi: Record<string, string> = {
   "Use the classic screen on this device": "इस डिवाइस पर क्लासिक स्क्रीन चलाएँ",
   "Dense layout with keyboard hotkeys. Switch back any time from its top bar.": "कीबोर्ड शॉर्टकट वाली सघन स्क्रीन। उसकी ऊपरी पट्टी से कभी भी वापस आएँ।",
   "Back to the office screens": "ऑफ़िस स्क्रीन पर जाएँ",
+  "Other screens": "दूसरी स्क्रीन",
+  "Each one has a Back to POS button at the top": "हर एक में ऊपर POS पर वापस जाने का बटन है",
   "Sign out": "साइन आउट",
   "Language": "भाषा",
   "Text size": "अक्षर का आकार",

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The website is https; the shop PC on the Wi-Fi is plain http (http://192.168.x.x:3017), which Android blocks unless
+     allowed here. Its addresses are set per company, so they can't be listed in advance. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

@@ -11,6 +11,7 @@ import { action, AppError } from "@/lib/actions";
 import { PERMISSION_KEYS } from "@/lib/auth/permissions";
 import { assertServerSession, can, type Session } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
+import { HOME_SCREENS } from "@/lib/auth/landing-screens";
 
 /**
  * Staff users. Credentials live in Supabase Auth (created/updated here with the service role);
@@ -32,6 +33,10 @@ const base = z.object({
   isActive: bool, allowLogin: bool, isCommissionAgent: bool,
   maxSalesDiscountPercent: optNum, maxRefundAmount: optNum,
   defaultLocationId: z.preprocess((v) => (v === "" ? null : v), z.coerce.number().int().nullable()),
+  /** Start screen after sign-in (lib/auth/landing.ts) and the POS look for this user — null = as their role says — and their kitchen station. */
+  homeScreen: z.preprocess((v) => (v === "" || v == null ? null : v), z.enum(HOME_SCREENS).nullable()),
+  posUiMode: z.preprocess((v) => (v === "" || v == null ? null : v), z.enum(["simple", "classic"]).nullable()),
+  defaultStationId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()),
   roleIds: z.array(z.coerce.number().int()),
   locationIds: z.array(z.coerce.number().int()),
   overrides: z.array(z.object({ key: z.string(), effect: z.enum(["allow", "deny"]) })).transform((a) => a.filter((o) => PERMISSION_KEYS.has(o.key))),
@@ -113,6 +118,10 @@ async function writeUser(session: Session, id: number | null, input: z.infer<typ
   await assertOwned(db, session, input.roleIds, s.roles); await assertOwned(db, session, input.locationIds, s.locations);
   if (input.defaultLocationId && !input.locationIds.includes(input.defaultLocationId)) input.locationIds.push(input.defaultLocationId);
   await assertMayWrite(db, session, id, input);
+  if (input.defaultStationId) {
+    const [st] = await db.select({ id: s.kitchenStations.id }).from(s.kitchenStations).where(and(eq(s.kitchenStations.id, input.defaultStationId), eq(s.kitchenStations.businessId, bid)));
+    if (!st) throw new AppError("Pick a kitchen station of this business", "defaultStationId");
+  }
 
   // Desktop app: logins are local hashes, not Supabase Auth (docs/18 §8)
   const desktop = isDesktop();
@@ -154,6 +163,7 @@ async function writeUser(session: Session, id: number | null, input: z.infer<typ
     maxSalesDiscountPercent: input.maxSalesDiscountPercent == null ? null : String(input.maxSalesDiscountPercent),
     maxRefundAmount: input.maxRefundAmount == null ? null : String(input.maxRefundAmount),
     defaultLocationId: input.defaultLocationId,
+    homeScreen: input.homeScreen, posUiMode: input.posUiMode, defaultStationId: input.defaultStationId,
     ...hashes,
   };
   return db.transaction(async (tx) => {
@@ -166,7 +176,7 @@ async function writeUser(session: Session, id: number | null, input: z.infer<typ
     if (input.locationIds.length) await tx.insert(s.userLocations).values([...new Set(input.locationIds)].map((locationId) => ({ userId: userId!, locationId })));
     await tx.delete(s.userPermissionOverrides).where(eq(s.userPermissionOverrides.userId, userId));
     if (input.overrides.length) await tx.insert(s.userPermissionOverrides).values(input.overrides.map((o) => ({ userId: userId!, permissionKey: o.key, effect: o.effect })));
-    await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "user", entityId: userId!, action: id ? "updated" : "created", changes: { username: input.username, roles: input.roleIds, locations: input.locationIds, passwordChanged: !!input.password, pinChanged: !!input.pin } });
+    await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "user", entityId: userId!, action: id ? "updated" : "created", changes: { username: input.username, homeScreen: input.homeScreen, posUiMode: input.posUiMode, roles: input.roleIds, locations: input.locationIds, passwordChanged: !!input.password, pinChanged: !!input.pin } });
     return { id: userId! };
   });
 }
@@ -181,6 +191,7 @@ export async function userFormAction(id: number | null, _prev: ActionResult<{ id
     firstName: fd.get("firstName"), lastName: fd.get("lastName") || null, username: String(fd.get("username") ?? "").toLowerCase(), email: fd.get("email"), mobile: fd.get("mobile") || null, language: fd.get("language") || "en",
     isActive: fd.get("isActive"), allowLogin: fd.get("allowLogin"), isCommissionAgent: fd.get("isCommissionAgent"),
     maxSalesDiscountPercent: fd.get("maxSalesDiscountPercent"), maxRefundAmount: fd.get("maxRefundAmount"), defaultLocationId: fd.get("defaultLocationId"),
+    homeScreen: fd.get("homeScreen"), posUiMode: fd.get("posUiMode"), defaultStationId: fd.get("defaultStationId"),
     roleIds: fd.getAll("roleIds"), locationIds: fd.getAll("locationIds"), overrides, password: fd.get("password") || null, pin: fd.get("pin") || null,
   };
   let res: ActionResult<{ id: number }>;
@@ -245,7 +256,8 @@ export async function getUser(session: Session, id: number) {
 export async function userFormOptions(session: Session) {
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
-  const roles = await db.select({ id: s.roles.id, name: s.roles.name, isSystem: s.roles.isSystem, isDefaultForNewUsers: s.roles.isDefaultForNewUsers }).from(s.roles).where(and(eq(s.roles.businessId, bid), isNull(s.roles.deletedAt))).orderBy(s.roles.id);
+  const roles = await db.select({ id: s.roles.id, name: s.roles.name, isSystem: s.roles.isSystem, isDefaultForNewUsers: s.roles.isDefaultForNewUsers, homeScreen: s.roles.homeScreen, posUiMode: s.roles.posUiMode }).from(s.roles).where(and(eq(s.roles.businessId, bid), isNull(s.roles.deletedAt))).orderBy(s.roles.id);
   const locations = await db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt))).orderBy(s.locations.id);
-  return { roles, locations };
+  const stations = await db.select({ id: s.kitchenStations.id, name: s.kitchenStations.name, locationId: s.kitchenStations.locationId }).from(s.kitchenStations).where(and(eq(s.kitchenStations.businessId, bid), isNull(s.kitchenStations.deletedAt))).orderBy(s.kitchenStations.sortOrder, s.kitchenStations.id);
+  return { roles, locations, stations };
 }

@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { PERMISSIONS, DEFAULT_ROLES } from "@/lib/auth/permissions";
+import { DEFAULT_ROLE_HOME } from "@/lib/auth/landing-screens";
 import { seedBusinessDefaults } from "./seed-defaults";
 
 /**
@@ -38,7 +39,7 @@ export async function provisionBusiness(db: Db, businessId: number, opts: { node
   await seedBusinessDefaults(db, businessId);
   for (const [name, pick] of Object.entries(DEFAULT_ROLES)) {
     let role = await db.query.roles.findFirst({ where: sql`business_id = ${businessId} and name = ${name} and deleted_at is null` });
-    if (!role) [role] = await db.insert(s.roles).values({ businessId, name, isSystem: name === "Admin" }).returning();
+    if (!role) [role] = await db.insert(s.roles).values({ businessId, name, isSystem: name === "Admin", homeScreen: DEFAULT_ROLE_HOME[name] ?? "auto" }).returning();
     if (name === "Admin") continue;
     const keys = PERMISSIONS.map((p) => p.key).filter(pick);
     if (keys.length) await db.insert(s.rolePermissions).values(keys.map((k) => ({ roleId: role!.id, permissionKey: k }))).onConflictDoNothing();

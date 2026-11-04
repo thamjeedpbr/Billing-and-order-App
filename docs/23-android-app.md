@@ -1,0 +1,95 @@
+# 23 — Android tablet app
+
+An APK for counter and waiter tablets. It shows the website full-screen (switching to the shop PC when the internet
+drops), or works straight on the shop PC on the Wi-Fi (docs/18 §7d). The screens are the website / the shop PC's app
+itself: one code base. Only the small shell in `android/` is Android code.
+
+## How the tablet connects (2026-11-04)
+- **First start: Connect this tablet** (`assets/connect.html`, bridge `window.BillingConnect`, answered only on the
+  app's own pages). On opening it looks for shop PCs on the Wi-Fi by itself; with one found it asks "Found the shop PC
+  X — connect this tablet to it?"; several → a list; none → what to turn on, and **Type its address** (IP + port 3017).
+  The second choice is **Online** (it also says whether the website answers from this tablet).
+- **Online** = the website with the shop PC fallback (below). **Shop PC** = the shop PC's own pages
+  (`http://<ip>:<port>`) — for a company that runs offline only (the website turns its users away), or one that wants
+  its tablets on the PC. Staff sign in with the logins on that PC.
+- The choice is kept (SharedPreferences `mode`, `pc_*` with the PC's business id). **Change connection** — no sign-in
+  needed — on the sign-in page, the user menu, the website's "This business runs on its own PCs" page
+  (`ConnectionSwitch`, via `window.desktop.connection` / `changeConnection`) and the offline screen.
+- **Shop PC off or moved:** the offline screen ("The shop PC can't be reached"), asking it again every 5 s; if it
+  doesn't answer at its address, the tablet looks for the **same business** on the Wi-Fi at most every 30 s and
+  follows it to its new address (toast), back to the same page.
+- **Finding a shop PC** (`Net.findHosts`): a UDP broadcast "who's there?" that shop PCs answer (port 3017 UDP,
+  `desktop/src/lan-scan.ts` `answerDiscovery`) — about a second, and beyond a /24 — plus the port scan of the /24 on
+  3017–3019 for Wi-Fi that drops broadcasts. Every answer is then checked on `/api/health`.
+
+## What it does
+- **The website, full-screen.** `MainActivity` is one WebView on `BuildConfig.APP_URL` (`-PappUrl`, default
+  `https://erp.quikpair.com`). The screen stays on. Links to other sites (WhatsApp, maps…) open outside the app.
+  Android's Back goes back in the page.
+- **Shop PC fallback** (`Fallback.kt`, `Net.kt`). It follows the desktop rules exactly:
+  - Every 5 s it asks the website for `/favicon.ico`. After two misses, or a page that fails to load, it opens the first
+    saved shop PC that answers `/api/health` with this business's id, on the same page.
+  - If none of the saved addresses answers, it searches the tablet's Wi-Fi (the /24 around it) on ports 3017–3019, at
+    most once every 30 s.
+  - It goes back to the website once the website answers twice in a row and nobody has touched the screen for 15 s.
+  - A blue note on the shop PC's pages, plus a toast on each switch.
+- **The bridge** (`window.BillingAndroid`). `src/lib/desktop.ts` adapts it to the `window.desktop` shape, so the web
+  app needs no Android-specific code:
+  - `rememberHosts`: the company's shop PC list, taken from the website only, stored in SharedPreferences.
+  - `checkHost` / `findHosts`: the **Check** and **Find shop PC on this Wi-Fi** buttons on Settings › Business.
+  - `print`: Android's print screen (`PrintManager` + the WebView's print adapter).
+  - Calls answer the website or the shop PC in use only.
+- **Plain http to the shop PC** is allowed by `res/xml/network_security_config.xml`, because the shop PC's address is
+  per company and can't be listed in advance.
+
+## Limits
+- **Scale:** no Web Serial in Android's WebView, so the weighing scale's cable doesn't work. Type the weight instead.
+- **Printing:** receipts go through Android's print screen, not silently. Kitchen tickets already print from the server
+  or the desktop print agent to network printers.
+- **Updates:** no silent auto-update outside the Play Store — see **Updates** below. Install the new APK over the old
+  one: data is on the website or the shop PC, so nothing is lost. This only works if every version is signed with the
+  same key (below).
+- **Android 8 (API 26) or later.**
+
+## Updates
+- **Most changes need no new APK:** the screens are the website, so a website deploy reaches every tablet on its next
+  page load. A new APK is only for the shell (fallback, printing, this check).
+- **Update available** (`Updates.kt`, `MainActivity.checkForUpdate`): when the app opens or comes back to the front, at
+  most every 4 hours, it asks the website's **`/download/latest`** (JSON: newest release version + its APK link, from
+  `lib/desktop/releases.ts`). A newer version than the tablet's → a dialog: **Download** opens the APK in the browser
+  (or `/download/android` when the release has no APK link), the staff open the file and tap Update; **Later** asks again
+  after a day. On the shop PC (no internet) there is simply no check.
+
+## First start and sign-in
+- No token or pairing: the tablet opens the website and staff sign in with their own username / password, as in a
+  browser. The company must already exist (made by the super admin, Super admin › Businesses). The APK alone gives
+  nothing without a login.
+- The shop PC list (docs/18 §7d) reaches the tablet with the first signed-in page, so a tablet must be signed in online
+  once before it can fall back to the shop PC.
+
+## Building
+`android/` is a plain Gradle project (AGP 8.9, Kotlin 2.1, no AndroidX libraries). It needs JDK 17 and the Android SDK
+(platform 35).
+```bash
+cd android && gradle assembleRelease -PappVersion=0.3.0
+```
+The output is `android/app/build/outputs/apk/release/app-release.apk`. Without a release key it is signed with the
+debug key, which is fine for trying on a tablet.
+
+## Releasing (same release as the desktop app)
+`.github/workflows/desktop-release.yml` has an `android` job. The same `desktop-v*` tag builds the APK with that
+version (`versionCode` = major·10000 + minor·100 + patch) and attaches it to the same release of the public releases
+repo as `Billing-and-Orders-<v>.apk`. With R2 set up it also goes into `desktop.json`.
+- **Download page:** `/download` shows Windows, Mac and **Android tablet**, with the visitor's own system first.
+  `/download/android` always gives the newest APK, and Settings › Desktop app has the button too.
+- **Signing (do this once, keep the key forever):**
+  ```bash
+  keytool -genkeypair -v -keystore billing-release.jks -alias billing -keyalg RSA -keysize 2048 -validity 10000
+  ```
+  ```bash
+  base64 -i billing-release.jks | pbcopy
+  ```
+  Repository secrets: `ANDROID_KEYSTORE_BASE64` (the copied text), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`
+  (`billing`), `ANDROID_KEY_PASSWORD`. Keep the `.jks` and its passwords somewhere safe outside the repo: a lost key
+  means every tablet must uninstall and reinstall. Without the secrets the job warns and signs with a throwaway key.
+- `vars.APP_URL` overrides the website the app opens (a dedicated server, docs/21).
