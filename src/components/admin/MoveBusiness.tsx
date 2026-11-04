@@ -5,6 +5,7 @@ import { Button, Field, Input } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/useConfirm";
 import { moveBusinessToDatabase, removeOldCopy } from "@/lib/services/platform";
+import { DatabaseHelpPanel, TestConnectionButton } from "./DatabaseHelpPanel";
 
 /**
  * Super admin › business › Data (docs/20 §6): move a business from the shared database into its own, export its data,
@@ -33,16 +34,17 @@ export function MoveBusiness({ businessId, mode }: { businessId: number; mode: "
   };
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap gap-2">
-        <a className="inline-flex h-8 items-center rounded-md border border-line px-3 text-[12.5px] font-medium hover:bg-sel" href={`/api/admin/export/${businessId}`}>⬇ Export data</a>
-        {mode === "moved" && <Button type="button" variant="ghost" className="!text-red-700" disabled={busy} onClick={() => void remove()}>Remove old copy</Button>}
-      </div>
+      {mode === "moved" && <>
+        <p className="text-[13px] text-ink-soft">If this business was moved here from the main database, its old copy is still there. Once you have checked it works here (and kept an Export), remove the old copy.</p>
+        <div><Button type="button" variant="ghost" className="!text-red-700" disabled={busy} onClick={() => void remove()}>Remove old copy</Button></div>
+      </>}
       {mode === "shared" && (
-        <form action={move} className="flex flex-col gap-2 rounded-md border border-line p-3">
-          <div className="text-[12.5px] font-semibold">Move to its own database</div>
-          <Field label="PostgreSQL address (empty database)" error={err.databaseUrl}><Input name="databaseUrl" className="font-mono" autoComplete="off" spellCheck={false} /></Field>
-          <Field label="Direct address (optional)" hint="If the address above is a pooler" error={err.directUrl}><Input name="directUrl" className="font-mono" autoComplete="off" spellCheck={false} /></Field>
-          <div><Button type="submit" disabled={busy}>{busy ? "Moving…" : "Move"}</Button></div>
+        <form action={move} className="flex flex-col gap-2.5">
+          <p className="text-[13px] text-ink-soft">Copies this business into an empty database and switches its users over. Users pause for under a minute. The copy here is kept until you remove it.</p>
+          <div><DatabaseHelpPanel /></div>
+          <Field label="PostgreSQL address (empty database)" hint="Checked before anything is copied, then stored encrypted" error={err.databaseUrl}><Input name="databaseUrl" className="font-mono" autoComplete="off" spellCheck={false} /></Field>
+          <Field label="Direct address (optional)" hint="Supabase: the Session pooler. Your own server: leave empty" error={err.directUrl}><Input name="directUrl" className="font-mono" autoComplete="off" spellCheck={false} /></Field>
+          <div className="flex gap-2"><Button type="submit" disabled={busy}>{busy ? "Moving…" : "Check and move"}</Button><TestConnectionButton businessId={businessId} /></div>
         </form>
       )}
       {confirmDialog}

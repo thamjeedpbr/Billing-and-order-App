@@ -5,6 +5,7 @@ import { Button, Field, Input } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/useConfirm";
 import { changeDatabaseAddress } from "@/lib/services/platform";
+import { DatabaseHelpPanel, TestConnectionButton } from "./DatabaseHelpPanel";
 
 /**
  * Super admin › business › Data: a new address for the business's own database (the server moved, the password
@@ -29,9 +30,10 @@ export function ChangeDatabaseAddress({ businessId }: { businessId: number }) {
     <>
     <form action={save} className="flex flex-col gap-2 rounded-md border border-line p-3">
       <div className="text-[12.5px] font-semibold">Change database address</div>
+      <div><DatabaseHelpPanel /></div>
       <Field label="New PostgreSQL address" error={err.databaseUrl}><Input name="databaseUrl" className="font-mono" autoComplete="off" spellCheck={false} required /></Field>
       <Field label="Direct address (optional)" hint="If the address above is a pooler — used for updates" error={err.directUrl}><Input name="directUrl" className="font-mono" autoComplete="off" spellCheck={false} /></Field>
-      <div className="flex gap-2"><Button type="submit" disabled={busy}>{busy ? "Checking…" : "Change address"}</Button><Button type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button></div>
+      <div className="flex gap-2"><Button type="submit" disabled={busy}>{busy ? "Checking…" : "Change address"}</Button><TestConnectionButton businessId={businessId} existing /><Button type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button></div>
     </form>
     {confirmDialog}
     </>

@@ -98,12 +98,25 @@ A reinstall on the same PC (same machine ID) reuses its slot. Moving to a new PC
 
 ## 9. Super admin area (`/admin` on the website)
 - **Who:** users with `is_super_admin` (no business), signed in through the same login. Every action is in the audit log.
-- **Screens:**
-  - Dashboard: businesses, active PCs, expiring soon, revenue recorded.
-  - **Plans**, **Businesses & subscriptions** (record payment, change plan, extend, suspend).
-  - **Activation keys**, **Devices** (all PCs; free a slot; revoke).
-  - **Offline activation**.
-  - **Releases** (versions on R2; send a download link).
+- **Screens** (redesigned 2026-11-04 from docs/mockups/super-admin.html; read models in `services/platform-overview.ts`):
+  - **Top band** on every screen: Dashboard · Businesses (count, plus a red count of payments due) · Plans · Payments · PCs & keys · Activity · Guide. Also a search box (F3), **+ New business** (F2) and the account menu.
+  - **Dashboard:** six figures: businesses, paying with ₹ per month, on trial, payment due with ₹ outstanding, switched off, collected this month. Below them:
+    - **Needs attention**, where each row carries its fix: payment due or read-only, a database that needs updating or failed, a trial ending within 7 days, a PC not seen for 10+ days;
+    - plans renewing in the next 30 days, payments in, where the data lives, and recent activity.
+  - **Businesses:** search, status tabs with counts (Paying, Trial, Payment due, Read-only, Switched off, No plan), plan and data filters, **Log in as** (owner) and **Open** on every row, and **Export list** (CSV).
+    - A business with its own database shows what the control database knows about it: its logins, PCs and plan. Its shops and last sale stay in its own database and are shown on its page.
+  - **One business:** a header with **Log in as owner**, **Record payment** and **More** (change plan, update its database, export, switch off / on). Below it, tabs in `?tab=`:
+    - Overview: figures, users, data, owner, activity;
+    - Plan & payments;
+    - Users;
+    - Data: export, update, change address, move;
+    - PCs & keys, including offline activation;
+    - Activity.
+  - **Plans:** cards side by side (price, what's included, how many businesses), a comparison table, and On sale / Retired.
+  - **New business:** four steps on one page (business, owner's login, plan, where the data lives), a step list, and a pinned **Create** bar (Ctrl+S).
+  - **Payments** (all of them, with month and year totals), **PCs & keys** (every PC and activation key; remove / withdraw on the business's tab) and **Activity** (what super admins did).
+  - **Guide** (`/admin/guide/database`): how to get a PostgreSQL address from Supabase or your own server, and which field it goes in. Every address field has **Where do I get this address?**, which opens the short version beside the form, and **Test the connection only**.
+  - **Releases** (versions on R2; send a download link): not built yet.
   - **Business › Switch off / on:** `businesses.is_active` on the control database. While off, nobody of the business signs in on the website (`/unavailable?r=disabled`; actions get a friendly refusal), and its PCs can't activate, renew or sync. Data is kept.
   - **Business › Data › Change database address:** a new address for a business that has its own cloud database (moved server, new password, pooler). It is accepted only if it reaches a database of ours holding this business and no other; status and schema version stay. The audit log records hosts only.
   - **Business › Users:** every user of the business, read from wherever its data is. Actions: **Log in as**, **Password** (sets a new Supabase password), and **Turn off / on** (`users.is_active`). Roles, shops and PINs stay in the business's own Settings › Users. Offline-only businesses manage users on their PCs.

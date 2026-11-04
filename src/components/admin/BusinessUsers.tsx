@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Badge, Button, Card, Field, Input } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
@@ -12,7 +13,7 @@ import { fmtDateTime } from "@/lib/format";
  * Super admin › business › Users: everyone of the business, with "Log in as" (see the business as them, for up to an
  * hour), a new password, and turning a user on or off. Roles, shops and PINs stay in the business's own Settings › Users.
  */
-export function BusinessUsers({ businessId, users, canManage, unreadable }: { businessId: number; users: AdminUser[]; canManage: boolean; unreadable: boolean }) {
+export function BusinessUsers({ businessId, users, canManage, unreadable, more }: { businessId: number; users: AdminUser[]; canManage: boolean; unreadable: boolean; more?: { href: string; count: number } }) {
   const router = useRouter();
   const { ask, confirmDialog } = useConfirm();
   const [busy, setBusy] = useState<number | null>(null);
@@ -46,7 +47,7 @@ export function BusinessUsers({ businessId, users, canManage, unreadable }: { bu
 
   return (
     <Card>
-      <h2>Users</h2>
+      <h2 className="flex items-center">Users{more && <Link href={more.href} scroll={false} className="ml-auto text-[13px] font-medium text-accent hover:underline">All {more.count} users</Link>}</h2>
       {unreadable ? <p className="text-[12.5px] text-ink-soft">Couldn&apos;t read this business&apos;s users — its database isn&apos;t reachable right now.</p>
         : !canManage ? <p className="text-[12.5px] text-ink-soft">This business runs on its own PCs — its users are managed there.</p>
         : users.length === 0 ? <p className="text-[12.5px] text-ink-soft">No users.</p> : (

@@ -76,7 +76,6 @@ export async function getPlan(id: number) {
   return (await db.select().from(s.plans).where(eq(s.plans.id, id)))[0] ?? null;
 }
 
-/** Every business with its plan standing and usage — the super admin's list. */
 /** How many companies this installation may hold (its signed deployment licence) and how many it has. */
 export async function companyCapacity() {
   await requireSuperAdmin();
@@ -86,22 +85,8 @@ export async function companyCapacity() {
   return { ...limit, used: Number(n), full: limit.max != null && Number(n) >= limit.max };
 }
 
-export async function listBusinessesAdmin() {
-  await requireSuperAdmin();
-  const db = await getControlDb();
-  // counts are of the control database's rows: a business with its own database shows its data kind instead (docs/20)
-  const rows = await db.execute<{ id: number; name: string; created_at: string; is_active: boolean; plan: string | null; grace_days: number | null; status: string | null; period_end: string | null;
-    users: number; locations: number; owner: string | null; last_sale: string | null; data_kind: string | null; data_status: string | null; subdomain: string | null }>(sql`
-    select b.id, b.name, b.created_at, b.is_active, p.name as plan, p.grace_days, sub.status, sub.period_end, td.kind as data_kind, td.status as data_status, b.subdomain,
-      (select count(*)::int from users u where u.business_id = b.id and u.deleted_at is null and u.is_active) as users,
-      (select count(*)::int from locations l where l.business_id = b.id and l.deleted_at is null) as locations,
-      (select u.email from users u join user_roles ur on ur.user_id = u.id join roles r on r.id = ur.role_id where u.business_id = b.id and r.is_system and u.deleted_at is null order by u.id limit 1) as owner,
-      (select max(d.doc_date) from documents d where d.business_id = b.id and d.type = 'sale' and d.status = 'final') as last_sale
-    from businesses b left join subscriptions sub on sub.business_id = b.id left join plans p on p.id = sub.plan_id
-      left join tenant_databases td on td.business_id = b.id
-    order by b.id desc`);
-  return rows.map((r) => ({ ...r, sub: subscriptionState(r.status ? { status: r.status, periodEnd: r.period_end } : null, r.plan ? { name: r.plan, graceDays: r.grace_days ?? 0, features: {} } : null) }));
-}
+type Usage = { users: number; locations: number; shopNames: string | null; lastSale: string | null; salesThisMonth: number };
+const NO_USAGE: Usage = { users: 0, locations: 0, shopNames: null, lastSale: null, salesThisMonth: 0 };
 
 export type AdminUser = { id: number; name: string; username: string; email: string | null; isActive: boolean; allowLogin: boolean; lastLoginAt: string | null; hasLogin: boolean; roles: string; isOwner: boolean };
 
@@ -116,9 +101,12 @@ export async function getBusinessAdmin(id: number) {
   // usage and owners come from wherever the business's data is: its own database, or this one (docs/20)
   const fromData = async () => {
     const data = await getDb();
-    const [usage] = await data.execute<{ users: number; locations: number }>(sql`select
+    const [usage] = await data.execute<Usage>(sql`select
       (select count(*)::int from users u where u.business_id = ${id} and u.deleted_at is null and u.is_active) as users,
-      (select count(*)::int from locations l where l.business_id = ${id} and l.deleted_at is null) as locations`);
+      (select count(*)::int from locations l where l.business_id = ${id} and l.deleted_at is null) as locations,
+      (select string_agg(l.name, ', ' order by l.id) from locations l where l.business_id = ${id} and l.deleted_at is null) as "shopNames",
+      (select max(d.created_at) from documents d where d.business_id = ${id} and d.type = 'sale' and d.status = 'final') as "lastSale",
+      (select count(*)::int from documents d where d.business_id = ${id} and d.type = 'sale' and d.status = 'final' and d.doc_date >= date_trunc('month', now() at time zone 'Asia/Kolkata')::date) as "salesThisMonth"`);
     const users = await data.execute<AdminUser>(sql`
       select u.id, trim(u.first_name || ' ' || coalesce(u.last_name, '')) as name, u.username, u.email, u.is_active as "isActive", u.allow_login as "allowLogin",
              u.last_login_at as "lastLoginAt", (u.auth_user_id is not null) as "hasLogin",
@@ -126,9 +114,9 @@ export async function getBusinessAdmin(id: number) {
              exists (select 1 from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = u.id and r.is_system) as "isOwner"
       from users u where u.business_id = ${id} and u.deleted_at is null and not u.is_super_admin
       order by "isOwner" desc, u.is_active desc, u.first_name`);
-    return { usage: usage ?? { users: 0, locations: 0 }, users: [...users] };
+    return { usage: usage ?? NO_USAGE, users: [...users].map((u) => ({ ...u, id: Number(u.id) })) };
   };
-  const data = await withBusiness(tenant ? id : null, fromData).catch(() => ({ usage: { users: 0, locations: 0 }, users: [] as AdminUser[], unreadable: true }));
+  const data = await withBusiness(tenant ? id : null, fromData).catch(() => ({ usage: NO_USAGE, users: [] as AdminUser[], unreadable: true }));
   return {
     business: b, subscription: sub?.sub ?? null, plan: sub?.plan ?? null, payments, usage: data.usage, users: data.users, usersUnreadable: "unreadable" in data, tenant: tenant ?? null,
     state: subscriptionState(sub ? { status: sub.sub.status, periodEnd: sub.sub.periodEnd } : null, sub ? { name: sub.plan.name, graceDays: sub.plan.graceDays, features: sub.plan.features } : null),
@@ -450,5 +438,32 @@ export const impersonateUser = superAction({
     (await cookies()).set(IMPERSONATE_COOKIE, t.value, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", expires: t.until });
     await audit(businessId, session.user.id, "user", userId, "impersonate_start", { until: t.until.toISOString() });
     return { ok: true };
+  },
+});
+
+/** "Log in as owner" (Super admin header / list): the business's first owner (a user with a system role). */
+export const impersonateOwner = superAction({
+  schema: z.object({ businessId: z.coerce.number().int() }),
+  run: async ({ businessId }) => {
+    const [t] = await (await getControlDb()).select({ kind: s.tenantDatabases.kind }).from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, businessId));
+    if (t?.kind === "offline") throw new AppError("This business runs on its own PCs — there is nothing to log in to on the website");
+    const [owner] = await withBusiness(t ? businessId : null, async () => (await getDb()).select({ id: s.users.id }).from(s.users)
+      .innerJoin(s.userRoles, eq(s.userRoles.userId, s.users.id)).innerJoin(s.roles, eq(s.roles.id, s.userRoles.roleId))
+      .where(and(eq(s.users.businessId, businessId), eq(s.roles.isSystem, true), eq(s.users.isActive, true), isNull(s.users.deletedAt), sql`${s.users.authUserId} is not null`))
+      .orderBy(asc(s.users.id)).limit(1));
+    if (!owner) throw new AppError("This business has no owner who signs in — pick a user on its Users tab");
+    const r = await impersonateUser({ businessId, userId: owner.id });
+    if (!r.ok) throw new AppError(r.error.message);
+    return { ok: true };
+  },
+});
+
+/** "Test the connection only": the same checks as Create / Move, without creating or copying anything. */
+export const testDatabaseAddress = superAction({
+  schema: z.object({ databaseUrl: z.string().trim().min(10, "Paste the PostgreSQL address"), businessId: z.coerce.number().int().nullable().default(null), existing: z.boolean().default(false) }),
+  run: async ({ databaseUrl, businessId, existing }) => {
+    const c = existing && businessId ? await checkSameBusiness(databaseUrl, businessId) : await checkDatabase(databaseUrl, businessId ?? undefined);
+    if (!c.ok) throw new AppError(c.error, "databaseUrl");
+    return { host: c.host, version: c.version, fresh: c.fresh };
   },
 });

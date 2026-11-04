@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Super Admin Mock-ups</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  /* Same tokens as the app (src/app/globals.css): deep blue band, bright blue for money / confirm, red only for warnings. */
+  :root {
+    --brand: #0B3D91; --brand-2: #124AA6; --brand-soft: #E8F0FD;
+    --accent: #1A5FE0; --stop: #C62828; --stop-soft: #FBEAEA;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #fff; --line: #D5DEEA; --line-soft: #E6ECF5; --well: #F4F7FC;
+    --r: 8px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 14px; line-height: 1.4; font-feature-settings: "tnum"; -webkit-font-smoothing: antialiased; }
+  h1, h2, h3, p { margin: 0; }
+  .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12.5px; }
+  .caption { max-width: 1440px; margin: 40px auto 12px; font-weight: 600; color: #22304a; font-size: 16px; }
+  .caption small { display: block; font-weight: 400; color: #4b5872; margin-top: 3px; font-size: 14px; }
+  .screen { width: 1440px; height: 900px; overflow: hidden; position: relative; background: var(--floor); margin: 0 auto 56px; display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(11,61,145,.18); }
+
+  /* top band */
+  .top { height: 52px; flex: none; background: var(--brand); color: #fff; display: flex; align-items: stretch; padding: 0 20px; gap: 2px; }
+  .top .who { display: flex; align-items: center; gap: 10px; padding-right: 18px; margin-right: 10px; border-right: 1px solid rgba(255,255,255,.15); }
+  .top .mark { width: 32px; height: 32px; border-radius: 8px; background: #fff; color: var(--brand); display: grid; place-items: center; font-weight: 700; }
+  .top .who b { display: block; font-size: 14.5px; line-height: 1.1; }
+  .top .who span { font-size: 12px; color: rgba(255,255,255,.7); }
+  .tab { display: flex; align-items: center; gap: 6px; padding: 0 13px; font-size: 14.5px; font-weight: 500; color: rgba(255,255,255,.82); }
+  .tab.on { color: #fff; box-shadow: inset 0 -3px 0 #fff; }
+  .tab .n { min-width: 20px; height: 19px; padding: 0 6px; border-radius: 10px; background: rgba(255,255,255,.18); font-size: 12px; font-weight: 600; display: grid; place-items: center; }
+  .tab .n.red { background: var(--stop); }
+  .tools { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .search { height: 36px; width: 250px; border-radius: var(--r); background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.2); display: flex; align-items: center; gap: 8px; padding: 0 12px; color: rgba(255,255,255,.72); font-size: 13.5px; white-space: nowrap; }
+  .kbd { margin-left: auto; padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; font-size: 11px; line-height: 16px; opacity: .7; }
+  .tbtn { height: 36px; padding: 0 14px; border-radius: var(--r); background: #fff; color: var(--brand); font-weight: 600; display: flex; align-items: center; font-size: 13.5px; }
+  .av { width: 32px; height: 32px; border-radius: 50%; background: #fff; color: var(--brand); font-weight: 700; font-size: 12px; display: grid; place-items: center; }
+
+  main { flex: 1; padding: 18px 20px; overflow: hidden; display: flex; flex-direction: column; gap: 14px; }
+  .ph { display: flex; align-items: flex-end; gap: 12px; }
+  .ph h1 { font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
+  .ph p { color: var(--ink-2); font-size: 13.5px; margin-top: 2px; }
+  .ph .acts { margin-left: auto; display: flex; gap: 8px; }
+  .btn { height: 36px; padding: 0 14px; border-radius: var(--r); border: 1px solid var(--line); background: #fff; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; white-space: nowrap; }
+  .btn.pri { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .btn.money { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--accent); }
+  .btn.red { color: var(--stop); }
+  .btn.sm { height: 28px; padding: 0 10px; font-size: 12.5px; }
+  .box { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; }
+  .box > h2 { font-size: 14.5px; font-weight: 600; padding: 12px 14px 0; display: flex; align-items: center; gap: 8px; }
+  .box > h2 a { margin-left: auto; font-size: 13px; font-weight: 500; color: var(--accent); }
+  .pad { padding: 12px 14px; }
+
+  .kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+  .kpi { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .kpi span { font-size: 13px; color: var(--ink-2); }
+  .kpi b { display: block; font-size: 26px; font-weight: 600; margin-top: 2px; letter-spacing: -.01em; }
+  .kpi small { font-size: 12px; color: var(--ink-3); }
+  .kpi.red b { color: var(--stop); }
+  .kpi.blue b { color: var(--accent); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 12.5px; padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--well); white-space: nowrap; }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  .num { text-align: right; }
+  .sub { display: block; font-size: 12px; color: var(--ink-3); }
+  .lnk { color: var(--brand); font-weight: 600; }
+  .pill { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 11px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .pill.blue { background: var(--accent); color: #fff; }
+  .pill.soft { background: var(--brand-soft); color: var(--brand-2); }
+  .pill.red { background: var(--stop); color: #fff; }
+  .pill.redsoft { background: var(--stop-soft); color: var(--stop); }
+  .pill.grey { background: #E3E8F0; color: var(--ink-2); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+
+  .toolbar { display: flex; align-items: center; gap: 8px; }
+  .inp { height: 36px; border: 1px solid var(--line); border-radius: var(--r); background: #fff; display: flex; align-items: center; padding: 0 12px; color: var(--ink-3); font-size: 13.5px; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: var(--r); background: #fff; overflow: hidden; }
+  .seg a { padding: 0 12px; height: 34px; display: flex; align-items: center; gap: 6px; font-size: 13.5px; border-right: 1px solid var(--line-soft); color: var(--ink-2); }
+  .seg a:last-child { border-right: 0; }
+  .seg a.on { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+  .seg a i { font-style: normal; font-size: 12px; color: var(--ink-3); }
+  .seg a.on i { color: var(--brand); }
+
+  .rec { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 0; }
+  .rec .back { font-size: 13px; color: var(--accent); }
+  .rec .row1 { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+  .rec h1 { font-size: 22px; font-weight: 600; }
+  .rec .meta { color: var(--ink-2); font-size: 13px; margin-top: 3px; }
+  .rec .acts { margin-left: auto; display: flex; gap: 8px; }
+  .rtabs { display: flex; gap: 2px; margin-top: 12px; }
+  .rtabs a { padding: 9px 13px; font-size: 14px; color: var(--ink-2); font-weight: 500; display: flex; gap: 6px; align-items: center; }
+  .rtabs a.on { color: var(--brand); box-shadow: inset 0 -3px 0 var(--brand); font-weight: 600; }
+  .rtabs a i { font-style: normal; font-size: 12px; background: var(--well); border-radius: 9px; padding: 0 6px; color: var(--ink-3); }
+
+  .facts { display: grid; grid-template-columns: repeat(6, 1fr); }
+  .facts div { padding: 12px 14px; border-right: 1px solid var(--line-soft); }
+  .facts div:last-child { border-right: 0; }
+  .facts span { font-size: 12.5px; color: var(--ink-2); }
+  .facts b { display: block; font-size: 16px; font-weight: 600; margin-top: 2px; }
+  .facts small { font-size: 12px; color: var(--ink-3); }
+  .bar { height: 5px; background: var(--line-soft); border-radius: 3px; margin-top: 6px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+
+  .list { display: flex; flex-direction: column; }
+  .li { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-top: 1px solid var(--line-soft); font-size: 13.5px; }
+  .li:first-child { border-top: 0; }
+  .li .r { margin-left: auto; text-align: right; }
+  .act { font-size: 13px; color: var(--ink-2); }
+  .act b { color: var(--ink); font-weight: 600; }
+
+  .fld { display: flex; flex-direction: column; gap: 4px; }
+  .fld label { font-size: 13px; font-weight: 500; color: var(--ink-2); }
+  .fld .inp { color: var(--ink); }
+  .fld .inp.ph { color: var(--ink-3); }
+  .fld .help { font-size: 12px; color: var(--ink-3); }
+  .choice { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: #fff; }
+  .choice b { display: block; font-size: 14px; }
+  .choice span { font-size: 12.5px; color: var(--ink-2); }
+  .choice.on { border: 2px solid var(--brand); background: var(--brand-soft); padding: 11px; }
+
+  .side { position: absolute; top: 52px; right: 0; bottom: 0; width: 470px; background: #fff; border-left: 1px solid var(--line); box-shadow: -18px 0 40px rgba(11,61,145,.14); display: flex; flex-direction: column; }
+  .side header { display: flex; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--line-soft); }
+  .side header b { font-size: 16px; }
+  .side header span { margin-left: auto; color: var(--ink-3); font-size: 18px; }
+  .side .body { padding: 14px 18px; overflow: hidden; display: flex; flex-direction: column; gap: 12px; font-size: 13.5px; }
+  .step { display: flex; gap: 10px; }
+  .step > i { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--brand); color: #fff; font-style: normal; font-size: 12px; font-weight: 700; display: grid; place-items: center; margin-top: 1px; }
+  .code { background: var(--well); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; font-family: "IBM Plex Mono", monospace; font-size: 11.5px; word-break: break-all; color: var(--ink); }
+  .code em { font-style: normal; color: var(--accent); font-weight: 500; }
+
+  .plans { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .plan { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+  .plan.pop { border: 2px solid var(--brand); padding: 15px; }
+  .plan h3 { font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .plan .price { font-size: 28px; font-weight: 600; letter-spacing: -.01em; }
+  .plan .price small { font-size: 13px; font-weight: 400; color: var(--ink-2); }
+  .plan ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--ink-2); }
+  .plan ul li::before { content: "✓"; color: var(--accent); font-weight: 700; margin-right: 7px; }
+  .plan ul li.no { color: var(--ink-3); }
+  .plan ul li.no::before { content: "–"; color: var(--ink-3); }
+  .plan .foot { margin-top: auto; display: flex; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line-soft); font-size: 13px; color: var(--ink-2); }
+
+  .steps-nav { width: 230px; flex: none; display: flex; flex-direction: column; gap: 2px; }
+  .steps-nav a { display: flex; gap: 10px; align-items: center; padding: 9px 10px; border-radius: 8px; font-size: 14px; color: var(--ink-2); }
+  .steps-nav a i { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--line); font-style: normal; font-size: 12px; font-weight: 600; display: grid; place-items: center; }
+  .steps-nav a.done i { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .steps-nav a.on { background: #fff; color: var(--brand); font-weight: 600; border: 1px solid var(--line); }
+  .steps-nav a.on i { border-color: var(--brand); color: var(--brand); }
+  .foot-bar { flex: none; height: 60px; background: #fff; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 10px; padding: 0 20px; }
+</style>
+</head>
+<body>
+
+<!-- ============ 1 · Dashboard ============ -->
+<div class="caption">1 · Dashboard<small>What needs you today, first. Six numbers, a "Needs attention" list where every row has its fix button, then money in and recent activity. The top bar is the same on every Super admin screen, with search (F3) and + New business always there.</small></div>
+<section class="screen">
+  <div class="top">
+    <div class="who"><div class="mark">Q</div><div><b>Super admin</b><span>erp.quikpair.com</span></div></div>
+    <a class="tab on">Dashboard</a><a class="tab">Businesses <span class="n">24</span></a><a class="tab">Plans</a><a class="tab">Payments</a><a class="tab">PCs &amp; keys</a><a class="tab">Activity</a><a class="tab">Guide</a>
+    <div class="tools"><div class="search">Find a business, owner, phone… <span class="kbd">F3</span></div><a class="tbtn">+ New business</a><div class="av">TH</div></div>
+  </div>
+  <main>
+    <div class="ph"><div><h1>Dashboard</h1><p>Wednesday 4 November 2026 · 24 businesses · licensed to quikpair.com, no company limit</p></div></div>
+    <div class="kpis">
+      <div class="kpi"><span>Businesses</span><b>24</b><small>+3 this month</small></div>
+      <div class="kpi blue"><span>Paying</span><b>18</b><small>₹27,000 / month</small></div>
+      <div class="kpi"><span>On free trial</span><b>3</b><small>1 ends this week</small></div>
+      <div class="kpi red"><span>Payment due</span><b>2</b><small>₹3,000 outstanding</small></div>
+      <div class="kpi"><span>Switched off</span><b>1</b><small>Data kept</small></div>
+      <div class="kpi blue"><span>Collected in November</span><b>₹42,500</b><small>14 payments</small></div>
+    </div>
+    <div style="display:grid;grid-template-columns:1.55fr 1fr;gap:14px;flex:1;min-height:0">
+      <div class="box" style="overflow:hidden">
+        <h2>Needs attention <span class="pill red">5</span><a>All businesses</a></h2>
+        <table style="margin-top:10px">
+          <thead><tr><th>Business</th><th>Why</th><th>Since</th><th></th></tr></thead>
+          <tbody>
+            <tr><td><span class="lnk">Rahman Stores</span><span class="sub">Pro · ₹1,500 / month</span></td><td><span class="pill red">Payment due</span> <span class="sub" style="display:inline">read-only in 3 days</span></td><td>1 Nov</td><td class="num"><a class="btn sm money">Record payment</a></td></tr>
+            <tr><td><span class="lnk">Fresh Cuts Kozhikode</span><span class="sub">Basic · ₹750 / month</span></td><td><span class="pill red">Payment due</span> <span class="sub" style="display:inline">read-only in 6 days</span></td><td>29 Oct</td><td class="num"><a class="btn sm money">Record payment</a></td></tr>
+            <tr><td><span class="lnk">Al Noor Chicken</span><span class="sub">Own database · db.alnoor.in</span></td><td><span class="pill redsoft">Database needs updating</span></td><td>today 09:10</td><td class="num"><a class="btn sm">Update database</a></td></tr>
+            <tr><td><span class="lnk">Green Mart</span><span class="sub">Trial · Pro</span></td><td><span class="pill soft">Trial ends in 2 days</span></td><td>6 Nov</td><td class="num"><a class="btn sm">Change plan</a></td></tr>
+            <tr><td><span class="lnk">City Meat Hub</span><span class="sub">Offline · 3 PCs</span></td><td><span class="pill soft">PC not seen for 12 days</span> <span class="sub" style="display:inline">Counter 2</span></td><td>23 Oct</td><td class="num"><a class="btn sm">Open</a></td></tr>
+          </tbody>
+        </table>
+        <h2 style="padding-top:16px">Renewing in the next 30 days<a>Payments</a></h2>
+        <table style="margin-top:10px">
+          <thead><tr><th>Business</th><th>Plan</th><th>Paid until</th><th class="num">Amount</th></tr></thead>
+          <tbody>
+            <tr><td><span class="lnk">Sea Pearl Fish</span></td><td>Pro</td><td>12 Nov · 8 days</td><td class="num">₹1,500</td></tr>
+            <tr><td><span class="lnk">Malabar Poultry</span></td><td>Pro yearly</td><td>20 Nov · 16 days</td><td class="num">₹15,000</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:14px;min-height:0">
+        <div class="box">
+          <h2>Payments in<a>All payments</a></h2>
+          <div class="list" style="margin-top:6px">
+            <div class="li"><div><b>Malabar Poultry</b><span class="sub">UPI · UTR 6123… · 1 period</span></div><div class="r"><b>₹1,500</b><span class="sub">today</span></div></div>
+            <div class="li"><div><b>Sea Pearl Fish</b><span class="sub">Bank transfer · 12 periods</span></div><div class="r"><b>₹15,000</b><span class="sub">2 Nov</span></div></div>
+            <div class="li"><div><b>Green Mart</b><span class="sub">Cash</span></div><div class="r"><b>₹750</b><span class="sub">1 Nov</span></div></div>
+          </div>
+        </div>
+        <div class="box">
+          <h2>Where the data lives</h2>
+          <div class="pad" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;font-size:13.5px">
+            <div><span class="dot" style="background:var(--accent)"></span>Own database <b style="float:right">17</b></div>
+            <div><span class="dot" style="background:var(--brand)"></span>Main database <b style="float:right">4</b></div>
+            <div><span class="dot" style="background:#9AA8BF"></span>Offline (PCs) <b style="float:right">3</b></div>
+            <div><span class="dot" style="background:var(--stop)"></span>Needs attention <b style="float:right">1</b></div>
+          </div>
+        </div>
+        <div class="box" style="flex:1;overflow:hidden">
+          <h2>Recent activity<a>Activity</a></h2>
+          <div class="list" style="margin-top:6px">
+            <div class="li act"><div><b>You</b> logged in as <b>Fathima (owner)</b> of Rahman Stores</div><div class="r sub">10:42</div></div>
+            <div class="li act"><div><b>You</b> recorded ₹1,500 for <b>Malabar Poultry</b></div><div class="r sub">10:15</div></div>
+            <div class="li act"><div><b>You</b> made an activation key for <b>City Meat Hub</b></div><div class="r sub">Yesterday</div></div>
+            <div class="li act"><div><b>You</b> switched off <b>Old Town Mart</b></div><div class="r sub">2 Nov</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</section>
+
+<!-- ============ 2 · Businesses ============ -->
+<div class="caption">2 · Businesses<small>One list for every customer. Search, status tabs with counts, plan and data filters. Plain status pills, paid-until in days, and two buttons on each row: Open, and Log in as the owner.</small></div>
+<section class="screen">
+  <div class="top">
+    <div class="who"><div class="mark">Q</div><div><b>Super admin</b><span>erp.quikpair.com</span></div></div>
+    <a class="tab">Dashboard</a><a class="tab on">Businesses <span class="n">24</span></a><a class="tab">Plans</a><a class="tab">Payments</a><a class="tab">PCs &amp; keys</a><a class="tab">Activity</a><a class="tab">Guide</a>
+    <div class="tools"><div class="search">Find a business, owner, phone… <span class="kbd">F3</span></div><a class="tbtn">+ New business</a><div class="av">TH</div></div>
+  </div>
+  <main>
+    <div class="ph"><div><h1>Businesses</h1><p>Every customer, its plan, how far it has paid and where its data is</p></div><div class="acts"><a class="btn">Export list</a><a class="btn pri">+ New business</a></div></div>
+    <div class="toolbar">
+      <div class="inp" style="width:300px">Search name, owner, phone, subdomain</div>
+      <div class="seg"><a class="on">All <i>24</i></a><a>Paying <i>18</i></a><a>Trial <i>3</i></a><a>Payment due <i>2</i></a><a>Read-only <i>0</i></a><a>Switched off <i>1</i></a></div>
+      <div class="inp" style="color:var(--ink)">Plan: All ▾</div>
+      <div class="inp" style="color:var(--ink)">Data: All ▾</div>
+    </div>
+    <div class="box" style="flex:1;overflow:hidden">
+      <table>
+        <thead><tr><th>Business</th><th>Owner</th><th>Plan</th><th>Status</th><th>Paid until</th><th>Data</th><th class="num">Users</th><th class="num">Shops</th><th class="num">PCs</th><th>Last sale</th><th></th></tr></thead>
+        <tbody>
+          <tr><td><span class="lnk">Rahman Stores</span><span class="sub">#12 · rahmanstores.quikpair.com</span></td><td>Fathima K<span class="sub">98470 12345</span></td><td>Pro<span class="sub">₹1,500 / month</span></td><td><span class="pill red">Payment due</span></td><td>1 Nov<span class="sub" style="color:var(--stop)">3 days to read-only</span></td><td>Own database<span class="sub">Supabase · Mumbai</span></td><td class="num">5</td><td class="num">2</td><td class="num">2</td><td>Today</td><td class="num" style="white-space:nowrap"><a class="btn sm">Log in as</a> <a class="btn sm">Open</a></td></tr>
+          <tr><td><span class="lnk">Malabar Poultry</span><span class="sub">#11</span></td><td>Ashraf P<span class="sub">94461 55210</span></td><td>Pro yearly<span class="sub">₹15,000 / year</span></td><td><span class="pill blue">Paying</span></td><td>20 Nov 2027<span class="sub">381 days</span></td><td>Own database<span class="sub">db.malabar.in</span></td><td class="num">9</td><td class="num">3</td><td class="num">3</td><td>Today</td><td class="num" style="white-space:nowrap"><a class="btn sm">Log in as</a> <a class="btn sm">Open</a></td></tr>
+          <tr><td><span class="lnk">Green Mart</span><span class="sub">#10</span></td><td>Sajna V<span class="sub">90480 11002</span></td><td>Pro</td><td><span class="pill soft">Trial</span></td><td>6 Nov<span class="sub">2 days left</span></td><td>Main database</td><td class="num">2</td><td class="num">1</td><td class="num">0</td><td>Yesterday</td><td class="num" style="white-space:nowrap"><a class="btn sm">Log in as</a> <a class="btn sm">Open</a></td></tr>
+          <tr><td><span class="lnk">City Meat Hub</span><span class="sub">#9</span></td><td>Rafeeq M<span class="sub">97441 90876</span></td><td>Offline 3 PC<span class="sub">₹9,000 one time</span></td><td><span class="pill blue">Paying</span></td><td>No end<span class="sub">updates till Mar 2027</span></td><td>Offline (PCs)</td><td class="num">4</td><td class="num">1</td><td class="num">3</td><td>—</td><td class="num"><a class="btn sm">Open</a></td></tr>
+          <tr><td><span class="lnk">Sea Pearl Fish</span><span class="sub">#8 · seapearl.quikpair.com</span></td><td>Nisha T<span class="sub">99950 30021</span></td><td>Pro</td><td><span class="pill blue">Paying</span></td><td>12 Nov<span class="sub">8 days</span></td><td>Own database<span class="sub">Supabase · Mumbai</span></td><td class="num">6</td><td class="num">2</td><td class="num">1</td><td>Today</td><td class="num" style="white-space:nowrap"><a class="btn sm">Log in as</a> <a class="btn sm">Open</a></td></tr>
+          <tr><td><span class="lnk">Fresh Cuts Kozhikode</span><span class="sub">#7</span></td><td>Basheer A<span class="sub">95620 44781</span></td><td>Basic<span class="sub">₹750 / month</span></td><td><span class="pill red">Payment due</span></td><td>29 Oct<span class="sub" style="color:var(--stop)">6 days to read-only</span></td><td>Own database<span class="sub">Supabase · Mumbai</span></td><td class="num">3</td><td class="num">1</td><td class="num">1</td><td>Today</td><td class="num" style="white-space:nowrap"><a class="btn sm">Log in as</a> <a class="btn sm">Open</a></td></tr>
+          <tr style="opacity:.6"><td><span class="lnk">Old Town Mart</span><span class="sub">#6</span></td><td>Joseph K<span class="sub">94950 77120</span></td><td>Basic</td><td><span class="pill grey">Switched off</span></td><td>2 Sep</td><td>Main database</td><td class="num">2</td><td class="num">1</td><td class="num">0</td><td>2 Sep</td><td class="num"><a class="btn sm">Open</a></td></tr>
+          <tr><td><span class="lnk">Al Noor Chicken</span><span class="sub">#5</span></td><td>Shameer N<span class="sub">90370 66412</span></td><td>Pro</td><td><span class="pill blue">Paying</span></td><td>30 Nov<span class="sub">26 days</span></td><td>Own database <span class="pill redsoft">update</span><span class="sub">db.alnoor.in</span></td><td class="num">4</td><td class="num">1</td><td class="num">1</td><td>Today</td><td class="num" style="white-space:nowrap"><a class="btn sm">Log in as</a> <a class="btn sm">Open</a></td></tr>
+          <tr><td><span class="lnk">Demo Chicken Stall</span><span class="sub">#1</span></td><td>Owner<span class="sub">owner@demo.local</span></td><td>—</td><td><span class="pill grey">No plan</span></td><td>—</td><td>Main database</td><td class="num">6</td><td class="num">2</td><td class="num">0</td><td>3 Nov</td><td class="num" style="white-space:nowrap"><a class="btn sm">Log in as</a> <a class="btn sm">Open</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+</section>
+
+<!-- ============ 3 · One business: Overview ============ -->
+<div class="caption">3 · One business: Overview<small>A header with name, status and the three things you do most: Log in as owner, Record payment, and More (switch off, change plan, export). Tabs instead of one long page: Overview · Plan &amp; payments · Users · Data · PCs &amp; keys · Activity.</small></div>
+<section class="screen">
+  <div class="top">
+    <div class="who"><div class="mark">Q</div><div><b>Super admin</b><span>erp.quikpair.com</span></div></div>
+    <a class="tab">Dashboard</a><a class="tab on">Businesses <span class="n">24</span></a><a class="tab">Plans</a><a class="tab">Payments</a><a class="tab">PCs &amp; keys</a><a class="tab">Activity</a><a class="tab">Guide</a>
+    <div class="tools"><div class="search">Find a business, owner, phone… <span class="kbd">F3</span></div><a class="tbtn">+ New business</a><div class="av">TH</div></div>
+  </div>
+  <main>
+    <div class="rec">
+      <a class="back">‹ Businesses</a>
+      <div class="row1"><h1>Rahman Stores</h1><span class="pill red">Payment due</span><span class="pill soft">Own database</span>
+        <div class="acts"><a class="btn">Log in as owner</a><a class="btn money">Record payment</a><a class="btn">More ▾</a></div></div>
+      <div class="meta">#12 · since 14 Aug 2026 · rahmanstores.quikpair.com · Kerala (32) · GSTIN 32ABCDE1234F1Z5</div>
+      <div class="rtabs"><a class="on">Overview</a><a>Plan &amp; payments</a><a>Users <i>5</i></a><a>Data</a><a>PCs &amp; keys <i>2</i></a><a>Activity</a></div>
+    </div>
+    <div class="box facts">
+      <div><span>Plan</span><b>Pro</b><small>₹1,500 / month</small></div>
+      <div><span>Paid until</span><b style="color:var(--stop)">1 Nov 2026</b><small>Read-only after 7 Nov</small></div>
+      <div><span>Users</span><b>5 of 10</b><div class="bar"><i style="width:50%"></i></div></div>
+      <div><span>Shops</span><b>2 of 3</b><div class="bar"><i style="width:66%"></i></div></div>
+      <div><span>PCs</span><b>2 of 3</b><div class="bar"><i style="width:66%"></i></div></div>
+      <div><span>Last sale</span><b>Today 11:42</b><small>312 bills this month</small></div>
+    </div>
+    <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:14px;flex:1;min-height:0">
+      <div style="display:flex;flex-direction:column;gap:14px">
+        <div class="box">
+          <h2>Users<a>All 5 users</a></h2>
+          <table style="margin-top:10px">
+            <thead><tr><th>Name</th><th>Sign-in</th><th>Roles</th><th>Last sign-in</th><th></th></tr></thead>
+            <tbody>
+              <tr><td><b>Fathima K</b> <span class="pill soft">Owner</span></td><td>fathima<span class="sub">fathima@rahman.in</span></td><td>Owner</td><td>Today 09:02</td><td class="num"><a class="btn sm">Log in as</a></td></tr>
+              <tr><td><b>Anas</b></td><td>anas<span class="sub">PIN only</span></td><td>Cashier</td><td>Today 08:30</td><td class="num"><a class="btn sm ghost">Password</a></td></tr>
+              <tr><td><b>Riyas</b></td><td>riyas<span class="sub">riyas@rahman.in</span></td><td>Manager</td><td>Yesterday</td><td class="num"><a class="btn sm">Log in as</a></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="box">
+          <h2>Where the data lives<a>Data tab</a></h2>
+          <div class="pad" style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;font-size:13.5px">
+            <div><span class="sub">Kind</span>Own cloud database</div>
+            <div><span class="sub">Host</span><span class="mono">aws-0-ap-south-1.pooler…</span></div>
+            <div><span class="sub">Status</span><span class="pill blue">Ready</span></div>
+            <div><span class="sub">Version</span>34 of 34</div>
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:14px;min-height:0">
+        <div class="box">
+          <h2>Owner</h2>
+          <div class="pad" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:13.5px">
+            <div><span class="sub">Name</span>Fathima K</div><div><span class="sub">Phone</span>98470 12345</div>
+            <div><span class="sub">Email</span>fathima@rahman.in</div><div><span class="sub">Shops</span>Main counter, Beach road</div>
+          </div>
+        </div>
+        <div class="box" style="flex:1;overflow:hidden">
+          <h2>Activity<a>All</a></h2>
+          <div class="list" style="margin-top:6px">
+            <div class="li act"><div><b>You</b> logged in as Fathima</div><div class="r sub">10:42</div></div>
+            <div class="li act"><div><b>System</b>: payment due, 6 days of grace</div><div class="r sub">1 Nov</div></div>
+            <div class="li act"><div><b>You</b> changed the database address<span class="sub">old host → aws-0-ap-south-1.pooler…</span></div><div class="r sub">28 Oct</div></div>
+            <div class="li act"><div><b>You</b> recorded ₹1,500 · UPI</div><div class="r sub">1 Oct</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</section>
+
+<!-- ============ 4 · One business: Data tab with the guide ============ -->
+<div class="caption">4 · One business: Data, with the guide open<small>Everything about the business's database on one tab. Every address field has "Where do I get this address?", which opens the guide beside the form: Supabase steps, or your own server, with which address goes where.</small></div>
+<section class="screen">
+  <div class="top">
+    <div class="who"><div class="mark">Q</div><div><b>Super admin</b><span>erp.quikpair.com</span></div></div>
+    <a class="tab">Dashboard</a><a class="tab on">Businesses <span class="n">24</span></a><a class="tab">Plans</a><a class="tab">Payments</a><a class="tab">PCs &amp; keys</a><a class="tab">Activity</a><a class="tab">Guide</a>
+    <div class="tools"><div class="search">Find a business, owner, phone… <span class="kbd">F3</span></div><a class="tbtn">+ New business</a><div class="av">TH</div></div>
+  </div>
+  <main style="padding-right:490px">
+    <div class="rec">
+      <a class="back">‹ Businesses</a>
+      <div class="row1"><h1>Green Mart</h1><span class="pill soft">Trial</span><span class="pill grey">Main database</span>
+        <div class="acts"><a class="btn">Log in as owner</a><a class="btn">More ▾</a></div></div>
+      <div class="meta">#10 · since 23 Oct 2026</div>
+      <div class="rtabs"><a>Overview</a><a>Plan &amp; payments</a><a>Users <i>2</i></a><a class="on">Data</a><a>PCs &amp; keys</a><a>Activity</a></div>
+    </div>
+    <div class="box pad" style="display:flex;gap:16px;align-items:center">
+      <div style="flex:1"><b style="font-size:14.5px">In this server's main database</b><p class="sub" style="font-size:13px;margin-top:2px">Kept next to the plans and logins. Fine for trying out; a paying business is better in its own database.</p></div>
+      <a class="btn">⬇ Export data</a>
+    </div>
+    <div class="box">
+      <h2>Move to its own database</h2>
+      <div class="pad" style="display:flex;flex-direction:column;gap:12px">
+        <p style="font-size:13.5px;color:var(--ink-2)">Copies this business into an empty database and switches its users over. Users pause for under a minute. The copy here is kept until you remove it.</p>
+        <div class="fld"><label>PostgreSQL address <a style="color:var(--accent);font-weight:600;margin-left:8px">Where do I get this address?</a></label><div class="inp mono">postgres://postgres.kqzrtv…:••••••••@aws-0-ap-south-1.pooler.supabase.com:6543/postgres</div><span class="help">The empty database. Checked before anything is copied, then stored encrypted.</span></div>
+        <div class="fld"><label>Direct address</label><div class="inp mono">postgres://postgres.kqzrtv…:••••••••@aws-0-ap-south-1.pooler.supabase.com:5432/postgres</div><span class="help">Supabase: the Session pooler. Your own server: leave empty.</span></div>
+        <div style="display:flex;gap:8px"><a class="btn pri">Check and move</a><a class="btn ghost">Test the connection only</a></div>
+      </div>
+    </div>
+  </main>
+  <aside class="side">
+    <header><b>Where do I get this address?</b><span>✕</span></header>
+    <div class="body">
+      <div class="seg" style="align-self:flex-start"><a class="on">Supabase</a><a>Own server</a><a>This server</a></div>
+      <div class="step"><i>1</i><div>At <b>supabase.com</b>, create a <b>New project</b> named after the business. Region <b>South Asia (Mumbai)</b>.</div></div>
+      <div class="step"><i>2</i><div>Press <b>Generate a password</b> and <b>save it now</b>. It's part of the address.</div></div>
+      <div class="step"><i>3</i><div>Wait until the project is ready, then press <b>Connect</b> at the top. Choose <b>URI</b>.</div></div>
+      <div class="step"><i>4</i><div><b>Transaction pooler</b> (port 6543) → <i>PostgreSQL address</i>
+        <div class="code" style="margin-top:6px">postgres://postgres.<em>abcd…</em>:<em>[YOUR-PASSWORD]</em>@aws-0-ap-south-1.pooler.supabase.com:<em>6543</em>/postgres</div></div></div>
+      <div class="step"><i>5</i><div><b>Session pooler</b> (port 5432) → <i>Direct address</i>. Skip "Direct connection": it needs IPv6.</div></div>
+      <div class="step"><i>6</i><div>Replace <span class="mono">[YOUR-PASSWORD]</span> with the password. Write <span class="mono">@ # / ?</span> as <span class="mono">%40 %23 %2F %3F</span>.</div></div>
+      <div style="background:var(--brand-soft);border-radius:8px;padding:10px 12px;font-size:13px;color:var(--brand-2)">Leave the project empty; the app creates every table. A paying business is best on Supabase <b>Pro</b>, which has daily backups.</div>
+      <a style="color:var(--accent);font-weight:600;font-size:13.5px">Open the full guide: errors, own server commands, backups</a>
+    </div>
+  </aside>
+</section>
+
+<!-- ============ 5 · Plans ============ -->
+<div class="caption">5 · Plans<small>Plans side by side, the way a customer would compare them. Price, what's included, what's not, and how many businesses are on each. Edit opens the same editor as today.</small></div>
+<section class="screen">
+  <div class="top">
+    <div class="who"><div class="mark">Q</div><div><b>Super admin</b><span>erp.quikpair.com</span></div></div>
+    <a class="tab">Dashboard</a><a class="tab">Businesses <span class="n">24</span></a><a class="tab on">Plans</a><a class="tab">Payments</a><a class="tab">PCs &amp; keys</a><a class="tab">Activity</a><a class="tab">Guide</a>
+    <div class="tools"><div class="search">Find a business, owner, phone… <span class="kbd">F3</span></div><a class="tbtn">+ New business</a><div class="av">TH</div></div>
+  </div>
+  <main>
+    <div class="ph"><div><h1>Plans</h1><p>What businesses can buy: monthly or yearly per business, per PC, or one time for offline shops</p></div><div class="acts"><div class="seg"><a class="on">On sale <i>4</i></a><a>Retired <i>1</i></a></div><a class="btn pri">+ New plan</a></div></div>
+    <div class="plans">
+      <div class="plan"><h3>Basic</h3><div class="price">₹750 <small>/ month</small></div>
+        <ul><li>Website + 1 PC</li><li>3 users · 1 shop</li><li>Billing, stock, GST</li><li class="no">Kitchen screens</li><li class="no">Delivery</li><li>14-day free trial</li></ul>
+        <div class="foot"><b style="color:var(--ink)">6</b> businesses<a class="btn sm" style="margin-left:auto">Edit</a></div></div>
+      <div class="plan pop"><h3>Pro <span class="pill soft">Most used</span></h3><div class="price">₹1,500 <small>/ month</small></div>
+        <ul><li>Website + 3 PCs (+₹300 per extra)</li><li>10 users · 3 shops</li><li>Kitchen &amp; cutting screens</li><li>Delivery, WhatsApp statements</li><li>Own database</li><li>14-day free trial</li></ul>
+        <div class="foot"><b style="color:var(--ink)">13</b> businesses<a class="btn sm" style="margin-left:auto">Edit</a></div></div>
+      <div class="plan"><h3>Pro yearly</h3><div class="price">₹15,000 <small>/ year</small></div>
+        <ul><li>Everything in Pro</li><li>2 months free</li><li>10 users · 3 shops</li><li>Updates for 12 months</li><li class="no">Free trial</li></ul>
+        <div class="foot"><b style="color:var(--ink)">2</b> businesses<a class="btn sm" style="margin-left:auto">Edit</a></div></div>
+      <div class="plan"><h3>Offline 3 PC</h3><div class="price">₹9,000 <small>one time</small></div>
+        <ul><li>Desktop app on 3 PCs</li><li>No internet needed</li><li>Unlimited users · 1 shop</li><li>Updates for 12 months</li><li class="no">Website</li></ul>
+        <div class="foot"><b style="color:var(--ink)">3</b> businesses<a class="btn sm" style="margin-left:auto">Edit</a></div></div>
+    </div>
+    <div class="box">
+      <h2>Compare</h2>
+      <table style="margin-top:10px">
+        <thead><tr><th>Plan</th><th>Pricing</th><th class="num">Price</th><th>PCs</th><th>Users</th><th>Shops</th><th>Trial</th><th>Check-in / offline days</th><th>Grace</th><th class="num">Businesses</th></tr></thead>
+        <tbody>
+          <tr><td class="lnk">Basic</td><td>Per business</td><td class="num">₹750 / month</td><td>1</td><td>3</td><td>1</td><td>14 days</td><td>7 / 30</td><td>7 days</td><td class="num">6</td></tr>
+          <tr><td class="lnk">Pro</td><td>Per business</td><td class="num">₹1,500 / month</td><td>3 (+₹300)</td><td>10</td><td>3</td><td>14 days</td><td>7 / 30</td><td>7 days</td><td class="num">13</td></tr>
+          <tr><td class="lnk">Pro yearly</td><td>Per business</td><td class="num">₹15,000 / year</td><td>3 (+₹300)</td><td>10</td><td>3</td><td>—</td><td>7 / 30</td><td>14 days</td><td class="num">2</td></tr>
+          <tr><td class="lnk">Offline 3 PC</td><td>One time</td><td class="num">₹9,000</td><td>3</td><td>Any</td><td>1</td><td>—</td><td>— / 365</td><td>—</td><td class="num">3</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+</section>
+
+<!-- ============ 6 · New business ============ -->
+<div class="caption">6 · New business<small>Four short steps on one page, with a step list on the left. Where the data lives is a choice of three cards; picking "Its own cloud database" shows the address fields with the guide link. Create is pinned at the bottom.</small></div>
+<section class="screen">
+  <div class="top">
+    <div class="who"><div class="mark">Q</div><div><b>Super admin</b><span>erp.quikpair.com</span></div></div>
+    <a class="tab">Dashboard</a><a class="tab on">Businesses <span class="n">24</span></a><a class="tab">Plans</a><a class="tab">Payments</a><a class="tab">PCs &amp; keys</a><a class="tab">Activity</a><a class="tab">Guide</a>
+    <div class="tools"><div class="search">Find a business, owner, phone… <span class="kbd">F3</span></div><a class="tbtn">+ New business</a><div class="av">TH</div></div>
+  </div>
+  <main style="flex-direction:row;gap:20px">
+    <div class="steps-nav">
+      <div style="font-size:20px;font-weight:600;margin:0 0 10px 4px">New business</div>
+      <a class="done"><i>✓</i>Business</a><a class="done"><i>✓</i>Owner's login</a><a class="done"><i>✓</i>Plan</a><a class="on"><i>4</i>Where the data lives</a>
+      <p style="font-size:12.5px;color:var(--ink-3);margin:12px 4px 0">Creates the business, its first shop and the owner's login. Unlimited companies (licence: quikpair.com).</p>
+    </div>
+    <div style="flex:1;display:flex;flex-direction:column;gap:12px;min-width:0">
+      <div class="box pad" style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px 14px">
+        <div class="fld"><label>Business name</label><div class="inp">Sea Breeze Fish Market</div></div>
+        <div class="fld"><label>First shop</label><div class="inp">Main counter</div></div>
+        <div class="fld"><label>State</label><div class="inp">Kerala</div></div>
+        <div class="fld"><label>GST state code</label><div class="inp">32</div></div>
+        <div class="fld"><label>Owner's name</label><div class="inp">Nisar P</div></div>
+        <div class="fld"><label>Owner's email (sign-in)</label><div class="inp">nisar@seabreeze.in</div></div>
+        <div class="fld"><label>Owner's password</label><div class="inp mono">kX9-m2Lq-77pa</div><span class="help">Share it with the owner</span></div>
+        <div class="fld"><label>Plan</label><div class="inp">Pro, 14-day free trial ▾</div></div>
+      </div>
+      <div class="box pad" style="display:flex;flex-direction:column;gap:12px">
+        <b style="font-size:14.5px">4 · Where the data lives</b>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">
+          <div class="choice on"><b>Its own cloud database</b><span>A Supabase project or your own PostgreSQL. Website + desktop apps.</span></div>
+          <div class="choice"><b>This server's main database</b><span>No extra database. For trying out or a very small shop.</span></div>
+          <div class="choice"><b>Offline only (desktop)</b><span>Data stays on the shop's PCs. A cloud database can be added later.</span></div>
+        </div>
+        <div class="fld"><label>PostgreSQL address <a style="color:var(--accent);font-weight:600;margin-left:8px">Where do I get this address?</a></label><div class="inp ph mono">postgres://user:password@host:6543/postgres</div><span class="help">An empty database. Checked before anything is created, then stored encrypted.</span></div>
+        <div style="display:grid;grid-template-columns:2fr 1fr;gap:14px">
+          <div class="fld"><label>Direct address (optional)</label><div class="inp ph mono">Supabase: the Session pooler, port 5432</div></div>
+          <div class="fld"><label>Subdomain (optional)</label><div class="inp ph">seabreeze <span style="margin-left:auto;color:var(--ink-3)">.quikpair.com</span></div></div>
+        </div>
+      </div>
+    </div>
+  </main>
+  <div class="foot-bar"><span style="color:var(--ink-2);font-size:13.5px">The database is checked first. If anything fails, nothing is left half-made.</span><div style="margin-left:auto;display:flex;gap:8px"><a class="btn">Cancel <span class="kbd" style="color:var(--ink-3)">Esc</span></a><a class="btn pri">Create business <span class="kbd" style="color:#fff">Ctrl S</span></a></div></div>
+</section>
+
+</body>
+</html>
