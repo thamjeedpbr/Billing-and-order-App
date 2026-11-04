@@ -84,3 +84,62 @@ jobs:
       - name: Deploy worker
         if: steps.gate.outputs.run == 'true'
         run: npx opennextjs-cloudflare deploy
+
+  # Self-hosted copy on the Quikpair VPS (deploy/vps — one-time setup: deploy/vps/setup.sh). Built HERE, not on the
+  # server, so a deploy never eats the server's CPU/RAM; the server only unpacks and restarts two instances in turn.
+  # Runs only when the VPS secrets are set: VPS_SSH_HOST, VPS_SSH_USER, VPS_SSH_KEY (private key), optional VPS_SSH_PORT
+  # and VPS_KNOWN_HOSTS (`ssh-keyscan <host>` output; without it the host key is fetched on first contact).
+  # Build-time public values: vars.NEXT_PUBLIC_SUPABASE_URL / vars.NEXT_PUBLIC_SUPABASE_ANON_KEY (default: wrangler.jsonc's).
+  deploy-vps:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [check, migrate]
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency: { group: deploy-vps, cancel-in-progress: false }
+    env:
+      VPS_SSH_HOST: ${{ secrets.VPS_SSH_HOST }}
+      VPS_SSH_USER: ${{ secrets.VPS_SSH_USER }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_SSH_PORT: ${{ secrets.VPS_SSH_PORT || '22' }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+    steps:
+      - name: Check secrets
+        id: gate
+        run: |
+          if [ -z "$VPS_SSH_HOST" ] || [ -z "$VPS_SSH_USER" ] || [ -z "$VPS_SSH_KEY" ]; then
+            echo "VPS secrets not set — skipping VPS deploy."; echo "run=false" >> "$GITHUB_OUTPUT"
+          else echo "run=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'true'
+      - uses: pnpm/action-setup@v4
+        if: steps.gate.outputs.run == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.run == 'true'
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+        if: steps.gate.outputs.run == 'true'
+      - name: Build (Node standalone server)
+        if: steps.gate.outputs.run == 'true'
+        env:
+          BUILD_TARGET: node
+          NEXT_TELEMETRY_DISABLED: "1"
+          NODE_OPTIONS: --max-old-space-size=6144
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL || 'https://fnxzwjmfzivafrkojgxu.supabase.co' }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_khsew-jrsI-rt8451BDQuQ_ik4A5fzU' }}
+        run: pnpm exec next build && bash deploy/vps/pack.sh
+      - name: SSH key
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/vps && chmod 600 ~/.ssh/vps
+          if [ -n "$VPS_KNOWN_HOSTS" ]; then printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else ssh-keyscan -p "$VPS_SSH_PORT" "$VPS_SSH_HOST" > ~/.ssh/known_hosts 2>/dev/null; fi
+          printf 'Host vps\n  HostName %s\n  User %s\n  Port %s\n  IdentityFile ~/.ssh/vps\n  IdentitiesOnly yes\n  ServerAliveInterval 30\n' \
+            "$VPS_SSH_HOST" "$VPS_SSH_USER" "$VPS_SSH_PORT" > ~/.ssh/config
+      - name: Upload and release
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          D=/tmp/billing-deploy-${GITHUB_SHA::7}
+          ssh vps "mkdir -p $D"
+          scp -q dist/billing.tgz deploy/vps/release.sh "vps:$D/"
+          ssh vps "bash $D/release.sh $D/billing.tgz $GITHUB_SHA; s=\$?; rm -rf $D; exit \$s"

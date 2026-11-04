@@ -1,0 +1,19 @@
+# /etc/systemd/system/billing.slice — one budget for both billing app instances (billing@3101, billing@3102).
+# Quikpair (php-fpm, nginx, mysql, queue workers) stays outside this slice and keeps the rest of the machine.
+[Unit]
+Description=Billing & Order App (CPU/memory budget shared with the Quikpair backend)
+Before=slices.target
+
+[Slice]
+CPUAccounting=yes
+# at most 1 of the server's 2 cores (nproc = 2 on the Quikpair VPS), however busy the app gets
+CPUQuota=100%
+# when both apps want CPU at once, Quikpair (default weight 100) gets twice the share
+CPUWeight=50
+IOWeight=50
+MemoryAccounting=yes
+# above 3 GB the kernel reclaims this slice's memory first; 4 GB is the hard ceiling (the app is OOM-killed and restarted, not Quikpair)
+MemoryHigh=3G
+MemoryMax=4G
+MemorySwapMax=512M
+TasksMax=512

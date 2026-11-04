@@ -7,10 +7,12 @@ if (process.env.NODE_ENV === "development") void initOpenNextCloudflareForDev();
 
 // Desktop app (docs/18 §B2): `pnpm build:desktop` builds a self-contained Node server for Electron to run.
 const desktop = process.env.BUILD_TARGET === "desktop";
+// VPS (deploy/vps): the same self-contained server, run by systemd behind nginx.
+const standalone = desktop || process.env.BUILD_TARGET === "node";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  ...(desktop ? { output: "standalone" as const } : {}),
+  ...(standalone ? { output: "standalone" as const } : {}),
   async headers() {
     const base = [
       { key: "X-Content-Type-Options", value: "nosniff" },

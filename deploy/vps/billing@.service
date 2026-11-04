@@ -1,0 +1,31 @@
+# /etc/systemd/system/billing@.service — one Next.js server per port (%i). Two run (3101, 3102) so a deploy restarts
+# them one at a time with no downtime. Both live in billing.slice (1 core / 4 GB in all).
+[Unit]
+Description=Billing & Order App (port %i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Slice=billing.slice
+User=billing
+Group=billing
+# resolved at start: a restart picks up the release `current` points to, a running instance keeps its own
+WorkingDirectory=/var/www/billing/current
+EnvironmentFile=/etc/billing/billing.env
+Environment=NODE_ENV=production PORT=%i HOSTNAME=127.0.0.1 NEXT_TELEMETRY_DISABLED=1
+ExecStart=/opt/billing-node/bin/node --max-old-space-size=1536 server.js
+Restart=always
+RestartSec=3
+KillMode=mixed
+TimeoutStopSec=20
+# hardening: the app only needs to read its release and write its own .next/cache
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+
+[Install]
+WantedBy=multi-user.target
