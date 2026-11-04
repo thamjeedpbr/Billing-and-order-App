@@ -4,6 +4,7 @@ import { landingPath } from "@/lib/auth/landing";
 import { isDesktop } from "@/lib/runtime";
 import { Alert, Button, Field, Input } from "@/components/ui";
 import { ConnectionSwitch } from "@/components/shell/ConnectionSwitch";
+import { Wordmark } from "@/components/brand/Logo";
 
 // per request: the desktop app checks its own database for first-run setup before anything else
 export const dynamic = "force-dynamic";
@@ -48,7 +49,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     <main className="grid min-h-screen lg:grid-cols-[1.1fr_1fr]">
       <section className="relative hidden flex-col justify-between overflow-hidden bg-title p-10 text-white lg:flex">
         <div className="absolute -right-32 -top-32 h-96 w-96 rounded-full bg-brand/30 blur-3xl" /><div className="absolute -bottom-40 -left-20 h-96 w-96 rounded-full bg-accent/20 blur-3xl" />
-        <div className="relative flex items-center gap-2 text-[14px] font-semibold"><span className="flex h-7 w-7 items-center justify-center rounded-md bg-brand text-[13px] font-bold">B</span>{hostBusiness?.name ?? "Billing & Order"}</div>
+        <div className="relative"><Wordmark tone="light" className="text-[24px]" /></div>
         <div className="relative">
           <h1 className="max-w-md text-[34px] font-semibold leading-tight tracking-tight">Run the counter, the kitchen and the books from one screen.</h1>
           <ul className="mt-6 flex flex-col gap-2 text-[13.5px] text-white/75">{POINTS.map((p) => <li key={p} className="flex items-center gap-2"><span className="h-1.5 w-1.5 rounded-full bg-accent" />{p}</li>)}</ul>
@@ -57,7 +58,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       </section>
       <section className="flex items-center justify-center p-6">
         <div className="w-full max-w-[360px]">
-          <div className="mb-6 flex items-center gap-2 text-[14px] font-semibold lg:hidden"><span className="flex h-7 w-7 items-center justify-center rounded-md bg-brand text-[13px] font-bold text-white">B</span>{hostBusiness?.name ?? "Billing & Order"}</div>
+          <div className="mb-6 lg:hidden"><Wordmark className="text-[22px]" /></div>
           <h2 className="text-[22px] font-semibold tracking-tight">{hostBusiness ? `Sign in to ${hostBusiness.name}` : "Sign in"}</h2>
           <p className="mb-5 text-[12.5px] text-ink-soft">{pin ? "Use your username and the PIN your admin set for you." : desktop ? "Use your email or username and password." : "Use the email and password your admin gave you."}</p>
           <form action={signIn} className="flex flex-col gap-3">{next && <input type="hidden" name="next" value={next} />}<input type="hidden" name="method" value={pin ? "pin" : "password"} />

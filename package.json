@@ -30,7 +30,8 @@
     "db:embed": "node scripts/gen-migrations.mjs",
     "db:migrate:tenants": "tsx --tsconfig tsconfig.probe.json scripts/migrate-tenants.ts",
     "deployment:licence": "node scripts/deployment-licence.mjs",
-    "licence:keygen": "node scripts/licence-keygen.mjs"
+    "licence:keygen": "node scripts/licence-keygen.mjs",
+    "brand:icons": "tsx scripts/make-brand-icons.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

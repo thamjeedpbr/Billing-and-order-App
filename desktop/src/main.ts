@@ -87,7 +87,7 @@ function lockDown(wc: WebContents) {
 }
 
 function createWindow() {
-  main = new BrowserWindow({ width: 1366, height: 860, minWidth: 1024, minHeight: 640, show: false, title: app.getName(), webPreferences: webPreferences() });
+  main = new BrowserWindow({ width: 1366, height: 860, minWidth: 1024, minHeight: 640, show: false, title: "Quikpair ERP", webPreferences: webPreferences() });
   main.once("ready-to-show", () => main?.show());
   main.maximize();
   main.on("closed", () => { main = null; });

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Wordmark } from "@/components/brand/Logo";
 import { notFound, redirect } from "next/navigation";
 import { clearImpersonation, getSession, impersonation, supabaseServer } from "@/lib/auth/session";
 import { adminCounts } from "@/lib/services/platform-overview";
@@ -21,9 +22,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   return (
     <div className="flex min-h-screen flex-col bg-app">
       <header className="sticky top-0 z-30 flex h-[52px] items-stretch gap-1 bg-title px-3 text-white sm:px-5">
-        <Link href="/admin" className="mr-1 flex shrink-0 items-center gap-2.5 border-r border-white/15 pr-4">
-          <span className="grid h-8 w-8 place-items-center rounded-lg bg-white font-bold text-brand">Q</span>
-          <span className="hidden leading-tight md:block"><b className="block text-[14.5px]">Super admin</b><span className="text-[12px] text-white/70">{process.env.APP_URL?.replace(/^https?:\/\//, "") ?? "Billing & Orders"}</span></span>
+        <Link href="/admin" title={process.env.APP_URL?.replace(/^https?:\/\//, "")} className="mr-1 flex shrink-0 items-center gap-3 border-r border-white/15 pr-4">
+          <Wordmark tone="light" erp={false} className="text-[19px]" />
+          <b className="hidden border-l border-white/25 pl-3 text-[14px] md:block">Super admin</b>
         </Link>
         <AdminNav businesses={c.businesses} due={c.due} />
         <div className="ml-auto flex shrink-0 items-center gap-2">

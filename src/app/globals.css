@@ -42,6 +42,7 @@
   --color-stop-soft: var(--stop-soft);
   --font-sans: var(--font-plex), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: var(--font-mono), ui-monospace, "SF Mono", Menlo, monospace;
+  --font-brand: var(--font-poppins), var(--font-plex), ui-sans-serif, system-ui, sans-serif; /* the Quikpair wordmark only */
 }
 
 html { font-size: 14px; }

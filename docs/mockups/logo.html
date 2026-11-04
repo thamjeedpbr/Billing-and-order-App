@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quikpair ERP Logo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Poppins:wght@600;700&display=swap">
+<style>
+  :root { --brand: #0B3D91; --soft: #E8F0FD; --accent: #1A5FE0; --ink: #121C2E; --ink-2: #4B5872; --line: #D5DEEA; --floor: #EEF3FA; --violet: #8E14D0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--floor); font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 36px 28px 60px; }
+  h1 { margin: 0; font-size: 26px; letter-spacing: -.01em; }
+  h2 { margin: 0 0 14px; font-size: 17px; }
+  .lead { color: var(--ink-2); margin: 6px 0 26px; font-size: 15px; max-width: 820px; line-height: 1.5; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 22px; margin-bottom: 18px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .brand { border: 1px solid var(--line); border-radius: 12px; padding: 22px; display: flex; flex-direction: column; align-items: center; gap: 18px; }
+  .brand .who { font-size: 12px; color: var(--ink-2); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; align-self: flex-start; }
+  .brand .hero { width: 150px; height: 150px; }
+  .row { display: flex; gap: 14px; align-items: stretch; flex-wrap: wrap; }
+  .tile { border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; display: flex; align-items: center; gap: 14px; background: #fff; }
+  .tile.dark { background: var(--brand); border-color: var(--brand); }
+  .label { font-size: 11.5px; color: var(--ink-2); margin-bottom: 6px; font-weight: 500; }
+  /* wordmark: the Q mark is the first letter, like quikpair.com */
+  .word { display: inline-flex; align-items: center; font-family: Poppins, sans-serif; font-weight: 700; letter-spacing: -.01em; line-height: 1; white-space: nowrap; }
+  .word svg { height: 1.06em; width: 1.06em; margin-right: -.02em; transform: translateY(.03em); }
+  .word .erp { font-family: "IBM Plex Sans", sans-serif; font-size: .5em; font-weight: 700; letter-spacing: .08em; border-radius: .35em; padding: .28em .5em .22em; margin-left: .5em; }
+  .word.violet { color: var(--violet); }
+  .word.blue { color: var(--brand); }
+  .word.blue .erp { color: #fff; background: var(--accent); }
+  .word.white { color: #fff; }
+  .word.white .erp { color: var(--brand); background: #fff; }
+  /* browser tab */
+  .tab { display: flex; align-items: center; gap: 8px; background: #dfe5ee; border-radius: 9px 9px 0 0; padding: 8px 14px; font-size: 13px; width: 220px; }
+  /* sign-in */
+  .login { width: 460px; height: 170px; border-radius: 10px; overflow: hidden; display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); }
+  .login .l { background: var(--brand); padding: 18px; display: flex; flex-direction: column; justify-content: space-between; }
+  .login .l b { color: #fff; font-size: 14px; line-height: 1.3; font-weight: 600; }
+  .login .r { background: #fff; padding: 18px; display: flex; flex-direction: column; gap: 9px; }
+  .login .r .in { height: 24px; border: 1px solid var(--line); border-radius: 5px; }
+  .login .r .bt { height: 26px; border-radius: 5px; background: var(--brand); }
+  /* admin bar */
+  .bar { width: 520px; height: 52px; background: var(--brand); border-radius: 10px; display: flex; align-items: center; gap: 14px; padding: 0 16px; color: rgba(255,255,255,.75); font-size: 13px; }
+  .bar .sep { width: 1px; height: 22px; background: rgba(255,255,255,.25); }
+  .bar .on { color: #fff; font-weight: 600; }
+  /* app icons */
+  .icons { display: flex; align-items: flex-end; gap: 18px; }
+  .icons div { text-align: center; font-size: 11px; color: var(--ink-2); }
+  .icons svg { display: block; margin: 0 auto 5px; }
+  .note { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; font-size: 14px; line-height: 1.55; color: var(--ink-2); }
+  .note b { color: var(--ink); }
+  .note ul { margin: 6px 0 0; padding-left: 20px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Quikpair ERP: a blue sister of the Quikpair Q</h1>
+  <p class="lead">The same open Q as quikpair.com: same ring, the same gap at the top right, the same tail and the same bold wordmark with the Q as its first letter. Quikpair stays sunrise-to-violet. The ERP runs light sky to deep navy in the app's own blues, with a small <b>ERP</b> tag after the name. Side by side they read as one family.</p>
+
+  <section class="card">
+    <h2>The two brands</h2>
+    <div class="pair">
+      <div class="brand"><span class="who">Quikpair (as it is today)</span><span data-q="violet" data-size="150"></span><span class="word violet" style="font-size:44px" data-word="violet"></span></div>
+      <div class="brand"><span class="who">Quikpair ERP (new)</span><span data-q="blue" data-size="150"></span><span class="word blue" style="font-size:44px" data-word="blue" data-erp></span></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Where it's used</h2>
+    <div class="row" style="margin-bottom:16px">
+      <div><div class="label">On white</div><div class="tile"><span class="word blue" style="font-size:28px" data-word="blue" data-erp></span></div></div>
+      <div><div class="label">On the blue bar: white letters, a brighter Q</div><div class="tile dark"><span class="word white" style="font-size:28px" data-word="light" data-erp></span></div></div>
+      <div><div class="label">Browser tab</div><div class="tab"><span data-q="blue" data-size="16"></span><span>Quikpair ERP</span></div></div>
+    </div>
+    <div class="row" style="margin-bottom:16px">
+      <div><div class="label">Sign-in page</div>
+        <div class="login"><div class="l"><span class="word white" style="font-size:21px" data-word="light" data-erp></span><b>Run the counter, the kitchen and the books from one screen.</b></div>
+          <div class="r"><div style="font-weight:600;font-size:13px">Sign in</div><div class="in"></div><div class="in"></div><div class="bt"></div></div></div></div>
+      <div><div class="label">Super admin bar</div>
+        <div class="bar"><span class="word white" style="font-size:18px" data-word="light"></span><span class="sep"></span><span class="on">Super admin</span><span>Dashboard</span><span>Businesses</span><span>Plans</span></div></div>
+    </div>
+    <div class="row">
+      <div><div class="label">App icon: desktop, tablet, phone; the bare Q at 32 and 16 px (favicon)</div>
+        <div class="tile icons">
+          <div><span data-q="blue-tile" data-size="72"></span>Desktop</div><div><span data-q="blue-tile" data-size="52"></span>Tablet</div><div><span data-q="blue-tile" data-size="40"></span>Phone</div><div><span data-q="blue" data-size="32"></span>32</div><div><span data-q="blue" data-size="16"></span>16</div>
+        </div></div>
+      <div><div class="label">Next to the Quikpair icon</div>
+        <div class="tile icons">
+          <div><span data-q="violet-tile" data-size="52"></span>Quikpair</div><div><span data-q="blue-tile" data-size="52"></span>ERP</div>
+        </div></div>
+      <div><div class="label">Printed bills (one ink)</div>
+        <div class="tile icons"><div><span data-q="black" data-size="40"></span>Footer</div></div></div>
+    </div>
+  </section>
+
+  <div class="note">
+    <b>Once you approve, the logo goes to:</b>
+    <ul>
+      <li>the sign-in page, and the business's own subdomain sign-in;</li>
+      <li>the Super admin top bar;</li>
+      <li>the browser tab icon and title (&ldquo;Quikpair ERP&rdquo;);</li>
+      <li>the phone and tablet home-screen icon;</li>
+      <li>the download page;</li>
+      <li>the desktop app's name and icon, from its next version.</li>
+    </ul>
+    Inside the app, the top-left tile keeps the shop's own initial: that's the shop's brand, not ours.
+  </div>
+</div>
+
+<script>
+  // The Quikpair Q, measured from quikpair.com's logo.png (512 × 512): ring centre (235, 226), radius 150, 80 thick;
+  // it starts just right of 12 o'clock and runs anticlockwise round to 2 o'clock, leaving the gap at the top right.
+  // SVG has no conic gradient, so the ring is drawn as short slices, each one colour along the way.
+  const PALETTES = {
+    violet: { stops: [[0, "#FFE100"], [.12, "#FF9A6E"], [.26, "#FF4FE3"], [.48, "#BE6CEB"], [.68, "#A012D6"], [1, "#5E16BE"]], tail: "#A00BD6" },
+    blue:   { stops: [[0, "#8FE0FF"], [.12, "#4FC0FF"], [.28, "#2F8BFF"], [.48, "#5B8EF5"], [.68, "#1A5FE0"], [1, "#0B3D91"]], tail: "#1652D4" },
+    // on the navy bar the deep end would vanish, so the dark-background Q stops at a brighter blue
+    bright: { stops: [[0, "#C4EEFF"], [.15, "#7FD0FF"], [.35, "#4FA6FF"], [.7, "#3F86FF"], [1, "#4A8CFF"]], tail: "#4A8CFF" },
+    white:  { stops: [[0, "#FFFFFF"], [1, "#FFFFFF"]], tail: "#FFFFFF" },
+    black:  { stops: [[0, "#121C2E"], [1, "#121C2E"]], tail: "#121C2E" },
+  };
+  const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const mix = (stops, t) => {
+    let i = 0; while (i < stops.length - 2 && t > stops[i + 1][0]) i++;
+    const [t0, c0] = stops[i], [t1, c1] = stops[i + 1], k = Math.min(1, Math.max(0, (t - t0) / (t1 - t0)));
+    const a = hex(c0), b = hex(c1);
+    return "#" + a.map((v, j) => Math.round(v + (b[j] - v) * k).toString(16).padStart(2, "0")).join("");
+  };
+  const CX = 235, CY = 226, R = 150, W = 80, A0 = -84.3, SWEEP = 305;   // degrees; ends at -29.3
+  const pt = (deg) => { const r = (deg * Math.PI) / 180; return [CX + R * Math.cos(r), CY + R * Math.sin(r)]; };
+  function ring(p) {
+    const N = 90, out = [];
+    out.push(`<path d="M352 372 L410 438" stroke="${p.tail}" stroke-width="76" stroke-linecap="round"/>`);
+    for (let i = 0; i < N; i++) {
+      const a = A0 - (SWEEP * i) / N, b = A0 - (SWEEP * (i + 1)) / N - (i < N - 1 ? 0.8 : 0);
+      const [x0, y0] = pt(a), [x1, y1] = pt(b);
+      out.push(`<path d="M${x0.toFixed(1)} ${y0.toFixed(1)} A${R} ${R} 0 0 0 ${x1.toFixed(1)} ${y1.toFixed(1)}" fill="none" stroke="${mix(p.stops, (i + .5) / N)}" stroke-width="${W}"/>`);
+    }
+    const [sx, sy] = pt(A0), [ex, ey] = pt(A0 - SWEEP);
+    out.push(`<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="${W / 2}" fill="${mix(p.stops, 0)}"/>`, `<circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="${W / 2}" fill="${mix(p.stops, 1)}"/>`);
+    return out.join("");
+  }
+  // look: the bare Q in a palette, or "<palette>-tile" for the app icon (white rounded square, Q inset)
+  function mark(look, size) {
+    const tiled = look.endsWith("-tile"), p = PALETTES[look.replace("-tile", "")];
+    const body = tiled
+      ? `<rect width="512" height="512" rx="116" fill="#fff"/><g transform="translate(64 60) scale(.76)">${ring(p)}</g>`
+      : ring(p);
+    const edge = tiled && size >= 32 ? `<rect x="2" y="2" width="508" height="508" rx="114" fill="none" stroke="#D5DEEA" stroke-width="4"/>` : "";
+    return `<svg viewBox="0 0 512 512" width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg">${body}${edge}</svg>`;
+  }
+  document.querySelectorAll("[data-q]").forEach((el) => { el.outerHTML = mark(el.dataset.q, +el.dataset.size); });
+  document.querySelectorAll("[data-word]").forEach((el) => {
+    const look = el.dataset.word === "light" ? "bright" : el.dataset.word;
+    el.innerHTML = `${mark(look, 32)}<span>uikpair</span>${el.hasAttribute("data-erp") ? '<span class="erp">ERP</span>' : ""}`;
+  });
+</script>
+</body>
+</html>

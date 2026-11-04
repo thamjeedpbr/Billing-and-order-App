@@ -116,7 +116,7 @@ export function startFallback(d: {
   let down = 0, up = 0, hostMiss = 0, busy = false, stopped = false, lastInput = Date.now(), lastScan = 0;
   const website = new URL(d.appUrl).origin;
   const list = () => { const h = d.hosts(); return h?.enabled && h.hosts.length ? h : null; };
-  const notify = (body: string) => { if (Notification.isSupported()) new Notification({ title: "Billing & Orders", body, silent: true }).show(); };
+  const notify = (body: string) => { if (Notification.isSupported()) new Notification({ title: "Quikpair ERP", body, silent: true }).show(); };
 
   // the page path to carry over (/pos stays /pos), from the website, the shop PC, or the offline screen's ?url=
   const path = () => {

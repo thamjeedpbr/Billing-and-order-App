@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
 import { latestRelease, releasesPage } from "@/lib/desktop/releases";
+import { Wordmark } from "@/components/brand/Logo";
 
 /**
  * Public download page (no login): the newest Windows / Mac installer and Android tablet app from the releases repo (docs/18 §Releasing), how to
@@ -7,7 +8,7 @@ import { latestRelease, releasesPage } from "@/lib/desktop/releases";
  * The visitor's own system is shown first.
  */
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Download Billing & Orders", description: "Billing & Orders for Windows, Mac and Android tablets" };
+export const metadata = { title: "Download Quikpair ERP", description: "Quikpair ERP for Windows, Mac and Android tablets" };
 
 const mb = (n: number) => `${Math.round(n / 1048576)} MB`;
 const day = (iso: string) => new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric" }).format(new Date(iso));
@@ -27,7 +28,7 @@ export default async function DownloadPage() {
       steps: ["Open the .dmg and drag Billing & Orders into Applications.", <>The first time only: <b>right-click</b> the app → <b>Open</b> → <b>Open</b>.</>],
       update: "To update, download the new version and replace the app." },
     { key: "android", name: "Android tablet", note: "Android 8 or later — for counters and waiters", file: r?.android ?? null,
-      steps: ["Open the download on the tablet (Chrome → Downloads).", <>If Android asks, allow <b>Install unknown apps</b> for Chrome, then tap <b>Install</b>.</>, "Open Billing & Orders and sign in. With a shop PC set, it switches to it when the internet drops."],
+      steps: ["Open the download on the tablet (Chrome → Downloads).", <>If Android asks, allow <b>Install unknown apps</b> for Chrome, then tap <b>Install</b>.</>, "Open Quikpair ERP and sign in. With a shop PC set, it switches to it when the internet drops."],
       update: "To update, download and install the new version over the old one — nothing is lost." },
   ];
   if (macFirst) cards.unshift(cards.splice(1, 1)[0]!);
@@ -35,9 +36,7 @@ export default async function DownloadPage() {
 
   return (
     <div className="mx-auto max-w-5xl px-4">
-      <header className="mb-4 flex items-center gap-2 pt-2 text-[15px] font-semibold text-ink">
-        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand text-[14px] font-bold text-white">B</span>Billing &amp; Orders
-      </header>
+      <header className="mb-4 pt-2"><Wordmark className="text-[22px]" /></header>
       <section className="rounded-2xl border border-line bg-white p-5 shadow-[var(--shadow)] sm:p-7">
         <h1 className="text-[24px] font-bold tracking-tight text-ink sm:text-[28px]">Download the app</h1>
         <p className="mt-1 text-[13.5px] text-ink-soft">For the shop counter and tablets: keeps billing when the internet is down; on a PC it also prints receipts without a dialog and reads the weighing scale.</p>
