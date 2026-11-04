@@ -1,0 +1,20 @@
+# /etc/systemd/system/billing-cron.service — one run of the light job queue (docs/12 §4), started by billing-cron.timer.
+# Replaces the Cloudflare `billing-cron` Worker: calls the app's own /api/cron on this machine, trying the second
+# instance when the first is restarting. Every run also touches the database, so the free Supabase project never
+# pauses — no separate keep-alive needed.
+[Unit]
+Description=Billing & Order App light jobs (/api/cron)
+After=billing@3101.service billing@3102.service
+
+[Service]
+Type=oneshot
+Slice=billing.slice
+User=billing
+Group=billing
+EnvironmentFile=/etc/billing/billing.env
+ExecStart=/usr/local/lib/billing/run-cron.sh
+TimeoutStartSec=300
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes

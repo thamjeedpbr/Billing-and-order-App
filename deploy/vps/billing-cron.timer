@@ -1,0 +1,12 @@
+# /etc/systemd/system/billing-cron.timer — every 5 minutes, on the clock (:00, :05, …), the same pace the Worker had.
+# Status: systemctl list-timers billing-cron.timer · Log: journalctl -u billing-cron -n 20
+[Unit]
+Description=Run the Billing & Order App light jobs every 5 minutes
+
+[Timer]
+OnCalendar=*:0/5
+AccuracySec=10s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

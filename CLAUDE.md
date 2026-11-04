@@ -9,7 +9,7 @@ Next.js (App Router) on **Cloudflare Workers** via `@opennextjs/cloudflare`, **S
 - Money/qty: `numeric(18,4)` in Postgres; use `decimal.js` on the server, never JS floats for arithmetic.
 - Documents (`documents` + `document_lines`) are the one commercial table; stock is an append-only ledger with FIFO layers (docs/03 §5–6).
 - Document numbers: `nextNumber()` inside the same transaction (row lock). Never compute numbers in JS.
-- Background work: `enqueue()` → `jobs` table; light jobs run in the Worker cron, heavy in the Supabase Edge Function (docs/12).
+- Background work: `enqueue()` → `jobs` table; light jobs run from the VPS `billing-cron.timer` (deploy/vps; the Cloudflare cron Worker's schedule is off), heavy in the Supabase Edge Function (docs/12).
 - Staff-facing words on the POS: Send, Bill, Cancel, Park. Never "document", "invoice type", "sales order" on the tablet.
 - User-facing service errors: `throw new AppError(message, field?)` (`src/lib/errors.ts`) — the `action()` wrapper maps it to a field error / CONFLICT; anything else becomes "Something went wrong".
 - Stock moves only via `src/lib/services/stock.ts` (`receiveStock` / `issueStock` / `reverseDocumentStock`) inside the document's transaction; never update `stock_levels`/`stock_layers` directly.

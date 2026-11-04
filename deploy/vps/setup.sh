@@ -40,12 +40,17 @@ else
   echo "    /etc/billing/billing.env exists — left as is"
 fi
 
-echo "==> systemd slice + units"
+echo "==> systemd slice + units + job timer"
 install -m 0644 "$HERE/billing.slice" /etc/systemd/system/billing.slice
 install -m 0644 "$HERE/billing@.service" /etc/systemd/system/billing@.service
+install -m 0644 "$HERE/billing-cron.service" /etc/systemd/system/billing-cron.service
+install -m 0644 "$HERE/billing-cron.timer" /etc/systemd/system/billing-cron.timer
+install -D -m 0755 "$HERE/run-cron.sh" /usr/local/lib/billing/run-cron.sh
 systemctl daemon-reload
 # started by the first deploy (there is no release to run yet); enabled so they come back after a reboot
 systemctl enable billing@3101 billing@3102 >/dev/null
+# light jobs every 5 minutes, from this machine (replaces the Cloudflare billing-cron Worker's schedule)
+systemctl enable --now billing-cron.timer >/dev/null
 
 echo "==> nginx site ($DOMAIN)"
 if [ -d /etc/nginx/sites-available ]; then

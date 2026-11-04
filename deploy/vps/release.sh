@@ -14,7 +14,12 @@ SUDO=; [ "$(id -u)" -eq 0 ] || SUDO="sudo -n"
 low() { nice -n 19 ionice -c3 "$@"; }   # disk work at idle priority so Quikpair doesn't feel it
 
 REL=$APP/releases/$(date +%Y%m%d%H%M%S)-${REV:0:7}
-PREV=$(readlink -f "$APP/current" 2>/dev/null || true)
+# `current` must be a link the deploy owns; a folder made by hand there is set aside (never deleted) and isn't a rollback target
+if [ -d "$APP/current" ] && [ ! -L "$APP/current" ]; then
+  echo "==> $APP/current is a plain folder, not a release link — moving it to current.manual-$(date +%s)"
+  $SUDO mv "$APP/current" "$APP/current.manual-$(date +%s)"
+fi
+PREV=; [ -L "$APP/current" ] && PREV=$(readlink -f "$APP/current")
 echo "==> Release ${REV:0:7} → $REL"
 
 $SUDO mkdir -p "$REL"

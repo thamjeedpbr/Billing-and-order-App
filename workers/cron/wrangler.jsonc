@@ -7,9 +7,10 @@
 	"observability": { "enabled": true },
 	"keep_vars": true,
 	"triggers": {
-		// Light job drain; raise to "* * * * *" once the JOB_REGISTRY handlers do real work.
-		// Daily Supabase keep-alive at 02:30 IST (21:00 UTC).
-		"crons": ["*/5 * * * *", "0 21 * * *"]
+		// Off: erp.quikpair.com runs on the VPS, whose billing-cron.timer drains the light jobs every 5 minutes and
+		// keeps Supabase awake by doing so (deploy/vps). Two schedulers would only do the work twice. To bring this
+		// clock back (e.g. the app moves off the VPS): ["*/5 * * * *", "0 21 * * *"], then `pnpm cron:deploy`.
+		"crons": []
 	},
 	"vars": {
 		"APP_URL": "https://erp.quikpair.com"
