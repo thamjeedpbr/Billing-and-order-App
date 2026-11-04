@@ -2,25 +2,35 @@ import { sql } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
 
 const DEFAULT_SEQUENCES: Record<string, { prefix: string; pattern: string; seqPadding: number; resetPeriod: string }> = {
-  sale: { prefix: "INV-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
-  sales_order: { prefix: "SO-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
-  purchase: { prefix: "PUR-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
-  sale_return: { prefix: "CN-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
-  purchase_return: { prefix: "DN-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
-  stock_adjustment: { prefix: "ADJ-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
-  stock_transfer: { prefix: "TR-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
-  production: { prefix: "PR-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
-  receipt_voucher: { prefix: "RV-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
-  journal: { prefix: "JV-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
-  payment_voucher: { prefix: "PV-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
-  expense: { prefix: "EXP-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  sale: { prefix: "INV-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  sales_order: { prefix: "SO-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  purchase: { prefix: "PUR-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  sale_return: { prefix: "CN-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  purchase_return: { prefix: "DN-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  stock_adjustment: { prefix: "ADJ-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  stock_transfer: { prefix: "TR-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  production: { prefix: "PR-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  receipt_voucher: { prefix: "RV-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  journal: { prefix: "JV-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  payment_voucher: { prefix: "PV-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  expense: { prefix: "EXP-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
   token: { prefix: "", pattern: "{seq}", seqPadding: 3, resetPeriod: "daily" },
 };
 
 /**
+ * A new series (docs/18 §3): on the website INV-26-0001; on a PC (node S1, S2…) the node's code goes in, INV-26-S1-0001,
+ * so bills made on two machines while apart can never share a number. "26" = the financial year it starts in (2026-27).
+ * Short on purpose: GST allows at most 16 characters in an invoice number.
+ */
+export function seriesFor(docType: string, node?: string | null) {
+  const d = DEFAULT_SEQUENCES[docType] ?? { prefix: `${docType.toUpperCase().slice(0, 3)}-`, pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" };
+  return node && node !== "W" && docType !== "token" ? { ...d, pattern: `{prefix}{fyy}-${node}-{seq}` } : d;
+}
+
+/**
  * docs/03 §8 + docs/06 §9 — race-safe document numbers.
  * Call INSIDE the document's DB transaction. Locks the sequence row, handles period reset, returns the formatted number.
- * Pattern tokens: {prefix} {yyyy} {yy} {mm} {dd} {fy} {seq}
+ * Pattern tokens: {prefix} {yyyy} {yy} {mm} {dd} {fy} (2026-27) {fy2} (26-27) {fyy} (26 — the year the FY starts) {seq}
  */
 /** Calendar parts of an instant on the business's clock (Workers run in UTC: a "daily" token must reset at local midnight, not 05:30 IST). */
 export function localParts(at: Date, timeZone: string) {
@@ -44,12 +54,9 @@ export async function nextNumber(tx: Db, opts: { businessId: number; locationId?
     limit 1 for update`);
 
   if (!rows[0]) {
-    const def = DEFAULT_SEQUENCES[opts.docType] ?? {
-      prefix: `${opts.docType.toUpperCase().slice(0, 3)}-`,
-      pattern: "{prefix}{fy}-{seq}",
-      seqPadding: 4,
-      resetPeriod: "fy",
-    };
+    // first number of this kind here: a PC (synced or not) gets its own series with its node code
+    const [nd] = await tx.execute<{ n: string | null }>(sql`select sync_node() as n`);
+    const def = seriesFor(opts.docType, nd?.n);
     await tx.execute(sql`
       insert into number_sequences (business_id, location_id, doc_type, name, prefix, pattern, seq_padding, next_number, reset_period, is_default)
       values (${opts.businessId}, ${opts.locationId ?? null}, ${opts.docType}, ${opts.docType}, ${def.prefix}, ${def.pattern}, ${def.seqPadding}, 1, ${def.resetPeriod}, true)
@@ -80,7 +87,8 @@ export async function nextNumber(tx: Db, opts: { businessId: number; locationId?
 
   return seq.pattern
     .replace("{prefix}", seq.prefix).replace("{yyyy}", yyyy).replace("{yy}", yy).replace("{mm}", mm).replace("{dd}", dd)
-    .replace("{fy2}", `${String(fyYear).slice(2)}-${String(fyYear + 1).slice(2)}`) // 26-27 (desktop series INV/26-27/S1/0001)
+    .replace("{fy2}", `${String(fyYear).slice(2)}-${String(fyYear + 1).slice(2)}`) // 26-27 (older desktop series INV/26-27/S1/0001)
+    .replace("{fyy}", String(fyYear).slice(2))
     .replace("{fy}", fy).replace("{seq}", String(n).padStart(seq.seq_padding, "0"));
 }
 

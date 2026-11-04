@@ -6,7 +6,8 @@ import { Badge, Button, Card, EmptyState } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/useConfirm";
 import type { DupGroup, SyncIssue } from "@/lib/services/duplicates";
-import { dismissSyncRow, mergeCustomers, mergeProducts, notDuplicates, retrySyncRow } from "@/lib/services/conflicts-actions";
+import { approveBillRequest, decideEditReview, dismissSyncRow, mergeCustomers, mergeProducts, notDuplicates, rejectReview, retrySyncRow, takeOverSale } from "@/lib/services/conflicts-actions";
+import type { Review } from "@/lib/services/reviews";
 import type { ActionResult } from "@/lib/validation/common";
 
 type Oversold = { variation_id: number; location_id: number; product: string; variation: string; location: string; qty: string };
@@ -15,8 +16,8 @@ const TABLE_LABEL: Record<string, string> = { products: "Product", variations: "
 const where = (node: string | null) => (!node || node === "W" ? "website" : node === "L" ? "this PC" : `PC ${node}`);
 
 /** Settings › Conflicts (docs/18 §9): merge duplicates, rows sync couldn't apply, stock below zero. */
-export function ConflictsView({ groups, issues, oversold, canMergeProducts, canMergeCustomers, canAdjust }: {
-  groups: DupGroup[]; issues: SyncIssue[]; oversold: Oversold[]; canMergeProducts: boolean; canMergeCustomers: boolean; canAdjust: boolean;
+export function ConflictsView({ groups, issues, oversold, reviews, canMergeProducts, canMergeCustomers, canAdjust, canTakeOver, canCancel }: {
+  groups: DupGroup[]; issues: SyncIssue[]; oversold: Oversold[]; reviews: Review[]; canMergeProducts: boolean; canMergeCustomers: boolean; canAdjust: boolean; canTakeOver: boolean; canCancel: boolean;
 }) {
   const router = useRouter();
   const [busy, start] = useTransition();
@@ -27,12 +28,37 @@ export function ConflictsView({ groups, issues, oversold, canMergeProducts, canM
   });
   const open = issues.filter((i) => !i.resolved);
   const merged = issues.filter((i) => i.resolved);
-  const nothing = !groups.length && !open.length && !oversold.length;
+  const nothing = !groups.length && !open.length && !oversold.length && !reviews.length;
 
   return (
     <div className="flex flex-col gap-4">
       {confirmDialog}
       {nothing && <EmptyState title="Nothing to look at" hint="Records made on two PCs while apart that clash show here after a sync — same product name, same customer mobile, a SKU used twice, stock sold below zero." />}
+
+      {reviews.length > 0 && (
+        <Card>
+          <h2 className="font-bold">To decide <Badge tone="amber">{reviews.length}</Badge></h2>
+          <p className="mb-2 text-[12px] text-ink-soft">Changed on two PCs while apart, or a bill another PC asks about. Nothing changes until someone here decides — the decision reaches every PC.</p>
+          <ul className="flex flex-col gap-3">
+            {reviews.map((r) => r.kind === "edit"
+              ? <EditCard key={r.id} r={r} busy={busy} onSave={(take) => run(() => decideEditReview({ id: r.id, take }), take.length ? "Saved — the chosen values go to every PC" : "Kept as it is")} />
+              : <BillRequestCard key={r.id} r={r} busy={busy} canTakeOver={canTakeOver} canCancel={canCancel}
+                  onApprove={async () => {
+                    if (r.kind === "cancel" && !(await ask({ title: `Cancel ${r.title}?`, message: `Asked by ${r.requestedBy ?? "someone"} on ${where(r.thereNode)}${r.note ? `: "${r.note}"` : ""}. Stock goes back; the money is ${r.money === "advance" ? "kept as the customer's advance" : r.money === "apply" ? "set against their other dues" : "refunded"}.`, confirmLabel: "Cancel bill" }))) return;
+                    run(() => approveBillRequest({ id: r.id }), r.kind === "cancel" ? "Bill cancelled" : "Marked as done");
+                  }}
+                  onReject={async () => {
+                    if (!(await ask({ title: r.mine ? "Refuse this request?" : "Withdraw this request?", message: r.mine ? "The bill stays as it is; the PC that asked sees it was refused." : "The request is dropped.", confirmLabel: r.mine ? "Refuse" : "Withdraw", danger: false }))) return;
+                    run(() => rejectReview({ id: r.id, note: null }), r.mine ? "Refused" : "Withdrawn");
+                  }}
+                  onTakeOver={async () => {
+                    if (!r.rowId) return;
+                    if (!(await ask({ title: `Take ${r.title} over?`, message: `Only for when ${where(r.owner)} is lost, broken or switched off for long. From now on only this PC changes the bill — then cancel or edit it here as usual. If ${where(r.owner)} was still billing offline and changes it, both versions come back here to decide.`, confirmLabel: "Take over" }))) return;
+                    run(() => takeOverSale({ docId: r.rowId! }), "Taken over — change it here now");
+                  }} />)}
+          </ul>
+        </Card>
+      )}
 
       {groups.length > 0 && (
         <Card>
@@ -135,6 +161,65 @@ function DupCard({ g, busy, canMerge, onMerge, onDismiss }: { g: DupGroup; busy:
       <div className="mt-2 flex gap-2">
         {canMerge && <Button disabled={busy} onClick={() => onMerge(g.items.find((i) => i.id === keep)!)}>Merge into the one kept</Button>}
         <Button variant="secondary" disabled={busy} onClick={onDismiss}>Not duplicates</Button>
+      </div>
+    </li>
+  );
+}
+
+const colLabel = (c: string) => { const s = c.replace(/_id$/, "").replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); };
+
+/** One record changed on two nodes: per field, keep what it is now or take the other value. */
+function EditCard({ r, busy, onSave }: { r: Review; busy: boolean; onSave: (take: string[]) => void }) {
+  const [take, setTake] = useState<Set<string>>(new Set());
+  const flip = (c: string, other: boolean) => setTake((s) => { const n = new Set(s); if (other) n.add(c); else n.delete(c); return n; });
+  return (
+    <li className="rounded-md border border-line p-2">
+      <div className="mb-1 flex flex-wrap items-center gap-2 text-[12.5px]">
+        <Badge tone="blue">{TABLE_LABEL[r.tbl] ?? r.tbl}</Badge>
+        {r.rowId && (r.tbl === "products" || r.tbl === "contacts" || r.tbl === "documents")
+          ? <Link className="font-medium text-brand hover:underline" href={`/${r.tbl === "documents" ? "sales" : r.tbl}/${r.rowId}`}>{r.title}</Link>
+          : <span className="font-medium">{r.title}</span>}
+        <span className="text-ink-soft">changed on {where(r.hereNode)} and on {where(r.thereNode)} while apart</span>
+      </div>
+      {!r.mine && <p className="mb-1 text-[12px] text-accent-2">This bill belongs to {where(r.owner)} — decide it there.</p>}
+      <table className="w-full text-[12.5px]">
+        <thead><tr className="text-left text-ink-soft"><th className="py-1">Field</th><th>Now (from {where(r.hereNode)})</th><th>Other (from {where(r.thereNode)})</th></tr></thead>
+        <tbody>
+          {r.fields.map((f) => (
+            <tr key={f.col} className="border-t border-line">
+              <td className="py-1 text-ink-soft">{colLabel(f.col)}</td>
+              <td><label className="flex items-center gap-1.5"><input type="radio" name={`${r.id}:${f.col}`} checked={!take.has(f.col)} onChange={() => flip(f.col, false)} disabled={!r.mine} />{f.hereLabel}</label></td>
+              <td><label className="flex items-center gap-1.5"><input type="radio" name={`${r.id}:${f.col}`} checked={take.has(f.col)} onChange={() => flip(f.col, true)} disabled={!r.mine} />{f.thereLabel}</label></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {r.mine && <div className="mt-2 flex gap-2"><Button disabled={busy} onClick={() => onSave([...take])}>{take.size ? `Save — take ${take.size} from the other` : "Keep as it is"}</Button></div>}
+    </li>
+  );
+}
+
+/** A bill another PC asks about: the PC that made it approves; elsewhere it waits (or the bill is taken over). */
+function BillRequestCard({ r, busy, canTakeOver, canCancel, onApprove, onReject, onTakeOver }: { r: Review; busy: boolean; canTakeOver: boolean; canCancel: boolean; onApprove: () => void; onReject: () => void; onTakeOver: () => void }) {
+  return (
+    <li className="rounded-md border border-line p-2 text-[12.5px]">
+      <div className="mb-1 flex flex-wrap items-center gap-2">
+        <Badge tone={r.kind === "cancel" ? "red" : "blue"}>{r.kind === "cancel" ? "Cancel asked" : "Change asked"}</Badge>
+        {r.rowId ? <Link className="font-medium text-brand hover:underline" href={`/sales/${r.rowId}`}>{r.title}</Link> : <span className="font-medium">{r.title}</span>}
+        <span className="text-ink-soft">asked by {r.requestedBy ?? "someone"} on {where(r.thereNode)} · {new Date(r.createdAt).toLocaleString()}</span>
+      </div>
+      {r.note && <p className="mb-1">“{r.note}”</p>}
+      {r.kind === "cancel" && <p className="mb-1 text-ink-soft">Money paid: {r.money === "advance" ? "keep as the customer's advance" : r.money === "apply" ? "set against their other dues" : "refund"}</p>}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {r.mine ? (<>
+          {r.kind === "cancel" ? canCancel && <Button variant="danger" disabled={busy} onClick={onApprove}>Cancel the bill</Button>
+            : <>{r.rowId && <Link className="text-brand hover:underline" href={`/sales/${r.rowId}`}>Open the bill</Link>}<Button disabled={busy} onClick={onApprove}>Done — changed</Button></>}
+          <Button variant="secondary" disabled={busy} onClick={onReject}>Refuse</Button>
+        </>) : (<>
+          <span className="text-ink-soft">Waiting for {where(r.owner)} — only it can change this bill.</span>
+          {canTakeOver && r.rowId && <Button variant="secondary" disabled={busy} onClick={onTakeOver}>Take over</Button>}
+          <Button variant="ghost" disabled={busy} onClick={onReject}>Withdraw</Button>
+        </>)}
       </div>
     </li>
   );

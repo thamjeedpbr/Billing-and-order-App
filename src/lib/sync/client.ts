@@ -62,7 +62,8 @@ export async function runSync(sql: Sql, opts: { appUrl: string; token: string; b
     for (let more = true; more && Date.now() < until; ) {
       const page = await call<{ changes: Change[]; cursor: Cursor; more: boolean; live?: SyncLive | null }>(opts.appUrl, "/api/sync/pull", opts.token, { cursor: st.pull });
       if (page.live !== undefined) out.live = page.live;
-      if (page.changes.length) { const r = await apply(sql, WEB_NODE, page.changes, bid); out.pulled += r.applied; out.waiting = r.waiting; out.conflicts += r.conflicts; }
+      // the website has what this PC pushed up to st.push: a row changed here after that was edited apart (sync_reviews)
+      if (page.changes.length) { const r = await apply(sql, WEB_NODE, page.changes, bid, { seen: st.push ?? START }); out.pulled += r.applied; out.waiting = r.waiting; out.conflicts += r.conflicts; }
       st.pull = page.cursor; more = page.more;
       await save();
     }

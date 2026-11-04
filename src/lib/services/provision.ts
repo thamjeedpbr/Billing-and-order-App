@@ -4,6 +4,7 @@ import * as s from "@/lib/db/schema";
 import { PERMISSIONS, DEFAULT_ROLES } from "@/lib/auth/permissions";
 import { DEFAULT_ROLE_HOME } from "@/lib/auth/landing-screens";
 import { seedBusinessDefaults } from "./seed-defaults";
+import { seriesFor } from "./numbering";
 
 /**
  * Everything a new business needs besides itself and its first shop: the permission registry, number series, master
@@ -21,20 +22,16 @@ export async function seedPermissionRegistry(db: Db) {
 }
 
 /**
- * `nodeCode` (desktop, docs/18 §3): every series carries the node's code — INV/26-27/S1/0001 — so a later sync with other
- * PCs or the cloud can never produce the same number twice. Without it the cloud's series (INV-2026-27-0001).
+ * `nodeCode` (desktop, docs/18 §3): every series carries the node's code — INV-26-S1-0001 — so a later sync with other
+ * PCs or the cloud can never produce the same number twice. Without it the cloud's series (INV-26-0001). numbering.ts
+ * seriesFor.
  */
 export async function provisionBusiness(db: Db, businessId: number, opts: { nodeCode?: string } = {}) {
   for (const docType of [...Object.keys(PREFIX), "token"]) {
     const exists = await db.query.numberSequences.findFirst({ where: sql`business_id = ${businessId} and doc_type = ${docType}` });
     if (exists) continue;
-    const token = docType === "token";
-    await db.insert(s.numberSequences).values({
-      businessId, docType, name: docType, isDefault: true,
-      prefix: token ? "" : opts.nodeCode ? `${PREFIX[docType]}/` : `${PREFIX[docType]}-`,
-      pattern: token ? "{seq}" : opts.nodeCode ? `{prefix}{fy2}/${opts.nodeCode}/{seq}` : "{prefix}{fy}-{seq}",
-      seqPadding: token ? 3 : 4, resetPeriod: token ? "daily" : "fy",
-    });
+    const d = seriesFor(docType, opts.nodeCode);
+    await db.insert(s.numberSequences).values({ businessId, docType, name: docType, isDefault: true, prefix: PREFIX[docType] ? `${PREFIX[docType]}-` : d.prefix, pattern: d.pattern, seqPadding: d.seqPadding, resetPeriod: d.resetPeriod });
   }
   await seedBusinessDefaults(db, businessId);
   for (const [name, pick] of Object.entries(DEFAULT_ROLES)) {

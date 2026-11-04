@@ -3,6 +3,7 @@ import { useEffect, useState, useTransition } from "react";
 import { openSalePrint, type SalePrintFormat } from "@/lib/print-sale";
 import { useRouter } from "next/navigation";
 import { addSalePayments, cancelSale, saleCancelInfo } from "@/lib/services/sales";
+import { requestBillCancel } from "@/lib/services/conflicts-actions";
 import { fmt } from "@/components/documents/money";
 import { Button, Input } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
@@ -40,11 +41,11 @@ export function SalePaySheet({ id, docNo, due, methods, accounts, customer, sym,
     />
   );
 }
-export function CancelSaleButton({ id, sym }: { id: number; sym: string }) {
+export function CancelSaleButton({ id, sym, owner = null }: { id: number; sym: string; /** another node made it: ask it instead */ owner?: string | null }) {
   const [open, setOpen] = useState(false); const router = useRouter();
   return (<>
     <Button variant="ghost" className="!text-red-700" onClick={() => setOpen(true)}>Cancel invoice</Button>
-    {open && <CancelSaleDialog id={id} sym={sym} onClose={() => setOpen(false)} onDone={() => { setOpen(false); router.refresh(); }} />}
+    {open && <CancelSaleDialog id={id} sym={sym} owner={owner} onClose={() => setOpen(false)} onDone={() => { setOpen(false); router.refresh(); }} />}
   </>);
 }
 
@@ -53,7 +54,8 @@ type CancelInfo = NonNullable<Awaited<ReturnType<typeof saleCancelInfo>>>;
  * Cancel a billed invoice. Stock always goes back to its batches; the money is the user's choice: refund it, set it
  * against the customer's other unpaid invoices, or keep it as their advance. A walk-in can only be refunded.
  */
-export function CancelSaleDialog({ id, sym, onClose, onDone }: { id: number; sym: string; onClose: () => void; onDone: () => void }) {
+export function CancelSaleDialog({ id, sym, owner = null, onClose, onDone }: { id: number; sym: string; owner?: string | null; onClose: () => void; onDone: () => void }) {
+  const ownerName = owner === "W" ? "the website" : `PC ${owner}`;
   const [info, setInfo] = useState<CancelInfo | null | undefined>(undefined);
   const [money, setMoney] = useState<"refund" | "advance" | "apply">("refund");
   const [reason, setReason] = useState("");
@@ -78,6 +80,7 @@ export function CancelSaleDialog({ id, sym, onClose, onDone }: { id: number; sym
     <Modal title={`Cancel invoice ${info?.docNo ?? ""}`} onClose={onClose}>
       {info === undefined ? <p className="py-6 text-center text-[13px] text-ink-soft">Loading…</p> : info === null ? <p className="py-6 text-center text-[13px] text-red-700">Invoice not found.</p> : (
         <div className="flex flex-col gap-3">
+          {owner && <p className="rounded-md border border-[#c9d9f8] bg-brand-soft px-3 py-2 text-[12.5px] text-accent-2">This bill was made on {ownerName} — only it can cancel it. Sending asks {ownerName}: it shows on Settings › Conflicts on every PC, and is cancelled there as you choose below.</p>}
           <p className="text-[13px]">Stock goes back to the batches it came from. The invoice number stays, marked <b>cancelled</b>. Not possible if items were returned — cancel those returns first.</p>
           {paid > 0.005 && (<>
             <div className="text-[12px] font-semibold uppercase tracking-wider text-ink-soft">{fmt(paid, sym)} was paid on this invoice — what happens to it?</div>
@@ -94,10 +97,15 @@ export function CancelSaleDialog({ id, sym, onClose, onDone }: { id: number; sym
           <div className="flex justify-end gap-1.5">
             <Button type="button" variant="secondary" onClick={onClose}>Back</Button>
             <Button type="button" variant="danger" disabled={pending} onClick={() => start(async () => {
+              if (owner) {
+                const q = await requestBillCancel({ docId: id, note: reason.trim() || null, money: paid > 0.005 ? money : "refund" });
+                if (q.ok) { toast(`Asked ${ownerName} to cancel it`); onDone(); } else toast(q.error.message, "error");
+                return;
+              }
               const r = await cancelSale({ id, reason: reason.trim() || null, money: paid > 0.005 ? money : "refund" });
               if (r.ok) { toast(paid > 0.005 ? (money === "refund" ? "Invoice cancelled — payment refunded" : money === "apply" ? "Invoice cancelled — payment set against other dues" : "Invoice cancelled — payment kept as advance") : "Invoice cancelled"); onDone(); }
               else toast(r.error.message, "error");
-            })}>{pending ? "Cancelling…" : "Cancel invoice"}</Button>
+            })}>{pending ? (owner ? "Sending…" : "Cancelling…") : owner ? `Ask ${ownerName} to cancel` : "Cancel invoice"}</Button>
           </div>
         </div>
       )}

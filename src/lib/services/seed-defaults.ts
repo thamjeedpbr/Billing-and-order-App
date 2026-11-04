@@ -126,15 +126,15 @@ export async function seedBusinessDefaults(db: Db, businessId: number) {
 
   // Number sequences
   const DOC_TYPES = [
-    { docType: "sale", prefix: "INV-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
-    { docType: "sales_order", prefix: "SO-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
-    { docType: "purchase", prefix: "PUR-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
-    { docType: "sale_return", prefix: "CN-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
-    { docType: "purchase_return", prefix: "DN-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
-    { docType: "stock_adjustment", prefix: "ADJ-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
-    { docType: "stock_transfer", prefix: "TR-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
-    { docType: "production", prefix: "PR-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
-    { docType: "expense", prefix: "EXP-", pattern: "{prefix}{fy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+    { docType: "sale", prefix: "INV-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+    { docType: "sales_order", prefix: "SO-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+    { docType: "purchase", prefix: "PUR-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+    { docType: "sale_return", prefix: "CN-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+    { docType: "purchase_return", prefix: "DN-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+    { docType: "stock_adjustment", prefix: "ADJ-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+    { docType: "stock_transfer", prefix: "TR-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+    { docType: "production", prefix: "PR-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+    { docType: "expense", prefix: "EXP-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
     { docType: "token", prefix: "", pattern: "{seq}", seqPadding: 3, resetPeriod: "daily" },
   ];
   for (const dt of DOC_TYPES) {

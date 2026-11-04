@@ -91,7 +91,7 @@ payment_status = paid_total >= grand_total ? 'paid' : paid_total > 0 ? 'partial'
 - **Purchase return**: against a purchase (lines limited to qty remaining in that purchase's layer) or **combined/free** (any product, no parent — reference `CombinedPurchaseReturnController`). Stock out from the specific layer; supplier due reduced.
 
 ## 9. Document numbering
-Pattern tokens `{prefix}{yyyy}{yy}{mm}{fy}{seq}`; `fy` = "2025-26" style computed from `fy_start_month`. `reset_period` decides when `next_number` returns to 1 (key stored in `last_reset_key`). Sequence row is locked (`for update`) within the document transaction; numbers are never reused, cancelled documents keep their number.
+Pattern tokens `{prefix}{yyyy}{yy}{mm}{dd}{fy}{fy2}{fyy}{seq}`; `fy` = "2025-26", `fy2` = "25-26", `fyy` = "25" (the year the FY starts), computed from `fy_start_month`. Default series: `INV-26-0001` on the website, `INV-26-S1-0001` on a PC (docs/18 §3) — GST allows at most 16 characters. `reset_period` decides when `next_number` returns to 1 (key stored in `last_reset_key`). Sequence row is locked (`for update`) within the document transaction; numbers are never reused, cancelled documents keep their number.
 
 ## 10. Contact statement (ledger)
 Rows = union of final documents and payments with the sign rules in modules/contacts.md §Statement (sale = debit, credit note = credit, refund = debit, payment received = credit, one row per grouped payment; purchase = credit, debit note = debit, payment made = debit). Opening balance carried forward for any window; wallet shown separately, never netted; closing balance = `contact_balances` due. Public magic link per contact (permanent, rotatable, throttled) plus scoped expiring links; PDF/Excel/WhatsApp.

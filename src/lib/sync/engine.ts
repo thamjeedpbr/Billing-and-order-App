@@ -2,6 +2,7 @@ import type { Sql, TransactionSql } from "postgres";
 import { scopeOf } from "@/lib/db/scope";
 import { CLASHES, renamed, uniqueClash } from "./clash";
 import { rebuildDerived } from "./derived";
+import { REVIEWED, REVIEW_SKIP, same } from "./review-rules";
 import { APPEND_ONLY, KEY_COLUMNS, KEY_TABLES, readMeta, type SyncMeta, type TableMeta } from "./meta";
 
 /**
@@ -128,18 +129,27 @@ export const SNAP_START: SnapPos = { i: 0, after: ZERO };
 
 // ---------- applying ----------
 
-export type ApplyResult = { applied: number; waiting: number; conflicts: number; businessId: number | null; touched: Map<string, Set<string>> };
+export type ApplyResult = { applied: number; waiting: number; conflicts: number; reviews: number; businessId: number | null; touched: Map<string, Set<string>> };
+/**
+ * `seen`: how far the sender has read this database's log. A received edit of a record (REVIEWED tables) that was also
+ * changed here after that — by anyone but the sender — was made apart: the version here is kept and the two are put
+ * to a person (sync_reviews, Settings › Conflicts) instead of the last one to arrive silently winning.
+ */
+export type ApplyOptions = { seen?: Cursor };
 
 /**
  * Apply changes received from node `from`, inside business `bid` (null = an empty database taking its first copy: the
  * business row in the batch becomes it). One transaction; the changes are logged with origin `from`, so they are not
  * sent back to it.
  */
-export async function apply(sql: Sql, from: string, incoming: Change[], bid: number | null): Promise<ApplyResult> {
+export async function apply(sql: Sql, from: string, incoming: Change[], bid: number | null, opts: ApplyOptions = {}): Promise<ApplyResult> {
   return sql.begin(async (tx) => {
     await tx`select set_config('app.sync_origin', ${from}, true)`;
     const meta = await readMeta(tx);
     const order = new Map(meta.order.map((t, n) => [t, n]));
+    // decisions first (right after the business row): an edit made apart that this batch also brings finds the other
+    // node's open review of it and brings it up to date, instead of opening a second one
+    if (order.has("sync_reviews")) order.set("sync_reviews", (order.get("businesses") ?? -1) + 0.5);
     // rows still waiting from earlier batches go first; a newer copy of the same row replaces its waiting one
     const waiting = await tx<{ tbl: string; uid: string; row: Row | null }[]>`select tbl, uid::text as uid, row from sync_inbox`;
     const all = new Map<string, Change & { from: string }>();
@@ -147,7 +157,7 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
     for (const c of incoming) if (meta.tables.has(c.t) && UUID.test(c.u)) all.set(`${c.t}:${c.u}`, { ...c, from });
     if (waiting.length) await tx`delete from sync_inbox`;
 
-    const res: ApplyResult = { applied: 0, waiting: 0, conflicts: 0, businessId: bid, touched: new Map() };
+    const res: ApplyResult = { applied: 0, waiting: 0, conflicts: 0, reviews: 0, businessId: bid, touched: new Map() };
     const touch = (t: string, id: string) => { const s = res.touched.get(t) ?? new Set(); s.add(id); res.touched.set(t, s); };
     const conflict = async (c: Change, error: string, kind: "rejected" | "renamed" | "merged" = "rejected") => {
       if (kind === "rejected") res.conflicts++;
@@ -194,6 +204,11 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
         }
         const aliased = aliases.get(`${c.t}:${c.u}`);
         if (aliased) local.uid = aliased; // the same thing as a row here: the change lands on that row
+        if (opts.seen && REVIEWED[c.t] && res.businessId != null && await editedApart(tx, m, from, opts.seen, c, local, res.businessId)) {
+          res.reviews++;
+          progress = true;
+          continue;
+        }
         const cols = m.columns.filter((col) => col in local);
         const set = cols.filter((col) => col !== "uid").map((col) => `${qi(col)} = excluded.${qi(col)}`).join(", ");
         const hasId = m.notNull.has("id");
@@ -272,6 +287,50 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
     if (res.businessId != null) await rebuildDerived(tx, res.businessId, pairs, [...docs]);
     return res;
   });
+}
+
+/**
+ * Was the record `c` (resolved: `local`) also changed here, apart from the sender, since `seen`? If so and some field
+ * differs, the version here stays and both values of each differing field go to sync_reviews (as this node's own
+ * fact, so it syncs everywhere and is decided once). An open review of the same record is brought up to date.
+ */
+async function editedApart(tx: TransactionSql, m: TableMeta, from: string, seen: Cursor, c: Change, local: Row, bid: number): Promise<boolean> {
+  const uid = String(local.uid);
+  const [ch] = await tx`select 1 as x from sync_changes where tbl = ${c.t} and uid = ${uid}::uuid and origin is distinct from ${from}
+    and (xid, seq) > (${seen.x}::xid8, ${seen.s}::bigint) limit 1`;
+  if (!ch) return false;
+  const [cur] = await tx.unsafe<{ j: string }[]>(`select ${rowJson}::text as j from ${qi(c.t)} t where uid = $1::uuid and ${scopeOf(c.t, bid)}`, [uid]);
+  if (!cur) return false;
+  const here = JSON.parse(cur.j) as Row;
+  const skip = new Set([...REVIEW_SKIP, ...REVIEWED[c.t]!]);
+  const diff = m.columns.filter((col) => col in local && !skip.has(col) && !same(here[col], local[col]));
+  if (!diff.length) return false;
+  const [wire] = await outbound(tx, m, [here]);
+  const fields = Object.fromEntries(diff.map((col) => [col, { here: wire![col] ?? null, there: c.r![col] ?? null }]));
+  const title = String(here.name ?? here.display_name ?? here.doc_no ?? here.short_name ?? here.sku ?? here.code ?? c.t);
+  await tx`select set_config('app.sync_origin', '', true)`;
+  await tx`with up as (
+      update sync_reviews set fields = ${JSON.stringify(fields)}::text::jsonb, here_node = coalesce(sync_node(), 'W'), there_node = ${from}, title = ${title}, created_at = now()
+      where business_id = ${bid} and tbl = ${c.t} and row_uid = ${uid}::uuid and kind = 'edit' and status = 'open' returning id)
+    insert into sync_reviews (business_id, kind, tbl, row_uid, title, fields, here_node, there_node)
+      select ${bid}, 'edit', ${c.t}, ${uid}::uuid, ${title}, ${JSON.stringify(fields)}::text::jsonb, coalesce(sync_node(), 'W'), ${from} where not exists (select 1 from up)`;
+  await tx`select set_config('app.sync_origin', ${from}, true)`;
+  return true;
+}
+
+/** A received row's values (uids, as on the wire) turned into this database's ids — for applying a decided review. */
+export async function localValues(tx: Q, table: string, wire: Row, bid: number): Promise<Row | null> {
+  const m = (await readMeta(tx)).tables.get(table);
+  if (!m) return null;
+  const ids = new Map<string, string | null>();
+  for (const [t, u] of refsOf(m, wire)) {
+    if (ids.has(`${t}:${u}`)) continue;
+    const [g] = await tx.unsafe<{ id: string }[]>(`select id::text as id from ${qi(t)} where uid = $1::uuid and ${scopeOf(t, bid)}
+      union all select x.id::text from sync_aliases a join ${qi(t)} x on x.uid = a.local_uid where a.tbl = $2 and a.uid = $1::uuid limit 1`, [u, t]);
+    ids.set(`${t}:${u}`, g?.id ?? null);
+  }
+  const r = resolve(m, wire, (t, u) => ids.get(`${t}:${u}`));
+  return r === "wait" ? null : r;
 }
 
 /** What a row is called, for the Conflicts list. */

@@ -22,7 +22,7 @@ const connect = (url: string) => postgres(url, { prepare: false, max: 1, connect
 /** Platform tables: they stay in the control database (the permission registry is re-seeded in the new one). */
 const CONTROL_ONLY = new Set(["permissions", "plans", "subscriptions", "subscription_payments", "tenant_databases", "login_directory", "devices", "activation_keys", "licences",
   // sync bookkeeping is per database: the new database starts its own change log
-  "sync_meta", "sync_changes", "sync_inbox", "sync_conflicts", "sync_aliases"]);
+  "sync_meta", "sync_changes", "sync_inbox", "sync_conflicts", "sync_aliases", "sync_peers"]);
 
 export type TablePlan = { table: string; columns: string[]; where: string };
 

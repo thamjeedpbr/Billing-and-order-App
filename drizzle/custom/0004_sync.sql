@@ -42,6 +42,30 @@ create table if not exists sync_aliases (
   primary key (tbl, uid)
 );
 alter table sync_aliases enable row level security;
+-- (website) how far each PC has read this database's log — a change after it is one that PC hasn't seen, so an edit it
+-- sends of the same row was made apart (lib/sync/review.ts)
+create table if not exists sync_peers (node text primary key, x text not null, s text not null, at timestamptz not null default now());
+alter table sync_peers enable row level security;
+-- B3d: what a person decides (Settings › Conflicts) — synced, so it shows on every node and is decided once:
+--   edit: one record changed on two nodes while apart; the version here was kept, `fields` holds both values of every
+--         field that differs ({"col": {"here": …, "there": …}}, references as uids) — pick per field
+--   cancel / change: a request to the node that made a bill (only it may change it) — it approves, or one takes it over
+create table if not exists sync_reviews (
+  id bigint generated always as identity primary key,
+  business_id bigint not null references businesses(id),
+  kind text not null check (kind in ('edit', 'cancel', 'change')),
+  tbl text not null, row_uid uuid not null,
+  title text not null,
+  fields jsonb,
+  here_node text, there_node text,
+  note text, money text,
+  requested_by text,
+  status text not null default 'open' check (status in ('open', 'done', 'rejected')),
+  resolution text, resolved_by text, resolved_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists sync_reviews_open_idx on sync_reviews (business_id, status, created_at desc);
+alter table sync_reviews enable row level security;
 alter table sync_meta enable row level security;
 alter table sync_changes enable row level security;
 alter table sync_inbox enable row level security;
@@ -71,7 +95,7 @@ end $$;
 do $$
 declare
   t text;
-  local_only text[] := array['sync_meta', 'sync_changes', 'sync_inbox', 'sync_conflicts', 'sync_aliases', 'permissions', 'plans', 'subscriptions', 'subscription_payments',
+  local_only text[] := array['sync_meta', 'sync_changes', 'sync_inbox', 'sync_conflicts', 'sync_aliases', 'sync_peers', 'permissions', 'plans', 'subscriptions', 'subscription_payments',
     'tenant_databases', 'login_directory', 'devices', 'activation_keys', 'licences', 'jobs', 'number_sequences',
     'print_jobs', 'print_agents', 'auth_audit', 'stock_levels'];
 begin
@@ -104,6 +128,8 @@ declare
 begin
   if nullif(current_setting('app.sync_origin', true), '') is not null or owner = me or owner = 'L' then return new; end if;
   -- merging two customers (services/duplicates.ts) moves every bill of the merged one, whoever made it — the customer only
+  -- taking a bill over from a PC that can't (lost, switched off): only its owner changes (Settings › Conflicts)
+  if current_setting('app.takeover', true) = 'on' and (to_jsonb(new) - 'origin_node' - 'updated_at') is not distinct from (to_jsonb(old) - 'origin_node' - 'updated_at') then return new; end if;
   if current_setting('app.merging', true) = 'on' and (to_jsonb(new) - free - 'contact_id') is not distinct from (to_jsonb(old) - free - 'contact_id') then return new; end if;
   if old.type not in ('sale', 'sale_return', 'purchase_return', 'expense') then return new; end if;
   if (to_jsonb(new) - free) is distinct from (to_jsonb(old) - free) then

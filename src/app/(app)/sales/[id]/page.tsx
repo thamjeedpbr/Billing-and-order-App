@@ -13,6 +13,8 @@ import { defaultPrintFormat } from "@/lib/print-sale";
 import { ShareInvoiceButton } from "@/components/sales/ShareInvoice";
 import { CancelReturnButton } from "@/components/returns/CancelReturnButton";
 import { MergeInvoicesButton } from "@/components/sales/MergeInvoices";
+import { OtherPcBill } from "@/components/sales/OtherPcBill";
+import { billOwner } from "@/lib/services/reviews";
 import { finalEditable } from "@/lib/sale-rules";
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime, fmtDate } from "@/lib/format";
@@ -49,6 +51,8 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
   }
   const sym = o.sym; const returned = sale.returns.reduce((a, r) => a + Number(r.grandTotal), 0); const due = Number(sale.grandTotal) - Number(sale.paidTotal);
   const payTone = sale.paymentStatus === "paid" ? "green" : sale.paymentStatus === "partial" ? "amber" : "red";
+  // made on another PC (docs/18 §7g): only that PC changes it — ask it, or take the bill over
+  const owner = sale.status === "final" ? await billOwner((await getDb()).$client, session.business!.id, sale.id) : null;
   const merge = sale.meta as { mergedInto?: { id: number; docNo: string | null }; mergedFrom?: Array<{ id: number; docNo: string | null; docDate: string; grandTotal: string }> } | null;
   return (
     <div>
@@ -58,7 +62,8 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
           {sale.status === "final" && <PrintButton id={sale.id} format={defaultPrintFormat(sale)} />}
           {sale.status === "final" && <ShareInvoiceButton inv={{ publicId: sale.publicId, docNo: sale.docNo, customer: sale.customer?.displayName ?? null, mobile: sale.customer?.mobile ?? null, total: sale.grandTotal, due }} sym={sym} businessName={session.business!.name} />}
           {sale.status === "final" && can(session, "sale.return.create") && <LinkButton href={`/sales/${sale.id}/return`}>Return items</LinkButton>}
-          {sale.status === "final" && can(session, "sale.update") && finalEditable(sale, session.business!.transactionEditDays ?? 30) && <LinkButton href={`/sales/${sale.id}/edit`}>Edit invoice</LinkButton>}
+          {sale.status === "final" && !owner && can(session, "sale.update") && finalEditable(sale, session.business!.transactionEditDays ?? 30) && <LinkButton href={`/sales/${sale.id}/edit`}>Edit invoice</LinkButton>}
+          {owner && <OtherPcBill id={sale.id} owner={owner} canAsk={can(session, "sale.update")} canTakeOver={can(session, "sale.take_over")} />}
           {sale.status === "draft" && (
             <>
               <LinkButton href={`/sales/${sale.id}/edit`}>📄 Edit in detail</LinkButton>
@@ -66,7 +71,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
             </>
           )}
           {sale.status === "final" && can(session, "sale.merge") && !sale.customer?.isDefault && <MergeInvoicesButton id={sale.id} sym={sym} />}
-          {sale.status !== "cancelled" && can(session, "sale.cancel") && <CancelSaleButton id={sale.id} sym={sym} />}
+          {sale.status !== "cancelled" && can(session, "sale.cancel") && <CancelSaleButton id={sale.id} sym={sym} owner={owner} />}
         </>} />
       {merge?.mergedInto && (
         <div className="mb-3 rounded-md border border-[#c9d9f8] bg-brand-soft px-3 py-2 text-[13px] text-accent-2">

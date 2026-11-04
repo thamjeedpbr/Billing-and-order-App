@@ -11,7 +11,7 @@ Goal: an installable app for the shop counter. It keeps billing when the interne
 | **B3a** | Cloud prep: `uid` on synced tables, node codes, change log, per-node bill series `INV/26-27/S1/0001` | ✅ done (see "As built") |
 | **B3b** | First connection: an activated PC downloads its business, then pulls and pushes every minute | ✅ done |
 | **B3c** | Bills, payments, stock moves both ways; a bill belongs to the node that made it; stock on hand and paid totals rebuilt on each node | ✅ core done — oversell / overpay checks and FIFO replay not yet |
-| **B3d** | Conflicts screen with actions, merge duplicate products / customers, same-name masters taken as one, SKU clashes renamed, oversold list; edit / cancel a bill made on another PC (ownership lease) | 🟡 conflicts + merge done (2026-11-04, §7f); per-field merge and the ownership lease not yet |
+| **B3d** | Conflicts screen with actions, merge duplicate products / customers, same-name masters taken as one, SKU clashes renamed, oversold list; edit / cancel a bill made on another PC (ownership lease) | ✅ conflicts + merge (§7f), edits made apart and bill requests / take over decided by a person (§7g), 2026-11-04 |
 | **B3e** | LAN sync between PCs in the same shop (same protocol, PC ↔ PC), so counters see each other's bills when only the internet is down | planned |
 | **B4** | Hardening: file/image sync, replacing a broken PC, multi-day offline soak tests (3 PCs + web) | planned |
 
@@ -165,8 +165,11 @@ There is one engine for all of them. A **node** is anything holding a copy of th
 | **Cloud-owned settings** | users, roles, permissions, PINs, business settings, tax rules, number-series setup, books lock | **Edited online only**, then pushed down. Read-only on a PC while it is offline. |
 
 ### 3. Bill numbers
-- Each PC gets a **node code** when registered (`S1`, `S2`, …), and with it its own series for every document type: `INV/26-27/S1/0001`, `CN/26-27/S1/0001`, `PUR/…`, `RV/…`. GST allows several series as long as each is unique and consecutive; every series is gap-free because only that PC uses it.
-- The web keeps today's series.
+- Each PC gets a **node code** when registered (`S1`, `S2`, …), and with it its own series for every document type: `INV-26-S1-0001`, `CN-26-S1-0001`, `PUR-…`, `RV-…` — "26" is the financial year it starts in (2026-27). GST allows several series as long as each is unique and consecutive, and at most **16 characters** (this is 14; room for 5-digit numbers). Every series is gap-free because only that PC uses it.
+- The website's series: `INV-26-0001`.
+- A PC's series is made the first time it numbers something of that kind (`numbering.ts seriesFor`) — also on a PC that downloaded its business from the cloud (series never sync: they are per machine).
+- A number is never changed after the bill is made (it is printed and given to the customer), so numbers can't be "made uniform" after a sync; the node code is what keeps two machines apart.
+- Series made before 2026-11-04 keep their format (`INV/26-27/S1/0001` on PCs — 17 characters, one over the GST limit — and `INV-2026-27-0001` on the website) until changed; best done at the start of a financial year.
 - A replaced PC gets a new code (`S4`), so a restored backup can never reissue a number.
 - Kitchen tokens are per PC per day, with the node code shown on the token where a shop has several billing PCs.
 
@@ -236,7 +239,7 @@ The design above, simplified where the simple form is as safe:
 - **Signing in on a synced PC:** a website user's first password sign-in on a PC is checked by the website (`/api/sync/login`); the PC then keeps its own hash of that password (`users.password_hash` never syncs), so later sign-ins work offline. A password changed on the website reaches a PC only when that user signs in there with the new one while online.
 - **A bill belongs to the node that made it** (sale, return, expense): a database trigger refuses any other node's change except the money fields, and the app says "This bill was made on PC S1 — change it on that PC".
 
-**Not yet:** per-field merge of master data (today the last copy to arrive wins for the whole row — see §7f); ownership lease; overpay checks; files and images; LAN sync (B3e); moving a business that started offline (A) onto the website — for now we load its backup into the business's cloud database.
+**Not yet:** an automatic ownership lease (today a person takes a bill over, §7g); overpay checks; files and images; LAN sync (B3e); moving a business that started offline (A) onto the website — for now we load its backup into the business's cloud database.
 
 ### 7c. Near-instant sync (2026-10-19)
 - **PC → website within ~3 s:** the shell asks the local server every 3 s whether this PC logged anything not yet sent
@@ -319,7 +322,13 @@ What two nodes make while apart is checked on arrival, and anything that needs a
 - **Sold below zero** lists every item whose stock is negative (with History and Adjust links): two counters each sold what they saw, or stock was billed before its purchase was entered.
 - **Rows sync couldn't save** (a real rule broken): **Try again** puts the row back in the inbox for the next sync (after fixing what it clashed with), **Keep this** dismisses it and keeps what is here.
 - **Bills never need merging:** each PC numbers from its own series (§3), so two bills never share a number.
-- **Per-field merge is not done:** rows travel as their whole current state (§7b), so two edits of one product made apart end as the last one to arrive. Merging per field needs a per-field clock on every master row and changes the wire format; the cases that matter in a shop — two new records for one thing, a price changed on one PC — are covered above. Revisit if shops report lost edits.
+- **Two edits of one record made apart** are not merged by a rule — a person decides (§7g).
+
+### 7g. A person decides (2026-11-04)
+Where no rule can know what is right, nothing is changed silently: the case waits on **Settings › Conflicts › To decide** (`sync_reviews`, a synced table — it shows on every node and is decided once; `services/reviews.ts`).
+- **One record edited on two nodes while apart** (a product, price, customer, category, unit, tax, payment method …, and a bill after it was taken over or re-pointed by a merge — `src/lib/sync/review-rules.ts`). The receiver knows how far the sender had read its log — the PC sends nothing for it: it is its own push position; the website keeps each PC's read position (`sync_peers`, set on every pull). A received edit of a record changed here after that, by anyone but the sender, was made apart: **the version here is kept** and every field that differs is listed with both values (references by name). The person keeps each field or takes the other value; every listed field is saved with its chosen value as an ordinary change, so it reaches every node and makes them one again (on a busy server both sides may see the same clash; the review arriving from the other side is applied first, so it is brought up to date rather than doubled). Fields changed on only one side are listed too — sync keeps no common earlier version — so the screen shows both and the person picks. Money others record on a bill (paid total, status) never counts as a difference.
+- **A bill made on another PC** (only the PC that made it may change it, §B3c). On the bill, **Cancel invoice** becomes "Ask PC S1 to cancel" (reason and what to do with the money, as for a normal cancel), and **Ask PC S1 to change it** takes a note of what should change. The request shows on every node; on the PC that made the bill someone **Cancels the bill** (the normal cancel runs there, as asked) or makes the change and marks it **Done** — or **Refuses**. The asker can **Withdraw**.
+- **Take over** (`sale.take_over`, dangerous): when that PC is lost, broken or off for long, the bill's ownership moves to this node (guard bypass `app.takeover`, owner column only; audit log), open requests close as taken over, and it is edited / cancelled here as usual. If the old PC was still billing offline and changes the bill before it hears of this, that change comes back as an edit to decide — it never overwrites.
 
 ### 8. Logging in on a PC
 - Online: email + password, as today. The PC keeps a local session after that.
@@ -379,10 +388,11 @@ Every flag lands on **Conflicts**: a per-business list with the records involved
 |---|---|
 | Internet down for days | Each PC keeps billing (and, with B3e, syncs with the other PCs on the LAN). On reconnect it pushes, oldest first. |
 | Last unit sold on two PCs | Stock goes negative after sync; the item is listed as **oversold** with both bills. |
-| Same price edited in two places | The latest edit wins per field; the other is shown on Conflicts. |
+| Same price edited in two places | The first version to arrive stays; both wait on Conflicts to pick (§7g). |
 | Same new customer created on two PCs | Two contacts with one mobile are flagged with **Merge**. Merging re-points their bills and payments, and balances follow (§7f). |
 | Same new product / category on two PCs | A category (unit, brand …) of the same name is taken as one; two products with one name show as duplicates to **Merge**, a SKU used twice is saved as `SKU-S1` and listed (§7f). |
-| Cancel a bill made on another PC while offline | Not allowed. Open it on its own PC, or go online and take the lease. |
+| Cancel a bill made on another PC while offline | Not allowed directly: ask that PC (it approves on Conflicts), or take the bill over if that PC is gone (§7g). |
+| Same product / customer edited on two PCs | The version that arrived first stays; both values of each differing field wait on Conflicts for a person to pick (§7g). |
 | PC breaks | Install the app on a new PC and register it as a replacement. It pulls everything from the cloud (and LAN peers) and gets a new code / series; anything unsynced comes from its daily backup. |
 | PC clock wrong | Ordering uses hybrid logical clocks. A PC warns when its clock is far from the cloud's or its peers'. |
 | Books locked online | The lock syncs down; PCs refuse changes in the closed period, and late arrivals are flagged. |

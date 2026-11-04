@@ -35,6 +35,9 @@ export async function syncPull(token: string, req: PullRequest) {
   }
   const node = device.nodeCode!;
   const page = await collect(sql, bid, req.cursor ?? { x: "0", s: "0" }, (origin) => origin !== node, PAGE);
+  // how far this PC has read: an edit it sends later of a row changed after this was made apart (sync_reviews)
+  await sql`insert into sync_peers (node, x, s) values (${node}, ${page.next.x}, ${page.next.s})
+    on conflict (node) do update set x = excluded.x, s = excluded.s, at = now()`;
   // where to listen for "something changed" (near-instant sync); null when the site has no Realtime configured
   return { node, changes: page.changes, cursor: page.next, more: page.more, live: await syncLive(bid) };
 }
@@ -44,7 +47,8 @@ export async function syncPush(token: string, changes: Change[]) {
   if (!canWrite) throw new AppError("The plan has ended — this PC can't upload until it is renewed");
   if (changes.length > PUSH_PAGE) throw new AppError(`Send at most ${PUSH_PAGE} changes at a time`);
   const sql = await businessSql(device.businessId);
-  const r = await apply(sql, device.nodeCode!, changes, device.businessId);
+  const [peer] = await sql<{ x: string; s: string }[]>`select x, s from sync_peers where node = ${device.nodeCode!}`;
+  const r = await apply(sql, device.nodeCode!, changes, device.businessId, { seen: peer });
   // the company's other PCs pull this at once (this PC hears it too; its pull then simply finds nothing new)
   if (r.applied) await notifySync(device.businessId);
   return { applied: r.applied, waiting: r.waiting, conflicts: r.conflicts };

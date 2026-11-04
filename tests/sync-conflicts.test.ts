@@ -128,7 +128,8 @@ run("sync conflicts", () => {
       expect((await web`select count(*)::int as n from audit_logs where action = 'merged'`)[0]!.n).toBe(2);
 
       // back to the PC: the merge lands as plain rows — the website's product keeps its SKU, nothing refused
-      const down = await until(() => collect(web, bid, from, (o) => o !== "S1"), (x) => x.changes.some((c) => c.t === "documents" && c.r?.meta && (c.r.meta as { kind?: string }).kind === "merge"));
+      const down = await until(() => collect(web, bid, from, (o) => o !== "S1"), (x) => x.changes.some((c) => c.t === "documents" && c.r?.meta && (c.r.meta as { kind?: string }).kind === "merge")
+        && x.changes.some((c) => c.t === "contacts" && c.u === P.contact.uid && c.r?.deleted_at != null));
       const r2 = await apply(pc, "W", down.changes, pcBid);
       expect(await pc`select tbl, error from sync_conflicts where kind = 'rejected'`).toEqual([]);
       expect(r2.waiting).toBe(0);
