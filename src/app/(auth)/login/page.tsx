@@ -71,6 +71,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           </form>
           {desktop && <p className="mt-4 text-[12px]"><a className="text-brand hover:underline" href={pin ? "/login" : "/login?method=pin"}>{pin ? "Sign in with password instead" : "Sign in with PIN instead"}</a></p>}
           <p className="mt-6 text-[11.5px] text-ink-soft">Forgot your password? Ask your admin to reset it under Settings → Users.</p>
+          <p className="mt-2 text-[11.5px]"><a href="/privacy" className="text-ink-soft underline-offset-2 hover:text-brand hover:underline">Privacy policy</a></p>
           <ConnectionSwitch variant="login" />
         </div>
       </section>
