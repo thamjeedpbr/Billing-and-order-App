@@ -31,7 +31,8 @@
     "db:migrate:tenants": "tsx --tsconfig tsconfig.probe.json scripts/migrate-tenants.ts",
     "deployment:licence": "node scripts/deployment-licence.mjs",
     "licence:keygen": "node scripts/licence-keygen.mjs",
-    "brand:icons": "tsx scripts/make-brand-icons.ts"
+    "brand:icons": "tsx scripts/make-brand-icons.ts",
+    "demo:fill": "tsx --tsconfig tsconfig.probe.json scripts/demo-business.ts"
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans": "^5.3.0",

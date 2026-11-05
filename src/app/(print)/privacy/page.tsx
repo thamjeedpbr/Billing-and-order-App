@@ -1,0 +1,107 @@
+import { Wordmark } from "@/components/brand/Logo";
+
+/**
+ * Public privacy policy (no login) — the URL given to Google Play (App content › Privacy policy) and linked from the
+ * store listing. Facts confirmed by the owner on 2026-11-05: run by Quikpair, contact adaminnovationsin@gmail.com,
+ * data deleted within 30 days of an account closing. Keep it in step with what the app actually collects.
+ */
+export const metadata = { title: "Privacy policy · Quikpair ERP", description: "How Quikpair ERP collects, uses and protects data" };
+
+const CONTACT = "adaminnovationsin@gmail.com";
+const UPDATED = "5 November 2026";
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="mt-7">
+      <h2 className="text-[17px] font-bold text-ink">{title}</h2>
+      <div className="mt-2 space-y-2 text-[14px] leading-relaxed text-ink">{children}</div>
+    </section>
+  );
+}
+
+export default function PrivacyPage() {
+  const mail = <a className="font-semibold text-brand underline" href={`mailto:${CONTACT}`}>{CONTACT}</a>;
+  return (
+    <div className="mx-auto max-w-3xl px-4">
+      <header className="mb-4 pt-2"><Wordmark className="text-[22px]" /></header>
+      <article className="rounded-2xl border border-line bg-white p-5 shadow-[var(--shadow)] sm:p-8">
+        <h1 className="text-[24px] font-bold tracking-tight text-ink sm:text-[28px]">Privacy policy</h1>
+        <p className="mt-1 text-[13px] text-ink-soft">Last updated {UPDATED}</p>
+        <p className="mt-4 text-[14px] leading-relaxed text-ink">
+          Quikpair ERP is billing, order and stock software for shops, run by <b>Quikpair</b>. It is used through our website,
+          the Quikpair ERP Android app and the Quikpair ERP desktop app. This policy explains what data we hold, why, and the
+          choices you have. Questions: {mail}.
+        </p>
+
+        <Section title="Who this covers">
+          <p>Quikpair ERP is used by businesses (our customers) and the staff they add. Each business decides what it records —
+            for example its own customers and suppliers — and is responsible for that data. We store and process it on the
+            business&apos;s behalf, only to run the service for it.</p>
+        </Section>
+
+        <Section title="What we collect">
+          <ul className="list-disc space-y-1.5 pl-5">
+            <li><b>Account details</b> of the business and its staff: name, username, email address, phone number, role and the
+              branches they work in.</li>
+            <li><b>Business records</b> the business enters: products and prices, bills, orders, payments, stock, purchases,
+              expenses, and the names, phone numbers, addresses and tax numbers (such as GSTIN) of its customers and suppliers.</li>
+            <li><b>Sign-in and device data</b>: cookies that keep you signed in, and for shop PCs and tablets registered to a
+              business, a device name and when it was last seen.</li>
+            <li><b>Server logs</b>: IP address, time and the page or action requested, kept for security and to fix problems.</li>
+          </ul>
+          <p>The Android app asks for no permissions other than internet access. It does not read your contacts, photos, files or
+            location. On the website, the optional field-sales screens can use your browser&apos;s location to show nearby
+            customers, only while you have them open and only if you allow it.</p>
+          <p>We do not show ads, we do not use third-party analytics or advertising trackers, and we do not sell data.</p>
+        </Section>
+
+        <Section title="How we use it">
+          <ul className="list-disc space-y-1.5 pl-5">
+            <li>To provide the service: sign you in, save and show your records, print and share bills, and keep your devices in sync.</li>
+            <li>To keep accounts secure, prevent misuse and investigate problems.</li>
+            <li>To support you when you contact us, and to tell you about changes to the service.</li>
+            <li>To meet legal obligations, such as keeping tax records.</li>
+          </ul>
+        </Section>
+
+        <Section title="Where it is stored and who can see it">
+          <p>Data is stored in databases run by Supabase (in India, Mumbai region) and on servers we operate, and is delivered through
+            Cloudflare. These providers handle data only to run the service for us. A shop that uses the desktop app also keeps a
+            copy of its data on its own PC.</p>
+          <p>Inside a business, staff see only what their role allows. Quikpair staff access a business&apos;s data only to
+            support it or to keep the service running, and such access is logged.</p>
+          <p>We share data with others only when a business chooses to (for example by sending a bill or statement link on
+            WhatsApp) or when the law requires it.</p>
+        </Section>
+
+        <Section title="Security">
+          <p>All data travels over encrypted connections (HTTPS). Passwords are never stored in readable form. Access is controlled
+            by roles and permissions, and important actions are recorded in an audit log.</p>
+        </Section>
+
+        <Section title="How long we keep data">
+          <p>We keep a business&apos;s data while its account is active. When a business closes its account, we delete its data
+            within <b>30 days</b>, except records the law requires us to keep for longer (for example tax invoices).</p>
+        </Section>
+
+        <Section title="Your choices and deleting your account">
+          <p>Staff can ask their business&apos;s administrator to correct or remove their details. A business can export its
+            records, and can ask us to close its account and delete its data.</p>
+          <p>To ask for a copy of your data, a correction, or deletion of your account and data, email {mail} from the email
+            address on the account. We complete deletion within 30 days.</p>
+        </Section>
+
+        <Section title="Children">
+          <p>Quikpair ERP is a business tool and is not meant for anyone under 18.</p>
+        </Section>
+
+        <Section title="Changes to this policy">
+          <p>If we change this policy, we will update this page and the date at the top. For important changes we will also
+            tell business administrators by email or in the app.</p>
+        </Section>
+
+        <p className="mt-8 border-t border-line-soft pt-4 text-[13px] text-ink-soft">Quikpair · {mail}</p>
+      </article>
+    </div>
+  );
+}

@@ -116,8 +116,11 @@ Google asks for a **closed test with at least 12 testers for 14 days** before th
    bundle is also kept as the run's `play-bundle` artifact if a hand upload is ever wanted. Mind the version: a test
    run with 1.2.3 put versionCode 10203 into Play — discard such a draft, and never roll out a code higher than the
    real release line.
-3. **App content** (Policy › App content): privacy policy URL (a page on the website), app access — a demo
-   login for Google's reviewers (Quikpair ERP needs a sign-in), ads: none, content rating questionnaire, target
+3. **App content** (Policy › App content): privacy policy URL `https://erp.quikpair.com/privacy` (public page,
+   `src/app/(print)/privacy`), app access — a demo login for Google's reviewers (Quikpair ERP needs a sign-in): in
+   Super admin › New business create "Quikpair Demo Shop" with a reviewer owner email + password, then
+   `pnpm demo:fill --business <id>` (scripts/demo-business.ts: the screenshot meat shop — 3 stations, 21 products;
+   refuses a business that already has products) and give that email + password in App access, ads: none, content rating questionnaire, target
    audience 18+, data safety (what the app sends: account email / name, business records; encrypted in transit; users
    can ask for deletion), government app: no, financial features: none.
 4. **Store listing:** short and full description, the 512×512 icon (`desktop/build/icon.png` scaled), a 1024×500
