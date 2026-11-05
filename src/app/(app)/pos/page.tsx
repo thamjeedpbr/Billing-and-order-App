@@ -41,7 +41,9 @@ export default async function PosPage({ searchParams }: { searchParams: SP }) {
   const userMode = session.start.posUiMode;
   const uiMode: PosUiMode = (userMode ?? (deviceMode === "simple" || deviceMode === "classic" ? deviceMode : pos.ui_mode)) === "simple" ? "simple" : "classic";
   // the other screens this user may open from the POS (MORE / Screens), each with a way back here
-  const screens = allowedScreens(session, ["/pos"]);
+  // Simple POS: Receive / Pay money are big buttons on MORE, so not again in the list
+  const moneyButtons = uiMode === "simple" && can(session, "payment.create") ? ["/money?tab=receive", "/money?tab=pay"] : [];
+  const screens = allowedScreens(session, ["/pos", ...moneyButtons]);
   const prefs = resolvePrefs((n) => jar.get(n)?.value, session.user.language, pos.language, uiMode === "simple");
   return <PosScreen uiMode={uiMode} uiLocked={!!userMode} screens={screens} prefs={prefs} register={reg ? { id: reg.id, openedAt: reg.openedAt.toISOString(), opening: String(reg.openingAmount), cash: reg.totals.cashNet, sales: reg.totals.sales, openedBy: session.user.firstName } : null} requireRegister={pos.require_register === true} liveTopic={topic} initialCustomer={initialCustomer} initialDraftId={initialDraftId} catalog={catalog} parked={parked} pendingOrders={pending} stations={stations} locationId={locationId} locationName={loc?.name ?? ""} sym={session.business!.currencySymbol} defaultPriceGroupId={null} roundToWhole={pos.round_to_whole === true} defaultBillDiscount={saleUiSettings(session.business!.settings).posBillDiscount}
     can={{ discount: can(session, "pos.discount"), editPrice: can(session, "pos.edit_price"), credit: can(session, "sale.credit_sale"), park: can(session, "pos.draft") || can(session, "pos.suspend"), changePriceGroup: can(session, "pos.change_price_group"), openRegister: can(session, "cash_register.open"), closeRegister: can(session, "cash_register.close"),

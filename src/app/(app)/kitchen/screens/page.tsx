@@ -12,7 +12,8 @@ import { qrSvg, shareOrigin } from "@/lib/desktop/lan";
  * One place to open or copy the link for a TV / tablet, instead of hunting through Sales orders and the dashboard.
  */
 export default async function DisplayScreensPage() {
-  const session = await requirePermission("sales_order.view_all");
+  // setting up the TVs and tablets is kitchen set-up work, not something every sales-order user needs
+  const session = await requirePermission("kitchen.stations.manage");
   // a business with its own database: shared screen links say which one (lib/db/tenant.ts)
   const hint = await screenLinkHint(session.business!.id);
   const locations = await displayScreens(session);
