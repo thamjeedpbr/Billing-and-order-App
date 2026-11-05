@@ -40,7 +40,7 @@ async function ScreenShortcuts({ session }: { session: Session }) {
           ))}
         </Fragment>
       ))}
-      <Link href="/kitchen/screens" className="inline-flex h-9 shrink-0 items-center whitespace-nowrap px-2 text-[13.5px] font-medium text-accent hover:underline">All screens</Link>
+      {can(session, "kitchen.stations.manage") && <Link href="/kitchen/screens" className="inline-flex h-9 shrink-0 items-center whitespace-nowrap px-2 text-[13.5px] font-medium text-accent hover:underline">All screens</Link>}
     </>
   );
 }

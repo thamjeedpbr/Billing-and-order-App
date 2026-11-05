@@ -1,5 +1,6 @@
 /** Menu tree shared by the menu bar and the sidebar. `soon` = designed but not built yet (shown disabled). */
-export type NavItem = { href: string; label: string; perm: string; icon: string; hotkey?: string; soon?: boolean };
+/** `also`: a second permission the screen needs too (the item shows only with both). */
+export type NavItem = { href: string; label: string; perm: string; also?: string; icon: string; hotkey?: string; soon?: boolean };
 export type NavGroup = { title: string; items: NavItem[] };
 
 export const NAV_GROUPS: NavGroup[] = [
@@ -14,9 +15,9 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/contacts/customers", label: "Customers", perm: "contact.customer.view_all", icon: "users" },
   ]},
   { title: "Kitchen", items: [
-    { href: "/sales/orders", label: "Kitchen orders", perm: "sales_order.view_all", icon: "orders" },
+    { href: "/sales/orders", label: "Kitchen orders", perm: "kitchen.orders.view", also: "sales_order.view_all", icon: "orders" },
     { href: "/kds", label: "Kitchen display", perm: "kitchen.kds.access", icon: "tv" },
-    { href: "/kitchen/screens", label: "Display screens", perm: "sales_order.view_all", icon: "tv" },
+    { href: "/kitchen/screens", label: "Display screens", perm: "kitchen.stations.manage", icon: "tv" },
     { href: "/settings/kitchen-stations", label: "Kitchen stations", perm: "kitchen.stations.manage", icon: "cog" },
   ]},
   { title: "Purchases", items: [

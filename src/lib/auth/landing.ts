@@ -2,7 +2,13 @@ import "server-only";
 import { can, type Session } from "./session";
 import { getDb } from "@/lib/db/client";
 import { sql } from "drizzle-orm";
-import { NAV_GROUPS } from "@/components/shell/nav";
+import { NAV_GROUPS, type NavItem } from "@/components/shell/nav";
+
+/** May this user open a menu item: its permission (`x.*` = any key of that module) and its `also` permission. */
+export function canOpen(s: Session, i: Pick<NavItem, "perm" | "also">): boolean {
+  const ok = i.perm.endsWith(".*") ? [...s.permissions].some((k) => k.startsWith(i.perm.slice(0, -1)) && can(s, k)) : can(s, i.perm);
+  return ok && (!i.also || can(s, i.also));
+}
 
 /** The user's own kitchen display: users.default_station_id, else the first active station at their location. */
 async function kdsPath(s: Session): Promise<string> {
@@ -34,7 +40,7 @@ export async function landingPath(s: Session): Promise<string> {
   if (can(s, "kitchen.kds.access")) return kdsPath(s);
   if (can(s, "kitchen.queue_screen.access") && queue) return queue;
   if (can(s, "pos.access")) return "/pos";
-  for (const g of NAV_GROUPS) for (const i of g.items) if (!i.soon && can(s, i.perm)) return i.href;
+  for (const g of NAV_GROUPS) for (const i of g.items) if (!i.soon && canOpen(s, i)) return i.href;
   // read-only with nothing left to open: where the banner leads (and never back to /dashboard, which would loop)
   if (s.sub?.readOnly) return "/settings/subscription";
   return "/dashboard";
@@ -54,8 +60,7 @@ export function allowedScreens(s: Session, except: string[] = []): Array<{ href:
   const out: Array<{ href: string; label: string; icon: string; group: string }> = [];
   for (const g of NAV_GROUPS) for (const i of g.items) {
     if (i.soon || seen.has(i.href)) continue;
-    const ok = i.perm.endsWith(".*") ? [...s.permissions].some((k) => k.startsWith(i.perm.slice(0, -1)) && can(s, k)) : can(s, i.perm);
-    if (!ok) continue;
+    if (!canOpen(s, i)) continue;
     seen.add(i.href);
     out.push({ href: i.href, label: i.label, icon: i.icon, group: g.title });
   }
