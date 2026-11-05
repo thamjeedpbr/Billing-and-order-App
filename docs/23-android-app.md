@@ -111,9 +111,11 @@ Google asks for a **closed test with at least 12 testers for 14 days** before th
    first bundle. So the download-page APK and the Play app are signed differently and can't update each other: a
    tablet must uninstall one to install the other. Android App Links for the Play app need the SHA-256 shown on that
    page in `/.well-known/assetlinks.json`.
-2. **First bundle by hand.** Play's API can't make the first release of a new app: run the release
-   (`desktop-v*` tag or Run workflow), download `play-bundle` from the run's Artifacts, and upload it in
-   **Test and release › Testing › Internal testing › Create new release**.
+2. **First bundle — no hand upload needed.** On 2026-11-05 the `play` job uploaded the first bundle of this new app
+   through the API as an internal-testing draft (Play's older rule of a hand-made first release didn't apply). The
+   bundle is also kept as the run's `play-bundle` artifact if a hand upload is ever wanted. Mind the version: a test
+   run with 1.2.3 put versionCode 10203 into Play — discard such a draft, and never roll out a code higher than the
+   real release line.
 3. **App content** (Policy › App content): privacy policy URL (a page on the website), app access — a demo
    login for Google's reviewers (Quikpair ERP needs a sign-in), ads: none, content rating questionnaire, target
    audience 18+, data safety (what the app sends: account email / name, business records; encrypted in transit; users
