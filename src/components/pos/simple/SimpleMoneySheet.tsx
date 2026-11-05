@@ -35,7 +35,10 @@ export function SimpleMoneySheet({ direction, sym, locationId, methods, accounts
   const [party, setParty] = useState<CounterParty | null>(null);
   const [q, setQ] = useState("");
   const [list, setList] = useState<CounterParty[] | null>(null);
-  const [bal, setBal] = useState<{ balance: string; openBills: number } | null>(null);
+  // balance of the picked contact, tagged with whose it is so a stale one never shows for the next person
+  const [balOf, setBalOf] = useState<{ key: string; v: { balance: string; openBills: number } } | null>(null);
+  const partyKey = party ? `${party.kind}:${party.id}` : "";
+  const bal = balOf && balOf.key === partyKey ? balOf.v : null;
   const [text, setText] = useState("");
   const [staffMode, setStaffMode] = useState<StaffMode>("salary");
   // new person (Receive): name + phone only
@@ -55,10 +58,10 @@ export function SimpleMoneySheet({ direction, sym, locationId, methods, accounts
 
   // balance of the picked contact
   useEffect(() => {
-    setBal(null);
     if (party?.kind !== "contact") return;
     let live = true;
-    counterBalance(party.id, direction, party.refund === true).then((b) => { if (live) setBal(b); }).catch(() => {});
+    const key = `${party.kind}:${party.id}`;
+    counterBalance(party.id, direction, party.refund === true).then((b) => { if (live) setBalOf(b ? { key, v: b } : null); }).catch(() => {});
     return () => { live = false; };
   }, [party, direction]);
 
