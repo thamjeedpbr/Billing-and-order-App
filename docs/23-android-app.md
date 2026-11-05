@@ -131,7 +131,15 @@ Google asks for a **closed test with at least 12 testers for 14 days** before th
    Done 2026-11-05 except the key: `quikpair-erp-play@adam-innovations-427211.iam.gserviceaccount.com` (project
    ADAM INNOVATIONS) is invited for Quikpair ERP only; its JSON key and the secret are made by hand.
 6. **Closed test:** create the closed testing track (`alpha` in the API), add 12+ testers (an email list or Google
-   Group), keep it running 14 days, then **Apply for production**.
+   Group), keep it running 14 days, then **Apply for production**. Set up 2026-11-05: track "Closed testing - Alpha",
+   testers = the Google Group `adam-innovations-testers@googlegroups.com` (the same group as the Ahlan apps — anyone
+   who joins it can opt in), feedback to adaminnovationsin@gmail.com, all 178 countries, and a draft release
+   205 (0.2.5). Play won't send it for review until every App content item (step 3) is done. Testers join the group
+   (https://groups.google.com/g/adam-innovations-testers), then open https://play.google.com/apps/testing/com.quikpair.billing
+   → **Become a tester** → install from Play, and keep it installed 14 days. Sent for review 2026-11-05 06:15 UTC
+   (Managed publishing off: it goes live to testers by itself once approved, typically within 7 days). Play's
+   quick check had cached a 404 for `/privacy` (the URL was entered minutes before the page was deployed), so the
+   privacy policy URL in App content is `https://erp.quikpair.com/privacy?lang=en`: same page, a URL Play hadn't fetched.
 
 **Every release after that** (`.github/workflows/desktop-release.yml`, job `play`): the `desktop-v*` tag builds the
 bundle with the release's version (`versionCode` must only grow) and uploads it to `vars.PLAY_TRACK` (default
