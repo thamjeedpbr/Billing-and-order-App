@@ -80,7 +80,7 @@ export function PosScreen({
   locationId: number;
   locationName: string;
   sym: string;
-  can: { discount: boolean; editPrice: boolean; credit: boolean; park: boolean; changePriceGroup: boolean; openRegister?: boolean; closeRegister?: boolean };
+  can: { discount: boolean; editPrice: boolean; credit: boolean; park: boolean; changePriceGroup: boolean; openRegister?: boolean; closeRegister?: boolean; receiveMoney?: boolean; payMoney?: boolean; addCustomer?: boolean };
   defaultPriceGroupId: number | null;
   roundToWhole: boolean;
   /** Settings → Sale screen: the bill discount type a new POS bill starts with. */
@@ -998,6 +998,7 @@ export function PosScreen({
           register={register}
           locationId={locationId}
           canRegister={{ open: can.openRegister === true, close: can.closeRegister === true }}
+          canMoney={{ receive: can.receiveMoney === true, pay: can.payMoney === true, addCustomer: can.addCustomer === true }}
           prefs={prefs}
           catalog={catalog}
           items={items}

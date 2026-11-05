@@ -44,5 +44,9 @@ export default async function PosPage({ searchParams }: { searchParams: SP }) {
   const screens = allowedScreens(session, ["/pos"]);
   const prefs = resolvePrefs((n) => jar.get(n)?.value, session.user.language, pos.language, uiMode === "simple");
   return <PosScreen uiMode={uiMode} uiLocked={!!userMode} screens={screens} prefs={prefs} register={reg ? { id: reg.id, openedAt: reg.openedAt.toISOString(), opening: String(reg.openingAmount), cash: reg.totals.cashNet, sales: reg.totals.sales, openedBy: session.user.firstName } : null} requireRegister={pos.require_register === true} liveTopic={topic} initialCustomer={initialCustomer} initialDraftId={initialDraftId} catalog={catalog} parked={parked} pendingOrders={pending} stations={stations} locationId={locationId} locationName={loc?.name ?? ""} sym={session.business!.currencySymbol} defaultPriceGroupId={null} roundToWhole={pos.round_to_whole === true} defaultBillDiscount={saleUiSettings(session.business!.settings).posBillDiscount}
-    can={{ discount: can(session, "pos.discount"), editPrice: can(session, "pos.edit_price"), credit: can(session, "sale.credit_sale"), park: can(session, "pos.draft") || can(session, "pos.suspend"), changePriceGroup: can(session, "pos.change_price_group"), openRegister: can(session, "cash_register.open"), closeRegister: can(session, "cash_register.close") }} />;
+    can={{ discount: can(session, "pos.discount"), editPrice: can(session, "pos.edit_price"), credit: can(session, "sale.credit_sale"), park: can(session, "pos.draft") || can(session, "pos.suspend"), changePriceGroup: can(session, "pos.change_price_group"), openRegister: can(session, "cash_register.open"), closeRegister: can(session, "cash_register.close"),
+      // More › Receive money / Pay money (counter-money.ts): the same checks the voucher posting makes
+      receiveMoney: can(session, "payment.create") && can(session, "payment.pay_contact_due"),
+      payMoney: can(session, "payment.create") && (can(session, "payment.pay_contact_due") || can(session, "expense.create")),
+      addCustomer: can(session, "contact.customer.create") }} />;
 }
