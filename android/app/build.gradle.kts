@@ -10,12 +10,13 @@ val appUrl = (findProperty("appUrl") as String?) ?: "https://erp.quikpair.com"
 
 android {
     namespace = "com.quikpair.billing"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.quikpair.billing"
         minSdk = 26
-        targetSdk = 35
+        // Google Play needs the newest target (API 36 from 31 Aug 2026); 36 also always draws edge-to-edge (MainActivity insets)
+        targetSdk = 36
         versionCode = versionParts[0] * 10000 + versionParts[1] * 100 + versionParts[2]
         versionName = appVersion
         buildConfigField("String", "APP_URL", "\"$appUrl\"")
@@ -31,6 +32,14 @@ android {
             keyAlias = System.getenv("ANDROID_KEY_ALIAS")
             keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
         }
+    }
+    // Two builds of the same app (same id and key, so a tablet can move from one to the other):
+    //  direct — the APK on the download page; it offers "Update available" itself.
+    //  play   — the bundle for Google Play, which does the updating; Play's rules forbid an app updating itself.
+    flavorDimensions += "store"
+    productFlavors {
+        create("direct") { dimension = "store"; buildConfigField("boolean", "SELF_UPDATE", "true") }
+        create("play") { dimension = "store"; buildConfigField("boolean", "SELF_UPDATE", "false") }
     }
     buildTypes {
         release {

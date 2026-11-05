@@ -49,7 +49,8 @@ itself: one code base. Only the small shell in `android/` is Android code.
 - **Updates:** no silent auto-update outside the Play Store — see **Updates** below. Install the new APK over the old
   one: data is on the website or the shop PC, so nothing is lost. This only works if every version is signed with the
   same key (below).
-- **Android 8 (API 26) or later.**
+- **Android 8 (API 26) or later.** Built for API 36 (Play's minimum from 31 Aug 2026): Android 15+ draws it
+  edge-to-edge, so `MainActivity.keepClearOfSystemBars` pads the page clear of the bars, the cut-out and the keyboard.
 
 ## Updates
 - **Most changes need no new APK:** the screens are the website, so a website deploy reaches every tablet on its next
@@ -59,6 +60,8 @@ itself: one code base. Only the small shell in `android/` is Android code.
   `lib/desktop/releases.ts`). A newer version than the tablet's → a dialog: **Download** opens the APK in the browser
   (or `/download/android` when the release has no APK link), the staff open the file and tap Update; **Later** asks again
   after a day. On the shop PC (no internet) there is simply no check.
+- **Only in the `direct` build** (`BuildConfig.SELF_UPDATE`). The `play` build never asks: Google Play updates it, and
+  Play's rules forbid an app updating itself any other way.
 
 ## First start and sign-in
 - No token or pairing: the tablet opens the website and staff sign in with their own username / password, as in a
@@ -69,12 +72,15 @@ itself: one code base. Only the small shell in `android/` is Android code.
 
 ## Building
 `android/` is a plain Gradle project (AGP 8.9, Kotlin 2.1, no AndroidX libraries). It needs JDK 17 and the Android SDK
-(platform 35).
+(platform 36). Two flavors of one app — same id `com.quikpair.billing`, same key, so a tablet can move between them:
+- **direct** — the APK on the download page, with its own "Update available";
+- **play** — the bundle (.aab) for Google Play, without it.
 ```bash
-cd android && gradle assembleRelease -PappVersion=0.3.0
+cd android && gradle assembleDirectRelease bundlePlayRelease -PappVersion=0.3.0
 ```
-The output is `android/app/build/outputs/apk/release/app-release.apk`. Without a release key it is signed with the
-debug key, which is fine for trying on a tablet.
+Outputs: `app/build/outputs/apk/direct/release/app-direct-release.apk` and
+`app/build/outputs/bundle/playRelease/app-play-release.aab`. Without a release key both are signed with the debug key,
+which is fine for trying on a tablet (Play won't take that bundle).
 
 ## Releasing (same release as the desktop app)
 `.github/workflows/desktop-release.yml` has an `android` job. The same `desktop-v*` tag builds the APK with that
@@ -93,3 +99,38 @@ repo as `Billing-and-Orders-<v>.apk`. With R2 set up it also goes into `desktop.
   (`billing`), `ANDROID_KEY_PASSWORD`. Keep the `.jks` and its passwords somewhere safe outside the repo: a lost key
   means every tablet must uninstall and reinstall. Without the secrets the job warns and signs with a throwaway key.
 - `vars.APP_URL` overrides the website the app opens (a dedicated server, docs/21).
+
+## Google Play (2026-11-05)
+The app is **Quikpair ERP** (`com.quikpair.billing`) in the ADAM INNOVATIONS developer account — a personal account, so
+Google asks for a **closed test with at least 12 testers for 14 days** before the app may go to production.
+
+**Once, by hand in Play Console** (Claude can't do these: they take your keys, passwords or legal answers):
+1. **Play App Signing — done: Google's key.** Play Console made the app signing key when the app was created (App
+   integrity › App signing shows it "In use"); the original `billing-release.jks` wasn't at hand for PEPK. Play signs
+   what users install with that key; the CI keystore (`ANDROID_KEYSTORE_*` secrets) becomes the **upload key** with the
+   first bundle. So the download-page APK and the Play app are signed differently and can't update each other: a
+   tablet must uninstall one to install the other. Android App Links for the Play app need the SHA-256 shown on that
+   page in `/.well-known/assetlinks.json`.
+2. **First bundle by hand.** Play's API can't make the first release of a new app: run the release
+   (`desktop-v*` tag or Run workflow), download `play-bundle` from the run's Artifacts, and upload it in
+   **Test and release › Testing › Internal testing › Create new release**.
+3. **App content** (Policy › App content): privacy policy URL (a page on the website), app access — a demo
+   login for Google's reviewers (Quikpair ERP needs a sign-in), ads: none, content rating questionnaire, target
+   audience 18+, data safety (what the app sends: account email / name, business records; encrypted in transit; users
+   can ask for deletion), government app: no, financial features: none.
+4. **Store listing:** short and full description, the 512×512 icon (`desktop/build/icon.png` scaled), a 1024×500
+   feature graphic, phone screenshots and 7-inch / 10-inch tablet screenshots.
+5. **Upload access for CI:** in Google Cloud, a service account with a JSON key and the *Google Play Android Developer
+   API* turned on; in Play Console › Users and permissions, invite its email with **Release apps to testing tracks**
+   (plus **Release to production** later) for Quikpair ERP. Repository secret `PLAY_SERVICE_ACCOUNT_JSON` = that JSON.
+   Done 2026-11-05 except the key: `quikpair-erp-play@adam-innovations-427211.iam.gserviceaccount.com` (project
+   ADAM INNOVATIONS) is invited for Quikpair ERP only; its JSON key and the secret are made by hand.
+6. **Closed test:** create the closed testing track (`alpha` in the API), add 12+ testers (an email list or Google
+   Group), keep it running 14 days, then **Apply for production**.
+
+**Every release after that** (`.github/workflows/desktop-release.yml`, job `play`): the `desktop-v*` tag builds the
+bundle with the release's version (`versionCode` must only grow) and uploads it to `vars.PLAY_TRACK` (default
+`internal`; `alpha` = closed test, `production` once allowed) as `vars.PLAY_RELEASE_STATUS` (default `draft`: you press
+**Roll out**; `completed` sends it at once). The tag message is the "What's new". Without the secret the job only notes
+it and the bundle stays under Artifacts; a Play failure never holds up the desktop release.
+

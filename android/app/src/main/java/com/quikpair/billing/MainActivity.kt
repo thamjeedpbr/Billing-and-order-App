@@ -7,12 +7,14 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.view.MotionEvent
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -20,6 +22,7 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
@@ -71,7 +74,7 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         web = WebView(this)
-        setContentView(web)
+        setContentView(FrameLayout(this).apply { addView(web); keepClearOfSystemBars(this) })
         with(web.settings) {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -91,7 +94,20 @@ class MainActivity : Activity() {
         if (!restored) open()
     }
 
-    override fun onResume() { super.onResume(); checkForUpdate() }
+    override fun onResume() { super.onResume(); if (BuildConfig.SELF_UPDATE) checkForUpdate() }
+
+    /**
+     * Android 15+ draws an app targeting 35+ under the status and navigation bars, and doesn't shrink it for the keyboard
+     * (adjustResize no longer does): keep the page clear of the bars, the camera cut-out and the keyboard.
+     */
+    private fun keepClearOfSystemBars(root: FrameLayout) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+            v.setPadding(b.left, b.top, b.right, b.bottom)
+            WindowInsets.CONSUMED
+        }
+    }
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); web.saveState(outState) }
     override fun onDestroy() { ui.removeCallbacksAndMessages(null); fallback?.stop(); io.shutdownNow(); web.destroy(); super.onDestroy() }
 

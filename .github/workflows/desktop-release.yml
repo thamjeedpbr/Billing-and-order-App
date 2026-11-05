@@ -18,6 +18,11 @@ name: Desktop release
 # key forever — tablets refuse an update signed with another (without these the APK is signed with a throwaway key):
 #   ANDROID_KEYSTORE_BASE64 (base64 of the .jks), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
 #   vars.APP_URL — the website the tablet app opens (default https://erp.quikpair.com)
+# Google Play (docs/23 §Google Play): the same release also builds the Play bundle (.aab, kept under the run's Artifacts)
+# and, with this secret set, uploads it to the Quikpair ERP app (com.quikpair.billing):
+#   PLAY_SERVICE_ACCOUNT_JSON — the JSON key of a Google Cloud service account invited in Play Console with release rights
+#   vars.PLAY_TRACK           — internal (default) | alpha (closed testing) | beta (open testing) | production
+#   vars.PLAY_RELEASE_STATUS  — draft (default: you press "Roll out" in Play Console) | completed (goes out at once)
 # Optional, for signed builds (without them the installers are unsigned — see the Settings page's install notes):
 #   CSC_LINK, CSC_KEY_PASSWORD, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID   (Mac: Developer ID + notarization)
 #   WIN_CSC_LINK, WIN_CSC_KEY_PASSWORD                                                 (Windows: code-signing certificate)
@@ -156,7 +161,8 @@ jobs:
           echo "version=$V" >> "$GITHUB_OUTPUT"
           R2=true; for s in DESKTOP_DOWNLOAD_URL AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY R2_BUCKET; do [ -n "${!s}" ] || R2=false; done
           echo "r2=$R2" >> "$GITHUB_OUTPUT"
-      - name: Build the APK
+      - name: Build the APK and the Play bundle
+        id: apk
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -167,14 +173,21 @@ jobs:
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
             export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::ANDROID_KEYSTORE_BASE64 not set: the APK is signed with a throwaway key, so a later version can't update it"
           fi
-          gradle -p android --no-daemon assembleRelease -PappVersion="${{ steps.v.outputs.version }}" -PappUrl="$APP_URL"
-          mkdir -p out && cp android/app/build/outputs/apk/release/app-release.apk "out/Billing-and-Orders-${{ steps.v.outputs.version }}.apk"
+          # direct = the APK on the download page (offers its own updates); play = the bundle for Google Play (Play updates it)
+          gradle -p android --no-daemon assembleDirectRelease bundlePlayRelease -PappVersion="${{ steps.v.outputs.version }}" -PappUrl="$APP_URL"
+          mkdir -p out play && cp android/app/build/outputs/apk/direct/release/app-direct-release.apk "out/Billing-and-Orders-${{ steps.v.outputs.version }}.apk"
+          cp android/app/build/outputs/bundle/playRelease/app-play-release.aab "play/Quikpair-ERP-${{ steps.v.outputs.version }}.aab"
           rm -f "$RUNNER_TEMP/release.jks"
       - uses: actions/upload-artifact@v4
         with: { name: installers-android, path: out/*.apk, retention-days: 30 }
+      # Play only takes a bundle signed with the upload key, so a throwaway-signed build isn't kept for it
+      - uses: actions/upload-artifact@v4
+        if: steps.apk.outputs.signed == 'true'
+        with: { name: play-bundle, path: play/*.aab, retention-days: 30 }
       - name: Upload to R2
         if: steps.v.outputs.r2 == 'true'
         working-directory: out
@@ -185,6 +198,45 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: steps.v.outputs.r2 == 'true'
         with: { name: android, path: android.json, retention-days: 7 }
+
+  # Google Play: upload the bundle to the Quikpair ERP app. Its own job, so a Play problem never holds up the desktop release.
+  play:
+    needs: android
+    runs-on: ubuntu-latest
+    env:
+      PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+      SIGNED: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    steps:
+      - name: Ready for Play?
+        id: ok
+        run: |
+          if [ -z "$PLAY_JSON" ]; then echo "::notice::PLAY_SERVICE_ACCOUNT_JSON not set: the Play bundle is under Artifacts, not uploaded"; echo "go=false" >> "$GITHUB_OUTPUT"
+          elif [ "$SIGNED" != "true" ]; then echo "::warning::ANDROID_KEYSTORE_BASE64 not set: Play needs a bundle signed with the upload key"; echo "go=false" >> "$GITHUB_OUTPUT"
+          else echo "go=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.ok.outputs.go == 'true'
+        with: { fetch-depth: 0 }
+      - uses: actions/download-artifact@v4
+        if: steps.ok.outputs.go == 'true'
+        with: { name: play-bundle, path: play }
+      - name: What's new
+        if: steps.ok.outputs.go == 'true'
+        env: { VERSION_INPUT: "${{ github.event.inputs.version }}", NOTES_INPUT: "${{ github.event.inputs.notes }}" }
+        run: |
+          V="${VERSION_INPUT:-${GITHUB_REF_NAME#desktop-v}}"; echo "VERSION=$V" >> "$GITHUB_ENV"
+          NOTES="$NOTES_INPUT"
+          if [ -z "$NOTES" ] && [ "${GITHUB_REF_TYPE}" = "tag" ]; then git fetch --tags --force >/dev/null 2>&1; NOTES=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME"); fi
+          mkdir -p whatsnew && printf '%s' "${NOTES:-Version $V}" | head -c 500 > whatsnew/whatsnew-en-US
+      - uses: r0adkll/upload-google-play@v1.1.3
+        if: steps.ok.outputs.go == 'true'
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.quikpair.billing
+          releaseFiles: play/*.aab
+          releaseName: ${{ env.VERSION }}
+          track: ${{ vars.PLAY_TRACK || 'internal' }}
+          status: ${{ vars.PLAY_RELEASE_STATUS || 'draft' }}
+          whatsNewDirectory: whatsnew
 
   manifest:
     needs: [build, android]
