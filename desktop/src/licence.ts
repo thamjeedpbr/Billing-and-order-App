@@ -103,11 +103,23 @@ export async function renew(appUrl: string): Promise<boolean> {
 const pendingFile = () => path.join(dir(), "offline-request.json");
 const b64u = (s: string) => Buffer.from(s, "utf8").toString("base64url");
 
-/** The PC code to send to us: this PC's id + a one-time number (kept here until the matching activation code comes). */
+const PENDING_DAYS = 30;
+function readPending(): { n: string; at: number } | null {
+  try {
+    const p = JSON.parse(readFileSync(pendingFile(), "utf8")) as { n?: unknown; at?: unknown };
+    return typeof p.n === "string" && /^[0-9a-f]{8,32}$/.test(p.n) && typeof p.at === "number" ? { n: p.n, at: p.at } : null;
+  } catch { return null; }
+}
+
+/**
+ * The PC code to send to us: this PC's id + a one-time number, kept here until the matching activation code comes.
+ * The same code is shown again after the app is closed and reopened (the reply often takes hours), for 30 days.
+ */
 export async function pcCode(): Promise<string> {
-  const n = randomBytes(6).toString("hex");
+  const kept = readPending();
+  const n = kept && Date.now() - kept.at < PENDING_DAYS * 86400_000 ? kept.n : randomBytes(6).toString("hex");
   mkdirSync(dir(), { recursive: true });
-  writeFileSync(pendingFile(), JSON.stringify({ n, at: Date.now() }));
+  if (n !== kept?.n) writeFileSync(pendingFile(), JSON.stringify({ n, at: Date.now() }));
   return `BOPC-${b64u(JSON.stringify({ v: 1, m: await machineHash(), n, h: os.hostname().slice(0, 40), p: process.platform, a: app.getVersion() }))}`;
 }
 
@@ -116,7 +128,7 @@ export async function activateWithCode(code: string, publicKeyB64: string): Prom
   let c: { v?: number; n?: string; l?: string; t?: string };
   try { c = JSON.parse(Buffer.from(code.replace(/\s+/g, "").replace(/^BOACT-/i, ""), "base64url").toString("utf8")); }
   catch { return { ok: false, error: "That isn't an activation code — paste the whole code, starting BOACT-" }; }
-  const pending = existsSync(pendingFile()) ? (JSON.parse(readFileSync(pendingFile(), "utf8")) as { n: string }) : null;
+  const pending = readPending();
   if (!c.l || !c.t || c.v !== 1) return { ok: false, error: "That activation code is incomplete — paste it again" };
   if (!pending || pending.n !== c.n) return { ok: false, error: "That code was made for a different PC code — send the PC code shown now and use the code you get back" };
   const lic = await verify(c.l, publicKeyB64);
