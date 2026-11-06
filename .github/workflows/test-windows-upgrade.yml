@@ -36,7 +36,11 @@ jobs:
               Write-Host "  -- still running after $t s; processes:"
               Get-CimInstance Win32_Process | ? { $_.Name -match 'setup|uninst|Billing|postgres|powershell|taskkill|cmd|tasklist|Au_|un_' -and $_.ProcessId -ne $PID } | % { Write-Host "     [$($_.ProcessId)<$($_.ParentProcessId)] $($_.Name) :: $($_.CommandLine)" }
             }
-            if (-not $p.WaitForExit(60000)) { Write-Host "  SETUP HUNG"; Get-Process | ? { $_.MainWindowTitle } | % { Write-Host "     window: $($_.ProcessName) '$($_.MainWindowTitle)'" }; $p.Kill(); return 'hung' }
+            if (-not $p.WaitForExit(60000)) { Write-Host "  SETUP HUNG";
+              Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+              $root = [Windows.Automation.AutomationElement]::RootElement
+              $wins = $root.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition) | ? { $_.Current.Name -like '*Setup*' }
+              foreach ($w in $wins) { Write-Host "     dialog '$($w.Current.Name)':"; $w.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) | % { if ($_.Current.Name) { Write-Host "       [$($_.Current.ControlType.ProgrammaticName)] $($_.Current.Name)" } } } Get-Process | ? { $_.MainWindowTitle } | % { Write-Host "     window: $($_.ProcessName) '$($_.MainWindowTitle)'" }; $p.Kill(); return 'hung' }
             Write-Host "  exit code $($p.ExitCode)"; return $p.ExitCode
           }
           '@ | Set-Content "$env:RUNNER_TEMP\h.ps1"
@@ -57,7 +61,7 @@ jobs:
             $bin = (Get-ChildItem $dir -Recurse -Filter pg_ctl.exe | Select -First 1).DirectoryName
             & "$bin\initdb.exe" -D "$env:RUNNER_TEMP\pg" -U postgres -A trust | Out-Null
             & "$bin\pg_ctl.exe" -D "$env:RUNNER_TEMP\pg" -o "-p 54329" -l "$env:RUNNER_TEMP\pg.log" -w start
-          } else {
+          } elseif ('${{ matrix.case }}' -eq 'per-user-app-running') {
             Start-Process (Join-Path $dir 'Billing & Orders.exe'); Start-Sleep 45
           }
           Show-Installs 'before 0.2.6'
