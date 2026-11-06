@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
 import { Pinned } from "./Pinned";
+import { ChoiceSelect } from "./ChoiceSelect";
 
 // Shared primitives: 38px controls, 8px radius, blue and white, keyboard hints. Tailwind only.
 const cx = (...c: Array<string | false | undefined | null>) => c.filter(Boolean).join(" ");
@@ -24,12 +25,20 @@ export function LinkButton({ variant = "secondary", hotkey, className, children,
   return <Link {...p} className={cx(BTN, VARIANTS[variant], className)}>{children}{hotkey && <Kbd>{hotkey}</Kbd>}</Link>;
 }
 
-const CTRL = "h-[38px] w-full rounded-lg border border-line bg-white px-3 text-[14px] text-ink placeholder:text-[#8a97ad] hover:border-[#b9c6d8] focus:border-accent focus:outline-none focus:ring-[3px] focus:ring-accent/15 disabled:bg-zebra disabled:text-ink-soft";
-export function Input(p: ComponentProps<"input">) { return <input {...p} className={cx(CTRL, p.className)} />; }
+// Phones: 48px tall and 16px text (big enough to tap, and iOS won't zoom into the field).
+const CTRL = "h-[38px] max-sm:h-12 max-sm:text-[16px] w-full rounded-lg border border-line bg-white px-3 text-[14px] text-ink placeholder:text-[#8a97ad] hover:border-[#b9c6d8] focus:border-accent focus:outline-none focus:ring-[3px] focus:ring-accent/15 disabled:bg-zebra disabled:text-ink-soft";
+/** Number fields open the phone's number keypad: decimals unless the step is a whole number. */
+export function Input(p: ComponentProps<"input">) {
+  const inputMode = p.inputMode ?? (p.type === "number" ? (p.step === "any" || String(p.step ?? "").includes(".") ? "decimal" : "numeric") : undefined);
+  return <input {...p} inputMode={inputMode} className={cx(CTRL, p.className)} />;
+}
 export function Textarea(p: ComponentProps<"textarea">) { return <textarea {...p} className={cx(CTRL, "h-auto py-2", p.className)} />; }
-export function Select(p: ComponentProps<"select">) { return <select {...p} className={cx(CTRL, "pr-6", p.className)} />; }
+/** `buttons`: on phones, 2–4 choices show as big buttons instead of a dropdown (see ChoiceSelect). */
+export function Select({ buttons, ...p }: ComponentProps<"select"> & { buttons?: boolean }) {
+  return buttons ? <ChoiceSelect {...p} className={cx(CTRL, "pr-6", p.className)} /> : <select {...p} className={cx(CTRL, "pr-6", p.className)} />;
+}
 export function Checkbox({ label, ...p }: ComponentProps<"input"> & { label: string }) {
-  return <label className="flex h-[38px] items-center gap-2 text-[14px]"><input type="checkbox" {...p} className="h-4 w-4 rounded border-line accent-accent" />{label}</label>;
+  return <label className="flex h-[38px] items-center gap-2 text-[14px] max-sm:h-11 max-sm:text-[15px]"><input type="checkbox" {...p} className="h-4 w-4 rounded border-line accent-accent" />{label}</label>;
 }
 export function Field({ label, error, hint, children, required }: { label: string; error?: string[]; hint?: string; children: ReactNode; required?: boolean }) {
   return (

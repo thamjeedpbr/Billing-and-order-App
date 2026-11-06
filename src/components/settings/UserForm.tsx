@@ -96,7 +96,7 @@ export function UserForm({ id, initial, roles, locations, stations = [], rolePer
             </div>
             <div className="grid grid-cols-3 gap-3">
               <Field label="Mobile"><Input name="mobile" inputMode="tel" defaultValue={v("mobile")} /></Field>
-              <Field label="Language"><Select name="language" defaultValue={v("language") || "en"}><option value="en">English</option><option value="ml">Malayalam</option><option value="hi">Hindi</option></Select></Field>
+              <Field label="Language"><Select buttons name="language" defaultValue={v("language") || "en"}><option value="en">English</option><option value="ml">Malayalam</option><option value="hi">Hindi</option></Select></Field>
             </div>
           </Card>
           <Card className="flex flex-col gap-3">

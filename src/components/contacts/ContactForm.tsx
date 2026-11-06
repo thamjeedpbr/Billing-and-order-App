@@ -57,12 +57,12 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
           </div>}
           <div className="grid grid-cols-3 gap-2">
             <Field label="Pay term"><Input type="number" name="payTermNumber" defaultValue={v("payTermNumber")} /></Field>
-            <Field label="Unit"><Select name="payTermUnit" defaultValue={v("payTermUnit")}><option value="">—</option><option value="days">Days</option><option value="months">Months</option></Select></Field>
+            <Field label="Unit"><Select buttons name="payTermUnit" defaultValue={v("payTermUnit")}><option value="" data-short="None">—</option><option value="days">Days</option><option value="months">Months</option></Select></Field>
             {isCustomer && <Field label="Credit limit"><Input type="number" step="any" name="creditLimit" defaultValue={v("creditLimit")} /></Field>}
           </div>
           <div className="grid grid-cols-3 gap-2">
             <Field label="Opening balance"><Input type="number" step="any" name="openingBalance" defaultValue={v("openingBalance") || "0"} /></Field>
-            <Field label="They owe / we owe"><Select name="openingBalanceType" defaultValue={v("openingBalanceType") || (isCustomer ? "receivable" : "payable")}><option value="receivable">They owe us</option><option value="payable">We owe them</option></Select></Field>
+            <Field label="They owe / we owe"><Select buttons name="openingBalanceType" defaultValue={v("openingBalanceType") || (isCustomer ? "receivable" : "payable")}><option value="receivable">They owe us</option><option value="payable">We owe them</option></Select></Field>
             <Field label="As of"><Input type="date" name="openingDate" defaultValue={v("openingDate")} /></Field>
           </div>
           <Field label="Date of birth"><Input type="date" name="dob" defaultValue={v("dob")} /></Field>
@@ -78,7 +78,7 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
         <h2 className="font-bold">Who</h2>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Type"><div className="flex h-[30px] items-center gap-3"><input type="hidden" name="kind" value={kind} /><span className="font-semibold capitalize">{primary}</span><Checkbox name="_also" label={primary === "customer" ? "Also a supplier" : "Also a customer"} checked={also} onChange={(e) => setAlso(e.target.checked)} /></div></Field>
-          <Field label="Entity"><Select name="entityType" value={entityType} onChange={(e) => setEntityType(e.target.value)}><option value="individual">Individual</option><option value="business">Business</option></Select></Field>
+          <Field label="Entity"><Select buttons name="entityType" value={entityType} onChange={(e) => setEntityType(e.target.value)}><option value="individual">Individual</option><option value="business">Business</option></Select></Field>
         </div>
         {entityType === "business" && <Field label="Business name" required error={err?.fieldErrors?.businessName}><Input name="businessName" defaultValue={v("businessName")} /></Field>}
         <div className="grid grid-cols-[80px_1fr_1fr] gap-3">

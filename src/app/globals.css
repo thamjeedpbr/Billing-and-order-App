@@ -122,3 +122,11 @@ main :is(.overflow-auto, .overflow-x-auto, .overflow-y-auto, .overflow-scroll, .
 @keyframes from-dock { 0% { transform: translateY(40vh) scale(.1); opacity: 0; } 100% { transform: none; opacity: 1; } }
 .restoring { animation: from-dock .32s cubic-bezier(.2,.8,.2,1); transform-origin: center; }
 @media (prefers-reduced-motion: reduce) { .minimising, .restoring { animation-duration: 1ms !important; } }
+
+/* Phone forms (EditorLayout / Modal bodies): 3+ column field grids become two columns; wide spans take the row. */
+@media (max-width: 639px) {
+  .kbd { display: none; } /* key hints (F2, Ctrl+S, Esc) mean nothing on a phone */
+  .phone-form :is(.grid-cols-3, .grid-cols-4, .grid-cols-5, .grid-cols-6) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .phone-form :is(.col-span-2, .col-span-3, .col-span-4, .col-span-5, .col-span-6) { grid-column: 1 / -1; }
+  .phone-form label:has(> [role="radiogroup"]) { grid-column: 1 / -1; } /* choice buttons need the whole row */
+}
