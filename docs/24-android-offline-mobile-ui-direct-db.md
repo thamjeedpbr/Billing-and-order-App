@@ -1,6 +1,7 @@
 # 24 — Android offline, phone screens, and "Direct to own database"
 
-Status (2026-11-06): phone mock-ups approved (`docs/mockups/phone.html`); **M2 phone layout in progress** (§4.5). D and A tracks not started. Three requests, one licensing change that ties them together:
+Status (2026-11-06): phone mock-ups approved (`docs/mockups/phone.html`); **M2 phone layout in progress** (§4.5). A track not started.
+**D: the owner wants an offline copy** (§7 Q1 answered) — D1 as written in §2 is on hold; what that changes is in §2.5. Three requests, one licensing change that ties them together:
 
 1. **Android works offline** like the Windows / Mac app (docs/18).
 2. **Phone screens** that are pleasant to use — today the app is fine on a tablet, cramped on a phone.
@@ -28,8 +29,9 @@ docs/23 (Android shell).
 working if our website is down, and has steady internet. It is the simplest to run: one database, no sync, no
 conflicts, no bill series per PC. The trade-off is plain: **no internet → no billing.**
 
-> A later "D + offline" (local copy that syncs straight to the customer's database without our website) is possible,
-> but it means moving the sync engine from the website into the app. Not in this plan; revisit after D ships.
+> **Changed 2026-11-06:** the owner answered §7 Q1 — D must keep an offline copy. So D is "B / C without our website":
+> each PC keeps its own database and syncs straight to the customer's database. §2.1–§2.4 below still hold for the
+> credentials, plans and activation; §2.5 says what the offline copy changes and replaces the D1 / D2 phases.
 
 ---
 
@@ -83,6 +85,73 @@ conflicts, no bill series per PC. The trade-off is plain: **no internet → no b
 - **New business / Data tab:** for a D business the database address is required, tested (existing *Test the
   connection only*), and the **restricted role** check is added ("this login is not a superuser").
 - **PCs & keys:** shows each PC's setup and last database contact (reported at renewal).
+
+
+### 2.5 D with an offline copy (owner's answer, 2026-11-06)
+
+**In one line:** D becomes setup B / C where the PC's sync partner is the customer's own database instead of our
+website. The PC always reads and writes its **local** (embedded) Postgres, exactly as in B / C today; the remote
+database takes the place of the website's database (node `W`). No internet → billing carries on locally, bills go up
+when it is back.
+
+**Why this is smaller than "moving the sync engine into the app".** The engine is already split cleanly:
+`collect` / `snapshot` / `apply` / `logPosition` (`src/lib/sync/engine.ts`) take any `Sql` connection, and the
+website's side (`src/lib/services/sync.ts` `syncPull` / `syncPush`) is ~40 lines around them. The PC's side
+(`src/lib/sync/client.ts` `runSync`) calls the website only through one `call(appUrl, path, token, body)` helper. So
+D + offline is mostly **a second transport**: instead of HTTP to `/api/sync/pull|push`, the PC's local server opens a
+connection to the remote database and runs the same four functions there itself. `apply` needs no superuser
+(`set_config('app.sync_origin')`, upserts, the derived rebuild), so the restricted per-business role of §2.2 is enough.
+
+**What changes, against the plain D of §2.1–§2.4:**
+
+| Area | Plain D (as designed) | D + offline copy |
+|---|---|---|
+| Where the app reads / writes | remote DB (`client.ts` remote pool) | **local embedded Postgres** — `startLocal` and `getDb()` unchanged from B2 / B3; no remote `getDb()` switch |
+| Remote connection | every request | only the sync runner (and the online-only actions below): one small pool (≤ 2), TLS, session pooler / direct |
+| Sync transport | — | new `DirectTransport` beside the HTTP one in `runSync`: pull = `snapshot` / `collect` on the remote with `origin ≠ this node`; push = `apply(remote, node, changes, bid, { seen: sync_peers row })`; the `sync_peers` upsert moves from `syncPull` into the transport. Remote DB gets node `W` (`ensureWebNode`) when the super admin provisions it |
+| Licence gate for sync | — | `deviceForSync` runs on our server today; in D the PC checks its **signed licence** locally (plan has setup D, not read-only, not revoked at last renewal). Expired / read-only → pull only, no push (same rule as today) |
+| Live updates between PCs | `LISTEN/NOTIFY` for page refresh | `LISTEN/NOTIFY` on the remote replaces the Supabase Realtime ping (`notify.ts`, `desktop/src/realtime.ts`): after a push the PC sends `pg_notify('sync_<bid>', '')`; every PC keeps one listening connection and pulls at once. The 3 s "pending" check (`/api/sync/pending`) stays as is |
+| Bill numbers | one series (row lock in the shared DB) | **per-PC series** (`INV-26-S1-0001`), exactly as setup C — a PC offline can't take the next shared number. Node code still comes from the licence |
+| Jobs | advisory-lock winner runs light jobs on the remote | light jobs run **on each PC's local DB** as in B / C (they are derived / local); nothing to lock on the remote. The remote has no job runner of its own (no website), so any job that today only the website runs for B / C (reminders, scheduled reports, the nightly stock check) needs one chosen PC — `pg_try_advisory_lock` on the remote picks it |
+| Schema version | migrate remote at start, or "Update this app" | **two** schemas: the local one migrates with the app (as now); the remote is migrated by the first PC with a newer app, under an advisory lock. A PC whose app is **older** than the remote stops syncing ("Update this app to sync") but keeps billing locally — not read-only. Needs the batch version check of docs/18 §7 (designed, not built yet) |
+| Users, roles, settings ("cloud-owned", docs/18 §2) | edited straight in the remote DB | today they are edited on the website and pushed down; with no website they must be **edited on a PC while it reaches the remote**, written to the remote first and then pulled. New: an `online-only` mark on those actions in `action()` that runs the service against the remote connection; offline they say "Needs your database — check the internet" |
+| Signing in | checked against `users` in the remote | first sign-in on a PC: today `/api/sync/login` asks our Supabase Auth. In D the customer's DB has no our-Auth: the PC checks the password against the remote's `users.password_hash` (new: that column is kept on the remote — it is in `LOCAL_COLUMNS` today, so it never syncs), then keeps its own hash as now. Offline sign-in with PIN / saved hash unchanged |
+| Owner on the web | — | there is no website view of a D business. The owner sees everything on any PC (each PC has every shop's data after sync), or on a hub on the LAN |
+| Conflicts, merge, oversold, ownership | none (one DB) | the full B3c / B3d machinery comes with it — Conflicts screen, merge duplicates, "made on S1" ownership, oversold list. Already built; nothing new, but it now matters for D customers |
+| First download | — | as B3b: snapshot of the remote into the empty local DB, resumable (`sync_meta`). Needs internet once at setup (already true) |
+| Moving an existing business | super admin provisions the remote | same, plus: a business that ran **B / C on our website** can switch to D by moving its cloud DB to the customer's server (`tenant-move.ts`, docs/20) — PCs keep their local data and cursors only if the move keeps `xid` order, which it doesn't, so each PC re-downloads once (pending changes pushed first) |
+| Credentials on the PC | needed for every request | needed only by the sync runner — still encrypted for the device (§2.2), still never in a screen / log |
+
+**What stays exactly as in §2.1–§2.4:** the plan checkbox, "dedicated database only", the restricted role + "not a
+superuser" check, the encrypted delivery at activation (also in the BOACT- code), `safeStorage`, rotation at renewal,
+the signed licence as the time limit (§5.3).
+
+**New risks to know about:**
+- **The customer's database is the only meeting point.** If it is slow or far away, sync is slow — billing isn't
+  (it is local). If the customer restores an old backup of it, the cursors (`xid8`) point past the database's present;
+  the PCs must detect "remote went back in time" (stored `logPosition` > remote's current) and re-download after
+  pushing what they have — new check.
+- **Version skew:** two PCs on different app versions both talking straight to one DB. The schema gate above handles
+  the DB; the batch version check (docs/18 §7, to build in DO3) handles the data — older PC stops pushing until updated.
+- **No referee.** On our website, every push goes through our server's code version. In D, each PC applies its own
+  changes to the remote with its own code: a bug or a tampered PC can write bad rows. Same trust as plain D (own data,
+  own database); the remote role still can't reach other databases.
+- The xid cursor horizon is server-wide (docs/18 §7b): on a customer's shared Postgres server a long transaction by
+  someone else delays sync. Fine on a dedicated Supabase project.
+
+**Phases (replace D1 / D2 in §6):**
+
+| Phase | What | Size |
+|---|---|---|
+| **DO1** | Plan checkbox "D. Direct to own database (with offline copy)", super admin Data tab: address required + tested + "not a superuser" check, refuse shared DB; provision the remote (migrations, node `W`) | ~2 days |
+| **DO2** | Activation returns the encrypted connection (server + BOACT- code), `safeStorage` on the PC, never logged | ~2 days |
+| **DO3** | `DirectTransport` in `runSync` (pull / push / `sync_peers` against the remote), local licence gate, remote schema gate, LISTEN/NOTIFY ping, "remote went back in time" check; tests: two local DBs + one "remote" DB in the test suite, the same scenarios as B3c (offline bills, ownership, oversold) | ~5–7 days |
+| **DO4** | Online-only actions for users / roles / settings against the remote; first sign-in by the remote's `password_hash`; one PC runs the remote's scheduled jobs (advisory lock) | ~3–4 days |
+| **DO5** | (was D2) rotation push, connection status chip "Synced / Offline — 12 waiting" (exists for B / C), PC health in Super admin | ~2 days |
+
+Roughly **2½–3 weeks** against ~1½ for plain D. Most of the cost is DO3 / DO4 — the rest is shared with plain D.
+Plain D can still be offered later as a cheaper variant ("no offline copy"), it is the DO1 + DO2 work plus the remote
+`getDb()` switch.
 
 ---
 
@@ -238,18 +307,20 @@ writes; the super admin can additionally **rotate the database password** to cut
 | **M1** | Phone mock-ups → approval | — |
 | **M2** | Phone layout: shared pieces + POS + orders | M1 |
 | **M3** | Phone layout: lists, details, forms, reports, settings | M2 |
-| **D1** | Setup D on desktop: plan checkbox, restricted-role check, encrypted delivery, remote `client.ts`, LISTEN/NOTIFY, job lock, schema gate | — |
-| **D2** | D: rotation push, connection-lost UX, PC health in Super admin | D1 |
+| ~~D1~~ | ~~Setup D on desktop without an offline copy~~ — on hold: the owner wants an offline copy (§7 Q1); see DO1–DO5 in §2.5 | — |
+| **DO1–DO5** | Setup D with an offline copy on each PC (§2.5) | — |
 | **P0** | Plan fields: lifetime period, phone limits, "Android offline" setup | — |
 | **A0** | Android offline spike (go / no-go) | — |
 | **A1** | Android node: runtime, PGlite, activation, licence, local backup | A0 go, P0 |
 | **A2** | Android node in sync (setup C) + standalone (setup A) | A1 |
-| **A3** | Android + setup D | A1, D1 |
+| **A3** | Android + setup D | A1, DO3 |
 
 M-, D- and A0 tracks are independent and can run in parallel.
 
 ## 7. Open questions for the owner
-1. Setup D: is "no internet → no billing" acceptable, or must D also keep an offline copy (bigger job, §1 note)?
+1. ~~Setup D: is "no internet → no billing" acceptable, or must D also keep an offline copy?~~ **Answered 2026-11-06:
+   D must keep an offline copy** → §2.5. Follow-ups: (a) setup B-style (one hub per shop) or C-style (every PC) for D,
+   or both? (b) Still offer plain D (no offline copy) as a cheaper plan?
 2. Android offline: OK to spend ~3 days on the spike before committing, and accept a larger download for offline
    plans?
 3. Device limits: one shared count for PCs + phones, or separate?
