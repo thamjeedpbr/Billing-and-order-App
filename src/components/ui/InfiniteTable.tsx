@@ -36,9 +36,11 @@ export function mobileSlots<T>(columns: Col<T>[], opensPage: boolean): Map<strin
 }
 export type Page<T> = { rows: T[]; total: number; page: number; pageSize: number };
 
-export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, sort, sortLink, empty, selected, rowClassName }: {
+export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, sort, sortLink, empty, selected, rowClassName, mobileCard }: {
   columns: Col<T>[]; initial: Page<T>; loadMore: (page: number) => Promise<{ rows: T[]; total: number }>; rowKey: (r: T) => string | number; rowHref?: (r: T) => string;
   sort?: string; sortLink?: string; empty?: ReactNode; selected?: (r: T) => boolean; rowClassName?: (r: T) => string | undefined;
+  /** Phones: draw each row as this card instead of the card built from the columns' slots. */
+  mobileCard?: (r: T, i: number) => ReactNode;
 }) {
   const [rows, setRows] = useState(initial.rows); const [page, setPage] = useState(initial.page); const [total, setTotal] = useState(initial.total);
   const [loading, setLoading] = useState(false); const [error, setError] = useState<string | null>(null);
@@ -72,9 +74,10 @@ export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, 
     // no overflow here: the page (<main>) is the one scroll container, so the column headings can pin under the toolbar
     <div className="rounded-[10px] border border-line bg-white">
       {/* Phones: a two-line card per row (docs/24 §4); the table below takes over from 640 px */}
-      <ul className="divide-y divide-line-soft sm:hidden">
+      <ul className={mobileCard ? "flex flex-col gap-2 bg-zebra p-2 sm:hidden" : "divide-y divide-line-soft sm:hidden"}>
         {rows.length === 0 && <li>{empty ?? <div className="py-10 text-center text-ink-soft">Nothing here yet.</div>}</li>}
-        {rows.map((r, i) => (
+        {mobileCard && rows.map((r, i) => <li key={rowKey(r)}>{mobileCard(r, i)}</li>)}
+        {!mobileCard && rows.map((r, i) => (
           <li key={rowKey(r)} data-card-href={rowHref?.(r)} data-selected={selected?.(r) ? "true" : undefined}
             className={["flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 data-[selected=true]:bg-sel", rowHref ? "cursor-pointer active:bg-zebra" : "", rowClassName?.(r) ?? ""].join(" ")}>
             <div className="min-w-0 flex-1">

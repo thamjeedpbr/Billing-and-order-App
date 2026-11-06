@@ -6,10 +6,10 @@ import { Button } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 
 /** "Delivered" = handed to the customer; the order then leaves the active board. */
-export function DeliverButton({ id, token }: { id: number; token: string }) {
+export function DeliverButton({ id, token, className = "!h-7 !px-2 !text-xs" }: { id: number; token: string; className?: string }) {
   const [pending, start] = useTransition(); const router = useRouter();
   return (
-    <Button variant="money" className="!h-7 !px-2 !text-xs" disabled={pending} onClick={() => start(async () => {
+    <Button variant="money" className={className} disabled={pending} onClick={() => start(async () => {
       const r = await markDelivered({ id });
       if (r.ok) { toast(`Token #${token} delivered`); router.refresh(); } else toast(r.error.message, "error");
     })}>{pending ? "…" : "Delivered ✓"}</Button>

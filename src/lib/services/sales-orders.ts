@@ -574,6 +574,14 @@ const BILLED = sql`((${s.documents.type} = 'sale' and ${s.documents.status} = 'f
 /** Kitchen finished (or nothing needed cooking): ready / served, or no kitchen lines at all. */
 const KITCHEN_DONE = sql`(${s.documents.kitchenStatus} in ('ready', 'served') or ${s.documents.kitchenStatus} is null)`;
 const DELIVERED = sql`${s.documents.deliveryStatus} = 'delivered'`;
+/** Phone board tabs (Waiting · Cutting · Ready · Done) split the active orders with no overlap. */
+const NOT_DONE = sql`(${DELIVERED}) is not true and ${s.documents.status} <> 'cancelled'`;
+const READY_NOW = sql`(${s.documents.status} = 'ready' or ${s.documents.kitchenStatus} in ('ready', 'served') or (${BILLED} and ${s.documents.kitchenStatus} is null))`;
+const BOARD_TAB = {
+  waiting: sql`${NOT_DONE} and not ${READY_NOW} and coalesce(${s.documents.kitchenStatus}, '') <> 'preparing'`,
+  cutting: sql`${NOT_DONE} and not ${READY_NOW} and ${s.documents.kitchenStatus} = 'preparing'`,
+  handover: sql`${NOT_DONE} and ${READY_NOW}`,
+};
 /** Orders board scope: sales orders, plus POS sales that were sent to the kitchen (paid first, cut after). */
 const KITCHEN_OR_ORDER = sql`(${s.documents.type} = 'sales_order' or (${s.documents.type} = 'sale' and ${s.documents.isKitchenOrder} and ${s.documents.status} <> 'draft' and ${s.documents.parentId} is null))`;
 
@@ -588,6 +596,9 @@ export async function salesOrdersKpis(session: Session) {
     invoicedToday: sql<number>`count(*) filter (where ((type = 'sales_order' and status = 'invoiced') or type = 'sale') and updated_at >= date_trunc('day', now() at time zone ${session.business!.timeZone ?? "Asia/Kolkata"}) at time zone ${session.business!.timeZone ?? "Asia/Kolkata"})`,
     toDeliver: sql<number>`count(*) filter (where ${BILLED} and ${KITCHEN_DONE} and (${DELIVERED}) is not true and status <> 'cancelled')`,
     totalOpenAmt: sql<string>`coalesce(sum(grand_total) filter (where type = 'sales_order' and status in ('draft', 'confirmed', 'ready')), 0)`,
+    waiting: sql<number>`count(*) filter (where ${BOARD_TAB.waiting})`,
+    cutting: sql<number>`count(*) filter (where ${BOARD_TAB.cutting})`,
+    handover: sql<number>`count(*) filter (where ${BOARD_TAB.handover})`,
   })
   .from(s.documents)
   .where(and(eq(s.documents.businessId, bid), KITCHEN_OR_ORDER, locationFilter(session)));
@@ -598,6 +609,9 @@ export async function salesOrdersKpis(session: Session) {
     invoicedToday: Number(r[0]?.invoicedToday ?? 0),
     toDeliver: Number(r[0]?.toDeliver ?? 0),
     totalOpenAmt: r[0]?.totalOpenAmt ?? "0",
+    waiting: Number(r[0]?.waiting ?? 0),
+    cutting: Number(r[0]?.cutting ?? 0),
+    handover: Number(r[0]?.handover ?? 0),
   };
 }
 
@@ -631,6 +645,8 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
     if (q.status === "active") {
       // everything still owed to a customer: not delivered, not cancelled
       conds.push(sql`(${DELIVERED}) is not true and ${s.documents.status} <> 'cancelled'`);
+    } else if (q.status === "waiting" || q.status === "cutting" || q.status === "handover") {
+      conds.push(BOARD_TAB[q.status]);
     } else if (q.status === "to_deliver") {
       conds.push(sql`${BILLED} and ${KITCHEN_DONE} and (${DELIVERED}) is not true`);
     } else if (q.status === "delivered") {

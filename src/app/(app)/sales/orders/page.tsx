@@ -21,6 +21,7 @@ import { SalesOrdersTable } from "@/components/tables/SalesOrdersTable";
 import { salesOrdersPage } from "@/lib/services/list-actions";
 import { QueueLinkCard } from "@/components/sales-orders/QueueLinkCard";
 import { shareOrigin } from "@/lib/desktop/lan";
+import { BoardTabs } from "@/components/sales-orders/BoardTabs";
 import { LiveRefresh } from "@/components/sales-orders/LiveRefresh";
 import { KitchenPrintAlert } from "@/components/print/KitchenPrintAlert";
 import { liveTopic } from "@/lib/live";
@@ -74,7 +75,7 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
       />
 
       <Suspense fallback={<StatsSkeleton n={4} />}>
-        <Kpis session={session} link={link} />
+        <Kpis session={session} link={link} status={status} />
       </Suspense>
 
       <Toolbar>
@@ -85,7 +86,7 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
             className="w-72"
             hidden={{ status: status !== "all" ? status : undefined, type: orderType !== "all" ? orderType : undefined, when: when !== "all" ? when : undefined }}
           />
-          <Input type="date" name="date" defaultValue={date} className="!w-36" aria-label="Delivery date" title="Orders to deliver on this date" />
+          <Input type="date" name="date" defaultValue={date} className="!w-36 max-sm:!hidden" aria-label="Delivery date" title="Orders to deliver on this date" />
           <Button type="submit" variant="secondary">
             Find
           </Button>
@@ -107,7 +108,7 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
             { value: "overdue", label: "Overdue", tone: "red" },
           ]}
         />
-        <Segmented
+        <div className="max-sm:hidden"><Segmented
           value={orderType}
           href={(v) => link({ type: v })}
           options={[
@@ -116,8 +117,8 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
             { value: "dine_in", label: "Dine-in" },
             { value: "delivery", label: "Delivery" },
           ]}
-        />
-        <Segmented
+        /></div>
+        <div className="max-sm:hidden"><Segmented
           value={status}
           href={(v) => link({ status: v })}
           options={[
@@ -129,7 +130,7 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
             { value: "cancelled", label: "Cancelled", tone: "red" },
             { value: "all", label: "All" },
           ]}
-        />
+        /></div>
       </Toolbar>
 
       <Suspense key={JSON.stringify(params)} fallback={<TableSkeleton cols={9} />}>
@@ -143,17 +144,24 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
   );
 }
 
-async function Kpis({ session, link }: { session: Session; link: (p: Record<string, string>) => string }) {
+async function Kpis({ session, link, status }: { session: Session; link: (p: Record<string, string>) => string; status: string }) {
   const k = await salesOrdersKpis(session);
   const sym = session.business!.currencySymbol;
-  return (
-    <div className={`mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4 ${STAT_STRIP}`}>
+  const tabs = [
+    { value: "waiting", label: "Waiting", count: k.waiting },
+    { value: "cutting", label: "Cutting", count: k.cutting },
+    { value: "handover", label: "Ready", count: k.handover },
+    { value: "delivered", label: "Done" },
+  ].map((t) => ({ ...t, href: link({ status: t.value }) }));
+  return (<>
+    <BoardTabs status={status} tabs={tabs} />
+    <div className={`mb-3 grid grid-cols-2 gap-3 max-sm:!hidden lg:grid-cols-4 ${STAT_STRIP}`}>
       <Stat label="Open orders" value={k.open} hint="In preparation" href={link({ status: "open" })} tone="blue" />
       <Stat label="Ready to invoice" value={k.ready} hint="Kitchen finished" href={link({ status: "ready" })} tone="green" />
       <Stat label="To deliver" value={k.toDeliver} hint="Billed & ready — hand over" href={link({ status: "to_deliver" })} tone="amber" />
       <Stat label="Invoiced today" value={k.invoicedToday} hint={`Open value ${fmt(k.totalOpenAmt, sym)}`} href={link({ status: "invoiced" })} />
     </div>
-  );
+  </>);
 }
 
 async function OrdersGrid({ session, params }: { session: Session; params: Parameters<typeof listSalesOrders>[1] }) {
