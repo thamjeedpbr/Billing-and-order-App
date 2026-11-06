@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { openSalePrint, type SalePrintFormat } from "@/lib/print-sale";
 import { useRouter } from "next/navigation";
 import { addSalePayments, cancelSale, saleCancelInfo } from "@/lib/services/sales";
@@ -16,11 +16,12 @@ import {
   type PaymentCustomerInfo,
 } from "@/components/payments/CollectPaymentModal";
 
-export function SalePayForm({ id, docNo, due, methods, accounts, customer, sym }: { id: number; docNo?: string | null; due: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; customer?: PaymentCustomerInfo | null; sym: string }) {
+export function SalePayForm({ id, docNo, due, methods, accounts, customer, sym, label, className, hotkey = true }: { id: number; docNo?: string | null; due: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; customer?: PaymentCustomerInfo | null; sym: string;
+  /** The phone bar's copy: its own label and size, no F8 hint */ label?: ReactNode; className?: string; hotkey?: boolean }) {
   const [open, setOpen] = useState(false); const router = useRouter();
   if (due <= 0.005) return null;
   return (<>
-    <Button variant="money" onClick={() => setOpen(true)} hotkey="F8">Receive payment</Button>
+    <Button variant="money" onClick={() => setOpen(true)} hotkey={hotkey ? "F8" : undefined} className={className}>{label ?? "Receive payment"}</Button>
     {open && <SalePaySheet id={id} docNo={docNo} due={due} methods={methods} accounts={accounts} customer={customer} sym={sym} onClose={() => setOpen(false)} onDone={() => { setOpen(false); router.refresh(); }} />}
   </>);
 }
@@ -113,6 +114,15 @@ export function CancelSaleDialog({ id, sym, owner = null, onClose, onDone }: { i
   );
 }
 /** Prints in the sale's own layout (POS → receipt, table view → A4) with a one-click switch to the other one. */
+/** Phone bar: one square print button in the bill's usual format (A4 / receipt is in the ⋯ sheet). */
+export function PrintIconButton({ id, format }: { id: number; format: SalePrintFormat }) {
+  return (
+    <Button variant="secondary" aria-label={format === "a4" ? "Print invoice" : "Print receipt"} title={format === "a4" ? "Print invoice" : "Print receipt"} className="!h-12 !w-12 shrink-0 !px-0" onClick={() => openSalePrint(id, format)}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6z" /></svg>
+    </Button>
+  );
+}
+
 export function PrintButton({ id, format }: { id: number; format: SalePrintFormat }) {
   const other: SalePrintFormat = format === "a4" ? "receipt" : "a4";
   return (

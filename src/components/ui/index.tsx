@@ -172,10 +172,14 @@ export function RecordHeader({ backHref, title, code, meta, pills, actions }: { 
 export function Stat({ label, value, hint, href, tone = "neutral" }: { label: string; value: ReactNode; hint?: string; href?: string; tone?: "neutral" | "green" | "amber" | "red" | "blue" }) {
   // Blue and white: a figure that needs attention is blue (owed) or red (low); everything else is ink.
   const t = { neutral: "text-ink", green: "text-ink", amber: "text-accent", red: "text-stop", blue: "text-accent" }[tone];
-  const body = <><div className="text-[13.5px] text-ink-soft">{label}</div><div className={cx("mt-0.5 text-[26px] font-semibold leading-tight tracking-tight tabular-nums", t)}>{value}</div>{hint && <div className="mt-0.5 text-[13px] text-ink-soft">{hint}</div>}</>;
-  const cls = "block rounded-[10px] border border-line bg-white px-3.5 py-2.5";
+  // phones: a compact tile, so a row of them fits in the strip (see STAT_STRIP)
+  const body = <><div className="text-[13.5px] text-ink-soft max-sm:text-[12px]">{label}</div><div className={cx("mt-0.5 text-[26px] font-semibold leading-tight tracking-tight tabular-nums max-sm:text-[18px]", t)}>{value}</div>{hint && <div className="mt-0.5 text-[13px] text-ink-soft max-sm:text-[11.5px]">{hint}</div>}</>;
+  const cls = "block rounded-[10px] border border-line bg-white px-3.5 py-2.5 max-sm:px-3 max-sm:py-2";
   return href ? <Link href={href} className={cx(cls, "hover:border-accent")}>{body}</Link> : <div className={cls}>{body}</div>;
 }
+
+/** Classes for a row of `Stat` tiles: a grid on bigger screens, one row that scrolls sideways on phones (docs/24 §4). */
+export const STAT_STRIP = "max-sm:-mx-3 max-sm:flex max-sm:overflow-x-auto max-sm:px-3 max-sm:pb-1 max-sm:[&>*]:min-w-[132px] max-sm:[&>*]:shrink-0";
 
 /** Sortable column header. `sort` is the current "col" or "-col"; href builds the link for the next state. */
 export function SortTh({ col, label, sort, href, className }: { col: string; label: string; sort: string; href: (s: string) => string; className?: string }) {
@@ -193,5 +197,5 @@ export function TableSkeleton({ rows = 8, cols = 6 }: { rows?: number; cols?: nu
   );
 }
 export function StatsSkeleton({ n = 3 }: { n?: number }) {
-  return <div className={cx("mb-3 grid gap-3 animate-pulse", n === 4 ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-3")}>{Array.from({ length: n }).map((_, i) => <div key={i} className="h-[82px] rounded-[10px] border border-line bg-white" />)}</div>;
+  return <div className={cx("mb-3 grid gap-3 animate-pulse", n === 4 ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-3", STAT_STRIP)}>{Array.from({ length: n }).map((_, i) => <div key={i} className="h-[82px] rounded-[10px] border border-line bg-white max-sm:h-[62px]" />)}</div>;
 }
