@@ -15,6 +15,10 @@
     h1 { font-size: 18px; margin: 0 0 6px; }
     p { color: var(--soft); margin: 0; }
     .err h1 { color: var(--red); }
+    .actions { display: none; gap: 8px; justify-content: center; margin-top: 20px; flex-wrap: wrap; }
+    .err .actions { display: flex; }
+    button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 1px solid rgba(127,127,127,.35); background: transparent; color: var(--ink); cursor: pointer; }
+    button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
   </style>
 </head>
 <body>
@@ -22,6 +26,11 @@
     <div class="spin" id="spin"></div>
     <h1 id="title">Starting…</h1>
     <p id="detail"></p>
+    <div class="actions">
+      <button class="primary" data-a="retry">Try again</button>
+      <button data-a="logs">Open logs folder</button>
+      <button data-a="quit">Stop and quit</button>
+    </div>
   </div>
   <script>
     const q = new URLSearchParams(location.search);
@@ -30,7 +39,8 @@
       document.getElementById("card").classList.add("err");
       document.getElementById("spin").remove();
       document.getElementById("title").textContent = "The app could not start";
-      document.getElementById("detail").textContent = err + " (Help › Open logs folder)";
+      document.getElementById("detail").textContent = err;
+      for (const b of document.querySelectorAll("button[data-a]")) b.onclick = () => { b.disabled = true; window.desktop?.starting(b.dataset.a); if (b.dataset.a === "logs") b.disabled = false; };
     } else {
       document.getElementById("title").textContent = q.get("step") || "Starting…";
       document.getElementById("detail").textContent = "First start takes a little longer.";

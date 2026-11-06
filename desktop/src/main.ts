@@ -4,8 +4,8 @@ import { pathToFileURL } from "node:url";
 import { autoUpdater } from "electron-updater";
 import { loadConfig, saveConfig, type DesktopConfig, type ShopPc } from "./config";
 import { loadSecrets, type Secrets } from "./secrets";
-import { startPostgres, stopPostgres } from "./postgres";
-import { bootDatabase, freePort, startServer, stopServer } from "./server";
+import { killPostgres, startPostgres, stopPostgres } from "./postgres";
+import { bootDatabase, freePort, startServer, stopServer, killServer } from "./server";
 import { backupNow, defaultBackupDir, restoreFrom } from "./backup";
 import { listen, type Live } from "./realtime";
 import { agentStatus, clearAgentKey, collectOnce, KEY_FORMAT, readAgentKey, runLocalPrinting, saveAgentKey, startAgent } from "./print-agent";
@@ -160,6 +160,14 @@ function ipc() {
     return findHosts(typeof v?.business === "string" ? v.business : null, ports);
   });
   // offline activation: the PC code to send us (the activation screen only)
+  // the "could not start" screen: try again, open the logs, or stop everything
+  ipcMain.handle("desktop:starting", async (e, what: unknown) => {
+    if (!isStaticPage(e.sender.getURL())) return false;
+    if (what === "retry") void shutdown().catch(() => {}).finally(() => { origin = ""; void start(); });
+    else if (what === "logs") void shell.openPath(path.join(app.getPath("userData"), "logs"));
+    else if (what === "quit") void forceQuit();
+    return true;
+  });
   ipcMain.handle("desktop:pc-code", async (e) => (isStaticPage(e.sender.getURL()) ? pcCode() : null));
   // "Copy PC code" etc. on the app's own screens: a file:// page isn't an app URL, so the page's own clipboard is refused
   ipcMain.handle("desktop:copy", async (e, text: unknown) => {
@@ -430,6 +438,18 @@ async function shutdown() {
   await stopPostgres();
 }
 
+/**
+ * Hard stop (File › Force stop and quit, the "could not start" screen's Quit, or a normal quit that hangs): the app
+ * server and the database are ended at once and the app exits — for when something is stuck.
+ */
+async function forceQuit() {
+  quitting = true;
+  stopTimers();
+  killServer();
+  await Promise.race([killPostgres(), new Promise((r) => setTimeout(r, 25_000))]);
+  app.exit(0);
+}
+
 /** Restart the local database and server (after turning Wi-Fi sharing on / off). */
 async function restartLocal() {
   await shutdown();
@@ -512,6 +532,7 @@ async function buildMenu() {
         config.mode = null; saveConfig(config); await shutdown(); origin = ""; await start();
       } },
       { type: "separator" }, mac ? { role: "close" } : { role: "quit" },
+      { label: "Force stop and quit", accelerator: "CmdOrCtrl+Shift+Q", click: () => void forceQuit() },
     ] },
     { role: "editMenu" },
     { label: "View", submenu: [{ role: "reload" }, { role: "forceReload" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }, ...(app.isPackaged ? [] : [{ role: "toggleDevTools" } as MenuItemConstructorOptions])] },
@@ -566,7 +587,10 @@ else {
   app.on("before-quit", (e) => {
     if (quitting) return;
     e.preventDefault(); quitting = true;
+    // a clean stop that takes longer than a minute is stuck: stop hard
+    const stuck = setTimeout(() => void forceQuit(), 60_000);
     void shutdown().finally(() => {
+      clearTimeout(stuck);
       if (!installing) return app.exit(0);
       // the database is down: now the installer may replace the app (it starts it again when done)
       autoUpdater.quitAndInstall(true, true);

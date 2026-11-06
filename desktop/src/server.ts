@@ -66,6 +66,12 @@ export async function startServer(e: ServerEnv): Promise<string> {
   throw new Error("the app server did not start within 60 s — see logs/server.log");
 }
 
+/** Hard stop: end the app server now, no grace period. */
+export function killServer() {
+  const c = child; child = null;
+  if (c && c.exitCode == null) c.kill("SIGKILL");
+}
+
 export function stopServer(): Promise<void> {
   const c = child; child = null;
   if (!c || c.exitCode != null) return Promise.resolve();
