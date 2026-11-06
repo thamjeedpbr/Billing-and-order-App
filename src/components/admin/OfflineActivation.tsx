@@ -1,6 +1,5 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Button, Card, Field, Textarea } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { activateOfflineAdmin } from "@/lib/services/platform";
@@ -11,14 +10,13 @@ import { copyText } from "./DevicesPanel";
  * sends it (WhatsApp / phone); paste it here and send back the activation code. Renewing works the same way.
  */
 export function OfflineActivation({ businessId }: { businessId: number }) {
-  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [out, setOut] = useState<{ code: string; nodeCode: string | null; pcName: string | null } | null>(null);
   const go = async (fd: FormData) => {
     setBusy(true);
     const r = await activateOfflineAdmin({ businessId, pcCode: String(fd.get("pcCode") ?? "") });
     setBusy(false);
-    if (r.ok) { setOut(r.data); router.refresh(); } else toast(r.error.message, "error");
+    if (r.ok) setOut(r.data); // the action revalidates: its reply already carries the fresh PC list else toast(r.error.message, "error");
   };
   return (
     <Card className="flex flex-col gap-3">

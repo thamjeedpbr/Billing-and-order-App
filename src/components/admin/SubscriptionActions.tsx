@@ -1,6 +1,5 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Button, Card, Field, Input, Select } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/useConfirm";
@@ -13,7 +12,6 @@ type PlanOpt = { id: number; name: string; trialDays: number; price: string; per
 export function SubscriptionActions({ businessId, subscription, currentPlanId, plans }: {
   businessId: number; subscription: { id: number; status: string; devicesAllowed: number } | null; currentPlanId: number | null; plans: PlanOpt[];
 }) {
-  const router = useRouter();
   const { ask, confirmDialog } = useConfirm();
   const [busy, setBusy] = useState(false);
   const [planId, setPlanId] = useState<number>(currentPlanId ?? plans[0]?.id ?? 0);
@@ -21,7 +19,7 @@ export function SubscriptionActions({ businessId, subscription, currentPlanId, p
   const plan = plans.find((p) => p.id === planId);
   const today = new Date().toISOString().slice(0, 10);
 
-  const done = (msg: string) => { toast(msg); router.refresh(); };
+  const done = (msg: string) => toast(msg); // the action revalidates: its reply carries the fresh page
   const fail = (msg: string) => toast(msg, "error");
 
   const assign = async (fd: FormData) => {

@@ -1,0 +1,2 @@
+CREATE INDEX "audit_logs_business_idx" ON "audit_logs" USING btree ("business_id","created_at","id");--> statement-breakpoint
+CREATE INDEX "audit_logs_created_idx" ON "audit_logs" USING btree ("created_at","id");

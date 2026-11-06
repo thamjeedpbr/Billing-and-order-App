@@ -25,7 +25,13 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
   const id = Number((await params).id);
   const tab: Tab = (TABS as readonly string[]).includes((await searchParams).tab ?? "") ? (await searchParams).tab as Tab : "overview";
   if (!Number.isInteger(id) || id <= 0) notFound();
-  const [d, plans, lic, activity] = await Promise.all([getBusinessAdmin(id), listPlans(), licensingOf(id), listActivity({ businessId: id, limit: tab === "activity" ? 200 : 6 })]);
+  // only what the open tab shows: plans on "Plan & payments", the activity list on Overview / Activity
+  const [d, plans, lic, activity] = await Promise.all([
+    getBusinessAdmin(id),
+    tab === "plan" ? listPlans() : Promise.resolve([] as Awaited<ReturnType<typeof listPlans>>),
+    licensingOf(id),
+    tab === "overview" || tab === "activity" ? listActivity({ businessId: id, limit: tab === "activity" ? 200 : 6 }) : Promise.resolve([] as Awaited<ReturnType<typeof listActivity>>),
+  ]);
   if (!d) notFound();
   const { business: b, subscription: sub, plan, state, tenant } = d;
   const kind = tenant?.kind ?? "main";
