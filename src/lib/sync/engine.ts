@@ -150,19 +150,24 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
     // decisions first (right after the business row): an edit made apart that this batch also brings finds the other
     // node's open review of it and brings it up to date, instead of opening a second one
     if (order.has("sync_reviews")) order.set("sync_reviews", (order.get("businesses") ?? -1) + 0.5);
-    // rows still waiting from earlier batches go first; a newer copy of the same row replaces its waiting one
-    const waiting = await tx<{ tbl: string; uid: string; row: Row | null }[]>`select tbl, uid::text as uid, row from sync_inbox`;
+    // rows still waiting from earlier batches go first; a newer copy of the same row replaces its waiting one. A waiting
+    // row keeps the node that sent it: on the website it may land during another PC's upload, and logged as that PC's
+    // it would never be sent to that PC (its pull is "everything it didn't send")
+    const waiting = await tx<{ tbl: string; uid: string; row: Row | null; from_node: string | null }[]>`select tbl, uid::text as uid, row, from_node from sync_inbox`;
     const all = new Map<string, Change & { from: string }>();
-    for (const w of waiting) all.set(`${w.tbl}:${w.uid}`, { t: w.tbl, u: w.uid, ...(w.row ? { r: w.row } : { d: true as const }), from });
+    for (const w of waiting) all.set(`${w.tbl}:${w.uid}`, { t: w.tbl, u: w.uid, ...(w.row ? { r: w.row } : { d: true as const }), from: w.from_node || from });
     for (const c of incoming) if (meta.tables.has(c.t) && UUID.test(c.u)) all.set(`${c.t}:${c.u}`, { ...c, from });
     if (waiting.length) await tx`delete from sync_inbox`;
 
     const res: ApplyResult = { applied: 0, waiting: 0, conflicts: 0, reviews: 0, businessId: bid, touched: new Map() };
+    // the origin the change log records for the next write (app.sync_origin, transaction-local)
+    let origin = from;
+    const originFor = async (f: string) => { if (f !== origin) { await tx`select set_config('app.sync_origin', ${f}, true)`; origin = f; } };
     const touch = (t: string, id: string) => { const s = res.touched.get(t) ?? new Set(); s.add(id); res.touched.set(t, s); };
-    const conflict = async (c: Change, error: string, kind: "rejected" | "renamed" | "merged" = "rejected") => {
+    const conflict = async (c: Change & { from: string }, error: string, kind: "rejected" | "renamed" | "merged" = "rejected") => {
       if (kind === "rejected") res.conflicts++;
       await tx`insert into sync_conflicts (tbl, uid, from_node, row, error, kind, resolved_at)
-        values (${c.t}, ${c.u}, ${from}, ${c.r ? JSON.stringify(c.r) : null}::text::jsonb, ${error.slice(0, 500)}, ${kind}, case when ${kind} = 'merged' then now() end)`;
+        values (${c.t}, ${c.u}, ${c.from}, ${c.r ? JSON.stringify(c.r) : null}::text::jsonb, ${error.slice(0, 500)}, ${kind}, case when ${kind} = 'merged' then now() end)`;
     };
     // received uids taken as a row here (sync_aliases): "table:uid" → the local row's uid
     const aliases = new Map<string, string>();
@@ -199,12 +204,14 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
         if (local === "wait") {
           // its parent is in this batch but not applied yet → next pass; otherwise it waits for a later batch
           if (refsOf(m, c.r!).some(([t, u]) => inBatch.has(`${t}:${u}`) && idCache.get(`${t}:${u}`) == null)) later.push(c);
-          else { res.waiting++; await tx`insert into sync_inbox (tbl, uid, from_node, row) values (${c.t}, ${c.u}, ${from}, ${JSON.stringify(c.r)}::text::jsonb) on conflict (tbl, uid) do update set row = excluded.row, received_at = now()`; }
+          else { res.waiting++; await tx`insert into sync_inbox (tbl, uid, from_node, row) values (${c.t}, ${c.u}, ${c.from}, ${JSON.stringify(c.r)}::text::jsonb) on conflict (tbl, uid) do update set row = excluded.row, from_node = excluded.from_node, received_at = now()`; }
           continue;
         }
         const aliased = aliases.get(`${c.t}:${c.u}`);
         if (aliased) local.uid = aliased; // the same thing as a row here: the change lands on that row
-        if (opts.seen && REVIEWED[c.t] && res.businessId != null && await editedApart(tx, m, from, opts.seen, c, local, res.businessId)) {
+        await originFor(c.from);
+        // `seen` is how far this batch's sender has read — it says nothing about a waiting row another node sent
+        if (opts.seen && c.from === from && REVIEWED[c.t] && res.businessId != null && await editedApart(tx, m, from, opts.seen, c, local, res.businessId)) {
           res.reviews++;
           progress = true;
           continue;
@@ -245,7 +252,7 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
             const col = clash.rename;
             const was = String(local[col] ?? "");
             const [here] = await tx.unsafe<Row[]>(`select ${qi(col)} as v from ${qi(c.t)} where uid = $1::uuid`, [String(local.uid)]);
-            local[col] = here && here.v != null && here.v !== was ? here.v : renamed(was, from);
+            local[col] = here && here.v != null && here.v !== was ? here.v : renamed(was, c.from);
             out = await tx.savepoint((sp) => sp.unsafe<{ id: string }[]>(stmt, [JSON.stringify(local)]));
             if (!here) await conflict(c, `${col === "sku" ? "SKU" : "Code"} "${was}" of "${label(c.r!)}" is already used here — saved as "${local[col]}"`, "renamed");
           }
@@ -266,12 +273,13 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
       }
       pending = later;
     }
-    for (const c of pending) { res.waiting++; await tx`insert into sync_inbox (tbl, uid, from_node, row) values (${c.t}, ${c.u}, ${from}, ${JSON.stringify(c.r)}::text::jsonb) on conflict (tbl, uid) do update set row = excluded.row`; }
+    for (const c of pending) { res.waiting++; await tx`insert into sync_inbox (tbl, uid, from_node, row) values (${c.t}, ${c.u}, ${c.from}, ${JSON.stringify(c.r)}::text::jsonb) on conflict (tbl, uid) do update set row = excluded.row, from_node = excluded.from_node`; }
 
     // deletes, children first
     const deletes = [...all.values()].filter((c) => c.d).sort((a, b) => order.get(b.t)! - order.get(a.t)!);
     for (const c of deletes) {
       if (APPEND_ONLY.has(c.t)) continue;
+      await originFor(c.from);
       if (aliases.has(`${c.t}:${c.u}`)) {
         // the other node's copy of a row here was deleted: the row here stays
         await tx`delete from sync_aliases where tbl = ${c.t} and uid = ${c.u}::uuid`;
@@ -284,6 +292,7 @@ export async function apply(sql: Sql, from: string, incoming: Change[], bid: num
         res.applied++;
       } catch (e) { await conflict(c, e instanceof Error ? e.message : String(e)); }
     }
+    await originFor(from);
     if (res.businessId != null) await rebuildDerived(tx, res.businessId, pairs, [...docs]);
     return res;
   });
