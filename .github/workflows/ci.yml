@@ -1,13 +1,36 @@
 name: CI / Deploy
-on: { push: { branches: [main] }, pull_request: {} }
+on:
+  push: { branches: [main], tags: ["web-v*", "v[0-9]*"] }
+  pull_request: {}
+  workflow_dispatch: {}
 # pnpm version comes from package.json "packageManager".
-# Deploy runs only on main and only when the Cloudflare secrets are configured
+# Every push and PR is checked. The website deploys (database updates, Cloudflare, VPS) only from a release tag on main:
+#   web-v1.2.3 → the website alone     v1.2.3 → everything (desktop-release.yml builds the apps from the same tag)
+#   or Actions → CI / Deploy → Run workflow on main (deploys main as it is).
+#   git tag -a web-v0.2.7 -m "What changed" && git push origin web-v0.2.7
+# Cloudflare deploys from here only when the Cloudflare secrets are configured
 # (Settings → Secrets → Actions: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, optional DATABASE_DIRECT_URL for migrations).
-# If you deploy from here, turn OFF Cloudflare Workers Builds for this worker so the two don't race.
+# Cloudflare Workers Builds deploys every push to main by itself, tags or not: for tag-only releases set those secrets
+# and turn OFF Workers Builds' automatic deploys for this worker (Cloudflare dashboard → the worker → Settings → Build).
 jobs:
   check:
     runs-on: ubuntu-latest
+    outputs: { deploy: "${{ steps.rel.outputs.deploy }}" }
     steps:
+      - name: Deploy this run?
+        id: rel
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          DEPLOY=false
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            push:refs/tags/web-v*|push:refs/tags/v[0-9]*|workflow_dispatch:refs/heads/main) DEPLOY=true ;;
+          esac
+          # a release tag must point at a commit on main: never deploy an unmerged branch
+          if [ "$DEPLOY" = true ] && [ "$GITHUB_REF_TYPE" = tag ]; then
+            S=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" -q .status)
+            case "$S" in identical|behind) ;; *) echo "::error::$GITHUB_REF_NAME is not on main ($S): merge it, then tag main"; exit 1 ;; esac
+          fi
+          echo "deploy=$DEPLOY" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -17,16 +40,16 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
-      # Only the deploy job (a push to main) uses the bundle — don't spend artifact storage on PRs.
+      # Only the deploy job (a release) uses the bundle — don't spend artifact storage on other runs.
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        if: steps.rel.outputs.deploy == 'true'
         with: { name: open-next, path: .open-next, retention-days: 1 }
 
-  # Database updates on every merge to main, whichever host serves the app (Vercel or Cloudflare): the control database
+  # Database updates on every website release, whichever host serves the app (Vercel or Cloudflare): the control database
   # (Drizzle migrations + custom SQL incl. the sync change log), then every business with its own database (docs/20 §4;
   # a failure marks that business "needs attention" in Super admin). Needs the DATABASE_DIRECT_URL secret; additive only.
   migrate:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: needs.check.outputs.deploy == 'true'
     needs: check
     runs-on: ubuntu-latest
     environment: production
@@ -55,7 +78,7 @@ jobs:
         if: steps.gate.outputs.run == 'true'
 
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: needs.check.outputs.deploy == 'true'
     needs: [check, migrate]
     runs-on: ubuntu-latest
     environment: production
@@ -91,7 +114,7 @@ jobs:
   # and VPS_KNOWN_HOSTS (`ssh-keyscan <host>` output; without it the host key is fetched on first contact).
   # Build-time public values: vars.NEXT_PUBLIC_SUPABASE_URL / vars.NEXT_PUBLIC_SUPABASE_ANON_KEY (default: wrangler.jsonc's).
   deploy-vps:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: needs.check.outputs.deploy == 'true'
     needs: [check, migrate]
     runs-on: ubuntu-latest
     environment: production

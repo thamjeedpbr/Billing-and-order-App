@@ -5,8 +5,14 @@ name: Desktop release
 # changed. Installed apps update themselves from that repo (electron-builder.yml → publish).
 # Optional: with the R2 secrets set, the same files + desktop.json (read by Settings › Desktop app) also go to R2.
 #
-# Release:  git tag -a desktop-v0.2.0 -m "What changed…" && git push origin desktop-v0.2.0
-#      or:  Actions → Desktop release → Run workflow (version + notes)
+# Release tags (on a commit on main; the tag's message is the "what's new"):
+#   desktop-v0.2.7  the desktop app (Mac + Windows) and the tablet APK, published to the releases repo — not Google Play
+#   play-v0.2.7     Google Play only (the Play bundle; the tablet APK is kept under the run's Artifacts)
+#   v0.2.7          all of it: desktop, APK and Google Play — and ci.yml deploys the website from the same tag
+#   (web-v0.2.7 is the website alone: ci.yml)
+#   git tag -a desktop-v0.2.7 -m "What changed…" && git push origin desktop-v0.2.7
+#   or: Actions → Desktop release → Run workflow (version, notes, what to release)
+# Play takes each version once, so a play-v / v tag must be higher than every earlier play-v / v tag (checked up front).
 #
 # Repository secrets (Settings → Secrets and variables → Actions):
 #   RELEASES_TOKEN — a classic token with public_repo, or a fine-grained token from the releases repo's owner with
@@ -18,8 +24,9 @@ name: Desktop release
 # key forever — tablets refuse an update signed with another (without these the APK is signed with a throwaway key):
 #   ANDROID_KEYSTORE_BASE64 (base64 of the .jks), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
 #   vars.APP_URL — the website the tablet app opens (default https://erp.quikpair.com)
-# Google Play (docs/23 §Google Play): the same release also builds the Play bundle (.aab, kept under the run's Artifacts)
-# and, with this secret set, uploads it to the Quikpair ERP app (com.quikpair.billing):
+# Google Play (docs/23 §Google Play): every release builds the Play bundle (.aab, kept under the run's Artifacts); a play-v / v
+# release (or a manual run with play) uploads it, with this secret set, to the Quikpair ERP app (com.quikpair.billing) — only
+# after every other build of the run has passed, since Play takes each version once:
 #   PLAY_SERVICE_ACCOUNT_JSON — the JSON key of a Google Cloud service account invited in Play Console with release rights
 #   vars.PLAY_TRACK           — internal (default) | alpha (closed testing) | beta (open testing) | production
 #   vars.PLAY_RELEASE_STATUS  — draft (default: you press "Roll out" in Play Console) | completed (goes out at once)
@@ -27,11 +34,12 @@ name: Desktop release
 #   CSC_LINK, CSC_KEY_PASSWORD, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID   (Mac: Developer ID + notarization)
 #   WIN_CSC_LINK, WIN_CSC_KEY_PASSWORD                                                 (Windows: code-signing certificate)
 on:
-  push: { tags: ["desktop-v*"] }
+  push: { tags: ["desktop-v*", "play-v*", "v[0-9]*"] }
   workflow_dispatch:
     inputs:
       version: { description: "Version (e.g. 0.2.0)", required: true }
       notes: { description: "What's new (shown on the download page)", required: false }
+      what: { description: "What to release", type: choice, options: [desktop-and-play, desktop, play], default: desktop-and-play }
 
 permissions: { contents: read }
 concurrency: { group: desktop-release, cancel-in-progress: false }
@@ -45,7 +53,62 @@ env:
   R2_BUCKET: ${{ secrets.R2_BUCKET }}
 
 jobs:
+  # What this run releases, from the tag (or the manual run's inputs), and its version.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.p.outputs.version }}
+      desktop: ${{ steps.p.outputs.desktop }}
+      play: ${{ steps.p.outputs.play }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: What to release
+        id: p
+        # hand-typed inputs go through env, never straight into the script
+        env:
+          VERSION_INPUT: ${{ github.event.inputs.version }}
+          WHAT_INPUT: ${{ github.event.inputs.what }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            V="$VERSION_INPUT"; WHAT="${WHAT_INPUT:-desktop-and-play}"
+          else
+            case "$GITHUB_REF_NAME" in
+              desktop-v*) WHAT=desktop; V="${GITHUB_REF_NAME#desktop-v}" ;;
+              play-v*) WHAT=play; V="${GITHUB_REF_NAME#play-v}" ;;
+              v[0-9]*) WHAT=desktop-and-play; V="${GITHUB_REF_NAME#v}" ;;
+              *) echo "::error::not a release tag: $GITHUB_REF_NAME"; exit 1 ;;
+            esac
+            # never release an unmerged branch
+            S=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" -q .status)
+            case "$S" in identical|behind) ;; *) echo "::error::$GITHUB_REF_NAME is not on main ($S): merge it, then tag main"; exit 1 ;; esac
+          fi
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must look like 1.2.3"; exit 1; }
+          case "$WHAT" in
+            desktop) D=true; P=false ;;
+            play) D=false; P=true ;;
+            desktop-and-play) D=true; P=true ;;
+            *) echo "::error::what must be desktop, play or desktop-and-play"; exit 1 ;;
+          esac
+          # Play takes each version code (1.2.3 → 10203) once: stop before building if an earlier Play tag has this one or higher
+          if [ "$P" = true ]; then
+            code() { IFS=. read -r a b c <<< "$1"; echo $(( 10#$a * 10000 + 10#$b * 100 + 10#$c )); }
+            for t in $(git tag -l 'play-v*' 'v[0-9]*'); do
+              [ "$t" = "$GITHUB_REF_NAME" ] && continue
+              tv="${t#play-}"; tv="${tv#v}"
+              [[ "$tv" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+              if [ "$(code "$tv")" -ge "$(code "$V")" ]; then
+                echo "::error::$t already went to Google Play, which takes each version once: release a version above $tv"; exit 1
+              fi
+            done
+          fi
+          echo "Releasing $V: desktop=$D play=$P"
+          { echo "version=$V"; echo "desktop=$D"; echo "play=$P"; } >> "$GITHUB_OUTPUT"
+
   build:
+    needs: plan
+    if: needs.plan.outputs.desktop == 'true'
     strategy:
       fail-fast: true
       matrix:
@@ -63,11 +126,8 @@ jobs:
 
       - name: Version
         id: v
-        # the hand-typed version goes through env, never straight into the script
-        env: { VERSION_INPUT: "${{ github.event.inputs.version }}" }
+        env: { V: "${{ needs.plan.outputs.version }}" }
         run: |
-          V="$VERSION_INPUT"; [ -z "$V" ] && V="${GITHUB_REF_NAME#desktop-v}"
-          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must look like 1.2.3"; exit 1; }
           echo "version=$V" >> "$GITHUB_OUTPUT"
           # R2 is optional: all of its secrets, or none
           R2=true; for s in DESKTOP_DOWNLOAD_URL AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY R2_BUCKET; do [ -n "${!s}" ] || R2=false; done
@@ -159,8 +219,10 @@ jobs:
         if: steps.v.outputs.r2 == 'true'
         with: { name: "${{ matrix.target }}", path: "${{ matrix.target }}.json", retention-days: 7 }
 
-  # The Android tablet app: the website in a WebView + the shop PC fallback (docs/23).
+  # The Android tablet app: the website in a WebView + the shop PC fallback (docs/23). Built for every release: the APK
+  # goes in the desktop release (download page, tablets' own updates), the bundle to Google Play.
   android:
+    needs: plan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -170,12 +232,11 @@ jobs:
         with: { gradle-version: "8.13" }
       - name: Version
         id: v
-        env: { VERSION_INPUT: "${{ github.event.inputs.version }}" }
+        env: { V: "${{ needs.plan.outputs.version }}" }
         run: |
-          V="$VERSION_INPUT"; [ -z "$V" ] && V="${GITHUB_REF_NAME#desktop-v}"
-          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must look like 1.2.3"; exit 1; }
           echo "version=$V" >> "$GITHUB_OUTPUT"
-          R2=true; for s in DESKTOP_DOWNLOAD_URL AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY R2_BUCKET; do [ -n "${!s}" ] || R2=false; done
+          # the APK goes to R2 only with a desktop release, whose manifest lists it
+          R2=${{ needs.plan.outputs.desktop }}; for s in DESKTOP_DOWNLOAD_URL AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY R2_BUCKET; do [ -n "${!s}" ] || R2=false; done
           echo "r2=$R2" >> "$GITHUB_OUTPUT"
       - name: Build the APK and the Play bundle
         id: apk
@@ -218,8 +279,10 @@ jobs:
   # Google Play: upload the bundle to the Quikpair ERP app. Its own job, so a Play problem never holds up the desktop release.
   # It waits for the desktop builds too: Play takes each version code once, so a bundle uploaded by a release that then
   # fails or is cancelled uses up that version (0.2.6 did — its re-run was refused with "Version code 206 has already been used").
+  # With desktop-v only it doesn't run at all.
   play:
-    needs: [build, android]
+    needs: [plan, build, android]
+    if: ${{ !cancelled() && needs.plan.outputs.play == 'true' && needs.android.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-latest
     env:
       PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
@@ -239,9 +302,9 @@ jobs:
         with: { name: play-bundle, path: play }
       - name: What's new
         if: steps.ok.outputs.go == 'true'
-        env: { VERSION_INPUT: "${{ github.event.inputs.version }}", NOTES_INPUT: "${{ github.event.inputs.notes }}" }
+        env: { V: "${{ needs.plan.outputs.version }}", NOTES_INPUT: "${{ github.event.inputs.notes }}" }
         run: |
-          V="${VERSION_INPUT:-${GITHUB_REF_NAME#desktop-v}}"; echo "VERSION=$V" >> "$GITHUB_ENV"
+          echo "VERSION=$V" >> "$GITHUB_ENV"
           NOTES="$NOTES_INPUT"
           if [ -z "$NOTES" ] && [ "${GITHUB_REF_TYPE}" = "tag" ]; then git fetch --tags --force >/dev/null 2>&1; NOTES=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME"); fi
           mkdir -p whatsnew && printf '%s' "${NOTES:-Version $V}" | head -c 500 > whatsnew/whatsnew-en-US
@@ -257,7 +320,7 @@ jobs:
           whatsNewDirectory: whatsnew
 
   manifest:
-    needs: [build, android]
+    needs: [plan, build, android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -269,10 +332,9 @@ jobs:
       - name: desktop.json
         if: env.R2_BUCKET != ''
         env:
-          VERSION_INPUT: ${{ github.event.inputs.version }}
+          V: ${{ needs.plan.outputs.version }}
           NOTES_INPUT: ${{ github.event.inputs.notes }}
         run: |
-          V="${VERSION_INPUT:-${GITHUB_REF_NAME#desktop-v}}"
           NOTES="$NOTES_INPUT"
           if [ -z "$NOTES" ] && [ "${GITHUB_REF_TYPE}" = "tag" ]; then git fetch --tags --force >/dev/null 2>&1; NOTES=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME"); fi
           python3 - "$V" "$NOTES" <<'PY'
@@ -295,7 +357,7 @@ jobs:
 
   # One release of the public releases repo with both installers, the update feeds and what changed.
   public-release:
-    needs: [build, android]
+    needs: [plan, build, android]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
@@ -314,14 +376,13 @@ jobs:
       - name: What changed
         if: steps.token.outputs.ok == 'true'
         env:
-          VERSION_INPUT: ${{ github.event.inputs.version }}
+          V: ${{ needs.plan.outputs.version }}
           NOTES_INPUT: ${{ github.event.inputs.notes }}
         run: |
-          V="${VERSION_INPUT:-${GITHUB_REF_NAME#desktop-v}}"
           echo "VERSION=$V" >> "$GITHUB_ENV"
           NOTES="$NOTES_INPUT"
           if [ -z "$NOTES" ] && [ "${GITHUB_REF_TYPE}" = "tag" ]; then git fetch --tags --force >/dev/null 2>&1; NOTES=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME"); fi
-          PREV="$(git describe --tags --abbrev=0 --match 'desktop-v*' HEAD^ 2>/dev/null || true)"
+          PREV="$(git describe --tags --abbrev=0 --match 'desktop-v*' --match 'v[0-9]*' HEAD^ 2>/dev/null || true)"
           {
             echo "## Billing & Orders $V"
             echo

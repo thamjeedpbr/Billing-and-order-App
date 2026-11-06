@@ -83,7 +83,7 @@ Outputs: `app/build/outputs/apk/direct/release/app-direct-release.apk` and
 which is fine for trying on a tablet (Play won't take that bundle).
 
 ## Releasing (same release as the desktop app)
-`.github/workflows/desktop-release.yml` has an `android` job. The same `desktop-v*` tag builds the APK with that
+`.github/workflows/desktop-release.yml` has an `android` job. The same `desktop-v*` / `v*` tag builds the APK with that
 version (`versionCode` = major·10000 + minor·100 + patch) and attaches it to the same release of the public releases
 repo as `Billing-and-Orders-<v>.apk`. With R2 set up it also goes into `desktop.json`.
 - **Download page:** `/download` shows Windows, Mac and **Android tablet**, with the visitor's own system first.
@@ -141,9 +141,12 @@ Google asks for a **closed test with at least 12 testers for 14 days** before th
    quick check had cached a 404 for `/privacy` (the URL was entered minutes before the page was deployed), so the
    privacy policy URL in App content is `https://erp.quikpair.com/privacy?lang=en`: same page, a URL Play hadn't fetched.
 
-**Every release after that** (`.github/workflows/desktop-release.yml`, job `play`): the `desktop-v*` tag builds the
-bundle with the release's version (`versionCode` must only grow) and uploads it to `vars.PLAY_TRACK` (default
+**Every release after that** (`.github/workflows/desktop-release.yml`, job `play`): a `play-v*` tag (Play only) or a
+`v*` tag (everything) builds the bundle with the release's version (`versionCode` must only grow: the release stops up
+front if an earlier `play-v*` / `v*` tag has this version or higher) and, once every other build of the run has passed,
+uploads it to `vars.PLAY_TRACK` (default
 `internal`; `alpha` = closed test, `production` once allowed) as `vars.PLAY_RELEASE_STATUS` (default `draft`: you press
 **Roll out**; `completed` sends it at once). The tag message is the "What's new". Without the secret the job only notes
-it and the bundle stays under Artifacts; a Play failure never holds up the desktop release.
+it and the bundle stays under Artifacts; a Play failure never holds up the desktop release. A `desktop-v*` tag no
+longer goes to Play.
 
