@@ -56,9 +56,21 @@ cd desktop && DESKTOP_APP_URL=http://localhost:3000 pnpm start
 - **Public download page:** **`/download`** (no login, e.g. `erp.quikpair.com/download`) shows the newest Windows / Mac installer with install steps, the visitor's own system first. **`/download/windows`** and **`/download/mac`** redirect straight to the newest file — links that never go stale. The release is remembered for 5 minutes per isolate (GitHub's unauthenticated API limit).
 - **In the app:** **Settings › Desktop app** (`settings.business`) reads the newest release (GitHub API, falling back to its `latest.yml` / `latest-mac.yml`) and shows the Windows / Mac buttons, version, date and "what changed". `DESKTOP_RELEASES_REPO` overrides the repo.
 - **Auto-update:** installed apps check that repo at start and every 4 hours (`desktop/src/updates.ts`, `electron-updater`, `electron-builder.yml` → `publish: github`, no token needed to read) and download a new version in the background. When it is downloaded the PC asks once per version: **Restart now** (closes the database cleanly, then the installer runs and starts the app again) or **Later** (installs when the app is closed); Help › **Restart to install version X** / **Check for updates**. Windows updates itself; an unsigned Mac can't, so it offers the download page instead (Apple requires a signed app). Tablets: docs/23 §Updates (`/download/latest`).
-- **Publishing a release** (`.github/workflows/desktop-release.yml`): push a tag `git tag -a desktop-v0.2.0 -m "What changed" && git push origin desktop-v0.2.0`, or run the workflow by hand with a version and notes.
+- **Release tags.** Each is pushed on a commit on `main` (a tag anywhere else is refused); the tag's message is the "what's new". A plain push to `main` only runs the checks.
+
+  | Tag | Releases |
+  |---|---|
+  | `desktop-v0.2.7` | Desktop app (Mac + Windows) + tablet APK, to the releases repo. Not Google Play |
+  | `play-v0.2.7` | Google Play only |
+  | `web-v0.2.7` | Website only (`ci.yml`: database updates, Cloudflare, VPS) |
+  | `v0.2.7` | All of the above |
+
+  `git tag -a desktop-v0.2.7 -m "What changed" && git push origin desktop-v0.2.7`. Or run **Desktop release** by hand (version, notes, desktop / play / both) or **CI / Deploy** on `main` (the website as `main` is).
+  Google Play takes each version once, so a `play-v` / `v` tag must be above every earlier `play-v` / `v` tag; the release stops before building if not.
+  Cloudflare Workers Builds deploys every push to `main` by itself: for website-on-tags-only, set `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` in GitHub and turn off Workers Builds' automatic deploys in the Cloudflare dashboard.
+- **Publishing a desktop release** (`.github/workflows/desktop-release.yml`, on `desktop-v*` / `v*`):
   - GitHub builds the server (`pnpm build:desktop`, with the secret scan), then the `.exe` on Windows and the `.dmg` on macOS.
-  - The `public-release` job creates release `v<v>` in the releases repo (`vars.RELEASES_REPO` overrides the repo) with the tag's notes and the commits since the previous `desktop-v*` tag. Re-running a version replaces its files.
+  - The `public-release` job creates release `v<v>` in the releases repo (`vars.RELEASES_REPO` overrides the repo) with the tag's notes and the commits since the previous `desktop-v*` / `v*` tag. Re-running a version replaces its files.
 - **Secret the workflow needs:** `RELEASES_TOKEN`, a classic token with `public_repo` (or a fine-grained token from the releases repo's owner with Contents read/write). Without it the build runs and the files are under the run's Artifacts, but nothing is published.
 - **Optional R2 copy:** with `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `DESKTOP_DOWNLOAD_URL` set, the files also go to R2 with `desktop.json`; with `DESKTOP_DOWNLOAD_URL` in `wrangler.jsonc` vars, the download page reads that instead of GitHub.
 - **Signing**, optional, picked up when present:
