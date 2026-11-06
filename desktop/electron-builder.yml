@@ -1,6 +1,9 @@
 # electron-builder: Windows (NSIS installer) and macOS (dmg per chip) — docs/18-desktop-offline.md §Releasing.
 appId: com.quikpair.billing
 productName: Billing & Orders
+# Publisher in Windows "Installed apps" and the .exe's company name come from package.json "author" (Quikpair).
+# Not win.publisherName: that makes auto-update demand a code-signing certificate in that name, which we don't have yet.
+copyright: © 2026 Quikpair, a product of ATSCOM Technology Experts LLP
 directories:
   output: release
   buildResources: build

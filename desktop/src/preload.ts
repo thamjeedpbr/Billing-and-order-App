@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld("desktop", {
   /** Welcome screen: shop PCs already running on this Wi-Fi, and "use this PC as a counter of that one". */
   findShopPcs: () => ipcRenderer.invoke("desktop:find-shop-pcs") as Promise<Array<{ name: string; address: string; port: number; ms: number; business: string | null }>>,
   useShopPc: (h: { address: string; port: number; name?: string }) => ipcRenderer.invoke("desktop:use-shop-pc", h) as Promise<{ ok: boolean; error?: string }>,
+  /** "Could not start" screen only: try again, open the logs folder, or stop everything and quit. */
+  starting: (what: "retry" | "logs" | "quit") => ipcRenderer.invoke("desktop:starting", what) as Promise<boolean>,
   /** Activation screen only: sign in or enter a key; the main process talks to the website. */
   pcCode: () => ipcRenderer.invoke("desktop:pc-code") as Promise<string | null>,
   /** The app's own screens only (activation, print agent): put text on the clipboard. */
