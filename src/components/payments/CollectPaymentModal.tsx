@@ -402,32 +402,54 @@ export function CollectPaymentModal({
   }, [onClose]);
 
   const quick = [100, 200, 500, 1000, 2000].filter((v) => v >= Number(totalStr) || v === 2000);
+  // Phones (mock-up "Receive money"): one lane shows as a big amount + method tiles + one reference field;
+  // split payments fall back to the lane rows. Desktop is unchanged.
+  const lane = pays.length === 1 ? pays[0]! : null;
+  const laneMethod = lane ? methods.find((x) => x.id === lane.paymentMethodId) : undefined;
+  const laneCredit = lane ? isCreditMethod(lane.paymentMethodId) : false;
+  const named = !!customer && !customer.isDefault;
+  const due = D(customer?.due ?? 0);
+  const phoneQuick = [
+    !openAmount && D(totalStr).gt(0.005) && { label: allowPartial ? "All" : "Full", v: totalStr },
+    allowPartial && named && due.gt(0.005) && !due.eq(D(totalStr)) && { label: "All owed", v: due.toFixed(2) },
+  ].filter(Boolean) as { label: string; v: string }[];
 
   return (
     <div
-      className={`fixed inset-0 ${zIndex} flex items-center justify-center bg-title/40 p-4`}
+      className={`fixed inset-0 ${zIndex} flex items-center justify-center bg-title/40 p-4 max-sm:items-end max-sm:p-0`}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div data-pay-sheet className="w-[660px] max-w-[95vw] max-h-[92vh] overflow-auto rounded-lg border border-line bg-white shadow-[0_16px_48px_rgba(16,24,40,.3)]">
-        <header className="flex h-11 items-center justify-between border-b border-line-soft px-4 text-[14px] font-semibold">
-          <span>{title}</span>
-          <button onClick={onClose} className="rounded px-2 py-1 text-ink-soft hover:bg-zebra">
+      <div data-pay-sheet className="w-[660px] max-w-[95vw] max-h-[92vh] overflow-auto rounded-lg border border-line bg-white shadow-[0_16px_48px_rgba(16,24,40,.3)] max-sm:flex max-sm:max-h-[94dvh] max-sm:w-full max-sm:max-w-none max-sm:animate-[sheet-up_.18s_ease-out] max-sm:flex-col max-sm:rounded-t-2xl max-sm:rounded-b-none max-sm:border-0">
+        <div className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-line sm:hidden" aria-hidden />
+        <header className="flex h-11 items-center justify-between border-b border-line-soft px-4 text-[14px] font-semibold max-sm:sticky max-sm:top-0 max-sm:z-10 max-sm:h-12 max-sm:shrink-0 max-sm:bg-white max-sm:text-[17px]">
+          <span className="min-w-0 truncate">{title}</span>
+          <button onClick={onClose} aria-label="Close" className="rounded px-2 py-1 text-ink-soft hover:bg-zebra max-sm:h-11 max-sm:w-11 max-sm:text-[18px]">
             ✕
           </button>
         </header>
 
-        <div className="p-4">
+        <div className="p-4 max-sm:flex-1">
+          {/* phones: who is paying and what they owe */}
+          {named && (
+            <div className="mb-3 flex items-center gap-2.5 rounded-xl border border-line px-3 py-2.5 sm:hidden">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-soft text-[13px] font-bold text-brand">{customer!.name.split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase()}</span>
+              <span className="min-w-0 flex-1">
+                <b className="block truncate text-[15px]">{customer!.name}</b>
+                {due.abs().gt(0.005) && <span className="text-[13px] text-ink-soft">{paying ? "You owe" : due.gt(0) ? "Owes" : "Has advance"} <b className={due.gt(0) && !paying ? "text-stop" : "text-ink"}>{fmt(due.abs().toFixed(2), sym)}</b></span>}
+              </span>
+            </div>
+          )}
           {subtitle && (
-            <div className="-mt-1 mb-3 rounded-md bg-zebra px-3 py-2 text-[12.5px] font-medium text-ink-soft">
+            <div className="-mt-1 mb-3 rounded-md bg-zebra px-3 py-2 text-[12.5px] font-medium text-ink-soft max-sm:mt-0">
               {subtitle}
             </div>
           )}
           {extra}
 
           {/* Amount to collect banner */}
-          <div className="mb-3 flex items-end justify-between rounded-md bg-zebra px-4 py-3">
+          <div className={`mb-3 flex items-end justify-between rounded-md bg-zebra px-4 py-3 max-sm:py-2 ${lane ? "max-sm:hidden" : ""}`}>
             <span className="text-[12px] font-semibold uppercase tracking-wider text-ink-soft">{openAmount ?? (paying ? "To pay" : "To collect")}</span>
             <span className="text-right">
               <span className="block text-[34px] font-bold leading-none tabular-nums">{fmt(openAmount ? paidMoney.toFixed(2) : totalStr, sym)}</span>
@@ -455,8 +477,30 @@ export function CollectPaymentModal({
             </div>
           )}
 
+          {lane && (
+            <div className="mb-3 sm:hidden">
+              <label className="block text-[13.5px] font-medium text-ink-soft">
+                {openAmount ?? (paying ? "Amount paid" : "Amount")}
+                <span className="mt-1 flex h-14 items-center gap-2 rounded-xl border-2 border-accent bg-white px-3 shadow-[0_0_0_3px_rgba(26,95,224,.12)]">
+                  <span className="text-[22px] font-semibold text-ink-soft">{sym}</span>
+                  <input value={lane.amount} onChange={(e) => set(lane.key, { amount: e.target.value.replace(/[^0-9.]/g, "") })} inputMode="decimal" aria-label="Amount"
+                    onFocus={(e) => e.target.select()} className="min-w-0 flex-1 bg-transparent text-[26px] font-bold tabular-nums text-ink !outline-none" />
+                </span>
+              </label>
+              {phoneQuick.length > 0 && (
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  {phoneQuick.map((q) => {
+                    const on = D(lane.amount).eq(D(q.v));
+                    return <button key={q.label} type="button" onClick={() => set(lane.key, { amount: q.v })}
+                      className={`h-11 rounded-lg border text-[15px] font-semibold tabular-nums ${on ? "border-2 border-accent bg-brand-soft text-accent" : "border-line bg-white text-ink"}`}>{q.label} · {fmt(q.v, sym)}</button>;
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Quick Payment Method Buttons (Single Click Presets) */}
-          <div className="mb-3 grid grid-cols-3 gap-1.5 sm:grid-cols-4">
+          <div className="mb-3 grid grid-cols-3 gap-1.5 sm:grid-cols-4 max-sm:gap-2">
             {visibleMethods.map((m) => {
               const isSelected =
                 pays.length === 1 && pays[0]!.paymentMethodId === m.id;
@@ -465,17 +509,33 @@ export function CollectPaymentModal({
                   key={m.id}
                   type="button"
                   variant={isSelected ? "primary" : "secondary"}
-                  className="!h-10 font-medium"
+                  className={`!h-10 font-medium max-sm:!h-16 max-sm:flex-col max-sm:!gap-0.5 max-sm:rounded-xl max-sm:text-[14px] ${isSelected ? "max-sm:!border-2 max-sm:!border-accent max-sm:!bg-brand-soft max-sm:!text-accent" : ""}`}
                   onClick={() => one(m.id)}
                 >
+                  <span aria-hidden className="text-[20px] leading-none sm:hidden">{methodIcon(m)}</span>
                   {m.name}
                 </Button>
               );
             })}
           </div>
 
+          {lane && !laneCredit && (
+            <div className="mb-1 flex flex-col gap-2 sm:hidden">
+              {laneMethod?.kind === "cash" && !paying ? (
+                <label className="block text-[13.5px] font-medium text-ink-soft">Cash given <span className="font-normal">(optional — shows the change)</span>
+                  <Input value={lane.tendered} onChange={(e) => set(lane.key, { tendered: e.target.value })} inputMode="decimal" placeholder="exact" className="mt-1 text-right tabular-nums" />
+                </label>
+              ) : (
+                <label className="block text-[13.5px] font-medium text-ink-soft">{laneMethod?.kind === "upi" ? "UPI reference" : laneMethod?.kind === "card" ? "Card last 4 / ref" : "Reference"} <span className="font-normal">(optional)</span>
+                  <Input value={lane.referenceNo} onChange={(e) => set(lane.key, { referenceNo: e.target.value })} placeholder={laneMethod?.kind === "upi" ? "e.g. 4302 1188 7710" : "Ref"} className="mt-1" />
+                </label>
+              )}
+              {!single && <p className="text-[13px] text-ink-soft">Split between methods? <button type="button" onClick={addLane} className="font-semibold text-accent">Add another</button></p>}
+            </div>
+          )}
+
           {/* Payment Lines */}
-          <div className="flex flex-col gap-2">
+          <div className={`flex flex-col gap-2 ${lane ? "max-sm:hidden" : ""}`}>
             {pays.map((p, laneIdx) => {
               const isLaneCredit = isCreditMethod(p.paymentMethodId);
               const m = methods.find((x) => x.id === p.paymentMethodId);
@@ -489,7 +549,7 @@ export function CollectPaymentModal({
                     isLaneCredit
                       ? "border-[#c9d9f8] bg-brand-soft/60"
                       : "border-line bg-surface"
-                  } grid-cols-[1.1fr_1.1fr_95px_1fr_auto]`}
+                  } grid-cols-[1.1fr_1.1fr_95px_1fr_auto] max-sm:grid-cols-2`}
                 >
                   {/* Method */}
                   <label className="text-[11px] text-ink-soft">
@@ -785,30 +845,38 @@ export function CollectPaymentModal({
           )}
 
           {/* Action Buttons */}
-          <div className={`${onConfirmComplete ? "mt-2" : "mt-4"} grid grid-cols-5 gap-2`}>
-            <Button type="button" variant="secondary" className="col-span-2 !h-11" onClick={onClose} hotkey="Esc">
+          <div className={`${onConfirmComplete ? "mt-2" : "mt-4"} grid grid-cols-5 gap-2 max-sm:sticky max-sm:bottom-0 max-sm:-mx-4 max-sm:-mb-4 max-sm:flex max-sm:border-t max-sm:border-line-soft max-sm:bg-white max-sm:px-3 max-sm:pt-2.5 max-sm:pb-[max(.75rem,env(safe-area-inset-bottom))]`}>
+            <Button type="button" variant="secondary" className="col-span-2 !h-11 max-sm:hidden" onClick={onClose} hotkey="Esc">
               Back
             </Button>
             <Button
               type="button"
               variant="money"
-              className="col-span-3 !h-11 !text-[15px]"
+              className="col-span-3 !h-11 !text-[15px] max-sm:!h-14 max-sm:flex-1 max-sm:rounded-xl max-sm:!text-[17px]"
               disabled={blocked}
               onClick={() => handleConfirm()}
               hotkey="Enter"
             >
-              {busy
+              {/* phones: the button repeats the amount so it is checked before saving */}
+              {!busy && confirmLabel && paidMoney.gt(0.005) && <span className="sm:hidden">✓ {confirmLabel} · {fmt(paidMoney, sym)}</span>}
+              <span className={!busy && confirmLabel && paidMoney.gt(0.005) ? "max-sm:hidden" : ""}>{busy
                 ? "Saving…"
                 : confirmLabel ??
                   (totalCredit.gt(0.005)
                     ? paidMoney.gt(0.005)
                       ? `Collect ${fmt(paidMoney, sym)} & Credit ${fmt(totalCredit, sym)}`
                       : "Bill on credit"
-                    : "Bill & print")}
+                    : "Bill & print")}</span>
             </Button>
           </div>
         </div>
       </div>
     </div>
   );
+}
+
+/** A picture for each method tile on phones. */
+function methodIcon(m: PaymentMethodOption) {
+  const k = `${m.kind} ${m.name}`.toLowerCase();
+  return k.includes("cash") ? "💵" : k.includes("upi") || k.includes("gpay") || k.includes("phonepe") ? "📱" : k.includes("card") ? "💳" : k.includes("credit") ? "📒" : k.includes("cheque") ? "🧾" : "🏦";
 }
