@@ -1,7 +1,7 @@
 # 24 — Android offline, phone screens, and "Direct to own database"
 
 Status (2026-11-06): phone mock-ups approved (`docs/mockups/phone.html`); **M2 phone layout in progress** (§4.5). A track not started.
-**D: the owner wants an offline copy** (§7 Q1 answered) — D1 as written in §2 is on hold; what that changes is in §2.5. Three requests, one licensing change that ties them together:
+**D: offered two ways** (§7 Q1 answered) — plain D (no offline copy, §2.1–§2.4) and D+ with an offline copy, hub or every PC (§2.5). Not started. Three requests, one licensing change that ties them together:
 
 1. **Android works offline** like the Windows / Mac app (docs/18).
 2. **Phone screens** that are pleasant to use — today the app is fine on a tablet, cramped on a phone.
@@ -162,8 +162,12 @@ the signed licence as the time limit (§5.3).
 | **DO5** | (was D2) rotation push, connection status chip "Synced / Offline — 12 waiting" (exists for B / C), PC health in Super admin | ~2 days |
 
 Roughly **2½–3 weeks** against ~1½ for plain D. Most of the cost is DO3 / DO4 — the rest is shared with plain D.
-Plain D can still be offered later as a cheaper variant ("no offline copy"), it is the DO1 + DO2 work plus the remote
-`getDb()` switch.
+**Both are offered (owner, 2026-11-06):** two setup checkboxes on a plan — **D. Direct to own database** (no offline
+copy, §2.1–§2.4, the cheaper one) and **D+. Direct with offline copy** (this section, hub or every PC). Stored as
+`direct` and `direct_offline` in `plans.setups` / `businesses.settings.setup`. Order of work: DO1 + DO2 serve both;
+then **D-core** (the old D1 runtime items: remote `getDb()` pool, LISTEN/NOTIFY page refresh, job lock, one bill
+series, schema gate — ~4–5 days) ships plain D; then DO3–DO5 add D+. A business can move D → D+ (each PC downloads
+a copy, gets its series) or D+ → D (every PC fully synced first, then local copies retired).
 
 ---
 
@@ -320,7 +324,9 @@ writes; the super admin can additionally **rotate the database password** to cut
 | **M2** | Phone layout: shared pieces + POS + orders | M1 |
 | **M3** | Phone layout: lists, details, forms, reports, settings | M2 |
 | ~~D1~~ | ~~Setup D on desktop without an offline copy~~ — on hold: the owner wants an offline copy (§7 Q1); see DO1–DO5 in §2.5 | — |
-| **DO1–DO5** | Setup D with an offline copy on each PC (§2.5) | — |
+| **DO1–DO2** | Setup D / D+: plan checkboxes, Data-tab checks, encrypted delivery (§2.5) | — |
+| **D-core** | Plain D runtime: remote `getDb()`, LISTEN/NOTIFY, job lock, one series, schema gate (§2.3) | DO1–DO2 |
+| **DO3–DO5** | D+ (offline copy): direct sync transport, online-only edits, rotation / health (§2.5) | DO1–DO2 |
 | **P0** | Plan fields: lifetime period, phone limits, "Android offline" setup | — |
 | **A0** | Android offline spike (go / no-go) | — |
 | **A1** | Android node: runtime, PGlite, activation, licence, local backup | A0 go, P0 |
@@ -332,7 +338,9 @@ M-, D- and A0 tracks are independent and can run in parallel.
 ## 7. Open questions for the owner
 1. ~~Setup D: is "no internet → no billing" acceptable, or must D also keep an offline copy?~~ **Answered 2026-11-06:
    D must keep an offline copy** → §2.5. Follow-ups: (a) ~~B-style (one hub per shop) or C-style (every PC)?~~
-   **Both, 2026-11-06** — chosen per shop as in B / C today. (b) Still offer plain D (no offline copy) as a cheaper plan?
+   **Both, 2026-11-06** — chosen per shop as in B / C today. (b) ~~Still offer plain D (no offline copy)?~~
+   **Yes, both, 2026-11-06** — "D. Direct" (no offline copy, §2.1–§2.4) and "D+. Direct with offline copy" (§2.5) as
+   two setup checkboxes on a plan; plain D can ship first (DO1 + DO2 + the remote `getDb()` switch).
 2. Android offline: OK to spend ~3 days on the spike before committing, and accept a larger download for offline
    plans?
 3. Device limits: one shared count for PCs + phones, or separate?
