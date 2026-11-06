@@ -102,6 +102,18 @@ D + offline is mostly **a second transport**: instead of HTTP to `/api/sync/pull
 connection to the remote database and runs the same four functions there itself. `apply` needs no superuser
 (`set_config('app.sync_origin')`, upserts, the derived rebuild), so the restricted per-business role of §2.2 is enough.
 
+**Hub or every PC — both (owner, 2026-11-06).** A D business picks per shop, exactly like B and C (docs/18 §0):
+- **D-hub** (like B): one PC per shop holds the copy and syncs with the remote; the shop's other PCs, tablets and
+  phones use that hub over the Wi-Fi. One node per shop, so no "two PCs in one shop" cases; the hub's series is the
+  shop's series.
+- **D-every-PC** (like C): each PC holds its own copy and syncs on its own; each has its own series.
+- Mixing shops (one hub shop, one every-PC shop) is allowed, as in B / C. The existing rules carry over unchanged: in a
+  hub shop a second data-holding PC can't be registered; changing between them needs every node fully synced first.
+- Stored the same way: `businesses.settings.setup` plus the `sync_nodes` role (`hub | pc`); the plan's setups list
+  gets **D** and the shop picks hub or every-PC under it. With no website in the path, the B rule "the cloud refuses
+  stock-moving bills for a hub's shop while the hub is online" has nobody to enforce it — there is no web billing in D,
+  so it isn't needed.
+
 **What changes, against the plain D of §2.1–§2.4:**
 
 | Area | Plain D (as designed) | D + offline copy |
@@ -319,8 +331,8 @@ M-, D- and A0 tracks are independent and can run in parallel.
 
 ## 7. Open questions for the owner
 1. ~~Setup D: is "no internet → no billing" acceptable, or must D also keep an offline copy?~~ **Answered 2026-11-06:
-   D must keep an offline copy** → §2.5. Follow-ups: (a) setup B-style (one hub per shop) or C-style (every PC) for D,
-   or both? (b) Still offer plain D (no offline copy) as a cheaper plan?
+   D must keep an offline copy** → §2.5. Follow-ups: (a) ~~B-style (one hub per shop) or C-style (every PC)?~~
+   **Both, 2026-11-06** — chosen per shop as in B / C today. (b) Still offer plain D (no offline copy) as a cheaper plan?
 2. Android offline: OK to spend ~3 days on the spike before committing, and accept a larger download for offline
    plans?
 3. Device limits: one shared count for PCs + phones, or separate?
