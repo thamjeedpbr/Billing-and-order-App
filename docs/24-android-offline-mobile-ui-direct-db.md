@@ -180,8 +180,23 @@ changes are responsive CSS / layout in the same web app — one code base for br
   badge; an item sold by weight opens the weight keypad (QtySheet) when tapped; cart lines with − qty + (0.5 kg steps
   for weighed items, below the minimum removes), "Clear" at the top, one row Keep · Send · Pay; the pay sheet sized for
   a phone with DONE & PRINT kept in view. Checked at 375 px on the live data (cart only, nothing billed).
-- Not yet: lists that are plain tables (not `InfiniteTable`) still scroll sideways; reports, settings, the sync chip on
-  phones, the 3-column phone tiles and swipe-to-remove from the mock-up.
+- **Bills** (screens 6–8): sales cards are two lines (`Col.card` gives a shorter cell for the card); the bill page has a
+  blue header (amount, customer, status), an item list, a ⋯ actions sheet (`ui/ActionsSheet.tsx`) and a sticky
+  Print · Share · Receive bar. List figures scroll as one strip (`STAT_STRIP`).
+- **Orders board** (screen 5): Waiting · Cutting · Ready · Done tabs with counts (service filters `waiting` /
+  `cutting` / `handover` split the active orders with no overlap); opens on Ready when something is ready; token cards
+  (`InfiniteTable mobileCard`) with the one next step (Bill / Delivered) as a big button.
+- **Forms** (screen 9): 48 px fields with 16 px text; number fields open the number keypad; `<Select buttons>` shows
+  2–4 choices as big buttons (`ui/ChoiceSelect.tsx`); the editor is one scroll area with Save stuck to the bottom;
+  3+ column grids become two columns (`.phone-form`); key hints hidden; `interactiveWidget: resizes-content`.
+- **Receive money** (screen 11): the shared payment sheet (`payments/CollectPaymentModal.tsx`) is a bottom sheet with
+  the customer and what they owe, one big amount + quick "All", method tiles, one reference / cash-given field,
+  "Add another" to split, and one button repeating the amount. Customer / supplier cards have Receive / Pay on them.
+- **Reports** (screen 12): date chips with "Pick dates" (date boxes only for a custom window), figures as a strip,
+  tables scroll sideways with the first column pinned. No chart yet — reports have none on desktop either.
+- Not yet: lists that are plain tables (not `InfiniteTable`) still scroll sideways; settings; the sync chip on phones;
+  swipe-to-remove; the "Token ready" note and Orders tab count; "pay this bill" quick amount and WhatsApp receipt
+  switch on Receive money; a report chart and Share (PDF / Excel) button.
 
 ---
 

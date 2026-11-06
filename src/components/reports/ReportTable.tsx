@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Badge, SortTh } from "@/components/ui";
+import { Badge, SortTh, STAT_STRIP } from "@/components/ui";
 import { fmtDate, fmtDateTime, money, qty } from "@/lib/format";
 import type { Column, ReportResult, Cell } from "@/lib/reports/types";
 import { sumRows } from "@/lib/reports/format";
@@ -31,7 +31,7 @@ export function ReportTable({ result, sym, sort, sortHref, print }: { result: Re
   const columns = print ? result.columns.map((c) => ({ ...c, sub: [] as Column[] })) : foldColumns(result.columns);
   const hasTotals = !!totals && Object.keys(totals).length > 0 && rows.length > 0;
   return (
-    <table className="dt">
+    <table className={print ? "dt" : "dt report-grid"}>
       <thead><tr>{columns.map((c) => print || !sortHref ? <th key={c.key} className={isNum(c) ? "num" : undefined}>{c.label}</th> : <SortTh key={c.key} col={c.key} label={c.label} sort={sort ?? ""} href={sortHref} className={isNum(c) ? "num" : undefined} />)}</tr></thead>
       <tbody>
         {rows.length === 0 && <tr><td colSpan={columns.length} className="py-8 text-center text-ink-soft">Nothing in this window.</td></tr>}
@@ -61,9 +61,9 @@ export function KpiRow({ kpis, sym }: { kpis: ReportResult["kpis"]; sym: string 
   if (!kpis?.length) return null;
   const tone = { neutral: "text-ink", green: "text-accent", amber: "text-accent-2", red: "text-red-700", blue: "text-brand-2" };
   return (
-    <div className="mb-3 grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(150px, 1fr))` }}>
+    <div className={`mb-3 grid gap-3 ${STAT_STRIP}`} style={{ gridTemplateColumns: `repeat(auto-fit, minmax(150px, 1fr))` }}>
       {kpis.map((k) => (
-        <div key={k.label} className="rounded-md border border-line bg-white px-4 py-3 shadow-[var(--shadow)]">
+        <div key={k.label} className="rounded-md border border-line bg-white px-4 py-3 shadow-[var(--shadow)] max-sm:px-3 max-sm:py-2">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">{k.label}</div>
           <div className={`mt-1 text-[20px] font-bold leading-none tabular-nums ${tone[k.tone ?? "neutral"]}`}>{cell({ key: "", label: "", kind: k.kind === "text" ? "text" : k.kind ?? "money" }, k.value, sym)}</div>
           {k.hint && <div className="mt-1 text-[11.5px] text-ink-soft">{k.hint}</div>}
