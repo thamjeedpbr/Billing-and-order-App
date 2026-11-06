@@ -66,12 +66,22 @@
       for (const o of document.querySelectorAll("[data-tab]")) o.setAttribute("aria-selected", String(o.dataset.tab === tab));
       for (const f of ["login", "key", "code"]) document.getElementById(f).hidden = tab !== f;
       msg.textContent = ""; msg.className = "msg";
-      // a new PC code each time the tab is first opened; the activation code must answer the latest one
-      if (tab === "code" && !pcShown) { pcShown = true; window.desktop.pcCode().then((c) => { document.getElementById("pc").value = c || ""; }); }
+      // the PC code (the same one until it is answered); the activation code must answer it
+      if (tab === "code" && !pcShown) { pcShown = true; window.desktop.pcCode().then((c) => { document.getElementById("pc").value = c || ""; }, () => { msg.className = "msg err"; msg.textContent = "Couldn't make the PC code — close this window and try again"; }); }
     }
     for (const t of document.querySelectorAll("[data-tab]")) t.addEventListener("click", () => show(t.dataset.tab));
     if (new URLSearchParams(location.search).get("tab") === "code") show("code");
-    document.getElementById("copy").addEventListener("click", () => { const pc = document.getElementById("pc"); pc.select(); navigator.clipboard.writeText(pc.value).then(() => { msg.className = "msg ok"; msg.textContent = "PC code copied"; }); });
+    document.getElementById("copy").addEventListener("click", async () => {
+      const pc = document.getElementById("pc");
+      if (!pc.value) { msg.className = "msg err"; msg.textContent = "The PC code isn't ready yet — try again in a moment"; return; }
+      pc.focus(); pc.select();
+      // through the app (a page opened from a file may not use the clipboard itself); the browser's copy as a fallback
+      let ok = false;
+      try { ok = window.desktop.copy ? await window.desktop.copy(pc.value) : false; } catch { ok = false; }
+      if (!ok) { try { ok = document.execCommand("copy"); } catch { ok = false; } }
+      msg.className = ok ? "msg ok" : "msg err";
+      msg.textContent = ok ? "PC code copied — paste it into WhatsApp and send it to us" : "Couldn't copy — the code is selected: press Ctrl+C";
+    });
     async function go(form, input) {
       const btn = form.querySelector("button.go"); btn.disabled = true; btn.textContent = "Activating…"; msg.textContent = ""; msg.className = "msg";
       const r = await window.desktop.activate(input);

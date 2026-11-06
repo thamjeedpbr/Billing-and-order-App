@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Notification, dialog, ipcMain, session, shell, type MenuItemConstructorOptions, type WebContents } from "electron";
+import { app, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, session, shell, type MenuItemConstructorOptions, type WebContents } from "electron";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { autoUpdater } from "electron-updater";
@@ -161,6 +161,12 @@ function ipc() {
   });
   // offline activation: the PC code to send us (the activation screen only)
   ipcMain.handle("desktop:pc-code", async (e) => (isStaticPage(e.sender.getURL()) ? pcCode() : null));
+  // "Copy PC code" etc. on the app's own screens: a file:// page isn't an app URL, so the page's own clipboard is refused
+  ipcMain.handle("desktop:copy", async (e, text: unknown) => {
+    if (!isStaticPage(e.sender.getURL()) || typeof text !== "string" || !text || text.length > 8000) return false;
+    clipboard.writeText(text);
+    return true;
+  });
   // the welcome screen's choice — only that page may ask; "the shop PC" = this PC, shared on the Wi-Fi
   ipcMain.handle("desktop:choose-mode", async (e, mode: "local" | "remote", opts?: { share?: boolean }) => {
     if (!isStaticPage(e.sender.getURL()) || (mode !== "local" && mode !== "remote")) return false;

@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { Button, Card, Field, Textarea } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { activateOfflineAdmin } from "@/lib/services/platform";
+import { copyText } from "./DevicesPanel";
 
 /**
  * Super admin › business › Offline activation (docs/19 §4.3): a shop PC with no internet shows a PC code; the shop
@@ -31,7 +32,7 @@ export function OfflineActivation({ businessId }: { businessId: number }) {
         <div className="rounded-md border border-[#c9d9f8] bg-brand-soft p-2 text-[12.5px] text-accent">
           Activation code for {out.pcName ?? "the PC"}{out.nodeCode ? ` (series ${out.nodeCode})` : ""} — send all of it:
           <textarea readOnly rows={4} className="mt-1 w-full rounded border border-[#c9d9f8] bg-white p-1 font-mono text-[11px] text-ink" value={out.code} onFocus={(e) => e.target.select()} />
-          <Button type="button" variant="secondary" onClick={() => void navigator.clipboard.writeText(out.code).then(() => toast("Copied"))}>Copy</Button>
+          <Button type="button" variant="secondary" onClick={() => void copyText(out.code).then((ok) => toast(ok ? "Activation code copied" : "Couldn't copy — select it and press Ctrl+C", ok ? undefined : "error"))}>Copy</Button>
         </div>
       )}
     </Card>

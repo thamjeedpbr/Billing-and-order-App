@@ -83,6 +83,14 @@ run("desktop licences", () => {
       await lic.activateWithKey(one, pc(4));
       await expect(lic.activateWithKey(one, pc(5))).rejects.toThrow(/isn't valid/);
       await expect(lic.activateWithKey("BOAPP-NOPE-NOPE-NOPE", pc(5))).rejects.toThrow(/isn't valid/);
+      // the server can't sign (no private key): refused, and a one-use key is NOT spent — it works once the key is set
+      const spare = await lic.createActivationKey(b!.id, { usesAllowed: 1, expiresAt: null, note: null }, null);
+      const saved = process.env.LICENCE_PRIVATE_KEY;
+      delete process.env.LICENCE_PRIVATE_KEY;
+      await expect(lic.activateWithKey(spare, pc(4))).rejects.toThrow(/Licensing isn't set up/);
+      process.env.LICENCE_PRIVATE_KEY = saved;
+      expect((await lic.activateWithKey(spare, pc(4))).nodeCode).toBeTruthy();
+      await expect(lic.activateWithKey(spare, pc(4))).rejects.toThrow(/isn't valid/);
 
       // offline activation: a PC code in, an activation code out; the licence runs for the plan's offline period
       await db.update(s.plans).set({ offlineLicenceDays: 200 }).where(eq(s.plans.id, plan!.id));

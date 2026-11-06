@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld("desktop", {
   useShopPc: (h: { address: string; port: number; name?: string }) => ipcRenderer.invoke("desktop:use-shop-pc", h) as Promise<{ ok: boolean; error?: string }>,
   /** Activation screen only: sign in or enter a key; the main process talks to the website. */
   pcCode: () => ipcRenderer.invoke("desktop:pc-code") as Promise<string | null>,
+  /** The app's own screens only (activation, print agent): put text on the clipboard. */
+  copy: (text: string) => ipcRenderer.invoke("desktop:copy", text) as Promise<boolean>,
   activate: (input: { method: "login"; email: string; password: string } | { method: "key"; key: string } | { method: "code"; code: string }) =>
     ipcRenderer.invoke("desktop:activate", input) as Promise<{ ok: boolean; error?: string; business?: string; nodeCode?: string }>,
   /** Print-agent screen only: the key that lets this PC print the website's kitchen tickets. */
