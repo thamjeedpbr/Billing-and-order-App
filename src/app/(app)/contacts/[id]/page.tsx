@@ -6,7 +6,7 @@ import { contactLedger, openDocsFor } from "@/lib/services/ledger";
 import { contactDocuments, contactInsights, contactPayments, supplierStock, overdueDays } from "@/lib/services/contact-insights";
 import { purchaseFormOptions } from "@/lib/services/purchase-options";
 import { getDb } from "@/lib/db/client";
-import { Badge, Button, Card, Input, LinkButton, RecordHeader, Segmented, Stat } from "@/components/ui";
+import { Badge, Button, Card, Input, LinkButton, RecordHeader, Segmented, Stat, STAT_STRIP } from "@/components/ui";
 import { LedgerTable, MoneyBackActions, SettleForm, ShareStatement } from "@/components/contacts/LedgerPanel";
 import { WalletCard } from "@/components/contacts/WalletCard";
 import { WalletPanel } from "@/components/contacts/WalletPanel";
@@ -84,7 +84,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
           {can(session, side === "supplier" ? "contact.supplier.update" : "contact.customer.deactivate") && !c.isDefault && <ActiveToggle id={c.id} name={c.displayName} isActive={c.isActive} />}
         </>} />
 
-      <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className={`mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4 ${STAT_STRIP}`}>
         <Stat label={side === "customer" ? "Balance due from customer" : "Balance we owe"} value={fmt(closing, sym)} tone={closing > 0.005 ? (overdue ? "red" : "amber") : "green"} hint={closing < -0.005 ? `${fmt(-closing, sym)} ${side === "customer" ? "advance on account" : "they owe us"}` : ins.openDocs ? `${ins.openDocs} open ${side === "customer" ? "invoice" : "bill"}${ins.openDocs === 1 ? "" : "s"}${oldest ? ` · oldest ${fmtDate(oldest.docDate)}` : ""}` : "all settled"} />
         <Stat label={side === "customer" ? "Lifetime sales" : "Lifetime purchases"} value={fmt(ins.lifetime, sym)} hint={`${ins.docs} ${side === "customer" ? "invoice" : "bill"}${ins.docs === 1 ? "" : "s"}${Number(ins.returns) > 0 ? ` · ${fmt(ins.returns, sym)} returned` : ""}`} />
         <Stat label={side === "customer" ? "Last invoice" : "Last purchase"} value={ins.last ? fmt(ins.last.total ?? 0, sym) : "—"} hint={ins.last ? `${ins.last.docNo ?? ""} · ${fmtDate(ins.last.at)}` : "none yet"} />

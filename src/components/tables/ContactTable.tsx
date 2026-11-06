@@ -67,8 +67,31 @@ export function ContactTable({ initial, loadMore, sort, sortLink, empty, kind, c
         : { kind: "action", icon: "check", title: "Activate", tone: "green", run: async () => { await setContactActive(r.id, true); return { ok: true }; }, done: "Contact activated" } as const] : []),
     ]} /> },
   ];
+  // Phones: a 2-line card — who + phone / what they owe — and Receive (Pay for a supplier) right on the card.
+  const card = (r: Row) => {
+    const bal = Number(r.balance), phone = r.mobile && r.mobile !== "0000000000" ? r.mobile : null;
+    const initials = r.displayName.split(/\s+/).slice(0, 2).map((w) => w[0] ?? "").join("").toUpperCase();
+    const state = bal > 0.005 ? (kind === "customer" ? (r.overdue ? "Overdue" : "Owes") : "To pay") : bal < -0.005 ? "Advance" : "Settled";
+    const canPay = can.pay && !r.isDefault && bal > 0.005;
+    const payLabel = kind === "customer" ? "Receive" : "Pay";
+    return (
+      <div data-card-href={`/contacts/${r.id}?as=${side}`} className="flex cursor-pointer items-center gap-3 rounded-xl border border-line bg-white px-3 py-2.5 active:bg-zebra">
+        <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full text-[13px] font-bold ${r.isDefault ? "bg-zebra text-ink-soft" : "bg-brand-soft text-brand"}`}>{r.isDefault ? "👤" : initials}</span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5"><b className="truncate text-[15px] font-semibold text-ink">{r.displayName}</b>{!r.isActive && <Badge tone="red">inactive</Badge>}</div>
+          <div className="truncate text-[13px] text-ink-soft">{[phone, r.isDefault ? "walk-in" : state].filter(Boolean).join(" · ")}</div>
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          {Math.abs(bal) > 0.005 && <span className={`text-[15px] font-semibold tabular-nums ${state === "Overdue" ? "text-stop" : ""}`}>{fmt(Math.abs(bal), sym)}</span>}
+          {canPay && (payment
+            ? <button type="button" onClick={(e) => { e.stopPropagation(); setPayRow(r); }} className="h-8 rounded-lg bg-accent px-3 text-[13px] font-semibold text-white">{payLabel}</button>
+            : <Link prefetch={false} href={`/contacts/${r.id}?as=${side}&pay=1`} className="grid h-8 place-items-center rounded-lg bg-accent px-3 text-[13px] font-semibold text-white">{payLabel}</Link>)}
+        </div>
+      </div>
+    );
+  };
   return (<>
-    <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/contacts/${r.id}?as=${side}`} sort={sort} sortLink={sortLink} empty={empty} />
+    <InfiniteTable columns={cols} mobileCard={card} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/contacts/${r.id}?as=${side}`} sort={sort} sortLink={sortLink} empty={empty} />
     {/* Modals sit outside the table on purpose: a click inside a row opens the contact (AppShell row handler). */}
     {payRow && payment && (
       <ContactPaySheet contactId={payRow.id} name={payRow.displayName} kind={side} due={Number(payRow.balance)} methods={payment.methods} accounts={payment.accounts} sym={sym}

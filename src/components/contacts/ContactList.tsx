@@ -7,7 +7,7 @@ import { requirePermission, can, type Session } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { and, eq, isNull } from "drizzle-orm";
-import { Button, EmptyState, LinkButton, PageHeader, SearchBox, Segmented, Select, Stat, StatsSkeleton, TableSkeleton, Toolbar } from "@/components/ui";
+import { Button, EmptyState, LinkButton, PageHeader, SearchBox, Segmented, Select, Stat, StatsSkeleton, TableSkeleton, Toolbar, STAT_STRIP } from "@/components/ui";
 import { ContactTable } from "@/components/tables/ContactTable";
 import { ExportContactsButton } from "@/components/contacts/ContactListActions";
 import type { SP } from "@/components/crud/SimpleCrudPage";
@@ -55,7 +55,7 @@ async function Kpis({ session, kind, link }: { session: Session; kind: "customer
   const k = await contactKpis(session, kind);
   const sym = session.business!.currencySymbol ?? "₹";
   return (
-    <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <div className={`mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4 ${STAT_STRIP}`}>
       <Stat label={kind === "customer" ? "Total due from customers" : "Total we owe suppliers"} value={fmt(k.due, sym)} hint={`${k.withDue} ${kind}${k.withDue === 1 ? "" : "s"} with a balance`} tone={Number(k.due) > 0 ? "amber" : "green"} href={link({ due: "due" })} />
       <Stat label="Overdue" value={k.overdue} hint="past pay terms (30 days when none)" tone={k.overdue ? "red" : "neutral"} href={link({ due: "overdue" })} />
       <Stat label={kind === "customer" ? "Advances / credit held" : "They owe us"} value={fmt(k.credit, sym)} tone={Number(k.credit) > 0 ? "blue" : "neutral"} href={link({ due: "credit" })} />
