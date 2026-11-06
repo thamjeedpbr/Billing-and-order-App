@@ -32,6 +32,7 @@ jobs:
           - { from: 0.2.5, case: nothing-running, mode: "/S" }
           - { from: 0.2.6, case: app-running, mode: "/S" }
           - { from: 0.2.6, case: nothing-running, mode: "/S /allusers" }
+          - { from: 0.2.5, case: app-running, mode: "/S" }
     env: { GH_TOKEN: "${{ github.token }}" }
     defaults: { run: { shell: pwsh } }
     steps:
@@ -62,6 +63,7 @@ jobs:
           Start-Sleep 3
           Show "after the new setup"
           $exe = Join-Path $dir 'Billing & Orders.exe'
+          Get-CimInstance Win32_Process | ? { $_.ExecutablePath -like "$dir*" } | % { Write-Host "  still running: $($_.Name)" }
           $v = (Get-Item $exe).VersionInfo; Write-Host "exe $($v.ProductVersion) company='$($v.CompanyName)'"
           if ($v.ProductVersion -notlike '0.2.7*') { throw "still the old version" }
           if (-not (Test-Path "$env:APPDATA\Billing & Orders\marker.txt")) { throw "app data lost" }
