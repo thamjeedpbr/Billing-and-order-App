@@ -70,6 +70,8 @@ export type ActivateInput = { machineHash: string; name: string | null; platform
 /** Register (or re-register) this PC for the business and hand out its token and first licence. */
 async function activate(businessId: number, via: "login" | "key" | "offline", pc: ActivateInput, keyId?: number, by: number | null = null) {
   if (!/^[0-9a-f]{64}$/.test(pc.machineHash)) throw new AppError("Unrecognised computer id");
+  // check before anything is recorded: a key's use must not be spent on an activation that can't get its licence
+  if (!process.env.LICENCE_PRIVATE_KEY) throw new AppError("Licensing isn't set up on the server yet (LICENCE_PRIVATE_KEY)");
   const { sub, plan, st } = await standing(businessId);
   if (st.readOnly) throw new AppError(st.state === "expired" ? "The plan has ended — renew it to activate a PC" : `The account is ${st.state}`);
   const db = await getControlDb();
@@ -96,7 +98,15 @@ async function activate(businessId: number, via: "login" | "key" | "offline", pc
     }
     await tx.insert(s.auditLogs).values({ businessId, userId: by, entity: "device", entityId: device!.id, action: "activated", changes: { via, name: pc.name, node: device!.nodeCode } });
     return device!;
-  }).then(async (device) => ({ token, licence: await issue(device), nodeCode: device.nodeCode, business: (await standing(businessId)).business.name }));
+  }).then(async (device) => {
+    try {
+      return { token, licence: await issue(device), nodeCode: device.nodeCode, business: (await standing(businessId)).business.name };
+    } catch (err) {
+      // the licence couldn't be signed: give the key its use back so the shop can simply try again
+      if (keyId) await db.update(s.activationKeys).set({ uses: sql`greatest(${s.activationKeys.uses} - 1, 0)`, updatedAt: new Date() }).where(eq(s.activationKeys.id, keyId)).catch(() => {});
+      throw err;
+    }
+  });
 }
 
 /** Activation by the business admin's own sign-in (Supabase password check; the login must be an admin of a business). */
