@@ -546,6 +546,15 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "-- the counter and kitchen roles every business starts with: straight to the POS / the kitchen display\nUPDATE \"roles\" SET \"home_screen\" = 'pos' WHERE \"name\" = 'Cashier' AND NOT \"is_system\";",
    "UPDATE \"roles\" SET \"home_screen\" = 'kds' WHERE \"name\" = 'Cutter' AND NOT \"is_system\";"
   ]
+ },
+ {
+  "tag": "0027_ambiguous_sandman",
+  "when": 1793943035493,
+  "hash": "094b5e96d63436c60b8c166a3b98563b9afa22101aa63ac439e36be2d7ad0246",
+  "statements": [
+   "CREATE INDEX \"audit_logs_business_idx\" ON \"audit_logs\" USING btree (\"business_id\",\"created_at\",\"id\");",
+   "CREATE INDEX \"audit_logs_created_idx\" ON \"audit_logs\" USING btree (\"created_at\",\"id\");"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

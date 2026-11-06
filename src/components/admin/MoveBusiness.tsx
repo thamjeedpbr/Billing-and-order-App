@@ -22,7 +22,7 @@ export function MoveBusiness({ businessId, mode }: { businessId: number; mode: "
     const r = await moveBusinessToDatabase({ businessId, databaseUrl: fd.get("databaseUrl"), directUrl: fd.get("directUrl") || null });
     setBusy(false);
     if (!r.ok) { setErr(r.error.fieldErrors ?? {}); toast(r.error.message, "error"); return; }
-    toast(`Moved: ${r.data.rows} rows in ${r.data.tables} tables`); router.refresh();
+    toast(`Moved: ${r.data.rows} rows in ${r.data.tables} tables`);
   };
   const remove = async () => {
     if (!(await ask({ title: "Remove the old copy?", message: "Deletes this business's rows from the shared database. Its own database is not touched. Export the data first if you want a spare copy.", confirmLabel: "Remove old copy" }))) return;

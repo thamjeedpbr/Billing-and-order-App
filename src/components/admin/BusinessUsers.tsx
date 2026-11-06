@@ -1,7 +1,6 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Badge, Button, Card, Field, Input } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
@@ -15,7 +14,6 @@ import { fmtDateTime } from "@/lib/format";
  * hour), a new password, and turning a user on or off. Roles, shops and PINs stay in the business's own Settings › Users.
  */
 export function BusinessUsers({ businessId, users, canManage, unreadable, more }: { businessId: number; users: AdminUser[]; canManage: boolean; unreadable: boolean; more?: { href: string; count: number } }) {
-  const router = useRouter();
   const { ask, confirmDialog } = useConfirm();
   const [busy, setBusy] = useState<number | null>(null);
   const [pw, setPw] = useState<AdminUser | null>(null);
@@ -32,7 +30,7 @@ export function BusinessUsers({ businessId, users, canManage, unreadable, more }
     setBusy(u.id);
     const r = await setUserActiveAdmin({ businessId, userId: u.id, active: !u.isActive });
     setBusy(null);
-    if (r.ok) { toast(r.data.active ? `${u.name} turned on` : `${u.name} turned off`); router.refresh(); } else toast(r.error.message, "error");
+    if (r.ok) { toast(r.data.active ? `${u.name} turned on` : `${u.name} turned off`); } else toast(r.error.message, "error");
   };
   const savePw = async (fd: FormData) => {
     if (!pw) return;

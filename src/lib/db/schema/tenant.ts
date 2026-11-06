@@ -1,4 +1,4 @@
-import { pgTable, text, boolean, smallint, integer, jsonb, timestamp, numeric, char, uniqueIndex, date } from "drizzle-orm/pg-core";
+import { pgTable, text, boolean, smallint, integer, jsonb, timestamp, numeric, char, index, uniqueIndex, date } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { id, fk, timestamps, softDelete, pct } from "./_shared";
 
@@ -106,4 +106,8 @@ export const auditLogs = pgTable("audit_logs", {
   changes: jsonb("changes"),
   ip: text("ip"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (t) => [
+  // Super admin's activity feeds read the newest rows: one business's, and the platform-wide one (platform-overview.ts)
+  index("audit_logs_business_idx").on(t.businessId, t.createdAt, t.id),
+  index("audit_logs_created_idx").on(t.createdAt, t.id),
+]);

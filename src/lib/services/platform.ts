@@ -93,11 +93,15 @@ export type AdminUser = { id: number; name: string; username: string; email: str
 export async function getBusinessAdmin(id: number) {
   await requireSuperAdmin();
   const db = await getControlDb();
-  const b = (await db.select().from(s.businesses).where(eq(s.businesses.id, id)))[0];
+  // independent lookups at once (one round trip of waiting instead of four)
+  const [[b], [sub], payments, [tenant]] = await Promise.all([
+    db.select().from(s.businesses).where(eq(s.businesses.id, id)),
+    db.select({ sub: s.subscriptions, plan: s.plans }).from(s.subscriptions).innerJoin(s.plans, eq(s.plans.id, s.subscriptions.planId)).where(eq(s.subscriptions.businessId, id)),
+    db.select({ p: s.subscriptionPayments, by: s.users.firstName }).from(s.subscriptionPayments).innerJoin(s.subscriptions, eq(s.subscriptions.id, s.subscriptionPayments.subscriptionId))
+      .leftJoin(s.users, eq(s.users.id, s.subscriptionPayments.recordedBy)).where(eq(s.subscriptions.businessId, id)).orderBy(desc(s.subscriptionPayments.paidAt)),
+    db.select({ kind: s.tenantDatabases.kind, status: s.tenantDatabases.status, host: s.tenantDatabases.host, schemaVersion: s.tenantDatabases.schemaVersion, lastError: s.tenantDatabases.lastError }).from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, id)),
+  ]);
   if (!b) return null;
-  const [sub] = await db.select({ sub: s.subscriptions, plan: s.plans }).from(s.subscriptions).innerJoin(s.plans, eq(s.plans.id, s.subscriptions.planId)).where(eq(s.subscriptions.businessId, id));
-  const payments = sub ? await db.select({ p: s.subscriptionPayments, by: s.users.firstName }).from(s.subscriptionPayments).leftJoin(s.users, eq(s.users.id, s.subscriptionPayments.recordedBy)).where(eq(s.subscriptionPayments.subscriptionId, sub.sub.id)).orderBy(desc(s.subscriptionPayments.paidAt)) : [];
-  const [tenant] = await db.select({ kind: s.tenantDatabases.kind, status: s.tenantDatabases.status, host: s.tenantDatabases.host, schemaVersion: s.tenantDatabases.schemaVersion, lastError: s.tenantDatabases.lastError }).from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, id));
   // usage and owners come from wherever the business's data is: its own database, or this one (docs/20)
   const fromData = async () => {
     const data = await getDb();

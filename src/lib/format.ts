@@ -7,7 +7,10 @@ function nf(min: number, max: number) { const k = `n${min}${max}`; let f = cache
 function df(kind: "date" | "datetime" | "time" | "short") {
   let f = cache.get("d" + kind) as Intl.DateTimeFormat | undefined;
   if (!f) {
-    f = new Intl.DateTimeFormat("en-IN", kind === "date" ? { day: "2-digit", month: "2-digit", year: "numeric" } : kind === "short" ? { day: "2-digit", month: "short", year: "numeric" } : kind === "time" ? { hour: "2-digit", minute: "2-digit" } : { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    // one fixed zone (the app's default, as businesses.time_zone): the server (UTC on the VPS) and the browser must print
+    // the same text, or React's hydration fails (error #418) and re-renders the page in the browser
+    const opts: Intl.DateTimeFormatOptions = kind === "date" ? { day: "2-digit", month: "2-digit", year: "numeric" } : kind === "short" ? { day: "2-digit", month: "short", year: "numeric" } : kind === "time" ? { hour: "2-digit", minute: "2-digit" } : { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" };
+    f = new Intl.DateTimeFormat("en-IN", { ...opts, timeZone: "Asia/Kolkata" });
     cache.set("d" + kind, f);
   }
   return f;

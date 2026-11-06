@@ -33,7 +33,7 @@ export function BusinessHeaderActions({ businessId, name, active, canLogin, hasP
     setBusy(true);
     const r = await setBusinessActive({ businessId, active: !active, reason: null });
     setBusy(false);
-    if (r.ok) { toast(r.data.active ? "Business switched on" : "Business switched off"); router.refresh(); } else toast(r.error.message, "error");
+    if (r.ok) { toast(r.data.active ? "Business switched on" : "Business switched off"); } else toast(r.error.message, "error");
   };
   const update = async () => {
     setOpen(false); setBusy(true);

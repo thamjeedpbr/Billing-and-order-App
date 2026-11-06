@@ -1,6 +1,5 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Button, Field, Input } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/useConfirm";
@@ -12,7 +11,6 @@ import { DatabaseHelpPanel, TestConnectionButton } from "./DatabaseHelpPanel";
  * changed, a pooler was added). Only an address that reaches this same business's data is accepted.
  */
 export function ChangeDatabaseAddress({ businessId }: { businessId: number }) {
-  const router = useRouter();
   const { ask, confirmDialog } = useConfirm();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -23,7 +21,7 @@ export function ChangeDatabaseAddress({ businessId }: { businessId: number }) {
     const r = await changeDatabaseAddress({ businessId, databaseUrl: fd.get("databaseUrl"), directUrl: fd.get("directUrl") || null });
     setBusy(false);
     if (!r.ok) { setErr(r.error.fieldErrors ?? {}); toast(r.error.message, "error"); return; }
-    toast(`Address changed — now ${r.data.host}`); setOpen(false); router.refresh();
+    toast(`Address changed — now ${r.data.host}`); setOpen(false);
   };
   if (!open) return <div><Button type="button" variant="ghost" onClick={() => setOpen(true)}>Change database address</Button></div>;
   return (

@@ -1,6 +1,5 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Badge, Button, Card, Field, Input } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/useConfirm";
@@ -25,6 +24,7 @@ export type KeyRow = { id: number; hint: string; usesAllowed: number; uses: numb
 /**
  * The business's desktop PCs (docs/19 §6): block one / free its slot. With `keys`, also the activation keys — Super admin
  * only (the business owner sees PCs in Settings › Devices). Actions come in as props, so both screens share this.
+ * Each action revalidates its page and its reply carries the fresh page, so there is no second refresh here.
  */
 export function DevicesPanel({ devices, keys, onRevoke, onCreateKey, onRevokeKey }: {
   devices: DeviceRow[]; keys?: KeyRow[];
@@ -32,19 +32,18 @@ export function DevicesPanel({ devices, keys, onRevoke, onCreateKey, onRevokeKey
   onCreateKey?: (input: { usesAllowed: number; expiresAt: string | null; note: string | null }) => Promise<ActionResult<{ key: string }>>;
   onRevokeKey?: (keyId: number) => Promise<ActionResult<{ ok: boolean }>>;
 }) {
-  const router = useRouter();
   const { ask, confirmDialog } = useConfirm();
   const [shown, setShown] = useState<string | null>(null);
   const live = devices.filter((d) => !d.revokedAt);
   const revoke = async (d: DeviceRow) => {
     if (!(await ask({ title: `Remove ${d.name ?? "this PC"}?`, message: "It turns read-only at its next check-in and its slot is free for another PC. Use this for a lost, stolen or replaced PC.", confirmLabel: "Remove PC" }))) return;
     const r = await onRevoke(d.id);
-    if (r.ok) { toast("PC removed"); router.refresh(); } else toast(r.error.message, "error");
+    if (r.ok) toast("PC removed"); else toast(r.error.message, "error");
   };
   const makeKey = async (fd: FormData) => {
     if (!onCreateKey) return;
     const r = await onCreateKey({ usesAllowed: Number(fd.get("usesAllowed") || 1), expiresAt: (fd.get("expiresAt") as string) || null, note: (fd.get("note") as string) || null });
-    if (r.ok) { setShown(r.data.key); router.refresh(); } else toast(r.error.message, "error");
+    if (r.ok) setShown(r.data.key); else toast(r.error.message, "error");
   };
   return (
     <Card className="flex flex-col gap-3">
@@ -69,7 +68,7 @@ export function DevicesPanel({ devices, keys, onRevoke, onCreateKey, onRevokeKey
               <tbody>{keys.map((k) => (
                 <tr key={k.id} className={k.revokedAt ? "opacity-50" : ""}>
                   <td className="font-mono">…{k.hint}</td><td>{k.uses} / {k.usesAllowed}</td><td>{k.expiresAt ? fmtDate(k.expiresAt) : "—"}</td><td className="text-[12px]">{k.note ?? ""}</td>
-                  <td className="text-right">{k.revokedAt ? <Badge>withdrawn</Badge> : <button className="text-[12px] text-red-700 hover:underline" onClick={async () => { const r = await onRevokeKey(k.id); if (r.ok) router.refresh(); else toast(r.error.message, "error"); }}>Withdraw</button>}</td>
+                  <td className="text-right">{k.revokedAt ? <Badge>withdrawn</Badge> : <button className="text-[12px] text-red-700 hover:underline" onClick={async () => { const r = await onRevokeKey(k.id); if (r.ok) toast("Key withdrawn"); else toast(r.error.message, "error"); }}>Withdraw</button>}</td>
                 </tr>
               ))}</tbody></table></div>
           )}
