@@ -1,74 +1,77 @@
-# Temporary: install 0.2.5, then run the 0.2.6 setup over it, and see what Windows ends up with.
+# Temporary: build this branch's Windows installer (as 0.2.7), install it over 0.2.5 / 0.2.6, and check its server starts.
 name: Test Windows upgrade
 on: { push: { branches: [test/windows-upgrade] } }
 jobs:
-  upgrade:
+  build:
     runs-on: windows-latest
-    timeout-minutes: 40
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile && NODE_OPTIONS=--max-old-space-size=8192 pnpm build:desktop
+      - working-directory: desktop
+        run: |
+          pnpm install --ignore-workspace --frozen-lockfile
+          npm version 0.2.7 --no-git-tag-version --allow-same-version
+          pnpm build
+          node -e 'const fs=require("fs"),p=require("path");const b=p.join(p.dirname(require.resolve("@embedded-postgres/windows-x64")),"..","native","bin");fs.copyFileSync(p.join(process.env.SystemRoot,"System32","vcruntime140.dll"),p.join(b,"vcruntime140.dll"))'
+          CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --win --publish never
+      - uses: actions/upload-artifact@v4
+        with: { name: setup, path: desktop/release/*.exe, retention-days: 2 }
+
+  upgrade:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        case: [per-user-nothing-running, per-user-app-running]
+        include:
+          - { from: 0.2.5, case: nothing-running, mode: "/S" }
+          - { from: 0.2.6, case: app-running, mode: "/S" }
+          - { from: 0.2.6, case: nothing-running, mode: "/S /allusers" }
     env: { GH_TOKEN: "${{ github.token }}" }
     defaults: { run: { shell: pwsh } }
     steps:
-      - name: Download 0.2.5 and 0.2.6
+      - run: gh release download v${{ matrix.from }} -R thamjeedpbr/Billing-App-Release -p "*.exe" -D old
+      - uses: actions/download-artifact@v4
+        with: { name: setup, path: new }
+      - name: Upgrade
         run: |
-          gh release download v0.2.5 -R thamjeedpbr/Billing-App-Release -p "*.exe" -D old
-          gh release download v0.2.6 -R thamjeedpbr/Billing-App-Release -p "*.exe" -D new
-          Get-ChildItem old,new
-      - name: Helpers
-        run: |
-          @'
-          function Show-Installs($t) {
+          function Show($t) {
             Write-Host "===== $t"
-            foreach ($k in 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*') {
-              Get-ItemProperty $k -ErrorAction SilentlyContinue | ? { $_.DisplayName -like 'Billing*' } | % { Write-Host "$($k.Split(':')[0]) | $($_.DisplayName) | v$($_.DisplayVersion) | publisher='$($_.Publisher)' | $($_.InstallLocation)" }
-            }
-            Get-CimInstance Win32_Process | ? { $_.ExecutablePath -like '*Billing*' } | % { Write-Host "  running: $($_.Name) $($_.ExecutablePath)" }
-            Get-ChildItem "$env:LOCALAPPDATA\Programs","$env:ProgramFiles" -Filter 'Billing*' -Directory -ErrorAction SilentlyContinue | % { $e = Join-Path $_.FullName 'Billing & Orders.exe'; if (Test-Path $e) { Write-Host "  exe: $e  $((Get-Item $e).VersionInfo.ProductVersion)" } }
+            foreach ($k in 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*') {
+              Get-ItemProperty $k -ErrorAction SilentlyContinue | ? { $_.DisplayName -like 'Billing*' } | % { Write-Host "$($k.Split(':')[0]) | $($_.DisplayName) | v$($_.DisplayVersion) | publisher='$($_.Publisher)'" } }
           }
-          function Run-Setup($exe, $a) {
-            Write-Host "> $exe $a"
+          function Run($exe, $a) {
             $p = Start-Process $exe -ArgumentList $a -PassThru
-            foreach ($t in 20, 60, 120) {
-              if ($p.WaitForExit(($t - $(if ($t -eq 20) {0} elseif ($t -eq 60) {20} else {60})) * 1000)) { break }
-              Write-Host "  -- still running after $t s; processes:"
-              Get-CimInstance Win32_Process | ? { $_.Name -match 'setup|uninst|Billing|postgres|powershell|taskkill|cmd|tasklist|Au_|un_' -and $_.ProcessId -ne $PID } | % { Write-Host "     [$($_.ProcessId)<$($_.ParentProcessId)] $($_.Name) :: $($_.CommandLine)" }
-            }
-            if (-not $p.WaitForExit(60000)) { Write-Host "  SETUP HUNG";
+            if (-not $p.WaitForExit(300000)) {
               Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-              $root = [Windows.Automation.AutomationElement]::RootElement
-              $wins = $root.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition) | ? { $_.Current.Name -like '*Setup*' }
-              foreach ($w in $wins) { Write-Host "     dialog '$($w.Current.Name)':"; $w.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) | % { if ($_.Current.Name) { Write-Host "       [$($_.Current.ControlType.ProgrammaticName)] $($_.Current.Name)" } } } Get-Process | ? { $_.MainWindowTitle } | % { Write-Host "     window: $($_.ProcessName) '$($_.MainWindowTitle)'" }; $p.Kill(); return 'hung' }
-            Write-Host "  exit code $($p.ExitCode)"; return $p.ExitCode
+              [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition) | ? { $_.Current.Name -like '*Setup*' } | % { $_.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) | % { if ($_.Current.Name) { Write-Host "  dialog: $($_.Current.Name)" } } }
+              $p.Kill(); throw "setup hung" }
+            Write-Host "  $exe exit $($p.ExitCode)"; if ($p.ExitCode -ne 0) { throw "setup failed" }
           }
-          '@ | Set-Content "$env:RUNNER_TEMP\h.ps1"
-      - name: Install 0.2.5
-        run: |
-          . "$env:RUNNER_TEMP\h.ps1"
-          $a = if ('${{ matrix.case }}' -eq 'all-users-then-default') { '/S /allusers' } else { '/S' }
-          Run-Setup (Resolve-Path old\*.exe) $a
-          New-Item -ItemType Directory -Force "$env:APPDATA\Billing & Orders" | Out-Null
-          'kept' | Set-Content "$env:APPDATA\Billing & Orders\upgrade-marker.txt"
-          Show-Installs 'after 0.2.5'
-      - name: Start the old app, or leave its database running
-        run: |
-          . "$env:RUNNER_TEMP\h.ps1"
-          $dir = (Get-ChildItem "$env:LOCALAPPDATA\Programs","$env:ProgramFiles" -Filter 'Billing*' -Directory -ErrorAction SilentlyContinue | Select -First 1).FullName
-          Write-Host "install dir: $dir"
-          if ('${{ matrix.case }}' -eq 'per-user-orphan-db') {
-            $bin = (Get-ChildItem $dir -Recurse -Filter pg_ctl.exe | Select -First 1).DirectoryName
-            & "$bin\initdb.exe" -D "$env:RUNNER_TEMP\pg" -U postgres -A trust | Out-Null
-            & "$bin\pg_ctl.exe" -D "$env:RUNNER_TEMP\pg" -o "-p 54329" -l "$env:RUNNER_TEMP\pg.log" -w start
-          } elseif ('${{ matrix.case }}' -eq 'per-user-app-running') {
-            Start-Process (Join-Path $dir 'Billing & Orders.exe'); Start-Sleep 45
-          }
-          Show-Installs 'before 0.2.6'
-      - name: Run the 0.2.6 setup over it
-        run: |
-          . "$env:RUNNER_TEMP\h.ps1"
-          Run-Setup (Resolve-Path new\*.exe) '/S'
-          Start-Sleep 5
-          Show-Installs 'after 0.2.6'
-          Write-Host "data kept: $(Test-Path "$env:APPDATA\Billing & Orders\upgrade-marker.txt")"
+          Run (Resolve-Path old\*.exe) '${{ matrix.mode }}'
+          New-Item -ItemType Directory -Force "$env:APPDATA\Billing & Orders" | Out-Null; 'kept' | Set-Content "$env:APPDATA\Billing & Orders\marker.txt"
+          Show "old installed"
+          $dir = (Get-ChildItem "$env:LOCALAPPDATA\Programs","$env:ProgramFiles" -Filter 'billing*' -Directory -ErrorAction SilentlyContinue | Select -First 1).FullName
+          if ('${{ matrix.case }}' -eq 'app-running') { Start-Process (Join-Path $dir 'Billing & Orders.exe'); Start-Sleep 40 }
+          Run (Resolve-Path new\*.exe) '${{ matrix.mode }}'
+          Start-Sleep 3
+          Show "after the new setup"
+          $exe = Join-Path $dir 'Billing & Orders.exe'
+          $v = (Get-Item $exe).VersionInfo; Write-Host "exe $($v.ProductVersion) company='$($v.CompanyName)'"
+          if ($v.ProductVersion -notlike '0.2.7*') { throw "still the old version" }
+          if (-not (Test-Path "$env:APPDATA\Billing & Orders\marker.txt")) { throw "app data lost" }
+          Write-Host "data kept"
+          # the installed app server must start (0.2.6 stopped at Cannot find module '@swc/helpers')
+          $env:ELECTRON_RUN_AS_NODE = '1'; $env:NODE_ENV = 'production'; $env:APP_RUNTIME = 'desktop'; $env:PORT = '39123'; $env:HOSTNAME = '127.0.0.1'
+          $env:DATABASE_URL = 'postgres://x:y@127.0.0.1:1/x'; $env:APP_SECRET = '0123456789abcdef0123456789abcdef'; $env:JOB_RUNNER_SECRET = 'x'
+          $srv = Join-Path $dir 'resources\server\app\server.js'
+          $s = Start-Process $exe -ArgumentList "`"$srv`"" -PassThru -RedirectStandardError "$env:RUNNER_TEMP\err.log" -RedirectStandardOutput "$env:RUNNER_TEMP\out.log"
+          $code = 0; foreach ($i in 1..40) { Start-Sleep 1; try { $code = (Invoke-WebRequest http://127.0.0.1:39123/api/health -SkipHttpErrorCheck -TimeoutSec 2).StatusCode; break } catch {} ; if ($s.HasExited) { break } }
+          Get-Content "$env:RUNNER_TEMP\out.log","$env:RUNNER_TEMP\err.log" | Select -First 15
+          Write-Host "server answered: $code"
+          if (-not $code) { throw "the installed app server did not start" }
