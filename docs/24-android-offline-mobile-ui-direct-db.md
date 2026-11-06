@@ -323,7 +323,6 @@ writes; the super admin can additionally **rotate the database password** to cut
 | **M1** | Phone mock-ups → approval | — |
 | **M2** | Phone layout: shared pieces + POS + orders | M1 |
 | **M3** | Phone layout: lists, details, forms, reports, settings | M2 |
-| ~~D1~~ | ~~Setup D on desktop without an offline copy~~ — on hold: the owner wants an offline copy (§7 Q1); see DO1–DO5 in §2.5 | — |
 | **DO1–DO2** | Setup D / D+: plan checkboxes, Data-tab checks, encrypted delivery (§2.5) | — |
 | **D-core** | Plain D runtime: remote `getDb()`, LISTEN/NOTIFY, job lock, one series, schema gate (§2.3) | DO1–DO2 |
 | **DO3–DO5** | D+ (offline copy): direct sync transport, online-only edits, rotation / health (§2.5) | DO1–DO2 |
