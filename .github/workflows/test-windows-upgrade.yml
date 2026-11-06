@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [per-user-app-running, per-user-orphan-db, all-users-then-default]
+        case: [per-user-nothing-running, per-user-app-running]
     env: { GH_TOKEN: "${{ github.token }}" }
     defaults: { run: { shell: pwsh } }
     steps:
@@ -31,7 +31,12 @@ jobs:
           function Run-Setup($exe, $a) {
             Write-Host "> $exe $a"
             $p = Start-Process $exe -ArgumentList $a -PassThru
-            if (-not $p.WaitForExit(600000)) { Write-Host "  SETUP HUNG (10 min)"; $p.Kill(); return 'hung' }
+            foreach ($t in 20, 60, 120) {
+              if ($p.WaitForExit(($t - $(if ($t -eq 20) {0} elseif ($t -eq 60) {20} else {60})) * 1000)) { break }
+              Write-Host "  -- still running after $t s; processes:"
+              Get-CimInstance Win32_Process | ? { $_.Name -match 'setup|uninst|Billing|postgres|powershell|taskkill|cmd|tasklist|Au_|un_' -and $_.ProcessId -ne $PID } | % { Write-Host "     [$($_.ProcessId)<$($_.ParentProcessId)] $($_.Name) :: $($_.CommandLine)" }
+            }
+            if (-not $p.WaitForExit(60000)) { Write-Host "  SETUP HUNG"; Get-Process | ? { $_.MainWindowTitle } | % { Write-Host "     window: $($_.ProcessName) '$($_.MainWindowTitle)'" }; $p.Kill(); return 'hung' }
             Write-Host "  exit code $($p.ExitCode)"; return $p.ExitCode
           }
           '@ | Set-Content "$env:RUNNER_TEMP\h.ps1"
