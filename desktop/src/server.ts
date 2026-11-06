@@ -32,14 +32,16 @@ function node(script: string, args: string[], env: Record<string, string>, log: 
 }
 
 /** boot.cjs: no args = bring the schema up to date; `backup <file>` / `restore <file>` (scripts/desktop-boot.ts). */
-export function runBoot(databaseUrl: string, args: string[] = [], env: Record<string, string> = {}): Promise<void> {
+export function runBoot(databaseUrl: string, args: string[] = [], env: Record<string, string> = {}, timeoutMs?: number): Promise<void> {
   return new Promise((resolve, reject) => {
     const c = node(path.join(serverDir(), "boot.cjs"), args, { DATABASE_URL: databaseUrl, DESKTOP_MIGRATIONS_DIR: path.join(serverDir(), "drizzle"), ...env }, "boot.log");
-    c.once("exit", (code) => (code === 0 ? resolve() : reject(new Error(`${args[0] ?? "database setup"} failed (code ${code}) — see logs/boot.log`))));
+    // a step that never ends shows an error instead of a spinner for ever
+    const timer = timeoutMs ? setTimeout(() => { c.kill(); reject(new Error(`${args[0] ?? "database setup"} did not finish within ${Math.round(timeoutMs / 60_000)} min — see logs/boot.log`)); }, timeoutMs) : null;
+    c.once("exit", (code) => { if (timer) clearTimeout(timer); if (code === 0) resolve(); else reject(new Error(`${args[0] ?? "database setup"} failed (code ${code}) — see logs/boot.log`)); });
   });
 }
-/** Bring the local database up to date and set its sync node (the licence series). */
-export const bootDatabase = (databaseUrl: string, nodeCode: string) => runBoot(databaseUrl, [], { DESKTOP_NODE: nodeCode });
+/** Bring the local database up to date and set its sync node (the licence series). The first start builds every table. */
+export const bootDatabase = (databaseUrl: string, nodeCode: string) => runBoot(databaseUrl, [], { DESKTOP_NODE: nodeCode }, 10 * 60_000);
 
 export type ServerEnv = { databaseUrl: string; appSecret: string; jobSecret: string; host: string; port: number; appUrl?: string;
   /** the licence the app server enforces (docs/19 §6); absent only in development with DESKTOP_NO_LICENCE */
