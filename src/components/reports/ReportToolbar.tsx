@@ -23,14 +23,18 @@ export function ReportToolbar({ report, f, locations, params, href, canExport, p
   return (
     <Toolbar>
       {report.dated !== false && (
-        <div className="max-w-full overflow-x-auto whitespace-nowrap"><Segmented value={f.range} href={(v) => href({ range: v, from: null, to: null })} options={PRESETS.map((k) => ({ value: k, label: RANGE_LABELS[k] }))} /></div>
+        <div className="max-w-full overflow-x-auto whitespace-nowrap"><Segmented value={f.range} href={(v) => (v === "custom" ? href({ range: null, from: f.from, to: f.to }) : href({ range: v, from: null, to: null }))} options={[
+          ...PRESETS.map((k) => ({ value: k, label: RANGE_LABELS[k] })),
+          // phones: the two date boxes stay hidden until "Pick dates"
+          ...(f.range === "custom" ? [] : [{ value: "custom", label: "Pick dates", className: "sm:hidden" }]),
+        ]} /></div>
       )}
       <form className="flex flex-wrap items-center gap-1.5">
         {Object.entries(hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
         {report.dated !== false && (<>
-          <Input type="date" name="from" defaultValue={f.from} className="!w-36" aria-label="From" />
-          <span className="text-[12px] text-ink-soft">to</span>
-          <Input type="date" name="to" defaultValue={f.to} className="!w-36" aria-label="To" />
+          <Input type="date" name="from" defaultValue={f.from} className={`!w-36 ${f.range === "custom" ? "max-sm:!w-[calc(50%-1.25rem)]" : "max-sm:!hidden"}`} aria-label="From" />
+          <span className={`text-[12px] text-ink-soft ${f.range === "custom" ? "" : "max-sm:hidden"}`}>to</span>
+          <Input type="date" name="to" defaultValue={f.to} className={`!w-36 ${f.range === "custom" ? "max-sm:!w-[calc(50%-1.25rem)]" : "max-sm:!hidden"}`} aria-label="To" />
         </>)}
         {!report.noLocation && locations.length > 1 && (
           <Select name="locationId" defaultValue={f.locationId ?? ""} className="!w-44" aria-label="Location">

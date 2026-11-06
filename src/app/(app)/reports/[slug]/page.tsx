@@ -33,7 +33,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
       <PageHeader title={report.title} subtitle={subtitle} actions={<>{report.links?.map((l) => <LinkButton key={l.href} href={l.href}>{l.label}</LinkButton>)}<LinkButton href="/reports">All reports</LinkButton></>} />
       {report.views && <ReportViewTabs views={report.views} value={f.view} href={href} />}
       <ReportToolbar report={report} f={f} locations={locations} params={paramDefs} href={href} canExport={can(session, "report.export")} printHref={`/print/reports/${slug}${qs ? `?${qs}` : ""}`} exportHref={`/reports/${slug}/export${qs ? `?${qs}` : ""}`} />
-      <p className="mb-2 text-[11.5px] text-ink-soft">{report.description}</p>
+      <p className="mb-2 text-[11.5px] text-ink-soft max-sm:hidden">{report.description}</p>
       <Suspense key={qs} fallback={<><StatsSkeleton /><TableSkeleton cols={8} /></>}>
         <Body session={session} report={report} f={f} sortHref={(s) => href({ sort: s })} />
       </Suspense>
@@ -50,6 +50,9 @@ async function Body({ session, report, f, sortHref }: { session: Session; report
     <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
       <ReportTable result={result} sym={sym} sort={f.sort} sortHref={sortHref} />
     </div>
-    <p className="mt-1 text-right text-[11px] text-ink-soft">{result.rows.length} row{result.rows.length === 1 ? "" : "s"}</p>
+    <p className="mt-1 flex justify-between text-[11px] text-ink-soft">
+      <span className="sm:hidden">{result.columns.length > 3 ? "Swipe the table sideways — the first column stays put" : ""}</span>
+      <span className="ml-auto">{result.rows.length} row{result.rows.length === 1 ? "" : "s"}</span>
+    </p>
   </>);
 }

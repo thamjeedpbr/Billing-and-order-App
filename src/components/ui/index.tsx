@@ -146,14 +146,14 @@ export function SearchBox({ name = "q", defaultValue, placeholder, className, hi
 }
 
 /** Segmented quick filter (Quikpair-style) driven by URL search params. */
-export function Segmented({ options, value, href }: { options: Array<{ value: string; label: string; tone?: "green" | "red" | "amber" | "blue" }>; value: string; href: (v: string) => string }) {
+export function Segmented({ options, value, href }: { options: Array<{ value: string; label: string; tone?: "green" | "red" | "amber" | "blue"; className?: string }>; value: string; href: (v: string) => string }) {
   // Blue and white: the chosen option is a filled blue pill; a red tone is kept only for "not paid"-type options.
   const tone = { green: "bg-accent text-white", red: "bg-stop text-white", amber: "bg-brand-2 text-white", blue: "bg-brand text-white" };
   return (
     // phones: scrolls inside itself rather than widening the page
     <div className="inline-flex h-[38px] max-w-full items-center overflow-x-auto rounded-lg border border-line bg-white p-[3px]">
       {options.map((o) => (
-        <Link key={o.value} href={href(o.value)} className={cx("shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-[13.5px] font-medium", value === o.value ? (o.tone ? tone[o.tone] : "bg-brand text-white") : "text-ink-soft hover:text-ink")}>{o.label}</Link>
+        <Link key={o.value} href={href(o.value)} className={cx("shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-[13.5px] font-medium", o.className, value === o.value ? (o.tone ? tone[o.tone] : "bg-brand text-white") : "text-ink-soft hover:text-ink")}>{o.label}</Link>
       ))}
     </div>
   );
