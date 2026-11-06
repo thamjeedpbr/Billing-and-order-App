@@ -188,7 +188,7 @@ function Editor({ id, initial, opts, onAddAnother }: { id: number | null; initia
               <Field label="Category" hint="Groups items on the counter screen"><Select name="categoryId" defaultValue={v("categoryId")}><option value="">No category</option>{topCats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
               <Field label="Sub-category"><Select name="subCategoryId" defaultValue={v("subCategoryId")}><option value="">None</option>{subCats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
               <Field label="Brand"><Select name="brandId" defaultValue={v("brandId")}><option value="">No brand</option>{opts.brands.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
-              <Field label="Unit" required error={fe("unitId")}><Select name="unitId" value={unitId} onChange={(e) => { unitAuto.current = false; setUnitId(e.target.value); }} required><option value="">Choose a unit</option>{opts.units.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.shortName})</option>)}</Select></Field>
+              <Field label="Unit" required error={fe("unitId")}><Select buttons name="unitId" value={unitId} onChange={(e) => { unitAuto.current = false; setUnitId(e.target.value); }} required><option value="">Choose a unit</option>{opts.units.map((u) => <option key={u.id} value={u.id} data-short={u.shortName}>{u.name} ({u.shortName})</option>)}</Select></Field>
             </div>
           </Card>
 
@@ -244,8 +244,8 @@ function Editor({ id, initial, opts, onAddAnother }: { id: number | null; initia
                   <Field label="SKU" hint="Auto if blank" error={fe("sku")}><Input name="sku" defaultValue={v("sku")} /></Field>
                   {single && <Field label="Barcode"><Input name="variations[0].barcode" value={core.barcode} onChange={(e) => setVar(0, { barcode: e.target.value })} /></Field>}
                   <Field label="HSN code"><Input name="hsnCode" defaultValue={v("hsnCode")} /></Field>
-                  <Field label="Entered prices are"><Select name="taxMode" defaultValue={v("taxMode") || "inclusive"}><option value="inclusive">Inclusive of tax</option><option value="exclusive">Exclusive of tax</option></Select></Field>
-                  <Field label="Ordered in" hint="For weighed items ordered by count"><Select name="orderUnit" defaultValue={v("orderUnit")}><option value="">Same as unit</option><option value="pcs">Pieces</option><option value="half">Half</option><option value="quarter">Quarter</option></Select></Field>
+                  <Field label="Entered prices are"><Select buttons name="taxMode" defaultValue={v("taxMode") || "inclusive"}><option value="inclusive" data-short="With tax">Inclusive of tax</option><option value="exclusive" data-short="Before tax">Exclusive of tax</option></Select></Field>
+                  <Field label="Ordered in" hint="For weighed items ordered by count"><Select buttons name="orderUnit" defaultValue={v("orderUnit")}><option value="" data-short="Same">Same as unit</option><option value="pcs">Pieces</option><option value="half">Half</option><option value="quarter">Quarter</option></Select></Field>
                 </div>
                 <Field label="Description"><Textarea name="description" defaultValue={v("description")} rows={2} /></Field>
               </Group>
@@ -276,7 +276,7 @@ function Editor({ id, initial, opts, onAddAnother }: { id: number | null; initia
                     <Field label="Reorder level" error={fe("reorderLevel")}><Input type="number" step="any" min="0" name="reorderLevel" defaultValue={v("reorderLevel")} /></Field>
                     <Field label="Reorder quantity" error={fe("reorderQuantity")}><Input type="number" step="any" min="0" name="reorderQuantity" defaultValue={v("reorderQuantity")} /></Field>
                     <Field label="Shelf life" error={fe("expiryPeriod")}><Input type="number" min="0" name="expiryPeriod" defaultValue={v("expiryPeriod")} /></Field>
-                    <Field label="Shelf life unit"><Select name="expiryPeriodUnit" defaultValue={v("expiryPeriodUnit")}><option value="">Not set</option><option value="days">Days</option><option value="months">Months</option></Select></Field>
+                    <Field label="Shelf life unit"><Select buttons name="expiryPeriodUnit" defaultValue={v("expiryPeriodUnit")}><option value="">Not set</option><option value="days">Days</option><option value="months">Months</option></Select></Field>
                   </div>
                   <div className="flex flex-wrap gap-x-6">
                     <Checkbox name="trackBatches" label="Batch numbers on purchase" defaultChecked={b("trackBatches")} />
@@ -289,7 +289,7 @@ function Editor({ id, initial, opts, onAddAnother }: { id: number | null; initia
                 <Checkbox name="requiresProcessing" label="Goes through a cutting or kitchen station" checked={processing} onChange={(e) => setProcessing(e.target.checked)} />
                 {processing && <>
                   <div className="grid grid-cols-4 gap-3">
-                    <Field label="Process"><Select name="processingType" defaultValue={v("processingType") || "cutting"}><option value="cutting">Cutting</option><option value="cooking">Cooking</option><option value="packing">Packing</option></Select></Field>
+                    <Field label="Process"><Select buttons name="processingType" defaultValue={v("processingType") || "cutting"}><option value="cutting">Cutting</option><option value="cooking">Cooking</option><option value="packing">Packing</option></Select></Field>
                     <Field label="Prep time (minutes)"><Input type="number" min="0" name="preparationTimeMinutes" defaultValue={v("preparationTimeMinutes")} /></Field>
                     <Field label="Tolerance %" hint="Beyond this a supervisor confirms"><Input type="number" step="any" min="0" name="kitchenQtyTolerancePercent" defaultValue={v("kitchenQtyTolerancePercent") || "20"} /></Field>
                     <Field label="Packing charge"><Input type="number" step="any" min="0" name="packingCharge" defaultValue={v("packingCharge")} /></Field>
