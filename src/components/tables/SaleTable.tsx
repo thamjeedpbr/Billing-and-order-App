@@ -70,10 +70,10 @@ export function SaleTable({ initial, loadMore, sort, sortLink, sym, businessName
   } }] : [];
   const cols: Col<Row>[] = [
     ...pickCol,
-    { key: "no", label: "Bill", sort: "date", mobile: "sub", render: (r) => <BillCell r={r} /> },
-    { key: "cust", label: "Customer", sort: "customer", mobile: "title", render: (r) => <CustomerCell r={r} /> },
+    { key: "no", label: "Bill", sort: "date", mobile: "sub", card: (r) => <span className="tabular-nums">{r.docNo ?? `Draft #${r.id}`} · {fmtDateTime(r.docDate)}</span>, render: (r) => <BillCell r={r} /> },
+    { key: "cust", label: "Customer", sort: "customer", mobile: "title", card: (r) => <>{r.walkIn || !r.customer ? "Walk-in customer" : r.customer}</>, render: (r) => <CustomerCell r={r} /> },
     { key: "items", label: "Items", mobile: "hide", render: (r) => <span className="whitespace-nowrap text-ink-soft">{r.lineCount != null ? `${Number(r.lineCount)} item${Number(r.lineCount) === 1 ? "" : "s"}` : "—"}</span> },
-    { key: "pay", label: "Payment", mobile: "badge", render: (r) => <PaymentStatus r={r} sym={sym} /> },
+    { key: "pay", label: "Payment", mobile: "badge", card: (r) => <PaymentStatus r={r} sym={sym} short />, render: (r) => <PaymentStatus r={r} sym={sym} /> },
     { key: "total", label: "Amount", sort: "total", align: "right", mobile: "value", render: (r) => <span className="amt">{fmt(r.grandTotal, sym)}</span> },
     { key: "act", label: "Actions", className: "w-px !py-1 text-right", render: (r) => {
       const final = r.status === "final", draft = r.status === "draft";
@@ -149,7 +149,7 @@ function CustomerCell({ r }: { r: Row }) {
 }
 
 /** Paid / Not paid / Part paid as a pill, with how (methods) or how much is still due underneath. Drafts and cancelled bills show only their state. */
-function PaymentStatus({ r, sym }: { r: Row; sym: string }) {
+function PaymentStatus({ r, sym, short = false }: { r: Row; sym: string; /** the phone card: the badge only */ short?: boolean }) {
   if (r.status === "cancelled") return <Badge tone="red">{r.mergedInto ? `Merged into ${r.mergedInto}` : "Cancelled"}</Badge>;
   if (r.status === "draft") return <Badge>Kept for later</Badge>;
   const t = Number(r.grandTotal), p = Number(r.paidTotal), left = Math.max(t - p, 0);
@@ -161,7 +161,7 @@ function PaymentStatus({ r, sym }: { r: Row; sym: string }) {
   return (
     <div className="leading-tight">
       {badge}
-      {under && <div className="mt-1 whitespace-nowrap text-[12px] tabular-nums text-ink-soft">{under}</div>}
+      {under && !short && <div className="mt-1 whitespace-nowrap text-[12px] tabular-nums text-ink-soft">{under}</div>}
     </div>
   );
 }

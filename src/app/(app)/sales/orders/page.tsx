@@ -13,6 +13,7 @@ import {
   StatsSkeleton,
   TableSkeleton,
   Toolbar,
+  STAT_STRIP,
 } from "@/components/ui";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 import { fmt } from "@/components/documents/money";
@@ -146,7 +147,7 @@ async function Kpis({ session, link }: { session: Session; link: (p: Record<stri
   const k = await salesOrdersKpis(session);
   const sym = session.business!.currencySymbol;
   return (
-    <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <div className={`mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4 ${STAT_STRIP}`}>
       <Stat label="Open orders" value={k.open} hint="In preparation" href={link({ status: "open" })} tone="blue" />
       <Stat label="Ready to invoice" value={k.ready} hint="Kitchen finished" href={link({ status: "ready" })} tone="green" />
       <Stat label="To deliver" value={k.toDeliver} hint="Billed & ready — hand over" href={link({ status: "to_deliver" })} tone="amber" />

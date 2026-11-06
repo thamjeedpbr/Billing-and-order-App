@@ -14,7 +14,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
  * badge, the next two = sub, "act"/"pick" hidden when the row opens a page.
  */
 export type MobileSlot = "title" | "sub" | "value" | "badge" | "actions" | "hide";
-export type Col<T> = { key: string; label: ReactNode; sort?: string; align?: "right"; className?: string; mobile?: MobileSlot; render: (row: T, index: number) => ReactNode };
+/** `card`: a shorter version of the cell for the phone card (falls back to `render`). */
+export type Col<T> = { key: string; label: ReactNode; sort?: string; align?: "right"; className?: string; mobile?: MobileSlot; card?: (row: T, index: number) => ReactNode; render: (row: T, index: number) => ReactNode };
 
 const BADGE_KEYS = new Set(["pay", "status", "state", "payment"]);
 /** Each column's place in the phone card (see `MobileSlot`). */
@@ -66,6 +67,7 @@ export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, 
   const slots = mobileSlots(columns, !!rowHref);
   const inSlot = (slot: MobileSlot) => columns.filter((c) => slots.get(c.key) === slot);
   const [titleCols, subCols, valueCols, badgeCols, actionCols] = [inSlot("title"), inSlot("sub"), inSlot("value"), inSlot("badge"), inSlot("actions")];
+  const cell = (c: Col<T>, r: T, i: number) => (c.card ?? c.render)(r, i);
   return (
     // no overflow here: the page (<main>) is the one scroll container, so the column headings can pin under the toolbar
     <div className="rounded-[10px] border border-line bg-white">
@@ -76,17 +78,17 @@ export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, 
           <li key={rowKey(r)} data-card-href={rowHref?.(r)} data-selected={selected?.(r) ? "true" : undefined}
             className={["flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 data-[selected=true]:bg-sel", rowHref ? "cursor-pointer active:bg-zebra" : "", rowClassName?.(r) ?? ""].join(" ")}>
             <div className="min-w-0 flex-1">
-              {titleCols.map((c) => <div key={c.key} className="min-w-0 truncate text-[15px] font-semibold text-ink [&_*]:!whitespace-normal">{c.render(r, i)}</div>)}
-              {subCols.map((c) => <div key={c.key} className="mt-0.5 min-w-0 truncate text-[13px] text-ink-soft">{c.render(r, i)}</div>)}
+              {titleCols.map((c) => <div key={c.key} className="min-w-0 truncate text-[15px] font-semibold text-ink [&_*]:!whitespace-normal">{cell(c, r, i)}</div>)}
+              {subCols.map((c) => <div key={c.key} className="mt-0.5 min-w-0 truncate text-[13px] text-ink-soft">{cell(c, r, i)}</div>)}
             </div>
             {(valueCols.length > 0 || badgeCols.length > 0) && (
               <div className="flex shrink-0 flex-col items-end gap-1 text-right">
-                {valueCols.map((c) => <div key={c.key} className="text-[15px] font-semibold tabular-nums">{c.render(r, i)}</div>)}
-                {badgeCols.map((c) => <div key={c.key} className="text-[12.5px]">{c.render(r, i)}</div>)}
+                {valueCols.map((c) => <div key={c.key} className="text-[15px] font-semibold tabular-nums">{cell(c, r, i)}</div>)}
+                {badgeCols.map((c) => <div key={c.key} className="text-[12.5px]">{cell(c, r, i)}</div>)}
               </div>
             )}
             {/* actions get their own row under the card: buttons need the width */}
-            {actionCols.map((c) => <div key={c.key} className="flex w-full justify-end [&_button]:min-h-9 [&_a]:min-h-9">{c.render(r, i)}</div>)}
+            {actionCols.map((c) => <div key={c.key} className="flex w-full justify-end [&_button]:min-h-9 [&_a]:min-h-9">{cell(c, r, i)}</div>)}
           </li>
         ))}
       </ul>

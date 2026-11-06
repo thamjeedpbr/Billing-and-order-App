@@ -3,7 +3,7 @@ import Link from "next/link";
 import { requirePermission, can, type Session } from "@/lib/auth/session";
 import { listSaleLines, listSales, salesKpis } from "@/lib/services/sales";
 import { salesPage, saleLinesPage } from "@/lib/services/list-actions";
-import { Button, EmptyState, Input, LinkButton, PageHeader, SearchBox, Segmented, Stat, StatsSkeleton, TableSkeleton, Toolbar } from "@/components/ui";
+import { Button, EmptyState, Input, LinkButton, PageHeader, SearchBox, Segmented, Stat, STAT_STRIP, StatsSkeleton, TableSkeleton, Toolbar } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
 import { SaleTable } from "@/components/tables/SaleTable";
 import { DocLinesTable } from "@/components/tables/DocLinesTable";
@@ -135,7 +135,7 @@ async function ItemGrid({ session, params, sort, sortLink, q }: { session: Sessi
 async function Kpis({ session, link }: { session: Session; link: (p: Record<string, string>) => string }) {
   const k = await salesKpis(session); const sym = session.business!.currencySymbol;
   return (
-    <div className="mb-2 grid grid-cols-2 gap-2 lg:grid-cols-4">
+    <div className={`mb-2 grid grid-cols-2 gap-2 lg:grid-cols-4 ${STAT_STRIP}`}>
       <Stat label="Today" value={fmt(k.today, sym)} hint={`${k.todayCount} bill${k.todayCount === 1 ? "" : "s"}`} />
       <Stat label="This month" value={fmt(k.month, sym)} />
       <Stat label="Still to collect" value={fmt(k.due, sym)} hint="unpaid on bills" href={link({ payment: "due" })} tone="amber" />

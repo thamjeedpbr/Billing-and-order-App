@@ -73,10 +73,10 @@ export function ShareInvoiceModal({ inv, sym, businessName, onClose }: { inv: Sh
 }
 
 /** Invoice page button: opens the share modal. */
-export function ShareInvoiceButton({ inv, sym, businessName }: { inv: ShareInvoiceInfo; sym: string; businessName: string }) {
+export function ShareInvoiceButton({ inv, sym, businessName, className }: { inv: ShareInvoiceInfo; sym: string; businessName: string; className?: string }) {
   const [open, setOpen] = useState(false);
   return (<>
-    <Button variant="secondary" onClick={() => setOpen(true)}>Share</Button>
+    <Button variant="secondary" onClick={() => setOpen(true)} className={className}>Share</Button>
     {open && <ShareInvoiceModal inv={inv} sym={sym} businessName={businessName} onClose={() => setOpen(false)} />}
   </>);
 }

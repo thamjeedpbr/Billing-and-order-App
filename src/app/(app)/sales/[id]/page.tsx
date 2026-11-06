@@ -8,7 +8,8 @@ import { requirePermission, can } from "@/lib/auth/session";
 import { getSale } from "@/lib/services/sales";
 import { purchaseFormOptions } from "@/lib/services/purchase-options";
 import { Badge, Card, LinkButton, RecordHeader } from "@/components/ui";
-import { SalePayForm, CancelSaleButton, PrintButton } from "@/components/sales/SaleActions";
+import { SalePayForm, CancelSaleButton, PrintButton, PrintIconButton } from "@/components/sales/SaleActions";
+import { ActionsSheet } from "@/components/ui/ActionsSheet";
 import { defaultPrintFormat } from "@/lib/print-sale";
 import { ShareInvoiceButton } from "@/components/sales/ShareInvoice";
 import { CancelReturnButton } from "@/components/returns/CancelReturnButton";
@@ -54,33 +55,72 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
   // made on another PC (docs/18 §7g): only that PC changes it — ask it, or take the bill over
   const owner = sale.status === "final" ? await billOwner((await getDb()).$client, session.business!.id, sale.id) : null;
   const merge = sale.meta as { mergedInto?: { id: number; docNo: string | null }; mergedFrom?: Array<{ id: number; docNo: string | null; docDate: string; grandTotal: string }> } | null;
+  const share = sale.status === "final" ? { publicId: sale.publicId, docNo: sale.docNo, customer: sale.customer?.displayName ?? null, mobile: sale.customer?.mobile ?? null, total: sale.grandTotal, due } : null;
+  // every action except print / share: the desktop toolbar, and the ⋯ sheet on phones
+  const otherActions = (<>
+    {sale.status === "final" && can(session, "sale.return.create") && <LinkButton href={`/sales/${sale.id}/return`}>Return items</LinkButton>}
+    {sale.status === "final" && !owner && can(session, "sale.update") && finalEditable(sale, session.business!.transactionEditDays ?? 30) && <LinkButton href={`/sales/${sale.id}/edit`}>Edit invoice</LinkButton>}
+    {owner && <OtherPcBill id={sale.id} owner={owner} canAsk={can(session, "sale.update")} canTakeOver={can(session, "sale.take_over")} />}
+    {sale.status === "draft" && (
+      <>
+        <LinkButton href={`/sales/${sale.id}/edit`}>📄 Edit in detail</LinkButton>
+        <LinkButton href={`/pos?draftId=${sale.id}`} variant="primary">🖥️ Edit in POS</LinkButton>
+      </>
+    )}
+    {sale.status === "final" && can(session, "sale.merge") && !sale.customer?.isDefault && <MergeInvoicesButton id={sale.id} sym={sym} />}
+    {sale.status !== "cancelled" && can(session, "sale.cancel") && <CancelSaleButton id={sale.id} sym={sym} owner={owner} />}
+  </>);
+  const status = sale.status === "cancelled" ? <Badge tone="red">{merge?.mergedInto ? "cancelled — merged" : "cancelled"}</Badge> : sale.status === "draft" ? <Badge>draft</Badge> : <Badge tone={payTone}>{sale.paymentStatus}</Badge>;
+  const phone = sale.customer?.mobile && sale.customer.mobile !== "0000000000" ? sale.customer.mobile : null;
   return (
-    <div>
+    <div className="max-sm:flex max-sm:min-h-full max-sm:flex-col">
+      {/* Phones (docs/mockups/phone.html, screen 7): number, big amount, customer, status — actions under ⋯ */}
+      <div className="-mx-3 -mt-3 mb-3 bg-brand px-2 pb-4 text-white sm:hidden">
+        <div className="flex h-12 items-center gap-1">
+          <Link href="/sales" data-hotkey="cancel" aria-label="Back" className="grid h-11 w-11 place-items-center rounded-lg active:bg-white/15">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6"><path d="M15 18l-6-6 6-6" /></svg>
+          </Link>
+          <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-white/85">{sale.docNo ?? `Draft #${sale.id}`}</span>
+          <ActionsSheet title={sale.docNo ?? `Draft #${sale.id}`}>
+            {share && <PrintButton id={sale.id} format={defaultPrintFormat(sale)} />}
+            {otherActions}
+          </ActionsSheet>
+        </div>
+        <div className="px-2">
+          <div className="text-[32px] font-bold leading-tight tracking-tight tabular-nums">{fmt(sale.grandTotal, sym)}</div>
+          <div className="truncate text-[14px] text-white/80">{sale.customer?.displayName}{phone ? ` · ${phone}` : ""}</div>
+          <div className="mt-2 flex flex-wrap items-center gap-2 [&>span:first-child]:bg-white">{status}<span className="text-[13px] text-white/75">{fmtDateTime(sale.docDate)}{sale.createdByName ? ` · by ${sale.createdByName}` : ""}</span></div>
+        </div>
+      </div>
+      <div className="max-sm:hidden">
       <RecordHeader backHref="/sales" title={sale.docNo ?? `Draft #${sale.id}`} meta={<>{sale.customer?.displayName} · {sale.location?.name} · {fmtDateTime(sale.docDate)}</>}
-        pills={<>{sale.status === "cancelled" ? <Badge tone="red">{merge?.mergedInto ? "cancelled — merged" : "cancelled"}</Badge> : sale.status === "draft" ? <Badge>draft</Badge> : <Badge tone={payTone}>{sale.paymentStatus}</Badge>}<Badge tone={sale.subType === "pos" ? "blue" : "neutral"}>{sale.subType === "pos" ? "🖥️ Counter sale" : "📄 Detailed bill"}</Badge></>}
+        pills={<>{status}<Badge tone={sale.subType === "pos" ? "blue" : "neutral"}>{sale.subType === "pos" ? "🖥️ Counter sale" : "📄 Detailed bill"}</Badge></>}
         actions={<>
-          {sale.status === "final" && <PrintButton id={sale.id} format={defaultPrintFormat(sale)} />}
-          {sale.status === "final" && <ShareInvoiceButton inv={{ publicId: sale.publicId, docNo: sale.docNo, customer: sale.customer?.displayName ?? null, mobile: sale.customer?.mobile ?? null, total: sale.grandTotal, due }} sym={sym} businessName={session.business!.name} />}
-          {sale.status === "final" && can(session, "sale.return.create") && <LinkButton href={`/sales/${sale.id}/return`}>Return items</LinkButton>}
-          {sale.status === "final" && !owner && can(session, "sale.update") && finalEditable(sale, session.business!.transactionEditDays ?? 30) && <LinkButton href={`/sales/${sale.id}/edit`}>Edit invoice</LinkButton>}
-          {owner && <OtherPcBill id={sale.id} owner={owner} canAsk={can(session, "sale.update")} canTakeOver={can(session, "sale.take_over")} />}
-          {sale.status === "draft" && (
-            <>
-              <LinkButton href={`/sales/${sale.id}/edit`}>📄 Edit in detail</LinkButton>
-              <LinkButton href={`/pos?draftId=${sale.id}`} variant="primary">🖥️ Edit in POS</LinkButton>
-            </>
-          )}
-          {sale.status === "final" && can(session, "sale.merge") && !sale.customer?.isDefault && <MergeInvoicesButton id={sale.id} sym={sym} />}
-          {sale.status !== "cancelled" && can(session, "sale.cancel") && <CancelSaleButton id={sale.id} sym={sym} owner={owner} />}
+          {share && <PrintButton id={sale.id} format={defaultPrintFormat(sale)} />}
+          {share && <ShareInvoiceButton inv={share} sym={sym} businessName={session.business!.name} />}
+          {otherActions}
         </>} />
+      </div>
       {merge?.mergedInto && (
         <div className="mb-3 rounded-md border border-[#c9d9f8] bg-brand-soft px-3 py-2 text-[13px] text-accent-2">
           This invoice was merged into <Link href={`/sales/${merge.mergedInto.id}`} className="font-mono font-semibold text-brand hover:underline">{merge.mergedInto.docNo}</Link> — its items and payments are there.
         </div>
       )}
-      <div className="grid gap-3 lg:grid-cols-[1fr_340px]">
+      <div className="grid gap-3 lg:grid-cols-[1fr_340px] max-sm:mb-3">
         <div className="flex flex-col gap-3">
-          <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
+          {/* phones: one row per item — name, qty × price, amount */}
+          <ul className="-mx-3 divide-y divide-line-soft border-y border-line bg-white sm:hidden">
+            {sale.lines.map((r) => (
+              <li key={r.l.id} className="flex items-center gap-3 px-4 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[15px] font-semibold">{r.productName}{r.variationName !== "DEFAULT" && <span className="font-normal text-ink-soft"> - {r.variationName}</span>}</div>
+                  <div className="text-[13px] text-ink-soft tabular-nums">{Number(r.l.quantity)} {r.unit} × {fmt(r.l.unitPriceBeforeDiscount, sym)}{Number(r.l.lineDiscountValue) ? ` · −${Number(r.l.lineDiscountValue)}${r.l.lineDiscountType === "percentage" ? "%" : ""}` : ""}{Number(r.l.quantityReturned) > 0 ? ` · −${Number(r.l.quantityReturned)} returned` : ""}</div>
+                </div>
+                <span className="shrink-0 text-[15px] font-semibold tabular-nums">{fmt(r.l.lineTotal, sym)}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)] max-sm:hidden">
             <table className="dt">
               <thead><tr><th className="w-8 num">#</th><th>Item</th><th className="num">Qty</th><th className="num">Price</th><th className="num">Disc.</th><th>Tax</th><th className="num">Line total</th><th>Batch</th></tr></thead>
               <tbody>{sale.lines.map((r) => (
@@ -110,7 +150,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
             </dl>
             <div className="flex items-end justify-between border-t border-line bg-zebra px-3 py-2"><span className="text-[12.5px] font-semibold text-ink-soft">{due > 0.005 ? "Balance due" : "Settled"}</span><span className={`text-[22px] font-semibold leading-none tabular-nums ${due > 0.005 ? "text-accent-2" : "text-accent"}`}>{fmt(Math.max(due, 0), sym)}</span></div>
             {sale.status === "final" && can(session, "sale.add_payment") && (
-              <div className="p-3">
+              <div className="p-3 max-sm:hidden">
                 <SalePayForm
                   id={sale.id}
                   docNo={sale.docNo}
@@ -136,6 +176,17 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
           <Card><h2>Details</h2><dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]"><dt className="text-ink-soft">Channel / Type</dt><dd className="flex items-center gap-1.5 font-medium"><span>{sale.subType === "pos" ? "🖥️ Counter sale" : "📄 Detailed bill"}</span>{sale.source && sale.source !== sale.subType && <span className="text-[11px] text-ink-soft font-normal">(created via {sale.source === "pos" ? "the counter" : "the detailed bill screen"})</span>}</dd><dt className="text-ink-soft">Customer</dt><dd><Link href={`/contacts/${sale.contactId}`} className="text-brand hover:underline">{sale.customer?.displayName}</Link>{sale.customer?.mobile && sale.customer.mobile !== "0000000000" && ` · ${sale.customer.mobile}`}</dd><dt className="text-ink-soft">Billed by</dt><dd>{sale.createdByName}</dd><dt className="text-ink-soft">Created</dt><dd>{fmtDateTime(sale.createdAt)}</dd></dl></Card>
         </div>
       </div>
+      {/* Phones: the bill's main moves under the thumb — print, share, receive what is due */}
+      {share && (
+        <div className="sticky bottom-0 z-10 -mx-3 -mb-3 mt-auto flex gap-2 border-t border-line bg-white p-3 sm:hidden">
+          <PrintIconButton id={sale.id} format={defaultPrintFormat(sale)} />
+          <ShareInvoiceButton inv={share} sym={sym} businessName={session.business!.name} className={`!h-12 ${due > 0.005 && can(session, "sale.add_payment") ? "shrink-0" : "flex-1"}`} />
+          {can(session, "sale.add_payment") && (
+            <SalePayForm id={sale.id} docNo={sale.docNo} due={due} methods={o.methods} accounts={o.accounts} sym={sym} hotkey={false} className="!h-12 flex-1 !text-[15px]" label={`Receive ${fmt(due, sym)}`}
+              customer={sale.customer ? { id: sale.customer.id, name: sale.customer.displayName, mobile: sale.customer.mobile, isDefault: sale.customer.isDefault } : null} />
+          )}
+        </div>
+      )}
     </div>
   );
 }
