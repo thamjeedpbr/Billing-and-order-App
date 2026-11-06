@@ -72,6 +72,21 @@ export async function startPostgres(port: number, password: string) {
   return `postgres://postgres:${encodeURIComponent(password)}@127.0.0.1:${port}/postgres`;
 }
 
+/**
+ * Hard stop (File › Force stop and quit, or a quit that hangs): an immediate shutdown — no waiting for connections;
+ * PostgreSQL replays its log on the next start, so nothing saved is lost — and if even that does not answer, the
+ * server process from postmaster.pid is killed.
+ */
+export async function killPostgres() {
+  const pidFile = path.join(dataDir(), "postmaster.pid");
+  if (!existsSync(pidFile)) return;
+  try { await pgCtl(["-D", dataDir(), "-m", "immediate", "-w", "-t", "10", "stop"], 10); return; } catch { /* not answering */ }
+  const pid = Number(readFileSync(pidFile, "utf8").split(/\r?\n/)[0]);
+  if (!pid) return;
+  if (win) await run("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true }).catch(() => {});
+  else try { process.kill(pid, "SIGKILL"); } catch { /* gone */ }
+}
+
 export async function stopPostgres() {
   if (!existsSync(path.join(dataDir(), "postmaster.pid"))) return;
   try { await pgCtl(["-D", dataDir(), "-m", "fast", "-w", "-t", "30", "stop"], 30); } catch { /* already stopped */ }
