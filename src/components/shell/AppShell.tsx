@@ -35,7 +35,8 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
   const [focusSearch, setFocusSearch] = useState(false);
   const toggleSidebar = () => {
     const next = !sidebar;
-    setSidebar(next); setFocusSearch(next);
+    // not on phones: focusing the search would pop the keyboard up over the menu
+    setSidebar(next); setFocusSearch(next && window.matchMedia("(min-width: 640px)").matches);
     if (isDesktop()) try { localStorage.setItem("nav.sidebar", next ? "1" : "0"); } catch { /* ignore */ }
   };
   // Ctrl/⌘+B toggles the sidebar, like most desktop apps.
@@ -55,7 +56,7 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
       <div className="relative flex min-h-0 flex-1">
         {sidebar && !bare && (
           <div className="flex max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 max-lg:shadow-xl" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) closeIfOverlay(); }}>
-            <Sidebar nav={nav} path={path} autoFocus={focusSearch} onNavigate={closeIfOverlay} />
+            <Sidebar nav={nav} path={path} autoFocus={focusSearch} onNavigate={closeIfOverlay} who={{ business, location, user }} />
           </div>
         )}
         {sidebar && !bare && <button aria-label="Close menu" className="absolute inset-0 z-30 bg-black/20 lg:hidden" onClick={() => setSidebar(false)} />}
@@ -66,6 +67,7 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
           {children}
         </main>
       </div>
+      {!bare && <BottomTabs nav={nav} path={path} home={home?.href ?? "/dashboard"} menuOpen={sidebar} onMenu={toggleSidebar} />}
       <Dock />
       <Hotkeys />
       <ToastHost />
@@ -195,7 +197,7 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
   );
 }
 
-function Sidebar({ nav, path, autoFocus, onNavigate }: { nav: NavGroup[]; path: string; autoFocus: boolean; onNavigate: () => void }) {
+function Sidebar({ nav, path, autoFocus, onNavigate, who }: { nav: NavGroup[]; path: string; autoFocus: boolean; onNavigate: () => void; who: { business: string; location: string; user: string } }) {
   const router = useRouter();
   // Lazy init from localStorage after mount to avoid hydration mismatch (server renders all groups open).
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -228,7 +230,13 @@ function Sidebar({ nav, path, autoFocus, onNavigate }: { nav: NavGroup[]; path: 
 
   let n = -1;
   return (
-    <aside className="flex w-[224px] shrink-0 flex-col border-r border-line bg-white text-[14px]">
+    <aside className="flex w-[224px] shrink-0 flex-col border-r border-line bg-white text-[14px] max-sm:w-[min(300px,86vw)] max-sm:text-[15px]">
+      {/* Phones: the drawer says whose app it is (the top band has no room for it) */}
+      <div className="bg-brand px-4 pt-3 pb-3 text-white sm:hidden">
+        <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-white text-[17px] font-bold text-brand">{who.business.trim().charAt(0).toUpperCase() || "B"}</span>
+        <b className="mt-2 block truncate text-[17px] font-semibold">{who.business}</b>
+        <span className="block truncate text-[13px] text-white/75">{who.user} · {who.location}</span>
+      </div>
       <div className="border-b border-line-soft p-2">
         <label className="flex h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-2 focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/15">
           <Icon name="search" className="h-3.5 w-3.5 shrink-0 text-ink-soft" />
@@ -251,9 +259,9 @@ function Sidebar({ nav, path, autoFocus, onNavigate }: { nav: NavGroup[]; path: 
                 const current = isActive(path, i.href);
                 const hit = term ? ++n === active : false;
                 return i.soon
-                  ? <div key={i.href} className="flex h-8 items-center gap-2.5 rounded-md px-2 text-[#a1a7b0]" title="Coming soon"><Icon name={i.icon} className="h-[17px] w-[17px]" />{i.label}</div>
+                  ? <div key={i.href} className="flex h-8 items-center gap-2.5 rounded-md px-2 text-[#a1a7b0] max-sm:h-11" title="Coming soon"><Icon name={i.icon} className="h-[17px] w-[17px]" />{i.label}</div>
                   : <Link key={i.href} href={i.href} onClick={() => setQ("")}
-                      className={`flex h-8 items-center gap-2.5 rounded-md px-2 font-medium ${current ? "bg-brand-soft text-accent-2" : hit ? "bg-sel text-accent-2 ring-1 ring-accent/30" : "text-ink hover:bg-zebra"}`}>
+                      className={`flex h-8 items-center gap-2.5 rounded-md px-2 font-medium max-sm:h-11 ${current ? "bg-brand-soft text-accent-2" : hit ? "bg-sel text-accent-2 ring-1 ring-accent/30" : "text-ink hover:bg-zebra"}`}>
                       <Icon name={i.icon} className={`h-[17px] w-[17px] ${current || hit ? "text-accent" : "text-ink-soft"}`} /><Highlight text={i.label} term={term} />
                     </Link>;
               })}
@@ -261,8 +269,35 @@ function Sidebar({ nav, path, autoFocus, onNavigate }: { nav: NavGroup[]; path: 
           );
         })}
       </nav>
-      <div className="border-t border-line-soft px-3 py-1.5 text-[12px] text-ink-soft">{term && hits.length > 0 ? <><span className="kbd">↑</span><span className="kbd">↓</span> move, <span className="kbd">Enter</span> open</> : <><span className="kbd">Ctrl+B</span> hides this menu</>}</div>
+      <div className="border-t border-line-soft px-3 py-1.5 text-[12px] text-ink-soft max-sm:hidden">{term && hits.length > 0 ? <><span className="kbd">↑</span><span className="kbd">↓</span> move, <span className="kbd">Enter</span> open</> : <><span className="kbd">Ctrl+B</span> hides this menu</>}</div>
     </aside>
+  );
+}
+
+/**
+ * Phones only (< 640 px): the four places a shop uses all day, plus More (= the ☰ drawer with everything else).
+ * Each tab shows only when the user can open that screen.
+ */
+function BottomTabs({ nav, path, home, menuOpen, onMenu }: { nav: NavGroup[]; path: string; home: string; menuOpen: boolean; onMenu: () => void }) {
+  const has = (href: string) => nav.some((g) => g.items.some((i) => i.href === href && !i.soon));
+  const tabs: Array<{ href: string; label: string; icon: string; on: boolean }> = [
+    { href: home, label: "Home", icon: "home", on: path === home },
+    ...(has("/pos") ? [{ href: "/pos", label: "Sell", icon: "pos", on: false }] : []),
+    ...(has("/sales/orders") ? [{ href: "/sales/orders", label: "Orders", icon: "orders", on: isActive(path, "/sales/orders") }] : []),
+    ...(has("/sales") ? [{ href: "/sales", label: "Bills", icon: "invoice", on: path === "/sales" || (/^\/sales\/\d/.test(path)) }] : []),
+  ];
+  const tab = "flex flex-1 flex-col items-center justify-center gap-0.5 text-[11.5px] font-medium";
+  return (
+    <nav aria-label="Main" className="flex shrink-0 border-t border-line bg-white pb-[env(safe-area-inset-bottom)] sm:hidden">
+      {tabs.map((t) => (
+        <Link key={t.href} href={t.href} aria-current={t.on && !menuOpen ? "page" : undefined} className={`${tab} h-[58px] ${t.on && !menuOpen ? "font-semibold text-accent" : "text-ink-soft"}`}>
+          <Icon name={t.icon} className="h-[22px] w-[22px]" />{t.label}
+        </Link>
+      ))}
+      <button type="button" onClick={onMenu} aria-expanded={menuOpen} className={`${tab} h-[58px] ${menuOpen ? "font-semibold text-accent" : "text-ink-soft"}`}>
+        <Icon name="menu" className="h-[22px] w-[22px]" />More
+      </button>
+    </nav>
   );
 }
 
@@ -289,7 +324,7 @@ function Hotkeys() {
     };
     const onRow = (e: MouseEvent) => {
       const t = e.target as HTMLElement; if (t.closest("a,button,input,select,label,dialog")) return;
-      const tr = t.closest<HTMLElement>("tr[data-href]"); if (tr?.dataset.href) router.push(tr.dataset.href);
+      const tr = t.closest<HTMLElement>("tr[data-href], [data-card-href]"); const href = tr?.dataset.href ?? tr?.dataset.cardHref; if (href) router.push(href);
     };
     window.addEventListener("keydown", onKey); document.addEventListener("click", onRow);
     return () => { window.removeEventListener("keydown", onKey); document.removeEventListener("click", onRow); };

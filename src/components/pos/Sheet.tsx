@@ -1,7 +1,7 @@
 "use client";
 import { useEffect } from "react";
 
-/** Centred white sheet (radius 10px) for the counter screen: Esc and a tap outside close it. */
+/** Centred white sheet (radius 10px) for the counter screen; slides up from the bottom on phones. Esc and a tap outside close it. */
 export function Sheet({
   title,
   children,
@@ -27,17 +27,18 @@ export function Sheet({
   }, [onClose]);
   return (
     <div
-      className={`fixed inset-0 ${zIndex} flex items-center justify-center bg-title/40 p-4`}
+      className={`fixed inset-0 ${zIndex} flex items-center justify-center bg-title/40 p-4 max-sm:items-end max-sm:p-0`}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className={`${width} max-h-[92vh] max-w-full overflow-auto rounded-[10px] border border-line bg-white text-[14px] text-ink shadow-[0_24px_48px_rgba(11,61,145,.28)]`}>
-        <header className="flex h-11 items-center justify-between border-b border-line-soft px-4 text-[15px] font-semibold">
+      <div className={`${width} max-h-[92vh] max-w-full overflow-auto rounded-[10px] border border-line bg-white text-[14px] text-ink shadow-[0_24px_48px_rgba(11,61,145,.28)] max-sm:!w-full max-sm:max-h-[94dvh] max-sm:rounded-b-none max-sm:rounded-t-[18px] max-sm:border-0 max-sm:animate-[sheet-up_.18s_ease-out]`}>
+        <div className="mx-auto mt-2 h-[5px] w-10 rounded-full bg-line sm:hidden" aria-hidden />
+        <header className="sticky top-0 z-[1] flex h-11 items-center justify-between border-b border-line-soft bg-white px-4 text-[15px] font-semibold max-sm:h-12 max-sm:text-[17px]">
           {title}
           <button type="button" onClick={onClose} aria-label="Close" className="-mr-1.5 grid h-8 w-8 place-items-center rounded-md text-ink-soft hover:bg-zebra hover:text-ink">✕</button>
         </header>
-        <div className="p-4">{children}</div>
+        <div className="p-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]">{children}</div>
       </div>
     </div>
   );

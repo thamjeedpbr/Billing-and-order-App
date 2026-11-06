@@ -52,7 +52,7 @@ export function NewPanel({ items, onClose }: { items: Quick[]; onClose: () => vo
   return (
     <div className="fixed inset-x-0 top-[52px] bottom-0 z-[60]" role="dialog" aria-modal="true" aria-label="All actions">
       <button aria-label="Close" onClick={close} className={`absolute inset-0 bg-brand/25 ${closing ? "animate-[fade-out_.14s_ease-in_forwards]" : "animate-[fade-in_.16s_ease-out]"}`} />
-      <aside className={`absolute inset-y-0 right-0 flex w-[400px] max-w-[94vw] flex-col bg-white shadow-[-16px_0_40px_rgba(11,61,145,.22)] ${closing ? "animate-[slide-out_.14s_ease-in_forwards]" : "animate-[slide-in_.2s_cubic-bezier(.2,.8,.2,1)]"}`}>
+      <aside className={`absolute inset-y-0 right-0 flex w-[400px] max-w-[94vw] flex-col bg-white max-sm:w-full max-sm:max-w-full shadow-[-16px_0_40px_rgba(11,61,145,.22)] ${closing ? "animate-[slide-out_.14s_ease-in_forwards]" : "animate-[slide-in_.2s_cubic-bezier(.2,.8,.2,1)]"}`}>
         <div className="px-3.5 pt-3 pb-2">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-[16px] font-semibold tracking-tight text-ink">All actions</h2>
@@ -65,7 +65,7 @@ export function NewPanel({ items, onClose }: { items: Quick[]; onClose: () => vo
           </label>
         </div>
 
-        <div ref={list} className="min-h-0 flex-1 overflow-y-auto px-2 pb-2 [column-count:2] [column-gap:4px] [&>section]:[break-inside:avoid]">
+        <div ref={list} className="min-h-0 flex-1 overflow-y-auto px-2 pb-2 [column-count:2] max-sm:[column-count:1] [column-gap:4px] [&>section]:[break-inside:avoid]">
           {flat.length === 0 && <p className="px-2 py-10 text-center text-[13.5px] text-ink-soft">Nothing matches &ldquo;{q}&rdquo;</p>}
           {groups.map(({ g, rows }) => (
             <section key={g} className="mb-1">

@@ -246,4 +246,17 @@ export const ml: Record<string, string> = {
   "Giving back their advance — up to {amount}": "അഡ്വാൻസ് തിരികെ കൊടുക്കുന്നു — പരമാവധി {amount}",
   "No advance held for this customer — nothing to give back": "ഈ കസ്റ്റമറുടെ അഡ്വാൻസ് ഇല്ല — തിരികെ കൊടുക്കാൻ ഒന്നുമില്ല",
   "Search supplier, customer, staff or expense": "സപ്ലയർ, കസ്റ്റമർ, സ്റ്റാഫ് അല്ലെങ്കിൽ ചെലവ് തിരയുക",
+  // phone: bar under the items, full-screen cart (docs/24 §4)
+  "{n} items · tap to see": "{n} സാധനം · കാണാൻ തൊടുക",
+  "Back to items": "സാധനങ്ങളിലേക്ക്",
+  "Cart": "കാർട്ട്",
+  "PAY": "പണം",
+  "✂ SEND": "✂ അയയ്ക്കുക",
+  "BOOK": "ബുക്ക്",
+  "⏸ Keep": "⏸ വയ്ക്കുക",
+  "Clear": "മായ്ക്കുക",
+  "Sell": "വിൽക്കുക",
+  "Online": "ഓൺലൈൻ",
+  "Offline": "ഓഫ്‌ലൈൻ",
+  "1 item · tap to see": "1 സാധനം · കാണാൻ തൊടുക",
 };

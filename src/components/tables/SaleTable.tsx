@@ -70,11 +70,11 @@ export function SaleTable({ initial, loadMore, sort, sortLink, sym, businessName
   } }] : [];
   const cols: Col<Row>[] = [
     ...pickCol,
-    { key: "no", label: "Bill", sort: "date", render: (r) => <BillCell r={r} /> },
-    { key: "cust", label: "Customer", sort: "customer", render: (r) => <CustomerCell r={r} /> },
-    { key: "items", label: "Items", render: (r) => <span className="whitespace-nowrap text-ink-soft">{r.lineCount != null ? `${Number(r.lineCount)} item${Number(r.lineCount) === 1 ? "" : "s"}` : "—"}</span> },
-    { key: "pay", label: "Payment", render: (r) => <PaymentStatus r={r} sym={sym} /> },
-    { key: "total", label: "Amount", sort: "total", align: "right", render: (r) => <span className="amt">{fmt(r.grandTotal, sym)}</span> },
+    { key: "no", label: "Bill", sort: "date", mobile: "sub", render: (r) => <BillCell r={r} /> },
+    { key: "cust", label: "Customer", sort: "customer", mobile: "title", render: (r) => <CustomerCell r={r} /> },
+    { key: "items", label: "Items", mobile: "hide", render: (r) => <span className="whitespace-nowrap text-ink-soft">{r.lineCount != null ? `${Number(r.lineCount)} item${Number(r.lineCount) === 1 ? "" : "s"}` : "—"}</span> },
+    { key: "pay", label: "Payment", mobile: "badge", render: (r) => <PaymentStatus r={r} sym={sym} /> },
+    { key: "total", label: "Amount", sort: "total", align: "right", mobile: "value", render: (r) => <span className="amt">{fmt(r.grandTotal, sym)}</span> },
     { key: "act", label: "Actions", className: "w-px !py-1 text-right", render: (r) => {
       const final = r.status === "final", draft = r.status === "draft";
       return (

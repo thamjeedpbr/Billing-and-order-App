@@ -1128,16 +1128,25 @@ export function PosScreen({
         {mainCatalog}
         {cart}
       </div>
-      {/* Phones: switch between products and cart */}
-      <nav className="grid shrink-0 grid-cols-2 border-t border-line bg-white md:hidden">
-        <button type="button" onClick={() => setMobilePane("products")} className={`h-12 text-[14px] font-semibold ${mobilePane === "products" ? "bg-brand-soft text-brand" : "text-ink-soft"}`}>
-          Products
-        </button>
-        <button type="button" onClick={() => setMobilePane("cart")} className={`flex h-12 items-center justify-center gap-2 text-[14px] font-semibold ${mobilePane === "cart" ? "bg-brand-soft text-brand" : "text-ink-soft"}`}>
-          Cart
-          {lines.length > 0 && <span className="rounded-full bg-accent px-2 py-0.5 text-[12px] text-white tabular-nums">{lines.length} · {fmt(total, sym)}</span>}
-        </button>
-      </nav>
+      {/* Phones: a bar with the total under the items (tap = cart, Pay = straight to payment); the cart has a way back */}
+      {mobilePane === "products" ? (
+        lines.length > 0 && (
+          <div className="flex shrink-0 items-center gap-2 bg-brand p-2 pl-4 text-white md:hidden">
+            <button type="button" onClick={() => setMobilePane("cart")} className="flex min-w-0 flex-1 flex-col items-start text-left">
+              <span className="text-[12.5px] text-white/80">▲ {lines.length} item{lines.length === 1 ? "" : "s"} · tap to see</span>
+              <span className="text-[21px] font-bold leading-tight tabular-nums">{fmt(total, sym)}</span>
+            </button>
+            {/* an order (cutting / later) has two ways out — Send or take money — so it opens the cart to choose */}
+            <button type="button" disabled={busy} onClick={() => (isKitchenCart ? setMobilePane("cart") : setPayOpen(true))} className="h-12 shrink-0 rounded-xl bg-white px-5 text-[16px] font-semibold text-brand active:translate-y-px disabled:opacity-50">
+              {isKitchenCart ? "Send ›" : "Bill"}
+            </button>
+          </div>
+        )
+      ) : (
+        <nav className="flex shrink-0 border-t border-line bg-white md:hidden">
+          <button type="button" onClick={() => setMobilePane("products")} className="flex h-12 flex-1 items-center justify-center gap-1 text-[15px] font-semibold text-brand">‹ Add more items</button>
+        </nav>
+      )}
         </>
       )}
       {payOpen && (

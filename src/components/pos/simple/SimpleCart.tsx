@@ -20,6 +20,7 @@ export function SimpleCart({
   busy,
   canPark,
   onLineTap,
+  onStep,
   onRemove,
   onUndo,
   onCustomer,
@@ -42,6 +43,8 @@ export function SimpleCart({
   busy: boolean;
   canPark: boolean;
   onLineTap: (l: Line) => void;
+  /** − / + on a line (phones); below the smallest amount it removes the line. */
+  onStep?: (l: Line, dir: 1 | -1) => void;
   onRemove: (l: Line) => void;
   onUndo: () => void;
   onCustomer: () => void;
@@ -60,7 +63,7 @@ export function SimpleCart({
   if (ghost) rows.splice(Math.min(ghost.index, rows.length), 0, { kind: "ghost", line: ghost.line });
 
   return (
-    <aside className="flex w-full min-w-0 flex-col bg-white md:w-[clamp(320px,38%,460px)] md:shrink-0 md:border-l md:border-line">
+    <aside className="flex w-full min-w-0 flex-col bg-white max-md:min-h-0 max-md:flex-1 md:w-[clamp(320px,38%,460px)] md:shrink-0 md:border-l md:border-line">
       {keptCount > 0 && onKept && (
         <button type="button" onClick={onKept} className="flex h-12 shrink-0 items-center justify-center gap-2 border-b border-[#c9d9f8] bg-brand-soft text-[16px] font-bold text-accent-2 active:bg-[#d9e5fb]">
           ⏸ {t("Kept for later")} · {keptCount} <span className="text-[14px] font-semibold text-accent">— {t("tap to bring one back")}</span>
@@ -94,17 +97,28 @@ export function SimpleCart({
                 </li>
               ) : (
                 <li key={r.line.key} className="flex items-stretch">
-                  <button type="button" onClick={() => onLineTap(r.line)} className="flex min-h-[72px] min-w-0 flex-1 items-center gap-3 px-4 py-2 text-left active:bg-brand-soft">
+                  <button type="button" onClick={() => onLineTap(r.line)} className="flex min-h-[72px] min-w-0 flex-1 items-center gap-3 px-4 py-2 text-left active:bg-brand-soft max-md:min-h-[64px] max-md:pr-2">
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[17px] font-semibold leading-tight">{r.line.name}</span>
-                      <span className="mt-0.5 block text-[14px] text-ink-soft">
-                        <b className="text-[16px] text-ink tabular-nums">{r.line.quantity} {r.line.unit}</b> × {fmt(r.line.unitPrice, sym)}
+                      <span className="block truncate text-[17px] font-semibold leading-tight max-md:text-[15px]">{r.line.name}</span>
+                      <span className="mt-0.5 block text-[14px] text-ink-soft max-md:text-[13px]">
+                        <b className="text-[16px] text-ink tabular-nums max-md:hidden">{r.line.quantity} {r.line.unit} × </b>{fmt(r.line.unitPrice, sym)}<span className="md:hidden">/{r.line.unit}</span>
                         {r.line.requiresProcessing ? " · ✂ cut" : ""}
                       </span>
                     </span>
-                    <span className="text-[19px] font-bold tabular-nums">{fmt(lineMath(r.line).total, sym)}</span>
+                    <span className="text-[19px] font-bold tabular-nums max-md:hidden">{fmt(lineMath(r.line).total, sym)}</span>
                   </button>
-                  <button type="button" onClick={() => onRemove(r.line)} aria-label={t("Remove {name}", { name: r.line.name })} className="flex w-14 shrink-0 items-center justify-center text-[22px] text-ink-soft active:bg-stop-soft active:text-stop">✕</button>
+                  {/* phones: − qty + and the amount; tap the name for the keypad */}
+                  {onStep && (
+                    <span className="flex shrink-0 items-center gap-2 pr-3 md:hidden">
+                      <span className="flex h-11 items-center rounded-xl ring-1 ring-line">
+                        <button type="button" onClick={() => onStep(r.line, -1)} aria-label={t("Less")} className="grid h-11 w-10 place-items-center text-[22px] font-bold text-brand active:bg-brand-soft">−</button>
+                        <button type="button" onClick={() => onLineTap(r.line)} className="min-w-[44px] text-center text-[14px] font-bold tabular-nums">{r.line.quantity}{/^(kg|kgs|g|gm|gms|l|ltr)$/i.test(r.line.unit.trim()) ? ` ${r.line.unit}` : ""}</button>
+                        <button type="button" onClick={() => onStep(r.line, 1)} aria-label={t("More")} className="grid h-11 w-10 place-items-center text-[22px] font-bold text-brand active:bg-brand-soft">+</button>
+                      </span>
+                      <span className="w-[68px] text-right text-[16px] font-bold tabular-nums">{fmt(lineMath(r.line).total, sym)}</span>
+                    </span>
+                  )}
+                  <button type="button" onClick={() => onRemove(r.line)} aria-label={t("Remove {name}", { name: r.line.name })} className={`flex w-14 shrink-0 items-center justify-center text-[22px] text-ink-soft active:bg-stop-soft active:text-stop ${onStep ? "max-md:hidden" : ""}`}>✕</button>
                 </li>
               )
             )}
@@ -112,11 +126,26 @@ export function SimpleCart({
         )}
       </div>
 
-      <div className="border-t border-line bg-zebra p-3">
-        <div className="mb-3 flex items-end justify-between px-1">
+      <div className="border-t border-line bg-zebra p-3 max-md:pb-[max(.75rem,env(safe-area-inset-bottom))]">
+        <div className="mb-3 flex items-end justify-between px-1 max-md:mb-2">
           <span className="text-[15px] font-semibold uppercase tracking-wide text-ink-soft">{isFuture ? t("Order for {when}", { when: laterLabel }) : isKitchenCart ? t("Estimate") : t("Total")}</span>
-          <span className="text-[38px] font-black leading-none tabular-nums">{fmt(total, sym)}</span>
+          <span className="text-[38px] font-black leading-none tabular-nums max-md:text-[30px]">{fmt(total, sym)}</span>
         </div>
+        {/* phones: one row — Keep · Send · Pay (Start again is "Clear" at the top) */}
+        <div className="flex gap-2 md:hidden">
+          {canPark && <button type="button" disabled={!lines.length || busy} onClick={onPark} className="h-14 shrink-0 rounded-xl bg-white px-3 text-[15px] font-semibold text-ink ring-1 ring-line active:scale-[.98] disabled:opacity-40">{t("⏸ Keep")}</button>}
+          {isKitchenCart && (
+            <button type="button" disabled={!lines.length || busy} onClick={onSend} className="h-14 flex-1 rounded-xl bg-brand text-[17px] font-black text-white active:scale-[.98] disabled:opacity-40">
+              {busy ? t("Sending…") : isFuture ? t("BOOK") : t("✂ SEND")}
+            </button>
+          )}
+          {!(isKitchenCart && isFuture) && (
+            <button type="button" disabled={!lines.length || busy} onClick={onPay} className={`h-14 flex-1 rounded-xl text-[17px] font-black active:scale-[.98] disabled:opacity-40 ${isKitchenCart ? "bg-white text-accent-2 ring-1 ring-accent" : "bg-accent text-white shadow"}`}>
+              {busy && !isKitchenCart ? t("Saving…") : isKitchenCart ? t("PAY") : t("💵 PAY {amount}", { amount: fmt(total, sym) })}
+            </button>
+          )}
+        </div>
+        <div className="max-md:hidden">
         {isKitchenCart ? (
           <>
             <button type="button" disabled={!lines.length || busy} onClick={onSend} className="h-[72px] w-full rounded-2xl bg-brand text-[22px] font-black text-white shadow-lg active:scale-[.98] disabled:opacity-40">
@@ -136,6 +165,7 @@ export function SimpleCart({
             <button type="button" disabled={!lines.length || busy} onClick={onPark} className="h-14 rounded-xl bg-white text-[16px] font-semibold text-ink ring-1 ring-line active:scale-[.98] disabled:opacity-40">{t("⏸ Keep for later")}</button>
           ) : <span />}
           <button type="button" disabled={!lines.length || busy} onClick={onStartAgain} className="h-14 rounded-xl bg-white text-[16px] font-semibold text-stop ring-1 ring-line active:scale-[.98] disabled:opacity-40">{t("✕ Start again")}</button>
+        </div>
         </div>
       </div>
     </aside>

@@ -98,7 +98,8 @@ export function PageHeader({ title, subtitle, actions, tabs }: { title: string; 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-baseline gap-2"><h1 className="shrink-0 text-[22px] font-semibold tracking-tight text-ink">{title}</h1>{subtitle && <span className="min-w-0 truncate text-[13px] text-ink-soft">{subtitle}</span>}</div>
         {tabs && <div className="order-last w-full min-w-0 overflow-x-auto @min-[62rem]:order-none @min-[62rem]:flex @min-[62rem]:w-auto @min-[62rem]:flex-1 @min-[62rem]:justify-center">{tabs}</div>}
-        <div className="flex gap-2">{actions}</div>
+        {/* phones: the buttons get their own row and scroll sideways instead of pushing the page wider */}
+        <div className="flex gap-2 max-sm:-mx-3 max-sm:w-[calc(100%+1.5rem)] max-sm:overflow-x-auto max-sm:px-3 max-sm:pb-0.5 max-sm:[&>*]:shrink-0">{actions}</div>
       </div>
     </Pinned>
   );
@@ -140,9 +141,10 @@ export function Segmented({ options, value, href }: { options: Array<{ value: st
   // Blue and white: the chosen option is a filled blue pill; a red tone is kept only for "not paid"-type options.
   const tone = { green: "bg-accent text-white", red: "bg-stop text-white", amber: "bg-brand-2 text-white", blue: "bg-brand text-white" };
   return (
-    <div className="inline-flex h-[38px] items-center rounded-lg border border-line bg-white p-[3px]">
+    // phones: scrolls inside itself rather than widening the page
+    <div className="inline-flex h-[38px] max-w-full items-center overflow-x-auto rounded-lg border border-line bg-white p-[3px]">
       {options.map((o) => (
-        <Link key={o.value} href={href(o.value)} className={cx("rounded-md px-3 py-1.5 text-[13.5px] font-medium", value === o.value ? (o.tone ? tone[o.tone] : "bg-brand text-white") : "text-ink-soft hover:text-ink")}>{o.label}</Link>
+        <Link key={o.value} href={href(o.value)} className={cx("shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-[13.5px] font-medium", value === o.value ? (o.tone ? tone[o.tone] : "bg-brand text-white") : "text-ink-soft hover:text-ink")}>{o.label}</Link>
       ))}
     </div>
   );
@@ -155,12 +157,13 @@ export function RecordHeader({ backHref, title, code, meta, pills, actions }: { 
       <div className="flex h-12 items-center gap-3 border-b border-line-soft px-3">
         <Link href={backHref} data-hotkey="cancel" className="-ml-1 rounded-md p-1 text-ink-soft hover:bg-sel hover:text-ink" title="Back (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-4 w-4"><path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" /></svg></Link>
         <h1 className="truncate text-[18px] font-semibold tracking-tight text-ink">{title}</h1>
-        {code && <span className="text-[13px] text-ink-soft">{code}</span>}
-        {meta && <span className="text-[13px] text-ink-soft">{meta}</span>}
+        {code && <span className="text-[13px] text-ink-soft max-sm:hidden">{code}</span>}
+        {meta && <span className="text-[13px] text-ink-soft max-sm:hidden">{meta}</span>}
         <span className="flex-1" />
         <span className="flex gap-1">{pills}</span>
       </div>
-      {actions && <div className="flex items-center gap-1.5 rounded-b-[10px] bg-zebra px-2 py-2">{actions}</div>}
+      {/* phones: the action buttons scroll sideways in one row instead of wrapping into a tall block */}
+      {actions && <div className="flex items-center gap-1.5 rounded-b-[10px] bg-zebra px-2 py-2 max-sm:overflow-x-auto max-sm:[&>*]:shrink-0">{actions}</div>}
     </div>
   );
 }
