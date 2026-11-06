@@ -8,12 +8,12 @@
 
 !macro billingClearOldInstall
   ${if} $R0 != 0
-    ${if} ${FileExists} "$installationDir\resources\app.asar"
+    ${if} ${FileExists} "$INSTDIR\resources\app.asar"
       DetailPrint "The old version could not remove its files (code $R0): clearing its server folder and installing over it"
       CreateDirectory "$PLUGINSDIR\empty"
-      nsExec::Exec '"$SYSDIR\robocopy.exe" "$PLUGINSDIR\empty" "$installationDir\resources\server" /MIR /R:2 /W:1 /NJH /NJS /NFL /NDL /NP'
+      nsExec::Exec '"$SYSDIR\robocopy.exe" "$PLUGINSDIR\empty" "$INSTDIR\resources\server" /MIR /R:2 /W:1 /NJH /NJS /NFL /NDL /NP'
       Pop $R1
-      RMDir "$installationDir\resources\server"
+      RMDir "$INSTDIR\resources\server"
       StrCpy $R0 0
     ${else}
       MessageBox MB_OK|MB_ICONEXCLAMATION "$(uninstallFailed): $R0" /SD IDOK
