@@ -155,7 +155,7 @@ the signed licence as the time limit (§5.3).
 
 | Phase | What | Size |
 |---|---|---|
-| **DO1** | Plan checkbox "D. Direct to own database (with offline copy)", super admin Data tab: address required + tested + "not a superuser" check, refuse shared DB; provision the remote (migrations, node `W`) | ~2 days |
+| **DO1** | Plan checkboxes "D. Direct" and "D+. Direct with offline copy", super admin Data tab: address required + tested + "not a superuser" check, refuse shared DB; provision the remote (migrations, node `W`) | ~2 days |
 | **DO2** | Activation returns the encrypted connection (server + BOACT- code), `safeStorage` on the PC, never logged | ~2 days |
 | **DO3** | `DirectTransport` in `runSync` (pull / push / `sync_peers` against the remote), local licence gate, remote schema gate, LISTEN/NOTIFY ping, "remote went back in time" check; tests: two local DBs + one "remote" DB in the test suite, the same scenarios as B3c (offline bills, ownership, oversold) | ~5–7 days |
 | **DO4** | Online-only actions for users / roles / settings against the remote; first sign-in by the remote's `password_hash`; one PC runs the remote's scheduled jobs (advisory lock) | ~3–4 days |
