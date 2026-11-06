@@ -50,7 +50,7 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - { os: macos-14, target: mac, files: "*.dmg *.zip *.blockmap latest-mac.yml" }
+          - { os: macos-15, target: mac, files: "*.dmg *.zip *.blockmap latest-mac.yml" }
           - { os: windows-latest, target: win, files: "*.exe *.blockmap latest.yml" }
     runs-on: ${{ matrix.os }}
     defaults: { run: { shell: bash } }
