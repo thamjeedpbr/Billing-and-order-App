@@ -246,4 +246,17 @@ export const hi: Record<string, string> = {
   "Giving back their advance — up to {amount}": "एडवांस वापस — अधिकतम {amount}",
   "No advance held for this customer — nothing to give back": "इस ग्राहक का कोई एडवांस नहीं — वापस देने को कुछ नहीं",
   "Search supplier, customer, staff or expense": "सप्लायर, ग्राहक, स्टाफ़ या खर्च खोजें",
+  // phone: bar under the items, full-screen cart (docs/24 §4)
+  "{n} items · tap to see": "{n} आइटम · देखने के लिए छुएं",
+  "Back to items": "आइटम पर वापस",
+  "Cart": "कार्ट",
+  "PAY": "भुगतान",
+  "✂ SEND": "✂ भेजें",
+  "BOOK": "बुक करें",
+  "⏸ Keep": "⏸ रखें",
+  "Clear": "साफ़ करें",
+  "Sell": "बेचें",
+  "Online": "ऑनलाइन",
+  "Offline": "ऑफ़लाइन",
+  "1 item · tap to see": "1 आइटम · देखने के लिए छुएं",
 };

@@ -97,7 +97,7 @@ export function SimplePaySheet({
   };
 
   const tile = (m: PaymentMethodOption) => (
-    <button key={m.id} type="button" onClick={() => { setMethodId(m.id); setText(""); }} className={`h-16 rounded-2xl text-[18px] font-bold transition active:scale-95 ${methodId === m.id ? "bg-brand text-white shadow" : "bg-white text-ink ring-1 ring-line"}`}>
+    <button key={m.id} type="button" onClick={() => { setMethodId(m.id); setText(""); }} className={`h-16 rounded-2xl text-[18px] font-bold transition active:scale-95 max-sm:h-14 max-sm:text-[16px] ${methodId === m.id ? "bg-brand text-white shadow" : "bg-white text-ink ring-1 ring-line"}`}>
       {label(m)}
     </button>
   );
@@ -105,9 +105,9 @@ export function SimplePaySheet({
   return (
     <Sheet title={t(title ?? "Collect payment")} onClose={onClose} width="w-[600px]" zIndex="z-[160]">
       {subtitle && <p className="-mt-2 mb-3 text-[14px] text-ink-soft">{subtitle}</p>}
-      <div className="mb-3 flex items-center justify-between rounded-2xl bg-zebra px-5 py-4">
+      <div className="mb-3 flex items-center justify-between rounded-2xl bg-zebra px-5 py-4 max-sm:px-4 max-sm:py-3">
         <span className="text-[15px] font-semibold uppercase tracking-wide text-ink-soft">{allowPartial ? t("Order total") : t("To collect")}</span>
-        <span className="text-[36px] font-black tabular-nums leading-none">{fmt(toCollect.toFixed(2), sym)}</span>
+        <span className="text-[36px] font-black tabular-nums leading-none max-sm:text-[30px]">{fmt(toCollect.toFixed(2), sym)}</span>
       </div>
       {walletOn && walletAvail && walletAvail.gt(0.005) && (
         <button type="button" onClick={() => setUseWallet((v) => !v)} className={`mb-3 flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left ring-1 ${useWallet ? "bg-brand-soft ring-accent" : "bg-white ring-line"}`}>
@@ -134,13 +134,13 @@ export function SimplePaySheet({
           </div>
           <div className="mb-2 flex flex-wrap gap-2">
             {NOTES.filter((n) => isCash ? n >= toCollect.toNumber() || n === NOTES[NOTES.length - 1] || true : n <= toCollect.toNumber()).map((n) => (
-              <button key={n} type="button" onClick={() => setText(String(n))} className={`h-11 rounded-full px-4 text-[16px] font-bold tabular-nums active:scale-95 ${text === String(n) ? "bg-brand text-white" : "bg-zebra text-ink"}`}>
+              <button key={n} type="button" onClick={() => setText(String(n))} className={`h-11 rounded-full px-4 text-[16px] font-bold max-sm:h-10 max-sm:px-3 max-sm:text-[15px] tabular-nums active:scale-95 ${text === String(n) ? "bg-brand text-white" : "bg-zebra text-ink"}`}>
                 {sym}{n}
               </button>
             ))}
             <button type="button" onClick={() => setText("")} className={`h-11 rounded-full px-4 text-[16px] font-bold active:scale-95 ${text === "" ? "bg-brand text-white" : "bg-zebra text-ink"}`}>{t("Exact")}</button>
           </div>
-          <div className="grid grid-cols-6 gap-1.5">
+          <div className="grid grid-cols-6 gap-1.5 max-sm:grid-cols-4">
             {KEYS.map((k) => (
               <button key={k} type="button" onClick={() => key(k)} aria-label={k === "⌫" ? t("Delete") : k} className="h-12 rounded-xl border border-line bg-white text-[20px] font-semibold tabular-nums active:bg-brand-soft">{k}</button>
             ))}
@@ -149,16 +149,19 @@ export function SimplePaySheet({
       )}
 
       {isCash && change.gt(0.005) && (
-        <div className="mt-3 flex items-center justify-between rounded-2xl bg-brand-soft px-5 py-4 text-brand">
+        <div className="mt-3 flex items-center justify-between rounded-2xl bg-brand-soft px-5 py-4 text-brand max-sm:px-4 max-sm:py-3">
           <span className="text-[17px] font-bold">{t("Change to give back")}</span>
           <span className="text-[36px] font-black tabular-nums leading-none">{fmt(change.toFixed(2), sym)}</span>
         </div>
       )}
       {short && <p className="mt-2 text-center text-[15px] font-semibold text-stop">{t("Cash given is less than the bill")}</p>}
 
-      <button type="button" disabled={busy || short || !method} onClick={() => confirm(false)} className="mt-4 h-[72px] w-full rounded-2xl bg-accent text-[24px] font-black text-white shadow-lg active:scale-[.98] disabled:opacity-40">
+      {/* phones: the main button stays in view at the bottom of the sheet while the rest scrolls */}
+      <div className="max-sm:sticky max-sm:-bottom-4 max-sm:z-[1] max-sm:-mx-4 max-sm:bg-white max-sm:px-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] max-sm:pt-1">
+      <button type="button" disabled={busy || short || !method} onClick={() => confirm(false)} className="mt-4 h-[72px] w-full rounded-2xl bg-accent text-[24px] font-black text-white shadow-lg active:scale-[.98] disabled:opacity-40 max-sm:mt-2 max-sm:h-14 max-sm:text-[20px]">
         {busy ? t("Saving…") : confirmLabel ? `✅ ${t(confirmLabel)}` : t("✅ DONE & PRINT")}
       </button>
+      </div>
       {onConfirmComplete && (
         <button type="button" disabled={busy || short || !method} onClick={() => confirm(true)} className="mt-2 h-14 w-full rounded-xl bg-white text-[17px] font-bold text-ink ring-1 ring-line active:scale-[.98] disabled:opacity-40">{t("✓ Pay & hand over now")}</button>
       )}

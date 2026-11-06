@@ -13,7 +13,7 @@ export function Dock() {
   if (!items.length) return null;
   const open = (id: string, href: string) => router.push(`${href}${href.includes("?") ? "&" : "?"}restore=${id}`);
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-2.5 z-40 flex justify-center px-3">
+    <div className="pointer-events-none fixed inset-x-0 bottom-2.5 z-40 max-sm:bottom-[72px] flex justify-center px-3">
       <div className="pointer-events-auto flex max-w-full items-center gap-1.5 overflow-x-auto rounded-[14px] border border-brand/15 bg-white/75 p-1.5 shadow-[0_10px_30px_rgba(11,61,145,.22)] backdrop-blur-xl animate-[pop_.15s_ease-out]" role="toolbar" aria-label="Minimised screens">
         <span className="shrink-0 px-2 text-[12.5px] text-ink-soft">Minimised</span>
         {items.map((i) => (

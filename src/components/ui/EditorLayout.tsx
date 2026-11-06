@@ -6,6 +6,8 @@ import { Icon } from "@/components/shell/icons";
 /**
  * Full-height create/edit workspace:
  * header strip (back · title · Minimise · hints) → [scrolling main | fixed side panel with sections + footer actions].
+ * Phones (< 640 px): one column that scrolls as a whole — the form, then the side sections — with the footer
+ * pinned to the bottom (docs/24 §4).
  * Wrap in <form className="contents"> so the footer buttons submit the form.
  * `onMinimise` (from useMinimisable) adds a Minimise button: the screen shrinks into the dock and the user goes back.
  */
@@ -24,17 +26,17 @@ export function EditorLayout({ backHref, title, subtitle, hints, side, footer, c
         <span className="flex-1" />
         {actions && <div className="flex items-center gap-2">{actions}</div>}
         {onMinimise && (
-          <button type="button" onClick={() => onMinimise(root.current)} title="Keep this open in the dock and go somewhere else" className="flex h-[34px] items-center gap-1.5 rounded-lg border border-line bg-white px-2.5 text-[13.5px] font-medium text-ink-soft hover:border-accent hover:text-ink">
-            <Icon name="minimise" className="h-4 w-4" />Minimise
+          <button type="button" onClick={() => onMinimise(root.current)} title="Keep this open in the dock and go somewhere else" aria-label="Minimise" className="flex h-[34px] items-center gap-1.5 rounded-lg border border-line bg-white px-2.5 text-[13.5px] font-medium text-ink-soft hover:border-accent hover:text-ink">
+            <Icon name="minimise" className="h-4 w-4" /><span className="max-sm:hidden">Minimise</span>
           </button>
         )}
         {hints && <span className="hidden gap-3 text-[12px] text-ink-soft xl:flex">{hints.map(([k, l]) => <span key={k}><span className="kbd">{k}</span> {l}</span>)}</span>}
       </header>
-      <div className="flex min-h-0 flex-1">
-        <section className="min-w-0 flex-1 overflow-auto p-3 sm:p-4">{children}</section>
-        <aside className="flex w-[360px] shrink-0 flex-col border-l border-line bg-white">
-          <div className="min-h-0 flex-1 overflow-auto">{side}</div>
-          <footer className="shrink-0 border-t border-line bg-white p-3">{footer}</footer>
+      <div className="flex min-h-0 flex-1 max-sm:flex-col max-sm:overflow-auto">
+        <section className="min-w-0 flex-1 overflow-auto p-3 sm:p-4 max-sm:flex-none max-sm:overflow-visible">{children}</section>
+        <aside className="flex w-[360px] shrink-0 flex-col border-l border-line bg-white max-sm:w-full max-sm:flex-1 max-sm:border-t max-sm:border-l-0">
+          <div className="min-h-0 flex-1 overflow-auto max-sm:flex-none max-sm:overflow-visible">{side}</div>
+          <footer className="shrink-0 border-t border-line bg-white p-3 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:pb-[max(.75rem,env(safe-area-inset-bottom))] max-sm:shadow-[0_-6px_16px_rgba(11,61,145,.08)]">{footer}</footer>
         </aside>
       </div>
     </div>

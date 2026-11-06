@@ -34,22 +34,22 @@ export function SalesOrdersTable({ initial, loadMore, sym, canDeliver, canInvoic
   const orderStatus = (r: Row) => isSale(r) ? (r.status === "final" ? "paid" : r.status) : r.status;
   const statusTone = (r: Row) => isSale(r) ? (r.status === "cancelled" ? "red" : "neutral") : r.status === "ready" ? "green" : r.status === "confirmed" ? "blue" : r.status === "invoiced" ? "neutral" : r.status === "cancelled" ? "red" : "amber";
   const cols: Col<Row>[] = [
-    { key: "token", label: "Token", className: "w-20", render: (r) => <span className="inline-block font-mono text-[15px] font-bold text-brand">#{r.tokenNo ?? r.id}</span> },
+    { key: "token", label: "Token", className: "w-20", mobile: "title", render: (r) => <span className="inline-block font-mono text-[15px] font-bold text-brand">#{r.tokenNo ?? r.id}</span> },
     { key: "order", label: "Order", render: (r) => <DocCell no={r.docNo ?? `#${r.id}`} href={hrefOf(r)} date={r.createdAt ?? r.docDate} channel={isSale(r) ? "pos" : "order"} extra={r.orderType ? <span className="capitalize">{r.orderType.replace("_", " ")}</span> : null} /> },
     { key: "when", label: "Deliver on", render: (r) => <DeliverOn at={r.promisedAt} done={r.deliveryStatus === "delivered" || r.status === "cancelled"} /> },
-    { key: "customer", label: "Customer", render: (r) => <PartyCell name={r.customer} mobile={r.customerMobile} /> },
-    { key: "items", label: "Items", render: (r) => <div className="line-clamp-2 max-w-xs text-[12.5px] text-ink-soft" title={r.itemsSummary ?? ""}>{r.itemsSummary || `${r.lineCount} item(s)`}</div> },
+    { key: "customer", label: "Customer", mobile: "sub", render: (r) => <PartyCell name={r.customer} mobile={r.customerMobile} /> },
+    { key: "items", label: "Items", mobile: "sub", render: (r) => <div className="line-clamp-2 max-w-xs text-[12.5px] text-ink-soft" title={r.itemsSummary ?? ""}>{r.itemsSummary || `${r.lineCount} item(s)`}</div> },
     // one status column: the order's own state, then kitchen and hand-over underneath
-    { key: "status", label: "Status", render: (r) => (<>
+    { key: "status", label: "Status", mobile: "badge", render: (r) => (<>
       <Badge tone={statusTone(r)}>{orderStatus(r)}</Badge>
       <div className="mt-0.5 whitespace-nowrap text-[11px] text-ink-soft">
         {[r.kitchenStatus && r.kitchenStatus !== orderStatus(r) ? `kitchen: ${r.kitchenStatus}` : null,
           r.deliveryStatus === "delivered" ? "delivered" : r.canDeliver ? "to deliver" : r.status === "cancelled" ? null : isSale(r) || r.status === "invoiced" ? "cutting" : "unbilled"].filter(Boolean).join(" · ")}
       </div>
     </>) },
-    { key: "total", label: "Total", align: "right", render: (r) => <span className="font-semibold tabular-nums">{fmt(r.grandTotal, sym)}</span> },
+    { key: "total", label: "Total", align: "right", mobile: "value", render: (r) => <span className="font-semibold tabular-nums">{fmt(r.grandTotal, sym)}</span> },
     { key: "pay", label: "Payment", align: "right", render: (r) => <PaymentCell total={r.grandTotal} paid={r.paidTotal} sym={sym} status={r.status === "cancelled" ? "cancelled" : undefined} /> },
-    { key: "act", label: "Action", className: "w-56 text-right", render: (r) => (
+    { key: "act", label: "Action", className: "w-56 text-right", mobile: "actions", render: (r) => (
       <div className="flex items-center justify-end gap-1">
         {r.canDeliver && canDeliver && <DeliverButton id={r.id} token={r.tokenNo ?? String(r.id)} />}
         {canInvoice && !isSale(r) && (r.status === "confirmed" || r.status === "ready") && (

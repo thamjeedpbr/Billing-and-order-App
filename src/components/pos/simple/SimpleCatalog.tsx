@@ -5,6 +5,8 @@ import { useT } from "@/lib/i18n";
 import { TILE_COLOURS, tilePrice } from "../PosCatalog";
 import type { Catalog, Item } from "../types";
 
+const WEIGH = /^(kg|kgs|g|gm|gms|l|ltr|litre|liter)$/i;
+
 /** SELL screen, left side of the Simple POS: big search, category chips, picture tiles. One tap = one unit added. */
 export function SimpleCatalog({
   catalog,
@@ -19,6 +21,7 @@ export function SimpleCatalog({
   priceOf,
   sym,
   onTap,
+  inCart,
 }: {
   catalog: Catalog;
   items: Item[];
@@ -33,6 +36,8 @@ export function SimpleCatalog({
   sym: string;
   /** Tile tapped: the item itself, or — when it has variants — the picker opens. */
   onTap: (i: Item, variants: Item[]) => void;
+  /** Quantity of each tile already in the cart (badge on the tile). */
+  inCart?: Map<number, number>;
 }) {
   const t = useT();
   const topCats = catalog.categories.filter((c) => !c.parentId);
@@ -43,12 +48,13 @@ export function SimpleCatalog({
     return TILE_COLOURS[(idx < 0 ? TILE_COLOURS.length - 1 : idx) % TILE_COLOURS.length];
   };
   const chip = (active: boolean, extra = "") =>
-    `h-12 shrink-0 rounded-full px-5 text-[16px] font-semibold transition active:scale-95 ${active ? "bg-brand text-white shadow" : "bg-white text-ink ring-1 ring-line"} ${extra}`;
+    `h-12 shrink-0 rounded-full px-5 text-[16px] font-semibold transition active:scale-95 max-sm:h-9 max-sm:px-4 max-sm:text-[14px] ${active ? "bg-brand text-white shadow" : "bg-white text-ink ring-1 ring-line"} ${extra}`;
   return (
     <section className="flex min-w-0 flex-1 flex-col bg-app">
-      <div className="flex items-center gap-2 border-b border-line bg-white px-3 py-2">
+      {/* phones: the search sits in the blue band above it (docs/mockups/phone.html) */}
+      <div className="flex items-center gap-2 border-b border-line bg-white px-3 py-2 max-sm:border-0 max-sm:bg-brand max-sm:pt-0 max-sm:pb-3">
         <div className="relative flex-1">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="pointer-events-none absolute left-4 top-1/2 h-6 w-6 -translate-y-1/2 text-ink-soft">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="pointer-events-none absolute left-4 top-1/2 h-6 w-6 -translate-y-1/2 text-ink-soft max-sm:left-3 max-sm:h-5 max-sm:w-5 max-sm:text-white/75">
             <path strokeLinecap="round" strokeLinejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
           </svg>
           <input
@@ -58,26 +64,27 @@ export function SimpleCatalog({
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onSearchEnter(); } }}
             placeholder={t("Search or scan")}
             aria-label={t("Search or scan a barcode")}
-            className="h-14 w-full rounded-xl border-2 border-line bg-white pl-12 pr-12 text-[18px] focus:border-brand focus:outline-none"
+            className="h-14 w-full rounded-xl border-2 border-line bg-white pl-12 pr-12 text-[18px] focus:border-brand focus:outline-none max-sm:h-11 max-sm:border max-sm:border-white/25 max-sm:bg-white/10 max-sm:pl-10 max-sm:text-[16px] max-sm:text-white max-sm:placeholder:text-white/70 max-sm:focus:border-white/60"
           />
           {q && (
-            <button type="button" onClick={() => setQ("")} aria-label={t("Clear search")} className="absolute right-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full text-[20px] text-ink-soft hover:bg-zebra">
+            <button type="button" onClick={() => setQ("")} aria-label={t("Clear search")} className="absolute right-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full text-[20px] text-ink-soft hover:bg-zebra max-sm:right-0.5 max-sm:text-white">
               ✕
             </button>
           )}
         </div>
       </div>
-      <div className="flex gap-2 overflow-x-auto border-b border-line bg-white px-3 py-2">
+      <div className="flex gap-2 overflow-x-auto border-b border-line bg-white px-3 py-2 max-sm:py-2.5">
         {hasFeatured && <button type="button" onClick={() => setCat("featured")} className={chip(cat === "featured")}>{t("Favourites")}</button>}
         <button type="button" onClick={() => setCat(null)} className={chip(cat == null)}>{t("All")}</button>
         {topCats.map((c) => (
           <button key={c.id} type="button" onClick={() => setCat(c.id)} className={chip(cat === c.id)}>{c.name}</button>
         ))}
       </div>
-      <div className="grid flex-1 auto-rows-min grid-cols-2 gap-3 overflow-auto p-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
+      <div className="grid flex-1 auto-rows-min grid-cols-3 gap-3 overflow-auto p-3 lg:grid-cols-4 2xl:grid-cols-5 max-sm:gap-2 max-sm:p-2.5">
         {items.map((i) => {
           const out = i.manageStock && i.stock <= 0;
           const vs = !i.baseVariationId ? variantsOf.get(i.variationId) ?? [] : [];
+          const qty = inCart?.get(i.variationId) ?? 0;
           return (
             <button
               key={i.variationId}
@@ -85,23 +92,28 @@ export function SimpleCatalog({
               onClick={() => onTap(i, vs)}
               aria-label={t("Add {name}, {price} per {unit}", { name: `${i.name}${i.variation !== "DEFAULT" ? ` ${i.variation}` : ""}`, price: fmt(priceOf(i), sym), unit: i.unit ?? "" })}
               style={{ borderTopColor: colourOf(i.categoryId) }}
-              className={`flex min-h-[120px] flex-col overflow-hidden rounded-xl border border-t-[6px] border-line bg-white text-left shadow-[var(--shadow)] transition active:scale-[.97] active:border-accent ${out ? "opacity-55" : ""}`}
+              className={`relative flex min-h-[120px] flex-col overflow-hidden rounded-xl border border-t-[6px] border-line bg-white text-left shadow-[var(--shadow)] transition active:scale-[.97] active:border-accent max-sm:min-h-[100px] max-sm:border-t-4 ${qty > 0 ? "ring-2 ring-accent" : ""} ${out ? "opacity-55" : ""}`}
             >
+              {qty > 0 && (
+                <span className="absolute top-1 right-1 z-[1] rounded-full bg-accent max-sm:top-auto max-sm:right-1.5 max-sm:bottom-1.5 px-2 py-0.5 text-[12px] font-bold text-white tabular-nums shadow">
+                  {Math.round(qty * 1000) / 1000}{i.unit && WEIGH.test(i.unit.trim()) ? ` ${i.unit}` : ""}
+                </span>
+              )}
               {i.image && (
                 // eslint-disable-next-line @next/next/no-img-element -- product photos are user uploads of any size/host
-                <img src={i.image} alt="" className="h-[72px] w-full object-cover" />
+                <img src={i.image} alt="" className="h-[72px] w-full object-cover max-sm:h-[54px]" />
               )}
-              <div className="flex flex-1 flex-col justify-between p-3">
-                <div className="line-clamp-2 text-[17px] font-semibold leading-tight">
+              <div className="flex flex-1 flex-col justify-between p-3 max-sm:p-2">
+                <div className="line-clamp-2 text-[17px] font-semibold leading-tight max-sm:pr-1 max-sm:text-[14px]">
                   {i.name}
                   {i.variation !== "DEFAULT" && <span className="font-normal text-ink-soft"> · {i.variation}</span>}
                 </div>
-                <div className="mt-1 flex items-end justify-between gap-1">
-                  <span className="text-[20px] font-bold tabular-nums leading-none text-ink">
+                <div className="mt-1 flex items-end justify-between gap-1 max-sm:flex-col max-sm:items-start max-sm:gap-0.5">
+                  <span className="text-[20px] font-bold tabular-nums leading-none text-ink max-sm:text-[15px]">
                     {tilePrice(priceOf(i), sym)}
-                    <span className="text-[13px] font-normal text-ink-soft"> per {i.unit}</span>
+                    <span className="text-[13px] font-normal text-ink-soft max-sm:text-[12px]"><span className="max-sm:hidden"> per </span><span className="sm:hidden">/</span>{i.unit}</span>
                   </span>
-                  <span className="text-[12px] font-semibold text-ink-soft">
+                  <span className="text-[12px] font-semibold text-ink-soft max-sm:text-[11.5px]">
                     {out ? <span className="rounded-full bg-stop-soft px-2 py-0.5 text-stop">{t("Out")}</span> : vs.length ? t("{n} kinds", { n: vs.length + 1 }) : i.requiresProcessing ? t("✂ cut") : ""}
                   </span>
                 </div>

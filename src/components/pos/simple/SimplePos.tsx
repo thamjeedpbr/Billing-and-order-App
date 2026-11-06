@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type Decimal from "decimal.js";
@@ -19,6 +19,12 @@ import { Icon } from "@/components/shell/icons";
 import type { Catalog, Customer, Item, Line, Parked, Pending } from "../types";
 
 export type SimpleTab = "orders" | "sell" | "more";
+
+/** Phones / small tablets: the layout below md (768 px), where the cart is a full screen of its own. */
+const isNarrow = () => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
+const WEIGHT_UNIT = /^(kg|kgs|g|gm|gms|l|ltr|litre|liter)$/i;
+/** The browser's own online flag: enough for the chip on the phone band (the shop PC / sync status lives elsewhere). */
+const subscribeOnline = (cb: () => void) => { window.addEventListener("online", cb); window.addEventListener("offline", cb); return () => { window.removeEventListener("online", cb); window.removeEventListener("offline", cb); }; };
 const UNDO_MS = 6000;
 
 /**
@@ -161,6 +167,39 @@ export function SimplePos({
   };
   useEffect(() => () => { if (ghostTimer.current) clearTimeout(ghostTimer.current); }, []);
 
+  // Phones (< 768 px): the cart opens full screen from the bar under the items, and closes when it empties (a bill done)
+  const [cartOpen, setCartOpen] = useState(false);
+  if (cartOpen && lines.length === 0 && !ghost) setCartOpen(false);
+  const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
+  // quantity in the cart per tile (a variant counts on its core tile), for the badge on the tile
+  const baseOf = new Map(catalog.items.map((i) => [i.variationId, i.baseVariationId ?? i.variationId]));
+  const inCart = new Map<number, number>();
+  for (const l of lines) { const b = baseOf.get(l.variationId) ?? l.variationId; inCart.set(b, (inCart.get(b) ?? 0) + l.quantity); }
+  // Phones: an item sold by weight opens the weight keypad when tapped (docs/mockups/phone.html, screen 2) — added at
+  // 1 first, then the sheet sets the real weight; one already in the cart just opens its sheet.
+  const [weighing, setWeighing] = useState<number | null>(null);
+  if (weighing != null) {
+    const l = [...lines].reverse().find((x) => x.variationId === weighing);
+    if (l) { setWeighing(null); setEditing(l.key); }
+  }
+  const onTile = (i: Item, vs: Item[]) => {
+    if (vs.length) return onPickVariant(i);
+    const weighed = i.soldByWeight || WEIGHT_UNIT.test((i.unit ?? "").trim());
+    if (weighed && isNarrow()) {
+      const there = lines.find((x) => x.variationId === i.variationId);
+      if (there) return setEditing(there.key);
+      add(i, 1); setWeighing(i.variationId); return;
+    }
+    add(i, 1);
+  };
+  const step = (l: Line, dir: 1 | -1) => {
+    const weighed = l.soldByWeight || WEIGHT_UNIT.test(l.unit.trim());
+    const by = weighed ? 0.5 : 1, min = weighed ? 0.1 : 1;
+    const next = Math.round((l.quantity + dir * by) * 1000) / 1000;
+    if (next < min) return remove(l);
+    setLine(l.key, { qtyText: undefined, quantity: next });
+  };
+
   const switchToClassic = () => { setDeviceUiMode("classic"); router.refresh(); };
   const pref = (name: Parameters<typeof setDevicePref>[0], value: string) => { setDevicePref(name, value); router.refresh(); };
   const chip = (active: boolean) => `h-12 rounded-full px-5 text-[16px] font-semibold active:scale-95 ${active ? "bg-brand text-white" : "bg-white ring-1 ring-line"}`;
@@ -191,6 +230,22 @@ export function SimplePos({
       <div className="flex min-h-0 flex-1">
         {tab === "sell" && (
           <>
+            <div className="flex min-w-0 flex-1 flex-col">
+            {/* Phones: the blue band of the mock-up — menu (= MORE), title, connection, customer */}
+            <div className="flex h-14 shrink-0 items-center gap-1 bg-brand px-1.5 text-white sm:hidden">
+              <button type="button" onClick={() => setTab("more")} aria-label={t("MORE")} className="grid h-11 w-11 place-items-center rounded-lg active:bg-white/15"><Icon name="menu" className="h-6 w-6" /></button>
+              <span className="min-w-0 flex-1 leading-tight">
+                <b className="block text-[19px] font-semibold">{t("Sell")}</b>
+                <span className="block truncate text-[12px] text-white/70">{locationName}</span>
+              </span>
+              <span className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-semibold ${online ? "bg-white/15" : "bg-white text-stop"}`}>
+                <span className={`h-[7px] w-[7px] rounded-full ${online ? "bg-[#7FD1FF]" : "bg-stop"}`} />{online ? t("Online") : t("Offline")}
+              </span>
+              <button type="button" onClick={onCustomer} aria-label={customer?.name ?? t("Walk-in customer")} title={customer?.name ?? t("Walk-in customer")}
+                className="grid h-11 w-11 shrink-0 place-items-center rounded-lg active:bg-white/15">
+                {customer ? <span className="grid h-8 w-8 place-items-center rounded-full bg-white text-[14px] font-bold text-brand">{customer.name[0]}</span> : <Icon name="user" className="h-6 w-6" />}
+              </button>
+            </div>
             <SimpleCatalog
               catalog={catalog}
               items={tiles}
@@ -203,8 +258,27 @@ export function SimplePos({
               variantsOf={variantsOf}
               priceOf={priceOf}
               sym={sym}
-              onTap={(i, vs) => (vs.length ? onPickVariant(i) : add(i, 1))}
+              onTap={onTile}
+              inCart={inCart}
             />
+            {lines.length > 0 && (
+              <div className="flex shrink-0 items-center gap-2 border-t border-line bg-brand p-2 pl-4 text-white md:hidden">
+                <button type="button" onClick={() => setCartOpen(true)} className="flex min-w-0 flex-1 flex-col items-start text-left">
+                  <span className="text-[13px] text-white/80">▲ {lines.length === 1 ? t("1 item · tap to see") : t("{n} items · tap to see", { n: lines.length })}</span>
+                  <span className="text-[24px] font-black leading-tight tabular-nums">{fmt(total, sym)}</span>
+                </button>
+                <button type="button" disabled={busy} onClick={isKitchenCart ? onSend : onPay} className="h-14 shrink-0 rounded-xl bg-white px-5 text-[18px] font-black text-brand active:scale-[.97] disabled:opacity-50">
+                  {isKitchenCart ? (isFuture ? t("BOOK") : t("✂ SEND")) : t("PAY")}
+                </button>
+              </div>
+            )}
+            </div>
+            <div className={cartOpen ? "fixed inset-0 z-[110] flex flex-col bg-white md:contents" : "hidden md:contents"}>
+            <div className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-brand px-2 text-white md:hidden">
+              <button type="button" onClick={() => setCartOpen(false)} className="flex h-11 items-center gap-1 rounded-lg px-2 text-[16px] font-semibold active:bg-white/15">‹ {t("Back to items")}</button>
+              <span className="ml-auto text-[16px] font-bold">{t("Cart")} · {lines.length}</span>
+              <button type="button" disabled={!lines.length || busy} onClick={onStartAgain} className="h-9 rounded-lg bg-white px-3 text-[14px] font-semibold text-stop active:scale-95 disabled:opacity-40">{t("Clear")}</button>
+            </div>
             <SimpleCart
               lines={lines}
               ghost={ghost}
@@ -217,6 +291,7 @@ export function SimplePos({
               busy={busy}
               canPark={canPark}
               onLineTap={(l) => setEditing(l.key)}
+              onStep={step}
               onRemove={remove}
               onUndo={undo}
               onCustomer={onCustomer}
@@ -227,6 +302,7 @@ export function SimplePos({
               keptCount={parkedList.length}
               onKept={() => setKeptOpen(true)}
             />
+            </div>
           </>
         )}
         {tab === "orders" && (
