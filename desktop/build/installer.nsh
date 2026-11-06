@@ -31,3 +31,33 @@
 !macro customUnInstallCheckCurrentUser
   !insertmacro billingClearOldInstall
 !macroend
+
+; Closing the running app before its files are replaced (installer and uninstaller). The stock step left a running
+; 0.2.6 open on a test PC, so its files stayed and the update only changed the version number in "Installed apps".
+; First ask it to close (taskkill without /F = the window's close: the app stops its database cleanly), wait up to
+; 15 s for everything running from this install folder — the app, its server and its database — to end, then end
+; whatever is left.
+!macro billingInstallProcs ACTION
+  nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -ExecutionPolicy Bypass -C "$$p = @(Get-CimInstance Win32_Process | ? { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith('$INSTDIR\', 'OrdinalIgnoreCase') }); ${ACTION}"`
+!macroend
+
+!macro customCheckAppRunning
+  nsExec::Exec `"$SYSDIR\taskkill.exe" /IM "${APP_EXECUTABLE_FILENAME}"`
+  Pop $0
+  StrCpy $R9 0
+  ${Do}
+    !insertmacro billingInstallProcs "if ($$p.Count) { exit 0 } else { exit 1 }"
+    Pop $0
+    ${If} $0 != 0
+    ${OrIf} $R9 >= 15
+      ${ExitDo}
+    ${EndIf}
+    IntOp $R9 $R9 + 1
+    Sleep 1000
+  ${Loop}
+  !insertmacro billingInstallProcs "$$p | % { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }"
+  Pop $0
+  nsExec::Exec `"$SYSDIR\taskkill.exe" /F /T /IM "${APP_EXECUTABLE_FILENAME}"`
+  Pop $0
+  Sleep 1000
+!macroend
