@@ -1,0 +1,65 @@
+# Temporary: install 0.2.5, then run the 0.2.6 setup over it, and see what Windows ends up with.
+name: Test Windows upgrade
+on: { push: { branches: [test/windows-upgrade] } }
+jobs:
+  upgrade:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [per-user-app-running, per-user-orphan-db, all-users-then-default]
+    env: { GH_TOKEN: "${{ github.token }}" }
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - name: Download 0.2.5 and 0.2.6
+        run: |
+          gh release download v0.2.5 -R thamjeedpbr/Billing-App-Release -p "*.exe" -D old
+          gh release download v0.2.6 -R thamjeedpbr/Billing-App-Release -p "*.exe" -D new
+          Get-ChildItem old,new
+      - name: Helpers
+        run: |
+          @'
+          function Show-Installs($t) {
+            Write-Host "===== $t"
+            foreach ($k in 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*') {
+              Get-ItemProperty $k -ErrorAction SilentlyContinue | ? { $_.DisplayName -like 'Billing*' } | % { Write-Host "$($k.Split(':')[0]) | $($_.DisplayName) | v$($_.DisplayVersion) | publisher='$($_.Publisher)' | $($_.InstallLocation)" }
+            }
+            Get-CimInstance Win32_Process | ? { $_.ExecutablePath -like '*Billing*' } | % { Write-Host "  running: $($_.Name) $($_.ExecutablePath)" }
+            Get-ChildItem "$env:LOCALAPPDATA\Programs","$env:ProgramFiles" -Filter 'Billing*' -Directory -ErrorAction SilentlyContinue | % { $e = Join-Path $_.FullName 'Billing & Orders.exe'; if (Test-Path $e) { Write-Host "  exe: $e  $((Get-Item $e).VersionInfo.ProductVersion)" } }
+          }
+          function Run-Setup($exe, $a) {
+            Write-Host "> $exe $a"
+            $p = Start-Process $exe -ArgumentList $a -PassThru
+            if (-not $p.WaitForExit(600000)) { Write-Host "  SETUP HUNG (10 min)"; $p.Kill(); return 'hung' }
+            Write-Host "  exit code $($p.ExitCode)"; return $p.ExitCode
+          }
+          '@ | Set-Content "$env:RUNNER_TEMP\h.ps1"
+      - name: Install 0.2.5
+        run: |
+          . "$env:RUNNER_TEMP\h.ps1"
+          $a = if ('${{ matrix.case }}' -eq 'all-users-then-default') { '/S /allusers' } else { '/S' }
+          Run-Setup (Resolve-Path old\*.exe) $a
+          New-Item -ItemType Directory -Force "$env:APPDATA\Billing & Orders" | Out-Null
+          'kept' | Set-Content "$env:APPDATA\Billing & Orders\upgrade-marker.txt"
+          Show-Installs 'after 0.2.5'
+      - name: Start the old app, or leave its database running
+        run: |
+          . "$env:RUNNER_TEMP\h.ps1"
+          $dir = (Get-ChildItem "$env:LOCALAPPDATA\Programs","$env:ProgramFiles" -Filter 'Billing*' -Directory -ErrorAction SilentlyContinue | Select -First 1).FullName
+          Write-Host "install dir: $dir"
+          if ('${{ matrix.case }}' -eq 'per-user-orphan-db') {
+            $bin = (Get-ChildItem $dir -Recurse -Filter pg_ctl.exe | Select -First 1).DirectoryName
+            & "$bin\initdb.exe" -D "$env:RUNNER_TEMP\pg" -U postgres -A trust | Out-Null
+            & "$bin\pg_ctl.exe" -D "$env:RUNNER_TEMP\pg" -o "-p 54329" -l "$env:RUNNER_TEMP\pg.log" -w start
+          } else {
+            Start-Process (Join-Path $dir 'Billing & Orders.exe'); Start-Sleep 45
+          }
+          Show-Installs 'before 0.2.6'
+      - name: Run the 0.2.6 setup over it
+        run: |
+          . "$env:RUNNER_TEMP\h.ps1"
+          Run-Setup (Resolve-Path new\*.exe) '/S'
+          Start-Sleep 5
+          Show-Installs 'after 0.2.6'
+          Write-Host "data kept: $(Test-Path "$env:APPDATA\Billing & Orders\upgrade-marker.txt")"
