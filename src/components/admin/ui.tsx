@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { SubState } from "@/lib/platform/subscription";
+import { TabPending } from "./TabPending";
 
 /** Super admin building blocks (blue and white; red only for a warning) — docs/mockups/super-admin.html. */
 
@@ -84,6 +85,7 @@ export function LinkTabs({ tabs, active, href }: { tabs: Array<{ key: string; la
       {tabs.map((t) => (
         <Link key={t.key} href={href(t.key)} scroll={false} className={`flex shrink-0 items-center gap-1.5 px-3 py-2.5 text-[14px] ${t.key === active ? "font-semibold text-brand shadow-[inset_0_-3px_0_var(--brand)]" : "font-medium text-ink-soft hover:text-ink"}`}>
           {t.label}{t.count != null && <i className="rounded-full bg-zebra px-1.5 text-[12px] not-italic text-ink-soft">{t.count}</i>}
+          <TabPending />
         </Link>
       ))}
     </div>

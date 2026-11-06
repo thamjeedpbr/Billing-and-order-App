@@ -17,7 +17,8 @@ export function SubscriptionActions({ businessId, subscription, currentPlanId, p
   const [planId, setPlanId] = useState<number>(currentPlanId ?? plans[0]?.id ?? 0);
   const [start, setStart] = useState<"trial" | "until">("trial");
   const plan = plans.find((p) => p.id === planId);
-  const today = new Date().toISOString().slice(0, 10);
+  // India's date (en-CA prints YYYY-MM-DD): the same on the server and in the browser, also just after midnight
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 
   const done = (msg: string) => toast(msg); // the action revalidates: its reply carries the fresh page
   const fail = (msg: string) => toast(msg, "error");
