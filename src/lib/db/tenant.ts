@@ -30,7 +30,15 @@ export const tenantById = cache(async (businessId: number): Promise<Tenant | nul
   const [t] = await db.select().from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, businessId));
   if (!t) return null;
   const sealed = t.urlSealed;
-  return { businessId, kind: t.kind as Tenant["kind"], url: sealed ? await open(sealed) : null, status: t.status, schemaVersion: t.schemaVersion };
+  let url: string | null = null;
+  if (sealed) {
+    try { url = await open(sealed); } catch (e) {
+      // DB_CRED_KEY missing, or not the key this address was saved with (a new server, a regenerated key)
+      console.error(`[tenant] can't open the database address of business ${businessId}: ${e instanceof Error && e.message ? e.message : "decryption failed"} — DB_CRED_KEY must be the key it was saved with`);
+      throw new TenantUnavailableError("failed", businessId);
+    }
+  }
+  return { businessId, kind: t.kind as Tenant["kind"], url, status: t.status, schemaVersion: t.schemaVersion };
 });
 
 const RESERVED = new Set(["www", "erp", "app", "admin", "api", "mail"]);
