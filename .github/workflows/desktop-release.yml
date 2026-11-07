@@ -288,6 +288,7 @@ jobs:
     env:
       PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
       SIGNED: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    outputs: { uploaded: "${{ steps.ok.outputs.go }}" }
     steps:
       - name: Ready for Play?
         id: ok
@@ -363,6 +364,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
       RELEASES_REPO: ${{ vars.RELEASES_REPO || 'thamjeedpbr/Billing-App-Release' }}
+    outputs: { published: "${{ steps.pub.outputs.published }}" }
     steps:
       - name: Token set?
         id: token
@@ -395,6 +397,7 @@ jobs:
           } > notes.md
           cat notes.md
       - name: Publish
+        id: pub
         if: steps.token.outputs.ok == 'true'
         run: |
           ls -la dist
@@ -405,3 +408,31 @@ jobs:
           else
             gh release create "v$VERSION" -R "$RELEASES_REPO" --target main --title "Billing & Orders $VERSION" --notes-file notes.md --latest dist/*
           fi
+          echo "published=true" >> "$GITHUB_OUTPUT"
+
+  # Actions storage is 0.5 GB on this plan and one release's installers are ~1.6 GB, so even 1 day of retention adds up over
+  # several releases: once the files are in the releases repo / on Play, the run's copies are deleted straight away. Anything
+  # not published (no RELEASES_TOKEN, a failed job to re-run, the APK of a play-v release) stays until it expires.
+  cleanup:
+    needs: [plan, play, manifest, public-release]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions: { actions: write }
+    steps:
+      - name: Delete the published files from this run's Artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISHED: ${{ needs.public-release.outputs.published == 'true' }}
+          UPLOADED: ${{ needs.play.result == 'success' && needs.play.outputs.uploaded == 'true' }}
+          MANIFEST: ${{ needs.manifest.result }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" -q '.artifacts[] | "\(.id) \(.name)"' |
+          while read -r ID NAME; do
+            case "$NAME" in
+              installers-*) [ "$PUBLISHED" = true ] || { echo "kept $NAME (not published)"; continue; } ;;
+              play-bundle)  [ "$UPLOADED" = true ] || { echo "kept $NAME (not uploaded to Play)"; continue; } ;;
+              mac|win|android) [ "$MANIFEST" = success ] || continue ;;
+              *) continue ;;
+            esac
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID" && echo "deleted $NAME"
+          done
