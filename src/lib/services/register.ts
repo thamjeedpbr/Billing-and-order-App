@@ -6,7 +6,7 @@ import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
-import { can, type Session, assertServerSession } from "@/lib/auth/session";
+import { can, type Session, assertServerSession, requireSession } from "@/lib/auth/session";
 import type { Tx } from "./stock";
 
 /** modules/payments.md §4 — one open register per cashier; POS payments carry cash_register_id; totals derived from payments. */
@@ -93,4 +93,9 @@ export async function registerHistory(session: Session, q: { page?: number; page
     db.select({ n: sql<number>`count(*)` }).from(s.cashRegisters).where(and(...conds)),
   ]);
   return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
+}
+/** The day report of a register session (register-report.ts) — Simple POS shows it at close and before closing. */
+export async function registerReportFor(registerId: number) {
+  const { registerReport } = await import("./register-report"); // dynamic: register-report imports registerTotals from here
+  return registerReport(await requireSession(), registerId);
 }

@@ -41,8 +41,8 @@ export default async function PosPage({ searchParams }: { searchParams: SP }) {
   const userMode = session.start.posUiMode;
   const uiMode: PosUiMode = (userMode ?? (deviceMode === "simple" || deviceMode === "classic" ? deviceMode : pos.ui_mode)) === "simple" ? "simple" : "classic";
   // the other screens this user may open from the POS (MORE / Screens), each with a way back here
-  // Simple POS: Receive / Pay money are big buttons on MORE, so not again in the list
-  const moneyButtons = uiMode === "simple" && can(session, "payment.create") ? ["/money?tab=receive", "/money?tab=pay"] : [];
+  // Simple POS: Receive / Pay money / Add expense are big buttons on MORE, so not again in the list
+  const moneyButtons = uiMode === "simple" && can(session, "payment.create") ? ["/money?tab=receive", "/money?tab=pay", ...(can(session, "expense.create") ? ["/expenses/new"] : [])] : [];
   const screens = allowedScreens(session, ["/pos", ...moneyButtons]);
   const prefs = resolvePrefs((n) => jar.get(n)?.value, session.user.language, pos.language, uiMode === "simple");
   return <PosScreen uiMode={uiMode} uiLocked={!!userMode} screens={screens} prefs={prefs} register={reg ? { id: reg.id, openedAt: reg.openedAt.toISOString(), opening: String(reg.openingAmount), cash: reg.totals.cashNet, sales: reg.totals.sales, openedBy: session.user.firstName } : null} requireRegister={pos.require_register === true} liveTopic={topic} initialCustomer={initialCustomer} initialDraftId={initialDraftId} catalog={catalog} parked={parked} pendingOrders={pending} stations={stations} locationId={locationId} locationName={loc?.name ?? ""} sym={session.business!.currencySymbol} defaultPriceGroupId={null} roundToWhole={pos.round_to_whole === true} defaultBillDiscount={saleUiSettings(session.business!.settings).posBillDiscount}
@@ -50,5 +50,8 @@ export default async function PosPage({ searchParams }: { searchParams: SP }) {
       // More › Receive money / Pay money (counter-money.ts): the same checks the voucher posting makes
       receiveMoney: can(session, "payment.create") && can(session, "payment.pay_contact_due"),
       payMoney: can(session, "payment.create") && (can(session, "payment.pay_contact_due") || can(session, "expense.create")),
+      // More › Add expense: a paid expense against a head (counter-money.ts); "+ New" head needs expense.categories.manage
+      addExpense: can(session, "payment.create") && can(session, "expense.create"),
+      addExpenseHead: can(session, "expense.categories.manage"),
       addCustomer: can(session, "contact.customer.create") }} />;
 }

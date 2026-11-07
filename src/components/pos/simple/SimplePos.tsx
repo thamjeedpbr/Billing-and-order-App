@@ -12,8 +12,9 @@ import { SimpleCart, type Ghost } from "./SimpleCart";
 import { QtySheet } from "./QtySheet";
 import { SimpleOrders, isReadyOrder, itemLines, when } from "./SimpleOrders";
 import { SimpleGuide } from "./SimpleGuide";
-import { SimpleOpenRegister, SimpleCloseRegister } from "./SimpleRegisterSheet";
+import { SimpleOpenRegister, SimpleCloseRegister, SimpleRegisterReport } from "./SimpleRegisterSheet";
 import { SimpleMoneySheet } from "./SimpleMoneySheet";
+import { SimpleExpenseSheet } from "./SimpleExpenseSheet";
 import { Sheet } from "../Sheet";
 import { Icon } from "@/components/shell/icons";
 import type { Catalog, Customer, Item, Line, Parked, Pending } from "../types";
@@ -85,8 +86,9 @@ export function SimplePos({
   register: { id: number; opening: string; cash: string; sales: number } | null;
   locationId: number;
   canRegister: { open: boolean; close: boolean };
-  /** Receive money (customer dues) / Pay money (supplier, expense) from More — needs payment.create plus payment.pay_contact_due / expense.create. */
-  canMoney?: { receive: boolean; pay: boolean; addCustomer?: boolean };
+  /** Receive money (customer dues) / Pay money (supplier, expense) / Add expense from More — needs payment.create plus payment.pay_contact_due / expense.create.
+   *  `addExpenseHead`: the "+ New" tile on Add expense (expense.categories.manage). */
+  canMoney?: { receive: boolean; pay: boolean; expense?: boolean; addCustomer?: boolean; addExpenseHead?: boolean };
   /** Language, text size, sounds for this device (More tab). */
   prefs: DevicePrefs;
   catalog: Catalog;
@@ -142,8 +144,9 @@ export function SimplePos({
   // the five-step walkthrough: once per device, again from More
   const [guide, setGuide] = useState(!prefs.guideSeen);
   const [keptOpen, setKeptOpen] = useState(false);
-  const [moneySheet, setMoneySheet] = useState<"in" | "out" | null>(null);
+  const [moneySheet, setMoneySheet] = useState<"in" | "out" | "expense" | null>(null);
   const [registerSheet, setRegisterSheet] = useState(false); // open / close the cash register from More // bills kept for later, from the chip on SELL
+  const [closedReport, setClosedReport] = useState<number | null>(null); // the day report shown right after closing the register
   const closeGuide = () => { setDevicePref("guide", "1"); setGuide(false); };
   const startPractice = () => { setDevicePref("guide", "1"); setDevicePref("practice", "1"); setGuide(false); router.refresh(); };
   const editingLine = editing ? lines.find((l) => l.key === editing) ?? null : null;
@@ -333,8 +336,8 @@ export function SimplePos({
                 <span className={`h-4 w-4 rounded-full ${register ? "bg-accent" : "bg-stop"}`} />
               </Link>
               )}
-              {(canMoney.receive || canMoney.pay) && (
-                <div className={`grid gap-3 ${canMoney.receive && canMoney.pay ? "grid-cols-2" : "grid-cols-1"}`}>
+              {(canMoney.receive || canMoney.pay || canMoney.expense) && (
+                <div className={`grid gap-3 ${["grid-cols-1", "grid-cols-2", "grid-cols-3"][[canMoney.receive, canMoney.pay, canMoney.expense].filter(Boolean).length - 1]}`}>
                   {canMoney.receive && (
                     <button type="button" onClick={() => setMoneySheet("in")} className="flex min-h-[88px] flex-col items-center justify-center rounded-2xl bg-white px-3 py-3 text-center ring-1 ring-line active:bg-brand-soft">
                       <span className="text-[26px] leading-none text-brand">↙</span>
@@ -347,6 +350,13 @@ export function SimplePos({
                       <span className="text-[26px] leading-none text-brand">↗</span>
                       <span className="mt-1 block text-[18px] font-semibold">{t("Pay money")}</span>
                       <span className="block text-[13px] text-ink-soft">{t("Supplier, expense or salary")}</span>
+                    </button>
+                  )}
+                  {canMoney.expense && (
+                    <button type="button" onClick={() => setMoneySheet("expense")} className="flex min-h-[88px] flex-col items-center justify-center rounded-2xl bg-white px-3 py-3 text-center ring-1 ring-line active:bg-brand-soft">
+                      <span className="text-[26px] leading-none text-brand">🧾</span>
+                      <span className="mt-1 block text-[18px] font-semibold">{t("Add expense")}</span>
+                      <span className="block text-[13px] text-ink-soft">{t("Tea, transport, rent…")}</span>
                     </button>
                   )}
                 </div>
@@ -428,8 +438,10 @@ export function SimplePos({
         {tabBtn("sell", `🛒 ${t("SELL")}`, lines.length)}
         {tabBtn("more", `☰ ${t("MORE")}`)}
       </nav>
-      {moneySheet && <SimpleMoneySheet direction={moneySheet} sym={sym} locationId={locationId} methods={catalog.methods} accounts={catalog.accounts} canAddCustomer={canMoney.addCustomer === true} onClose={() => setMoneySheet(null)} />}
-      {registerSheet && (register ? <SimpleCloseRegister register={register} sym={sym} onClose={() => setRegisterSheet(false)} /> : <SimpleOpenRegister locationId={locationId} sym={sym} onClose={() => setRegisterSheet(false)} />)}
+      {moneySheet === "expense" && <SimpleExpenseSheet sym={sym} locationId={locationId} methods={catalog.methods} accounts={catalog.accounts} canAddHead={canMoney.addExpenseHead === true} onClose={() => setMoneySheet(null)} />}
+      {(moneySheet === "in" || moneySheet === "out") && <SimpleMoneySheet direction={moneySheet} sym={sym} locationId={locationId} methods={catalog.methods} accounts={catalog.accounts} canAddCustomer={canMoney.addCustomer === true} onClose={() => setMoneySheet(null)} />}
+      {closedReport != null && <SimpleRegisterReport registerId={closedReport} sym={sym} onClose={() => setClosedReport(null)} />}
+      {registerSheet && (register ? <SimpleCloseRegister register={register} sym={sym} onClose={() => setRegisterSheet(false)} onClosed={(id) => { setRegisterSheet(false); setClosedReport(id); }} /> : <SimpleOpenRegister locationId={locationId} sym={sym} onClose={() => setRegisterSheet(false)} />)}
       {keptOpen && (
         <Sheet title={`${t("Kept for later")} · ${parkedList.length}`} onClose={() => setKeptOpen(false)} width="w-[560px]" zIndex="z-[160]">
           <div className="grid gap-3">
