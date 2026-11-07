@@ -20,6 +20,7 @@ export function RegisterHistoryTable({ initial, loadMore, sym }: { initial: Page
     { key: "expected", label: "Expected", align: "right", render: ({ r }) => (r.expectedAmount ? fmt(r.expectedAmount, sym) : "—") },
     { key: "counted", label: "Counted", align: "right", render: ({ r }) => (r.closingAmount ? fmt(r.closingAmount, sym) : "—") },
     { key: "var", label: "Variance", align: "right", render: (x) => { const v = variance(x); return v == null ? "—" : <span className={Math.abs(v) < 0.5 ? "text-accent" : "text-red-700"}>{`${v >= 0 ? "+" : "−"}${fmt(Math.abs(v), sym)}`}</span>; } },
+    { key: "report", label: "Report", render: ({ r }) => <a href={`/print/register/${r.id}`} target="_blank" rel="noopener" className="text-brand hover:underline">Print</a> },
     { key: "status", label: "Status", render: ({ r }) => <>{r.status === "open" ? <Badge tone="green">open</Badge> : <Badge>closed</Badge>}{r.closingNote && <div className="text-[11px] text-ink-soft">{r.closingNote}</div>}</> },
   ];
   return <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(x) => x.r.id} empty={<div className="py-6 text-center text-ink-soft">No registers yet.</div>} />;

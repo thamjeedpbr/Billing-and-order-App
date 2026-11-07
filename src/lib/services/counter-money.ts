@@ -120,3 +120,44 @@ export const counterPayment = action({
     return res;
   },
 });
+
+/**
+ * Simple POS › More › Add expense: every active expense head as a tile, most used in the last 90 days first.
+ * `today` is what was spent today (all heads, this location) — shown on the sheet so the cashier sees the running total.
+ */
+export async function counterExpenseHeads(locationId: number): Promise<{ heads: Array<{ id: number; name: string }>; today: string }> {
+  const session = await requireSession();
+  if (!can(session, "payment.create") || !can(session, "expense.create")) return { heads: [], today: "0" };
+  const db = await getDb(); const bid = session.business!.id;
+  const today = localDate(session.business!.timeZone ?? "Asia/Kolkata");
+  const tz = session.business!.timeZone ?? "Asia/Kolkata";
+  const used = sql<number>`(select count(*)::int from documents d where d.business_id = ${bid} and d.type = 'expense' and d.status <> 'cancelled'
+    and d.expense_category_id = ${s.expenseCategories.id} and d.doc_date > now() - interval '90 days')`;
+  const [heads, [spent]] = await Promise.all([
+    db.select({ id: s.expenseCategories.id, name: s.expenseCategories.name }).from(s.expenseCategories)
+      .where(and(eq(s.expenseCategories.businessId, bid), isNull(s.expenseCategories.deletedAt), eq(s.expenseCategories.isActive, true)))
+      .orderBy(sql`${used} desc`, s.expenseCategories.name).limit(60),
+    db.select({ v: sql<string>`coalesce(sum(${s.documents.grandTotal}), 0)::text` }).from(s.documents)
+      .where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "expense"), sql`${s.documents.status} in ('final', 'approved')`,
+        eq(s.documents.locationId, locationId), sql`(${s.documents.docDate} at time zone ${tz})::date = ${today}::date`)),
+  ]);
+  return { heads, today: spent?.v ?? "0" };
+}
+
+/** Add expense › "+ New": a new expense head by name (an existing one with the same name is reused, not doubled). */
+export const counterAddExpenseHead = action({
+  schema: z.object({ name: z.string().trim().min(1, "Enter the name").max(80) }),
+  permission: "expense.categories.manage",
+  run: async (input, session) => {
+    const db = await getDb(); const bid = session.business!.id;
+    const [hit] = await db.select({ id: s.expenseCategories.id, name: s.expenseCategories.name, active: s.expenseCategories.isActive }).from(s.expenseCategories)
+      .where(and(eq(s.expenseCategories.businessId, bid), isNull(s.expenseCategories.deletedAt), sql`lower(${s.expenseCategories.name}) = lower(${input.name})`));
+    if (hit) {
+      if (!hit.active) await db.update(s.expenseCategories).set({ isActive: true }).where(eq(s.expenseCategories.id, hit.id));
+      return { id: hit.id, name: hit.name };
+    }
+    const [row] = await db.insert(s.expenseCategories).values({ businessId: bid, name: input.name }).returning({ id: s.expenseCategories.id, name: s.expenseCategories.name });
+    revalidatePath("/settings/expense-categories");
+    return row!;
+  },
+});
