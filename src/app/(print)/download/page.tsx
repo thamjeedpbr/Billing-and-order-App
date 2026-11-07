@@ -1,11 +1,12 @@
 import { headers } from "next/headers";
-import { latestRelease, releasesPage } from "@/lib/desktop/releases";
+import { latestRelease, PLAY, playListed, releasesPage } from "@/lib/desktop/releases";
 import { Wordmark } from "@/components/brand/Logo";
 
 /**
  * Public download page (no login): the newest Windows / Mac installer and Android tablet app from the releases repo (docs/18 §Releasing), how to
  * install it, and what changed. /download/windows, /download/mac and /download/android are short links straight to the newest file.
- * The visitor's own system is shown first.
+ * The visitor's own system is shown first. The Android card leads with Google Play: the store badge once the listing is
+ * public, the closed-test steps before that (playListed asks Play).
  */
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Download Quikpair ERP", description: "Quikpair ERP for Windows, Mac and Android tablets" };
@@ -14,7 +15,7 @@ const mb = (n: number) => `${Math.round(n / 1048576)} MB`;
 const day = (iso: string) => new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric" }).format(new Date(iso));
 
 export default async function DownloadPage() {
-  const [r, h] = await Promise.all([latestRelease(), headers()]);
+  const [r, h, listed] = await Promise.all([latestRelease(), headers(), playListed()]);
   const ua = h.get("user-agent") ?? "";
   const macFirst = /Macintosh|Mac OS X/.test(ua) && !/iPhone|iPad/.test(ua);
   const androidFirst = /Android/.test(ua);
@@ -55,6 +56,22 @@ export default async function DownloadPage() {
                   <h2 className="text-[16px] font-bold text-ink">{c.name}</h2>
                   <p className="text-[12px] text-ink-soft">{c.note}</p>
                 </div>
+                {c.key === "android" && (listed ? (
+                  <a href={PLAY.store} target="_blank" rel="noopener" aria-label="Get it on Google Play" className="-my-1 self-start">
+                    {/* Google's own badge (brand rules: use it as supplied); the generator's hotlink, no copy kept here */}
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" alt="Get it on Google Play" width={180} height={70} className="h-[60px] w-auto" />
+                  </a>
+                ) : (
+                  <div className="rounded-lg border border-line-soft bg-white px-3 py-2.5 text-[12.5px] text-ink">
+                    <div className="flex items-center gap-2 font-semibold"><span aria-hidden className="text-[15px]">▶</span>Google Play <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-semibold text-brand">testing now</span></div>
+                    <ol className="mt-1.5 list-decimal space-y-0.5 pl-5">
+                      <li><a className="font-semibold text-brand underline" href={PLAY.testersGroup} target="_blank" rel="noopener">Join the testers group</a> with the Google account on the tablet.</li>
+                      <li><a className="font-semibold text-brand underline" href={PLAY.testing} target="_blank" rel="noopener">Open the Play test page</a> → <b>Become a tester</b> → install from Play.</li>
+                    </ol>
+                    <p className="mt-1.5 text-[11.5px] text-ink-soft">Or use the download below. Pick one: to switch between them, uninstall the app first.</p>
+                  </div>
+                ))}
                 {c.file ? (
                   <a href={`/download/${c.key}`} aria-label={`Download for ${c.name}`} className="inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-brand px-4 text-[14px] font-semibold text-white hover:bg-brand-2">
                     ⬇ Download <span className="text-[12px] font-normal opacity-80">{mb(c.file.size)}</span>

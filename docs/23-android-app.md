@@ -141,6 +141,12 @@ Google asks for a **closed test with at least 12 testers for 14 days** before th
    quick check had cached a 404 for `/privacy` (the URL was entered minutes before the page was deployed), so the
    privacy policy URL in App content is `https://erp.quikpair.com/privacy?lang=en`: same page, a URL Play hadn't fetched.
 
+**Download page (2026-11-07):** `/download`'s Android card leads with Google Play. `playListed()`
+(`lib/desktop/releases.ts`) asks Play for the store page at most every 3 h: while it answers 404 (closed test) the card
+shows *testing now* with two links — join the testers group, then the Play test page → Become a tester; once it answers
+200 (production) the card shows Google's "Get it on Google Play" badge to the store page instead, with no code change.
+The APK download stays under it; the card says to pick one, since the two are signed differently (step 1 above).
+
 **Every release after that** (`.github/workflows/desktop-release.yml`, job `play`): a `play-v*` tag (Play only) or a
 `v*` tag (everything) builds the bundle with the release's version (`versionCode` must only grow: the release stops up
 front if an earlier `play-v*` / `v*` tag has this version or higher) and, once every other build of the run has passed,
