@@ -75,7 +75,8 @@ export async function checkSameBusiness(url: string, businessId: number): Promis
 
 /**
  * Setup D (docs/24 §2.2): the login the business's PCs use to work straight on its database. It must not be a
- * superuser — a PC is easier to take apart than our server — must pass row security (the tables keep it on for tablets;
+ * superuser nor the owner's login (owns the tables, or can create roles / databases — Supabase's `postgres` is no
+ * superuser but is all of that) — a PC is easier to take apart than our server — must pass row security (the tables keep it on for tablets;
  * like our server, the PCs aren't bound by it: bypassrls), must be able to read and write the billing tables, and must
  * reach this same business (like a changed address).
  */
@@ -84,11 +85,14 @@ export async function checkDeviceLogin(url: string, businessId: number): Promise
   const sql = connect(url);
   try {
     // asked first: without bypassrls, row security hides every business, which would read as "wrong database"
-    const [r] = await sql<{ su: boolean; rls: boolean; w: boolean | null }[]>`select r.rolsuper as su, r.rolbypassrls as rls,
+    const [r] = await sql<{ su: boolean; rls: boolean; owner: boolean; w: boolean | null }[]>`select r.rolsuper as su, r.rolbypassrls as rls,
+      (r.rolcreaterole or r.rolcreatedb or exists (select 1 from pg_tables t where t.schemaname = 'public' and t.tableowner = current_user)) as owner,
       case when to_regclass('public.documents') is null or to_regclass('public.number_sequences') is null then null
         else has_table_privilege(current_user, 'public.documents', 'INSERT, UPDATE, SELECT') and has_table_privilege(current_user, 'public.number_sequences', 'INSERT, UPDATE') end as w
       from pg_roles r where r.rolname = current_user`;
     if (r?.su) return { ok: false, error: "This login is a superuser — make a separate login for the PCs (the guide shows how)" };
+    // Supabase's postgres login isn't a superuser, but it owns the tables and can create roles: never for PCs either
+    if (r?.owner) return { ok: false, error: "This is the database owner's login — make a separate login for the PCs (the guide shows how)" };
     if (r && !r.rls) return { ok: false, error: "This login is held back by row security — create it with bypassrls (the guide shows how)" };
     if (r?.w === false) return { ok: false, error: "This login can't write the billing tables — grant it access (the guide shows how)" };
   } catch (e) {

@@ -93,7 +93,8 @@ Where it differs from §2.2–§2.4, this is what runs:
   straight on the database* (`components/admin/DirectDatabaseLogin.tsx`), stored sealed in
   `tenant_databases.device_url_sealed` (+ `device_host` for display; migration 0028). Only for a business on its
   own database (kind `cloud`); the audit log records the host only.
-- **The check** (`checkDeviceLogin`, `services/tenants.ts`): not a superuser; **`bypassrls`** (the tables keep row
+- **The check** (`checkDeviceLogin`, `services/tenants.ts`): not a superuser, not the owner's login (owns tables / can
+  create roles or databases — Supabase's `postgres` isn't a superuser); **`bypassrls`** (the tables keep row
   security on for tablets / the Data API, and without it the login sees no business at all); can write `documents`
   and `number_sequences`; reaches this business and only it. The guide's SQL: `create role billing_pcs login
   bypassrls …` + grants on `public` / `drizzle` + default privileges. The role owns **no** table.
@@ -111,7 +112,8 @@ Where it differs from §2.2–§2.4, this is what runs:
 - **Live updates:** `LISTEN/NOTIFY` on channel `bo_live` (`lib/desktop/bus.ts`), one listening connection per PC.
 - **Passwords:** a password reset / change on the website clears that user's local hash in the business DB, so the
   PCs fall back to checking on the website (not the old password).
-- Tests: `tests/setup-d.test.ts` (login check; schema gate 0 / 3 / 4 on a throwaway database).
+- Tests: `tests/setup-d.test.ts` (login check; schema gate 0 / 3 / 4 on a throwaway database). Real-machine trial:
+  `docs/setup/setup-d-trial.md`.
 
 ### 2.5 D with an offline copy (owner's answer, 2026-11-06)
 
