@@ -15,7 +15,7 @@ const run = server ? describe : describe.skip;
 run("setup D — PCs straight on the business database", () => {
   const name = `bo_setup_d_${Date.now()}`;
   const role = `bo_pcs_${Date.now()}`;
-  let ownerUrl = "", pcsUrl = "", bareUrl = "", rlsUrl = "";
+  let ownerUrl = "", pcsUrl = "", bareUrl = "", rlsUrl = "", ownUrl = "";
   let admin: postgres.Sql, owner: postgres.Sql;
   let businessId = 0;
   const withDb = (u: string, db: string, user?: string, pw?: string) => { const x = new URL(u); x.pathname = `/${db}`; if (user) { x.username = user; x.password = pw ?? ""; } return x.toString(); };
@@ -32,6 +32,8 @@ run("setup D — PCs straight on the business database", () => {
     await admin.unsafe(`create role ${role} login bypassrls password 'pcs-secret'`);
     await admin.unsafe(`create role ${role}_bare login bypassrls password 'bare-secret'`);
     await admin.unsafe(`create role ${role}_rls login password 'rls-secret'`);
+    // like Supabase's postgres: no superuser, but creates roles and owns the tables
+    await admin.unsafe(`create role ${role}_own login createrole bypassrls password 'own-secret'`);
     await owner.unsafe(`grant usage on schema public, drizzle to ${role};
       grant select, insert, update, delete on all tables in schema public to ${role};
       grant usage, select on all sequences in schema public to ${role};
@@ -40,10 +42,13 @@ run("setup D — PCs straight on the business database", () => {
       grant usage on schema drizzle to ${role}_bare; grant select on all tables in schema drizzle to ${role}_bare;
       grant select on businesses to ${role}_bare;
       grant usage on schema public, drizzle to ${role}_rls;
-      grant select, insert, update, delete on all tables in schema public to ${role}_rls;`);
+      grant select, insert, update, delete on all tables in schema public to ${role}_rls;
+      grant usage on schema public, drizzle to ${role}_own;
+      grant select, insert, update, delete on all tables in schema public to ${role}_own;`);
     pcsUrl = withDb(server, name, role, "pcs-secret");
     bareUrl = withDb(server, name, `${role}_bare`, "bare-secret");
     rlsUrl = withDb(server, name, `${role}_rls`, "rls-secret");
+    ownUrl = withDb(server, name, `${role}_own`, "own-secret");
   }, 120_000);
 
   afterAll(async () => {
@@ -52,6 +57,7 @@ run("setup D — PCs straight on the business database", () => {
     await admin?.unsafe(`drop role if exists ${role}`).catch(() => {});
     await admin?.unsafe(`drop role if exists ${role}_bare`).catch(() => {});
     await admin?.unsafe(`drop role if exists ${role}_rls`).catch(() => {});
+    await admin?.unsafe(`drop role if exists ${role}_own`).catch(() => {});
     await admin?.end();
   });
 
@@ -59,6 +65,8 @@ run("setup D — PCs straight on the business database", () => {
     expect(await checkDeviceLogin(pcsUrl, businessId)).toMatchObject({ ok: true });
     // the owner on a test server is a superuser — never handed to PCs
     expect(await checkDeviceLogin(ownerUrl, businessId)).toMatchObject({ ok: false, error: expect.stringMatching(/superuser/) });
+    // Supabase-style owner login (not a superuser): refused too
+    expect(await checkDeviceLogin(ownUrl, businessId)).toMatchObject({ ok: false, error: expect.stringMatching(/owner's login/) });
     expect(await checkDeviceLogin(bareUrl, businessId)).toMatchObject({ ok: false, error: expect.stringMatching(/can't write/) });
     // can write but is held back by the tablets' row security (would see no business at all)
     expect(await checkDeviceLogin(rlsUrl, businessId)).toMatchObject({ ok: false, error: expect.stringMatching(/row security/) });
