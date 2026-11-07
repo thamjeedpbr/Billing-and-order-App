@@ -50,5 +50,6 @@ export default async function PosPage({ searchParams }: { searchParams: SP }) {
       // More › Receive money / Pay money (counter-money.ts): the same checks the voucher posting makes
       receiveMoney: can(session, "payment.create") && can(session, "payment.pay_contact_due"),
       payMoney: can(session, "payment.create") && (can(session, "payment.pay_contact_due") || can(session, "expense.create")),
-      addCustomer: can(session, "contact.customer.create") }} />;
+      addCustomer: can(session, "contact.customer.create"),
+      confirmWeight: can(session, "kitchen.confirm_from_counter") }} />;
 }

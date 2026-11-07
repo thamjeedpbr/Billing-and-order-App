@@ -128,6 +128,8 @@ Not a redesign of the existing screen. A **second layout** for the same cart sta
 
 Order of value if time is short: **S1 → S3 → S4** gives a usable Simple direct-sale screen; S5 completes the chicken-stall loop; S6 is what actually unlocks the non-English helper.
 
+**Weigh at the counter (2026-11-06):** ORDERS cards of orders still at the station carry **⚖ WEIGH** when the cashier holds `kitchen.confirm_from_counter` — the big button when the kitchen has only a printer (station *Printer only*, `pendingOrders.noScreen`), beside COLLECT otherwise. `simple/SimpleWeighSheet.tsx`: one row per kitchen item, keypad and ½ / 1 / 1½ / 2 kg chips, ✓ CONFIRM per item (counter confirmation → ready), then ✓ READY — COLLECT. Also fixed: the bottom-bar labels wrapped on a 375 px phone.
+
 **After S7 (2026-10-29):** a *Kept for later* chip on SELL opens the parked bills (ORDERS badge counts them); the cash register opens and closes from More in big type (`simple/SimpleRegisterSheet.tsx`: keypad for the opening cash; note counting with + / − or a typed total, Should be / Counted / Short-Extra, red-green confirm) — same `openRegister` / `closeRegister` actions and permissions as `/register`.
 
 ## 6. Decisions to confirm with the owner

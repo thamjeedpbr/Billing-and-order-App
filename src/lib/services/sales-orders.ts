@@ -492,6 +492,9 @@ export async function pendingOrders(session: Session, locationId: number) {
     mobile: s.contacts.mobile,
     createdAt: s.documents.createdAt,
     items: ITEMS,
+    // An open item at a station that has no screen (printer only): the counter must type the weight from the slip.
+    noScreen: sql<boolean>`exists (select 1 from kitchen_tickets kt join kitchen_stations ks on ks.id = kt.station_id
+      where kt.document_id = ${s.documents.id} and kt.status in ('sent', 'preparing') and not ks.has_display)`,
   })
   .from(s.documents)
   .leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId))

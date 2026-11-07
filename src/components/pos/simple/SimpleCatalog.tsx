@@ -108,12 +108,12 @@ export function SimpleCatalog({
                   {i.name}
                   {i.variation !== "DEFAULT" && <span className="font-normal text-ink-soft"> · {i.variation}</span>}
                 </div>
-                <div className="mt-1 flex items-end justify-between gap-1 max-sm:flex-col max-sm:items-start max-sm:gap-0.5">
-                  <span className="text-[20px] font-bold tabular-nums leading-none text-ink max-sm:text-[15px]">
+                <div className="mt-1 flex flex-col items-start gap-0.5">
+                  <span className="whitespace-nowrap text-[20px] font-bold tabular-nums leading-none text-ink max-sm:text-[15px]">
                     {tilePrice(priceOf(i), sym)}
-                    <span className="text-[13px] font-normal text-ink-soft max-sm:text-[12px]"><span className="max-sm:hidden"> per </span><span className="sm:hidden">/</span>{i.unit}</span>
+                    <span className="text-[13px] font-normal text-ink-soft max-sm:text-[12px]">/{i.unit}</span>
                   </span>
-                  <span className="text-[12px] font-semibold text-ink-soft max-sm:text-[11.5px]">
+                  <span className="min-h-[18px] text-[12px] font-semibold text-ink-soft max-sm:text-[11.5px]">
                     {out ? <span className="rounded-full bg-stop-soft px-2 py-0.5 text-stop">{t("Out")}</span> : vs.length ? t("{n} kinds", { n: vs.length + 1 }) : i.requiresProcessing ? t("✂ cut") : ""}
                   </span>
                 </div>

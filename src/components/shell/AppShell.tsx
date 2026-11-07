@@ -141,7 +141,7 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
       </button>
       <Link href={home?.href ?? "/dashboard"} title={`${business} · ${location}`} className="mr-2 flex min-w-0 items-center gap-2.5 pl-1">
         <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg bg-white text-[16px] font-bold text-brand">{business.trim().charAt(0).toUpperCase() || "B"}</span>
-        <span className="min-w-0 leading-tight lg:hidden xl:block">
+        <span className="min-w-0 leading-tight">
           <span className="block max-w-48 truncate text-[15px] font-semibold text-white">{business}</span>
           <span className="flex max-w-48 items-center gap-1 truncate text-[12.5px] text-white/70"><Icon name="pin" className="h-3 w-3 shrink-0" />{location}</span>
         </span>
@@ -151,10 +151,10 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
           <Icon name="back" className="h-4 w-4" />Back to {home.back.label}
         </Link>
       )}
-      <span className="my-3 hidden w-px bg-white/15 lg:block" />
-      {/* Below lg the same links live in the ☰ sidebar. */}
+      <span className="my-3 hidden w-px bg-white/15 xl:block" />
+      {/* Below xl (tablets, small laptops) the same links live in the ☰ sidebar: at 1024 px the tabs ran under Actions. */}
       {/* no overflow clipping here: the dropdown menus are absolutely positioned inside the tabs */}
-      <nav className="hidden min-w-0 shrink items-stretch gap-0.5 lg:flex">
+      <nav className="hidden min-w-0 shrink items-stretch gap-0.5 xl:flex">
         {nav.map((g) => {
           const active = g.items.some((i) => isActive(path, i.href));
           // A group with a single (built) item needs no dropdown — the title links straight to it.

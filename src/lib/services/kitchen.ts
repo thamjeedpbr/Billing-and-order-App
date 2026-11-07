@@ -568,7 +568,7 @@ export async function getKdsTickets(tx: Tx, stationId: number) {
     join document_lines dl on dl.id = ktl.document_line_id
     join products p on p.id = dl.product_id
     join variations v on v.id = dl.variation_id
-    left join units u on u.id = dl.unit_id
+    left join units u on u.id = coalesce(dl.unit_id, p.unit_id)
     where ktl.ticket_id in ${ticketIds}
       and ktl.status not in ('voided', 'moved')
     order by ktl.id asc

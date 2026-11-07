@@ -23,7 +23,7 @@ export default async function DisplayScreensPage() {
   const origin = await shareOrigin();
   const qrs = new Map<string, string>();
   const qr = async (path: string) => { if (!qrs.has(path)) qrs.set(path, await qrSvg(origin + path)); return qrs.get(path)!; };
-  for (const l of locations) { await qr(l.queuePath); for (const st of l.stations) await qr(`/kds/${st.id}${hint ? `?${hint}` : ""}`); }
+  for (const l of locations) { await qr(l.queuePath); for (const st of l.stations) if (st.hasDisplay) await qr(`/kds/${st.id}${hint ? `?${hint}` : ""}`); }
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -65,10 +65,10 @@ export default async function DisplayScreensPage() {
                         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[11px] font-bold uppercase text-white" style={{ backgroundColor: s.color ?? "#e11d48" }}>{s.code ?? s.name.slice(0, 2)}</span>
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 text-[13px] font-semibold">{s.name}{s.open > 0 && <Badge tone="amber">{s.open} open</Badge>}</div>
-                          <div className="text-[11.5px] text-ink-soft">{s.pin ? "Opens with the station PIN — no staff login needed" : "Needs a kitchen staff login (set a display PIN to use it on a shared device)"}</div>
+                          <div className="text-[11.5px] text-ink-soft">{!s.hasDisplay ? `Printer only — tickets print on ${s.printer ?? "its printer"}; the counter types the weight from the slip (POS → Orders → Weigh)` : s.pin ? "Opens with the station PIN — no staff login needed" : "Needs a kitchen staff login (set a display PIN to use it on a shared device)"}</div>
                         </div>
                       </div>
-                      <ScreenLinkButtons path={`/kds/${s.id}${hint ? `?${hint}` : ""}`} what={`${s.name} display`} origin={origin} qr={qrs.get(`/kds/${s.id}${hint ? `?${hint}` : ""}`)} />
+                      {s.hasDisplay ? <ScreenLinkButtons path={`/kds/${s.id}${hint ? `?${hint}` : ""}`} what={`${s.name} display`} origin={origin} qr={qrs.get(`/kds/${s.id}${hint ? `?${hint}` : ""}`)} /> : <Badge tone="neutral">No screen</Badge>}
                     </div>
                   ))}
                 </div>

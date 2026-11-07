@@ -37,6 +37,8 @@ export function SimpleOrders({
   onDeliver,
   onCancel,
   onResumeParked,
+  canWeigh = false,
+  onWeigh,
 }: {
   sym: string;
   orders: Pending;
@@ -49,6 +51,9 @@ export function SimpleOrders({
   /** Cancel with the reason chosen on the sheet (already confirmed there). */
   onCancel: (o: Order, reason: string) => void;
   onResumeParked: (id: number) => void;
+  /** kitchen.confirm_from_counter: the cashier may type the weight (a kitchen with only a printer has no other way). */
+  canWeigh?: boolean;
+  onWeigh?: (o: Order) => void;
 }) {
   const now = useNow();
   const t = useT();
@@ -92,12 +97,22 @@ export function SimpleOrders({
         </div>
         {kind === "handover" ? (
           <button type="button" disabled={busy} onClick={() => onDeliver(o)} className="h-16 rounded-xl bg-brand text-[20px] font-black text-white active:scale-[.98] disabled:opacity-40">{t("✓ HANDED OVER")}</button>
+        ) : kind === "waiting" && canWeigh && onWeigh ? (
+          // The counter can weigh: the big button when the kitchen has no screen (printer only), else beside Collect.
+          <div className={`grid gap-2 ${o.noScreen ? "" : "grid-cols-2"}`}>
+            <button type="button" disabled={busy} onClick={() => onWeigh(o)} className="h-16 rounded-xl bg-brand text-[20px] font-black text-white active:scale-[.98] disabled:opacity-40">{t("⚖ WEIGH")}</button>
+            {!o.noScreen && (
+              <button type="button" disabled={busy} onClick={() => onCollect(o)} className="h-16 rounded-xl border-2 border-brand bg-white text-[18px] font-black text-brand active:scale-[.98] disabled:opacity-40">
+                {due > 0.005 ? t("💵 COLLECT") : t("🧾 BILL")}
+              </button>
+            )}
+          </div>
         ) : (
           <button type="button" disabled={busy} onClick={() => onCollect(o)} className={`h-16 rounded-xl text-[20px] font-black text-white active:scale-[.98] disabled:opacity-40 ${kind === "ready" ? "bg-accent" : "bg-brand"}`}>
             {due > 0.005 ? t("💵 COLLECT {amount}", { amount: fmt(due.toFixed(2), sym) }) : t("🧾 BILL & PRINT")}
           </button>
         )}
-        {kind === "waiting" && <p className="-mt-1 text-center text-[12px] text-ink-soft">{t("Still at the station — collecting now bills the current weight")}</p>}
+        {kind === "waiting" && <p className="-mt-1 text-center text-[12px] text-ink-soft">{o.noScreen && canWeigh ? t("Kitchen has no screen — type the weight from the slip") : t("Still at the station — collecting now bills the current weight")}</p>}
       </div>
     );
   };
@@ -131,14 +146,15 @@ export function SimpleOrders({
   return (
     <section className="flex min-w-0 flex-1 flex-col">
       {/* token keypad */}
-      <div className="flex items-center gap-2 border-b border-line bg-white px-3 py-2">
+      {/* Phones: the digits wrap into two rows under the token box instead of scrolling off the edge. */}
+      <div className="flex items-center gap-2 border-b border-line bg-white px-3 py-2 max-sm:flex-wrap">
         <span className="hidden text-[15px] font-semibold text-ink-soft sm:inline">{t("Token")}</span>
         <div className={`flex h-12 min-w-[88px] items-center justify-center rounded-xl border-2 px-3 text-[24px] font-black tabular-nums ${typed ? "border-brand bg-brand-soft text-brand-2" : "border-line text-ink-soft"}`}>{typed || "#"}</div>
-        <div className="flex flex-1 gap-1 overflow-x-auto">
+        <div className="flex flex-1 gap-1 max-sm:grid max-sm:w-full max-sm:grid-cols-6 max-sm:gap-1.5">
           {DIGITS.map((d) => (
-            <button key={d} type="button" onClick={() => setTyped((t) => (t + d).slice(0, 4))} className="h-12 min-w-[44px] flex-1 rounded-xl border border-line bg-white text-[20px] font-bold tabular-nums active:bg-brand-soft">{d}</button>
+            <button key={d} type="button" onClick={() => setTyped((t) => (t + d).slice(0, 4))} className="h-12 min-w-0 flex-1 rounded-xl border border-line bg-white text-[20px] font-bold tabular-nums active:bg-brand-soft">{d}</button>
           ))}
-          <button type="button" onClick={() => setTyped("")} aria-label={t("Clear token")} className="h-12 min-w-[56px] rounded-xl border border-line bg-white text-[20px] font-bold active:bg-zebra">✕</button>
+          <button type="button" onClick={() => setTyped("")} aria-label={t("Clear token")} className="h-12 min-w-[56px] rounded-xl border border-line bg-white text-[20px] font-bold active:bg-zebra max-sm:min-w-0">✕</button>
         </div>
       </div>
 
@@ -151,10 +167,9 @@ export function SimpleOrders({
         )}
         {typed && shown.length === 0 && <p className="py-10 text-center text-[18px] text-ink-soft">{t("No token starting with {n}", { n: typed })}</p>}
         {section(t("Ready — collect"), ready, "ready")}
-        {ready.length === 0 && kept}
         {section(t("Paid — hand over"), toHandOver, "handover")}
         {section(t("At the station"), waiting, "waiting")}
-        {ready.length > 0 && kept}
+        {kept}
       </div>
 
       {cancelling && (

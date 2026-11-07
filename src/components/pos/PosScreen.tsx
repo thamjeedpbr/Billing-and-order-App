@@ -80,7 +80,7 @@ export function PosScreen({
   locationId: number;
   locationName: string;
   sym: string;
-  can: { discount: boolean; editPrice: boolean; credit: boolean; park: boolean; changePriceGroup: boolean; openRegister?: boolean; closeRegister?: boolean; receiveMoney?: boolean; payMoney?: boolean; addCustomer?: boolean };
+  can: { discount: boolean; editPrice: boolean; credit: boolean; park: boolean; changePriceGroup: boolean; openRegister?: boolean; closeRegister?: boolean; receiveMoney?: boolean; payMoney?: boolean; addCustomer?: boolean; /** kitchen.confirm_from_counter */ confirmWeight?: boolean };
   defaultPriceGroupId: number | null;
   roundToWhole: boolean;
   /** Settings → Sale screen: the bill discount type a new POS bill starts with. */
@@ -1029,7 +1029,8 @@ export function PosScreen({
           onSend={() => void submit("final", [], undefined, "advance_order")}
           onPark={() => { if (practice) void practiceSubmit("draft", []); else void (async () => { if (!can.park) return toast(translate(prefs.lang, "You cannot keep bills for later"), "error"); if (await handleSubmit("draft", [])) await refreshParked(); })(); }}
           practice={practice}
-          onStartAgain={async () => { if (await ask({ title: translate(prefs.lang, "Start again?"), message: translate(prefs.lang, "Everything in the cart is removed."), confirmLabel: translate(prefs.lang, "Start again") })) clear(); }}
+          canWeigh={can.confirmWeight === true}
+          onStartAgain={clear} // SimplePos asks first, with its own red / green sheet
           onCollectOrder={realOnly((o) => (isBilled(o.type, o.status) ? void handleDeliverOrder(o) : handlePayOrder(o)))}
           onDeliverOrder={realOnly((o) => void handleDeliverOrder(o))}
           onCancelOrder={realOnly((o, reason) => void handleCancelOrder(o, reason))}

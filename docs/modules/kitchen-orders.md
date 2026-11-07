@@ -81,6 +81,13 @@ Scope here is **only** the order → kitchen → ready → served loop with auto
 - **Failures:** 5 tries; a job that failed for good or waits over 90 s shows on the POS and the orders board ("Kitchen
   ticket not printed" — Retry / Dismiss, `printer.retry_jobs`). Settings › Printers › Test print follows the test page
   to "Printed" or the printer's reason.
+- **Kitchen with only a printer (2026-11-06):** a station set to *Printer only* has no screen to confirm on, so the
+  counter does it: the Simple POS ORDERS card of an order with an open item at such a station shows one big **⚖ WEIGH**
+  button (`simple/SimpleWeighSheet.tsx`) — one row per item, keypad + kg chips, **✓ CONFIRM** per item
+  (`confirmLineQtyAction` from the counter, needs `kitchen.confirm_from_counter`, Cashier role has it), then
+  **✓ READY — COLLECT** opens the usual collect sheet. Orders at a screen station get WEIGH beside COLLECT (the cutter
+  calls the weight out). Items that can't be re-weighed just get ✓ READY; billed items confirm as they are. Printer-only
+  stations are left off `/kds` and listed as "No screen" on Kitchen → Display screens.
 - **Not yet:** USB printers (use a network printer), Malayalam / ₹ on raw tickets (code page), auto-print of the customer
   bill to a counter printer, printing from the KDS itself, station reassignment slips.
 

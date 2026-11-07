@@ -118,7 +118,7 @@ export function KdsScreen({ station, user }: { station: Station; user?: User | n
 
   return (
     <div className="flex h-screen select-none flex-col overflow-hidden bg-zinc-950 text-zinc-100">
-      <header className="flex h-16 shrink-0 items-center gap-3 border-b border-zinc-800 bg-zinc-900 px-4">
+      <header className="flex min-h-16 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-zinc-800 bg-zinc-900 px-4 py-2">
         <span className="flex h-10 items-center rounded-lg px-3 text-sm font-black uppercase tracking-wider shadow" style={{ backgroundColor: station.color || "#e11d48" }}>{station.code || station.name}</span>
         <span className="text-xl font-bold">{station.name}</span>
         <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-zinc-400"><span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-500" />Live</span>
@@ -133,7 +133,7 @@ export function KdsScreen({ station, user }: { station: Station; user?: User | n
             {user.locations.map((l) => <option key={l.id} value={l.id}>{l.name}{l.stationId ? "" : " (no station)"}</option>)}
           </select>
         )}
-        {user && <span className="flex items-center gap-2 border-l border-zinc-800 pl-3 text-xs text-zinc-400">{user.name}{user.exitHref && <a href={user.exitHref} className="rounded border border-zinc-700 px-2 py-1 text-zinc-300 hover:bg-zinc-800">Back to app</a>}<a href="/logout" className="rounded border border-zinc-700 px-2 py-1 text-zinc-300 hover:bg-zinc-800">Sign out</a></span>}
+        {user && <span className="flex items-center gap-2 border-l border-zinc-800 pl-3 text-xs text-zinc-400"><span className="hidden lg:inline">{user.name}</span>{user.exitHref && <a href={user.exitHref} className="rounded border border-zinc-700 px-2 py-1 text-zinc-300 hover:bg-zinc-800">Back to app</a>}<a href="/logout" className="rounded border border-zinc-700 px-2 py-1 text-zinc-300 hover:bg-zinc-800">Sign out</a></span>}
         <button onClick={() => setSoundEnabled(!soundEnabled)} title={soundEnabled ? "Sound on" : "Sound off"} className={`h-10 rounded-lg border px-3 text-base ${soundEnabled ? "border-zinc-700 bg-zinc-800" : "border-zinc-800 text-zinc-500"}`}>{soundEnabled ? "🔔" : "🔕"}</button>
       </header>
 

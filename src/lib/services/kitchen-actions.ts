@@ -174,6 +174,56 @@ export async function confirmLineQtyAction(opts: {
   });
 }
 
+/**
+ * The open kitchen items of one order, for the counter to weigh (Simple POS ORDERS → Weigh): a kitchen with only a
+ * printer has no screen to confirm on, so the cashier types the weight the cutter wrote on the slip. Needs
+ * kitchen.confirm_from_counter (or kitchen.kds.access) in the order's business.
+ */
+export async function getOrderKitchenLinesAction(documentId: number) {
+  const session = await getSession();
+  if (!session?.business || !(can(session, "kitchen.confirm_from_counter") || can(session, "kitchen.kds.access"))) return { ok: false as const, error: "Not allowed", lines: [] };
+  const db = await getDb();
+  const rows = await db.execute<{
+    id: number; quantity: string; ordered: string; confirmed_qty: string | null; status: string; product_name: string; variation_name: string;
+    unit_name: string; kitchen_note: string | null; qty_editable_in_kitchen: boolean; station_name: string; has_display: boolean; locked: boolean;
+  }>(sql`
+    select ktl.id, dl.quantity, coalesce(dl.ordered_quantity, dl.quantity) as ordered, ktl.confirmed_qty, ktl.status,
+           p.name as product_name, v.name as variation_name, coalesce(u.short_name, '') as unit_name, dl.kitchen_note,
+           p.qty_editable_in_kitchen, ks.name as station_name, ks.has_display,
+           (d.status in ('invoiced', 'partially_invoiced') or (d.type = 'sale' and d.status = 'final')) as locked
+    from kitchen_ticket_lines ktl
+    join kitchen_tickets kt on kt.id = ktl.ticket_id
+    join kitchen_stations ks on ks.id = kt.station_id
+    join documents d on d.id = kt.document_id
+    join document_lines dl on dl.id = ktl.document_line_id
+    join products p on p.id = dl.product_id
+    join variations v on v.id = dl.variation_id
+    left join units u on u.id = coalesce(dl.unit_id, p.unit_id)
+    where kt.document_id = ${documentId} and kt.business_id = ${session.business.id}
+      and kt.status in ('sent', 'preparing', 'ready') and ktl.status not in ('voided', 'moved')
+    order by ktl.id asc`);
+  return {
+    ok: true as const,
+    lines: rows.map((l) => ({
+      id: Number(l.id),
+      name: l.variation_name && l.variation_name !== "DEFAULT" ? `${l.product_name} - ${l.variation_name}` : l.product_name,
+      /** what the customer asked for */
+      ordered: l.ordered,
+      /** the order line's current quantity (the confirmed weight once weighed) */
+      quantity: l.quantity,
+      confirmedQty: l.confirmed_qty,
+      status: l.status,
+      unit: l.unit_name,
+      note: l.kitchen_note,
+      qtyEditable: l.qty_editable_in_kitchen,
+      station: l.station_name,
+      hasDisplay: l.has_display,
+      /** already billed: the weight can only be confirmed as it is */
+      locked: l.locked,
+    })),
+  };
+}
+
 export async function voidLineAction(lineId: number, reason: string) {
   return safely(async () => {
     const g = await kdsGuard(await stationOfLine(lineId));
