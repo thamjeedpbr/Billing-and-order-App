@@ -46,7 +46,7 @@ export function DirectDatabaseLogin({ businessId, host, planHasD }: { businessId
       <div className="flex flex-wrap items-center gap-2 text-[13.5px]">
         <span className="text-ink-soft">PCs work straight on this database:</span>
         {host ? <b className="font-mono text-[12.5px]">{host}</b> : <span>not set up</span>}
-        {!planHasD && <span className="text-[12.5px] text-ink-soft">(the plan doesn't include setup D, so PCs don't get it)</span>}
+        {!planHasD && <span className="text-[12.5px] text-ink-soft">(the plan doesn&apos;t include setup D, so PCs don&apos;t get it)</span>}
       </div>
       {!open ? (
         <div className="flex gap-2"><Button type="button" variant="ghost" onClick={() => setOpen(true)}>{host ? "Change the PCs' login" : "Set the PCs' login"}</Button>{host && <Button type="button" variant="ghost" onClick={remove}>Remove</Button>}</div>
