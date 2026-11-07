@@ -1,1 +1,1 @@
-CREATE INDEX "audit_logs_entity_recent_idx" ON "audit_logs" USING btree ("business_id","entity","entity_id","action","created_at");
+CREATE INDEX IF NOT EXISTS "audit_logs_entity_recent_idx" ON "audit_logs" USING btree ("business_id","entity","entity_id","action","created_at");

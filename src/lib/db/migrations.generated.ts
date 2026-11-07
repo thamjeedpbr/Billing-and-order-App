@@ -568,9 +568,9 @@ export const MIGRATIONS: EmbeddedMigration[] = [
  {
   "tag": "0029_sleepy_newton_destine",
   "when": 1794025469241,
-  "hash": "65569838a4a4cb6656c0cf7f875b365404d94f51785b1b49bfdf5f8ce25455e8",
+  "hash": "3779ff65b36314ce3de621a2ec83d18af5168a4d6c86c084f1caa211a839049f",
   "statements": [
-   "CREATE INDEX \"audit_logs_entity_recent_idx\" ON \"audit_logs\" USING btree (\"business_id\",\"entity\",\"entity_id\",\"action\",\"created_at\");"
+   "CREATE INDEX IF NOT EXISTS \"audit_logs_entity_recent_idx\" ON \"audit_logs\" USING btree (\"business_id\",\"entity\",\"entity_id\",\"action\",\"created_at\");"
   ]
  }
 ];
