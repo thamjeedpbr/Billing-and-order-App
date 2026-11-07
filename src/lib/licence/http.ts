@@ -10,7 +10,18 @@ import { AppError } from "@/lib/errors";
  * per address (20 in 15 minutes) so keys and passwords can't be guessed through it.
  */
 const MAX_FAILS = 20, WINDOW_MIN = 15;
-export const clientIp = (req: Request) => req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+/**
+ * The caller's address for the failure cap, only from a header the platform in front of us sets — never a client's own
+ * x-forwarded-for (any caller could send a fresh one per request and get a fresh allowance):
+ * - our nginx (VPS, docs/21; TRUST_PROXY=1 in billing@.service): X-Real-IP = the connecting address;
+ * - Cloudflare: cf-connecting-ip;  Vercel: x-forwarded-for, which Vercel overwrites;
+ * - otherwise X-Real-IP if a proxy set it, else every caller shares one allowance.
+ */
+export const clientIp = (req: Request) => {
+  const h = (n: string) => req.headers.get(n)?.split(",")[0]?.trim() || null;
+  if (process.env.TRUST_PROXY === "1") return h("x-real-ip") ?? "unknown";
+  return h("cf-connecting-ip") ?? (process.env.VERCEL ? h("x-forwarded-for") : null) ?? h("x-real-ip") ?? "unknown";
+};
 
 export async function tooManyFailures(ip: string): Promise<boolean> {
   const db = await getControlDb();

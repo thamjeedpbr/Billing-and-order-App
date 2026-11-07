@@ -110,4 +110,7 @@ export const auditLogs = pgTable("audit_logs", {
   // Super admin's activity feeds read the newest rows: one business's, and the platform-wide one (platform-overview.ts)
   index("audit_logs_business_idx").on(t.businessId, t.createdAt, t.id),
   index("audit_logs_created_idx").on(t.createdAt, t.id),
+  // the failure counters (KDS PIN tries, desktop sign-ins, licence activations) count recent rows of one entity under a
+  // lock: this keeps that a short index range, not a scan of the business's whole trail
+  index("audit_logs_entity_recent_idx").on(t.businessId, t.entity, t.entityId, t.action, t.createdAt),
 ]);

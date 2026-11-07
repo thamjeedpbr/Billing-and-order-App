@@ -56,6 +56,8 @@ export const bootDirectDatabase = (databaseUrl: string) => runBoot(databaseUrl, 
 export type ServerEnv = { databaseUrl: string; appSecret: string; jobSecret: string; host: string; port: number; appUrl?: string;
   /** setup D: the database is the business's own, shared with its other PCs and the website (docs/24 §2) */
   direct?: boolean;
+  /** this PC's device token: the app server shows it to the website for a user's first sign-in here (lib/desktop/login.ts) */
+  deviceToken?: string | null;
   /** the licence the app server enforces (docs/19 §6); absent only in development with DESKTOP_NO_LICENCE */
   licence?: { file: string; publicKey: string; machine: string } };
 let child: ChildProcess | null = null;
@@ -68,6 +70,7 @@ export async function startServer(e: ServerEnv): Promise<string> {
     // the website (cloud sync, docs/18 §B3): a synced PC checks a website user's first sign-in there
     ...(e.appUrl ? { DESKTOP_APP_URL: e.appUrl } : {}),
     ...(e.direct ? { DESKTOP_SETUP: "direct" } : {}),
+    ...(e.deviceToken ? { DESKTOP_DEVICE_TOKEN: e.deviceToken } : {}),
     ...(e.licence ? { DESKTOP_LICENCE_FILE: e.licence.file, LICENCE_PUBLIC_KEY: e.licence.publicKey, DESKTOP_MACHINE_HASH: e.licence.machine } : {}),
   }, "server.log");
   const url = `http://127.0.0.1:${e.port}`;

@@ -21,9 +21,14 @@ export async function hashSecret(secret: string): Promise<string> {
 export async function verifySecret(secret: string, stored: string | null | undefined): Promise<boolean> {
   if (!stored) return false;
   const [kind, n, r, p, salt, key] = stored.split("$");
-  if (kind !== "scrypt" || !salt || !key) return false;
+  const cost = [n, r, p].map((x) => (x && /^\d{1,9}$/.test(x) ? Number(x) : 0));
+  // a damaged hash (a missing or non-numeric cost, N not a power of two, an empty key) is simply a wrong password —
+  // never a thrown scrypt error
+  if (kind !== "scrypt" || !salt || !key || cost.some((x) => x <= 0) || (cost[0]! & (cost[0]! - 1)) !== 0) return false;
   const want = Buffer.from(key, "base64");
-  const got = await scrypt(secret, Buffer.from(salt, "base64"), want.length, { N: Number(n), r: Number(r), p: Number(p) });
+  if (!want.length) return false;
+  let got: Buffer;
+  try { got = await scrypt(secret, Buffer.from(salt, "base64"), want.length, { N: cost[0]!, r: cost[1]!, p: cost[2]! }); } catch { return false; }
   return got.length === want.length && timingSafeEqual(got, want);
 }
 

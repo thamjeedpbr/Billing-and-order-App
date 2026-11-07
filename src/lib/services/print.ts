@@ -49,14 +49,18 @@ export async function claimJobs(tx: Tx, agent: { id: number; businessId: number 
   return jobs.map(j => ({ id: Number(j.id), printerId: Number(j.printer_id), payload: j.payload, kind: j.kind })).sort((x, y) => x.id - y.id);
 }
 
-/** Agent reports the outcome of a job it claimed. Returns false when the job isn't this business's or wasn't handed out. */
-export async function ackJob(tx: Tx, agent: { businessId: number }, jobId: number, success: boolean, error?: string): Promise<boolean> {
+/**
+ * Agent reports the outcome of a job it claimed. Returns false when the job isn't this business's (or, for a print
+ * agent, its location's — it is only ever handed those) or wasn't handed out.
+ */
+export async function ackJob(tx: Tx, agent: { businessId: number; locationId?: number | null }, jobId: number, success: boolean, error?: string): Promise<boolean> {
   const rows = await tx.execute<{ id: number }>(sql`
     update print_jobs
     set status = ${success ? 'printed' : 'failed'},
         last_error = ${success ? null : (error ?? "failed").slice(0, 500)},
         printed_at = case when ${success} then now() else printed_at end
     where id = ${jobId} and business_id = ${agent.businessId} and status = 'sent'
+      ${agent.locationId == null ? sql`` : sql`and location_id = ${agent.locationId}`}
     returning id
   `);
   return rows.length > 0;

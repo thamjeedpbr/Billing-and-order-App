@@ -2,7 +2,7 @@ import { z } from "zod";
 import { sign, verify } from "@/lib/auth/signing";
 import { getDb } from "@/lib/db/client";
 import { isDesktop } from "@/lib/runtime";
-import { runSync } from "@/lib/sync/client";
+import { rememberDeviceToken, runSync } from "@/lib/sync/client";
 
 /**
  * POST — desktop only: one sync run against the website (docs/18 §B3b). Called by the desktop shell (Electron main)
@@ -21,6 +21,7 @@ export async function POST(req: Request) {
   if (!b.success) return Response.json({ ok: false, error: "Bad request" }, { status: 400 });
   if (running) return Response.json({ ok: true, busy: true });
   running = true;
+  rememberDeviceToken(b.data.token); // for the first-sign-in password check (lib/desktop/login.ts)
   try { return Response.json(await runSync((await getDb()).$client, b.data)); }
   finally { running = false; }
 }

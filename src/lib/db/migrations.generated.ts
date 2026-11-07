@@ -564,6 +564,14 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "ALTER TABLE \"tenant_databases\" ADD COLUMN \"device_url_sealed\" text;",
    "ALTER TABLE \"tenant_databases\" ADD COLUMN \"device_host\" text;"
   ]
+ },
+ {
+  "tag": "0029_sleepy_newton_destine",
+  "when": 1794025469241,
+  "hash": "65569838a4a4cb6656c0cf7f875b365404d94f51785b1b49bfdf5f8ce25455e8",
+  "statements": [
+   "CREATE INDEX \"audit_logs_entity_recent_idx\" ON \"audit_logs\" USING btree (\"business_id\",\"entity\",\"entity_id\",\"action\",\"created_at\");"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

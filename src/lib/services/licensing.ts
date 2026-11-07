@@ -222,15 +222,22 @@ export async function deviceForSync(token: string) {
 }
 
 /**
- * A PC with cloud sync checks a password it doesn't know yet (docs/18 §8): the first sign-in of a website user on that
- * PC. Returns the login's auth id; the PC signs in only a user of its own business with that id, then keeps a hash of
- * the password for signing in offline.
+ * A PC (cloud sync, or setup D) checks a password it doesn't know yet (docs/18 §8): the first sign-in of a website user
+ * on that PC. The PC proves itself with its device token, and only a login of the PC's own business is confirmed — any
+ * other account answers "wrong", so this can't be used to test the platform's other passwords. Returns the login's auth
+ * id; the PC then keeps a hash of the password for signing in offline.
  */
-export async function checkLoginForPc(email: string, password: string): Promise<{ authUserId: string }> {
+export async function checkLoginForPc(token: string, email: string, password: string): Promise<{ authUserId: string }> {
+  // any registered, unblocked PC of the business — synced (B / C) or straight on its database (D), not only sync plans
+  const db = await getControlDb();
+  const [device] = await db.select({ businessId: s.devices.businessId }).from(s.devices).where(and(eq(s.devices.tokenHash, await sha256(token)), isNull(s.devices.revokedAt)));
+  if (!device) throw new AppError("This PC isn't registered — activate it again");
   const sb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data, error } = await sb.auth.signInWithPassword({ email: email.trim(), password });
   if (error || !data.user) throw new AppError("Wrong email or password");
   await sb.auth.signOut().catch(() => {});
+  const [dir] = await db.select({ businessId: s.loginDirectory.businessId }).from(s.loginDirectory).where(eq(s.loginDirectory.authUserId, data.user.id));
+  if (!dir || dir.businessId !== device.businessId) throw new AppError("Wrong email or password");
   return { authUserId: data.user.id };
 }
 
