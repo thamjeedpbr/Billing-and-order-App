@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { createServerClient } from "@supabase/ssr";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { getControlDb, getDb, schema } from "@/lib/db/client";
@@ -211,6 +212,9 @@ export async function requirePermission(key: string, ctx?: { locationId?: number
 
 /** Super admin area (docs/19 §9): platform users only; never through a business's roles. */
 export async function requireSuperAdmin(): Promise<Session> {
+  // still "logged in as" a business user in this browser (back button, another tab, a bookmark): end that first.
+  // The Super admin layout does the same, but a page's data call can run before the layout's redirect wins.
+  if (await impersonation()) redirect("/admin/impersonate/stop");
   const s = await requireSession();
   if (!s.user.isSuperAdmin) throw new ForbiddenError("super admin");
   return s;

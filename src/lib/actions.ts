@@ -1,4 +1,5 @@
 import type { ZodType } from "zod";
+import { unstable_rethrow } from "next/navigation";
 import { requirePermission, requireSuperAdmin, ForbiddenError, ReadOnlyError, READ_ONLY_MESSAGE, UnauthenticatedError, type Session } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
 import { AppError, syncOwnerMessage, syncOwnerOf } from "@/lib/errors";
@@ -31,6 +32,7 @@ function guarded<I, O>(schema: ZodType<I>, auth: () => Promise<Session>, run: (i
       pingSync(session.business?.id);
       return { ok: true, data };
     } catch (e) {
+      unstable_rethrow(e); // redirect() / notFound() from the auth check (e.g. Super admin while "Log in as" is on)
       if (e instanceof UnauthenticatedError) return { ok: false, error: { code: "UNAUTHENTICATED", message: "Please sign in." } };
       if (e instanceof ReadOnlyError) return { ok: false, error: { code: "FORBIDDEN", message: READ_ONLY_MESSAGE } };
       if (e instanceof ForbiddenError) return { ok: false, error: { code: "FORBIDDEN", message: `You need permission: ${e.permission}` } };

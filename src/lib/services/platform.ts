@@ -415,11 +415,22 @@ export const setDeviceDatabaseAddress = superAction({
 });
 
 /** One user of a business, read from wherever its data is; never a super admin. */
+/** Read a business's own database for Super admin; when it can't be opened, say why in admin words. */
+async function inBusiness<T>(scoped: number | null, fn: () => Promise<T>): Promise<T> {
+  const { TenantUnavailableError } = await import("@/lib/db/tenant");
+  return withBusiness(scoped, fn).catch((e) => {
+    if (!(e instanceof TenantUnavailableError)) throw e;
+    throw new AppError(e.reason === "failed"
+      ? "This business's own database can't be opened — its saved address can't be read (DB_CRED_KEY on the server must be the key it was saved with) or its set-up failed. See its Data tab."
+      : `This business's own database isn't usable right now (${e.reason.replace("_", " ")}). See its Data tab.`);
+  });
+}
+
 async function businessUser(businessId: number, userId: number) {
   const [t] = await (await getControlDb()).select({ kind: s.tenantDatabases.kind }).from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, businessId));
   if (t?.kind === "offline") throw new AppError("This business runs on its own PCs — manage its users there");
   const scoped = t ? businessId : null;
-  const [u] = await withBusiness(scoped, async () => (await getDb()).select().from(s.users).where(and(eq(s.users.id, userId), eq(s.users.businessId, businessId), isNull(s.users.deletedAt))));
+  const [u] = await inBusiness(scoped, async () => (await getDb()).select().from(s.users).where(and(eq(s.users.id, userId), eq(s.users.businessId, businessId), isNull(s.users.deletedAt))));
   if (!u || u.isSuperAdmin) throw new AppError("No such user in this business");
   return { user: u, scoped };
 }
@@ -480,7 +491,7 @@ export const impersonateOwner = superAction({
   run: async ({ businessId }) => {
     const [t] = await (await getControlDb()).select({ kind: s.tenantDatabases.kind }).from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, businessId));
     if (t?.kind === "offline") throw new AppError("This business runs on its own PCs — there is nothing to log in to on the website");
-    const [owner] = await withBusiness(t ? businessId : null, async () => (await getDb()).select({ id: s.users.id }).from(s.users)
+    const [owner] = await inBusiness(t ? businessId : null, async () => (await getDb()).select({ id: s.users.id }).from(s.users)
       .innerJoin(s.userRoles, eq(s.userRoles.userId, s.users.id)).innerJoin(s.roles, eq(s.roles.id, s.userRoles.roleId))
       .where(and(eq(s.users.businessId, businessId), eq(s.roles.isSystem, true), eq(s.users.isActive, true), isNull(s.users.deletedAt), sql`${s.users.authUserId} is not null`))
       .orderBy(asc(s.users.id)).limit(1));

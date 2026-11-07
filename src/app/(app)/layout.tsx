@@ -43,6 +43,8 @@ async function signOut() {
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const s = await getSession().catch(async (e) => {
+    // "Log in as" a business that can't be opened: back to Super admin (the stop route), never stuck on an error screen
+    if (await impersonation().catch(() => null)) { console.error("[log in as] the business can't be opened:", e); redirect("/admin/impersonate/stop"); }
     // the business's own database can't be used now (offline only, setting up, updating): say so, not an error (docs/20)
     const { TenantUnavailableError } = await import("@/lib/db/tenant");
     if (e instanceof TenantUnavailableError) redirect(`/unavailable?r=${e.reason}`);
