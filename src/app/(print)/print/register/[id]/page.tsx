@@ -10,6 +10,24 @@ import { ReceiptAutoPrint } from "../../sales/[id]/print";
  * the drawer count and items sold. Opened from Simple POS at close (and from the register history); auto-prints.
  * `?items=0` leaves out the item list.
  */
+type Row = { label: string; sub?: string | null; amount: string };
+/** One section (money received, expenses…) with its rows and total; nothing when empty. */
+function List({ title, rows, sym }: { title: string; rows: Row[]; sym: string }) {
+  if (rows.length === 0) return null;
+  return (
+    <>
+      <div className="b" style={{ marginTop: 2 }}>{title}</div>
+      <table><tbody>
+        {rows.map((x, i) => (
+          <tr key={i}><td style={{ width: "68%" }}>{x.label}{x.sub ? <div style={{ fontSize: 10 }}>{x.sub}</div> : null}</td><td className="r">{fmt(x.amount, sym)}</td></tr>
+        ))}
+        <tr><td className="b">Total</td><td className="r b">{fmt(rows.reduce((a, x) => a + Number(x.amount), 0), sym)}</td></tr>
+      </tbody></table>
+      <hr />
+    </>
+  );
+}
+
 export default async function RegisterReportPrint({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ items?: string }> }) {
   const { id } = await params;
   const { items: showItems } = await searchParams;
@@ -19,21 +37,7 @@ export default async function RegisterReportPrint({ params, searchParams }: { pa
   const b = session.business!;
   const sym = b.currencySymbol;
   const m = (v: string | number) => fmt(v, sym);
-  const sum = (rows: Array<{ amount: string }>) => rows.reduce((a, x) => a + Number(x.amount), 0);
   const diff = rep.cash.diff != null ? Number(rep.cash.diff) : null;
-
-  const List = ({ title, rows }: { title: string; rows: Array<{ label: string; sub?: string | null; amount: string }> }) => rows.length === 0 ? null : (
-    <>
-      <div className="b" style={{ marginTop: 2 }}>{title}</div>
-      <table><tbody>
-        {rows.map((x, i) => (
-          <tr key={i}><td style={{ width: "68%" }}>{x.label}{x.sub ? <div style={{ fontSize: 10 }}>{x.sub}</div> : null}</td><td className="r">{m(x.amount)}</td></tr>
-        ))}
-        <tr><td className="b">Total</td><td className="r b">{m(sum(rows))}</td></tr>
-      </tbody></table>
-      <hr />
-    </>
-  );
 
   return (
     <div className="receipt mx-auto bg-white p-3 font-mono text-[12px] leading-tight text-black" style={{ width: "72mm" }}>
@@ -69,10 +73,10 @@ export default async function RegisterReportPrint({ params, searchParams }: { pa
           <hr />
         </>
       )}
-      <List title="MONEY RECEIVED" rows={rep.received.map((x) => ({ label: x.who, sub: [x.what, x.method].filter(Boolean).join(" · "), amount: x.amount }))} />
-      <List title="EXPENSES" rows={rep.expenses.map((x) => ({ label: x.head, sub: [x.note, x.method].filter(Boolean).join(" · "), amount: x.amount }))} />
-      <List title="MONEY PAID OUT" rows={rep.paidOut.map((x) => ({ label: x.who, sub: [x.what, x.method].filter(Boolean).join(" · "), amount: x.amount }))} />
-      <List title="REFUNDS" rows={rep.refunds.map((x) => ({ label: x.who, sub: [x.what, x.method].filter(Boolean).join(" · "), amount: x.amount }))} />
+      <List sym={sym} title="MONEY RECEIVED" rows={rep.received.map((x) => ({ label: x.who, sub: [x.what, x.method].filter(Boolean).join(" · "), amount: x.amount }))} />
+      <List sym={sym} title="EXPENSES" rows={rep.expenses.map((x) => ({ label: x.head, sub: [x.note, x.method].filter(Boolean).join(" · "), amount: x.amount }))} />
+      <List sym={sym} title="MONEY PAID OUT" rows={rep.paidOut.map((x) => ({ label: x.who, sub: [x.what, x.method].filter(Boolean).join(" · "), amount: x.amount }))} />
+      <List sym={sym} title="REFUNDS" rows={rep.refunds.map((x) => ({ label: x.who, sub: [x.what, x.method].filter(Boolean).join(" · "), amount: x.amount }))} />
       <div className="b">CASH IN DRAWER</div>
       <table><tbody>
         <tr><td>Opening cash</td><td className="r">{m(rep.cash.opening)}</td></tr>

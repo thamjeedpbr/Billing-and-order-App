@@ -137,6 +137,23 @@ export function SimpleCloseRegister({ register, sym, onClose, onClosed }: { regi
   );
 }
 
+/** One section of the day report (money received, expenses…) with its rows and total; nothing when empty. */
+function ReportBlock({ title, rows, sym }: { title: string; rows: Array<{ label: string; sub?: string | null; amount: string }>; sym: string }) {
+  if (rows.length === 0) return null;
+  const m = (v: string | number) => fmt(Number(v).toFixed(2), sym);
+  return (
+    <div className="rounded-2xl bg-white px-4 py-3 ring-1 ring-line">
+      <div className="mb-1 flex items-center justify-between text-[15px] font-bold"><span>{title}</span><span className="tabular-nums">{m(rows.reduce((a, x) => a + Number(x.amount), 0))}</span></div>
+      {rows.map((x, i) => (
+        <div key={i} className="flex items-start justify-between gap-3 border-t border-line/60 py-1.5 text-[15px]">
+          <span className="min-w-0"><span className="block truncate">{x.label}</span>{x.sub && <span className="block truncate text-[13px] text-ink-soft">{x.sub}</span>}</span>
+          <span className="shrink-0 tabular-nums">{m(x.amount)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /**
  * The day report of a register (register-report.ts) in big type: sales, how it was paid, money in and out, expenses,
  * the drawer. "Print" sends the 80 mm version (/print/register/[id]) to the receipt printer.
@@ -154,18 +171,6 @@ export function SimpleRegisterReport({ registerId, sym, onClose }: { registerId:
   const sum = (rows: Array<{ amount: string }>) => rows.reduce((a, x) => a + Number(x.amount), 0);
   const print = () => window.open(`/print/register/${registerId}`, "_blank", "width=420,height=700");
   const diff = rep?.cash.diff != null ? Number(rep.cash.diff) : null;
-
-  const Block = ({ title, rows }: { title: string; rows: Array<{ label: string; sub?: string | null; amount: string }> }) => rows.length === 0 ? null : (
-    <div className="rounded-2xl bg-white px-4 py-3 ring-1 ring-line">
-      <div className="mb-1 flex items-center justify-between text-[15px] font-bold"><span>{title}</span><span className="tabular-nums">{m(sum(rows))}</span></div>
-      {rows.map((x, i) => (
-        <div key={i} className="flex items-start justify-between gap-3 border-t border-line/60 py-1.5 text-[15px]">
-          <span className="min-w-0"><span className="block truncate">{x.label}</span>{x.sub && <span className="block truncate text-[13px] text-ink-soft">{x.sub}</span>}</span>
-          <span className="shrink-0 tabular-nums">{m(x.amount)}</span>
-        </div>
-      ))}
-    </div>
-  );
 
   return (
     <Sheet title={t("Day report")} onClose={onClose} width="w-[600px]" zIndex="z-[170]">
@@ -196,10 +201,10 @@ export function SimpleRegisterReport({ registerId, sym, onClose }: { registerId:
               ))}
             </div>
           )}
-          <Block title={t("Money received")} rows={rep.received.map((x) => ({ label: x.who, sub: [x.what, t(x.method)].filter(Boolean).join(" · "), amount: x.amount }))} />
-          <Block title={t("Expenses")} rows={rep.expenses.map((x) => ({ label: x.head, sub: [x.note, t(x.method)].filter(Boolean).join(" · "), amount: x.amount }))} />
-          <Block title={t("Money paid out")} rows={rep.paidOut.map((x) => ({ label: x.who, sub: [x.what, t(x.method)].filter(Boolean).join(" · "), amount: x.amount }))} />
-          <Block title={t("Refunds")} rows={rep.refunds.map((x) => ({ label: x.who, sub: [x.what, t(x.method)].filter(Boolean).join(" · "), amount: x.amount }))} />
+          <ReportBlock sym={sym} title={t("Money received")} rows={rep.received.map((x) => ({ label: x.who, sub: [x.what, t(x.method)].filter(Boolean).join(" · "), amount: x.amount }))} />
+          <ReportBlock sym={sym} title={t("Expenses")} rows={rep.expenses.map((x) => ({ label: x.head, sub: [x.note, t(x.method)].filter(Boolean).join(" · "), amount: x.amount }))} />
+          <ReportBlock sym={sym} title={t("Money paid out")} rows={rep.paidOut.map((x) => ({ label: x.who, sub: [x.what, t(x.method)].filter(Boolean).join(" · "), amount: x.amount }))} />
+          <ReportBlock sym={sym} title={t("Refunds")} rows={rep.refunds.map((x) => ({ label: x.who, sub: [x.what, t(x.method)].filter(Boolean).join(" · "), amount: x.amount }))} />
           <div className="rounded-2xl bg-white px-4 py-3 ring-1 ring-line">
             <div className="mb-1 text-[15px] font-bold">{t("Cash in the drawer")}</div>
             <div className="flex justify-between border-t border-line/60 py-1.5 text-[15px]"><span>{t("Opening cash")}</span><span className="tabular-nums">{m(rep.cash.opening)}</span></div>
