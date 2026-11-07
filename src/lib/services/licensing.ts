@@ -14,7 +14,7 @@ import { subscriptionState } from "@/lib/platform/subscription";
  * Everything here is in the control database. Errors are AppError with the message the app shows.
  */
 const DAY = 86400_000;
-const DESKTOP_SETUPS = ["offline_hub", "hub_sync", "per_pc"];
+const DESKTOP_SETUPS = ["offline_hub", "hub_sync", "per_pc", "direct"];
 
 const sha256 = async (text: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))).map((b) => b.toString(16).padStart(2, "0")).join("");
 const randomToken = () => { const b = crypto.getRandomValues(new Uint8Array(32)); return btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
@@ -65,6 +65,18 @@ async function issue(device: typeof s.devices.$inferSelect, forced?: LicenceStat
   return signLicence(payload, key);
 }
 
+/**
+ * Setup D (docs/24 §2.2): the database login a PC of this business works on, when its plan has setup D and the super
+ * admin has set the PCs' login. Handed only to an activated (or renewing, not blocked) PC, over HTTPS or in its
+ * activation code; the PC keeps it encrypted with the OS keychain. A D-only plan with no login set can't activate yet.
+ */
+async function directDatabase(businessId: number, setups: string[]): Promise<string | null> {
+  if (!setups.includes("direct")) return null;
+  const url = await (await import("./tenants")).deviceAddressOf(businessId);
+  if (!url && !setups.some((x) => x !== "direct" && DESKTOP_SETUPS.includes(x))) throw new AppError("This business's database isn't set up for its PCs yet (Setup D) — ask us to finish it");
+  return url;
+}
+
 export type ActivateInput = { machineHash: string; name: string | null; platform: string | null; appVersion: string | null };
 
 /** Register (or re-register) this PC for the business and hand out its token and first licence. */
@@ -74,6 +86,7 @@ async function activate(businessId: number, via: "login" | "key" | "offline", pc
   if (!process.env.LICENCE_PRIVATE_KEY) throw new AppError("Licensing isn't set up on the server yet (LICENCE_PRIVATE_KEY)");
   const { sub, plan, st } = await standing(businessId);
   if (st.readOnly) throw new AppError(st.state === "expired" ? "The plan has ended — renew it to activate a PC" : `The account is ${st.state}`);
+  await directDatabase(businessId, plan.setups); // a D-only business without its PCs' login can't activate yet — before anything is recorded
   const db = await getControlDb();
   const token = randomToken();
   return db.transaction(async (tx) => {
@@ -100,7 +113,8 @@ async function activate(businessId: number, via: "login" | "key" | "offline", pc
     return device!;
   }).then(async (device) => {
     try {
-      return { token, licence: await issue(device), nodeCode: device.nodeCode, business: (await standing(businessId)).business.name };
+      const st = await standing(businessId);
+      return { token, licence: await issue(device), nodeCode: device.nodeCode, business: st.business.name, db: await directDatabase(businessId, st.plan.setups) };
     } catch (err) {
       // the licence couldn't be signed: give the key its use back so the shop can simply try again
       if (keyId) await db.update(s.activationKeys).set({ uses: sql`greatest(${s.activationKeys.uses} - 1, 0)`, updatedAt: new Date() }).where(eq(s.activationKeys.id, keyId)).catch(() => {});
@@ -150,7 +164,10 @@ export async function renewLicence(token: string, info: { appVersion: string | n
   const [d] = await db.select().from(s.devices).where(eq(s.devices.tokenHash, await sha256(token)));
   if (!d) throw new AppError("This PC isn't registered — activate it again");
   await db.update(s.devices).set({ lastSeenAt: new Date(), appVersion: info.appVersion ?? d.appVersion }).where(eq(s.devices.id, d.id));
-  return { licence: await issue(d, d.revokedAt ? "revoked" : undefined) };
+  const licence = await issue(d, d.revokedAt ? "revoked" : undefined);
+  // setup D: the current login, so a changed password reaches every PC (never to a blocked PC)
+  const direct = d.revokedAt ? null : await directDatabase(d.businessId, (await standing(d.businessId)).plan.setups).catch(() => null);
+  return { licence, db: direct };
 }
 
 // ---------- management (Super admin / Settings › Devices) ----------
@@ -242,6 +259,7 @@ export function parsePcCode(code: string): PcCode {
 export async function activateOffline(businessId: number, pcCode: string, by: number | null) {
   const c = parsePcCode(pcCode);
   const r = await activate(businessId, "offline", { machineHash: c.m, name: c.h, platform: c.p, appVersion: c.a }, undefined, by);
+  // never the setup-D database login: this code travels by chat. A D PC gets it from its first online renewal.
   const json = JSON.stringify({ v: 1, n: c.n, l: r.licence, t: r.token });
   const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(json))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   return { code: `BOACT-${b64}`, nodeCode: r.nodeCode, business: r.business, pcName: c.h };

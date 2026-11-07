@@ -37,6 +37,43 @@ export async function bootSchema(url: string, dir = migrationsDir(), node = proc
   await client.end();
 }
 
+/**
+ * Setup D (docs/24 §2.3): this PC works straight on the business's own database, which every PC of the business and the
+ * website share — so nothing here may change it for this PC alone (no sync node, no roles). Only the schema version is
+ * compared: same → go; database older → bring it up to date once, under a lock (the website normally has already);
+ * database newer → this app is too old. Exit codes for the shell: 3 = update this app, 4 = the database needs updating
+ * and this login may not do it.
+ */
+export async function bootDirect(url: string, dir = migrationsDir()) {
+  const tls = /[?&]sslmode=/.test(url) || /@(localhost|127\.0\.0\.1)[:/]/.test(url) ? {} : { ssl: "require" as const };
+  const client = postgres(url, { prepare: false, max: 1, onnotice: () => {}, connect_timeout: 20, ...tls });
+  try {
+    const mine = (JSON.parse(readFileSync(path.join(dir, "meta", "_journal.json"), "utf8")) as { entries: unknown[] }).entries.length;
+    const count = async () => {
+      const [t] = await client<{ ok: boolean }[]>`select to_regclass('drizzle.__drizzle_migrations') is not null as ok`;
+      return t?.ok ? Number((await client<{ n: number }[]>`select count(*)::int as n from drizzle.__drizzle_migrations`)[0]?.n ?? 0) : 0;
+    };
+    const theirs = await count();
+    if (theirs > mine) { console.error(`desktop-boot direct: the database is at version ${theirs}, this app knows ${mine}`); process.exitCode = 3; return; }
+    if (theirs === mine) return;
+    await client`select pg_advisory_lock(7344, 1)`; // two PCs starting together migrate once
+    try {
+      if ((await count()) >= mine) return;
+      const db = drizzle(client, { schema, casing: "snake_case" });
+      await migrate(db, { migrationsFolder: dir });
+      for (const f of readdirSync(path.join(dir, "custom")).filter((f) => f.endsWith(".sql")).sort()) await client.unsafe(readFileSync(path.join(dir, "custom", f), "utf8"));
+      await seedPermissionRegistry(db as never);
+    } catch (e) {
+      console.error("desktop-boot direct: could not update the database:", e);
+      process.exitCode = 4;
+    } finally {
+      await client`select pg_advisory_unlock(7344, 1)`.catch(() => {});
+    }
+  } finally {
+    await client.end({ timeout: 5 });
+  }
+}
+
 const tablesOf = async (sql: postgres.Sql | postgres.TransactionSql) =>
   (await sql<{ t: string }[]>`select table_name as t from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by 1`).map((r) => r.t);
 /** Each table's columns in order — the backup records them so a later version (with added / dropped columns) can load it. */
@@ -118,6 +155,6 @@ export async function restore(url: string, file: string, dir = migrationsDir()) 
 if (typeof require !== "undefined" && require.main === module) {
   const [cmd, file] = process.argv.slice(2);
   const url = process.env.DATABASE_URL!;
-  const job = cmd === "backup" && file ? backup(url, file) : cmd === "restore" && file ? restore(url, file) : bootSchema(url);
+  const job = cmd === "backup" && file ? backup(url, file) : cmd === "restore" && file ? restore(url, file) : cmd === "direct" ? bootDirect(url) : bootSchema(url);
   job.then(() => { console.log(`desktop-boot: ${cmd ?? "schema"} done`); }).catch((e) => { console.error(`desktop-boot ${cmd ?? "schema"} failed:`, e); process.exit(1); });
 }

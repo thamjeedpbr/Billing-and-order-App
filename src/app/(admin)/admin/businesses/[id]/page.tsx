@@ -9,6 +9,7 @@ import { TenantActions } from "@/components/admin/TenantActions";
 import { MoveBusiness } from "@/components/admin/MoveBusiness";
 import { BusinessUsers } from "@/components/admin/BusinessUsers";
 import { ChangeDatabaseAddress } from "@/components/admin/ChangeDatabaseAddress";
+import { DirectDatabaseLogin } from "@/components/admin/DirectDatabaseLogin";
 import { BusinessHeaderActions } from "@/components/admin/BusinessHeaderActions";
 import { Box, Empty, Facts, LinkTabs, Pill, StatusPill, Sub } from "@/components/admin/ui";
 import { SCHEMA_VERSION } from "@/lib/db/migrate";
@@ -176,6 +177,13 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
             {tenant?.lastError && <p className="mt-2 rounded-md bg-stop-soft px-2.5 py-1.5 text-[12.5px] text-stop">{tenant.lastError}</p>}
             {tenant?.kind === "cloud" && <div className="mt-3 flex flex-col items-stretch gap-2 [&>div:first-child]:self-start"><TenantActions businessId={b.id} behind={tenant.schemaVersion < SCHEMA_VERSION || tenant.status !== "ready"} /><ChangeDatabaseAddress businessId={b.id} /></div>}
           </Box>
+          {(tenant?.kind === "cloud" || plan?.setups.includes("direct")) && (
+            <Box title="Setup D · PCs straight on the database" pad>
+              {tenant?.kind === "cloud"
+                ? <DirectDatabaseLogin businessId={b.id} host={tenant.deviceHost ?? null} planHasD={!!plan?.setups.includes("direct")} />
+                : <p className="pt-3 text-[13px] text-ink-soft">The plan includes setup D, but the business has no database of its own yet — move it to its own database first.</p>}
+            </Box>
+          )}
           {(!tenant || (tenant.kind === "cloud" && tenant.status === "ready")) && (
             <Box title={tenant ? "After the move" : "Move to its own database"} pad><MoveBusiness businessId={b.id} mode={tenant ? "moved" : "shared"} /></Box>
           )}

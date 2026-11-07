@@ -555,6 +555,15 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE INDEX \"audit_logs_business_idx\" ON \"audit_logs\" USING btree (\"business_id\",\"created_at\",\"id\");",
    "CREATE INDEX \"audit_logs_created_idx\" ON \"audit_logs\" USING btree (\"created_at\",\"id\");"
   ]
+ },
+ {
+  "tag": "0028_right_titania",
+  "when": 1794017095525,
+  "hash": "d6ab2688c8829bdffbba876c226acf1bdb526f976b086c113a035b169dc550f5",
+  "statements": [
+   "ALTER TABLE \"tenant_databases\" ADD COLUMN \"device_url_sealed\" text;",
+   "ALTER TABLE \"tenant_databases\" ADD COLUMN \"device_host\" text;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

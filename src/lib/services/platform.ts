@@ -11,7 +11,7 @@ import { AppError, superAction } from "@/lib/actions";
 import { IMPERSONATE_COOKIE, impersonationToken, realAuthUserId, requireSuperAdmin } from "@/lib/auth/session";
 import { isDesktop } from "@/lib/runtime";
 import { extendPeriod, subscriptionState } from "@/lib/platform/subscription";
-import { addToDirectory, changeTenantAddress, checkDatabase, checkSameBusiness, createBusinessInDatabase, markTenant, migrateTenant, recordTenant, seedCompany } from "./tenants";
+import { addToDirectory, changeTenantAddress, checkDatabase, checkDeviceLogin, checkSameBusiness, createBusinessInDatabase, markTenant, migrateTenant, recordTenant, seedCompany, setDeviceAddress } from "./tenants";
 import { OPTIONAL_MODULES, SETUPS } from "@/lib/platform/constants";
 import { companyLimit } from "@/lib/platform/deployment";
 import { cookies, headers } from "next/headers";
@@ -99,7 +99,7 @@ export async function getBusinessAdmin(id: number) {
     db.select({ sub: s.subscriptions, plan: s.plans }).from(s.subscriptions).innerJoin(s.plans, eq(s.plans.id, s.subscriptions.planId)).where(eq(s.subscriptions.businessId, id)),
     db.select({ p: s.subscriptionPayments, by: s.users.firstName }).from(s.subscriptionPayments).innerJoin(s.subscriptions, eq(s.subscriptions.id, s.subscriptionPayments.subscriptionId))
       .leftJoin(s.users, eq(s.users.id, s.subscriptionPayments.recordedBy)).where(eq(s.subscriptions.businessId, id)).orderBy(desc(s.subscriptionPayments.paidAt)),
-    db.select({ kind: s.tenantDatabases.kind, status: s.tenantDatabases.status, host: s.tenantDatabases.host, schemaVersion: s.tenantDatabases.schemaVersion, lastError: s.tenantDatabases.lastError }).from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, id)),
+    db.select({ kind: s.tenantDatabases.kind, status: s.tenantDatabases.status, host: s.tenantDatabases.host, deviceHost: s.tenantDatabases.deviceHost, schemaVersion: s.tenantDatabases.schemaVersion, lastError: s.tenantDatabases.lastError }).from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, id)),
   ]);
   if (!b) return null;
   // usage and owners come from wherever the business's data is: its own database, or this one (docs/20)
@@ -388,6 +388,32 @@ export const changeDatabaseAddress = superAction({
   },
 });
 
+/**
+ * Setup D (docs/24 §2): the login the business's PCs use to work straight on its own database — set, replaced or
+ * removed. Checked first (same business, not a superuser, can write). PCs get a new one at their next licence renewal.
+ */
+export const setDeviceDatabaseAddress = superAction({
+  schema: z.object({ businessId: z.coerce.number().int(), databaseUrl: z.string().trim().nullable().default(null) }),
+  run: async ({ businessId, databaseUrl }, session) => {
+    if (isDesktop()) throw new AppError("Runs on the website");
+    const db = await getControlDb();
+    const [t] = await db.select({ kind: s.tenantDatabases.kind, host: s.tenantDatabases.deviceHost }).from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, businessId));
+    if (t?.kind !== "cloud") throw new AppError("Setup D needs the business's own database first (Move to its own database)");
+    if (!databaseUrl) {
+      await setDeviceAddress(businessId, null);
+      await audit(businessId, session.user.id, "tenant_database", businessId, "device_address_removed", { host: t.host });
+      revalidatePath("/admin", "layout");
+      return { host: null };
+    }
+    const c = await checkDeviceLogin(databaseUrl, businessId);
+    if (!c.ok) throw new AppError(c.error, "databaseUrl");
+    await setDeviceAddress(businessId, databaseUrl);
+    await audit(businessId, session.user.id, "tenant_database", businessId, "device_address_set", { from: t.host, to: c.host });
+    revalidatePath("/admin", "layout");
+    return { host: c.host };
+  },
+});
+
 /** One user of a business, read from wherever its data is; never a super admin. */
 async function businessUser(businessId: number, userId: number) {
   const [t] = await (await getControlDb()).select({ kind: s.tenantDatabases.kind }).from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, businessId));
@@ -408,6 +434,9 @@ export const resetUserPasswordAdmin = superAction({
     if (!user.authUserId) throw new AppError("This user has no login (PIN-only) — set a login in the business's Settings › Users");
     const { error } = await supabaseAdmin().auth.admin.updateUserById(user.authUserId, { password });
     if (error) throw new AppError(`Couldn't set the password: ${error.message}`, "password");
+    // setup-D PCs keep a hash of the old password in the business's database: forget it (they re-check with the website)
+    const { scoped } = await businessUser(businessId, userId);
+    await withBusiness(scoped, async () => (await getDb()).update(s.users).set({ passwordHash: null }).where(eq(s.users.id, userId)));
     await audit(businessId, session.user.id, "user", userId, "password_reset_by_admin");
     return { ok: true };
   },

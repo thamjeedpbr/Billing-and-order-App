@@ -44,9 +44,15 @@ const perRequest = cache(async () => make(await connectionString()));
  */
 export async function getControlDb(): Promise<Db> {
   if (isWorkers) return perRequest();
-  if (!_shared) _shared = make(process.env.DATABASE_URL ?? (await connectionString()));
+  if (!_shared) {
+    const url = process.env.DATABASE_URL ?? (await connectionString());
+    // desktop on setup D (docs/24 §2): the business's own database over the internet — TLS, unless it says otherwise
+    _shared = isDirectDesktop() && !/[?&]sslmode=/.test(url) && !/@(localhost|127\.0\.0\.1)[:/]/.test(url) ? make(url, { ...poolOpts, ssl: "require" }) : make(url);
+  }
   return _shared;
 }
+/** The desktop app working straight on the business's own (shared) database — setup D. */
+export const isDirectDesktop = () => process.env.APP_RUNTIME === "desktop" && process.env.DESKTOP_SETUP === "direct";
 
 // Businesses' own databases: one client per address — per request on Workers, per process elsewhere.
 const tenantClients = new Map<string, Db>();

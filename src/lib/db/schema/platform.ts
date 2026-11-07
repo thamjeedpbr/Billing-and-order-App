@@ -78,6 +78,9 @@ export const tenantDatabases = pgTable("tenant_databases", {
   kind: text("kind").notNull(),
   urlSealed: text("url_sealed"),          // lib/db/secret-box.ts — never stored or shown in clear
   directUrlSealed: text("direct_url_sealed"), // for migrations, when `url` goes through a pooler
+  // Setup D (docs/24 §2): the restricted login the PCs use to work straight on this database — never the owner's
+  deviceUrlSealed: text("device_url_sealed"),
+  deviceHost: text("device_host"),
   host: text("host"),                     // shown to the super admin (no credentials)
   // provisioning | ready | failed | needs_attention (a migration failed)
   status: text("status").notNull().default("provisioning"),
