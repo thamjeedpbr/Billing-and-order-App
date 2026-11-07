@@ -1,0 +1,28 @@
+import "server-only";
+import { and, eq, isNull } from "drizzle-orm";
+import { getDb } from "@/lib/db/client";
+import * as s from "@/lib/db/schema";
+
+/**
+ * What the station screen page (/kds/[stationId]) needs before anyone is let in. Server-side only — not a server
+ * action: an export of a "use server" module can be called by any browser, and this would then list every business's
+ * stations by id. The page decides who may see it (a signed-in kitchen user of the station's location, or the PIN).
+ */
+export async function getStationInfo(stationId: number) {
+  const db = await getDb();
+  const station = await db.query.kitchenStations.findFirst({
+    where: and(eq(s.kitchenStations.id, stationId), isNull(s.kitchenStations.deletedAt)),
+  });
+  if (!station) return null;
+  return {
+    id: station.id,
+    businessId: station.businessId,
+    locationId: station.locationId,
+    name: station.name,
+    code: station.code,
+    color: station.color,
+    hasDisplay: station.hasDisplay,
+    requiresPin: Boolean(station.displayPin),
+    escalationMinutes: station.escalationMinutes ?? [10, 20],
+  };
+}

@@ -8,7 +8,7 @@ export async function proxy(request: NextRequest) {
   const hint = request.nextUrl.searchParams.get("b");
   if (hint && /^\d+\.[0-9a-f]{24}$/.test(hint)) request.cookies.set("bo_b", hint);
   let response = NextResponse.next({ request });
-  if (hint && /^\d+\.[0-9a-f]{24}$/.test(hint)) response.cookies.set("bo_b", hint, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 365 });
+  if (hint && /^\d+\.[0-9a-f]{24}$/.test(hint)) response.cookies.set("bo_b", hint, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" && process.env.APP_RUNTIME !== "desktop", path: "/", maxAge: 60 * 60 * 24 * 365 });
   // the desktop app has its own signed session cookie and no Supabase (docs/18 §B2)
   if (process.env.APP_RUNTIME === "desktop") return response;
   const sb = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {

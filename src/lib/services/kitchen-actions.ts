@@ -43,7 +43,9 @@ async function kdsGuard(stationId: number, opts?: { counter?: boolean }): Promis
   const session = await getSession();
   const inBusiness = session != null && session.business?.id === station.businessId;
   // The cashier confirming a weight at the counter holds kitchen.confirm_from_counter, not the station screen's key.
-  if (session && inBusiness && (can(session, "kitchen.kds.access") || (opts?.counter && can(session, "kitchen.confirm_from_counter")))) {
+  // a user limited to some locations acts only on stations of those locations (can() checks location.access_all / user_locations)
+  const at = { locationId: station.locationId };
+  if (session && inBusiness && (can(session, "kitchen.kds.access", at) || (opts?.counter && can(session, "kitchen.confirm_from_counter", at)))) {
     return { businessId: station.businessId, locationId: station.locationId, actor: actorName(session), userId: session.user.id, session };
   }
   if (station.displayPin) {
@@ -68,23 +70,6 @@ async function stationOfTicket(ticketId: number) {
   const [r] = await db.execute<{ station_id: number }>(sql`select station_id from kitchen_tickets where id = ${ticketId}`);
   if (!r) throw new AppError("This order is no longer on the station");
   return Number(r.station_id);
-}
-
-export async function getStationInfo(stationId: number) {
-  const db = await getDb();
-  const station = await db.query.kitchenStations.findFirst({
-    where: and(eq(s.kitchenStations.id, stationId), isNull(s.kitchenStations.deletedAt)),
-  });
-  if (!station) return null;
-  return {
-    id: station.id,
-    name: station.name,
-    code: station.code,
-    color: station.color,
-    hasDisplay: station.hasDisplay,
-    requiresPin: Boolean(station.displayPin),
-    escalationMinutes: station.escalationMinutes ?? [10, 20],
-  };
 }
 
 export async function verifyStationPinAction(stationId: number, pin: string) {

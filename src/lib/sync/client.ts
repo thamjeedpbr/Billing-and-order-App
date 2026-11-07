@@ -11,6 +11,15 @@ import { WEB_NODE } from "./node";
  */
 type State = { snap?: SnapPos; start?: Cursor; pull?: Cursor; push?: Cursor };
 /** Where the website pings this PC when something changed (near-instant sync, lib/sync/notify.ts). */
+/**
+ * This PC's device token, for the website's password check at a user's first sign-in here (lib/desktop/login.ts). In
+ * memory only — never written to disk by the app server: the shell passes it at start (DESKTOP_DEVICE_TOKEN; setup D has
+ * no sync runs) and with each sync run (the newest wins).
+ */
+let deviceToken: string | null = null;
+export const rememberDeviceToken = (token: string) => { deviceToken = token; };
+export const currentDeviceToken = () => deviceToken ?? (process.env.DESKTOP_DEVICE_TOKEN || null);
+
 export type SyncLive = { url: string; key: string; topic: string };
 export type SyncStatus = { ok: boolean; phase: "download" | "synced"; pulled: number; pushed: number; waiting: number; conflicts: number; error?: string; at: string; live?: SyncLive | null };
 

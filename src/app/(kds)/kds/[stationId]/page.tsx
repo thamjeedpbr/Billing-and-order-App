@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { can, getSession } from "@/lib/auth/session";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
-import { getStationInfo } from "@/lib/services/kitchen-actions";
+import { getStationInfo } from "@/lib/services/kitchen-station-info";
 import { KdsScreen } from "@/components/kds/KdsScreen";
 
 export default async function KdsPage({
@@ -14,13 +14,18 @@ export default async function KdsPage({
   const id = Number(stationId);
   if (!id || isNaN(id)) notFound();
 
-  const station = await getStationInfo(id);
-  if (!station) notFound();
+  const info = await getStationInfo(id);
+  if (!info) notFound();
+  const { businessId, locationId, ...station } = info;
 
-  // A station without a display PIN is only for signed-in kitchen users.
+  // A station without a display PIN is only for signed-in kitchen users of its business and location (kdsGuard applies
+  // the same rule to every action). Another business's user sees nothing of it.
   const s = await getSession();
-  const staff = s && can(s, "kitchen.kds.access");
-  if (!staff && !station.requiresPin) redirect(`/login?next=/kds/${id}`);
+  const staff = s && s.business?.id === businessId && can(s, "kitchen.kds.access", { locationId });
+  if (!staff && !station.requiresPin) {
+    if (s) notFound();
+    redirect(`/login?next=/kds/${id}`);
+  }
 
   // Multi-location staff switch location from the KDS header: each entry jumps to that location's first station.
   let locations: Array<{ id: number; name: string; stationId: number | null; current: boolean }> = [];

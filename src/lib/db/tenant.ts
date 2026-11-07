@@ -13,8 +13,9 @@ import { sign, verify } from "@/lib/auth/signing";
  * Which business's database a request works on (docs/20 §2), in this order:
  *   1. an explicit scope — withBusiness() (cron loops, public links that carry their business);
  *   2. the host — <subdomain>.<APP_BASE_DOMAIN>;
- *   3. the signed business hint cookie `bo_b` (KDS / queue screens opened from a shared link, see proxy.ts);
- *   4. the signed-in login, through the control database's directory.
+ *   3. the signed-in login, through the control database's directory;
+ *   4. the signed business hint cookie `bo_b` (KDS / queue screens opened from a shared link, see proxy.ts) — after the
+ *      login, so a hint left by another business's screen link never routes a staff member away from their own business.
  * Nothing found, or no `tenant_databases` row → the control database (super admins, businesses not moved yet).
  * The desktop app has one database and never comes here (client.ts).
  */
@@ -73,21 +74,22 @@ export async function readHint(value: string | null | undefined): Promise<number
   return (await verify("tenant-hint-cmp", full.slice(0, 24), await sign("tenant-hint-cmp", sig))) ? Number(id) : null;
 }
 
-/** The business this request belongs to, by host, hint or login (see above). Cached per request. */
+/** The business this request belongs to, by host, login or hint (see above). Cached per request. */
 export const requestBusinessId = cache(async (): Promise<number | null> => {
   const host = await businessForHost();
   if (host) return host.id;
   const { currentAuthUserId, impersonation } = await import("@/lib/auth/session");
+  let authId: string | null;
+  try { authId = await currentAuthUserId(); } catch { return null; } // outside a request
+  if (authId) {
+    const db = await getControlDb();
+    const [d] = await db.select({ businessId: s.loginDirectory.businessId }).from(s.loginDirectory).where(eq(s.loginDirectory.authUserId, authId));
+    if (d) return d.businessId;
+  }
   try {
     // "Log in as" goes by the user being looked at, never by a screen link this browser opened earlier
-    const hinted = (await impersonation()) ? null : await readHint((await cookies()).get(HINT_COOKIE)?.value);
-    if (hinted) return hinted;
-  } catch { return null; } // outside a request
-  const authId = await currentAuthUserId();
-  if (!authId) return null;
-  const db = await getControlDb();
-  const [d] = await db.select({ businessId: s.loginDirectory.businessId }).from(s.loginDirectory).where(eq(s.loginDirectory.authUserId, authId));
-  return d?.businessId ?? null;
+    return (await impersonation()) ? null : await readHint((await cookies()).get(HINT_COOKIE)?.value);
+  } catch { return null; }
 });
 
 /** The tenant for this call: the explicit scope first, else the request's. null = control database. */

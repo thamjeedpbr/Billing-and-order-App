@@ -68,7 +68,9 @@ export async function desktopNeedsSetup(): Promise<boolean> {
  */
 async function checkOnWebsite(email: string, password: string, candidates: string[]): Promise<string | null> {
   const site = process.env.DESKTOP_APP_URL;
-  if (!site || !candidates.length || !email.includes("@")) return null;
+  // the website answers only a registered PC: the shell hands this server the device token (never stored here)
+  const token = (await import("@/lib/sync/client")).currentDeviceToken();
+  if (!site || !token || !candidates.length || !email.includes("@")) return null;
   // setup D: the database is the business's own, shared with the website — its users are the website's users.
   // Otherwise only once this PC has downloaded the business from the website.
   if (process.env.DESKTOP_SETUP !== "direct") {
@@ -77,7 +79,7 @@ async function checkOnWebsite(email: string, password: string, candidates: strin
     if (!synced || !(JSON.parse(synced.v) as { pull?: unknown }).pull) return null;
   }
   try {
-    const r = await fetch(new URL("/api/sync/login", site), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }), signal: AbortSignal.timeout(10_000) });
+    const r = await fetch(new URL("/api/sync/login", site), { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ email, password }), signal: AbortSignal.timeout(10_000) });
     const j = (await r.json()) as { ok: boolean; authUserId?: string };
     return j.ok && j.authUserId && candidates.includes(j.authUserId) ? j.authUserId : null;
   } catch { return null; }

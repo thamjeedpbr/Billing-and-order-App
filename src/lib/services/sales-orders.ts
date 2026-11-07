@@ -807,8 +807,13 @@ export async function getSalesOrder(session: Session, id: number) {
 /** Signed key for the public queue display link of a location (see QueueLinkCard). */
 export async function queueKeyFor(session: Session, locationId: number) {
   assertServerSession(session);
-  return sign("queue", String(locationId));
+  return sign("queue", await queueKeyValue(locationId));
 }
+/**
+ * What the queue key signs: the location, prefixed with the business where businesses have their own database —
+ * location ids repeat there, so a key from one business must not open another's queue (lib/db/tenant.ts).
+ */
+const queueKeyValue = async (locationId: number) => `${await (await import("@/lib/db/tenant")).tenantScopeKey()}${locationId}`;
 /** The shareable link of a location's token queue screen: its key, plus the business hint when it has its own database. */
 export async function queuePathFor(session: Session, locationId: number) {
   const hint = await (await import("@/lib/db/tenant")).screenLinkHint(session.business!.id);
@@ -821,7 +826,7 @@ export async function queuePathFor(session: Session, locationId: number) {
  */
 export async function getQueueTokensAction(locationId: number, key: string) {
   const locId = Number(locationId);
-  if (!Number.isInteger(locId) || !(await verify("queue", String(locId), typeof key === "string" ? key : null))) return null;
+  if (!Number.isInteger(locId) || !(await verify("queue", await queueKeyValue(locId), typeof key === "string" ? key : null))) return null;
   const db = await getDb();
   const [loc, orders] = await Promise.all([
     db.query.locations.findFirst({ where: eq(s.locations.id, locId) }),

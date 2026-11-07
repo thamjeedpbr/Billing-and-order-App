@@ -1,4 +1,6 @@
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
+import { HINT_COOKIE } from "@/lib/db/tenant";
 import { getSession, can, supabaseServer, clearImpersonation, endImpersonation, impersonation } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db/client";
 import { eq, and } from "drizzle-orm";
@@ -30,6 +32,7 @@ function planNotice(sub: SubInfo | undefined): { tone: "info" | "warn" | "error"
 
 async function signOut() {
   "use server";
+  (await cookies()).delete(HINT_COOKIE); // a screen link's business hint must not outlive the sign-in (lib/db/tenant.ts)
   if (isDesktop()) { await (await import("@/lib/desktop/login")).desktopSignOut(); redirect("/login"); }
   // while a super admin uses "Log in as", Sign out takes them back to Super admin (their own sign-in stays)
   if (await impersonation()) {

@@ -13,7 +13,8 @@ Group=billing
 # resolved at start: a restart picks up the release `current` points to, a running instance keeps its own
 WorkingDirectory=/var/www/billing/current
 EnvironmentFile=/etc/billing/billing.env
-Environment=NODE_ENV=production PORT=%i HOSTNAME=127.0.0.1 NEXT_TELEMETRY_DISABLED=1
+# TRUST_PROXY: only nginx reaches the app (127.0.0.1), and it sets X-Real-IP — the failure caps count by that (lib/licence/http.ts)
+Environment=NODE_ENV=production PORT=%i HOSTNAME=127.0.0.1 NEXT_TELEMETRY_DISABLED=1 TRUST_PROXY=1
 ExecStart=/opt/billing-node/bin/node --max-old-space-size=1536 server.js
 Restart=always
 RestartSec=3
