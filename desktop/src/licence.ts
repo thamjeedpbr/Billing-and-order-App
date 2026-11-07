@@ -16,6 +16,22 @@ const run = promisify(execFile);
 const dir = () => app.getPath("userData");
 export const licenceFile = () => path.join(dir(), "licence.txt");
 const tokenFile = () => path.join(dir(), "device.bin");
+const directFile = () => path.join(dir(), "direct.bin");
+
+/**
+ * Setup D (docs/24 §2.2): the login to the business's own database this PC works on, from activation / renewal.
+ * Kept encrypted with the OS keychain (safeStorage); never shown, logged or written anywhere else.
+ */
+export function saveDirect(url: string | null) {
+  if (!url) { rmSync(directFile(), { force: true }); return; }
+  if (!safeStorage.isEncryptionAvailable()) throw new Error("this PC can't store the database login safely (no OS keychain)");
+  mkdirSync(dir(), { recursive: true });
+  writeFileSync(directFile(), safeStorage.encryptString(url), { mode: 0o600 });
+}
+export function readDirect(): string | null {
+  if (!existsSync(directFile())) return null;
+  try { return safeStorage.decryptString(readFileSync(directFile())); } catch { return null; }
+}
 
 /** sha256 of this computer's hardware id — the id itself never leaves the PC. */
 export async function machineHash(): Promise<string> {
@@ -75,7 +91,7 @@ export async function currentLicence(publicKeyB64: string): Promise<Licence | nu
   return l && l.machine === (await machineHash()) ? l : null;
 }
 
-type Result = { ok: true; licence: string; token?: string; nodeCode?: string; business?: string } | { ok: false; error: string };
+type Result = { ok: true; licence: string; token?: string; nodeCode?: string; business?: string; db?: string | null } | { ok: false; error: string };
 async function call(appUrl: string, pathName: string, body: unknown, bearer?: string): Promise<Result> {
   try {
     const r = await fetch(new URL(pathName, appUrl), { method: "POST", headers: { "Content-Type": "application/json", ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) });
@@ -86,7 +102,10 @@ async function call(appUrl: string, pathName: string, body: unknown, bearer?: st
 /** Activate this PC: { method: "login", email, password } or { method: "key", key }. Saves token + licence on success. */
 export async function activate(appUrl: string, input: { method: "login"; email: string; password: string } | { method: "key"; key: string }): Promise<Result> {
   const r = await call(appUrl, "/api/licence/activate", { ...input, machineHash: await machineHash(), name: os.hostname().slice(0, 80), platform: process.platform, appVersion: app.getVersion() });
-  if (r.ok && r.token) saveActivation(r.licence, r.token);
+  if (r.ok && r.token) {
+    saveActivation(r.licence, r.token);
+    try { saveDirect(r.db ?? null); } catch (e) { return { ok: false, error: (e as Error).message }; }
+  }
   return r;
 }
 
@@ -95,7 +114,12 @@ export async function renew(appUrl: string): Promise<boolean> {
   const token = readToken();
   if (!token) return false;
   const r = await call(appUrl, "/api/licence/renew", { appVersion: app.getVersion() }, token);
-  if (r.ok) { saveLicence(r.licence); return true; }
+  if (r.ok) {
+    saveLicence(r.licence);
+    // setup D: a changed database login reaches this PC here (an absent one is left as it is)
+    if (r.db) { try { saveDirect(r.db); } catch { /* keeps the one it has */ } }
+    return true;
+  }
   return false;
 }
 

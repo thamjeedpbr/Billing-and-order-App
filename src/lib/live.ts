@@ -24,7 +24,10 @@ const isWorkers = typeof navigator !== "undefined" && navigator.userAgent === "C
 
 async function send(locationId: number) {
   if (process.env.APP_RUNTIME === "desktop") {
-    (await import("@/lib/desktop/bus")).liveBus().emit(await topicFor(locationId));
+    const bus = await import("@/lib/desktop/bus");
+    // setup D: through the shared database, so every PC's screens hear it (and this one's, by the echo)
+    if (process.env.DESKTOP_SETUP === "direct") await bus.publishShared(await topicFor(locationId));
+    else bus.liveBus().emit(await topicFor(locationId));
     return;
   }
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;

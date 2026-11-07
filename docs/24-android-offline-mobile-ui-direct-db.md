@@ -1,7 +1,7 @@
 # 24 — Android offline, phone screens, and "Direct to own database"
 
 Status (2026-11-06): phone mock-ups approved (`docs/mockups/phone.html`); **M2 phone layout in progress** (§4.5). A track not started.
-**D: offered two ways** (§7 Q1 answered) — plain D (no offline copy, §2.1–§2.4) and D+ with an offline copy, hub or every PC (§2.5). Not started. Three requests, one licensing change that ties them together:
+**D: offered two ways** (§7 Q1 answered) — plain D (no offline copy, §2.1–§2.4) and D+ with an offline copy, hub or every PC (§2.5). **Plain D for PCs built (2026-11-07, §2.4a)**; D+ and Android D not started. Three requests, one licensing change that ties them together:
 
 1. **Android works offline** like the Windows / Mac app (docs/18).
 2. **Phone screens** that are pleasant to use — today the app is fine on a tablet, cramped on a phone.
@@ -86,6 +86,32 @@ conflicts, no bill series per PC. The trade-off is plain: **no internet → no b
   connection only*), and the **restricted role** check is added ("this login is not a superuser").
 - **PCs & keys:** shows each PC's setup and last database contact (reported at renewal).
 
+
+### 2.4a As built — plain D for PCs (2026-11-07)
+Where it differs from §2.2–§2.4, this is what runs:
+- **The PCs' login** is set apart from the business's own address: Super admin › Business › Data › *Setup D · PCs
+  straight on the database* (`components/admin/DirectDatabaseLogin.tsx`), stored sealed in
+  `tenant_databases.device_url_sealed` (+ `device_host` for display; migration 0028). Only for a business on its
+  own database (kind `cloud`); the audit log records the host only.
+- **The check** (`checkDeviceLogin`, `services/tenants.ts`): not a superuser; **`bypassrls`** (the tables keep row
+  security on for tablets / the Data API, and without it the login sees no business at all); can write `documents`
+  and `number_sequences`; reaches this business and only it. The guide's SQL: `create role billing_pcs login
+  bypassrls …` + grants on `public` / `drizzle` + default privileges. The role owns **no** table.
+- **Delivery:** returned over HTTPS by activation (`db`) and every renewal; **never in the BOACT code** (codes travel
+  by chat) — a D PC activated offline gets it at its first online renewal. A D-only plan refuses activation until the
+  login is set. Revoked PC → renewal returns no login. The PC keeps it in `direct.bin` with `safeStorage`; no OS
+  secret store → it refuses to save it.
+- **The PC** (`desktop/src/main.ts` `startDirect`): no embedded Postgres, sync, local backups or cron; boot.cjs
+  `direct` checks the schema — same version → start; DB newer → exit 3 "update this app"; DB older → migrate under
+  `pg_advisory_lock(7344,1)`, which the restricted login normally can't (exit 4 "your database needs updating" — the
+  website's migration run updates it, as for Cloud). Renews every 6 h; a changed login restarts the server.
+  Hub mode (tablets on the Wi-Fi) works as in B2. Menu › This PC shows the database host and "Backups: kept by your
+  database provider".
+- **Jobs:** not run on the PCs — the website's cron already covers every tenant database (docs/12).
+- **Live updates:** `LISTEN/NOTIFY` on channel `bo_live` (`lib/desktop/bus.ts`), one listening connection per PC.
+- **Passwords:** a password reset / change on the website clears that user's local hash in the business DB, so the
+  PCs fall back to checking on the website (not the old password).
+- Tests: `tests/setup-d.test.ts` (login check; schema gate 0 / 3 / 4 on a throwaway database).
 
 ### 2.5 D with an offline copy (owner's answer, 2026-11-06)
 
@@ -323,8 +349,8 @@ writes; the super admin can additionally **rotate the database password** to cut
 | **M1** | Phone mock-ups → approval | — |
 | **M2** | Phone layout: shared pieces + POS + orders | M1 |
 | **M3** | Phone layout: lists, details, forms, reports, settings | M2 |
-| **DO1–DO2** | Setup D / D+: plan checkboxes, Data-tab checks, encrypted delivery (§2.5) | — |
-| **D-core** | Plain D runtime: remote `getDb()`, LISTEN/NOTIFY, job lock, one series, schema gate (§2.3) | DO1–DO2 |
+| **DO1–DO2** | Setup D / D+: plan checkboxes, Data-tab checks, encrypted delivery (§2.5) — **plain D done (§2.4a)** | — |
+| **D-core** | Plain D runtime: remote `getDb()`, LISTEN/NOTIFY, one series, schema gate (§2.3) — **done for PCs (§2.4a)** | DO1–DO2 |
 | **DO3–DO5** | D+ (offline copy): direct sync transport, online-only edits, rotation / health (§2.5) | DO1–DO2 |
 | **P0** | Plan fields: lifetime period, phone limits, "Android offline" setup | — |
 | **A0** | Android offline spike (go / no-go) | — |

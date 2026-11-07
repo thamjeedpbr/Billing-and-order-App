@@ -73,6 +73,48 @@ export async function checkSameBusiness(url: string, businessId: number): Promis
   }
 }
 
+/**
+ * Setup D (docs/24 §2.2): the login the business's PCs use to work straight on its database. It must not be a
+ * superuser — a PC is easier to take apart than our server — must pass row security (the tables keep it on for tablets;
+ * like our server, the PCs aren't bound by it: bypassrls), must be able to read and write the billing tables, and must
+ * reach this same business (like a changed address).
+ */
+export async function checkDeviceLogin(url: string, businessId: number): Promise<DbCheck> {
+  try { new URL(url); } catch { return checkSameBusiness(url, businessId); }
+  const sql = connect(url);
+  try {
+    // asked first: without bypassrls, row security hides every business, which would read as "wrong database"
+    const [r] = await sql<{ su: boolean; rls: boolean; w: boolean | null }[]>`select r.rolsuper as su, r.rolbypassrls as rls,
+      case when to_regclass('public.documents') is null or to_regclass('public.number_sequences') is null then null
+        else has_table_privilege(current_user, 'public.documents', 'INSERT, UPDATE, SELECT') and has_table_privilege(current_user, 'public.number_sequences', 'INSERT, UPDATE') end as w
+      from pg_roles r where r.rolname = current_user`;
+    if (r?.su) return { ok: false, error: "This login is a superuser — make a separate login for the PCs (the guide shows how)" };
+    if (r && !r.rls) return { ok: false, error: "This login is held back by row security — create it with bypassrls (the guide shows how)" };
+    if (r?.w === false) return { ok: false, error: "This login can't write the billing tables — grant it access (the guide shows how)" };
+  } catch (e) {
+    return { ok: false, error: `Could not connect: ${e instanceof Error ? e.message.replace(url, maskUrl(url)) : String(e)}` };
+  } finally {
+    await sql.end({ timeout: 2 }).catch(() => {});
+  }
+  // no billing tables (w null) → checkSameBusiness says so
+  return checkSameBusiness(url, businessId);
+}
+
+/** Store (or clear, with null) the PCs' login for setup D. */
+export async function setDeviceAddress(businessId: number, url: string | null) {
+  const db = await getControlDb();
+  await db.update(s.tenantDatabases).set({ deviceUrlSealed: url ? await seal(url) : null, deviceHost: url ? new URL(url).host : null, updatedAt: new Date() })
+    .where(and(eq(s.tenantDatabases.businessId, businessId), eq(s.tenantDatabases.kind, "cloud")));
+}
+
+/** The PCs' login for setup D, opened — only for handing to an activated PC of that business. Null when not set. */
+export async function deviceAddressOf(businessId: number): Promise<string | null> {
+  const db = await getControlDb();
+  const [t] = await db.select({ sealed: s.tenantDatabases.deviceUrlSealed, status: s.tenantDatabases.status }).from(s.tenantDatabases)
+    .where(and(eq(s.tenantDatabases.businessId, businessId), eq(s.tenantDatabases.kind, "cloud")));
+  return t?.sealed ? open(t.sealed) : null;
+}
+
 /** Store a new address for a business's own database — its status and schema version are left as they are. */
 export async function changeTenantAddress(businessId: number, url: string, directUrl: string | null) {
   const db = await getControlDb();

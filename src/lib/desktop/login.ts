@@ -12,7 +12,8 @@ import { hashSecret, issueSessionToken, SESSION_COOKIE, SESSION_HOURS, verifySec
  * parallel burst can't slip past — 5 per login name and 25 per device (IP) in 15 minutes, then locked for the window.
  * That matters once "Share on shop Wi-Fi" puts this server on the LAN.
  * On a PC with cloud sync, a website user's first password sign-in here is checked by the website (it has no hash on
- * this PC yet); the hash is then kept on this PC only (never synced), so the next sign-ins work offline.
+ * this PC yet); the hash is then kept on this PC only (never synced), so the next sign-ins work offline. On setup D the
+ * hash is kept in the business's shared database, so after one sign-in checked by the website every PC knows it.
  */
 const MAX_FAILS_LOGIN = 5, MAX_FAILS_IP = 25, WINDOW_MIN = 15, LOCK_NS = 7342;
 export type SignInResult = "ok" | "wrong" | "locked";
@@ -68,9 +69,13 @@ export async function desktopNeedsSetup(): Promise<boolean> {
 async function checkOnWebsite(email: string, password: string, candidates: string[]): Promise<string | null> {
   const site = process.env.DESKTOP_APP_URL;
   if (!site || !candidates.length || !email.includes("@")) return null;
-  const db = await getDb();
-  const [synced] = await db.execute<{ v: string }>(sql`select value as v from sync_meta where key = 'sync.state'`);
-  if (!synced || !(JSON.parse(synced.v) as { pull?: unknown }).pull) return null;
+  // setup D: the database is the business's own, shared with the website — its users are the website's users.
+  // Otherwise only once this PC has downloaded the business from the website.
+  if (process.env.DESKTOP_SETUP !== "direct") {
+    const db = await getDb();
+    const [synced] = await db.execute<{ v: string }>(sql`select value as v from sync_meta where key = 'sync.state'`);
+    if (!synced || !(JSON.parse(synced.v) as { pull?: unknown }).pull) return null;
+  }
   try {
     const r = await fetch(new URL("/api/sync/login", site), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }), signal: AbortSignal.timeout(10_000) });
     const j = (await r.json()) as { ok: boolean; authUserId?: string };

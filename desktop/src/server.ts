@@ -37,13 +37,25 @@ export function runBoot(databaseUrl: string, args: string[] = [], env: Record<st
     const c = node(path.join(serverDir(), "boot.cjs"), args, { DATABASE_URL: databaseUrl, DESKTOP_MIGRATIONS_DIR: path.join(serverDir(), "drizzle"), ...env }, "boot.log");
     // a step that never ends shows an error instead of a spinner for ever
     const timer = timeoutMs ? setTimeout(() => { c.kill(); reject(new Error(`${args[0] ?? "database setup"} did not finish within ${Math.round(timeoutMs / 60_000)} min — see logs/boot.log`)); }, timeoutMs) : null;
-    c.once("exit", (code) => { if (timer) clearTimeout(timer); if (code === 0) resolve(); else reject(new Error(`${args[0] ?? "database setup"} failed (code ${code}) — see logs/boot.log`)); });
+    c.once("exit", (code) => {
+      if (timer) clearTimeout(timer);
+      if (code === 0) resolve();
+      else if (args[0] === "direct" && code === 3) reject(new Error("this app is older than your business's database — update it (Help › Check for updates, or the download page), then open it again"));
+      else if (args[0] === "direct" && code === 1) reject(new Error("can't reach your business's database — check the internet connection, then Try again (details: logs/boot.log)"));
+      else if (args[0] === "direct" && code === 4) reject(new Error("your business's database needs an update this PC can't do — ask us to update it (it takes a minute), then try again"));
+      else reject(new Error(`${args[0] ?? "database setup"} failed (code ${code}) — see logs/boot.log`));
+    });
   });
 }
 /** Bring the local database up to date and set its sync node (the licence series). The first start builds every table. */
 export const bootDatabase = (databaseUrl: string, nodeCode: string) => runBoot(databaseUrl, [], { DESKTOP_NODE: nodeCode }, 10 * 60_000);
 
+/** Setup D: check the shared database's version (and update it if this app is newer and allowed) — never changes it for this PC. */
+export const bootDirectDatabase = (databaseUrl: string) => runBoot(databaseUrl, ["direct"], {}, 5 * 60_000);
+
 export type ServerEnv = { databaseUrl: string; appSecret: string; jobSecret: string; host: string; port: number; appUrl?: string;
+  /** setup D: the database is the business's own, shared with its other PCs and the website (docs/24 §2) */
+  direct?: boolean;
   /** the licence the app server enforces (docs/19 §6); absent only in development with DESKTOP_NO_LICENCE */
   licence?: { file: string; publicKey: string; machine: string } };
 let child: ChildProcess | null = null;
@@ -55,6 +67,7 @@ export async function startServer(e: ServerEnv): Promise<string> {
     DESKTOP_DATA_DIR: app.getPath("userData"), NEXT_TELEMETRY_DISABLED: "1",
     // the website (cloud sync, docs/18 §B3): a synced PC checks a website user's first sign-in there
     ...(e.appUrl ? { DESKTOP_APP_URL: e.appUrl } : {}),
+    ...(e.direct ? { DESKTOP_SETUP: "direct" } : {}),
     ...(e.licence ? { DESKTOP_LICENCE_FILE: e.licence.file, LICENCE_PUBLIC_KEY: e.licence.publicKey, DESKTOP_MACHINE_HASH: e.licence.machine } : {}),
   }, "server.log");
   const url = `http://127.0.0.1:${e.port}`;

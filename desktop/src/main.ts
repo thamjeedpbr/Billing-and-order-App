@@ -5,14 +5,14 @@ import { autoUpdater } from "electron-updater";
 import { loadConfig, saveConfig, type DesktopConfig, type ShopPc } from "./config";
 import { loadSecrets, type Secrets } from "./secrets";
 import { killPostgres, startPostgres, stopPostgres } from "./postgres";
-import { bootDatabase, freePort, startServer, stopServer, killServer } from "./server";
+import { bootDatabase, bootDirectDatabase, freePort, startServer, stopServer, killServer } from "./server";
 import { backupNow, defaultBackupDir, restoreFrom } from "./backup";
 import { listen, type Live } from "./realtime";
 import { agentStatus, clearAgentKey, collectOnce, KEY_FORMAT, readAgentKey, runLocalPrinting, saveAgentKey, startAgent } from "./print-agent";
 import { checkHost, cleanHosts, findHosts, hostOrigin, startFallback, type Fallback } from "./fallback";
 import { answerDiscovery, HUB_PORTS, lanAddresses, portFree } from "./lan-scan";
 import { checkNow, startUpdates, updateState } from "./updates";
-import { activate as activateLicence, activateWithCode, currentLicence, licenceFile, machineHash, pcCode, readToken, renew as renewLicence } from "./licence";
+import { activate as activateLicence, activateWithCode, currentLicence, licenceFile, machineHash, pcCode, readDirect, readToken, renew as renewLicence } from "./licence";
 
 /**
  * Desktop app (docs/18-desktop-offline.md).
@@ -31,6 +31,7 @@ let secrets: Secrets | null = null;
 let main: BrowserWindow | null = null;
 let origin = "";          // the app's origin: the website, or this PC's own server
 let pgPort = 0, appPort = 0, databaseUrl = "";
+let directHost: string | null = null; // setup D: the business database this PC works on (host only, for the menu)
 let quitting = false;
 let stopDiscovery = () => {};
 let fallback: Fallback | null = null;  // remote mode: website ⇄ shop PC
@@ -242,6 +243,18 @@ async function hubPort(): Promise<number> {
 
 async function startLocal() {
   secrets ??= loadSecrets();
+  directHost = null;
+  // setup D (docs/24 §2): this PC works straight on the business's own database — nothing kept on this PC
+  let direct = noLicence() ? null : readDirect();
+  const lic = noLicence() ? null : await currentLicence(config.licencePublicKey);
+  if (!direct && lic?.setups?.includes("direct")) {
+    // activated by code, or the login was set after activation: the renewal brings it
+    await main!.loadFile(STATIC("starting.html"), { query: { step: "Getting your business's database login…" } });
+    await renewLicence(config.appUrl).catch(() => false);
+    direct = readDirect();
+    if (!direct && !lic.setups.some((x) => x === "offline_hub" || x === "hub_sync" || x === "per_pc")) throw new Error("this PC hasn't got your business's database login yet — connect it to the internet and press Try again (or ask us to finish setting up the database)");
+  }
+  if (direct) return startDirect(direct);
   await main!.loadFile(STATIC("starting.html"), { query: { step: "Starting the database…" } });
   pgPort = await freePort();
   databaseUrl = await startPostgres(pgPort, secrets.dbPassword);
@@ -281,6 +294,33 @@ async function startLocal() {
     renewNow();
     timers.push(setInterval(renewNow, 6 * 3600_000));
   }
+}
+
+/**
+ * Setup D: the app server runs here on the business's own database, which its other PCs and the website share. No local
+ * database, no sync (there is one database), no backups (the database's provider keeps them), no job runner (the
+ * website's runs it for every business with its own database). Bill numbers come from the shared database: one series.
+ */
+async function startDirect(url: string) {
+  directHost = new URL(url).host;
+  await main!.loadFile(STATIC("starting.html"), { query: { step: "Connecting to your business's database…" } });
+  await bootDirectDatabase(url);
+  databaseUrl = url;
+  void main!.loadFile(STATIC("starting.html"), { query: { step: "Starting the app…" } });
+  appPort = config.shareOnLan ? await hubPort() : await freePort();
+  const licence = { file: licenceFile(), publicKey: config.licencePublicKey, machine: await machineHash() };
+  const u = await startServer({ databaseUrl: url, appSecret: secrets!.appSecret, jobSecret: secrets!.jobSecret, host: config.shareOnLan ? "0.0.0.0" : "127.0.0.1", port: appPort, licence, appUrl: config.appUrl, direct: true });
+  origin = new URL(u).origin;
+  if (config.shareOnLan) stopDiscovery = answerDiscovery(() => (config.shareOnLan && appPort ? { port: appPort } : null));
+  timers.push(runLocalPrinting(u, secrets!.jobSecret));
+  await main!.loadURL(u);
+  // licence renewal also brings a changed database login: then the app server restarts on the new one
+  const renewNow = () => void renewLicence(config.appUrl).then(() => {
+    const now = readDirect();
+    if (now && now !== url) void restartLocal().catch((err) => dialog.showErrorBox("Could not restart", err instanceof Error ? err.message : String(err)));
+  }).catch(() => {});
+  renewNow();
+  timers.push(setInterval(renewNow, 6 * 3600_000));
 }
 
 /**
@@ -507,6 +547,14 @@ async function buildMenu() {
     // address + QR code for tablets, other PCs and the TV (Settings › Shop Wi-Fi)
     { label: "Address and QR code for other devices…", enabled: config.shareOnLan, click: () => { if (origin) void main?.loadURL(`${origin}/settings/shop-wifi`); } },
     { type: "separator" },
+    ...(directHost ? [
+      { label: `Works on your database: ${directHost}`, enabled: false },
+      { label: "Backups: kept by your database provider", enabled: false },
+      { type: "separator" },
+      { label: "Renew licence without internet…", click: () => void main?.loadFile(STATIC("activate.html"), { query: { site: new URL(config.appUrl).host, tab: "code" } }) },
+    ] as MenuItemConstructorOptions[] : localBackupItems()),
+  ] }] : [];
+  function localBackupItems(): MenuItemConstructorOptions[] { return [
     { label: "Back up now", click: () => void backupNow(config.backupDir ?? defaultBackupDir(), databaseUrl)
       .then((f) => { config.lastBackupAt = Date.now(); saveConfig(config); void buildMenu(); void dialog.showMessageBox({ type: "info", message: "Backup saved", detail: f }); })
       .catch((err) => dialog.showErrorBox("Backup failed", err instanceof Error ? err.message : String(err))) },
@@ -519,7 +567,7 @@ async function buildMenu() {
     { type: "separator" },
     { label: "Renew licence without internet…", click: () => void main?.loadFile(STATIC("activate.html"), { query: { site: new URL(config.appUrl).host, tab: "code" } }) },
     { label: config.lastBackupAt ? `Last backup: ${new Date(config.lastBackupAt).toLocaleString()}` : "No backup yet", enabled: false },
-  ] }] : [];
+  ]; }
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(mac ? [{ role: "appMenu" } as MenuItemConstructorOptions] : []),
     { label: "File", submenu: [

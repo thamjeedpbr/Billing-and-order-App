@@ -126,8 +126,11 @@ async function writeUser(session: Session, id: number | null, input: z.infer<typ
   // Desktop app: logins are local hashes, not Supabase Auth (docs/18 §8)
   const desktop = isDesktop();
   const local = desktop ? await import("@/lib/desktop/local-auth") : null;
-  const hashes: { passwordHash?: string; servicePinHash?: string } = {};
+  const hashes: { passwordHash?: string | null; servicePinHash?: string } = {};
   if (local && input.password) hashes.passwordHash = await local.hashSecret(input.password);
+  // a password changed on the website: a setup-D PC (docs/24) kept the old one's hash in this shared database — drop it,
+  // so the PCs check the new one with the website at the next sign-in
+  else if (input.password) hashes.passwordHash = null;
   if (local && input.pin) hashes.servicePinHash = await local.hashSecret(input.pin);
   if (input.pin && !desktop) throw new AppError("PINs are set in the desktop app", "pin");
   let authUserId: string;
