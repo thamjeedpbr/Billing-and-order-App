@@ -1,0 +1,222 @@
+import "server-only";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
+import Decimal from "decimal.js";
+import * as s from "@/lib/db/schema";
+import { AppError } from "@/lib/errors";
+import { can, type Session } from "@/lib/auth/session";
+import { computeLine, computeTotals, insertDocument, refreshPaid, taxContextFor, type LineInput } from "./documents";
+import { receiveStock, type Tx } from "./stock";
+import { openRegisterFor } from "./register";
+import { getOrCreateCustomProduct, paymentMethodsFor } from "./sale-post";
+import { syncVariantPrices } from "./variants";
+import { fyRange, normBillNo, supplierBillRule } from "@/lib/supplier-bill";
+import { atLocalDate } from "@/lib/dates";
+import { assertOpenPeriod } from "./period-lock";
+
+/**
+ * Purchase posting (modules/purchases.md), kept out of the "use server" file so other screens — the back-office
+ * Purchases window (purchases.ts) and the counter's quick purchase (counter-purchase.ts) — post through the same code
+ * inside their own transaction.
+ */
+
+/** Branch-restricted staff act only on their own locations' purchases. */
+export const inMyLocations = (session: Session, locationId: number | null) => locationId == null || can(session, "location.access_all") || session.locationIds.includes(locationId);
+
+
+const num = (msg = "Invalid number") => z.preprocess((v) => (v === "" || v == null ? "0" : v), z.coerce.number({ message: msg }));
+const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
+export const lineSchema = z.object({
+  variationId: z.coerce.number().int(),                // 0 = custom item (no stock): `description` carries its name
+  description: z.string().trim().nullable().default(null),
+  quantity: z.coerce.number().positive("Qty must be > 0"),
+  unitPrice: num().pipe(z.number().min(0)),
+  priceMode: z.enum(["inclusive", "exclusive"]).default("exclusive"),
+  discountType: z.enum(["fixed", "percentage"]).nullable().default(null),
+  discountValue: num().pipe(z.number().min(0)).default(0),
+  taxCategoryId: optInt,
+  sellPriceInc: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().min(0).nullable()),
+  note: z.string().trim().nullable().default(null),
+});
+export const headerSchema = z.object({
+  contactId: z.coerce.number({ message: "Pick a supplier" }).int(),
+  locationId: z.coerce.number({ message: "Pick a location" }).int(),
+  docDate: z.string().min(1, "Required"),
+  expectedAt: z.string().nullable().default(null),
+  referenceNo: z.string().trim().nullable().default(null),
+  notes: z.string().trim().nullable().default(null),
+  discountType: z.enum(["fixed", "percentage"]).nullable().default(null),
+  discountValue: num().pipe(z.number().min(0)).default(0),
+  shippingCharges: num().pipe(z.number().min(0)).default(0),
+  otherCharges: z.array(z.object({ label: z.string().trim(), amount: num().pipe(z.number().min(0)) })).default([]),
+  lines: z.array(lineSchema).min(1, "Add at least one line"),
+  receiveNow: z.boolean().default(false),
+});
+
+
+export async function assertSupplier(tx: Parameters<typeof computeLine>[0], session: Session, contactId: number) {
+  const c = await tx.select({ id: s.contacts.id, kind: s.contacts.kind }).from(s.contacts).where(and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, session.business!.id), isNull(s.contacts.deletedAt)));
+  if (!c[0] || c[0].kind === "customer") throw new AppError("Pick a supplier", "contactId");
+}
+
+/**
+ * Supplier's bill no. rule (Settings › Business › Purchases): optionally mandatory, and unique per supplier per
+ * financial year. The supplier row is locked so two concurrent saves of the same bill can't both pass.
+ */
+export async function assertSupplierBill(tx: Tx, session: Session, p: { contactId: number; referenceNo: string | null; docDate: string; excludeId: number | null }) {
+  const rule = supplierBillRule(session.business!.settings);
+  const ref = normBillNo(p.referenceNo);
+  if (!ref) { if (rule.required) throw new AppError("Enter the supplier's bill no.", "referenceNo"); return; }
+  if (!rule.unique) return;
+  await tx.select({ id: s.contacts.id }).from(s.contacts).where(eq(s.contacts.id, p.contactId)).for("update");
+  const fy = fyRange(p.docDate, session.business!.fyStartMonth ?? 4);
+  const dup = await tx.select({ id: s.documents.id, docNo: s.documents.docNo, docDate: s.documents.docDate }).from(s.documents)
+    .where(and(eq(s.documents.businessId, session.business!.id), eq(s.documents.type, "purchase"), eq(s.documents.contactId, p.contactId),
+      sql`${s.documents.status} <> 'cancelled'`, sql`lower(trim(${s.documents.referenceNo})) = ${ref}`,
+      sql`${s.documents.docDate} >= ${fy.from}::date`, sql`${s.documents.docDate} < ${fy.to}::date`,
+      p.excludeId ? sql`${s.documents.id} <> ${p.excludeId}` : undefined)).limit(1);
+  if (dup[0]) throw new AppError(`Bill no. ${p.referenceNo!.trim()} is already entered for this supplier in FY ${fy.label} (${dup[0].docNo ?? `#${dup[0].id}`}, ${new Date(dup[0].docDate).toISOString().slice(0, 10)})`, "referenceNo");
+}
+
+
+export async function buildPurchase(tx: Parameters<typeof computeLine>[0], session: Session, input: z.infer<typeof headerSchema>, excludeId: number | null = null) {
+  await assertSupplier(tx, session, input.contactId);
+  await assertSupplierBill(tx, session, { contactId: input.contactId, referenceNo: input.referenceNo, docDate: input.docDate, excludeId });
+  if (!session.locationIds.includes(input.locationId) && !session.permissions.has("location.access_all")) throw new AppError("No access to this location", "locationId");
+  const ctx = await taxContextFor(tx, session.business!.id, input.locationId, input.contactId, input.docDate);
+  const lines = []; let n = 1;
+  for (const l of input.lines) {
+    if (l.variationId) { lines.push(await computeLine(tx, ctx, { ...l, description: l.description || null } as LineInput, n++)); continue; }
+    const custom = await getOrCreateCustomProduct(tx, session.business!.id);
+    lines.push(await computeLine(tx, ctx, { ...l, variationId: custom.variationId, description: l.description || "Custom Item" } as LineInput, n++));
+  }
+  const totals = computeTotals(lines, { discountType: input.discountType, discountValue: input.discountValue, shippingCharges: input.shippingCharges, otherCharges: input.otherCharges });
+  const dd = atLocalDate(input.docDate, session.business!.timeZone);
+  const header = { locationId: input.locationId, contactId: input.contactId, docDate: dd, expectedAt: input.expectedAt || null, referenceNo: input.referenceNo, notes: input.notes };
+  return { lines, totals, header };
+}
+
+
+export const receiveSchema = z.object({
+  id: z.coerce.number().int(),
+  receivedAt: z.string().min(1),
+  lines: z.array(z.object({
+    lineId: z.coerce.number().int(),
+    quantity: z.coerce.number().min(0),                 // received now (0 = not received)
+    unitCost: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().min(0).nullable()),
+    lotNumber: z.string().trim().nullable().default(null), mfgDate: z.string().nullable().default(null), expiryDate: z.string().nullable().default(null),
+    updateSellPrice: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().min(0).nullable()),
+  })),
+});
+
+
+export type PayLine = { amount: number; paymentMethodId: number; accountId: number | null; referenceNo: string | null };
+
+/** Receive lines of an ordered purchase into stock (FIFO layers, batches, landed cost); the purchase must be this business's. */
+export async function receivePurchaseTx(tx: Tx, session: Session, input: z.infer<typeof receiveSchema>) {
+  const bid = session.business!.id;
+  const doc = (await tx.select().from(s.documents).where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "purchase"))).for("update"))[0];
+  if (!doc || !inMyLocations(session, doc.locationId)) throw new AppError("Purchase not found");
+  if (doc.status !== "ordered" && doc.status !== "partially_received") throw new AppError(`Cannot receive a purchase in status '${doc.status}'`);
+  const lines = await tx.select({ l: s.documentLines, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry, expiryPeriod: s.products.expiryPeriod, expiryPeriodUnit: s.products.expiryPeriodUnit, taxMode: s.products.taxMode, manageStock: s.products.manageStock })
+    .from(s.documentLines).innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).where(eq(s.documentLines.documentId, input.id));
+  const at = atLocalDate(String(input.receivedAt), session.business!.timeZone);
+  await assertOpenPeriod(tx, bid, at);
+  let allDone = true, anyReceived = false;
+  for (const row of lines) {
+    const l = row.l; const inp = input.lines.find((x) => x.lineId === l.id);
+    const already = new Decimal(l.quantityReceived ?? 0); const ordered = new Decimal(l.quantityOrdered ?? l.quantity);
+    const now = new Decimal(inp?.quantity ?? 0);
+    if (now.lte(0)) { if (already.lt(ordered)) allDone = false; continue; }
+    if (row.trackBatches && !inp?.lotNumber) throw new AppError(`Batch number required for line ${l.lineNo}`, `lines.${l.lineNo}.lotNumber`);
+    let expiry = inp?.expiryDate || null;
+    if (row.trackExpiry && !expiry && inp?.mfgDate && row.expiryPeriod) { const d = new Date(inp.mfgDate); if (row.expiryPeriodUnit === "months") d.setMonth(d.getMonth() + Number(row.expiryPeriod)); else d.setDate(d.getDate() + Number(row.expiryPeriod)); expiry = d.toISOString().slice(0, 10); }
+    if (row.trackExpiry && !expiry) throw new AppError(`Expiry date required for line ${l.lineNo}`, `lines.${l.lineNo}.expiryDate`);
+    const unitCost = inp?.unitCost != null ? new Decimal(inp.unitCost) : new Decimal(l.unitPriceExc);
+    // landed cost share of shipping/other charges by value
+    const extra = new Decimal(doc.shippingCharges).plus(doc.otherCharges.reduce((a, c) => a.plus(c.amount), new Decimal(0)));
+    const share = extra.gt(0) && new Decimal(doc.subtotal).gt(0) ? extra.mul(new Decimal(l.lineTotal)).div(doc.subtotal).div(ordered) : new Decimal(0);
+    const total = already.plus(now);
+    if (total.gt(ordered.mul(1.5))) throw new AppError(`Line ${l.lineNo}: received more than 150% of ordered`);
+    // a non-stock line (custom / service item) is billed but never enters stock, and its placeholder product's prices stay put
+    if (!row.manageStock) { await tx.update(s.documentLines).set({ quantityReceived: total.toString() }).where(eq(s.documentLines.id, l.id)); anyReceived = true; if (total.lt(ordered)) allDone = false; continue; }
+    await receiveStock(tx, { businessId: bid, locationId: doc.locationId!, variationId: l.variationId, productId: l.productId, type: "purchase", qty: now.toString(), unitCost: unitCost.plus(share).toString(), documentId: doc.id, documentLineId: l.id, movedAt: at, createdBy: session.user.id, batch: { lotNumber: inp?.lotNumber, mfgDate: inp?.mfgDate || null, expiryDate: expiry } });
+    await tx.update(s.documentLines).set({ quantityReceived: total.toString(), lotNumber: inp?.lotNumber ?? l.lotNumber, mfgDate: inp?.mfgDate || l.mfgDate, expiryDate: expiry ?? l.expiryDate }).where(eq(s.documentLines.id, l.id));
+    // keep product purchase price / optional selling price current
+    const patch: Partial<typeof s.variations.$inferInsert> = { purchasePriceExc: unitCost.toString(), updatedAt: new Date() };
+    const sell = inp?.updateSellPrice ?? (l.sellPriceInc ? Number(l.sellPriceInc) : null);
+    if (sell != null && sell > 0) patch.sellPriceInc = String(sell);
+    await tx.update(s.variations).set(patch).where(and(eq(s.variations.id, l.variationId), eq(s.variations.businessId, bid)));
+    await syncVariantPrices(tx, [l.productId]); // its variants that follow this price
+    anyReceived = true;
+    if (total.lt(ordered)) allDone = false;
+  }
+  if (!anyReceived) throw new AppError("Nothing received — enter a quantity on at least one line");
+  const status = allDone ? "received" : "partially_received";
+  const receipts = ((doc.meta.receipts as unknown[]) ?? []).concat([{ at: at.toISOString(), by: session.user.id, lines: input.lines.filter((x) => x.quantity > 0) }]);
+  await tx.update(s.documents).set({ status, finalisedAt: allDone ? at : null, meta: { ...doc.meta, receipts }, updatedAt: new Date() }).where(eq(s.documents.id, doc.id));
+  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "purchase", entityId: doc.id, action: allDone ? "received" : "partially_received" });
+  return { id: doc.id, status };
+}
+
+/** One payment against the (row-locked) purchase; `doc` is re-read by the caller between lines so `due` stays true. */
+export async function payPurchaseTx(tx: Tx, session: Session, id: number, line: PayLine & { paidAt: string; note: string | null; registerId?: number | null }) {
+  const bid = session.business!.id;
+  const doc = (await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "purchase"))).for("update"))[0];
+  if (!doc || !inMyLocations(session, doc.locationId)) throw new AppError("Purchase not found");
+  if (doc.status === "cancelled") throw new AppError("Cancelled purchase");
+  const due = new Decimal(doc.grandTotal).minus(doc.paidTotal);
+  if (new Decimal(line.amount).gt(due.plus(0.005))) throw new AppError(`Amount exceeds due (${due.toFixed(2)})`, "amount");
+  const [method] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: line.paymentMethodId, accountId: line.accountId, amount: line.amount, referenceNo: null, tendered: null }]);
+  if (method?.kind === "credit") throw new AppError("'Credit' is not money — pick how it was paid", "paymentMethodId");
+  await assertOpenPeriod(tx, bid, atLocalDate(line.paidAt, session.business!.timeZone));
+  const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: doc.locationId, contactId: doc.contactId, direction: "out", paymentMethodId: line.paymentMethodId, accountId: line.accountId ?? method?.defaultAccountId ?? null, amount: String(line.amount), paidAt: atLocalDate(line.paidAt, session.business!.timeZone), referenceNo: line.referenceNo, note: line.note, cashRegisterId: line.registerId ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
+  await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: doc.id, amount: String(line.amount) });
+  await refreshPaid(tx, doc.id);
+  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: "created", changes: { purchase: doc.id, amount: line.amount } });
+  return p!.id;
+}
+
+/**
+ * Quick purchase (Simple POS › Buy stock, counter-purchase.ts): bill + receive everything at once + pay it in full out
+ * of the cashier's open register, or leave it unpaid (`paymentMethodId` null → on the supplier's account).
+ * Prices are per unit with tax; tax comes from each product, never from the caller.
+ */
+export type QuickPurchaseInput = {
+  contactId: number; locationId: number; docDate: string; referenceNo: string | null;
+  lines: Array<{ variationId: number; quantity: number; price: number }>;
+  paymentMethodId: number | null; accountId: number | null;
+};
+export async function quickPurchaseTx(tx: Tx, session: Session, input: QuickPurchaseInput) {
+  const bid = session.business!.id;
+  // tax comes from each product (never from the client); tracked / shared-stock items can't be received from here
+  const vars = await tx.select({ id: s.variations.id, taxCategoryId: s.products.taxCategoryId, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry, manageStock: s.products.manageStock, baseVariationId: s.variations.baseVariationId, ownStock: s.variations.ownStock, name: s.products.name })
+    .from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId))
+    .where(and(eq(s.variations.businessId, bid), isNull(s.variations.deletedAt), inArray(s.variations.id, input.lines.map((l) => l.variationId))));
+  const byId = new Map(vars.map((v) => [v.id, v]));
+  for (const l of input.lines) {
+    const v = byId.get(l.variationId);
+    if (!v) throw new AppError("An item is no longer available — remove it and add it again");
+    if (v.trackBatches || v.trackExpiry) throw new AppError(`${v.name} needs a batch / expiry — enter it from Purchases`);
+    if (!v.manageStock || (v.baseVariationId != null && !v.ownStock)) throw new AppError(`${v.name} can't be bought from here`);
+  }
+  const header = headerSchema.parse({
+    contactId: input.contactId, locationId: input.locationId, docDate: input.docDate, referenceNo: input.referenceNo, notes: null, receiveNow: true,
+    lines: input.lines.map((l) => ({ variationId: l.variationId, quantity: l.quantity, unitPrice: l.price, priceMode: "inclusive", taxCategoryId: byId.get(l.variationId)!.taxCategoryId ?? null })),
+  });
+  const { lines, totals, header: h } = await buildPurchase(tx, session, header);
+  const doc = await insertDocument(tx, session, { type: "purchase", status: "ordered", docType: "purchase", header: h, lines, totals });
+  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "purchase", entityId: doc.id, action: "created", changes: { docNo: doc.docNo, grandTotal: totals.grandTotal, from: "counter" } });
+  // all of it is here: receive every line in full
+  const saved = await tx.select({ id: s.documentLines.id, quantity: s.documentLines.quantity }).from(s.documentLines).where(eq(s.documentLines.documentId, doc.id));
+  await receivePurchaseTx(tx, session, {
+    id: doc.id, receivedAt: input.docDate,
+    lines: saved.map((l) => ({ lineId: l.id, quantity: Number(l.quantity), unitCost: null, lotNumber: null, mfgDate: null, expiryDate: null, updateSellPrice: null })),
+  });
+  const total = new Decimal(totals.grandTotal).toDecimalPlaces(2);
+  if (input.paymentMethodId != null && total.gt(0)) {
+    const reg = await openRegisterFor(tx, session.user.id);
+    await payPurchaseTx(tx, session, doc.id, { amount: total.toNumber(), paymentMethodId: input.paymentMethodId, accountId: input.accountId, referenceNo: input.referenceNo, paidAt: input.docDate, note: null, registerId: reg?.id ?? null });
+  }
+  return { id: doc.id, docNo: doc.docNo ?? "", total: total.toFixed(2), paid: input.paymentMethodId != null, items: input.lines.length };
+}

@@ -80,7 +80,7 @@ export function PosScreen({
   locationId: number;
   locationName: string;
   sym: string;
-  can: { discount: boolean; editPrice: boolean; credit: boolean; park: boolean; changePriceGroup: boolean; openRegister?: boolean; closeRegister?: boolean; receiveMoney?: boolean; payMoney?: boolean; addExpense?: boolean; addExpenseHead?: boolean; addCustomer?: boolean; /** kitchen.confirm_from_counter */ confirmWeight?: boolean };
+  can: { discount: boolean; editPrice: boolean; credit: boolean; park: boolean; changePriceGroup: boolean; openRegister?: boolean; closeRegister?: boolean; receiveMoney?: boolean; payMoney?: boolean; addExpense?: boolean; addExpenseHead?: boolean; addCustomer?: boolean; purchase?: boolean; purchasePay?: boolean; addSupplier?: boolean; /** kitchen.confirm_from_counter */ confirmWeight?: boolean };
   defaultPriceGroupId: number | null;
   roundToWhole: boolean;
   /** Settings → Sale screen: the bill discount type a new POS bill starts with. */
@@ -998,7 +998,7 @@ export function PosScreen({
           register={register}
           locationId={locationId}
           canRegister={{ open: can.openRegister === true, close: can.closeRegister === true }}
-          canMoney={{ receive: can.receiveMoney === true, pay: can.payMoney === true, expense: can.addExpense === true, addCustomer: can.addCustomer === true, addExpenseHead: can.addExpenseHead === true }}
+          canMoney={{ receive: can.receiveMoney === true, pay: can.payMoney === true, expense: can.addExpense === true, addCustomer: can.addCustomer === true, addExpenseHead: can.addExpenseHead === true, purchase: can.purchase === true, purchasePay: can.purchasePay === true, addSupplier: can.addSupplier === true }}
           prefs={prefs}
           catalog={catalog}
           items={items}

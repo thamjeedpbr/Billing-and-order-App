@@ -54,5 +54,8 @@ export default async function PosPage({ searchParams }: { searchParams: SP }) {
       addExpense: can(session, "payment.create") && can(session, "expense.create"),
       addExpenseHead: can(session, "expense.categories.manage"),
       addCustomer: can(session, "contact.customer.create"),
+      purchase: can(session, "purchase.create") && can(session, "purchase.receive"),
+      purchasePay: can(session, "purchase.add_payment"),
+      addSupplier: can(session, "contact.supplier.create"),
       confirmWeight: can(session, "kitchen.confirm_from_counter") }} />;
 }
