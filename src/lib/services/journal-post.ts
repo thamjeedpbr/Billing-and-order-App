@@ -91,11 +91,17 @@ export async function createJournalTx(tx: Tx, session: Session, input: JournalIn
   return { id: j!.id, docNo, total: total.toFixed(2) };
 }
 
-export async function cancelJournalTx(tx: Tx, session: Session, id: number) {
+/** `byExpense`: the on-credit expense that made this journal is being cancelled (expense-credit.ts) — the one way it goes. */
+export async function cancelJournalTx(tx: Tx, session: Session, id: number, opts: { byExpense?: boolean } = {}) {
   const bid = session.business!.id;
   const [j] = await tx.select().from(s.journals).where(and(eq(s.journals.id, id), eq(s.journals.businessId, bid))).for("update");
   if (!j) throw new AppError("Journal not found");
   if (j.cancelledAt) throw new AppError("This journal is already cancelled");
+  if (!opts.byExpense) {
+    const [exp] = await tx.select({ docNo: s.documents.docNo }).from(s.documents)
+      .where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "expense"), sql`${s.documents.status} <> 'cancelled'`, sql`(${s.documents.meta}->>'creditJournalId')::bigint = ${id}`));
+    if (exp) throw new AppError(`This journal puts expense ${exp.docNo ?? ""} on credit — cancel that expense instead`);
+  }
   await assertOpenPeriod(tx, bid, j.journalDate);
   await tx.update(s.journals).set({ cancelledAt: new Date(), updatedAt: new Date() }).where(eq(s.journals.id, id));
   await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "journal", entityId: id, action: "cancelled", changes: { docNo: j.docNo } });

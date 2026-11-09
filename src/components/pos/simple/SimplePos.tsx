@@ -444,7 +444,7 @@ export function SimplePos({
         {tabBtn("sell", `🛒 ${t("SELL")}`, lines.length)}
         {tabBtn("more", `☰ ${t("MORE")}`)}
       </nav>
-      {moneySheet === "expense" && <SimpleExpenseSheet sym={sym} locationId={locationId} methods={catalog.methods} accounts={catalog.accounts} canAddHead={canMoney.addExpenseHead === true} onClose={() => setMoneySheet(null)} />}
+      {moneySheet === "expense" && <SimpleExpenseSheet sym={sym} locationId={locationId} methods={catalog.methods} accounts={catalog.accounts} canAddHead={canMoney.addExpenseHead === true} canAddCustomer={canMoney.addCustomer === true} onClose={() => setMoneySheet(null)} />}
       {(moneySheet === "in" || moneySheet === "out") && <SimpleMoneySheet direction={moneySheet} sym={sym} locationId={locationId} methods={catalog.methods} accounts={catalog.accounts} canAddCustomer={canMoney.addCustomer === true} onClose={() => setMoneySheet(null)} />}
       {closedReport != null && <SimpleRegisterReport registerId={closedReport} sym={sym} onClose={() => setClosedReport(null)} />}
       {registerSheet && (register ? <SimpleCloseRegister register={register} sym={sym} onClose={() => setRegisterSheet(false)} onClosed={(id) => { setRegisterSheet(false); setClosedReport(id); }} /> : <SimpleOpenRegister locationId={locationId} sym={sym} onClose={() => setRegisterSheet(false)} />)}

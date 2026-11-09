@@ -153,7 +153,9 @@ export async function refreshPaid(tx: Tx, documentId: number) {
       select d.id,
         coalesce((select sum(amount) from payment_allocations where document_id = d.id), 0)
         + case when d.type in ('sale_return', 'purchase_return') then coalesce((d.meta->>'creditApplied')::numeric, 0)
-               else coalesce((select sum((r.meta->>'creditApplied')::numeric) from documents r where r.parent_id = d.id and r.type in ('sale_return', 'purchase_return') and r.status = 'final'), 0) end as paid
+               else coalesce((select sum((r.meta->>'creditApplied')::numeric) from documents r where r.parent_id = d.id and r.type in ('sale_return', 'purchase_return') and r.status = 'final'), 0) end
+        -- an expense put on a contact's account (expense-credit.ts) is settled by its journal, not by money
+        + case when d.type = 'expense' and d.status <> 'cancelled' then coalesce((d.meta->>'onAccount')::numeric, 0) else 0 end as paid
       from documents d where d.id = ${documentId})
     update documents d set paid_total = p.paid,
       payment_status = case when p.paid >= d.grand_total - 0.005 then 'paid' when p.paid > 0 then 'partial' else 'due' end,

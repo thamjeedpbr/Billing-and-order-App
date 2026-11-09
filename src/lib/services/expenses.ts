@@ -14,6 +14,8 @@ import { openRegisterFor } from "./register";
 import { paymentOptions } from "./purchase-options";
 import type { Tx } from "./stock";
 import { assertOwned, createExpenseTx, docDateOf } from "./expense-post";
+import { creditJournalOf } from "./expense-credit";
+import { cancelJournalTx } from "./journal-post";
 import { atLocalDate, localDay } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
 
@@ -68,8 +70,15 @@ export const updateExpense = action({
       await assertOpenPeriod(tx, bid, input.docDate);
       await assertOwned(tx, session, input);
       const total = new Decimal(input.amount).plus(input.taxAmount).toDecimalPlaces(2);
+      // on credit to a contact (expense-credit.ts): its journal carries the amount to that contact — keep the two in step
+      const creditJournalId = creditJournalOf(d.meta);
+      if (creditJournalId != null) {
+        if (!total.eq(new Decimal(d.grandTotal).toDecimalPlaces(2))) throw new AppError("This expense is on credit to a contact — cancel it and enter it again to change the amount", "amount");
+        if (input.contactId !== d.contactId) throw new AppError("This expense is on credit to this contact — cancel it and enter it again for someone else", "contactId");
+      }
       if (total.lt(new Decimal(d.paidTotal).minus(0.005))) throw new AppError(`Total can't be less than what is already paid (${new Decimal(d.paidTotal).toFixed(2)})`, "amount");
       const at = input.docDate === localDay(d.docDate, session.business!.timeZone) ? d.docDate : docDateOf(input.docDate, d.docDate, session.business!.timeZone);
+      if (creditJournalId != null) await tx.update(s.journals).set({ journalDate: at, locationId: input.locationId, updatedAt: new Date() }).where(and(eq(s.journals.id, creditJournalId), eq(s.journals.businessId, bid)));
       await tx.update(s.documents).set({ locationId: input.locationId, contactId: input.contactId, expenseCategoryId: input.expenseCategoryId, expenseForUserId: input.expenseForUserId, docDate: at, finalisedAt: at,
         referenceNo: input.referenceNo, notes: input.notes, subtotal: total.toString(), taxAmount: String(input.taxAmount), grandTotal: total.toString(), updatedAt: new Date() }).where(eq(s.documents.id, id));
       if (input.contactId !== d.contactId) {
@@ -145,6 +154,12 @@ export const cancelExpense = action({
       // a payment on a staff ledger (salary paid / advance set off — money-post.ts) is the staff member's money, not this
       // expense's: it stays and becomes their balance again; any other payment made for this expense is removed
       if (allocs.length) await tx.update(s.payments).set({ deletedAt: new Date() }).where(and(inArray(s.payments.id, allocs.map((a) => a.paymentId)), isNull(s.payments.ledgerKey)));
+      // on credit to a contact: take it off their account too
+      const creditJournalId = creditJournalOf(d.meta);
+      if (creditJournalId != null) {
+        const [j] = await tx.select({ cancelledAt: s.journals.cancelledAt }).from(s.journals).where(and(eq(s.journals.id, creditJournalId), eq(s.journals.businessId, bid)));
+        if (j && !j.cancelledAt) await cancelJournalTx(tx, session, creditJournalId, { byExpense: true });
+      }
       await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date(), paidTotal: "0", paymentStatus: "due" }).where(eq(s.documents.id, id));
       await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "expense", entityId: id, action: "cancelled" });
       revalidatePath("/expenses"); revalidatePath(`/expenses/${id}`);

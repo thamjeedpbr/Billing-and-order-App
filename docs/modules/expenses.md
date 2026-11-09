@@ -13,7 +13,8 @@ Record money going out that is not a purchase of stock: rent, salaries, electric
 5. **Payments** — same `payments` + `payment_allocations` as purchases (direction `out`); unpaid expenses show in payables ageing; pay several expenses of one payee at once.
 6. **Register link** — cash expenses paid from the POS drawer during an open register reduce expected cash at close (reference `cash_register_transactions` type `expense`).
 7. **Imports / bulk** — CSV import (date, category, amount, account, note); duplicate detection by (date, amount, payee).
-8. **Reports** — Expense report by category / sub-category / location / month / user / payee; expense vs budget (v1.5: `expense_budgets` per category per month); expenses in P&L; input-tax report; rep expense total (lanes).
+8. **On credit from the counter** — Simple POS › More › Add expense › **Credit**: nothing leaves the drawer; the expense goes on someone's account, like a credit sale. A supplier (or customer & supplier) is owed more and a customer owes less: the expense posts as usual (Cr Expenses Payable) plus a linked journal Dr Expenses Payable, Cr the contact (`meta.creditJournalId`), and counts as settled (`meta.onAccount` → `refreshPaid`) so it is never paid again from Expenses. A staff member gets an unpaid expense "for" them (Cr their staff ledger), cleared when they are paid; an advance they hold is set against it. Cancelling the expense cancels its journal; the journal can't be cancelled on its own, and the expense's amount / contact can't be edited (cancel and enter again). `services/expense-credit.ts`.
+9. **Reports** — Expense report by category / sub-category / location / month / user / payee; expense vs budget (v1.5: `expense_budgets` per category per month); expenses in P&L; input-tax report; rep expense total (lanes).
 
 ## Data model (uses existing tables)
 ```sql

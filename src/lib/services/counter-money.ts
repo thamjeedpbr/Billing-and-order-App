@@ -11,6 +11,7 @@ import { localDate } from "@/lib/reports/range";
 import { postMoneyVoucherTx } from "./money-post";
 import { contactLedger } from "./ledger";
 import { heldForContact } from "./settle-post";
+import { createCreditExpenseTx } from "./expense-credit";
 
 /**
  * The counter's Receive money / Pay money sheet (Simple POS › More): one person, one amount, one way of paying.
@@ -159,5 +160,55 @@ export const counterAddExpenseHead = action({
     const [row] = await db.insert(s.expenseCategories).values({ businessId: bid, name: input.name }).returning({ id: s.expenseCategories.id, name: s.expenseCategories.name });
     revalidatePath("/settings/expense-categories");
     return row!;
+  },
+});
+
+/**
+ * Add expense › Credit: whose account it goes on — any customer or supplier (contacts need payment.pay_contact_due, as on
+ * Pay money) or a staff member. `side` says how their balance moves: a supplier / staff member is owed more, a customer owes less.
+ */
+export type CounterCreditParty = { kind: "contact" | "staff"; id: number; name: string; sub: string | null; side: "customer" | "supplier" | "staff" };
+export async function counterCreditParties(q: string): Promise<CounterCreditParty[]> {
+  const session = await requireSession();
+  if (!can(session, "expense.create")) return [];
+  const db = await getDb(); const bid = session.business!.id;
+  const term = `%${q.trim()}%`; const has = q.trim().length > 0;
+  const [contacts, staff] = await Promise.all([
+    can(session, "payment.pay_contact_due") ? db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, kind: s.contacts.kind }).from(s.contacts)
+      .where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isActive, true), eq(s.contacts.isDefault, false),
+        has ? or(ilike(s.contacts.displayName, term), ilike(s.contacts.mobile, term), ilike(s.contacts.code, term)) : undefined))
+      .orderBy(s.contacts.displayName).limit(has ? 25 : 15) : [],
+    db.select({ id: s.users.id, first: s.users.firstName, last: s.users.lastName, username: s.users.username }).from(s.users)
+      .where(and(eq(s.users.businessId, bid), isNull(s.users.deletedAt), eq(s.users.isActive, true), has ? or(ilike(s.users.firstName, term), ilike(s.users.lastName, term), ilike(s.users.username, term)) : undefined))
+      .orderBy(s.users.firstName).limit(has ? 20 : 8),
+  ]);
+  const KIND: Record<string, string> = { customer: "Customer", supplier: "Supplier", both: "Customer & supplier" };
+  return [
+    ...contacts.map((c) => ({ kind: "contact" as const, id: c.id, name: c.name, sub: [KIND[c.kind] ?? null, c.mobile].filter(Boolean).join(" · ") || null, side: c.kind === "customer" ? "customer" as const : "supplier" as const })),
+    ...staff.map((u) => ({ kind: "staff" as const, id: u.id, name: [u.first, u.last].filter(Boolean).join(" "), sub: u.username, side: "staff" as const })),
+  ];
+}
+
+/** Add expense › Credit › Save: the expense goes on the picked person's account, dated today on the business clock. */
+export const counterCreditExpense = action({
+  schema: z.object({
+    expenseCategoryId: z.coerce.number({ message: "Pick what it was for" }).int().positive("Pick what it was for"),
+    partyKind: z.enum(["contact", "staff"]),
+    partyId: z.coerce.number({ message: "Pick whose account" }).int().positive("Pick whose account"),
+    amount: z.coerce.number({ message: "Enter the amount" }).positive("Enter the amount"),
+    locationId: z.coerce.number().int().positive(),
+    note: z.string().trim().max(300).nullable().default(null),
+  }),
+  permission: "expense.create",
+  run: async (input, session) => {
+    if (input.partyKind === "contact" && !can(session, "payment.pay_contact_due")) throw new AppError("You need permission: payment.pay_contact_due");
+    const db = await getDb();
+    const today = localDate(session.business!.timeZone ?? "Asia/Kolkata");
+    const res = await db.transaction((tx) => createCreditExpenseTx(tx, session, {
+      expenseCategoryId: input.expenseCategoryId, locationId: input.locationId, docDate: today, amount: input.amount, notes: input.note,
+      party: { kind: input.partyKind, id: input.partyId },
+    }));
+    revalidatePath("/expenses"); revalidatePath("/contacts", "layout"); revalidatePath("/accounts", "layout");
+    return { ...res, total: new Decimal(input.amount).toFixed(2) };
   },
 });
