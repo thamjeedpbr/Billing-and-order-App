@@ -56,8 +56,10 @@ export async function contactKpis(session: Session, side: Side) {
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const b = balanceSql(side);
+  // The join is there on purpose: with a single table drizzle writes bare column names, so the balance sub-queries'
+  // `d.contact_id = contacts.id` would read `d.contact_id = id` (the bill's own id) and every total came out wrong.
   const rows = await db.select({ balance: b.balance, oldestOpen: b.oldestOpen, payTermNumber: s.contacts.payTermNumber, payTermUnit: s.contacts.payTermUnit })
-    .from(s.contacts)
+    .from(s.contacts).leftJoin(s.customerGroups, eq(s.customerGroups.id, s.contacts.customerGroupId))
     .where(and(eq(s.contacts.businessId, bid), sql`${s.contacts.deletedAt} is null`, eq(s.contacts.isActive, true), sql`${s.contacts.kind} in (${side}, 'both')`, eq(s.contacts.isDefault, false)));
   const today = Date.now();
   let due = 0, credit = 0, overdue = 0, withDue = 0;

@@ -12,6 +12,7 @@ import { postMoneyVoucherTx } from "./money-post";
 import { contactLedger } from "./ledger";
 import { heldForContact } from "./settle-post";
 import { createCreditExpenseTx } from "./expense-credit";
+import { balanceSql } from "./contact-insights";
 
 /**
  * The counter's Receive money / Pay money sheet (Simple POS › More): one person, one amount, one way of paying.
@@ -94,6 +95,8 @@ const counterSchema = z.object({
   accountId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()).default(null),
   locationId: z.coerce.number().int().positive(),
   note: z.string().trim().max(300).nullable().default(null),
+  /** UTR, cheque or slip number (the office Receive / Make payment screens). */
+  referenceNo: z.string().trim().max(60).nullable().default(null),
   /** An expense head only (Add expense): optionally who it was paid to (any contact) or which staff member it was for. */
   payeeKind: z.enum(["contact", "staff"]).nullable().default(null),
   payeeId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().positive().nullable()).default(null),
@@ -114,7 +117,7 @@ export const counterPayment = action({
     const today = localDate(session.business!.timeZone ?? "Asia/Kolkata");
     const res = await db.transaction((tx) => postMoneyVoucherTx(tx, session, {
       direction: input.direction, date: today, locationId: input.locationId, note: null,
-      rows: [{ partyKind: input.partyKind, partyId: input.partyId, mode, amount: input.amount, paymentMethodId: input.paymentMethodId, accountId: input.accountId, referenceNo: null, narration,
+      rows: [{ partyKind: input.partyKind, partyId: input.partyId, mode, amount: input.amount, paymentMethodId: input.paymentMethodId, accountId: input.accountId, referenceNo: input.referenceNo, narration,
         payeeContactId: input.partyKind === "expense" && input.payeeKind === "contact" ? input.payeeId : null,
         forUserId: input.partyKind === "expense" && input.payeeKind === "staff" ? input.payeeId : null }],
     })).catch((e) => {
@@ -221,5 +224,87 @@ export const counterCreditExpense = action({
     }));
     revalidatePath("/expenses"); revalidatePath("/contacts", "layout"); revalidatePath("/accounts", "layout");
     return { ...res, total: new Decimal(input.amount).toFixed(2) };
+  },
+});
+
+// ---------- office Receive payment / Make payment (docs/mockups/simple-everyday.html, mock-ups 2 and 3) ----------
+
+export type DuesParty = { id: number; name: string; mobile: string | null; /** what they owe us (Receive) or we owe them (Pay); negative = money held ahead */ balance: string; /** days since the oldest unpaid bill */ days: number | null };
+
+/**
+ * Who to take money from (customers) or pay (suppliers), with what is owed: the ones owing most first, so the person
+ * the user is looking for is usually already on screen. A search looks at name, mobile and code.
+ */
+export async function duesParties(q: string, direction: "in" | "out"): Promise<DuesParty[]> {
+  const session = await requireSession();
+  if (!can(session, "payment.create") || !can(session, "payment.pay_contact_due")) return [];
+  const db = await getDb(); const bid = session.business!.id;
+  const term = `%${q.trim()}%`; const has = q.trim().length > 0;
+  const b = balanceSql(direction === "in" ? "customer" : "supplier");
+  // The join is there on purpose: with a single table drizzle writes bare column names, and the balance sub-queries'
+  // `d.contact_id = contacts.id` would then read `d.contact_id = id` (the bill's own id). A join makes every column qualified.
+  const rows = await db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, balance: b.balance, oldestOpen: b.oldestOpen }).from(s.contacts)
+    .leftJoin(s.customerGroups, eq(s.customerGroups.id, s.contacts.customerGroupId))
+    .where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isActive, true), eq(s.contacts.isDefault, false),
+      inArray(s.contacts.kind, direction === "in" ? ["customer", "both"] : ["supplier", "both"]),
+      has ? or(ilike(s.contacts.displayName, term), ilike(s.contacts.mobile, term), ilike(s.contacts.code, term)) : undefined))
+    .orderBy(sql`${b.balance} desc`, s.contacts.displayName).limit(has ? 20 : 12);
+  const now = Date.now();
+  return rows.map((r) => ({ id: r.id, name: r.name, mobile: r.mobile, balance: new Decimal(r.balance ?? 0).toFixed(2),
+    days: r.oldestOpen ? Math.max(0, Math.floor((now - new Date(r.oldestOpen).getTime()) / 86_400_000)) : null }));
+}
+
+export type OpenBill = { id: number; docNo: string | null; date: Date; due: string };
+
+/** A contact's unpaid bills (Receive) or unpaid purchases (Pay), oldest first: the order a payment clears them in. */
+export async function openBillsOf(contactId: number, direction: "in" | "out"): Promise<{ bills: OpenBill[]; more: number }> {
+  const session = await requireSession();
+  if (!can(session, "payment.create") || !can(session, "payment.pay_contact_due")) return { bills: [], more: 0 };
+  const db = await getDb(); const bid = session.business!.id;
+  const LIMIT = 6;
+  const rows = await db.select({ id: s.documents.id, docNo: s.documents.docNo, date: s.documents.docDate, due: sql<string>`(${s.documents.grandTotal} - ${s.documents.paidTotal})::numeric(18,2)::text` })
+    .from(s.documents)
+    .where(and(eq(s.documents.businessId, bid), eq(s.documents.contactId, contactId), eq(s.documents.type, direction === "in" ? "sale" : "purchase"),
+      direction === "in" ? eq(s.documents.status, "final") : sql`${s.documents.status} in ('received', 'partially_received')`,
+      sql`${s.documents.grandTotal} - ${s.documents.paidTotal} > 0.005`))
+    .orderBy(s.documents.docDate, s.documents.id).limit(LIMIT + 1);
+  if (rows.length <= LIMIT) return { bills: rows, more: 0 };
+  const [n] = await db.select({ n: sql<number>`count(*)::int` }).from(s.documents)
+    .where(and(eq(s.documents.businessId, bid), eq(s.documents.contactId, contactId), eq(s.documents.type, direction === "in" ? "sale" : "purchase"),
+      direction === "in" ? eq(s.documents.status, "final") : sql`${s.documents.status} in ('received', 'partially_received')`,
+      sql`${s.documents.grandTotal} - ${s.documents.paidTotal} > 0.005`));
+  return { bills: rows.slice(0, LIMIT), more: Math.max(0, (n?.n ?? LIMIT) - LIMIT) };
+}
+
+/**
+ * Make payment › Move money: cash to bank, bank to cash, or between any two open accounts. A payment voucher with one
+ * transfer row (money-post.ts), dated today; needs account.transfer. The way of paying is only a label on the entry,
+ * so it is chosen here: the one that normally pays out of the "from" account, else a bank one, else the first.
+ */
+export const counterTransfer = action({
+  schema: z.object({
+    fromAccountId: z.coerce.number({ message: "Pick where the money leaves" }).int().positive("Pick where the money leaves"),
+    toAccountId: z.coerce.number({ message: "Pick where the money goes" }).int().positive("Pick where the money goes"),
+    amount: z.coerce.number({ message: "Enter the amount" }).positive("Enter the amount"),
+    locationId: z.coerce.number().int().positive(),
+    note: z.string().trim().max(300).nullable().default(null),
+  }),
+  permission: "payment.create",
+  run: async (input, session) => {
+    if (!can(session, "account.transfer")) throw new AppError("You are not allowed to move money between accounts");
+    if (input.fromAccountId === input.toAccountId) throw new AppError("Pick two different accounts", "toAccountId");
+    const db = await getDb(); const bid = session.business!.id;
+    const methods = await db.select({ id: s.paymentMethods.id, kind: s.paymentMethods.kind, defaultAccountId: s.paymentMethods.defaultAccountId }).from(s.paymentMethods)
+      .where(and(eq(s.paymentMethods.businessId, bid), isNull(s.paymentMethods.deletedAt), eq(s.paymentMethods.isActive, true))).orderBy(s.paymentMethods.sortOrder);
+    const money = methods.filter((m) => m.kind !== "credit");
+    const method = money.find((m) => m.defaultAccountId === input.fromAccountId) ?? money.find((m) => m.kind === "bank" || m.kind === "bank_transfer") ?? money[0];
+    if (!method) throw new AppError("Add a way of paying under Settings first");
+    const today = localDate(session.business!.timeZone ?? "Asia/Kolkata");
+    const res = await db.transaction((tx) => postMoneyVoucherTx(tx, session, {
+      direction: "out", date: today, locationId: input.locationId, note: null,
+      rows: [{ partyKind: "account", partyId: input.toAccountId, mode: "transfer", amount: input.amount, paymentMethodId: method.id, accountId: input.fromAccountId, referenceNo: null, narration: input.note }],
+    })).catch((e) => { if (e instanceof AppError) throw new AppError(e.message.replace(/^Row 1: /, ""), "amount"); throw e; });
+    revalidatePath("/money"); revalidatePath("/payments", "layout"); revalidatePath("/register");
+    return res;
   },
 });
