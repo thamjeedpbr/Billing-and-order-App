@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Make Stock Sheet</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+  /* Same tokens as the app (globals.css): blue and white only, red for warnings. */
+  :root {
+    --brand: #0B3D91; --brand-2: #124AA6; --brand-soft: #E8F0FD; --accent: #1A5FE0;
+    --stop: #C62828; --stop-soft: #FBEAEA;
+    --ink: #121C2E; --ink-soft: #5B6882; --ink-3: #7A869C;
+    --bg: #EEF3FA; --panel: #FFFFFF; --line: #D5DEEA; --line-soft: #E6ECF5; --zebra: #F4F7FC;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 36px 20px 80px; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 15px; line-height: 1.4; font-feature-settings: "tnum"; -webkit-font-smoothing: antialiased; }
+  h1, h2, h3, p, ul { margin: 0; }
+  .wrap { max-width: 1240px; margin: 0 auto; }
+
+  .intro h1 { font-size: 28px; font-weight: 600; letter-spacing: -.01em; }
+  .intro p { max-width: 74ch; color: var(--ink-soft); margin-top: 6px; font-size: 16px; }
+  .flow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding: 0; list-style: none; }
+  .flow li { background: var(--panel); border-radius: 10px; padding: 9px 14px; font-weight: 600; font-size: 14.5px; }
+  .flow li span { font-weight: 400; color: var(--ink-soft); }
+  .flow .or { background: none; padding: 9px 2px; color: var(--ink-soft); font-weight: 500; }
+
+  .caption { margin: 44px 0 12px; font-weight: 600; color: #22304a; font-size: 19px; }
+  .caption small { display: block; font-weight: 400; color: var(--ink-soft); margin-top: 2px; font-size: 14.5px; max-width: 80ch; }
+  .row { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+  .stage { flex: 1 1 560px; min-width: 0; background: rgba(18,28,46,.35); border-radius: 12px; padding: 28px 20px; display: flex; gap: 20px; justify-content: center; align-items: flex-start; flex-wrap: wrap; }
+  .notes { flex: 1 1 300px; font-size: 14.5px; color: var(--ink-soft); max-width: 48ch; }
+  .notes h2 { font-size: 15px; color: var(--ink); margin-bottom: 6px; }
+  .notes ul { padding-left: 18px; margin-bottom: 14px; }
+  .notes li { margin-bottom: 4px; }
+  .notes b { color: var(--ink); font-weight: 600; }
+
+  /* The counter's sheet (Sheet.tsx): white, rounded, big type */
+  .sheet { width: 520px; max-width: 100%; background: var(--panel); border-radius: 22px; box-shadow: 0 16px 48px rgba(16,24,40,.3); padding: 0 18px 16px; }
+  .sheet.narrow { width: 420px; }
+  .sh { display: flex; align-items: center; justify-content: space-between; height: 58px; font-size: 20px; font-weight: 700; }
+  .sh i { font-style: normal; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: var(--ink-soft); font-size: 18px; }
+  .q { font-size: 14px; font-weight: 600; color: var(--ink-soft); margin: 4px 0 6px; }
+  .q.gap { margin-top: 14px; }
+  .search { height: 56px; border: 1px solid var(--line); border-radius: 16px; padding: 0 16px; display: flex; align-items: center; font-size: 18px; color: var(--ink-3); margin-bottom: 10px; }
+  .back { height: 48px; border-radius: 12px; display: grid; place-items: center; font-size: 16px; font-weight: 600; color: var(--ink-soft); margin-top: 6px; }
+  .soft { height: 56px; border-radius: 16px; background: var(--brand-soft); color: var(--brand-2); display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 17px; font-weight: 600; }
+  .go { height: 68px; border-radius: 16px; background: var(--accent); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 20px; font-weight: 700; box-shadow: 0 8px 18px rgba(26,95,224,.3); margin-top: 12px; }
+  .go small { font-size: 13px; font-weight: 500; opacity: .85; }
+
+  /* Recipe rows */
+  .rec { display: flex; align-items: center; gap: 12px; min-height: 76px; border-radius: 16px; padding: 10px 14px; box-shadow: inset 0 0 0 1px var(--line); margin-bottom: 8px; }
+  .rec .ic { width: 46px; height: 46px; border-radius: 14px; background: var(--brand-soft); display: grid; place-items: center; font-size: 22px; flex: none; }
+  .rec b { display: block; font-size: 17px; font-weight: 600; }
+  .rec span { display: block; font-size: 14px; color: var(--ink-soft); }
+  .rec em { margin-left: auto; font-style: normal; color: var(--ink-3); font-size: 22px; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 600; color: var(--brand-2); background: var(--brand-soft); border-radius: 6px; padding: 1px 7px; margin-left: 6px; vertical-align: 2px; }
+  .free { display: flex; align-items: center; gap: 12px; min-height: 76px; border-radius: 16px; padding: 10px 14px; border: 2px dashed #b8cbee; color: var(--brand-2); margin-top: 4px; }
+  .free .ic { width: 46px; height: 46px; border-radius: 14px; background: var(--brand-soft); display: grid; place-items: center; font-size: 26px; font-weight: 600; flex: none; }
+  .free b { display: block; font-size: 17px; font-weight: 700; }
+  .free span { display: block; font-size: 14px; color: var(--ink-soft); }
+
+  /* Chosen recipe chip */
+  .chip { display: flex; align-items: center; justify-content: space-between; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); padding: 10px 16px; margin-bottom: 12px; }
+  .chip b { display: block; font-size: 17px; font-weight: 600; }
+  .chip span { display: block; font-size: 14px; color: var(--accent); }
+
+  /* The input: one big weight box */
+  .inbox { border-radius: 16px; background: var(--zebra); padding: 12px 14px; }
+  .inbox .top { display: flex; justify-content: space-between; align-items: baseline; }
+  .inbox .top b { font-size: 17px; font-weight: 600; }
+  .inbox .top span { font-size: 13.5px; color: var(--ink-soft); }
+  .big { margin-top: 8px; height: 64px; border-radius: 16px; background: #fff; border: 2px solid var(--accent); box-shadow: 0 0 0 4px rgba(26,95,224,.15); display: flex; align-items: center; padding: 0 16px; font-size: 30px; font-weight: 700; }
+  .big.rest { border: 1px solid var(--line); box-shadow: none; }
+  .big i { font-style: normal; font-size: 18px; font-weight: 500; color: var(--ink-3); margin-left: 8px; }
+
+  /* What came out: expected vs weighed */
+  .outs { border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+  .out { display: grid; grid-template-columns: 1fr 84px 112px; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line-soft); }
+  .out:last-child { border-bottom: 0; }
+  .out.head { padding: 6px 12px; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); background: var(--zebra); }
+  .out.head span:not(:first-child) { text-align: right; }
+  .out b { font-size: 16px; font-weight: 600; }
+  .out small { display: block; font-size: 12.5px; color: var(--ink-3); font-weight: 500; }
+  .out .ex { text-align: right; color: var(--ink-soft); font-size: 15px; }
+  .out .got { height: 46px; border-radius: 12px; border: 1px solid var(--line); display: flex; align-items: center; justify-content: flex-end; padding: 0 12px; font-size: 19px; font-weight: 700; }
+  .out .got i { font-style: normal; font-size: 13px; color: var(--ink-3); font-weight: 500; margin-left: 4px; }
+  .out .got.on { border: 2px solid var(--accent); box-shadow: 0 0 0 3px rgba(26,95,224,.15); }
+  .out .got.empty { color: var(--ink-3); font-weight: 500; }
+  .loss { display: flex; justify-content: space-between; margin-top: 10px; background: var(--zebra); border-radius: 14px; padding: 10px 14px; font-size: 15px; color: var(--ink-soft); }
+  .loss b { color: var(--ink); font-weight: 600; }
+
+  /* Lines in the no-recipe screen */
+  .line { display: flex; align-items: center; gap: 8px; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); padding: 8px 8px 8px 14px; margin-bottom: 8px; }
+  .line div { flex: 1; min-width: 0; }
+  .line b { display: block; font-size: 16px; font-weight: 600; }
+  .line span { display: block; font-size: 13.5px; color: var(--ink-soft); }
+  .line strong { font-size: 18px; font-weight: 700; white-space: nowrap; }
+  .line i { font-style: normal; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: var(--ink-soft); font-size: 17px; }
+  .line.warn { box-shadow: inset 0 0 0 2px var(--stop); }
+  .line.warn span { color: var(--stop); font-weight: 500; }
+  .sec { display: flex; align-items: center; justify-content: space-between; margin: 14px 0 6px; }
+  .sec b { font-size: 15.5px; font-weight: 700; }
+  .sec span { font-size: 13.5px; color: var(--ink-soft); }
+  .sec:first-of-type { margin-top: 2px; }
+
+  /* Item picker + quantity entry (same as Buy stock) */
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .tile { min-height: 72px; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 6px; }
+  .tile b { font-size: 16px; font-weight: 600; }
+  .tile span { font-size: 12.5px; color: var(--ink-soft); }
+  .tile.used { background: rgba(232,240,253,.6); box-shadow: inset 0 0 0 1px #c9d9f8; }
+  .label { font-size: 13px; font-weight: 600; color: var(--brand-2); grid-column: 1 / -1; padding: 0 2px; }
+  .label.gray { color: var(--ink-soft); margin-top: 4px; }
+  .name { border-radius: 16px; background: var(--zebra); padding: 12px 16px; font-size: 18px; font-weight: 600; margin-bottom: 12px; }
+  .name span { display: block; font-size: 14px; font-weight: 400; color: var(--ink-soft); }
+  .add { height: 56px; border-radius: 16px; background: var(--brand); color: #fff; display: grid; place-items: center; font-size: 18px; font-weight: 700; margin-top: 12px; }
+
+  /* Done */
+  .done { text-align: center; padding: 8px 0 14px; }
+  .tick { width: 64px; height: 64px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 32px; margin: 0 auto 10px; }
+  .done h3 { font-size: 22px; font-weight: 700; }
+  .done p { font-size: 15.5px; color: var(--ink-soft); margin-top: 2px; }
+  .made { border-radius: 16px; background: var(--zebra); padding: 10px 16px; margin: 0 0 12px; font-size: 15.5px; }
+  .made div { display: flex; justify-content: space-between; padding: 4px 0; }
+  .made div.used { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 8px; color: var(--ink-soft); }
+  .made b { font-weight: 600; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .two div { height: 56px; border-radius: 16px; display: grid; place-items: center; font-size: 17px; font-weight: 600; box-shadow: inset 0 0 0 1px var(--line); }
+  .two div.p { background: var(--brand); color: #fff; box-shadow: none; font-weight: 700; }
+
+  /* MORE screen tiles */
+  .more { width: 720px; max-width: 100%; background: var(--bg); border-radius: 18px; padding: 18px; box-shadow: 0 16px 48px rgba(16,24,40,.22); }
+  .more h3 { font-size: 22px; font-weight: 700; margin-bottom: 12px; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .mt { min-height: 88px; border-radius: 16px; background: #fff; box-shadow: inset 0 0 0 1px var(--line); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 10px; }
+  .mt em { font-style: normal; font-size: 24px; line-height: 1; color: var(--brand); }
+  .mt b { font-size: 17px; font-weight: 600; margin-top: 5px; }
+  .mt span { font-size: 13px; color: var(--ink-soft); }
+  .mt.new { box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 4px rgba(26,95,224,.18); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="intro">
+    <h1>Make stock on the Simple POS</h1>
+    <p>A new tile under MORE, next to Buy stock. Pick a recipe the owner has already made, or skip the recipe and say what went in and what came out. Recipes are not made here; that stays on the Recipes screen. Counter staff see weights only, never cost.</p>
+    <ul class="flow">
+      <li>MORE › Make stock</li>
+      <li>Pick a recipe <span>(broiler cutting)</span></li>
+      <li class="or">or</li>
+      <li>No recipe <span>(add in + out)</span></li>
+      <li>Weigh what came out</li>
+      <li>Add to stock</li>
+    </ul>
+  </header>
+
+  <!-- 1. MORE -->
+  <p class="caption">1. Where it lives: MORE on the counter
+    <small>Shown only when the Manufacturing module is on and this person may make production. It sits with the other stock and money jobs, not in a separate menu.</small></p>
+  <div class="row">
+    <div class="stage">
+      <div class="more">
+        <h3>Main shop</h3>
+        <div class="tiles">
+          <div class="mt"><em>↙</em><b>Receive money</b><span>Customer pays dues</span></div>
+          <div class="mt"><em>↗</em><b>Pay money</b><span>Supplier, expense or salary</span></div>
+          <div class="mt"><em>🧾</em><b>Add expense</b><span>Tea, transport, rent…</span></div>
+          <div class="mt"><em>📦</em><b>Buy stock</b><span>From a supplier</span></div>
+          <div class="mt new"><em>🔪</em><b>Make stock</b><span>Cut, mix or pack</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="notes">
+      <h2>Who sees it</h2>
+      <ul>
+        <li>Needs the <b>Manufacturing</b> module and the <b>production.create</b> permission.</li>
+        <li>If the person can create but not finalise, the batch is saved as a draft and the done screen says "The owner will check it".</li>
+        <li>Works in Practice mode too: nothing is saved.</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- 2. Start -->
+  <p class="caption">2. What are you making?
+    <small>Recipes the owner has made, the ones used most first. The dashed row at the bottom is for a batch with no recipe. There is no "New recipe" button here.</small></p>
+  <div class="row">
+    <div class="stage">
+      <div class="sheet">
+        <div class="sh">Make stock <i>✕</i></div>
+        <div class="search">Search recipe</div>
+        <div class="q">Use a recipe</div>
+        <div class="rec"><div class="ic">🐔</div><div><b>Broiler cutting <span class="tag">Used today</span></b><span>Broiler → curry cut, liver, heart, neck, feet</span></div><em>›</em></div>
+        <div class="rec"><div class="ic">🍗</div><div><b>Boneless chicken</b><span>Broiler → boneless, bones, skin</span></div><em>›</em></div>
+        <div class="rec"><div class="ic">🥚</div><div><b>Egg tray pack</b><span>Loose eggs → tray of 30</span></div><em>›</em></div>
+        <div class="free"><div class="ic">+</div><div><b>No recipe</b><span>Add what went in and what came out</span></div></div>
+        <div class="back">← Back</div>
+      </div>
+    </div>
+    <div class="notes">
+      <h2>Why this order</h2>
+      <ul>
+        <li>Most shops make the same two or three things every day, so the recipe list is the quick path.</li>
+        <li>A shop with no recipes yet sees only the dashed row, so the sheet opens straight on "No recipe".</li>
+        <li>Search shows only when there are more than six recipes.</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- 3. With a recipe -->
+  <p class="caption">3. With a recipe: how much went in, then weigh what came out
+    <small>Type the broiler weight. Every output fills with what the recipe expects for that weight. Weigh each one and type the real figure; whatever is left over is shown as loss.</small></p>
+  <div class="row">
+    <div class="stage">
+      <div class="sheet">
+        <div class="sh">Make stock <i>✕</i></div>
+        <div class="chip"><div><b>Broiler cutting</b><span>Change</span></div></div>
+        <div class="inbox">
+          <div class="top"><b>Broiler (live)</b><span>40 kg in stock</span></div>
+          <div class="big rest">12<i>kg</i></div>
+        </div>
+        <div class="q gap">What came out? Weigh each one</div>
+        <div class="outs">
+          <div class="out head"><span>Item</span><span>Expected</span><span>Weighed</span></div>
+          <div class="out"><div><b>Curry cut</b><small>Main item</small></div><div class="ex">8.40</div><div class="got on">8.25<i>kg</i></div></div>
+          <div class="out"><div><b>Liver</b></div><div class="ex">0.60</div><div class="got">0.62<i>kg</i></div></div>
+          <div class="out"><div><b>Heart</b></div><div class="ex">0.18</div><div class="got">0.18<i>kg</i></div></div>
+          <div class="out"><div><b>Neck</b></div><div class="ex">0.54</div><div class="got">0.50<i>kg</i></div></div>
+          <div class="out"><div><b>Feet</b></div><div class="ex">0.72</div><div class="got empty">0.72<i>kg</i></div></div>
+        </div>
+        <div class="loss"><span>Loss (feathers, blood, waste)</span><b>1.73 kg · 14%</b></div>
+        <div class="go">✓ ADD TO STOCK<small>10.27 kg made from 12 kg broiler</small></div>
+        <div class="back">← Back</div>
+      </div>
+    </div>
+    <div class="notes">
+      <h2>How it behaves</h2>
+      <ul>
+        <li>The broiler box opens focused with the number keypad. Enter moves to the next weighed box; it never saves.</li>
+        <li>Expected figures follow the recipe: 12 kg × 70% = 8.40 kg curry cut. The weighed box starts with the expected figure, so an item not weighed keeps it (feet, in grey).</li>
+        <li>Typing 0 for an item means it did not come out. Its share of the cost moves to the others (the fix from the last round).</li>
+        <li>Loss is worked out by the app, not typed. If more comes out than went in, the loss line turns red and asks to check the weights.</li>
+        <li>The cost split comes from the recipe's shares. Staff never see it.</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- 4. No recipe -->
+  <p class="caption">4. No recipe: add what went in and what came out
+    <small>Two short lists. Each "+ Add" opens the same item picker and quantity box as Buy stock, without the price.</small></p>
+  <div class="row">
+    <div class="stage">
+      <div class="sheet">
+        <div class="sh">Make stock <i>✕</i></div>
+        <div class="sec"><b>What went in</b><span>Taken out of stock</span></div>
+        <div class="line"><div><b>Broiler (live)</b><span>40 kg in stock</span></div><strong>5 kg</strong><i>✕</i></div>
+        <div class="line warn"><div><b>Masala mix</b><span>Only 0.2 kg in stock</span></div><strong>0.5 kg</strong><i>✕</i></div>
+        <div class="soft">+ Add what went in</div>
+        <div class="sec"><b>What came out</b><span>Added to stock</span></div>
+        <div class="line"><div><b>Chicken 65 (ready to fry)</b><span>Main item</span></div><strong>4.2 kg</strong><i>✕</i></div>
+        <div class="line"><div><b>Liver</b><span>Tap to make it the main item</span></div><strong>0.3 kg</strong><i>✕</i></div>
+        <div class="soft">+ Add what came out</div>
+        <div class="loss"><span>Loss</span><b>1.0 kg · 18%</b></div>
+        <div class="go">✓ ADD TO STOCK<small>2 items made from 2 items</small></div>
+        <div class="back">← Back</div>
+      </div>
+    </div>
+    <div class="notes">
+      <h2>How it behaves</h2>
+      <ul>
+        <li>The first item added under "What came out" is the main item. Tapping another line makes that one main.</li>
+        <li>Short stock is shown in red but does not block the save, just as a sale can sell below zero. An item that was never bought and has no cost is refused with "Enter the purchase first".</li>
+        <li>The button stays grey until there is at least one line in each list.</li>
+      </ul>
+      <h2>A decision for you: the cost split</h2>
+      <ul>
+        <li>With no recipe there are no shares, and today the full screen splits the cost <b>equally</b>. That makes 0.3 kg of liver cost as much as 4.2 kg of meat.</li>
+        <li>I suggest splitting by <b>selling value</b> (quantity × selling price), so liver gets a small share and meat a large one. Items with no selling price fall back to weight.</li>
+        <li>The same default would apply on the full Production screen when no shares are typed.</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- 5. Picker + quantity -->
+  <p class="caption">5. Adding an item: the picker and the quantity box
+    <small>The same two screens as Buy stock. Items already used in a batch are listed first.</small></p>
+  <div class="row">
+    <div class="stage">
+      <div class="sheet narrow">
+        <div class="sh">What came out? <i>✕</i></div>
+        <div class="search">Search or scan</div>
+        <div class="grid3">
+          <div class="label">Made before</div>
+          <div class="tile used"><b>Curry cut</b><span>kg</span></div>
+          <div class="tile used"><b>Liver</b><span>kg</span></div>
+          <div class="tile used"><b>Heart</b><span>kg</span></div>
+          <div class="label gray">All items</div>
+          <div class="tile"><b>Boneless</b><span>kg</span></div>
+          <div class="tile"><b>Gizzard</b><span>kg</span></div>
+          <div class="tile"><b>Wings</b><span>kg</span></div>
+        </div>
+        <div class="back">Cancel</div>
+      </div>
+      <div class="sheet narrow">
+        <div class="sh">What came out? <i>✕</i></div>
+        <div class="name">Liver<span>2.4 kg in stock now</span></div>
+        <div class="q">How much came out? (kg)</div>
+        <div class="big">0.3<i>kg</i></div>
+        <div class="add">Add</div>
+        <div class="back">Cancel</div>
+      </div>
+    </div>
+    <div class="notes">
+      <h2>Details</h2>
+      <ul>
+        <li>"What went in" shows only items kept in stock. "What came out" shows any stock item.</li>
+        <li>An item can be in only one of the two lists; picking it again opens its line to change the figure.</li>
+        <li>No price box. The app costs the batch from the stock that went in.</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- 6. Done -->
+  <p class="caption">6. Done
+    <small>One line per item made, and what was taken out of stock. No money figures.</small></p>
+  <div class="row">
+    <div class="stage">
+      <div class="sheet narrow">
+        <div class="sh">Make stock <i>✕</i></div>
+        <div class="done">
+          <div class="tick">✓</div>
+          <h3>Added to stock</h3>
+          <p>Broiler cutting · PRD-0042</p>
+        </div>
+        <div class="made">
+          <div><span>Curry cut</span><b>+ 8.25 kg</b></div>
+          <div><span>Liver</span><b>+ 0.62 kg</b></div>
+          <div><span>Heart</span><b>+ 0.18 kg</b></div>
+          <div><span>Neck</span><b>+ 0.50 kg</b></div>
+          <div><span>Feet</span><b>+ 0.72 kg</b></div>
+          <div class="used"><span>Broiler (live) used</span><b>− 12 kg</b></div>
+        </div>
+        <div class="two"><div>Make more</div><div class="p">Done</div></div>
+      </div>
+    </div>
+    <div class="notes">
+      <h2>After saving</h2>
+      <ul>
+        <li>"Make more" goes back to screen 2 with the same recipe at the top.</li>
+        <li>The batch appears on the Production list like any other, so the owner can open it, see the cost and cancel it there.</li>
+        <li>No production cost is asked on the counter. Labour and gas stay as expenses, which is the default "Yes, it is" answer on the full screen.</li>
+      </ul>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

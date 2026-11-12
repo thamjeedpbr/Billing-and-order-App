@@ -12,9 +12,10 @@ import { can, ForbiddenError, type Session, assertServerSession } from "@/lib/au
 import { issueStock, receiveStock, reverseDocumentStock, stockTargetsFor } from "./stock";
 import { nextNumber } from "./numbering";
 import { ulid } from "ulid";
-import { allocateBatchCost } from "./manufacturing-cost";
+import { allocateBatchCost, saleValueShares } from "./manufacturing-cost";
 import { atLocalDate } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
+import { createExpenseTx } from "./expense-post";
 
 const D = (v: string | number | Decimal | null | undefined) => new Decimal(v ?? 0);
 const s4 = (v: Decimal) => v.toDecimalPlaces(4).toString();
@@ -470,6 +471,18 @@ const productionSchema = z.object({
   batchMultiplier: z.coerce.number().positive().default(1),
   productionCostType: z.enum(["fixed", "percentage", "per_unit"]).default("fixed"),
   productionCost: z.coerce.number().min(0).default(0),
+  /**
+   * The production cost (labour, power) only raises the value of what is made: it is not an expense by itself, because
+   * most shops already enter those as salary / bills. true = this money is entered nowhere else, so an unpaid expense
+   * ("Production cost") is added with the batch; otherwise profit would be too high by that amount.
+   */
+  recordCostExpense: z.boolean().default(false),
+  /**
+   * How the batch cost is shared between the outputs. "shares" = the costSharePercent sent (a recipe's, or typed);
+   * "sale_value" = worked out here from each output's quantity × selling price, so 0.3 kg of liver carries a small
+   * part and 4 kg of meat a large one (falls back to quantity when nothing has a selling price).
+   */
+  costSplit: z.enum(["shares", "sale_value"]).default("shares"),
   notes: z.string().trim().optional().nullable(),
   outputs: z.array(z.object({
     productId: z.coerce.number().int(),
@@ -532,17 +545,25 @@ export const saveProduction = action({
     if (input.ingredients.some((i) => outSet.has(targets.get(i.variationId)!.variationId))) throw new AppError("The same product cannot be both an input and an output");
     if (input.outputs.filter((o) => o.isPrimary).length > 1) throw new AppError("Only one primary output");
     if (!input.outputs.some((o) => o.isPrimary)) input.outputs[0]!.isPrimary = true;
+    if (input.costSplit === "sale_value" && input.outputs.length > 1) {
+      const prices = new Map((await db.select({ id: s.variations.id, price: s.variations.sellPriceInc }).from(s.variations)
+        .where(and(eq(s.variations.businessId, bid), inArray(s.variations.id, input.outputs.map((o) => o.variationId))))).map((r) => [r.id, D(r.price ?? 0)]));
+      saleValueShares(input.outputs, prices).forEach((p, i) => { input.outputs[i]!.costSharePercent = p; });
+    }
     const shareSum = input.outputs.reduce((a, o) => a + Number(o.costSharePercent || 0), 0);
     if (input.outputs.length === 1) input.outputs[0]!.costSharePercent = 100;
     else if (Math.abs(shareSum - 100) > 0.05) throw new AppError(`Cost share percentages must total 100% (currently ${shareSum.toFixed(2)}%)`);
     if (input.status === "final" && !input.outputs.some((o) => o.quantity > 0)) throw new AppError("Enter the actual quantity produced for at least one output");
-    const costAllocation = recipe?.costAllocation ?? "manual_percent";
+    const costAllocation = input.costSplit === "sale_value" ? "by_sale_value" : recipe?.costAllocation ?? "manual_percent";
 
     const at = input.docDate ? atLocalDate(input.docDate, session.business!.timeZone) : new Date();
 
     return db.transaction(async (tx) => {
+      // nothing new in a closed period (Accounts › Lock books), the same as a bill, a purchase or an expense
+      if (input.status === "final") await assertOpenPeriod(tx, bid, at);
       let docId = input.id;
       let docNo: string | null = null;
+      const primaryVariationId = (input.outputs.find((o) => o.isPrimary) ?? input.outputs[0])!.variationId;
 
       if (docId) {
         const [existing] = await tx.select().from(s.documents).where(and(eq(s.documents.id, docId), eq(s.documents.businessId, bid), eq(s.documents.type, "production"))).for("update");
@@ -555,7 +576,7 @@ export const saveProduction = action({
           : existing.docNo;
         await tx.update(s.documents).set({
           locationId: input.locationId, docDate: at, notes: input.notes || null, status: input.status, docNo, updatedAt: new Date(),
-          meta: { ...(existing.meta as object ?? {}), recipeId: input.recipeId ?? null, recipeName: recipe?.name ?? null, batchMultiplier: input.batchMultiplier, productionCostType: input.productionCostType, productionCost: input.productionCost, costAllocation },
+          meta: { ...(existing.meta as object ?? {}), recipeId: input.recipeId ?? null, recipeName: recipe?.name ?? null, batchMultiplier: input.batchMultiplier, productionCostType: input.productionCostType, productionCost: input.productionCost, costAllocation, primaryVariationId, recordCostExpense: input.recordCostExpense },
         }).where(eq(s.documents.id, docId));
       } else {
         docNo = input.status === "final"
@@ -580,6 +601,8 @@ export const saveProduction = action({
             productionCostType: input.productionCostType,
             productionCost: input.productionCost,
             costAllocation,
+            primaryVariationId,
+            recordCostExpense: input.recordCostExpense,
           },
         }).returning({ id: s.documents.id });
         docId = created!.id;
@@ -627,6 +650,9 @@ export const saveProduction = action({
       const mfgSetting = (settings.manufacturing as Record<string, unknown> | undefined)?.allow_negative;
       const allowNegative = typeof mfgSetting === "boolean" ? mfgSetting : ((settings.pos as Record<string, unknown> | undefined)?.allow_overselling !== false);
       const wentNegative: Array<{ name: string; level: string }> = [];
+      /** outputs that got nothing this time: their cost share went to the others */
+      const noOutput: string[] = [];
+      let costExpenseNo: string | null = null;
 
       if (input.status === "final") {
         // Issue ingredients via FIFO. Short inputs: docs/06 §Manufacturing — blocked unless settings.manufacturing.allow_negative
@@ -659,6 +685,9 @@ export const saveProduction = action({
             throw e;
           });
           const lineCost = D(move.totalCost);
+          // Not in stock and never costed: the shortfall would be worth nothing, and so would what is made from it —
+          // every rupee it later sells for would show as profit. Stock that is on hand at a real cost of 0 is fine.
+          if (after.lt(0) && lineCost.lte(0)) throw new AppError(`${shortOf} is not in stock and has no cost yet, so what you make would go into stock at no cost. Enter the purchase of ${ingName} first, then make this.`, undefined, "STOCK");
           totalIngredientCost = totalIngredientCost.plus(lineCost);
           // The line is written in the input's own units, so its rate is the batch cost spread over those units —
           // for a cut input that is the raw unit cost × factor, not the raw rate.
@@ -685,6 +714,7 @@ export const saveProduction = action({
 
         // Receive outputs into stock — Σ allocated = batch cost, rounding remainder on the primary
         const allocated = allocateBatchCost(insertedOutputLines.map((x) => x.output), batchCost);
+        for (const { output } of insertedOutputLines) if (D(output.quantity).lte(0) && D(output.costSharePercent).gt(0)) noOutput.push(names.get(output.variationId)!.name);
         for (const [idx, { id: lineId, output }] of insertedOutputLines.entries()) {
           const goodQty = D(output.quantity);
           const allocatedCost = allocated[idx]!;
@@ -728,6 +758,22 @@ export const saveProduction = action({
           finalisedAt: at,
           updatedAt: new Date(),
         }).where(eq(s.documents.id, docId!));
+
+        // The production cost as an expense, when the user says it is entered nowhere else (see recordCostExpense)
+        const costAmount = extraCost.toDecimalPlaces(2);
+        if (input.recordCostExpense && costAmount.gt(0)) {
+          if (!can(session, "expense.create")) throw new AppError("You are not allowed to add expenses. Choose \"Yes, it is entered elsewhere\" or ask someone who can.");
+          const [hit] = await tx.select({ id: s.expenseCategories.id, active: s.expenseCategories.isActive }).from(s.expenseCategories)
+            .where(and(eq(s.expenseCategories.businessId, bid), isNull(s.expenseCategories.deletedAt), sql`lower(${s.expenseCategories.name}) = 'production cost'`));
+          if (hit && !hit.active) await tx.update(s.expenseCategories).set({ isActive: true }).where(eq(s.expenseCategories.id, hit.id));
+          const categoryId = hit?.id ?? (await tx.insert(s.expenseCategories).values({ businessId: bid, name: "Production cost" }).returning({ id: s.expenseCategories.id }))[0]!.id;
+          const exp = await createExpenseTx(tx, session, {
+            expenseCategoryId: categoryId, locationId: input.locationId, docDate: input.docDate || at.toISOString().slice(0, 10), amount: costAmount.toNumber(), taxAmount: 0,
+            contactId: null, expenseForUserId: null, referenceNo: docNo, notes: `Production cost of ${docNo ?? "a production"}`, payNow: false, paymentMethodId: null, accountId: null, paymentRef: null,
+          });
+          costExpenseNo = exp.docNo;
+          await tx.execute(sql`update documents set meta = coalesce(meta, '{}'::jsonb) || ${JSON.stringify({ costExpenseId: exp.id, costExpenseNo: exp.docNo })}::jsonb where id = ${docId!}`);
+        }
       }
 
       await tx.insert(s.auditLogs).values({
@@ -736,12 +782,13 @@ export const saveProduction = action({
         entity: "production",
         entityId: docId!,
         action: input.status === "final" ? "finalised" : "draft_created",
-        changes: { docNo, recipe: recipe?.name ?? null, multiplier: input.batchMultiplier, ...(wentNegative.length ? { wentNegative } : {}) },
+        changes: { docNo, recipe: recipe?.name ?? null, multiplier: input.batchMultiplier, ...(wentNegative.length ? { wentNegative } : {}), ...(noOutput.length ? { noOutput } : {}), ...(costExpenseNo ? { costExpenseNo } : {}) },
       });
 
       revalidatePath("/manufacturing/productions");
       revalidatePath("/inventory/stock");
-      return { id: docId!, docNo, wentNegative };
+      if (costExpenseNo) revalidatePath("/expenses");
+      return { id: docId!, docNo, wentNegative, noOutput, costExpenseNo };
     });
   },
 });
@@ -774,6 +821,23 @@ export const cancelProduction = action({
         updatedAt: new Date(),
       }).where(eq(s.documents.id, id));
 
+      // The expense added for this batch's production cost goes with it — unless it is already paid: money has moved,
+      // so that one is left for the user to cancel under Expenses.
+      const costExpenseId = Number((doc.meta as { costExpenseId?: number } | null)?.costExpenseId) || null;
+      let costExpense: { docNo: string | null; state: "cancelled" | "paid" } | null = null;
+      if (costExpenseId) {
+        const [e] = await tx.select({ id: s.documents.id, docNo: s.documents.docNo, status: s.documents.status, paidTotal: s.documents.paidTotal }).from(s.documents)
+          .where(and(eq(s.documents.id, costExpenseId), eq(s.documents.businessId, bid), eq(s.documents.type, "expense"))).for("update");
+        if (e && e.status !== "cancelled") {
+          if (D(e.paidTotal).gt(0)) costExpense = { docNo: e.docNo, state: "paid" };
+          else {
+            await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date(), updatedAt: new Date() }).where(eq(s.documents.id, e.id));
+            await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "expense", entityId: e.id, action: "cancelled", changes: { byProduction: id } });
+            costExpense = { docNo: e.docNo, state: "cancelled" };
+          }
+        }
+      }
+
       await tx.insert(s.auditLogs).values({
         businessId: bid,
         userId: session.user.id,
@@ -785,7 +849,8 @@ export const cancelProduction = action({
 
       revalidatePath("/manufacturing/productions");
       revalidatePath("/inventory/stock");
-      return { ok: true };
+      if (costExpense) revalidatePath("/expenses");
+      return { ok: true, costExpense };
     });
   },
 });

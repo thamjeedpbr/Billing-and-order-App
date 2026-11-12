@@ -17,6 +17,7 @@ import { SimpleMoneySheet } from "./SimpleMoneySheet";
 import { SimpleWeighSheet } from "./SimpleWeighSheet";
 import { SimpleExpenseSheet } from "./SimpleExpenseSheet";
 import { SimplePurchaseSheet } from "./SimplePurchaseSheet";
+import { SimpleMakeSheet } from "./SimpleMakeSheet";
 import { Sheet } from "../Sheet";
 import { Icon } from "@/components/shell/icons";
 import { toast } from "@/components/ui/toast";
@@ -95,7 +96,7 @@ export function SimplePos({
   /** Receive money (customer dues) / Pay money (supplier, expense) / Add expense from More — needs payment.create plus payment.pay_contact_due / expense.create.
    *  `addExpenseHead`: the "+ New" tile on Add expense (expense.categories.manage).
    *  `purchase`: Buy stock (purchase.create + purchase.receive); `purchasePay`: pay it now (purchase.add_payment); `addSupplier`: contact.supplier.create. */
-  canMoney?: { receive: boolean; pay: boolean; expense?: boolean; addCustomer?: boolean; addExpenseHead?: boolean; purchase?: boolean; purchasePay?: boolean; addSupplier?: boolean };
+  canMoney?: { receive: boolean; pay: boolean; expense?: boolean; addCustomer?: boolean; addExpenseHead?: boolean; purchase?: boolean; purchasePay?: boolean; addSupplier?: boolean; makeStock?: boolean };
   /** Language, text size, sounds for this device (More tab). */
   prefs: DevicePrefs;
   catalog: Catalog;
@@ -155,7 +156,7 @@ export function SimplePos({
   // the five-step walkthrough: once per device, again from More
   const [guide, setGuide] = useState(!prefs.guideSeen);
   const [keptOpen, setKeptOpen] = useState(false);
-  const [moneySheet, setMoneySheet] = useState<"in" | "out" | "expense" | "purchase" | null>(null);
+  const [moneySheet, setMoneySheet] = useState<"in" | "out" | "expense" | "purchase" | "make" | null>(null);
   const [registerSheet, setRegisterSheet] = useState(false); // open / close the cash register from More // bills kept for later, from the chip on SELL
   const [weighOrder, setWeighOrder] = useState<Pending[number] | null>(null); // ORDERS → Weigh: the counter confirms the kitchen weights
   const [clearing, setClearing] = useState(false); // "Start again?" — a big red / green pair, not a text dialog (docs/22 §4.5)
@@ -357,8 +358,8 @@ export function SimplePos({
                 <span className={`h-4 w-4 rounded-full ${register ? "bg-accent" : "bg-stop"}`} />
               </Link>
               )}
-              {(canMoney.receive || canMoney.pay || canMoney.expense || canMoney.purchase) && (
-                <div className={`grid gap-3 ${["grid-cols-1", "grid-cols-2", "grid-cols-3", "grid-cols-2"][[canMoney.receive, canMoney.pay, canMoney.expense, canMoney.purchase].filter(Boolean).length - 1]}`}>
+              {(canMoney.receive || canMoney.pay || canMoney.expense || canMoney.purchase || canMoney.makeStock) && (
+                <div className={`grid gap-3 ${["grid-cols-1", "grid-cols-2", "grid-cols-3", "grid-cols-2", "grid-cols-3"][[canMoney.receive, canMoney.pay, canMoney.expense, canMoney.purchase, canMoney.makeStock].filter(Boolean).length - 1]}`}>
                   {canMoney.receive && (
                     <button type="button" onClick={() => setMoneySheet("in")} className="flex min-h-[88px] flex-col items-center justify-center rounded-2xl bg-white px-3 py-3 text-center ring-1 ring-line active:bg-brand-soft">
                       <span className="text-[26px] leading-none text-brand">↙</span>
@@ -385,6 +386,13 @@ export function SimplePos({
                       <span className="text-[26px] leading-none text-brand">📦</span>
                       <span className="mt-1 block text-[18px] font-semibold">{t("Buy stock")}</span>
                       <span className="block text-[13px] text-ink-soft">{t("From a supplier")}</span>
+                    </button>
+                  )}
+                  {canMoney.makeStock && (
+                    <button type="button" onClick={() => setMoneySheet("make")} className="flex min-h-[88px] flex-col items-center justify-center rounded-2xl bg-white px-3 py-3 text-center ring-1 ring-line active:bg-brand-soft">
+                      <span className="text-[26px] leading-none text-brand">🔪</span>
+                      <span className="mt-1 block text-[18px] font-semibold">{t("Make stock")}</span>
+                      <span className="block text-[13px] text-ink-soft">{t("Cut, mix or pack")}</span>
                     </button>
                   )}
                 </div>
@@ -477,6 +485,7 @@ export function SimplePos({
       </nav>
       {moneySheet === "expense" && <SimpleExpenseSheet sym={sym} locationId={locationId} methods={catalog.methods} accounts={catalog.accounts} canAddHead={canMoney.addExpenseHead === true} canAddCustomer={canMoney.addCustomer === true} onClose={() => setMoneySheet(null)} />}
       {moneySheet === "purchase" && <SimplePurchaseSheet sym={sym} locationId={locationId} methods={catalog.methods} accounts={catalog.accounts} canPay={canMoney.purchasePay === true} canAddSupplier={canMoney.addSupplier === true} onClose={() => setMoneySheet(null)} />}
+      {moneySheet === "make" && <SimpleMakeSheet locationId={locationId} practice={practice} onClose={() => setMoneySheet(null)} />}
       {(moneySheet === "in" || moneySheet === "out") && <SimpleMoneySheet direction={moneySheet} sym={sym} locationId={locationId} methods={catalog.methods} accounts={catalog.accounts} canAddCustomer={canMoney.addCustomer === true} onClose={() => setMoneySheet(null)} />}
       {closedReport != null && <SimpleRegisterReport registerId={closedReport} sym={sym} onClose={() => setClosedReport(null)} />}
       {registerSheet && (register ? <SimpleCloseRegister register={register} sym={sym} onClose={() => setRegisterSheet(false)} onClosed={(id) => { setRegisterSheet(false); setClosedReport(id); }} /> : <SimpleOpenRegister locationId={locationId} sym={sym} onClose={() => setRegisterSheet(false)} />)}

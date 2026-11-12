@@ -130,3 +130,11 @@ Every everyday job asks the same three things (who, what, how is it paid) and en
 - **Counter (both POS screens)**: errors show above open sheets and inside the pay sheet; the cart is kept on the device per location (`useCart`, 12 h); every server step re-enables the buttons after a failure; a required register that is closed turns Pay into "Open the cash register"; the receipt prints after each bill (hidden frame in a browser, self-closing window in the desktop app, off in the Android app; device switch `pos_print`); destructive confirms open on Cancel.
 - **Fix**: the Customers / Suppliers "total due" tiles and any single-table use of `balanceSql` summed the wrong rows (drizzle writes bare column names without a join) — `contact-insights.ts contactKpis`.
 - **Not built from the mock-ups**: purchase drafts and print, "send receipt" on a payment, another date on the simple payment screens, an unpaid office expense going on the person's account. Bill and purchase detail pages are unchanged.
+
+## Manufacturing fixes and Make stock on the counter, 2026-11-12 — docs/mockups/simple-make-stock.html
+No migration.
+- **Fixes** (`manufacturing.ts`, `manufacturing-cost.ts`): an output that got nothing passes its cost share to the others; final productions respect Lock books; an input never bought (no cost) is refused; Enter moves between boxes and never finalises; a draft keeps its main output; "Is this cost entered as an expense somewhere else?" — "No, add it now" saves an unpaid "Production cost" expense, cancelled with the batch while unpaid.
+- **Cost split with no recipe**: by selling value (qty × selling price; then qty; then evenly) — `saleValueShares`, `saveProduction costSplit`. The Production form asks "Share the cost between the outputs" (By selling price / I will type it); it used to give all the cost to the first output.
+- **Make stock** (Simple POS › MORE; `SimpleMakeSheet`, `counter-production.ts`): pick an active recipe and type what went in, weigh each output — or no recipe, list in and out. Weights only; recipe shares read on the server; a draft for the owner when the person lacks `production.finalise`.
+- Tests: `production-pnl`, `manufacturing-cutting`, `counter-make-stock`, `manufacturing` (allocation, selling-value shares).
+- **Open**: the full Production screen still finalises without `production.finalise`.

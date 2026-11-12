@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { saveProduction, recipeForProductionAction, stockOnHandAction, type getProduction, type getRecipeForProduction, type manufacturingOptions } from "@/lib/services/manufacturing";
-import { Alert, Button, Field, Input, Kbd, LinkButton, Select, Textarea } from "@/components/ui";
+import { Alert, Button, Choice, Field, Input, Kbd, LinkButton, Select, Textarea } from "@/components/ui";
 import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { toast } from "@/components/ui/toast";
 import { ProductPicker, type PickedVariation } from "@/components/documents/ProductPicker";
@@ -32,7 +32,7 @@ export function ProductionForm({ opts, initial, preset }: { opts: Opts; initial?
   const router = useRouter();
   const [pending, start] = useTransition();
   const [err, setErr] = useState<{ message: string; fieldErrors?: Record<string, string[]> } | null>(null);
-  const meta = (initial?.meta ?? {}) as { recipeId?: number | null; batchMultiplier?: number; productionCostType?: string; productionCost?: number };
+  const meta = (initial?.meta ?? {}) as { recipeId?: number | null; batchMultiplier?: number; productionCostType?: string; productionCost?: number; primaryVariationId?: number | null; recordCostExpense?: boolean; costAllocation?: string };
 
   const [locationId, setLoc] = useState<number | null>(initial?.locationId ?? opts.defaultLocationId);
   const [docDate, setDate] = useState(initial ? new Date(initial.docDate).toISOString().slice(0, 10) : today());
@@ -41,7 +41,12 @@ export function ProductionForm({ opts, initial, preset }: { opts: Opts; initial?
   const [pcType, setPcType] = useState<"fixed" | "percentage" | "per_unit">((meta.productionCostType as "fixed") ?? (preset?.productionCostType as "fixed") ?? "fixed");
   const [pc, setPc] = useState(String(meta.productionCost ?? Number(preset?.productionCost ?? 0)));
   const [notes, setNotes] = useState(initial?.notes ?? "");
-  const [outs, setOuts] = useState<Out[]>(() => preset && !initial ? fromRecipe(preset, 1).outs : (initial?.outputs ?? []).map((o, i) => ({ key: k(), productId: o.productId, variationId: o.variationId, name: label(o.productName, o.variationName), unit: o.unit ?? "", recipeQty: Number(o.expectedQty ?? o.quantity) / (meta.batchMultiplier || 1), expected: String(Number(o.expectedQty ?? o.quantity)), actual: String(Number(o.quantity)), wasted: String(Number(o.wastedQty)), share: String(Number(o.costSharePercent ?? 100)), isPrimary: i === 0, lot: o.lotNumber ?? "", expiry: o.expiryDate ?? "" })));
+  // The production cost only raises the value of what is made. Most shops already enter labour and power as expenses,
+  // so it starts on "entered elsewhere"; "add it now" saves an unpaid expense with the batch.
+  const [costExpense, setCostExpense] = useState(!!meta.recordCostExpense);
+  // With no recipe there are no shares: a new batch splits its cost by selling value (quantity × selling price).
+  const [split, setSplit] = useState<"sale_value" | "shares">(meta.costAllocation === "by_sale_value" || (!initial && !preset) ? "sale_value" : "shares");
+  const [outs, setOuts] = useState<Out[]>(() => preset && !initial ? fromRecipe(preset, 1).outs : (initial?.outputs ?? []).map((o, i) => ({ key: k(), productId: o.productId, variationId: o.variationId, name: label(o.productName, o.variationName), unit: o.unit ?? "", recipeQty: Number(o.expectedQty ?? o.quantity) / (meta.batchMultiplier || 1), expected: String(Number(o.expectedQty ?? o.quantity)), actual: String(Number(o.quantity)), wasted: String(Number(o.wastedQty)), share: String(Number(o.costSharePercent ?? 100)), isPrimary: meta.primaryVariationId ? o.variationId === meta.primaryVariationId : i === 0, lot: o.lotNumber ?? "", expiry: o.expiryDate ?? "" })));
   const [ings, setIngs] = useState<Ing[]>(() => preset && !initial ? fromRecipe(preset, 1).ings : (initial?.ingredients ?? []).map((l) => ({ key: k(), productId: l.productId, variationId: l.variationId, name: label(l.productName, l.variationName), unit: l.unit ?? "", recipeQty: Number(l.quantity) / (meta.batchMultiplier || 1), quantity: String(Number(l.quantity)), groupId: null, note: l.note ?? "" })));
   const [stock, setStock] = useState<Record<number, number>>(() => (preset && !initial ? fromRecipe(preset, 1).stock : {}));
   const [loadingRecipe, setLoadingRecipe] = useState(false);
@@ -84,18 +89,21 @@ export function ProductionForm({ opts, initial, preset }: { opts: Opts; initial?
     setIngs((l) => [...l, { key: k(), productId: v.productId, variationId: v.variationId, name: label(v.name, v.variation), unit: v.unit ?? "", recipeQty: 1, quantity: "1", groupId: null, note: "" }]); };
 
   const shareSum = outs.reduce((a, o) => a + Number(o.share || 0), 0);
-  const shareBad = outs.length > 1 && Math.abs(shareSum - 100) > 0.05;
+  const bySale = !recipeId && split === "sale_value";
+  const shareBad = !bySale && outs.length > 1 && Math.abs(shareSum - 100) > 0.05;
   const shortages = useMemo(() => ings.filter((i) => i.variationId in stock && Number(i.quantity || 0) > stock[i.variationId]!), [ings, stock]);
 
   const submit = (status: "draft" | "final") => start(async () => {
     setErr(null);
     const r = await saveProduction({
-      id: initial?.id ?? null, status, locationId, docDate, recipeId: recipeId ? Number(recipeId) : null, batchMultiplier: mult, productionCostType: pcType, productionCost: pc, notes: notes || null,
+      id: initial?.id ?? null, status, locationId, docDate, recipeId: recipeId ? Number(recipeId) : null, batchMultiplier: mult, productionCostType: pcType, productionCost: pc, recordCostExpense: costExpense && Number(pc) > 0, costSplit: bySale ? "sale_value" : "shares", notes: notes || null,
       outputs: outs.map((o) => ({ productId: o.productId, variationId: o.variationId, expectedQty: o.expected, quantity: o.actual, wastedQty: o.wasted, costSharePercent: outs.length === 1 ? 100 : o.share, isPrimary: o.isPrimary, lotNumber: o.lot || null, expiryDate: o.expiry || null })),
       ingredients: ings.map((i) => ({ productId: i.productId, variationId: i.variationId, quantity: i.quantity, recipeGroupId: i.groupId, note: i.note || null })),
     });
     if (r.ok) {
       toast(status === "final" ? `Production ${r.data.docNo} finalised — stock updated` : "Draft saved");
+      if (r.data.noOutput?.length) toast(`Nothing came out as ${r.data.noOutput.join(", ")}, so its share of the cost went to the other outputs`, "info");
+      if (r.data.costExpenseNo) toast(`Expense ${r.data.costExpenseNo} added for the production cost. Pay it from Expenses.`, "info");
       if (r.data.wentNegative?.length) toast(`Now negative: ${r.data.wentNegative.map((w) => `${w.name} (${w.level})`).join(", ")} — receive stock to fill the gap`, "info"); router.push(`/manufacturing/productions/${r.data.id}`); router.refresh(); }
     else { setErr(r.error); if (r.error.code !== "VALIDATION") toast(r.error.message, "error"); }
   });
@@ -103,20 +111,52 @@ export function ProductionForm({ opts, initial, preset }: { opts: Opts; initial?
   const num = "h-[28px] !px-1.5 text-right tabular-nums";
   const ready = outs.length > 0 && ings.length > 0 && !!locationId && !shareBad;
   return (
-    <form data-hotkey-form className="contents" onSubmit={(e) => { e.preventDefault(); submit("final"); }}>
+    <form data-hotkey-form className="contents" onSubmit={(e) => { e.preventDefault(); submit("final"); }}
+      // Enter in a quantity box moves to the next box, as in the bill grid. It never finalises: only the button and Ctrl+S do.
+      onKeyDown={(e) => {
+        const t = e.target as HTMLElement;
+        if (e.key !== "Enter" || t.tagName !== "INPUT" || e.defaultPrevented) return;
+        e.preventDefault();
+        const boxes = [...e.currentTarget.querySelectorAll<HTMLInputElement>("table input:not([disabled])")];
+        boxes[boxes.indexOf(t as HTMLInputElement) + 1]?.focus();
+      }}>
       <EditorLayout backHref="/manufacturing/productions" title={initial ? `Edit draft ${initial.docNo ?? `#${initial.id}`}` : "New production"} subtitle="Consumes raw materials (FIFO cost) and adds finished goods to stock" hints={[["F3", "Find product"], ["Ctrl+S", "Finalise"], ["Esc", "Cancel"]]}
         side={<>
           <SideSection title="Batch">
             <Field label="Location" required error={err?.fieldErrors?.locationId}><Select value={locationId ?? ""} onChange={(e) => { setLoc(Number(e.target.value) || null); setStock({}); }} required>{opts.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
             <Field label="Date" required><Input type="date" value={docDate} onChange={(e) => setDate(e.target.value)} required /></Field>
             <Field label="Recipe" hint={recipeId ? undefined : "Leave empty to pick inputs and outputs yourself"}>
-              <Select value={recipeId} onChange={(e) => { setRecipeId(e.target.value); if (e.target.value) loadRecipe(e.target.value, Number(mult) || 1); }}><option value="">— No recipe (ad-hoc) —</option>{opts.recipes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select>
+              <Select value={recipeId} onChange={(e) => { setRecipeId(e.target.value); setSplit(e.target.value ? "shares" : "sale_value"); if (e.target.value) loadRecipe(e.target.value, Number(mult) || 1); }}><option value="">— No recipe (ad-hoc) —</option>{opts.recipes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select>
             </Field>
             {recipeId && <Field label="Batch multiplier" hint="2 = twice the recipe quantities"><Input value={mult} onChange={(e) => { setMult(e.target.value); const m = Number(e.target.value); if (m > 0) rescale(m); }} inputMode="decimal" className="text-right font-semibold" /></Field>}
             <div className="grid grid-cols-[1fr_110px] gap-2">
               <Field label="Production cost"><Input value={pc} onChange={(e) => setPc(e.target.value)} inputMode="decimal" className="text-right" /></Field>
               <Field label="Type"><Select value={pcType} onChange={(e) => setPcType(e.target.value as typeof pcType)}><option value="fixed">Fixed</option><option value="percentage">% of inputs</option><option value="per_unit">Per unit</option></Select></Field>
             </div>
+            {Number(pc) > 0 && (
+              <div>
+                <span className="mb-1 block text-[13.5px] font-medium text-ink-soft">Is this cost entered as an expense somewhere else?</span>
+                <div className="grid grid-cols-2 gap-2">
+                  <Choice on={!costExpense} onClick={() => setCostExpense(false)}>Yes, it is</Choice>
+                  <Choice on={costExpense} onClick={() => setCostExpense(true)}>No, add it now</Choice>
+                </div>
+                <p className="mt-1 text-[12.5px] text-ink-soft">{costExpense
+                  ? "An unpaid expense, Production cost, is saved with this batch. Pay it from Expenses."
+                  : "Salary or power you already enter as expenses. Here it only raises the cost of what you make. If it is entered nowhere, profit will show too high by this amount."}</p>
+              </div>
+            )}
+            {!recipeId && outs.length > 1 && (
+              <div>
+                <span className="mb-1 block text-[13.5px] font-medium text-ink-soft">Share the cost between the outputs</span>
+                <div className="grid grid-cols-2 gap-2">
+                  <Choice on={split === "sale_value"} onClick={() => setSplit("sale_value")}>By selling price</Choice>
+                  <Choice on={split === "shares"} onClick={() => setSplit("shares")}>I will type it</Choice>
+                </div>
+                <p className="mt-1 text-[12.5px] text-ink-soft">{split === "sale_value"
+                  ? "Each output carries cost by what it sells for: quantity × selling price. Liver that sells for little costs little."
+                  : "Type a share % for each output. They must total 100%."}</p>
+              </div>
+            )}
           </SideSection>
           <SideSection title="Check">
             {loadingRecipe ? <p className="text-[12px] text-ink-soft">Loading recipe…</p> : shortages.length ? (
@@ -144,7 +184,7 @@ export function ProductionForm({ opts, initial, preset }: { opts: Opts; initial?
                   <td><Input value={o.actual} onChange={(e) => setO(o.key, { actual: e.target.value })} className={`${num} font-semibold`} inputMode="decimal" onFocus={(e) => e.target.select()} /></td>
                   <td><Input value={o.wasted} onChange={(e) => setO(o.key, { wasted: e.target.value })} className={num} inputMode="decimal" /></td>
                   <td className={`num ${y != null && y < 90 ? "text-accent-2" : "text-ink-soft"}`}>{y == null ? "—" : `${num2(y)}%`}</td>
-                  <td><Input value={outs.length === 1 ? "100" : o.share} onChange={(e) => setO(o.key, { share: e.target.value })} className={num} inputMode="decimal" disabled={outs.length === 1} /></td>
+                  <td><Input value={outs.length === 1 ? "100" : bySale ? "auto" : o.share} onChange={(e) => setO(o.key, { share: e.target.value })} className={num} inputMode="decimal" disabled={outs.length === 1 || bySale} title={bySale ? "Worked out from quantity × selling price when saved" : undefined} /></td>
                   <td><Input value={o.lot} onChange={(e) => setO(o.key, { lot: e.target.value })} className="!h-[28px] font-mono" placeholder="auto" /></td>
                   <td><Input type="date" value={o.expiry} onChange={(e) => setO(o.key, { expiry: e.target.value })} className="!h-[28px]" /></td>
                   <td className="!px-1 text-center"><button type="button" onClick={() => setOuts((l) => { const n = l.filter((x) => x.key !== o.key); if (n.length && !n.some((x) => x.isPrimary)) n[0]!.isPrimary = true; return n; })} className="rounded px-1.5 text-ink-soft hover:bg-red-50 hover:text-red-700">✕</button></td>
@@ -172,7 +212,7 @@ export function ProductionForm({ opts, initial, preset }: { opts: Opts; initial?
             </tbody>
           </table>
         </div>
-        <p className="mt-2 text-[11.5px] text-ink-soft">Cost: FIFO cost of consumed batches + production cost = batch cost, split across outputs by share %. Unit cost = share ÷ actual good qty.</p>
+        <p className="mt-2 text-[11.5px] text-ink-soft">Cost: FIFO cost of consumed batches + production cost = batch cost, split across outputs by share % (or by selling value when there is no recipe). Unit cost = share ÷ actual good qty.</p>
       </EditorLayout>
     </form>
   );
