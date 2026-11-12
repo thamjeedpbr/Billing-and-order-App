@@ -5,7 +5,7 @@ import { supplierWallet } from "@/lib/services/purchases";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "@/components/ui/toast";
 import Decimal from "decimal.js";
-import { Button, Input, Select } from "@/components/ui";
+import { Button, Input } from "@/components/ui";
 import { fmt, nowLocal } from "@/components/documents/money";
 
 const D = (v: string | number | null | undefined | Decimal) => {
@@ -26,6 +26,8 @@ export type PaymentMethodOption = {
   code?: string | null;
   defaultAccountId?: number | null;
   accountTypeId?: number | null;
+  /** Settings › Payment methods › "Available for supplier payments" (false = not offered when paying a supplier). */
+  allowedInPurchase?: boolean;
 };
 
 export type PaymentAccountOption = {
@@ -402,17 +404,37 @@ export function CollectPaymentModal({
   }, [onClose]);
 
   const quick = [100, 200, 500, 1000, 2000].filter((v) => v >= Number(totalStr) || v === 2000);
-  // Phones (mock-up "Receive money"): one lane shows as a big amount + method tiles + one reference field;
-  // split payments fall back to the lane rows. Desktop is unchanged.
+  // One way of paying (the usual case): method tiles + one amount + cash given / reference. Split: one row per method.
   const lane = pays.length === 1 ? pays[0]! : null;
   const laneMethod = lane ? methods.find((x) => x.id === lane.paymentMethodId) : undefined;
   const laneCredit = lane ? isCreditMethod(lane.paymentMethodId) : false;
   const named = !!customer && !customer.isDefault;
   const due = D(customer?.due ?? 0);
-  const phoneQuick = [
-    !openAmount && D(totalStr).gt(0.005) && { label: allowPartial ? "All" : "Full", v: totalStr },
-    allowPartial && named && due.gt(0.005) && !due.eq(D(totalStr)) && { label: "All owed", v: due.toFixed(2) },
-  ].filter(Boolean) as { label: string; v: string }[];
+  const [editDate, setEditDate] = useState(false);
+  const [todayStr] = useState(() => new Date().toDateString());
+  const accountsFor = (m: PaymentMethodOption | undefined) => (m ? getAccountsForMethod(m, accounts) : []);
+  const accountName = (id: number | null, m: PaymentMethodOption | undefined) =>
+    accounts.find((a) => a.id === id)?.name ?? (m ? accounts.find((a) => a.id === getAccId(m.id))?.name : null) ?? "Default account";
+  const refLabel = (m: PaymentMethodOption | undefined) => (m?.kind === "upi" ? "UTR / Txn ID" : m?.kind === "card" ? "Card last 4 / ref" : m?.kind === "cheque" ? "Cheque no." : "Reference");
+  const whenLabel = (() => {
+    const d = new Date(paidAtLocal);
+    const today = todayStr === d.toDateString();
+    return `${today ? "Today" : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}, ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
+  })();
+  const markRestCredit = () => {
+    if (!creditMethod) return;
+    setPays((ps) => [...ps, { key: String(Date.now()), paymentMethodId: creditMethod.id, accountId: null, amount: remainingDue.toFixed(2), tendered: "", referenceNo: "" }]);
+  };
+  const ctl = "h-[38px] w-full rounded-lg border border-line bg-white px-2.5 text-[15px] !outline-none focus:border-accent focus:ring-2 focus:ring-accent/20";
+
+  // what the summary line says on the right
+  const right = change.gt(0)
+    ? { label: "Change to give", v: change, tone: "text-accent" }
+    : advance.gt(0.005)
+      ? { label: "Kept as advance", v: advance, tone: "text-accent" }
+      : totalCredit.gt(0.005)
+        ? { label: openAmount ?? (allowPartial ? "Still due" : named && canCredit ? "On credit" : "Still to pay"), v: totalCredit, tone: allowPartial || (named && canCredit) ? "text-accent-2" : "text-stop" }
+        : { label: openAmount ?? "Balance", v: new Decimal(0), tone: "" };
 
   return (
     <div
@@ -421,49 +443,49 @@ export function CollectPaymentModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div data-pay-sheet className="w-[660px] max-w-[95vw] max-h-[92vh] overflow-auto rounded-lg border border-line bg-white shadow-[0_16px_48px_rgba(16,24,40,.3)] max-sm:flex max-sm:max-h-[94dvh] max-sm:w-full max-sm:max-w-none max-sm:animate-[sheet-up_.18s_ease-out] max-sm:flex-col max-sm:rounded-t-2xl max-sm:rounded-b-none max-sm:border-0">
+      <div data-pay-sheet className="w-[560px] max-w-[95vw] max-h-[92vh] overflow-auto rounded-[10px] bg-white shadow-[0_16px_48px_rgba(16,24,40,.3)] max-sm:flex max-sm:max-h-[94dvh] max-sm:w-full max-sm:max-w-none max-sm:animate-[sheet-up_.18s_ease-out] max-sm:flex-col max-sm:rounded-t-2xl max-sm:rounded-b-none">
         <div className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-line sm:hidden" aria-hidden />
-        <header className="flex h-11 items-center justify-between border-b border-line-soft px-4 text-[14px] font-semibold max-sm:sticky max-sm:top-0 max-sm:z-10 max-sm:h-12 max-sm:shrink-0 max-sm:bg-white max-sm:text-[17px]">
+        <header className="flex h-12 items-center justify-between border-b border-line-soft px-4 text-[15px] font-semibold max-sm:sticky max-sm:top-0 max-sm:z-10 max-sm:shrink-0 max-sm:bg-white max-sm:text-[17px]">
           <span className="min-w-0 truncate">{title}</span>
-          <button onClick={onClose} aria-label="Close" className="rounded px-2 py-1 text-ink-soft hover:bg-zebra max-sm:h-11 max-sm:w-11 max-sm:text-[18px]">
-            ✕
-          </button>
+          <button onClick={onClose} aria-label="Close" className="grid h-8 w-8 place-items-center rounded-md text-ink-soft hover:bg-zebra max-sm:h-11 max-sm:w-11 max-sm:text-[18px]">✕</button>
         </header>
 
         <div className="p-4 max-sm:flex-1">
-          {/* phones: who is paying and what they owe */}
+          {/* who is paying / being paid, and where their account stands */}
           {named && (
-            <div className="mb-3 flex items-center gap-2.5 rounded-xl border border-line px-3 py-2.5 sm:hidden">
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-soft text-[13px] font-bold text-brand">{customer!.name.split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase()}</span>
+            <div className="mb-2.5 flex items-center gap-2.5 rounded-lg border border-line px-2.5 py-2">
+              <span className="grid h-[34px] w-[34px] shrink-0 place-items-center rounded-full bg-brand-soft text-[13px] font-bold text-brand">{customer!.name.split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase()}</span>
               <span className="min-w-0 flex-1">
                 <b className="block truncate text-[15px]">{customer!.name}</b>
-                {due.abs().gt(0.005) && <span className="text-[13px] text-ink-soft">{paying ? "You owe" : due.gt(0) ? "Owes" : "Has advance"} <b className={due.gt(0) && !paying ? "text-stop" : "text-ink"}>{fmt(due.abs().toFixed(2), sym)}</b></span>}
+                {customer!.mobile && <span className="text-[13px] text-ink-soft">{customer!.mobile}</span>}
               </span>
+              {due.abs().gt(0.005) && (
+                <span className="shrink-0 text-right text-[12px] text-ink-soft">
+                  {paying ? (due.gt(0) ? "You owe" : "Paid ahead") : due.gt(0) ? "Owes" : "Has advance"}
+                  <b className={`block text-[15px] tabular-nums ${due.gt(0) && !paying ? "text-stop" : "text-ink"}`}>{fmt(due.abs().toFixed(2), sym)}</b>
+                </span>
+              )}
             </div>
           )}
-          {subtitle && (
-            <div className="-mt-1 mb-3 rounded-md bg-zebra px-3 py-2 text-[12.5px] font-medium text-ink-soft max-sm:mt-0">
-              {subtitle}
-            </div>
-          )}
+          {subtitle && <div className="mb-2.5 rounded-lg bg-zebra px-3 py-2 text-[13px] font-medium text-ink-soft">{subtitle}</div>}
           {extra}
 
-          {/* Amount to collect banner */}
-          <div className={`mb-3 flex items-end justify-between rounded-md bg-zebra px-4 py-3 max-sm:py-2 ${lane ? "max-sm:hidden" : ""}`}>
-            <span className="text-[12px] font-semibold uppercase tracking-wider text-ink-soft">{openAmount ?? (paying ? "To pay" : "To collect")}</span>
+          {/* what is due */}
+          <div className="mb-3 flex items-baseline justify-between rounded-lg bg-zebra px-3.5 py-2.5">
+            <span className="text-[14px] font-medium text-ink-soft">{openAmount ?? (paying ? "To pay" : "To collect")}</span>
             <span className="text-right">
-              <span className="block text-[34px] font-bold leading-none tabular-nums">{fmt(openAmount ? paidMoney.toFixed(2) : totalStr, sym)}</span>
-              {walletUse.gt(0.005) && <span className="text-[11.5px] text-ink-soft">bill {fmt(billStr, sym)} − wallet {fmt(walletUse.toFixed(2), sym)}</span>}
+              <span className="block text-[32px] font-bold leading-none tracking-tight tabular-nums">{fmt(openAmount ? paidMoney.toFixed(2) : totalStr, sym)}</span>
+              {walletUse.gt(0.005) && <span className="text-[12px] text-ink-soft">bill {fmt(billStr, sym)} − wallet {fmt(walletUse.toFixed(2), sym)}</span>}
             </span>
           </div>
 
           {walletOn && walletAvail && walletAvail.gt(0.005) && (
-            <div className={`mb-3 flex items-center gap-3 rounded-md border px-3 py-2 ${useWallet ? "border-accent bg-brand-soft/70" : "border-line"}`}>
+            <div className={`mb-3 flex items-center gap-3 rounded-lg border px-3 py-2 ${useWallet ? "border-accent bg-brand-soft/70" : "border-line"}`}>
               <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
-                <input type="checkbox" checked={useWallet} onChange={(e) => setWallet(e.target.checked, walletAmt || Decimal.min(walletAvail, D(billStr)).toFixed(2))} className="h-4 w-4 accent-emerald-600" />
+                <input type="checkbox" checked={useWallet} onChange={(e) => setWallet(e.target.checked, walletAmt || Decimal.min(walletAvail, D(billStr)).toFixed(2))} className="h-4 w-4 accent-[var(--color-accent)]" />
                 <span className="min-w-0">
-                  <span className="block text-[13px] font-semibold">💳 Pay from wallet</span>
-                  <span className="block text-[11.5px] text-ink-soft">{fmt(walletAvail.toFixed(2), sym)} available · {walletSide === "supplier" ? "advance already paid to them, no new money leaves" : "advance already received, no new money"}</span>
+                  <span className="block text-[14px] font-semibold">💳 Pay from wallet</span>
+                  <span className="block text-[12px] text-ink-soft">{fmt(walletAvail.toFixed(2), sym)} available · {walletSide === "supplier" ? "advance already paid to them, no new money leaves" : "advance already received, no new money"}</span>
                 </span>
               </label>
               {useWallet && (
@@ -477,396 +499,186 @@ export function CollectPaymentModal({
             </div>
           )}
 
-          {lane && (
-            <div className="mb-3 sm:hidden">
-              <label className="block text-[13.5px] font-medium text-ink-soft">
-                {openAmount ?? (paying ? "Amount paid" : "Amount")}
-                <span className="mt-1 flex h-14 items-center gap-2 rounded-xl border-2 border-accent bg-white px-3 shadow-[0_0_0_3px_rgba(26,95,224,.12)]">
-                  <span className="text-[22px] font-semibold text-ink-soft">{sym}</span>
-                  <input value={lane.amount} onChange={(e) => set(lane.key, { amount: e.target.value.replace(/[^0-9.]/g, "") })} inputMode="decimal" aria-label="Amount"
-                    onFocus={(e) => e.target.select()} className="min-w-0 flex-1 bg-transparent text-[26px] font-bold tabular-nums text-ink !outline-none" />
-                </span>
-              </label>
-              {phoneQuick.length > 0 && (
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  {phoneQuick.map((q) => {
-                    const on = D(lane.amount).eq(D(q.v));
-                    return <button key={q.label} type="button" onClick={() => set(lane.key, { amount: q.v })}
-                      className={`h-11 rounded-lg border text-[15px] font-semibold tabular-nums ${on ? "border-2 border-accent bg-brand-soft text-accent" : "border-line bg-white text-ink"}`}>{q.label} · {fmt(q.v, sym)}</button>;
-                  })}
-                </div>
-              )}
-            </div>
-          )}
+          {lane ? (
+            <>
+              <div className="mb-1.5 text-[13px] font-medium text-ink-soft">{paying ? "How was it paid?" : "How is it paid?"}</div>
+              <div className={`mb-3 grid gap-1.5 ${visibleMethods.length <= 3 ? "grid-cols-3" : "grid-cols-4"} max-sm:grid-cols-3 max-sm:gap-2`}>
+                {visibleMethods.map((m) => {
+                  const on = lane.paymentMethodId === m.id;
+                  return (
+                    <button key={m.id} type="button" onClick={() => one(m.id)} aria-pressed={on}
+                      className={`flex h-[54px] flex-col items-center justify-center gap-0.5 rounded-lg px-1 text-[14px] font-semibold leading-tight transition max-sm:h-16 ${on ? "border-2 border-accent bg-brand-soft text-accent-2" : "border border-line bg-white text-ink hover:border-accent/60"}`}>
+                      <span aria-hidden className="text-[18px] leading-none">{methodIcon(m)}</span>
+                      <span className="max-w-full truncate">{m.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
 
-          {/* Quick Payment Method Buttons (Single Click Presets) */}
-          <div className="mb-3 grid grid-cols-3 gap-1.5 sm:grid-cols-4 max-sm:gap-2">
-            {visibleMethods.map((m) => {
-              const isSelected =
-                pays.length === 1 && pays[0]!.paymentMethodId === m.id;
-              return (
-                <Button
-                  key={m.id}
-                  type="button"
-                  variant={isSelected ? "primary" : "secondary"}
-                  className={`!h-10 font-medium max-sm:!h-16 max-sm:flex-col max-sm:!gap-0.5 max-sm:rounded-xl max-sm:text-[14px] ${isSelected ? "max-sm:!border-2 max-sm:!border-accent max-sm:!bg-brand-soft max-sm:!text-accent" : ""}`}
-                  onClick={() => one(m.id)}
-                >
-                  <span aria-hidden className="text-[20px] leading-none sm:hidden">{methodIcon(m)}</span>
-                  {m.name}
-                </Button>
-              );
-            })}
-          </div>
-
-          {lane && !laneCredit && (
-            <div className="mb-1 flex flex-col gap-2 sm:hidden">
-              {laneMethod?.kind === "cash" && !paying ? (
-                <label className="block text-[13.5px] font-medium text-ink-soft">Cash given <span className="font-normal">(optional — shows the change)</span>
-                  <Input value={lane.tendered} onChange={(e) => set(lane.key, { tendered: e.target.value })} inputMode="decimal" placeholder="exact" className="mt-1 text-right tabular-nums" />
-                </label>
-              ) : (
-                <label className="block text-[13.5px] font-medium text-ink-soft">{laneMethod?.kind === "upi" ? "UPI reference" : laneMethod?.kind === "card" ? "Card last 4 / ref" : "Reference"} <span className="font-normal">(optional)</span>
-                  <Input value={lane.referenceNo} onChange={(e) => set(lane.key, { referenceNo: e.target.value })} placeholder={laneMethod?.kind === "upi" ? "e.g. 4302 1188 7710" : "Ref"} className="mt-1" />
-                </label>
-              )}
-              {!single && <p className="text-[13px] text-ink-soft">Split between methods? <button type="button" onClick={addLane} className="font-semibold text-accent">Add another</button></p>}
-            </div>
-          )}
-
-          {/* Payment Lines */}
-          <div className={`flex flex-col gap-2 ${lane ? "max-sm:hidden" : ""}`}>
-            {pays.map((p, laneIdx) => {
-              const isLaneCredit = isCreditMethod(p.paymentMethodId);
-              const m = methods.find((x) => x.id === p.paymentMethodId);
-              const relevantAccs = m ? getAccountsForMethod(m, accounts) : accounts;
-              const list = relevantAccs.length > 0 ? relevantAccs : accounts;
-
-              return (
-                <div
-                  key={p.key}
-                  className={`grid items-end gap-2 rounded-md border p-2 transition-colors ${
-                    isLaneCredit
-                      ? "border-[#c9d9f8] bg-brand-soft/60"
-                      : "border-line bg-surface"
-                  } grid-cols-[1.1fr_1.1fr_95px_1fr_auto] max-sm:grid-cols-2`}
-                >
-                  {/* Method */}
-                  <label className="text-[11px] text-ink-soft">
-                    Method
-                    <Select
-                      value={p.paymentMethodId}
-                      onChange={(e) => {
-                        const mid = Number(e.target.value);
-                        set(p.key, {
-                          paymentMethodId: mid,
-                          accountId: isCreditMethod(mid) ? null : getAccId(mid),
-                        });
-                      }}
-                      className="!h-8"
-                    >
-                      {visibleMethods.map((x) => (
-                        <option key={x.id} value={x.id}>
-                          {x.name}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
-
-                  {/* Account / Credit indicator */}
-                  <label className="text-[11px] text-ink-soft">
-                    {isLaneCredit ? "Credit Account" : "Account"}
-                    {isLaneCredit ? (
-                      <div className="flex h-8 items-center rounded border border-[#c9d9f8] bg-brand-soft px-2 text-[11px] font-medium text-accent-2">
-                        Customer credit account
-                      </div>
+              {!laneCredit && (
+                <>
+                  <div className="mb-2 grid grid-cols-2 gap-2.5">
+                    <label className="block text-[13px] font-medium text-ink-soft">
+                      {openAmount ?? (paying ? "Amount paid" : "Amount")}
+                      <span className="mt-1 flex h-[46px] items-center gap-1.5 rounded-lg border-2 border-accent bg-white px-2.5 shadow-[0_0_0_3px_rgba(26,95,224,.12)]">
+                        <span className="text-[16px] font-medium text-ink-soft">{sym}</span>
+                        <input value={lane.amount} onChange={(e) => set(lane.key, { amount: e.target.value.replace(/[^0-9.]/g, "") })} inputMode="decimal" aria-label="Amount"
+                          autoFocus={!!openAmount || laneMethod?.kind !== "cash" || paying} onFocus={(e) => e.target.select()}
+                          className="min-w-0 flex-1 bg-transparent text-[22px] font-bold tabular-nums text-ink !outline-none" />
+                      </span>
+                    </label>
+                    {laneMethod?.kind === "cash" && !paying ? (
+                      <label className="block text-[13px] font-medium text-ink-soft">
+                        Cash given <span className="font-normal">(optional)</span>
+                        <span className="mt-1 flex h-[46px] items-center gap-1.5 rounded-lg border border-line bg-white px-2.5 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20">
+                          <span className="text-[16px] font-medium text-ink-soft">{sym}</span>
+                          <input ref={ref} value={lane.tendered} onChange={(e) => set(lane.key, { tendered: e.target.value.replace(/[^0-9.]/g, "") })} inputMode="decimal" placeholder="exact" aria-label="Cash given"
+                            autoFocus={!openAmount} onFocus={(e) => e.target.select()} className="min-w-0 flex-1 bg-transparent text-[22px] font-bold tabular-nums text-ink !outline-none placeholder:text-[16px] placeholder:font-normal placeholder:text-ink-soft/70" />
+                        </span>
+                      </label>
                     ) : (
-                      <Select
-                        value={p.accountId ?? ""}
-                        onChange={(e) => {
-                          set(p.key, { accountId: e.target.value ? Number(e.target.value) : null });
-                        }}
-                        className="!h-8 text-[12px]"
-                      >
-                        <option value="">Default account</option>
-                        {list.map((acc) => (
-                          <option key={acc.id} value={acc.id}>
-                            {acc.name} {acc.accountTypeName ? `(${acc.accountTypeName})` : ""}
-                          </option>
-                        ))}
-                      </Select>
-                    )}
-                  </label>
-
-                  {/* Amount */}
-                  <label className="text-[11px] text-ink-soft">
-                    Amount
-                    <Input
-                      value={p.amount}
-                      onChange={(e) => set(p.key, { amount: e.target.value })}
-                      inputMode="decimal"
-                      autoFocus={!!openAmount && laneIdx === 0}
-                      className="!h-8 text-right font-semibold tabular-nums"
-                      onFocus={(e) => e.target.select()}
-                    />
-                  </label>
-
-                  {/* Tendered or Reference */}
-                  {isLaneCredit ? (
-                    <label className="text-[11px] text-ink-soft">
-                      Note / Memo
-                      <Input
-                        value={p.referenceNo}
-                        onChange={(e) => set(p.key, { referenceNo: e.target.value })}
-                        className="!h-8 text-[12px]"
-                        placeholder="Credit memo"
-                      />
-                    </label>
-                  ) : m?.kind === "cash" && !paying ? (
-                    <label className="text-[11px] text-ink-soft">
-                      Tendered
-                      <Input
-                        ref={ref}
-                        autoFocus={!openAmount}
-                        value={p.tendered}
-                        onChange={(e) => set(p.key, { tendered: e.target.value })}
-                        inputMode="decimal"
-                        placeholder="exact"
-                        className="!h-8 text-right tabular-nums"
-                        onFocus={(e) => e.target.select()}
-                      />
-                    </label>
-                  ) : (
-                    <label className="text-[11px] text-ink-soft">
-                      {m?.kind === "card" ? "Last 4 / ref" : "Reference #"}
-                      <Input
-                        value={p.referenceNo}
-                        onChange={(e) => set(p.key, { referenceNo: e.target.value })}
-                        className="!h-8 text-[12px]"
-                        placeholder={m?.kind === "upi" ? "UTR / Txn ID" : "Ref"}
-                      />
-                    </label>
-                  )}
-
-                  {/* Lane action buttons: [+] to split / add lane, [✕] to remove lane */}
-                  <div className="flex items-center gap-1 pb-[1px]">
-                    {!single && <button
-                      type="button"
-                      title="Add another payment lane"
-                      onClick={addLane}
-                      className="flex h-8 w-8 items-center justify-center rounded border border-line bg-zebra text-[15px] font-bold text-ink hover:border-brand hover:bg-brand/10 hover:text-brand transition-colors"
-                    >
-                      +
-                    </button>}
-                    {pays.length > 1 && (
-                      <button
-                        type="button"
-                        title="Remove payment lane"
-                        onClick={() => setPays((ps) => ps.filter((x) => x.key !== p.key))}
-                        className="flex h-8 w-8 items-center justify-center rounded text-ink-soft hover:bg-red-50 hover:text-red-700 transition-colors"
-                      >
-                        ✕
-                      </button>
+                      <label className="block text-[13px] font-medium text-ink-soft">
+                        {refLabel(laneMethod)} <span className="font-normal">(optional)</span>
+                        <input value={lane.referenceNo} onChange={(e) => set(lane.key, { referenceNo: e.target.value })} placeholder={laneMethod?.kind === "upi" ? "e.g. 4302 1188 7710" : "Ref"}
+                          className={`${ctl} mt-1 !h-[46px]`} />
+                      </label>
                     )}
                   </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Quick Mark Remaining as Credit Button */}
-          {remainingDue.gt(0.005) && canCredit && (
-            <div className="mt-1 flex items-center justify-between gap-2 px-1 text-[12px]">
-              <span className="text-accent-2 font-medium">
-                Remaining balance: <b>{fmt(remainingDue, sym)}</b>
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!creditMethod) return;
-                  setPays((ps) => [
-                    ...ps,
-                    {
-                      key: String(Date.now()),
-                      paymentMethodId: creditMethod.id,
-                      accountId: null,
-                      amount: remainingDue.toFixed(2),
-                      tendered: "",
-                      referenceNo: "",
-                    },
-                  ]);
-                }}
-                className="rounded border border-dashed border-[#c9d9f8] bg-brand-soft px-2.5 py-1 text-[11.5px] font-semibold text-accent-2 hover:bg-brand-soft transition-colors"
-              >
-                + Mark remaining {fmt(remainingDue, sym)} as Credit
-              </button>
-            </div>
-          )}
-
-          {/* Credit Information / Warning */}
-          {!allowPartial && totalCredit.gt(0.005) && (
-            <div className="mt-2.5 rounded-md border border-[#c9d9f8] bg-brand-soft p-3 text-[13px] text-accent-2">
-              {customer && !customer.isDefault ? (
-                <>
-                  {paidMoney.gt(0) && (
-                    <span>Collecting <b>{fmt(paidMoney, sym)}</b> now. </span>
-                  )}
-                  <b>{fmt(totalCredit, sym)}</b> goes on credit account of <b>{customer.name}</b>.
-                  {Number(customer.due) > 0 && (
-                    <> Current outstanding due: {fmt(customer.due ?? 0, sym)}.</>
+                  {laneMethod?.kind === "cash" && !paying && !openAmount && (
+                    <div className="mb-2 flex flex-wrap gap-1.5">
+                      {quick.map((v) => (
+                        <button key={v} type="button" onClick={() => set(lane.key, { tendered: String(v) })} className="h-[30px] rounded-full border border-line bg-white px-3 text-[13px] font-semibold tabular-nums hover:border-accent/60">{sym}{v}</button>
+                      ))}
+                      <button type="button" onClick={() => set(lane.key, { tendered: lane.amount })} className="h-[30px] rounded-full border border-line bg-white px-3 text-[13px] font-semibold hover:border-accent/60">Exact</button>
+                    </div>
                   )}
                 </>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="mb-1.5 text-[13px] font-medium text-ink-soft">{paying ? "Paid with" : "Paid with"}</div>
+              <div className="mb-2 rounded-lg border border-line">
+                {pays.map((p, laneIdx) => {
+                  const isLaneCredit = isCreditMethod(p.paymentMethodId);
+                  const m = methods.find((x) => x.id === p.paymentMethodId);
+                  const list = accountsFor(m);
+                  return (
+                    <div key={p.key} className={`grid grid-cols-[1.15fr_1fr_1fr_1fr_28px] items-center gap-2 border-b border-line-soft px-2.5 py-2 last:border-b-0 max-sm:grid-cols-2 ${isLaneCredit ? "bg-brand-soft/60" : ""}`}>
+                      <select value={p.paymentMethodId} aria-label="Method"
+                        onChange={(e) => { const mid = Number(e.target.value); set(p.key, { paymentMethodId: mid, accountId: isCreditMethod(mid) ? null : getAccId(mid) }); }}
+                        className={`${ctl} !h-[34px] font-semibold`}>
+                        {visibleMethods.map((x) => <option key={x.id} value={x.id}>{methodIcon(x)} {x.name}</option>)}
+                      </select>
+                      {isLaneCredit ? (
+                        <span className="truncate text-[13px] font-medium text-accent-2">{named ? `${customer!.name}'s account` : "Customer account"}</span>
+                      ) : list.length > 1 ? (
+                        <select value={p.accountId ?? ""} aria-label="Account" onChange={(e) => set(p.key, { accountId: e.target.value ? Number(e.target.value) : null })} className={`${ctl} !h-[34px] text-[13px]`}>
+                          {list.map((acc) => <option key={acc.id} value={acc.id}>{acc.name}</option>)}
+                        </select>
+                      ) : (
+                        <span className="truncate text-[13px] text-ink-soft">{accountName(p.accountId, m)}</span>
+                      )}
+                      <span className="flex h-[34px] items-center gap-1 rounded-lg border border-line bg-white px-2 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20">
+                        <span className="text-[13px] text-ink-soft">{sym}</span>
+                        <input value={p.amount} onChange={(e) => set(p.key, { amount: e.target.value.replace(/[^0-9.]/g, "") })} inputMode="decimal" aria-label="Amount"
+                          autoFocus={!!openAmount && laneIdx === 0} onFocus={(e) => e.target.select()} className="min-w-0 flex-1 bg-transparent text-right text-[15px] font-semibold tabular-nums !outline-none" />
+                      </span>
+                      {isLaneCredit ? (
+                        <input value={p.referenceNo} onChange={(e) => set(p.key, { referenceNo: e.target.value })} placeholder="Note" aria-label="Credit note" className={`${ctl} !h-[34px] text-[13px]`} />
+                      ) : m?.kind === "cash" && !paying ? (
+                        <input value={p.tendered} onChange={(e) => set(p.key, { tendered: e.target.value.replace(/[^0-9.]/g, "") })} inputMode="decimal" placeholder="Given" aria-label="Cash given" onFocus={(e) => e.target.select()} className={`${ctl} !h-[34px] text-right tabular-nums text-[13px]`} />
+                      ) : (
+                        <input value={p.referenceNo} onChange={(e) => set(p.key, { referenceNo: e.target.value })} placeholder={m?.kind === "upi" ? "UTR" : "Ref"} aria-label={refLabel(m)} className={`${ctl} !h-[34px] text-[13px]`} />
+                      )}
+                      <button type="button" title="Remove" aria-label="Remove this method" onClick={() => setPays((ps) => ps.filter((x) => x.key !== p.key))}
+                        className="grid h-7 w-7 place-items-center rounded-md text-ink-soft hover:bg-stop-soft hover:text-stop">✕</button>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {/* where the money goes, when, and splitting */}
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[13px] text-ink-soft">
+            <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+              {lane && !laneCredit && (() => {
+                const list = accountsFor(laneMethod);
+                return list.length > 1 ? (
+                  <label className="flex items-center gap-1.5">Into
+                    <select value={lane.accountId ?? ""} aria-label="Account" onChange={(e) => set(lane.key, { accountId: e.target.value ? Number(e.target.value) : null })}
+                      className="h-7 rounded-md border border-line bg-white px-1.5 text-[13px] font-semibold text-ink !outline-none focus:border-accent">
+                      {list.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                    </select>
+                  </label>
+                ) : <span>Into <b className="font-semibold text-ink">{accountName(lane.accountId, laneMethod)}</b></span>;
+              })()}
+              {dated && (editDate ? (
+                <label className="flex items-center gap-1.5">{lane && !laneCredit ? "·" : ""} {paying ? "Paid on" : "Received on"}
+                  <input type="datetime-local" value={paidAtLocal} onChange={(e) => setPaidAtLocal(e.target.value)} className="h-7 rounded-md border border-line px-1.5 text-[13px] text-ink !outline-none focus:border-accent" />
+                </label>
               ) : (
-                <div className="flex items-center justify-between gap-2">
-                  <span>
-                    Walk-in customers cannot buy on credit. Select or add a customer to bill <b>{fmt(totalCredit, sym)}</b> on credit:
-                  </span>
-                  {onRequestCustomer && (
-                    <Button
-                      type="button"
-                      variant="primary"
-                      className="!h-8 !text-xs font-semibold whitespace-nowrap"
-                      onClick={() => onRequestCustomer()}
-                    >
-                      Select / Add Customer
-                    </Button>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Quick Cash Presets (only shown if Cash is one of the lanes) */}
-          {cash && !paying && !openAmount && (
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {quick.map((v) => (
-                <Button
-                  key={v}
-                  type="button"
-                  variant="secondary"
-                  className="!h-8"
-                  onClick={() => set(cash.key, { tendered: String(v) })}
-                >
-                  {sym}{v}
-                </Button>
+                <span>{lane && !laneCredit ? "· " : ""}{whenLabel} <button type="button" onClick={() => setEditDate(true)} className="font-semibold text-accent hover:underline">Change</button></span>
               ))}
-              <Button
-                type="button"
-                variant="secondary"
-                className="!h-8"
-                onClick={() => set(cash.key, { tendered: cash.amount })}
-              >
-                Exact
-              </Button>
-            </div>
-          )}
-
-          {dated && (
-            <label className="mt-3 flex items-center gap-2 text-[12px] text-ink-soft">
-              {paying ? "Paid on" : "Received on"}
-              <Input type="datetime-local" value={paidAtLocal} onChange={(e) => setPaidAtLocal(e.target.value)} className="!h-8 !w-56" />
-            </label>
-          )}
-          {withNote && (
-            <label className="mt-3 block text-[12px] text-ink-soft">
-              Description <span className="text-[11px]">(optional — shows on the statement)</span>
-              <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="e.g. advance for Sunday order, settled at the shop…" className="mt-1 !h-8" />
-            </label>
-          )}
-
-          {/* Change & Due Summary */}
-          <div className="mt-3 grid grid-cols-2 gap-3 text-[13px]">
-            <div className="rounded-md bg-zebra px-3 py-2">
-              <div className="text-[11px] uppercase tracking-wider text-ink-soft">
-                {change.gt(0) ? "Change" : paying ? "Paid now" : "Collected Now"}
-              </div>
-              <div className="text-[20px] font-bold tabular-nums text-accent">
-                {change.gt(0) ? fmt(change, sym) : fmt(paidMoney, sym)}
-              </div>
-            </div>
-            <div
-              className={`rounded-md px-3 py-2 ${
-                totalCredit.gt(0.005) ? "border border-[#c9d9f8] bg-brand-soft" : "bg-zebra"
-              }`}
-            >
-              <div className="text-[11px] uppercase tracking-wider text-ink-soft">
-                {openAmount ?? (advance.gt(0.005) ? "Kept as advance" : allowPartial ? (totalCredit.gt(0.005) ? "Still due" : "Balance") : totalCredit.gt(0.005) ? "Balance on Credit" : "Balance")}
-              </div>
-              <div
-                className={`text-[20px] font-bold tabular-nums ${
-                  totalCredit.gt(0.005) ? "text-accent-2" : ""
-                }`}
-              >
-                {fmt(advance.gt(0.005) ? advance : totalCredit, sym)}
-              </div>
-              {!allowPartial && totalCredit.gt(0.005) && (
-                <div className="text-[11px] text-accent-2">
-                  {customer && !customer.isDefault
-                    ? canCredit
-                      ? `Credit sale to ${customer.name}`
-                      : "You cannot make credit sales"
-                    : "Pick a customer for a credit sale"}
-                </div>
-              )}
-            </div>
+            </span>
+            {!single && !laneCredit && (
+              <button type="button" onClick={addLane} className="font-semibold text-accent hover:underline">{lane ? "+ Split between methods" : "+ Add another method"}</button>
+            )}
           </div>
 
-          {/* Walk-in Credit prompt if partial payment left */}
-          {totalCredit.gt(0.005) && (!customer || customer.isDefault) && (
-            <div className="mt-2.5 flex items-center justify-between gap-2 rounded-md border border-[#c9d9f8] bg-brand-soft p-2.5 text-[12px] text-accent-2">
-              <div>
-                <span className="block font-semibold">Walk-in customers must pay in full</span>
-                <span className="text-[11px] text-accent-2">Select or add a customer to bill on credit.</span>
-              </div>
-              {onRequestCustomer && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="!h-8 !text-xs font-semibold whitespace-nowrap border-[#c9d9f8] text-accent-2 hover:bg-brand-soft"
-                  onClick={() => onRequestCustomer()}
-                >
-                  + Select / Add Customer
-                </Button>
-              )}
+          {/* something left on a bill: keep it on the customer's account */}
+          {remainingDue.gt(0.005) && canCredit && creditMethod && !allowPartial && !laneCredit && named && (
+            <button type="button" onClick={markRestCredit} className="mb-2.5 text-[13px] font-semibold text-accent hover:underline">
+              Keep the rest {fmt(remainingDue, sym)} on credit
+            </button>
+          )}
+
+          {!allowPartial && totalCredit.gt(0.005) && named && (
+            <div className="mb-2.5 rounded-lg bg-brand-soft px-3 py-2 text-[13.5px] text-accent-2">
+              {canCredit ? (
+                <>{paidMoney.gt(0) && <>Collecting <b>{fmt(paidMoney, sym)}</b> now. </>}<b>{fmt(totalCredit, sym)}</b> goes on <b>{customer!.name}</b>&apos;s account.</>
+              ) : <>You can&apos;t bill on credit — collect the full amount.</>}
+            </div>
+          )}
+          {!allowPartial && totalCredit.gt(0.005) && !named && (
+            <div className="mb-2.5 flex items-center justify-between gap-2 rounded-lg bg-stop-soft px-3 py-2 text-[13px] text-stop">
+              <span>Walk-in customers pay in full — pick a customer to keep {fmt(totalCredit, sym)} on credit.</span>
+              {onRequestCustomer && <button type="button" onClick={() => onRequestCustomer()} className="shrink-0 rounded-md border border-stop/40 bg-white px-2.5 py-1 text-[12.5px] font-semibold hover:bg-stop-soft">Pick customer</button>}
             </div>
           )}
 
+          {withNote && (
+            <label className="mb-2.5 block text-[13px] font-medium text-ink-soft">
+              Description <span className="font-normal">(optional — shows on the statement)</span>
+              <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="e.g. advance for Sunday order, settled at the shop…" className="mt-1" />
+            </label>
+          )}
+
+          {/* one summary line */}
+          <div className="mb-3 flex items-center justify-between border-t border-line-soft pt-2.5 text-[14px] text-ink-soft">
+            <span>{paying ? "Paying" : "Collecting"} <b className="text-[18px] tabular-nums text-ink">{fmt(paidMoney, sym)}</b></span>
+            <span>{right.label} <b className={`text-[18px] tabular-nums ${right.tone || "text-ink"}`}>{fmt(right.v, sym)}</b></span>
+          </div>
+
           {onConfirmComplete && (
-            <Button
-              type="button"
-              variant="secondary"
-              className="mt-4 !h-11 w-full !border-[#c9d9f8] !bg-brand-soft !text-[14px] font-bold !text-accent hover:!bg-brand-soft"
-              disabled={blocked}
-              onClick={() => handleConfirm(true)}
-              title="Bill it and mark it delivered now — nothing is sent to the kitchen"
-            >
+            <Button type="button" variant="secondary" className="mb-2 !h-11 w-full !border-[#c9d9f8] !bg-brand-soft !text-[14px] font-bold !text-accent hover:!bg-brand-soft"
+              disabled={blocked} onClick={() => handleConfirm(true)} title="Bill it and mark it delivered now — nothing is sent to the kitchen">
               {busy ? "Saving…" : completeLabel}
             </Button>
           )}
 
-          {/* Action Buttons */}
-          <div className={`${onConfirmComplete ? "mt-2" : "mt-4"} grid grid-cols-5 gap-2 max-sm:sticky max-sm:bottom-0 max-sm:-mx-4 max-sm:-mb-4 max-sm:flex max-sm:border-t max-sm:border-line-soft max-sm:bg-white max-sm:px-3 max-sm:pt-2.5 max-sm:pb-[max(.75rem,env(safe-area-inset-bottom))]`}>
-            <Button type="button" variant="secondary" className="col-span-2 !h-11 max-sm:hidden" onClick={onClose} hotkey="Esc">
-              Back
-            </Button>
-            <Button
-              type="button"
-              variant="money"
-              className="col-span-3 !h-11 !text-[15px] max-sm:!h-14 max-sm:flex-1 max-sm:rounded-xl max-sm:!text-[17px]"
-              disabled={blocked}
-              onClick={() => handleConfirm()}
-              hotkey="Enter"
-            >
-              {/* phones: the button repeats the amount so it is checked before saving */}
-              {!busy && confirmLabel && paidMoney.gt(0.005) && <span className="sm:hidden">✓ {confirmLabel} · {fmt(paidMoney, sym)}</span>}
-              <span className={!busy && confirmLabel && paidMoney.gt(0.005) ? "max-sm:hidden" : ""}>{busy
+          <div className="grid grid-cols-3 gap-2 max-sm:sticky max-sm:bottom-0 max-sm:-mx-4 max-sm:-mb-4 max-sm:flex max-sm:border-t max-sm:border-line-soft max-sm:bg-white max-sm:px-3 max-sm:pt-2.5 max-sm:pb-[max(.75rem,env(safe-area-inset-bottom))]">
+            <Button type="button" variant="secondary" className="!h-[46px] max-sm:hidden" onClick={onClose} hotkey="Esc">Back</Button>
+            <Button type="button" variant="money" className="col-span-2 !h-[46px] !text-[15px] max-sm:!h-14 max-sm:flex-1 max-sm:rounded-xl max-sm:!text-[17px]"
+              disabled={blocked} onClick={() => handleConfirm()} hotkey="Enter">
+              {busy
                 ? "Saving…"
-                : confirmLabel ??
-                  (totalCredit.gt(0.005)
-                    ? paidMoney.gt(0.005)
-                      ? `Collect ${fmt(paidMoney, sym)} & Credit ${fmt(totalCredit, sym)}`
-                      : "Bill on credit"
-                    : "Bill & print")}</span>
+                : confirmLabel
+                  ? `✓ ${confirmLabel}${paidMoney.gt(0.005) ? ` · ${fmt(paidMoney, sym)}` : ""}`
+                  : totalCredit.gt(0.005)
+                    ? paidMoney.gt(0.005) ? `Collect ${fmt(paidMoney, sym)} & credit ${fmt(totalCredit, sym)}` : "Bill on credit"
+                    : `Bill & print · ${fmt(paidMoney, sym)}`}
             </Button>
           </div>
         </div>

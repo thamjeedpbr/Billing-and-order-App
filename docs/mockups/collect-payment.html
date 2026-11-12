@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Collect Payment Mock-up</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+  /* Same tokens as ui-refresh.html: blue and white only, red for warnings. */
+  :root {
+    --chrome: #0B3D91; --money: #1A5FE0; --money-2: #124AA6; --money-soft: #E8F0FD;
+    --stop: #C62828; --stop-soft: #FBEAEA;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #FFFFFF; --rule: #D5DEEA; --rule-soft: #E6ECF5; --well: #F4F7FC;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 15px; line-height: 1.4; font-feature-settings: "tnum"; -webkit-font-smoothing: antialiased; padding: 24px 16px 64px; }
+  h1, h2, p { margin: 0; }
+  .caption { max-width: 1120px; margin: 0 auto 12px; font-weight: 600; color: #22304a; font-size: 17px; }
+  .caption small { display: block; font-weight: 400; color: var(--ink-2); margin-top: 2px; font-size: 14px; }
+  .row { max-width: 1120px; margin: 0 auto 48px; display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+  .stage { flex: 1 1 520px; min-width: 0; background: rgba(18,28,46,.35); border-radius: 12px; padding: 28px 20px; display: flex; justify-content: center; }
+  .notes { flex: 1 1 300px; font-size: 14px; color: var(--ink-2); }
+  .notes h2 { font-size: 15px; color: var(--ink); margin-bottom: 6px; }
+  .notes ul { margin: 0 0 14px; padding-left: 18px; }
+  .notes li { margin-bottom: 4px; }
+
+  .sheet { width: 560px; max-width: 100%; background: var(--paper); border-radius: 10px; box-shadow: 0 16px 48px rgba(16,24,40,.3); overflow: hidden; }
+  .head { display: flex; align-items: center; justify-content: space-between; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--rule-soft); font-weight: 600; }
+  .head .x { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 6px; color: var(--ink-3); }
+  .body { padding: 14px 16px 16px; }
+
+  .who { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 8px; margin-bottom: 10px; }
+  .av { width: 34px; height: 34px; border-radius: 50%; background: var(--money-soft); color: var(--money); font-weight: 700; font-size: 13px; display: grid; place-items: center; flex: none; }
+  .who b { display: block; font-size: 15px; }
+  .who span { font-size: 13px; color: var(--ink-2); }
+  .who .owe { margin-left: auto; text-align: right; font-size: 12px; color: var(--ink-2); }
+  .who .owe b { color: var(--stop); font-size: 15px; }
+
+  .due { display: flex; align-items: baseline; justify-content: space-between; background: var(--well); border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
+  .due span { font-size: 14px; color: var(--ink-2); font-weight: 500; }
+  .due b { font-size: 32px; font-weight: 700; letter-spacing: -.5px; }
+
+  .label { font-size: 13px; color: var(--ink-2); font-weight: 500; margin-bottom: 5px; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 12px; }
+  .tile { height: 54px; border: 1px solid var(--rule); border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: 14px; font-weight: 600; background: #fff; }
+  .tile i { font-style: normal; font-size: 18px; line-height: 1; }
+  .tile.on { border: 2px solid var(--money); background: var(--money-soft); color: var(--money-2); }
+
+  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
+  .field { display: block; }
+  .input { height: 38px; border: 1px solid var(--rule); border-radius: 8px; display: flex; align-items: center; padding: 0 10px; font-size: 15px; background: #fff; }
+  .input.big { height: 46px; border: 2px solid var(--money); box-shadow: 0 0 0 3px rgba(26,95,224,.12); font-size: 22px; font-weight: 700; }
+  .input .sym { color: var(--ink-3); margin-right: 6px; font-weight: 500; }
+  .input.ph { color: var(--ink-3); }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 2px 0 10px; }
+  .chip { height: 30px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 15px; display: inline-flex; align-items: center; font-size: 13px; font-weight: 600; background: #fff; }
+  .meta { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--ink-2); margin-bottom: 12px; }
+  .meta a { color: var(--money); font-weight: 600; text-decoration: none; }
+  .acct { font-size: 13px; color: var(--ink-2); }
+  .acct b { color: var(--ink); font-weight: 600; }
+
+  .sum { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--rule-soft); padding-top: 10px; margin-bottom: 12px; font-size: 14px; }
+  .sum b { font-size: 18px; }
+  .sum .change b { color: var(--money); }
+  .sum .left b { color: var(--stop); }
+
+  .credit { background: var(--money-soft); color: var(--money-2); border-radius: 8px; padding: 9px 12px; font-size: 13.5px; margin-bottom: 12px; }
+
+  .lanes { border: 1px solid var(--rule); border-radius: 8px; margin-bottom: 8px; }
+  .lane { display: grid; grid-template-columns: 1.1fr 1fr 1.2fr 28px; gap: 8px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--rule-soft); font-size: 14px; }
+  .lane:last-child { border-bottom: 0; }
+  .lane .m { font-weight: 600; }
+  .lane .input { height: 34px; }
+  .lane .rm { color: var(--ink-3); text-align: center; }
+
+  .foot { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; }
+  .btn { height: 46px; border-radius: 8px; display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 600; font-size: 15px; }
+  .btn.sec { border: 1px solid var(--rule); background: #fff; }
+  .btn.pri { background: var(--money); color: #fff; font-size: 16px; }
+  kbd { font-family: inherit; font-size: 11px; border: 1px solid currentColor; border-radius: 4px; padding: 0 5px; opacity: .75; }
+
+  .old { width: 560px; max-width: 100%; }
+  .old img { width: 100%; border-radius: 10px; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 700; color: #fff; background: var(--money); border-radius: 4px; padding: 1px 7px; margin-right: 6px; vertical-align: 1px; }
+  .tag.cur { background: var(--ink-3); }
+</style>
+</head>
+<body>
+
+<div class="caption"><span class="tag">A</span>Collect payment — one way of paying (the usual case)
+  <small>Cash picked. Only the methods set up in Settings › Payment methods (active, with an account) appear; Credit only for a named customer.</small></div>
+<div class="row">
+  <div class="stage">
+    <div class="sheet">
+      <div class="head"><span>Collect payment · INV-2026-27-0020</span><span class="x">✕</span></div>
+      <div class="body">
+        <div class="who"><span class="av">PC</span><span><b>PRAMOD CASH</b><span>1234567891</span></span><span class="owe">Owes<br><b>₹222.00</b></span></div>
+        <div class="due"><span>To collect</span><b>₹222.00</b></div>
+
+        <div class="label">How is it paid?</div>
+        <div class="tiles">
+          <div class="tile on"><i>💵</i>Cash</div>
+          <div class="tile"><i>📱</i>UPI</div>
+          <div class="tile"><i>🏦</i>Bank transfer</div>
+          <div class="tile"><i>📒</i>Credit</div>
+        </div>
+
+        <div class="fields">
+          <label class="field"><div class="label">Amount</div><div class="input big"><span class="sym">₹</span>222.00</div></label>
+          <label class="field"><div class="label">Cash given (optional)</div><div class="input big" style="border:1px solid var(--rule);box-shadow:none"><span class="sym">₹</span>500</div></label>
+        </div>
+        <div class="chips"><span class="chip">₹500</span><span class="chip">₹1000</span><span class="chip">₹2000</span><span class="chip">Exact</span></div>
+
+        <div class="meta"><span class="acct">Into <b>Cash drawer</b> · Today, 06:26 <a href="#">Change</a></span><a href="#">+ Split between methods</a></div>
+
+        <div class="sum"><span>Collecting <b>₹222.00</b></span><span class="change">Change to give <b>₹278.00</b></span></div>
+
+        <div class="foot"><div class="btn sec">Back <kbd>Esc</kbd></div><div class="btn pri">✓ Record payment · ₹222.00 <kbd>Enter</kbd></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <h2>What changes</h2>
+    <ul>
+      <li>Method tiles with icons; <b>no second "Method" dropdown</b> repeating the same choice.</li>
+      <li><b>Account</b> is a one-line "Into Cash drawer"; a dropdown appears only when a method has more than one account.</li>
+      <li>Big amount box; Cash shows <b>Cash given</b> + quick notes and the <b>change</b>. UPI / Card / Bank show a reference box instead.</li>
+      <li>Date stays "Today" unless you tap Change.</li>
+      <li>One summary line instead of two boxes; the button repeats the amount.</li>
+      <li>Same on tablet and phone (the phone layout we already have, now on every screen).</li>
+    </ul>
+    <h2>Methods shown</h2>
+    <ul>
+      <li>Only <b>active</b> methods in Settings › Payment methods that have an account to post into (Cash always).</li>
+      <li>"Available at POS" off → not shown at the counter; "Available for supplier payments" off → not shown when paying a supplier.</li>
+    </ul>
+  </div>
+</div>
+
+<div class="caption"><span class="tag">B</span>UPI picked
+  <small>A reference box replaces "Cash given". The account line follows the method.</small></div>
+<div class="row">
+  <div class="stage">
+    <div class="sheet">
+      <div class="head"><span>Collect payment · INV-2026-27-0020</span><span class="x">✕</span></div>
+      <div class="body">
+        <div class="due"><span>To collect</span><b>₹222.00</b></div>
+        <div class="label">How is it paid?</div>
+        <div class="tiles">
+          <div class="tile"><i>💵</i>Cash</div>
+          <div class="tile on"><i>📱</i>UPI</div>
+          <div class="tile"><i>🏦</i>Bank transfer</div>
+          <div class="tile"><i>📒</i>Credit</div>
+        </div>
+        <div class="fields">
+          <label class="field"><div class="label">Amount</div><div class="input big"><span class="sym">₹</span>222.00</div></label>
+          <label class="field"><div class="label">UTR / Txn ID (optional)</div><div class="input ph" style="height:46px">e.g. 4302 1188 7710</div></label>
+        </div>
+        <div class="meta"><span class="acct">Into <b>UPI / GPay</b> · Today, 06:26 <a href="#">Change</a></span><a href="#">+ Split between methods</a></div>
+        <div class="sum"><span>Collecting <b>₹222.00</b></span><span>Balance <b>₹0.00</b></span></div>
+        <div class="foot"><div class="btn sec">Back <kbd>Esc</kbd></div><div class="btn pri">✓ Record payment · ₹222.00 <kbd>Enter</kbd></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <h2>Part payment</h2>
+    <ul>
+      <li>Type less than the bill: the summary shows <b>Still due ₹…</b> in red, and for a named customer it stays on their account.</li>
+      <li>Walk-in customer: a short red line "Walk-in customers pay in full — pick a customer to keep the rest on credit".</li>
+    </ul>
+  </div>
+</div>
+
+<div class="caption"><span class="tag">C</span>Split between methods
+  <small>"+ Split between methods" turns the single amount into rows — one per method.</small></div>
+<div class="row">
+  <div class="stage">
+    <div class="sheet">
+      <div class="head"><span>Collect payment · INV-2026-27-0020</span><span class="x">✕</span></div>
+      <div class="body">
+        <div class="due"><span>To collect</span><b>₹222.00</b></div>
+        <div class="label">Paid with</div>
+        <div class="lanes">
+          <div class="lane"><span class="m">💵 Cash</span><span class="acct">Cash drawer</span><div class="input"><span class="sym">₹</span>122.00</div><span class="rm">✕</span></div>
+          <div class="lane"><span class="m">📱 UPI</span><span class="acct">UPI / GPay</span><div class="input"><span class="sym">₹</span>100.00</div><span class="rm">✕</span></div>
+        </div>
+        <div class="meta"><a href="#">+ Add another method</a><span>Today, 06:26 <a href="#">Change</a></span></div>
+        <div class="sum"><span>Collecting <b>₹222.00</b></span><span>Balance <b>₹0.00</b></span></div>
+        <div class="foot"><div class="btn sec">Back <kbd>Esc</kbd></div><div class="btn pri">✓ Record payment · ₹222.00 <kbd>Enter</kbd></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <h2>Credit with part paid</h2>
+    <ul>
+      <li>"Mark the rest as credit" stays as a small link under the rows when something is left and the customer is named.</li>
+    </ul>
+  </div>
+</div>
+
+</body>
+</html>

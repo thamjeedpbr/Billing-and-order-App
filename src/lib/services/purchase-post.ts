@@ -215,6 +215,8 @@ export async function quickPurchaseTx(tx: Tx, session: Session, input: QuickPurc
   });
   const total = new Decimal(totals.grandTotal).toDecimalPlaces(2);
   if (input.paymentMethodId != null && total.gt(0)) {
+    const [pm] = await tx.select({ ok: s.paymentMethods.allowedInPurchase }).from(s.paymentMethods).where(and(eq(s.paymentMethods.id, input.paymentMethodId), eq(s.paymentMethods.businessId, bid)));
+    if (pm && !pm.ok) throw new AppError("This payment method isn't used for supplier payments — pick another", "paymentMethodId");
     const reg = await openRegisterFor(tx, session.user.id);
     await payPurchaseTx(tx, session, doc.id, { amount: total.toNumber(), paymentMethodId: input.paymentMethodId, accountId: input.accountId, referenceNo: input.referenceNo, paidAt: input.docDate, note: null, registerId: reg?.id ?? null });
   }

@@ -70,7 +70,7 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
     return () => { live = false; };
   }, [supplier]);
 
-  const visible = useMemo(() => (canPay ? methods.filter((m) => m.kind !== "credit" && (m.kind === "cash" || getAccountsForMethod(m, accounts).length > 0)) : []), [methods, accounts, canPay]);
+  const visible = useMemo(() => (canPay ? methods.filter((m) => m.kind !== "credit" && m.allowedInPurchase !== false && (m.kind === "cash" || getAccountsForMethod(m, accounts).length > 0)) : []), [methods, accounts, canPay]);
   const rank = (m: PaymentMethodOption) => ({ cash: 0, upi: 1, card: 2 } as Record<string, number>)[m.kind] ?? 9;
   const ordered = [...visible].sort((a, b) => rank(a) - rank(b));
   const [methodId, setMethodId] = useState<number | null>(ordered[0]?.id ?? null);
