@@ -281,6 +281,16 @@ export const hi: Record<string, string> = {
   "Pick what it was for": "चुनें किस लिए था",
   "Could not add": "जोड़ नहीं पाए",
   "Note (optional) — e.g. tea for staff": "नोट (ज़रूरी नहीं) — जैसे स्टाफ़ की चाय",
+  // Add expense › Who
+  "Who — paid to or for (optional)": "किसे / किसके लिए (वैकल्पिक)",
+  "Who was it paid to, or for?": "किसे दिया, या किसके लिए?",
+  "Pick the staff member": "स्टाफ चुनें",
+  "Which staff member?": "कौन सा स्टाफ?",
+  "Search staff": "स्टाफ खोजें",
+  "Paid to": "किसे दिया",
+  "For (staff)": "किसके लिए (स्टाफ)",
+  "paid to {name}": "{name} को दिया",
+  "for {name}": "{name} के लिए",
   // More › Buy stock
   "Buy stock": "स्टॉक खरीदें",
   "From a supplier": "सप्लायर से",

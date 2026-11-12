@@ -281,6 +281,16 @@ export const ml: Record<string, string> = {
   "Pick what it was for": "എന്തിനാണെന്ന് തിരഞ്ഞെടുക്കുക",
   "Could not add": "ചേർക്കാനായില്ല",
   "Note (optional) — e.g. tea for staff": "കുറിപ്പ് (ആവശ്യമെങ്കിൽ) — ഉദാ: സ്റ്റാഫിന് ചായ",
+  // Add expense › Who
+  "Who — paid to or for (optional)": "ആർക്ക് / ആർക്കുവേണ്ടി (ആവശ്യമെങ്കിൽ)",
+  "Who was it paid to, or for?": "ആർക്കാണ് കൊടുത്തത്, ആർക്കുവേണ്ടി?",
+  "Pick the staff member": "സ്റ്റാഫിനെ തിരഞ്ഞെടുക്കുക",
+  "Which staff member?": "ഏത് സ്റ്റാഫ്?",
+  "Search staff": "സ്റ്റാഫിനെ തിരയുക",
+  "Paid to": "കൊടുത്തത്",
+  "For (staff)": "ആർക്കുവേണ്ടി (സ്റ്റാഫ്)",
+  "paid to {name}": "{name}-ന് കൊടുത്തു",
+  "for {name}": "{name}-ന് വേണ്ടി",
   // More › Buy stock
   "Buy stock": "സ്റ്റോക്ക് വാങ്ങുക",
   "From a supplier": "സപ്ലയറിൽ നിന്ന്",

@@ -41,7 +41,7 @@ export function SimpleExpenseSheet({ sym, locationId, methods, accounts, canAddH
   const [newName, setNewName] = useState("");
   const [text, setText] = useState("");
   const [note, setNote] = useState("");
-  const [done, setDone] = useState<{ docNo: string; amount: string; name: string; creditTo: string | null } | null>(null);
+  const [done, setDone] = useState<{ docNo: string; amount: string; name: string; creditTo: string | null; who: { name: string; staff: boolean } | null } | null>(null);
   const [pending, start] = useTransition();
   // Credit: whose account it goes on
   const [credit, setCredit] = useState(false);
@@ -59,9 +59,9 @@ export function SimpleExpenseSheet({ sym, locationId, methods, accounts, canAddH
   useEffect(() => {
     if (!picking) return;
     let live = true;
-    const h = setTimeout(() => { counterCreditParties(pq).then((r) => { if (live) setPlist(r); }).catch(() => { if (live) setPlist([]); }); }, pq ? 200 : 0);
+    const h = setTimeout(() => { counterCreditParties(pq, credit).then((r) => { if (live) setPlist(r); }).catch(() => { if (live) setPlist([]); }); }, pq ? 200 : 0);
     return () => { live = false; clearTimeout(h); };
-  }, [pq, picking]);
+  }, [pq, picking, credit]);
 
   useEffect(() => {
     if (party?.kind !== "contact") return;
@@ -104,7 +104,13 @@ export function SimpleExpenseSheet({ sym, locationId, methods, accounts, canAddH
     });
   };
 
-  const pickParty = (p: CounterCreditParty) => { setParty(p); setPicking(false); setPq(""); setCredit(true); };
+  // salary, wages, staff welfare…: the person is a staff member (and has to be picked)
+  const staffHead = head ? /salar|wage|staff/i.test(head.name) : false;
+  const pickHead = (h: Head) => {
+    setHead(h);
+    if (/salar|wage|staff/i.test(h.name) && party && party.kind !== "staff") setParty(null);
+  };
+  const pickParty = (p: CounterCreditParty) => { setParty(p); setPicking(false); setPq(""); };
   const startAddingPerson = () => {
     // what was typed in the search becomes the phone (digits) or the name
     const typed = pq.trim();
@@ -126,21 +132,23 @@ export function SimpleExpenseSheet({ sym, locationId, methods, accounts, canAddH
   const save = () => {
     if (!head) return toast(t("Pick what it was for"), "error");
     if (amount.lte(0.005)) return toast(t("Enter the amount"), "error");
+    if (staffHead && party?.kind !== "staff") { setPicking(true); return toast(t("Pick the staff member"), "error"); }
     if (credit) {
       if (!party) { setPicking(true); return toast(t("Pick whose account"), "error"); }
       return start(async () => {
         const r = await counterCreditExpense({ expenseCategoryId: head.id, partyKind: party.kind, partyId: party.id, amount: amount.toFixed(2), locationId, note: note.trim() || null });
         if (!r.ok) return toast(r.error.message, "error");
-        setDone({ docNo: r.data.docNo, amount: r.data.total, name: head.name, creditTo: party.name });
+        setDone({ docNo: r.data.docNo, amount: r.data.total, name: head.name, creditTo: party.name, who: null });
         router.refresh();
         load();
       });
     }
     if (!method) return toast(t("Pick how"), "error");
     start(async () => {
-      const r = await counterPayment({ direction: "out", partyKind: "expense", partyId: head.id, staffMode: null, amount: amount.toFixed(2), paymentMethodId: method.id, accountId: accountFor(method), locationId, note: note.trim() || null });
+      const r = await counterPayment({ direction: "out", partyKind: "expense", partyId: head.id, staffMode: null, amount: amount.toFixed(2), paymentMethodId: method.id, accountId: accountFor(method), locationId, note: note.trim() || null,
+        payeeKind: party?.kind ?? null, payeeId: party?.id ?? null });
       if (!r.ok) return toast(r.error.message, "error");
-      setDone({ docNo: r.data.docNo, amount: r.data.total, name: head.name, creditTo: null });
+      setDone({ docNo: r.data.docNo, amount: r.data.total, name: head.name, creditTo: null, who: party ? { name: party.name, staff: party.kind === "staff" } : null });
       router.refresh();
       load();
     });
@@ -155,6 +163,7 @@ export function SimpleExpenseSheet({ sym, locationId, methods, accounts, canAddH
           <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-accent text-[34px] text-white">✓</div>
           <div className="text-[22px] font-bold">{t("Spent {amount}", { amount: fmt(done.amount, sym) })}</div>
           <div className="mt-1 text-[16px] text-ink-soft">{t("on {name}", { name: done.name })} · {done.docNo}</div>
+          {done.who && <div className="mt-1 text-[16px] font-semibold">{done.who.staff ? t("for {name}", { name: done.who.name }) : t("paid to {name}", { name: done.who.name })}</div>}
           {done.creditTo && <div className="mt-1 text-[16px] font-semibold">{t("On credit — on {name}'s account", { name: done.creditTo })}</div>}
           {today !== null && <div className="mt-3 text-[15px] text-ink-soft">{t("Spent today: {amount}", { amount: fmt(today, sym) })}</div>}
         </div>
@@ -178,21 +187,21 @@ export function SimpleExpenseSheet({ sym, locationId, methods, accounts, canAddH
         </>
       ) : head && picking ? (
         <>
-          <div className="mb-1 text-[14px] font-semibold text-ink-soft">{t("On whose account?")}</div>
+          <div className="mb-1 text-[14px] font-semibold text-ink-soft">{staffHead ? t("Which staff member?") : credit ? t("On whose account?") : t("Who was it paid to, or for?")}</div>
           <input
             autoFocus value={pq} onChange={(e) => setPq(e.target.value)}
-            placeholder={t("Search customer, supplier or staff")}
+            placeholder={staffHead ? t("Search staff") : t("Search customer, supplier or staff")}
             className="mb-3 h-14 w-full rounded-2xl border border-line px-4 text-[18px] outline-none focus:border-accent"
           />
-          {canAddCustomer && (
+          {canAddCustomer && !staffHead && (
             <button type="button" onClick={startAddingPerson} className="mb-2 flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-brand-soft text-[17px] font-semibold text-brand-2 active:scale-[.98]">
               + {t("New customer")}
             </button>
           )}
           <div className="grid max-h-[50vh] gap-2 overflow-auto">
             {plist === null && <div className="py-6 text-center text-[16px] text-ink-soft">{t("Loading…")}</div>}
-            {plist?.length === 0 && <div className="py-6 text-center text-[16px] text-ink-soft">{t("Nothing found")}</div>}
-            {plist?.map((p) => (
+            {plist && plist.filter((p) => !staffHead || p.kind === "staff").length === 0 && <div className="py-6 text-center text-[16px] text-ink-soft">{t("Nothing found")}</div>}
+            {plist?.filter((p) => !staffHead || p.kind === "staff").map((p) => (
               <button key={`${p.kind}:${p.id}`} type="button" onClick={() => pickParty(p)} className="flex min-h-[60px] items-center justify-between rounded-2xl bg-white px-4 text-left ring-1 ring-line active:bg-brand-soft">
                 <span className="min-w-0">
                   <span className="block truncate text-[17px] font-semibold">{p.name}</span>
@@ -202,7 +211,7 @@ export function SimpleExpenseSheet({ sym, locationId, methods, accounts, canAddH
               </button>
             ))}
           </div>
-          <button type="button" onClick={() => { setPicking(false); if (!party) setCredit(false); }} className="mt-2 h-12 w-full rounded-xl text-[16px] font-semibold text-ink-soft active:bg-zebra">{t("Cancel")}</button>
+          <button type="button" onClick={() => setPicking(false)} className="mt-2 h-12 w-full rounded-xl text-[16px] font-semibold text-ink-soft active:bg-zebra">{t("Cancel")}</button>
         </>
       ) : !head && adding ? (
         <>
@@ -227,7 +236,7 @@ export function SimpleExpenseSheet({ sym, locationId, methods, accounts, canAddH
               <button type="button" onClick={startAdding} className="flex min-h-[64px] items-center justify-center rounded-2xl bg-brand-soft px-3 text-[17px] font-semibold text-brand-2 active:scale-[.98]">+ {t("New")}</button>
             )}
             {shown.map((h) => (
-              <button key={h.id} type="button" onClick={() => setHead(h)} className="flex min-h-[64px] items-center justify-center rounded-2xl bg-white px-3 text-center text-[17px] font-semibold ring-1 ring-line active:bg-brand-soft">
+              <button key={h.id} type="button" onClick={() => pickHead(h)} className="flex min-h-[64px] items-center justify-center rounded-2xl bg-white px-3 text-center text-[17px] font-semibold ring-1 ring-line active:bg-brand-soft">
                 <span className="line-clamp-2 break-words">{h.name}</span>
               </button>
             ))}
@@ -254,6 +263,32 @@ export function SimpleExpenseSheet({ sym, locationId, methods, accounts, canAddH
             ))}
           </div>
           <input value={note} onChange={(e) => setNote(e.target.value.slice(0, 300))} placeholder={t("Note (optional) — e.g. tea for staff")} className="mb-3 h-12 w-full rounded-2xl border border-line px-4 text-[16px] outline-none focus:border-accent" />
+          {party ? (
+            <div className={`mb-3 flex items-center gap-2 rounded-2xl px-4 py-3 ${credit ? "bg-brand-soft" : "bg-white ring-1 ring-line"}`}>
+              <button type="button" onClick={() => setPicking(true)} className="min-w-0 flex-1 text-left">
+                <span className="block text-[13px] text-ink-soft">{credit ? t("On whose account") : party.kind === "staff" ? t("For (staff)") : t("Paid to")}</span>
+                <span className="block truncate text-[17px] font-semibold">{party.name}</span>
+                {credit && (
+                  <span className="block text-[13px] text-ink-soft">
+                    {party.side === "customer" ? t("Comes off what they owe you") : party.side === "staff" ? t("Added to what you owe them — clears when you pay them") : t("Added to what you owe them")}
+                  </span>
+                )}
+                <span className="block text-[14px] text-brand">{t("Change")}</span>
+              </button>
+              {credit && party.kind === "contact" && (
+                <span className="shrink-0 text-right">
+                  <span className="block text-[13px] text-ink-soft">{bal && bal.lt(-0.005) ? (party.side === "customer" ? t("You owe") : t("Owes you")) : party.side === "customer" ? t("Owes you") : t("You owe")}</span>
+                  <span className="block text-[20px] font-bold tabular-nums">{bal ? fmt(bal.abs().toFixed(2), sym) : "…"}</span>
+                </span>
+              )}
+              {!credit && !staffHead && <button type="button" onClick={() => setParty(null)} aria-label={t("Remove {name}", { name: party.name })} className="h-10 w-10 shrink-0 rounded-xl text-[18px] text-ink-soft active:bg-zebra">✕</button>}
+            </div>
+          ) : (
+            <button type="button" onClick={() => setPicking(true)} className={`mb-3 flex h-14 w-full items-center justify-between rounded-2xl px-4 text-left ring-1 active:bg-zebra ${staffHead || credit ? "bg-white ring-stop" : "bg-white ring-line"}`}>
+              <span className="text-[16px] font-semibold">👤 {staffHead ? t("Pick the staff member") : credit ? t("Pick whose account") : t("Who — paid to or for (optional)")}</span>
+              <span className="text-[14px] text-brand">{t("Search")}</span>
+            </button>
+          )}
           <div className="mb-1 text-[14px] font-semibold text-ink-soft">{t("How")}</div>
           <div className={`mb-4 grid gap-2 ${ordered.length + 1 === 4 ? "grid-cols-4" : "grid-cols-3"}`}>
             {ordered.map((m) => (
@@ -265,24 +300,6 @@ export function SimpleExpenseSheet({ sym, locationId, methods, accounts, canAddH
               📒 {t("Credit")}
             </button>
           </div>
-          {credit && party && (
-            <button type="button" onClick={() => setPicking(true)} className="-mt-2 mb-4 flex w-full items-center justify-between rounded-2xl bg-brand-soft px-4 py-3 text-left active:scale-[.99]">
-              <span className="min-w-0">
-                <span className="block text-[13px] text-ink-soft">{t("On whose account")}</span>
-                <span className="block truncate text-[17px] font-semibold">{party.name}</span>
-                <span className="block text-[13px] text-ink-soft">
-                  {party.side === "customer" ? t("Comes off what they owe you") : party.side === "staff" ? t("Added to what you owe them — clears when you pay them") : t("Added to what you owe them")}
-                </span>
-                <span className="block text-[14px] text-brand">{t("Change")}</span>
-              </span>
-              {party.kind === "contact" && (
-                <span className="shrink-0 text-right">
-                  <span className="block text-[13px] text-ink-soft">{bal && bal.lt(-0.005) ? (party.side === "customer" ? t("You owe") : t("Owes you")) : party.side === "customer" ? t("Owes you") : t("You owe")}</span>
-                  <span className="block text-[20px] font-bold tabular-nums">{bal ? fmt(bal.abs().toFixed(2), sym) : "…"}</span>
-                </span>
-              )}
-            </button>
-          )}
           <button type="button" disabled={pending} onClick={save} className="h-[68px] w-full rounded-2xl bg-accent text-[21px] font-black text-white shadow-lg active:scale-[.98] disabled:opacity-40">
             {pending ? t("Saving…") : credit ? t("✓ SAVE ON CREDIT {amount}", { amount: fmt(amount.toFixed(2), sym) }) : t("✓ PAY {amount}", { amount: fmt(amount.toFixed(2), sym) })}
           </button>

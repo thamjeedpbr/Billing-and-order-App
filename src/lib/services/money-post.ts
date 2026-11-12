@@ -33,6 +33,8 @@ export const voucherRowSchema = z.object({
   amount: z.coerce.number({ message: "Enter the amount" }).positive("Amount must be > 0"),
   paymentMethodId: z.coerce.number({ message: "Pick how" }).int(), accountId: optInt,
   referenceNo: z.string().trim().nullable().default(null), narration: z.string().trim().max(300).nullable().default(null),
+  /** Expense rows only (optional, as on the expense form): who it was paid to (any contact) / which staff member it was for. */
+  payeeContactId: optInt.optional(), forUserId: optInt.optional(),
 });
 export const voucherSchema = z.object({
   direction: z.enum(["in", "out"]),
@@ -125,14 +127,14 @@ async function postRow(tx: Tx, session: Session, v: { id: number; direction: "in
   if (r.partyKind === "expense" || r.partyKind === "staff") {
     if (v.direction !== "out") throw new AppError("Expenses and salary go on the Pay tab");
     need(session, "expense.create");
-    let categoryId = r.partyId, forUser: number | null = null;
+    let categoryId = r.partyId, forUser: number | null = r.partyKind === "expense" ? r.forUserId ?? null : null;
     if (r.partyKind === "staff") {
       if (!(r.mode in STAFF_CATEGORY)) throw new AppError("Pick salary, advance or other");
       forUser = r.partyId;
       categoryId = await expenseCategoryByName(tx, bid, STAFF_CATEGORY[r.mode as keyof typeof STAFF_CATEGORY]);
     }
     const res = await createExpenseTx(tx, session, {
-      expenseCategoryId: categoryId, locationId: v.locationId, docDate: paidAt, amount: r.amount, taxAmount: 0, contactId: null, expenseForUserId: forUser,
+      expenseCategoryId: categoryId, locationId: v.locationId, docDate: paidAt, amount: r.amount, taxAmount: 0, contactId: r.partyKind === "expense" ? r.payeeContactId ?? null : null, expenseForUserId: forUser,
       referenceNo: null, notes: r.narration, payNow: true, paymentMethodId: r.paymentMethodId, accountId: r.accountId, paymentRef: r.referenceNo, meta: { voucherId: v.id },
     });
     return res.paymentId ? [res.paymentId] : [];

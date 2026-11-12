@@ -94,6 +94,9 @@ const counterSchema = z.object({
   accountId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()).default(null),
   locationId: z.coerce.number().int().positive(),
   note: z.string().trim().max(300).nullable().default(null),
+  /** An expense head only (Add expense): optionally who it was paid to (any contact) or which staff member it was for. */
+  payeeKind: z.enum(["contact", "staff"]).nullable().default(null),
+  payeeId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().positive().nullable()).default(null),
 });
 
 /** Post it: a one-row receipt / payment voucher dated today on the business clock. */
@@ -111,7 +114,9 @@ export const counterPayment = action({
     const today = localDate(session.business!.timeZone ?? "Asia/Kolkata");
     const res = await db.transaction((tx) => postMoneyVoucherTx(tx, session, {
       direction: input.direction, date: today, locationId: input.locationId, note: null,
-      rows: [{ partyKind: input.partyKind, partyId: input.partyId, mode, amount: input.amount, paymentMethodId: input.paymentMethodId, accountId: input.accountId, referenceNo: null, narration }],
+      rows: [{ partyKind: input.partyKind, partyId: input.partyId, mode, amount: input.amount, paymentMethodId: input.paymentMethodId, accountId: input.accountId, referenceNo: null, narration,
+        payeeContactId: input.partyKind === "expense" && input.payeeKind === "contact" ? input.payeeId : null,
+        forUserId: input.partyKind === "expense" && input.payeeKind === "staff" ? input.payeeId : null }],
     })).catch((e) => {
       // one row only: drop the Money window's "Row 1: " prefix
       if (e instanceof AppError) throw new AppError(e.message.replace(/^Row 1: /, ""), "amount");
@@ -164,17 +169,18 @@ export const counterAddExpenseHead = action({
 });
 
 /**
- * Add expense › Credit: whose account it goes on — any customer or supplier (contacts need payment.pay_contact_due, as on
- * Pay money) or a staff member. `side` says how their balance moves: a supplier / staff member is owed more, a customer owes less.
+ * Add expense › Who: who a paid expense went to / was for (any contact or staff member, optional), or — `credit` — whose
+ * account it goes on (contacts then need payment.pay_contact_due, as on Pay money). `side` says how their balance moves: a supplier / staff member is owed more, a customer owes less.
  */
 export type CounterCreditParty = { kind: "contact" | "staff"; id: number; name: string; sub: string | null; side: "customer" | "supplier" | "staff" };
-export async function counterCreditParties(q: string): Promise<CounterCreditParty[]> {
+export async function counterCreditParties(q: string, credit = true): Promise<CounterCreditParty[]> {
   const session = await requireSession();
   if (!can(session, "expense.create")) return [];
   const db = await getDb(); const bid = session.business!.id;
   const term = `%${q.trim()}%`; const has = q.trim().length > 0;
   const [contacts, staff] = await Promise.all([
-    can(session, "payment.pay_contact_due") ? db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, kind: s.contacts.kind }).from(s.contacts)
+    // just naming who a paid expense went to moves no balance (as on the expense form); putting it on their account does
+    !credit || can(session, "payment.pay_contact_due") ? db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, kind: s.contacts.kind }).from(s.contacts)
       .where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isActive, true), eq(s.contacts.isDefault, false),
         has ? or(ilike(s.contacts.displayName, term), ilike(s.contacts.mobile, term), ilike(s.contacts.code, term)) : undefined))
       .orderBy(s.contacts.displayName).limit(has ? 25 : 15) : [],

@@ -11,6 +11,7 @@ import { cancelJournalTx } from "../src/lib/services/journal-post";
 import { contactLedger } from "../src/lib/services/ledger";
 import { customerBalanceSql } from "../src/lib/services/customer-balance";
 import { refreshPaid } from "../src/lib/services/documents";
+import { postMoneyVoucherTx } from "../src/lib/services/money-post";
 
 /**
  * Add expense › Credit (expense-credit.ts): the expense goes on a supplier's, customer's or staff member's account
@@ -70,6 +71,21 @@ run("expense on credit", () => {
         // the walk-in customer can't carry a balance
         const [walkin] = await tx.execute<{ id: number }>(sql`select id from contacts where business_id = ${business.id} and is_default limit 1`);
         if (walkin) await expect(createCreditExpenseTx(tx, session, { expenseCategoryId: H, locationId: L, docDate: today, amount: 10, notes: null, party: { kind: "contact", id: Number(walkin.id) } })).rejects.toThrow(/walk-in/);
+
+        // a paid expense names who it went to / was for (optional, as on the expense form) — no balance moves
+        const [cash] = await tx.execute<{ id: number }>(sql`select id from payment_methods where business_id = ${business.id} and kind = 'cash' and deleted_at is null limit 1`);
+        const supBefore = Number((await contactLedger(tx, S, "supplier")).closing);
+        const v1 = await postMoneyVoucherTx(tx, session, { direction: "out", date: today, locationId: L, note: null,
+          rows: [{ partyKind: "expense", partyId: H, mode: "expense", amount: 70, paymentMethodId: Number(cash!.id), accountId: null, referenceNo: null, narration: null, payeeContactId: S }] });
+        const v2 = await postMoneyVoucherTx(tx, session, { direction: "out", date: today, locationId: L, note: null,
+          rows: [{ partyKind: "expense", partyId: H, mode: "expense", amount: 30, paymentMethodId: Number(cash!.id), accountId: null, referenceNo: null, narration: null, forUserId: Number(user.id) }] });
+        const paidDoc = async (voucherId: number) => (await tx.execute<{ contact_id: number | null; expense_for_user_id: number | null; payment_status: string }>(sql`select d.contact_id, d.expense_for_user_id, d.payment_status from documents d where d.type = 'expense' and (d.meta->>'voucherId')::bigint = ${voucherId}`))[0]!;
+        const p1 = await paidDoc(v1.id);
+        expect(Number(p1.contact_id)).toBe(S);
+        expect(p1.expense_for_user_id).toBeNull();
+        expect(p1.payment_status).toBe("paid");
+        expect(Number((await paidDoc(v2.id)).expense_for_user_id)).toBe(Number(user.id));
+        expect(Number((await contactLedger(tx, S, "supplier")).closing)).toBe(supBefore);
 
         // cancelling the expense (as cancelExpense does) takes it off the supplier's account
         await cancelJournalTx(tx, session, jid, { byExpense: true });
