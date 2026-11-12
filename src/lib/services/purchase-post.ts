@@ -187,6 +187,21 @@ export type QuickPurchaseInput = {
   lines: Array<{ variationId: number; quantity: number; price: number }>;
   paymentMethodId: number | null; accountId: number | null;
 };
+/**
+ * What a supplier sold us before (Buy stock lists these first): variation → last price paid per unit (tax included),
+ * newest purchase first. Cancelled bills don't count.
+ */
+export async function supplierItemHistory(db: Pick<Tx, "execute">, businessId: number, supplierId: number, limit = 60) {
+  const rows = await db.execute<{ variation_id: number; price: string }>(sql`
+    select variation_id, price from (
+      select distinct on (dl.variation_id) dl.variation_id, (dl.unit_price_inc / nullif(dl.unit_multiplier, 0))::numeric(18,2)::text as price, d.doc_date, d.id
+      from ${s.documentLines} dl join ${s.documents} d on d.id = dl.document_id
+      where d.business_id = ${businessId} and d.type = 'purchase' and d.status <> 'cancelled' and d.contact_id = ${supplierId}
+      order by dl.variation_id, d.doc_date desc, d.id desc
+    ) h order by doc_date desc, id desc limit ${limit}`);
+  return rows.map((r) => ({ variationId: Number(r.variation_id), price: r.price }));
+}
+
 export async function quickPurchaseTx(tx: Tx, session: Session, input: QuickPurchaseInput) {
   const bid = session.business!.id;
   // tax comes from each product (never from the client); tracked / shared-stock items can't be received from here

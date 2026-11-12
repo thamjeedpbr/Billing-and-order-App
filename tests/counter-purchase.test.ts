@@ -6,7 +6,7 @@ import { sql } from "drizzle-orm";
 import * as schema from "../src/lib/db/schema";
 import { PERMISSIONS } from "../src/lib/auth/permissions";
 import type { Session } from "../src/lib/auth/session";
-import { quickPurchaseTx } from "../src/lib/services/purchase-post";
+import { quickPurchaseTx, supplierItemHistory } from "../src/lib/services/purchase-post";
 import { contactLedger } from "../src/lib/services/ledger";
 
 /**
@@ -60,6 +60,10 @@ run("quick purchase from the counter", () => {
         const [d2] = await tx.execute<{ payment_status: string }>(sql`select payment_status from documents where id = ${owed.id}`);
         expect(d2!.payment_status).toBe("due");
         expect(Number((await contactLedger(tx, S, "supplier")).closing)).toBe(230);
+
+        // Buy stock lists what this supplier sold us before first, at the last price paid to them
+        const hist = await supplierItemHistory(tx, business.id, S);
+        expect(hist).toEqual([{ variationId: V, price: "46.00" }]);
 
         // a batch-tracked item has to go through Purchases
         await expect(quickPurchaseTx(tx, session, { contactId: S, locationId: L, docDate: today, referenceNo: null, lines: [{ variationId: Number(bv!.id), quantity: 1, price: 5 }], paymentMethodId: null, accountId: null })).rejects.toThrow(/batch/);

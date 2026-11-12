@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { Fragment, useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
 import { counterAddSupplier, counterPurchase, counterPurchaseItems, counterSuppliers, type CounterItem, type CounterSupplier } from "@/lib/services/counter-purchase";
@@ -43,10 +43,10 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
   // the item being added / edited: index into lines, or -1 for a new one
   const [entry, setEntry] = useState<{ index: number; line: Line } | null>(null);
   const [billNo, setBillNo] = useState("");
-  const [credit, setCredit] = useState(!canPay);
   const [done, setDone] = useState<{ docNo: string; total: string; items: number; paid: string | null; name: string } | null>(null);
   const [pending, start] = useTransition();
   const [balOf, setBalOf] = useState<{ id: number; v: string } | null>(null);
+  const supplierId = supplier?.id ?? null;
   const bal = balOf && supplier && balOf.id === supplier.id ? new Decimal(balOf.v) : null;
 
   useEffect(() => {
@@ -59,9 +59,9 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
   useEffect(() => {
     if (view !== "items") return;
     let live = true;
-    const h = setTimeout(() => { counterPurchaseItems(iq).then((r) => { if (live) setItems(r); }).catch(() => { if (live) setItems([]); }); }, iq ? 200 : 0);
+    const h = setTimeout(() => { counterPurchaseItems(iq, supplierId).then((r) => { if (live) setItems(r); }).catch(() => { if (live) setItems([]); }); }, iq ? 200 : 0);
     return () => { live = false; clearTimeout(h); };
-  }, [iq, view]);
+  }, [iq, view, supplierId]);
 
   useEffect(() => {
     if (!supplier) return;
@@ -81,7 +81,8 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
   const total = lines.reduce((a, l) => a.plus(lineTotal(l)), new Decimal(0));
   const title = t("Buy stock");
 
-  const pickSupplier = (s: CounterSupplier) => { setSupplier(s); setView("bill"); setQ(""); };
+  // a new supplier's bill starts at their usual items (what was bought from them before is listed first)
+  const pickSupplier = (s: CounterSupplier) => { if (s.id !== supplier?.id) setItems(null); setSupplier(s); setView(lines.length ? "bill" : "items"); setQ(""); };
   const startNewSupplier = () => {
     const typed = q.trim();
     setNewSup(/^[+\d\s-]{6,}$/.test(typed) ? { name: "", mobile: typed.replace(/[\s-]/g, "") } : { name: typed, mobile: "" });
@@ -114,7 +115,8 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
   };
   const removeLine = (i: number) => setLines((ls) => ls.filter((_, j) => j !== i));
 
-  const save = () => {
+  /** Pay now (with the picked method) or On credit (not paid — added to what you owe them). */
+  const save = (credit: boolean) => {
     if (!supplier) return setView("supplier");
     if (!lines.length) return toast(t("Add at least one item"), "error");
     if (!credit && !method) return toast(t("Pick how"), "error");
@@ -129,7 +131,7 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
       router.refresh();
     });
   };
-  const again = () => { setDone(null); setSupplier(null); setLines([]); setBillNo(""); setView("supplier"); setCredit(!canPay); };
+  const again = () => { setDone(null); setSupplier(null); setLines([]); setBillNo(""); setView("supplier"); };
 
   if (done) {
     return (
@@ -206,12 +208,14 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
         <div className="grid max-h-[55vh] grid-cols-2 gap-2 overflow-auto sm:grid-cols-3">
           {items === null && <div className="col-span-full py-6 text-center text-[16px] text-ink-soft">{t("Loading…")}</div>}
           {items?.length === 0 && <div className="col-span-full py-6 text-center text-[16px] text-ink-soft">{t("Nothing found")}</div>}
-          {items?.map((it) => (
-            <button key={it.variationId} type="button" onClick={() => openItem(it)} className={`flex min-h-[72px] flex-col items-center justify-center rounded-2xl bg-white px-2 py-2 text-center ring-1 ring-line active:bg-brand-soft ${it.blocked ? "opacity-50" : ""}`}>
+          {items?.map((it, i) => (<Fragment key={it.variationId}>
+            {it.fromSupplier && i === 0 && supplier && <div className="col-span-full px-1 text-[13px] font-semibold text-brand-2">{t("Bought from {name} before", { name: supplier.name })}</div>}
+            {!it.fromSupplier && i > 0 && items[i - 1]!.fromSupplier && <div className="col-span-full mt-1 px-1 text-[13px] font-semibold text-ink-soft">{t("All items")}</div>}
+            <button type="button" onClick={() => openItem(it)} className={`flex min-h-[72px] flex-col items-center justify-center rounded-2xl px-2 py-2 text-center ring-1 active:bg-brand-soft ${it.fromSupplier ? "bg-brand-soft/50 ring-[#c9d9f8]" : "bg-white ring-line"} ${it.blocked ? "opacity-50" : ""}`}>
               <span className="line-clamp-2 break-words text-[16px] font-semibold">{it.name}</span>
               {Number(it.price) > 0 && <span className="text-[13px] text-ink-soft">{t("last {price}", { price: fmt(it.price, sym) })}{it.unit ? ` / ${it.unit}` : ""}</span>}
             </button>
-          ))}
+          </Fragment>))}
         </div>
         <button type="button" onClick={() => setView("bill")} className="mt-2 h-12 w-full rounded-xl text-[16px] font-semibold text-ink-soft active:bg-zebra">{t("Cancel")}</button>
       </>
@@ -255,19 +259,29 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
           <span className="text-[16px] font-semibold">{t("Total")}</span>
           <span className="text-[34px] font-black tabular-nums leading-none">{fmt(total.toFixed(2), sym)}</span>
         </div>
-        <div className="mb-1 text-[14px] font-semibold text-ink-soft">{t("How")}</div>
-        <div className={`mb-4 grid gap-2 ${ordered.length + 1 === 4 ? "grid-cols-4" : "grid-cols-3"}`}>
-          {ordered.map((m) => (
-            <button key={m.id} type="button" onClick={() => { setMethodId(m.id); setCredit(false); }} className={`h-14 rounded-2xl text-[17px] font-bold transition active:scale-95 ${!credit && methodId === m.id ? "bg-brand text-white shadow" : "bg-white text-ink ring-1 ring-line"}`}>
-              {ICON[m.kind] ?? "💰"} {t(m.name)}
+        {ordered.length > 0 && (
+          <>
+            <div className="mb-1 text-[14px] font-semibold text-ink-soft">{t("Pay with")}</div>
+            <div className={`mb-3 grid gap-2 ${ordered.length === 4 ? "grid-cols-4" : "grid-cols-3"}`}>
+              {ordered.map((m) => (
+                <button key={m.id} type="button" onClick={() => setMethodId(m.id)} className={`h-14 rounded-2xl text-[17px] font-bold transition active:scale-95 ${methodId === m.id ? "bg-brand text-white shadow" : "bg-white text-ink ring-1 ring-line"}`}>
+                  {ICON[m.kind] ?? "💰"} {t(m.name)}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        <div className={`grid gap-2 ${ordered.length > 0 ? "grid-cols-[1.6fr_1fr]" : ""}`}>
+          {ordered.length > 0 && (
+            <button type="button" disabled={pending || !lines.length || !method} onClick={() => save(false)} className="h-[68px] rounded-2xl bg-accent px-3 text-[20px] font-black text-white shadow-lg active:scale-[.98] disabled:opacity-40">
+              {pending ? t("Saving…") : t("✓ PAY NOW {amount}", { amount: fmt(total.toFixed(2), sym) })}
             </button>
-          ))}
-          <button type="button" onClick={() => setCredit(true)} className={`h-14 rounded-2xl text-[17px] font-bold transition active:scale-95 ${credit ? "bg-brand text-white shadow" : "bg-white text-ink ring-1 ring-line"}`}>📒 {t("Credit")}</button>
+          )}
+          <button type="button" disabled={pending || !lines.length} onClick={() => save(true)} className="flex h-[68px] flex-col items-center justify-center rounded-2xl bg-white px-2 text-brand-2 ring-2 ring-brand/40 active:scale-[.98] disabled:opacity-40">
+            <span className="text-[18px] font-black">📒 {t("ON CREDIT")}</span>
+            <span className="text-[12px] font-medium text-ink-soft">{t("Not paid — add to what you owe")}</span>
+          </button>
         </div>
-        {credit && <p className="-mt-2 mb-3 px-1 text-[13px] text-ink-soft">{t("Not paid now — added to what you owe them")}</p>}
-        <button type="button" disabled={pending || !lines.length} onClick={save} className="h-[68px] w-full rounded-2xl bg-accent text-[21px] font-black text-white shadow-lg active:scale-[.98] disabled:opacity-40">
-          {pending ? t("Saving…") : credit ? t("✓ SAVE ON CREDIT {amount}", { amount: fmt(total.toFixed(2), sym) }) : t("✓ PAY {amount}", { amount: fmt(total.toFixed(2), sym) })}
-        </button>
       </>
     );
   }

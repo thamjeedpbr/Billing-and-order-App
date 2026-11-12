@@ -9,17 +9,17 @@ import { action, AppError } from "@/lib/actions";
 import { can, requireSession } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
 import { localDate } from "@/lib/reports/range";
-import { quickPurchaseTx } from "./purchase-post";
+import { quickPurchaseTx, supplierItemHistory } from "./purchase-post";
 
 /**
- * Simple POS › More › Buy stock: one supplier, a few items (qty × price paid), paid now or on credit — done.
+ * Simple POS › More › Buy stock: one supplier, a few items (qty × price paid), Pay now or On credit — done.
  * One transaction: the purchase bill (purchase-post.ts, same as the Purchases window), received into stock at once,
  * and the payment out of the cashier's drawer (their open register) or left unpaid on the supplier's account.
  * Prices are what was paid per unit, tax included (the product's own tax category splits it).
  */
 
 export type CounterSupplier = { id: number; name: string; sub: string | null };
-export type CounterItem = { variationId: number; name: string; unit: string | null; price: string; blocked: string | null };
+export type CounterItem = { variationId: number; name: string; unit: string | null; price: string; blocked: string | null; /** bought from the picked supplier before */ fromSupplier?: boolean };
 
 const canBuy = (session: Awaited<ReturnType<typeof requireSession>>) => can(session, "purchase.create") && can(session, "purchase.receive");
 
@@ -39,26 +39,41 @@ export async function counterSuppliers(q: string): Promise<CounterSupplier[]> {
 /**
  * Items to buy: products whose stock this counter can receive. `price` is the last purchase price with tax (a starting
  * figure the cashier types over). `blocked` says why one can't be bought here (batch / expiry tracking, a shared-stock variant).
+ * With a supplier, what was bought from them before comes first (most recent first, `fromSupplier`), priced at what was
+ * last paid to them per unit.
  */
-export async function counterPurchaseItems(q: string): Promise<CounterItem[]> {
+export async function counterPurchaseItems(q: string, supplierId?: number | null): Promise<CounterItem[]> {
   const session = await requireSession();
   if (!canBuy(session)) return [];
   const db = await getDb(); const bid = session.business!.id;
   const term = `%${q.trim()}%`; const has = q.trim().length > 0;
-  const rows = await db.select({
+
+  const hist = supplierId ? await supplierItemHistory(db, bid, supplierId) : [];
+  const lastPrice = new Map(hist.map((h) => [h.variationId, h.price]));
+  const order = new Map(hist.map((h, i) => [h.variationId, i]));
+
+  const match = has ? or(ilike(s.products.name, term), sql`(${s.variations.name} <> 'DEFAULT' and ${s.variations.name} ilike ${term})`, ilike(s.variations.sku, term), eq(s.variations.barcode, q.trim())) : undefined;
+  const load = (extra: ReturnType<typeof and> | undefined, limit: number) => db.select({
     variationId: s.variations.id, product: s.products.name, variation: s.variations.name, unit: s.units.shortName,
     cost: s.variations.purchasePriceExc, rate: s.taxCategories.nominalRate,
     trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry, baseVariationId: s.variations.baseVariationId, ownStock: s.variations.ownStock,
   }).from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId)).leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.taxCategories, eq(s.taxCategories.id, s.products.taxCategoryId))
-    .where(and(eq(s.variations.businessId, bid), isNull(s.variations.deletedAt), isNull(s.products.deletedAt), eq(s.products.isActive, true), eq(s.products.manageStock, true),
-      has ? or(ilike(s.products.name, term), sql`(${s.variations.name} <> 'DEFAULT' and ${s.variations.name} ilike ${term})`, ilike(s.variations.sku, term), eq(s.variations.barcode, q.trim())) : undefined))
-    .orderBy(s.products.name, s.variations.id).limit(has ? 30 : 24);
+    .where(and(eq(s.variations.businessId, bid), isNull(s.variations.deletedAt), isNull(s.products.deletedAt), eq(s.products.isActive, true), eq(s.products.manageStock, true), match, extra))
+    .orderBy(s.products.name, s.variations.id).limit(limit);
+
+  const [theirs, rest] = await Promise.all([
+    order.size ? load(inArray(s.variations.id, [...order.keys()]), 60) : Promise.resolve([]),
+    load(undefined, has ? 30 : 24),
+  ]);
+  const seen = new Set<number>();
+  const rows = [...[...theirs].sort((a, b) => order.get(a.variationId)! - order.get(b.variationId)!), ...rest].filter((r) => (seen.has(r.variationId) ? false : (seen.add(r.variationId), true)));
   return rows.map((r) => ({
     variationId: r.variationId,
     name: r.variation && r.variation !== "DEFAULT" ? `${r.product} - ${r.variation}` : r.product,
     unit: r.unit,
-    price: new Decimal(r.cost ?? 0).mul(new Decimal(1).plus(new Decimal(r.rate ?? 0).div(100))).toDecimalPlaces(2).toFixed(2),
+    price: lastPrice.get(r.variationId) ?? new Decimal(r.cost ?? 0).mul(new Decimal(1).plus(new Decimal(r.rate ?? 0).div(100))).toDecimalPlaces(2).toFixed(2),
     blocked: r.trackBatches || r.trackExpiry ? "Needs batch / expiry — enter it from Purchases" : r.baseVariationId != null && !r.ownStock ? "Shares stock with its main product — buy that instead" : null,
+    fromSupplier: lastPrice.has(r.variationId),
   }));
 }
 
