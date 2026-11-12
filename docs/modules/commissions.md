@@ -11,7 +11,8 @@ Idea from Quikpair (`docs/COMMISSION_SYSTEM.md`: `commission_rules`, `commission
 **Pending balance = Σ entries − Σ payouts.**
 
 ## Rules
-- Modules: `sale`, `production` (per batch, optional), `lane_collection`.
+- Modules: `sale`, `production` (per batch, optional), `lane_collection`, **`repair`** (doc 25: earner = the job's technician at delivery; bases `labour` (Σ service lines), `bill_total`, `profit` (bill − part cost), `paid`; earned at `delivered_at`; returns on the job bill write signed deltas), **`rental`** (earner = creator; basis bill total or paid; deposits never count).
+- Used phones sold through the POS are ordinary sales; a rule can be limited to used products (`product.is_used`).
 - Bases:
   - `order_total` — earned when the sale is finalised (exc. tax, after discounts, minus returns).
   - `order_paid` — earned as money comes in; grows with each payment, shrinks on refunds; entries dated at the **payment moment** (a July instalment on a June sale is July commission).

@@ -31,7 +31,7 @@ Every pricing style is one plan record:
 | PCs included, price per extra PC, max PCs | for `per_business`; `per_device` = price × PCs |
 | **updates included for** | one-time plans: e.g. 12 months of updates; afterwards it keeps working, with no new versions |
 | **setups allowed** | Cloud, A offline hub, B hub + sync, C every PC (docs/18 §0) |
-| **features** | modules: kitchen, manufacturing, lanes, delivery, multi-location …, plus max users and max locations |
+| **features** | modules: kitchen, manufacturing, lanes, delivery, commissions, printer, **repair, used_devices, rental** (doc 25) …, plus max users and max locations |
 | **trial days** | e.g. 14 days free on sign-up |
 | **licence check-in days** / **grace days** | e.g. renew every 30 days, 15 days grace (offline shops), then read-only |
 
@@ -224,3 +224,21 @@ installation carries a **signed** limit on how many companies it may hold (`src/
   (`--unlimited` for our own site). erp.quikpair.com carries an unlimited licence for `quikpair.com`.
 - Limit: whoever holds the **source code** can remove the check — hand dedicated customers a deployment we build, not
   the repository.
+
+## 13. Shop types, plan templates and the module gate (2026-11-12, doc 25)
+- **Plan templates** (Super admin › Plans › New › *Start from template*), defined in `src/lib/platform/plan-templates.ts`. A template only fills the form; price, period and setups are set by the super admin.
+
+| Template | `features.modules` | Limits (suggested) |
+|---|---|---|
+| Shop | printer | 3 users, 1 shop |
+| Restaurant | kitchen, printer, delivery | 5 users, 1 shop |
+| **Mobile shop** | repair, used_devices, printer, commissions | 5 users, 1 shop |
+| **Mobile shop Pro** | repair, used_devices, rental, printer, commissions, lanes | 15 users, 3 shops |
+| **Repair centre** | repair, printer, commissions | 5 users, 1 shop |
+| **Rental shop** | rental, printer, delivery | 5 users, 1 shop |
+| **Used-phone dealer** | used_devices, repair, printer | 3 users, 1 shop |
+| Everything | (absent = all) | none |
+
+- **Shop type** (`businesses.shop_type`: general, restaurant, mobile_shop, repair_centre, rental, used_phones) is a step on Super admin › New business and in first-run setup. It presets modules and seed data (doc 25 §3.1). The super admin is warned when the chosen shop type needs a module that the chosen plan lacks.
+- **Gate:** a module is on when it is core, or when it is in the plan (or the plan lists no modules), switched on in `businesses.enabled_modules`, and its required modules are on. **The plan is a ceiling.** Changing plans never rewrites `enabled_modules`; modules outside the new plan simply stop working (data kept) and come back if the plan allows them again.
+- **Existing plans** keep their `features.modules`. Plans with no list mean "all", so they include the new modules; the release note asks the super admin to review them.

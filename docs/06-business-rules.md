@@ -64,6 +64,8 @@ Sell 6 @ ₹15            → alloc L1×5@10 + L2×1@12    COGS 62, revenue 90, 
 Return 2 from that sale → restore L2 +1 (@12), L1 +1 (@10)   COGS 40, profit 20 ; stock value 34
 Purchase-return 1 to supplier against Day-2 bill → from L2 @12 ; supplier due −12 ; L2=1
 ```
+**Serialised products (doc 25 M0):** each received serial gets its **own layer of qty 1** (`product_serials.layer_id`). A sale or transfer of a serialised line consumes the layer of the scanned serial (specific identification), not FIFO, so the cost of a used phone or an IMEI unit is exact. A serial must be `in_stock` at the document's location; qty = number of serials. Returns restore that same layer.
+
 Stock value report = Σ(layer.qty_remaining × layer.unit_cost). Profit reports read frozen allocations, never the latest purchase price. Editing a purchase price rewrites that layer's `unit_cost` and re-derives affected sales' COGS.
 
 ## 5. Purchase flow & status transitions
@@ -147,3 +149,29 @@ for each output o (primary + by-products):
 - Each output is added as its own FIFO layer at `unit_cost_o` with its own lot/expiry; ingredients consumed FIFO/FEFO.
 - Optional: update finished product's purchase price to `unit_cost` on finalise.
 - Editing/cancelling a finalised production reverses both ingredient and output movements (blocked if output layer already partially sold — must return/adjust first).
+
+## 14. Repair (modules/repair.md)
+- Statuses and allowed moves come from one map (`REPAIR_TRANSITIONS`); `delivered`, `cancelled`, `returned_unrepaired` are final and read-only. Corrections after delivery = sales return on the job bill.
+- The job bill is a draft `sale` (`sub_type repair`) with `stock_on_draft = true`: **parts leave stock when added** (`issueStock` in the line's transaction) and come back when removed or the job is cancelled. This is the only draft that moves stock; revenue reports still ignore drafts.
+- Advance = unallocated receipt (`ref_type repair_job`) — i.e. wallet money — set against the bill on Deliver. Allowed before any price exists.
+- Deliver (one transaction): finalise the sale (INV number) → apply advance → payment or credit (credit-limit rules as any sale) → job `delivered` → `warranty_until` = today + warranty days → commission accrual for the technician at delivery.
+- Bill above estimate by more than the setting % → `waiting_approval` until marked approved.
+- Internal job (refurbish): not billed; its part cost (+ labour cost entered) is added to the linked serial's layer (`addCostToLayer`).
+- Lock secret encrypted (pgcrypto); revealing it needs `repair.view_lock` and writes an audit row. Never printed or shown on `/t/[token]`.
+
+## 15. Used devices (modules/used-devices.md)
+- Buy = `purchase` `sub_type used_buy`, received at once, in **one transaction** with the serial, details, photos, ID proof and payment.
+- IMEI: 15 digits + Luhn for phones; an IMEI already `in_stock` is refused; one sold before warns.
+- Cost = price paid + refurbish (each refurbish raises the serial layer's `unit_cost` via `addCostToLayer`; a cash refurbish is an expense with `capitalised = true`, excluded from P&L expenses).
+- Price paid editable only while unsold; cancel buy only while in stock with no refurbish.
+- Sale below `min_price` needs `used_devices.sell_below_min`.
+- **Margin scheme** (serial `margin_scheme = true`): `taxable_value = max(0, line price − used_device_details.buy_price)`; tax on that; invoice wording "Second-hand goods — tax on margin". Refurbish is not part of the tax base.
+
+## 16. Rental (modules/rental.md)
+- Prices are computed only on the server: hours = ceil(duration); cheapest cover over active tiers (unbounded knapsack, `decimal.js`); grace minutes; optional business-hours preset; add-on tier price follows the longest tier in the current breakdown. Manual override needs `rental.edit_price` and is logged.
+- Availability: unit-tracked — exclusion constraint on `(serial_id, period)` for `held`/`out`; an overdue `out` booking keeps blocking (its `period` upper bound is pushed to now by the daily job and on return). Bulk — fleet qty − overlapping held/out qty, checked under a row lock.
+- Fleet units sit in an `is_rental_fleet` location; sales, POS and sales orders never issue stock from it. Draft rental bills move no stock.
+- Late return beyond grace adds a late-fee line automatically; waiving needs `rental.waive_late_fee` + reason. Early return: setting (charge full booked period by default, or re-quote).
+- Deposit = receipt with `purpose = 'deposit'`, excluded from the wallet balance. Settle either refunds it or allocates it to the bill; damage/late/loss charges are bill lines, so kept deposit is income. A rental closes only with the bill finalised, the deposit settled and nothing due (or due on credit with permission).
+- Lost unit: stock adjustment "Rental loss" at the fleet location + replacement charge line.
+- Cancel while units are out is refused until they are taken back.

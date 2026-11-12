@@ -65,6 +65,9 @@ Reference: `ReportController` (routes `/reports/*`).
 | **Kitchen / delivery** | Sales by order type; delivery report (zone, rider, on-time, COD reconciliation) | new | |
 | **Kitchen** | Kitchen performance | `restaurant` (none) | avg sent→ready per station/product/hour, late tickets, voids after send, tickets/hour |
 | | Order type mix / table turnover | new | |
+| **Repair** (module) | Jobs summary · Technician performance · Repair profit · Parts used · Open jobs value · Advances held · Re-entry rate | new (doc 25) | modules/repair.md §Reports; repair bills also appear in Sales / GST / P&L with filter "Sale type = Repair" |
+| **Used devices** (module) | Used stock · Profit per device · Bought / sold · By brand / model · Buy register (KYC) · Margin-scheme sales | new | modules/used-devices.md §Reports |
+| **Rental** (module) | Rental summary · Utilisation · Overdue · Deposits held · Revenue by product · Damage & loss · Upcoming | new | modules/rental.md §Reports |
 | **Expenses** | Expense report | `expense-report` | by category, by user |
 | **Activity** | Activity log | `activity-log` | who did what, when, diff |
 | **Dashboard** | Sales last 30 days, last FY monthly, top products, dues lists, stock alerts | `home/*` | |

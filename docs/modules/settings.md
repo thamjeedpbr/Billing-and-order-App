@@ -40,8 +40,14 @@ Email / SMS / WhatsApp templates for: new sale, payment received, payment remind
 ## Industry presets (onboarding)
 "Meat / fish counter", "Grocery / retail", "Wholesale distributor", "Manufacturer", "Restaurant counter": each preset = module toggles + default settings + default roles + sample products; chosen at business creation, changeable later. See 15-example-chicken-stall.md.
 
+## Shop type
+`businesses.shop_type` (general, restaurant, mobile_shop, repair_centre, rental, used_phones), chosen at creation and editable here. Changing it only offers to switch on that type's modules and seed its missing defaults; it never removes anything (doc 25 §3.1).
+
+## Module settings pages (doc 25)
+Settings › Repair (chips, checklist, status labels, warranty days, estimate-overrun %, inspection charge, terms, auto messages) · Settings › Used devices (product style, condition questions + weights, grades, ID proof rule, margin %, warranty days, margin scheme default, declaration) · Settings › Rental (fleet location, grace minutes, business-hours preset, early-return rule, ID proof rule, terms, reminders, rental tax/SAC, cancellation fee). Each needs its module's `*.settings` key.
+
 ## Modules (enable/disable per business)
-`businesses.enabled_modules jsonb` — e.g. `{manufacturing: true, kitchen: false, lanes: true, commissions: true}`. Disabled module → its menu, routes and **permissions** are hidden/denied (Quikpair: permission check = module enabled AND role has permission). Adding a module = registry entry + permissions seed + default-role grant (checklist in doc 14).
+Settings › Modules lists every optional module from `src/lib/modules/registry.ts` (kitchen, printer, delivery, manufacturing, lanes, commissions, **repair, used_devices, rental**) with a description; modules outside the plan are greyed "Not in your plan"; switching one on also switches on what it requires and seeds its defaults (number series, chips, roles). `businesses.enabled_modules jsonb` — e.g. `{manufacturing: true, kitchen: false, lanes: true, commissions: true}`. Disabled module → its menu, routes and **permissions** are hidden/denied (Quikpair: permission check = module enabled AND role has permission). Adding a module = registry entry + permissions seed + default-role grant (checklist in doc 14).
 
 ## Login & security
 Email/password (Supabase Auth); optional **phone OTP** login and **forgot password via WhatsApp OTP** (Quikpair) using the Cloud API — v1.5; session/device list; rate limiting.

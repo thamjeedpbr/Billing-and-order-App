@@ -734,6 +734,26 @@ Full DDL and rationale in [modules/kitchen-orders.md](modules/kitchen-orders.md)
 
 `lanes`, `lane_reps`, `lane_stops`, `trips`, `trip_stops`, `users.default_lane_id`, `documents/payments.lane_id + trip_id`, `contact_addresses.latitude/longitude` — see [modules/lanes-field-sales.md](modules/lanes-field-sales.md). `share_links`, `share_logs`, `message_templates`, `contacts.whatsapp_opt_out` — see the Sharing section of [modules/contacts.md](modules/contacts.md).
 
+## 6e. Shop-type modules: serials, repair, used devices, rental (doc 25)
+
+Full DDL is in the module docs; summary of what is added:
+
+| Table / column | Purpose | Spec |
+|---|---|---|
+| `product_serials` (+ `serial_2`, `unit_cost`, `layer_id`, `margin_scheme`, extended status list) | one row per serialised unit | modules/products.md §Serial numbers |
+| `product_serial_events` | append-only serial history | modules/products.md |
+| `serial_holds` (replaces `product_serial_holds`) | maintenance / quotation / sales-order holds | modules/rental.md |
+| `products.is_used`, `products.is_rentable`, `products.rental_tracking`, `products.rental_deposit`, `products.rent_tax_category_id`, `products.rental_insurance_terms` | product flags | modules/used-devices.md, rental.md |
+| `locations.is_rental_fleet` | stock kept for rent; never sold from | modules/rental.md |
+| `businesses.shop_type` | preset used at creation | doc 25 §3.1 |
+| `documents.stock_on_draft`, `documents.capitalised`; `sub_type` values `repair`, `repair_inspection`, `rental`, `used_buy` | draft job bill moves stock; refurbish expense capitalised | modules/repair.md, used-devices.md |
+| `payments.purpose` (`payment` \| `deposit`), `payments.ref_type`, `payments.ref_id` | repair/rental advances and rental deposits (deposits are excluded from the wallet balance) | modules/rental.md |
+| `attachments` (entity, entity_id, kind, storage_key …) | photos and ID proofs for jobs, used phones, hand-over/return | doc 25 M0 |
+| `repair_jobs`, `repair_status_events`, `repair_settings_lists` | repair | modules/repair.md |
+| `used_device_details`, `used_device_questions` | used devices | modules/used-devices.md |
+| `rental_rates`, `rental_addons`, `rental_orders`, `rental_lines`, `rental_line_addons`, `rental_bookings` (exclusion constraint, `btree_gist`), `rental_extensions` | rental | modules/rental.md |
+| number sequences `repair` (JOB-), `used_buy` (UD-), `rental` (RENT-) | seeded when the module is switched on | — |
+
 ---
 
 ## 7. Payments
