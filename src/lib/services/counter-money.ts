@@ -21,7 +21,9 @@ import { balanceSql } from "./contact-insights";
  */
 
 /** `refund`: a customer on Pay money — the money given is their advance handed back (needs payment.refund). */
-export type CounterParty = { kind: "contact" | "expense" | "staff"; id: number; name: string; sub: string | null; refund?: boolean };
+export type CounterParty = { kind: "contact" | "expense" | "staff"; id: number; name: string; sub: string | null; refund?: boolean;
+  /** contacts: what they owe us (Receive) / we owe them (Pay) — negative = paid ahead; for a refund row, minus the advance held */
+  due?: string };
 
 /**
  * Who can be picked: customers on Receive; on Pay, suppliers, customers (giving their advance back, with payment.refund),
@@ -37,12 +39,15 @@ export async function counterParties(q: string, direction: "in" | "out"): Promis
   const kinds = direction === "in" ? ["customer", "both"] : ["supplier", "both"];
   const refundOk = direction === "out" && can(session, "payment.refund");
   const [contacts, refundees, heads, staff] = await Promise.all([
-    contactsOk ? db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, kind: s.contacts.kind }).from(s.contacts)
+    // the customer-group join is there on purpose: it makes drizzle qualify every column, which balanceSql's sub-queries need (see duesParties)
+    contactsOk ? db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, kind: s.contacts.kind, balance: balanceSql(direction === "in" ? "customer" : "supplier").balance }).from(s.contacts)
+      .leftJoin(s.customerGroups, eq(s.customerGroups.id, s.contacts.customerGroupId))
       .where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isActive, true), eq(s.contacts.isDefault, false),
         sql`${s.contacts.kind} in (${sql.join(kinds.map((k) => sql`${k}`), sql`, `)})`,
         has ? or(ilike(s.contacts.displayName, term), ilike(s.contacts.mobile, term), ilike(s.contacts.code, term)) : undefined))
       .orderBy(s.contacts.displayName).limit(has ? 20 : 12) : [],
-    refundOk ? db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile }).from(s.contacts)
+    refundOk ? db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, balance: balanceSql("customer").balance }).from(s.contacts)
+      .leftJoin(s.customerGroups, eq(s.customerGroups.id, s.contacts.customerGroupId))
       .where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isActive, true), eq(s.contacts.isDefault, false), eq(s.contacts.kind, "customer"),
         has ? or(ilike(s.contacts.displayName, term), ilike(s.contacts.mobile, term), ilike(s.contacts.code, term)) : undefined))
       .orderBy(s.contacts.displayName).limit(has ? 20 : 8) : [],
@@ -55,8 +60,8 @@ export async function counterParties(q: string, direction: "in" | "out"): Promis
       .orderBy(s.users.firstName).limit(has ? 20 : 8) : [],
   ]);
   return [
-    ...contacts.map((c) => ({ kind: "contact" as const, id: c.id, name: c.name, sub: direction === "out" ? ["Supplier", c.mobile].filter(Boolean).join(" · ") : c.mobile })),
-    ...refundees.map((c) => ({ kind: "contact" as const, id: c.id, name: c.name, sub: ["Customer", c.mobile].filter(Boolean).join(" · "), refund: true })),
+    ...contacts.map((c) => ({ kind: "contact" as const, id: c.id, name: c.name, sub: direction === "out" ? ["Supplier", c.mobile].filter(Boolean).join(" · ") : c.mobile, due: new Decimal(c.balance ?? 0).toFixed(2) })),
+    ...refundees.map((c) => ({ kind: "contact" as const, id: c.id, name: c.name, sub: ["Customer", c.mobile].filter(Boolean).join(" · "), refund: true, due: new Decimal(c.balance ?? 0).toFixed(2) })),
     ...staff.map((u) => ({ kind: "staff" as const, id: u.id, name: [u.first, u.last].filter(Boolean).join(" "), sub: u.username })),
     ...heads.map((h) => ({ kind: "expense" as const, id: h.id, name: h.name, sub: null })),
   ];

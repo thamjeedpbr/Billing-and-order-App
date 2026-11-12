@@ -95,7 +95,7 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
     start(async () => {
       const r = await counterAddSupplier({ name, mobile });
       if (!r.ok) return toast((r.error.fieldErrors ? Object.values(r.error.fieldErrors).flat().join(", ") : r.error.message) || t("Could not add"), "error");
-      pickSupplier({ id: r.data.id, name, sub: mobile });
+      pickSupplier({ id: r.data.id, name, sub: mobile, due: "0.00" });
     });
   };
 
@@ -189,11 +189,17 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
           {suppliers === null && <div className="py-6 text-center text-[16px] text-ink-soft">{t("Loading…")}</div>}
           {suppliers?.length === 0 && <div className="py-6 text-center text-[16px] text-ink-soft">{t("Nothing found")}</div>}
           {suppliers?.map((sp) => (
-            <button key={sp.id} type="button" onClick={() => pickSupplier(sp)} className="flex min-h-[60px] items-center rounded-2xl bg-white px-4 text-left ring-1 ring-line active:bg-brand-soft">
+            <button key={sp.id} type="button" onClick={() => pickSupplier(sp)} className="flex min-h-[60px] items-center justify-between rounded-2xl bg-white px-4 text-left ring-1 ring-line active:bg-brand-soft">
               <span className="min-w-0">
                 <span className="block truncate text-[17px] font-semibold">{sp.name}</span>
                 {sp.sub && <span className="block text-[14px] text-ink-soft">{sp.sub}</span>}
               </span>
+              {Math.abs(Number(sp.due)) > 0.005 && (
+                <span className="ml-3 shrink-0 text-right">
+                  <span className="block text-[12.5px] text-ink-soft">{Number(sp.due) < 0 ? t("Paid ahead") : t("You owe")}</span>
+                  <span className={`block text-[17px] font-bold tabular-nums ${Number(sp.due) > 0 ? "text-stop" : "text-ink-soft"}`}>{fmt(Math.abs(Number(sp.due)).toFixed(2), sym)}</span>
+                </span>
+              )}
             </button>
           ))}
         </div>

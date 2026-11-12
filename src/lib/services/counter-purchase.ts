@@ -10,6 +10,7 @@ import { can, requireSession } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
 import { localDate } from "@/lib/reports/range";
 import { quickPurchaseTx, supplierItemHistory } from "./purchase-post";
+import { balanceSql } from "./contact-insights";
 
 /**
  * Simple POS › More › Buy stock: one supplier, a few items (qty × price paid), Pay now or On credit — done.
@@ -18,7 +19,7 @@ import { quickPurchaseTx, supplierItemHistory } from "./purchase-post";
  * Prices are what was paid per unit, tax included (the product's own tax category splits it).
  */
 
-export type CounterSupplier = { id: number; name: string; sub: string | null };
+export type CounterSupplier = { id: number; name: string; sub: string | null; /** what we owe them; negative = paid ahead */ due: string };
 export type CounterItem = { variationId: number; name: string; unit: string | null; price: string; blocked: string | null; /** bought from the picked supplier before */ fromSupplier?: boolean };
 
 const canBuy = (session: Awaited<ReturnType<typeof requireSession>>) => can(session, "purchase.create") && can(session, "purchase.receive");
@@ -29,11 +30,13 @@ export async function counterSuppliers(q: string): Promise<CounterSupplier[]> {
   if (!canBuy(session)) return [];
   const db = await getDb(); const bid = session.business!.id;
   const term = `%${q.trim()}%`; const has = q.trim().length > 0;
-  const rows = await db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile }).from(s.contacts)
+  // the customer-group join makes drizzle qualify every column, which balanceSql's sub-queries need (see duesParties)
+  const rows = await db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, balance: balanceSql("supplier").balance }).from(s.contacts)
+    .leftJoin(s.customerGroups, eq(s.customerGroups.id, s.contacts.customerGroupId))
     .where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isActive, true), eq(s.contacts.isDefault, false), inArray(s.contacts.kind, ["supplier", "both"]),
       has ? or(ilike(s.contacts.displayName, term), ilike(s.contacts.mobile, term), ilike(s.contacts.code, term)) : undefined))
     .orderBy(s.contacts.displayName).limit(has ? 25 : 15);
-  return rows.map((r) => ({ id: r.id, name: r.name, sub: r.mobile }));
+  return rows.map((r) => ({ id: r.id, name: r.name, sub: r.mobile, due: new Decimal(r.balance ?? 0).toFixed(2) }));
 }
 
 /**

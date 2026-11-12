@@ -157,6 +157,13 @@ export function SimpleMoneySheet({ direction, sym, locationId, methods, accounts
                   {p.sub && <span className="block text-[14px] text-ink-soft">{p.sub}</span>}
                 </span>
                 {p.kind !== "contact" && <span className="rounded-full bg-zebra px-3 py-1 text-[13px] font-semibold text-ink-soft">{p.kind === "staff" ? t("Staff") : t("Expense")}</span>}
+                {p.kind === "contact" && p.due && Math.abs(Number(p.due)) > 0.005 && (
+                  // a customer row (Receive, or giving an advance back on Pay) reads their side; a supplier row reads ours
+                  <span className="ml-3 shrink-0 text-right">
+                    <span className="block text-[12.5px] text-ink-soft">{Number(p.due) < 0 ? (receive || p.refund ? t("Advance") : t("Paid ahead")) : receive || p.refund ? t("Owes you") : t("You owe")}</span>
+                    <span className={`block text-[17px] font-bold tabular-nums ${Number(p.due) > 0 ? "text-stop" : "text-ink-soft"}`}>{fmt(Math.abs(Number(p.due)).toFixed(2), sym)}</span>
+                  </span>
+                )}
               </button>
             ))}
           </div>
