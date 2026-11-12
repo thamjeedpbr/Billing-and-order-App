@@ -1,0 +1,29 @@
+import { pgTable, text, integer, timestamp, index } from "drizzle-orm/pg-core";
+import { id, fk, softDelete } from "./_shared";
+import { businesses } from "./tenant";
+import { users } from "./auth";
+
+/**
+ * docs/25 M0 §8 — files attached to a record: repair job photos (before / after), a used phone's photos and the seller's
+ * ID proof, a rental customer's ID proof. Files sit in the private `attachments` bucket (lib/files/storage.ts) under
+ * `<business_id>/<entity>/<entity_id>/<name>`; the browser only ever gets short-lived signed links.
+ */
+export const ATTACHMENT_ENTITIES = ["repair_job", "used_device", "rental", "contact"] as const;
+export type AttachmentEntity = (typeof ATTACHMENT_ENTITIES)[number];
+export const ATTACHMENT_KINDS = ["photo", "before", "after", "id_proof", "document", "signature"] as const;
+export type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];
+
+export const attachments = pgTable("attachments", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  entity: text("entity").notNull(),
+  entityId: fk("entity_id").notNull(),
+  kind: text("kind").notNull().default("photo"),
+  storageKey: text("storage_key").notNull(),
+  fileName: text("file_name").notNull(),
+  contentType: text("content_type").notNull(),
+  size: integer("size").notNull(),
+  createdBy: fk("created_by").references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  ...softDelete,
+}, (t) => [index("attachments_entity_idx").on(t.businessId, t.entity, t.entityId)]);

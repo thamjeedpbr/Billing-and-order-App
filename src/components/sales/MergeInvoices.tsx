@@ -7,6 +7,7 @@ import { Badge, Button } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { fmtDateTime } from "@/lib/format";
+import { useTimeZone } from "@/components/phone/CountryContext";
 
 export function MergeInvoicesButton({ id, sym }: { id: number; sym: string }) {
   const [open, setOpen] = useState(false); const router = useRouter();
@@ -22,6 +23,7 @@ type Info = NonNullable<Awaited<ReturnType<typeof saleMergeCandidates>>>;
  * behind a toggle and need an explicit "merge anyway" (their sales move to this invoice's date in the reports).
  */
 export function MergeInvoicesDialog({ id, sym, onClose, onDone }: { id: number; sym: string; onClose: () => void; onDone: () => void }) {
+  const tz = useTimeZone();
   const [info, setInfo] = useState<Info | null | undefined>(undefined);
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [showOther, setShowOther] = useState(false);
@@ -66,7 +68,7 @@ export function MergeInvoicesDialog({ id, sym, onClose, onDone }: { id: number; 
                   <tr key={r.id} className={r.blocked ? "opacity-60" : "cursor-pointer"} onClick={() => !r.blocked && toggle(r)}>
                     <td><input type="checkbox" checked={picked.has(r.id)} disabled={!!r.blocked} onChange={() => toggle(r)} onClick={(e) => e.stopPropagation()} aria-label={`Merge ${r.docNo}`} /></td>
                     <td className="font-mono font-semibold">{r.docNo}{r.blocked && <div className="font-sans text-[11px] font-normal text-red-700">{r.blocked}</div>}</td>
-                    <td className="tabular-nums">{fmtDateTime(r.docDate)}{!r.sameDay && <> <Badge tone="amber">other day</Badge></>}</td>
+                    <td className="tabular-nums">{fmtDateTime(r.docDate, tz)}{!r.sameDay && <> <Badge tone="amber">other day</Badge></>}</td>
                     <td className="max-w-[200px] truncate text-ink-soft" title={r.items ?? ""}>{r.items ?? `${r.lineCount} items`}</td>
                     <td className="num font-semibold">{fmt(r.grandTotal, sym)}</td>
                     <td className="num">{fmt(r.paidTotal, sym)}</td>
@@ -113,6 +115,7 @@ const dayOf = (d: Date | string) => { const x = new Date(d); return `${x.getFull
  * oldest by default), confirm other-day invoices. The server re-checks every rule (mergeSalesTx).
  */
 export function MergeSelectedDialog({ picks, sym, onClose, onDone }: { picks: MergePick[]; sym: string; onClose: () => void; onDone: () => void }) {
+  const tz = useTimeZone();
   const sorted = useMemo(() => [...picks].sort((a, b) => +new Date(a.docDate) - +new Date(b.docDate) || a.id - b.id), [picks]);
   const [keep, setKeep] = useState(sorted[0]!.id);
   const [okDates, setOkDates] = useState(false);
@@ -137,7 +140,7 @@ export function MergeSelectedDialog({ picks, sym, onClose, onDone }: { picks: Me
                 <tr key={p.id} data-selected={p.id === keep} className="cursor-pointer" onClick={() => { setKeep(p.id); setOkDates(false); setError(null); }}>
                   <td><input type="radio" name="keep" checked={p.id === keep} onChange={() => setKeep(p.id)} aria-label={`Keep ${p.docNo}`} className="accent-[var(--brand)]" /></td>
                   <td className="font-mono font-semibold">{p.docNo ?? `#${p.id}`}{p.id === keep && <span className="ml-2 font-sans"><Badge tone="blue">kept</Badge></span>}</td>
-                  <td className="tabular-nums">{fmtDateTime(p.docDate)}{p.id !== keep && dayOf(p.docDate) !== dayOf(target.docDate) && <> <Badge tone="amber">other day</Badge></>}</td>
+                  <td className="tabular-nums">{fmtDateTime(p.docDate, tz)}{p.id !== keep && dayOf(p.docDate) !== dayOf(target.docDate) && <> <Badge tone="amber">other day</Badge></>}</td>
                   <td className="num">{fmt(p.grandTotal, sym)}</td>
                   <td className="num">{fmt(p.paidTotal, sym)}</td>
                 </tr>

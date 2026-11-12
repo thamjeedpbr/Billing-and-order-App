@@ -9,6 +9,7 @@ import { fmt } from "@/components/documents/money";
 import { useT } from "@/lib/i18n";
 import { getAccountsForMethod, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import { Sheet } from "../Sheet";
+import { PhoneInput } from "@/components/phone/PhoneInput";
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "⌫"] as const;
 const ICON: Record<string, string> = { cash: "💵", upi: "📱", card: "💳", bank: "🏦", bank_transfer: "🏦", cheque: "📝" };
@@ -124,7 +125,7 @@ export function SimpleExpenseSheet({ sym, locationId, methods, accounts, canAddH
   const addPerson = () => {
     const name = newPerson.name.trim(), mobile = newPerson.mobile.trim();
     if (!name) return toast(t("Enter the name"), "error");
-    if (!/^\+?\d{6,15}$/.test(mobile)) return toast(t("Enter a valid phone number"), "error");
+    if (!mobile) return toast(t("Enter a valid phone number"), "error");
     start(async () => {
       const r = await quickAddCustomerAction({ name, mobile });
       if (!r.ok) return toast((r.error.fieldErrors ? Object.values(r.error.fieldErrors).flat().join(", ") : r.error.message) || t("Could not add customer"), "error");
@@ -208,7 +209,7 @@ export function SimpleExpenseSheet({ sym, locationId, methods, accounts, canAddH
         <>
           <p className="mb-3 text-[15px] text-ink-soft">{t("New customer — name and phone are enough.")}</p>
           <input autoFocus value={newPerson.name} onChange={(e) => setNewPerson((v) => ({ ...v, name: e.target.value }))} placeholder={t("Name")} className="mb-2 h-14 w-full rounded-2xl border border-line px-4 text-[18px] outline-none focus:border-accent" />
-          <input value={newPerson.mobile} onChange={(e) => setNewPerson((v) => ({ ...v, mobile: e.target.value }))} inputMode="tel" placeholder={t("Phone number")} className="mb-3 h-14 w-full rounded-2xl border border-line px-4 text-[18px] outline-none focus:border-accent" />
+          <PhoneInput defaultValue={newPerson.mobile} onPhoneChange={(m) => setNewPerson((v) => ({ ...v, mobile: m }))} placeholder={t("Phone number")} className="!h-14 !rounded-r-2xl !text-[18px]" wrapClassName="mb-3" />
           <button type="button" disabled={pending} onClick={addPerson} className="h-14 w-full rounded-2xl bg-brand text-[18px] font-bold text-white active:scale-[.98] disabled:opacity-40">{pending ? t("Saving…") : t("Add and continue")}</button>
           <button type="button" onClick={() => setAddingPerson(false)} className="mt-2 h-12 w-full rounded-xl text-[16px] font-semibold text-ink-soft active:bg-zebra">{t("Cancel")}</button>
         </>

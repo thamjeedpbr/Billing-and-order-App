@@ -1,0 +1,66 @@
+/**
+ * Optional modules — the one list (docs/25 §3.3). Settings › Business, Super admin › Plans, the plan check and the
+ * permission gate all read it. A module's permission keys start with its key (`lanes.*`), so `can()` switches them off
+ * with the module.
+ *
+ * Adding a module (docs/14 lesson 4): an entry here → permission keys in auth/permissions.ts → `pnpm db:seed` →
+ * default roles → its number series / seed data → menus, reports, widgets → docs.
+ */
+export type ModuleDef = {
+  key: string;
+  label: string;
+  /** one line for Settings › Business and the plan form */
+  desc: string;
+  /** other optional modules that must be on for this one to work */
+  requires?: readonly string[];
+};
+
+export const MODULE_REGISTRY = [
+  { key: "kitchen", label: "Kitchen / cutting stations", desc: "Orders go to stations, KDS, weight confirmation" },
+  { key: "printer", label: "Printers & devices", desc: "Print agent, KOT printers, scales, displays" },
+  { key: "delivery", label: "Delivery", desc: "Delivery orders, zones, riders, COD" },
+  { key: "manufacturing", label: "Manufacturing", desc: "Recipes / BOM, production orders" },
+  { key: "lanes", label: "Lanes (van sales)", desc: "Routes, trips, field collection" },
+  { key: "commissions", label: "Staff commissions", desc: "Rules, ledger, payouts" },
+  // docs/25 — shop-type modules
+  { key: "repair", label: "Repair", desc: "Repair jobs, technicians, parts and a tracking link" },
+  { key: "used_devices", label: "Used phones", desc: "Buy, refurbish and resell second-hand phones by IMEI" },
+  { key: "rental", label: "Rental", desc: "Rent items by the hour, day or month with deposits" },
+] as const satisfies readonly ModuleDef[];
+
+export type ModuleKey = (typeof MODULE_REGISTRY)[number]["key"];
+export const OPTIONAL_MODULES = MODULE_REGISTRY.map((m) => m.key) as [ModuleKey, ...ModuleKey[]];
+export const MODULE_LABELS = Object.fromEntries(MODULE_REGISTRY.map((m) => [m.key, m.label])) as Record<ModuleKey, string>;
+
+export function isModuleKey(k: string): k is ModuleKey {
+  return (OPTIONAL_MODULES as readonly string[]).includes(k);
+}
+
+/** The modules a module needs, itself included, deepest first. */
+export function withRequired(key: string, seen = new Set<string>()): string[] {
+  if (seen.has(key)) return [];
+  seen.add(key);
+  const def = (MODULE_REGISTRY as readonly ModuleDef[]).find((m) => m.key === key);
+  return [...(def?.requires ?? []).flatMap((r) => withRequired(r, seen)), key];
+}
+
+/**
+ * A business's own switches, made consistent: a module that is on switches on what it requires, and unknown keys are
+ * dropped. Kept as a full map (every registry key true/false), the shape `businesses.enabled_modules` stores.
+ */
+export function normaliseEnabled(enabled: Record<string, boolean | undefined>): Record<ModuleKey, boolean> {
+  const on = new Set<string>();
+  for (const m of OPTIONAL_MODULES) if (enabled[m]) for (const r of withRequired(m)) on.add(r);
+  return Object.fromEntries(OPTIONAL_MODULES.map((m) => [m, on.has(m)])) as Record<ModuleKey, boolean>;
+}
+
+/**
+ * docs/19 §13: the plan is a ceiling. A module counts only when the plan allows it (no list = every module), the
+ * business switched it on, and everything it requires is on too. Never rewrites the business's own switches.
+ */
+export function effectiveModules(enabled: Record<string, boolean | undefined>, planModules?: readonly string[] | null): Record<string, boolean> {
+  const allowed = (m: string) => !planModules || planModules.includes(m);
+  const on = (m: string): boolean => Boolean(enabled[m]) && allowed(m) && withRequired(m).every((r) => r === m || on(r));
+  // keep keys that are not (yet) in the registry untouched apart from the plan ceiling, as before
+  return Object.fromEntries(Object.entries(enabled).map(([k, v]) => [k, isModuleKey(k) ? on(k) : Boolean(v) && allowed(k)]));
+}

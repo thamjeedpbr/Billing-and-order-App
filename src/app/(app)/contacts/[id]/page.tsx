@@ -18,6 +18,8 @@ import { DocCell, PaymentCell } from "@/components/documents/ListCells";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 import { linker, str } from "@/lib/list-params";
 import { fmtDate, fmtDateTime } from "@/lib/format";
+import { businessCountry } from "@/lib/countries";
+import { formatPhone } from "@/lib/phone";
 
 type Tab = "statement" | "sales" | "purchases" | "payments" | "wallet" | "returns" | "stock" | "notes";
 
@@ -25,6 +27,7 @@ type Tab = "statement" | "sales" | "purchases" | "payments" | "wallet" | "return
 export default async function ContactDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   const { id } = await params; const sp = await searchParams;
   const session = await requireSession();
+  const home = businessCountry(session.business);
   const c = await getContact(session, Number(id));
   if (!c) notFound();
   const side = (str(sp, "as") || (c.kind === "supplier" ? "supplier" : "customer")) as "customer" | "supplier";
@@ -69,7 +72,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
     <div>
       <AutoOpen when={str(sp, "pay") === "1"} selector="[data-settle-open]" />
       <RecordHeader backHref={side === "supplier" ? "/contacts/suppliers" : "/contacts/customers"} title={c.displayName} code={c.code ?? undefined}
-        meta={<>{c.entityType === "business" && c.businessName && c.businessName !== c.displayName ? `${c.businessName} · ` : ""}{c.kind}{c.mobile ? ` · ${c.mobile}` : ""}{c.email ? ` · ${c.email}` : ""}</>}
+        meta={<>{c.entityType === "business" && c.businessName && c.businessName !== c.displayName ? `${c.businessName} · ` : ""}{c.kind}{c.mobile ? ` · ${formatPhone(c.mobile, home)}` : ""}{c.email ? ` · ${c.email}` : ""}</>}
         pills={<>{c.isDefault && <Badge tone="blue">walk-in</Badge>}{c.isActive ? <Badge tone="green">active</Badge> : <Badge tone="red">inactive</Badge>}<Badge>{c.gstType}</Badge>
           {closing > 0.005 && <Badge tone={overdue ? "red" : "amber"}>{side === "customer" ? "due" : "we owe"} {fmt(closing, sym)}{overdue ? " · overdue" : ""}</Badge>}
           {closing < -0.005 && <Badge tone="green">{fmt(-closing, sym)} {side === "customer" ? "credit" : "they owe us"}</Badge>}
@@ -141,7 +144,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
           )}
           <Card><h2>Details</h2>
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]">
-              <dt className="text-ink-soft">Mobile</dt><dd className="tabular-nums">{c.mobile}{c.alternateNumber ? ` · ${c.alternateNumber}` : ""}{c.landline ? ` · ${c.landline}` : ""}</dd>
+              <dt className="text-ink-soft">Mobile</dt><dd className="tabular-nums">{formatPhone(c.mobile, home)}{c.alternateNumber ? ` · ${formatPhone(c.alternateNumber, home)}` : ""}{c.landline ? ` · ${c.landline}` : ""}</dd>
               <dt className="text-ink-soft">Email</dt><dd>{c.email ?? "—"}</dd>
               <dt className="text-ink-soft">GSTIN</dt><dd className="font-mono">{c.taxNumber ?? "—"}</dd>
               <dt className="text-ink-soft">Pay terms</dt><dd>{c.payTermNumber ? `${c.payTermNumber} ${c.payTermUnit}` : "—"}</dd>

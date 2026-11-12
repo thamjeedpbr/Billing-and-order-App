@@ -7,6 +7,7 @@ import { useT } from "@/lib/i18n";
 import { Sheet } from "../Sheet";
 import { useReceiptPrint } from "../receipt-print";
 import type { Parked, Pending } from "../types";
+import { displayTimeZone } from "@/lib/format";
 
 type Order = Pending[number];
 export const isReadyOrder = (o: Order) => o.status === "ready" || o.kitchenStatus === "ready" || o.kitchenStatus === "served";
@@ -19,7 +20,7 @@ const mins = (from: string | Date | null | undefined, now: number) => (from ? Ma
 const tidy = (t: string) => t.replace(/\((\d+)(?:\.(\d*?[1-9])?0*)\)/g, (_m, a: string, b?: string) => `(${a}${b ? "." + b : ""})`);
 type T = (key: string, vars?: Record<string, string | number>) => string;
 /** "today 10:42" / "Sat 28 Sep, 10:42" for the time the order was taken. */
-export const when = (d: string | Date, t: T) => { const x = new Date(d); const time = x.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }); return x.toDateString() === new Date().toDateString() ? t("today {time}", { time }) : `${x.toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short" })}, ${time}`; };
+export const when = (d: string | Date, t: T) => { const x = new Date(d); const time = x.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: displayTimeZone() }); return x.toDateString() === new Date().toDateString() ? t("today {time}", { time }) : `${x.toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short", timeZone: displayTimeZone() })}, ${time}`; };
 /** Item lines of a card: "A (1), B (2)" → ["A (1)", "B (2)"], at most `max` with a "+n more" tail. */
 export const itemLines = (summary: string, max = 4) => { const all = tidy(summary).split(", ").filter(Boolean); return all.length > max ? [...all.slice(0, max - 1), `+${all.length - (max - 1)}`] : all; };
 const ago = (m: number | null, t: T) => (m == null ? "" : m < 1 ? t("just now") : m < 60 ? t("{n} min", { n: m }) : t("{h} h {m} min", { h: Math.floor(m / 60), m: m % 60 }));

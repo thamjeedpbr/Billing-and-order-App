@@ -16,7 +16,8 @@ export const contactSchema = z.object({
   businessName: optStr,
   prefix: optStr, firstName: optStr, lastName: optStr,
   email: z.preprocess((v) => (v === "" || v == null ? null : v), z.string().email("Invalid email").nullable()),
-  mobile: z.string().trim().min(6, "Mobile is required").max(20),
+  // checked against the business's country (length, leading digits) and normalised in the service — lib/phone.ts
+  mobile: z.string().trim().min(1, "Mobile is required").max(24),
   alternateNumber: optStr, landline: optStr,
   taxNumber: optStr,
   gstType: z.enum(["regular", "composition", "unregistered", "export", "sez"]).default("unregistered"),

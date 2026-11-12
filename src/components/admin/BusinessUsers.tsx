@@ -8,12 +8,14 @@ import { useConfirm } from "@/components/ui/useConfirm";
 import { startLoginAs } from "@/lib/admin/login-as";
 import { resetUserPasswordAdmin, setUserActiveAdmin, type AdminUser } from "@/lib/services/platform";
 import { fmtDateTime } from "@/lib/format";
+import { useTimeZone } from "@/components/phone/CountryContext";
 
 /**
  * Super admin › business › Users: everyone of the business, with "Log in as" (see the business as them, for up to an
  * hour), a new password, and turning a user on or off. Roles, shops and PINs stay in the business's own Settings › Users.
  */
 export function BusinessUsers({ businessId, users, canManage, unreadable, more }: { businessId: number; users: AdminUser[]; canManage: boolean; unreadable: boolean; more?: { href: string; count: number } }) {
+  const tz = useTimeZone();
   const { ask, confirmDialog } = useConfirm();
   const [busy, setBusy] = useState<number | null>(null);
   const [pw, setPw] = useState<AdminUser | null>(null);
@@ -61,7 +63,7 @@ export function BusinessUsers({ businessId, users, canManage, unreadable, more }
               </td>
               <td className="text-[12px]">{u.username}{u.email ? <span className="text-ink-soft"> · {u.email}</span> : null}{!u.hasLogin && <span className="text-ink-soft"> · PIN only</span>}</td>
               <td className="text-[12px]">{u.roles || "—"}</td>
-              <td className="text-[12px]">{u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : "never"}</td>
+              <td className="text-[12px]">{u.lastLoginAt ? fmtDateTime(u.lastLoginAt, tz) : "never"}</td>
               <td className="whitespace-nowrap text-right">
                 <div className="inline-flex gap-1">
                   {u.hasLogin && u.isActive && <Button type="button" variant="secondary" disabled={busy != null} onClick={() => void loginAs(u)}>{busy === u.id ? "…" : "Log in as"}</Button>}

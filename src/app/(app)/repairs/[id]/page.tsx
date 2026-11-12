@@ -1,0 +1,121 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { can, requireSession } from "@/lib/auth/session";
+import { getJob, repairScope } from "@/lib/services/repair";
+import { repairPayOptions } from "@/lib/services/repair-options";
+import { repairSettings, isOpenStatus, statusLabels } from "@/lib/services/repair-settings";
+import { autoRepairPrompts } from "@/lib/services/whatsapp-settings";
+import { listAttachments } from "@/lib/services/attachments";
+import { publicShop } from "@/lib/services/public-docs";
+import { getDb } from "@/lib/db/client";
+import { Attachments } from "@/components/shared/Attachments";
+import { SignaturesCard } from "@/components/shared/Signature";
+import { latestSignatures } from "@/lib/signatures";
+import { Badge, Card, RecordHeader } from "@/components/ui";
+import { fmt } from "@/components/documents/money";
+import { RepairStatusPill, deviceName } from "@/components/repairs/status";
+import { JobActions, JobLines, MoneyPanel, JobExtras } from "@/components/repairs/JobView";
+import { displayTimeZone } from "@/lib/format";
+
+/** One repair job (modules/repair.md §2): header, next moves, parts & labour, money, timeline. */
+const when = (v: string | Date | null) => (v ? new Date(v).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: displayTimeZone() }) : "—");
+
+export default async function RepairJobPage({ params }: { params: Promise<{ id: string }> }) {
+  const session = await requireSession();
+  if (repairScope(session) === "none") notFound();
+  const { id } = await params;
+  const v = await getJob(session, Number(id));
+  if (!v) notFound();
+  const { job } = v;
+  const [pay, photos, shop] = await Promise.all([
+    repairPayOptions(session),
+    getDb().then((db) => listAttachments(db, session.business!.id, "repair_job", job.id)),
+    publicShop(session.business!.id, { locationId: job.locationId }),
+  ]);
+  const settings = repairSettings(session.business!.settings);
+  const L = statusLabels(settings);
+  const msg = { templates: settings.messages, labels: L, shop: shop?.name ?? session.business!.name, shopPhone: shop?.mobile ?? "", sym: session.business!.currencySymbol, auto: autoRepairPrompts(session.business!.settings),
+    batchDevices: v.batch.length ? [job, ...v.batch].map((b) => `${deviceName(b)} (${b.jobNo})`) : undefined };
+  const sym = session.business!.currencySymbol;
+  const open = isOpenStatus(job.status);
+  const overdue = open && job.status !== "ready" && job.promisedAt && new Date(job.promisedAt) < new Date();
+  const productWarranty = v.serial?.status === "sold" && v.serial.warrantyUntil ? v.serial.warrantyUntil : null;
+  const perms = {
+    changeStatus: can(session, "repair.change_status"), assign: can(session, "repair.assign_technician"), addParts: can(session, "repair.add_parts"), removeParts: can(session, "repair.remove_parts"),
+    editPrice: can(session, "repair.edit_price"), viewCost: can(session, "repair.view_part_cost"), viewLock: can(session, "repair.view_lock"), approve: can(session, "repair.approve_estimate"),
+    deliver: can(session, "repair.deliver"), cancel: can(session, "repair.cancel"), reopen: can(session, "repair.reopen"), print: can(session, "repair.print"), share: can(session, "repair.share"),
+    advance: can(session, "repair.create"), credit: can(session, "sale.credit_sale"), update: can(session, "repair.update"), delete: can(session, "repair.delete"),
+  };
+  const canPhoto = ["repair.create", "repair.update", "repair.change_status"].some((k) => can(session, k));
+  return (
+    <div className="flex flex-col gap-3">
+      <RecordHeader backHref="/repairs" title={<>{job.jobNo} · {deviceName(job)}</>} code={job.batchNo && job.batchNo !== job.jobNo ? `batch ${job.batchNo}` : undefined}
+        meta={v.locationName}
+        pills={<>
+          <RepairStatusPill status={job.status} labels={L} />
+          {job.isInternal && <Badge tone="neutral">Refurbish</Badge>}
+          {job.isWarranty && <Badge tone="blue">Warranty job</Badge>}
+          {productWarranty && <Badge tone={productWarranty >= new Date().toISOString().slice(0, 10) ? "blue" : "neutral"}>Phone warranty till {productWarranty}</Badge>}
+        </>}
+        actions={<JobActions v={v} perms={perms} sym={sym} methods={pay.methods} accounts={pay.accounts} inspectionCharge={settings.inspectionCharge} msg={msg} problems={settings.problems}
+          signDelivery={!job.isInternal && settings.signatureAtDelivery && !latestSignatures(photos).delivery} />}
+      />
+      <div className="grid gap-3 lg:grid-cols-[1fr_340px]">
+        <div className="flex min-w-0 flex-col gap-3">
+          <Card className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <Fact k="Customer" v={v.customer ? <>{v.customer.name}<div className="text-[12.5px] font-normal text-ink-soft">{job.isInternal ? "Own phone (refurbish)" : v.customer.mobile}</div></> : "—"} />
+            <Fact k="Device" v={<>{deviceName(job)}{v.productName && v.productName !== job.model ? <div className="text-[12.5px] font-normal text-ink-soft">{v.productName}</div> : null}</>} />
+            <Fact k="IMEI" v={<span className="font-mono">{job.imei ?? "—"}{job.imei2 ? <div className="text-[12.5px] font-normal text-ink-soft">{job.imei2}</div> : null}</span>} />
+            <Fact k="Promised" v={<span className={overdue ? "text-stop" : ""}>{when(job.promisedAt)}{overdue ? " · overdue" : ""}</span>} />
+            <Fact k="Technician" v={v.technicianName ?? "Nobody yet"} />
+            <Fact k="Received" v={<>{when(job.createdAt)}<div className="text-[12.5px] font-normal text-ink-soft">by {v.createdByName ?? "—"}</div></>} />
+            {job.deliveredAt && <Fact k="Delivered" v={<>{when(job.deliveredAt)}<div className="text-[12.5px] font-normal text-ink-soft">by {v.deliveredByName ?? "—"}</div></>} />}
+            {job.warrantyUntil && <Fact k="Repair warranty till" v={job.warrantyUntil} />}
+            {job.cancelReason && <Fact k="Reason" v={job.cancelReason} />}
+          </Card>
+          <Card className="flex flex-col gap-2 text-[14px]">
+            <div><span className="text-ink-soft">Problem: </span>{job.problems.join(", ") || "—"}{job.description ? <span> — {job.description}</span> : null}</div>
+            {job.accessoriesIn.length > 0 && <div><span className="text-ink-soft">Handed in with: </span>{job.accessoriesIn.join(", ")}</div>}
+            {job.risks.length > 0 && <div><span className="text-ink-soft">Customer accepts: </span>{job.risks.join(", ")}</div>}
+            {Object.keys(job.condition ?? {}).length > 0 && <div><span className="text-ink-soft">Condition: </span>{Object.entries(job.condition).filter(([, a]) => a != null).map(([q, a]) => `${q}: ${a ? "yes" : "no"}`).join(" · ")}</div>}
+            {job.notes && <div><span className="text-ink-soft">Staff note: </span>{job.notes}</div>}
+            {(v.reopenedFrom || v.cameBackAs.length > 0 || v.batch.length > 0) && (
+              <div className="text-[13px] text-ink-soft">
+                {v.reopenedFrom && <>Came back from <Link className="font-semibold text-accent hover:underline" href={`/repairs/${v.reopenedFrom.id}`}>{v.reopenedFrom.jobNo}</Link>. </>}
+                {v.cameBackAs.length > 0 && <>Came back as {v.cameBackAs.map((j, i) => <span key={j.id}>{i > 0 && ", "}<Link className="font-semibold text-accent hover:underline" href={`/repairs/${j.id}`}>{j.jobNo}</Link></span>)}. </>}
+                {v.batch.length > 0 && <>Same batch: {v.batch.map((j, i) => <span key={j.id}>{i > 0 && ", "}<Link className="font-semibold text-accent hover:underline" href={`/repairs/${j.id}`}>{j.jobNo}</Link> ({L[j.status]})</span>)}</>}
+              </div>
+            )}
+          </Card>
+          <JobLines v={v} perms={perms} sym={sym} />
+          <Attachments entity="repair_job" entityId={job.id} initial={photos.filter((a) => a.kind !== "signature")} kinds={open ? ["before", "after", "photo"] : ["after", "photo"]} canEdit={canPhoto} title="Photos — before / after" />
+          <Card>
+            <h2 className="mb-2 text-[15px] font-semibold">Timeline</h2>
+            <ol className="flex flex-col gap-2">
+              {v.timeline.map((e) => (
+                <li key={e.id} className="flex gap-3 text-[13.5px]">
+                  <span className="w-36 shrink-0 text-ink-soft">{when(e.at)}</span>
+                  <span className="min-w-0">
+                    {e.kind === "event" && e.from !== e.to ? <b>{e.from ? `${L[e.from] ?? e.from} → ` : ""}{L[e.to ?? ""] ?? e.to}</b> : null}
+                    {e.note ? <span>{e.kind === "event" && e.from !== e.to ? " — " : ""}{e.note}</span> : null}
+                    {e.user ? <span className="text-ink-soft"> · {e.user}</span> : null}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </Card>
+        </div>
+        <div className="flex flex-col gap-3">
+          <MoneyPanel v={v} perms={perms} sym={sym} methods={pay.methods} accounts={pay.accounts} />
+          <JobExtras v={v} perms={perms} msg={msg} />
+          {!job.isInternal && <SignaturesCard entity="repair_job" entityId={job.id} items={photos} moments={["intake", "delivery"]} canSign={canPhoto || perms.deliver} />}
+          {v.bill?.status === "final" && <Card className="text-[13.5px]">Bill <Link href={`/sales/${v.bill.id}`} className="font-semibold text-accent hover:underline">{v.bill.docNo}</Link> · {fmt(v.money.total, sym)}</Card>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Fact({ k, v }: { k: string; v: React.ReactNode }) {
+  return <div className="min-w-0"><div className="text-[12px] text-ink-soft">{k}</div><div className="text-[14.5px] font-semibold">{v}</div></div>;
+}

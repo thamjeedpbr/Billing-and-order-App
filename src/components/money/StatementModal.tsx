@@ -8,6 +8,7 @@ import { Icon } from "@/components/shell/icons";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
+import { useTimeZone } from "@/components/phone/CountryContext";
 import { TypeAheadCell } from "@/components/grid/TypeAheadCell";
 import { LedgerTable } from "@/components/contacts/LedgerPanel";
 import { StatementExport } from "@/components/contacts/ContactActions";
@@ -34,6 +35,7 @@ export function StatementButton({ variant, className, children, sym }: { variant
 }
 
 export function StatementModal({ onClose, sym = "₹" }: { onClose: () => void; sym?: string }) {
+  const tz = useTimeZone();
   const [party, setParty] = useState<StatementOption | null>(null);
   const [{ from, to }, setRange] = useState(defaultRange);
   const [st, setSt] = useState<PartyStatement | null>(null);
@@ -51,7 +53,7 @@ export function StatementModal({ onClose, sym = "₹" }: { onClose: () => void; 
     if (!st) return;
     downloadCsv(`statement-${st.title.replace(/\W+/g, "-")}-${st.from ?? "start"}-to-${st.to ?? "today"}.csv`,
       ["Date", "Reference", "Particulars", st.debitLabel, st.creditLabel, st.balanceLabel],
-      [["", "", "Opening", "", "", st.opening], ...st.rows.map((r) => [fmtDate(r.at), r.ref, r.particulars, r.debit, r.credit, r.balance]), ["", "", "Closing", st.totalDebit, st.totalCredit, st.closing]]);
+      [["", "", "Opening", "", "", st.opening], ...st.rows.map((r) => [fmtDate(r.at, tz), r.ref, r.particulars, r.debit, r.credit, r.balance]), ["", "", "Closing", st.totalDebit, st.totalCredit, st.closing]]);
   };
 
   return (
@@ -84,7 +86,7 @@ export function StatementModal({ onClose, sym = "₹" }: { onClose: () => void; 
           <div className="mb-2 flex flex-wrap items-center gap-3">
             <div>
               <div className="text-[15px] font-semibold">{st.title}</div>
-              <div className="text-[12px] text-ink-soft">{[KIND_LABEL[st.kind], st.sub, `${st.from ? fmtDate(st.from) : "Start"} – ${st.to ? fmtDate(st.to) : "today"}`].filter(Boolean).join(" · ")}</div>
+              <div className="text-[12px] text-ink-soft">{[KIND_LABEL[st.kind], st.sub, `${st.from ? fmtDate(st.from, tz) : "Start"} – ${st.to ? fmtDate(st.to, tz) : "today"}`].filter(Boolean).join(" · ")}</div>
             </div>
             <div className="flex gap-4 text-[12.5px]">
               <span><span className="text-ink-soft">Opening</span> <b className="tabular-nums">{fmt(st.opening, sym)}</b></span>
@@ -110,7 +112,7 @@ export function StatementModal({ onClose, sym = "₹" }: { onClose: () => void; 
                   <tr><td colSpan={st.creditLabel ? 5 : 4} className="font-semibold">Opening</td><td className="num font-semibold">{fmt(st.opening, sym)}</td></tr>
                   {st.rows.map((r, i) => (
                     <tr key={i}>
-                      <td className="tabular-nums">{fmtDate(r.at)}</td>
+                      <td className="tabular-nums">{fmtDate(r.at, tz)}</td>
                       <td className="font-mono">{r.href ? <Link href={r.href} className="text-brand hover:underline" onClick={onClose}>{r.ref ?? "—"}</Link> : r.ref ?? "—"}</td>
                       <td className="max-w-[420px] text-ink-soft">{r.particulars}</td>
                       <td className="num">{r.debit ? fmt(r.debit, sym) : ""}</td>

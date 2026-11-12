@@ -36,6 +36,12 @@ export const PERMISSIONS: PermissionDef[] = [
   // modules/lanes-field-sales.md. Keys live under `lanes.` so the optional-module gate (enabled_modules.lanes) covers
   // trips too. `view_assigned_only` narrows the lane list and every lane page to the rounds the user is a rep on.
   ...def("lanes", ["view", "view_assigned_only", "create", "edit", ["delete", { dangerous: true }], "assign_reps", "set_stop_location", "reports.own", "reports.all", "dashboard_widget", "trip.start", "trip.end", "trip.view_own", "trip.view_all", ["trip.cancel", { dangerous: true }]]),
+  // docs/25 shop-type modules (modules/repair.md, used-devices.md, rental.md). Prefixes = module keys, so the gate covers them.
+  ...def("repair", ["view_all", "view_own", "view_assigned_only", "create", "update", ["delete", { dangerous: true }], "change_status", "assign_technician", "add_parts", "remove_parts", "edit_price", "view_part_cost", "view_lock", "approve_estimate", "deliver", ["cancel", { dangerous: true }], "reopen", "print", "share", "board", "settings", "report.own", "report.all"]),
+  ...def("used_devices", ["view", "buy", "view_buy_price", "view_seller", "edit", "edit_buy_price", ["cancel_buy", { dangerous: true }], "refurbish", "sell_below_min", "return_to_seller", "settings", "report", "kyc_register"]),
+  ...def("rental", ["view_all", "view_own", "create", "update", "confirm", "handover", "take_back", "extend", "swap", "edit_price", "waive_late_fee", "charge_damage", "deposit_collect", "deposit_refund", "deposit_apply", "bill", ["cancel", { dangerous: true }], ["delete", { dangerous: true }], "rates.manage", "addons.manage", "holds.manage", "calendar", "settings", "report.own", "report.all"]),
+  // modules/commissions.md — prefix = the optional module key, so enabled_modules.commissions gates them
+  ...def("commissions", ["view_own", "view_all", "rules.manage", "payout", "report"]),
   ...def("delivery", ["assign_rider", "update_status", "view_own", "view_all", "zones.manage", "collect_cod", "cancel_in_transit"]),
   ...def("printer", ["manage", "agents.manage", "test_print", "view_queue", "retry_jobs", "scales.manage", "scales.test"]),
   ...def("report", ["sales", "sales_items", "purchases", "stock", "stock_value", "contacts", "ledger", "ageing_receivable", "ageing_payable", "payments", "day_book", "cash_book", "bank_book", "cash_flow", "register", "tax", "gst_sales", "gst_purchase", "profit_loss", "trial_balance", "balance_sheet", "expenses", "production", "kitchen", "activity_log", "export", "view_all_locations"]),
@@ -48,19 +54,27 @@ export const PERMISSION_KEYS = new Set(PERMISSIONS.map((p) => p.key));
 
 /** Module gate: a permission is effective only when its module is enabled for the business. Core modules are always on. */
 export const CORE_MODULES = new Set(["dashboard", "location", "contact", "product", "pricing", "purchase", "sale", "sales_order", "pos", "cash_register", "payment", "account", "stock", "expense", "report", "settings", "user", "role"]);
-export const OPTIONAL_MODULES = ["manufacturing", "kitchen", "delivery", "printer", "lanes", "commissions"] as const;
+/** The optional modules live in one registry (lib/modules/registry.ts); re-exported here for existing imports. */
+export { OPTIONAL_MODULES } from "@/lib/modules/registry";
 
 /** Default roles (modules/permissions-roles.md). Admin gets everything (handled in code). */
 export const DEFAULT_ROLES: Record<string, (k: string) => boolean> = {
   Admin: () => true,
-  Manager: (k) => !k.startsWith("user.") && !k.startsWith("role.") && k !== "settings.business" && k !== "lanes.view_assigned_only" && !/\.(delete|cancel)$/.test(k),
+  Manager: (k) => !k.startsWith("user.") && !k.startsWith("role.") && k !== "settings.business" && k !== "lanes.view_assigned_only" && k !== "repair.view_assigned_only" && !/\.(delete|cancel)$/.test(k),
   Cashier: (k) =>
     k.startsWith("pos.") || k.startsWith("sales_order.") || k.startsWith("cash_register.") ||
     // A counter hand who also runs a round: their own lanes, their own trips, their own figures.
     ["lanes.view", "lanes.view_assigned_only", "lanes.set_stop_location", "lanes.reports.own", "lanes.trip.start", "lanes.trip.end", "lanes.trip.view_own"].includes(k) ||
     ["sale.create", "sale.view_own", "sale.print", "sale.share", "sale.draft.create", "sale.draft.view_own", "sale.add_payment",
      "kitchen.send", "kitchen.cancel_sent", "kitchen.cancel_after_prep", "kitchen.confirm_from_counter", "kitchen.choose_station", "kitchen.edit_promised_time",
-     "payment.create", "payment.view_own", "payment.refund", "payment.pay_contact_due", "contact.customer.view_all", "contact.customer.create", "product.view", "dashboard.view"].includes(k),
+     "payment.create", "payment.view_own", "payment.refund", "payment.pay_contact_due", "contact.customer.view_all", "contact.customer.create", "product.view", "dashboard.view",
+     // docs/25: counter staff take repair jobs in and hand them back, buy used phones, and run rentals
+     "repair.create", "repair.view_own", "repair.deliver", "repair.print", "repair.share",
+     "used_devices.view", "used_devices.buy", "used_devices.edit",
+     "rental.view_own", "rental.create", "rental.confirm", "rental.handover", "rental.take_back", "rental.extend", "rental.deposit_collect", "rental.bill", "rental.calendar",
+     "commissions.view_own"].includes(k),
+  // modules/repair.md: sees only the jobs assigned to them
+  Technician: (k) => ["repair.view_assigned_only", "repair.change_status", "repair.add_parts", "repair.remove_parts", "repair.view_lock", "repair.print", "repair.board", "repair.report.own", "commissions.view_own", "product.view", "dashboard.view"].includes(k),
   Cutter: (k) => ["kitchen.kds.access", "kitchen.kds.void", "kitchen.edit_quantity", "kitchen.use_scale", "kitchen.manual_weight", "kitchen.call_token", "kitchen.orders.view"].includes(k),
   "Store keeper": (k) => k.startsWith("purchase.") || k.startsWith("stock.") || k.startsWith("product.") || k.startsWith("contact.supplier.") || ["report.stock", "report.purchases", "dashboard.view"].includes(k),
   Accountant: (k) => k.startsWith("payment.") || k.startsWith("account.") || k.startsWith("expense.") || k.startsWith("report.") || ["contact.view_ledger", "contact.share_statement", "contact.export_statement", "dashboard.view"].includes(k),

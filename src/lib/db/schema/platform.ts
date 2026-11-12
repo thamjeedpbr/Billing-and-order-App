@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { id, fk, money, timestamps } from "./_shared";
 import { businesses } from "./tenant";
 import { users } from "./auth";
+import { countries } from "./countries";
 
 // docs/19 — platform (SaaS) tables, managed by the super admin. Plans are global; a subscription belongs to one business.
 
@@ -17,6 +18,8 @@ export const plans = pgTable("plans", {
   id: id(),
   name: text("name").notNull(),
   description: text("description"),
+  // country-specific pricing (like Quikpair): a plan for one country's businesses; null = offered everywhere
+  countryId: fk("country_id").references(() => countries.id),
   // per_business: subscription with PCs included · per_device: subscription per PC · one_time: pay once per PC
   pricingStyle: text("pricing_style").notNull().default("per_business"),
   price: numeric("price", money).notNull().default("0"),

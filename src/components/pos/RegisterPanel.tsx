@@ -8,6 +8,7 @@ import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime } from "@/lib/format";
+import { useTimeZone } from "@/components/phone/CountryContext";
 
 type Reg = NonNullable<Awaited<ReturnType<typeof currentRegister>>>;
 const NOTES = [500, 200, 100, 50, 20, 10, 5, 2, 1];
@@ -25,11 +26,12 @@ export function OpenRegisterCard({ locations, defaultLocationId, sym }: { locati
 }
 
 export function RegisterSummary({ reg, sym, onClosed }: { reg: Reg; sym: string; onClosed?: () => void }) {
+  const tz = useTimeZone();
   const [closing, setClosing] = useState(false);
   const expected = Number(reg.openingAmount) + Number(reg.totals.cashNet);
   return (
     <div className="rounded-[10px] border border-line bg-white shadow-[var(--shadow)]">
-      <div className="flex items-center justify-between border-b border-line-soft px-4 py-2"><div><span className="text-[13px] font-semibold">Register #{reg.id}</span> <Badge tone="green">open</Badge><div className="text-[11.5px] text-ink-soft">since {fmtDateTime(reg.openedAt)}</div></div><Button variant="secondary" className="!text-stop" onClick={() => setClosing(true)}>Close register</Button></div>
+      <div className="flex items-center justify-between border-b border-line-soft px-4 py-2"><div><span className="text-[13px] font-semibold">Register #{reg.id}</span> <Badge tone="green">open</Badge><div className="text-[11.5px] text-ink-soft">since {fmtDateTime(reg.openedAt, tz)}</div></div><Button variant="secondary" className="!text-stop" onClick={() => setClosing(true)}>Close register</Button></div>
       <div className="grid grid-cols-2 gap-3 p-4 text-[13px] lg:grid-cols-4">
         <div><div className="text-[11px] uppercase tracking-wider text-ink-soft">Opening cash</div><div className="text-[18px] font-semibold tabular-nums">{fmt(reg.openingAmount, sym)}</div></div>
         <div><div className="text-[11px] uppercase tracking-wider text-ink-soft">Sales</div><div className="text-[18px] font-semibold tabular-nums">{fmt(reg.totals.salesTotal, sym)}</div><div className="text-[11px] text-ink-soft">{reg.totals.sales} bills</div></div>

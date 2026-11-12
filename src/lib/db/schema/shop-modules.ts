@@ -1,0 +1,299 @@
+import { pgTable, text, boolean, integer, numeric, jsonb, date, timestamp, uniqueIndex, index, check } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { id, fk, timestamps, softDelete, money, qty } from "./_shared";
+import { businesses, locations } from "./tenant";
+import { users } from "./auth";
+import { contacts } from "./contacts";
+import { products } from "./products";
+import { documents, documentLines, productSerials } from "./documents";
+
+// docs/25 — the shop-type modules: Repair (modules/repair.md), Used devices (modules/used-devices.md) and Rental
+// (modules/rental.md). Their money always lives in ordinary documents: a repair or rental bill is a `sale`
+// (sub_type repair / rental), a used-phone buy is a `purchase` (sub_type used_buy).
+
+// ───────────────────────────── Repair ─────────────────────────────
+export const REPAIR_STATUSES = ["received", "diagnosing", "waiting_approval", "waiting_parts", "in_progress", "ready", "delivered", "cancelled", "returned_unrepaired"] as const;
+export type RepairStatus = (typeof REPAIR_STATUSES)[number];
+
+export const repairJobs = pgTable("repair_jobs", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  locationId: fk("location_id").notNull().references(() => locations.id),
+  jobNo: text("job_no").notNull(),
+  batchNo: text("batch_no"),                               // devices handed in together share it
+  contactId: fk("contact_id").notNull().references(() => contacts.id),
+  isInternal: boolean("is_internal").notNull().default(false),   // refurbish job for the shop's own (used) phone
+  productId: fk("product_id").references(() => products.id),
+  serialId: fk("serial_id").references(() => productSerials.id),
+  imei: text("imei"), imei2: text("imei_2"), brand: text("brand"), model: text("model"), colour: text("colour"),
+  problems: text("problems").array().notNull().default(sql`'{}'::text[]`),
+  description: text("description"),
+  accessoriesIn: text("accessories_in").array().notNull().default(sql`'{}'::text[]`),
+  risks: text("risks").array().notNull().default(sql`'{}'::text[]`),
+  condition: jsonb("condition").$type<Record<string, boolean | null>>().notNull().default(sql`'{}'::jsonb`),
+  lockType: text("lock_type").notNull().default("none"),   // none | pin | password | pattern
+  lockSecret: text("lock_secret"),                         // encrypted (lib/crypto); never selected by list queries
+  estimate: numeric("estimate", money),
+  promisedAt: timestamp("promised_at", { withTimezone: true }),
+  technicianId: fk("technician_id").references(() => users.id),
+  status: text("status").notNull().default("received").$type<RepairStatus>(),
+  readyAt: timestamp("ready_at", { withTimezone: true }),
+  deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+  deliveredBy: fk("delivered_by").references(() => users.id),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+  approvedBy: fk("approved_by").references(() => users.id),
+  cancelReason: text("cancel_reason"),
+  warrantyUntil: date("warranty_until", { mode: "string" }),
+  isWarranty: boolean("is_warranty").notNull().default(false),
+  reopenedFromJobId: fk("reopened_from_job_id"),
+  saleDocumentId: fk("sale_document_id").references(() => documents.id),
+  publicToken: text("public_token").notNull(),
+  notes: text("notes"),                                    // staff only, never on the tracking page
+  createdBy: fk("created_by").notNull().references(() => users.id),
+  ...timestamps,
+  ...softDelete,
+}, (t) => [
+  uniqueIndex("repair_jobs_no_uq").on(t.businessId, t.jobNo),
+  uniqueIndex("repair_jobs_token_uq").on(t.publicToken),
+  index("repair_jobs_open_idx").on(t.businessId, t.locationId, t.status).where(sql`deleted_at is null`),
+  index("repair_jobs_imei_idx").on(t.businessId, t.imei),
+  index("repair_jobs_tech_idx").on(t.businessId, t.technicianId, t.status),
+  check("repair_status_chk", sql`status in ('received','diagnosing','waiting_approval','waiting_parts','in_progress','ready','delivered','cancelled','returned_unrepaired')`),
+  check("repair_lock_chk", sql`lock_type in ('none','pin','password','pattern')`),
+]);
+
+export const repairStatusEvents = pgTable("repair_status_events", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  jobId: fk("job_id").notNull().references(() => repairJobs.id, { onDelete: "cascade" }),
+  fromStatus: text("from_status"),
+  toStatus: text("to_status").notNull(),
+  note: text("note"),
+  userId: fk("user_id").references(() => users.id),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("repair_status_events_job_idx").on(t.jobId, t.at)]);
+
+// ───────────────────────────── Used devices ─────────────────────────────
+export const usedDeviceDetails = pgTable("used_device_details", {
+  serialId: fk("serial_id").primaryKey().references(() => productSerials.id),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  purchaseDocumentId: fk("purchase_document_id").notNull().references(() => documents.id),
+  sellerContactId: fk("seller_contact_id").notNull().references(() => contacts.id),
+  model: text("model"), storage: text("storage"), ram: text("ram"), colour: text("colour"),
+  batteryHealth: integer("battery_health"),
+  included: text("included").array().notNull().default(sql`'{}'::text[]`),
+  condition: jsonb("condition").$type<Record<string, boolean | null>>().notNull().default(sql`'{}'::jsonb`),
+  conditionScore: integer("condition_score"),
+  grade: text("grade"),                                    // A | B | C | D
+  remarks: text("remarks"),
+  buyPrice: numeric("buy_price", money).notNull(),         // paid to the seller (margin-scheme base)
+  refurbishCost: numeric("refurbish_cost", money).notNull().default("0"),
+  askingPrice: numeric("asking_price", money),
+  minPrice: numeric("min_price", money),
+  listed: boolean("listed").notNull().default(true),
+  idProofType: text("id_proof_type"), idProofNumber: text("id_proof_number"),
+  declarationAccepted: boolean("declaration_accepted").notNull().default(false),
+  createdBy: fk("created_by").notNull().references(() => users.id),
+  ...timestamps,
+}, (t) => [index("used_device_details_listed_idx").on(t.businessId, t.listed)]);
+
+// ───────────────────────────── Rental ─────────────────────────────
+export const RENTAL_TIERS = { hour: 1, half_day: 12, day: 24, week: 168, fortnight: 360, month: 720 } as const;
+
+export const rentalRates = pgTable("rental_rates", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  productId: fk("product_id").notNull().references(() => products.id),
+  tier: text("tier").notNull(),                            // hour | half_day | day | week | fortnight | month | custom
+  hours: integer("hours").notNull(),
+  price: numeric("price", money).notNull(),
+  insurancePrice: numeric("insurance_price", money),
+  isActive: boolean("is_active").notNull().default(true),
+}, (t) => [uniqueIndex("rental_rates_uq").on(t.businessId, t.productId, t.tier, t.hours)]);
+
+export const RENTAL_STATUSES = ["draft", "confirmed", "out", "returned", "closed", "cancelled"] as const;
+export type RentalStatus = (typeof RENTAL_STATUSES)[number];
+
+export const rentalOrders = pgTable("rental_orders", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  locationId: fk("location_id").notNull().references(() => locations.id),   // the fleet location the units come from
+  rentNo: text("rent_no").notNull(),
+  contactId: fk("contact_id").notNull().references(() => contacts.id),
+  status: text("status").notNull().default("draft").$type<RentalStatus>(),
+  startAt: timestamp("start_at", { withTimezone: true }).notNull(),
+  endAt: timestamp("end_at", { withTimezone: true }).notNull(),
+  delivery: jsonb("delivery").$type<{ required?: boolean; address?: string; charge?: number; pickupCharge?: number; at?: string | null; pickupAt?: string | null }>(),
+  depositRequired: numeric("deposit_required", money).notNull().default("0"),
+  discountType: text("discount_type"), discountValue: numeric("discount_value", money).notNull().default("0"),
+  notes: text("notes"),
+  saleDocumentId: fk("sale_document_id").references(() => documents.id),
+  publicToken: text("public_token").notNull(),
+  confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+  handedOverAt: timestamp("handed_over_at", { withTimezone: true }),
+  returnedAt: timestamp("returned_at", { withTimezone: true }),
+  closedAt: timestamp("closed_at", { withTimezone: true }),
+  cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+  cancelReason: text("cancel_reason"),
+  /** interim bills (long rentals): rent is billed up to here; the draft bill carries the rest */
+  billedUntil: timestamp("billed_until", { withTimezone: true }),
+  /** the customer accepted the quote on the public page (/r/[token]) — staff still Confirm */
+  quoteAcceptedAt: timestamp("quote_accepted_at", { withTimezone: true }),
+  quoteAcceptedName: text("quote_accepted_name"),
+  createdBy: fk("created_by").notNull().references(() => users.id),
+  ...timestamps,
+}, (t) => [
+  uniqueIndex("rental_orders_no_uq").on(t.businessId, t.rentNo),
+  uniqueIndex("rental_orders_token_uq").on(t.publicToken),
+  index("rental_orders_status_idx").on(t.businessId, t.status),
+  check("rental_dates_chk", sql`end_at > start_at`),
+  check("rental_status_chk", sql`status in ('draft','confirmed','out','returned','closed','cancelled')`),
+]);
+
+export type RentalBreakdown = Array<{ tier: string; hours: number; units: number; unitPrice: string; amount: string }>;
+export const rentalLines = pgTable("rental_lines", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  rentalId: fk("rental_id").notNull().references(() => rentalOrders.id, { onDelete: "cascade" }),
+  productId: fk("product_id").notNull().references(() => products.id),
+  qty: numeric("qty", qty).notNull(),
+  serialId: fk("serial_id").references(() => productSerials.id),   // unit-tracked: pinned unit (one per line)
+  startAt: timestamp("start_at", { withTimezone: true }).notNull(),
+  endAt: timestamp("end_at", { withTimezone: true }).notNull(),
+  pricingBreakdown: jsonb("pricing_breakdown").$type<RentalBreakdown>().notNull(),
+  rentAmount: numeric("rent_amount", money).notNull(),
+  insurance: boolean("insurance").notNull().default(false),
+  insuranceAmount: numeric("insurance_amount", money).notNull().default("0"),
+  priceOverride: numeric("price_override", money), overrideReason: text("override_reason"),
+  depositAmount: numeric("deposit_amount", money).notNull().default("0"),
+  lateFee: numeric("late_fee", money).notNull().default("0"),
+  damageCharge: numeric("damage_charge", money).notNull().default("0"),
+  /** already billed on interim bills (rent / insurance); the draft bill carries the rest */
+  billedRent: numeric("billed_rent", money).notNull().default("0"),
+  billedInsurance: numeric("billed_insurance", money).notNull().default("0"),
+});
+
+export const rentalBookings = pgTable("rental_bookings", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  rentalId: fk("rental_id").notNull().references(() => rentalOrders.id),
+  rentalLineId: fk("rental_line_id").notNull().references(() => rentalLines.id, { onDelete: "cascade" }),
+  productId: fk("product_id").notNull().references(() => products.id),
+  serialId: fk("serial_id").references(() => productSerials.id),   // null for bulk
+  qty: numeric("qty", qty).notNull().default("1"),
+  startAt: timestamp("start_at", { withTimezone: true }).notNull(),
+  endAt: timestamp("end_at", { withTimezone: true }).notNull(),
+  status: text("status").notNull().default("held"),        // held | out | returned | cancelled | swapped
+  handedOverAt: timestamp("handed_over_at", { withTimezone: true }),
+  returnedAt: timestamp("returned_at", { withTimezone: true }),
+  returnCondition: text("return_condition"),               // good | damaged | lost
+  lateFee: numeric("late_fee", money).notNull().default("0"),
+  lateFeeWaivedBy: fk("late_fee_waived_by").references(() => users.id),
+  /** swap: the booking that replaced this one */
+  swappedToBookingId: fk("swapped_to_booking_id"),
+  /** bulk: qty written off at take back (damaged / lost) */
+  badQty: numeric("bad_qty", qty).notNull().default("0"),
+  note: text("note"),
+}, (t) => [
+  index("rental_bookings_serial_idx").on(t.serialId, t.startAt).where(sql`status in ('held','out')`),
+  index("rental_bookings_product_idx").on(t.businessId, t.productId, t.startAt).where(sql`status in ('held','out')`),
+  check("rental_booking_status_chk", sql`status in ('held','out','returned','cancelled','swapped')`),
+]);
+
+export const rentalEvents = pgTable("rental_events", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  rentalId: fk("rental_id").notNull().references(() => rentalOrders.id, { onDelete: "cascade" }),
+  event: text("event").notNull(),                          // confirmed | handed_over | extended | returned | settled | cancelled | …
+  note: text("note"),
+  amount: numeric("amount", money),
+  userId: fk("user_id").references(() => users.id),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("rental_events_rental_idx").on(t.rentalId, t.at)]);
+
+// ── Used devices extras ──
+/**
+ * GST margin scheme (CGST rule 32(5), modules/used-devices.md §Tax): one row per sale line that sold a margin-scheme
+ * phone. The line itself keeps price − tax as `unit_price_exc` (so profit stays right); this row holds the margin and
+ * the taxable value actually charged, which the invoice, the GST reports and the used-device reports read.
+ * Per unit amounts, in the line's price mode.
+ */
+export const usedMarginLines = pgTable("used_margin_lines", {
+  documentLineId: fk("document_line_id").primaryKey().references(() => documentLines.id, { onDelete: "cascade" }),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  documentId: fk("document_id").notNull().references(() => documents.id, { onDelete: "cascade" }),
+  serialId: fk("serial_id").references(() => productSerials.id),
+  buyPrice: numeric("buy_price", money).notNull(),          // used_device_details.buy_price at the sale (refurbish is not in it)
+  salePrice: numeric("sale_price", money).notNull(),        // unit price after the line discount, in the line's price mode
+  margin: numeric("margin", money).notNull(),               // max(0, sale − buy)
+  taxable: numeric("taxable", money).notNull(),             // taxable value per unit (= unit_price_exc − the untaxed buy part)
+  tax: numeric("tax", money).notNull(),                     // tax per unit (= the line's unit_tax)
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("used_margin_lines_doc_idx").on(t.businessId, t.documentId)]);
+
+// ── Rental extras ──
+// Add-ons, maintenance holds and interim bills (modules/rental.md §Add-on, §Maintenance holds, §Long rentals).
+export const RENTAL_ADDON_PRICING = ["free", "flat", "tier"] as const;
+export const rentalAddons = pgTable("rental_addons", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  productId: fk("product_id").references(() => products.id),       // null = offered on any rental
+  name: text("name").notNull(),
+  description: text("description"),
+  pricing: text("pricing").notNull().default("flat"),              // free | flat | tier
+  flatPrice: numeric("flat_price", money),
+  tierPrices: jsonb("tier_prices").$type<Record<string, number>>(), // {"day": 50, "week": 250}
+  sortOrder: integer("sort_order").notNull().default(0),
+  isActive: boolean("is_active").notNull().default(true),
+  ...timestamps,
+}, (t) => [
+  index("rental_addons_biz_idx").on(t.businessId, t.productId),
+  check("rental_addon_pricing_chk", sql`pricing in ('free','flat','tier')`),
+]);
+
+/** Add-ons (and their return checklist) on one rental. Priced by the server; re-priced when the dates change. */
+export const rentalOrderAddons = pgTable("rental_order_addons", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  rentalId: fk("rental_id").notNull().references(() => rentalOrders.id, { onDelete: "cascade" }),
+  addonId: fk("addon_id").references(() => rentalAddons.id),
+  productId: fk("product_id").references(() => products.id),       // the rented item it goes with (tax + tier), null = the whole order
+  name: text("name").notNull(),
+  pricing: text("pricing").notNull(),
+  unitPrice: numeric("unit_price", money).notNull(),
+  qty: numeric("qty", qty).notNull(),
+  amount: numeric("amount", money).notNull(),
+  qtyReturned: numeric("qty_returned", qty),
+  returnCondition: text("return_condition"),                       // good | damaged | missing
+  charge: numeric("charge", money).notNull().default("0"),         // missing / damaged charge on the bill
+  createdBy: fk("created_by").references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("rental_order_addons_rental_idx").on(t.rentalId)]);
+
+/** A unit blocked for a time range (maintenance; later quotations / sales orders). Not bookable while it overlaps. */
+export const serialHolds = pgTable("serial_holds", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  serialId: fk("serial_id").notNull().references(() => productSerials.id),
+  kind: text("kind").notNull().default("maintenance"),            // maintenance | quotation | sales_order
+  startAt: timestamp("start_at", { withTimezone: true }).notNull(),
+  endAt: timestamp("end_at", { withTimezone: true }),              // null = until released
+  reason: text("reason"),
+  releasedAt: timestamp("released_at", { withTimezone: true }),
+  releasedBy: fk("released_by").references(() => users.id),
+  createdBy: fk("created_by").references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("serial_holds_serial_idx").on(t.serialId, t.startAt).where(sql`released_at is null`)]);
+
+/** Interim bills of a long rental: each is a final `sale` (sub_type rental) for the rent of one elapsed period. */
+export const rentalInterimBills = pgTable("rental_interim_bills", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  rentalId: fk("rental_id").notNull().references(() => rentalOrders.id, { onDelete: "cascade" }),
+  documentId: fk("document_id").notNull().references(() => documents.id),
+  periodStart: timestamp("period_start", { withTimezone: true }).notNull(),
+  periodEnd: timestamp("period_end", { withTimezone: true }).notNull(),
+  amount: numeric("amount", money).notNull(),
+  createdBy: fk("created_by").references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("rental_interim_bills_rental_idx").on(t.rentalId)]);

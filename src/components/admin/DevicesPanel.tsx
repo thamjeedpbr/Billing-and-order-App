@@ -4,6 +4,7 @@ import { Badge, Button, Card, Field, Input } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/useConfirm";
 import { fmtDate, fmtDateTime } from "@/lib/format";
+import { useTimeZone } from "@/components/phone/CountryContext";
 import type { ActionResult } from "@/lib/validation/common";
 
 /** Copy with a fallback for when the clipboard API is refused (older browser, page not focused). */
@@ -32,6 +33,7 @@ export function DevicesPanel({ devices, keys, onRevoke, onCreateKey, onRevokeKey
   onCreateKey?: (input: { usesAllowed: number; expiresAt: string | null; note: string | null }) => Promise<ActionResult<{ key: string }>>;
   onRevokeKey?: (keyId: number) => Promise<ActionResult<{ ok: boolean }>>;
 }) {
+  const tz = useTimeZone();
   const { ask, confirmDialog } = useConfirm();
   const [shown, setShown] = useState<string | null>(null);
   const live = devices.filter((d) => !d.revokedAt);
@@ -53,7 +55,7 @@ export function DevicesPanel({ devices, keys, onRevoke, onCreateKey, onRevokeKey
           <tbody>{devices.map((d) => (
             <tr key={d.id} className={d.revokedAt ? "opacity-50" : ""}>
               <td>{d.name ?? "PC"}<div className="text-[11.5px] text-ink-soft">{d.platform === "win32" ? "Windows" : d.platform === "darwin" ? "Mac" : d.platform ?? ""} · by {d.activatedVia}</div></td>
-              <td className="font-mono">{d.nodeCode ?? "—"}</td><td>{d.appVersion ?? "—"}</td><td>{fmtDate(d.createdAt)}</td><td>{d.lastSeenAt ? fmtDateTime(d.lastSeenAt) : "—"}</td>
+              <td className="font-mono">{d.nodeCode ?? "—"}</td><td>{d.appVersion ?? "—"}</td><td>{fmtDate(d.createdAt, tz)}</td><td>{d.lastSeenAt ? fmtDateTime(d.lastSeenAt, tz) : "—"}</td>
               <td className="text-right">{d.revokedAt ? <Badge>removed</Badge> : <button className="text-[12px] text-red-700 hover:underline" onClick={() => void revoke(d)}>Remove</button>}</td>
             </tr>
           ))}</tbody></table></div>
@@ -67,7 +69,7 @@ export function DevicesPanel({ devices, keys, onRevoke, onCreateKey, onRevokeKey
             <div className="overflow-x-auto"><table className="dt"><thead><tr><th>Key</th><th>Uses</th><th>Expires</th><th>Note</th><th /></tr></thead>
               <tbody>{keys.map((k) => (
                 <tr key={k.id} className={k.revokedAt ? "opacity-50" : ""}>
-                  <td className="font-mono">…{k.hint}</td><td>{k.uses} / {k.usesAllowed}</td><td>{k.expiresAt ? fmtDate(k.expiresAt) : "—"}</td><td className="text-[12px]">{k.note ?? ""}</td>
+                  <td className="font-mono">…{k.hint}</td><td>{k.uses} / {k.usesAllowed}</td><td>{k.expiresAt ? fmtDate(k.expiresAt, tz) : "—"}</td><td className="text-[12px]">{k.note ?? ""}</td>
                   <td className="text-right">{k.revokedAt ? <Badge>withdrawn</Badge> : <button className="text-[12px] text-red-700 hover:underline" onClick={async () => { const r = await onRevokeKey(k.id); if (r.ok) toast("Key withdrawn"); else toast(r.error.message, "error"); }}>Withdraw</button>}</td>
                 </tr>
               ))}</tbody></table></div>

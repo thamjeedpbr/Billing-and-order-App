@@ -1,6 +1,6 @@
 import type { ZodType } from "zod";
 import { unstable_rethrow } from "next/navigation";
-import { requirePermission, requireSuperAdmin, ForbiddenError, ReadOnlyError, READ_ONLY_MESSAGE, UnauthenticatedError, type Session } from "@/lib/auth/session";
+import { requirePermission, requireSession, requireSuperAdmin, ForbiddenError, ReadOnlyError, READ_ONLY_MESSAGE, UnauthenticatedError, type Session } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
 import { AppError, syncOwnerMessage, syncOwnerOf } from "@/lib/errors";
 export { AppError };
@@ -10,6 +10,14 @@ export { AppError };
  */
 export function action<I, O>(opts: { schema: ZodType<I>; permission: string; run: (input: I, session: Session) => Promise<O> }) {
   return guarded(opts.schema, () => requirePermission(opts.permission), opts.run);
+}
+
+/**
+ * For actions whose permission depends on the input (e.g. an attachment on a repair job vs a rental): signed-in check here,
+ * the run must call `can()` and throw `ForbiddenError` itself.
+ */
+export function sessionAction<I, O>(opts: { schema: ZodType<I>; run: (input: I, session: Session) => Promise<O> }) {
+  return guarded(opts.schema, requireSession, opts.run);
 }
 
 /** The super admin area's actions (docs/19 §9): same contract, guarded by `users.is_super_admin` instead of a permission. */

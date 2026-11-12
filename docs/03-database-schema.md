@@ -52,6 +52,7 @@ create type register_status     as enum ('open','closed');
 create table businesses (
   id                 bigint generated always as identity primary key,
   name               text not null,
+  country_id         bigint references countries(id),             -- §2a; null = made before countries (India)
   currency_code      char(3) not null default 'INR',
   currency_symbol    text not null default '₹',
   currency_placement text not null default 'before',            -- before|after
@@ -153,6 +154,40 @@ create table sessions (                           -- Auth.js database sessions
   expires_at timestamptz not null, created_at timestamptz not null default now()
 );
 ```
+
+### 2a. Countries (platform reference data)
+
+```sql
+create table countries (                          -- no business_id: the same rows, same ids, in every database
+  id                bigint generated always as identity primary key,
+  name              text not null unique,
+  code              char(2) not null unique,      -- ISO 3166-1 alpha-2 (IN, AE)
+  country_code      text not null,                -- dialling code without "+" (91, 971)
+  flag_icon         text,
+  phone_validation  jsonb,                        -- national number: length | min_length+max_length, pattern, example
+  currency_code     char(3) not null default 'INR',
+  currency_symbol   text not null default '₹',
+  currency_name     text,
+  currency_decimals smallint not null default 2,
+  currency_position text not null default 'before',
+  time_zone         text not null default 'Asia/Kolkata',
+  is_active         boolean not null default true,  -- shown in the pickers
+  sort_order        integer not null default 0,
+  created_at timestamptz not null default now(), updated_at timestamptz
+);
+-- plans.country_id bigint references countries(id): a plan priced for one country; null = every country
+```
+
+- Same shape as Quikpair's `countries` (its `CountrySeeder`: 69 countries; India and the Gulf active). Rows come from
+  `src/lib/countries-data.ts` through migration `0036_countries_seed` with **fixed ids**, so `businesses.country_id`
+  means the same country in the control database, every business database and the desktop app. The app reads the same
+  bundled list at run time (phone checks in the browser need no round trip); `tests/countries.test.ts` keeps table and
+  list equal. To change a country: edit the list, add a migration that upserts it.
+- Picking a country (Super admin › New business, Settings › Business, desktop first-run setup) fills `currency_code`,
+  `currency_symbol`, `currency_placement`, `currency_precision` and `time_zone` as **defaults** — the business can change
+  them afterwards. The country itself decides the mobile prefix and rules (docs/06 §17).
+- Not synced (`LOCAL_TABLES`) and not copied when a business moves (`tenant-move.ts CONTROL_ONLY`): every database
+  already has the rows from its migrations.
 
 ---
 

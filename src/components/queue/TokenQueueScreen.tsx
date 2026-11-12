@@ -3,6 +3,7 @@ import { useEffect, useState, useRef, useCallback } from "react";
 import { getQueueTokensAction } from "@/lib/services/sales-orders";
 import { useCoalesced, useLiveUpdates } from "@/lib/live-client";
 import { ArrowRightIcon, BagCheckIcon, ClockIcon, HandIcon, HourglassIcon, PhoneIcon, PotIcon, TicketIcon, UserIcon } from "@/components/display/icons";
+import { displayTimeZone } from "@/lib/format";
 
 type QueueData = NonNullable<Awaited<ReturnType<typeof getQueueTokensAction>>>;
 type Token = QueueData["ready"][number];
@@ -65,7 +66,7 @@ export function TokenQueueScreen({
   // Clock
   useEffect(() => {
     const updateTime = () => {
-      setCurrentTime(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+      setCurrentTime(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: displayTimeZone() }));
     };
     updateTime();
     const interval = setInterval(updateTime, 1000);
@@ -220,7 +221,7 @@ function Column({ side, tokens, fresh }: { side: "ready" | "preparing"; tokens: 
 }
 
 const fmtOrdered = (iso: string) =>
-  new Date(iso).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" });
+  new Date(iso).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit", timeZone: displayTimeZone() });
 
 /** A named customer's tile line: name · phone ending, then the order date and time. Walk-in tiles have none. */
 function CustomerLine({ token, className }: { token: Token; className: string }) {

@@ -8,21 +8,24 @@ import { setContactActive } from "@/lib/services/contacts";
 import { statementForPdf, type LedgerRow } from "@/lib/services/ledger";
 import { downloadCsv } from "@/components/contacts/ContactListActions";
 import { fmtDate } from "@/lib/format";
+import { useTimeZone } from "@/components/phone/CountryContext";
 import { printPage } from "@/lib/desktop";
+import { useBusinessCountry } from "@/components/phone/CountryContext";
+import { waLink } from "@/lib/phone-core";
 
-/** Indian mobile → wa.me number: strip punctuation, drop a leading 0, assume +91 for a bare 10-digit number. */
-export const waNumber = (mobile: string | null | undefined) => (mobile ?? "").replace(/\D/g, "").replace(/^0+/, "").replace(/^(\d{10})$/, "91$1");
 
 /**
  * Payment reminder over WhatsApp (click-to-chat, modules/contacts.md §Sharing): the message carries the balance, the
  * oldest unpaid bill and the statement link. Nothing is sent by the server — the cashier reviews it in WhatsApp.
  */
 export function ReminderButton({ name, mobile, due, sym, businessName, oldest, statementUrl, optOut }: { name: string; mobile: string | null; due: number; sym: string; businessName: string; oldest: { docNo: string | null; date: string | Date } | null; statementUrl: string | null; optOut: boolean }) {
+  const tz = useTimeZone();
+  const country = useBusinessCountry();
   if (due <= 0.005 || !mobile) return null;
-  const text = `Dear ${name}, a gentle reminder from ${businessName}: your balance due is ${sym}${due.toFixed(2)}${oldest ? ` (oldest bill ${oldest.docNo ?? ""} of ${fmtDate(oldest.date)})` : ""}.${statementUrl ? ` Statement: ${statementUrl}` : ""} Thank you.`;
+  const text = `Dear ${name}, a gentle reminder from ${businessName}: your balance due is ${sym}${due.toFixed(2)}${oldest ? ` (oldest bill ${oldest.docNo ?? ""} of ${fmtDate(oldest.date, tz)})` : ""}.${statementUrl ? ` Statement: ${statementUrl}` : ""} Thank you.`;
   return (
     <Button variant="secondary" title={optOut ? "This contact opted out of WhatsApp messages" : "Open WhatsApp with a reminder message"} disabled={optOut}
-      onClick={() => window.open(`https://wa.me/${waNumber(mobile)}?text=${encodeURIComponent(text)}`, "_blank", "noopener")}>
+      onClick={() => window.open(waLink(mobile, country, text), "_blank", "noopener")}>
       Send reminder
     </Button>
   );
@@ -45,6 +48,7 @@ export function ActiveToggle({ id, name, isActive }: { id: number; name: string;
  * (bill wise or item wise) and runs oldest entry first: opening balance on top, closing balance at the bottom.
  */
 export function StatementExport({ contactId, from, to, items, rows, opening, closing, name, kind }: { contactId: number; from: string | null; to: string | null; items: boolean; rows: LedgerRow[]; opening: string; closing: string; name: string; kind: "customer" | "supplier" }) {
+  const tz = useTimeZone();
   const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund", journal: "Journal" };
   const [making, setMaking] = useState(false);
   const file = `statement-${name.replace(/\W+/g, "-")}-${from ?? "start"}-to-${to ?? new Date().toISOString().slice(0, 10)}`;
@@ -65,7 +69,7 @@ export function StatementExport({ contactId, from, to, items, rows, opening, clo
       <Button variant="ghost" onClick={() => downloadCsv(`${file}.csv`,
         ["Date", "Type", "Reference", "Details", "Qty", "Rate", kind === "customer" ? "Billed" : "Bill", kind === "customer" ? "Received" : "Paid", "Balance"],
         [["", "Opening balance", "", "", "", "", "", "", opening],
-          ...rows.flatMap((r) => [[fmtDate(r.at), LABEL[r.kind] ?? r.kind, r.ref, r.method ?? r.note, "", "", r.debit, r.credit, r.balance],
+          ...rows.flatMap((r) => [[fmtDate(r.at, tz), LABEL[r.kind] ?? r.kind, r.ref, r.method ?? r.note, "", "", r.debit, r.credit, r.balance],
             ...(r.lines ?? []).map((l) => ["", "Item", r.ref, l.name, `${Number(l.qty)}${l.unit ? ` ${l.unit}` : ""}`, l.rate, l.amount, "", ""])]),
           ["", "Closing balance", "", "", "", "", "", "", closing]])}>Export CSV</Button>
       <Button variant="ghost" onClick={() => printPage()}>Print</Button>

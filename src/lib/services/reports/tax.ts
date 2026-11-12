@@ -35,6 +35,13 @@ const SIGN = sql`(case when d.type in ('sale_return', 'purchase_return') then -1
 const KF = sql`cross join lateral (select case when s.lt > 0.0001 then least(d.tax_amount / s.lt, 1) else 1 end as k
   from (select sum(x.quantity * x.unit_tax) as lt from document_lines x where x.document_id = d.id) s) kf`;
 
+/**
+ * Used phones sold under the GST margin scheme (used_margin_lines, modules/used-devices.md §Tax): the part of the
+ * price without tax that is the seller's price is not taxable — only the margin is. 0 for every other line; a credit
+ * note line finds the row of the sale line it came from.
+ */
+export const UNTAXED = sql`coalesce((select dl.unit_price_exc - ml.taxable from used_margin_lines ml where ml.document_line_id in (dl.id, dl.source_line_id) limit 1), 0)`;
+
 function docWhere(session: Session, f: ReportFilters, docs: SQL): SQL {
   return sql`d.business_id = ${bidOf(session)} and ${docs} and ${window(f, "d.doc_date")} and ${locScope(session, f, "d.location_id")}`;
 }
@@ -44,7 +51,7 @@ async function taxReport(session: Session, f: ReportFilters): Promise<ReportResu
   const db = await getDb(); const bid = bidOf(session);
   const rows = await db.execute<Row>(sql`
     select coalesce(tc.name, 'No tax') as category, coalesce(tc.nominal_rate, 0) as rate,
-      sum(case d.type when 'sale' then dl.quantity * dl.unit_price_exc * kf.k when 'sale_return' then -dl.quantity * dl.unit_price_exc * kf.k else 0 end) as taxable_sales,
+      sum(case d.type when 'sale' then dl.quantity * (dl.unit_price_exc - ${UNTAXED}) * kf.k when 'sale_return' then -dl.quantity * (dl.unit_price_exc - ${UNTAXED}) * kf.k else 0 end) as taxable_sales,
       sum(case d.type when 'sale' then dl.quantity * dl.unit_tax * kf.k when 'sale_return' then -dl.quantity * dl.unit_tax * kf.k else 0 end) as output_tax,
       sum(case d.type when 'purchase' then dl.quantity * dl.unit_price_exc * kf.k when 'purchase_return' then -dl.quantity * dl.unit_price_exc * kf.k else 0 end) as taxable_purchases,
       sum(case d.type when 'purchase' then dl.quantity * dl.unit_tax * kf.k when 'purchase_return' then -dl.quantity * dl.unit_tax * kf.k else 0 end) as input_tax
@@ -112,7 +119,7 @@ async function gstReport(session: Session, f: ReportFilters, side: Side): Promis
       coalesce(c.id, 0) as contact_id, coalesce(c.display_name, ${noParty}) as party, c.tax_number as gstin,
       (select coalesce(a.state, a.state_code) from contact_addresses a where a.contact_id = c.id order by a.is_default_billing desc, a.id limit 1) as place,
       p.hsn_code as hsn, dl.tax_rate as rate,
-      ${SIGN} * kf.k * dl.quantity * dl.unit_price_exc as taxable,
+      ${SIGN} * kf.k * dl.quantity * (dl.unit_price_exc - ${sales ? UNTAXED : sql`0`}) as taxable,
       ${SIGN} * kf.k * dl.quantity * dl.unit_tax as tax,
       ${SIGN} * kf.k * b.cgst as cgst, ${SIGN} * kf.k * b.sgst as sgst, ${SIGN} * kf.k * b.igst as igst, ${SIGN} * kf.k * b.cess as cess,
       ${SIGN} * kf.k * (dl.quantity * dl.unit_tax - b.known) as other

@@ -3,6 +3,7 @@ import type { posCatalog, parkedSales, searchCustomersAction } from "@/lib/servi
 import type { pendingOrders, listKitchenStations } from "@/lib/services/sales-orders";
 import type { PaymentLineItem } from "@/components/payments/CollectPaymentModal";
 import { isKitchenDone } from "@/lib/orders";
+import { displayTimeZone } from "@/lib/format";
 
 export type Catalog = Awaited<ReturnType<typeof posCatalog>>;
 export type Item = Catalog["items"][number];
@@ -26,6 +27,9 @@ export type Line = {
   soldByWeight: boolean;
   requiresProcessing: boolean;
   note: string;
+  /** a phone sold by IMEI scan: this exact unit (qty stays 1; docs/25 M0) */
+  serial?: string;
+  warrantyUntil?: string | null;
 };
 export type Pay = PaymentLineItem;
 export const newCartKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
@@ -68,6 +72,6 @@ export const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).p
 /** "today 4:30 pm" / "tomorrow 10:00 am" / "Sat 28 Sep, 10:00 am". */
 export function whenLabel(d: Date) {
   const days = Math.round((new Date(d.toDateString()).getTime() - new Date(new Date().toDateString()).getTime()) / 86400000);
-  const time = d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
-  return days === 0 ? `today ${time}` : days === 1 ? `tomorrow ${time}` : `${d.toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short" })}, ${time}`;
+  const time = d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: displayTimeZone() });
+  return days === 0 ? `today ${time}` : days === 1 ? `tomorrow ${time}` : `${d.toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short", timeZone: displayTimeZone() })}, ${time}`;
 }

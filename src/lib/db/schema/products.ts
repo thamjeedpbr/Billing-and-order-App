@@ -49,6 +49,11 @@ export const products = pgTable("products", {
   expiryPeriodUnit: text("expiry_period_unit"),       // days | months
   expiryAlertDays: integer("expiry_alert_days"),
   enableSerialNumbers: boolean("enable_serial_numbers").notNull().default(false),
+  // docs/25: a used (second-hand) product — modules/used-devices.md; a product that is rented out — modules/rental.md
+  isUsed: boolean("is_used").notNull().default(false),
+  isRentable: boolean("is_rentable").notNull().default(false),
+  rentalTracking: text("rental_tracking"),            // unit (serialised) | bulk
+  rentalDeposit: numeric("rental_deposit", money),
   warrantyId: fk("warranty_id").references(() => warranties.id),
   weight: numeric("weight", qty),
   soldByWeight: boolean("sold_by_weight").notNull().default(false),

@@ -10,8 +10,10 @@ import { Icon } from "@/components/shell/icons";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
+import { useTimeZone } from "@/components/phone/CountryContext";
 import { getAccountsForMethod, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import { initials } from "@/components/sales/CustomerPicker";
+import { PhoneInput } from "@/components/phone/PhoneInput";
 
 type Purpose = "supplier" | "staff" | "move";
 type StaffMode = "salary" | "wage" | "advance";
@@ -32,6 +34,7 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
   /** Opened for one person (?contact=): that person is already picked. */
   initialContact?: { id: number; name: string; mobile: string | null } | null;
 }) {
+  const tz = useTimeZone();
   const router = useRouter();
   const receive = direction === "in";
   const title = receive ? "Receive payment" : "Make payment";
@@ -100,7 +103,7 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
     if (!adding) return;
     const name = adding.name.trim(), mobile = adding.mobile.trim();
     if (!name) return toast("Type the customer's name", "error");
-    if (!/^\+?\d{6,15}$/.test(mobile.replace(/[\s-]/g, ""))) return toast("Type a mobile number of at least 6 digits", "error");
+    if (!mobile) return toast("Type the mobile number", "error");
     start(async () => {
       try {
         const r = await quickAddCustomerAction({ name, mobile });
@@ -211,7 +214,7 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
               <span className={ask}>New customer</span>
               <div className="grid gap-2">
                 <Input placeholder="Name" value={adding.name} autoFocus onChange={(e) => setAdding({ ...adding, name: e.target.value })} />
-                <Input placeholder="Mobile number" inputMode="tel" value={adding.mobile} onChange={(e) => setAdding({ ...adding, mobile: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addCustomer(); } }} />
+                <PhoneInput placeholder="Mobile number" defaultValue={adding.mobile} onPhoneChange={(m) => setAdding((a) => (a ? { ...a, mobile: m } : a))} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addCustomer(); } }} />
                 <div className="grid grid-cols-2 gap-2">
                   <Button type="button" variant="secondary" onClick={() => setAdding(null)}>Back</Button>
                   <Button type="button" variant="money" disabled={pending} onClick={addCustomer}>{pending ? "Saving" : "Add and continue"}</Button>
@@ -298,7 +301,7 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
           </div>
           {info && info.bills.length > 0 && (
             <div className="-mt-1 text-[13.5px] text-ink-soft">
-              {info.bills.map((b) => <div key={b.id} className="flex justify-between py-0.5"><span><span className="font-medium text-ink">{b.docNo ?? `#${b.id}`}</span>, {fmtDate(b.date)}</span><span className="tabular-nums">{fmt(b.due, sym)} not paid</span></div>)}
+              {info.bills.map((b) => <div key={b.id} className="flex justify-between py-0.5"><span><span className="font-medium text-ink">{b.docNo ?? `#${b.id}`}</span>, {fmtDate(b.date, tz)}</span><span className="tabular-nums">{fmt(b.due, sym)} not paid</span></div>)}
               {info.more > 0 && <div className="py-0.5">and {info.more} more</div>}
             </div>
           )}

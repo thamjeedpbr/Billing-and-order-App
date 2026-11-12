@@ -14,6 +14,7 @@ import { fmt } from "@/components/documents/money";
 import { DocCell, PartyCell } from "@/components/documents/ListCells";
 import type { purchasesPage } from "@/lib/services/list-actions";
 import { fmtDate } from "@/lib/format";
+import { useTimeZone } from "@/components/phone/CountryContext";
 
 type Row = Awaited<ReturnType<typeof purchasesPage>>["rows"][number];
 type Can = { edit: boolean; pay: boolean; receive: boolean; ret: boolean; cancel: boolean };
@@ -34,6 +35,7 @@ const STOCK: Record<string, { label: string; tone: "neutral" | "green" | "amber"
  * supplier, cancel) is under "···". Pay opens the payment sheet right here; Receive goes to the receive screen.
  */
 export function PurchaseTable({ initial, loadMore, sort, sortLink, sym, can, payment, empty }: { initial: Page<Row>; loadMore: (page: number) => Promise<{ rows: Row[]; total: number }>; sort: string; sortLink: string; sym: string; can: Can; payment?: { methods: PaymentMethodOption[]; accounts: PaymentAccountOption[] }; empty: React.ReactNode }) {
+  const tz = useTimeZone();
   const [payRow, setPayRow] = useState<Row | null>(null);
   const [cancelRow, setCancelRow] = useState<Row | null>(null);
   const [cancelling, startCancel] = useTransition();
@@ -56,7 +58,7 @@ export function PurchaseTable({ initial, loadMore, sort, sortLink, sym, can, pay
     ];
   };
   const cols: Col<Row>[] = [
-    { key: "no", label: "Purchase", sort: "date", mobile: "sub", card: (r) => <span className="tabular-nums">{r.docNo ?? `#${r.id}`}, {fmtDate(r.docDate)}</span>,
+    { key: "no", label: "Purchase", sort: "date", mobile: "sub", card: (r) => <span className="tabular-nums">{r.docNo ?? `#${r.id}`}, {fmtDate(r.docDate, tz)}</span>,
       render: (r) => <DocCell no={r.docNo ?? `#${r.id}`} href={`/purchases/${r.id}`} date={r.docDate} withTime={false} extra={r.referenceNo ? `Their bill ${r.referenceNo}` : null} /> },
     { key: "supplier", label: "Supplier", sort: "supplier", mobile: "title", card: (r) => <>{r.supplier ?? "No supplier"}</>, render: (r) => <PartyCell name={r.supplier} mobile={r.supplierMobile} fallback="No supplier" /> },
     { key: "items", label: "Items", mobile: "hide", render: (r) => <span className="whitespace-nowrap text-ink-soft">{Number(r.lineCount)} item{Number(r.lineCount) === 1 ? "" : "s"}</span> },
@@ -65,7 +67,7 @@ export function PurchaseTable({ initial, loadMore, sort, sortLink, sym, can, pay
       return (
         <div className="leading-tight">
           <Badge tone={st.tone}>{st.label}</Badge>
-          {r.expectedAt && (r.status === "ordered" || r.status === "partially_received") && <div className="mt-1 whitespace-nowrap text-[12px] text-ink-soft">expected {fmtDate(r.expectedAt)}</div>}
+          {r.expectedAt && (r.status === "ordered" || r.status === "partially_received") && <div className="mt-1 whitespace-nowrap text-[12px] text-ink-soft">expected {fmtDate(r.expectedAt, tz)}</div>}
         </div>
       );
     } },

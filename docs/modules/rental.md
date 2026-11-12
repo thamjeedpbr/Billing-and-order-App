@@ -334,3 +334,12 @@ create table serial_holds (                          -- maintenance; also used b
 - Cancel while out without taking the units back → refused.
 - Swap: old serial damaged, new booking from now to the end, price unchanged.
 - Tenant isolation on booking, product, add-on and customer ids (Quikpair could extend another company's booking).
+
+## Build status (2026-11-12, v1.5)
+- Built: quotes, confirm, hand over (ID-proof check when the setting is on — a `id_proof` attachment on the rental or the contact), extend (whole rental or per line), swap unit, add item to a running rental, add-ons (free / flat / per tier, re-priced with the dates, return checklist with a missing / damaged charge), take back (late fee, damage, lost unit written off, bulk damaged / lost qty written off through the stock engine as "Rental damage" / "Rental loss"), early return "full" or "re-quote", interim bills ("Bill so far"), bill & settle, cancel.
+- The order discount is a fixed header discount on the rental bill (lines keep the real rates). An interim bill applies a percentage discount to itself; a fixed discount stays on the last bill.
+- Maintenance holds are `serial_holds` (no exclusion constraint; checked under the serial row lock). `rentalDailyTx` (services/rental-extras.ts) flips holds that start / end — wire it to the `rental.daily` job.
+- Public quote `/r/[token]` (token `<businessId>-<22 chars>`): items, period, money, terms; "Accept" only records the name and time (staff still Confirm).
+- Screens: `/rentals/addons`, `/rentals/holds`, `/rentals/reminders` (WhatsApp click-to-chat), `/rentals/reports`; widget `components/dashboard/widgets/RentalWidget.tsx`.
+- WhatsApp Cloud API auto-messages (Settings › Messaging, `services/whatsapp.ts`, off by default): a new quote, due back within 24 h and overdue (past end + grace, at most 7 days back) — the last two from the hourly `rental_daily` job, once per end time (an extension that runs late is told again). Result on the rental timeline (`rental_events.event = whatsapp`).
+- Not yet: delivery / pickup times on the editor, add-ons on the New rental screen (added from the rental page), signatures, rental lines in the main Reports index, Cloud API auto-messages, depreciation.

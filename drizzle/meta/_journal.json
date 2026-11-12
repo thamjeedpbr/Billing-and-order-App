@@ -211,6 +211,55 @@
       "when": 1794025469241,
       "tag": "0029_sleepy_newton_destine",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1794465687128,
+      "tag": "0030_omniscient_shaman",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1794468315649,
+      "tag": "0031_acoustic_madame_web",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1794471116943,
+      "tag": "0032_true_colleen_wing",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1794474483501,
+      "tag": "0033_warm_raider",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1794495994121,
+      "tag": "0034_heavy_vermin",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1794496205937,
+      "tag": "0035_graceful_mindworm",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1794496211728,
+      "tag": "0036_countries_seed",
+      "breakpoints": true
     }
   ]
 }

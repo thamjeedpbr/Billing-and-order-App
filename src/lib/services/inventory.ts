@@ -12,6 +12,7 @@ import type { ActionResult } from "@/lib/validation/common";
 import { nextNumber } from "./numbering";
 import { parseLinesForm } from "./documents";
 import { availableLayers, issueStock, lotsForLine, receiveStock, reverseDocumentStock, type Tx } from "./stock";
+import { normaliseSerial, serialsField } from "@/lib/serials";
 import { atLocalDate } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
 
@@ -33,6 +34,9 @@ async function newDoc(tx: Tx, session: Session, type: string, status: string, do
   const [d] = await tx.insert(s.documents).values({ publicId: ulid(), businessId: bid, type, status, docNo, docDate: new Date(), createdBy: session.user.id, ...fields }).returning({ id: s.documents.id });
   return { id: d!.id, docNo };
 }
+/** Serial numbers to keep on a document line (printed on the slip), or null. */
+const serialList = (v?: string[]) => (v?.length ? v.map(normaliseSerial) : null);
+
 async function addLine(tx: Tx, documentId: number, lineNo: number, variationId: number, qty: string, unitCost: string, extra: Partial<typeof s.documentLines.$inferInsert> = {}) {
   // scoped through the document's business: a variation id from another tenant is unknown
   const v = (await tx.select({ productId: s.variations.productId }).from(s.variations).innerJoin(s.documents, eq(s.documents.businessId, s.variations.businessId)).where(and(eq(s.variations.id, variationId), eq(s.documents.id, documentId))))[0];
@@ -120,7 +124,7 @@ export async function layersFor(variationId: number, locationId: number) {
 const adjSchema = z.object({
   locationId: z.coerce.number().int(), reasonId: z.coerce.number().int(), docDate: z.string().min(1), referenceNo: z.string().trim().nullable().default(null), notes: z.string().trim().nullable().default(null),
   amountRecovered: z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0)).default(0),
-  lines: z.array(z.object({ variationId: z.coerce.number().int(), direction: z.enum(["out", "in"]), quantity: z.coerce.number().positive("Qty must be > 0"), layerId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()), unitCost: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().min(0).nullable()), lotNumber: z.string().trim().nullable().default(null), expiryDate: z.string().nullable().default(null), note: z.string().trim().nullable().default(null) })).min(1, "Add at least one line"),
+  lines: z.array(z.object({ variationId: z.coerce.number().int(), direction: z.enum(["out", "in"]), quantity: z.coerce.number().positive("Qty must be > 0"), layerId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()), unitCost: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().min(0).nullable()), lotNumber: z.string().trim().nullable().default(null), expiryDate: z.string().nullable().default(null), note: z.string().trim().nullable().default(null), serials: serialsField })).min(1, "Add at least one line"),
 });
 export const createAdjustment = action({
   schema: adjSchema, permission: "stock.adjust.create",
@@ -137,16 +141,16 @@ export const createAdjustment = action({
         if (reason.direction !== "both" && reason.direction !== l.direction) throw new AppError(`Reason "${reason.name}" only allows stock ${reason.direction}`);
         const qty = String(l.quantity);
         if (l.direction === "out") {
-          const line = await addLine(tx, doc.id, n, l.variationId, `-${qty}`, "0", { layerId: l.layerId, note: l.note });
-          const r = await issueStock(tx, { businessId: bid, locationId: input.locationId, variationId: l.variationId, productId: line.productId, type: "adjustment_out", qty, layerId: l.layerId, documentId: doc.id, documentLineId: line.id, movedAt: at, createdBy: session.user.id });
+          const line = await addLine(tx, doc.id, n, l.variationId, `-${qty}`, "0", { layerId: l.layerId, note: l.note, serialNumbers: serialList(l.serials) });
+          const r = await issueStock(tx, { businessId: bid, locationId: input.locationId, variationId: l.variationId, productId: line.productId, type: "adjustment_out", qty, layerId: l.serials?.length ? null : l.layerId, documentId: doc.id, documentLineId: line.id, movedAt: at, createdBy: session.user.id, serials: l.serials });
           await tx.update(s.documentLines).set({ unitPriceExc: r.unitCost, unitPriceInc: r.unitCost, lineTotal: r.totalCost, ...(await lotsForLine(tx, line.id)) }).where(eq(s.documentLines.id, line.id));
           total = total.plus(r.totalCost);
         } else {
           const last = (await tx.select({ c: s.variations.purchasePriceExc }).from(s.variations).where(and(eq(s.variations.id, l.variationId), eq(s.variations.businessId, bid))))[0];
           // A typed cost changes stock value and COGS: without stock.adjust.edit_cost the last purchase price is used.
           const cost = l.unitCost != null && can(session, "stock.adjust.edit_cost") ? String(l.unitCost) : (last?.c ?? "0");
-          const line = await addLine(tx, doc.id, n, l.variationId, qty, cost, { lotNumber: l.lotNumber, expiryDate: l.expiryDate || null, note: l.note });
-          await receiveStock(tx, { businessId: bid, locationId: input.locationId, variationId: l.variationId, productId: line.productId, type: "adjustment_in", qty, unitCost: cost, documentId: doc.id, documentLineId: line.id, movedAt: at, createdBy: session.user.id, batch: { lotNumber: l.lotNumber, expiryDate: l.expiryDate || null } });
+          const line = await addLine(tx, doc.id, n, l.variationId, qty, cost, { lotNumber: l.lotNumber, expiryDate: l.expiryDate || null, note: l.note, serialNumbers: serialList(l.serials) });
+          await receiveStock(tx, { businessId: bid, locationId: input.locationId, variationId: l.variationId, productId: line.productId, type: "adjustment_in", qty, unitCost: cost, documentId: doc.id, documentLineId: line.id, movedAt: at, createdBy: session.user.id, batch: { lotNumber: l.lotNumber, expiryDate: l.expiryDate || null }, serials: l.serials?.map((x) => ({ number: x })) });
           total = total.plus(new Decimal(qty).mul(cost));
         }
         n++;
@@ -184,7 +188,7 @@ export const cancelAdjustment = action({
 // ---------- opening stock ----------
 const openSchema = z.object({
   docDate: z.string().min(1), notes: z.string().trim().nullable().default(null),
-  lines: z.array(z.object({ variationId: z.coerce.number().int(), locationId: z.coerce.number().int(), quantity: z.coerce.number().positive(), unitCost: z.coerce.number().min(0), lotNumber: z.string().trim().nullable().default(null), mfgDate: z.string().nullable().default(null), expiryDate: z.string().nullable().default(null) })).min(1, "Add at least one line"),
+  lines: z.array(z.object({ variationId: z.coerce.number().int(), locationId: z.coerce.number().int(), quantity: z.coerce.number().positive(), unitCost: z.coerce.number().min(0), lotNumber: z.string().trim().nullable().default(null), mfgDate: z.string().nullable().default(null), expiryDate: z.string().nullable().default(null), serials: serialsField })).min(1, "Add at least one line"),
 });
 export const createOpeningStock = action({
   schema: openSchema, permission: "stock.opening.create",
@@ -199,8 +203,8 @@ export const createOpeningStock = action({
         let total = new Decimal(0), n = 1;
         for (const l of lines) {
           const qty = String(l.quantity), cost = String(l.unitCost);
-          const line = await addLine(tx, doc.id, n++, l.variationId, qty, cost, { lotNumber: l.lotNumber, mfgDate: l.mfgDate || null, expiryDate: l.expiryDate || null });
-          await receiveStock(tx, { businessId: bid, locationId, variationId: l.variationId, productId: line.productId, type: "opening", qty, unitCost: cost, documentId: doc.id, documentLineId: line.id, movedAt: at, createdBy: session.user.id, batch: { lotNumber: l.lotNumber, mfgDate: l.mfgDate || null, expiryDate: l.expiryDate || null } });
+          const line = await addLine(tx, doc.id, n++, l.variationId, qty, cost, { lotNumber: l.lotNumber, mfgDate: l.mfgDate || null, expiryDate: l.expiryDate || null, serialNumbers: serialList(l.serials) });
+          await receiveStock(tx, { businessId: bid, locationId, variationId: l.variationId, productId: line.productId, type: "opening", qty, unitCost: cost, documentId: doc.id, documentLineId: line.id, movedAt: at, createdBy: session.user.id, batch: { lotNumber: l.lotNumber, mfgDate: l.mfgDate || null, expiryDate: l.expiryDate || null }, serials: l.serials?.map((x) => ({ number: x })) });
           total = total.plus(new Decimal(qty).mul(cost));
         }
         await tx.update(s.documents).set({ subtotal: total.toString(), grandTotal: total.toString() }).where(eq(s.documents.id, doc.id));
@@ -222,7 +226,7 @@ export async function openingStockFormAction(_prev: ActionResult<{ docs: Array<{
 const trSchema = z.object({
   fromLocationId: z.coerce.number().int(), toLocationId: z.coerce.number().int(), docDate: z.string().min(1), expectedAt: z.string().nullable().default(null), referenceNo: z.string().trim().nullable().default(null), notes: z.string().trim().nullable().default(null),
   shippingCharges: z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0)).default(0), send: z.boolean().default(true),
-  lines: z.array(z.object({ variationId: z.coerce.number().int(), quantity: z.coerce.number().positive(), layerId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()), note: z.string().trim().nullable().default(null) })).min(1, "Add at least one line"),
+  lines: z.array(z.object({ variationId: z.coerce.number().int(), quantity: z.coerce.number().positive(), layerId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()), note: z.string().trim().nullable().default(null), serials: serialsField })).min(1, "Add at least one line"),
 });
 export const createTransfer = action({
   schema: trSchema, permission: "stock.transfer.create",
@@ -236,9 +240,9 @@ export const createTransfer = action({
       let total = new Decimal(0), n = 1;
       for (const l of input.lines) {
         const qty = String(l.quantity);
-        const line = await addLine(tx, doc.id, n++, l.variationId, qty, "0", { layerId: l.layerId, note: l.note });
+        const line = await addLine(tx, doc.id, n++, l.variationId, qty, "0", { layerId: l.layerId, note: l.note, serialNumbers: serialList(l.serials) });
         if (input.send) {
-          const r = await issueStock(tx, { businessId: bid, locationId: input.fromLocationId, variationId: l.variationId, productId: line.productId, type: "transfer_out", qty, layerId: l.layerId, documentId: doc.id, documentLineId: line.id, movedAt: at, createdBy: session.user.id });
+          const r = await issueStock(tx, { businessId: bid, locationId: input.fromLocationId, variationId: l.variationId, productId: line.productId, type: "transfer_out", qty, layerId: l.serials?.length ? null : l.layerId, documentId: doc.id, documentLineId: line.id, movedAt: at, createdBy: session.user.id, serials: l.serials });
           await tx.update(s.documentLines).set({ unitPriceExc: r.unitCost, unitPriceInc: r.unitCost, lineTotal: r.totalCost, ...(await lotsForLine(tx, line.id)) }).where(eq(s.documentLines.id, line.id));
           total = total.plus(r.totalCost);
         }
@@ -268,7 +272,7 @@ export const sendTransfer = action({
       const lines = await tx.select().from(s.documentLines).where(eq(s.documentLines.documentId, id));
       const at = new Date(); let total = new Decimal(0);
       for (const l of lines) {
-        const r = await issueStock(tx, { businessId: bid, locationId: d.locationId!, variationId: l.variationId, productId: l.productId, type: "transfer_out", qty: l.quantity, layerId: l.layerId, documentId: id, documentLineId: l.id, movedAt: at, createdBy: session.user.id });
+        const r = await issueStock(tx, { businessId: bid, locationId: d.locationId!, variationId: l.variationId, productId: l.productId, type: "transfer_out", qty: l.quantity, layerId: l.serialNumbers?.length ? null : l.layerId, documentId: id, documentLineId: l.id, movedAt: at, createdBy: session.user.id, serials: l.serialNumbers?.length ? l.serialNumbers : undefined });
         await tx.update(s.documentLines).set({ unitPriceExc: r.unitCost, unitPriceInc: r.unitCost, lineTotal: r.totalCost, ...(await lotsForLine(tx, l.id)) }).where(eq(s.documentLines.id, l.id)); total = total.plus(r.totalCost);
       }
       await tx.update(s.documents).set({ status: "in_transit", subtotal: total.toString(), grandTotal: total.toString(), meta: { ...d.meta, sentAt: at.toISOString() }, updatedAt: at }).where(eq(s.documents.id, id));
@@ -298,6 +302,17 @@ export const receiveTransfer = action({
         // batch identity travels: take lot/expiry from the allocated source layer(s) (first one)
         const src = (await tx.execute<{ lot_number: string | null; mfg_date: string | null; expiry_date: string | null }>(sql`select sl.lot_number, sl.mfg_date, sl.expiry_date from stock_layer_allocations a join stock_layers sl on sl.id = a.layer_id where a.document_line_id = ${l.id} order by a.id limit 1`))[0];
         const share = ship.gt(0) && sub.gt(0) ? ship.mul(l.lineTotal).div(sub).div(l.quantity) : new Decimal(0);
+        // serialised units travel by number, each at the cost it left with (+ shipping share); a short receipt takes the first ones
+        const moving = await tx.execute<{ n: string; n2: string | null; cost: string }>(sql`select ps.serial_number n, ps.serial_2 n2, a.unit_cost cost from stock_layer_allocations a
+          join product_serials ps on ps.layer_id = a.layer_id and ps.status = 'in_transit' where a.document_line_id = ${l.id} order by a.id`);
+        if (moving.length) {
+          if (!recv.isInteger()) throw new AppError(`Line ${l.lineNo}: serialised items arrive in whole units`);
+          for (const u of moving.slice(0, recv.toNumber())) {
+            await receiveStock(tx, { businessId: bid, locationId: toLoc, variationId: l.variationId, productId: l.productId, type: "transfer_in", qty: 1, unitCost: new Decimal(u.cost).plus(share).toString(), documentId: input.id, documentLineId: l.id, movedAt: at, createdBy: session.user.id, serials: [{ number: u.n, number2: u.n2 }] });
+          }
+          await tx.update(s.documentLines).set({ quantityReceived: recv.toString(), lotNumber: src?.lot_number ?? null, expiryDate: src?.expiry_date ?? null }).where(eq(s.documentLines.id, l.id));
+          continue;
+        }
         await receiveStock(tx, { businessId: bid, locationId: toLoc, variationId: l.variationId, productId: l.productId, type: "transfer_in", qty: recv.toString(), unitCost: new Decimal(l.unitPriceExc).plus(share).toString(), documentId: input.id, documentLineId: l.id, movedAt: at, createdBy: session.user.id, batch: { lotNumber: src?.lot_number, mfgDate: src?.mfg_date, expiryDate: src?.expiry_date } });
         await tx.update(s.documentLines).set({ quantityReceived: recv.toString(), lotNumber: src?.lot_number ?? null, expiryDate: src?.expiry_date ?? null }).where(eq(s.documentLines.id, l.id));
       }

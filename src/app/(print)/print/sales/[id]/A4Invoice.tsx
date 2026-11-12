@@ -4,9 +4,12 @@ import type { PublicShop } from "@/lib/services/public-docs";
 import { storedPriceMode } from "@/lib/services/documents";
 import { amountInWords } from "@/lib/words";
 import { ReceiptAutoPrint } from "./print";
+import { MARGIN_SCHEME_NOTE, type UsedInvoiceInfo } from "@/lib/services/used-devices";
+import { businessCountry } from "@/lib/countries";
+import { showPhone } from "@/lib/phone-core";
 
 type Sale = NonNullable<Awaited<ReturnType<typeof getSale>>>;
-type Business = { name: string; currencySymbol: string; currencyCode?: string | null; taxLabel1?: string | null; taxNumber1?: string | null; logoUrl?: string | null; timeZone?: string | null };
+type Business = { name: string; currencySymbol: string; currencyCode?: string | null; taxLabel1?: string | null; taxNumber1?: string | null; logoUrl?: string | null; timeZone?: string | null; countryId?: number | null };
 
 const D = (v: string | number | null | undefined) => new Decimal(v || 0);
 const n2 = (v: Decimal.Value) => new Decimal(v).toNumber().toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -16,7 +19,7 @@ const q = (v: Decimal.Value) => new Decimal(v).toNumber().toLocaleString("en-IN"
  * A4 tax invoice for sales made in the table view (the POS keeps its 80 mm receipt). Rates are shown before tax and
  * before discount, so Rate × Qty − Disc = Taxable value, + Tax = Amount — the way a GST invoice reads.
  */
-export function A4Invoice({ sale, business: b, shop, billingAddress }: { sale: Sale; business: Business; shop: PublicShop | null; billingAddress: string | null }) {
+export function A4Invoice({ sale, business: b, shop, billingAddress, used = null }: { sale: Sale; business: Business; shop: PublicShop | null; billingAddress: string | null; used?: UsedInvoiceInfo | null }) {
   const sym = b.currencySymbol;
   const tz = b.timeZone ?? "Asia/Kolkata";
   const day = new Intl.DateTimeFormat("en-IN", { timeZone: tz, day: "2-digit", month: "short", year: "numeric" });
@@ -24,7 +27,9 @@ export function A4Invoice({ sale, business: b, shop, billingAddress }: { sale: S
   const rows = sale.lines.map((r) => {
     const l = r.l;
     const qty = D(l.quantity);
-    const f = storedPriceMode(l) === "inclusive" ? D(l.taxRate).div(100).plus(1) : new Decimal(1);
+    // a used phone under the GST margin scheme: shown at its price, its tax (on the margin) is not shown to the buyer
+    const margin = !!used?.lines[l.id]?.margin;
+    const f = !margin && storedPriceMode(l) === "inclusive" ? D(l.taxRate).div(100).plus(1) : new Decimal(1);
     const before = D(l.unitPriceBeforeDiscount);
     const discUnit = l.lineDiscountType === "percentage" ? before.mul(D(l.lineDiscountValue)).div(100) : l.lineDiscountType ? D(l.lineDiscountValue) : new Decimal(0);
     const rateExc = before.div(f);
@@ -32,17 +37,21 @@ export function A4Invoice({ sale, business: b, shop, billingAddress }: { sale: S
     return {
       id: l.id, name: `${r.productName}${r.variationName !== "DEFAULT" ? ` - ${r.variationName}` : ""}`, note: l.note, sku: r.sku, hsn: r.hsn,
       qty, unit: r.unit, rateExc, discExc, discLabel: l.lineDiscountType === "percentage" && D(l.lineDiscountValue).gt(0) ? `${Number(l.lineDiscountValue)}%` : null,
-      taxable: qty.mul(D(l.unitPriceExc)), taxRate: Number(l.taxRate), tax: qty.mul(D(l.unitTax)), amount: D(l.lineTotal),
+      taxable: margin ? new Decimal(0) : qty.mul(D(l.unitPriceExc)), taxRate: Number(l.taxRate), tax: margin ? new Decimal(0) : qty.mul(D(l.unitTax)), amount: D(l.lineTotal),
+      realTax: qty.mul(D(l.unitTax)), margin, usedInfo: used?.lines[l.id] ?? null,
     };
   });
+  const marginTotal = rows.filter((r) => r.margin).reduce((a, r) => a.plus(r.amount), new Decimal(0));
   const showHsn = rows.some((r) => r.hsn);
   const showDisc = rows.some((r) => r.discExc.gt(0.004));
   const showTax = rows.some((r) => r.tax.gt(0.004));
   const sum = (k: "taxable" | "tax" | "amount" | "discExc") => rows.reduce((a, r) => a.plus(r[k]), new Decimal(0));
   // A bill discount since 2026-10-14 also lowers the tax (documents.ts computeTotals): the taxable value and tax charged
   // are the line sums × the share kept. 1 for bills without one, and for older bills.
-  const lineTax = sum("tax");
+  const lineTax = rows.reduce((a, r) => a.plus(r.realTax), new Decimal(0));
   const keep = lineTax.gt(0.0001) ? Decimal.min(D(sale.taxAmount).div(lineTax), 1) : new Decimal(1);
+  const taxSummary = used?.hasMargin ? used.otherTax : sale.taxBreakup;
+  const taxCharged = used?.hasMargin ? used.otherTax.reduce((a, c) => a.plus(D(c.amount)), new Decimal(0)) : D(sale.taxAmount);
   const afterDiscount = keep.lt(0.99995);
   const others = (sale.otherCharges ?? []).filter((c) => Number(c.amount));
   const due = D(sale.grandTotal).minus(D(sale.paidTotal));
@@ -75,7 +84,7 @@ export function A4Invoice({ sale, business: b, shop, billingAddress }: { sale: S
             <div className="text-[20px] font-bold leading-tight">{b.name}</div>
             {shop?.name && shop.name !== b.name && <div className="font-medium">{shop.name}</div>}
             {shop?.address && <div className="muted max-w-[95mm]">{shop.address}</div>}
-            <div className="muted">{[shop?.mobile && `Ph: ${shop.mobile}`, shop?.email].filter(Boolean).join("  ·  ")}</div>
+            <div className="muted">{[shop?.mobile && `Ph: ${showPhone(shop.mobile, businessCountry(b))}`, shop?.email].filter(Boolean).join("  ·  ")}</div>
             {b.taxNumber1 && <div className="mt-0.5 font-semibold">{b.taxLabel1 ?? "GSTIN"}: {b.taxNumber1}</div>}
           </div>
         </div>
@@ -98,7 +107,7 @@ export function A4Invoice({ sale, business: b, shop, billingAddress }: { sale: S
             <div className="text-[13px] font-semibold">{sale.customer.displayName}</div>
             {sale.customer.businessName && sale.customer.businessName !== sale.customer.displayName && <div>{sale.customer.businessName}</div>}
             {billingAddress && <div className="muted">{billingAddress}</div>}
-            {sale.customer.mobile && <div className="muted">Ph: {sale.customer.mobile}</div>}
+            {sale.customer.mobile && <div className="muted">Ph: {showPhone(sale.customer.mobile, businessCountry(b))}</div>}
             {sale.customer.taxNumber && <div className="font-medium">GSTIN: {sale.customer.taxNumber}</div>}
           </>) : <div className="text-[13px] font-semibold">Walk-in customer</div>}
         </div>
@@ -130,13 +139,14 @@ export function A4Invoice({ sale, business: b, shop, billingAddress }: { sale: S
               <td>
                 <div className="font-medium">{r.name}</div>
                 {r.note && <div className="muted whitespace-pre-wrap text-[10.5px]">{r.note}</div>}
+                {r.usedInfo && <div className="muted text-[10.5px]">Used device{r.usedInfo.imei ? ` · IMEI ${r.usedInfo.imei}` : ""}{r.usedInfo.grade ? ` · Grade ${r.usedInfo.grade}` : ""}{r.margin ? " · margin scheme" : ""}</div>}
               </td>
               {showHsn && <td className="font-mono text-[10.5px]">{r.hsn ?? "—"}</td>}
               <td className="r whitespace-nowrap">{q(r.qty)}{r.unit ? ` ${r.unit}` : ""}</td>
               <td className="r">{n2(r.rateExc)}</td>
               {showDisc && <td className="r">{r.discExc.gt(0.004) ? <>{n2(r.discExc)}{r.discLabel && <div className="muted text-[10px]">{r.discLabel}</div>}</> : "—"}</td>}
-              <td className="r">{n2(r.taxable)}</td>
-              {showTax && <><td className="r">{r.taxRate ? `${r.taxRate}%` : "—"}</td><td className="r">{n2(r.tax)}</td></>}
+              <td className="r">{r.margin ? "—" : n2(r.taxable)}</td>
+              {showTax && <><td className="r">{r.margin ? "Margin" : r.taxRate ? `${r.taxRate}%` : "—"}</td><td className="r">{r.margin ? "—" : n2(r.tax)}</td></>}
               <td className="r font-semibold">{n2(r.amount)}</td>
             </tr>
           ))}
@@ -159,14 +169,15 @@ export function A4Invoice({ sale, business: b, shop, billingAddress }: { sale: S
             <div className="muted text-[10px] font-semibold uppercase tracking-[.1em]">Amount in words</div>
             <div className="font-medium">{amountInWords(sale.grandTotal)}</div>
           </div>
-          {sale.taxBreakup.length > 0 && (
+          {taxSummary.length > 0 && (
             <div>
               <div className="muted text-[10px] font-semibold uppercase tracking-[.1em]">Tax summary</div>
               <table className="mt-1 !w-auto text-[11px]"><tbody>
-                {sale.taxBreakup.map((t) => <tr key={t.component + t.rate}><td className="pr-4">{t.component} @ {t.rate}%</td><td className="r">{sym}{n2(t.amount)}</td></tr>)}
+                {taxSummary.map((t) => <tr key={t.component + t.rate}><td className="pr-4">{t.component} @ {t.rate}%</td><td className="r">{sym}{n2(t.amount)}</td></tr>)}
               </tbody></table>
             </div>
           )}
+          {used?.hasMargin && <div className="text-[10.5px]">{MARGIN_SCHEME_NOTE}</div>}
           {sale.payments.length > 0 && (
             <div>
               <div className="muted text-[10px] font-semibold uppercase tracking-[.1em]">Payments received</div>
@@ -188,7 +199,8 @@ export function A4Invoice({ sale, business: b, shop, billingAddress }: { sale: S
           <TotalRow label="Items total" value={`${sym}${n2(sale.subtotal)}`} strong />
           {D(sale.discountAmount).gt(0.004) && <TotalRow label={`Discount${sale.discountType === "percentage" ? ` (${Number(sale.discountValue)}%)` : ""}`} value={`−${sym}${n2(sale.discountAmount)}`} />}
           {afterDiscount && <TotalRow label="Taxable value" value={`${sym}${n2(sum("taxable").mul(keep))}`} />}
-          {afterDiscount && <TotalRow label="Tax" value={`${sym}${n2(sale.taxAmount)}`} />}
+          {afterDiscount && <TotalRow label="Tax" value={`${sym}${n2(taxCharged)}`} />}
+          {marginTotal.gt(0.004) && <TotalRow label="Second-hand goods (margin scheme)" value={`${sym}${n2(marginTotal)}`} />}
           {D(sale.shippingCharges).gt(0.004) && <TotalRow label="Shipping" value={`${sym}${n2(sale.shippingCharges)}`} />}
           {others.map((c, i) => <TotalRow key={i} label={c.label || "Other charges"} value={`${sym}${n2(c.amount)}`} />)}
           {D(sale.roundOff).abs().gte(0.005) && <TotalRow label="Round off" value={`${sym}${n2(sale.roundOff)}`} />}

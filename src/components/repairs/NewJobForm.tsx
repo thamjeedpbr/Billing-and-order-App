@@ -1,0 +1,222 @@
+"use client";
+import Link from "next/link";
+import { useRef, useState, useTransition, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { createJobsAction, imeiInfoAction } from "@/app/(app)/repairs/actions";
+import { uploadAttachmentAction } from "@/lib/attachment-actions";
+import type { CustomerOption } from "@/lib/services/sale-options";
+import type { RepairSettings } from "@/lib/services/repair-settings";
+import { Alert, Badge, Button, Choice, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
+import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
+import { CustomerPicker } from "@/components/sales/CustomerPicker";
+import { getAccountsForMethod, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
+import { toast } from "@/components/ui/toast";
+import { fmt } from "@/components/documents/money";
+import { SignaturePad, saveSignature, type PadHandle } from "@/components/shared/Signature";
+import { displayTimeZone } from "@/lib/format";
+
+type ImeiInfo = Awaited<ReturnType<typeof imeiInfoAction>>;
+type Device = {
+  key: number; imei: string; imei2: string; brand: string; model: string; colour: string; productId: number | null;
+  problems: string[]; description: string; accessoriesIn: string[]; risks: string[]; condition: Record<string, boolean | null>;
+  lockType: "none" | "pin" | "password" | "pattern"; lockSecret: string; estimate: string; notes: string; info: ImeiInfo | null; photos: File[];
+};
+
+/** Phone photos are 3–12 MB: shrink to 1600 px JPEG before upload (same as the shared Attachments box). */
+async function shrink(file: File): Promise<File> {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 400_000) return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+    c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise<Blob | null>((r) => c.toBlob(r, "image/jpeg", 0.82));
+    return blob ? new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }) : file;
+  } catch { return file; }
+}
+let seq = 1;
+const blank = (): Device => ({ key: seq++, imei: "", imei2: "", brand: "", model: "", colour: "", productId: null, problems: [], description: "", accessoriesIn: [], risks: [], condition: {}, lockType: "none", lockSecret: "", estimate: "", notes: "", info: null, photos: [] });
+const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+const LOCKS = [["none", "None"], ["pin", "PIN"], ["password", "Password"], ["pattern", "Pattern"]] as const;
+
+/**
+ * New job (modules/repair.md §1): customer, one card per device (IMEI lookup → our sale + warranty, problems,
+ * accessories, risks, condition checklist, lock, estimate), promised time, technician and an advance.
+ * Ctrl+S saves, Esc goes back. "+ Another device" puts several devices in one batch.
+ */
+export function NewJobForm({ customers: initialCustomers, locations, users, methods, accounts, defaultLocationId, settings, sym, canAssign, defaultTechnicianId, canPrint }: {
+  customers: CustomerOption[]; locations: Array<{ id: number; name: string }>; users: Array<{ id: number; name: string }>;
+  methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; defaultLocationId: number | null; settings: RepairSettings; sym: string;
+  canAssign: boolean; defaultTechnicianId: number | null; canPrint: boolean;
+}) {
+  const router = useRouter();
+  const [customers, setCustomers] = useState(initialCustomers);
+  const [contactId, setContactId] = useState("");
+  const [locationId, setLocationId] = useState(String(defaultLocationId ?? ""));
+  const [technicianId, setTechnicianId] = useState(defaultTechnicianId ? String(defaultTechnicianId) : "");
+  const [promisedAt, setPromisedAt] = useState("");
+  const [devices, setDevices] = useState<Device[]>([blank()]);
+  const money = methods.filter((m) => m.kind !== "credit" && m.code !== "credit");
+  const [adv, setAdv] = useState({ amount: "", methodId: String(money[0]?.id ?? ""), accountId: "", ref: "" });
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const [printAfter, setPrintAfter] = useState(false);
+  const pad = useRef<PadHandle>(null);
+
+  const set = (key: number, patch: Partial<Device>) => setDevices((ds) => ds.map((d) => (d.key === key ? { ...d, ...patch } : d)));
+  const method = money.find((m) => String(m.id) === adv.methodId);
+  const methodAccounts = method ? getAccountsForMethod(method, accounts) : [];
+
+  const lookup = async (d: Device) => {
+    if (d.imei.replace(/\D/g, "").length < 6) { set(d.key, { info: null }); return; }
+    const info = await imeiInfoAction(d.imei);
+    set(d.key, { info, ...(info?.sold && !d.productId ? { productId: info.sold.productId, model: d.model || info.sold.productName } : {}) });
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault(); setError(null);
+    if (!contactId) { setError("Pick the customer"); return; }
+    const amount = Number(adv.amount || 0);
+    start(async () => {
+      const r = await createJobsAction({
+        contactId: Number(contactId), locationId: locationId || null, technicianId: technicianId || null, promisedAt: promisedAt || null,
+        devices: devices.map((d) => ({ imei: d.imei, imei2: d.imei2, brand: d.brand, model: d.model, colour: d.colour, productId: d.productId, problems: d.problems, description: d.description, accessoriesIn: d.accessoriesIn, risks: d.risks, condition: d.condition,
+          lockType: d.lockType, lockSecret: d.lockType === "none" ? null : d.lockSecret, estimate: d.estimate || null, notes: d.notes })),
+        advance: amount > 0 ? [{ paymentMethodId: Number(adv.methodId), accountId: adv.accountId ? Number(adv.accountId) : null, amount, referenceNo: adv.ref || null, tendered: null }] : [],
+      });
+      if (!r.ok) { setError(r.error.message + (r.error.fieldErrors ? ` (${Object.keys(r.error.fieldErrors).join(", ")})` : "")); return; }
+      toast(r.data.jobNos.length > 1 ? `Jobs ${r.data.jobNos.join(", ")} saved` : `Job ${r.data.jobNos[0]} saved`);
+      // "before" photos go up once the job exists (an upload failure never loses the job — add them again on the job page)
+      let failed = 0;
+      for (const [i, dv] of devices.entries()) {
+        const jobId = r.data.ids[i];
+        if (!jobId) continue;
+        for (const f of dv.photos) {
+          const up = await uploadAttachmentAction({ entity: "repair_job", entityId: jobId, kind: "before", file: await shrink(f) });
+          if (!up.ok) failed++;
+        }
+      }
+      // the customer's signature (optional) goes on every job of the batch
+      const sig = await pad.current?.toFile("intake");
+      if (sig) for (const jobId of r.data.ids) { const up = await saveSignature("repair_job", jobId, sig); if (!up.ok) failed++; }
+      if (failed) toast(`${failed} photo${failed > 1 ? "s" : ""} could not be saved — add them on the job page`, "error");
+      if (printAfter) window.open(`/repairs/${r.data.ids[0]}/card`, "_blank", "noopener");
+      router.push(`/repairs/${r.data.ids[0]}`);
+    });
+  };
+
+  const totalEstimate = devices.reduce((a, d) => a + Number(d.estimate || 0), 0);
+  return (
+    <form onSubmit={submit} data-hotkey-form className="contents">
+      <EditorLayout backHref="/repairs" title="New repair job" subtitle={devices.length > 1 ? `${devices.length} devices in one batch` : "Take a device in"} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
+        side={<>
+          <SideSection title="Customer">
+            <CustomerPicker customers={customers} value={contactId} onChange={(id) => setContactId(id)} onAdded={(c) => setCustomers((cs) => [c, ...cs])} sym={sym} autoOpen />
+          </SideSection>
+          <SideSection title="When and who">
+            {locations.length > 1 && <Field label="Shop"><Select value={locationId} onChange={(e) => setLocationId(e.target.value)}>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>}
+            <Field label="Promised date and time"><Input type="datetime-local" value={promisedAt} onChange={(e) => setPromisedAt(e.target.value)} /></Field>
+            <Field label="Technician">
+              <Select value={technicianId} onChange={(e) => setTechnicianId(e.target.value)} disabled={!canAssign}>
+                <option value="">— nobody yet —</option>
+                {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+              </Select>
+            </Field>
+          </SideSection>
+          <SideSection title="Customer signature" hint="Optional — printed on the job card">
+            <SignaturePad ref={pad} height={120} />
+          </SideSection>
+          <SideSection title="Advance" hint={totalEstimate > 0 ? `Estimate ${fmt(totalEstimate, sym)}` : undefined}>
+            <Field label="Amount"><Input type="number" step="any" min="0" value={adv.amount} onChange={(e) => setAdv({ ...adv, amount: e.target.value })} placeholder="0" /></Field>
+            {Number(adv.amount) > 0 && <>
+              <div className="flex flex-wrap gap-1.5">{money.map((m) => <Choice key={m.id} on={String(m.id) === adv.methodId} onClick={() => setAdv({ ...adv, methodId: String(m.id), accountId: "" })}>{m.name}</Choice>)}</div>
+              {methodAccounts.length > 1 && <Field label="Into account"><Select value={adv.accountId} onChange={(e) => setAdv({ ...adv, accountId: e.target.value })}><option value="">Default</option>{methodAccounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>}
+              {method && method.kind !== "cash" && <Field label="Reference"><Input value={adv.ref} onChange={(e) => setAdv({ ...adv, ref: e.target.value })} placeholder="UPI / card ref" /></Field>}
+              <p className="text-[12px] text-ink-soft">Kept in the customer&apos;s wallet and taken off the bill at delivery.</p>
+            </>}
+          </SideSection>
+        </>}
+        footer={<div className="flex flex-col gap-2">
+          {error && <Alert>{error}</Alert>}
+          <div className="grid grid-cols-5 gap-2">
+            <LinkButton href="/repairs" variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton>
+            <Button type="submit" disabled={pending} hotkey="Ctrl+S" onClick={() => setPrintAfter(false)} className="col-span-3">{pending ? "Saving…" : devices.length > 1 ? `Save ${devices.length} jobs` : "Save job"}</Button>
+          </div>
+          {canPrint && <Button type="submit" variant="secondary" disabled={pending} onClick={() => setPrintAfter(true)}>Save &amp; print job card</Button>}
+        </div>}>
+        <div className="flex flex-col gap-3">
+          {devices.map((d, i) => (
+            <section key={d.key} className="gbox flex flex-col gap-3">
+              <div className="flex items-center gap-2">
+                <h2 className="text-[15px] font-semibold">Device {devices.length > 1 ? i + 1 : ""}</h2>
+                {d.info?.sold && <Badge tone={d.info.sold.inWarranty ? "blue" : "neutral"}>{d.info.sold.inWarranty ? `Warranty till ${d.info.sold.warrantyUntil}` : "Sold by us — warranty over"}</Badge>}
+                <span className="flex-1" />
+                {devices.length > 1 && <Button type="button" variant="ghost" onClick={() => setDevices((ds) => ds.filter((x) => x.key !== d.key))}>Remove</Button>}
+              </div>
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                <Field label="IMEI / serial"><Input value={d.imei} onChange={(e) => set(d.key, { imei: e.target.value })} onBlur={() => void lookup(d)} placeholder="Scan or *#06#" className="font-mono" autoFocus={i === 0} /></Field>
+                <Field label="Brand"><Input value={d.brand} onChange={(e) => set(d.key, { brand: e.target.value })} placeholder="Samsung" /></Field>
+                <Field label="Model"><Input value={d.model} onChange={(e) => set(d.key, { model: e.target.value })} placeholder="Galaxy A15" /></Field>
+                <Field label="Colour"><Input value={d.colour} onChange={(e) => set(d.key, { colour: e.target.value })} /></Field>
+              </div>
+              {d.info?.sold && <p className="text-[12.5px] text-ink-soft">We sold this unit: <b className="text-ink">{d.info.sold.productName}</b>{d.info.sold.soldAt ? ` on ${new Date(d.info.sold.soldAt).toLocaleDateString("en-IN", { timeZone: displayTimeZone() })}` : ""}.</p>}
+              {!!d.info?.jobs.length && (
+                <p className="text-[12.5px] text-ink-soft">Been in before: {d.info.jobs.map((j, k) => <span key={j.id}>{k > 0 && ", "}<Link href={`/repairs/${j.id}`} target="_blank" className="font-semibold text-accent hover:underline">{j.jobNo}</Link>{j.inWarranty ? " (repair warranty — use Came back on that job)" : ""}</span>)}</p>
+              )}
+              <Chips label="What's wrong" options={settings.problems} value={d.problems} onToggle={(v) => set(d.key, { problems: toggle(d.problems, v) })} />
+              <Field label="Description"><Textarea rows={2} value={d.description} onChange={(e) => set(d.key, { description: e.target.value })} placeholder="What the customer says" /></Field>
+              <Chips label="Handed in with" options={settings.accessories} value={d.accessoriesIn} onToggle={(v) => set(d.key, { accessoriesIn: toggle(d.accessoriesIn, v) })} />
+              <Chips label="Customer accepts" options={settings.risks} value={d.risks} onToggle={(v) => set(d.key, { risks: toggle(d.risks, v) })} />
+              {settings.conditions.length > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[13.5px] font-medium text-ink-soft">Condition</span>
+                  <div className="grid gap-1.5 sm:grid-cols-2">
+                    {settings.conditions.map((q) => (
+                      <div key={q} className="flex items-center gap-2 text-[14px]">
+                        <span className="min-w-0 flex-1">{q}</span>
+                        {([[true, "Yes"], [false, "No"]] as const).map(([v, l]) => <Choice key={l} on={d.condition[q] === v} onClick={() => set(d.key, { condition: { ...d.condition, [q]: d.condition[q] === v ? null : v } })} className="w-14">{l}</Choice>)}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                <Field label="Lock">
+                  <div className="flex gap-1">{LOCKS.map(([v, l]) => <Choice key={v} on={d.lockType === v} onClick={() => set(d.key, { lockType: v })} className="flex-1">{l}</Choice>)}</div>
+                </Field>
+                {d.lockType !== "none" && <Field label={d.lockType === "pattern" ? "Pattern (dots 1–9)" : d.lockType === "pin" ? "PIN" : "Password"} hint="Saved encrypted — never printed">
+                  <Input value={d.lockSecret} onChange={(e) => set(d.key, { lockSecret: e.target.value })} placeholder={d.lockType === "pattern" ? "1-5-9-6" : ""} autoComplete="off" />
+                </Field>}
+                <Field label="Estimate"><Input type="number" step="any" min="0" value={d.estimate} onChange={(e) => set(d.key, { estimate: e.target.value })} placeholder="0" /></Field>
+              </div>
+              <Field label="Staff note (not shown to the customer)"><Input value={d.notes} onChange={(e) => set(d.key, { notes: e.target.value })} /></Field>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[13.5px] font-medium text-ink-soft">Photos (before)</span>
+                <label className="cursor-pointer rounded-md border border-line bg-white px-2.5 py-1 text-[13px] font-medium hover:bg-sel">
+                  Camera / file
+                  <input type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => { const fs = Array.from(e.target.files ?? []); e.target.value = ""; set(d.key, { photos: [...d.photos, ...fs].slice(0, 10) }); }} />
+                </label>
+                {d.photos.map((p, k) => (
+                  <span key={k} className="flex items-center gap-1 rounded bg-zebra px-1.5 py-0.5 text-[12px]">{p.name.slice(0, 18)}<button type="button" aria-label="Remove photo" className="text-red-700" onClick={() => set(d.key, { photos: d.photos.filter((_, j) => j !== k) })}>✕</button></span>
+                ))}
+                {!d.photos.length && <span className="text-[12px] text-ink-soft">Saved on the job after Save</span>}
+              </div>
+            </section>
+          ))}
+          <Button type="button" variant="secondary" onClick={() => setDevices((ds) => [...ds, blank()])} className="self-start">+ Another device</Button>
+        </div>
+      </EditorLayout>
+    </form>
+  );
+}
+
+function Chips({ label, options, value, onToggle }: { label: string; options: string[]; value: string[]; onToggle: (v: string) => void }) {
+  if (!options.length) return null;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-[13.5px] font-medium text-ink-soft">{label}</span>
+      <div className="flex flex-wrap gap-1.5">{options.map((o) => <Choice key={o} on={value.includes(o)} onClick={() => onToggle(o)}>{o}</Choice>)}</div>
+    </div>
+  );
+}

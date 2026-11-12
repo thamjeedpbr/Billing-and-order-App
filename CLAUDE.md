@@ -16,6 +16,8 @@ Next.js (App Router) on **Cloudflare Workers** via `@opennextjs/cloudflare`, **S
 - Workers runtime: `getDb()` is per request (sockets can't cross requests). Never cache a DB client or any I/O object at module scope.
 - Lists: server-render page 1, then `InfiniteTable` + a `*Page` server action in `list-actions.ts`; filters/sort live in the URL (`lib/list-params.ts`). Stream KPIs/grid with `<Suspense>` so the header shows immediately.
 - Screens: lists = `PageHeader` + `Toolbar` + grid; create/edit = `EditorLayout` (side panel + footer Save); detail = `RecordHeader`; short forms = `Modal`. Hotkeys: F2 new, F3 search, Ctrl+S save, Esc cancel; POS adds F4/F6/F9.
+- Phones: input with `components/phone/PhoneInput`, show with `PhoneText` / `showPhone`, validate server-side with `normalizePhone(v, businessCountry(business))` (docs/06 §17). Never assume +91.
+- Dates: `fmtDate`/`fmtDateTime`/`fmtTime` print in the business's time zone; in client components pass `useTimeZone()` (`fmtDate(x, tz)`); raw `toLocale*` calls need `timeZone` (docs/06 §18).
 - Printable/public pages live under `src/app/(print)` (no app chrome); `/s/[token]` is public and skipped by the auth proxy.
 - Status of what is built: `docs/17-implementation-status.md` — update it in the same commit as a phase milestone.
 

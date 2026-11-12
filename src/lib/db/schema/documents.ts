@@ -204,6 +204,55 @@ export const stockAdjustmentReasons = pgTable("stock_adjustment_reasons", {
   sortOrder: integer("sort_order").notNull().default(0),
 }, (t) => [uniqueIndex("stock_adj_reasons_code_uq").on(t.businessId, t.code)]);
 
+// ---------- modules/products.md §Serial numbers (docs/25 M0): one row per serialised unit ----------
+// A serial follows its stock layer: every received serial gets its own layer of qty 1 (stock.ts receiveStock), so its
+// cost is exact and the engine can tell which unit left. Status is kept in step with the layer by stock.ts syncSerials.
+export const SERIAL_STATUSES = ["in_stock", "held", "sold", "returned", "in_transit", "rented", "in_repair", "damaged", "lost", "under_maintenance", "scrapped", "void"] as const;
+export type SerialStatus = (typeof SERIAL_STATUSES)[number];
+export const productSerials = pgTable("product_serials", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  productId: fk("product_id").notNull().references(() => products.id),
+  variationId: fk("variation_id").notNull().references(() => variations.id),
+  serialNumber: text("serial_number").notNull(),          // IMEI 1 for phones
+  serial2: text("serial_2"),                              // IMEI 2
+  locationId: fk("location_id").references(() => locations.id),
+  status: text("status").notNull().default("in_stock").$type<SerialStatus>(),
+  unitCost: numeric("unit_cost", money),
+  layerId: fk("layer_id").references(() => stockLayers.id, { onDelete: "set null" }),
+  purchaseLineId: fk("purchase_line_id").references(() => documentLines.id),
+  saleLineId: fk("sale_line_id").references(() => documentLines.id),
+  receivedAt: timestamp("received_at", { withTimezone: true }),
+  soldAt: timestamp("sold_at", { withTimezone: true }),
+  warrantyUntil: date("warranty_until", { mode: "string" }),
+  /** modules/used-devices.md §Tax: bought second-hand from an unregistered seller — GST on the margin when sold */
+  marginScheme: boolean("margin_scheme").notNull().default(false),
+  notes: text("notes"),
+  ...timestamps,
+}, (t) => [
+  uniqueIndex("product_serials_number_uq").on(t.businessId, t.serialNumber),
+  index("product_serials_serial2_idx").on(t.businessId, t.serial2).where(sql`serial_2 is not null`),
+  index("product_serials_layer_idx").on(t.layerId).where(sql`layer_id is not null`),
+  index("product_serials_stock_idx").on(t.businessId, t.variationId, t.locationId, t.status),
+  check("product_serials_status_chk", sql`status in ('in_stock','held','sold','returned','in_transit','rented','in_repair','damaged','lost','under_maintenance','scrapped','void')`),
+]);
+
+/** Append-only history of a serial: every status change, with the document that caused it. */
+export const productSerialEvents = pgTable("product_serial_events", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  serialId: fk("serial_id").notNull().references(() => productSerials.id),
+  event: text("event").notNull(),                          // received | sold | returned | transferred | adjusted | restored | void | status_changed
+  documentId: fk("document_id").references(() => documents.id),
+  documentLineId: fk("document_line_id").references(() => documentLines.id),
+  fromStatus: text("from_status"),
+  toStatus: text("to_status"),
+  locationId: fk("location_id").references(() => locations.id),
+  note: text("note"),
+  userId: fk("user_id").references(() => users.id),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("product_serial_events_serial_idx").on(t.serialId, t.at)]);
+
 // ---------- docs/03 §7: payments + allocations ----------
 export const payments = pgTable("payments", {
   id: id(),
@@ -232,6 +281,11 @@ export const payments = pgTable("payments", {
   transferId: text("transfer_id"),
   // Money window rows against a chart ledger (capital, drawings, loans, other income…): the payment's other side.
   ledgerKey: text("ledger_key"),
+  // docs/25 D4: `deposit` = money held for the customer (a rental deposit) — kept out of the wallet balance until it is
+  // refunded or set against a bill. ref_type / ref_id: the record the money was taken for (repair_job, rental).
+  purpose: text("purpose").notNull().default("payment"),
+  refType: text("ref_type"),
+  refId: fk("ref_id"),
   createdBy: fk("created_by").notNull().references(() => users.id),
   ...timestamps,
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
@@ -242,6 +296,8 @@ export const payments = pgTable("payments", {
   index("payments_trip_idx").on(t.tripId).where(sql`trip_id is not null`),
   index("payments_register_idx").on(t.cashRegisterId).where(sql`cash_register_id is not null`),
   check("payments_amount_chk", sql`amount > 0`),
+  check("payments_purpose_chk", sql`purpose in ('payment','deposit')`),
+  index("payments_ref_idx").on(t.refType, t.refId).where(sql`ref_type is not null`),
 ]);
 
 export const paymentAllocations = pgTable("payment_allocations", {

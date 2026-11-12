@@ -5,6 +5,7 @@ import { PERMISSIONS, DEFAULT_ROLES } from "@/lib/auth/permissions";
 import { DEFAULT_ROLE_HOME } from "@/lib/auth/landing-screens";
 import { seedBusinessDefaults } from "./seed-defaults";
 import { seriesFor } from "./numbering";
+import { SHOP_TYPES, shopTypeModules, type ShopType } from "@/lib/modules/shop-types";
 
 /**
  * Everything a new business needs besides itself and its first shop: the permission registry, number series, master
@@ -40,5 +41,20 @@ export async function provisionBusiness(db: Db, businessId: number, opts: { node
     if (name === "Admin") continue;
     const keys = PERMISSIONS.map((p) => p.key).filter(pick);
     if (keys.length) await db.insert(s.rolePermissions).values(keys.map((k) => ({ roleId: role!.id, permissionKey: k }))).onConflictDoNothing();
+  }
+}
+
+/**
+ * docs/25 §3.1: a new business's shop type — records it, switches its modules on and adds the starter categories that
+ * are missing. Only for a business being set up: it replaces the module switches.
+ */
+export async function applyShopType(db: Db, businessId: number, type: ShopType, opts: { keep?: Record<string, boolean> } = {}) {
+  // `keep`: the business's own switches when the type changes later — the new type only switches modules on (docs/25 §3.1)
+  const preset = shopTypeModules(type);
+  const enabledModules = opts.keep ? Object.fromEntries(Object.keys(preset).map((k) => [k, Boolean(preset[k] || opts.keep![k])])) : preset;
+  await db.update(s.businesses).set({ shopType: type, enabledModules, updatedAt: new Date() }).where(sql`id = ${businessId}`);
+  for (const [i, name] of SHOP_TYPES[type].categories.entries()) {
+    const has = await db.query.categories.findFirst({ where: sql`business_id = ${businessId} and name = ${name} and deleted_at is null` });
+    if (!has) await db.insert(s.categories).values({ businessId, name, sortOrder: i });
   }
 }

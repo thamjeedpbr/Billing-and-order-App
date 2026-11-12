@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Badge, Card } from "@/components/ui";
 import type { SyncStatus } from "@/lib/sync/client";
+import { displayTimeZone } from "@/lib/format";
 
 /** Settings › Business on a PC with cloud sync (docs/18 §B3b): the last run, and rows that could not be applied. */
 export type SyncConflict = { id: string; tbl: string; error: string; at: string };
@@ -15,7 +16,7 @@ export function SyncCard({ node, last, downloaded, conflicts }: { node: string |
       </div>
       {last && (
         <p className="text-[12px] text-ink-soft">
-          Last run {new Date(last.at).toLocaleString()} — {last.pulled} received, {last.pushed} sent{last.waiting ? `, ${last.waiting} waiting for related records` : ""}.
+          Last run {new Date(last.at).toLocaleString(undefined, { timeZone: displayTimeZone() })} — {last.pulled} received, {last.pushed} sent{last.waiting ? `, ${last.waiting} waiting for related records` : ""}.
           {last.error && <span className="block text-accent-2">{last.error}</span>}
         </p>
       )}

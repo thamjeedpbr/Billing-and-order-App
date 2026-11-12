@@ -9,6 +9,7 @@ import type { DupGroup, SyncIssue } from "@/lib/services/duplicates";
 import { approveBillRequest, decideEditReview, dismissSyncRow, mergeCustomers, mergeProducts, notDuplicates, rejectReview, retrySyncRow, takeOverSale } from "@/lib/services/conflicts-actions";
 import type { Review } from "@/lib/services/reviews";
 import type { ActionResult } from "@/lib/validation/common";
+import { displayTimeZone } from "@/lib/format";
 
 type Oversold = { variation_id: number; location_id: number; product: string; variation: string; location: string; qty: string };
 
@@ -95,7 +96,7 @@ export function ConflictsView({ groups, issues, oversold, reviews, canMergeProdu
                   <td className="py-1.5">{TABLE_LABEL[i.tbl] ?? i.tbl}{i.name && <div className="font-medium">{i.name}</div>}</td>
                   <td>{where(i.from)}</td>
                   <td>{i.kind === "renamed" ? <Badge tone="blue">SKU changed</Badge> : <Badge tone="red">not saved</Badge>} <span className="text-ink-soft">{i.error}</span></td>
-                  <td className="whitespace-nowrap text-ink-soft">{new Date(i.at).toLocaleString()}</td>
+                  <td className="whitespace-nowrap text-ink-soft">{new Date(i.at).toLocaleString(undefined, { timeZone: displayTimeZone() })}</td>
                   <td className="whitespace-nowrap text-right">
                     {i.kind === "rejected" && <Button variant="secondary" disabled={busy} onClick={() => run(() => retrySyncRow({ id: i.id }), "It is applied with the next sync")}>Try again</Button>}{" "}
                     <Button variant="ghost" disabled={busy} onClick={() => run(() => dismissSyncRow({ id: i.id }), "Dismissed")}>{i.kind === "renamed" ? "Done" : "Keep this"}</Button>
@@ -135,7 +136,7 @@ export function ConflictsView({ groups, issues, oversold, reviews, canMergeProdu
           <h2 className="font-bold">Taken as the same <span className="text-[12px] font-normal text-ink-soft">(last 30 days)</span></h2>
           <p className="mb-2 text-[12px] text-ink-soft">Made on two PCs with the same name — a category, unit, tax, payment method … — and kept as one. Nothing to do.</p>
           <ul className="text-[12.5px]">
-            {merged.map((i) => <li key={i.id} className="border-t border-line py-1">{TABLE_LABEL[i.tbl] ?? i.tbl} <span className="font-medium">{i.name}</span> from {where(i.from)} <span className="text-ink-soft">— {new Date(i.at).toLocaleString()}</span></li>)}
+            {merged.map((i) => <li key={i.id} className="border-t border-line py-1">{TABLE_LABEL[i.tbl] ?? i.tbl} <span className="font-medium">{i.name}</span> from {where(i.from)} <span className="text-ink-soft">— {new Date(i.at).toLocaleString(undefined, { timeZone: displayTimeZone() })}</span></li>)}
           </ul>
         </Card>
       )}
@@ -206,7 +207,7 @@ function BillRequestCard({ r, busy, canTakeOver, canCancel, onApprove, onReject,
       <div className="mb-1 flex flex-wrap items-center gap-2">
         <Badge tone={r.kind === "cancel" ? "red" : "blue"}>{r.kind === "cancel" ? "Cancel asked" : "Change asked"}</Badge>
         {r.rowId ? <Link className="font-medium text-brand hover:underline" href={`/sales/${r.rowId}`}>{r.title}</Link> : <span className="font-medium">{r.title}</span>}
-        <span className="text-ink-soft">asked by {r.requestedBy ?? "someone"} on {where(r.thereNode)} · {new Date(r.createdAt).toLocaleString()}</span>
+        <span className="text-ink-soft">asked by {r.requestedBy ?? "someone"} on {where(r.thereNode)} · {new Date(r.createdAt).toLocaleString(undefined, { timeZone: displayTimeZone() })}</span>
       </div>
       {r.note && <p className="mb-1">“{r.note}”</p>}
       {r.kind === "cancel" && <p className="mb-1 text-ink-soft">Money paid: {r.money === "advance" ? "keep as the customer's advance" : r.money === "apply" ? "set against their other dues" : "refund"}</p>}

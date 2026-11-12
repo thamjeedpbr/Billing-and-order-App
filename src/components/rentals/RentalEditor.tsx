@@ -1,0 +1,304 @@
+"use client";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { searchCustomersAction, quickAddCustomerAction } from "@/lib/services/sales";
+import { createAndConfirmRental, createRental, quoteRentalAction, searchRentable, updateRental } from "@/app/(app)/rentals/actions";
+import type { RentableItem } from "@/lib/services/rental-queries";
+import { Alert, Badge, Button, Checkbox, EmptyState, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
+import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
+import { toast } from "@/components/ui/toast";
+import { fmt } from "@/components/documents/money";
+import { fromLocalInput, preset, toLocalInput } from "./util";
+import { PhoneInput } from "@/components/phone/PhoneInput";
+import { PhoneText } from "@/components/phone/PhoneText";
+
+type Customer = { id: number; name: string; mobile: string | null };
+type Line = { key: string; productId: number; name: string; tracking: "unit" | "bulk"; qty: string; serialId: number | null; units: RentableItem["units"]; insurance: boolean; hasInsurance: boolean; depositAmount: string; priceOverride: string; overrideReason: string };
+type Quote = { lines: Array<{ productId: number; serialId: number | null; label: string; rent: string; computedRent: string; insurance: string; deposit: string; hours: number }>; addons: Array<{ name: string; unitPrice: string; qty: string; amount: string }>; totals: { rent: string; insurance: string; subtotal: string; discount: string; delivery: string; pickup: string; addons: string; total: string; deposit: string } };
+export type AddonDef = { id: number; name: string; productId: number | null; product: string | null; pricing: string; flatPrice: string | null };
+type PickedAddon = { key: string; addonId: number | null; name: string; price: string; productId: number | null; qty: string };
+
+export type RentalEditorInitial = {
+  id: number; rentNo: string; status: string; contact: Customer; locationId: number; startAt: string; endAt: string; notes: string | null;
+  discountType: "fixed" | "percentage" | null; discountValue: string; delivery: { required: boolean; address: string | null; charge: number; pickupCharge: number };
+  lines: Array<{ productId: number; name: string; tracking: "unit" | "bulk"; qty: string; serialId: number | null; serial: string | null; insurance: boolean; deposit: string; priceOverride: string | null; overrideReason: string | null }>;
+};
+
+let k = 0;
+const key = () => `l${++k}`;
+
+export function RentalEditor({ fleets, sym, canEditPrice, initial, addonDefs = [] }: { fleets: Array<{ id: number; name: string }>; sym: string; canEditPrice: boolean; initial?: RentalEditorInitial; addonDefs?: AddonDef[] }) {
+  const router = useRouter();
+  const [customer, setCustomer] = useState<Customer | null>(initial?.contact ?? null);
+  const [locationId, setLocationId] = useState<number>(initial?.locationId ?? fleets[0]?.id ?? 0);
+  const p0 = useMemo(() => preset("1d"), []);
+  const [start, setStart] = useState(initial ? toLocalInput(initial.startAt) : p0.start);
+  const [end, setEnd] = useState(initial ? toLocalInput(initial.endAt) : p0.end);
+  const [lines, setLines] = useState<Line[]>(() => (initial?.lines ?? []).map((l) => ({
+    key: key(), productId: l.productId, name: l.name, tracking: l.tracking, qty: String(Number(l.qty)), serialId: l.serialId,
+    units: l.serialId ? [{ id: l.serialId, serial: l.serial ?? "", free: true }] : [], insurance: l.insurance, hasInsurance: true,
+    depositAmount: String(Number(l.deposit)), priceOverride: l.priceOverride ? String(Number(l.priceOverride)) : "", overrideReason: l.overrideReason ?? "",
+  })));
+  const [delivery, setDelivery] = useState(initial?.delivery ?? { required: false, address: null as string | null, charge: 0, pickupCharge: 0 });
+  const [discountType, setDiscountType] = useState<"fixed" | "percentage">(initial?.discountType ?? "fixed");
+  const [discountValue, setDiscountValue] = useState(initial ? String(Number(initial.discountValue)) : "");
+  const [notes, setNotes] = useState(initial?.notes ?? "");
+  // add-ons are picked here only for a new rental; afterwards the rental page's Add-ons card changes them
+  const [addons, setAddons] = useState<PickedAddon[]>([]);
+  const [quoteRes, setQuote] = useState<Quote | null>(null);
+  const [quoteErrRes, setQuoteErr] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [pending, start$] = useTransition();
+  const startIso = fromLocalInput(start), endIso = fromLocalInput(end);
+  const datesOk = !!startIso && !!endIso && endIso > startIso;
+
+  const payload = () => ({
+    id: initial?.id ?? null, contactId: customer?.id ?? null, locationId, startAt: startIso, endAt: endIso,
+    lines: lines.map((l) => ({ productId: l.productId, qty: l.qty, serialId: l.serialId, insurance: l.insurance, depositAmount: l.depositAmount === "" ? null : l.depositAmount, priceOverride: canEditPrice && l.priceOverride !== "" ? l.priceOverride : null, overrideReason: l.overrideReason || null })),
+    discountType: canEditPrice && Number(discountValue) > 0 ? discountType : null, discountValue: canEditPrice ? discountValue || 0 : 0,
+    delivery: { required: delivery.required, address: delivery.address, charge: delivery.charge, pickupCharge: delivery.pickupCharge }, notes: notes || null,
+    addons: initial ? [] : addons.map((a) => ({ addonId: a.addonId, name: a.addonId ? null : a.name || null, price: a.addonId ? null : a.price === "" ? null : a.price, productId: a.productId, qty: a.qty || 1 })),
+  });
+
+  // the server prices every change (debounced); the screen only shows its figures
+  const body = JSON.stringify(payload());
+  // nothing to price yet: no figures shown (derived here, not reset from the effect)
+  const canQuote = lines.length > 0 && datesOk && !!locationId;
+  const quote = canQuote ? quoteRes : null, quoteErr = canQuote ? quoteErrRes : null;
+  useEffect(() => {
+    if (!canQuote) return;
+    const t = setTimeout(async () => {
+      const r = await quoteRentalAction(JSON.parse(body));
+      if (r.ok) { setQuote(r.data as Quote); setQuoteErr(null); } else setQuoteErr(r.error.message);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [body, canQuote]);
+
+  const set = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  const add = (it: RentableItem) => {
+    setLines((ls) => {
+      if (it.tracking === "bulk") {
+        const i = ls.findIndex((l) => l.productId === it.id);
+        if (i >= 0) return ls.map((l, j) => (j === i ? { ...l, qty: String(Number(l.qty) + 1) } : l));
+      }
+      const taken = new Set(ls.map((l) => l.serialId).filter(Boolean));
+      const unit = it.units.find((u) => u.free && !taken.has(u.id));
+      return [...ls, { key: key(), productId: it.id, name: it.name, tracking: it.tracking, qty: "1", serialId: it.tracking === "unit" ? unit?.id ?? null : null, units: it.units, insurance: false, hasInsurance: it.rates.some((r) => r.insurancePrice != null), depositAmount: "", priceOverride: "", overrideReason: "" }];
+    });
+  };
+
+  const submit = (confirm: boolean) => start$(async () => {
+    setErr(null);
+    if (!customer) { setErr("Pick a customer"); return; }
+    if (!datesOk) { setErr("The end must be after the start"); return; }
+    const data = payload();
+    const r = confirm ? await createAndConfirmRental(data) : initial ? await updateRental({ ...data, id: initial.id }) : await createRental({ ...data, id: null });
+    if (r.ok) { toast(confirm ? `${r.data.rentNo} booked` : `${r.data.rentNo} saved`); router.push(`/rentals/${r.data.id}`); router.refresh(); }
+    else setErr(r.error.message + (r.error.fieldErrors ? ` — ${Object.values(r.error.fieldErrors).flat()[0] ?? ""}` : ""));
+  });
+
+  const q = (i: number) => quote?.lines[i];
+  const editingConfirmed = initial?.status === "confirmed";
+  if (!fleets.length) return (
+    <EmptyState title="Set up rentals first" hint="Pick the fleet location where the units kept for rent live (keep it apart from the counter so the POS never sells them), then set rates on the items you rent out."
+      action={<div className="flex gap-2"><LinkButton href="/settings/rental" variant="primary">Choose fleet location</LinkButton><LinkButton href="/rentals/items">Rental items &amp; rates</LinkButton></div>} />
+  );
+  return (
+    <form className="contents" data-hotkey-form onSubmit={(e) => { e.preventDefault(); submit(!initial || initial.status === "draft" ? true : false); }}>
+      <EditorLayout backHref={initial ? `/rentals/${initial.id}` : "/rentals"} title={initial ? `Edit ${initial.rentNo}` : "New rental"} subtitle="Customer, dates and items — prices come from the item rates"
+        hints={[["Ctrl+S", initial && initial.status !== "draft" ? "Save" : "Confirm"], ["Esc", "Cancel"]]}
+        side={<>
+          <SideSection title="Customer">
+            <CustomerPicker value={customer} onChange={setCustomer} />
+          </SideSection>
+          <SideSection title="Dates">
+            <div className="flex flex-wrap gap-1">
+              {([["today", "Today 8–8"], ["1d", "1 day"], ["3d", "3 days"], ["1w", "1 week"], ["1m", "1 month"]] as const).map(([v, label]) => (
+                <button key={v} type="button" className="rounded-md border border-line px-2 py-1 text-[12.5px] hover:border-accent" onClick={() => { const p = preset(v); setStart(p.start); setEnd(p.end); }}>{label}</button>
+              ))}
+            </div>
+            <Field label="Start" required><Input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} required /></Field>
+            <Field label="End" required><Input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} required /></Field>
+            {fleets.length > 1 && <Field label="From fleet"><Select value={locationId} onChange={(e) => setLocationId(Number(e.target.value))} disabled={editingConfirmed}>{fleets.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</Select></Field>}
+          </SideSection>
+          <SideSection title="Delivery">
+            <Checkbox label="Deliver to the customer" checked={delivery.required} onChange={(e) => setDelivery({ ...delivery, required: e.target.checked })} />
+            {delivery.required && <>
+              <Field label="Address"><Textarea rows={2} value={delivery.address ?? ""} onChange={(e) => setDelivery({ ...delivery, address: e.target.value })} /></Field>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Delivery charge"><Input inputMode="decimal" value={delivery.charge || ""} onChange={(e) => setDelivery({ ...delivery, charge: Number(e.target.value) || 0 })} /></Field>
+                <Field label="Pickup charge"><Input inputMode="decimal" value={delivery.pickupCharge || ""} onChange={(e) => setDelivery({ ...delivery, pickupCharge: Number(e.target.value) || 0 })} /></Field>
+              </div>
+            </>}
+          </SideSection>
+          {!initial && (addonDefs.length > 0 || canEditPrice) && <SideSection title="Add-ons">
+            <AddonPicker defs={addonDefs} items={[...new Map(lines.map((l) => [l.productId, { productId: l.productId, name: l.name }])).values()]} picked={addons} setPicked={setAddons} quoted={quote?.addons ?? []} canTypePrice={canEditPrice} sym={sym} />
+          </SideSection>}
+          {canEditPrice && <SideSection title="Discount">
+            <div className="grid grid-cols-[1fr_110px] gap-2">
+              <Input inputMode="decimal" value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} placeholder="0" aria-label="Discount" />
+              <Select value={discountType} onChange={(e) => setDiscountType(e.target.value as "fixed" | "percentage")} aria-label="Discount type"><option value="fixed">{sym}</option><option value="percentage">%</option></Select>
+            </div>
+          </SideSection>}
+          <SideSection title="Notes"><Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Shown to staff only" /></SideSection>
+        </>}
+        footer={<div className="flex flex-col gap-2">
+          <dl className="grid grid-cols-[1fr_auto] gap-y-0.5 text-[12.5px]">
+            <dt className="text-ink-soft">Rent</dt><dd className="text-right tabular-nums">{fmt(quote?.totals.rent ?? 0, sym)}</dd>
+            {Number(quote?.totals.insurance) > 0 && <><dt className="text-ink-soft">Insurance</dt><dd className="text-right tabular-nums">{fmt(quote!.totals.insurance, sym)}</dd></>}
+            {Number(quote?.totals.addons) > 0 && <><dt className="text-ink-soft">Add-ons</dt><dd className="text-right tabular-nums">{fmt(quote!.totals.addons, sym)}</dd></>}
+            {Number(quote?.totals.discount) > 0 && <><dt className="text-ink-soft">Discount</dt><dd className="text-right tabular-nums text-accent">−{fmt(quote!.totals.discount, sym)}</dd></>}
+            {Number(quote?.totals.delivery) + Number(quote?.totals.pickup) > 0 && <><dt className="text-ink-soft">Delivery & pickup</dt><dd className="text-right tabular-nums">{fmt(Number(quote!.totals.delivery) + Number(quote!.totals.pickup), sym)}</dd></>}
+            <dt className="text-ink-soft">Deposit (held, refundable)</dt><dd className="text-right tabular-nums">{fmt(quote?.totals.deposit ?? 0, sym)}</dd>
+          </dl>
+          <div className="flex items-end justify-between"><span className="text-[12.5px] font-semibold text-ink-soft">Rental total</span><span className="text-[22px] font-semibold leading-none tabular-nums text-accent">{fmt(quote?.totals.total ?? 0, sym)}</span></div>
+          {initial && initial.status !== "draft"
+            ? <div className="grid grid-cols-5 gap-2"><LinkButton href={`/rentals/${initial.id}`} variant="secondary" className="col-span-2">Cancel</LinkButton><Button type="button" disabled={pending} onClick={() => submit(false)} hotkey="Ctrl+S" className="col-span-3">{pending ? "Saving…" : "Save changes"}</Button></div>
+            : <div className="grid grid-cols-5 gap-2"><Button type="button" variant="secondary" disabled={pending} onClick={() => submit(false)} className="col-span-2">Save as quote</Button><Button type="submit" variant="money" disabled={pending} hotkey="Ctrl+S" className="col-span-3">{pending ? "Saving…" : "Confirm"}</Button></div>}
+        </div>}>
+        {err && <div className="mb-3"><Alert>{err}</Alert></div>}
+        {quoteErr && lines.length > 0 && <div className="mb-3"><Alert tone="info">{quoteErr}</Alert></div>}
+        <ItemSearch locationId={locationId} start={startIso} end={endIso} excludeRentalId={initial?.id ?? null} onPick={add} sym={sym} />
+        <div className="mt-3 overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
+          <table className="dt">
+            <thead><tr><th>Item</th><th className="w-24 num">Qty</th><th className="w-44">Unit</th><th>Period</th><th className="w-20">Insure</th><th className="w-28 num">Deposit</th>{canEditPrice && <th className="w-40">Price change</th>}<th className="w-28 num">Rent</th><th className="w-8" /></tr></thead>
+            <tbody>
+              {lines.length === 0 && <tr><td colSpan={9} className="py-8 text-center text-ink-soft">Search above and add the items to rent.</td></tr>}
+              {lines.map((l, i) => (
+                <tr key={l.key}>
+                  <td><div className="font-medium">{l.name}</div><div className="text-[11px] text-ink-soft">{l.tracking === "unit" ? "by unit" : "bulk"}</div></td>
+                  <td>{l.tracking === "unit" ? <span className="block text-right tabular-nums">1</span> : <Input value={l.qty} onChange={(e) => set(i, { qty: e.target.value })} inputMode="decimal" className="!h-[30px] text-right tabular-nums" />}</td>
+                  <td>{l.tracking === "unit" ? (
+                    <Select value={l.serialId ?? ""} onChange={(e) => set(i, { serialId: e.target.value ? Number(e.target.value) : null })} className="!h-[30px]">
+                      <option value="">Pick at Confirm</option>
+                      {l.units.map((u) => <option key={u.id} value={u.id} disabled={!u.free && u.id !== l.serialId}>{u.serial}{u.free ? "" : " (booked)"}</option>)}
+                    </Select>) : <span className="text-[12px] text-ink-soft">—</span>}</td>
+                  <td className="text-[12.5px]">{q(i)?.label ?? "…"}</td>
+                  <td>{l.hasInsurance ? <input type="checkbox" checked={l.insurance} onChange={(e) => set(i, { insurance: e.target.checked })} aria-label="Insurance" /> : <span className="text-[11px] text-ink-soft">—</span>}{Number(q(i)?.insurance) > 0 && <div className="text-[11px] tabular-nums text-ink-soft">{fmt(q(i)!.insurance, sym)}</div>}</td>
+                  <td><Input value={l.depositAmount} onChange={(e) => set(i, { depositAmount: e.target.value })} placeholder={q(i)?.deposit ? String(Number(q(i)!.deposit)) : "default"} inputMode="decimal" className="!h-[30px] text-right tabular-nums" /></td>
+                  {canEditPrice && <td><Input value={l.priceOverride} onChange={(e) => set(i, { priceOverride: e.target.value })} placeholder="rent" inputMode="decimal" className="!h-[30px] text-right tabular-nums" />{l.priceOverride !== "" && <Input value={l.overrideReason} onChange={(e) => set(i, { overrideReason: e.target.value })} placeholder="why?" className="mt-1 !h-[30px]" />}</td>}
+                  <td className="num font-semibold">{q(i) ? fmt(q(i)!.rent, sym) : "…"}{q(i) && q(i)!.rent !== q(i)!.computedRent && <div className="text-[11px] font-normal text-ink-soft line-through">{fmt(q(i)!.computedRent, sym)}</div>}</td>
+                  <td><button type="button" className="rounded px-1.5 text-ink-soft hover:bg-red-50 hover:text-red-700" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))} aria-label="Remove">✕</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </EditorLayout>
+    </form>
+  );
+}
+
+/** Add-ons for a new rental: pick defined ones (or type a one-off with rental.edit_price); the server prices them. */
+function AddonPicker({ defs, items, picked, setPicked, quoted, canTypePrice, sym }: { defs: AddonDef[]; items: Array<{ productId: number; name: string }>; picked: PickedAddon[]; setPicked: (f: (p: PickedAddon[]) => PickedAddon[]) => void; quoted: Array<{ amount: string }>; canTypePrice: boolean; sym: string }) {
+  const onRental = new Set(items.map((i) => i.productId));
+  const offer = defs.filter((d) => !d.productId || onRental.has(d.productId));
+  const [sel, setSel] = useState<string>("");
+  const set = (i: number, p: Partial<PickedAddon>) => setPicked((xs) => xs.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  return (
+    <div className="flex flex-col gap-2">
+      {picked.map((a, i) => (
+        <div key={a.key} className="rounded-md border border-line px-2 py-1.5 text-[12.5px]">
+          <div className="flex items-center gap-2">
+            {a.addonId ? <span className="flex-1 font-medium">{a.name}</span> : <Input value={a.name} onChange={(e) => set(i, { name: e.target.value })} placeholder="Name" className="!h-[28px] flex-1" aria-label="Add-on name" />}
+            <span className="tabular-nums text-ink-soft">{quoted[i] ? fmt(quoted[i]!.amount, sym) : "…"}</span>
+            <button type="button" className="rounded px-1 text-ink-soft hover:bg-red-50 hover:text-red-700" onClick={() => setPicked((xs) => xs.filter((_, j) => j !== i))} aria-label="Remove add-on">✕</button>
+          </div>
+          <div className="mt-1 grid grid-cols-[64px_1fr] gap-1">
+            <Input value={a.qty} onChange={(e) => set(i, { qty: e.target.value })} inputMode="decimal" className="!h-[28px] text-right tabular-nums" aria-label="Add-on qty" />
+            {a.addonId ? <Select value={a.productId ?? ""} onChange={(e) => set(i, { productId: e.target.value ? Number(e.target.value) : null })} className="!h-[28px]" aria-label="Goes with">
+              <option value="">{defs.find((d) => d.id === a.addonId)?.product ? "Its own item" : "The whole rental"}</option>{items.map((it) => <option key={it.productId} value={it.productId}>{it.name}</option>)}
+            </Select> : <Input value={a.price} onChange={(e) => set(i, { price: e.target.value })} inputMode="decimal" placeholder={`Price (${sym})`} className="!h-[28px] text-right tabular-nums" aria-label="Add-on price" />}
+          </div>
+        </div>
+      ))}
+      <div className="flex gap-1">
+        <Select value={sel} onChange={(e) => setSel(e.target.value)} className="!h-[30px] flex-1" aria-label="Pick an add-on">
+          <option value="">Pick an add-on…</option>
+          {offer.map((d) => <option key={d.id} value={d.id}>{d.name}{d.product ? ` (with ${d.product})` : ""} — {d.pricing === "free" ? "free" : d.pricing === "flat" ? fmt(d.flatPrice ?? 0, sym) : "per tier"}</option>)}
+          {canTypePrice && <option value="custom">Something else (type the price)…</option>}
+        </Select>
+        <Button type="button" variant="secondary" disabled={!sel} onClick={() => {
+          const d = sel === "custom" ? null : defs.find((x) => x.id === Number(sel));
+          setPicked((xs) => [...xs, { key: key(), addonId: d?.id ?? null, name: d?.name ?? "", price: "", productId: null, qty: "1" }]);
+          setSel("");
+        }}>Add</Button>
+      </div>
+      {!offer.length && defs.length > 0 && <p className="text-[11.5px] text-ink-soft">The add-ons set up go with items not on this rental yet.</p>}
+    </div>
+  );
+}
+
+function CustomerPicker({ value, onChange }: { value: Customer | null; onChange: (c: Customer | null) => void }) {
+  const [q, setQ] = useState("");
+  const [rows, setRows] = useState<Customer[]>([]);
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState(""); const [mobile, setMobile] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (value || q.trim().length < 2) return;
+    const t = setTimeout(async () => {
+      try { const r = await searchCustomersAction(q); setRows(r.filter((c) => !c.isDefault).map((c) => ({ id: c.id, name: c.name, mobile: c.mobile }))); } catch { setRows([]); }
+    }, 250);
+    return () => clearTimeout(t);
+  }, [q, value]);
+  const shown = value || q.trim().length < 2 ? [] : rows;
+  if (value) return (
+    <div className="flex items-center justify-between rounded-lg border border-line px-3 py-2">
+      <div><div className="font-medium">{value.name}</div><div className="text-[12px] text-ink-soft"><PhoneText value={value.mobile} /></div></div>
+      <button type="button" className="text-[12.5px] text-accent hover:underline" onClick={() => onChange(null)}>Change</button>
+    </div>
+  );
+  if (adding) return (
+    <div className="flex flex-col gap-2">
+      <Field label="Name" required><Input value={name} onChange={(e) => setName(e.target.value)} autoFocus /></Field>
+      <Field label="Mobile" required><PhoneInput defaultValue={mobile} onPhoneChange={setMobile} required /></Field>
+      <div className="flex gap-2">
+        <Button type="button" variant="secondary" onClick={() => setAdding(false)}>Back</Button>
+        <Button type="button" disabled={busy || !name.trim() || !mobile.trim()} onClick={async () => {
+          setBusy(true);
+          const r = await quickAddCustomerAction({ name, mobile });
+          setBusy(false);
+          if (r.ok) { onChange({ id: r.data.id, name: name.trim(), mobile: mobile.trim() }); setAdding(false); } else toast(r.error.message, "error");
+        }}>Add customer</Button>
+      </div>
+    </div>
+  );
+  return (
+    <div className="relative flex flex-col gap-1">
+      <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or mobile" aria-label="Find customer" />
+      {shown.length > 0 && <ul className="max-h-56 overflow-auto rounded-lg border border-line bg-white">{shown.map((c) => <li key={c.id}><button type="button" onClick={() => { onChange(c); setQ(""); }} className="block w-full px-3 py-1.5 text-left hover:bg-sel"><span className="font-medium">{c.name}</span> <span className="text-[12px] text-ink-soft"><PhoneText value={c.mobile} /></span></button></li>)}</ul>}
+      <button type="button" className="self-start text-[12.5px] text-accent hover:underline" onClick={() => { setAdding(true); setName(/^\d+$/.test(q.trim()) ? "" : q); setMobile(/^\d+$/.test(q.trim()) ? q.trim() : ""); }}>+ New customer</button>
+    </div>
+  );
+}
+
+function ItemSearch({ locationId, start, end, excludeRentalId, onPick, sym }: { locationId: number; start: string; end: string; excludeRentalId: number | null; onPick: (it: RentableItem) => void; sym: string }) {
+  const [q, setQ] = useState("");
+  const [rows, setRows] = useState<RentableItem[]>([]);
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open || !start || !end || !locationId) return;
+    const t = setTimeout(async () => {
+      const r = await searchRentable({ q, locationId, start, end, excludeRentalId });
+      setRows(r.ok ? r.data : []);
+    }, 200);
+    return () => clearTimeout(t);
+  }, [q, open, locationId, start, end, excludeRentalId]);
+  useEffect(() => { const h = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); }; document.addEventListener("mousedown", h); return () => document.removeEventListener("mousedown", h); }, []);
+  return (
+    <div ref={box} className="relative">
+      <Input value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} placeholder="Search rentable items (F3)" data-hotkey="search" aria-label="Search rentable items" />
+      {open && <ul className="absolute z-20 mt-1 max-h-80 w-full overflow-auto rounded-lg border border-line bg-white shadow-[var(--shadow)]">
+        {rows.length === 0 && <li className="px-3 py-3 text-[13px] text-ink-soft">No rentable items match. Set items up in Rental items & rates.</li>}
+        {rows.map((it) => (
+          <li key={it.id}><button type="button" onClick={() => { onPick(it); setOpen(false); setQ(""); }} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-sel">
+            <span className="flex-1"><span className="font-medium">{it.name}</span> <span className="text-[11.5px] text-ink-soft">{it.rates.map((r) => `${r.tier.replace("_", " ")} ${fmt(r.price, sym)}`).join(" · ")}</span></span>
+            <Badge tone={Number(it.free) > 0 ? "green" : "red"}>{Number(it.free)} / {Number(it.total)} free</Badge>
+          </button></li>
+        ))}
+      </ul>}
+    </div>
+  );
+}

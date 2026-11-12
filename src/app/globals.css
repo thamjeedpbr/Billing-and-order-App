@@ -91,6 +91,8 @@ main :is(.overflow-auto, .overflow-x-auto, .overflow-y-auto, .overflow-scroll, .
 .menu a, .menu span { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 8px 10px; border-radius: 6px; white-space: nowrap; font-size: 14px; }
 .menu a:hover { background: var(--brand-soft); color: var(--accent-2); }
 .menu span { color: #9ca3af; }
+/* the label inside a link is the link's own text, not a greyed "soon" item */
+.menu a > span:first-child { padding: 0; color: inherit; }
 @keyframes sheet-up { from { transform: translateY(100%); } to { transform: none; } }
 @keyframes pop { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 /* Side panels (New panel) */

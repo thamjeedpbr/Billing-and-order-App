@@ -1,13 +1,14 @@
 "use client";
 import { useState } from "react";
-import { Button, Input, Textarea } from "@/components/ui";
+import { Button, Textarea } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { invoicePdfData } from "@/lib/services/sales";
+import { useBusinessCountry } from "@/components/phone/CountryContext";
+import { waLink } from "@/lib/phone-core";
+import { PhoneInput } from "@/components/phone/PhoneInput";
 
-/** Indian mobile → wa.me number: strip punctuation, drop a leading 0, assume +91 for a bare 10-digit number. */
-const waNumber = (m: string) => m.replace(/\D/g, "").replace(/^0+/, "").replace(/^(\d{10})$/, "91$1");
 
 export type ShareInvoiceInfo = { publicId: string; docNo: string | null; customer: string | null; mobile: string | null; total: string | number; due: number };
 
@@ -17,12 +18,13 @@ export type ShareInvoiceInfo = { publicId: string; docNo: string | null; custome
  */
 export function ShareInvoiceModal({ inv, sym, businessName, onClose }: { inv: ShareInvoiceInfo; sym: string; businessName: string; onClose: () => void }) {
   const url = `${typeof window !== "undefined" ? window.location.origin : ""}/i/${inv.publicId}`;
+  const country = useBusinessCountry();
   const walkIn = !inv.mobile || /^0+$/.test(inv.mobile);
   const [phone, setPhone] = useState(walkIn ? "" : inv.mobile ?? "");
   const [text, setText] = useState(
     `Dear ${inv.customer && !walkIn ? inv.customer : "Customer"}, here is your invoice ${inv.docNo ?? ""} from ${businessName} for ${fmt(inv.total, sym)}${inv.due > 0.005 ? ` — balance due ${fmt(inv.due, sym)}` : ""}.\n${url}\nThank you!`,
   );
-  const whatsapp = () => window.open(`https://wa.me/${phone ? waNumber(phone) : ""}?text=${encodeURIComponent(text)}`, "_blank", "noopener");
+  const whatsapp = () => window.open(waLink(phone, country, text), "_blank", "noopener");
   const copy = async () => { await navigator.clipboard.writeText(url); toast("Invoice link copied"); };
   const [making, setMaking] = useState(false);
   /** Build the PDF here; phones get the share sheet with the file attached (pick WhatsApp), desktops download it. */
@@ -51,7 +53,7 @@ export function ShareInvoiceModal({ inv, sym, businessName, onClose }: { inv: Sh
     <Modal title={`Share invoice ${inv.docNo ?? ""}`} onClose={onClose}>
       <div className="flex flex-col gap-3">
         <label className="text-[12px] font-medium text-ink-soft">WhatsApp number
-          <Input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="Customer's mobile — or leave empty to pick in WhatsApp" className="mt-1 tabular-nums" />
+          <PhoneInput defaultValue={phone} onPhoneChange={setPhone} placeholder="Customer's mobile — or leave empty to pick in WhatsApp" wrapClassName="mt-1" className="tabular-nums" />
         </label>
         <label className="text-[12px] font-medium text-ink-soft">Message
           <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} className="mt-1 text-[13px]" />

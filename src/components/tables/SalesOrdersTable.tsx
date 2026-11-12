@@ -10,6 +10,7 @@ import { DeliverButton } from "@/components/sales-orders/DeliverButton";
 import { fmt } from "@/components/documents/money";
 import { DocCell, PartyCell, PaymentCell } from "@/components/documents/ListCells";
 import type { salesOrdersPage } from "@/lib/services/list-actions";
+import { displayTimeZone } from "@/lib/format";
 
 type Row = Awaited<ReturnType<typeof salesOrdersPage>>["rows"][number];
 
@@ -102,8 +103,8 @@ function DeliverOn({ at, done }: { at: string | Date | null; done: boolean }) {
   if (!at) return <span className="text-[11px] text-ink-soft">—</span>;
   const d = new Date(at), now = new Date();
   const dayDiff = Math.round((new Date(d.toDateString()).getTime() - new Date(now.toDateString()).getTime()) / 86400000);
-  const time = d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
-  const label = dayDiff === 0 ? "Today" : dayDiff === 1 ? "Tomorrow" : dayDiff === -1 ? "Yesterday" : d.toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short" });
+  const time = d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: displayTimeZone() });
+  const label = dayDiff === 0 ? "Today" : dayDiff === 1 ? "Tomorrow" : dayDiff === -1 ? "Yesterday" : d.toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short", timeZone: displayTimeZone() });
   const late = !done && d.getTime() < now.getTime();
   return (
     <div className={`whitespace-nowrap text-[12.5px] ${late ? "font-semibold text-red-700" : dayDiff > 0 ? "font-medium text-accent-2" : ""}`}>
@@ -122,11 +123,11 @@ function boardStage(r: Row): "Waiting" | "Cutting" | "Ready" | "Done" | "Cancell
 }
 /** "BROILER (1.0000), EGG (2.5000)" → "BROILER 1, EGG 2.5". */
 const tidyQty = (s: string) => s.replace(/\s*\((\d+)(?:(\.\d*?)0*)?\)/g, (_, a: string, b?: string) => ` ${a}${b && b !== "." ? b : ""}`);
-const timeOf = (at: string | Date | null) => (at ? new Date(at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : null);
+const timeOf = (at: string | Date | null) => (at ? new Date(at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: displayTimeZone() }) : null);
 /** "Today 11:30 am" / "Tomorrow 9:00 am" / "Sat 28 Sep 9:00 am". */
 function whenLabel(at: string | Date) {
   const d = new Date(at), now = new Date();
   const dayDiff = Math.round((new Date(d.toDateString()).getTime() - new Date(now.toDateString()).getTime()) / 86400000);
-  const day = dayDiff === 0 ? "Today" : dayDiff === 1 ? "Tomorrow" : dayDiff === -1 ? "Yesterday" : d.toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short" });
+  const day = dayDiff === 0 ? "Today" : dayDiff === 1 ? "Tomorrow" : dayDiff === -1 ? "Yesterday" : d.toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short", timeZone: displayTimeZone() });
   return `${day} ${timeOf(d)}`;
 }

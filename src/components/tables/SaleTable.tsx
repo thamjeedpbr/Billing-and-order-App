@@ -17,6 +17,7 @@ import { ChannelIcon } from "@/components/documents/ListCells";
 import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTable";
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime } from "@/lib/format";
+import { useTimeZone } from "@/components/phone/CountryContext";
 import type { salesPage } from "@/lib/services/list-actions";
 
 type Row = Awaited<ReturnType<typeof salesPage>>["rows"][number];
@@ -30,6 +31,7 @@ const due = (r: Row) => Number(r.grandTotal) - Number(r.paidTotal);
  * (open, edit, return, cancel, delete draft) under "···". Tick boxes merge one customer's billed bills into one.
  */
 export function SaleTable({ initial, loadMore, sort, sortLink, sym, businessName, empty, can, payment }: { initial: Page<Row>; loadMore: (page: number) => Promise<{ rows: Row[]; total: number }>; sort: string; sortLink: string; sym: string; businessName: string; empty: React.ReactNode; can: Can; payment?: { methods: PaymentMethodOption[]; accounts: PaymentAccountOption[] } }) {
+  const tz = useTimeZone();
   const [payRow, setPayRow] = useState<Row | null>(null); const [shareRow, setShareRow] = useState<Row | null>(null); const [cancelRow, setCancelRow] = useState<Row | null>(null); const [deleteRow, setDeleteRow] = useState<Row | null>(null);
   const [deleting, startDelete] = useTransition(); const router = useRouter();
   // Merge tick boxes: one customer's billed bills at one location / trip (the server re-checks returns, delivery, dates).
@@ -71,7 +73,7 @@ export function SaleTable({ initial, loadMore, sort, sortLink, sym, businessName
   } }] : [];
   const cols: Col<Row>[] = [
     ...pickCol,
-    { key: "no", label: "Bill", sort: "date", mobile: "sub", card: (r) => <span className="tabular-nums">{r.docNo ?? `Draft #${r.id}`} · {fmtDateTime(r.docDate)}</span>, render: (r) => <BillCell r={r} /> },
+    { key: "no", label: "Bill", sort: "date", mobile: "sub", card: (r) => <span className="tabular-nums">{r.docNo ?? `Draft #${r.id}`} · {fmtDateTime(r.docDate, tz)}</span>, render: (r) => <BillCell r={r} /> },
     { key: "cust", label: "Customer", sort: "customer", mobile: "title", card: (r) => <>{r.walkIn || !r.customer ? "Walk-in customer" : r.customer}</>, render: (r) => <CustomerCell r={r} /> },
     { key: "items", label: "Items", mobile: "hide", render: (r) => <span className="whitespace-nowrap text-ink-soft">{r.lineCount != null ? `${Number(r.lineCount)} item${Number(r.lineCount) === 1 ? "" : "s"}` : "—"}</span> },
     { key: "pay", label: "Payment", mobile: "badge", card: (r) => <PaymentStatus r={r} sym={sym} short />, render: (r) => <PaymentStatus r={r} sym={sym} /> },
@@ -118,6 +120,7 @@ export function SaleTable({ initial, loadMore, sort, sortLink, sym, businessName
 
 /** Number (bold) with the channel icon; when it was made and by whom underneath. */
 function BillCell({ r }: { r: Row }) {
+  const tz = useTimeZone();
   const who = [r.by && `by ${r.by}`, r.location].filter(Boolean).join(", ");
   return (
     <div className="min-w-0 leading-tight">
@@ -125,7 +128,7 @@ function BillCell({ r }: { r: Row }) {
         <Link prefetch={false} href={`/sales/${r.id}`} className="whitespace-nowrap font-semibold text-ink hover:text-brand">{r.docNo ?? `Draft #${r.id}`}</Link>
         <ChannelIcon channel={r.laneId ? "lanes" : r.subType === "pos" ? "pos" : "invoice"} />
       </div>
-      <div className="mt-0.5 whitespace-nowrap text-[12px] tabular-nums text-ink-soft">{fmtDateTime(r.docDate)}</div>
+      <div className="mt-0.5 whitespace-nowrap text-[12px] tabular-nums text-ink-soft">{fmtDateTime(r.docDate, tz)}</div>
       {who && <div className="whitespace-nowrap text-[11.5px] text-ink-soft">{who}</div>}
     </div>
   );

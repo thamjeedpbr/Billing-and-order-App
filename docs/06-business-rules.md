@@ -175,3 +175,33 @@ for each output o (primary + by-products):
 - Deposit = receipt with `purpose = 'deposit'`, excluded from the wallet balance. Settle either refunds it or allocates it to the bill; damage/late/loss charges are bill lines, so kept deposit is income. A rental closes only with the bill finalised, the deposit settled and nothing due (or due on credit with permission).
 - Lost unit: stock adjustment "Rental loss" at the fleet location + replacement charge line.
 - Cancel while units are out is refused until they are taken back.
+
+## 17. Phone numbers (`src/lib/phone.ts`, country master docs/03 §2a)
+- A mobile number belongs to the **business's country** unless typed with `+` or `00`. Rules come from the country's
+  `phone_validation`: exact length or a min/max, and a pattern that also fixes the allowed leading digits (UAE mobiles
+  start 50/52/54/55/56/58…, Indian ones 6–9).
+- **Stored**: a home number as its national number — digits only, no country code, no trunk `0` (`501234567`,
+  `9876543210`); a foreign number in E.164 with its `+` (`+447400123456`), checked against that country's rules.
+  "050 123 4567", "+971 50 123 4567", "00971501234567" and "971501234567" all store as `501234567` in a UAE business.
+  Numbers saved before this rule are left as they are and are normalised the next time the contact is saved.
+- Checked on the server for contacts (form, import, POS quick add, Buy stock "+ New supplier") and staff.
+- **Every phone field** (`components/phone/PhoneInput`) has a country-code button that starts on the business's country
+  (+91 for an Indian business, +966 for a Saudi one). Only that country is loaded with the screen; the list of all
+  countries (`CountryCodeList`) is fetched the first time the button is clicked. Picking another country submits
+  `+<code><number>`. The field runs the same check as the server when it is left (`lib/phone-core.ts`, list-free).
+- **Shown** as `+971 501234567` (`formatPhone`). **WhatsApp** links (`waNumber` / `waLink`) put the business's dialling
+  code in front of a home number — never an assumed 91; a value that already carries the code is not given it twice.
+- **Shown everywhere** through `<PhoneText>` / `showPhone` (lists, POS sheets, rentals, lanes, repairs, prints and public
+  pages), so a number always reads `+<code> <number>`.
+- Duplicate-mobile warnings compare the normalised digits.
+
+## 18. Time zone (`src/lib/format.ts`)
+- Every date and time on screen, on prints, in CSV exports and on the kitchen screen is shown on the **business's clock**:
+  `businesses.time_zone` (filled from its country — UAE → Asia/Dubai — and editable in Settings › Business). Stored
+  timestamps stay UTC (`timestamptz`); only the display changes.
+- Server components: `getSession()` sets the request's zone and `fmtDate` / `fmtDateTime` / `fmtTime` use it. Client
+  components pass it: `const tz = useTimeZone(); fmtDate(x, tz)` (so server and browser print the same text). Route
+  handlers and jobs pass the business's zone explicitly (`toCsv(…, tz)`). No business (super admin) → India.
+- A calendar day (`YYYY-MM-DD`, a `date` column) prints as it is in every zone. "Today", ranges and dates typed on forms
+  already use the business clock (`lib/dates.ts`).
+

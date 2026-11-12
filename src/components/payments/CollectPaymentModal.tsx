@@ -8,6 +8,7 @@ import Decimal from "decimal.js";
 import { Button, Input } from "@/components/ui";
 import { fmt, nowLocal } from "@/components/documents/money";
 import { useReceiptPrint } from "@/components/pos/receipt-print";
+import { displayTimeZone } from "@/lib/format";
 
 const D = (v: string | number | null | undefined | Decimal) => {
   if (v instanceof Decimal) return v;
@@ -424,7 +425,7 @@ export function CollectPaymentModal({
   const whenLabel = (() => {
     const d = new Date(paidAtLocal);
     const today = todayStr === d.toDateString();
-    return `${today ? "Today" : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}, ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
+    return `${today ? "Today" : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: displayTimeZone() })}, ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", timeZone: displayTimeZone() })}`;
   })();
   const markRestCredit = () => {
     if (!creditMethod) return;

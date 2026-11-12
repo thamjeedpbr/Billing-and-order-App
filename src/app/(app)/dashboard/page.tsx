@@ -1,4 +1,7 @@
 import { Fragment, Suspense } from "react";
+import { RepairWidget } from "@/components/dashboard/widgets/RepairWidget";
+import { UsedDevicesWidget } from "@/components/dashboard/widgets/UsedDevicesWidget";
+import { RentalWidget } from "@/components/dashboard/widgets/RentalWidget";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireSession, can, type Session } from "@/lib/auth/session";
@@ -105,6 +108,10 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           {a.recent && <Suspense key={`a${key}`} fallback={<WidgetSkeleton />}><RecentWidget session={s} f={f} /></Suspense>}
         </div>
         <div className="grid min-w-0 grid-cols-1 content-start gap-3">
+          {/* shop-type modules (docs/25 M4): each tile shows only when its module is on and the user may see it */}
+          {s.business?.enabledModules?.repair && ["repair.view_all", "repair.view_own", "repair.view_assigned_only"].some((k) => can(s, k)) && <Suspense fallback={<WidgetSkeleton h={140} />}><RepairWidget session={s} /></Suspense>}
+          {s.business?.enabledModules?.used_devices && can(s, "used_devices.view") && <Suspense fallback={<WidgetSkeleton h={140} />}><UsedDevicesWidget session={s} /></Suspense>}
+          {s.business?.enabledModules?.rental && ["rental.view_all", "rental.view_own"].some((k) => can(s, k)) && <Suspense fallback={<WidgetSkeleton h={140} />}><RentalWidget session={s} /></Suspense>}
           {a.credit && <Suspense key={`c${key}`} fallback={<WidgetSkeleton />}><CreditWidget session={s} f={f} /></Suspense>}
           {a.top && <Suspense key={`t${key}`} fallback={<WidgetSkeleton />}><TopWidget session={s} f={f} /></Suspense>}
           {a.stock && <Suspense key={`s${key}`} fallback={<WidgetSkeleton />}><StockWidget session={s} f={f} /></Suspense>}

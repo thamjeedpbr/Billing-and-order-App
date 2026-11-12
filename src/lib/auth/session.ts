@@ -8,6 +8,7 @@ import { getControlDb, getDb, schema } from "@/lib/db/client";
 import { CORE_MODULES, PERMISSION_KEYS } from "./permissions";
 import { sign, verify } from "./signing";
 import { isDesktop } from "@/lib/runtime";
+import { setDisplayTimeZone } from "@/lib/format";
 import { keepWhenReadOnly, planModules, subscriptionState, type SubInfo } from "@/lib/platform/subscription";
 import { resolveStart, type HomeScreen, type PosUiMode } from "./landing-screens";
 
@@ -176,6 +177,8 @@ export const getSession = cache(async (): Promise<Session | null> => {
   const session: Session = { user, business, permissions: perms, denied, locationIds: r.locs.map(Number), start: resolveStart(user, r.roles), sub,
     ...(imp ? { impersonatedBy: { authUserId: imp.realAuthUserId, until: imp.until } } : {}) };
   issued.add(session);
+  // every date this request prints uses the business's time zone (lib/format.ts)
+  setDisplayTimeZone(business?.timeZone);
   return session;
 });
 

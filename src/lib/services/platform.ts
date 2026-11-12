@@ -13,8 +13,10 @@ import { isDesktop } from "@/lib/runtime";
 import { extendPeriod, subscriptionState } from "@/lib/platform/subscription";
 import { addToDirectory, changeTenantAddress, checkDatabase, checkDeviceLogin, checkSameBusiness, createBusinessInDatabase, markTenant, migrateTenant, recordTenant, seedCompany, setDeviceAddress } from "./tenants";
 import { OPTIONAL_MODULES, SETUPS } from "@/lib/platform/constants";
+import { SHOP_TYPE_KEYS } from "@/lib/modules/shop-types";
 import { companyLimit } from "@/lib/platform/deployment";
 import { cookies, headers } from "next/headers";
+import { countryById, DEFAULT_COUNTRY, newBusinessFields } from "@/lib/countries";
 
 /**
  * Super admin (docs/19): plans, businesses and their subscriptions, payments recorded by hand. Platform-wide — these
@@ -31,6 +33,7 @@ const planSchema = z.object({
   pricingStyle: z.enum(["per_business", "per_device", "one_time"]),
   price: z.coerce.number().min(0),
   currency: z.string().trim().length(3).default("INR"),
+  countryId: z.coerce.number().int().positive().nullable().default(null).refine((v) => v == null || !!countryById(v), "Unknown country"),
   period: z.enum(["monthly", "quarterly", "yearly", "none"]),
   devicesIncluded: z.coerce.number().int().min(0).default(1),
   extraDevicePrice: z.coerce.number().min(0).default(0),
@@ -201,9 +204,12 @@ const SUBDOMAIN = /^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$/;
 const RESERVED_SUBDOMAINS = new Set(["www", "erp", "app", "admin", "api", "mail", "downloads", "static"]);
 export const createBusinessAdmin = superAction({
   schema: z.object({
-    businessName: z.string().trim().min(2), shopName: z.string().trim().min(2), state: z.string().trim().default("Kerala"), stateCode: z.string().trim().regex(/^\d{2}$/).default("32"),
+    businessName: z.string().trim().min(2), shopName: z.string().trim().min(2), state: z.string().trim().default(""), stateCode: z.string().trim().regex(/^\d{2}$/, "2 digits").or(z.literal("")).default(""),
     ownerName: z.string().trim().min(1), ownerEmail: z.string().trim().toLowerCase().email(), ownerPassword: z.string().min(8, "At least 8 characters"),
     planId: int(1), trial: z.boolean().default(true),
+    shopType: z.enum(SHOP_TYPE_KEYS).default("general"),
+    // docs/03 §2a: the country fills currency + time zone (changeable later in Settings › Business) and the phone rules
+    countryId: z.coerce.number().int().positive().nullable().default(null),
     // shared = in this installation's main database (a dedicated server's company, or a small one) — no database of its own
     dataSetup: z.enum(["cloud", "offline", "shared"]),
     databaseUrl: z.string().trim().nullable().default(null), directUrl: z.string().trim().nullable().default(null),
@@ -215,8 +221,13 @@ export const createBusinessAdmin = superAction({
     const cap = await companyCapacity();
     if (cap.full) throw new AppError(`This installation is licensed for ${cap.max} compan${cap.max === 1 ? "y" : "ies"} — it has ${cap.used}. Ask Quikpair to extend the licence.`);
     const db = await getControlDb();
+    const country = input.countryId == null ? DEFAULT_COUNTRY : countryById(input.countryId);
+    if (!country) throw new AppError("Pick a country", "countryId");
+    // GST state + state code are Indian; elsewhere the first shop has none
+    if (country.code !== "IN") { input.state = ""; input.stateCode = ""; }
     const plan = input.planId ? (await db.select().from(s.plans).where(eq(s.plans.id, input.planId)))[0] : null;
     if (input.planId && !plan) throw new AppError("Plan not found", "planId");
+    if (plan?.countryId != null && plan.countryId !== country.id) throw new AppError(`That plan is for ${countryById(plan.countryId)?.name ?? "another country"}`, "planId");
     if (input.subdomain) {
       if (!SUBDOMAIN.test(input.subdomain) || RESERVED_SUBDOMAINS.has(input.subdomain)) throw new AppError("3–30 letters, numbers or -, not starting or ending with -", "subdomain");
       if ((await db.select({ id: s.businesses.id }).from(s.businesses).where(eq(s.businesses.subdomain, input.subdomain))).length) throw new AppError("That subdomain is taken", "subdomain");
@@ -234,7 +245,7 @@ export const createBusinessAdmin = superAction({
     try {
       id = await db.transaction(async (tx) => {
         // the control database's record: name, subdomain, setup — the business's own rows live in its database
-        const [b] = await tx.insert(s.businesses).values({ name: input.businessName, subdomain: input.subdomain, taxLabel1: "GSTIN", settings: { setup: input.dataSetup === "offline" ? "offline_hub" : "cloud" } }).returning();
+        const [b] = await tx.insert(s.businesses).values({ name: input.businessName, subdomain: input.subdomain, ...newBusinessFields(country), shopType: input.shopType, settings: { setup: input.dataSetup === "offline" ? "offline_hub" : "cloud" } }).returning();
         if (plan) {
           // trial when asked and the plan has one; otherwise paid until today — the first payment extends it
           const trial = input.trial && plan.trialDays > 0;
@@ -242,13 +253,13 @@ export const createBusinessAdmin = superAction({
             devicesAllowed: plan.devicesIncluded, updatesUntil: plan.updatesMonths ? extendPeriod(null, "monthly", plan.updatesMonths) : null });
         }
         // kept in the main database: its shop, defaults, roles and owner are made here, in the same transaction
-        if (input.dataSetup === "shared") await seedCompany(tx as never, { businessId: b!.id, name: input.businessName, shopName: input.shopName, state: input.state, stateCode: input.stateCode, owner: { authUserId: data.user.id, name: input.ownerName, email: input.ownerEmail } });
-        await tx.insert(s.auditLogs).values({ businessId: b!.id, userId: session.user.id, entity: "business", entityId: b!.id, action: "created_by_super_admin", changes: { owner: input.ownerEmail, plan: plan?.name ?? null, dataSetup: input.dataSetup, subdomain: input.subdomain } });
+        if (input.dataSetup === "shared") await seedCompany(tx as never, { businessId: b!.id, name: input.businessName, shopName: input.shopName, state: input.state, stateCode: input.stateCode, shopType: input.shopType, countryId: country.id, owner: { authUserId: data.user.id, name: input.ownerName, email: input.ownerEmail } });
+        await tx.insert(s.auditLogs).values({ businessId: b!.id, userId: session.user.id, entity: "business", entityId: b!.id, action: "created_by_super_admin", changes: { owner: input.ownerEmail, country: country.code, plan: plan?.name ?? null, dataSetup: input.dataSetup, subdomain: input.subdomain } });
         return b!.id;
       });
       if (input.dataSetup !== "shared") await recordTenant(id, input.dataSetup, input.databaseUrl, input.directUrl);
       if (input.dataSetup === "cloud") {
-        const { version } = await createBusinessInDatabase(input.directUrl ?? input.databaseUrl!, { businessId: id, name: input.businessName, shopName: input.shopName, state: input.state, stateCode: input.stateCode, owner: { authUserId: data.user.id, name: input.ownerName, email: input.ownerEmail } });
+        const { version } = await createBusinessInDatabase(input.directUrl ?? input.databaseUrl!, { businessId: id, name: input.businessName, shopName: input.shopName, state: input.state, stateCode: input.stateCode, shopType: input.shopType, countryId: country.id, owner: { authUserId: data.user.id, name: input.ownerName, email: input.ownerEmail } });
         await markTenant(id, "ready", version, null);
       }
       await addToDirectory(data.user.id, id);

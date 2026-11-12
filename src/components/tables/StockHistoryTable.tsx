@@ -5,6 +5,7 @@ import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTabl
 import { docHref } from "@/components/documents/ListCells";
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime, qty } from "@/lib/format";
+import { useTimeZone } from "@/components/phone/CountryContext";
 import type { stockHistoryPage } from "@/lib/services/list-actions";
 
 type Row = Awaited<ReturnType<typeof stockHistoryPage>>["rows"][number];
@@ -17,6 +18,7 @@ const TYPE_LABEL: Record<string, string> = { adjustment_in: "adjusted in", adjus
  * underneath), where (batch underneath), the change (+ in / − out, cost underneath) and the running balance.
  */
 export function StockHistoryTable({ initial, loadMore, unit, sym }: { initial: Page<Row>; loadMore: (page: number) => Promise<{ rows: Row[]; total: number }>; unit: string; sym: string }) {
+  const tz = useTimeZone();
   const cols: Col<Row>[] = [
     { key: "doc", label: "Movement", render: (r) => {
       const href = docHref(r.docType, r.m.documentId, r.docParentId);
@@ -25,7 +27,7 @@ export function StockHistoryTable({ initial, loadMore, unit, sym }: { initial: P
           {href ? <Link prefetch={false} href={href} className="font-mono font-semibold text-brand hover:underline">{r.docNo ?? "—"}</Link> : <span className="font-mono font-semibold">{r.docNo ?? "—"}</span>}
           <Badge tone={TYPE_TONE[r.m.type] ?? "neutral"}>{TYPE_LABEL[r.m.type] ?? r.m.type.replace("_", " ")}</Badge>
         </div>
-        <div className="whitespace-nowrap text-[11.5px] tabular-nums text-ink-soft">{fmtDateTime(r.m.movedAt)}{r.by && <> · {r.by}</>}</div>
+        <div className="whitespace-nowrap text-[11.5px] tabular-nums text-ink-soft">{fmtDateTime(r.m.movedAt, tz)}{r.by && <> · {r.by}</>}</div>
         {r.soldAs && <div className="text-[11.5px] text-ink-soft">as <span className="font-medium text-ink">{r.soldAs}</span></div>}
       </div>);
     } },

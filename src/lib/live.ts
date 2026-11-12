@@ -6,28 +6,31 @@ import { sign } from "@/lib/auth/signing";
  * The server pushes a data-free "changed" ping per location after a commit; screens then refetch through their own
  * authorised actions. The topic carries an HMAC so it can't be guessed from the location id.
  */
-async function topicFor(locationId: number): Promise<string> {
+/** A screen family: kitchen / counter order screens, or the repair board and list (their own topic per location). */
+export type LiveKind = "orders" | "repairs";
+async function topicFor(locationId: number, kind: LiveKind = "orders"): Promise<string> {
   // businesses with their own database number locations from 1 too: their topics carry the business (docs/20)
   const scope = await (await import("@/lib/db/tenant")).tenantScopeKey();
-  return `orders-${locationId}-${(await sign("live", `${scope}${locationId}`)).slice(0, 32)}`;
+  // orders keep their original signing input (screens already open keep listening across a deploy)
+  return `${kind}-${locationId}-${(await sign("live", `${scope}${kind === "orders" ? "" : `${kind}:`}${locationId}`)).slice(0, 32)}`;
 }
 
 /** What a screen needs to listen (all public values; passed as props so the browser build needs no env vars). */
 export type LiveChannel = { topic: string; url: string; key: string };
-export async function liveTopic(locationId: number): Promise<LiveChannel> {
+export async function liveTopic(locationId: number, kind: LiveKind = "orders"): Promise<LiveChannel> {
   // desktop app: the screens listen to this server's own event stream (/api/live/[topic], lib/desktop/bus.ts)
-  if (process.env.APP_RUNTIME === "desktop") return { topic: await topicFor(locationId), url: "sse:", key: "local" };
-  return { topic: await topicFor(locationId), url: process.env.NEXT_PUBLIC_SUPABASE_URL ?? "", key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "" };
+  if (process.env.APP_RUNTIME === "desktop") return { topic: await topicFor(locationId, kind), url: "sse:", key: "local" };
+  return { topic: await topicFor(locationId, kind), url: process.env.NEXT_PUBLIC_SUPABASE_URL ?? "", key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "" };
 }
 
 const isWorkers = typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers";
 
-async function send(locationId: number) {
+async function send(locationId: number, kind: LiveKind = "orders") {
   if (process.env.APP_RUNTIME === "desktop") {
     const bus = await import("@/lib/desktop/bus");
     // setup D: through the shared database, so every PC's screens hear it (and this one's, by the echo)
-    if (process.env.DESKTOP_SETUP === "direct") await bus.publishShared(await topicFor(locationId));
-    else bus.liveBus().emit(await topicFor(locationId));
+    if (process.env.DESKTOP_SETUP === "direct") await bus.publishShared(await topicFor(locationId, kind));
+    else bus.liveBus().emit(await topicFor(locationId, kind));
     return;
   }
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -37,15 +40,15 @@ async function send(locationId: number) {
   try {
     await fetch(`${url}/realtime/v1/api/broadcast`, {
       method: "POST", headers, signal: AbortSignal.timeout(3000),
-      body: JSON.stringify({ messages: [{ topic: await topicFor(locationId), event: "changed", payload: {} }] }),
+      body: JSON.stringify({ messages: [{ topic: await topicFor(locationId, kind), event: "changed", payload: {} }] }),
     });
   } catch { /* screens re-sync on reconnect / focus */ }
 }
 
 /** Tell every screen of this location that orders changed. Call after the transaction commits; never blocks the response. */
-export async function notifyLocation(locationId: number | null | undefined): Promise<void> {
+export async function notifyLocation(locationId: number | null | undefined, kind: LiveKind = "orders"): Promise<void> {
   if (!locationId) return;
-  const p = send(Number(locationId));
+  const p = send(Number(locationId), kind);
   if (isWorkers) {
     const { getCloudflareContext } = await import("@opennextjs/cloudflare");
     const { ctx } = await getCloudflareContext({ async: true });

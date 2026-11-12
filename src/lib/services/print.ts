@@ -74,6 +74,24 @@ function padLeft(str: string, length: number): string {
   return str.length >= length ? str.substring(0, length) : ' '.repeat(length - str.length) + str;
 }
 
+/** Word-wrap to `width` columns (a word longer than the line is cut). */
+function wrap(text: string, width: number): string[] {
+  const out: string[] = [];
+  for (const para of text.split('\n')) {
+    let cur = '';
+    for (const w of para.split(/\s+/).filter(Boolean)) {
+      for (let word = w; word.length; ) {
+        const piece = word.slice(0, width); word = word.slice(width);
+        if (!cur) cur = piece;
+        else if (cur.length + 1 + piece.length <= width) cur += ` ${piece}`;
+        else { out.push(cur); cur = piece; }
+      }
+    }
+    out.push(cur);
+  }
+  return out;
+}
+
 function center(str: string, length: number): string {
   if (str.length >= length) return str.substring(0, length);
   const left = Math.floor((length - str.length) / 2);
@@ -153,13 +171,24 @@ export function renderKot(ticket: {
   return lines.join('\n');
 }
 
+/**
+ * A customer's bill as plain text for a thermal printer (ESC/POS bytes via lib/print/escpos.ts). Optional, for the
+ * sale receipt (services/sale-receipt.ts): a line `note` (e.g. "Used · IMEI … · Margin scheme") printed under it,
+ * `taxLines` (the GST breakup, tax-inclusive) printed instead of the single Tax line, and a `declaration` (the
+ * margin-scheme wording) printed above the footer. A margin-scheme line's tax is never in `taxLines`.
+ */
 export function renderBill(doc: {
   businessName: string; locationName: string; address: string;
   docNo: string | null; tokenNo: string | null; docDate: Date;
-  customerName: string | null; lines: Array<{ name: string; qty: string; price: string; total: string }>;
+  customerName: string | null; lines: Array<{ name: string; qty: string; price: string; total: string; note?: string | null }>;
   subtotal: string; discount: string; tax: string; grandTotal: string;
   payments: Array<{ method: string; amount: string }>;
   change: string; footerText: string;
+  taxLines?: Array<{ label: string; amount: string }>;
+  declaration?: string | null;
+  timeZone?: string;
+  customerLabel?: string;
+  balanceDue?: string | null;
 }): string {
   const WIDTH = 48;
   const DASHES = '-'.repeat(WIDTH);
@@ -178,10 +207,10 @@ export function renderBill(doc: {
   if (doc.docNo) lines.push(`Bill No: ${doc.docNo}`);
   if (doc.tokenNo) lines.push(`Token:   ${doc.tokenNo}`);
   
-  const formattedDate = doc.docDate.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'short', timeStyle: 'short' });
+  const formattedDate = doc.docDate.toLocaleString('en-IN', { timeZone: doc.timeZone ?? 'Asia/Kolkata', dateStyle: 'short', timeStyle: 'short' });
   lines.push(`Date:    ${formattedDate}`);
   
-  if (doc.customerName) lines.push(`Guest:   ${doc.customerName}`);
+  if (doc.customerName) lines.push(`${padRight(`${doc.customerLabel ?? 'Guest'}:`, 8)} ${doc.customerName}`);
   
   lines.push(DASHES);
   lines.push(padRight('ITEM', 24) + padLeft('QTY', 6) + padLeft('PRICE', 9) + padLeft('TOTAL', 9));
@@ -198,6 +227,7 @@ export function renderBill(doc: {
     for (let i = 1; i < nameLines.length; i++) {
       lines.push(padRight(nameLines[i] || '', 24));
     }
+    if (l.note) for (const n of wrap(l.note, WIDTH - 2)) lines.push(`  ${n}`);
   }
   
   lines.push(DASHES);
@@ -206,13 +236,14 @@ export function renderBill(doc: {
   if (Number(doc.discount) > 0) {
     lines.push(padRight('Discount:', 39) + padLeft('-' + Number(doc.discount).toFixed(2), 9));
   }
-  if (Number(doc.tax) > 0) {
+  if (!doc.taxLines && Number(doc.tax) > 0) {
     lines.push(padRight('Tax:', 39) + padLeft(Number(doc.tax).toFixed(2), 9));
   }
   
   lines.push(EQUALS);
   lines.push(padRight('GRAND TOTAL:', 39) + padLeft(Number(doc.grandTotal).toFixed(2), 9));
   lines.push(EQUALS);
+  for (const tl of doc.taxLines ?? []) lines.push(padRight(`  ${tl.label}`, 39) + padLeft(Number(tl.amount).toFixed(2), 9));
   
   if (doc.payments.length) {
     lines.push('PAYMENTS:');
@@ -224,8 +255,15 @@ export function renderBill(doc: {
   if (Number(doc.change) > 0) {
     lines.push(padRight('CHANGE:', 39) + padLeft(Number(doc.change).toFixed(2), 9));
   }
+  if (doc.balanceDue && Number(doc.balanceDue) > 0.005) {
+    lines.push(padRight('BALANCE DUE:', 39) + padLeft(Number(doc.balanceDue).toFixed(2), 9));
+  }
   
   lines.push(DASHES);
+  if (doc.declaration) {
+    for (const d of wrap(doc.declaration, WIDTH)) lines.push(d);
+    lines.push(DASHES);
+  }
   
   if (doc.footerText) {
     const fLines = doc.footerText.split('\n');

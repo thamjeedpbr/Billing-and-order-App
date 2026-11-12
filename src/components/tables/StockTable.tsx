@@ -6,6 +6,7 @@ import { RowActions } from "@/components/ui/RowActions";
 import { fmt } from "@/components/documents/money";
 import type { stockPage } from "@/lib/services/list-actions";
 import { fmtDateShort, qty as qtyF } from "@/lib/format";
+import { useTimeZone } from "@/components/phone/CountryContext";
 
 type Row = Awaited<ReturnType<typeof stockPage>>["rows"][number];
 const daysUntil = (d: string) => Math.ceil((new Date(d).getTime() - new Date().getTime()) / 86400000);
@@ -15,6 +16,7 @@ const daysUntil = (d: string) => Math.ceil((new Date(d).getTime() - new Date().g
  * one cell (reserved / alert level underneath), value (cost with average and sale value underneath), nearest expiry.
  */
 export function StockTable({ initial, loadMore, sym, showValue, canAdjust, empty }: { initial: Page<Row>; loadMore: (page: number) => Promise<{ rows: Row[]; total: number }>; sym: string; showValue: boolean; canAdjust: boolean; empty: React.ReactNode }) {
+  const tz = useTimeZone();
   const history = (r: Row) => `/inventory/history?variation=${r.variationId}&loc=${r.locationId}`;
   const cols: Col<Row>[] = [
     { key: "p", label: "Product", render: (r) => (
@@ -56,7 +58,7 @@ export function StockTable({ initial, loadMore, sym, showValue, canAdjust, empty
       if (!r.nearestExpiry) return <span className="text-ink-soft">—</span>;
       const d = daysUntil(r.nearestExpiry);
       return (<>
-        <div className="whitespace-nowrap text-[12.5px] tabular-nums">{fmtDateShort(r.nearestExpiry)}</div>
+        <div className="whitespace-nowrap text-[12.5px] tabular-nums">{fmtDateShort(r.nearestExpiry, tz)}</div>
         {d < 0 ? <Badge tone="red">expired</Badge> : d <= 3 ? <Badge tone="red">{d === 0 ? "today" : `${d}d left`}</Badge> : d <= 15 ? <Badge tone="amber">{d}d left</Badge> : <div className="text-[10.5px] text-ink-soft">{d} days</div>}
       </>);
     } },

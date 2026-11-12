@@ -7,6 +7,7 @@ import * as schema from "../src/lib/db/schema";
 import { PERMISSIONS, DEFAULT_ROLES } from "../src/lib/auth/permissions";
 import { provisionBusiness, seedPermissionRegistry } from "../src/lib/services/provision";
 import { ensureWebNode } from "../src/lib/sync/node";
+import { DEFAULT_COUNTRY, newBusinessFields } from "../src/lib/countries";
 
 /**
  * pnpm db:seed — idempotent. Applies custom SQL (functions, RLS), seeds the permission registry,
@@ -26,7 +27,7 @@ async function main() {
   let biz = await db.query.businesses.findFirst({ where: eq(schema.businesses.name, "Demo Chicken Stall") });
   if (!biz) {
     [biz] = await db.insert(schema.businesses).values({
-      name: "Demo Chicken Stall", taxLabel1: "GSTIN",
+      name: "Demo Chicken Stall", ...newBusinessFields(DEFAULT_COUNTRY),
       enabledModules: { kitchen: true, printer: true, delivery: true, manufacturing: false, lanes: false, commissions: false },
       settings: { pos: { allow_overselling: true }, kitchen: { default_ready_minutes: 10, billing_mode: "counter_confirms", settle_tolerance: 5 } },
     }).returning();

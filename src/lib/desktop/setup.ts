@@ -7,6 +7,7 @@ import * as s from "@/lib/db/schema";
 import { provisionBusiness } from "@/lib/services/provision";
 import { hashSecret, issueSessionToken, SESSION_COOKIE, SESSION_HOURS } from "./local-auth";
 import { desktopNeedsSetup } from "./login";
+import { countryById, DEFAULT_COUNTRY, newBusinessFields } from "@/lib/countries";
 
 /**
  * First run of the desktop app (docs/18 §0 setup A): create the business, its first shop and the owner on this PC's
@@ -15,6 +16,8 @@ import { desktopNeedsSetup } from "./login";
 export const setupSchema = z.object({
   businessName: z.string().trim().min(2, "Enter the business name"),
   shopName: z.string().trim().min(2, "Enter the shop name"),
+  // docs/03 §2a: fills currency, time zone and the phone rules
+  countryId: z.coerce.number().int().positive().default(DEFAULT_COUNTRY.id).refine((v) => !!countryById(v), "Pick a country"),
   state: z.string().trim().min(2).default("Kerala"),
   stateCode: z.string().trim().regex(/^\d{2}$/, "Two digits, e.g. 32").default("32"),
   gstin: z.string().trim().toUpperCase().regex(/^[0-9A-Z]{15}$/, "15 characters").nullable().default(null),
@@ -34,13 +37,15 @@ export async function createLocalBusiness(input: SetupInput) {
   const db = await getDb();
   const [passwordHash, pinHash] = await Promise.all([hashSecret(input.password), hashSecret(input.pin)]);
   const authUserId = crypto.randomUUID();
+  const country = countryById(input.countryId) ?? DEFAULT_COUNTRY;
+  const india = country.code === "IN";
   await db.transaction(async (tx) => {
     const [b] = await tx.insert(s.businesses).values({
-      name: input.businessName, taxLabel1: "GSTIN", taxNumber1: input.gstin,
+      name: input.businessName, ...newBusinessFields(country), taxNumber1: input.gstin,
       enabledModules: { kitchen: true, printer: true, delivery: true, manufacturing: false, lanes: false, commissions: false },
       settings: { setup: "offline_hub", node: { code: FIRST_NODE }, pos: { allow_overselling: true } },
     }).returning();
-    const [loc] = await tx.insert(s.locations).values({ businessId: b!.id, code: input.shopName.replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase() || "SHOP", name: input.shopName, state: input.state, stateCode: input.stateCode, country: "IN" }).returning();
+    const [loc] = await tx.insert(s.locations).values({ businessId: b!.id, code: input.shopName.replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase() || "SHOP", name: input.shopName, state: india ? input.state : null, stateCode: india ? input.stateCode : null, country: country.code }).returning();
     await provisionBusiness(tx as never, b!.id, { nodeCode: FIRST_NODE });
     const [u] = await tx.insert(s.users).values({ authUserId, businessId: b!.id, username: input.username, email: input.email, firstName: input.firstName, defaultLocationId: loc!.id, passwordHash, servicePinHash: pinHash }).returning();
     const admin = await tx.query.roles.findFirst({ where: (r, { and, eq: e }) => and(e(r.businessId, b!.id), e(r.isSystem, true)) });

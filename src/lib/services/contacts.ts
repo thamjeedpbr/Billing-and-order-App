@@ -10,6 +10,8 @@ import type { Tx } from "./stock";
 import { contactSchema, type ContactInput } from "@/lib/validation/contacts";
 import type { ActionResult } from "@/lib/validation/common";
 import { ulid } from "ulid";
+import { businessCountry } from "@/lib/countries";
+import { normalizePhone } from "@/lib/phone";
 
 export type ContactRow = typeof s.contacts.$inferSelect;
 
@@ -35,13 +37,33 @@ async function saveAddresses(db: Tx, contactId: number, input: ContactInput) {
   if (!sameAsBilling && Object.values(sh).some((v) => v && v !== "Shipping")) await db.insert(s.contactAddresses).values({ contactId, ...sh, label: "Shipping", isDefaultShipping: true });
 }
 
+/**
+ * Mobile + alternate number checked against the business's country and stored the one way (docs/06 §Phone numbers):
+ * a home number as its national digits, a foreign one as +E.164. Throws a field error the form shows.
+ */
+function withPhones(input: ContactInput, business: Session["business"]): ContactInput {
+  const home = businessCountry(business);
+  const m = normalizePhone(input.mobile, home, { required: true });
+  if (!m.ok) throw new AppError(m.message, "mobile");
+  const a = normalizePhone(input.alternateNumber, home, { label: "Alternate number" });
+  if (!a.ok) throw new AppError(a.message, "alternateNumber");
+  return { ...input, mobile: m.value!, alternateNumber: a.value };
+}
+
+/** The digits a duplicate is matched on: the normalised number (old free-text values still match by their ending). */
+function mobileKey(raw: string, business: Session["business"]): string {
+  const n = normalizePhone(raw, businessCountry(business));
+  return (n.ok && n.value ? n.value : String(raw ?? "")).replace(/\D/g, "");
+}
+
 function permFor(kind: string, op: "create" | "update") { return kind === "supplier" ? `contact.supplier.${op}` : `contact.customer.${op}`; }
 
 /** The permission follows the kind being created: supplier staff need only the supplier key, "both" needs both. */
 const createContactAs = (permission: string) => action({
   schema: contactSchema, permission,
-  run: async (input, session) => {
-    if (input.kind === "both" && !can(session, "contact.supplier.create")) throw new AppError("You need permission: contact.supplier.create");
+  run: async (raw, session) => {
+    if (raw.kind === "both" && !can(session, "contact.supplier.create")) throw new AppError("You need permission: contact.supplier.create");
+    const input = withPhones(raw, session.business);
     const db = await getDb();
     const bid = session.business!.id;
     await assertGroups(db, bid, input);
@@ -75,9 +97,9 @@ export async function updateContact(id: number, raw: unknown): Promise<ActionRes
     for (const i of parsed.error.issues) (fieldErrors[i.path.join(".")] ??= []).push(i.message);
     return { ok: false, error: { code: "VALIDATION", message: "Please check the highlighted fields.", fieldErrors } };
   }
-  const input = parsed.data;
   try {
     const session = await requireSession();
+    const input = withPhones(parsed.data, session.business);
     const db = await getDb(); const bid = session.business!.id;
     // The permission follows what the contact IS (stored kind), and what it is being turned into — never just the posted kind.
     const cur = await db.query.contacts.findFirst({ where: and(eq(s.contacts.id, id), eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt)) });
@@ -179,7 +201,7 @@ export async function exportContactsCsv(q: Omit<ContactListQuery, "page" | "page
 /** Duplicate-mobile warning on the form (not blocking, modules/contacts.md Rules). */
 export async function findByMobileAction(mobile: string, excludeId: number | null) {
   const session = await requireSession();
-  const digits = String(mobile ?? "").replace(/\D/g, "").slice(-10);
+  const digits = mobileKey(mobile, session.business);
   if (digits.length < 6) return null;
   const db = await getDb();
   const [c] = await db.select({ id: s.contacts.id, displayName: s.contacts.displayName, code: s.contacts.code, kind: s.contacts.kind })
@@ -231,14 +253,15 @@ export async function importContacts(kind: "customer" | "supplier", rows: Import
   const seen = new Set<string>();
   for (const [i, r] of rows.slice(0, 2000).entries()) {
     const rowNo = i + 1;
-    const digits = String(r.mobile ?? "").replace(/\D/g, "");
     const name = String(r.name ?? "").trim(), biz = String(r.businessName ?? "").trim();
     if (!name && !biz) { results.push({ row: rowNo, ok: false, error: "Name or business name is required" }); continue; }
-    if (digits.length < 6) { results.push({ row: rowNo, ok: false, name: name || biz, error: "Mobile is required (at least 6 digits)" }); continue; }
-    if (seen.has(digits.slice(-10))) { results.push({ row: rowNo, ok: false, skipped: true, name: name || biz, error: "Duplicate mobile within the file" }); continue; }
-    seen.add(digits.slice(-10));
+    const phone = normalizePhone(r.mobile, businessCountry(session.business), { required: true });
+    if (!phone.ok) { results.push({ row: rowNo, ok: false, name: name || biz, error: `Mobile: ${phone.message}` }); continue; }
+    const digits = phone.value!.replace(/\D/g, "");
+    if (seen.has(digits)) { results.push({ row: rowNo, ok: false, skipped: true, name: name || biz, error: "Duplicate mobile within the file" }); continue; }
+    seen.add(digits);
     const existing = await db.select({ id: s.contacts.id, displayName: s.contacts.displayName }).from(s.contacts)
-      .where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), sql`regexp_replace(${s.contacts.mobile}, '\\D', '', 'g') like ${"%" + digits.slice(-10)}`)).limit(1);
+      .where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), sql`regexp_replace(${s.contacts.mobile}, '\\D', '', 'g') like ${"%" + digits}`)).limit(1);
     if (existing[0]) { results.push({ row: rowNo, ok: false, skipped: true, name: name || biz, error: `Mobile already belongs to ${existing[0].displayName} (#${existing[0].id})` }); continue; }
     const group = r.group ? groups.find((g) => g.name.toLowerCase() === String(r.group).trim().toLowerCase()) : null;
     if (r.group && !group) { results.push({ row: rowNo, ok: false, name: name || biz, error: `Unknown customer group "${r.group}"` }); continue; }
@@ -246,7 +269,7 @@ export async function importContacts(kind: "customer" | "supplier", rows: Import
     const parsed = contactSchema.safeParse({
       kind, entityType: biz ? "business" : "individual", code: r.code || null, businessName: biz || null,
       firstName: first || (biz ? "Contact" : null), lastName: rest.join(" ") || null,
-      email: r.email || null, mobile: String(r.mobile).trim(), taxNumber: r.taxNumber || null,
+      email: r.email || null, mobile: phone.value!, taxNumber: r.taxNumber || null,
       gstType: r.taxNumber ? "regular" : "unregistered",
       customerGroupId: group?.id ?? null, priceGroupId: null,
       payTermNumber: r.payTermDays ? Number(r.payTermDays) : null, payTermUnit: r.payTermDays ? "days" : null,

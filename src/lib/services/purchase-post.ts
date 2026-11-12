@@ -7,6 +7,7 @@ import { AppError } from "@/lib/errors";
 import { can, type Session } from "@/lib/auth/session";
 import { computeLine, computeTotals, insertDocument, refreshPaid, taxContextFor, type LineInput } from "./documents";
 import { receiveStock, type Tx } from "./stock";
+import { normaliseSerial, serialsField } from "@/lib/serials";
 import { openRegisterFor } from "./register";
 import { getOrCreateCustomProduct, paymentMethodsFor } from "./sale-post";
 import { syncVariantPrices } from "./variants";
@@ -106,6 +107,7 @@ export const receiveSchema = z.object({
     unitCost: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().min(0).nullable()),
     lotNumber: z.string().trim().nullable().default(null), mfgDate: z.string().nullable().default(null), expiryDate: z.string().nullable().default(null),
     updateSellPrice: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().min(0).nullable()),
+    serials: serialsField,
   })),
 });
 
@@ -140,8 +142,9 @@ export async function receivePurchaseTx(tx: Tx, session: Session, input: z.infer
     if (total.gt(ordered.mul(1.5))) throw new AppError(`Line ${l.lineNo}: received more than 150% of ordered`);
     // a non-stock line (custom / service item) is billed but never enters stock, and its placeholder product's prices stay put
     if (!row.manageStock) { await tx.update(s.documentLines).set({ quantityReceived: total.toString() }).where(eq(s.documentLines.id, l.id)); anyReceived = true; if (total.lt(ordered)) allDone = false; continue; }
-    await receiveStock(tx, { businessId: bid, locationId: doc.locationId!, variationId: l.variationId, productId: l.productId, type: "purchase", qty: now.toString(), unitCost: unitCost.plus(share).toString(), documentId: doc.id, documentLineId: l.id, movedAt: at, createdBy: session.user.id, batch: { lotNumber: inp?.lotNumber, mfgDate: inp?.mfgDate || null, expiryDate: expiry } });
-    await tx.update(s.documentLines).set({ quantityReceived: total.toString(), lotNumber: inp?.lotNumber ?? l.lotNumber, mfgDate: inp?.mfgDate || l.mfgDate, expiryDate: expiry ?? l.expiryDate }).where(eq(s.documentLines.id, l.id));
+    await receiveStock(tx, { businessId: bid, locationId: doc.locationId!, variationId: l.variationId, productId: l.productId, type: "purchase", qty: now.toString(), unitCost: unitCost.plus(share).toString(), documentId: doc.id, documentLineId: l.id, movedAt: at, createdBy: session.user.id, batch: { lotNumber: inp?.lotNumber, mfgDate: inp?.mfgDate || null, expiryDate: expiry }, serials: inp?.serials?.map((n) => ({ number: n })) });
+    await tx.update(s.documentLines).set({ quantityReceived: total.toString(), lotNumber: inp?.lotNumber ?? l.lotNumber, mfgDate: inp?.mfgDate || l.mfgDate, expiryDate: expiry ?? l.expiryDate,
+      ...(inp?.serials?.length ? { serialNumbers: [...(l.serialNumbers ?? []), ...inp.serials.map(normaliseSerial)] } : {}) }).where(eq(s.documentLines.id, l.id));
     // keep product purchase price / optional selling price current
     const patch: Partial<typeof s.variations.$inferInsert> = { purchasePriceExc: unitCost.toString(), updatedAt: new Date() };
     const sell = inp?.updateSellPrice ?? (l.sellPriceInc ? Number(l.sellPriceInc) : null);

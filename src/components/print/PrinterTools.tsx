@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Alert, Badge, Button, Card, Field, Input, Select } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { createPrintAgentKey, printJobStatus, revokePrintAgentKey, testPrinter } from "@/lib/services/print-actions";
+import { displayTimeZone } from "@/lib/format";
 
 type PrinterRow = { id: number; name: string; connection: string; ip: string | null; port: number };
 type AgentRow = { id: number; name: string; location: string; lastSeenAt: string | null; version: string | null; isActive: boolean };
@@ -69,7 +70,7 @@ export function PrinterTools({ printers, agents, locations, canTest, canAgents }
           {agents.length > 0 && <table className="dt"><thead><tr><th>PC</th><th>Location</th><th>Last seen</th><th /></tr></thead><tbody>{agents.map((a) => (
             <tr key={a.id}>
               <td>{a.name}{a.version && <span className="text-[11.5px] text-ink-soft"> · v{a.version}</span>}</td><td>{a.location}</td>
-              <td>{!a.isActive ? <Badge tone="red">removed</Badge> : a.lastSeenAt ? new Date(a.lastSeenAt).toLocaleString() : <Badge tone="amber">never connected</Badge>}</td>
+              <td>{!a.isActive ? <Badge tone="red">removed</Badge> : a.lastSeenAt ? new Date(a.lastSeenAt).toLocaleString(undefined, { timeZone: displayTimeZone() }) : <Badge tone="amber">never connected</Badge>}</td>
               <td className="text-right">{a.isActive && <Button variant="secondary" onClick={async () => { const r = await revokePrintAgentKey({ agentId: a.id }); if (!r.ok) toast(r.error.message, "error"); }}>Remove</Button>}</td>
             </tr>
           ))}</tbody></table>}

@@ -6,6 +6,7 @@ import { contactFormAction, findByMobileAction } from "@/lib/services/contacts";
 import Link from "next/link";
 import { Alert, Button, Card, Checkbox, Choice, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
 import { EditorLayout, SideMore } from "@/components/ui/EditorLayout";
+import { PhoneInput } from "@/components/phone/PhoneInput";
 
 type Opt = { value: string; label: string };
 type Addr = { label: string; line1?: string | null; line2?: string | null; landmark?: string | null; city?: string | null; state?: string | null; stateCode?: string | null; country?: string | null; zipCode?: string | null } | null;
@@ -100,7 +101,7 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
                 <Field label="Last name"><Input name="lastName" defaultValue={v("lastName")} /></Field>
               </div>}
           <div className="grid grid-cols-2 gap-2">
-            <Field label="Second number"><Input name="alternateNumber" inputMode="tel" defaultValue={v("alternateNumber")} /></Field>
+            <Field label="Second number" error={fe.alternateNumber}><PhoneInput name="alternateNumber" defaultValue={v("alternateNumber")} /></Field>
             <Field label="Email" error={fe.email}><Input name="email" type="email" defaultValue={v("email")} /></Field>
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -124,7 +125,7 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
           <Input key={business ? "b" : "p"} name={business ? "businessName" : "firstName"} defaultValue={business ? v("businessName") : v("firstName")} autoFocus={!id} placeholder={business ? "Hotel Paragon" : "Anitha Menon"} className="!h-11 text-[16px]" />
         </Field>
         <Field label="Mobile number" required error={fe.mobile}>
-          <Input name="mobile" inputMode="tel" defaultValue={v("mobile")} onBlur={(e) => void checkMobile(e.target.value)} className="!h-11 text-[16px]" />
+          <PhoneInput name="mobile" defaultValue={v("mobile")} required onPhoneBlur={(m) => void checkMobile(m)} className="!h-11 text-[16px]" />
           {dup && <p className="mt-1 text-[13px] text-accent-2">This number is already saved for <Link href={`/contacts/${dup.id}`} className="font-semibold underline">{dup.displayName}{dup.code ? ` (${dup.code})` : ""}</Link>. Open that one instead of making a second.</p>}
         </Field>
         <div>

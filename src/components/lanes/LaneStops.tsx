@@ -11,8 +11,10 @@ import { settleContact } from "@/lib/services/ledger";
 import { distanceTo, formatDistance, hasCoords, myPosition, positionIfAllowed } from "@/lib/geo";
 import type { LaneStopRow } from "@/lib/services/lanes";
 import { fmtDate } from "@/lib/format";
+import { useTimeZone } from "@/components/phone/CountryContext";
 import { GripIcon, useDragOrder } from "@/lib/use-drag-order";
 import { LaneMap } from "@/components/lanes/LaneMap";
+import { PhoneText } from "@/components/phone/PhoneText";
 
 type Opt = { id: number; name: string };
 
@@ -31,6 +33,7 @@ export function LaneStops({ laneId, stops: initial, sym, methods, accounts, canE
   canSetLocation: boolean;
   canSell: boolean;
 }) {
+  const tz = useTimeZone();
   const router = useRouter();
   const [order, setOrder] = useState(initial);
   const [dirty, setDirty] = useState(false);
@@ -114,10 +117,10 @@ export function LaneStops({ laneId, stops: initial, sym, methods, accounts, canE
                     {limit != null && limit > 0 && due > limit && <Badge tone="red">over credit limit</Badge>}
                   </div>
                   <div className="text-[11.5px] text-ink-soft">
-                    {s.mobile ?? "—"}{s.address ? ` · ${s.address}` : ""}{s.note ? ` · ${s.note}` : ""}
+                    <PhoneText value={s.mobile} fallback="—" />{s.address ? ` · ${s.address}` : ""}{s.note ? ` · ${s.note}` : ""}
                   </div>
                 </td>
-                <td className="whitespace-nowrap text-[12px] text-ink-soft">{s.lastVisitedAt ? fmtDate(s.lastVisitedAt) : "never"}</td>
+                <td className="whitespace-nowrap text-[12px] text-ink-soft">{s.lastVisitedAt ? fmtDate(s.lastVisitedAt, tz) : "never"}</td>
                 <td className={`num font-semibold ${due > 0.005 ? "text-red-700" : due < -0.005 ? "text-accent" : ""}`}>
                   {due > 0.005 ? fmt(due, sym) : due < -0.005 ? `${fmt(-due, sym)} cr` : "—"}
                 </td>

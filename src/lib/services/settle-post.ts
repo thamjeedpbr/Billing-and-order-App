@@ -114,9 +114,9 @@ const BACK = (side: Side) => (side === "customer" ? "out" : "in");
 export async function heldForContact(tx: Tx, businessId: number, contactId: number, side: Side) {
   const [r] = await tx.execute<{ held: string }>(sql`select
     coalesce((select sum(p.amount - p.opening_amount - coalesce((select sum(amount) from payment_allocations where payment_id = p.id), 0)) from payments p
-      where p.business_id = ${businessId} and p.contact_id = ${contactId} and p.deleted_at is null and p.direction = ${TOWARD_US(side)} and not p.is_refund), 0)
+      where p.business_id = ${businessId} and p.contact_id = ${contactId} and p.deleted_at is null and p.purpose <> 'deposit' and p.direction = ${TOWARD_US(side)} and not p.is_refund), 0)
     - coalesce((select sum(p.amount - coalesce((select sum(amount) from payment_allocations where payment_id = p.id), 0)) from payments p
-      where p.business_id = ${businessId} and p.contact_id = ${contactId} and p.deleted_at is null and p.direction = ${BACK(side)} and p.is_refund), 0)
+      where p.business_id = ${businessId} and p.contact_id = ${contactId} and p.deleted_at is null and p.purpose <> 'deposit' and p.direction = ${BACK(side)} and p.is_refund), 0)
     + coalesce((select sum(grand_total - paid_total) from documents
       where business_id = ${businessId} and contact_id = ${contactId} and type = ${RET_TYPE(side)} and status = 'final'), 0) as held`);
   return Decimal.max(new Decimal(r?.held ?? 0), 0);

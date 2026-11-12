@@ -5,6 +5,7 @@ import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTabl
 import { UserActiveToggle } from "@/components/settings/UserActiveToggle";
 import type { usersPage } from "@/lib/services/list-actions";
 import { fmtDateTime } from "@/lib/format";
+import { useTimeZone } from "@/components/phone/CountryContext";
 
 type Row = Awaited<ReturnType<typeof usersPage>>["rows"][number];
 
@@ -13,6 +14,7 @@ type Row = Awaited<ReturnType<typeof usersPage>>["rows"][number];
  * where they work (default location; how many underneath), last sign-in, actions.
  */
 export function UserTable({ initial, loadMore, sort, sortLink, selfId, canUpdate, canDeactivate, empty }: { initial: Page<Row>; loadMore: (page: number) => Promise<{ rows: Row[]; total: number }>; sort: string; sortLink: string; selfId: number; canUpdate: boolean; canDeactivate: boolean; empty: React.ReactNode }) {
+  const tz = useTimeZone();
   const cols: Col<Row>[] = [
     { key: "name", label: "User", sort: "name", render: (r) => {
       const initials = `${r.firstName?.[0] ?? ""}${r.lastName?.[0] ?? ""}`.toUpperCase() || "?";
@@ -43,7 +45,7 @@ export function UserTable({ initial, loadMore, sort, sortLink, selfId, canUpdate
       <div className="text-[11.5px] text-ink-soft">{n === 0 ? "no location access" : n === 1 ? "1 location" : `${n} locations`}</div>
     </>); } },
     { key: "login", label: "Last sign-in", render: (r) => r.lastLoginAt
-      ? <span className="whitespace-nowrap text-[12.5px] tabular-nums">{fmtDateTime(r.lastLoginAt)}</span>
+      ? <span className="whitespace-nowrap text-[12.5px] tabular-nums">{fmtDateTime(r.lastLoginAt, tz)}</span>
       : <span className="text-[12.5px] text-ink-soft">never</span> },
     { key: "act", label: "Actions", className: "w-36 !py-0.5 text-right whitespace-nowrap", render: (r) => <>{canUpdate && <Link prefetch={false} href={`/settings/users/${r.id}`} className="rounded px-2 py-1 text-[12px] font-semibold text-brand hover:bg-sel">Edit</Link>}{canDeactivate && <UserActiveToggle id={r.id} active={r.isActive} disabled={r.id === selfId} />}</> },
   ];

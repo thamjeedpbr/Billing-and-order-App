@@ -29,7 +29,7 @@ vi.mock("next/cache", async (orig) => ({ ...(await orig<object>()), revalidatePa
 const url = process.env.DATABASE_DIRECT_URL ?? process.env.DATABASE_URL;
 const run = url ? describe : describe.skip;
 const ROLLBACK = new Error("rollback");
-const today = new Date().toISOString().slice(0, 10);
+const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()); // the shop's day, as the reports read it (not UTC)
 type R<T> = { ok: true; data: T } | { ok: false; error: { message: string } };
 function ok<T>(r: R<T>): T { if (!r.ok) throw new Error(`action failed: ${r.error.message}`); return r.data; }
 

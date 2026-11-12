@@ -9,6 +9,7 @@ import { fmt } from "@/components/documents/money";
 import { useT } from "@/lib/i18n";
 import { getAccountsForMethod, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import { Sheet } from "../Sheet";
+import { PhoneInput } from "@/components/phone/PhoneInput";
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "⌫"] as const;
 type StaffMode = "salary" | "wage" | "advance";
@@ -100,7 +101,7 @@ export function SimpleMoneySheet({ direction, sym, locationId, methods, accounts
   const addCustomer = () => {
     const name = newName.trim(), mobile = newMobile.trim();
     if (!name) return toast(t("Enter the name"), "error");
-    if (!/^\+?\d{6,15}$/.test(mobile)) return toast(t("Enter a valid phone number"), "error");
+    if (!mobile) return toast(t("Enter a valid phone number"), "error");
     start(async () => {
       const r = await quickAddCustomerAction({ name, mobile });
       if (!r.ok) return toast((r.error.fieldErrors ? Object.values(r.error.fieldErrors).flat().join(", ") : r.error.message) || t("Could not add customer"), "error");
@@ -131,7 +132,7 @@ export function SimpleMoneySheet({ direction, sym, locationId, methods, accounts
         <>
           <p className="mb-3 text-[15px] text-ink-soft">{t("New customer — name and phone are enough. Money with no bill to clear is kept as their advance.")}</p>
           <input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={t("Name")} className="mb-2 h-14 w-full rounded-2xl border border-line px-4 text-[18px] outline-none focus:border-accent" />
-          <input value={newMobile} onChange={(e) => setNewMobile(e.target.value)} inputMode="tel" placeholder={t("Phone number")} className="mb-3 h-14 w-full rounded-2xl border border-line px-4 text-[18px] outline-none focus:border-accent" />
+          <PhoneInput defaultValue={newMobile} onPhoneChange={setNewMobile} placeholder={t("Phone number")} className="!h-14 !rounded-r-2xl !text-[18px]" wrapClassName="mb-3" />
           <button type="button" disabled={pending} onClick={addCustomer} className="h-14 w-full rounded-2xl bg-brand text-[18px] font-bold text-white active:scale-[.98] disabled:opacity-40">{pending ? t("Saving…") : t("Add and continue")}</button>
           <button type="button" onClick={() => setAdding(false)} className="mt-2 h-12 w-full rounded-xl text-[16px] font-semibold text-ink-soft active:bg-zebra">{t("Cancel")}</button>
         </>

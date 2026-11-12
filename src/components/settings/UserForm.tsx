@@ -8,6 +8,7 @@ import { toast } from "@/components/ui/toast";
 import { PermissionMatrix } from "./PermissionMatrix";
 import type { PermissionDef } from "@/lib/auth/permissions";
 import { HOME_SCREENS, HOME_SCREEN_LABELS, resolveStart, type HomeScreen } from "@/lib/auth/landing-screens";
+import { PhoneInput } from "@/components/phone/PhoneInput";
 
 type Opt = { id: number; name: string };
 export type UserInitial = Record<string, unknown> & { roleIds: number[]; locationIds: number[]; overrides: Array<{ key: string; effect: string }> };
@@ -95,7 +96,7 @@ export function UserForm({ id, initial, roles, locations, stations = [], rolePer
               <Field label="Last name"><Input name="lastName" defaultValue={v("lastName")} /></Field>
             </div>
             <div className="grid grid-cols-3 gap-3">
-              <Field label="Mobile"><Input name="mobile" inputMode="tel" defaultValue={v("mobile")} /></Field>
+              <Field label="Mobile" error={err?.fieldErrors?.mobile}><PhoneInput name="mobile" defaultValue={v("mobile")} /></Field>
               <Field label="Language"><Select buttons name="language" defaultValue={v("language") || "en"}><option value="en">English</option><option value="ml">Malayalam</option><option value="hi">Hindi</option></Select></Field>
             </div>
           </Card>

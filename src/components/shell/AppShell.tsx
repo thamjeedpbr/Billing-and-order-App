@@ -1,5 +1,5 @@
 "use client";
-import { Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
+import { Suspense, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { NavGroup, QUICK_NEW } from "./nav";
@@ -131,6 +131,31 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
     const onKey = (e: KeyboardEvent) => { if (e.altKey && e.code === "KeyN" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); setOpen(null); setNewOpen(true); } };
     window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
   }, [quickNew.length]);
+  // Menus that don't fit go under "More" (each module turned on adds one; at 1366 px they ran under Actions and
+  // pushed the frame sideways). A hidden copy of the tabs gives their widths; the nav takes the free space.
+  const navRef = useRef<HTMLElement>(null);
+  const measureRef = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState(nav.length);
+  useLayoutEffect(() => {
+    const el = navRef.current, m = measureRef.current;
+    if (!el || !m) return;
+    const calc = () => {
+      const w = [...m.children].map((c) => (c as HTMLElement).offsetWidth + 2);
+      const more = w.pop() ?? 90;
+      const avail = el.clientWidth;
+      if (!avail) return; // hidden below xl: the sidebar has the links
+      let sum = w.reduce((a, b) => a + b, 0);
+      if (sum <= avail) { setFit(w.length); return; }
+      let k = w.length;
+      while (k > 0 && sum + more > avail) { k--; sum -= w[k]!; }
+      setFit(k);
+    };
+    calc();
+    const ro = new ResizeObserver(calc);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [nav]);
+  const shown = nav.slice(0, fit), extra = nav.slice(fit);
   const tab = (active: boolean, isOpen = false) =>
     `relative flex items-center gap-1 whitespace-nowrap px-2 text-[14px] xl:px-3 xl:text-[14.5px] font-medium transition-colors ${isOpen ? "bg-brand-2 text-white" : active ? "text-white shadow-[inset_0_-3px_0_#fff]" : "text-white/80 hover:bg-white/10 hover:text-white"}`;
   return (
@@ -154,8 +179,12 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
       <span className="my-3 hidden w-px bg-white/15 xl:block" />
       {/* Below xl (tablets, small laptops) the same links live in the ☰ sidebar: at 1024 px the tabs ran under Actions. */}
       {/* no overflow clipping here: the dropdown menus are absolutely positioned inside the tabs */}
-      <nav className="hidden min-w-0 shrink items-stretch gap-0.5 xl:flex">
-        {nav.map((g) => {
+      <div ref={measureRef} aria-hidden className="pointer-events-none invisible absolute left-0 top-0 flex h-0 overflow-hidden">
+        {nav.map((g) => <span key={g.title} className={tab(false)}>{g.title}{!(g.items.length === 1 && !g.items[0]?.soon) && <Icon name="chevron" className="h-3.5 w-3.5" />}</span>)}
+        <span className={tab(false)}>More<Icon name="chevron" className="h-3.5 w-3.5" /></span>
+      </div>
+      <nav ref={navRef} className="hidden min-w-0 flex-1 items-stretch gap-0.5 xl:flex">
+        {shown.map((g) => {
           const active = g.items.some((i) => isActive(path, i.href));
           // A group with a single (built) item needs no dropdown — the title links straight to it.
           const only = g.items.length === 1 && !g.items[0]?.soon ? g.items[0] : undefined;
@@ -182,8 +211,33 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
             </div>
           );
         })}
+        {extra.length > 0 && (() => {
+          const isOpen = open === "__more";
+          const active = extra.some((g) => g.items.some((i) => isActive(path, i.href)));
+          return (
+            <div className="relative flex">
+              <button onClick={() => setOpen(isOpen ? null : "__more")} onMouseEnter={() => open && setOpen("__more")} aria-expanded={isOpen} className={tab(active, isOpen)}>
+                More<Icon name="chevron" className={`h-3.5 w-3.5 opacity-70 transition-transform ${isOpen ? "rotate-180" : ""}`} />
+              </button>
+              {isOpen && (
+                <div className="menu menu-right !top-full !rounded-t-none max-h-[calc(100vh-70px)] overflow-auto text-ink" onClick={() => setOpen(null)}>
+                  {extra.map((g, gi) => (
+                    <div key={g.title} className={gi ? "mt-1 border-t border-line pt-1" : ""}>
+                      <div className="px-2.5 pb-0.5 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-ink-soft">{g.title}</div>
+                      {g.items.filter((i) => !i.soon).map((i) => (
+                        <Link key={i.href + i.label} href={i.href} className={isActive(path, i.href) ? "!bg-brand-soft font-semibold !text-accent-2" : ""}>
+                          <span className="flex items-center gap-2.5"><Icon name={i.icon} className={`h-[18px] w-[18px] ${isActive(path, i.href) ? "text-accent" : "text-ink-soft"}`} />{i.label}</span>{i.hotkey && <span className="kbd text-ink-soft">{i.hotkey}</span>}
+                        </Link>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </nav>
-      <div className="ml-auto flex shrink-0 items-stretch gap-1.5">
+      <div className="ml-auto flex shrink-0 items-stretch gap-1.5 pl-1">
         {quickNew.length > 0 && (
           <button onClick={() => { setOpen(null); setNewOpen(true); }} aria-haspopup="dialog" aria-expanded={newOpen} title="All actions (Alt+N)"
             className={`my-[7px] flex items-center gap-1.5 rounded-lg border px-2.5 text-[14.5px] font-semibold transition-colors ${newOpen ? "border-white bg-white text-brand" : "border-white/20 bg-white/10 text-white hover:bg-white/20"}`}>

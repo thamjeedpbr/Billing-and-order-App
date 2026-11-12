@@ -15,6 +15,10 @@ const DEFAULT_SEQUENCES: Record<string, { prefix: string; pattern: string; seqPa
   payment_voucher: { prefix: "PV-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
   expense: { prefix: "EXP-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
   token: { prefix: "", pattern: "{seq}", seqPadding: 3, resetPeriod: "daily" },
+  // docs/25
+  repair: { prefix: "JOB-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  used_buy: { prefix: "UD-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  rental: { prefix: "RENT-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
 };
 
 /**

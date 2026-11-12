@@ -10,20 +10,24 @@ import { useScale } from "./useScale";
 import { useCoalesced, useLiveUpdates } from "@/lib/live-client";
 import type { LiveChannel } from "@/lib/live";
 import { BellIcon, CheckIcon, ClockIcon, KnifeIcon, OrderTypeIcon, PhoneIcon, ScaleIcon, UserIcon, XIcon } from "@/components/display/icons";
+import { displayTimeZone, setDisplayTimeZone } from "@/lib/format";
+import { localDay } from "@/lib/dates";
 
 type Ticket = Awaited<ReturnType<typeof getKdsDataAction>>["data"] extends (infer T)[] ? T : never;
 type Line = Ticket["lines"][number];
 type User = { name: string; exitHref: string | null; canVoid: boolean; locations: Array<{ id: number; name: string; stationId: number | null; current: boolean }> };
-type Station = { id: number; name: string; code: string | null; color: string | null; requiresPin: boolean; escalationMinutes: number[] };
+type Station = { id: number; name: string; code: string | null; color: string | null; requiresPin: boolean; escalationMinutes: number[]; timeZone?: string | null };
 
-const fmtTime = (iso: string) => { const d = new Date(iso); const today = d.toDateString() === new Date().toDateString(); return d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) + (today ? "" : ` · ${d.toLocaleDateString("en-IN", { day: "2-digit", month: "short" })}`); };
+// times in the business's time zone (the screen sets it from the station: setDisplayTimeZone below)
+const fmtTime = (iso: string) => { const d = new Date(iso), timeZone = displayTimeZone(); const today = localDay(d, timeZone) === localDay(new Date(), timeZone); return d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone }) + (today ? "" : ` · ${d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", timeZone })}`); };
 /** "Tomorrow 10:00 am" / "Sat 28 Sep 9:00 am" for an order due on a later day; null when it is for today (or unset). */
 const forLater = (iso: string | null) => {
   if (!iso) return null;
-  const d = new Date(iso), days = Math.round((new Date(d.toDateString()).getTime() - new Date(new Date().toDateString()).getTime()) / 86400000);
+  const d = new Date(iso), timeZone = displayTimeZone();
+  const days = Math.round((Date.parse(localDay(d, timeZone)) - Date.parse(localDay(new Date(), timeZone))) / 86400000);
   if (days <= 0) return null;
-  const time = d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
-  return days === 1 ? `Tomorrow ${time}` : `${d.toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short" })} ${time}`;
+  const time = d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone });
+  return days === 1 ? `Tomorrow ${time}` : `${d.toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short", timeZone })} ${time}`;
 };
 const lineDone = (l: Line) => l.status === "ready" || l.status === "served" || l.status === "voided";
 /** Weight confirmed, cutting in progress — waiting for "Complete". */
@@ -37,7 +41,7 @@ const STAGE = {
   cutting: { label: "Cutting", Icon: KnifeIcon, solid: "bg-amber-400 text-amber-950", soft: "border-amber-700 bg-amber-950/30", text: "text-amber-300" },
   ready: { label: "Ready", Icon: CheckIcon, solid: "bg-emerald-500 text-emerald-950", soft: "border-emerald-600 bg-emerald-950/40", text: "text-emerald-300" },
 } as const;
-const fmtDateTime = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" });
+const fmtDateTime = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit", timeZone: displayTimeZone() });
 const mmss = (secs: number) => `${String(Math.floor(secs / 60)).padStart(2, "0")}:${String(secs % 60).padStart(2, "0")}`;
 
 /**
@@ -47,6 +51,7 @@ const mmss = (secs: number) => `${String(Math.floor(secs / 60)).padStart(2, "0")
  * marks the item as started; confirming makes it ready; when every item is done the order is cleared ("Done").
  */
 export function KdsScreen({ station, user }: { station: Station; user?: User | null }) {
+  setDisplayTimeZone(station.timeZone);
   const [unlocked, setUnlocked] = useState(() => !station.requiresPin || (typeof window !== "undefined" && sessionStorage.getItem(`kds_unlocked_${station.id}`) === "true"));
   const [pin, setPin] = useState(""); const [pinError, setPinError] = useState("");
   const [tickets, setTickets] = useState<Ticket[]>([]);

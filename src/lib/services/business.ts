@@ -6,20 +6,24 @@ import { SALE_COLUMNS } from "@/lib/sale-settings";
 import { getControlDb, getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
-import { OPTIONAL_MODULES } from "@/lib/auth/permissions";
+import { OPTIONAL_MODULES, normaliseEnabled } from "@/lib/modules/registry";
+import { SHOP_TYPE_KEYS } from "@/lib/modules/shop-types";
 import type { ActionResult } from "@/lib/validation/common";
 import { offlineHostsSchema } from "@/lib/offline-hosts";
+import { countryById } from "@/lib/countries";
 
 /** Default discount type: fixed amount, percentage, or none ("" = no type picked). */
 const DISC = z.enum(["", "fixed", "percentage"]);
 const schema = z.object({
   name: z.string().trim().min(1, "Required"),
+  // docs/03 §2a: the business's country (phone rules); the form pre-fills currency + time zone from it
+  countryId: z.coerce.number().int().positive().refine((v) => !!countryById(v), "Pick a country"),
   currencyCode: z.string().trim().length(3).toUpperCase(),
   currencySymbol: z.string().trim().min(1),
   currencyPlacement: z.enum(["before", "after"]),
   currencyPrecision: z.coerce.number().int().min(0).max(4),
   quantityPrecision: z.coerce.number().int().min(0).max(4),
-  timeZone: z.string().min(1),
+  timeZone: z.string().trim().min(1).refine((tz) => { try { new Intl.DateTimeFormat("en", { timeZone: tz }); return true; } catch { return false; } }, "Not a time zone — e.g. Asia/Kolkata, Asia/Dubai"),
   dateFormat: z.string().min(1),
   fyStartMonth: z.coerce.number().int().min(1).max(12),
   taxLabel1: z.string().trim().nullable(), taxNumber1: z.string().trim().nullable(),
@@ -30,6 +34,7 @@ const schema = z.object({
   enableProductExpiry: z.preprocess((v) => v === "on" || v === true, z.boolean()),
   transactionEditDays: z.coerce.number().int().min(0),
   enabledModules: z.record(z.string(), z.boolean()),
+  shopType: z.enum(SHOP_TYPE_KEYS).optional(),
   pos: z.object({ allow_overselling: z.boolean(), require_register: z.boolean(), round_to_whole: z.boolean(), ui_mode: z.enum(["classic", "simple"]), language: z.enum(["en", "ml", "hi"]) }),
   manufacturing: z.object({ allow_negative: z.boolean() }),
   payments: z.object({ opening_first: z.boolean() }),
@@ -44,17 +49,23 @@ export const saveBusiness = action({
   schema, permission: "settings.business",
   run: async (input, session) => {
     const db = await getDb();
-    const { enabledModules, pos, manufacturing, payments, purchases, sales, ...rest } = input;
-    // the plan decides which optional modules can be switched on (docs/19 §2)
+    const { enabledModules: asked, shopType, pos, manufacturing, payments, purchases, sales, ...rest } = input;
+    // the plan decides which optional modules can be switched on (docs/19 §2); a module outside the plan keeps the
+    // business's own stored switch (greyed on the form), so a later upgrade brings it back as it was
     const allowed = session.sub?.features.modules;
-    const notInPlan = allowed ? Object.entries(enabledModules ?? {}).filter(([k, on]) => on && !allowed.includes(k)).map(([k]) => k) : [];
+    const [stored] = await db.select({ m: s.businesses.enabledModules, t: s.businesses.shopType }).from(s.businesses).where(eq(s.businesses.id, session.business!.id));
+    const raw = (stored?.m ?? {}) as Record<string, boolean>;
+    const notInPlan = allowed ? Object.entries(asked ?? {}).filter(([k, on]) => on && !allowed.includes(k) && !raw[k]).map(([k]) => k) : [];
     if (notInPlan.length) throw new AppError(`Your plan doesn't include: ${notInPlan.join(", ")}. Ask us to upgrade the plan.`);
+    const enabledModules = normaliseEnabled(Object.fromEntries(OPTIONAL_MODULES.map((k) => [k, allowed && !allowed.includes(k) ? Boolean(raw[k]) : Boolean(asked?.[k])])));
     const cur = (session.business!.settings as Record<string, unknown>) ?? {};
     const settings = { ...cur, pos: { ...((cur.pos as Record<string, unknown>) ?? {}), ...pos }, manufacturing: { ...((cur.manufacturing as Record<string, unknown>) ?? {}), ...manufacturing }, payments: { ...((cur.payments as Record<string, unknown>) ?? {}), ...payments }, purchases: { ...((cur.purchases as Record<string, unknown>) ?? {}), ...purchases }, sales: { ...((cur.sales as Record<string, unknown>) ?? {}), ...sales } };
     await db.update(s.businesses).set({ ...rest, defaultProfitPercent: String(rest.defaultProfitPercent), enabledModules, settings, updatedAt: new Date() }).where(eq(s.businesses.id, session.business!.id));
+    // a new kind of shop: switch its modules on (never off) and add its starter categories
+    if (shopType && shopType !== stored?.t) await (await import("./provision")).applyShopType(db, session.business!.id, shopType, { keep: enabledModules });
     // a business with its own database: the control database's record keeps its name (sign-in page, admin)
     if (await (await import("@/lib/db/tenant")).currentTenant()) {
-      await (await getControlDb()).update(s.businesses).set({ name: rest.name, updatedAt: new Date() }).where(eq(s.businesses.id, session.business!.id));
+      await (await getControlDb()).update(s.businesses).set({ name: rest.name, countryId: rest.countryId, updatedAt: new Date() }).where(eq(s.businesses.id, session.business!.id));
     }
     revalidatePath("/", "layout");
     return { ok: true };
@@ -64,6 +75,7 @@ export const saveBusiness = action({
 export async function saveBusinessForm(_prev: ActionResult<{ ok: boolean }> | null, fd: FormData) {
   const o = Object.fromEntries(fd.entries()) as Record<string, unknown>;
   o.enabledModules = Object.fromEntries(OPTIONAL_MODULES.map((m) => [m, fd.get(`module_${m}`) === "on"]));
+  if (!fd.get("shopType")) delete o.shopType;
   o.pos = { allow_overselling: fd.get("pos_allow_overselling") === "on", require_register: fd.get("pos_require_register") === "on", round_to_whole: fd.get("pos_round_to_whole") === "on", ui_mode: fd.get("pos_ui_mode") === "simple" ? "simple" : "classic", language: (["ml", "hi"].includes(String(fd.get("pos_language"))) ? String(fd.get("pos_language")) : "en") as "en" | "ml" | "hi" };
   o.manufacturing = { allow_negative: fd.get("mfg_allow_negative") === "on" };
   o.payments = { opening_first: fd.get("pay_opening_first") === "on" };

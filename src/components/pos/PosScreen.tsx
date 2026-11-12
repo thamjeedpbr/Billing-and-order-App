@@ -9,6 +9,7 @@ import { useBillChoice } from "@/components/sales-orders/BillChoice";
 import { Badge, Kbd, Select } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
 import { ScreensMenu } from "./ScreensMenu";
+import { findSerialForSale } from "@/lib/services/serial-actions";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { CollectPaymentModal as PaySheet } from "@/components/payments/CollectPaymentModal";
@@ -36,6 +37,7 @@ import { playTick, setSoundPrefs } from "@/lib/pos-sounds";
 import { ReceiptPrintProvider, printReceipt, useCanAutoPrint } from "./receipt-print";
 import { D, saleHandOver, handOver, addDays, ymd } from "./types";
 import type { Catalog, Item, Parked, Pending, Stations, Customer, Pay, Done } from "./types";
+import { PhoneText } from "@/components/phone/PhoneText";
 
 export function PosScreen({
   catalog,
@@ -126,7 +128,8 @@ export function PosScreen({
     clear, applyDraft, cartKey,
   } = useCart({ catalog, stations, initialCustomer, defaultPriceGroupId, roundToWhole, defaultBillDiscount, onAdd, onClear: onClearCart,
     // the cart is kept on this device (per location) so a reload or another screen does not lose it; a practice cart is not
-    storageKey: practice ? null : `pos.cart.${locationId}`, skipRestore: !!initialDraftId, onRestore: onRestoreCart });
+    storageKey: practice ? null : `pos.cart.${locationId}`, skipRestore: !!initialDraftId, onRestore: onRestoreCart,
+    lookupSerial: (code) => findSerialForSale(code, locationId), onSerialRefused: (m) => toast(m, "error") });
   const { parkedList, ordersList, refreshParked, refreshOrders, refreshAll, setOrdersOverride } = useOrdersLive({ locationId, parked, pendingOrders, liveTopic, sym });
 
   /** Collect-balance sheet: `deliver` = opened from "Complete order" (hand over once paid), `force` = kitchen not finished. */
@@ -284,6 +287,7 @@ export function PosScreen({
         discountValue: l.discountValue,
         taxCategoryId: l.taxCategoryId,
         layerId: null,
+        serials: l.serial ? [l.serial] : undefined,
         note: l.note || null,
         isKitchenItem: l.requiresProcessing,
         kitchenNote: l.note || null,
@@ -845,7 +849,7 @@ export function PosScreen({
           )}
           <span className="min-w-0 flex-1">
             <b className="block truncate text-[14px] font-semibold">{customer?.name ?? "Walk-in customer"}</b>
-            <span className="block truncate text-[13px] text-ink-soft">{customer ? `${customer.mobile}${Number(customer.due) > 0.005 ? ` · owes ${fmt(customer.due, sym)}` : Number(customer.due) < -0.005 ? ` · advance ${fmt(Math.abs(Number(customer.due)), sym)}` : ""}` : "Tap to add a name or phone number"}</span>
+            <span className="block truncate text-[13px] text-ink-soft">{customer ? <><PhoneText value={customer.mobile} />{Number(customer.due) > 0.005 ? ` · owes ${fmt(customer.due, sym)}` : Number(customer.due) < -0.005 ? ` · advance ${fmt(Math.abs(Number(customer.due)), sym)}` : ""}</> : "Tap to add a name or phone number"}</span>
           </span>
           <span className="text-[14px] font-semibold text-accent">Change</span>
           <Kbd>F4</Kbd>
@@ -1090,6 +1094,13 @@ export function PosScreen({
           </Link>
         )}
         <span className="flex-1" />
+        {/* shop-type counters (docs/25 M4): take a phone in for repair, buy a used phone, start a rental — only when the module is on and allowed */}
+        {screens.filter((x) => x.href === "/repairs/new" || x.href === "/used-devices/buy" || x.href === "/rentals/new").map((x) => (
+          <Link key={x.href} href={x.href} className={`${chip} hidden xl:inline-flex`} title={x.label}>
+            <Icon name={x.icon} className="h-4 w-4" />
+            {x.href === "/repairs/new" ? "New job" : x.href === "/used-devices/buy" ? "Buy phone" : "New rental"}
+          </Link>
+        ))}
         <div className="flex shrink-0 items-center gap-2">
           <a href="/register" className={chip} title={register ? `Register #${register.id} · ${register.sales} bills · drawer ${fmt(register.cash, sym)}` : "Cash register"}>
             <span className={`h-2 w-2 rounded-full ${register ? "bg-[#8FB8FF]" : "bg-stop"}`} />

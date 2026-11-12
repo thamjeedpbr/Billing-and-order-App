@@ -93,10 +93,10 @@ export async function contactInsights(session: Session, contactId: number, side:
       (select count(*)::int from documents where contact_id = ${contactId} and business_id = ${bid} and type = ${docType} and ${billed} and grand_total - paid_total > 0.005) as open_docs,
       -- money held for them: payments not (fully) allocated to any document or the opening balance
       coalesce((select sum(p.amount - p.opening_amount - coalesce((select sum(amount) from payment_allocations where payment_id = p.id), 0)) from payments p
-                where p.contact_id = ${contactId} and p.business_id = ${bid} and p.deleted_at is null and p.direction = ${side === "customer" ? "in" : "out"} and not p.is_refund), 0)
+                where p.contact_id = ${contactId} and p.business_id = ${bid} and p.deleted_at is null and p.purpose <> 'deposit' and p.direction = ${side === "customer" ? "in" : "out"} and not p.is_refund), 0)
       -- less money already handed back out of that advance (refunds not set against a credit note)
       - coalesce((select sum(p.amount - coalesce((select sum(amount) from payment_allocations where payment_id = p.id), 0)) from payments p
-                where p.contact_id = ${contactId} and p.business_id = ${bid} and p.deleted_at is null and p.direction = ${side === "customer" ? "out" : "in"} and p.is_refund), 0) as unallocated,
+                where p.contact_id = ${contactId} and p.business_id = ${bid} and p.deleted_at is null and p.purpose <> 'deposit' and p.direction = ${side === "customer" ? "out" : "in"} and p.is_refund), 0) as unallocated,
       -- credit notes not refunded and not set against a bill
       coalesce((select sum(grand_total - paid_total) from documents where contact_id = ${contactId} and business_id = ${bid} and type = ${retType} and status = 'final'), 0) as open_credit`);
   return {

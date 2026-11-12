@@ -7,6 +7,7 @@ import { can, type Session } from "@/lib/auth/session";
 import type { TaxComponentAmt, OtherCharge } from "@/lib/db/schema/documents";
 import { refreshPaid } from "./documents";
 import type { Tx } from "./stock";
+import { freezeMergeBases, syncDocumentCommissions } from "./commissions";
 
 /**
  * Merge billed invoices (modules/sales.md §Merge invoices): several invoices for one customer — typically one per order
@@ -79,6 +80,8 @@ export async function mergeSalesTx(tx: Tx, session: Session, targetId: number, s
   const [mx] = await tx.select({ n: sql<number>`coalesce(max(${s.documentLines.lineNo}), 0)` }).from(s.documentLines).where(eq(s.documentLines.documentId, targetId));
   let next = Number(mx?.n ?? 0);
   for (const r of src) {
+    // its commission stays with whoever made it: what it earns on is frozen before the lines leave
+    await freezeMergeBases(tx, bid, r.d.id);
     const lines = await tx.select({ id: s.documentLines.id }).from(s.documentLines).where(eq(s.documentLines.documentId, r.d.id)).orderBy(s.documentLines.lineNo);
     for (const l of lines) await tx.update(s.documentLines).set({ documentId: targetId, lineNo: ++next }).where(eq(s.documentLines.id, l.id));
     // Their stock movements stay filed under this invoice (the ledger is append-only); stock history shows the number
@@ -116,6 +119,7 @@ export async function mergeSalesTx(tx: Tx, session: Session, targetId: number, s
     meta: sql`${s.documents.meta} || ${JSON.stringify({ mergedFrom: [...prevMerged, ...src.map((r) => ({ id: r.d.id, docNo: r.d.docNo, docDate: r.d.docDate.toISOString(), grandTotal: r.d.grandTotal }))], mergedAt: new Date().toISOString() })}::jsonb`,
   }).where(eq(s.documents.id, targetId));
   await refreshPaid(tx, targetId);
+  for (const id of [targetId, ...src.map((r) => r.d.id)]) await syncDocumentCommissions(tx, session, id);
 
   const [after] = await tx.select({ grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal }).from(s.documents).where(eq(s.documents.id, targetId));
   await tx.insert(s.auditLogs).values([

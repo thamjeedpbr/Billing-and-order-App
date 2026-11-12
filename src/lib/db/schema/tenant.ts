@@ -1,11 +1,15 @@
 import { pgTable, text, boolean, smallint, integer, jsonb, timestamp, numeric, char, index, uniqueIndex, date } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { id, fk, timestamps, softDelete, pct } from "./_shared";
+import { countries } from "./countries";
 
 // docs/03 §1 — tenant
 export const businesses = pgTable("businesses", {
   id: id(),
   name: text("name").notNull(),
+  // docs/03 §2a: picking a country fills currency + time zone below as defaults (the business can still change them),
+  // and decides the dialling code and rules for every mobile number. null = made before countries (treated as India).
+  countryId: fk("country_id").references(() => countries.id),
   currencyCode: char("currency_code", { length: 3 }).notNull().default("INR"),
   currencySymbol: text("currency_symbol").notNull().default("₹"),
   currencyPlacement: text("currency_placement").notNull().default("before"),
@@ -31,6 +35,8 @@ export const businesses = pgTable("businesses", {
   subdomain: text("subdomain"),
   logoUrl: text("logo_url"),
   // module toggles + all jsonb settings (docs/03, modules/settings.md)
+  // docs/25 §3.1: the kind of shop chosen at creation — a preset for modules and seed data, nothing reads it after that
+  shopType: text("shop_type").notNull().default("general"),
   enabledModules: jsonb("enabled_modules").notNull().default(sql`'{}'::jsonb`).$type<Record<string, boolean>>(),
   settings: jsonb("settings").notNull().default(sql`'{}'::jsonb`).$type<Record<string, unknown>>(),
   isActive: boolean("is_active").notNull().default(true),
@@ -56,6 +62,8 @@ export const locations = pgTable("locations", {
   defaultPriceGroupId: fk("default_price_group_id"),
   defaultStationId: fk("default_station_id"),
   stationAutoBalance: boolean("station_auto_balance").notNull().default(false),
+  /** modules/rental.md: units kept for rent live here; sales and the POS never take stock from it */
+  isRentalFleet: boolean("is_rental_fleet").notNull().default(false),
   defaultPaymentAccounts: jsonb("default_payment_accounts").notNull().default(sql`'{}'::jsonb`),
   receiptPrinter: jsonb("receipt_printer").notNull().default(sql`'{}'::jsonb`),
   isActive: boolean("is_active").notNull().default(true),

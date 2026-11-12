@@ -10,12 +10,16 @@ import { Badge, Button, Field, Input } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
+import { useTimeZone } from "@/components/phone/CountryContext";
+import { useBusinessCountry } from "@/components/phone/CountryContext";
+import { waLink } from "@/lib/phone-core";
 
 const HREF: Record<string, string> = { sale: "/sales/", sale_return: "/sales/", purchase: "/purchases/", purchase_return: "/purchases/" };
 const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund", journal: "Journal" };
 
 /** Statement grid, newest first. Item wise adds Qty · Rate · Amount columns and a row per item under each bill. */
 export function LedgerTable({ rows, opening, sym, kind, items = false }: { rows: LedgerRow[]; opening: string; sym: string; kind: "customer" | "supplier"; items?: boolean }) {
+  const tz = useTimeZone();
   const span = items ? 9 : 6; // columns before Balance
   return (
     <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
@@ -29,7 +33,7 @@ export function LedgerTable({ rows, opening, sym, kind, items = false }: { rows:
           {[...rows].reverse().map((r, i) => (
             <Fragment key={i}>
               <tr className={items && r.lines?.length ? "font-medium" : undefined}>
-                <td className="tabular-nums">{fmtDate(r.at)}</td>
+                <td className="tabular-nums">{fmtDate(r.at, tz)}</td>
                 <td><Badge tone={r.kind === "payment" ? "green" : r.kind.endsWith("_return") || r.kind === "refund" ? "amber" : "neutral"}>{LABEL[r.kind] ?? r.kind}</Badge></td>
                 <td>{r.docId && HREF[r.kind] && (r.kind === "sale" || r.kind === "purchase") ? <Link prefetch={false} href={`${HREF[r.kind]}${r.docId}`} className="font-mono text-brand hover:underline">{r.ref}</Link> : <span className="font-mono">{r.ref ?? "—"}</span>}</td>
                 <td className="max-w-[280px] font-normal text-ink-soft">{[r.account ?? r.method, r.note].filter(Boolean).join(" · ")}</td>
@@ -121,14 +125,14 @@ export function ContactPaySheet({ contactId, name, kind, due, methods, accounts,
 }
 
 export function ShareStatement({ contactId, name, mobile, token, due, sym, businessName }: { contactId: number; name: string; mobile: string | null; token: string | null; due: string; sym: string; businessName: string }) {
-  const [pending, start] = useTransition(); const [t, setT] = useState(token); const router = useRouter();
+  const [pending, start] = useTransition(); const [t, setT] = useState(token); const router = useRouter(); const country = useBusinessCountry();
   const url = t ? `${typeof window !== "undefined" ? window.location.origin : ""}/s/${t}` : null;
   const get = (rotate = false) => new Promise<string>((res) => start(async () => { const r = await ensurePublicToken({ contactId, rotate }); if (r.ok) { setT(r.data.token); res(`${window.location.origin}/s/${r.data.token}`); router.refresh(); } else { toast(r.error.message, "error"); res(""); } }));
-  const text = (u: string) => encodeURIComponent(`Dear ${name}, your statement from ${businessName}${Number(due) > 0 ? ` — balance due ${sym}${Number(due).toFixed(2)}` : ""}: ${u}`);
+  const text = (u: string) => (`Dear ${name}, your statement from ${businessName}${Number(due) > 0 ? ` — balance due ${sym}${Number(due).toFixed(2)}` : ""}: ${u}`);
   return (
     <div className="flex flex-wrap gap-1.5">
       <Button variant="secondary" disabled={pending} onClick={async () => { const u = url ?? (await get()); if (u) { await navigator.clipboard.writeText(u); toast("Statement link copied"); } }}>Copy statement link</Button>
-      <Button variant="secondary" disabled={pending} onClick={async () => { const u = url ?? (await get()); if (u) window.open(`https://wa.me/${(mobile ?? "").replace(/\D/g, "").replace(/^0+/, "").replace(/^(\d{10})$/, "91$1")}?text=${text(u)}`, "_blank"); }}>WhatsApp</Button>
+      <Button variant="secondary" disabled={pending} onClick={async () => { const u = url ?? (await get()); if (u) window.open(waLink(mobile, country, text(u)), "_blank"); }}>WhatsApp</Button>
       {t && <Button variant="ghost" disabled={pending} onClick={() => void get(true)} title="Old links stop working">Rotate link</Button>}
     </div>
   );

@@ -8,6 +8,8 @@ import { CopyUpi, StatementToolbar } from "@/components/contacts/PublicStatement
 import { ContactShopCard, ShopHeader } from "@/components/public/PublicShop";
 import { publicShop, publicUpi } from "@/lib/services/public-docs";
 import { PUBLIC_TOKEN_RE, businessOfPublicToken, withBusiness } from "@/lib/db/tenant";
+import { businessCountry } from "@/lib/countries";
+import { showPhone } from "@/lib/phone-core";
 
 /**
  * Public statement (magic link) — modules/contacts.md §Sharing. Read-only, no login; the token is a 26-char ULID that
@@ -85,7 +87,7 @@ async function PublicStatementPage({ params, searchParams }: { params: Promise<{
   return (
     <div className="mx-auto max-w-3xl sm:px-4 print:max-w-none print:px-0">
       <article className="-mt-4 overflow-hidden bg-white shadow-[var(--shadow)] sm:mt-0 sm:rounded-2xl sm:border sm:border-line print:rounded-none print:border-0 print:shadow-none">
-        <ShopHeader business={{ name: b?.name ?? "", logoUrl: b?.logoUrl, taxLabel1: b?.taxLabel1, taxNumber1: b?.taxNumber1 }} shop={shop} waText={waText} />
+        <ShopHeader business={{ name: b?.name ?? "", logoUrl: b?.logoUrl, taxLabel1: b?.taxLabel1, taxNumber1: b?.taxNumber1, countryId: b?.countryId }} shop={shop} waText={waText} />
 
         {/* Balance */}
         <section className={`bg-gradient-to-br ${HERO} px-4 pb-5 pt-4 text-white sm:px-6 print:bg-none print:text-ink`}>
@@ -93,7 +95,7 @@ async function PublicStatementPage({ params, searchParams }: { params: Promise<{
             <div className="min-w-0">
               <div className="text-[11px] font-semibold uppercase tracking-[.12em] text-white/75 print:text-ink-soft">Statement for</div>
               <div className="truncate text-[15px] font-semibold">{c.displayName}</div>
-              {c.mobile && <div className="text-[12px] tabular-nums text-white/75 print:text-ink-soft">{c.mobile}</div>}
+              {c.mobile && <div className="text-[12px] tabular-nums text-white/75 print:text-ink-soft">{showPhone(c.mobile, businessCountry(b))}</div>}
             </div>
             <span className="shrink-0 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold print:border print:border-line">{customer ? "Customer" : "Supplier"}</span>
           </div>
@@ -238,7 +240,7 @@ async function PublicStatementPage({ params, searchParams }: { params: Promise<{
             </div>
           </>)}
 
-          <ContactShopCard businessName={b?.name ?? ""} shop={shop} waText={waText} />
+          <ContactShopCard businessName={b?.name ?? ""} shop={shop} waText={waText} countryId={b?.countryId} />
 
           <div className="mt-4"><StatementToolbar title={`Statement — ${b?.name ?? ""}`} /></div>
           <p className="mt-4 text-center text-[11px] leading-relaxed text-ink-soft">

@@ -6,6 +6,9 @@ import { Button, Checkbox, Field, Input, Select } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { createBusinessAdmin } from "@/lib/services/platform";
 import { DatabaseHelpPanel, TestConnectionButton } from "./DatabaseHelpPanel";
+import { SHOP_TYPES, SHOP_TYPE_KEYS, shopTypeModules, type ShopType } from "@/lib/modules/shop-types";
+import { MODULE_LABELS, isModuleKey } from "@/lib/modules/registry";
+import { activeCountries, countryById, countryLabel, DEFAULT_COUNTRY } from "@/lib/countries";
 
 type Setup = "cloud" | "offline" | "shared";
 const SETUPS: Array<[Setup, string, string]> = [
@@ -13,7 +16,7 @@ const SETUPS: Array<[Setup, string, string]> = [
   ["shared", "This server's main database", "No extra database. For trying out, a very small shop, or a one-company server."],
   ["offline", "Offline only (desktop)", "Data stays on the shop's PCs. A cloud database can be added later."],
 ];
-const STEPS = [["business", "Business"], ["owner", "Owner's login"], ["plan", "Plan"], ["data", "Where the data lives"]] as const;
+const STEPS = [["business", "Business"], ["kind", "Kind of shop"], ["owner", "Owner's login"], ["plan", "Plan"], ["data", "Where the data lives"]] as const;
 type StepKey = (typeof STEPS)[number][0];
 
 function Section({ id, n, title, children }: { id: StepKey; n: number; title: string; children: ReactNode }) {
@@ -26,20 +29,32 @@ function Section({ id, n, title, children }: { id: StepKey; n: number; title: st
 }
 
 /** Super admin › New business: business + first shop + owner login + plan + where its data lives (docs/20 §3). */
-export function NewBusinessForm({ plans, note }: { plans: Array<{ id: number; name: string; trialDays: number }>; note: string }) {
+export function NewBusinessForm({ plans: allPlans, note }: { plans: Array<{ id: number; name: string; trialDays: number; modules: string[] | null; countryId: number | null }>; note: string }) {
   const router = useRouter();
   const form = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<Record<string, string[]>>({});
   const [setup, setSetup] = useState<Setup>("cloud");
-  const [done, setDone] = useState<Record<StepKey, boolean>>({ business: false, owner: false, plan: true, data: false });
+  const [done, setDone] = useState<Record<StepKey, boolean>>({ business: false, kind: true, owner: false, plan: true, data: false });
   const [password, setPassword] = useState("");
+  // docs/03 §2a: the country fills currency + time zone; plans made for another country are not offered
+  const [countryId, setCountryId] = useState(DEFAULT_COUNTRY.id);
+  const country = countryById(countryId) ?? DEFAULT_COUNTRY;
+  const plans = allPlans.filter((p) => p.countryId == null || p.countryId === countryId);
+  const [kind, setKind] = useState<ShopType>("general");
+  const [planId, setPlanId] = useState<string>(String(plans[0]?.id ?? ""));
+  // modules the kind of shop wants that the chosen plan leaves out (docs/25 §3.3: the plan is a ceiling)
+  const planMods = plans.find((p) => String(p.id) === planId)?.modules ?? null;
+  const wanted = Object.entries(shopTypeModules(kind)).filter(([, on]) => on).map(([k]) => k);
+  const missing = planMods ? wanted.filter((k) => !planMods.includes(k)) : [];
+  const soon = (SHOP_TYPES[kind].modules as readonly string[]).filter((k) => !isModuleKey(k));
 
   const recheck = () => {
     const f = form.current; if (!f) return;
     const v = (k: string) => String((f.elements.namedItem(k) as HTMLInputElement | null)?.value ?? "").trim();
     setDone({
       business: !!v("businessName") && !!v("shopName"),
+      kind: true,
       owner: !!v("ownerName") && /\S+@\S+\.\S+/.test(v("ownerEmail")) && v("ownerPassword").length >= 8,
       plan: true,
       data: setup !== "cloud" || v("databaseUrl").length > 10,
@@ -60,7 +75,7 @@ export function NewBusinessForm({ plans, note }: { plans: Array<{ id: number; na
     const r = await createBusinessAdmin({
       businessName: fd.get("businessName"), shopName: fd.get("shopName"), state: fd.get("state") || undefined, stateCode: fd.get("stateCode") || undefined,
       ownerName: fd.get("ownerName"), ownerEmail: fd.get("ownerEmail"), ownerPassword: fd.get("ownerPassword"),
-      planId: fd.get("planId") || null, trial: fd.get("trial") === "on",
+      shopType: kind, countryId, planId: fd.get("planId") || null, trial: fd.get("trial") === "on",
       dataSetup: setup, databaseUrl: fd.get("databaseUrl") || null, directUrl: fd.get("directUrl") || null, subdomain: fd.get("subdomain") || null,
     });
     setBusy(false);
@@ -96,12 +111,39 @@ export function NewBusinessForm({ plans, note }: { plans: Array<{ id: number; na
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <Field label="Business name" required error={err.businessName}><Input name="businessName" required autoFocus /></Field>
               <Field label="First shop" required error={err.shopName}><Input name="shopName" required placeholder="e.g. Main counter" /></Field>
-              <Field label="State"><Input name="state" defaultValue="Kerala" /></Field>
-              <Field label="GST state code" error={err.stateCode}><Input name="stateCode" defaultValue="32" inputMode="numeric" /></Field>
+              <Field label="Country" required error={err.countryId} hint={`${country.currencyCode} ${country.currencySymbol} · ${country.timeZone} · mobiles +${country.dialCode}`}>
+                <Select name="countryId" value={countryId} onChange={(e) => { const id = Number(e.target.value); setCountryId(id); setPlanId(String(allPlans.find((p) => p.countryId == null || p.countryId === id)?.id ?? "")); }}>
+                  {activeCountries().map((c) => <option key={c.id} value={c.id}>{countryLabel(c)}</option>)}
+                </Select>
+              </Field>
+              {country.code === "IN" && <>
+                <Field label="State"><Input name="state" defaultValue="Kerala" /></Field>
+                <Field label="GST state code" error={err.stateCode}><Input name="stateCode" defaultValue="32" inputMode="numeric" /></Field>
+              </>}
             </div>
           </Section>
 
-          <Section id="owner" n={2} title="Owner's login">
+          <Section id="kind" n={2} title="Kind of shop">
+            <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+              {SHOP_TYPE_KEYS.map((k) => {
+                const mods = (SHOP_TYPES[k].modules as readonly string[]).filter(isModuleKey).map((m) => MODULE_LABELS[m]);
+                return (
+                  <button key={k} type="button" onClick={() => setKind(k)} aria-pressed={kind === k}
+                    className={`rounded-[10px] p-3 text-left ${kind === k ? "border-2 border-brand bg-brand-soft p-[11px]" : "border border-line bg-white hover:border-accent"}`}>
+                    <b className="block text-[14px]">{SHOP_TYPES[k].label}</b><span className="text-[12.5px] text-ink-soft">{SHOP_TYPES[k].desc}</span>
+                    {mods.length > 0 && <span className="mt-1 block text-[12px] text-accent">{mods.join(", ")}</span>}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-2 text-[12.5px] text-ink-soft">
+              Only a starting point: it switches modules on{SHOP_TYPES[kind].categories.length ? ` and adds the categories ${SHOP_TYPES[kind].categories.join(", ")}` : ""}. Everything can be changed later in Settings › Business.
+              {soon.length > 0 && ` ${soon.map((x) => x.replace("_", " ")).join(", ")} will switch on once ${soon.length > 1 ? "those modules are" : "that module is"} ready.`}
+            </p>
+            {missing.length > 0 && <p className="mt-2 rounded-lg bg-[#FBEAEA] px-3 py-2 text-[13px] text-[#C62828]">The plan picked below doesn&apos;t include {missing.map((m) => isModuleKey(m) ? MODULE_LABELS[m] : m).join(", ")} — those stay off until the plan allows them.</p>}
+          </Section>
+
+          <Section id="owner" n={3} title="Owner's login">
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               <Field label="Owner's name" required error={err.ownerName}><Input name="ownerName" required /></Field>
               <Field label="Owner's email (sign-in)" required error={err.ownerEmail}><Input name="ownerEmail" type="email" required autoComplete="off" /></Field>
@@ -114,16 +156,16 @@ export function NewBusinessForm({ plans, note }: { plans: Array<{ id: number; na
             </div>
           </Section>
 
-          <Section id="plan" n={3} title="Plan">
+          <Section id="plan" n={4} title="Plan">
             <div className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-3">
               <Field label="Plan" hint="Optional — can be set later">
-                <Select name="planId" defaultValue={plans[0]?.id ?? ""}><option value="">No plan yet</option>{plans.map((p) => <option key={p.id} value={p.id}>{p.name}{p.trialDays ? ` (${p.trialDays}-day trial)` : ""}</option>)}</Select>
+                <Select name="planId" value={planId} onChange={(e) => setPlanId(e.target.value)}><option value="">No plan yet</option>{plans.map((p) => <option key={p.id} value={p.id}>{p.name}{p.trialDays ? ` (${p.trialDays}-day trial)` : ""}</option>)}</Select>
               </Field>
               <div className="pb-2"><Checkbox name="trial" label="Start on the plan's free trial" defaultChecked /></div>
             </div>
           </Section>
 
-          <Section id="data" n={4} title="Where the data lives">
+          <Section id="data" n={5} title="Where the data lives">
             <div className="grid gap-2.5 md:grid-cols-3">
               {SETUPS.map(([k, title, body]) => (
                 <button key={k} type="button" onClick={() => setSetup(k)} aria-pressed={setup === k}

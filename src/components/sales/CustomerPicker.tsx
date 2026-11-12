@@ -5,6 +5,7 @@ import { Button, Input } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
+import { PhoneInput } from "@/components/phone/PhoneInput";
 
 export const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
 const digits = (s: string) => s.replace(/\D/g, "");
@@ -88,7 +89,7 @@ export function CustomerPicker({ customers, value, onChange, onAdded, name = "co
     if (!adding) return;
     const nm = adding.name.trim(), mob = adding.mobile.trim();
     if (!nm) return toast(w.nameNeeded, "error");
-    if (mob.length < 6) return toast("Mobile number must be at least 6 digits", "error");
+    if (!mob) return toast("Enter the mobile number", "error");
     setSaving(true);
     try {
       const r = party === "supplier"
@@ -142,7 +143,7 @@ export function CustomerPicker({ customers, value, onChange, onAdded, name = "co
               <div className="mb-2 flex items-center justify-between"><span className="text-[14px] font-semibold">{w.newTitle}</span><button type="button" onClick={() => setAdding(null)} className="text-[13px] text-accent hover:underline">Back to search</button></div>
               <div className="grid gap-2">
                 <Input placeholder={w.namePh} value={adding.name} autoFocus={!adding.name} onChange={(e) => setAdding({ ...adding, name: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void save(); } }} />
-                <Input placeholder="Mobile number" inputMode="tel" value={adding.mobile} autoFocus={!!adding.name} onChange={(e) => setAdding({ ...adding, mobile: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void save(); } }} />
+                <PhoneInput placeholder="Mobile number" defaultValue={adding.mobile} autoFocus={!!adding.name} onPhoneChange={(m) => setAdding((a) => (a ? { ...a, mobile: m } : a))} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void save(); } }} />
                 <Button type="button" variant="money" disabled={saving} onClick={() => void save()}>{saving ? "Saving" : w.use}</Button>
                 <p className="text-[12.5px] text-ink-soft">{w.later}</p>
               </div>

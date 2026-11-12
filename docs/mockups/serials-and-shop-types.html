@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IMEI and Shop Types</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+  /* docs/25 M0 mock-ups. Same tokens as ui-refresh.html: blue and white only, red for warnings. */
+  :root {
+    --chrome: #0B3D91; --money: #1A5FE0; --money-2: #124AA6; --money-soft: #E8F0FD;
+    --stop: #C62828; --stop-soft: #FBEAEA;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #FFFFFF; --rule: #D5DEEA; --rule-soft: #E6ECF5; --well: #F4F7FC; --zebra: #F8FAFD;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 14px; line-height: 1.4; font-feature-settings: "tnum"; -webkit-font-smoothing: antialiased; padding: 24px 16px 64px; }
+  h1, h2, h3, p { margin: 0; }
+  .intro { max-width: 1180px; margin: 0 auto 28px; }
+  .intro h1 { font-size: 22px; color: #22304a; }
+  .intro p { color: var(--ink-2); margin-top: 4px; font-size: 15px; }
+  .caption { max-width: 1180px; margin: 0 auto 10px; font-weight: 600; color: #22304a; font-size: 17px; }
+  .caption small { display: block; font-weight: 400; color: var(--ink-2); margin-top: 2px; font-size: 14px; }
+  .row { max-width: 1180px; margin: 0 auto 48px; display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
+  .stage { flex: 1 1 640px; min-width: 0; background: rgba(18,28,46,.35); border-radius: 12px; padding: 22px 16px; display: flex; justify-content: center; overflow: hidden; }
+  .notes { flex: 1 1 280px; font-size: 14px; color: var(--ink-2); }
+  .notes h2 { font-size: 15px; color: var(--ink); margin-bottom: 6px; }
+  .notes ul { margin: 0 0 14px; padding-left: 18px; }
+  .notes li { margin-bottom: 4px; }
+
+  /* app window */
+  .win { width: 760px; max-width: 100%; background: var(--floor); border-radius: 10px; box-shadow: 0 16px 48px rgba(16,24,40,.3); overflow: hidden; }
+  .bar { height: 40px; background: var(--chrome); color: #fff; display: flex; align-items: center; gap: 14px; padding: 0 12px; font-size: 13.5px; }
+  .bar b { font-size: 14.5px; }
+  .bar .sp { flex: 1; }
+  .bar .pill { background: rgba(255,255,255,.14); border-radius: 6px; padding: 3px 10px; }
+  .ph { background: var(--paper); border-bottom: 1px solid var(--rule); padding: 10px 14px; display: flex; align-items: center; gap: 10px; }
+  .ph h2 { font-size: 17px; }
+  .ph .sub { color: var(--ink-2); font-size: 13px; }
+  .ph .sp { flex: 1; }
+  .content { padding: 12px 14px; }
+  .card { background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; }
+  .btn { height: 38px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-weight: 600; font-size: 14px; padding: 0 14px; border: 1px solid var(--rule); background: #fff; color: var(--ink); white-space: nowrap; }
+  .btn.pri { background: var(--money); border-color: var(--money); color: #fff; }
+  .btn.sm { height: 30px; font-size: 13px; padding: 0 10px; }
+  .kbd { font-size: 11px; font-weight: 600; border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; opacity: .7; }
+  .input { height: 38px; border: 1px solid var(--rule); border-radius: 7px; display: flex; align-items: center; padding: 0 10px; font-size: 14px; background: #fff; gap: 8px; }
+  .input.focus { border: 2px solid var(--money); box-shadow: 0 0 0 3px rgba(26,95,224,.12); }
+  .input .ph2 { color: var(--ink-3); }
+  .lbl { font-size: 12.5px; color: var(--ink-2); font-weight: 500; margin-bottom: 4px; }
+  .pillst { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 11px; font-size: 12px; font-weight: 600; }
+  .st-in { background: var(--money-soft); color: var(--money-2); }
+  .st-sold { background: var(--money); color: #fff; }
+  .st-warn { background: var(--stop-soft); color: var(--stop); }
+  .st-grey { background: var(--rule-soft); color: var(--ink-2); }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12.5px; font-weight: 600; color: var(--ink-2); padding: 7px 10px; border-bottom: 1px solid var(--rule); background: var(--well); }
+  td { padding: 7px 10px; border-bottom: 1px solid var(--rule-soft); font-size: 14px; vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  .num { text-align: right; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 13px; letter-spacing: .2px; }
+  .chips { display: flex; gap: 5px; flex-wrap: wrap; }
+  .chip { height: 26px; padding: 0 8px 0 10px; border: 1px solid var(--rule); border-radius: 13px; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; background: #fff; }
+  .chip .x { color: var(--ink-3); }
+  .chip.bad { border-color: var(--stop); color: var(--stop); background: var(--stop-soft); }
+  .count { font-size: 12.5px; font-weight: 600; }
+  .count.ok { color: var(--money-2); }
+  .count.bad { color: var(--stop); }
+  .hint { font-size: 12.5px; color: var(--ink-3); }
+  .err { font-size: 12.5px; color: var(--stop); font-weight: 500; }
+  .foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 14px; background: var(--paper); border-top: 1px solid var(--rule); }
+
+  /* POS */
+  .pos { display: grid; grid-template-columns: 1fr 300px; min-height: 380px; }
+  .pos .left { padding: 12px; }
+  .pos .right { background: var(--paper); border-left: 1px solid var(--rule); display: flex; flex-direction: column; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+  .tile { background: #fff; border: 1px solid var(--rule); border-radius: 8px; padding: 10px; font-size: 13.5px; font-weight: 600; min-height: 70px; }
+  .tile span { display: block; color: var(--ink-2); font-weight: 400; font-size: 12.5px; margin-top: 4px; }
+  .cart-line { padding: 9px 12px; border-bottom: 1px solid var(--rule-soft); }
+  .cart-line .t { display: flex; justify-content: space-between; font-weight: 600; }
+  .cart-line .imei { margin-top: 3px; color: var(--ink-2); font-size: 12.5px; }
+  .total { margin-top: auto; padding: 12px; border-top: 1px solid var(--rule); }
+  .total .big { display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; font-weight: 600; margin-bottom: 10px; }
+  .total .big b { font-size: 26px; }
+  .toast { background: var(--chrome); color: #fff; border-radius: 8px; padding: 8px 12px; font-size: 13px; margin-top: 10px; display: inline-block; }
+
+  /* serial page */
+  .rh { background: var(--paper); border-bottom: 1px solid var(--rule); padding: 12px 14px; }
+  .rh .top { display: flex; align-items: center; gap: 10px; }
+  .rh h2 { font-size: 18px; }
+  .facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 10px; }
+  .fact .k { font-size: 12px; color: var(--ink-2); }
+  .fact .v { font-weight: 600; font-size: 14.5px; }
+  .tl { padding: 4px 0; }
+  .tl .ev { display: grid; grid-template-columns: 120px 14px 1fr auto; gap: 10px; align-items: start; padding: 8px 12px; }
+  .tl .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--money); margin-top: 5px; }
+  .tl .dot.g { background: var(--ink-3); }
+  .tl .when { color: var(--ink-2); font-size: 13px; }
+  .tl a { color: var(--money); font-weight: 600; text-decoration: none; }
+
+  /* settings modules */
+  .mods { padding: 4px 0; }
+  .mod { display: grid; grid-template-columns: 36px 1fr auto; gap: 10px; align-items: center; padding: 9px 12px; border-bottom: 1px solid var(--rule-soft); }
+  .mod:last-child { border-bottom: 0; }
+  .sw { width: 34px; height: 20px; border-radius: 10px; background: var(--rule); position: relative; }
+  .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+  .sw.on { background: var(--money); }
+  .sw.on::after { left: 16px; }
+  .sw.off { opacity: .45; }
+  .mod b { display: block; }
+  .mod span { color: var(--ink-2); font-size: 13px; }
+  .mod .tag { font-size: 12px; color: var(--ink-3); }
+  .mod.locked b, .mod.locked span { color: var(--ink-3); }
+
+  /* shop type cards */
+  .types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .type { background: #fff; border: 1px solid var(--rule); border-radius: 8px; padding: 10px 12px; }
+  .type b { display: block; font-size: 14.5px; }
+  .type span { color: var(--ink-2); font-size: 12.5px; }
+  .type .m { margin-top: 6px; font-size: 12px; color: var(--money-2); }
+  .type.on { border: 2px solid var(--money); background: var(--money-soft); padding: 9px 11px; }
+  .steps { display: flex; gap: 6px; margin-bottom: 12px; font-size: 13px; }
+  .steps div { padding: 4px 10px; border-radius: 12px; background: var(--rule-soft); color: var(--ink-2); }
+  .steps div.on { background: var(--money); color: #fff; font-weight: 600; }
+  .steps div.done { background: var(--money-soft); color: var(--money-2); }
+  .warnbox { background: var(--stop-soft); color: var(--stop); border-radius: 7px; padding: 8px 10px; font-size: 13px; margin-top: 10px; }
+  .infobox { background: var(--money-soft); color: var(--money-2); border-radius: 7px; padding: 8px 10px; font-size: 13px; margin-top: 10px; }
+
+  .tpl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .tplc { background: #fff; border: 1px solid var(--rule); border-radius: 8px; padding: 10px; }
+  .tplc b { display: block; }
+  .tplc span { font-size: 12.5px; color: var(--ink-2); display: block; min-height: 34px; }
+  .tplc ul { margin: 6px 0 0; padding-left: 16px; font-size: 12.5px; }
+  .tplc .soon { color: var(--ink-3); }
+  .tplc.on { border: 2px solid var(--money); padding: 9px; }
+
+  @media (max-width: 720px) {
+    .pos { grid-template-columns: 1fr; }
+    .pos .right { border-left: 0; border-top: 1px solid var(--rule); }
+    .facts { grid-template-columns: repeat(2, 1fr); }
+    .types, .tpl { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<div class="intro">
+  <h1>IMEI tracking, shop types and plan templates</h1>
+  <p>Mock-ups for docs/25 phase M0. The engine behind them is built and tested; these screens are what is left to code once you approve them.</p>
+</div>
+
+<!-- 1. Purchase receive -->
+<div class="caption">1 · Receive a purchase: scan the IMEIs
+  <small>Purchases › PUR-26-0042 › Receive. A line for a phone asks for one IMEI per unit.</small>
+</div>
+<div class="row">
+  <div class="stage">
+    <div class="win">
+      <div class="bar"><b>Quikpair</b><span>Sales</span><span>Purchases</span><span>Stock</span><span class="sp"></span><span class="pill">Kakkanad shop</span></div>
+      <div class="ph"><h2>Receive PUR-26-0042</h2><span class="sub">Galaxy Distributors · ordered 10 Nov</span><span class="sp"></span><span class="hint">Received on</span><div class="input" style="width:130px">12 Nov 2026</div></div>
+      <div class="content">
+        <div class="card">
+          <table>
+            <thead><tr><th style="width:34%">Item</th><th class="num" style="width:70px">Ordered</th><th class="num" style="width:80px">Receive</th><th>IMEI / serial numbers</th></tr></thead>
+            <tbody>
+              <tr>
+                <td><b>Redmi Note 14 · 8/128 Black</b><div class="hint">Tracks IMEI</div></td>
+                <td class="num">3</td>
+                <td class="num"><div class="input" style="justify-content:flex-end">3</div></td>
+                <td>
+                  <div class="input focus" style="margin-bottom:6px"><span>▦</span><span class="ph2">Scan or type an IMEI, press Enter</span></div>
+                  <div class="chips">
+                    <span class="chip"><span class="mono">356938035643809</span><span class="x">×</span></span>
+                    <span class="chip"><span class="mono">490154203237518</span><span class="x">×</span></span>
+                  </div>
+                  <div style="display:flex;justify-content:space-between;margin-top:5px"><span class="count bad">2 of 3 scanned</span><a class="hint" style="color:var(--money);font-weight:600">Paste a list</a></div>
+                </td>
+              </tr>
+              <tr>
+                <td><b>iPhone 16 · 128GB Blue</b><div class="hint">Tracks IMEI</div></td>
+                <td class="num">1</td>
+                <td class="num"><div class="input" style="justify-content:flex-end">1</div></td>
+                <td>
+                  <div class="chips"><span class="chip bad"><span class="mono">356938035643808</span><span class="x">×</span></span></div>
+                  <div class="err" style="margin-top:4px">This IMEI's check digit is wrong — check the box label</div>
+                </td>
+              </tr>
+              <tr>
+                <td><b>Tempered glass 6.7"</b></td>
+                <td class="num">50</td>
+                <td class="num"><div class="input" style="justify-content:flex-end">50</div></td>
+                <td class="hint">No serials</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="foot"><span class="btn">Cancel <span class="kbd">Esc</span></span><span class="btn pri">Receive stock <span class="kbd">Ctrl+S</span></span></div>
+    </div>
+  </div>
+  <div class="notes">
+    <h2>How it works</h2>
+    <ul>
+      <li>The IMEI box shows only for items with <b>Serial numbers</b> switched on in the product.</li>
+      <li>Each scan adds a chip; Enter keeps the cursor in the box for the next scan. <b>Paste a list</b> takes one per line or comma-separated (supplier sheets).</li>
+      <li>The count turns blue when it matches Receive; Receive stock is blocked until every serialised line matches.</li>
+      <li>Checks before saving: 15 digits + check digit for phones (red chip), the same IMEI twice, an IMEI already in stock (“already in stock at Kakkanad shop”).</li>
+      <li>Each phone gets its own cost, so a later sale shows the exact profit.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 2. POS -->
+<div class="caption">2 · Sell on the POS by scanning the IMEI
+  <small>Scanning an IMEI finds the phone and adds that exact unit. Scanning the product barcode asks which unit.</small>
+</div>
+<div class="row">
+  <div class="stage">
+    <div class="win">
+      <div class="bar"><b>Quikpair</b><span>POS</span><span class="sp"></span><span class="pill">Counter 1 · Anu</span></div>
+      <div class="pos">
+        <div class="left">
+          <div class="input focus"><span>⌕</span><span class="mono">490154203237518</span><span class="sp" style="flex:1"></span><span class="kbd">F3</span></div>
+          <div class="toast">Added Redmi Note 14 · IMEI …237518</div>
+          <div class="tiles">
+            <div class="tile">Redmi Note 14<span>₹18,999 · 2 in stock</span></div>
+            <div class="tile">iPhone 16<span>₹79,900 · 1 in stock</span></div>
+            <div class="tile">Tempered glass<span>₹299</span></div>
+            <div class="tile">Back cover<span>₹249</span></div>
+            <div class="tile">Charger 33W<span>₹899</span></div>
+            <div class="tile">Earbuds<span>₹1,499</span></div>
+          </div>
+          <div class="card" style="margin-top:12px;padding:10px 12px">
+            <div style="font-weight:600;margin-bottom:6px">Which Redmi Note 14? <span class="hint">(scanned the product barcode)</span></div>
+            <table>
+              <tbody>
+                <tr><td class="mono">356938035643809</td><td>Black · 8/128</td><td class="num"><span class="btn sm">Add</span></td></tr>
+                <tr><td class="mono">353918050335475</td><td>Black · 8/128</td><td class="num"><span class="btn sm">Add</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="right">
+          <div class="cart-line"><div class="t"><span>Redmi Note 14 · 8/128</span><span>₹18,999</span></div><div class="imei">IMEI <span class="mono">490154203237518</span> · 1 year warranty</div></div>
+          <div class="cart-line"><div class="t"><span>Tempered glass 6.7"</span><span>₹299</span></div><div class="imei">1 × ₹299</div></div>
+          <div class="total"><div class="big"><span>Total</span><b>₹19,298</b></div><span class="btn pri" style="width:100%">Bill <span class="kbd">F9</span></span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <h2>How it works</h2>
+    <ul>
+      <li>The search box already takes barcodes; an IMEI or serial is looked up the same way (IMEI 1 or IMEI 2).</li>
+      <li>A serialised line is always qty 1 per unit; scanning a second IMEI adds a second line.</li>
+      <li>The receipt prints the IMEI and the warranty end date.</li>
+      <li>Messages when it can't be sold: “IMEI … is sold (INV-26-0311)”, “… is at Edappally shop”, “… is in repair”.</li>
+      <li>Returns: the return screen lists the IMEIs on that bill as tick boxes.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 3. Serial page -->
+<div class="caption">3 · Where is this IMEI? (F3 → serial page)
+  <small>Any screen: F3, type or scan an IMEI → its page. Also from the product page › Serials tab.</small>
+</div>
+<div class="row">
+  <div class="stage">
+    <div class="win">
+      <div class="bar"><b>Quikpair</b><span>Sales</span><span>Purchases</span><span>Stock</span><span class="sp"></span><span class="pill">Kakkanad shop</span></div>
+      <div class="rh">
+        <div class="top"><h2 class="mono" style="font-size:17px">490154203237518</h2><span class="pillst st-sold">Sold</span><span class="sp" style="flex:1"></span><span class="btn sm">Open bill</span><span class="btn sm">Print sticker</span></div>
+        <div class="hint" style="margin-top:2px">Redmi Note 14 · 8/128 Black · IMEI 2 <span class="mono">490154203237526</span></div>
+        <div class="facts">
+          <div class="fact"><div class="k">Sold to</div><div class="v">Rahul K · 98470 12345</div></div>
+          <div class="fact"><div class="k">Warranty until</div><div class="v">12 Nov 2027</div></div>
+          <div class="fact"><div class="k">Cost</div><div class="v">₹15,000</div></div>
+          <div class="fact"><div class="k">Shop</div><div class="v">Kakkanad shop</div></div>
+        </div>
+      </div>
+      <div class="content">
+        <div class="card tl">
+          <div class="ev"><span class="when">12 Nov, 4:12 pm</span><span class="dot"></span><span>Sold on <a>INV-26-0311</a> by Anu</span><span class="pillst st-sold">Sold</span></div>
+          <div class="ev"><span class="when">11 Nov, 10:05 am</span><span class="dot"></span><span>Moved from Edappally shop on <a>TR-26-0019</a></span><span class="pillst st-in">In stock</span></div>
+          <div class="ev"><span class="when">10 Nov, 6:40 pm</span><span class="dot g"></span><span>Sent to Kakkanad shop</span><span class="pillst st-grey">In transit</span></div>
+          <div class="ev"><span class="when">8 Nov, 11:20 am</span><span class="dot"></span><span>Received on <a>PUR-26-0042</a> from Galaxy Distributors</span><span class="pillst st-in">In stock</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <h2>How it works</h2>
+    <ul>
+      <li>The history is the append-only <span class="mono">product_serial_events</span> list: every receipt, sale, return, transfer, write-off and cancel, with its document.</li>
+      <li>Cost is shown only with <b>View purchase price</b>.</li>
+      <li>Later modules add rows here: repair jobs, rentals, refurbish cost.</li>
+      <li>The product page gets a <b>Serials</b> tab: every unit, filter by status and shop.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 4. Settings modules -->
+<div class="caption">4 · Settings › Business › Modules (one list, plan-aware)
+  <small>Same place as today. Labels come from the one module list; the plan's limits are shown, not hidden.</small>
+</div>
+<div class="row">
+  <div class="stage">
+    <div class="win">
+      <div class="bar"><b>Quikpair</b><span>Settings</span><span class="sp"></span><span class="pill">Owner</span></div>
+      <div class="ph"><h2>Modules</h2><span class="sub">Plan: Mobile shop · shop type: Mobile shop</span></div>
+      <div class="content">
+        <div class="card mods">
+          <div class="mod"><span class="sw on"></span><div><b>Printers &amp; devices</b><span>Print agent, KOT printers, scales, displays</span></div><span></span></div>
+          <div class="mod"><span class="sw on"></span><div><b>Staff commissions</b><span>Rules, ledger, payouts</span></div><span></span></div>
+          <div class="mod"><span class="sw"></span><div><b>Delivery</b><span>Delivery orders, zones, riders, COD</span></div><span></span></div>
+          <div class="mod locked"><span class="sw off"></span><div><b>Kitchen / cutting stations</b><span>Orders go to stations, KDS, weight confirmation</span></div><span class="tag">Not in your plan</span></div>
+          <div class="mod locked"><span class="sw off"></span><div><b>Lanes (van sales)</b><span>Routes, trips, field collection</span></div><span class="tag">Not in your plan</span></div>
+          <div class="mod locked"><span class="sw off"></span><div><b>Repair</b><span>Job cards, technicians, tracking link</span></div><span class="tag">Coming soon</span></div>
+        </div>
+        <div class="infobox">Switching off a module hides its menus and permissions. Its records are kept and come back when you switch it on again.</div>
+      </div>
+      <div class="foot"><span class="btn pri">Save settings <span class="kbd">Ctrl+S</span></span></div>
+    </div>
+  </div>
+  <div class="notes">
+    <h2>How it works</h2>
+    <ul>
+      <li>Built today as checkboxes; this turns them into switches with the description under the name.</li>
+      <li><b>Not in your plan</b>: greyed, can't be switched on (today they silently do nothing).</li>
+      <li>A module that needs another one says so: “Also switches on …”.</li>
+      <li><b>Coming soon</b> rows appear only once a module exists, so this row is for illustration.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 5. New business shop type -->
+<div class="caption">5 · Super admin › New business: “What kind of shop?”
+  <small>A new step before the plan. Picks modules and starter categories; everything stays editable.</small>
+</div>
+<div class="row">
+  <div class="stage">
+    <div class="win">
+      <div class="bar"><b>Super admin</b><span>Dashboard</span><span>Businesses</span><span>Plans</span><span class="sp"></span><span class="pill">+ New business</span></div>
+      <div class="content">
+        <div class="steps"><div class="done">1 Business</div><div class="on">2 Kind of shop</div><div>3 Owner's login</div><div>4 Plan</div><div>5 Where the data lives</div></div>
+        <div class="card" style="padding:12px">
+          <div class="lbl" style="font-size:14px;color:var(--ink);font-weight:600;margin-bottom:8px">What kind of shop is it?</div>
+          <div class="types">
+            <div class="type"><b>Shop</b><span>Retail or wholesale counter</span><div class="m">Printers, kitchen, delivery</div></div>
+            <div class="type"><b>Restaurant / food counter</b><span>Kitchen screens, tokens, delivery</span><div class="m">Kitchen, printers, delivery</div></div>
+            <div class="type on"><b>Mobile shop</b><span>Phones by IMEI, repairs, used phones</span><div class="m">Repair, used phones, printers, commissions</div></div>
+            <div class="type"><b>Repair centre</b><span>Repair jobs, spares, technicians</span><div class="m">Repair, printers, commissions</div></div>
+            <div class="type"><b>Rental shop</b><span>Rent out by hour, day or month</span><div class="m">Rental, printers, delivery</div></div>
+            <div class="type"><b>Used-phone dealer</b><span>Buy, refurbish and resell phones</span><div class="m">Used phones, repair, printers</div></div>
+          </div>
+          <div class="infobox">Adds categories Mobiles, Accessories, Spares, Services.</div>
+          <div class="warnbox">The plan you pick next (“Shop”) doesn't include Repair — choose “Mobile shop” or those modules stay off.</div>
+        </div>
+      </div>
+      <div class="foot"><span class="btn">Back</span><span class="btn pri">Next</span></div>
+    </div>
+  </div>
+  <div class="notes">
+    <h2>How it works</h2>
+    <ul>
+      <li>Saved on the business (<span class="mono">shop_type</span>); the server already applies it when the business is created.</li>
+      <li>The warning shows when the shop type wants a module the chosen plan leaves out.</li>
+      <li>The desktop first-run setup gets the same cards.</li>
+      <li>Settings › Business shows the shop type; changing it later only offers to switch modules on.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 6. Plan templates -->
+<div class="caption">6 · Super admin › Plans › New: start from a template
+  <small>Fills the plan form; the super admin still sets price, period and setups.</small>
+</div>
+<div class="row">
+  <div class="stage">
+    <div class="win">
+      <div class="bar"><b>Super admin</b><span>Dashboard</span><span>Businesses</span><span>Plans</span><span class="sp"></span></div>
+      <div class="ph"><h2>New plan</h2><span class="sub">Start from a template, or a blank form</span><span class="sp"></span><span class="btn sm">Blank form</span></div>
+      <div class="content">
+        <div class="tpl">
+          <div class="tplc"><b>Shop</b><span>Billing, stock, purchases, accounts</span><ul><li>Printers</li><li>3 users · 1 shop</li></ul></div>
+          <div class="tplc"><b>Restaurant</b><span>Kitchen screens, tokens, delivery</span><ul><li>Kitchen, printers, delivery</li><li>5 users · 1 shop</li></ul></div>
+          <div class="tplc on"><b>Mobile shop</b><span>Phones by IMEI, repairs, used phones</span><ul><li>Printers, commissions</li><li class="soon">Repair, used phones (coming)</li><li>5 users · 1 shop</li></ul></div>
+          <div class="tplc"><b>Mobile shop Pro</b><span>Plus rentals and van sales</span><ul><li>Printers, commissions, lanes</li><li class="soon">Repair, used phones, rental</li><li>15 users · 3 shops</li></ul></div>
+          <div class="tplc"><b>Repair centre</b><span>Repair jobs, spares, technicians</span><ul><li>Printers, commissions</li><li class="soon">Repair (coming)</li><li>5 users · 1 shop</li></ul></div>
+          <div class="tplc"><b>Rental shop</b><span>Rent by hour, day or month</span><ul><li>Printers, delivery</li><li class="soon">Rental (coming)</li><li>5 users · 1 shop</li></ul></div>
+          <div class="tplc"><b>Used-phone dealer</b><span>Buy, refurbish, resell</span><ul><li>Printers</li><li class="soon">Used phones, repair</li><li>3 users · 1 shop</li></ul></div>
+          <div class="tplc"><b>Everything</b><span>Every module, no limits</span><ul><li>All modules</li><li>No user or shop limit</li></ul></div>
+        </div>
+      </div>
+      <div class="foot"><span class="btn">Cancel</span><span class="btn pri">Use “Mobile shop”</span></div>
+    </div>
+  </div>
+  <div class="notes">
+    <h2>How it works</h2>
+    <ul>
+      <li>Templates live in code (<span class="mono">lib/platform/plan-templates.ts</span>), already written.</li>
+      <li>Modules not built yet are shown greyed “coming” and are left out of the saved plan until they ship — then old plans made from the template need a tick added (the plans page will point it out).</li>
+      <li>After picking, the normal plan form opens with name, modules and limits filled in.</li>
+    </ul>
+  </div>
+</div>
+
+</body>
+</html>

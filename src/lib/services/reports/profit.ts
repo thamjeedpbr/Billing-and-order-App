@@ -21,7 +21,9 @@ const FINAL = sql`('final')`;
 
 /** Documents of one type / status set inside the window and the user's locations (alias `d`). */
 const docsOf = (session: Session, f: ReportFilters, type: string, statuses: SQL) =>
-  sql`d.business_id = ${bidOf(session)} and d.type = ${type} and d.status in ${statuses} and ${window(f, "d.doc_date")} and ${locScope(session, f, "d.location_id")}`;
+  sql`d.business_id = ${bidOf(session)} and d.type = ${type} and d.status in ${statuses} and ${window(f, "d.doc_date")} and ${locScope(session, f, "d.location_id")}${type === "expense" ? CAPITALISED : sql``}`;
+/** A refurbish paid in cash (used-devices.ts) is an expense whose cost went into the phone's stock cost — counted in cost of goods, not again here. */
+const CAPITALISED = sql` and coalesce(d.meta->>'capitalised', '') <> 'true'`;
 /** Stock movements (alias `m`) in the user's locations, with a bound expression. */
 const movesOf = (session: Session, f: ReportFilters, bound: SQL) =>
   sql`m.business_id = ${bidOf(session)} and ${bound} and ${locScope(session, f, "m.location_id")}`;

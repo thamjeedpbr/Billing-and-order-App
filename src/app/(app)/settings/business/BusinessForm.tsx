@@ -1,20 +1,31 @@
 "use client";
-import { useActionState } from "react";
+import { useActionState, type ChangeEvent } from "react";
 import { saveBusinessForm } from "@/lib/services/business";
 import { Alert, Button, Card, Checkbox, Field, Input, Select } from "@/components/ui";
 import { SALE_COLUMNS, saleUiSettings, type DiscountKind } from "@/lib/sale-settings";
 import { supplierBillRule } from "@/lib/supplier-bill";
+import { MODULE_REGISTRY, type ModuleDef } from "@/lib/modules/registry";
+import { SHOP_TYPES, SHOP_TYPE_KEYS } from "@/lib/modules/shop-types";
+import { activeCountries, countryById, countryDefaults, countryLabel, DEFAULT_COUNTRY } from "@/lib/countries";
 
-const MODULES: Array<{ key: string; label: string; desc: string }> = [
-  { key: "kitchen", label: "Kitchen / cutting stations", desc: "Orders go to stations, KDS, weight confirmation" },
-  { key: "delivery", label: "Delivery", desc: "Delivery orders, zones, riders, COD" },
-  { key: "printer", label: "Printers & devices", desc: "Print agent, KOT printers, scales, displays" },
-  { key: "manufacturing", label: "Manufacturing", desc: "Recipes / BOM, production orders" },
-  { key: "lanes", label: "Lanes (van sales)", desc: "Routes, trips, field collection" },
-  { key: "commissions", label: "Staff commissions", desc: "Rules, ledger, payouts" },
-];
+/**
+ * docs/03 §2a: picking a country fills currency and time zone below as defaults (still editable before Save).
+ * The fields are uncontrolled, so this writes their values in the form directly.
+ */
+function fillFromCountry(e: ChangeEvent<HTMLSelectElement>) {
+  const c = countryById(Number(e.target.value)); const f = e.target.form;
+  if (!c || !f) return;
+  const d = countryDefaults(c);
+  for (const [k, val] of Object.entries({ currencyCode: d.currencyCode, currencySymbol: d.currencySymbol, currencyPlacement: d.currencyPlacement, currencyPrecision: d.currencyPrecision, timeZone: d.timeZone })) {
+    const el = f.elements.namedItem(k) as HTMLInputElement | HTMLSelectElement | null;
+    if (el) el.value = String(val);
+  }
+}
 
-export function BusinessForm({ b }: { b: Record<string, unknown> & { enabledModules: Record<string, boolean> } }) {
+const MODULES: readonly ModuleDef[] = MODULE_REGISTRY;
+const LABEL = Object.fromEntries(MODULE_REGISTRY.map((m) => [m.key, m.label])) as Record<string, string>;
+
+export function BusinessForm({ b, planModules = null, planName = null }: { b: Record<string, unknown> & { enabledModules: Record<string, boolean>; shopType?: string }; planModules?: string[] | null; planName?: string | null }) {
   const [state, formAction, pending] = useActionState(saveBusinessForm, null);
   const err = state && !state.ok ? state.error : null;
   const v = (k: string) => (b[k] == null ? "" : String(b[k]));
@@ -31,6 +42,11 @@ export function BusinessForm({ b }: { b: Record<string, unknown> & { enabledModu
         {state?.ok && <Alert tone="success">Saved.</Alert>}
         {err && <Alert>{err.message}</Alert>}
         <Field label="Business name" required error={err?.fieldErrors?.name}><Input name="name" defaultValue={v("name")} /></Field>
+        <Field label="Country" hint="Sets the currency, time zone and mobile number format (+code and digits) — change the currency or time zone below if you need to" error={err?.fieldErrors?.countryId}>
+          <Select name="countryId" defaultValue={v("countryId") || String(DEFAULT_COUNTRY.id)} onChange={fillFromCountry}>
+            {activeCountries(Number(b.countryId) || null).map((c) => <option key={c.id} value={c.id}>{countryLabel(c)}</option>)}
+          </Select>
+        </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Tax label" hint="e.g. GSTIN"><Input name="taxLabel1" defaultValue={v("taxLabel1")} /></Field>
           <Field label="Tax number"><Input name="taxNumber1" defaultValue={v("taxNumber1")} /></Field>
@@ -103,8 +119,20 @@ export function BusinessForm({ b }: { b: Record<string, unknown> & { enabledModu
         <Checkbox name="pur_bill_required" label="Supplier bill no. is required on every purchase" defaultChecked={billRule.required} />
         <Checkbox name="pur_bill_unique" label="Supplier bill no. must be unique per supplier in a financial year — blocks entering the same bill twice" defaultChecked={billRule.unique} />
         <h2 className="mt-2 font-bold">Modules</h2>
-        <p className="text-[12px] text-ink-soft">Switched-off modules disappear from menus and permissions.</p>
-        {MODULES.map((m) => <Checkbox key={m.key} name={`module_${m.key}`} label={`${m.label} — ${m.desc}`} defaultChecked={Boolean(b.enabledModules?.[m.key])} />)}
+        <Field label="Kind of shop" hint="Changing it switches that kind's modules on and adds its starter categories — it never switches anything off">
+          <Select name="shopType" defaultValue={b.shopType ?? "general"}>
+            {SHOP_TYPE_KEYS.map((k) => <option key={k} value={k}>{SHOP_TYPES[k].label} — {SHOP_TYPES[k].desc}</option>)}
+          </Select>
+        </Field>
+        <p className="text-[12px] text-ink-soft">{planName ? `Plan: ${planName}. ` : ""}Switching a module off hides its menus and permissions; its records are kept and come back when you switch it on again.</p>
+        <div className="overflow-hidden rounded border border-line">
+          {MODULES.map((m) => {
+            const outOfPlan = !!planModules && !planModules.includes(m.key);
+            const needs = (m.requires ?? []).map((r) => LABEL[r] ?? r);
+            return <ColRow key={m.key} name={outOfPlan ? undefined : `module_${m.key}`} label={m.label} hint={needs.length ? `${m.desc} · also switches on ${needs.join(", ")}` : m.desc}
+              defaultChecked={!outOfPlan && Boolean(b.enabledModules?.[m.key])} disabled={outOfPlan} tag={outOfPlan ? "Not in your plan" : undefined} />;
+          })}
+        </div>
         <div className="pt-2"><Button type="submit" disabled={pending} hotkey="Ctrl+S">{pending ? "Saving…" : "Save settings"}</Button></div>
       </Card>
     </form>
@@ -112,17 +140,19 @@ export function BusinessForm({ b }: { b: Record<string, unknown> & { enabledModu
 }
 
 /** One row of the column list: a switch-like checkbox, or a locked "always shown" row. */
-function ColRow({ name, label, hint, defaultChecked, locked }: { name?: string; label: string; hint?: string; defaultChecked?: boolean; locked?: boolean }) {
+function ColRow({ name, label, hint, defaultChecked, locked, disabled, tag }: { name?: string; label: string; hint?: string; defaultChecked?: boolean; locked?: boolean; disabled?: boolean; tag?: string }) {
+  const off = locked || disabled;
   return (
     // `relative` keeps the visually-hidden checkbox inside this row: otherwise focusing it on click scrolls the page
-    <label className={`relative flex items-center gap-3 border-b border-line-soft px-3 py-2 last:border-b-0 ${locked ? "bg-zebra" : "cursor-pointer hover:bg-sel"}`}>
-      <input type="checkbox" name={name} defaultChecked={locked || defaultChecked} disabled={locked} className="peer sr-only" />
-      <span aria-hidden className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors bg-[#d4d8de] peer-checked:bg-brand peer-focus-visible:ring-2 peer-focus-visible:ring-brand/30 ${locked ? "opacity-50" : ""} after:absolute after:left-0.5 after:h-3 after:w-3 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:after:translate-x-3`} />
+    <label className={`relative flex items-center gap-3 border-b border-line-soft px-3 py-2 last:border-b-0 ${off ? "bg-zebra" : "cursor-pointer hover:bg-sel"}`}>
+      <input type="checkbox" name={name} defaultChecked={locked || defaultChecked} disabled={off} className="peer sr-only" />
+      <span aria-hidden className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors bg-[#d4d8de] peer-checked:bg-brand peer-focus-visible:ring-2 peer-focus-visible:ring-brand/30 ${off ? "opacity-50" : ""} after:absolute after:left-0.5 after:h-3 after:w-3 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:after:translate-x-3`} />
       <span className="min-w-0 flex-1">
-        <span className="block text-[13px] text-ink">{label}</span>
+        <span className={`block text-[13px] ${disabled ? "text-ink-soft" : "text-ink"}`}>{label}</span>
         {hint && <span className="block text-[11px] text-ink-soft">{hint}</span>}
       </span>
       {locked && <span className="text-[11px] font-medium text-ink-soft">Always shown</span>}
+      {tag && <span className="text-[11px] font-medium text-ink-soft">{tag}</span>}
     </label>
   );
 }

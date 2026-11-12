@@ -8,6 +8,7 @@ import { toast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/useConfirm";
 import { fmt } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
+import { useTimeZone } from "@/components/phone/CountryContext";
 import { TypeAheadCell } from "@/components/grid/TypeAheadCell";
 import { gridCell, useGridNav } from "@/components/grid/useGridNav";
 import { PostSalariesButton } from "@/components/money/PostSalaries";
@@ -28,6 +29,7 @@ const withTail = (rs: Row[]) => (rs.length && !filled(rs.at(-1)!) ? rs : [...rs,
 export function JournalWindow({ locations, defaultLocationId, sym, today, canCancel }: {
   locations: Array<{ id: number; name: string }>; defaultLocationId: number | null; sym: string; today: string; canCancel: boolean;
 }) {
+  const tz = useTimeZone();
   const router = useRouter();
   const { ask, confirmDialog } = useConfirm();
   const [date, setDate] = useState(today);
@@ -148,7 +150,7 @@ export function JournalWindow({ locations, defaultLocationId, sym, today, canCan
           </div>
 
           <div className="mt-5">
-            <div className="mb-1.5 flex items-baseline gap-2"><h2 className="text-[13.5px] font-semibold">Journals on {fmtDate(date)}</h2></div>
+            <div className="mb-1.5 flex items-baseline gap-2"><h2 className="text-[13.5px] font-semibold">Journals on {fmtDate(date, tz)}</h2></div>
             {entries == null ? <p className="text-[12.5px] text-ink-soft">Loading…</p> : !entries.length ? <p className="text-[12.5px] text-ink-soft">Nothing yet.</p> : (
               <div className="overflow-x-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
                 <table className="dt">
