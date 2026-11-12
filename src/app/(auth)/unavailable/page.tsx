@@ -24,7 +24,7 @@ export default async function Unavailable({ searchParams }: { searchParams: Prom
         <p className="mt-2 text-[13px] text-ink-soft">{t.body}</p>
         <div className="mt-4 flex justify-center gap-2 text-[13px]">
           <Link href="/" className="rounded-md border border-line px-3 py-1.5 hover:bg-sel">Try again</Link>
-          <Link href="/logout" prefetch={false} className="rounded-md border border-line px-3 py-1.5 hover:bg-sel">Sign out</Link>
+          <a href="/logout" className="rounded-md border border-line px-3 py-1.5 hover:bg-sel">Sign out</a>
         </div>
         <div className="flex justify-center"><ConnectionSwitch variant="login" /></div>
       </div>

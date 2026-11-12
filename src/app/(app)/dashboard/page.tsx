@@ -57,7 +57,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const key = `${f.from}|${f.to}|${f.locationId ?? ""}`; // re-suspend the widgets when the filters change
   const anyTile = a.kpis && Object.values(a.tiles).some(Boolean);
   // The six most-used actions as big keys; everything else is one tap away in the Actions panel.
-  const keys = QUICK_NEW.filter((x) => x.home && !x.soon && can(s, x.perm)).slice(0, 6);
+  const keys = QUICK_NEW.filter((x) => x.home && !x.soon && can(s, x.perm) && (!x.also || can(s, x.also))).slice(0, 6);
   const screens = can(s, "sales_order.view_all");
   const location = f.locationId ? locations.find((l) => l.id === f.locationId)?.name : null;
   const first = s.user.firstName?.trim() || s.user.username || "there";

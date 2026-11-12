@@ -44,7 +44,7 @@ export const NAV_GROUPS: NavGroup[] = [
   { title: "Accounts", items: [
     { href: "/money?tab=receive", label: "Receive payment", perm: "payment.create", icon: "cash" },
     { href: "/money?tab=pay", label: "Make payment", perm: "payment.create", icon: "cash" },
-    { href: "/money?tab=journal", label: "Journal", perm: "account.journal.create", icon: "transfer" },
+    { href: "/money?tab=journal", label: "Journal", perm: "account.journal.create", also: "payment.create", icon: "transfer" },
     { href: "/accounts", label: "Chart of accounts", perm: "account.view", icon: "chart" },
     { href: "/accounts/profit-loss", label: "Profit & Loss", perm: "report.profit_loss", icon: "chart" },
     { href: "/accounts/balance-sheet", label: "Balance Sheet", perm: "report.balance_sheet", icon: "chart" },
@@ -68,25 +68,25 @@ export type QuickGroup = "Sell" | "Money" | "Buy and stock" | "People and more";
  * Every action a user can start, shown in the Actions panel (top bar, any page) and, for the first six, on Home.
  * Filtered by permission in the layout.
  */
-export const QUICK_NEW: Array<{ href: string; label: string; perm: string; icon: string; desc: string; group: QuickGroup; hotkey?: string; home?: boolean; soon?: boolean }> = [
+export const QUICK_NEW: Array<{ href: string; label: string; perm: string; also?: string; icon: string; desc: string; group: QuickGroup; hotkey?: string; home?: boolean; soon?: boolean }> = [
   { href: "/pos", label: "Sell at counter", perm: "pos.access", icon: "pos", group: "Sell", desc: "Scan or tap, then pay", hotkey: "F4", home: true },
   { href: "/sales/new", label: "New invoice", perm: "sale.create", icon: "invoice", group: "Sell", desc: "Detailed bill with GST", hotkey: "F2", home: true },
-  { href: "/sales/new?order=1", label: "Sales order", perm: "sales_order.create", icon: "orders", group: "Sell", desc: "Kitchen or delivery order for later" },
+  { href: "/sales/new?order=1", label: "Sales order", perm: "sales_order.create", also: "sale.create", icon: "orders", group: "Sell", desc: "Kitchen or delivery order for later" },
   { href: "/sales/returns", label: "Sales return", perm: "sale.return.view", icon: "returns", group: "Sell", desc: "Take items back, refund" },
   { href: "/money?tab=receive", label: "Receive payment", perm: "payment.create", icon: "coins", group: "Money", desc: "Collect dues or an advance", home: true },
   { href: "/money?tab=pay", label: "Make payment", perm: "payment.create", icon: "wallet", group: "Money", desc: "Supplier, salary, rent, transfer", home: true },
   { href: "/expenses/new", label: "Add expense", perm: "expense.create", icon: "expense", group: "Money", desc: "Rent, salary, fuel", home: true },
-  { href: "/money?tab=journal", label: "Journal entry", perm: "account.journal.create", icon: "book", group: "Money", desc: "Move money between accounts" },
+  { href: "/money?tab=journal", label: "Journal entry", perm: "account.journal.create", also: "payment.create", icon: "book", group: "Money", desc: "Move money between accounts" },
   { href: "/register", label: "Cash register", perm: "cash_register.view_own", icon: "cash", group: "Money", desc: "Open or close the drawer" },
   { href: "/purchases/new", label: "Buy stock", perm: "purchase.create", icon: "truck", group: "Buy and stock", desc: "Order or receive from a supplier", home: true },
   { href: "/purchases/returns", label: "Purchase return", perm: "purchase.return.view", icon: "returns", group: "Buy and stock", desc: "Send stock back to a supplier" },
   { href: "/products/new", label: "Add product", perm: "product.create", icon: "box", group: "Buy and stock", desc: "Name, price and tax" },
-  { href: "/inventory/adjustments/new", label: "Stock adjustment", perm: "stock.adjust.view", icon: "adjust", group: "Buy and stock", desc: "Wastage, damage, count correction" },
-  { href: "/inventory/transfers/new", label: "Stock transfer", perm: "stock.transfer.view", icon: "transfer", group: "Buy and stock", desc: "Move stock to another location" },
+  { href: "/inventory/adjustments/new", label: "Stock adjustment", perm: "stock.adjust.create", icon: "adjust", group: "Buy and stock", desc: "Wastage, damage, count correction" },
+  { href: "/inventory/transfers/new", label: "Stock transfer", perm: "stock.transfer.create", icon: "transfer", group: "Buy and stock", desc: "Move stock to another location" },
   { href: "/manufacturing/productions/new", label: "Production", perm: "manufacturing.production.create", icon: "layers", group: "Buy and stock", desc: "Turn raw materials into finished goods" },
   { href: "/contacts/new?kind=customer", label: "Customer", perm: "contact.customer.create", icon: "users", group: "People and more", desc: "Person or business you sell to" },
   { href: "/contacts/new?kind=supplier", label: "Supplier", perm: "contact.supplier.create", icon: "truck", group: "People and more", desc: "Who you buy from" },
   { href: "/lanes/new", label: "Lane", perm: "lanes.create", icon: "pin", group: "People and more", desc: "A van-sales or collection round" },
-  { href: "/contacts/import", label: "Import contacts", perm: "contact.customer.create", icon: "upload", group: "People and more", desc: "From an Excel or CSV file" },
+  { href: "/contacts/import", label: "Import contacts", perm: "contact.import", icon: "upload", group: "People and more", desc: "From an Excel or CSV file" },
   { href: "/reports", label: "Reports", perm: "report.*", icon: "chart", group: "People and more", desc: "Sales, stock, money, GST" },
 ];

@@ -60,7 +60,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const loc = s.user.defaultLocationId ? await db.query.locations.findFirst({ where: and(eq(schema.locations.id, s.user.defaultLocationId), eq(schema.locations.businessId, s.business!.id)) }) : null;
   const roleRows = await db.select({ name: schema.roles.name }).from(schema.userRoles).innerJoin(schema.roles, eq(schema.roles.id, schema.userRoles.roleId)).where(eq(schema.userRoles.userId, s.user.id));
   const nav = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => canOpen(s, i)) })).filter((g) => g.items.length);
-  const quickNew = QUICK_NEW.filter((q) => can(s, q.perm));
+  const quickNew = QUICK_NEW.filter((q) => can(s, q.perm) && (!q.also || can(s, q.also)));
   // a POS / kitchen user's own screen: every other screen offers a way back to it (Settings › Users › Start screen)
   const landing = await landingPath(s);
   const homeName = homeLabel(landing);

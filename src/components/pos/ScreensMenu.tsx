@@ -35,7 +35,7 @@ export function ScreensMenu({ screens, locationName }: { screens: Screen[]; loca
           </div>
         ))}
         <div className="border-t border-line-soft py-1">
-          <Link href="/logout" className="flex items-center gap-2 px-3 py-1.5 text-[14px] font-semibold hover:bg-sel">Sign out</Link>
+          <a href="/logout" className="flex items-center gap-2 px-3 py-1.5 text-[14px] font-semibold hover:bg-sel">Sign out</a>
         </div>
       </div>
     </details>

@@ -412,7 +412,7 @@ export function SimplePos({
                   </div>
                 </div>
               )}
-              <Link href="/logout" className="flex min-h-[64px] items-center rounded-2xl bg-white px-5 text-[18px] font-semibold text-ink ring-1 ring-line active:bg-zebra">{t("Sign out")}</Link>
+              <a href="/logout" className="flex min-h-[64px] items-center rounded-2xl bg-white px-5 text-[18px] font-semibold text-ink ring-1 ring-line active:bg-zebra">{t("Sign out")}</a>
               </div>
               <div className="grid gap-3">
               <div className="rounded-2xl bg-white px-5 py-4 ring-1 ring-line">
