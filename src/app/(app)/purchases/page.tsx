@@ -2,52 +2,96 @@ import { Suspense } from "react";
 import { requirePermission, can, type Session } from "@/lib/auth/session";
 import { listPurchaseLines, listPurchases, purchaseKpis } from "@/lib/services/purchases";
 import { purchasesPage, purchaseLinesPage } from "@/lib/services/list-actions";
-import { Button, EmptyState, LinkButton, PageHeader, SearchBox, Segmented, Stat, StatsSkeleton, TableSkeleton, Toolbar } from "@/components/ui";
+import { Button, EmptyState, Input, LinkButton, LinkTabs, PageHeader, SearchBox, Segmented, Stat, STAT_STRIP, StatsSkeleton, TableSkeleton, Toolbar } from "@/components/ui";
+import { Icon } from "@/components/shell/icons";
 import { PurchaseTable } from "@/components/tables/PurchaseTable";
 import { DocLinesTable } from "@/components/tables/DocLinesTable";
 import { paymentOptions } from "@/lib/services/purchase-options";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 import { fmt } from "@/components/documents/money";
+import { presetRange } from "@/lib/dates";
 import { linker, str, PAGE_SIZE } from "@/lib/list-params";
 
+/**
+ * Purchases list, built like the Sales bills list.
+ * URL params: q · status (all|open|received|cancelled) · payment (all|paid|due|partial) · sort · view (orders|items) ·
+ * range (all|yesterday|today|week|month|custom) · from / to (YYYY-MM-DD, used when range is custom or all).
+ */
 export default async function PurchasesPage({ searchParams }: { searchParams: SP }) {
   const session = await requirePermission("purchase.view_all");
   const sp = await searchParams;
-  const q = str(sp, "q"), status = str(sp, "status", "all"), payment = str(sp, "payment", "all"), sort = str(sp, "sort", "-id");
-  const view = str(sp, "view", "orders") === "items" ? "items" : "orders"; // order wise (default) or item wise
-  const params = { search: q, status, payment, sort };
-  const link = linker("/purchases", { q, status, payment, sort, view }, { status: "all", payment: "all", sort: "-id", view: "orders" });
+  const q = str(sp, "q"), status = str(sp, "status", "all"), payment = str(sp, "payment", "all"), sort = str(sp, "sort", "-id"), from = str(sp, "from"), to = str(sp, "to");
+  const range = str(sp, "range", "all");
+  const view = str(sp, "view", "orders") === "items" ? "items" : "orders"; // one row per purchase (default) or per item
+  // A quick range becomes dates on the shop's clock here; "Pick dates" uses the dates as given.
+  const preset = presetRange(range, session.business!.timeZone);
+  const activeRange = preset ? range : range === "custom" || from || to ? "custom" : "all";
+  const params = { search: q, status, payment, sort, from: preset?.from ?? from, to: preset?.to ?? to };
+  const link = linker("/purchases", { q, status, payment, sort, from, to, view, range }, { status: "all", payment: "all", sort: "-id", view: "orders", range: "all" });
+  const filtered = Boolean(q || from || to || range !== "all" || status !== "all");
   return (
     <div>
-      <PageHeader title="Purchases" tabs={<Segmented value={view} href={(v) => link({ view: v })} options={[{ value: "orders", label: "Order wise" }, { value: "items", label: "Item wise" }]} />} actions={<><LinkButton href="/contacts/suppliers">Suppliers</LinkButton>{can(session, "purchase.return.view") && <LinkButton href="/purchases/returns">Returns</LinkButton>}{can(session, "purchase.create") && <LinkButton href="/purchases/new" variant="primary" hotkey="F2" data-hotkey="new">New purchase</LinkButton>}</>} />
+      <PageHeader
+        title="Purchases"
+        subtitle="Everything you bought. Open one to receive the stock, pay the supplier or send items back."
+        tabs={<Segmented value={view} href={(v) => link({ view: v })} options={[{ value: "orders", label: "Order wise" }, { value: "items", label: "Item wise" }]} />}
+        actions={<>
+          <LinkButton href="/contacts/suppliers">Suppliers</LinkButton>
+          {can(session, "purchase.return.view") && <LinkButton href="/purchases/returns">Returns</LinkButton>}
+          {can(session, "purchase.create") && <LinkButton href="/purchases/new" variant="primary" hotkey="F2" data-hotkey="new"><Icon name="plus" className="h-4 w-4" />Buy stock</LinkButton>}
+        </>}
+      />
       <Suspense fallback={<StatsSkeleton />}><Kpis session={session} link={link} /></Suspense>
       <Toolbar>
-        <form className="flex gap-1.5"><SearchBox defaultValue={q} placeholder={view === "items" ? "Search no., supplier, product…" : "Search no., supplier, reference…"} className="w-80" hidden={{ status: status !== "all" ? status : undefined, payment: payment !== "all" ? payment : undefined, view: view !== "orders" ? view : undefined }} /><Button type="submit" variant="secondary">Find</Button>{q && <LinkButton href={link({ q: "" })} variant="ghost">Clear</LinkButton>}</form>
+        <form className="flex flex-wrap items-center gap-2">
+          <SearchBox defaultValue={q} placeholder={view === "items" ? "Purchase number, supplier or item" : "Purchase number or supplier"} className="w-80"
+            hidden={{ status: status !== "all" ? status : undefined, payment: payment !== "all" ? payment : undefined, view: view !== "orders" ? view : undefined, range: activeRange !== "all" ? activeRange : undefined }} />
+          {activeRange === "custom" && (
+            <>
+              <Input type="date" name="from" defaultValue={from} aria-label="From date" className="!w-36" />
+              <span className="text-[13px] text-ink-soft">to</span>
+              <Input type="date" name="to" defaultValue={to} aria-label="To date" className="!w-36" />
+              <Button type="submit" variant="secondary">Find</Button>
+            </>
+          )}
+        </form>
+        <div className="max-w-full overflow-x-auto [&_a]:whitespace-nowrap">
+          <Segmented value={activeRange} href={(v) => (v === "custom" ? link({ range: "custom" }) : link({ range: v, from: "", to: "" }))}
+            options={[{ value: "yesterday", label: "Yesterday" }, { value: "today", label: "Today" }, { value: "week", label: "This week" }, { value: "month", label: "This month" }, { value: "custom", label: "Pick dates" }]} />
+        </div>
+        {filtered && <LinkButton href={link({ q: "", from: "", to: "", range: "", status: "" })} variant="ghost">Clear</LinkButton>}
         <span className="ml-auto" />
-        <Segmented value={status} href={(v) => link({ status: v })} options={[{ value: "all", label: "All" }, { value: "open", label: "Open", tone: "blue" }, { value: "received", label: "Received", tone: "green" }, { value: "cancelled", label: "Cancelled", tone: "red" }]} />
-        <Segmented value={payment} href={(v) => link({ payment: v })} options={[{ value: "all", label: "Any payment" }, { value: "due", label: "Due", tone: "red" }, { value: "partial", label: "Partial", tone: "amber" }, { value: "paid", label: "Paid", tone: "green" }]} />
+        <Segmented value={status} href={(v) => link({ status: v })} options={[{ value: "all", label: "All" }, { value: "open", label: "Not here yet" }, { value: "received", label: "Received" }, { value: "cancelled", label: "Cancelled", tone: "red" }]} />
+        <LinkTabs label="Payment status" value={payment} href={(v) => link({ payment: v })} tabs={[{ value: "all", label: "All" }, { value: "paid", label: "Paid" }, { value: "due", label: "Not paid" }, { value: "partial", label: "Part paid" }]} />
       </Toolbar>
       <Suspense key={JSON.stringify({ ...params, view })} fallback={<TableSkeleton cols={view === "items" ? 8 : 7} />}>
-        {view === "items" ? <ItemGrid session={session} params={params} sort={sort} sortLink={link({ sort: "__SORT__" })} q={q} status={status} />
-          : <Grid session={session} params={params} sort={sort} sortLink={link({ sort: "__SORT__" })} q={q} status={status} />}
+        {view === "items" ? <ItemGrid session={session} params={params} sort={sort} sortLink={link({ sort: "__SORT__" })} filtered={filtered} />
+          : <Grid session={session} params={params} sort={sort} sortLink={link({ sort: "__SORT__" })} filtered={filtered} />}
       </Suspense>
     </div>
   );
 }
 
-/** Item wise: every line of every purchase (the Order wise grid is the default). */
-async function ItemGrid({ session, params, sort, sortLink, q, status }: { session: Session; params: Parameters<typeof listPurchaseLines>[1]; sort: string; sortLink: string; q: string; status: string }) {
+/** Item wise: every item of every purchase (Order wise is the default). */
+async function ItemGrid({ session, params, sort, sortLink, filtered }: { session: Session; params: Parameters<typeof listPurchaseLines>[1]; sort: string; sortLink: string; filtered: boolean }) {
   const list = await listPurchaseLines(session, { ...params, page: 1, pageSize: PAGE_SIZE });
   return <DocLinesTable kind="purchase" initial={list} loadMore={purchaseLinesPage.bind(null, params)} sort={sort} sortLink={sortLink} sym={session.business!.currencySymbol}
-    empty={<EmptyState title={q || status !== "all" ? "No matches" : "No purchases yet"} hint="Every item of every purchase shows here." />} />;
+    empty={<EmptyState title={filtered ? "Nothing matches" : "No purchases yet"} hint={filtered ? "Try another date or clear the search." : "Every item of every purchase shows here."} />} />;
 }
 async function Kpis({ session, link }: { session: Session; link: (p: Record<string, string>) => string }) {
   const kpi = await purchaseKpis(session); const sym = session.business!.currencySymbol;
-  return <div className="mb-3 grid grid-cols-3 gap-3"><Stat label="Open orders" value={kpi.openCount} hint="ordered / partially received" href={link({ status: "open" })} tone="blue" /><Stat label="Open order value" value={fmt(kpi.open, sym)} /><Stat label="Payable to suppliers" value={fmt(kpi.due, sym)} hint="unpaid on purchases" href={link({ payment: "due" })} tone="amber" /></div>;
+  return (
+    <div className={`mb-2 grid grid-cols-3 gap-2 ${STAT_STRIP}`}>
+      <Stat label="Still to come" value={kpi.openCount} hint={kpi.openCount === 1 ? "purchase not fully received" : "purchases not fully received"} href={link({ status: "open" })} tone="blue" />
+      <Stat label="Worth" value={fmt(kpi.open, sym)} hint="of stock still to come" />
+      <Stat label="You owe suppliers" value={fmt(kpi.due, sym)} hint="not paid on purchases" href={link({ payment: "due" })} tone="amber" />
+    </div>
+  );
 }
-async function Grid({ session, params, sort, sortLink, q, status }: { session: Session; params: Parameters<typeof listPurchases>[1]; sort: string; sortLink: string; q: string; status: string }) {
+async function Grid({ session, params, sort, sortLink, filtered }: { session: Session; params: Parameters<typeof listPurchases>[1]; sort: string; sortLink: string; filtered: boolean }) {
   const [list, payment] = await Promise.all([listPurchases(session, { ...params, page: 1, pageSize: PAGE_SIZE }), can(session, "purchase.add_payment") ? paymentOptions(session) : undefined]);
   return <PurchaseTable initial={list} loadMore={purchasesPage.bind(null, params)} sort={sort} sortLink={sortLink} sym={session.business!.currencySymbol} payment={payment}
     can={{ edit: can(session, "purchase.update"), pay: can(session, "purchase.add_payment"), receive: can(session, "purchase.receive"), ret: can(session, "purchase.return.create"), cancel: can(session, "purchase.delete") && can(session, "purchase.update_status") }}
-    empty={<EmptyState title={q || status !== "all" ? "No matches" : "No purchases yet"} hint="Create a purchase order, then receive the goods to bring stock in." action={can(session, "purchase.create") && !q ? <LinkButton href="/purchases/new" variant="primary">New purchase</LinkButton> : undefined} />} />;
+    empty={<EmptyState title={filtered ? "Nothing matches" : "No purchases yet"} hint={filtered ? "Try another date or clear the search." : "Use Buy stock when something comes from a supplier. The stock and what you owe are worked out for you."}
+      action={can(session, "purchase.create") && !filtered ? <LinkButton href="/purchases/new" variant="primary">Buy stock</LinkButton> : undefined} />} />;
 }

@@ -50,6 +50,20 @@ export function Field({ label, error, hint, children, required }: { label: strin
     </label>
   );
 }
+/**
+ * One of a row of choices (Paid now / Pay later, Cash / UPI, Customer / Supplier): the chosen one gets the blue tint
+ * and inset ring. `tall` stacks a second, smaller line under the label.
+ */
+export function Choice({ on, onClick, children, title, tall, disabled, className }: { on: boolean; onClick: () => void; children: ReactNode; title?: string; tall?: boolean; disabled?: boolean; className?: string }) {
+  return (
+    <button type="button" onClick={onClick} title={title} aria-pressed={on} disabled={disabled}
+      className={cx("flex min-w-0 items-center justify-center gap-1.5 rounded-lg border px-2 text-[14px] font-medium disabled:opacity-50 max-sm:min-h-11", tall ? "min-h-[52px] flex-col gap-0 py-1.5 text-center leading-tight" : "h-[38px] whitespace-nowrap",
+        on ? "border-accent bg-brand-soft text-accent-2 shadow-[inset_0_0_0_1px_var(--accent)]" : "border-line bg-white text-ink hover:border-[#b9c6d8]", className)}>
+      {children}
+    </button>
+  );
+}
+
 /** Group box (fieldset look). Put an <h2> as the first child for a captioned header. */
 export function Card({ children, className }: { children: ReactNode; className?: string }) { return <div className={cx("gbox", className)}>{children}</div>; }
 /** Row of large "start something" keys (Home). The first one can be `go` (filled blue). */
@@ -156,6 +170,20 @@ export function Segmented({ options, value, href }: { options: Array<{ value: st
         <Link key={o.value} href={href(o.value)} className={cx("shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-[13.5px] font-medium", o.className, value === o.value ? (o.tone ? tone[o.tone] : "bg-brand text-white") : "text-ink-soft hover:text-ink")}>{o.label}</Link>
       ))}
     </div>
+  );
+}
+
+/** A row of underlined tabs driven by the URL (All / Paid / Not paid / Part paid under a list's toolbar). */
+export function LinkTabs({ tabs, value, href, label }: { tabs: Array<{ value: string; label: string }>; value: string; href: (v: string) => string; label: string }) {
+  return (
+    <nav aria-label={label} className="flex w-full gap-1 overflow-x-auto border-b border-line text-[14px]">
+      {tabs.map((t) => (
+        <Link key={t.value} href={href(t.value)} aria-current={value === t.value ? "page" : undefined}
+          className={cx("-mb-px shrink-0 border-b-2 px-2.5 py-1.5", value === t.value ? "border-[var(--brand)] font-semibold text-ink" : "border-transparent font-medium text-ink-soft hover:text-ink")}>
+          {t.label}
+        </Link>
+      ))}
+    </nav>
   );
 }
 

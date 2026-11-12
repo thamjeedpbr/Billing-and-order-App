@@ -84,12 +84,12 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
             <th className="w-8 num">#</th>
             <th className="min-w-[240px]">Item</th>
             <th className="num w-[110px]">Qty</th>
-            {cols.unitPrice && <th className="num w-[120px]">{kind === "sale" ? "Rate" : "Unit cost"}</th>}
-            {cols.taxMode && <th className="w-[70px]">Inc/Exc</th>}
-            {cols.discount && <th className="num w-[130px]" colSpan={2}>Disc.</th>}
+            {cols.unitPrice && <th className="num w-[120px]">{kind === "sale" ? "Rate" : "Cost each"}</th>}
+            {cols.taxMode && <th className="w-[84px]" title="Is tax already inside the price you typed?">Tax in price</th>}
+            {cols.discount && <th className="num w-[130px]" colSpan={2}>Discount</th>}
             {cols.tax && <th className="w-[130px]">Tax</th>}
             <th className="num w-[120px]">Total</th>
-            {cols.sellInc && <th className="num w-[100px]" title="Optional: update the product's selling price on receipt">Sell (inc)</th>}
+            {cols.sellInc && <th className="num w-[130px]" title="Optional: change the product's selling price when this stock comes in">New selling price</th>}
             <th className="w-8" />
           </tr></thead>
           <tbody>
@@ -146,7 +146,7 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
                     </td>
                   )}
                   {cols.taxMode && (
-                    <td><select {...gridCell(i, c("mode"))} value={l.priceMode} onChange={(e) => set(l.key, { priceMode: e.target.value as EditLine["priceMode"] })} className={cell} aria-label={`Line ${i + 1} tax mode`}><option value="inclusive">Inc</option><option value="exclusive">Exc</option></select></td>
+                    <td><select {...gridCell(i, c("mode"))} value={l.priceMode} onChange={(e) => set(l.key, { priceMode: e.target.value as EditLine["priceMode"] })} className={cell} aria-label={`Line ${i + 1} tax mode`}><option value="inclusive">Yes</option><option value="exclusive">No</option></select></td>
                   )}
                   {cols.discount && (
                     <>
@@ -164,7 +164,7 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
                   {cols.sellInc && (
                     <td><input {...gridCell(i, c("sell"))} value={l.sellPriceInc} onChange={(e) => set(l.key, { sellPriceInc: e.target.value })} inputMode="decimal" placeholder="keep" className={num} aria-label={`Line ${i + 1} selling price`} /></td>
                   )}
-                  <td className="text-center"><button type="button" tabIndex={-1} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} className="px-1.5 text-ink-soft hover:text-red-700" title="Remove line (Ctrl+Delete)">✕</button></td>
+                  <td className="text-center"><button type="button" tabIndex={-1} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} className="px-1.5 text-ink-soft hover:text-stop" title="Remove this item (Ctrl+Delete)" aria-label={`Remove ${l.name}`}>✕</button></td>
                 </tr>
               );
             })}
@@ -175,7 +175,7 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
                 <TypeAheadCell<PickedVariation>
                   key={lines.length}
                   value="" minChars={1} className={cell}
-                  placeholder={lines.length ? "Next item… (type name, SKU or scan)" : "Type an item name, SKU or scan a barcode — Enter adds it"}
+                  placeholder={lines.length ? "Next item: type a name or scan a barcode" : "Type an item name or scan a barcode. Enter adds it."}
                   inputProps={{ ...gridCell(lines.length, 0), autoFocus, "aria-label": "New line item" }}
                   search={search} optionKey={(o) => String(o.variationId)} renderOption={productOption}
                   onPick={(v) => addAt(makeLine(v))}

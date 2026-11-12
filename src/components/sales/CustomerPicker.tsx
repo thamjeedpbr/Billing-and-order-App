@@ -15,7 +15,15 @@ const digits = (s: string) => s.replace(/\D/g, "");
  * balance, and, when nothing matches, "Add … as a new customer" which creates and selects them without leaving
  * the bill. Posts the id under `name` (hidden input). Arrow keys, Enter and Esc work in the list.
  */
-export function CustomerPicker({ customers, value, onChange, onAdded, name = "contactId", sym, priceGroupName, locked, lockedHint, autoOpen }: {
+/** The same picker for suppliers (Buy stock): other words, and "you owe" in place of "owes". */
+const WORDS = {
+  customer: { one: "customer", many: "customers", pick: "Pick a customer", ask: "Who is this bill for?", newTitle: "New customer", namePh: "Customer name", use: "Save and use on this bill", later: "GST number, address and credit limit can be added later from Customers.", none: "No customers yet. Type a name to add one.", owes: "owes", owesLong: "Already owes", held: "Advance held", nameNeeded: "Customer name is required", failed: "Could not add customer" },
+  supplier: { one: "supplier", many: "suppliers", pick: "Pick a supplier", ask: "Who did you buy from?", newTitle: "New supplier", namePh: "Supplier name", use: "Save and use on this purchase", later: "GST number and address can be added later from Suppliers.", none: "No suppliers yet. Type a name to add one.", owes: "you owe", owesLong: "You already owe", held: "Advance with them", nameNeeded: "Supplier name is required", failed: "Could not add supplier" },
+};
+
+export function CustomerPicker({ customers, value, onChange, onAdded, name = "contactId", sym, priceGroupName, locked, lockedHint, autoOpen, party = "customer" }: {
+  /** who is being picked: a customer (bills) or a supplier (purchases) */
+  party?: "customer" | "supplier";
   customers: CustomerOption[];
   value: string;
   onChange: (id: string, customer: CustomerOption | null) => void;
@@ -29,6 +37,7 @@ export function CustomerPicker({ customers, value, onChange, onAdded, name = "co
   /** open the search straight away (a new bill with no customer yet) */
   autoOpen?: boolean;
 }) {
+  const w = WORDS[party];
   // open straight away on a brand-new bill with no customer yet
   const [open, setOpen] = useState(() => !!autoOpen && !locked && !customers.some((c) => String(c.id) === value));
   const [q, setQ] = useState("");
@@ -78,13 +87,14 @@ export function CustomerPicker({ customers, value, onChange, onAdded, name = "co
   const save = async () => {
     if (!adding) return;
     const nm = adding.name.trim(), mob = adding.mobile.trim();
-    if (!nm) return toast("Customer name is required", "error");
+    if (!nm) return toast(w.nameNeeded, "error");
     if (mob.length < 6) return toast("Mobile number must be at least 6 digits", "error");
     setSaving(true);
     try {
-      const { quickAddCustomerAction } = await import("@/lib/services/sales");
-      const r = await quickAddCustomerAction({ name: nm, mobile: mob });
-      if (!r.ok) { const msg = r.error.fieldErrors ? Object.values(r.error.fieldErrors).flat().join(", ") : r.error.message; return toast(msg || "Could not add customer", "error"); }
+      const r = party === "supplier"
+        ? await (await import("@/lib/services/counter-purchase")).counterAddSupplier({ name: nm, mobile: mob })
+        : await (await import("@/lib/services/sales")).quickAddCustomerAction({ name: nm, mobile: mob });
+      if (!r.ok) { const msg = r.error.fieldErrors ? Object.values(r.error.fieldErrors).flat().join(", ") : r.error.message; return toast(msg || w.failed, "error"); }
       const c: CustomerOption = { id: r.data.id, name: nm, mobile: mob, isDefault: false, creditLimit: null, due: "0" };
       onAdded(c); pick(c); toast(`${nm} added and selected`);
     } finally { setSaving(false); }
@@ -97,7 +107,7 @@ export function CustomerPicker({ customers, value, onChange, onAdded, name = "co
         className={`flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left ${i === hi ? "bg-brand-soft" : "hover:bg-zebra"}`}>
         <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold ${c.isDefault ? "bg-zebra text-ink-soft" : "bg-brand-soft text-accent-2"}`}>{c.isDefault ? <Icon name="user" className="h-4 w-4" /> : initials(c.name)}</span>
         <span className="min-w-0 flex-1 leading-tight"><span className="block truncate text-[14px] font-medium">{c.name}</span><span className="block truncate text-[12.5px] text-ink-soft">{c.isDefault ? "Cash sale, no account" : c.mobile || "No mobile number"}</span></span>
-        {Math.abs(owes) > 0.005 && <span className="shrink-0 text-right leading-tight"><span className={`block text-[13.5px] font-semibold tabular-nums ${owes > 0 ? "text-accent" : "text-ink"}`}>{fmt(Math.abs(owes), sym)}</span><span className="block text-[11.5px] text-ink-soft">{owes > 0 ? "owes" : "advance"}</span></span>}
+        {Math.abs(owes) > 0.005 && <span className="shrink-0 text-right leading-tight"><span className={`block text-[13.5px] font-semibold tabular-nums ${owes > 0 ? "text-accent" : "text-ink"}`}>{fmt(Math.abs(owes), sym)}</span><span className="block text-[11.5px] text-ink-soft">{owes > 0 ? w.owes : "advance"}</span></span>}
         {String(c.id) === value && <Icon name="check" className="h-4 w-4 shrink-0 text-accent" />}
       </button>
     );
@@ -112,50 +122,50 @@ export function CustomerPicker({ customers, value, onChange, onAdded, name = "co
           {selected && !walkIn ? initials(selected.name) : <Icon name="user" className="h-5 w-5" />}
         </span>
         <div className="min-w-0 flex-1 leading-tight">
-          <div className="flex items-center gap-1.5"><span className="truncate text-[15px] font-semibold">{selected ? selected.name : "Pick a customer"}</span>{priceGroupName && <span className="shrink-0 rounded-md bg-zebra px-1.5 py-0.5 text-[11.5px] font-medium text-ink-soft">{priceGroupName} price</span>}</div>
+          <div className="flex items-center gap-1.5"><span className="truncate text-[15px] font-semibold">{selected ? selected.name : w.pick}</span>{priceGroupName && <span className="shrink-0 rounded-md bg-zebra px-1.5 py-0.5 text-[11.5px] font-medium text-ink-soft">{priceGroupName} price</span>}</div>
           <div className="truncate text-[12.5px] text-ink-soft">
-            {!selected ? "Who is this bill for?" : walkIn ? "Walk-in customer. Cash sale, no account." : [selected.mobile || "No mobile number", selected.creditLimit ? `Credit limit ${fmt(selected.creditLimit, sym)}` : null].filter(Boolean).join(", ")}
+            {!selected ? w.ask : walkIn ? "Walk-in customer. Cash sale, no account." : [selected.mobile || "No mobile number", selected.creditLimit ? `Credit limit ${fmt(selected.creditLimit, sym)}` : null].filter(Boolean).join(", ")}
           </div>
         </div>
         {!locked && <Button type="button" variant="secondary" className="!h-[32px] !px-2.5 !text-[13px]" onClick={() => toggle(!open)} title={lockedHint}>{selected ? "Change" : "Choose"}</Button>}
       </div>
       {Math.abs(due) > 0.005 && (
-        <div className="mt-1.5 flex items-center justify-between rounded-md bg-zebra px-2.5 py-1 text-[13px]"><span className="text-ink-soft">{due > 0 ? "Already owes" : "Advance held"}</span><span className={`font-semibold tabular-nums ${due > 0 ? "text-accent" : "text-ink"}`}>{fmt(Math.abs(due), sym)}</span></div>
+        <div className="mt-1.5 flex items-center justify-between rounded-md bg-zebra px-2.5 py-1 text-[13px]"><span className="text-ink-soft">{due > 0 ? w.owesLong : w.held}</span><span className={`font-semibold tabular-nums ${due > 0 ? "text-accent" : "text-ink"}`}>{fmt(Math.abs(due), sym)}</span></div>
       )}
       {locked && lockedHint && <p className="mt-1 text-[12.5px] text-ink-soft">{lockedHint}</p>}
 
       {/* search + add */}
       {open && (
-        <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-40 rounded-[10px] border border-line bg-white p-1.5 shadow-[0_16px_40px_rgba(11,61,145,.18)] animate-[pop_.1s_ease-out]" role="dialog" aria-label="Pick a customer">
+        <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-40 rounded-[10px] border border-line bg-white p-1.5 shadow-[0_16px_40px_rgba(11,61,145,.18)] animate-[pop_.1s_ease-out]" role="dialog" aria-label={w.pick}>
           {adding ? (
             <div className="p-1.5">
-              <div className="mb-2 flex items-center justify-between"><span className="text-[14px] font-semibold">New customer</span><button type="button" onClick={() => setAdding(null)} className="text-[13px] text-accent hover:underline">Back to search</button></div>
+              <div className="mb-2 flex items-center justify-between"><span className="text-[14px] font-semibold">{w.newTitle}</span><button type="button" onClick={() => setAdding(null)} className="text-[13px] text-accent hover:underline">Back to search</button></div>
               <div className="grid gap-2">
-                <Input placeholder="Customer name" value={adding.name} autoFocus={!adding.name} onChange={(e) => setAdding({ ...adding, name: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void save(); } }} />
+                <Input placeholder={w.namePh} value={adding.name} autoFocus={!adding.name} onChange={(e) => setAdding({ ...adding, name: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void save(); } }} />
                 <Input placeholder="Mobile number" inputMode="tel" value={adding.mobile} autoFocus={!!adding.name} onChange={(e) => setAdding({ ...adding, mobile: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void save(); } }} />
-                <Button type="button" variant="money" disabled={saving} onClick={() => void save()}>{saving ? "Saving…" : "Save and use on this bill"}</Button>
-                <p className="text-[12.5px] text-ink-soft">GST number, address and credit limit can be added later from Customers.</p>
+                <Button type="button" variant="money" disabled={saving} onClick={() => void save()}>{saving ? "Saving" : w.use}</Button>
+                <p className="text-[12.5px] text-ink-soft">{w.later}</p>
               </div>
             </div>
           ) : (
             <>
               <label className="flex h-[38px] items-center gap-2 rounded-lg border border-line bg-white px-2.5 focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/15">
                 <Icon name="search" className="h-4 w-4 shrink-0 text-ink-soft" />
-                <input ref={search} value={q} onChange={(e) => { setQ(e.target.value); setHi(0); }} onKeyDown={onKey} placeholder="Name or mobile number" aria-label="Search customers" className="h-full min-w-0 flex-1 bg-transparent text-[14px] !outline-none placeholder:text-ink-soft/70" />
+                <input ref={search} value={q} onChange={(e) => { setQ(e.target.value); setHi(0); }} onKeyDown={onKey} placeholder="Name or mobile number" aria-label={`Search ${w.many}`} className="h-full min-w-0 flex-1 bg-transparent text-[14px] !outline-none placeholder:text-ink-soft/70" />
                 {q && <button type="button" onClick={() => { setQ(""); search.current?.focus(); }} aria-label="Clear" className="rounded p-0.5 text-ink-soft hover:bg-zebra hover:text-ink"><Icon name="x" className="h-3.5 w-3.5" /></button>}
               </label>
               <div className="mt-1.5 max-h-[320px] overflow-y-auto">
                 {matches.map((c, i) => <Row key={c.id} c={c} i={i} />)}
-                {matches.length === 0 && !canAdd && <p className="px-2 py-6 text-center text-[13.5px] text-ink-soft">No customers yet. Type a name to add one.</p>}
+                {matches.length === 0 && !canAdd && <p className="px-2 py-6 text-center text-[13.5px] text-ink-soft">{w.none}</p>}
                 {canAdd && (
                   <button type="button" data-i={matches.length} onMouseMove={() => setHi(matches.length)} onClick={startAdd}
                     className={`mt-1 flex w-full items-center gap-2.5 rounded-md border-t border-line-soft px-2 py-2 text-left text-[14px] font-semibold text-accent ${hi === matches.length ? "bg-brand-soft" : "hover:bg-zebra"}`}>
-                    <Icon name="plus" className="h-4 w-4" /><span className="truncate">Add &ldquo;{q.trim()}&rdquo; as a new customer</span>
+                    <Icon name="plus" className="h-4 w-4" /><span className="truncate">Add &ldquo;{q.trim()}&rdquo; as a new {w.one}</span>
                   </button>
                 )}
               </div>
               <div className="mt-1 flex items-center justify-between border-t border-line-soft px-2 pt-1.5 text-[12px] text-ink-soft">
-                <span>{matches.length === 1 ? "1 customer" : `${matches.length} customers`}{term ? " match" : ""}</span>
+                <span>{matches.length === 1 ? `1 ${w.one}` : `${matches.length} ${w.many}`}{term ? " match" : ""}</span>
                 <span><span className="kbd">↑</span> <span className="kbd">↓</span> <span className="kbd">Enter</span> pick, <span className="kbd">Esc</span> close</span>
               </div>
             </>

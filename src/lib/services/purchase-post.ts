@@ -177,6 +177,35 @@ export async function payPurchaseTx(tx: Tx, session: Session, id: number, line: 
   return p!.id;
 }
 
+export type SavedPurchase = { id: number; docNo: string | null; /** stock came in on this save */ received?: boolean; /** batch / expiry still to be typed on the receive screen */ needsDetails?: boolean };
+
+/**
+ * Buy stock from the Purchases window (purchases.ts createPurchase): the purchase, and in the same transaction
+ * - `receiveNow` ("Yes, it is here"): every line received in full, so stock goes up on this one save. Lines that need a
+ *   batch number or an expiry date cannot be received without them: the purchase is then left as ordered and
+ *   `needsDetails` sends the user to the receive screen to type them.
+ * - `pay.amount` (Paid now / Part now): one payment to the supplier, never more than the bill; the rest stays on
+ *   their account.
+ */
+export async function createPurchaseTx(tx: Tx, session: Session, input: z.infer<typeof headerSchema>, pay: { amount: number; paymentMethodId: number | null; accountId: number | null; referenceNo: string | null }): Promise<SavedPurchase> {
+  const { lines, totals, header } = await buildPurchase(tx, session, input);
+  const doc = await insertDocument(tx, session, { type: "purchase", status: "ordered", docType: "purchase", header, lines, totals });
+  await tx.insert(s.auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: "purchase", entityId: doc.id, action: "created", changes: { docNo: doc.docNo, grandTotal: totals.grandTotal } });
+  let received = false, needsDetails = false;
+  if (input.receiveNow) {
+    const saved = await tx.select({ id: s.documentLines.id, quantity: s.documentLines.quantity, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry })
+      .from(s.documentLines).leftJoin(s.products, eq(s.products.id, s.documentLines.productId)).where(eq(s.documentLines.documentId, doc.id));
+    needsDetails = saved.some((l) => l.trackBatches || l.trackExpiry);
+    if (!needsDetails) {
+      await receivePurchaseTx(tx, session, { id: doc.id, receivedAt: input.docDate, lines: saved.map((l) => ({ lineId: l.id, quantity: Number(l.quantity), unitCost: null, lotNumber: null, mfgDate: null, expiryDate: null, updateSellPrice: null })) });
+      received = true;
+    }
+  }
+  const amount = Decimal.min(new Decimal(pay.amount || 0), new Decimal(totals.grandTotal)).toDecimalPlaces(2);
+  if (amount.gt(0) && pay.paymentMethodId) await payPurchaseTx(tx, session, doc.id, { amount: amount.toNumber(), paymentMethodId: pay.paymentMethodId, accountId: pay.accountId, referenceNo: pay.referenceNo, paidAt: input.docDate, note: null });
+  return { id: doc.id, docNo: doc.docNo, received, needsDetails };
+}
+
 /**
  * Quick purchase (Simple POS › Buy stock, counter-purchase.ts): bill + receive everything at once + pay it in full out
  * of the cashier's open register, or leave it unpaid (`paymentMethodId` null → on the supplier's account).

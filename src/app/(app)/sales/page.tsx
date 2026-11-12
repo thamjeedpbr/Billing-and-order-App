@@ -1,19 +1,16 @@
 import { Suspense } from "react";
-import Link from "next/link";
 import { requirePermission, can, type Session } from "@/lib/auth/session";
 import { listSaleLines, listSales, salesKpis } from "@/lib/services/sales";
 import { salesPage, saleLinesPage } from "@/lib/services/list-actions";
-import { Button, EmptyState, Input, LinkButton, PageHeader, SearchBox, Segmented, Stat, STAT_STRIP, StatsSkeleton, TableSkeleton, Toolbar } from "@/components/ui";
+import { Button, EmptyState, Input, LinkButton, LinkTabs, PageHeader, SearchBox, Segmented, Stat, STAT_STRIP, StatsSkeleton, TableSkeleton, Toolbar } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
 import { SaleTable } from "@/components/tables/SaleTable";
 import { DocLinesTable } from "@/components/tables/DocLinesTable";
 import { paymentOptions } from "@/lib/services/purchase-options";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 import { fmt } from "@/components/documents/money";
-import { localDay } from "@/lib/dates";
+import { presetRange } from "@/lib/dates";
 import { linker, str, PAGE_SIZE } from "@/lib/list-params";
-
-const cx = (...c: Array<string | false | undefined | null>) => c.filter(Boolean).join(" ");
 
 /**
  * URL params: q · status (all|draft|cancelled) · payment (all|paid|due|partial) · sort · view (orders|items) ·
@@ -26,7 +23,7 @@ export default async function SalesPage({ searchParams }: { searchParams: SP }) 
   const range = str(sp, "range", "all"), more = str(sp, "more") === "1";
   const view = str(sp, "view", "orders") === "items" ? "items" : "orders"; // order wise (default) or item wise
   // A preset range is turned into dates on the shop's clock here; "Pick dates" (or old links with from/to) use the dates as given.
-  const preset = rangeDates(range, session.business!.timeZone);
+  const preset = presetRange(range, session.business!.timeZone);
   const activeRange = preset ? range : range === "custom" || from || to ? "custom" : "all";
   const params = { search: q, status, payment, sort, from: preset?.from ?? from, to: preset?.to ?? to };
   const link = linker("/sales", { q, status, payment, sort, from, to, view, range, more: more ? "1" : "" }, { status: "all", payment: "all", sort: "-id", view: "orders", range: "all" });
@@ -84,42 +81,12 @@ export default async function SalesPage({ searchParams }: { searchParams: SP }) 
             <Segmented value={status} href={(v) => link({ status: v, more: "1" })} options={[{ value: "all", label: "All bills" }, { value: "draft", label: "Drafts" }, { value: "cancelled", label: "Cancelled", tone: "red" }]} />
           </div>
         )}
-        <PayTabs payment={payment} link={link} />
+        <LinkTabs label="Payment status" value={payment} href={(v) => link({ payment: v })} tabs={[{ value: "all", label: "All" }, { value: "paid", label: "Paid" }, { value: "due", label: "Not paid" }, { value: "partial", label: "Part paid" }]} />
       </Toolbar>
       <Suspense key={JSON.stringify({ ...params, view })} fallback={<TableSkeleton cols={view === "items" ? 8 : 6} />}>
         {view === "items" ? <ItemGrid session={session} params={params} sort={sort} sortLink={link({ sort: "__SORT__" })} q={q} /> : <Grid session={session} params={params} sort={sort} sortLink={link({ sort: "__SORT__" })} q={q} />}
       </Suspense>
     </div>
-  );
-}
-
-/** Dates for a preset range on the business clock (null = not a preset, use the picked dates). */
-function rangeDates(range: string, tz: string | null | undefined): { from: string; to: string } | null {
-  const today = localDay(new Date(), tz);
-  const [y, m, d] = today.split("-").map(Number) as [number, number, number];
-  const day = Date.UTC(y, m - 1, d), DAY = 86_400_000;
-  const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
-  switch (range) {
-    case "today": return { from: today, to: today };
-    case "yesterday": { const x = iso(day - DAY); return { from: x, to: x }; }
-    case "week": { const sinceMonday = (new Date(day).getUTCDay() + 6) % 7; return { from: iso(day - sinceMonday * DAY), to: today }; }
-    case "month": return { from: `${today.slice(0, 8)}01`, to: today };
-    default: return null;
-  }
-}
-
-/** All / Paid / Not paid / Part paid: the second line of the toolbar, mapped to the `payment` param. */
-function PayTabs({ payment, link }: { payment: string; link: (p: Record<string, string>) => string }) {
-  const tabs = [{ value: "all", label: "All" }, { value: "paid", label: "Paid" }, { value: "due", label: "Not paid" }, { value: "partial", label: "Part paid" }];
-  return (
-    <nav aria-label="Payment status" className="flex w-full gap-1 border-b border-line text-[14px]">
-      {tabs.map((t) => (
-        <Link key={t.value} href={link({ payment: t.value })} aria-current={payment === t.value ? "page" : undefined}
-          className={cx("-mb-px border-b-2 px-2.5 py-1.5", payment === t.value ? "border-[var(--brand)] font-semibold text-ink" : "border-transparent font-medium text-ink-soft hover:text-ink")}>
-          {t.label}
-        </Link>
-      ))}
-    </nav>
   );
 }
 

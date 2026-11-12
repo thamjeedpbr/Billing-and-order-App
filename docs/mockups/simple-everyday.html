@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simple Everyday Screens</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+  /* Same tokens as ui-refresh.html: blue and white only, red for warnings. */
+  :root {
+    --chrome: #0B3D91; --chrome-2: #124AA6; --money: #1A5FE0; --money-2: #124AA6; --money-soft: #E8F0FD;
+    --stop: #C62828; --stop-soft: #FBEAEA;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #FFFFFF; --rule: #D5DEEA; --rule-soft: #E6ECF5; --well: #F4F7FC;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 36px 20px 80px; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 15px; line-height: 1.4; font-feature-settings: "tnum"; -webkit-font-smoothing: antialiased; }
+  h1, h2, h3, p, ul { margin: 0; }
+  svg.i { width: 18px; height: 18px; flex: none; }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+
+  /* Page intro */
+  .intro { margin-bottom: 36px; }
+  .intro h1 { font-size: 28px; font-weight: 600; letter-spacing: -.01em; }
+  .intro p { max-width: 70ch; color: var(--ink-2); margin-top: 6px; font-size: 16px; }
+  .rule3 { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; padding: 0; list-style: none; counter-reset: q; }
+  .rule3 li { counter-increment: q; display: flex; align-items: center; gap: 10px; background: var(--paper); border-radius: 10px; padding: 10px 16px 10px 10px; font-weight: 600; }
+  .rule3 li::before { content: counter(q); width: 26px; height: 26px; border-radius: 50%; background: var(--chrome); color: #fff; display: grid; place-items: center; font-size: 13px; }
+  .rule3 li.go { background: var(--money); color: #fff; }
+  .rule3 li.go { padding-left: 16px; }
+  .rule3 li.go::before { display: none; }
+  .rule3 li span { font-weight: 400; color: var(--ink-2); }
+  .rule3 li.go span { color: rgba(255,255,255,.85); }
+
+  /* One mock-up: caption, then the drawing and the notes */
+  .caption { margin: 44px 0 12px; font-weight: 600; color: #22304a; font-size: 19px; }
+  .caption small { display: block; font-weight: 400; color: var(--ink-2); margin-top: 2px; font-size: 14.5px; max-width: 78ch; }
+  .row { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+  .stage { flex: 1 1 520px; min-width: 0; background: rgba(18,28,46,.35); border-radius: 12px; padding: 28px 20px; display: flex; gap: 20px; justify-content: center; align-items: flex-start; flex-wrap: wrap; }
+  .stage.wide { flex-basis: 100%; padding: 0; background: none; overflow-x: auto; display: block; }
+  .notes { flex: 1 1 280px; font-size: 14.5px; color: var(--ink-2); max-width: 46ch; }
+  .notes.below { flex-basis: 100%; max-width: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 32px; }
+  .notes h2 { font-size: 15px; color: var(--ink); margin-bottom: 6px; }
+  .notes ul { padding-left: 18px; margin-bottom: 14px; }
+  .notes li { margin-bottom: 4px; }
+
+  /* Controls shared by every mock-up */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; padding: 0 14px; border-radius: 8px; font-weight: 600; font-size: 15px; white-space: nowrap; border: 1px solid transparent; }
+  .btn.m { background: var(--money); color: #fff; }
+  .btn.s { background: var(--paper); border-color: var(--rule); color: var(--ink); }
+  .btn.q { color: var(--money); }
+  .btn.big { height: 52px; width: 100%; font-size: 17px; border-radius: 10px; }
+  .kbd { display: inline-block; padding: 0 6px; border: 1px solid rgba(255,255,255,.5); border-radius: 5px; font-size: 11px; line-height: 17px; font-weight: 600; opacity: .8; }
+  .btn.s .kbd, .hint .kbd { border-color: var(--rule); color: var(--ink-3); }
+  .lbl { display: block; font-size: 13.5px; font-weight: 500; color: var(--ink-2); margin-bottom: 4px; }
+  .ask { font-size: 15.5px; font-weight: 600; margin: 14px 0 8px; }
+  .ask:first-child { margin-top: 0; }
+  .ask small { font-weight: 400; color: var(--ink-3); font-size: 13px; margin-left: 6px; }
+  .inp { height: 38px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); padding: 0 12px; display: flex; align-items: center; gap: 10px; font-size: 15px; }
+  .inp.ph { color: var(--ink-3); }
+  .inp.focus { border-color: var(--money); box-shadow: 0 0 0 3px rgba(26,95,224,.18); }
+  .inp.amt { height: 50px; font-size: 24px; font-weight: 600; }
+  .inp.amt i { font-style: normal; color: var(--ink-3); font-weight: 500; }
+  .choices { display: grid; gap: 8px; }
+  .choices.c2 { grid-template-columns: repeat(2, 1fr); } .choices.c3 { grid-template-columns: repeat(3, 1fr); } .choices.c4 { grid-template-columns: repeat(4, 1fr); }
+  .ch { min-height: 40px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); display: flex; align-items: center; justify-content: center; gap: 7px; font-weight: 500; font-size: 14.5px; padding: 6px 8px; text-align: center; }
+  .ch.on { border-color: var(--money); background: var(--money-soft); color: var(--money-2); box-shadow: inset 0 0 0 1px var(--money); font-weight: 600; }
+  .ch.tall { min-height: 58px; flex-direction: column; gap: 3px; }
+  .ch.add { border-style: dashed; color: var(--money); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip { height: 30px; padding: 0 12px; border-radius: 999px; background: var(--well); border: 1px solid var(--rule-soft); font-size: 13.5px; font-weight: 500; display: inline-flex; align-items: center; }
+  .chip.on { background: var(--chrome); border-color: var(--chrome); color: #fff; }
+  .who { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid var(--rule); border-radius: 8px; }
+  .av { width: 36px; height: 36px; border-radius: 50%; background: var(--money-soft); color: var(--chrome); font-weight: 700; font-size: 13px; display: grid; place-items: center; flex: none; }
+  .who b { display: block; font-size: 15px; font-weight: 600; }
+  .who span { font-size: 13px; color: var(--ink-2); }
+  .who .owe { margin-left: auto; text-align: right; font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
+  .who .owe b { font-size: 16px; color: var(--money); }
+  .who .owe b.red { color: var(--stop); }
+  .result { margin-top: 12px; background: var(--well); border-radius: 8px; padding: 9px 12px; font-size: 14px; color: var(--ink-2); display: flex; justify-content: space-between; gap: 12px; }
+  .result b { color: var(--ink); white-space: nowrap; }
+  .more { margin-top: 14px; border-top: 1px solid var(--rule-soft); padding-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .more b { font-size: 14.5px; font-weight: 600; }
+  .more span { display: block; font-size: 13px; color: var(--ink-3); }
+  .more svg { color: var(--ink-3); }
+
+  /* Sheet: the short jobs (payments, expense, customer) */
+  .sheet { width: 440px; max-width: 100%; background: var(--paper); border-radius: 10px; box-shadow: 0 16px 48px rgba(16,24,40,.3); overflow: hidden; }
+  .sheet .head { display: flex; align-items: center; justify-content: space-between; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--rule-soft); font-weight: 600; font-size: 16px; }
+  .sheet .head svg { color: var(--ink-3); }
+  .sheet .body { padding: 14px 16px 16px; }
+  .sheet .foot { padding: 0 16px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .sheet .foot .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .list { border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; margin-top: 8px; }
+  .list div { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-bottom: 1px solid var(--rule-soft); }
+  .list div:last-child { border-bottom: 0; }
+  .list div.on { background: var(--money-soft); }
+  .list b { font-weight: 600; font-size: 14.5px; display: block; }
+  .list span { font-size: 13px; color: var(--ink-2); }
+  .list em { margin-left: auto; font-style: normal; font-weight: 600; white-space: nowrap; }
+  .list em.red { color: var(--stop); }
+  .list em.zero { color: var(--ink-3); font-weight: 400; }
+  .list em small { display: block; font-size: 12.5px; font-weight: 400; color: var(--ink-3); text-align: right; }
+  .list .av { color: var(--chrome); }
+  .stage.full { flex-basis: 100%; }
+  .step { display: grid; gap: 8px; max-width: 100%; }
+  .step > span { color: #fff; font-weight: 600; font-size: 14.5px; }
+  .bills { margin-top: 8px; font-size: 13.5px; color: var(--ink-2); }
+  .bills div { display: flex; justify-content: space-between; padding: 3px 0; }
+  .bills b { color: var(--ink); font-weight: 500; }
+
+  /* Buy stock: the full screen, laid out like New invoice */
+  .screen { width: 1180px; background: var(--floor); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 16px 48px rgba(16,24,40,.22); }
+  .top { height: 48px; background: var(--chrome); color: #fff; display: flex; align-items: center; gap: 22px; padding: 0 18px; font-size: 14.5px; font-weight: 500; }
+  .top .mark { width: 30px; height: 30px; border-radius: 7px; background: #fff; color: var(--chrome); display: grid; place-items: center; font-weight: 700; }
+  .top b { font-weight: 600; margin-left: -12px; margin-right: 8px; }
+  .top span { color: rgba(255,255,255,.8); }
+  .top span.on { color: #fff; box-shadow: inset 0 -3px 0 #fff; align-self: stretch; display: flex; align-items: center; }
+  .ed { display: flex; min-height: 0; }
+  .ed main { flex: 1; min-width: 0; padding: 14px 18px 18px; }
+  .ed aside { width: 356px; flex: none; background: var(--paper); border-left: 1px solid var(--rule); display: flex; flex-direction: column; }
+  .edhead { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .edhead h3 { font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
+  .steps { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--ink-2); }
+  .steps i { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 12px; font-weight: 600; border: 1px solid var(--rule); background: var(--paper); }
+  .steps i.done { background: var(--money); border-color: var(--money); color: #fff; }
+  .steps i.cur { border: 1.5px solid var(--money); color: var(--money); }
+  .steps b { color: var(--ink); font-weight: 600; }
+  .steps u { width: 18px; height: 1px; background: var(--rule); }
+  .card { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; }
+  .card.who { padding: 10px 12px; border-radius: 10px; margin-bottom: 10px; }
+  .tag { font-size: 12.5px; background: var(--well); border-radius: 6px; padding: 2px 8px; color: var(--ink-2); font-weight: 500; margin-left: 6px; }
+  table.lines { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+  .lines th { text-align: left; font-weight: 500; font-size: 13px; color: var(--ink-2); padding: 8px 12px; border-bottom: 1px solid var(--rule); }
+  .lines td { padding: 8px 12px; border-bottom: 1px solid var(--rule-soft); vertical-align: middle; }
+  .lines .n { text-align: right; white-space: nowrap; }
+  .lines td.no { color: var(--ink-3); width: 34px; }
+  .lines b { font-weight: 600; display: block; }
+  .lines small { font-size: 12.5px; color: var(--ink-3); }
+  .lines .cell { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; height: 34px; min-width: 104px; padding: 0 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); font-weight: 500; }
+  .lines .cell i { font-style: normal; color: var(--ink-3); font-size: 12.5px; font-weight: 400; }
+  .lines .amt { font-weight: 600; }
+  .lines svg { color: var(--ink-3); }
+  .lines tr.entry td { border-bottom: 0; padding: 10px 12px 12px; }
+  .hint { margin-top: 8px; font-size: 13px; color: var(--ink-3); }
+  .sec { padding: 12px 14px; border-bottom: 1px solid var(--rule-soft); }
+  .sec h4 { margin: 0 0 8px; font-size: 14.5px; font-weight: 600; }
+  .sum { display: flex; justify-content: space-between; font-size: 14.5px; padding: 2px 0; }
+  .sum span { color: var(--ink-2); }
+  .sum b { font-weight: 600; }
+  .link { color: var(--money); font-weight: 600; font-size: 14px; display: inline-block; margin-top: 6px; }
+  .total { margin-top: 10px; background: var(--chrome); color: #fff; border-radius: 10px; padding: 10px 14px; }
+  .total span { font-size: 13px; color: rgba(255,255,255,.8); display: block; }
+  .total b { font-size: 28px; font-weight: 700; line-height: 1.15; }
+  .split { margin-top: 8px; background: var(--well); border-radius: 8px; padding: 8px 12px; font-size: 14.5px; }
+  .split div { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; }
+  .split .cell { height: 34px; min-width: 120px; display: inline-flex; align-items: center; justify-content: flex-end; padding: 0 10px; border: 1px solid var(--money); border-radius: 8px; background: #fff; font-weight: 600; box-shadow: 0 0 0 3px rgba(26,95,224,.18); }
+  .split b { color: var(--money); }
+  .small { font-size: 13px; color: var(--ink-3); margin-top: 6px; }
+  .edfoot { margin-top: auto; padding: 12px 14px 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .edfoot .two { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .edfoot .two .btn, .sheet .foot .two .btn { padding: 0 8px; font-size: 14px; }
+
+  /* Home keys */
+  .keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; flex: 1 1 100%; }
+  .key { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 10px 12px; }
+  .key.go { background: var(--money); border-color: var(--money); color: #fff; }
+  .key b { display: block; font-size: 15px; font-weight: 600; }
+  .key span { font-size: 13px; color: var(--ink-2); }
+  .key.go span { color: rgba(255,255,255,.85); }
+  .key i { font-style: normal; font-size: 12px; color: var(--money); font-weight: 600; display: block; margin-top: 4px; }
+
+  @media (max-width: 640px) { body { padding: 20px 12px 60px; } .intro h1 { font-size: 23px; } .choices.c4 { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="intro">
+  <h1>Simple everyday screens</h1>
+  <p>Five jobs a shop does every day, redrawn so each one asks the same three questions in the same order and ends in one button. Nothing here is built yet. Tell me what to change before any coding.</p>
+  <ul class="rule3">
+    <li>Who? <span>search, or add on the spot</span></li>
+    <li>What? <span>the items or the amount</span></li>
+    <li>How is it paid? <span>now, later or part now</span></li>
+    <li class="go">One button <span>named for what it does</span></li>
+  </ul>
+</header>
+
+<!-- ============ Where they start ============ -->
+<p class="caption">Where these start
+  <small>Home keeps one key for each everyday job. Each key opens the simple screen drawn below. The detailed screens stay in the menu for the accountant.</small></p>
+<div class="row">
+  <div class="keys">
+    <div class="key go"><b>Sell at counter</b><span>Scan or tap, then pay</span></div>
+    <div class="key"><b>New bill</b><span>Detailed bill with GST</span></div>
+    <div class="key"><b>Buy stock</b><span>From a supplier</span><i>Mock-up 1</i></div>
+    <div class="key"><b>Receive payment</b><span>A customer pays you</span><i>Mock-up 2</i></div>
+    <div class="key"><b>Make payment</b><span>Supplier, salary, rent</span><i>Mock-up 3</i></div>
+    <div class="key"><b>Add expense</b><span>Tea, transport, fuel</span><i>Mock-up 4</i></div>
+    <div class="key"><b>Add customer</b><span>Name and phone</span><i>Mock-up 5</i></div>
+  </div>
+</div>
+
+<!-- ============ 1. Buy stock ============ -->
+<p class="caption">1. Buy stock
+  <small>The same layout as New invoice, so a person who can make a bill can enter a purchase. Today this screen has a plain supplier dropdown, ten columns and no way to pay while saving.</small></p>
+<div class="row">
+  <div class="stage wide">
+    <div class="screen">
+      <div class="top">
+        <div class="mark">D</div><b>Demo Chicken Stall</b>
+        <span>Home</span><span>Sell</span><span class="on">Buy</span><span>Stock</span><span>Money</span><span>Reports</span><span>Settings</span>
+      </div>
+      <div class="ed">
+        <main>
+          <div class="edhead">
+            <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+            <h3>Buy stock</h3>
+            <div class="steps">
+              <i class="done">&#10003;</i>Supplier<u></u><i class="done">&#10003;</i>Items<u></u><i class="cur">3</i><b>Payment</b>
+              <span class="btn s" style="height:34px;margin-left:10px;font-size:14px">Minimise</span>
+            </div>
+          </div>
+
+          <div class="card who">
+            <div class="av">SF</div>
+            <div><b>Sabu Farms <span class="tag">Supplier bill no. 4471</span></b><span>+91 94470 55210, Kakkanad</span></div>
+            <div class="owe">You already owe<br><b>&#8377;12,845.80</b></div>
+            <span class="btn s" style="margin-left:12px">Change</span>
+          </div>
+
+          <div class="card">
+            <table class="lines">
+              <thead><tr><th>#</th><th>Item</th><th class="n">Qty</th><th class="n">Cost each</th><th class="n">Amount</th><th></th></tr></thead>
+              <tbody>
+                <tr><td class="no">1</td><td><b>Broiler chicken, whole</b><small>42 kg in stock, last bought at &#8377;104.00</small></td>
+                  <td class="n"><span class="cell">120.000 <i>kg</i></span></td><td class="n"><span class="cell">&#8377;105.00</span></td><td class="n amt">&#8377;12,600.00</td>
+                  <td class="n"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12h10l1-12M9 7V4h6v3"/></svg></td></tr>
+                <tr><td class="no">2</td><td><b>Eggs, tray of 30</b><small>4 trays in stock, last bought at &#8377;165.00</small></td>
+                  <td class="n"><span class="cell">20 <i>tray</i></span></td><td class="n"><span class="cell">&#8377;165.00</span></td><td class="n amt">&#8377;3,300.00</td>
+                  <td class="n"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12h10l1-12M9 7V4h6v3"/></svg></td></tr>
+                <tr><td class="no">3</td><td><b>Chicken masala 100 g</b><small>24 packs in stock, last bought at &#8377;36.50</small></td>
+                  <td class="n"><span class="cell">48 <i>pack</i></span></td><td class="n"><span class="cell">&#8377;38.00</span></td><td class="n amt">&#8377;1,824.00</td>
+                  <td class="n"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12h10l1-12M9 7V4h6v3"/></svg></td></tr>
+                <tr class="entry"><td class="no">4</td><td colspan="5">
+                  <div class="inp ph"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Type an item name or scan a barcode</div>
+                </td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="hint">Items Sabu Farms usually sells you come first in the search. A name that is not found can be added as a new product without leaving this screen.</p>
+        </main>
+
+        <aside>
+          <div class="sec">
+            <h4>Purchase summary</h4>
+            <div class="sum"><span>Items (3)</span><b>&#8377;17,724.00</b></div>
+            <div class="sum"><span>Tax included</span><b>&#8377;86.86</b></div>
+            <span class="link">Add a discount, transport or another charge</span>
+            <div class="total"><span>Total to pay</span><b>&#8377;17,724.00</b></div>
+          </div>
+          <div class="sec">
+            <h4>Has the stock arrived?</h4>
+            <div class="choices c2"><div class="ch on">Yes, it is here</div><div class="ch">Not yet, it is coming</div></div>
+            <p class="small">Stock goes up as soon as you save.</p>
+          </div>
+          <div class="sec">
+            <h4>How are you paying?</h4>
+            <div class="choices c3"><div class="ch">Paid now</div><div class="ch">Pay later</div><div class="ch on">Part now</div></div>
+            <div class="choices c3" style="margin-top:8px"><div class="ch on">Cash</div><div class="ch">UPI</div><div class="ch">Bank</div></div>
+            <div class="split">
+              <div><span>Paid now</span><span class="cell">&#8377;10,000.00</span></div>
+              <div><span>Still to pay</span><b>&#8377;7,724.00</b></div>
+            </div>
+            <p class="small">&#8377;7,724.00 goes on Sabu Farms' account. You will owe them &#8377;20,569.80.</p>
+          </div>
+          <div class="sec" style="border-bottom:0">
+            <div class="more" style="margin:0;border:0;padding:0"><div><b>More options</b><span>Kakkanad stall, 12 Nov 2026, selling prices, notes</span></div>
+              <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></div>
+          </div>
+          <div class="edfoot">
+            <span class="btn m big">Save purchase <span class="kbd">Ctrl S</span></span>
+            <div class="two"><span class="btn s">Keep for later</span><span class="btn s">Save and print</span><span class="btn q">Cancel</span></div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+  <div class="notes below">
+    <div><h2>What is different from today</h2><ul>
+      <li>Supplier is a search with what you owe them, and New supplier is in the list.</li>
+      <li>Four columns: Qty, Cost each, Amount. Tax mode, line discount and selling price move to More options.</li>
+      <li>Each item shows what is in stock and what it cost last time.</li>
+    </ul></div>
+    <div><h2>Payment while saving</h2><ul>
+      <li>Paid now, Pay later or Part now, the same three words as on a bill.</li>
+      <li>The sentence under the amount says in plain words what will be owed afterwards.</li>
+    </ul></div>
+    <div><h2>Stock</h2><ul>
+      <li>"Yes, it is here" is the default: one save brings the stock in. Today that is a second screen.</li>
+      <li>"Not yet" saves it as an order; a Receive button appears on it later. Batch and expiry are asked only for products that use them.</li>
+    </ul></div>
+  </div>
+</div>
+
+<!-- ============ 2. Receive payment ============ -->
+<p class="caption">2. Receive payment
+  <small>Two steps: pick who paid, then confirm the amount. Today this is a spreadsheet with the words Voucher, Narration and Ref / cheque.</small></p>
+<div class="row">
+  <div class="stage full">
+    <div class="step"><span>First, pick who paid</span>
+    <div class="sheet">
+      <div class="head">Receive payment<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></div>
+      <div class="body">
+        <p class="ask">Who paid?</p>
+        <div class="inp focus ph"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Name or phone number</div>
+        <div class="list">
+          <div><span class="av">HP</span><span><b>Hotel Paragon</b><span>0484 240 1122</span></span><em class="red">owes &#8377;4,182.00<small>for 12 days</small></em></div>
+          <div class="on"><span class="av">RS</span><span><b>Rafeeq Stores</b><span>98470 12345</span></span><em class="red">owes &#8377;2,400.00<small>for 9 days</small></em></div>
+          <div><span class="av">HB</span><span><b>Hotel Blue Lagoon</b><span>0484 233 9900</span></span><em class="red">owes &#8377;960.00<small>for 2 days</small></em></div>
+          <div><span class="av">AM</span><span><b>Anitha Menon</b><span>94460 55120</span></span><em class="zero">owes nothing</em></div>
+        </div>
+        <span class="link" style="margin-top:10px">Add a new customer</span>
+      </div>
+    </div>
+    </div>
+
+    <div class="step"><span>Then the amount and how it was paid</span>
+    <div class="sheet">
+      <div class="head">Receive payment<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></div>
+      <div class="body">
+        <div class="who"><div class="av">RS</div><div><b>Rafeeq Stores</b><span>98470 12345</span></div><div class="owe">Owes you<br><b class="red">&#8377;2,400.00</b></div></div>
+        <div class="bills">
+          <div><span><b>INV-00012</b>, 3 Nov</span><span>&#8377;100.00 not paid</span></div>
+          <div><span><b>INV-00045</b>, 6 Nov</span><span>&#8377;2,300.00 not paid</span></div>
+        </div>
+        <p class="ask">How much did they pay?</p>
+        <div class="inp amt focus"><i>&#8377;</i>2,000.00</div>
+        <div class="chips"><span class="chip">All &#8377;2,400</span><span class="chip on">&#8377;2,000</span><span class="chip">&#8377;1,000</span><span class="chip">&#8377;500</span></div>
+        <p class="ask">How did they pay?</p>
+        <div class="choices c4"><div class="ch">Cash</div><div class="ch on">UPI</div><div class="ch">Card</div><div class="ch">Bank</div></div>
+        <div class="result"><span>Clears INV-00012 and takes &#8377;1,900.00 off INV-00045.</span><b>Still owes &#8377;400.00</b></div>
+        <div class="more"><div><b>More options</b><span>Today, into UPI account, reference number, note</span></div>
+          <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></div>
+      </div>
+      <div class="foot">
+        <span class="btn m big">Record payment, &#8377;2,000.00</span>
+        <div class="two"><span class="btn s">Back</span><span class="btn s">Record and send receipt</span></div>
+      </div>
+    </div>
+    </div>
+  </div>
+  <div class="notes below">
+    <div><h2>What is different from today</h2>
+    <ul>
+      <li>People who owe money come first, with the amount in red and how long it has been owed.</li>
+      <li>The amount starts at everything they owe; one tap changes it.</li>
+      <li>The grey line says which bills the money clears, so nobody has to choose "Against dues" from a list.</li>
+      <li>More than they owe is kept as their advance, and the line says so.</li>
+    </ul></div>
+    <div><h2>What stays</h2>
+    <ul>
+      <li>The spreadsheet remains in the menu as "Many payments at once" for whoever enters a day's collections in one go.</li>
+      <li>Take payment on a bill keeps its own sheet; it already looks like this.</li>
+    </ul></div>
+  </div>
+</div>
+
+<!-- ============ 3. Make payment ============ -->
+<p class="caption">3. Make payment
+  <small>First what the money is for, then the same sheet as Receive payment, facing the other way.</small></p>
+<div class="row">
+  <div class="stage">
+    <div class="sheet">
+      <div class="head">Make payment<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></div>
+      <div class="body">
+        <p class="ask">What are you paying for?</p>
+        <div class="choices c2">
+          <div class="ch tall on"><b>A supplier</b><span style="font-size:12.5px;font-weight:400">for stock you bought</span></div>
+          <div class="ch tall"><b>An expense</b><span style="font-size:12.5px;font-weight:400;color:var(--ink-3)">rent, fuel, tea</span></div>
+          <div class="ch tall"><b>Salary</b><span style="font-size:12.5px;font-weight:400;color:var(--ink-3)">or an advance to staff</span></div>
+          <div class="ch tall"><b>Move money</b><span style="font-size:12.5px;font-weight:400;color:var(--ink-3)">cash to bank, bank to cash</span></div>
+        </div>
+        <p class="ask">Who are you paying?</p>
+        <div class="who"><div class="av">SF</div><div><b>Sabu Farms</b><span>94470 55210</span></div><div class="owe">You owe<br><b>&#8377;20,569.80</b></div></div>
+        <p class="ask">How much?</p>
+        <div class="inp amt focus"><i>&#8377;</i>5,000.00</div>
+        <div class="chips"><span class="chip">All &#8377;20,569.80</span><span class="chip on">&#8377;5,000</span><span class="chip">&#8377;10,000</span></div>
+        <p class="ask">Paid from</p>
+        <div class="choices c3"><div class="ch">Cash drawer</div><div class="ch on">Bank</div><div class="ch">UPI</div></div>
+        <div class="result"><span>Goes against the oldest purchase first.</span><b>You will owe &#8377;15,569.80</b></div>
+      </div>
+      <div class="foot"><span class="btn m big">Record payment, &#8377;5,000.00</span></div>
+    </div>
+  </div>
+  <div class="notes">
+    <h2>What is different from today</h2>
+    <ul>
+      <li>Four plain choices replace the list that today reads Against dues, Advance, Pay balance / advance, Ledger entry, Transfer.</li>
+      <li>"An expense" opens mock-up 4, so there is one way to add an expense, not two.</li>
+      <li>"Paid from" names the place the money leaves, instead of a method and then an account.</li>
+    </ul>
+    <h2>For you to decide</h2>
+    <ul>
+      <li>Should Salary stay here, or have a screen of its own? I have kept it here because owners think of it as paying out.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- ============ 4. Add expense ============ -->
+<p class="caption">4. Add expense
+  <small>The Simple POS sheet, used everywhere. Today the office screen has six dropdowns.</small></p>
+<div class="row">
+  <div class="stage">
+    <div class="sheet">
+      <div class="head">Add expense<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></div>
+      <div class="body">
+        <p class="ask">What was it for?<small>spent today &#8377;1,120.00</small></p>
+        <div class="choices c3">
+          <div class="ch">Tea</div><div class="ch on">Transport and fuel</div><div class="ch">Rent</div>
+          <div class="ch">Electricity</div><div class="ch">Packing material</div><div class="ch">Repairs</div>
+          <div class="ch">Salaries</div><div class="ch">Other</div><div class="ch add">New kind</div>
+        </div>
+        <p class="ask">How much?</p>
+        <div class="inp amt focus"><i>&#8377;</i>350.00</div>
+        <p class="ask">Is it paid?</p>
+        <div class="choices c2"><div class="ch on">Paid now</div><div class="ch">Not paid yet</div></div>
+        <div class="choices c3" style="margin-top:8px"><div class="ch on">Cash drawer</div><div class="ch">UPI</div><div class="ch">Bank</div></div>
+        <div class="more"><div><b>More options</b><span>Who it was paid to, bill number, date, note</span></div>
+          <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></div>
+      </div>
+      <div class="foot">
+        <span class="btn m big">Save expense, &#8377;350.00</span>
+        <div class="two"><span class="btn s">Cancel</span><span class="btn s">Save and add another</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <h2>What is different from today</h2>
+    <ul>
+      <li>Kinds of expense are buttons, most used first. "New kind" adds one without leaving.</li>
+      <li>"Not paid yet" asks who it is owed to, then saves it on their account.</li>
+      <li>Location, tax and date are filled in for you and sit under More options.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- ============ 5. Add customer ============ -->
+<p class="caption">5. Add customer or supplier
+  <small>Name and phone are enough to start selling to someone. Today the screen shows about twenty fields at once, including GST state code.</small></p>
+<div class="row">
+  <div class="stage">
+    <div class="sheet">
+      <div class="head">Add customer<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></div>
+      <div class="body">
+        <label class="lbl">Name</label>
+        <div class="inp focus">Hotel Paragon</div>
+        <label class="lbl" style="margin-top:12px">Mobile number</label>
+        <div class="inp">0484 240 1122</div>
+        <p class="ask">They are a</p>
+        <div class="choices c3"><div class="ch on">Customer</div><div class="ch">Supplier</div><div class="ch">Both</div></div>
+        <div class="more"><div><b>More options</b><span>Address, GST number, credit limit, what they already owe, price group</span></div>
+          <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></div>
+      </div>
+      <div class="foot">
+        <span class="btn m big">Save customer</span>
+        <div class="two"><span class="btn s">Cancel</span><span class="btn s">Save and add another</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <h2>What is different from today</h2>
+    <ul>
+      <li>Two fields. The same sheet opens from "Add a new customer" inside a bill, a purchase or a payment, and returns there with the person picked.</li>
+      <li>A number that is already saved shows the existing person with "Use this one".</li>
+      <li>More options opens by itself when one of its fields has a mistake, as Add product does now.</li>
+    </ul>
+    <h2>Words used on every screen</h2>
+    <ul>
+      <li>Bill, not invoice or sale.</li>
+      <li>Not paid, Part paid, Paid.</li>
+      <li>Owes you, You owe.</li>
+      <li>Keep for later, not draft or parked.</li>
+      <li>Save, Record payment. Never Post, Finalise or Voucher.</li>
+    </ul>
+  </div>
+</div>
+
+</div>
+</body>
+</html>

@@ -40,3 +40,21 @@ export function localDay(at: Date, tz: string | null | undefined = "Asia/Kolkata
   const z = zoned(at, tz || "Asia/Kolkata");
   return `${z.y}-${String(z.m).padStart(2, "0")}-${String(z.d).padStart(2, "0")}`;
 }
+
+/**
+ * Dates for a list's quick range (yesterday / today / week / month) on the business clock; null = not a preset, so the
+ * dates the user picked are used as given.
+ */
+export function presetRange(range: string, tz: string | null | undefined): { from: string; to: string } | null {
+  const today = localDay(new Date(), tz);
+  const [y, m, d] = today.split("-").map(Number) as [number, number, number];
+  const day = Date.UTC(y, m - 1, d), DAY = 86_400_000;
+  const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
+  switch (range) {
+    case "today": return { from: today, to: today };
+    case "yesterday": { const x = iso(day - DAY); return { from: x, to: x }; }
+    case "week": { const sinceMonday = (new Date(day).getUTCDay() + 6) % 7; return { from: iso(day - sinceMonday * DAY), to: today }; }
+    case "month": return { from: `${today.slice(0, 8)}01`, to: today };
+    default: return null;
+  }
+}

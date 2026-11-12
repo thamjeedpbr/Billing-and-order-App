@@ -2,95 +2,216 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { expenseFormAction, expenseUpdateFormAction } from "@/lib/services/expenses";
+import { counterAddExpenseHead } from "@/lib/services/counter-money";
 import { AsyncSelect } from "@/components/ui/AsyncSelect";
 import type { LookupOption } from "@/lib/lookups";
-import { Alert, Button, Card, Checkbox, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
-import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
+import { Alert, Button, Card, Choice, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
+import { EditorLayout, SideMore, SideSection } from "@/components/ui/EditorLayout";
 import { useMinimisable } from "@/components/ui/useMinimisable";
 import { readFields, writeFields } from "@/components/ui/formFields";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 
 type Opt = { id: number; name: string };
+type Method = Opt & { kind?: string | null; defaultAccountId?: number | null };
 /** Saved values when editing; the pickers get their labels resolved on the server. */
 export type ExpenseInitial = { id: number; docNo: string | null; expenseCategoryId: number | null; locationId: number | null; docDate: string; amount: string; taxAmount: string; paidTotal: string;
   contact: LookupOption | null; forUser: LookupOption | null; referenceNo: string | null; notes: string | null };
 
 /** Dock snapshot: controlled state plus the plain inputs read from the form by name (see formFields.ts). */
-const PLAIN_FIELDS = ["expenseCategoryId", "locationId", "docDate", "referenceNo", "notes", "paymentMethodId", "accountId", "paymentRef"] as const;
-export type ExpenseDockState = { amount: string; tax: string; payNow: boolean; contact: LookupOption | null; forUser: LookupOption | null; fields: Record<string, string> };
+const PLAIN_FIELDS = ["locationId", "docDate", "referenceNo", "notes", "paymentRef"] as const;
+export type ExpenseDockState = { amount: string; tax: string; payNow: boolean; categoryId: string; methodId: string; accountId: string; contact: LookupOption | null; forUser: LookupOption | null; fields: Record<string, string> };
 
-export function ExpenseForm({ initial, categories, locations, methods, accounts, defaultLocationId, sym, canPay }: { initial?: ExpenseInitial | null; categories: Opt[]; locations: Opt[]; methods: Opt[]; accounts: Opt[]; defaultLocationId: number | null; sym: string; canPay: boolean }) {
+type Props = { initial?: ExpenseInitial | null; categories: Opt[]; locations: Opt[]; methods: Method[]; accounts: Opt[]; defaultLocationId: number | null; sym: string; canPay: boolean; /** expense.categories.manage: the "New kind" button */ canAddKind?: boolean };
+
+/**
+ * Add / edit an expense (docs/mockups/simple-everyday.html, mock-up 4): what it was for (a button per kind), how much,
+ * paid now or not yet. Who it went to is asked in plain view; date, location, tax and references sit under More options
+ * with sensible values already in them.
+ */
+export function ExpenseForm(props: Props) {
+  // "Save and add another" starts a blank form (a remount resets the fields and the action state)
+  const [gen, setGen] = useState(0);
+  return <ExpenseFormInner key={gen} {...props} onSavedNew={() => setGen((g) => g + 1)} />;
+}
+
+function ExpenseFormInner({ initial, categories, locations, methods, accounts, defaultLocationId, sym, canPay, canAddKind = false, onSavedNew }: Props & { onSavedNew: () => void }) {
   const editing = !!initial;
   const [state, formAction, pending] = useActionState(editing ? expenseUpdateFormAction.bind(null, initial.id) : expenseFormAction, null);
   const router = useRouter();
   const back = editing ? `/expenses/${initial.id}` : "/expenses";
-  useEffect(() => { if (state?.ok) { toast(`Expense ${state.data.docNo} ${editing ? "updated" : "saved"}`); router.push(back); } }, [state, router, editing, back]);
+  const [saveAndNew, setSaveAndNew] = useState(false);
+  useEffect(() => {
+    if (!state?.ok) return;
+    toast(`Expense ${state.data.docNo} ${editing ? "updated" : "saved"}`);
+    if (!editing && saveAndNew) { onSavedNew(); return; }
+    router.push(back);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per save result
+  }, [state]);
   const err = state && !state.ok ? state.error : null;
   useEffect(() => { if (err && err.code !== "VALIDATION") toast(err.message, "error"); }, [err]);
-  const [amount, setAmount] = useState(initial ? String(Number(initial.amount)) : ""); const [tax, setTax] = useState(initial && Number(initial.taxAmount) ? String(Number(initial.taxAmount)) : ""); const [payNow, setPayNow] = useState(canPay && !editing);
+  const fe = err?.fieldErrors ?? {};
+
+  // ---- what was it for ----
+  const [kinds, setKinds] = useState(categories);
+  const [categoryId, setCategoryId] = useState(initial?.expenseCategoryId ? String(initial.expenseCategoryId) : "");
+  const [newKind, setNewKind] = useState<string | null>(null); // null = not adding
+  const [addingKind, setAddingKind] = useState(false);
+  const addKind = async () => {
+    const name = (newKind ?? "").trim();
+    if (!name) return;
+    setAddingKind(true);
+    try {
+      const r = await counterAddExpenseHead({ name });
+      if (!r.ok) return toast(r.error.message, "error");
+      setKinds((k) => (k.some((x) => x.id === r.data.id) ? k : [...k, { id: r.data.id, name: r.data.name }].sort((a, b) => a.name.localeCompare(b.name))));
+      setCategoryId(String(r.data.id)); setNewKind(null);
+    } catch { toast("Could not reach the server. Check the connection and try again.", "error"); }
+    finally { setAddingKind(false); }
+  };
+
+  // ---- how much, and is it paid ----
+  const [amount, setAmount] = useState(initial ? String(Number(initial.amount)) : "");
+  const [tax, setTax] = useState(initial && Number(initial.taxAmount) ? String(Number(initial.taxAmount)) : "");
+  const [payNow, setPayNow] = useState(canPay && !editing);
   const paid = Number(initial?.paidTotal ?? 0);
   const total = Number(amount || 0) + Number(tax || 0);
+  // "Not paid yet" is the credit choice, so only the methods that move money are offered
+  const payMethods = methods.filter((m) => m.kind !== "credit");
+  const [methodId, setMethodId] = useState(() => (payMethods[0] ? String(payMethods[0].id) : ""));
+  const [accountId, setAccountId] = useState(() => (payMethods[0]?.defaultAccountId ? String(payMethods[0].defaultAccountId) : ""));
+  const pickMethod = (m: Method) => { setMethodId(String(m.id)); setAccountId(m.defaultAccountId ? String(m.defaultAccountId) : ""); };
+  const topMethods = payMethods.slice(0, 3), restMethods = payMethods.slice(3);
   // the two pickers are controlled so the dock can bring their labels back
   const [contact, setContact] = useState<LookupOption | null>(initial?.contact ?? null);
   const [forUser, setForUser] = useState<LookupOption | null>(initial?.forUser ?? null);
 
   // The dock: controlled state is saved as is; plain inputs are read from the form by name and written back after the
-  // restored state has rendered (the payment fields only exist while "Paid now" is on).
+  // restored state has rendered.
   const form = useRef<HTMLFormElement>(null);
   const pendingFields = useRef<Record<string, string> | null>(null);
   useEffect(() => { if (pendingFields.current) { writeFields(form.current, pendingFields.current); pendingFields.current = null; } });
+  const kindName = kinds.find((c) => String(c.id) === categoryId)?.name ?? null;
   const min = useMinimisable<ExpenseDockState>({
     title: "Expense", icon: "expense",
-    subtitle: () => `${categories.find((c) => String(c.id) === readFields(form.current, ["expenseCategoryId"]).expenseCategoryId)?.name ?? "No category"}, ${fmt(total, sym)}`,
-    getState: () => ({ amount, tax, payNow, contact, forUser, fields: readFields(form.current, PLAIN_FIELDS) }),
+    subtitle: () => `${kindName ?? "Nothing picked yet"}, ${fmt(total, sym)}`,
+    getState: () => ({ amount, tax, payNow, categoryId, methodId, accountId, contact, forUser, fields: readFields(form.current, PLAIN_FIELDS) }),
     applyState: (s) => {
-      setAmount(s.amount); setTax(s.tax); setPayNow(s.payNow); setContact(s.contact); setForUser(s.forUser);
+      setAmount(s.amount); setTax(s.tax); setPayNow(s.payNow); setCategoryId(s.categoryId ?? ""); setMethodId(s.methodId ?? methodId); setAccountId(s.accountId ?? accountId); setContact(s.contact); setForUser(s.forUser);
       writeFields(form.current, s.fields); pendingFields.current = s.fields;
     },
   });
+  const canSave = !pending && total > 0 && !!categoryId;
+  const moreBad = !!(fe.locationId || fe.docDate || fe.taxAmount || fe.expenseForUserId);
+
   return (
     <form ref={form} action={formAction} data-hotkey-form className="contents">
-      <EditorLayout backHref={back} title={editing ? `Edit expense${initial.docNo ? ` ${initial.docNo}` : ""}` : "New expense"} subtitle="Rent, salaries, transport, electricity…" hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
+      <input type="hidden" name="expenseCategoryId" value={categoryId} />
+      {!editing && payNow && <input type="hidden" name="payNow" value="on" />}
+      {!editing && payNow && <input type="hidden" name="paymentMethodId" value={methodId} />}
+      {!editing && payNow && <input type="hidden" name="accountId" value={accountId} />}
+      <EditorLayout backHref={back} title={editing ? `Edit expense${initial.docNo ? ` ${initial.docNo}` : ""}` : "Add expense"} subtitle={editing ? undefined : "Rent, salaries, transport, electricity, tea"} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
         onMinimise={min.minimise} restored={min.restored}
         side={<>
-          {editing ? (
-            <SideSection title="Payment">
-              <p className="text-[12px] text-ink-soft">{paid > 0 ? <>Already paid <b className="text-ink">{fmt(paid, sym)}</b>. The total can&apos;t go below that; payments stay as they are.</> : "Unpaid — pay it from the expense page after saving."}</p>
-            </SideSection>
-          ) : <SideSection title="Payment">
-            <Checkbox name="payNow" label="Paid now" checked={payNow} onChange={(e) => setPayNow(e.target.checked)} disabled={!canPay} />
-            {payNow ? <>
-              <Field label="Method" required error={err?.fieldErrors?.paymentMethodId}><Select name="paymentMethodId" required>{methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field>
-              <Field label="From account"><Select name="accountId"><option value="">—</option>{accounts.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field>
-              <Field label="Payment reference"><Input name="paymentRef" /></Field>
-            </> : <p className="text-[12px] text-ink-soft">Saved as unpaid — pay it later from the expense page.</p>}
-          </SideSection>}
-          <SideSection title="Who">
-            <Field label="Paid to (supplier / vendor / customer)" error={err?.fieldErrors?.contactId}>
-              <AsyncSelect source="contacts" params={{ kind: "any" }} name="contactId" value={contact} onChange={setContact} placeholder="— nobody —" searchPlaceholder="Name, mobile or code…" aria-label="Paid to" />
-            </Field>
-            <Field label="Expense for (staff)" hint="e.g. salary, advance, travel" error={err?.fieldErrors?.expenseForUserId}>
-              <AsyncSelect source="users" name="expenseForUserId" value={forUser} onChange={setForUser} placeholder="— nobody —" searchPlaceholder="Staff name…" aria-label="Expense for" />
-            </Field>
+          <SideSection title="Expense summary">
+            <div className="flex items-center justify-between text-[14px]"><span className="text-ink-soft">For</span><span className="truncate pl-3 font-semibold">{kindName ?? "Not picked yet"}</span></div>
+            {Number(tax || 0) > 0 && <div className="flex items-center justify-between text-[14px]"><span className="text-ink-soft">Tax on it</span><span className="font-semibold tabular-nums">{fmt(Number(tax), sym)}</span></div>}
+            <div className="mt-1 rounded-[10px] bg-brand px-4 py-3 text-white">
+              <div className="text-[13px] text-white/80">{editing ? "Expense total" : payNow ? "Paid now" : "Not paid yet"}</div>
+              <div className="text-[30px] font-bold leading-tight tabular-nums">{fmt(total, sym)}</div>
+              {editing && <div className="mt-1 text-[13px] text-white/80">{paid > 0 ? `${fmt(paid, sym)} already paid. The total can't go below that.` : "Not paid yet. Pay it from the expense page."}</div>}
+              {!editing && !payNow && <div className="mt-1 text-[13px] text-white/80">Pay it later from the expense page.</div>}
+            </div>
           </SideSection>
+          <SideMore summary={[locations.find((l) => l.id === (initial?.locationId ?? defaultLocationId))?.name, "date, tax, bill number, note"].filter(Boolean).join(", ")} forceOpen={moreBad}
+            defaultOpen={editing && !!(initial.referenceNo || initial.notes || initial.forUser || Number(initial.taxAmount))}>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Date" required error={fe.docDate}><Input type="date" name="docDate" defaultValue={initial?.docDate ?? new Date().toISOString().slice(0, 10)} required /></Field>
+              <Field label="Location" required error={fe.locationId}><Select name="locationId" defaultValue={initial?.locationId ?? defaultLocationId ?? ""} required>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Tax on it, if any" error={fe.taxAmount}><Input name="taxAmount" value={tax} onChange={(e) => setTax(e.target.value)} inputMode="decimal" className="text-right tabular-nums" /></Field>
+              <Field label="Bill number"><Input name="referenceNo" defaultValue={initial?.referenceNo ?? ""} /></Field>
+            </div>
+            <Field label="Was it for a staff member?" hint="Salary, advance or travel" error={fe.expenseForUserId}>
+              <AsyncSelect source="users" name="expenseForUserId" value={forUser} onChange={setForUser} placeholder="Nobody" searchPlaceholder="Staff name" aria-label="Staff member it was for" />
+            </Field>
+            {!editing && payNow && accounts.length > 0 && (
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Paid from"><Select value={accountId} onChange={(e) => setAccountId(e.target.value)} aria-label="Account it was paid from"><option value="">Usual account</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
+                <Field label="Payment reference"><Input name="paymentRef" placeholder="UTR or cheque no." /></Field>
+              </div>
+            )}
+            <Field label="Note"><Textarea name="notes" rows={2} placeholder="Anything to remember about it" defaultValue={initial?.notes ?? ""} /></Field>
+          </SideMore>
         </>}
-        footer={<div className="flex flex-col gap-2"><div className="flex items-end justify-between"><span className="text-[12.5px] font-semibold text-ink-soft">Total</span><span className="text-[26px] font-semibold leading-none tabular-nums text-red-700">{fmt(total, sym)}</span></div>
-          <div className="grid grid-cols-5 gap-2"><LinkButton href={back} variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton><Button type="submit" disabled={pending || total <= 0} hotkey="Ctrl+S" className="col-span-3">{pending ? "Saving…" : editing ? "Save changes" : "Save expense"}</Button></div></div>}>
-        {err && <div className="mb-3"><Alert>{err.message}</Alert></div>}
-        <Card className="flex flex-col gap-3">
-          <h2>Expense</h2>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Category" required error={err?.fieldErrors?.expenseCategoryId}><Select name="expenseCategoryId" defaultValue={initial?.expenseCategoryId ?? ""} required autoFocus><option value="">— pick —</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
-            <Field label="Location" required error={err?.fieldErrors?.locationId}><Select name="locationId" defaultValue={initial?.locationId ?? defaultLocationId ?? ""} required>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
+        footer={<div className="flex flex-col gap-2">
+          <Button type="submit" variant="money" disabled={!canSave} hotkey="Ctrl+S" className="!h-[50px] w-full !text-[16px]" onClick={() => setSaveAndNew(false)}>
+            {pending && !saveAndNew ? "Saving" : editing ? "Save changes" : total > 0 ? `Save expense, ${fmt(total, sym)}` : "Save expense"}
+          </Button>
+          <div className={`grid gap-2 ${editing ? "grid-cols-1" : "grid-cols-2"}`}>
+            {!editing && <Button type="submit" variant="secondary" disabled={!canSave} onClick={() => setSaveAndNew(true)}>{pending && saveAndNew ? "Saving" : "Save and add another"}</Button>}
+            <LinkButton href={back} variant="ghost" hotkey="Esc" data-hotkey="cancel">Cancel</LinkButton>
           </div>
-          <div className="grid grid-cols-3 gap-3">
-            <Field label="Amount" required error={err?.fieldErrors?.amount}><Input name="amount" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" className="text-right text-[15px] font-semibold tabular-nums" /></Field>
-            <Field label="Tax (if any)"><Input name="taxAmount" value={tax} onChange={(e) => setTax(e.target.value)} inputMode="decimal" className="text-right tabular-nums" /></Field>
-            <Field label="Date" required><Input type="date" name="docDate" defaultValue={initial?.docDate ?? new Date().toISOString().slice(0, 10)} required /></Field>
+          {!categoryId && total > 0 && <p className="text-center text-[12.5px] text-ink-soft">Pick what it was for to save.</p>}
+        </div>}>
+        {err && <div className="mb-3 max-w-[720px]"><Alert>{err.message}</Alert></div>}
+        <Card className="flex max-w-[720px] flex-col gap-4">
+          <div>
+            <span className="mb-2 block text-[15.5px] font-semibold">What was it for?</span>
+            {fe.expenseCategoryId && <p className="mb-1.5 text-[13px] text-stop">{fe.expenseCategoryId.join(", ")}</p>}
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" role="group" aria-label="Kind of expense">
+              {kinds.map((c) => <Choice key={c.id} tall on={categoryId === String(c.id)} onClick={() => setCategoryId(String(c.id))}>{c.name}</Choice>)}
+              {canAddKind && newKind === null && (
+                <button type="button" onClick={() => setNewKind("")} className="min-h-[52px] rounded-lg border border-dashed border-accent px-2 text-[14px] font-semibold text-accent hover:bg-brand-soft">New kind</button>
+              )}
+            </div>
+            {kinds.length === 0 && !canAddKind && <p className="mt-1 text-[13.5px] text-ink-soft">No kinds of expense are set up yet. Ask the owner to add them under Settings, Expense categories.</p>}
+            {newKind !== null && (
+              <div className="mt-2 flex gap-2">
+                <Input value={newKind} onChange={(e) => setNewKind(e.target.value)} autoFocus placeholder="Name it, for example Water" aria-label="Name of the new kind of expense"
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void addKind(); } else if (e.key === "Escape") { e.stopPropagation(); setNewKind(null); } }} />
+                <Button type="button" variant="primary" disabled={addingKind || !newKind.trim()} onClick={() => void addKind()}>{addingKind ? "Adding" : "Add"}</Button>
+                <Button type="button" variant="ghost" onClick={() => setNewKind(null)}>Cancel</Button>
+              </div>
+            )}
           </div>
-          <Field label="Bill / reference no."><Input name="referenceNo" defaultValue={initial?.referenceNo ?? ""} /></Field>
-          <Field label="Notes"><Textarea name="notes" rows={3} placeholder="What was it for?" defaultValue={initial?.notes ?? ""} /></Field>
+
+          <Field label="How much?" required error={fe.amount}>
+            <div className="relative max-w-[320px]">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[20px] font-medium text-ink-soft">{sym}</span>
+              <Input name="amount" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder="0.00" className="!h-[50px] !pl-9 !text-[24px] font-semibold tabular-nums" />
+            </div>
+          </Field>
+
+          {!editing && (
+            <div>
+              <span className="mb-1 block text-[13.5px] font-medium text-ink-soft">Is it paid?</span>
+              <div className="grid max-w-[420px] grid-cols-2 gap-2">
+                <Choice on={payNow} disabled={!canPay} onClick={() => setPayNow(true)} title={canPay ? undefined : "You are not allowed to pay expenses"}>Paid now</Choice>
+                <Choice on={!payNow} onClick={() => setPayNow(false)}>Not paid yet</Choice>
+              </div>
+              {payNow && payMethods.length > 0 && (
+                <div className="mt-2 grid max-w-[420px] grid-cols-3 gap-2" role="group" aria-label="How it was paid">
+                  {topMethods.map((m) => <Choice key={m.id} on={methodId === String(m.id)} onClick={() => pickMethod(m)}><span className="truncate">{m.name}</span></Choice>)}
+                  {restMethods.length > 0 && (
+                    <Select value={topMethods.some((m) => String(m.id) === methodId) ? "" : methodId} onChange={(e) => { const m = restMethods.find((x) => String(x.id) === e.target.value); if (m) pickMethod(m); }} aria-label="Another way it was paid"
+                      className={`col-span-3 ${restMethods.some((m) => String(m.id) === methodId) ? "!border-accent !bg-brand-soft font-medium !text-accent-2" : ""}`}>
+                      <option value="">Another way</option>
+                      {restMethods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                    </Select>
+                  )}
+                </div>
+              )}
+              {fe.paymentMethodId && <p className="mt-1 text-[13px] text-stop">{fe.paymentMethodId.join(", ")}</p>}
+            </div>
+          )}
+
+          <Field label={!editing && !payNow ? "Who is it owed to?" : "Who was it paid to?"} hint="Leave empty if nobody in particular." error={fe.contactId}>
+            <div className="max-w-[420px]">
+              <AsyncSelect source="contacts" params={{ kind: "any" }} name="contactId" value={contact} onChange={setContact} placeholder="Nobody in particular" searchPlaceholder="Name or mobile number" aria-label="Who it was paid to" />
+            </div>
+          </Field>
         </Card>
       </EditorLayout>
     </form>

@@ -8,12 +8,12 @@ import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { can, getSession, type Session, assertServerSession } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
-import { insertDocument, insertLines, parseLinesForm, refreshPaid } from "./documents";
+import { insertLines, parseLinesForm, refreshPaid } from "./documents";
 import { reverseDocumentStock } from "./stock";
 import { spendWallet, walletBalance, walletPaymentIds } from "./customer-balance";
 import { assertOpenPeriod } from "./period-lock";
 import { createPurchaseReturnTx, purchaseReturnSchema } from "./return-post";
-import { assertSupplierBill, buildPurchase, headerSchema, inMyLocations, payPurchaseTx, receivePurchaseTx, receiveSchema } from "./purchase-post";
+import { assertSupplierBill, buildPurchase, createPurchaseTx, headerSchema, inMyLocations, payPurchaseTx, receivePurchaseTx, receiveSchema, type SavedPurchase } from "./purchase-post";
 
 /**
  * modules/purchases.md — ONE purchase document: ordered → (partially_received) → received; cancelled.
@@ -29,16 +29,29 @@ export async function checkSupplierBillAction(p: { contactId: number; referenceN
   catch (e) { return e instanceof AppError ? e.message : null; }
 }
 
+/**
+ * Buy stock (docs/mockups/simple-everyday.html, mock-up 1): the purchase, and in the same transaction
+ * - `receiveNow` ("Yes, it is here"): every line received in full, so stock goes up on this one save. Lines that need a
+ *   batch number or an expiry date cannot be received without them: the purchase is then left as ordered and
+ *   `needsDetails` sends the user to the receive screen to type them.
+ * - `payAmount` (Paid now / Part now): one payment to the supplier; the rest stays on their account.
+ * Either none of it is saved or all of it.
+ */
+const payOnSave = {
+  payAmount: z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0)).default(0),
+  paymentMethodId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()).default(null),
+  payAccountId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()).default(null),
+  payReferenceNo: z.string().trim().nullable().default(null),
+};
+
 export const createPurchase = action({
-  schema: headerSchema, permission: "purchase.create",
-  run: async (input, session) => {
+  schema: headerSchema.extend(payOnSave), permission: "purchase.create",
+  run: async ({ payAmount, paymentMethodId, payAccountId, payReferenceNo, ...input }, session): Promise<SavedPurchase> => {
+    if (input.receiveNow && !can(session, "purchase.receive")) throw new AppError("You are not allowed to bring stock in. Choose \"Not yet, it is coming\" and ask someone who can receive it.");
+    if (payAmount > 0 && !can(session, "purchase.add_payment")) throw new AppError("You are not allowed to pay suppliers. Choose Pay later.");
+    if (payAmount > 0 && !paymentMethodId) throw new AppError("Pick how it was paid", "paymentMethodId");
     const db = await getDb();
-    return db.transaction(async (tx) => {
-      const { lines, totals, header } = await buildPurchase(tx, session, input);
-      const doc = await insertDocument(tx, session, { type: "purchase", status: "ordered", docType: "purchase", header, lines, totals });
-      await tx.insert(s.auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: "purchase", entityId: doc.id, action: "created", changes: { docNo: doc.docNo, grandTotal: totals.grandTotal } });
-      return { id: doc.id, docNo: doc.docNo };
-    });
+    return db.transaction((tx) => createPurchaseTx(tx, session, input, { amount: payAmount, paymentMethodId, accountId: payAccountId, referenceNo: payReferenceNo }));
   },
 });
 
@@ -61,7 +74,7 @@ export const updatePurchase = action({
   },
 });
 
-export async function purchaseFormAction(id: number | null, _prev: ActionResult<{ id: number; docNo: string | null }> | null, fd: FormData): Promise<ActionResult<{ id: number; docNo: string | null }>> {
+export async function purchaseFormAction(id: number | null, _prev: ActionResult<SavedPurchase> | null, fd: FormData): Promise<ActionResult<SavedPurchase>> {
   const { lines, other } = parseLinesForm(fd);
   const input = {
     contactId: fd.get("contactId"), locationId: fd.get("locationId"), docDate: fd.get("docDate"), expectedAt: fd.get("expectedAt") || null, referenceNo: fd.get("referenceNo") || null, notes: fd.get("notes") || null,
@@ -69,8 +82,9 @@ export async function purchaseFormAction(id: number | null, _prev: ActionResult<
     lines: lines.map((l) => ({ variationId: l.variationId, description: l.description || null, quantity: l.quantity, unitPrice: l.unitPrice, priceMode: l.priceMode || "exclusive", discountType: l.discountType || null, discountValue: l.discountValue, taxCategoryId: l.taxCategoryId || null, sellPriceInc: l.sellPriceInc || null, note: l.note || null })),
     receiveNow: fd.get("receiveNow") === "on",
   };
-  const res = id ? await updatePurchase({ ...input, id }) : await createPurchase(input);
-  if (res.ok) { revalidatePath("/purchases"); revalidatePath(`/purchases/${res.data.id}`); }
+  const res: ActionResult<SavedPurchase> = id ? await updatePurchase({ ...input, id })
+    : await createPurchase({ ...input, payAmount: fd.get("payAmount"), paymentMethodId: fd.get("paymentMethodId") || null, payAccountId: fd.get("payAccountId") || null, payReferenceNo: fd.get("payReferenceNo") || null });
+  if (res.ok) { revalidatePath("/purchases"); revalidatePath(`/purchases/${res.data.id}`); if (res.data.received) { revalidatePath("/inventory", "layout"); revalidatePath("/contacts", "layout"); } }
   return res;
 }
 
@@ -241,7 +255,7 @@ export async function purchaseKpis(session: Session) {
   return { open: kpi[0]!.open, due: kpi[0]!.due, openCount: Number(kpi[0]!.openCount) };
 }
 
-type PurchaseListQuery = { search?: string; status?: string; payment?: string; page?: number; pageSize?: number; sort?: string; contactId?: number };
+type PurchaseListQuery = { search?: string; status?: string; payment?: string; page?: number; pageSize?: number; sort?: string; contactId?: number; from?: string; to?: string };
 
 /** Filters shared by the purchase list and its item-wise view (expects `contacts` joined; `items` also searches product names). */
 function purchaseListWhere(session: Session, q: PurchaseListQuery, items = false) {
@@ -249,6 +263,7 @@ function purchaseListWhere(session: Session, q: PurchaseListQuery, items = false
   if (q.status && q.status !== "all") conds.push(q.status === "open" ? inArray(s.documents.status, ["ordered", "partially_received"]) : eq(s.documents.status, q.status));
   if (q.payment && q.payment !== "all") conds.push(eq(s.documents.paymentStatus, q.payment));
   if (q.contactId) conds.push(eq(s.documents.contactId, q.contactId));
+  if (q.from) conds.push(sql`${s.documents.docDate} >= ${q.from}::date`); if (q.to) conds.push(sql`${s.documents.docDate} < (${q.to}::date + 1)`);
   if (!can(session, "location.access_all")) conds.push(inArray(s.documents.locationId, session.locationIds.length ? session.locationIds : [-1]));
   if (q.search) conds.push(or(ilike(s.documents.docNo, `%${q.search}%`), ilike(s.documents.referenceNo, `%${q.search}%`), ilike(s.contacts.displayName, `%${q.search}%`),
     ...(items ? [ilike(s.products.name, `%${q.search}%`), ilike(s.documentLines.description, `%${q.search}%`)] : []))!);

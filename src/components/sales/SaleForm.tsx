@@ -1,12 +1,12 @@
 "use client";
-import { useActionState, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useActionState, useCallback, useEffect, useMemo, useState } from "react";
 import { itemName } from "@/lib/format";
 import type { SaleUiSettings } from "@/lib/sale-settings";
 import Decimal from "decimal.js";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { saleFormAction } from "@/lib/services/sales";
-import { Alert, Button, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
-import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
+import { Alert, Button, Choice, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
+import { EditorLayout, SideSection, Steps } from "@/components/ui/EditorLayout";
 import { useMinimisable } from "@/components/ui/useMinimisable";
 import { Icon } from "@/components/shell/icons";
 import { toast } from "@/components/ui/toast";
@@ -229,7 +229,7 @@ export function SaleForm({
         router.push(`/sales/orders/${state.data.id}`);
         return;
       }
-      toast(id ? "Invoice updated" : `Invoice ${state.data.docNo ?? ""} saved`);
+      toast(id ? "Bill updated" : `Bill ${state.data.docNo ?? ""} saved`);
       // "Save and print": the A4 invoice opens in its own window, then the invoice page shows as usual
       if (printAfter && submitStatus === "final") openSalePrint(state.data.id, "a4");
       router.push(`/sales/${state.data.id}`);
@@ -297,7 +297,7 @@ export function SaleForm({
   });
 
   // ---- the dock: minimise this screen and come back to it later exactly as it was ----
-  const title = editFinal ? `Edit invoice ${editFinal.docNo ?? ""}`.trim() : id ? "Edit invoice" : asOrder ? "Take order" : "New invoice";
+  const title = editFinal ? `Edit bill ${editFinal.docNo ?? ""}`.trim() : id ? "Edit bill" : asOrder ? "Take order" : "New bill";
   const dockHref = useMemo(() => {
     const q = new URLSearchParams(sp.toString()); q.delete("restore");
     if (startAsOrder) q.set("order", "1");
@@ -348,7 +348,7 @@ export function SaleForm({
       {editFinal?.walkIn && <p className="text-[13px] text-ink-soft">Walk-in bill. Pick a customer to move it, with its payments, onto their account.</p>}
       <CustomerPicker
         customers={custList} value={contactId} sym={sym} priceGroupName={priceGroupName}
-        locked={lockCustomer} lockedHint={lockCustomer ? "The customer can't change on a billed invoice: its payments belong to them" : undefined}
+        locked={lockCustomer} lockedHint={lockCustomer ? "The customer can't change once a bill is made: its payments belong to them" : undefined}
         autoOpen={!id && !prefillContactId && !walkInId}
         onAdded={(c) => setCustList((prev) => [c, ...prev])}
         onChange={(v) => {
@@ -637,7 +637,7 @@ export function SaleForm({
                       {locations.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
                     </Select>
                   </Field>
-                  <Field label="Invoice date" required>
+                  <Field label="Bill date" required>
                     <Input type="date" name="docDate" value={docDate} onChange={(e) => setDocDate(e.target.value)} required />
                   </Field>
                 </div>
@@ -655,7 +655,7 @@ export function SaleForm({
                   </Field>
                 </div>
                 <Field label="Notes">
-                  <Textarea name="notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Printed on the invoice" />
+                  <Textarea name="notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Printed on the bill" />
                 </Field>
               </div>
             </section>
@@ -760,7 +760,7 @@ export function SaleForm({
       </EditorLayout>
       {payModalOpen && (
         <CollectPaymentModal
-          title={`Split the payment, ${id ? `draft ${id}` : "new invoice"}`}
+          title={`Split the payment, ${id ? `kept bill ${id}` : "new bill"}`}
           total={payableNumber.toFixed(2)}
           subtitle={walletUse > 0 ? `Bill ${fmt(grandTotalNumber, sym)}, ${fmt(walletUse, sym)} from the wallet` : undefined}
           sym={sym}
@@ -785,39 +785,6 @@ export function SaleForm({
         />
       )}
     </form>
-  );
-}
-
-/** Customer, Items, Payment: filled blue check when done, the first open step outlined as "you are here". */
-function Steps({ steps }: { steps: Array<{ label: string; done: boolean }> }) {
-  const open = steps.findIndex((s) => !s.done);
-  const cur = open === -1 ? steps.length - 1 : open;
-  return (
-    <ol className="hidden items-center gap-2 lg:flex" aria-label="Progress">
-      {steps.map((s, i) => (
-        <li key={s.label} className="flex items-center gap-2">
-          {i > 0 && <span className="h-px w-4 bg-line" aria-hidden />}
-          <span className={`flex items-center gap-1.5 text-[13px] ${i === cur ? "font-semibold text-ink" : "text-ink-soft"}`}>
-            <i className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-semibold not-italic ${s.done ? "bg-accent text-white" : i === cur ? "border-[1.5px] border-accent text-accent" : "border border-line text-ink-soft"}`}>
-              {s.done ? <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden><path d="m5 10.5 3.2 3L15 6.5" /></svg> : i + 1}
-            </i>
-            {s.label}
-          </span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-/** One of a row of choices (Paid now / Pay later, Cash / UPI): the chosen one gets the blue tint and inset ring. */
-function Choice({ on, onClick, children, title }: { on: boolean; onClick: () => void; children: ReactNode; title?: string }) {
-  return (
-    <button
-      type="button" onClick={onClick} title={title} aria-pressed={on}
-      className={`flex h-[38px] min-w-0 items-center justify-center gap-1.5 rounded-lg border px-2 text-[14px] font-medium whitespace-nowrap ${on ? "border-accent bg-brand-soft text-accent-2 shadow-[inset_0_0_0_1px_var(--accent)]" : "border-line bg-white text-ink hover:border-[#b9c6d8]"}`}
-    >
-      {children}
-    </button>
   );
 }
 

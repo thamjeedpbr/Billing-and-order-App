@@ -1,59 +1,112 @@
 "use client";
-import { useState } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { RowActions, type RowAction } from "@/components/ui/RowActions";
 import { PurchasePaySheet } from "@/components/purchases/PaymentForm";
 import { changePurchaseStatus } from "@/lib/services/purchases";
 import type { PaymentAccountOption, PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
-import { Badge } from "@/components/ui";
+import { Badge, Button, LinkButton } from "@/components/ui";
+import { Icon } from "@/components/shell/icons";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { MoreMenu, type MenuItem } from "@/components/ui/RowMenu";
+import { toast } from "@/components/ui/toast";
 import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTable";
 import { fmt } from "@/components/documents/money";
-import { DocCell, PartyCell, PaymentCell } from "@/components/documents/ListCells";
+import { DocCell, PartyCell } from "@/components/documents/ListCells";
 import type { purchasesPage } from "@/lib/services/list-actions";
 import { fmtDate } from "@/lib/format";
 
 type Row = Awaited<ReturnType<typeof purchasesPage>>["rows"][number];
-const STATUS_TONE: Record<string, "neutral" | "green" | "amber" | "red" | "blue"> = { ordered: "blue", partially_received: "amber", received: "green", cancelled: "red", pending: "neutral" };
-
 type Can = { edit: boolean; pay: boolean; receive: boolean; ret: boolean; cancel: boolean };
 
+const SM = "!h-9 !px-3 !text-[13.5px]";
+const dueOf = (r: Row) => Number(r.grandTotal) - Number(r.paidTotal);
+/** Where the stock is, in the shop's words (the saved status stays ordered / partially_received / received / cancelled). */
+const STOCK: Record<string, { label: string; tone: "neutral" | "green" | "amber" | "red" }> = {
+  ordered: { label: "Not here yet", tone: "amber" },
+  partially_received: { label: "Part received", tone: "amber" },
+  received: { label: "Received", tone: "green" },
+  cancelled: { label: "Cancelled", tone: "red" },
+};
+
 /**
- * Row actions follow Quikpair's purchase list: View · Edit (still ordered) · Pay (only while something is due) · Receive
- * goods (open orders) · Return (received goods left to send back) · Cancel (still ordered — purchases are cancelled, not
- * deleted). Pay opens the payment sheet right here; Receive goes to the receive screen (batches, expiry, landed cost).
+ * Purchases list, in the same shape as the Sales bills list: the two things done most are word buttons on the row —
+ * Receive stock (while it has not all come) and Pay (while something is owed) — and the rest (open, edit, return to
+ * supplier, cancel) is under "···". Pay opens the payment sheet right here; Receive goes to the receive screen.
  */
 export function PurchaseTable({ initial, loadMore, sort, sortLink, sym, can, payment, empty }: { initial: Page<Row>; loadMore: (page: number) => Promise<{ rows: Row[]; total: number }>; sort: string; sortLink: string; sym: string; can: Can; payment?: { methods: PaymentMethodOption[]; accounts: PaymentAccountOption[] }; empty: React.ReactNode }) {
-  const [payRow, setPayRow] = useState<Row | null>(null); const router = useRouter();
-  const due = (r: Row) => Number(r.grandTotal) - Number(r.paidTotal);
-  const actions = (r: Row): RowAction[] => {
-    const ordered = r.status === "ordered", open = ordered || r.status === "partially_received", received = r.status === "received" || r.status === "partially_received";
+  const [payRow, setPayRow] = useState<Row | null>(null);
+  const [cancelRow, setCancelRow] = useState<Row | null>(null);
+  const [cancelling, startCancel] = useTransition();
+  const router = useRouter();
+  const cancel = () => startCancel(async () => {
+    const r = cancelRow; if (!r) return;
+    try {
+      const res = await changePurchaseStatus({ id: r.id, to: "cancelled", reason: null });
+      if (!res.ok) return toast(res.error.message, "error");
+      setCancelRow(null); toast("Purchase cancelled"); router.refresh();
+    } catch { toast("Could not reach the server. Check the connection and try again.", "error"); }
+  });
+  const menu = (r: Row): MenuItem[] => {
+    const ordered = r.status === "ordered", received = r.status === "received" || r.status === "partially_received";
     return [
-      { kind: "link", icon: "eye", title: "View", href: `/purchases/${r.id}` },
-      ...(ordered && can.edit ? [{ kind: "link", icon: "pencil", title: "Edit", href: `/purchases/${r.id}/edit` } as const] : []),
-      ...(r.status !== "cancelled" && due(r) > 0.005 && can.pay && payment ? [{ kind: "button", icon: "cash", title: "Pay supplier", tone: "green", onClick: () => setPayRow(r) } as const] : []),
-      ...(open && can.receive ? [{ kind: "link", icon: "check", title: "Receive goods", href: `/purchases/${r.id}/receive`, tone: "green" } as const] : []),
-      ...(received && r.returnable && can.ret ? [{ kind: "link", icon: "returns", title: "Return to supplier", href: `/purchases/${r.id}/return`, tone: "amber" } as const] : []),
-      ...(ordered && can.cancel ? [{ kind: "action", icon: "ban", title: "Cancel purchase", tone: "red", confirm: { title: "Cancel purchase", message: `Cancel ${r.docNo ?? `purchase #${r.id}`}${r.supplier ? ` from ${r.supplier}` : ""}? Nothing has been received yet. Payments must be removed first.`, label: "Cancel purchase" }, run: () => changePurchaseStatus({ id: r.id, to: "cancelled", reason: null }), done: "Purchase cancelled" } as const] : []),
+      { label: "Open", icon: "eye", href: `/purchases/${r.id}` },
+      ...(ordered && can.edit ? [{ label: "Edit purchase", icon: "pencil", href: `/purchases/${r.id}/edit` }] : []),
+      ...(received && r.returnable && can.ret ? [{ label: "Return to supplier", icon: "returns", href: `/purchases/${r.id}/return` }] : []),
+      ...(ordered && can.cancel ? [{ label: "Cancel purchase", icon: "ban", danger: true, onClick: () => setCancelRow(r) }] : []),
     ];
   };
   const cols: Col<Row>[] = [
-    { key: "no", label: "Purchase", sort: "date", render: (r) => <DocCell no={r.docNo ?? `#${r.id}`} href={`/purchases/${r.id}`} date={r.docDate} withTime={false} extra={r.referenceNo ? `Ref ${r.referenceNo}` : null} /> },
-    { key: "supplier", label: "Supplier", sort: "supplier", render: (r) => <PartyCell name={r.supplier} mobile={r.supplierMobile} fallback="—" /> },
-    { key: "loc", label: "Location", render: (r) => <span className="text-ink-soft">{r.location}</span> },
-    { key: "status", label: "Goods", render: (r) => (<>
-      <Badge tone={STATUS_TONE[r.status] ?? "neutral"}>{r.status.replace("_", " ")}</Badge>
-      {r.expectedAt && (r.status === "ordered" || r.status === "partially_received") && <div className="mt-0.5 whitespace-nowrap text-[11.5px] text-ink-soft">expected {fmtDate(r.expectedAt)}</div>}
-    </>) },
-    { key: "total", label: "Total", sort: "total", align: "right", render: (r) => <span className="font-semibold tabular-nums">{fmt(r.grandTotal, sym)}</span> },
-    { key: "pay", label: "Payment", align: "right", render: (r) => <PaymentCell total={r.grandTotal} paid={r.paidTotal} sym={sym} kind="purchase" status={r.status === "cancelled" ? "cancelled" : undefined} /> },
-    { key: "act", label: "Actions", className: "act w-44 !py-0.5 text-right", render: (r) => <RowActions items={actions(r)} /> },
+    { key: "no", label: "Purchase", sort: "date", mobile: "sub", card: (r) => <span className="tabular-nums">{r.docNo ?? `#${r.id}`}, {fmtDate(r.docDate)}</span>,
+      render: (r) => <DocCell no={r.docNo ?? `#${r.id}`} href={`/purchases/${r.id}`} date={r.docDate} withTime={false} extra={r.referenceNo ? `Their bill ${r.referenceNo}` : null} /> },
+    { key: "supplier", label: "Supplier", sort: "supplier", mobile: "title", card: (r) => <>{r.supplier ?? "No supplier"}</>, render: (r) => <PartyCell name={r.supplier} mobile={r.supplierMobile} fallback="No supplier" /> },
+    { key: "items", label: "Items", mobile: "hide", render: (r) => <span className="whitespace-nowrap text-ink-soft">{Number(r.lineCount)} item{Number(r.lineCount) === 1 ? "" : "s"}</span> },
+    { key: "stock", label: "Stock", mobile: "sub", card: (r) => <>{STOCK[r.status]?.label ?? r.status}</>, render: (r) => {
+      const st = STOCK[r.status] ?? { label: r.status, tone: "neutral" as const };
+      return (
+        <div className="leading-tight">
+          <Badge tone={st.tone}>{st.label}</Badge>
+          {r.expectedAt && (r.status === "ordered" || r.status === "partially_received") && <div className="mt-1 whitespace-nowrap text-[12px] text-ink-soft">expected {fmtDate(r.expectedAt)}</div>}
+        </div>
+      );
+    } },
+    { key: "pay", label: "Payment", mobile: "badge", card: (r) => <PaymentStatus r={r} sym={sym} short />, render: (r) => <PaymentStatus r={r} sym={sym} /> },
+    { key: "total", label: "Amount", sort: "total", align: "right", mobile: "value", render: (r) => <span className="amt">{fmt(r.grandTotal, sym)}</span> },
+    { key: "act", label: "Actions", className: "w-px !py-1 text-right", render: (r) => {
+      const open = r.status === "ordered" || r.status === "partially_received";
+      return (
+        <span className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
+          {open && can.receive && <LinkButton href={`/purchases/${r.id}/receive`} variant="money" className={SM}><Icon name="check" className="h-4 w-4" />Receive stock</LinkButton>}
+          {r.status !== "cancelled" && dueOf(r) > 0.005 && can.pay && payment && <Button type="button" variant={open && can.receive ? "secondary" : "money"} className={SM} onClick={() => setPayRow(r)}><Icon name="coins" className="h-4 w-4" />Pay</Button>}
+          <MoreMenu items={menu(r)} />
+        </span>
+      );
+    } },
   ];
   return (<>
     <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/purchases/${r.id}`} sort={sort} sortLink={sortLink} empty={empty} />
     {/* outside the table: a click inside a row opens the purchase */}
     {payRow && payment && (
-      <PurchasePaySheet id={payRow.id} docNo={payRow.docNo} supplier={payRow.supplier} supplierId={payRow.contactId} due={due(payRow)} methods={payment.methods} accounts={payment.accounts} sym={sym}
+      <PurchasePaySheet id={payRow.id} docNo={payRow.docNo} supplier={payRow.supplier} supplierId={payRow.contactId} due={dueOf(payRow)} methods={payment.methods} accounts={payment.accounts} sym={sym}
         onClose={() => setPayRow(null)} onDone={() => { setPayRow(null); router.refresh(); }} />
     )}
+    <ConfirmDialog open={!!cancelRow} title="Cancel purchase" confirmLabel="Cancel purchase" pending={cancelling} onCancel={() => setCancelRow(null)} onConfirm={cancel}
+      message={cancelRow ? `Cancel ${cancelRow.docNo ?? `purchase #${cancelRow.id}`}${cancelRow.supplier ? ` from ${cancelRow.supplier}` : ""}? Nothing has been received yet. Any payment on it has to be removed first.` : ""} />
   </>);
+}
+
+/** Paid / Not paid / Part paid as a pill, with what is still to pay underneath. A cancelled purchase shows only that. */
+function PaymentStatus({ r, sym, short = false }: { r: Row; sym: string; /** the phone card: the badge only */ short?: boolean }) {
+  if (r.status === "cancelled") return short ? <Badge tone="red">Cancelled</Badge> : <span className="text-ink-soft">None</span>;
+  const t = Number(r.grandTotal), p = Number(r.paidTotal), left = Math.max(t - p, 0);
+  if (t <= 0.005) return <span className="text-ink-soft">None</span>;
+  let badge: ReactNode, under: string | null;
+  if (left <= 0.005) { badge = <Badge tone="green">Paid</Badge>; under = null; }
+  else if (p <= 0.005) { badge = <Badge tone="red">Not paid</Badge>; under = `${fmt(left, sym)} to pay`; }
+  else { badge = <Badge tone="amber">Part paid</Badge>; under = `${fmt(p, sym)} paid, ${fmt(left, sym)} to pay`; }
+  return (
+    <div className="leading-tight">
+      {badge}
+      {under && !short && <div className="mt-1 whitespace-nowrap text-[12px] tabular-nums text-ink-soft">{under}</div>}
+    </div>
+  );
 }

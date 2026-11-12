@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useRef, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/shell/icons";
 
 /**
@@ -40,6 +40,47 @@ export function EditorLayout({ backHref, title, subtitle, hints, side, footer, c
         </aside>
       </div>
     </div>
+  );
+}
+
+/**
+ * A side section that stays folded until asked for ("More options"), with one grey line saying what is inside.
+ * Its fields stay in the form while folded, so the server always receives them. `forceOpen` opens it when one of
+ * its fields has a mistake.
+ */
+export function SideMore({ title = "More options", summary, forceOpen = false, defaultOpen = false, children }: { title?: string; summary?: ReactNode; forceOpen?: boolean; defaultOpen?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const shown = open || forceOpen;
+  return (
+    <section className="flex flex-col border-b border-line-soft p-3">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={shown} className="flex w-full items-center justify-between gap-2 text-left text-[14px] font-semibold text-ink max-sm:min-h-11">
+        <span>{title}</span>
+        <Icon name="chevron" className={`h-4 w-4 shrink-0 text-ink-soft transition-transform ${shown ? "rotate-180" : ""}`} />
+      </button>
+      {!shown && summary && <p className="mt-0.5 truncate text-[12.5px] text-ink-soft">{summary}</p>}
+      <div className={shown ? "mt-2 flex flex-col gap-2" : "hidden"}>{children}</div>
+    </section>
+  );
+}
+
+/** Who, What, Payment: a filled blue check when done, the first open step outlined as "you are here". */
+export function Steps({ steps }: { steps: Array<{ label: string; done: boolean }> }) {
+  const open = steps.findIndex((s) => !s.done);
+  const cur = open === -1 ? steps.length - 1 : open;
+  return (
+    <ol className="hidden items-center gap-2 lg:flex" aria-label="Progress">
+      {steps.map((s, i) => (
+        <li key={s.label} className="flex items-center gap-2">
+          {i > 0 && <span className="h-px w-4 bg-line" aria-hidden />}
+          <span className={`flex items-center gap-1.5 text-[13px] ${i === cur ? "font-semibold text-ink" : "text-ink-soft"}`}>
+            <i className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-semibold not-italic ${s.done ? "bg-accent text-white" : i === cur ? "border-[1.5px] border-accent text-accent" : "border border-line text-ink-soft"}`}>
+              {s.done ? <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden><path d="m5 10.5 3.2 3L15 6.5" /></svg> : i + 1}
+            </i>
+            {s.label}
+          </span>
+        </li>
+      ))}
+    </ol>
   );
 }
 

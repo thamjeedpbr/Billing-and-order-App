@@ -4,17 +4,23 @@ import { useRouter } from "next/navigation";
 import { toast } from "@/components/ui/toast";
 import { contactFormAction, findByMobileAction } from "@/lib/services/contacts";
 import Link from "next/link";
-import { Alert, Button, Card, Checkbox, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
-import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
+import { Alert, Button, Card, Checkbox, Choice, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
+import { EditorLayout, SideMore } from "@/components/ui/EditorLayout";
 
 type Opt = { value: string; label: string };
 type Addr = { label: string; line1?: string | null; line2?: string | null; landmark?: string | null; city?: string | null; state?: string | null; stateCode?: string | null; country?: string | null; zipCode?: string | null } | null;
 export type ContactInitial = Record<string, unknown> & { addresses?: Array<Addr & { isDefaultBilling: boolean; isDefaultShipping: boolean }> };
+type Kind = "customer" | "supplier" | "both";
 
 type Props = { id: number | null; initial: ContactInitial | null; defaultKind: "customer" | "supplier"; customerGroups: Opt[]; priceGroups: Opt[]; backTo: string };
 
+/**
+ * Add / edit a customer or supplier (docs/mockups/simple-everyday.html, mock-up 5). Name and mobile are all that is
+ * asked up front; address, GST, credit and the rest sit in folded sections at the side. Every field stays in the form
+ * while its section is folded, and a section opens by itself when it already holds something or has a mistake in it.
+ */
 export function ContactForm(props: Props) {
-  // "Save & new" starts a blank form: remounting resets every field and the action state without a page reload.
+  // "Save and add another" starts a blank form: remounting resets every field and the action state without a page reload.
   const [gen, setGen] = useState(0);
   return <ContactFormInner key={gen} {...props} onSavedNew={() => setGen((g) => g + 1)} />;
 }
@@ -22,92 +28,115 @@ export function ContactForm(props: Props) {
 function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroups, backTo, onSavedNew }: Props & { onSavedNew: () => void }) {
   const [state, formAction, pending] = useActionState(contactFormAction.bind(null, id), null);
   const router = useRouter();
-  // "Save & new" keeps the cashier on the form for the next contact (a queue of new customers on day one)
+  const v = (k: string) => (initial?.[k] == null ? "" : String(initial[k]));
+  const [kind, setKind] = useState<Kind>(() => (["customer", "supplier", "both"].includes(v("kind")) ? (v("kind") as Kind) : defaultKind));
+  const noun = kind === "supplier" ? "supplier" : kind === "both" ? "customer and supplier" : "customer";
+  // "Save and add another" keeps the user on the form for the next one (a queue of new customers on day one)
   const [saveAndNew, setSaveAndNew] = useState(false);
   useEffect(() => {
     if (!state?.ok) return;
-    toast(id ? "Contact updated" : "Contact created");
+    toast(kind === "supplier" ? "Supplier saved" : "Customer saved");
     if (!id && saveAndNew) { onSavedNew(); return; }
     router.push(id ? `/contacts/${id}` : `/contacts/${state.data.id}`);
-  }, [state, router, id, saveAndNew, onSavedNew]);
-  // duplicate mobile = a warning with a link to the existing contact, never a block (modules/contacts.md Rules)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per save result
+  }, [state]);
+  // a mobile number that is already saved = a warning with a link to that contact, never a block (modules/contacts.md Rules)
   const [dup, setDup] = useState<{ id: number; displayName: string; code: string | null } | null>(null);
   const checkMobile = async (mobile: string) => { const digits = mobile.replace(/\D/g, ""); if (digits.length < 6) return setDup(null); setDup(await findByMobileAction(mobile, id)); };
   const err = state && !state.ok ? state.error : null;
   useEffect(() => { if (err && err.code !== "VALIDATION") toast(err.message, "error"); }, [err]);
-  const v = (k: string) => (initial?.[k] == null ? "" : String(initial[k]));
+  const fe = err?.fieldErrors ?? {};
+  const bad = (...keys: string[]) => Object.keys(fe).some((k) => keys.some((p) => k === p || k.startsWith(`${p}.`)));
+
   const [entityType, setEntityType] = useState<string>(v("entityType") || "individual");
-  // Primary role comes from where the user started (Customers or Suppliers); "also a …" upgrades it to "both".
-  const primary = v("kind") === "both" ? defaultKind : ((v("kind") || defaultKind) as "customer" | "supplier");
-  const [also, setAlso] = useState(v("kind") === "both");
-  const kind = also ? "both" : primary;
+  const business = entityType === "business";
   const billing = initial?.addresses?.find((a) => a.isDefaultBilling) ?? null;
   const shipping = initial?.addresses?.find((a) => a.label === "Shipping") ?? null;
   const [sameAsBilling, setSame] = useState(!shipping);
   const isCustomer = kind !== "supplier";
+  // old balance: a customer usually owes us, a supplier is usually owed — follows the choice until the user picks one
+  const [owedSide, setOwedSide] = useState(v("openingBalanceType"));
+  const side = owedSide || (isCustomer ? "receivable" : "payable");
 
   return (
     <form action={formAction} data-hotkey-form className="contents">
-    <EditorLayout backHref={backTo} title={id ? "Edit contact" : kind === "supplier" ? "New supplier" : "New customer"} subtitle={id ? v("displayName") || undefined : "Mobile is the only required field"} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
+    <input type="hidden" name="kind" value={kind} />
+    <EditorLayout backHref={backTo} title={id ? `Edit ${noun}` : `Add ${noun}`} subtitle={id ? v("displayName") || undefined : "Name and mobile number are enough. The rest can be added later."} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
       side={<>
-        <SideSection title="Terms & money">
-          {isCustomer && <div className="grid grid-cols-2 gap-2">
-            <Field label="Customer group"><Select name="customerGroupId" defaultValue={v("customerGroupId")}><option value="">—</option>{customerGroups.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select></Field>
-            <Field label="Price group" hint="Overrides the group's price group"><Select name="priceGroupId" defaultValue={v("priceGroupId")}><option value="">—</option>{priceGroups.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select></Field>
-          </div>}
+        <SideMore title="Address" summary="Street, city, PIN code, delivery address" defaultOpen={!!(billing?.line1 || billing?.city)} forceOpen={bad("billing", "shipping")}>
+          <AddressFields prefix="billing" addr={billing} />
+          <Checkbox name="shipping.sameAsBilling" label="Deliver to the same address" checked={sameAsBilling} onChange={(e) => setSame(e.target.checked)} />
+          {!sameAsBilling && <><span className="text-[13.5px] font-semibold">Delivery address</span><AddressFields prefix="shipping" addr={shipping} /></>}
+        </SideMore>
+        <SideMore title="GST details" summary="GST number, for tax invoices" defaultOpen={!!v("taxNumber")} forceOpen={bad("taxNumber", "gstType")}>
+          <Field label="GST number (GSTIN)" error={fe.taxNumber}><Input name="taxNumber" defaultValue={v("taxNumber")} placeholder="32ABCDE1234F1Z5" /></Field>
+          <Field label="GST registration"><Select name="gstType" defaultValue={v("gstType") || "unregistered"}><option value="unregistered">Not registered</option><option value="regular">Regular</option><option value="composition">Composition</option><option value="export">Export</option><option value="sez">SEZ</option></Select></Field>
+        </SideMore>
+        <SideMore title="Credit and old balance" summary={isCustomer ? "Credit limit, time to pay, what they already owe" : "Time to pay, what you already owe them"}
+          defaultOpen={!!(v("creditLimit") || v("payTermNumber") || Number(v("openingBalance")) || v("customerGroupId") || v("priceGroupId"))} forceOpen={bad("creditLimit", "payTermNumber", "payTermUnit", "openingBalance", "openingDate", "customerGroupId", "priceGroupId")}>
           <div className="grid grid-cols-3 gap-2">
-            <Field label="Pay term"><Input type="number" name="payTermNumber" defaultValue={v("payTermNumber")} /></Field>
-            <Field label="Unit"><Select buttons name="payTermUnit" defaultValue={v("payTermUnit")}><option value="" data-short="None">—</option><option value="days">Days</option><option value="months">Months</option></Select></Field>
-            {isCustomer && <Field label="Credit limit"><Input type="number" step="any" name="creditLimit" defaultValue={v("creditLimit")} /></Field>}
-          </div>
-          <div className="grid grid-cols-3 gap-2">
-            <Field label="Opening balance"><Input type="number" step="any" name="openingBalance" defaultValue={v("openingBalance") || "0"} /></Field>
-            <Field label="They owe / we owe"><Select buttons name="openingBalanceType" defaultValue={v("openingBalanceType") || (isCustomer ? "receivable" : "payable")}><option value="receivable">They owe us</option><option value="payable">We owe them</option></Select></Field>
+            <Field label="Old balance" hint="From before you started here"><Input type="number" step="any" name="openingBalance" defaultValue={v("openingBalance") || "0"} /></Field>
+            <Field label="Who owes"><Select name="openingBalanceType" value={side} onChange={(e) => setOwedSide(e.target.value)}><option value="receivable">They owe us</option><option value="payable">We owe them</option></Select></Field>
             <Field label="As of"><Input type="date" name="openingDate" defaultValue={v("openingDate")} /></Field>
           </div>
-          <Field label="Date of birth"><Input type="date" name="dob" defaultValue={v("dob")} /></Field>
-        </SideSection>
-        <SideSection title="Preferences">
+          <div className="grid grid-cols-3 gap-2">
+            <Field label="Time to pay"><Input type="number" name="payTermNumber" defaultValue={v("payTermNumber")} placeholder="30" /></Field>
+            <Field label="Counted in"><Select name="payTermUnit" defaultValue={v("payTermUnit")}><option value="">Not set</option><option value="days">Days</option><option value="months">Months</option></Select></Field>
+            {isCustomer && <Field label="Credit limit" error={fe.creditLimit}><Input type="number" step="any" name="creditLimit" defaultValue={v("creditLimit")} /></Field>}
+          </div>
+          {isCustomer && <p className="-mt-1 text-[12.5px] text-ink-soft">The credit limit is the most they can owe at one time.</p>}
+          {isCustomer && (customerGroups.length > 0 || priceGroups.length > 0) && <div className="grid grid-cols-2 gap-2">
+            <Field label="Customer group"><Select name="customerGroupId" defaultValue={v("customerGroupId")}><option value="">None</option>{customerGroups.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select></Field>
+            <Field label="Price group" hint="Used instead of the group's prices"><Select name="priceGroupId" defaultValue={v("priceGroupId")}><option value="">Standard prices</option>{priceGroups.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select></Field>
+          </div>}
+        </SideMore>
+        <SideMore title="Other details" summary="Person or business, email, second number, notes"
+          defaultOpen={business || !!(v("lastName") || v("email") || v("alternateNumber") || v("notes") || v("prefix") || v("dob"))} forceOpen={bad("email", "lastName", "code", "alternateNumber", "dob", "notes") || (business && bad("firstName"))}>
+          <Field label="They are"><Select buttons name="entityType" value={entityType} onChange={(e) => setEntityType(e.target.value)}><option value="individual">A person</option><option value="business">A business</option></Select></Field>
+          {business
+            ? <Field label="Contact person" error={fe.firstName}><Input name="firstName" defaultValue={v("firstName")} /></Field>
+            : <div className="grid grid-cols-[84px_1fr] gap-2">
+                <Field label="Title"><Input name="prefix" defaultValue={v("prefix")} placeholder="Mr" /></Field>
+                <Field label="Last name"><Input name="lastName" defaultValue={v("lastName")} /></Field>
+              </div>}
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Second number"><Input name="alternateNumber" inputMode="tel" defaultValue={v("alternateNumber")} /></Field>
+            <Field label="Email" error={fe.email}><Input name="email" type="email" defaultValue={v("email")} /></Field>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Code" hint="Made for you if left empty"><Input name="code" defaultValue={v("code")} /></Field>
+            <Field label="Date of birth"><Input type="date" name="dob" defaultValue={v("dob")} /></Field>
+          </div>
+          <Field label="Notes"><Textarea name="notes" defaultValue={v("notes")} rows={2} /></Field>
           <Checkbox name="whatsappOptOut" label="Do not send WhatsApp messages" defaultChecked={Boolean(initial?.whatsappOptOut)} />
-        </SideSection>
+        </SideMore>
       </>}
-      footer={<div className="grid grid-cols-6 gap-2"><LinkButton href={backTo} variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton>{!id && <Button type="submit" variant="secondary" disabled={pending} className="col-span-2" onClick={() => setSaveAndNew(true)} title="Create and start another">Save & new</Button>}<Button type="submit" disabled={pending} hotkey="Ctrl+S" className={id ? "col-span-4" : "col-span-2"} onClick={() => setSaveAndNew(false)}>{pending ? "Saving…" : id ? "Save changes" : "Create contact"}</Button></div>}>
-      {err && <div className="mb-3"><Alert>{err.message}</Alert></div>}
-      <div className="grid gap-3 xl:grid-cols-2">
-      <Card className="flex flex-col gap-3">
-        <h2 className="font-bold">Who</h2>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Type"><div className="flex h-[30px] items-center gap-3"><input type="hidden" name="kind" value={kind} /><span className="font-semibold capitalize">{primary}</span><Checkbox name="_also" label={primary === "customer" ? "Also a supplier" : "Also a customer"} checked={also} onChange={(e) => setAlso(e.target.checked)} /></div></Field>
-          <Field label="Entity"><Select buttons name="entityType" value={entityType} onChange={(e) => setEntityType(e.target.value)}><option value="individual">Individual</option><option value="business">Business</option></Select></Field>
+      footer={<div className="flex flex-col gap-2">
+        <Button type="submit" variant="money" disabled={pending} hotkey="Ctrl+S" className="!h-[50px] w-full !text-[16px]" onClick={() => setSaveAndNew(false)}>{pending && !saveAndNew ? "Saving" : id ? "Save changes" : kind === "both" ? "Save" : `Save ${noun}`}</Button>
+        <div className={`grid gap-2 ${id ? "grid-cols-1" : "grid-cols-2"}`}>
+          {!id && <Button type="submit" variant="secondary" disabled={pending} onClick={() => setSaveAndNew(true)}>{pending && saveAndNew ? "Saving" : "Save and add another"}</Button>}
+          <LinkButton href={backTo} variant="ghost" hotkey="Esc" data-hotkey="cancel">Cancel</LinkButton>
         </div>
-        {entityType === "business" && <Field label="Business name" required error={err?.fieldErrors?.businessName}><Input name="businessName" defaultValue={v("businessName")} /></Field>}
-        <div className="grid grid-cols-[80px_1fr_1fr] gap-3">
-          <Field label="Prefix"><Input name="prefix" defaultValue={v("prefix")} placeholder="Mr" /></Field>
-          <Field label={entityType === "business" ? "Contact person" : "First name"} required={entityType === "individual"} error={err?.fieldErrors?.firstName}><Input name="firstName" defaultValue={v("firstName")} /></Field>
-          <Field label="Last name"><Input name="lastName" defaultValue={v("lastName")} /></Field>
+      </div>}>
+      {err && <div className="mb-3 max-w-[640px]"><Alert>{err.message}</Alert></div>}
+      <Card className="flex max-w-[640px] flex-col gap-3">
+        <Field label={business ? "Business name" : "Name"} required error={business ? fe.businessName : fe.firstName}>
+          <Input key={business ? "b" : "p"} name={business ? "businessName" : "firstName"} defaultValue={business ? v("businessName") : v("firstName")} autoFocus={!id} placeholder={business ? "Hotel Paragon" : "Anitha Menon"} className="!h-11 text-[16px]" />
+        </Field>
+        <Field label="Mobile number" required error={fe.mobile}>
+          <Input name="mobile" inputMode="tel" defaultValue={v("mobile")} onBlur={(e) => void checkMobile(e.target.value)} className="!h-11 text-[16px]" />
+          {dup && <p className="mt-1 text-[13px] text-accent-2">This number is already saved for <Link href={`/contacts/${dup.id}`} className="font-semibold underline">{dup.displayName}{dup.code ? ` (${dup.code})` : ""}</Link>. Open that one instead of making a second.</p>}
+        </Field>
+        <div>
+          <span className="mb-1 block text-[13.5px] font-medium text-ink-soft">They are a</span>
+          <div className="grid grid-cols-3 gap-2" role="group" aria-label="Customer or supplier">
+            <Choice on={kind === "customer"} onClick={() => setKind("customer")}>Customer</Choice>
+            <Choice on={kind === "supplier"} onClick={() => setKind("supplier")}>Supplier</Choice>
+            <Choice on={kind === "both"} onClick={() => setKind("both")}>Both</Choice>
+          </div>
+          <p className="mt-1.5 text-[12.5px] text-ink-soft">{kind === "customer" ? "You sell to them." : kind === "supplier" ? "You buy from them." : "You sell to them and buy from them."}</p>
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Mobile" required error={err?.fieldErrors?.mobile} hint={dup ? undefined : "Duplicates are flagged, not blocked"}><Input name="mobile" inputMode="tel" defaultValue={v("mobile")} onBlur={(e) => void checkMobile(e.target.value)} />
-            {dup && <p className="mt-1 text-[12px] text-accent-2">This number belongs to <Link href={`/contacts/${dup.id}`} className="font-semibold underline">{dup.displayName}{dup.code ? ` (${dup.code})` : ""}</Link> — open it instead of creating a second contact?</p>}</Field>
-          <Field label="Alternate number"><Input name="alternateNumber" inputMode="tel" defaultValue={v("alternateNumber")} /></Field>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Email" error={err?.fieldErrors?.email}><Input name="email" type="email" defaultValue={v("email")} /></Field>
-          <Field label="Code" hint="Auto-generated if blank"><Input name="code" defaultValue={v("code")} /></Field>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="GSTIN" error={err?.fieldErrors?.taxNumber}><Input name="taxNumber" defaultValue={v("taxNumber")} placeholder="32ABCDE1234F1Z5" /></Field>
-          <Field label="GST status"><Select name="gstType" defaultValue={v("gstType") || "unregistered"}><option value="unregistered">Unregistered</option><option value="regular">Regular</option><option value="composition">Composition</option><option value="export">Export</option><option value="sez">SEZ</option></Select></Field>
-        </div>
-        <Field label="Notes"><Textarea name="notes" defaultValue={v("notes")} rows={2} /></Field>
       </Card>
-        <Card className="flex flex-col gap-3">
-          <h2 className="font-bold">Billing address</h2>
-          <AddressFields prefix="billing" addr={billing} />
-          <Checkbox name="shipping.sameAsBilling" label="Shipping address same as billing" checked={sameAsBilling} onChange={(e) => setSame(e.target.checked)} />
-          {!sameAsBilling && <><h2 className="font-bold">Shipping / delivery address</h2><AddressFields prefix="shipping" addr={shipping} /></>}
-        </Card>
-      </div>
     </EditorLayout>
     </form>
   );
@@ -116,13 +145,13 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
 function AddressFields({ prefix, addr }: { prefix: string; addr: Addr }) {
   const g = (k: string) => (addr && (addr as Record<string, unknown>)[k] ? String((addr as Record<string, unknown>)[k]) : "");
   return (
-    <div className="grid grid-cols-2 gap-3">
-      <div className="col-span-2"><Field label="Address line 1"><Input name={`${prefix}.line1`} defaultValue={g("line1")} /></Field></div>
-      <div className="col-span-2"><Field label="Address line 2 / landmark"><Input name={`${prefix}.line2`} defaultValue={g("line2")} /></Field></div>
+    <div className="grid grid-cols-2 gap-2">
+      <div className="col-span-2"><Field label="Address"><Input name={`${prefix}.line1`} defaultValue={g("line1")} placeholder="Building, street" /></Field></div>
+      <div className="col-span-2"><Field label="Area or landmark"><Input name={`${prefix}.line2`} defaultValue={g("line2")} /></Field></div>
       <Field label="City"><Input name={`${prefix}.city`} defaultValue={g("city")} /></Field>
       <Field label="PIN code"><Input name={`${prefix}.zipCode`} defaultValue={g("zipCode")} inputMode="numeric" /></Field>
       <Field label="State"><Input name={`${prefix}.state`} defaultValue={g("state") || "Kerala"} /></Field>
-      <Field label="GST state code" hint="Kerala = 32; used for intra/inter-state tax"><Input name={`${prefix}.stateCode`} defaultValue={g("stateCode") || "32"} /></Field>
+      <Field label="GST state code" hint="Kerala is 32"><Input name={`${prefix}.stateCode`} defaultValue={g("stateCode") || "32"} /></Field>
     </div>
   );
 }
