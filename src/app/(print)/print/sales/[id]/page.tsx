@@ -15,9 +15,9 @@ import { A4Invoice } from "./A4Invoice";
  * invoices made in the table view print as an A4 tax invoice (A4Invoice.tsx). `?format=a4|receipt` forces either.
  * Auto-prints on open.
  */
-export default async function Receipt({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ format?: string }> }) {
+export default async function Receipt({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ format?: string; auto?: string }> }) {
   const { id } = await params;
-  const { format } = await searchParams;
+  const { format, auto } = await searchParams;
   const session = await requirePermission("sale.print");
   const b = session.business!;
   const sym = b.currencySymbol;
@@ -59,7 +59,7 @@ export default async function Receipt({ params, searchParams }: { params: Promis
           </tbody></table>
           <hr />
           <div className="c">Please present this token at the counter</div>
-          <ReceiptAutoPrint />
+          <ReceiptAutoPrint autoClose={auto === "1"} />
         </div>
       );
     }
@@ -115,7 +115,7 @@ export default async function Receipt({ params, searchParams }: { params: Promis
       </tbody></table>
       <hr />
       <div className="c">{settings.footer ?? "Thank you! Visit again."}</div>
-      <ReceiptAutoPrint />
+      <ReceiptAutoPrint autoClose={auto === "1"} />
     </div>
   );
 }

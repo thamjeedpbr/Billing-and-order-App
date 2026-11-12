@@ -5,6 +5,7 @@ import { isBilled } from "@/lib/orders";
 import { useNow } from "@/components/ui/useNow";
 import { useT } from "@/lib/i18n";
 import { Sheet } from "../Sheet";
+import { useReceiptPrint } from "../receipt-print";
 import type { Parked, Pending } from "../types";
 
 type Order = Pending[number];
@@ -57,6 +58,7 @@ export function SimpleOrders({
 }) {
   const now = useNow();
   const t = useT();
+  const printsReceipt = useReceiptPrint();
   const [typed, setTyped] = useState("");
   const [cancelling, setCancelling] = useState<Order | null>(null);
   const [reason, setReason] = useState<string | null>(null);
@@ -109,7 +111,7 @@ export function SimpleOrders({
           </div>
         ) : (
           <button type="button" disabled={busy} onClick={() => onCollect(o)} className={`h-16 rounded-xl text-[20px] font-black text-white active:scale-[.98] disabled:opacity-40 ${kind === "ready" ? "bg-accent" : "bg-brand"}`}>
-            {due > 0.005 ? t("💵 COLLECT {amount}", { amount: fmt(due.toFixed(2), sym) }) : t("🧾 BILL & PRINT")}
+            {due > 0.005 ? t("💵 COLLECT {amount}", { amount: fmt(due.toFixed(2), sym) }) : printsReceipt ? t("🧾 BILL & PRINT") : t("🧾 BILL")}
           </button>
         )}
         {kind === "waiting" && <p className="-mt-1 text-center text-[12px] text-ink-soft">{o.noScreen && canWeigh ? t("Kitchen has no screen — type the weight from the slip") : t("Still at the station — collecting now bills the current weight")}</p>}

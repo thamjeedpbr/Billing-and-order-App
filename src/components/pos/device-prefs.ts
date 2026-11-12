@@ -6,8 +6,9 @@ import { isLang, type Lang } from "@/lib/i18n/core";
  * fall back to the user's language, then the business default.
  */
 export type TextSize = "normal" | "large" | "xl";
-export type DevicePrefs = { lang: Lang; textSize: TextSize; sound: boolean; speak: boolean; /** Practice mode: the whole sell flow runs but nothing is saved (docs/22 §4.5). */ practice: boolean; /** The first-use walkthrough was seen on this device. */ guideSeen: boolean };
-export const PREF_COOKIES = { lang: "pos_lang", textSize: "pos_text", sound: "pos_sound", speak: "pos_speak", practice: "pos_practice", guide: "pos_guide" } as const;
+export type DevicePrefs = { lang: Lang; textSize: TextSize; sound: boolean; speak: boolean; /** Practice mode: the whole sell flow runs but nothing is saved (docs/22 §4.5). */ practice: boolean; /** The first-use walkthrough was seen on this device. */ guideSeen: boolean;
+  /** After each bill the receipt opens and prints by itself. On unless switched off here (a counter with no printer). */ print: boolean };
+export const PREF_COOKIES = { lang: "pos_lang", textSize: "pos_text", sound: "pos_sound", speak: "pos_speak", practice: "pos_practice", guide: "pos_guide", print: "pos_print" } as const;
 /** CSS zoom per text size: Large bumps 16 → 18 px body and 72 → 81 px buttons; Extra large ≈ 20 px body. */
 export const TEXT_ZOOM: Record<TextSize, number> = { normal: 1, large: 1.15, xl: 1.3 };
 
@@ -18,7 +19,7 @@ export function resolvePrefs(get: (name: string) => string | undefined, userLang
   const textSize: TextSize = t === "large" || t === "xl" ? t : "normal";
   const s = get(PREF_COOKIES.sound);
   const sound = s === "1" ? true : s === "0" ? false : simple; // sounds are on by default only on the Simple screen
-  return { lang, textSize, sound, speak: get(PREF_COOKIES.speak) === "1", practice: get(PREF_COOKIES.practice) === "1", guideSeen: get(PREF_COOKIES.guide) === "1" };
+  return { lang, textSize, sound, speak: get(PREF_COOKIES.speak) === "1", practice: get(PREF_COOKIES.practice) === "1", guideSeen: get(PREF_COOKIES.guide) === "1", print: get(PREF_COOKIES.print) !== "0" };
 }
 
 /** Client: remember one choice on this device (a year). */

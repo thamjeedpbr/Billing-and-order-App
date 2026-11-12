@@ -4,10 +4,33 @@ import Decimal from "decimal.js";
 import type { loadDraftAction } from "@/lib/services/sales";
 import { useNow } from "@/components/ui/useNow";
 import { itemName } from "@/lib/format";
-import { D, lineMath, whenLabel } from "./types";
+import { D, lineMath, newCartKey, whenLabel } from "./types";
 import type { Catalog, Item, Stations, Customer, Line } from "./types";
 
 type LoadedDraft = NonNullable<Awaited<ReturnType<typeof loadDraftAction>>>;
+type Discount = "" | "fixed" | "percentage";
+type OrderType = "dine_in" | "takeaway" | "delivery" | null;
+
+/**
+ * The cart as kept on this device, so a reload, a power cut or a trip to another screen does not lose it. `cartKey`
+ * is kept with it: a bill whose answer was lost must still be recognised as the same bill when it is sent again.
+ */
+type SavedCart = {
+  v: 1; at: number; cartKey: string; lines: Line[]; customer: Customer | null; priceGroupId: number | null;
+  draftId: number | null; draftOrigin: string | null; discountType: Discount; discountValue: string;
+  orderType: OrderType; promisedMins: number; later: { date: string; time: string } | null; stationId: number | null;
+};
+/** A cart older than this is yesterday's: it is dropped rather than brought back. */
+const CART_TTL_MS = 12 * 60 * 60 * 1000;
+function readSavedCart(key: string): SavedCart | null {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const c = JSON.parse(raw) as SavedCart;
+    if (c?.v !== 1 || !Array.isArray(c.lines) || typeof c.at !== "number" || Date.now() - c.at > CART_TTL_MS) { localStorage.removeItem(key); return null; }
+    return c;
+  } catch { return null; }
+}
 
 /**
  * Everything the cashier is building before a bill is posted: the lines, the customer, prices, discounts,
@@ -22,6 +45,9 @@ export function useCart({
   defaultBillDiscount,
   onAdd,
   onClear,
+  storageKey = null,
+  skipRestore = false,
+  onRestore,
 }: {
   catalog: Catalog;
   stations: Stations;
@@ -33,15 +59,23 @@ export function useCart({
   onAdd?: () => void;
   /** Runs when the cart is reset (PosScreen closes the pay sheet). */
   onClear?: () => void;
+  /** Where the cart is kept on this device between page loads; null = not kept (practice mode). */
+  storageKey?: string | null;
+  /** The page was opened for one kept bill (`?draftId=`): that bill is loaded, the saved cart is not brought back. */
+  skipRestore?: boolean;
+  /** A saved cart came back after a reload (PosScreen says so). */
+  onRestore?: (lineCount: number) => void;
 }) {
   const [lines, setLines] = useState<Line[]>([]);
+  /** Travels with every attempt to post this cart, so a retry after a lost answer returns the bill already made. */
+  const cartKey = useRef(newCartKey());
   const [customer, setCustomer] = useState<Customer | null>(initialCustomer);
   const [priceGroupId, setPriceGroupId] = useState<number | null>(
     initialCustomer ? initialCustomer.priceGroupId ?? initialCustomer.groupPriceGroupId ?? defaultPriceGroupId : defaultPriceGroupId
   );
   const [draftId, setDraftId] = useState<number | null>(null);
   const [draftOrigin, setDraftOrigin] = useState<string | null>(null);
-  const [discountType, setDiscountType] = useState<"" | "fixed" | "percentage">(defaultBillDiscount);
+  const [discountType, setDiscountType] = useState<Discount>(defaultBillDiscount);
   const [discountValue, setDiscountValue] = useState("");
   /** Cart line whose rate is being typed over (needs `pos.edit_price`); `text` is the raw input. */
   const [priceEdit, setPriceEdit] = useState<{ key: string; text: string } | null>(null);
@@ -57,7 +91,7 @@ export function useCart({
   useEffect(() => { try { if (localStorage.getItem("pos.variants") === "separate") setGroupVariantsState(false); } catch {} }, []);
   const setGroupVariants = (v: boolean) => { setGroupVariantsState(v); try { localStorage.setItem("pos.variants", v ? "grouped" : "separate"); } catch {} };
   // Kitchen & Order Mode state
-  const [orderType, setOrderType] = useState<"dine_in" | "takeaway" | "delivery" | null>(null);
+  const [orderType, setOrderType] = useState<OrderType>(null);
   const [promisedMins, setPromisedMins] = useState<number>(10);
   /** An order for later today / tomorrow / any future day: any product can be booked; null = now. */
   const [later, setLater] = useState<{ date: string; time: string } | null>(null);
@@ -174,7 +208,45 @@ export function useCart({
   const raw = Decimal.max(sub.minus(disc), 0);
   const total = roundToWhole ? raw.toDecimalPlaces(0) : raw.toDecimalPlaces(2);
 
+  // ----- kept on this device -----
+  const [restored, setRestored] = useState(false);
+  useEffect(() => {
+    const c = storageKey && !skipRestore ? readSavedCart(storageKey) : null;
+    // items no longer sold here are dropped; a kept bill's own lines are left as they were saved
+    const known = new Set(catalog.items.map((i) => i.variationId));
+    const kept = c ? c.lines.filter((l) => c.draftId != null || known.has(l.variationId)).map((l) => ({ ...l, qtyText: undefined })) : [];
+    /* eslint-disable react-hooks/set-state-in-effect -- reads the saved cart once on mount (the server cannot know it) */
+    if (c && kept.length) {
+      cartKey.current = c.cartKey || cartKey.current;
+      prevPg.current = c.priceGroupId; // saved lines keep their saved prices: the re-price effect stays quiet
+      setPriceGroupId(c.priceGroupId);
+      setLines(kept);
+      setCustomer(initialCustomer ?? c.customer); // opened for a customer (?customer=): the cart is now theirs
+      setDraftId(c.draftId);
+      setDraftOrigin(c.draftOrigin);
+      setDiscountType(c.discountType);
+      setDiscountValue(c.discountValue);
+      setOrderType(c.orderType);
+      setPromisedMins(c.promisedMins);
+      setLater(c.later);
+      if (c.stationId != null && stations.some((st) => st.id === c.stationId)) setStationId(c.stationId);
+      onRestore?.(kept.length);
+    }
+    setRestored(true);
+    /* eslint-enable react-hooks/set-state-in-effect */
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
+  }, []);
+  useEffect(() => {
+    if (!restored || !storageKey) return;
+    try {
+      if (!lines.length && draftId == null) { localStorage.removeItem(storageKey); return; }
+      const c: SavedCart = { v: 1, at: Date.now(), cartKey: cartKey.current, lines, customer, priceGroupId, draftId, draftOrigin, discountType, discountValue, orderType, promisedMins, later, stationId };
+      localStorage.setItem(storageKey, JSON.stringify(c));
+    } catch { /* storage full or blocked: the cart simply is not kept */ }
+  }, [restored, storageKey, lines, customer, priceGroupId, draftId, draftOrigin, discountType, discountValue, orderType, promisedMins, later, stationId]);
+
   const clear = useCallback(() => {
+    cartKey.current = newCartKey(); // a new cart is a new bill: never answered with the last one
     setLines([]);
     setLastAddedId(null);
     setCustomer(null);
@@ -231,6 +303,6 @@ export function useCart({
     isFuture, isKitchenCart, laterAt, now, laterLabel,
     variantsOf, items, priceOf, add, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
     sub, tax, disc, total,
-    clear, applyDraft,
+    clear, applyDraft, cartKey,
   };
 }

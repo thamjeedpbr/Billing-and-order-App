@@ -9,7 +9,9 @@ type Screen = { href: string; label: string; icon: string; group: string };
  * Classic POS top band, left: "Screens" — every other screen this user may open (their roles decide), grouped as in
  * the menu, and Sign out. Each of those screens has "Back to POS" in its top band (AppShell).
  */
-export function ScreensMenu({ screens, locationName }: { screens: Screen[]; locationName: string }) {
+export function ScreensMenu({ screens, locationName, print, onPrint }: { screens: Screen[]; locationName: string;
+  /** "Print the receipt after each bill" on this device, and its switch. */
+  print?: boolean; onPrint?: (on: boolean) => void }) {
   const ref = useRef<HTMLDetailsElement>(null);
   // close when clicking anywhere else
   useEffect(() => {
@@ -34,6 +36,12 @@ export function ScreensMenu({ screens, locationName }: { screens: Screen[]; loca
             ))}
           </div>
         ))}
+        {onPrint && (
+          <label className="flex cursor-pointer items-start gap-2 border-t border-line-soft px-3 py-2 text-[14px] hover:bg-sel">
+            <input type="checkbox" checked={print !== false} onChange={(e) => onPrint(e.target.checked)} className="mt-0.5 h-4 w-4 accent-accent" />
+            <span className="leading-tight">Print the receipt<span className="block text-[12.5px] text-ink-soft">After each bill, on this device</span></span>
+          </label>
+        )}
         <div className="border-t border-line-soft py-1">
           <a href="/logout" className="flex items-center gap-2 px-3 py-1.5 text-[14px] font-semibold hover:bg-sel">Sign out</a>
         </div>

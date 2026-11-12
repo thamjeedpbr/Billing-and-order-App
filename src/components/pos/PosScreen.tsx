@@ -30,10 +30,11 @@ import { SimplePos } from "./simple/SimplePos";
 import { SimplePaySheet } from "./simple/SimplePaySheet";
 import { SimpleDone } from "./simple/SimpleDone";
 import { setDeviceUiMode, type PosUiMode } from "./ui-mode";
-import { resolvePrefs, TEXT_ZOOM, type DevicePrefs } from "./device-prefs";
+import { resolvePrefs, setDevicePref, TEXT_ZOOM, type DevicePrefs } from "./device-prefs";
 import { I18nProvider, LANGS, translate } from "@/lib/i18n";
 import { playTick, setSoundPrefs } from "@/lib/pos-sounds";
-import { D, newCartKey, saleHandOver, handOver, addDays, ymd } from "./types";
+import { ReceiptPrintProvider, printReceipt, useCanAutoPrint } from "./receipt-print";
+import { D, saleHandOver, handOver, addDays, ymd } from "./types";
 import type { Catalog, Item, Parked, Pending, Stations, Customer, Pay, Done } from "./types";
 
 export function PosScreen({
@@ -106,6 +107,13 @@ export function PosScreen({
   const onAdd = useCallback(() => { setDone(null); playTick(); }, []);
   useEffect(() => { setSoundPrefs({ sound: prefs.sound, speak: prefs.speak, speech: LANGS.find((l) => l.code === prefs.lang)?.speech ?? "en-IN" }); }, [prefs.sound, prefs.speak, prefs.lang]);
   const onClearCart = useCallback(() => setPayOpen(false), []);
+  /**
+   * Practice mode (Simple screen only): the sheets and the done screen run exactly as for a real sale, but nothing
+   * reaches the server — no bill, no stock, no money. The change is worked out from what was "given".
+   */
+  const practice = uiMode === "simple" && prefs.practice;
+  const tr = (text: string) => translate(prefs.lang, text);
+  const onRestoreCart = useCallback((n: number) => toast(translate(prefs.lang, n === 1 ? "Your cart is back: 1 item" : "Your cart is back: {n} items", { n }), "info"), [prefs.lang]);
   const {
     lines, setLines, customer, setCustomer, priceGroupId, setPriceGroupId, draftId, draftOrigin,
     discountType, setDiscountType, discountValue, setDiscountValue, priceEdit, setPriceEdit,
@@ -115,8 +123,10 @@ export function PosScreen({
     isFuture, isKitchenCart, laterAt, now, laterLabel,
     variantsOf, items, priceOf, add, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
     sub, tax, disc, total,
-    clear, applyDraft,
-  } = useCart({ catalog, stations, initialCustomer, defaultPriceGroupId, roundToWhole, defaultBillDiscount, onAdd, onClear: onClearCart });
+    clear, applyDraft, cartKey,
+  } = useCart({ catalog, stations, initialCustomer, defaultPriceGroupId, roundToWhole, defaultBillDiscount, onAdd, onClear: onClearCart,
+    // the cart is kept on this device (per location) so a reload or another screen does not lose it; a practice cart is not
+    storageKey: practice ? null : `pos.cart.${locationId}`, skipRestore: !!initialDraftId, onRestore: onRestoreCart });
   const { parkedList, ordersList, refreshParked, refreshOrders, refreshAll, setOrdersOverride } = useOrdersLive({ locationId, parked, pendingOrders, liveTopic, sym });
 
   /** Collect-balance sheet: `deliver` = opened from "Complete order" (hand over once paid), `force` = kitchen not finished. */
@@ -128,6 +138,33 @@ export function PosScreen({
   const settleOrder = settle ? (ordersList.find((o) => o.id === settle.order.id) ?? settle.order) : null;
 
   // ----- actions -----
+
+  /** What went wrong with the last attempt to pay, shown inside the pay sheet itself (a toast alone is easy to miss). */
+  const [payError, setPayError] = useState<string | null>(null);
+  const fail = (message: string) => { setPayError(message); toast(message, "error"); };
+  const OFFLINE = "Could not reach the server. Check the connection and try again.";
+  /**
+   * One server step with the buttons off. Whatever happens — an error answer, a dropped connection — the buttons
+   * come back on, so the counter never has to be reloaded to carry on.
+   */
+  const guard = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setPayError(null);
+    try { await fn(); }
+    catch (e) { console.error(e); fail(tr(OFFLINE)); }
+    finally { setBusy(false); }
+  };
+  /** "Bills need an open register" is on and this cashier has none: said before the pay sheet, not after it. */
+  const registerClosed = requireRegister && !register && !practice;
+  const openPay = () => {
+    if (registerClosed) return toast(tr("Open the cash register first"), "error");
+    setPayError(null);
+    setPayOpen(true);
+  };
+  /** The receipt prints by itself after a bill, unless this device has that switched off or cannot do it (Android app). */
+  const canAutoPrint = useCanAutoPrint();
+  const printsReceipt = canAutoPrint && prefs.print;
+  const autoPrint = (id: number) => { if (printsReceipt && !practice) printReceipt(id, tr("The receipt window did not open. Tap Print on the next screen.")); };
 
   const submitCart = async (
     status: "draft" | "final",
@@ -142,6 +179,7 @@ export function PosScreen({
     if (!lines.length) return false;
     const hasKitchenItems = lines.some((l) => l.requiresProcessing);
     setBusy(true);
+    setPayError(null);
 
     const activeContactId = overrideContactId !== undefined ? overrideContactId : (customer?.id ?? null);
 
@@ -201,7 +239,7 @@ export function PosScreen({
           if (details) msg = `${msg} (${details})`;
         }
         console.error("createSalesOrder error:", r.error);
-        toast(msg, "error");
+        fail(msg);
         return;
       }
       toast(isFuture ? `Order booked for ${laterLabel} · Token #${r.data.tokenNo ?? r.data.id}` : `Order sent to kitchen · Token #${r.data.tokenNo ?? r.data.id}`);
@@ -268,7 +306,7 @@ export function PosScreen({
         setCustOpen(true);
         return;
       }
-      toast(r.error.message, "error");
+      fail(r.error.message);
       return;
     }
     if (status === "draft") {
@@ -288,6 +326,7 @@ export function PosScreen({
       ...saleHandOver(r.data, !hasKitchenItems),
     });
     if (deliverNow) toast("Order completed and delivered");
+    autoPrint(r.data.id);
     clear();
     router.refresh();
     return true;
@@ -299,17 +338,14 @@ export function PosScreen({
    * already posted instead of creating a second one. Returns whether the cart was posted / parked.
    */
   const inFlight = useRef(false);
-  const cartKey = useRef(newCartKey());
   const handleSubmit = async (...args: Parameters<typeof submitCart>): Promise<boolean> => {
     if (inFlight.current) return false;
     inFlight.current = true;
     try {
-      const ok = (await submitCart(...args)) === true;
-      if (ok) cartKey.current = newCartKey();
-      return ok;
+      return (await submitCart(...args)) === true; // a posted cart is cleared, which gives the next one a new key (useCart)
     } catch (e) {
       console.error(e);
-      toast("Could not reach the server — check the connection and try again. The cart is still here.", "error");
+      fail(`${tr(OFFLINE)} ${tr("The cart is still here.")}`);
       return false;
     } finally {
       inFlight.current = false;
@@ -317,11 +353,6 @@ export function PosScreen({
     }
   };
 
-  /**
-   * Practice mode (Simple screen only): the sheets and the done screen run exactly as for a real sale, but nothing
-   * reaches the server — no bill, no stock, no money. The change is worked out from what was "given".
-   */
-  const practice = uiMode === "simple" && prefs.practice;
   const practiceSubmit: typeof handleSubmit = async (status, payments, _contact, mode = "sale", deliverNow = false) => {
     if (!lines.length) return false;
     if (status === "draft") { toast(translate(prefs.lang, "Practice — nothing is saved"), "info"); clear(); return true; }
@@ -337,12 +368,14 @@ export function PosScreen({
 
   const resume = async (id: number) => {
     if (lines.length && draftId !== id && !(await ask({ title: "Replace the cart?", message: "The cart has items. Replace it with the kept bill?\n\nKeep the current cart for later first if you want it back.", confirmLabel: "Replace cart" }))) return;
-    const d = await loadDraftAction(id);
-    if (!d) return toast("That kept bill is no longer there", "error");
-    applyDraft(d);
-    setDone(null);
-    setDrawerOpen(false);
-    toast(`Bill #${id} is back in the cart`);
+    await guard(async () => {
+      const d = await loadDraftAction(id);
+      if (!d) return toast("That kept bill is no longer there", "error");
+      applyDraft(d);
+      setDone(null);
+      setDrawerOpen(false);
+      toast(`Bill #${id} is back in the cart`);
+    });
   };
 
   useEffect(() => {
@@ -387,14 +420,18 @@ export function PosScreen({
 
   const handleDiscard = async (id: number) => {
     if (!(await ask({ title: "Discard the kept bill", message: `Discard kept bill #${id}? The cart on it is lost.`, confirmLabel: "Discard" }))) return;
-    await deleteDraftAction(id);
-    if (draftId === id) clear(); // the cart was that bill — it no longer exists
-    toast(`Bill #${id} discarded`);
-    await refreshParked();
-    router.refresh();
+    await guard(async () => {
+      await deleteDraftAction(id);
+      if (draftId === id) clear(); // the cart was that bill — it no longer exists
+      toast(`Bill #${id} discarded`);
+      await refreshParked();
+      router.refresh();
+    });
   };
 
   const handlePayParked = (p: Parked[number]) => {
+    if (registerClosed) return toast(tr("Open the cash register first"), "error");
+    setPayError(null);
     setDrawerOpen(false);
     setSettleParked(p);
   };
@@ -403,12 +440,9 @@ export function PosScreen({
     if (!(await ask({ title: "Settle with cash", message: `Settle bill #${p.id} (${fmt(p.grandTotal, sym)}) with Cash now?`, confirmLabel: "Take cash", danger: false }))) return;
     const cashMethod = catalog.methods.find((m) => m.kind === "cash") ?? catalog.methods[0];
     if (!cashMethod) return toast("No cash payment method configured", "error");
-    setBusy(true);
+    await guard(async () => {
     const d = await loadDraftAction(p.id);
-    if (!d) {
-      setBusy(false);
-      return toast("Parked bill no longer exists", "error");
-    }
+    if (!d) return toast("That kept bill is no longer there", "error");
     const r = await saveSale({
       id: d.id,
       status: "final",
@@ -438,8 +472,7 @@ export function PosScreen({
         },
       ],
     });
-    setBusy(false);
-    if (!r.ok) return toast(r.error.message, "error");
+    if (!r.ok) return fail(r.error.message);
     toast(`Bill #${r.data.docNo ?? r.data.id} finalized with Cash!`);
     setDrawerOpen(false);
     setDone({
@@ -452,16 +485,12 @@ export function PosScreen({
     });
     await refreshParked();
     router.refresh();
+    });
   };
 
-  const finalizeCreditParked = async (p: Parked[number], c: Customer) => {
-    setBusy(true);
+  const finalizeCreditParked = (p: Parked[number], c: Customer) => guard(async () => {
     const d = await loadDraftAction(p.id);
-    if (!d) {
-      setBusy(false);
-      toast("Parked bill no longer exists", "error");
-      return;
-    }
+    if (!d) return toast("That kept bill is no longer there", "error");
     const r = await saveSale({
       id: d.id,
       status: "final",
@@ -483,11 +512,7 @@ export function PosScreen({
       })),
       payments: [],
     });
-    setBusy(false);
-    if (!r.ok) {
-      toast(r.error.message, "error");
-      return;
-    }
+    if (!r.ok) return fail(r.error.message);
     toast(`Bill #${r.data.docNo ?? r.data.id} marked as Credit to ${c.name}!`);
     setDrawerOpen(false);
     setDone({
@@ -500,7 +525,7 @@ export function PosScreen({
     });
     await refreshParked();
     router.refresh();
-  };
+  });
 
   const handleCreditParked = async (p: Parked[number]) => {
     if (!can.credit) {
@@ -532,6 +557,8 @@ export function PosScreen({
   };
 
   const handlePayOrder = (o: Pending[number]) => {
+    if (registerClosed) return toast(tr("Open the cash register first"), "error");
+    setPayError(null);
     setDrawerOpen(false);
     setSettle({ order: o, deliver: false, force: false });
   };
@@ -542,9 +569,9 @@ export function PosScreen({
     if (!(await ask({ title: "Settle with cash", message: `Settle ${label} (${fmt(balance.toString(), sym)} due) with Cash now?`, confirmLabel: "Take cash", danger: false }))) return;
     const cashMethod = catalog.methods.find((m) => m.kind === "cash") ?? catalog.methods[0];
     if (!cashMethod && balance.gt(0.005)) return toast("No cash payment method configured", "error");
-    setBusy(true);
+    await guard(async () => {
     const pick = await billChoice.choose(o.id);
-    if (!pick) { setBusy(false); return; }
+    if (!pick) return;
     const r = await invoiceFromOrder({
       orderId: o.id,
       appendTo: pick.appendTo,
@@ -558,8 +585,7 @@ export function PosScreen({
         }
       ] : []
     });
-    setBusy(false);
-    if (!r.ok) return toast(r.error.message, "error");
+    if (!r.ok) return fail(r.error.message);
     toast(r.data.appended ? `${label} added to ${r.data.docNo} (cash)` : `${label} finalized with Cash!`);
     setDrawerOpen(false);
     setDone({
@@ -572,6 +598,7 @@ export function PosScreen({
     });
     await refreshAll();
     router.refresh();
+    });
   };
 
   const handleDeliverOrder = async (o: Pending[number]) => {
@@ -581,10 +608,9 @@ export function PosScreen({
       ? `Mark ${label} as Delivered and complete?`
       : `Kitchen is still working on ${label}. Deliver it anyway?\n\nIt will be removed from the kitchen screen and billed at the current weight.`;
     if (!(await ask({ title: kitchenDone ? "Hand over the order" : "Kitchen is still working", message: question, confirmLabel: "Deliver", danger: !kitchenDone }))) return;
-    setBusy(true);
+    await guard(async () => {
     const r = await deliverOrder({ orderId: o.id, forceKitchen: !kitchenDone });
-    setBusy(false);
-    if (!r.ok) return toast(r.error.message, "error");
+    if (!r.ok) return fail(r.error.message);
     toast(`${label} marked as Delivered!`);
     setDrawerOpen(false);
     setDone({
@@ -597,20 +623,18 @@ export function PosScreen({
     });
     await refreshAll();
     router.refresh();
+    });
   };
 
   /** Receipt popup → "Mark delivered" for an order that was just billed. */
-  const handleDeliverFromDone = async (orderId: number, force: boolean) => {
+  const handleDeliverFromDone = (orderId: number, force: boolean) => guard(async () => {
     const r = await deliverOrder({ orderId, forceKitchen: force });
-    if (!r.ok) {
-      toast(r.error.message, "error");
-      return;
-    }
+    if (!r.ok) return fail(r.error.message);
     toast(`${done?.tokenNo ? `Token #${done.tokenNo}` : "Order"} delivered`);
     setDone((cur) => (cur ? { ...cur, delivered: true } : cur));
     await refreshAll();
     router.refresh();
-  };
+  });
 
   /**
    * Receipt popup → "Complete order": kitchen must be finished; if money is still due the payment sheet opens,
@@ -630,18 +654,16 @@ export function PosScreen({
     const balance = Decimal.max(D(o.grandTotal).minus(D(o.paidTotal)), 0);
     const billed = isBilled(o.type, o.status);
     if (balance.gt(0.005) && !billed) {
+      if (registerClosed) return toast(tr("Open the cash register first"), "error");
+      setPayError(null);
       setDone(null);
       setSettle({ order: o, deliver: true, force });
       return;
     }
 
-    setBusy(true);
+    await guard(async () => {
     const r = await deliverOrder({ orderId, forceKitchen: force });
-    setBusy(false);
-    if (!r.ok) {
-      toast(r.error.message, "error");
-      return;
-    }
+    if (!r.ok) return fail(r.error.message);
     toast(`${label} completed and delivered!`);
     setDone({
       id: r.data.id,
@@ -654,13 +676,13 @@ export function PosScreen({
     });
     await refreshAll();
     router.refresh();
+    });
   };
 
-  const finalizeCreditOrder = async (o: Pending[number], c: Customer, deliver = false, force = false) => {
+  const finalizeCreditOrder = (o: Pending[number], c: Customer, deliver = false, force = false) => guard(async () => {
     const label = o.tokenNo ? `Token #${o.tokenNo}` : `Order #${o.id}`;
-    setBusy(true);
     const pick = await billChoice.choose(o.id, c.id);
-    if (!pick) { setBusy(false); return; }
+    if (!pick) return;
     const r = await invoiceFromOrder({
       orderId: o.id,
       contactId: c.id,
@@ -669,11 +691,7 @@ export function PosScreen({
       markDelivered: deliver,
       forceKitchen: force,
     });
-    setBusy(false);
-    if (!r.ok) {
-      toast(r.error.message, "error");
-      return;
-    }
+    if (!r.ok) return fail(r.error.message);
     toast(r.data.appended ? `${label} added to ${r.data.docNo} on credit` : `${label} marked as Credit to ${c.name}!`);
     setDrawerOpen(false);
     setDone({
@@ -687,7 +705,7 @@ export function PosScreen({
     });
     await refreshAll();
     router.refresh();
-  };
+  });
 
   const handleCreditOrder = async (o: Pending[number]) => {
     if (!can.credit) {
@@ -731,10 +749,9 @@ export function PosScreen({
         : `Cancel ${label}? This will void kitchen tickets and remove this order.`,
       confirmLabel: billed ? "Cancel bill" : "Cancel order",
     }))) return;
-    setBusy(true);
+    await guard(async () => {
     const r = await cancelOrder({ id: o.id, reason: reason ?? "Cancelled by cashier in POS" });
-    setBusy(false);
-    if (!r.ok) return toast(r.error.message, "error");
+    if (!r.ok) return fail(r.error.message);
     toast(`${label} cancelled`);
     setOrdersOverride((prev) => {
       const base = prev && prev.forOrders === pendingOrders ? prev.current : pendingOrders;
@@ -742,6 +759,7 @@ export function PosScreen({
     });
     await refreshOrders();
     router.refresh();
+    });
   };
 
   const handleParkClickRef = useRef(handleParkClick);
@@ -754,7 +772,8 @@ export function PosScreen({
     if (lines.length && (await ask({ title: "Start again?", message: "Everything in the cart is removed. Keep it for later first if you want it back.", confirmLabel: "Start again" }))) clear();
   };
   const startAgainRef = useRef(startAgain);
-  useEffect(() => { startAgainRef.current = startAgain; });
+  const openPayRef = useRef(openPay);
+  useEffect(() => { startAgainRef.current = startAgain; openPayRef.current = openPay; });
 
   // ----- hotkeys -----
   useEffect(() => {
@@ -767,9 +786,7 @@ export function PosScreen({
       if (e.repeat) return;
       if (e.key === "F9") {
         e.preventDefault();
-        if (lines.length) {
-          setPayOpen(true);
-        }
+        if (lines.length) openPayRef.current();
       } else if (e.key === "F4") {
         e.preventDefault();
         setCustOpen(true);
@@ -974,7 +991,8 @@ export function PosScreen({
         onPark={() => void handleParkClick()}
         onSend={() => void handleSubmit("final", [], undefined, "advance_order")}
         onCredit={() => void handleDirectCredit()}
-        onPay={() => setPayOpen(true)}
+        onPay={openPay}
+        registerClosed={registerClosed}
         onStartAgain={() => void startAgain()}
       />
     </aside>
@@ -986,6 +1004,7 @@ export function PosScreen({
 
   return (
     <I18nProvider lang={prefs.lang}>
+    <ReceiptPrintProvider value={printsReceipt}>
     <div className="-m-3 flex h-[calc(100%+1.5rem)] min-h-0 flex-col sm:-m-4 sm:h-[calc(100%+2rem)]" style={uiMode === "simple" && prefs.textSize !== "normal" ? { zoom: TEXT_ZOOM[prefs.textSize] } : undefined}>
       {billChoice.dialog}
       <KitchenPrintAlert channel={liveTopic} locationId={locationId} />
@@ -1025,7 +1044,8 @@ export function PosScreen({
           ordersList={ordersList}
           parkedList={parkedList}
           onCustomer={() => setCustOpen(true)}
-          onPay={() => setPayOpen(true)}
+          onPay={openPay}
+          registerClosed={registerClosed}
           onSend={() => void submit("final", [], undefined, "advance_order")}
           onPark={() => { if (practice) void practiceSubmit("draft", []); else void (async () => { if (!can.park) return toast(translate(prefs.lang, "You cannot keep bills for later"), "error"); if (await handleSubmit("draft", [])) await refreshParked(); })(); }}
           practice={practice}
@@ -1040,7 +1060,7 @@ export function PosScreen({
         <>
       {/* Top band: Home · search / scan · register, kept bills, orders */}
       <header className="flex h-[52px] shrink-0 items-center gap-2.5 bg-brand px-3 text-white sm:gap-4 sm:px-5">
-        <ScreensMenu screens={screens} locationName={locationName} />
+        <ScreensMenu screens={screens} locationName={locationName} print={prefs.print} onPrint={canAutoPrint ? (on) => { setDevicePref("print", on ? "1" : "0"); router.refresh(); } : undefined} />
         <div className="relative min-w-0 flex-1 sm:max-w-[520px]">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="pointer-events-none absolute left-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-white/75">
             <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M11 8v8M15 8v8" />
@@ -1138,7 +1158,7 @@ export function PosScreen({
               <span className="text-[21px] font-bold leading-tight tabular-nums">{fmt(total, sym)}</span>
             </button>
             {/* an order (cutting / later) has two ways out — Send or take money — so it opens the cart to choose */}
-            <button type="button" disabled={busy} onClick={() => (isKitchenCart ? setMobilePane("cart") : setPayOpen(true))} className="h-12 shrink-0 rounded-xl bg-white px-5 text-[16px] font-semibold text-brand active:translate-y-px disabled:opacity-50">
+            <button type="button" disabled={busy} onClick={() => (isKitchenCart ? setMobilePane("cart") : openPay())} className="h-12 shrink-0 rounded-xl bg-white px-5 text-[16px] font-semibold text-brand active:translate-y-px disabled:opacity-50">
               {isKitchenCart ? "Send ›" : "Bill"}
             </button>
           </div>
@@ -1159,6 +1179,7 @@ export function PosScreen({
           customer={customer}
           canCredit={can.credit}
           busy={busy}
+          error={payError}
           title={
             isFuture
               ? `Advance for the order on ${laterLabel} (optional)`
@@ -1193,6 +1214,7 @@ export function PosScreen({
           accounts={catalog.accounts}
           canCredit={can.credit}
           busy={busy}
+          error={payError}
           deliver={settle!.deliver}
           simple={uiMode === "simple"}
           onClose={() => setSettle(null)}
@@ -1202,10 +1224,9 @@ export function PosScreen({
             setCreditFlow({ type: "order", order: cur, deliver: settle!.deliver, force: settle!.force });
             setCustOpen(true);
           }}
-          onConfirm={async (pays, meta) => {
-            setBusy(true);
+          onConfirm={(pays, meta) => void guard(async () => {
             const pick = await billChoice.choose(settleOrder.id);
-            if (!pick) { setBusy(false); return; }
+            if (!pick) return;
             const r = await invoiceFromOrder({
               orderId: settleOrder.id,
               appendTo: pick.appendTo,
@@ -1222,7 +1243,6 @@ export function PosScreen({
                   tendered: p.tendered ? Number(p.tendered) : null,
                 })),
             });
-            setBusy(false);
             if (!r.ok) {
               if (r.error.message.includes("Walk-in customers must pay in full")) {
                 toast("Walk-in customers must pay in full. Select or add a customer to bill on credit.", "info");
@@ -1232,8 +1252,7 @@ export function PosScreen({
                 setCustOpen(true);
                 return;
               }
-              toast(r.error.message, "error");
-              return;
+              return fail(r.error.message);
             }
             toast(settle!.deliver
               ? `Token #${settleOrder.tokenNo ?? settleOrder.id} paid and delivered`
@@ -1248,8 +1267,9 @@ export function PosScreen({
               ...handOver(settleOrder),
               delivered: settle!.deliver,
             });
+            autoPrint(r.data.id);
             router.refresh();
-          }}
+          })}
         />
       )}
       {settleParked && (
@@ -1277,8 +1297,9 @@ export function PosScreen({
           }
           canCredit={can.credit}
           busy={busy}
-          title={`Collect Payment · Bill #${settleParked.id}`}
-          subtitle={`Parked Bill #${settleParked.id} · Customer: ${settleParked.customer ?? "Walk-in"}`}
+          error={payError}
+          title={`Collect payment, kept bill #${settleParked.id}`}
+          subtitle={`Customer: ${settleParked.customer ?? "Walk-in"}`}
           onClose={() => setSettleParked(null)}
           onRequestCustomer={() => {
             const cur = settleParked;
@@ -1287,12 +1308,10 @@ export function PosScreen({
             setCustOpen(true);
           }}
           wallet
-          onConfirm={async (pays, meta) => {
-            setBusy(true);
+          onConfirm={(pays, meta) => void guard(async () => {
             const d = await loadDraftAction(settleParked.id);
             if (!d) {
-              setBusy(false);
-              toast("Parked bill no longer exists", "error");
+              toast("That kept bill is no longer there", "error");
               setSettleParked(null);
               return;
             }
@@ -1326,11 +1345,7 @@ export function PosScreen({
                   tendered: p.tendered ? Number(p.tendered) : null,
                 })),
             });
-            setBusy(false);
-            if (!r.ok) {
-              toast(r.error.message, "error");
-              return;
-            }
+            if (!r.ok) return fail(r.error.message);
             toast(`Bill #${r.data.docNo ?? r.data.id} finalized!`);
             setSettleParked(null);
             setDone({
@@ -1341,9 +1356,10 @@ export function PosScreen({
               tokenNo: r.data.tokenNo ?? null,
               ...saleHandOver(r.data, false),
             });
+            autoPrint(r.data.id);
             await refreshParked();
             router.refresh();
-          }}
+          })}
         />
       )}
       {drawerOpen && (
@@ -1443,6 +1459,7 @@ export function PosScreen({
       )}
       {confirmDialog}
     </div>
+    </ReceiptPrintProvider>
     </I18nProvider>
   );
 }

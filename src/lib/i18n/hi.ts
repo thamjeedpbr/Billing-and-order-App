@@ -380,4 +380,17 @@ export const hi: Record<string, string> = {
   "Online": "ऑनलाइन",
   "Offline": "ऑफ़लाइन",
   "1 item · tap to see": "1 आइटम · देखने के लिए छुएं",
+  // counter safety fixes (cart kept, register closed, receipt printing)
+  "✅ DONE": "✅ हो गया",
+  "🖨 Print": "🖨 प्रिंट",
+  "Print the receipt": "रसीद प्रिंट करें",
+  "After each bill the receipt prints by itself": "हर बिल के बाद रसीद अपने आप प्रिंट होती है",
+  "Ask the manager to open the cash register": "मैनेजर से कैश रजिस्टर खोलने को कहें",
+  "Needed before you can take money": "पैसे लेने से पहले ज़रूरी है",
+  "Open the cash register first": "पहले कैश रजिस्टर खोलें",
+  "Your cart is back: 1 item": "आपका कार्ट वापस आ गया: 1 सामान",
+  "Your cart is back: {n} items": "आपका कार्ट वापस आ गया: {n} सामान",
+  "Could not reach the server. Check the connection and try again.": "सर्वर तक नहीं पहुँच सके। कनेक्शन देखकर फिर कोशिश करें।",
+  "The cart is still here.": "कार्ट यहीं है।",
+  "The receipt window did not open. Tap Print on the next screen.": "रसीद की विंडो नहीं खुली। अगली स्क्रीन पर प्रिंट दबाएँ।",
 };

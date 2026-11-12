@@ -5,6 +5,7 @@ import { fmt } from "@/components/documents/money";
 import { CollectPaymentModal } from "@/components/payments/CollectPaymentModal";
 import { SimplePaySheet } from "./simple/SimplePaySheet";
 import { Sheet } from "./Sheet";
+import { useReceiptPrint } from "./receipt-print";
 import { D, type Catalog, type Pay, type Pending } from "./types";
 
 export function SettleOrderSheet({
@@ -14,6 +15,7 @@ export function SettleOrderSheet({
   accounts,
   canCredit,
   busy,
+  error = null,
   onClose,
   onConfirm,
   onRequestCustomer,
@@ -29,11 +31,14 @@ export function SettleOrderSheet({
   accounts: Catalog["accounts"];
   canCredit: boolean;
   busy: boolean;
+  /** What went wrong with the last attempt, shown in the sheet. */
+  error?: string | null;
   onClose: () => void;
   onConfirm: (payments: Pay[], meta?: { wallet: number }) => void;
   onRequestCustomer?: () => void;
 }) {
   const PaySheet = simple ? SimplePaySheet : CollectPaymentModal;
+  const printsReceipt = useReceiptPrint();
   const balance = Decimal.max(D(order.grandTotal).minus(D(order.paidTotal)), 0);
   const isWalkIn = !order.customer || order.customer.toLowerCase().includes("walk-in") || !order.contactId;
 
@@ -57,12 +62,13 @@ export function SettleOrderSheet({
           )}
         </div>
         <div className="mb-4 rounded-lg border border-[#c9d9f8] bg-brand-soft p-3 text-[14px] text-accent-2">
-          ✓ Already paid in full. <b>Bill</b> prints the receipt and marks it billed.
+          Already paid in full. {printsReceipt ? "Billing it prints the receipt." : "Bill it to finish the order."}
         </div>
+        {error && !busy && <p role="alert" className="mb-3 rounded-lg border border-[#f3c6c6] bg-stop-soft px-3 py-2 text-[14px] font-medium text-stop">{error}</p>}
         <div className="grid grid-cols-5 gap-2">
           <Button variant="secondary" className={`col-span-2 ${simple ? "!h-16 !text-[18px]" : "!h-11"}`} onClick={onClose}>Cancel</Button>
           <Button variant="money" className={`col-span-3 font-bold ${simple ? "!h-16 !text-[20px]" : "!h-11"}`} disabled={busy} onClick={() => onConfirm([])}>
-            {busy ? "Saving…" : deliver ? "Bill and hand over" : "Bill and print"}
+            {busy ? "Saving…" : deliver ? "Bill and hand over" : printsReceipt ? "Bill and print" : "Bill"}
           </Button>
         </div>
       </Sheet>
@@ -94,6 +100,7 @@ export function SettleOrderSheet({
       }
       canCredit={canCredit}
       busy={busy}
+      error={error}
       title={`${deliver ? "Pay and hand over" : "Collect the balance"} — Token #${order.tokenNo ?? order.id}`}
       confirmLabel={deliver ? "Pay and hand over" : undefined}
       subtitle={`Order total ${fmt(order.grandTotal, sym)}${Number(order.paidTotal) > 0 ? ` · advance paid ${fmt(order.paidTotal, sym)}` : ""} · ${order.customer ?? "Walk-in customer"}`}

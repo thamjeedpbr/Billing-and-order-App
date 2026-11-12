@@ -7,6 +7,7 @@ import { toast } from "@/components/ui/toast";
 import Decimal from "decimal.js";
 import { Button, Input } from "@/components/ui";
 import { fmt, nowLocal } from "@/components/documents/money";
+import { useReceiptPrint } from "@/components/pos/receipt-print";
 
 const D = (v: string | number | null | undefined | Decimal) => {
   if (v instanceof Decimal) return v;
@@ -120,6 +121,8 @@ export interface CollectPaymentModalProps {
   customer?: PaymentCustomerInfo | null;
   canCredit?: boolean;
   busy?: boolean;
+  /** What went wrong with the last attempt, shown above the buttons until the next try. */
+  error?: string | null;
   confirmLabel?: string;
   zIndex?: string;
   onClose: () => void;
@@ -163,6 +166,7 @@ export function CollectPaymentModal({
   customer = null,
   canCredit = true,
   busy = false,
+  error = null,
   confirmLabel,
   zIndex = "z-[150]",
   onClose,
@@ -181,6 +185,7 @@ export function CollectPaymentModal({
   initial,
   single = false,
 }: CollectPaymentModalProps) {
+  const printsReceipt = useReceiptPrint(); // the counter's "Print the receipt" switch: the button only promises what happens
   const [note, setNote] = useState(initial?.note ?? "");
   const paying = mode === "pay";
   const [paidAtLocal, setPaidAtLocal] = useState(() => {
@@ -661,6 +666,8 @@ export function CollectPaymentModal({
             <span>{right.label} <b className={`text-[18px] tabular-nums ${right.tone || "text-ink"}`}>{fmt(right.v, sym)}</b></span>
           </div>
 
+          {error && !busy && <p role="alert" className="mb-2 rounded-lg border border-[#f3c6c6] bg-stop-soft px-3 py-2 text-[14px] font-medium text-stop">{error}</p>}
+
           {onConfirmComplete && (
             <Button type="button" variant="secondary" className="mb-2 !h-11 w-full !border-[#c9d9f8] !bg-brand-soft !text-[14px] font-bold !text-accent hover:!bg-brand-soft"
               disabled={blocked} onClick={() => handleConfirm(true)} title="Bill it and mark it delivered now — nothing is sent to the kitchen">
@@ -678,7 +685,7 @@ export function CollectPaymentModal({
                   ? `✓ ${confirmLabel}${paidMoney.gt(0.005) ? ` · ${fmt(paidMoney, sym)}` : ""}`
                   : totalCredit.gt(0.005)
                     ? paidMoney.gt(0.005) ? `Collect ${fmt(paidMoney, sym)} & credit ${fmt(totalCredit, sym)}` : "Bill on credit"
-                    : `Bill & print · ${fmt(paidMoney, sym)}`}
+                    : `${printsReceipt ? "Bill and print" : "Bill"} · ${fmt(paidMoney, sym)}`}
             </Button>
           </div>
         </div>

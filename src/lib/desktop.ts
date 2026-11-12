@@ -52,8 +52,14 @@ export const desktop = (): DesktopBridge | undefined => {
  * with the system dialog only when none is chosen; on the Android app it is Android's print screen; in a browser it is
  * the usual print dialog.
  */
-export function printPage(kind: "receipt" | "document" = "document") {
+export function printPage(kind: "receipt" | "document" = "document"): Promise<{ ok: boolean; error?: string }> {
   const d = desktop();
-  if (d) void d.print(kind);
-  else window.print();
+  if (d) return d.print(kind).catch((e: unknown) => ({ ok: false, error: String(e) }));
+  window.print();
+  return Promise.resolve({ ok: true });
 }
+
+/** The Windows / Mac app: a page it opens gets its own window, which can print silently and close itself. */
+export const isDesktopApp = () => { const d = desktop(); return !!d && d.platform !== "android"; };
+/** The Android tablet app: one screen only, so opening a receipt replaces the screen the user is on. */
+export const isAndroidApp = () => desktop()?.platform === "android";

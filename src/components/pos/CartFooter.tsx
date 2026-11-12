@@ -28,6 +28,7 @@ export function CartFooter({
   onSend,
   onCredit,
   onPay,
+  registerClosed = false,
   onStartAgain,
 }: {
   lineCount: number;
@@ -55,10 +56,19 @@ export function CartFooter({
   onCredit: () => void;
   /** Open the pay sheet. */
   onPay: () => void;
+  /** Bills need an open cash register and this cashier has none: the pay button becomes the way to open it. */
+  registerClosed?: boolean;
   /** Empty the cart (asks first). */
   onStartAgain: () => void;
 }) {
   const row = "flex items-center justify-between gap-2 text-[13px] text-ink-soft";
+  /** In place of Pay while the register is closed. A link, not a dead button: the cart is kept and is back on return. */
+  const openRegister = (cls: string) => (
+    <a href="/register" className={`inline-flex items-center justify-center gap-2 rounded-xl border border-stop bg-white px-3 text-center font-semibold leading-tight text-stop hover:bg-stop-soft active:translate-y-px ${cls}`}>
+      <Icon name="cash" className="h-6 w-6 shrink-0" />
+      <span>Open the cash register<span className="block text-[12px] font-normal">needed before you can bill</span></span>
+    </a>
+  );
   const payTitle = isKitchenCart ? "Take the payment now as an advance and send to the station; the bill is raised at the actual weight" : undefined;
   return (
       <div className="border-t border-line bg-white px-3.5 pb-3.5 pt-2.5">
@@ -100,12 +110,14 @@ export function CartFooter({
               <Icon name="scale" className="h-6 w-6 shrink-0" />
               <span className="text-left">{isFuture ? "Book order" : "Send"}<span className="block text-[12px] font-normal opacity-80">{isFuture ? "pay on delivery" : "pay after cutting"}</span></span>
             </Button>
+            {registerClosed ? openRegister("h-[60px] text-[14px]") : (
             <Button variant="money" className="!h-[60px] !rounded-xl !px-3 !text-[17px]" disabled={!lineCount || busy} onClick={onPay} hotkey="F9" title={payTitle}>
               <Icon name="cash" className="h-6 w-6 shrink-0" />
               {isFuture ? "Take advance" : `Pay ${fmt(total, sym)}`}
             </Button>
+            )}
           </div>
-        ) : (
+        ) : registerClosed ? openRegister("mt-2.5 h-[60px] w-full text-[17px]") : (
           <Button variant="money" className="mt-2.5 !h-[60px] w-full !rounded-xl !text-[20px]" disabled={!lineCount || busy} onClick={onPay} hotkey="F9">
             <Icon name="cash" className="h-[26px] w-[26px] shrink-0" />
             Pay {fmt(total, sym)}

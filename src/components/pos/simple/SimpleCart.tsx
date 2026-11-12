@@ -30,6 +30,8 @@ export function SimpleCart({
   onStartAgain,
   keptCount = 0,
   onKept,
+  registerClosed = false,
+  onOpenRegister,
 }: {
   lines: Line[];
   /** A line just removed, shown greyed with Undo for a few seconds. */
@@ -55,8 +57,12 @@ export function SimpleCart({
   /** Bills kept for later on this counter; the chip opens them. */
   keptCount?: number;
   onKept?: () => void;
+  /** Bills need an open cash register and there is none: PAY becomes "Open the cash register". */
+  registerClosed?: boolean;
+  onOpenRegister?: () => void;
 }) {
   const t = useT();
+  const closed = registerClosed && !!onOpenRegister;
   const empty = lines.length === 0 && !ghost;
   // the ghost keeps its place in the list so the eye finds it where the row was
   const rows: Array<{ kind: "line"; line: Line } | { kind: "ghost"; line: Line }> = lines.map((l) => ({ kind: "line" as const, line: l }));
@@ -139,11 +145,13 @@ export function SimpleCart({
               {busy ? t("Sending…") : isFuture ? t("BOOK") : t("✂ SEND")}
             </button>
           )}
-          {!(isKitchenCart && isFuture) && (
+          {!(isKitchenCart && isFuture) && (closed ? (
+            <button type="button" onClick={onOpenRegister} className="h-14 flex-1 rounded-xl bg-white px-2 text-[15px] font-bold leading-tight text-stop ring-2 ring-stop active:scale-[.98]">{t("Open the cash register")}</button>
+          ) : (
             <button type="button" disabled={!lines.length || busy} onClick={onPay} className={`h-14 flex-1 rounded-xl text-[17px] font-black active:scale-[.98] disabled:opacity-40 ${isKitchenCart ? "bg-white text-accent-2 ring-1 ring-accent" : "bg-accent text-white shadow"}`}>
               {busy && !isKitchenCart ? t("Saving…") : isKitchenCart ? t("PAY") : t("💵 PAY {amount}", { amount: fmt(total, sym) })}
             </button>
-          )}
+          ))}
         </div>
         <div className="max-md:hidden">
         {isKitchenCart ? (
@@ -151,10 +159,17 @@ export function SimpleCart({
             <button type="button" disabled={!lines.length || busy} onClick={onSend} className="h-[72px] w-full rounded-2xl bg-brand text-[22px] font-black text-white shadow-lg active:scale-[.98] disabled:opacity-40">
               {busy ? t("Sending…") : isFuture ? t("📅 BOOK ORDER") : t("✂ SEND TO CUTTING")}
             </button>
-            {!isFuture && (
+            {!isFuture && (closed ? (
+              <button type="button" onClick={onOpenRegister} className="mt-2 h-12 w-full rounded-xl bg-white text-[16px] font-semibold text-stop ring-2 ring-stop active:scale-[.98]">{t("Open the cash register")}</button>
+            ) : (
               <button type="button" disabled={!lines.length || busy} onClick={onPay} className="mt-2 h-12 w-full rounded-xl bg-white text-[16px] font-semibold text-ink ring-1 ring-line active:scale-[.98] disabled:opacity-40">{t("Take money now")}</button>
-            )}
+            ))}
           </>
+        ) : closed ? (
+          <button type="button" onClick={onOpenRegister} className="flex h-[72px] w-full flex-col items-center justify-center rounded-2xl bg-white text-stop shadow-lg ring-2 ring-stop active:scale-[.98]">
+            <span className="text-[21px] font-black leading-tight">{t("Open the cash register")}</span>
+            <span className="text-[14px] font-semibold">{t("Needed before you can take money")}</span>
+          </button>
         ) : (
           <button type="button" disabled={!lines.length || busy} onClick={onPay} className="h-[72px] w-full rounded-2xl bg-accent text-[24px] font-black text-white shadow-lg active:scale-[.98] disabled:opacity-40">
             {busy ? t("Saving…") : t("💵 PAY {amount}", { amount: fmt(total, sym) })}

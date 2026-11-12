@@ -380,4 +380,17 @@ export const ml: Record<string, string> = {
   "Online": "ഓൺലൈൻ",
   "Offline": "ഓഫ്‌ലൈൻ",
   "1 item · tap to see": "1 സാധനം · കാണാൻ തൊടുക",
+  // counter safety fixes (cart kept, register closed, receipt printing)
+  "✅ DONE": "✅ ശരി",
+  "🖨 Print": "🖨 പ്രിന്റ്",
+  "Print the receipt": "രസീത് പ്രിന്റ് ചെയ്യുക",
+  "After each bill the receipt prints by itself": "ഓരോ ബില്ലിനു ശേഷവും രസീത് തനിയെ പ്രിന്റ് ആകും",
+  "Ask the manager to open the cash register": "ക്യാഷ് രജിസ്റ്റർ തുറക്കാൻ മാനേജരോട് പറയുക",
+  "Needed before you can take money": "പണം വാങ്ങുന്നതിന് മുമ്പ് ഇത് വേണം",
+  "Open the cash register first": "ആദ്യം ക്യാഷ് രജിസ്റ്റർ തുറക്കുക",
+  "Your cart is back: 1 item": "നിങ്ങളുടെ കാർട്ട് തിരികെ വന്നു: 1 സാധനം",
+  "Your cart is back: {n} items": "നിങ്ങളുടെ കാർട്ട് തിരികെ വന്നു: {n} സാധനങ്ങൾ",
+  "Could not reach the server. Check the connection and try again.": "സെർവറിൽ എത്താനായില്ല. കണക്ഷൻ നോക്കി വീണ്ടും ശ്രമിക്കുക.",
+  "The cart is still here.": "കാർട്ട് ഇവിടെത്തന്നെയുണ്ട്.",
+  "The receipt window did not open. Tap Print on the next screen.": "രസീത് വിൻഡോ തുറന്നില്ല. അടുത്ത സ്ക്രീനിൽ പ്രിന്റ് തൊടുക.",
 };

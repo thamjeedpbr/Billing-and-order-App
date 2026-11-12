@@ -19,6 +19,8 @@ import { SimpleExpenseSheet } from "./SimpleExpenseSheet";
 import { SimplePurchaseSheet } from "./SimplePurchaseSheet";
 import { Sheet } from "../Sheet";
 import { Icon } from "@/components/shell/icons";
+import { toast } from "@/components/ui/toast";
+import { useCanAutoPrint } from "../receipt-print";
 import type { Catalog, Customer, Item, Line, Parked, Pending } from "../types";
 
 export type SimpleTab = "orders" | "sell" | "more";
@@ -79,6 +81,7 @@ export function SimplePos({
   onResumeParked,
   practice,
   canWeigh = false,
+  registerClosed = false,
 }: {
   /** The user's POS screen is set for them (Settings › Users): no "use the classic screen" here. */
   uiLocked?: boolean;
@@ -136,6 +139,8 @@ export function SimplePos({
   practice: boolean;
   /** kitchen.confirm_from_counter: Weigh on the ORDERS cards (the counter types the weight for a printer-only kitchen). */
   canWeigh?: boolean;
+  /** Bills need an open cash register and this cashier has none: PAY becomes "Open the cash register". */
+  registerClosed?: boolean;
 }) {
   const router = useRouter();
   const t = useT();
@@ -155,6 +160,8 @@ export function SimplePos({
   const [weighOrder, setWeighOrder] = useState<Pending[number] | null>(null); // ORDERS → Weigh: the counter confirms the kitchen weights
   const [clearing, setClearing] = useState(false); // "Start again?" — a big red / green pair, not a text dialog (docs/22 §4.5)
   const [closedReport, setClosedReport] = useState<number | null>(null); // the day report shown right after closing the register
+  const canAutoPrint = useCanAutoPrint(); // not the Android app: the switch would do nothing there
+  const openRegister = () => (canRegister.open ? setRegisterSheet(true) : toast(t("Ask the manager to open the cash register"), "error"));
   const closeGuide = () => { setDevicePref("guide", "1"); setGuide(false); };
   const startPractice = () => { setDevicePref("guide", "1"); setDevicePref("practice", "1"); setGuide(false); router.refresh(); };
   const editingLine = editing ? lines.find((l) => l.key === editing) ?? null : null;
@@ -278,9 +285,13 @@ export function SimplePos({
                   <span className="text-[13px] text-white/80">▲ {lines.length === 1 ? t("1 item · tap to see") : t("{n} items · tap to see", { n: lines.length })}</span>
                   <span className="text-[24px] font-black leading-tight tabular-nums">{fmt(total, sym)}</span>
                 </button>
+                {registerClosed && !isKitchenCart ? (
+                  <button type="button" onClick={openRegister} className="h-14 max-w-[46%] shrink-0 rounded-xl bg-white px-3 text-[14px] font-bold leading-tight text-stop active:scale-[.97]">{t("Open the cash register")}</button>
+                ) : (
                 <button type="button" disabled={busy} onClick={isKitchenCart ? onSend : onPay} className="h-14 shrink-0 rounded-xl bg-white px-5 text-[18px] font-black text-brand active:scale-[.97] disabled:opacity-50">
                   {isKitchenCart ? (isFuture ? t("BOOK") : t("✂ SEND")) : t("PAY")}
                 </button>
+                )}
               </div>
             )}
             </div>
@@ -312,6 +323,8 @@ export function SimplePos({
               onStartAgain={() => setClearing(true)}
               keptCount={parkedList.length}
               onKept={() => setKeptOpen(true)}
+              registerClosed={registerClosed}
+              onOpenRegister={openRegister}
             />
             </div>
           </>
@@ -443,6 +456,15 @@ export function SimplePos({
                 </span>
                 <button type="button" onClick={() => pref("speak", prefs.speak ? "0" : "1")} className={toggle(prefs.speak)} aria-pressed={prefs.speak}>{prefs.speak ? t("On") : t("Off")}</button>
               </div>
+              {canAutoPrint && (
+              <div className="flex items-center justify-between gap-4 rounded-2xl bg-white px-5 py-4 ring-1 ring-line">
+                <span>
+                  <span className="block text-[18px] font-semibold">{t("Print the receipt")}</span>
+                  <span className="block text-[14px] text-ink-soft">{t("After each bill the receipt prints by itself")}</span>
+                </span>
+                <button type="button" onClick={() => pref("print", prefs.print ? "0" : "1")} className={toggle(prefs.print)} aria-pressed={prefs.print}>{prefs.print ? t("On") : t("Off")}</button>
+              </div>
+              )}
               </div>
             </div>
           </section>

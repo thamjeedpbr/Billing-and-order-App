@@ -7,6 +7,7 @@ import { fmt } from "@/components/documents/money";
 import { useT } from "@/lib/i18n";
 import { getAccountsForMethod, type CollectPaymentModalProps, type PaymentLineItem, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import { Sheet } from "../Sheet";
+import { useReceiptPrint } from "../receipt-print";
 import { D } from "../types";
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "⌫"] as const;
@@ -28,6 +29,7 @@ export function SimplePaySheet({
   customer = null,
   canCredit = true,
   busy = false,
+  error = null,
   confirmLabel,
   onClose,
   onConfirm,
@@ -37,6 +39,7 @@ export function SimplePaySheet({
   wallet = false,
 }: CollectPaymentModalProps) {
   const t = useT();
+  const printsReceipt = useReceiptPrint();
   // method names come from the business's own list; the common ones ("Cash") have a translation, the rest stay as typed
   const label = (m: PaymentMethodOption) => `${ICON[m.kind] ?? "💰"} ${t(m.name)}`;
   const billStr = typeof total === "number" ? total.toFixed(2) : String(total);
@@ -133,7 +136,7 @@ export function SimplePaySheet({
             <span className="text-[28px] font-bold tabular-nums">{text ? fmt(D(text).toFixed(2), sym) : <span className="text-ink-soft">{isCash ? t("exact") : fmt(toCollect.toFixed(2), sym)}</span>}</span>
           </div>
           <div className="mb-2 flex flex-wrap gap-2">
-            {NOTES.filter((n) => isCash ? n >= toCollect.toNumber() || n === NOTES[NOTES.length - 1] || true : n <= toCollect.toNumber()).map((n) => (
+            {NOTES.filter((n) => (isCash && !allowPartial ? n >= toCollect.toNumber() : n <= toCollect.toNumber())).map((n) => (
               <button key={n} type="button" onClick={() => setText(String(n))} className={`h-11 rounded-full px-4 text-[16px] font-bold max-sm:h-10 max-sm:px-3 max-sm:text-[15px] tabular-nums active:scale-95 ${text === String(n) ? "bg-brand text-white" : "bg-zebra text-ink"}`}>
                 {sym}{n}
               </button>
@@ -155,11 +158,12 @@ export function SimplePaySheet({
         </div>
       )}
       {short && <p className="mt-2 text-center text-[15px] font-semibold text-stop">{t("Cash given is less than the bill")}</p>}
+      {error && !busy && <p role="alert" className="mt-3 rounded-2xl border-2 border-stop bg-stop-soft px-4 py-3 text-center text-[17px] font-bold text-stop">{error}</p>}
 
       {/* phones: the main button stays in view at the bottom of the sheet while the rest scrolls */}
       <div className="max-sm:sticky max-sm:-bottom-4 max-sm:z-[1] max-sm:-mx-4 max-sm:bg-white max-sm:px-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] max-sm:pt-1">
       <button type="button" disabled={busy || short || !method} onClick={() => confirm(false)} className="mt-4 h-[72px] w-full rounded-2xl bg-accent text-[24px] font-black text-white shadow-lg active:scale-[.98] disabled:opacity-40 max-sm:mt-2 max-sm:h-14 max-sm:text-[20px]">
-        {busy ? t("Saving…") : confirmLabel ? `✅ ${t(confirmLabel)}` : t("✅ DONE & PRINT")}
+        {busy ? t("Saving…") : confirmLabel ? `✅ ${t(confirmLabel)}` : printsReceipt ? t("✅ DONE & PRINT") : t("✅ DONE")}
       </button>
       </div>
       {onConfirmComplete && (
