@@ -282,6 +282,10 @@ export const ml: Record<string, string> = {
   "Could not add": "ചേർക്കാനായില്ല",
   "Note (optional) — e.g. tea for staff": "കുറിപ്പ് (ആവശ്യമെങ്കിൽ) — ഉദാ: സ്റ്റാഫിന് ചായ",
   // Add expense › Who
+  "Customers": "കസ്റ്റമേഴ്സ്",
+  "Suppliers": "സപ്ലയർമാർ",
+  "Search customers": "കസ്റ്റമറെ തിരയുക",
+  "Search suppliers": "സപ്ലയറെ തിരയുക",
   "Who — paid to or for (optional)": "ആർക്ക് / ആർക്കുവേണ്ടി (ആവശ്യമെങ്കിൽ)",
   "Who was it paid to, or for?": "ആർക്കാണ് കൊടുത്തത്, ആർക്കുവേണ്ടി?",
   "Pick the staff member": "സ്റ്റാഫിനെ തിരഞ്ഞെടുക്കുക",

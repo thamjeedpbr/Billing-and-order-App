@@ -282,6 +282,10 @@ export const hi: Record<string, string> = {
   "Could not add": "जोड़ नहीं पाए",
   "Note (optional) — e.g. tea for staff": "नोट (ज़रूरी नहीं) — जैसे स्टाफ़ की चाय",
   // Add expense › Who
+  "Customers": "ग्राहक",
+  "Suppliers": "सप्लायर",
+  "Search customers": "ग्राहक खोजें",
+  "Search suppliers": "सप्लायर खोजें",
   "Who — paid to or for (optional)": "किसे / किसके लिए (वैकल्पिक)",
   "Who was it paid to, or for?": "किसे दिया, या किसके लिए?",
   "Pick the staff member": "स्टाफ चुनें",

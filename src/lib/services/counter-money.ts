@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { and, eq, ilike, isNull, or, sql } from "drizzle-orm";
+import { and, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
@@ -171,22 +171,27 @@ export const counterAddExpenseHead = action({
 /**
  * Add expense › Who: who a paid expense went to / was for (any contact or staff member, optional), or — `credit` — whose
  * account it goes on (contacts then need payment.pay_contact_due, as on Pay money). `side` says how their balance moves: a supplier / staff member is owed more, a customer owes less.
+ * `type` is the picker's tab: everyone, or only customers / suppliers (a "customer & supplier" contact is in both) / staff.
  */
+export type CounterPartyType = "all" | "customer" | "supplier" | "staff";
 export type CounterCreditParty = { kind: "contact" | "staff"; id: number; name: string; sub: string | null; side: "customer" | "supplier" | "staff" };
-export async function counterCreditParties(q: string, credit = true): Promise<CounterCreditParty[]> {
+export async function counterCreditParties(q: string, credit = true, type: CounterPartyType = "all"): Promise<CounterCreditParty[]> {
   const session = await requireSession();
   if (!can(session, "expense.create")) return [];
   const db = await getDb(); const bid = session.business!.id;
   const term = `%${q.trim()}%`; const has = q.trim().length > 0;
+  const one = type !== "all";
+  const kinds = type === "customer" ? ["customer", "both"] : type === "supplier" ? ["supplier", "both"] : null;
   const [contacts, staff] = await Promise.all([
     // just naming who a paid expense went to moves no balance (as on the expense form); putting it on their account does
-    !credit || can(session, "payment.pay_contact_due") ? db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, kind: s.contacts.kind }).from(s.contacts)
+    type !== "staff" && (!credit || can(session, "payment.pay_contact_due")) ? db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, kind: s.contacts.kind }).from(s.contacts)
       .where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isActive, true), eq(s.contacts.isDefault, false),
+        kinds ? inArray(s.contacts.kind, kinds) : undefined,
         has ? or(ilike(s.contacts.displayName, term), ilike(s.contacts.mobile, term), ilike(s.contacts.code, term)) : undefined))
-      .orderBy(s.contacts.displayName).limit(has ? 25 : 15) : [],
-    db.select({ id: s.users.id, first: s.users.firstName, last: s.users.lastName, username: s.users.username }).from(s.users)
+      .orderBy(s.contacts.displayName).limit(one ? 40 : has ? 25 : 15) : [],
+    type !== "all" && type !== "staff" ? [] : db.select({ id: s.users.id, first: s.users.firstName, last: s.users.lastName, username: s.users.username }).from(s.users)
       .where(and(eq(s.users.businessId, bid), isNull(s.users.deletedAt), eq(s.users.isActive, true), has ? or(ilike(s.users.firstName, term), ilike(s.users.lastName, term), ilike(s.users.username, term)) : undefined))
-      .orderBy(s.users.firstName).limit(has ? 20 : 8),
+      .orderBy(s.users.firstName).limit(one ? 40 : has ? 20 : 8),
   ]);
   const KIND: Record<string, string> = { customer: "Customer", supplier: "Supplier", both: "Customer & supplier" };
   return [

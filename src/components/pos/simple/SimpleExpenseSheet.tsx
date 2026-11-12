@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
-import { counterAddExpenseHead, counterBalance, counterCreditExpense, counterCreditParties, counterExpenseHeads, counterPayment, type CounterCreditParty } from "@/lib/services/counter-money";
+import { counterAddExpenseHead, counterBalance, counterCreditExpense, counterCreditParties, counterExpenseHeads, counterPayment, type CounterCreditParty, type CounterPartyType } from "@/lib/services/counter-money";
 import { quickAddCustomerAction } from "@/lib/services/sales";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
@@ -46,6 +46,9 @@ export function SimpleExpenseSheet({ sym, locationId, methods, accounts, canAddH
   const [pending, start] = useTransition();
   // Credit: whose account it goes on
   const [credit, setCredit] = useState(false);
+  // the picker's tab (header): everyone, or only customers / suppliers / staff
+  const [ptab, setPtab] = useState<CounterPartyType>("all");
+  const staffTab: CounterPartyType = head && /salar|wage|staff/i.test(head.name) ? "staff" : ptab;
   const [party, setParty] = useState<CounterCreditParty | null>(null);
   const [picking, setPicking] = useState(false);
   const [pq, setPq] = useState("");
@@ -60,9 +63,9 @@ export function SimpleExpenseSheet({ sym, locationId, methods, accounts, canAddH
   useEffect(() => {
     if (!picking) return;
     let live = true;
-    const h = setTimeout(() => { counterCreditParties(pq, credit).then((r) => { if (live) setPlist(r); }).catch(() => { if (live) setPlist([]); }); }, pq ? 200 : 0);
+    const h = setTimeout(() => { counterCreditParties(pq, credit, staffTab).then((r) => { if (live) setPlist(r); }).catch(() => { if (live) setPlist([]); }); }, pq ? 200 : 0);
     return () => { live = false; clearTimeout(h); };
-  }, [pq, picking, credit]);
+  }, [pq, picking, credit, staffTab]);
 
   useEffect(() => {
     if (party?.kind !== "contact") return;
@@ -186,8 +189,21 @@ export function SimpleExpenseSheet({ sym, locationId, methods, accounts, canAddH
     );
   }
 
+  // picking who: Customers / Suppliers / Staff tabs sit in the header, so the list keeps its room (salary-type heads: staff only)
+  const tabs: Array<[CounterPartyType, string]> = [["all", t("All")], ["customer", t("Customers")], ["supplier", t("Suppliers")], ["staff", t("Staff")]];
+  const pickerTabs = head && picking && !addingPerson && !staffHead ? (
+    <div role="tablist" aria-label={t("Show")} className="flex gap-0.5 rounded-xl bg-zebra p-0.5 max-sm:w-full">
+      {tabs.map(([k, label]) => (
+        <button key={k} type="button" role="tab" aria-selected={ptab === k} onClick={() => { if (k !== ptab) { setPtab(k); setPlist(null); } }}
+          className={`h-8 rounded-[10px] px-3 text-[13.5px] font-semibold transition max-sm:flex-1 max-sm:px-1 ${ptab === k ? "bg-white text-brand-2 shadow-sm" : "text-ink-soft"}`}>
+          {label}
+        </button>
+      ))}
+    </div>
+  ) : undefined;
+
   return (
-    <Sheet title={title} onClose={onClose} width="w-[560px]" zIndex="z-[160]">
+    <Sheet title={title} onClose={onClose} width="w-[560px]" zIndex="z-[160]" headerExtra={pickerTabs}>
       {head && picking && addingPerson ? (
         <>
           <p className="mb-3 text-[15px] text-ink-soft">{t("New customer — name and phone are enough.")}</p>
@@ -201,10 +217,10 @@ export function SimpleExpenseSheet({ sym, locationId, methods, accounts, canAddH
           <div className="mb-1 text-[14px] font-semibold text-ink-soft">{staffHead ? t("Which staff member?") : credit ? t("On whose account?") : t("Who was it paid to, or for?")}</div>
           <input
             autoFocus value={pq} onChange={(e) => setPq(e.target.value)}
-            placeholder={staffHead ? t("Search staff") : t("Search customer, supplier or staff")}
+            placeholder={staffHead || ptab === "staff" ? t("Search staff") : ptab === "customer" ? t("Search customers") : ptab === "supplier" ? t("Search suppliers") : t("Search customer, supplier or staff")}
             className="mb-3 h-14 w-full rounded-2xl border border-line px-4 text-[18px] outline-none focus:border-accent"
           />
-          {canAddCustomer && !staffHead && (
+          {canAddCustomer && !staffHead && (ptab === "all" || ptab === "customer") && (
             <button type="button" onClick={startAddingPerson} className="mb-2 flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-brand-soft text-[17px] font-semibold text-brand-2 active:scale-[.98]">
               + {t("New customer")}
             </button>
