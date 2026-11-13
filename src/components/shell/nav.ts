@@ -30,12 +30,40 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/inventory/stock", label: "Stock", perm: "stock.view", icon: "stock" },
     { href: "/inventory/adjustments", label: "Adjustments", perm: "stock.adjust.view", icon: "adjust" },
     { href: "/inventory/transfers", label: "Transfers", perm: "stock.transfer.view", icon: "transfer" },
+    { href: "/inventory/serials", label: "IMEI / serials", perm: "product.serials.view", icon: "search" },
     { href: "/products/price-groups", label: "Price groups", perm: "pricing.price_groups.manage", icon: "tag" },
+  ]},
+  // docs/25 shop-type modules
+  { title: "Repair", items: [
+    { href: "/repairs", label: "Repair jobs", perm: "repair.*", icon: "adjust" },
+    { href: "/repairs/new", label: "New repair job", perm: "repair.create", icon: "adjust" },
+    { href: "/repairs/board", label: "Technician board", perm: "repair.board", icon: "adjust" },
+    { href: "/repairs/reports", label: "Repair reports", perm: "repair.report.*", icon: "book" },
+  ]},
+  { title: "Used phones", items: [
+    { href: "/used-devices", label: "Used phones", perm: "used_devices.view", icon: "box" },
+    { href: "/used-devices/buy", label: "Buy a phone", perm: "used_devices.buy", icon: "cash" },
+    { href: "/used-devices/register", label: "Buy register (KYC)", perm: "used_devices.kyc_register", icon: "book" },
+    { href: "/used-devices/reports", label: "Used phone reports", perm: "used_devices.report", icon: "chart" },
+  ]},
+  { title: "Rental", items: [
+    { href: "/rentals", label: "Rentals", perm: "rental.*", icon: "orders" },
+    { href: "/rentals/new", label: "New rental", perm: "rental.create", icon: "orders" },
+    { href: "/rentals/calendar", label: "Rental calendar", perm: "rental.calendar", icon: "calendar" },
+    { href: "/rentals/items", label: "Rental items & rates", perm: "rental.rates.manage", icon: "tag" },
+    { href: "/rentals/addons", label: "Rental add-ons", perm: "rental.addons.manage", icon: "tag" },
+    { href: "/rentals/holds", label: "Maintenance holds", perm: "rental.holds.manage", icon: "adjust" },
+    { href: "/rentals/reminders", label: "Rental reminders", perm: "rental.*", icon: "calendar" },
+    { href: "/rentals/reports", label: "Rental reports", perm: "rental.report.own", icon: "chart" },
   ]},
   { title: "Lanes", items: [
     { href: "/lanes", label: "Lanes", perm: "lanes.view", icon: "pin" },
     { href: "/lanes/trips", label: "Trips", perm: "lanes.view", icon: "truck" },
     { href: "/reports/lanes", label: "Lane report", perm: "lanes.reports.own", icon: "chart" },
+  ]},
+  { title: "Commissions", items: [
+    { href: "/commissions", label: "Staff commissions", perm: "commissions.*", icon: "cash" },
+    { href: "/commissions/rules", label: "Commission rules", perm: "commissions.rules.manage", icon: "cog" },
   ]},
   { title: "Manufacturing", items: [
     { href: "/manufacturing/productions", label: "Productions", perm: "manufacturing.production.view_all", icon: "adjust" },

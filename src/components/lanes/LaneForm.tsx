@@ -10,6 +10,7 @@ import { findLaneCustomers, saveLane } from "@/lib/services/lanes";
 import { GripIcon, useDragOrder } from "@/lib/use-drag-order";
 import { optimiseOrder } from "@/lib/osrm";
 import { LaneMap } from "@/components/lanes/LaneMap";
+import { PhoneText } from "@/components/phone/PhoneText";
 
 type Opt = { id: number; name: string };
 export type StopDraft = { contactId: number; name: string; mobile: string | null; due: string; latitude: string | null; longitude: string | null };
@@ -194,7 +195,7 @@ export function LaneForm({ initial, staff, locations, priceGroups, canAssignReps
                     >
                       <td className="text-ink-soft"><span {...drag.handleProps(i)} className="inline-flex cursor-grab active:cursor-grabbing"><GripIcon /></span></td>
                       <td className="num text-ink-soft">{i + 1}</td>
-                      <td><span className="font-medium">{s.name}</span>{s.mobile && <span className="ml-1.5 text-[11.5px] text-ink-soft">{s.mobile}</span>}</td>
+                      <td><span className="font-medium">{s.name}</span>{s.mobile && <span className="ml-1.5 text-[11.5px] text-ink-soft"><PhoneText value={s.mobile} /></span>}</td>
                       <td className={`num ${Number(s.due) > 0.005 ? "font-semibold text-red-700" : "text-ink-soft"}`}>{Number(s.due) > 0.005 ? fmt(s.due, sym) : "—"}</td>
                       <td className="text-[12px]">{s.latitude && s.longitude ? <span className="text-accent">pinned</span> : <span className="text-accent-2">no pin</span>}</td>
                       <td className="act">
@@ -281,7 +282,7 @@ function StopPicker({ chosen, onClose, onAdd, sym }: { chosen: StopDraft[]; onCl
                         <input type="checkbox" className="h-4 w-4 accent-brand" disabled={already} checked={on}
                           onChange={() => setPicked((p) => { const n = { ...p }; if (on) delete n[r.contactId]; else n[r.contactId] = r; return n; })} />
                       </td>
-                      <td><span className="font-medium">{r.name}</span>{r.mobile && <span className="ml-1.5 text-[11.5px] text-ink-soft">{r.mobile}</span>}{already && <span className="ml-1.5 text-[11px] text-ink-soft">already on this round</span>}</td>
+                      <td><span className="font-medium">{r.name}</span>{r.mobile && <span className="ml-1.5 text-[11.5px] text-ink-soft"><PhoneText value={r.mobile} /></span>}{already && <span className="ml-1.5 text-[11px] text-ink-soft">already on this round</span>}</td>
                       <td className={`num ${Number(r.due) > 0.005 ? "font-semibold text-red-700" : "text-ink-soft"}`}>{Number(r.due) > 0.005 ? fmt(r.due, sym) : "—"}</td>
                       <td className="text-[12px]">{r.latitude ? <span className="text-accent">pinned</span> : <span className="text-accent-2">no pin</span>}</td>
                     </tr>

@@ -1,0 +1,71 @@
+import "server-only";
+import { and, eq, sql } from "drizzle-orm";
+import Decimal from "decimal.js";
+import * as s from "@/lib/db/schema";
+import { AppError } from "@/lib/errors";
+import { can, type Session } from "@/lib/auth/session";
+import type { Tx } from "./stock";
+import { enqueueJob, renderBill } from "./print";
+import { MARGIN_SCHEME_NOTE, usedInvoiceInfo } from "./used-devices";
+
+/**
+ * A sale's receipt for a network thermal printer (ESC/POS, modules/kitchen-orders.md §3 print queue): the same words
+ * as the browser receipt (print/sales/[id]) — used phones carry "Used · IMEI · Grade · Margin scheme" under the line,
+ * the GST breakup leaves the margin-scheme lines out (their tax is on the margin and not shown to the buyer), and the
+ * margin-scheme declaration (MARGIN_SCHEME_NOTE, rule 32(5)) prints above the footer. Plain text; escpos.ts turns it
+ * into printer bytes when the job is printed.
+ */
+export async function saleReceiptText(tx: Tx, businessId: number, saleId: number): Promise<string | null> {
+  const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, saleId), eq(s.documents.businessId, businessId), eq(s.documents.type, "sale")));
+  if (!d) return null;
+  const [b] = await tx.select({ name: s.businesses.name, timeZone: s.businesses.timeZone, settings: s.businesses.settings }).from(s.businesses).where(eq(s.businesses.id, businessId));
+  const [loc] = d.locationId ? await tx.select({ name: s.locations.name, city: s.locations.city, mobile: s.locations.mobile }).from(s.locations).where(eq(s.locations.id, d.locationId)) : [];
+  const [cust] = d.contactId ? await tx.select({ name: s.contacts.displayName, isDefault: s.contacts.isDefault }).from(s.contacts).where(eq(s.contacts.id, d.contactId)) : [];
+  const lines = await tx.execute<{ id: number; name: string; quantity: string; unit_price_inc: string; line_total: string; note: string | null }>(sql`
+    select dl.id::int, coalesce(nullif(dl.description, ''), p.name || case when v.name is not null and v.name <> 'DEFAULT' then ' - ' || v.name else '' end) as name,
+           dl.quantity::text, dl.unit_price_inc::text, dl.line_total::text, dl.note
+      from document_lines dl join products p on p.id = dl.product_id left join variations v on v.id = dl.variation_id
+     where dl.document_id = ${d.id} order by dl.line_no`);
+  const pays = await tx.execute<{ method: string | null; amount: string }>(sql`
+    select pm.name as method, pa.amount::text from payment_allocations pa join payments p on p.id = pa.payment_id left join payment_methods pm on pm.id = p.payment_method_id
+     where pa.document_id = ${d.id} and p.deleted_at is null order by p.paid_at, p.id`);
+  const used = await usedInvoiceInfo(tx, businessId, d.id);
+  const breakup = (used?.hasMargin ? used.otherTax : (d.taxBreakup as Array<{ component: string; rate: number; amount: string }> | null) ?? [])
+    .filter((c) => new Decimal(c.amount).abs().gt(0.004));
+  const footer = ((b?.settings as Record<string, unknown> | null)?.receipt as Record<string, unknown> | undefined)?.footer;
+  return renderBill({
+    businessName: b?.name ?? "", locationName: loc ? [loc.name, loc.city].filter(Boolean).join(", ") : "", address: loc?.mobile ?? "",
+    docNo: d.docNo, tokenNo: d.tokenNo, docDate: d.docDate, timeZone: b?.timeZone ?? undefined,
+    customerName: cust && !cust.isDefault ? cust.name : null, customerLabel: "Customer",
+    lines: lines.map((l) => {
+      const u = used?.lines[Number(l.id)];
+      const usedNote = u ? ["Used device", u.imei ? `IMEI ${u.imei}` : null, u.grade ? `Grade ${u.grade}` : null, u.margin ? "Margin scheme" : null].filter(Boolean).join(" · ") : null;
+      return { name: l.name, qty: l.quantity, price: l.unit_price_inc, total: l.line_total, note: [l.note, usedNote].filter(Boolean).join("\n") || null };
+    }),
+    subtotal: d.subtotal, discount: d.discountAmount, tax: d.taxAmount, grandTotal: d.grandTotal,
+    // no breakup recorded (older bills): leave taxLines out so renderBill prints the plain "Tax" line instead of none
+    ...(breakup.length || used?.hasMargin ? { taxLines: breakup.map((c) => ({ label: `${c.component} ${Number(c.rate)}% (incl.)`, amount: new Decimal(c.amount).toFixed(2) })) } : {}),
+    declaration: used?.hasMargin ? MARGIN_SCHEME_NOTE : null,
+    payments: pays.map((p) => ({ method: p.method ?? "Paid", amount: p.amount })),
+    change: "0", balanceDue: Decimal.max(new Decimal(d.grandTotal).minus(d.paidTotal), 0).toFixed(2),
+    footerText: typeof footer === "string" ? footer : "",
+  });
+}
+
+/** Queue a final sale's receipt on a network printer of its shop (print job kind "bill"). */
+export async function queueSaleReceiptTx(tx: Tx, session: Session, input: { id: number; printerId: number }) {
+  const bid = session.business!.id;
+  const [d] = await tx.select({ id: s.documents.id, status: s.documents.status, locationId: s.documents.locationId, createdBy: s.documents.createdBy }).from(s.documents)
+    .where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale")));
+  const otherShop = d?.locationId != null && !can(session, "location.access_all") && !session.locationIds.includes(d.locationId);
+  if (!d || otherShop || (!can(session, "sale.view_all") && d.createdBy !== session.user.id)) throw new AppError("Invoice not found");
+  if (d.status !== "final") throw new AppError("Only a billed invoice can be printed");
+  const [p] = await tx.select({ id: s.printers.id, locationId: s.printers.locationId, isActive: s.printers.isActive, connection: s.printers.connection }).from(s.printers)
+    .where(and(eq(s.printers.id, input.printerId), eq(s.printers.businessId, bid)));
+  if (!p || !p.isActive) throw new AppError("Printer not found", "printerId");
+  if (p.connection === "browser") throw new AppError("That printer prints from the browser — use Print receipt", "printerId");
+  const text = await saleReceiptText(tx, bid, d.id);
+  if (!text) throw new AppError("Invoice not found");
+  const jobId = await enqueueJob(tx, { businessId: bid, locationId: (p.locationId ?? d.locationId)!, printerId: p.id, kind: "bill", payload: text, previewText: text, refTable: "documents", refId: d.id });
+  return { jobId };
+}

@@ -1,6 +1,6 @@
 # 14 — Ideas Adopted from Quikpair
 
-Second reference: `~/Herd/Quikpair` (Laravel 12 API + Vue 3 PWA, repair-shop SaaS). Its repair / rent / used-device modules are not relevant; the following are, and have been merged into NextPOS.
+Second reference: `~/Herd/Quikpair` (Laravel 12 API + Vue 3 PWA, repair-shop SaaS). Its repair / rent / used-device modules are planned separately in doc 25; the following are, and have been merged into NextPOS.
 
 | Quikpair feature | Adopted as | Where |
 |---|---|---|
@@ -28,7 +28,7 @@ Second reference: `~/Herd/Quikpair` (Laravel 12 API + Vue 3 PWA, repair-shop Saa
 | **PWA** (installable, offline indicator, version management, update prompt) | PWA shell in v1 (manifest, install prompt, offline banner); offline-lite POS queue per doc 13 | 13 |
 | **Country/currency tables**, phone validation | `countries` seed (code, dial code, currency) for contacts & business | 03 |
 | **SaaS layer**: plans, subscriptions, trial, superadmin, company groups, referral earnings | v2 (hosted SaaS offering) — not in the single-business v1 | 08 |
-| **Rent, Repair, Used devices** | not adopted | — |
+| **Rent, Repair, Used devices** | planned as optional modules (2026-11-12) | 25-repair-rental-used-devices.md, modules/repair.md, modules/used-devices.md, modules/rental.md |
 
 ## Design lessons taken
 1. Attribute records from the **source model's own columns**, never from the logged-in user inside observers — branch switching and background jobs break `auth()`-based attribution. (Our services take `userId` explicitly.)

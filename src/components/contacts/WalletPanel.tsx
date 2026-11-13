@@ -6,6 +6,7 @@ import { Badge, Button, Card } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime } from "@/lib/format";
+import { useTimeZone } from "@/components/phone/CountryContext";
 import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import { walletEditTopUp, walletEditWithdraw, walletTopUp, walletWithdraw } from "@/lib/services/wallet";
 import type { WalletEntry } from "@/lib/services/customer-balance";
@@ -21,6 +22,7 @@ export function WalletPanel({ side, contactId, name, balance, entries, methods, 
   side: Side; contactId: number; name: string; balance: number; entries: WalletEntry[]; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[];
   sym: string; canTopUp: boolean; canWithdraw: boolean;
 }) {
+  const tz = useTimeZone();
   const [move, setMove] = useState<"top_up" | "withdraw" | null>(null);
   const sup = side === "supplier";
   const KIND: Record<WalletEntry["kind"], { label: string; tone: "green" | "blue" | "amber" | "red" | "neutral" }> = {
@@ -62,7 +64,7 @@ export function WalletPanel({ side, contactId, name, balance, entries, methods, 
                 const href = e.docId ? (e.docType === "purchase" ? `/purchases/${e.docId}` : `/sales/${e.docId}`) : null;
                 return (
                   <tr key={i}>
-                    <td className="whitespace-nowrap tabular-nums text-[12px]">{fmtDateTime(e.at)}</td>
+                    <td className="whitespace-nowrap tabular-nums text-[12px]">{fmtDateTime(e.at, tz)}</td>
                     <td><Badge tone={k.tone}>{k.label}</Badge></td>
                     <td className="text-[12.5px]">
                       {href ? <>On <Link href={href} className="font-mono font-semibold text-brand hover:underline">{e.ref ?? `#${e.docId}`}</Link> <span className="text-ink-soft">— no money moved</span></>

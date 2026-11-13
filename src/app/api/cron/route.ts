@@ -28,6 +28,7 @@ async function run() {
   // Once a day (the key is the UTC date; later ticks hit the unique key and do nothing).
   const tick = async () => {
     await enqueue("stock_drift_check", {}, { idempotencyKey: `stock_drift_check:${new Date().toISOString().slice(0, 10)}` });
+    await enqueue("rental_daily", {}, { idempotencyKey: `rental_daily:${new Date().toISOString().slice(0, 13)}` }); // hourly
     return runLightJobs();
   };
   // the control database, then every business with its own database (docs/20 §2) — one failing never stops the rest

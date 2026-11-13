@@ -1,0 +1,147 @@
+/**
+ * Settings › Repair (modules/repair.md §11), kept in `businesses.settings.repair` (jsonb). Pure: no database, no
+ * "server-only" — the screens read the same shape. Every field falls back to the defaults below.
+ */
+export type RepairSettings = {
+  /** "What's wrong" chips on New job */
+  problems: string[];
+  /** "Handed in with" chips */
+  accessories: string[];
+  /** risks the customer accepts */
+  risks: string[];
+  /** yes / no questions; the answer is kept in `repair_jobs.condition` under the question text */
+  conditions: string[];
+  /** repair warranty after delivery (days) */
+  warrantyDays: number;
+  /** the bill may go this % above the estimate before the job waits for the customer's approval */
+  overrunPct: number;
+  /** default inspection charge offered on Cancel / Return unrepaired */
+  inspectionCharge: number;
+  /** printed on the job card */
+  cardTerms: string;
+  /** printed under the delivery receipt / job card after repair */
+  afterTerms: string;
+  /** the shop's own words for each status (the keys stay fixed: reports and messages depend on them) */
+  statusLabels: Record<string, string>;
+  /** a warranty re-entry job: labour defaults to 0, parts at cost / 0 / the normal price */
+  warrantyLabour: "free" | "normal";
+  warrantyParts: "cost" | "free" | "normal";
+  /** WhatsApp click-to-chat text per event; {customer} {job_no} {device} {status} {total} {due} {estimate} {promised} {track_link} {shop} {shop_phone} */
+  messages: Record<RepairMessageEvent, string>;
+  /** sticker size on the label printer, mm */
+  stickerSize: string;
+  /** the customer must sign on screen before the device is handed back */
+  signatureAtDelivery: boolean;
+};
+
+export const REPAIR_MESSAGE_EVENTS = ["received", "estimate", "waiting_approval", "ready", "delivered", "cancelled"] as const;
+export type RepairMessageEvent = (typeof REPAIR_MESSAGE_EVENTS)[number];
+export const REPAIR_MESSAGE_LABEL: Record<RepairMessageEvent, string> = {
+  received: "Job received", estimate: "Estimate", waiting_approval: "Ask approval (bill above estimate)", ready: "Ready to collect", delivered: "Delivered", cancelled: "Cancelled / returned",
+};
+export const REPAIR_MESSAGE_DEFAULTS: Record<RepairMessageEvent, string> = {
+  received: "Hello {customer}, we have received your {device} for repair (job {job_no}).{promised_line} Track it here: {track_link} — {shop}",
+  estimate: "Hello {customer}, the repair of your {device} (job {job_no}) will cost about {estimate}. Reply OK to go ahead. Track it here: {track_link} — {shop}",
+  waiting_approval: "Hello {customer}, the repair of your {device} (job {job_no}) now comes to {total}, above the estimate {estimate}. Please approve on this link or reply OK: {track_link} — {shop}",
+  ready: "Hello {customer}, your {device} (job {job_no}) is ready to collect.{due_line} Track it here: {track_link} — {shop} {shop_phone}",
+  delivered: "Thank you {customer}! Your {device} (job {job_no}) was delivered. Bill {total}.{warranty_line} — {shop}",
+  cancelled: "Hello {customer}, your {device} (job {job_no}) is {status}. Please collect it. — {shop} {shop_phone}",
+};
+export const STICKER_SIZES = ["38x25", "50x25", "50x30", "58x40"] as const;
+
+export const REPAIR_DEFAULTS: RepairSettings = {
+  problems: ["Display", "Battery", "Charging port", "Water damage", "Software", "Camera", "Speaker / Mic", "Back glass", "Other"],
+  accessories: ["SIM tray", "Cover", "Charger", "Memory card", "Box"],
+  risks: ["Data may be lost", "Display may not survive", "Already opened elsewhere"],
+  conditions: ["Screen cracked", "Back cracked", "Powers on", "Touch works"],
+  warrantyDays: 30,
+  overrunPct: 10,
+  inspectionCharge: 0,
+  cardTerms: "Devices not collected within 30 days of the promised date are not our responsibility. We are not responsible for data loss. Please bring this job card when you collect the device.",
+  afterTerms: "Repair warranty covers the same fault and the parts fitted. Physical or water damage is not covered.",
+  statusLabels: {},
+  warrantyLabour: "free",
+  warrantyParts: "cost",
+  messages: { ...REPAIR_MESSAGE_DEFAULTS },
+  stickerSize: "50x25",
+  signatureAtDelivery: false,
+};
+
+const list = (v: unknown, d: string[]) => (Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean).slice(0, 40) : d);
+const num = (v: unknown, d: number, max: number) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? Math.min(n, max) : d; };
+const text = (v: unknown, d: string) => (typeof v === "string" ? v.slice(0, 2000) : d);
+
+/** The business's repair settings with defaults filled in. */
+export function repairSettings(settings: Record<string, unknown> | null | undefined): RepairSettings {
+  const r = ((settings ?? {}) as { repair?: Record<string, unknown> }).repair ?? {};
+  const d = REPAIR_DEFAULTS;
+  return {
+    problems: list(r.problems, d.problems),
+    accessories: list(r.accessories, d.accessories),
+    risks: list(r.risks, d.risks),
+    conditions: list(r.conditions, d.conditions),
+    warrantyDays: Math.round(num(r.warrantyDays, d.warrantyDays, 3650)),
+    overrunPct: num(r.overrunPct, d.overrunPct, 1000),
+    inspectionCharge: num(r.inspectionCharge, d.inspectionCharge, 1e7),
+    cardTerms: text(r.cardTerms, d.cardTerms),
+    afterTerms: text(r.afterTerms, d.afterTerms),
+    statusLabels: labels(r.statusLabels),
+    warrantyLabour: r.warrantyLabour === "normal" ? "normal" : "free",
+    warrantyParts: r.warrantyParts === "free" || r.warrantyParts === "normal" ? r.warrantyParts : "cost",
+    messages: Object.fromEntries(REPAIR_MESSAGE_EVENTS.map((e) => {
+      const m = (r.messages as Record<string, unknown> | undefined)?.[e];
+      return [e, typeof m === "string" && m.trim() ? m.slice(0, 1000) : REPAIR_MESSAGE_DEFAULTS[e]];
+    })) as Record<RepairMessageEvent, string>,
+    stickerSize: (STICKER_SIZES as readonly string[]).includes(String(r.stickerSize)) ? String(r.stickerSize) : d.stickerSize,
+    signatureAtDelivery: r.signatureAtDelivery === true,
+  };
+}
+
+/** Only known status keys, short trimmed labels; blank = the default label. */
+function labels(v: unknown): Record<string, string> {
+  if (!v || typeof v !== "object") return {};
+  const out: Record<string, string> = {};
+  for (const [k, l] of Object.entries(v as Record<string, unknown>)) if (k in REPAIR_STATUS_LABEL && typeof l === "string" && l.trim()) out[k] = l.trim().slice(0, 40);
+  return out;
+}
+
+/** Status key → the shop's label (Settings › Repair), else the default. */
+export function statusLabels(s: Pick<RepairSettings, "statusLabels">): Record<string, string> {
+  return { ...REPAIR_STATUS_LABEL, ...s.statusLabels };
+}
+
+export type RepairMessageVars = {
+  customer: string; job_no: string; device: string; status: string; total: string; due: string; estimate: string; promised: string;
+  track_link: string; shop: string; shop_phone: string; warranty: string;
+};
+/**
+ * Fill a message template. `{x_line}` helpers expand to a short sentence only when the value is there (no "Due: ₹0").
+ * Unknown `{words}` stay as typed, so a typo is visible in the preview.
+ */
+export function renderRepairMessage(template: string, v: RepairMessageVars & { hasDue?: boolean }) {
+  const lines: Record<string, string> = {
+    promised_line: v.promised ? ` Promised by ${v.promised}.` : "",
+    due_line: v.hasDue ? ` Amount to pay: ${v.due}.` : "",
+    warranty_line: v.warranty ? ` Repair warranty till ${v.warranty}.` : "",
+  };
+  return template.replace(/\{([a-z_]+)\}/g, (all, k: string) => (k in lines ? lines[k]! : k in v ? String((v as Record<string, unknown>)[k] ?? "") : all)).replace(/[ \t]{2,}/g, " ").trim();
+}
+
+/** The message that fits a job's status now. */
+export function messageEventFor(status: string): RepairMessageEvent {
+  if (status === "waiting_approval") return "waiting_approval";
+  if (status === "ready") return "ready";
+  if (status === "delivered") return "delivered";
+  if (status === "cancelled" || status === "returned_unrepaired") return "cancelled";
+  return "received";
+}
+
+export const REPAIR_STATUS_LABEL: Record<string, string> = {
+  received: "Received", diagnosing: "Diagnosing", waiting_approval: "Waiting approval", waiting_parts: "Waiting for parts",
+  in_progress: "In progress", ready: "Ready", delivered: "Delivered", cancelled: "Cancelled", returned_unrepaired: "Returned unrepaired",
+};
+export const REPAIR_OPEN = ["received", "diagnosing", "waiting_approval", "waiting_parts", "in_progress", "ready"] as const;
+export const REPAIR_CLOSED = ["delivered", "cancelled", "returned_unrepaired"] as const;
+export const isOpenStatus = (s: string) => (REPAIR_OPEN as readonly string[]).includes(s);
+export const LOCK_TYPES = ["none", "pin", "password", "pattern"] as const;
+export type LockType = (typeof LOCK_TYPES)[number];

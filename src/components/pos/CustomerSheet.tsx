@@ -5,7 +5,9 @@ import { Badge, Button, Input } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { Sheet } from "./Sheet";
+import { PhoneInput } from "@/components/phone/PhoneInput";
 import type { Customer } from "./types";
+import { PhoneText } from "@/components/phone/PhoneText";
 
 export function CustomerSheet({
   current,
@@ -72,7 +74,7 @@ export function CustomerSheet({
                   {c.isDefault && <Badge tone="blue">walk-in</Badge>}
                 </span>
                 <span className="block text-[13px] text-ink-soft">
-                  {c.mobile}
+                  <PhoneText value={c.mobile} />
                   {c.code ? ` · ${c.code}` : ""}
                 </span>
               </span>
@@ -114,9 +116,7 @@ export function CustomerSheet({
             e.preventDefault();
             const trimmedMobile = mobile.trim();
             const trimmedName = name.trim();
-            if (trimmedMobile.length < 6) {
-              return toast("Mobile number must be at least 6 digits", "error");
-            }
+            if (!trimmedMobile) return toast("Enter the phone number", "error");
             if (!trimmedName) {
               return toast("Customer name is required", "error");
             }
@@ -153,7 +153,7 @@ export function CustomerSheet({
             </label>
             <label className="text-[13.5px] font-medium text-ink-soft">
               Phone
-              <Input value={mobile} onChange={(e) => setMobile(e.target.value)} placeholder="Phone number" inputMode="tel" required />
+              <PhoneInput onPhoneChange={setMobile} required />
             </label>
           </div>
           <div className="mt-2.5 flex items-center justify-end gap-2">

@@ -1,6 +1,7 @@
 "use server";
 import { listProductions } from "./manufacturing";
-import { requirePermission } from "@/lib/auth/session";
+import { requirePermission, requireSession, can, ForbiddenError } from "@/lib/auth/session";
+import { listCommissionEntries } from "./commissions";
 import { PAGE_SIZE } from "@/lib/list-params";
 import { listPurchases, listPurchaseLines } from "./purchases";
 import { listContacts } from "./contacts";
@@ -71,4 +72,9 @@ export async function returnsPage(type: ReturnKind, q: Parameters<typeof listRet
   // `type` arrives from the browser like any action argument: only the two return lists, never another document type.
   if (type !== "sale_return" && type !== "purchase_return") throw new Error("Unknown list");
   const s = await requirePermission(type === "sale_return" ? "sale.return.view" : "purchase.return.view"); const r = await listReturns(s, type, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
+}
+export async function commissionEntriesPage(q: { from?: string; to?: string; userId?: number | null }, page: number) {
+  const s = await requireSession();
+  if (!can(s, "commissions.view_own") && !can(s, "commissions.view_all")) throw new ForbiddenError("commissions.view_own");
+  const r = await listCommissionEntries(s, { ...q, page, pageSize: PAGE_SIZE }); return { rows: r.rows, total: r.total };
 }

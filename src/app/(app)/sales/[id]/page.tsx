@@ -1,14 +1,14 @@
 import Link from "next/link";
 import { Fragment } from "react";
 import { notFound, redirect } from "next/navigation";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { requirePermission, can } from "@/lib/auth/session";
 import { getSale } from "@/lib/services/sales";
 import { purchaseFormOptions } from "@/lib/services/purchase-options";
 import { Badge, Card, LinkButton, RecordHeader } from "@/components/ui";
-import { SalePayForm, CancelSaleButton, PrintButton, PrintIconButton } from "@/components/sales/SaleActions";
+import { SalePayForm, CancelSaleButton, PrintButton, PrintIconButton, NetworkPrintButton } from "@/components/sales/SaleActions";
 import { ActionsSheet } from "@/components/ui/ActionsSheet";
 import { defaultPrintFormat } from "@/lib/print-sale";
 import { ShareInvoiceButton } from "@/components/sales/ShareInvoice";
@@ -19,6 +19,8 @@ import { billOwner } from "@/lib/services/reviews";
 import { finalEditable } from "@/lib/sale-rules";
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime, fmtDate } from "@/lib/format";
+import { businessCountry } from "@/lib/countries";
+import { showPhone } from "@/lib/phone-core";
 
 /** What happened to a credit note's value: money handed back, set against this invoice, or left as the customer's credit. */
 function returnSummary(r: { grandTotal: string; paidTotal: string; meta: Record<string, unknown> }) {
@@ -55,6 +57,12 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
   // made on another PC (docs/18 §7g): only that PC changes it — ask it, or take the bill over
   const owner = sale.status === "final" ? await billOwner((await getDb()).$client, session.business!.id, sale.id) : null;
   const merge = sale.meta as { mergedInto?: { id: number; docNo: string | null }; mergedFrom?: Array<{ id: number; docNo: string | null; docDate: string; grandTotal: string }> } | null;
+  // shop thermal printers at the bill's location (network / print agent; "browser" ones print from the page itself)
+  const printers = sale.status === "final" && can(session, "sale.print")
+    ? await (await getDb()).select({ id: s.printers.id, name: s.printers.name }).from(s.printers)
+        .where(and(eq(s.printers.businessId, session.business!.id), eq(s.printers.isActive, true), sql`${s.printers.connection} <> 'browser'`,
+          sql`(${s.printers.locationId} is null or ${s.printers.locationId} = ${sale.locationId})`)).orderBy(s.printers.name)
+    : [];
   const share = sale.status === "final" ? { publicId: sale.publicId, docNo: sale.docNo, customer: sale.customer?.displayName ?? null, mobile: sale.customer?.mobile ?? null, total: sale.grandTotal, due } : null;
   // every action except print / share: the desktop toolbar, and the ⋯ sheet on phones
   const otherActions = (<>
@@ -97,6 +105,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
         pills={<>{status}<Badge tone={sale.subType === "pos" ? "blue" : "neutral"}>{sale.subType === "pos" ? "🖥️ Counter sale" : "📄 Detailed bill"}</Badge></>}
         actions={<>
           {share && <PrintButton id={sale.id} format={defaultPrintFormat(sale)} />}
+          {share && <NetworkPrintButton id={sale.id} printers={printers.map((p) => ({ id: Number(p.id), name: p.name }))} />}
           {share && <ShareInvoiceButton inv={share} sym={sym} businessName={session.business!.name} />}
           {otherActions}
         </>} />
@@ -173,7 +182,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
             )}
           </div>
           {sale.payments.length > 0 && <Card><h2>Payments</h2><ul className="divide-y divide-line-soft text-[12.5px]">{sale.payments.map((x) => <li key={x.p.id} className="flex items-center gap-2 py-1.5"><span className="tabular-nums text-ink-soft">{fmtDateTime(x.p.paidAt)}</span><span className="flex-1">{x.method}{x.account ? ` · ${x.account}` : ""}{x.p.referenceNo ? ` · ${x.p.referenceNo}` : ""}</span><span className="font-semibold tabular-nums">{fmt(x.amount, sym)}</span></li>)}</ul></Card>}
-          <Card><h2>Details</h2><dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]"><dt className="text-ink-soft">Channel / Type</dt><dd className="flex items-center gap-1.5 font-medium"><span>{sale.subType === "pos" ? "🖥️ Counter sale" : "📄 Detailed bill"}</span>{sale.source && sale.source !== sale.subType && <span className="text-[11px] text-ink-soft font-normal">(created via {sale.source === "pos" ? "the counter" : "the detailed bill screen"})</span>}</dd><dt className="text-ink-soft">Customer</dt><dd><Link href={`/contacts/${sale.contactId}`} className="text-brand hover:underline">{sale.customer?.displayName}</Link>{sale.customer?.mobile && sale.customer.mobile !== "0000000000" && ` · ${sale.customer.mobile}`}</dd><dt className="text-ink-soft">Billed by</dt><dd>{sale.createdByName}</dd><dt className="text-ink-soft">Created</dt><dd>{fmtDateTime(sale.createdAt)}</dd></dl></Card>
+          <Card><h2>Details</h2><dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]"><dt className="text-ink-soft">Channel / Type</dt><dd className="flex items-center gap-1.5 font-medium"><span>{sale.subType === "pos" ? "🖥️ Counter sale" : "📄 Detailed bill"}</span>{sale.source && sale.source !== sale.subType && <span className="text-[11px] text-ink-soft font-normal">(created via {sale.source === "pos" ? "the counter" : "the detailed bill screen"})</span>}</dd><dt className="text-ink-soft">Customer</dt><dd><Link href={`/contacts/${sale.contactId}`} className="text-brand hover:underline">{sale.customer?.displayName}</Link>{sale.customer?.mobile && sale.customer.mobile !== "0000000000" && ` · ${showPhone(sale.customer.mobile, businessCountry(session.business))}`}</dd><dt className="text-ink-soft">Billed by</dt><dd>{sale.createdByName}</dd><dt className="text-ink-soft">Created</dt><dd>{fmtDateTime(sale.createdAt)}</dd></dl></Card>
         </div>
       </div>
       {/* Phones: the bill's main moves under the thumb — print, share, receive what is due */}

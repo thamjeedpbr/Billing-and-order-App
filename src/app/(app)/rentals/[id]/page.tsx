@@ -1,0 +1,134 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { can, ForbiddenError, requireSession } from "@/lib/auth/session";
+import { getRental, rentalAddonList, rentalOptions } from "@/lib/services/rental-queries";
+import { getDb } from "@/lib/db/client";
+import { listAttachments } from "@/lib/services/attachments";
+import { Attachments } from "@/components/shared/Attachments";
+import { SignaturesCard } from "@/components/shared/Signature";
+import { RentalAddonsCard } from "@/components/rentals/RentalAddonsCard";
+import { RentalShare } from "@/components/rentals/RentalShare";
+import { Badge, Card, RecordHeader } from "@/components/ui";
+import { RentalActions } from "@/components/rentals/RentalActions";
+import { STATUS_LABEL, STATUS_TONE } from "@/components/rentals/util";
+import { fmt } from "@/components/documents/money";
+import { fmtDateTime } from "@/lib/format";
+import { businessCountry } from "@/lib/countries";
+import { showPhone } from "@/lib/phone-core";
+
+const EVENT_LABEL: Record<string, string> = { swapped: "Unit swapped", addon_added: "Add-on added", addon_removed: "Add-on removed", addon_returned: "Add-on back", item_added: "Item added", interim_billed: "Interim bill", quote_accepted: "Quote accepted by the customer", created: "Created", updated: "Changed", confirmed: "Confirmed — items booked", handed_over: "Handed over", deposit_taken: "Deposit taken", advance_taken: "Advance taken", extended: "Extended", returned: "Taken back", settled: "Billed & settled", closed: "Closed", cancelled: "Cancelled", link_changed: "Quote link changed", whatsapp: "WhatsApp" };
+const BOOKING_TONE: Record<string, "neutral" | "green" | "amber" | "red" | "blue"> = { held: "blue", out: "amber", returned: "green", cancelled: "red", swapped: "neutral" };
+
+export default async function RentalView({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const session = await requireSession();
+  if (!can(session, "rental.view_all") && !can(session, "rental.view_own")) throw new ForbiddenError("rental.view_own");
+  const [r, o, defs] = await Promise.all([getRental(session, Number(id)), rentalOptions(session), rentalAddonList(session, { activeOnly: true })]);
+  if (!r) notFound();
+  const db = await getDb();
+  const [files, contactFiles] = await Promise.all([listAttachments(db, session.business!.id, "rental", r.id), listAttachments(db, session.business!.id, "contact", r.contactId)]);
+  const idProofMissing = r.settings.idProofRequired && !files.some((f) => f.kind === "id_proof") && !contactFiles.some((f) => f.kind === "id_proof");
+  const live = r.bookings.filter((b) => b.status === "held" || b.status === "out");
+  const liveLineIds = new Set(live.map((b) => b.line_id));
+  const items = [...new Map(r.lines.map((l) => [l.product_id, { productId: l.product_id, name: l.name }])).values()];
+  const sym = o.sym;
+  const out = r.bookings.filter((b) => b.status === "out");
+  const back = r.bookings.filter((b) => b.status === "returned").length;
+  const total = Number(r.money.total);
+  return (
+    <div>
+      <RecordHeader backHref="/rentals" title={r.rentNo}
+        meta={<><Link href={`/contacts/${r.contact?.id}`} className="text-brand hover:underline">{r.contact?.name}</Link> · {showPhone(r.contact?.mobile, businessCountry(session.business))} · <span className={r.overdue ? "font-semibold text-red-700" : ""}>{fmtDateTime(r.startAt)} → {fmtDateTime(r.endAt)}</span> · {r.location?.name}</>}
+        pills={<><Badge tone={STATUS_TONE[r.status] ?? "neutral"}>{STATUS_LABEL[r.status] ?? r.status}</Badge>{r.quoteAcceptedAt && r.status === "draft" && <Badge tone="green">accepted by {r.quoteAcceptedName}</Badge>}{idProofMissing && ["draft", "confirmed"].includes(r.status) && <Badge tone="amber">ID proof needed</Badge>}{r.overdue && <Badge tone="red">overdue</Badge>}{r.status === "out" && back > 0 && <Badge tone="amber">{back} of {out.length + back} back</Badge>}</>}
+        actions={<RentalActions sym={sym} methods={o.methods}
+          r={{ id: r.id, rentNo: r.rentNo, status: r.status, endAt: r.endAt.toISOString(), depositRequired: r.depositRequired, cancellationFee: r.settings.cancellationFee,
+            money: { total: r.money.total, held: r.money.held, advanceLeft: r.money.advanceLeft, due: r.money.due, billStatus: r.money.bill?.status ?? null },
+            outBookings: out.map((b) => ({ id: b.id, name: b.name, serial: b.serial, qty: b.qty, endAt: b.end_at, bulk: !b.serial })),
+            locationId: r.locationId, startAt: r.startAt.toISOString(), earlyReturn: r.settings.earlyReturn, billedUntil: r.billedUntil?.toISOString() ?? null, idProofMissing,
+            interimDue: r.canBillSoFar,
+            liveLines: r.lines.filter((l) => liveLineIds.has(l.id)).map((l) => ({ id: l.id, name: l.name, serial: l.serial, endAt: l.end_at })),
+            swappable: live.filter((b) => b.serial).map((b) => ({ id: b.id, name: b.name, serial: b.serial, status: b.status })),
+            addons: r.addons.filter((a) => !a.returnCondition).map((a) => ({ id: a.id, name: a.name, qty: a.qty })) }}
+          can={{ swap: can(session, "rental.swap"), update: can(session, "rental.update"), confirm: can(session, "rental.confirm"), handover: can(session, "rental.handover"), extend: can(session, "rental.extend"), takeBack: can(session, "rental.take_back"), bill: can(session, "rental.bill"), cancel: can(session, "rental.cancel"), depositCollect: can(session, "rental.deposit_collect"), depositApply: can(session, "rental.deposit_apply"), depositRefund: can(session, "rental.deposit_refund"), chargeDamage: can(session, "rental.charge_damage"), waiveLateFee: can(session, "rental.waive_late_fee") }} />} />
+      <div className="grid gap-3 lg:grid-cols-[1fr_340px]">
+        <div className="flex flex-col gap-3">
+          <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
+            <table className="dt">
+              <thead><tr><th>Item</th><th className="num">Qty</th><th>Unit</th><th>Period</th><th className="num">Rent</th><th className="num">Insurance</th><th className="num">Late / damage</th><th className="num">Deposit</th></tr></thead>
+              <tbody>{r.lines.map((l) => (
+                <tr key={l.id}>
+                  <td><Link href={`/products/${l.product_id}`} className="font-medium text-brand hover:underline">{l.name}</Link>{l.price_override && <div className="text-[11px] text-ink-soft">price changed: {l.override_reason}</div>}</td>
+                  <td className="num">{Number(l.qty)}</td>
+                  <td className="font-mono text-[12px]">{l.serial ?? (l.tracking === "unit" ? "picked at Confirm" : "—")}</td>
+                  <td className="text-[12.5px]">{l.label}</td>
+                  <td className="num">{fmt(l.rent, sym)}</td>
+                  <td className="num text-ink-soft">{Number(l.insurance_amount) ? fmt(l.insurance_amount, sym) : "—"}</td>
+                  <td className="num">{Number(l.late_fee) + Number(l.damage) ? fmt(Number(l.late_fee) + Number(l.damage), sym) : "—"}</td>
+                  <td className="num text-ink-soft">{fmt(l.deposit, sym)}</td>
+                </tr>))}</tbody>
+            </table>
+          </div>
+          {r.bookings.length > 0 && <Card><h2>Bookings</h2>
+            <table className="dt"><thead><tr><th>Item</th><th>Unit / qty</th><th>Due back</th><th>Status</th><th>Out</th><th>Back</th><th className="num">Late fee</th></tr></thead>
+              <tbody>{r.bookings.map((b) => (
+                <tr key={b.id}>
+                  <td>{b.name}</td><td className="font-mono text-[12px]">{b.serial ?? Number(b.qty)}</td>
+                  <td className={`tabular-nums text-[12.5px] ${b.status === "out" && new Date(b.end_at) < new Date() ? "font-semibold text-red-700" : ""}`}>{fmtDateTime(b.end_at)}</td>
+                  <td><Badge tone={BOOKING_TONE[b.status] ?? "neutral"}>{b.status}</Badge>{b.return_condition && b.return_condition !== "good" && <Badge tone="red">{b.return_condition}</Badge>}</td>
+                  <td className="tabular-nums text-[12px]">{b.handed_over_at ? fmtDateTime(b.handed_over_at) : "—"}</td>
+                  <td className="tabular-nums text-[12px]">{b.returned_at ? fmtDateTime(b.returned_at) : "—"}</td>
+                  <td className="num">{Number(b.late_fee) ? fmt(b.late_fee, sym) : "—"}</td>
+                </tr>))}</tbody></table>
+          </Card>}
+          <Card><Attachments entity="rental" entityId={r.id} initial={files.filter((f) => f.kind !== "signature")} kinds={["id_proof", "photo", "before", "after"]} title="ID proof & photos"
+            canEdit={can(session, "rental.create") || can(session, "rental.update") || can(session, "rental.handover") || can(session, "rental.take_back")} />
+            {contactFiles.some((f) => f.kind === "id_proof") && <p className="mt-1 text-[12px] text-ink-soft">The customer also has ID proof on their <Link href={`/contacts/${r.contactId}`} className="text-brand hover:underline">contact</Link>.</p>}
+            <p className="mt-1 text-[12px] text-ink-soft">“Before” = condition at hand over, “After” = condition when it came back.</p></Card>
+          {r.status !== "draft" && <SignaturesCard entity="rental" entityId={r.id} items={files} moments={["handover"]} canSign={can(session, "rental.handover")} />}
+          {r.notes && <Card><h2>Notes</h2><p className="whitespace-pre-wrap text-[13px]">{r.notes}</p></Card>}
+          <Card><h2>Timeline</h2>
+            <ul className="divide-y divide-line-soft text-[12.5px]">{r.events.map((e) => (
+              <li key={e.id} className="flex gap-3 py-1.5"><span className="w-36 shrink-0 tabular-nums text-ink-soft">{fmtDateTime(e.at)}</span><span className="flex-1"><b>{EVENT_LABEL[e.event] ?? e.event}</b>{e.note ? ` — ${e.note}` : ""}{e.user ? <span className="text-ink-soft"> · {e.user}</span> : e.event === "interim_billed" ? <span className="text-ink-soft"> · automatic</span> : null}</span>{e.amount && <span className="tabular-nums">{fmt(e.amount, sym)}</span>}</li>
+            ))}</ul>
+          </Card>
+        </div>
+        <div className="flex flex-col gap-3">
+          <div className="rounded-md border border-line bg-white shadow-[var(--shadow)]">
+            <div className="flex h-9 items-center justify-between border-b border-line-soft px-3"><span className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Money</span>{r.money.bill && <Link href={`/sales/${r.money.bill.id}`} className="text-[12px] text-brand hover:underline">{r.money.bill.status === "final" ? `Bill ${r.money.bill.docNo}` : "Draft bill"}</Link>}</div>
+            <dl className="grid grid-cols-[1fr_auto] gap-y-1 px-3 py-2 text-[13px]">
+              {Number(r.money.discount) > 0 && <><dt className="text-ink-soft">Discount</dt><dd className="text-right tabular-nums text-accent">−{fmt(r.money.discount, sym)}</dd></>}
+              {r.delivery?.required && <><dt className="text-ink-soft">Delivery & pickup</dt><dd className="text-right tabular-nums">{fmt(Number(r.delivery.charge ?? 0) + Number(r.delivery.pickupCharge ?? 0), sym)}</dd></>}
+              {Number(r.money.addons) > 0 && <><dt className="text-ink-soft">Add-ons</dt><dd className="text-right tabular-nums">{fmt(r.money.addons, sym)}</dd></>}
+              {Number(r.money.interimBilled) > 0 && <><dt className="text-ink-soft">On interim bills</dt><dd className="text-right tabular-nums">{fmt(r.money.interimBilled, sym)}{Number(r.money.interimDue) > 0 ? ` (${fmt(r.money.interimDue, sym)} due)` : ""}</dd></>}
+              <dt className="font-semibold">{Number(r.money.interimBilled) > 0 ? "Last bill" : "Rental total"}</dt><dd className="text-right font-semibold tabular-nums">{fmt(total, sym)}</dd>
+              <dt className="text-ink-soft">Advance taken</dt><dd className="text-right tabular-nums">{fmt(r.money.advanceTaken, sym)}{Number(r.money.advanceLeft) > 0 && Number(r.money.advanceLeft) !== Number(r.money.advanceTaken) ? ` (${fmt(r.money.advanceLeft, sym)} unused)` : ""}</dd>
+              <dt className="text-ink-soft">Deposit asked</dt><dd className="text-right tabular-nums">{fmt(r.depositRequired, sym)}</dd>
+              <dt className="text-ink-soft">Deposit held</dt><dd className="text-right tabular-nums">{fmt(r.money.held, sym)}</dd>
+            </dl>
+            <div className="flex items-end justify-between border-t border-line bg-zebra px-3 py-2">
+              <span className="text-[12.5px] font-semibold text-ink-soft">{r.money.due != null ? (Number(r.money.due) > 0 ? "Due on the bill" : "Bill paid") : "To pay (after advance)"}</span>
+              <span className="text-[22px] font-semibold leading-none tabular-nums text-accent-2">{fmt(r.money.due != null ? r.money.due : Math.max(total - Number(r.money.advanceLeft), 0), sym)}</span>
+            </div>
+          </div>
+          <RentalAddonsCard rentalId={r.id} lines={r.addons} defs={defs} items={items} editable={["draft", "confirmed", "out"].includes(r.status) && can(session, "rental.update")} canTypePrice={can(session, "rental.edit_price")} sym={sym} />
+          {(r.interim.length > 0 || r.nextMonthlyBill) && <Card><h2>Interim bills</h2><ul className="divide-y divide-line-soft text-[12.5px]">{r.interim.map((b) => (
+            <li key={b.id} className="flex justify-between gap-2 py-1"><Link href={`/sales/${b.document_id}`} className="text-brand hover:underline">{b.doc_no ?? "Bill"}</Link><span className="text-ink-soft">to {fmtDateTime(b.period_end)}</span><span className="tabular-nums">{fmt(b.total, sym)}</span></li>))}</ul>
+            {r.nextMonthlyBill && <p className="mt-1 text-[12px] text-ink-soft">Next monthly bill by itself on {fmtDateTime(r.nextMonthlyBill)} (Settings › Rental).</p>}</Card>}
+          {r.status !== "cancelled" && <Card><h2>{r.status === "draft" ? "Share the quote" : "Message the customer"}</h2>
+            <RentalShare token={r.publicToken} mobile={r.contact?.mobile ?? null} status={r.status} overdue={r.overdue}
+              data={{ rentNo: r.rentNo, customer: r.contact?.name ?? "", shop: session.business!.name, startAt: r.startAt.toISOString(), endAt: r.endAt.toISOString(), total: fmt(r.money.fullTotal, sym), deposit: Number(r.depositRequired) > 0 ? fmt(r.depositRequired, sym) : undefined, items: r.lines.map((l) => l.name).join(", "), timeZone: session.business!.timeZone }} />
+          </Card>}
+          <Card><h2>Details</h2><dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]">
+            <dt className="text-ink-soft">Fleet</dt><dd>{r.location?.name}</dd>
+            {r.delivery?.required && <><dt className="text-ink-soft">Deliver to</dt><dd className="whitespace-pre-wrap">{r.delivery.address || "—"}</dd></>}
+            <dt className="text-ink-soft">Created</dt><dd>{fmtDateTime(r.createdAt)}</dd>
+            {r.confirmedAt && <><dt className="text-ink-soft">Confirmed</dt><dd>{fmtDateTime(r.confirmedAt)}</dd></>}
+            {r.handedOverAt && <><dt className="text-ink-soft">Handed over</dt><dd>{fmtDateTime(r.handedOverAt)}</dd></>}
+            {r.returnedAt && <><dt className="text-ink-soft">All back</dt><dd>{fmtDateTime(r.returnedAt)}</dd></>}
+            {r.cancelReason && <><dt className="text-ink-soft">Cancelled</dt><dd>{r.cancelReason}</dd></>}
+          </dl></Card>
+        </div>
+      </div>
+    </div>
+  );
+}

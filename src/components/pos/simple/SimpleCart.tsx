@@ -4,6 +4,7 @@ import { fmt } from "@/components/documents/money";
 import { useT } from "@/lib/i18n";
 import { lineMath } from "../types";
 import type { Customer, Line } from "../types";
+import { PhoneText } from "@/components/phone/PhoneText";
 
 export type Ghost = { line: Line; index: number };
 
@@ -80,7 +81,7 @@ export function SimpleCart({
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[17px] font-semibold">{customer?.name ?? t("Walk-in customer")}</span>
           <span className="block truncate text-[13px] text-ink-soft">
-            {customer ? `${customer.mobile}${Number(customer.due) > 0.005 ? ` · ${t("owes {amount}", { amount: fmt(customer.due, sym) })}` : ""}` : t("Tap to pick a customer")}
+            {customer ? <><PhoneText value={customer.mobile} />{Number(customer.due) > 0.005 ? ` · ${t("owes {amount}", { amount: fmt(customer.due, sym) })}` : ""}</> : t("Tap to pick a customer")}
           </span>
         </span>
         <span className="text-[22px] text-ink-soft">›</span>
@@ -109,6 +110,7 @@ export function SimpleCart({
                       <span className="mt-0.5 block text-[14px] text-ink-soft max-md:text-[13px]">
                         <b className="text-[16px] text-ink tabular-nums max-md:hidden">{r.line.quantity} {r.line.unit} × </b>{fmt(r.line.unitPrice, sym)}<span className="md:hidden">/{r.line.unit}</span>
                         {r.line.requiresProcessing ? " · ✂ cut" : ""}
+                        {r.line.serial ? <span className="block font-mono text-[12.5px]">IMEI {r.line.serial}</span> : null}
                       </span>
                     </span>
                     <span className="text-[19px] font-bold tabular-nums max-md:hidden">{fmt(lineMath(r.line).total, sym)}</span>

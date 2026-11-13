@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Badge, Button, Input, LinkButton } from "@/components/ui";
 import { fmt } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
+import { useTimeZone } from "@/components/phone/CountryContext";
 import type { AccountStatementRow } from "@/lib/services/account-statement";
 import { printPage } from "@/lib/desktop";
 
@@ -36,6 +37,7 @@ export function AccountStatementView({
   to?: string;
   accountPath: string;
 }) {
+  const tz = useTimeZone();
   return (
     <div className="flex flex-col gap-4">
       {/* Date Filter Bar */}
@@ -44,7 +46,7 @@ export function AccountStatementView({
           <span className="text-[13px] font-semibold uppercase tracking-wider text-ink-soft">Statement Period</span>
           {(from || to) && (
             <Badge tone="neutral">
-              {from ? fmtDate(from) : "Start"} → {to ? fmtDate(to) : "Now"}
+              {from ? fmtDate(from, tz) : "Start"} → {to ? fmtDate(to, tz) : "Now"}
             </Badge>
           )}
         </div>
@@ -119,7 +121,7 @@ export function AccountStatementView({
                       {docLink ? <Link href={docLink} className="font-mono font-semibold text-brand hover:underline">{no}</Link> : <span className="font-mono font-semibold">{no}</span>}
                       <Badge tone={tone}>{r.kind}</Badge>
                     </div>
-                    <div className="whitespace-nowrap text-[11.5px] tabular-nums text-ink-soft">{fmtDate(r.at)}{r.method && <> · {r.method}</>}</div>
+                    <div className="whitespace-nowrap text-[11.5px] tabular-nums text-ink-soft">{fmtDate(r.at, tz)}{r.method && <> · {r.method}</>}</div>
                   </td>
                   <td className="text-[12.5px]">
                     {contactLink ? <Link href={contactLink} className="font-medium text-ink hover:text-brand hover:underline">{r.contactName}</Link> : <span className="text-ink-soft">{r.contactName || "—"}</span>}
@@ -145,7 +147,7 @@ export function AccountStatementView({
             )}
             <tr className="bg-canvas/50">
               <td colSpan={3} className="font-semibold text-ink-soft italic">
-                Opening balance (as of {from ? fmtDate(from) : "start"})
+                Opening balance (as of {from ? fmtDate(from, tz) : "start"})
               </td>
               <td className="num font-bold tabular-nums">{fmt(opening, sym)}</td>
             </tr>

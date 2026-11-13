@@ -1,3 +1,5 @@
+import { effectiveModules } from "@/lib/modules/registry";
+
 /**
  * A business's standing on its plan (docs/19 §6), worked out from the subscription's dates — nothing to keep in sync
  * by a cron. No subscription at all = "unmanaged" (businesses from before plans existed, and desktop setup A without a
@@ -44,10 +46,12 @@ const READ_KEYS = /(^|\.)(view|view_all|view_own|view_ledger|view_attachments|vi
 const CLOSED = new Set(["pos.access", "kitchen.kds.access"]);
 export const keepWhenReadOnly = (key: string) => !CLOSED.has(key) && (key.startsWith("dashboard.") || key === "location.access_all" || key.startsWith("report.") || READ_KEYS.test(key));
 
-/** Optional modules a plan doesn't include are switched off whatever the business's own toggles say. */
+/**
+ * Optional modules a plan doesn't include are switched off whatever the business's own toggles say, and a module whose
+ * required modules are off is off too (lib/modules/registry.ts effectiveModules — the plan is a ceiling, docs/19 §13).
+ */
 export function planModules(enabled: Record<string, boolean>, features: SubInfo["features"]): Record<string, boolean> {
-  if (!features.modules) return enabled;
-  return Object.fromEntries(Object.entries(enabled).map(([k, v]) => [k, v && features.modules!.includes(k)]));
+  return effectiveModules(enabled, features.modules ?? null);
 }
 
 /** "add 1 month" etc. for a payment: from the later of now and the current end, so paying early never loses days. */

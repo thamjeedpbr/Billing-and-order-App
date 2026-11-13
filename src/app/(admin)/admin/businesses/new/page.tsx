@@ -18,12 +18,12 @@ export default async function NewBusinessPage() {
       </Box>
     </div>
   );
-  const plans = (await listPlans()).filter(({ p }) => p.isActive).map(({ p }) => ({ id: p.id, name: p.name, trialDays: p.trialDays }));
+  const plans = (await listPlans()).filter(({ p }) => p.isActive).map(({ p }) => ({ id: p.id, name: p.name, trialDays: p.trialDays, modules: ((p.features ?? {}) as { modules?: string[] }).modules ?? null, countryId: p.countryId }));
   const note = cap.max == null ? `No company limit${cap.issuedTo ? ` (licence: ${cap.issuedTo})` : ""}.` : `${cap.used} of ${cap.max} companies used.`;
   return (
     <div>
       <Link href="/admin/businesses" className="text-[13px] text-accent hover:underline">‹ Businesses</Link>
-      <AdminHeader title="New business" subtitle="Four short steps. Only the business, shop and owner are required." />
+      <AdminHeader title="New business" subtitle="Five short steps. Only the business, shop and owner are required." />
       <NewBusinessForm plans={plans} note={note} />
     </div>
   );

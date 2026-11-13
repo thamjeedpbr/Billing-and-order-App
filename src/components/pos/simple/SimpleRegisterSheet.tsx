@@ -7,6 +7,7 @@ import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { useT } from "@/lib/i18n";
 import { Sheet } from "../Sheet";
+import { displayTimeZone } from "@/lib/format";
 
 const NOTES = [500, 200, 100, 50, 20, 10, 5, 2, 1];
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "⌫"] as const;
@@ -178,7 +179,7 @@ export function SimpleRegisterReport({ registerId, sym, onClose }: { registerId:
       {rep === null && <div className="py-10 text-center text-[16px] text-ink-soft">{t("Could not load the report")}</div>}
       {rep && (
         <div className="grid max-h-[62vh] gap-2 overflow-auto pb-1">
-          <p className="px-1 text-[14px] text-ink-soft">{rep.cashier} · {rep.location} · {new Date(rep.openedAt).toLocaleString()}{rep.closedAt ? ` → ${new Date(rep.closedAt).toLocaleTimeString()}` : ""}</p>
+          <p className="px-1 text-[14px] text-ink-soft">{rep.cashier} · {rep.location} · {new Date(rep.openedAt).toLocaleString(undefined, { timeZone: displayTimeZone() })}{rep.closedAt ? ` → ${new Date(rep.closedAt).toLocaleTimeString(undefined, { timeZone: displayTimeZone() })}` : ""}</p>
           <div className="grid grid-cols-2 gap-2">
             <div className="rounded-2xl bg-brand-soft px-4 py-3"><div className="text-[13px] font-semibold uppercase text-brand-2">{t("Sales")}</div><div className="text-[26px] font-black tabular-nums">{m(rep.sales.total)}</div><div className="text-[14px] text-ink-soft">{t("{n} bills", { n: rep.sales.bills })}</div></div>
             <div className="rounded-2xl bg-zebra px-4 py-3"><div className="text-[13px] font-semibold uppercase text-ink-soft">{t("Expenses")}</div><div className="text-[26px] font-black tabular-nums">{m(sum(rep.expenses))}</div><div className="text-[14px] text-ink-soft">{t("{n} entries", { n: rep.expenses.length })}</div></div>

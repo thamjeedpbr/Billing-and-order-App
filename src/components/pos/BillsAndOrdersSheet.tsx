@@ -7,6 +7,8 @@ import { fmt } from "@/components/documents/money";
 import { isBilled } from "@/lib/orders";
 import { Sheet } from "./Sheet";
 import type { Parked, Pending } from "./types";
+import { PhoneText } from "@/components/phone/PhoneText";
+import { displayTimeZone } from "@/lib/format";
 
 /** The drawer behind the "kept for later" and "Orders" chips on the top band: two tabs, a quick search, one card per bill / order. */
 export function BillsAndOrdersSheet({
@@ -150,7 +152,7 @@ export function BillsAndOrdersSheet({
             <div className="max-h-[68vh] space-y-3 overflow-y-auto pr-1">
               {filteredParked.map((p) => {
                 const timeStr = p.createdAt
-                  ? new Date(p.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+                  ? new Date(p.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: displayTimeZone() })
                   : "";
                 return (
                   <div key={p.id} className={`${card} hover:border-accent`}>
@@ -236,7 +238,7 @@ export function BillsAndOrdersSheet({
                 const isReady = o.status === "ready" || o.kitchenStatus === "ready";
                 const isCooking = o.kitchenStatus === "preparing";
                 const timeStr = o.createdAt
-                  ? new Date(o.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+                  ? new Date(o.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: displayTimeZone() })
                   : "";
                 const grand = Number(o.grandTotal ?? 0);
                 const paid = Number(o.paidTotal ?? 0);
@@ -253,7 +255,7 @@ export function BillsAndOrdersSheet({
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 truncate text-[15px] font-semibold text-ink">
                             <span>{o.customer ?? "Walk-in customer"}</span>
-                            {o.mobile && <span className="text-[13px] font-normal text-ink-soft">{o.mobile}</span>}
+                            {o.mobile && <span className="text-[13px] font-normal text-ink-soft"><PhoneText value={o.mobile} /></span>}
                           </div>
                           <div className={meta}>
                             {o.docNo && <span className="tabular-nums">{o.docNo}</span>}

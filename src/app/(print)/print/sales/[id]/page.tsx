@@ -9,6 +9,9 @@ import { desc, eq } from "drizzle-orm";
 import { getDb, schema as s } from "@/lib/db/client";
 import { publicShop } from "@/lib/services/public-docs";
 import { A4Invoice } from "./A4Invoice";
+import { MARGIN_SCHEME_NOTE, usedInvoiceInfo } from "@/lib/services/used-devices";
+import { businessCountry } from "@/lib/countries";
+import { showPhone } from "@/lib/phone-core";
 
 /**
  * Printable sale. POS bills (and kitchen / token orders billed at the counter) print as the 80 mm thermal receipt;
@@ -66,6 +69,8 @@ export default async function Receipt({ params, searchParams }: { params: Promis
     notFound();
   }
   const isPosBill = sale.subType === "pos" || !!sale.tokenNo || !!sale.orderType;
+  // used phones on the bill: IMEI / grade under the line; margin-scheme tax is not shown to the buyer (modules/used-devices.md §Tax)
+  const used = await usedInvoiceInfo(await getDb(), b.id, sale.id);
   if (format === "a4" || (format !== "receipt" && !isPosBill)) {
     const db = await getDb();
     const [shop, addr] = await Promise.all([
@@ -74,13 +79,13 @@ export default async function Receipt({ params, searchParams }: { params: Promis
     ]);
     const a = addr[0];
     const billingAddress = a ? [a.line1, a.line2, a.landmark, [a.city, a.state].filter(Boolean).join(", "), a.zipCode].filter(Boolean).join(", ") || null : null;
-    return <A4Invoice sale={sale} business={b} shop={shop} billingAddress={billingAddress} />;
+    return <A4Invoice sale={sale} business={b} shop={shop} billingAddress={billingAddress} used={used} />;
   }
   return (
     <div className="receipt mx-auto bg-white p-3 font-mono text-[12px] leading-tight text-black" style={{ width: "72mm" }}>
       <style>{`@media print { @page { size: 80mm auto; margin: 3mm; } body { background: #fff; } .no-print { display: none } } .receipt table { width: 100%; border-collapse: collapse } .receipt td { padding: 1px 0; vertical-align: top } .r { text-align: right } .c { text-align: center } .b { font-weight: 700 } hr { border: 0; border-top: 1px dashed #000; margin: 4px 0 }`}</style>
       <div className="c b" style={{ fontSize: 15 }}>{b.name}</div>
-      {sale.location && <div className="c">{[sale.location.name, sale.location.city, sale.location.mobile].filter(Boolean).join(" · ")}</div>}
+      {sale.location && <div className="c">{[sale.location.name, sale.location.city, showPhone(sale.location.mobile, businessCountry(session.business))].filter(Boolean).join(" · ")}</div>}
       {b.taxNumber1 && <div className="c">{b.taxLabel1 ?? "GSTIN"}: {b.taxNumber1}</div>}
       {sale.tokenNo && (
         <>
@@ -93,12 +98,12 @@ export default async function Receipt({ params, searchParams }: { params: Promis
       <table><tbody>
         <tr><td>Bill</td><td className="r b">{sale.docNo}</td></tr>
         <tr><td>Date</td><td className="r">{fmtDateTime(sale.docDate)}</td></tr>
-        {sale.customer && !sale.customer.isDefault && <tr><td>Customer</td><td className="r">{sale.customer.displayName}{sale.customer.mobile ? ` ${sale.customer.mobile}` : ""}</td></tr>}
+        {sale.customer && !sale.customer.isDefault && <tr><td>Customer</td><td className="r">{sale.customer.displayName}{sale.customer.mobile ? ` ${showPhone(sale.customer.mobile, businessCountry(session.business))}` : ""}</td></tr>}
         <tr><td>Cashier</td><td className="r">{sale.createdByName}</td></tr>
       </tbody></table>
       <hr />
       <table><thead><tr><td className="b">Item</td><td className="r b">Qty</td><td className="r b">Rate</td><td className="r b">Amt</td></tr></thead><tbody>
-        {sale.lines.map((r) => <tr key={r.l.id}><td style={{ width: "44%" }}>{r.productName}{r.variationName !== "DEFAULT" ? ` - ${r.variationName}` : ""}{r.l.note && <div style={{ fontSize: "0.85em", whiteSpace: "pre-wrap" }}>{r.l.note}</div>}</td><td className="r">{Number(r.l.quantity)}{r.unit ? ` ${r.unit}` : ""}</td><td className="r">{Number(r.l.unitPriceInc).toFixed(2)}</td><td className="r">{Number(r.l.lineTotal).toFixed(2)}</td></tr>)}
+        {sale.lines.map((r) => <tr key={r.l.id}><td style={{ width: "44%" }}>{r.productName}{r.variationName !== "DEFAULT" ? ` - ${r.variationName}` : ""}{r.l.note && <div style={{ fontSize: "0.85em", whiteSpace: "pre-wrap" }}>{r.l.note}</div>}{used?.lines[r.l.id] && <div style={{ fontSize: "0.85em" }}>Used device{used.lines[r.l.id]!.imei ? ` · IMEI ${used.lines[r.l.id]!.imei}` : ""}{used.lines[r.l.id]!.grade ? ` · Grade ${used.lines[r.l.id]!.grade}` : ""}{used.lines[r.l.id]!.margin ? " · margin scheme" : ""}</div>}</td><td className="r">{Number(r.l.quantity)}{r.unit ? ` ${r.unit}` : ""}</td><td className="r">{Number(r.l.unitPriceInc).toFixed(2)}</td><td className="r">{Number(r.l.lineTotal).toFixed(2)}</td></tr>)}
       </tbody></table>
       <hr />
       <table><tbody>
@@ -106,8 +111,9 @@ export default async function Receipt({ params, searchParams }: { params: Promis
         {Number(sale.discountAmount) > 0 && <tr><td>Discount</td><td className="r">-{fmt(sale.discountAmount, sym)}</td></tr>}
         {Math.abs(Number(sale.roundOff)) >= 0.005 && <tr><td>Round off</td><td className="r">{fmt(sale.roundOff, sym)}</td></tr>}
         <tr><td className="b" style={{ fontSize: 15 }}>TOTAL</td><td className="r b" style={{ fontSize: 15 }}>{fmt(sale.grandTotal, sym)}</td></tr>
-        {sale.taxBreakup.map((c) => <tr key={c.component + c.rate}><td>  {c.component} {c.rate}% (incl.)</td><td className="r">{fmt(c.amount, sym)}</td></tr>)}
+        {(used?.hasMargin ? used.otherTax : sale.taxBreakup).map((c) => <tr key={c.component + c.rate}><td>  {c.component} {c.rate}% (incl.)</td><td className="r">{fmt(c.amount, sym)}</td></tr>)}
       </tbody></table>
+      {used?.hasMargin && <div style={{ fontSize: "0.85em", marginTop: 3 }}>{MARGIN_SCHEME_NOTE}</div>}
       <hr />
       <table><tbody>
         {sale.payments.map((p) => <tr key={p.p.id}><td>{p.method}</td><td className="r">{fmt(p.amount, sym)}</td></tr>)}

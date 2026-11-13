@@ -2,7 +2,7 @@
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { openSalePrint, type SalePrintFormat } from "@/lib/print-sale";
 import { useRouter } from "next/navigation";
-import { addSalePayments, cancelSale, saleCancelInfo } from "@/lib/services/sales";
+import { addSalePayments, cancelSale, saleCancelInfo, printSaleOnNetworkPrinter } from "@/lib/services/sales";
 import { requestBillCancel } from "@/lib/services/conflicts-actions";
 import { fmt } from "@/components/documents/money";
 import { Button, Input } from "@/components/ui";
@@ -130,5 +130,31 @@ export function PrintButton({ id, format }: { id: number; format: SalePrintForma
       <Button variant="secondary" className="rounded-r-none" onClick={() => openSalePrint(id, format)}>{format === "a4" ? "Print invoice" : "Print receipt"}</Button>
       <Button variant="secondary" className="-ml-px rounded-l-none !px-2 text-[11.5px] text-ink-soft" title={other === "a4" ? "Print as an A4 invoice" : "Print as an 80 mm receipt"} onClick={() => openSalePrint(id, other, true)}>{other === "a4" ? "A4" : "Receipt"}</Button>
     </span>
+  );
+}
+
+/** Sends the bill to a shop thermal printer (network / print agent) as an ESC/POS receipt — used phones print their margin-scheme note. */
+export function NetworkPrintButton({ id, printers }: { id: number; printers: Array<{ id: number; name: string }> }) {
+  const [busy, start] = useTransition();
+  const [pick, setPick] = useState(printers[0]?.id ?? 0);
+  if (!printers.length) return null;
+  const send = () => start(async () => {
+    const r = await printSaleOnNetworkPrinter({ id, printerId: pick });
+    if (r.ok) toast(`Sent to ${printers.find((p) => p.id === pick)?.name ?? "the printer"}`, "success");
+    else toast(r.error.message, "error");
+  });
+  return (
+    <div className="inline-flex">
+      {printers.length > 1 && (
+        <select value={pick} onChange={(e) => setPick(Number(e.target.value))} aria-label="Printer"
+          className="h-[34px] rounded-l-lg border border-line bg-white px-2 text-[13px] text-ink">
+          {printers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      )}
+      <Button variant="secondary" disabled={busy} onClick={send} className={printers.length > 1 ? "-ml-px rounded-l-none" : ""}
+        title={printers.length > 1 ? "Print a receipt on the chosen shop printer" : `Print a receipt on ${printers[0]!.name}`}>
+        {busy ? "Sending…" : "Thermal print"}
+      </Button>
+    </div>
   );
 }

@@ -49,7 +49,7 @@ run("register day report", () => {
           payments: [{ paymentMethodId: Number(cash!.id), accountId: null, amount: 300 }],
         }));
         // ₹40 tea from the drawer, with a note (More › Add expense posts exactly this voucher row)
-        const today = new Date().toISOString().slice(0, 10);
+        const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()); // the shop's day, as the reports read it (not UTC)
         await postMoneyVoucherTx(tx, session, { direction: "out", date: today, locationId: L, note: null,
           rows: [{ partyKind: "expense", partyId: Number(head!.id), mode: "expense", amount: 40, paymentMethodId: Number(cash!.id), accountId: null, referenceNo: null, narration: "tea for staff" }] });
         // ₹120 advance collected at the counter

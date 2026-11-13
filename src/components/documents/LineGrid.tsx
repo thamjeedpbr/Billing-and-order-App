@@ -9,6 +9,7 @@ import type { PickedVariation } from "@/components/documents/ProductPicker";
 import { TypeAheadCell } from "@/components/grid/TypeAheadCell";
 import { gridCell, useGridNav } from "@/components/grid/useGridNav";
 import { fmtDate, qty as fmtQty } from "@/lib/format";
+import { useTimeZone } from "@/components/phone/CountryContext";
 
 /**
  * Excel-style line entry for sale and purchase forms (SherAcc-style): every row is typed into directly.
@@ -205,6 +206,7 @@ function RateCell({ line, kind, sym, priceGroups, cell, cellProps, label, rates,
   line: EditLine; kind: "sale" | "purchase"; sym: string; priceGroups: Array<{ id: number; name: string }>; cell: string; cellProps: Record<string, string>; label: string;
   rates: PastRate[] | "loading" | undefined; hasContact: boolean; onOpen: () => void; onChange: (v: string) => void;
 }) {
+  const tz = useTimeZone();
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(-1);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
@@ -260,7 +262,7 @@ function RateCell({ line, kind, sym, priceGroups, cell, cellProps, label, rates,
                   <tbody>
                     {past.map((p, k) => { const idx = prices.length + k; return (
                       <tr key={`${p.docId}-${k}`} onClick={() => { onChange(p.rate); setOpen(false); }} className={`cursor-pointer ${hi === idx ? "bg-brand text-white" : "hover:bg-sel"}`} title={p.docNo ?? undefined}>
-                        <td className="px-2 py-1 tabular-nums">{fmtDate(p.date)}</td>
+                        <td className="px-2 py-1 tabular-nums">{fmtDate(p.date, tz)}</td>
                         <td className="px-2 py-1 text-right tabular-nums">{p.qty}{p.unit ? ` ${p.unit}` : ""}</td>
                         <td className="px-2 py-1 text-right font-semibold tabular-nums">{fmt(p.rate, sym)}</td>
                         <td className="px-2 py-1 text-right tabular-nums">{p.discount ?? "0"}</td>

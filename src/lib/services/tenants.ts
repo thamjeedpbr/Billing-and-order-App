@@ -7,7 +7,9 @@ import * as schema from "@/lib/db/schema";
 import { migrateDatabase, schemaVersion, SCHEMA_VERSION } from "@/lib/db/migrate";
 import { maskUrl, open, seal } from "@/lib/db/secret-box";
 import { AppError } from "@/lib/errors";
-import { provisionBusiness, seedPermissionRegistry } from "./provision";
+import { applyShopType, provisionBusiness, seedPermissionRegistry } from "./provision";
+import type { ShopType } from "@/lib/modules/shop-types";
+import { countryById, DEFAULT_COUNTRY, newBusinessFields } from "@/lib/countries";
 
 /**
  * A business's own database (docs/20 §3): test the address the super admin supplied, bring it to the current schema,
@@ -128,6 +130,10 @@ export async function changeTenantAddress(businessId: number, url: string, direc
 
 export type NewTenant = {
   businessId: number; name: string; shopName: string; state: string; stateCode: string;
+  /** docs/25 §3.1 — preset modules and categories; omitted = the old defaults */
+  shopType?: ShopType;
+  /** countries.id — fills currency, time zone and phone rules (docs/03 §2a); absent = India */
+  countryId?: number | null;
   owner: { authUserId: string; name: string; email: string };
 };
 
@@ -143,8 +149,10 @@ export async function createBusinessInDatabase(url: string, t: NewTenant) {
     await seedPermissionRegistry(db as never);
     await db.transaction(async (tx) => {
       if ((await tx.select({ id: s.businesses.id }).from(s.businesses).where(eq(s.businesses.id, t.businessId))).length) return; // done on an earlier try
-      await tx.execute(sql`insert into businesses (id, name, tax_label_1, enabled_modules, settings) overriding system value
-        values (${t.businessId}, ${t.name}, 'GSTIN', ${JSON.stringify({ kitchen: true, printer: true, delivery: true })}::jsonb, ${JSON.stringify({ setup: "cloud" })}::jsonb)`);
+      const c = newBusinessFields(countryById(t.countryId) ?? DEFAULT_COUNTRY);
+      await tx.execute(sql`insert into businesses (id, name, tax_label_1, country_id, currency_code, currency_symbol, currency_placement, currency_precision, time_zone, enabled_modules, settings) overriding system value
+        values (${t.businessId}, ${t.name}, ${c.taxLabel1}, ${c.countryId}, ${c.currencyCode}, ${c.currencySymbol}, ${c.currencyPlacement}, ${c.currencyPrecision}, ${c.timeZone},
+          ${JSON.stringify({ kitchen: true, printer: true, delivery: true })}::jsonb, ${JSON.stringify({ setup: "cloud" })}::jsonb)`);
       await seedCompany(tx as never, t);
     });
     return { version: await schemaVersion(client) };
@@ -158,8 +166,9 @@ export async function createBusinessInDatabase(url: string, t: NewTenant) {
  * Used for a company in its own database (above) and for one kept in the main database (Super admin › New business).
  */
 export async function seedCompany(tx: Db, t: NewTenant) {
-  const [loc] = await tx.insert(s.locations).values({ businessId: t.businessId, code: t.shopName.replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase() || "SHOP", name: t.shopName, state: t.state, stateCode: t.stateCode, country: "IN" }).returning();
+  const [loc] = await tx.insert(s.locations).values({ businessId: t.businessId, code: t.shopName.replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase() || "SHOP", name: t.shopName, state: t.state || null, stateCode: t.stateCode || null, country: (countryById(t.countryId) ?? DEFAULT_COUNTRY).code }).returning();
   await provisionBusiness(tx as never, t.businessId);
+  if (t.shopType) await applyShopType(tx as never, t.businessId, t.shopType);
   const [u] = await tx.insert(s.users).values({ authUserId: t.owner.authUserId, businessId: t.businessId, username: "owner", email: t.owner.email, firstName: t.owner.name, defaultLocationId: loc!.id }).returning();
   const admin = await tx.query.roles.findFirst({ where: (r, { and: a, eq: e }) => a(e(r.businessId, t.businessId), e(r.isSystem, true)) });
   await tx.insert(s.userRoles).values({ userId: u!.id, roleId: admin!.id });

@@ -6,6 +6,7 @@ import { useNow } from "@/components/ui/useNow";
 import { itemName } from "@/lib/format";
 import { D, lineMath, newCartKey, whenLabel } from "./types";
 import type { Catalog, Item, Stations, Customer, Line } from "./types";
+import type { SerialPick } from "@/lib/services/serial-actions";
 
 type LoadedDraft = NonNullable<Awaited<ReturnType<typeof loadDraftAction>>>;
 type Discount = "" | "fixed" | "percentage";
@@ -48,6 +49,8 @@ export function useCart({
   storageKey = null,
   skipRestore = false,
   onRestore,
+  lookupSerial,
+  onSerialRefused,
 }: {
   catalog: Catalog;
   stations: Stations;
@@ -65,6 +68,10 @@ export function useCart({
   skipRestore?: boolean;
   /** A saved cart came back after a reload (PosScreen says so). */
   onRestore?: (lineCount: number) => void;
+  /** A scanned code that is no barcode: is it an IMEI in stock here? (PosScreen asks the server) */
+  lookupSerial?: (q: string) => Promise<SerialPick>;
+  /** The IMEI exists but can't be sold here ("is sold (INV-…)"). */
+  onSerialRefused?: (message: string) => void;
 }) {
   const [lines, setLines] = useState<Line[]>([]);
   /** Travels with every attempt to post this cart, so a retry after a lost answer returns the bill already made. */
@@ -143,7 +150,7 @@ export function useCart({
     (i: Item, qty = 1) => {
       setLastAddedId(i.variationId);
       setLines((ls) => {
-        const ex = ls.find((l) => l.variationId === i.variationId);
+        const ex = ls.find((l) => l.variationId === i.variationId && !l.serial);
         if (ex) return ls.map((l) => (l === ex ? { ...l, quantity: +(l.quantity + qty).toFixed(3) } : l));
         return [
           ...ls,
@@ -192,8 +199,30 @@ export function useCart({
     if (priceEdit.text.trim() !== "" && Number.isFinite(v) && v >= 0) setLine(priceEdit.key, { unitPrice: Math.round(v * 10000) / 10000 });
     setPriceEdit(null);
   };
-  const onSearchEnter = () => {
-    const exact = catalog.items.find((i) => i.barcode && i.barcode === q.trim());
+  /** One line per phone: the IMEI's unit at qty 1 (a second scan of the same IMEI is ignored). */
+  const addSerial = (i: Item, serial: string, warrantyUntil: string | null, used?: { price?: number; label?: string }) => {
+    setLastAddedId(i.variationId);
+    setLines((ls) => ls.some((l) => l.serial === serial) ? ls : [...ls, {
+      key: `${i.variationId}-${serial}`, variationId: i.variationId, name: itemName(i.name, i.variation) + (used?.label ? ` (${used.label})` : ""), sku: i.sku, unit: i.unit ?? "", quantity: 1,
+      unitPrice: used?.price ?? priceOf(i), discountType: "", discountValue: 0, taxCategoryId: i.taxCategoryId, taxRate: i.taxRate,
+      soldByWeight: false, requiresProcessing: !!i.requiresProcessing, note: "", serial, warrantyUntil,
+    }]);
+    onAdd?.();
+  };
+  const onSearchEnter = async () => {
+    const code = q.trim();
+    const exact = catalog.items.find((i) => i.barcode && i.barcode === code);
+    // not a barcode but shaped like an IMEI / serial: ask before falling back to the first name match
+    if (!exact && lookupSerial && /^[A-Za-z0-9][A-Za-z0-9 -]{5,}$/.test(code) && /\d/.test(code)) {
+      const r = await lookupSerial(code).catch(() => null);
+      if (r?.ok) {
+        const it = catalog.items.find((i) => i.variationId === r.variationId);
+        if (it) { addSerial(it, r.serial, r.warrantyUntil, { price: r.price, label: r.label }); setQ(""); return; }
+        onSerialRefused?.("This phone is not sold at this counter");
+        return;
+      }
+      if (r && !r.ok) { onSerialRefused?.(r.message); return; }
+    }
     const pick = exact ?? items[0];
     if (pick) {
       add(pick);

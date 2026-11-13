@@ -4,6 +4,7 @@ import { Icon } from "@/components/shell/icons";
 import { fmt } from "@/components/documents/money";
 import { lineMath } from "./types";
 import type { Item, Line } from "./types";
+import { displayTimeZone } from "@/lib/format";
 
 /** The cart of the Classic POS: name + rate (editable with `pos.edit_price`), variant chips, a qty stepper, amount, remove. */
 export function CartLines({
@@ -61,6 +62,7 @@ export function CartLines({
                       <span className="line-clamp-2">{l.name}</span>
                       {l.requiresProcessing && <Badge tone="blue">Cutting</Badge>}
                     </div>
+                    {l.serial && <div className="text-[12px] text-ink-soft">IMEI <span className="font-mono">{l.serial}</span>{l.warrantyUntil ? ` · warranty to ${new Date(l.warrantyUntil).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: displayTimeZone() })}` : ""}</div>}
                     {choices.length > 0 && (
                       <div className="my-1 flex flex-wrap gap-1">
                         {choices.map((c) => (
@@ -130,6 +132,7 @@ export function CartLines({
                         onChange={(e) => { const t = e.target.value.replace(/[^0-9.]/g, ""); const num = Number(t); setLine(l.key, { qtyText: t, quantity: t === "" || Number.isNaN(num) ? 0 : num }); }}
                         onBlur={() => setLine(l.key, { qtyText: undefined, quantity: l.quantity || min })}
                         onFocus={(e) => e.target.select()}
+                        readOnly={!!l.serial}
                         inputMode="decimal"
                         aria-label={`Quantity of ${l.name}`}
                         className="h-full w-[42px] bg-transparent text-center text-[15px] font-semibold tabular-nums text-ink outline-none"
@@ -139,6 +142,8 @@ export function CartLines({
                     <button
                       type="button"
                       aria-label="More"
+                      disabled={!!l.serial}
+                      title={l.serial ? "One phone per line — scan the next IMEI" : undefined}
                       onClick={() => setLine(l.key, { qtyText: undefined, quantity: +(l.quantity + step).toFixed(3) })}
                       className="grid w-[34px] place-items-center rounded-r-[7px] text-[20px] leading-none text-ink-soft hover:bg-zebra hover:text-ink"
                     >

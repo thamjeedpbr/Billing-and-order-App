@@ -53,8 +53,48 @@ alter table products add column requires_processing boolean not null default fal
 `order_unit` (pcs / half / quarter / kg) vs `billing_unit` (kg) — order "2 pcs", bill on confirmed kg; keypad chips per product.
 `sold_by_weight`, unit kg/g with decimals, `default_tare_g`, `qty_editable_in_kitchen`, `kitchen_qty_tolerance_percent`; optional weight-embedded barcode SKU (5-digit code printed by label scales). See kitchen-orders.md §4b–4c.
 
-## Serial numbers (idea from Quikpair `product_serials`)
-For `enable_serial_numbers` products, each unit is a row: `product_serials (business_id, product_id, variation_id, serial_number, status in_stock|held|sold|returned|scrapped, location_id, purchase_line_id, sale_line_id, received_at, sold_at, warranty_until, notes)`, unique `(business_id, serial_number)`. Purchase receive creates rows; sale requires picking/scanning serials (qty = number of serials); returns flip status back; **holds** (`product_serial_holds`: serial reserved for a quotation/sales order until expiry). Serial search across the business ("where is IMEI …"); serial history on the product page.
+## Serial numbers (idea from Quikpair `product_serials`; built in doc 25 phase M0)
+For `enable_serial_numbers` products, each unit is a row:
+
+```sql
+create table product_serials (
+  id bigint generated always as identity primary key,
+  business_id bigint not null references businesses(id),
+  product_id bigint not null references products(id),
+  variation_id bigint references variations(id),
+  serial_number text not null,            -- IMEI 1 for phones
+  serial_2 text,                          -- IMEI 2
+  location_id bigint references locations(id),
+  status text not null default 'in_stock',-- in_stock | held | sold | returned | rented | in_repair | damaged | lost | under_maintenance | scrapped
+  unit_cost numeric(18,4),                -- cost of this unit (= its layer's unit_cost)
+  layer_id bigint references stock_layers(id),   -- own layer of qty 1 per serial
+  purchase_line_id bigint references document_lines(id),
+  sale_line_id bigint references document_lines(id),
+  received_at timestamptz, sold_at timestamptz,
+  warranty_until date,                    -- from the product's warranty on sale
+  margin_scheme boolean not null default false,  -- used devices (GST rule 32(5))
+  notes text,
+  created_at timestamptz not null default now(), updated_at timestamptz,
+  unique (business_id, serial_number)
+);
+create table product_serial_events (      -- append-only history
+  id bigint generated always as identity primary key,
+  business_id bigint not null, serial_id bigint not null references product_serials(id),
+  event text not null,                    -- received | sold | returned | transferred | adjusted | rented | rental_returned | repair_in | repair_out | cost_added | status_changed
+  document_id bigint references documents(id), ref_type text, ref_id bigint,
+  from_status text, to_status text, location_id bigint, note text, user_id bigint,
+  at timestamptz not null default now()
+);
+```
+
+- **Purchase receive** creates rows (scan or paste a list; qty must equal the number of serials). Each serial gets its own stock layer of qty 1, so cost is exact per unit (docs/06 §4).
+- **Sale / POS**: scan the serial in the product search (finds the product and adds that unit); qty = number of serials; a serial must be `in_stock` at that location. On a sale the serial becomes `sold`, `warranty_until` = sale date + the product's warranty.
+- **Returns** set it back (`in_stock` or `returned`); **transfers** move `location_id`; **adjustments** set `scrapped` / `lost`.
+- **Holds** (`serial_holds`: kind maintenance | quotation | sales_order, start/end) keep a unit from being sold or rented.
+- **IMEI check**: products in a category marked *phone* require 15 digits + Luhn.
+- **Search** "where is IMEI …" from F3 → serial page: product, status, location, cost (permission), warranty, full history (`product_serial_events`).
+- **Backfill** from the old `document_lines.serial_numbers text[]`: conflicts (duplicates, a serial sold twice) are listed on Settings › Serial conflicts for an admin to fix; the array stays read-only for one release.
+- Used by repair (warranty lookup, parts), used devices (each phone), rental (unit bookings). Permissions: `product.serials.view`, `product.serials.manage` (edit notes / status by hand, audited).
 
 ## Rules
 - SKU unique per business; variation SKU unique globally (barcode lookup). Auto SKU: `sku_prefix + zero-padded id`; sub SKU `SKU-1, SKU-2`.

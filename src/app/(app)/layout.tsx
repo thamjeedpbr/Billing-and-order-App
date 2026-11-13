@@ -11,6 +11,9 @@ import type { SubInfo } from "@/lib/platform/subscription";
 import { DesktopHosts } from "@/components/shell/DesktopHosts";
 import { offlineHosts } from "@/lib/offline-hosts";
 import { canOpen, homeLabel, landingPath } from "@/lib/auth/landing";
+import { CountryProvider } from "@/components/phone/CountryContext";
+import { fmtTime } from "@/lib/format";
+import { businessCountry } from "@/lib/countries";
 
 /** The banner over every screen while the plan needs attention (docs/19 §6). */
 function planNotice(sub: SubInfo | undefined): { tone: "info" | "warn" | "error"; text: string } | null {
@@ -69,11 +72,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const hosts = isDesktop() ? null : offlineHosts(s.business.settings);
   const [bu] = hosts?.enabled ? await db.$client<{ uid: string }[]>`select uid::text as uid from businesses where id = ${s.business.id}` : [];
   return (
+    <CountryProvider country={businessCountry(s.business)} timeZone={s.business?.timeZone}>
     <AppShell nav={nav} quickNew={quickNew} business={s.business?.name ?? "Billing App"} location={loc?.name ?? "No location"} user={`${s.user.firstName} ${s.user.lastName ?? ""}`.trim()} roles={roleRows.map((r) => r.name).join(", ") || "—"} signOut={signOut} notice={planNotice(s.sub)} home={home}>
       {s.impersonatedBy && (
         <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[#c9d9f8] bg-brand-soft px-3 py-2 text-[13px] text-accent-2">
           <span><b>Super admin view</b> — you are signed in as {`${s.user.firstName} ${s.user.lastName ?? ""}`.trim()} ({s.user.username}) of {s.business.name}. Everything you do is done as this user.</span>
-          <span className="text-ink-soft">Ends {s.impersonatedBy.until.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })}</span>
+          <span className="text-ink-soft">Ends {fmtTime(s.impersonatedBy.until)}</span>
           {/* a plain link: the stop route is a route handler, not a page */}
           <a href={`/admin/impersonate/stop?b=${s.business.id}`} className="ml-auto rounded-md border border-[#c9d9f8] bg-white px-2.5 py-1 font-medium hover:bg-sel">Back to Super admin</a>
         </div>
@@ -81,5 +85,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       {hosts && <DesktopHosts business={bu?.uid ?? ""} name={s.business.name} hosts={hosts} />}
       {children}
     </AppShell>
+    </CountryProvider>
   );
 }

@@ -4,6 +4,10 @@ import { CopyUpi, StatementToolbar } from "@/components/contacts/PublicStatement
 import { ContactShopCard, ShopHeader } from "@/components/public/PublicShop";
 import { publicShop, publicUpi, saleByPublicId } from "@/lib/services/public-docs";
 import { PUBLIC_TOKEN_RE, businessOfPublicToken, withBusiness } from "@/lib/db/tenant";
+import { getDb } from "@/lib/db/client";
+import { MARGIN_SCHEME_NOTE, usedInvoiceInfo } from "@/lib/services/used-devices";
+import { businessCountry } from "@/lib/countries";
+import { showPhone } from "@/lib/phone-core";
 
 /**
  * Shared invoice (no login) — the link the "Share invoice" action sends over WhatsApp. `publicId` is the document's
@@ -19,7 +23,7 @@ async function SharedInvoicePage({ params }: { params: Promise<{ publicId: strin
   const inv = await saleByPublicId(publicId);
   if (!inv) notFound();
   const { doc: d, business: b, customer, lines, payments } = inv;
-  const [shop, upiId] = await Promise.all([publicShop(b.id, { locationId: d.locationId, contactId: d.contactId }), publicUpi(b.id)]);
+  const [shop, upiId, used] = await Promise.all([publicShop(b.id, { locationId: d.locationId, contactId: d.contactId }), publicUpi(b.id), getDb().then((db) => usedInvoiceInfo(db, b.id, d.id))]);
 
   const tz = b.timeZone ?? "Asia/Kolkata";
   const day = new Intl.DateTimeFormat("en-IN", { timeZone: tz, day: "2-digit", month: "short", year: "numeric" });
@@ -70,7 +74,7 @@ async function SharedInvoicePage({ params }: { params: Promise<{ publicId: strin
               <div className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-soft">Billed to</div>
               {customer ? (<>
                 <div className="text-[14px] font-semibold">{customer.displayName}</div>
-                {customer.mobile && <div className="text-[12.5px] tabular-nums text-ink-soft">{customer.mobile}</div>}
+                {customer.mobile && <div className="text-[12.5px] tabular-nums text-ink-soft">{showPhone(customer.mobile, businessCountry(b))}</div>}
                 {customer.taxNumber && <div className="text-[12px] text-ink-soft">GSTIN {customer.taxNumber}</div>}
               </>) : <div className="text-[14px] font-semibold">Walk-in customer</div>}
             </div>
@@ -130,13 +134,14 @@ async function SharedInvoicePage({ params }: { params: Promise<{ publicId: strin
               {Number(d.discountAmount) > 0.005 && <div className="flex justify-between"><dt className="text-ink-soft">Discount</dt><dd className="tabular-nums">−{fmt(d.discountAmount, sym)}</dd></div>}
               {Math.abs(Number(d.roundOff)) >= 0.005 && <div className="flex justify-between"><dt className="text-ink-soft">Round off</dt><dd className="tabular-nums">{fmt(d.roundOff, sym)}</dd></div>}
               <div className="flex justify-between border-t border-line pt-1.5 text-[15px] font-bold"><dt>Total</dt><dd className="tabular-nums">{fmt(d.grandTotal, sym)}</dd></div>
-              {d.taxBreakup.map((t) => <div key={`${t.component}${t.rate}`} className="flex justify-between text-[12px] text-ink-soft"><dt>{t.component} {t.rate}% (incl.)</dt><dd className="tabular-nums">{fmt(t.amount, sym)}</dd></div>)}
+              {(used?.hasMargin ? used.otherTax : d.taxBreakup).map((t) => <div key={`${t.component}${t.rate}`} className="flex justify-between text-[12px] text-ink-soft"><dt>{t.component} {t.rate}% (incl.)</dt><dd className="tabular-nums">{fmt(t.amount, sym)}</dd></div>)}
+              {used?.hasMargin && <p className="pt-1 text-[11px] leading-snug text-ink-soft">{MARGIN_SCHEME_NOTE}</p>}
               {Number(d.paidTotal) > 0.005 && <div className="flex justify-between"><dt className="text-ink-soft">Paid</dt><dd className="tabular-nums text-green-700">{fmt(d.paidTotal, sym)}</dd></div>}
               {!cancelled && <div className={`flex justify-between font-bold ${due > 0.005 ? "text-amber-700" : "text-green-700"}`}><dt>Balance due</dt><dd className="tabular-nums">{fmt(due, sym)}</dd></div>}
             </dl>
           </div>
 
-          <ContactShopCard businessName={b.name} shop={shop} waText={waText} />
+          <ContactShopCard businessName={b.name} shop={shop} waText={waText} countryId={b.countryId} />
           <div className="mt-4"><StatementToolbar title={`Invoice ${docNo} — ${b.name}`} /></div>
           <p className="mt-4 text-center text-[11px] leading-relaxed text-ink-soft">
             Invoice from {b.name}, shared {stamp.format(new Date())}. Payment status is live.<br className="hidden sm:inline" /> Questions about this bill? Contact {b.name}{shop?.mobile ? ` on ${shop.mobile}` : ""}.

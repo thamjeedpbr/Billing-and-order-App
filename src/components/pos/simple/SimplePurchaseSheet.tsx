@@ -9,6 +9,7 @@ import { fmt } from "@/components/documents/money";
 import { useT } from "@/lib/i18n";
 import { getAccountsForMethod, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import { Sheet } from "../Sheet";
+import { PhoneInput } from "@/components/phone/PhoneInput";
 
 const ICON: Record<string, string> = { cash: "💵", upi: "📱", card: "💳", bank: "🏦", bank_transfer: "🏦", cheque: "📝" };
 type Line = { variationId: number; name: string; unit: string | null; qty: string; price: string };
@@ -91,7 +92,7 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
   const addSupplier = () => {
     const name = newSup.name.trim(), mobile = newSup.mobile.trim();
     if (!name) return toast(t("Enter the name"), "error");
-    if (!/^\+?\d{6,15}$/.test(mobile)) return toast(t("Enter a valid phone number"), "error");
+    if (!mobile) return toast(t("Enter a valid phone number"), "error");
     start(async () => {
       const r = await counterAddSupplier({ name, mobile });
       if (!r.ok) return toast((r.error.fieldErrors ? Object.values(r.error.fieldErrors).flat().join(", ") : r.error.message) || t("Could not add"), "error");
@@ -172,7 +173,7 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
       <>
         <p className="mb-3 text-[15px] text-ink-soft">{t("New supplier — name and phone are enough.")}</p>
         <input autoFocus value={newSup.name} onChange={(e) => setNewSup((v) => ({ ...v, name: e.target.value }))} placeholder={t("Name")} className="mb-2 h-14 w-full rounded-2xl border border-line px-4 text-[18px] outline-none focus:border-accent" />
-        <input value={newSup.mobile} onChange={(e) => setNewSup((v) => ({ ...v, mobile: e.target.value }))} inputMode="tel" placeholder={t("Phone number")} className="mb-3 h-14 w-full rounded-2xl border border-line px-4 text-[18px] outline-none focus:border-accent" />
+        <PhoneInput defaultValue={newSup.mobile} onPhoneChange={(m) => setNewSup((v) => ({ ...v, mobile: m }))} placeholder={t("Phone number")} className="!h-14 !rounded-r-2xl !text-[18px]" wrapClassName="mb-3" />
         <button type="button" disabled={pending} onClick={addSupplier} className="h-14 w-full rounded-2xl bg-brand text-[18px] font-bold text-white active:scale-[.98] disabled:opacity-40">{pending ? t("Saving…") : t("Add and continue")}</button>
         <button type="button" onClick={() => setView("supplier")} className="mt-2 h-12 w-full rounded-xl text-[16px] font-semibold text-ink-soft active:bg-zebra">{t("Cancel")}</button>
       </>

@@ -10,6 +10,8 @@ import { reprintKitchenTickets } from "@/lib/services/print-actions";
 import { confirmOrder, cancelOrder, invoiceFromOrder, deliverOrder } from "@/lib/services/sales-orders";
 import { useBillChoice } from "@/components/sales-orders/BillChoice";
 import { isKitchenDone } from "@/lib/orders";
+import { PhoneText } from "@/components/phone/PhoneText";
+import { displayTimeZone } from "@/lib/format";
 
 type Order = Awaited<ReturnType<typeof import("@/lib/services/sales-orders").getSalesOrder>> extends infer T
   ? NonNullable<T>
@@ -134,7 +136,7 @@ export function OrderDetailView({
       {billChoice.dialog}
       <PageHeader
         title={`Token #${order.tokenNo ?? order.id} — ${order.docNo ?? `Order #${order.id}`}`}
-        subtitle={`Created on ${new Date(order.createdAt).toLocaleDateString()} at ${new Date(order.createdAt).toLocaleTimeString()}`}
+        subtitle={`Created on ${new Date(order.createdAt).toLocaleDateString(undefined, { timeZone: displayTimeZone() })} at ${new Date(order.createdAt).toLocaleTimeString(undefined, { timeZone: displayTimeZone() })}`}
         actions={
           <div className="flex items-center gap-2">
             <Badge
@@ -201,7 +203,7 @@ export function OrderDetailView({
         <Card className="p-3">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Customer</div>
           <div className="mt-1 font-semibold text-sm">{order.customer?.displayName ?? "Walk-in customer"}</div>
-          {order.customer?.mobile && <div className="text-xs text-ink-soft">{order.customer.mobile}</div>}
+          {order.customer?.mobile && <div className="text-xs text-ink-soft"><PhoneText value={order.customer.mobile} /></div>}
         </Card>
 
         <Card className="p-3">
@@ -221,8 +223,8 @@ export function OrderDetailView({
           </div>
           {order.promisedAt && (
             <div className="mt-2 rounded-md border border-[#c9d9f8] bg-brand-soft px-2 py-1 text-[12px] text-accent-2">
-              Deliver on <b>{new Date(order.promisedAt).toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short", year: "numeric" })}</b>
-              {" · "}{new Date(order.promisedAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}
+              Deliver on <b>{new Date(order.promisedAt).toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short", year: "numeric", timeZone: displayTimeZone() })}</b>
+              {" · "}{new Date(order.promisedAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: displayTimeZone() })}
             </div>
           )}
         </Card>
@@ -255,7 +257,7 @@ export function OrderDetailView({
                   </Badge>
                 </div>
                 <div className="text-ink-soft">
-                  Ticket #{t.ticketNo} · {t.lines.length} item(s) · {new Date(t.createdAt).toLocaleTimeString()}
+                  Ticket #{t.ticketNo} · {t.lines.length} item(s) · {new Date(t.createdAt).toLocaleTimeString(undefined, { timeZone: displayTimeZone() })}
                 </div>
               </div>
             ))}

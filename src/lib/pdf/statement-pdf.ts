@@ -1,4 +1,5 @@
 import type { StatementPdfData } from "@/lib/services/ledger";
+import { displayTimeZone } from "@/lib/format";
 
 /**
  * A4 ledger report drawn with jsPDF (loaded on demand), in the usual accounting layout: a ruled grid with Date ·
@@ -96,7 +97,7 @@ export async function statementPdf(st: StatementPdfData): Promise<Blob> {
   // ---- printed-on stamp, page numbers
   if (y + 10 > H - 8) { pdf.addPage(); y = 12; }
   pdf.setFont("helvetica", "normal").setFontSize(8.5); pdf.setTextColor(0, 0, 255);
-  pdf.text(today.toLocaleString("en-GB", { weekday: "long", day: "2-digit", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true }).replace(" at ", " ").replace(/\b(am|pm)\b/, (m) => m.toUpperCase()), M + 24, y + 7);
+  pdf.text(today.toLocaleString("en-GB", { weekday: "long", day: "2-digit", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true, timeZone: displayTimeZone() }).replace(" at ", " ").replace(/\b(am|pm)\b/, (m) => m.toUpperCase()), M + 24, y + 7);
   const pages = pdf.getNumberOfPages();
   if (pages > 1) for (let i = 1; i <= pages; i++) { pdf.setPage(i); pdf.setTextColor(110, 110, 110); pdf.setFontSize(8); pdf.text(`Page ${i} of ${pages}`, W - M, H - 6, { align: "right" }); }
   return pdf.output("blob");

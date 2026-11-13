@@ -6,6 +6,8 @@ import { EmptyState, LinkButton, PageHeader, Segmented, Stat, Toolbar } from "@/
 import { fmt } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
 import { str, linker, type SPRec } from "@/lib/list-params";
+import { businessCountry } from "@/lib/countries";
+import { showPhone } from "@/lib/phone-core";
 
 /**
  * The lane report (modules/lanes-field-sales.md §Reporting rules).
@@ -151,7 +153,7 @@ export default async function LaneReportPage({ searchParams }: { searchParams: P
             <Grid head={["Shop", "Invoices", "Sold", "Collected", "Unpaid"]} nums={[1, 2, 3, 4]}>
               {report.byCustomer.map((c) => (
                 <tr key={c.contactId}>
-                  <td><Link href={`/contacts/${c.contactId}`} className="text-brand hover:underline">{c.name}</Link>{c.mobile && <span className="ml-1.5 text-[11.5px] text-ink-soft">{c.mobile}</span>}</td>
+                  <td><Link href={`/contacts/${c.contactId}`} className="text-brand hover:underline">{c.name}</Link>{c.mobile && <span className="ml-1.5 text-[11.5px] text-ink-soft">{showPhone(c.mobile, businessCountry(session.business))}</span>}</td>
                   <td className="num">{c.salesCount}</td>
                   <td className="num">{fmt(c.salesTotal, sym)}</td>
                   <td className="num font-semibold text-accent">{fmt(c.collected, sym)}</td>

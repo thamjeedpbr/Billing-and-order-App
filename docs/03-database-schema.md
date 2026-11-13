@@ -52,6 +52,7 @@ create type register_status     as enum ('open','closed');
 create table businesses (
   id                 bigint generated always as identity primary key,
   name               text not null,
+  country_id         bigint references countries(id),             -- §2a; null = made before countries (India)
   currency_code      char(3) not null default 'INR',
   currency_symbol    text not null default '₹',
   currency_placement text not null default 'before',            -- before|after
@@ -153,6 +154,40 @@ create table sessions (                           -- Auth.js database sessions
   expires_at timestamptz not null, created_at timestamptz not null default now()
 );
 ```
+
+### 2a. Countries (platform reference data)
+
+```sql
+create table countries (                          -- no business_id: the same rows, same ids, in every database
+  id                bigint generated always as identity primary key,
+  name              text not null unique,
+  code              char(2) not null unique,      -- ISO 3166-1 alpha-2 (IN, AE)
+  country_code      text not null,                -- dialling code without "+" (91, 971)
+  flag_icon         text,
+  phone_validation  jsonb,                        -- national number: length | min_length+max_length, pattern, example
+  currency_code     char(3) not null default 'INR',
+  currency_symbol   text not null default '₹',
+  currency_name     text,
+  currency_decimals smallint not null default 2,
+  currency_position text not null default 'before',
+  time_zone         text not null default 'Asia/Kolkata',
+  is_active         boolean not null default true,  -- shown in the pickers
+  sort_order        integer not null default 0,
+  created_at timestamptz not null default now(), updated_at timestamptz
+);
+-- plans.country_id bigint references countries(id): a plan priced for one country; null = every country
+```
+
+- Same shape as Quikpair's `countries` (its `CountrySeeder`: 69 countries; India and the Gulf active). Rows come from
+  `src/lib/countries-data.ts` through migration `0036_countries_seed` with **fixed ids**, so `businesses.country_id`
+  means the same country in the control database, every business database and the desktop app. The app reads the same
+  bundled list at run time (phone checks in the browser need no round trip); `tests/countries.test.ts` keeps table and
+  list equal. To change a country: edit the list, add a migration that upserts it.
+- Picking a country (Super admin › New business, Settings › Business, desktop first-run setup) fills `currency_code`,
+  `currency_symbol`, `currency_placement`, `currency_precision` and `time_zone` as **defaults** — the business can change
+  them afterwards. The country itself decides the mobile prefix and rules (docs/06 §17).
+- Not synced (`LOCAL_TABLES`) and not copied when a business moves (`tenant-move.ts CONTROL_ONLY`): every database
+  already has the rows from its migrations.
 
 ---
 
@@ -733,6 +768,26 @@ Full DDL and rationale in [modules/kitchen-orders.md](modules/kitchen-orders.md)
 
 
 `lanes`, `lane_reps`, `lane_stops`, `trips`, `trip_stops`, `users.default_lane_id`, `documents/payments.lane_id + trip_id`, `contact_addresses.latitude/longitude` — see [modules/lanes-field-sales.md](modules/lanes-field-sales.md). `share_links`, `share_logs`, `message_templates`, `contacts.whatsapp_opt_out` — see the Sharing section of [modules/contacts.md](modules/contacts.md).
+
+## 6e. Shop-type modules: serials, repair, used devices, rental (doc 25)
+
+Full DDL is in the module docs; summary of what is added:
+
+| Table / column | Purpose | Spec |
+|---|---|---|
+| `product_serials` (+ `serial_2`, `unit_cost`, `layer_id`, `margin_scheme`, extended status list) | one row per serialised unit | modules/products.md §Serial numbers |
+| `product_serial_events` | append-only serial history | modules/products.md |
+| `serial_holds` (replaces `product_serial_holds`) | maintenance / quotation / sales-order holds | modules/rental.md |
+| `products.is_used`, `products.is_rentable`, `products.rental_tracking`, `products.rental_deposit`, `products.rent_tax_category_id`, `products.rental_insurance_terms` | product flags | modules/used-devices.md, rental.md |
+| `locations.is_rental_fleet` | stock kept for rent; never sold from | modules/rental.md |
+| `businesses.shop_type` | preset used at creation | doc 25 §3.1 |
+| `documents.stock_on_draft`, `documents.capitalised`; `sub_type` values `repair`, `repair_inspection`, `rental`, `used_buy` | draft job bill moves stock; refurbish expense capitalised | modules/repair.md, used-devices.md |
+| `payments.purpose` (`payment` \| `deposit`), `payments.ref_type`, `payments.ref_id` | repair/rental advances and rental deposits (deposits are excluded from the wallet balance) | modules/rental.md |
+| `attachments` (entity, entity_id, kind, storage_key …) | photos and ID proofs for jobs, used phones, hand-over/return | doc 25 M0 |
+| `repair_jobs`, `repair_status_events`, `repair_settings_lists` | repair | modules/repair.md |
+| `used_device_details`, `used_device_questions` | used devices | modules/used-devices.md |
+| `rental_rates`, `rental_addons`, `rental_orders`, `rental_lines`, `rental_line_addons`, `rental_bookings` (exclusion constraint, `btree_gist`), `rental_extensions` | rental | modules/rental.md |
+| number sequences `repair` (JOB-), `used_buy` (UD-), `rental` (RENT-) | seeded when the module is switched on | — |
 
 ---
 

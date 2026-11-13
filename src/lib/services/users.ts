@@ -12,6 +12,8 @@ import { PERMISSION_KEYS } from "@/lib/auth/permissions";
 import { assertServerSession, can, type Session } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
 import { HOME_SCREENS } from "@/lib/auth/landing-screens";
+import { businessCountry } from "@/lib/countries";
+import { normalizePhone } from "@/lib/phone";
 
 /**
  * Staff users. Credentials live in Supabase Auth (created/updated here with the service role);
@@ -108,6 +110,10 @@ async function assertUserSeat(db: Awaited<ReturnType<typeof getDb>>, session: Se
 
 async function writeUser(session: Session, id: number | null, input: z.infer<typeof base>) {
   const db = await getDb(); const bid = session.business!.id;
+  // staff mobiles follow the business's country, stored like contacts' (docs/06 §Phone numbers)
+  const phone = normalizePhone(input.mobile, businessCountry(session.business));
+  if (!phone.ok) throw new AppError(phone.message, "mobile");
+  input = { ...input, mobile: phone.value };
   const dupU = await db.query.users.findFirst({ where: and(eq(s.users.businessId, bid), eq(s.users.username, input.username), isNull(s.users.deletedAt), id ? sql`id <> ${id}` : undefined) });
   if (dupU) throw new AppError("Username already taken", "username");
   // a new active user, or an inactive one switched back on, takes a plan seat

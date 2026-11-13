@@ -18,6 +18,11 @@ Reference: aipos `HomeController` (sales last 30 days, current FY monthly, produ
 | Production today | batches planned/finalised, yield | production docs |
 | Kitchen live | open tickets, late count | kitchen tickets |
 | Lanes today | trips in progress, collected so far, stops left | trips |
+| Repair (module) | jobs in shop, ready to deliver (with phone), overdue, received / delivered today, revenue this month | `repair_jobs` |
+| Rental (module) | going out today, due back today, overdue, units out / total, deposits held | `rental_bookings`, deposit payments |
+| Used phones (module) | in stock count and value, oldest in stock, sold this month with profit | `used_device_details`, serials |
+
+Default layout per shop type (doc 25 M4): a Mobile shop starts with KPI tiles, Repair, Used phones, Low stock, Recent sales.
 | Register | open registers, cash expected | registers |
 | Jobs / system | failed jobs, printer offline, backup status | jobs, print agents |
 

@@ -12,6 +12,7 @@ import { RouteLauncher } from "@/components/lanes/RouteLauncher";
 import { LaneMap } from "@/components/lanes/LaneMap";
 import { distanceTo, formatDistance, hasCoords, myPosition, positionIfAllowed } from "@/lib/geo";
 import type { TripStopRow } from "@/lib/services/trips";
+import { PhoneText } from "@/components/phone/PhoneText";
 
 type Opt = { id: number; name: string };
 type Figures = { salesCount: number; salesTotal: string; collected: string; visited: number; skipped: number; byMethod: Array<{ method: string; amount: string }> };
@@ -148,7 +149,7 @@ export function TripScreen({ trip, stops: initialStops, figures, lane, repName, 
                     {!hasCoords(s) && <span className="text-[11px] text-accent-2">no map pin</span>}
                   </div>
                   <p className="truncate text-[11.5px] text-ink-soft">
-                    {s.mobile ? <a href={`tel:${s.mobile}`} className="text-brand">{s.mobile}</a> : null}
+                    {s.mobile ? <a href={`tel:${s.mobile}`} className="text-brand"><PhoneText value={s.mobile} /></a> : null}
                     {s.address ? `${s.mobile ? " · " : ""}${s.address}` : ""}
                   </p>
                   <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px]">
@@ -446,7 +447,7 @@ function NearbySheet({ laneId, tripId, sym, canSell, onClose }: { laneId: number
                   <tr key={c.id}>
                     <td>
                       <Link href={`/contacts/${c.id}`} className="font-medium text-brand hover:underline">{c.name}</Link>
-                      <div className="text-[11.5px] text-ink-soft">{c.mobile ?? "—"} · {formatDistance(c.distanceM)} away{c.onLane ? " · on another round" : ""}</div>
+                      <div className="text-[11.5px] text-ink-soft"><PhoneText value={c.mobile} fallback="—" /> · {formatDistance(c.distanceM)} away{c.onLane ? " · on another round" : ""}</div>
                     </td>
                     <td className={`num ${Number(c.due) > 0.005 ? "font-semibold text-red-700" : "text-ink-soft"}`}>{Number(c.due) > 0.005 ? fmt(c.due, sym) : "—"}</td>
                     <td className="act">

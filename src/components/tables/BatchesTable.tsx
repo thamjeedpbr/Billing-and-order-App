@@ -5,6 +5,7 @@ import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTabl
 import { docHref } from "@/components/documents/ListCells";
 import { fmt } from "@/components/documents/money";
 import { fmtDateShort, qty } from "@/lib/format";
+import { useTimeZone } from "@/components/phone/CountryContext";
 import type { batchesPage } from "@/lib/services/list-actions";
 
 type Row = Awaited<ReturnType<typeof batchesPage>>["rows"][number];
@@ -15,6 +16,7 @@ type Row = Awaited<ReturnType<typeof batchesPage>>["rows"][number];
  * `today` is the server's date (YYYY-MM-DD) so days-left is the same on every render.
  */
 export function BatchesTable({ initial, loadMore, sym, showCost, today, empty }: { initial: Page<Row>; loadMore: (page: number) => Promise<{ rows: Row[]; total: number }>; sym: string; showCost: boolean; today: string; empty: React.ReactNode }) {
+  const tz = useTimeZone();
   const daysLeft = (d: string) => Math.round((Date.parse(d) - Date.parse(today)) / 86400000);
   const history = (r: Row) => `/inventory/history?variation=${r.l.variationId}&loc=${r.l.locationId}`;
   const cols: Col<Row>[] = [
@@ -22,7 +24,7 @@ export function BatchesTable({ initial, loadMore, sym, showCost, today, empty }:
       const src = docHref(r.docType, r.l.sourceDocumentId);
       return (<div className="min-w-0">
         <div className="font-mono font-semibold">{r.l.lotNumber ?? <span className="font-sans font-normal text-ink-soft">no batch no.</span>}</div>
-        <div className="whitespace-nowrap text-[11.5px] tabular-nums text-ink-soft">received {fmtDateShort(r.l.receivedAt)}{r.docNo && <> · {src ? <Link prefetch={false} href={src} className="font-mono text-brand hover:underline">{r.docNo}</Link> : <span className="font-mono">{r.docNo}</span>}</>}</div>
+        <div className="whitespace-nowrap text-[11.5px] tabular-nums text-ink-soft">received {fmtDateShort(r.l.receivedAt, tz)}{r.docNo && <> · {src ? <Link prefetch={false} href={src} className="font-mono text-brand hover:underline">{r.docNo}</Link> : <span className="font-mono">{r.docNo}</span>}</>}</div>
       </div>);
     } },
     { key: "product", label: "Product", render: (r) => (<div className="min-w-0">
@@ -43,11 +45,11 @@ export function BatchesTable({ initial, loadMore, sym, showCost, today, empty }:
         </div>);
     } },
     { key: "exp", label: "Expiry", render: (r) => {
-      if (!r.l.expiryDate) return <span className="text-ink-soft">—{r.l.mfgDate && <div className="text-[10.5px]">mfg {fmtDateShort(r.l.mfgDate)}</div>}</span>;
+      if (!r.l.expiryDate) return <span className="text-ink-soft">—{r.l.mfgDate && <div className="text-[10.5px]">mfg {fmtDateShort(r.l.mfgDate, tz)}</div>}</span>;
       const d = daysLeft(r.l.expiryDate);
       return (<>
-        <div className="flex items-center gap-1.5 whitespace-nowrap text-[12.5px] tabular-nums">{fmtDateShort(r.l.expiryDate)}{d < 0 ? <Badge tone="red">expired</Badge> : d <= 7 ? <Badge tone="amber">{d}d left</Badge> : null}</div>
-        <div className="whitespace-nowrap text-[10.5px] tabular-nums text-ink-soft">{d >= 0 && d > 7 ? `${d} days left` : null}{d > 7 && r.l.mfgDate ? " · " : null}{r.l.mfgDate ? `mfg ${fmtDateShort(r.l.mfgDate)}` : null}</div>
+        <div className="flex items-center gap-1.5 whitespace-nowrap text-[12.5px] tabular-nums">{fmtDateShort(r.l.expiryDate, tz)}{d < 0 ? <Badge tone="red">expired</Badge> : d <= 7 ? <Badge tone="amber">{d}d left</Badge> : null}</div>
+        <div className="whitespace-nowrap text-[10.5px] tabular-nums text-ink-soft">{d >= 0 && d > 7 ? `${d} days left` : null}{d > 7 && r.l.mfgDate ? " · " : null}{r.l.mfgDate ? `mfg ${fmtDateShort(r.l.mfgDate, tz)}` : null}</div>
       </>);
     } },
     ...(showCost ? [{ key: "value", label: "Value", align: "right", render: (r: Row) => (<div className="leading-tight">

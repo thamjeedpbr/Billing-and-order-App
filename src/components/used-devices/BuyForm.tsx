@@ -1,0 +1,227 @@
+"use client";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Alert, Button, Checkbox, Choice, Field, Input, Select, Textarea } from "@/components/ui";
+import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
+import { toast } from "@/components/ui/toast";
+import { fmt } from "@/components/documents/money";
+import { isValidImei, normaliseSerial } from "@/lib/serials";
+import { defaultPrices, ID_TYPES, type UsedDeviceSettings } from "@/lib/services/used-devices-config";
+import type { ImeiCheck, PriceHint } from "@/lib/services/used-devices";
+import { buyDevice, checkImei, findSeller, priceHintAction, setListed as listPhone } from "@/app/(app)/used-devices/actions";
+import { uploadAttachmentAction } from "@/lib/attachment-actions";
+import { ConditionChecklist, IncludedChips, type Answers } from "./ConditionChecklist";
+import { PhotoPicker } from "./PhotoPicker";
+import { shrinkImage } from "./shrink";
+import { PhoneInput } from "@/components/phone/PhoneInput";
+import { displayTimeZone } from "@/lib/format";
+
+type Opt = { id: number; name: string };
+type Errors = Record<string, string[]>;
+
+/** Buy a phone (modules/used-devices.md §1). Ctrl+S saves; Esc goes back. One save, one transaction on the server. */
+export function BuyForm({ settings, locations, defaultLocationId, sym, methods, accounts, brands, canSeeSeller }: {
+  settings: UsedDeviceSettings; locations: Opt[]; defaultLocationId: number | null; sym: string; methods: Opt[]; accounts: Opt[]; brands: string[]; canSeeSeller: boolean;
+}) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [errors, setErrors] = useState<Errors>({});
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const [locationId, setLocationId] = useState<number | null>(defaultLocationId);
+  const [imei, setImei] = useState(""); const [imei2, setImei2] = useState(""); const [notAPhone, setNotAPhone] = useState(false);
+  const [lastCheck, setCheck] = useState<ImeiCheck | null>(null);
+  const [brand, setBrand] = useState(""); const [model, setModel] = useState(""); const [storage, setStorage] = useState(""); const [ram, setRam] = useState(""); const [colour, setColour] = useState("");
+  const [battery, setBattery] = useState(""); const [included, setIncluded] = useState<string[]>([]);
+  const [answers, setAnswers] = useState<Answers>({}); const [grade, setGrade] = useState<string | null>(null); const [remarks, setRemarks] = useState("");
+  const [mobile, setMobile] = useState(""); const [name, setName] = useState(""); const [address, setAddress] = useState(""); const [sellerId, setSellerId] = useState<number | null>(null);
+  const [idType, setIdType] = useState<string>(ID_TYPES[0]); const [idNumber, setIdNumber] = useState(""); const [declaration, setDeclaration] = useState(false);
+  const [price, setPrice] = useState(""); const [asking, setAsking] = useState(""); const [minPrice, setMinPrice] = useState(""); const [pricesTouched, setPricesTouched] = useState(false);
+  const [listed, setListed] = useState(true); const [marginScheme, setMarginScheme] = useState(settings.marginSchemeDefault);
+  const [photos, setPhotos] = useState<File[]>([]); const [idPhotos, setIdPhotos] = useState<File[]>([]);
+  const [hintRes, setHint] = useState<PriceHint | null>(null);
+  const [payNow, setPayNow] = useState(true); const [methodId, setMethodId] = useState<number | null>(methods[0]?.id ?? null); const [accountId, setAccountId] = useState<number | null>(null); const [payAmount, setPayAmount] = useState("");
+
+  // IMEI live check (debounced): Luhn on the client at once, duplicates from the server
+  const n = normaliseSerial(imei);
+  const luhnBad = !notAPhone && n.length >= 15 && !isValidImei(n);
+  const check = lastCheck && lastCheck.number === n && n.length >= (notAPhone ? 4 : 15) ? lastCheck : null; // the answer for what is typed now
+  const seq = useRef(0);
+  useEffect(() => {
+    const my = ++seq.current;
+    if (n.length < (notAPhone ? 4 : 15)) return;
+    const t = setTimeout(async () => { const r = await checkImei({ imei: n, notAPhone }); if (my === seq.current && r.ok) setCheck(r.data); }, 250);
+    return () => clearTimeout(t);
+  }, [n, notAPhone]);
+
+  // price suggestion: how phones of this brand + model (+ storage) sold before
+  const hintSeq = useRef(0);
+  useEffect(() => {
+    const my = ++hintSeq.current;
+    if (!brand.trim() || !model.trim()) return;
+    const t = setTimeout(async () => { const r = await priceHintAction({ brand, model, storage: storage || null }); if (my === hintSeq.current) setHint(r.ok ? r.data : null); }, 400);
+    return () => clearTimeout(t);
+  }, [brand, model, storage]);
+  // no brand + model: no suggestion (derived, not reset from the effect)
+  const hint = brand.trim() && model.trim() ? hintRes : null;
+
+  // default asking / minimum price follow the price paid until the user changes them
+  const defaults = useMemo(() => defaultPrices(Number(price) || 0, settings), [price, settings]);
+  const askingShown = pricesTouched ? asking : Number(price) > 0 ? defaults.asking : "";
+  const minShown = pricesTouched ? minPrice : Number(price) > 0 ? defaults.min : "";
+
+  const lookupSeller = async (typed = mobile) => {
+    const m = typed.trim();
+    if (m.replace(/\D/g, "").length < 6) return;
+    const r = await findSeller({ mobile: m });
+    if (r.ok && r.data) {
+      setSellerId(r.data.id); setName(r.data.name);
+      if (r.data.address && !address) setAddress(r.data.address);
+      if (r.data.idProofNumber && !idNumber) { setIdNumber(r.data.idProofNumber); if (r.data.idProofType) setIdType(r.data.idProofType); }
+    } else setSellerId(null);
+  };
+
+  const err = (k: string) => errors[k];
+  const save = () => start(async () => {
+    setErrors({}); setFormError(null);
+    if (settings.idRequired && !idPhotos.length) { setErrors({ idPhoto: ["Take a photo of the seller's ID proof"] }); setFormError("Take a photo of the seller's ID proof (Settings › Used devices requires it)"); return; }
+    const r = await buyDevice({
+      locationId, imei: n, imei2: imei2 || null, notAPhone, brand, model, storage, ram, colour, batteryHealth: battery, included, condition: answers, grade, remarks,
+      seller: { contactId: sellerId, name, mobile, address: address || null }, idProofType: idType, idProofNumber: idNumber, declaration,
+      price, askingPrice: askingShown, minPrice: minShown, listed, marginScheme,
+      pay: payNow ? { amount: payAmount === "" ? Number(price) || 0 : Number(payAmount), paymentMethodId: methodId, accountId } : null,
+    });
+    if (!r.ok) { setErrors(r.error.fieldErrors ?? {}); setFormError(r.error.message); toast(r.error.message, "error"); return; }
+    toast(`Bought · ${r.data.docNo ?? ""}`);
+    if (r.data.warning) toast(r.data.warning, "error");
+    // the phone exists now: attach the photos, then list it if that waited for the ID proof
+    const serialId = r.data.serialId;
+    let idSaved = 0, failed = 0;
+    for (const [kind, files] of [["id_proof", idPhotos], ["photo", photos]] as const) {
+      for (const file of files) {
+        const u = await uploadAttachmentAction({ entity: "used_device", entityId: serialId, kind, file: await shrinkImage(file) });
+        if (u.ok) { if (kind === "id_proof") idSaved++; } else failed++;
+      }
+    }
+    if (failed) toast(`${failed} photo${failed === 1 ? "" : "s"} could not be saved — add them on the phone's page`, "error");
+    if (r.data.listPending && idSaved) {
+      const l = await listPhone({ serialId, listed: true });
+      if (!l.ok) toast(l.error.message, "error");
+    }
+    router.push(`/used-devices/${serialId}?new=1`);
+  });
+
+  const blocked = !!check?.blocked || luhnBad;
+  return (
+    <form className="contents" onSubmit={(e) => { e.preventDefault(); if (!pending) save(); }}>
+      <EditorLayout
+        backHref="/used-devices" title="Buy a phone" subtitle="Scan the IMEI (*#06#), check the phone, pay the seller"
+        hints={[["Ctrl+S", "Save"], ["Esc", "Back"]]}
+        footer={<div className="flex items-center gap-2">
+          <div className="flex-1 text-[13px] text-ink-soft">{Number(price) > 0 ? <>Paying <b className="text-ink">{fmt(payNow ? (payAmount === "" ? price : payAmount) : 0, sym)}</b> of {fmt(price, sym)}</> : "Enter the price paid"}</div>
+          <Button type="submit" disabled={pending || blocked} hotkey="Ctrl+S" data-hotkey="save">{pending ? "Saving…" : "Save buy"}</Button>
+        </div>}
+        side={<>
+          <SideSection title="Seller">
+            <Field label="Mobile" required error={err("seller.mobile")}>
+              <PhoneInput defaultValue={mobile} onPhoneChange={(m) => { setMobile(m); setSellerId(null); }} onPhoneBlur={(m) => void lookupSeller(m)} required />
+            </Field>
+            {sellerId && <p className="text-[12.5px] text-accent-2">Existing contact — {name}</p>}
+            <Field label="Name" required error={err("seller.name")}><Input value={name} onChange={(e) => setName(e.target.value)} disabled={!!sellerId} /></Field>
+            <Field label="Address"><Textarea rows={2} value={address} onChange={(e) => setAddress(e.target.value)} /></Field>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="ID proof" required={settings.idRequired}><Select value={idType} onChange={(e) => setIdType(e.target.value)}>{ID_TYPES.map((t) => <option key={t}>{t}</option>)}</Select></Field>
+              <Field label="ID number" required={settings.idRequired} error={err("idProofNumber")}><Input value={idNumber} onChange={(e) => setIdNumber(e.target.value)} autoComplete="off" /></Field>
+            </div>
+            <PhotoPicker label="Photo of the ID proof" required={settings.idRequired} files={idPhotos} onChange={setIdPhotos} error={err("idPhoto")} />
+            {!canSeeSeller && <p className="text-[12px] text-ink-soft">Seller details are saved for the KYC register; only managers see them later.</p>}
+            <label className="flex items-start gap-2 rounded-lg border border-line-soft bg-zebra p-2 text-[13px]">
+              <input type="checkbox" checked={declaration} onChange={(e) => setDeclaration(e.target.checked)} className="mt-0.5 h-4 w-4 accent-accent" />
+              <span>{settings.declarationText}{err("declaration") && <span className="block text-stop">{err("declaration")!.join(", ")}</span>}</span>
+            </label>
+          </SideSection>
+          <SideSection title="Price">
+            <Field label="Price paid to the seller" required error={err("price")}><Input type="number" step="any" min={0} value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Asking price" hint={`+${settings.marginPercent}%`} error={err("askingPrice")}><Input type="number" step="any" min={0} value={askingShown} onChange={(e) => { if (!pricesTouched) { setMinPrice(minShown); setPricesTouched(true); } setAsking(e.target.value); }} /></Field>
+              <Field label="Minimum price" error={err("minPrice")}><Input type="number" step="any" min={0} value={minShown} onChange={(e) => { if (!pricesTouched) { setAsking(askingShown); setPricesTouched(true); } setMinPrice(e.target.value); }} /></Field>
+            </div>
+            {hint && (
+              <div className="rounded-lg border border-line-soft bg-zebra p-2 text-[12.5px]">
+                <div className="font-semibold text-ink">Like this phone</div>
+                {hint.sold > 0
+                  ? <div>Sold {hint.sold}: avg {fmt(hint.avgSell ?? 0, sym)}{hint.minSell !== hint.maxSell ? ` (${fmt(hint.minSell ?? 0, sym)} – ${fmt(hint.maxSell ?? 0, sym)})` : ""}{hint.avgDays != null ? ` · ~${hint.avgDays} days to sell` : ""}</div>
+                  : <div>None sold yet</div>}
+                {hint.avgBuy && <div className="text-ink-soft">Avg paid {fmt(hint.avgBuy, sym)}{hint.avgProfit ? ` · avg profit ${fmt(hint.avgProfit, sym)}` : ""}</div>}
+                {hint.inStock > 0 && <div className="text-ink-soft">{hint.inStock} in stock now</div>}
+              </div>
+            )}
+            <Checkbox label="List for sale now (POS can sell it)" checked={listed} onChange={(e) => setListed(e.target.checked)} />
+            {listed && settings.idRequired && <p className="text-[12px] text-ink-soft">Listed once the ID-proof photo is saved.</p>}
+            <Checkbox label="Margin scheme (seller not GST-registered)" checked={marginScheme} onChange={(e) => setMarginScheme(e.target.checked)} />
+          </SideSection>
+          <SideSection title="Pay the seller">
+            <div className="grid grid-cols-2 gap-2">
+              <Choice on={payNow} onClick={() => setPayNow(true)}>Pay now</Choice>
+              <Choice on={!payNow} onClick={() => setPayNow(false)}>Pay later</Choice>
+            </div>
+            {payNow ? <>
+              <div className="flex flex-wrap gap-1.5">{methods.map((m) => <Choice key={m.id} on={methodId === m.id} onClick={() => setMethodId(m.id)} className="px-3">{m.name}</Choice>)}</div>
+              {err("pay.paymentMethodId") && <p className="text-[12.5px] text-stop">{err("pay.paymentMethodId")!.join(", ")}</p>}
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Amount" hint="Blank = all of it"><Input type="number" step="any" min={0} value={payAmount} placeholder={price || "0"} onChange={(e) => setPayAmount(e.target.value)} /></Field>
+                <Field label="Account"><Select value={accountId ?? ""} onChange={(e) => setAccountId(e.target.value ? Number(e.target.value) : null)}><option value="">Default</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
+              </div>
+            </> : <p className="text-[12.5px] text-ink-soft">The amount stays due to the seller (Purchases › supplier dues).</p>}
+          </SideSection>
+        </>}
+      >
+        <div className="mx-auto flex max-w-4xl flex-col gap-4">
+          {formError && <Alert>{formError}</Alert>}
+          <section className="gbox flex flex-col gap-3">
+            <h2 className="font-semibold">Phone</h2>
+            <div className="grid gap-3 md:grid-cols-3">
+              <div className="md:col-span-2">
+                <Field label={notAPhone ? "Serial number" : "IMEI 1"} required error={err("imei")}>
+                  <Input value={imei} onChange={(e) => setImei(e.target.value)} autoFocus placeholder={notAPhone ? "Serial no." : "15 digits — scan the box or dial *#06#"} className="font-mono" autoComplete="off" />
+                </Field>
+                <div className="mt-1 min-h-5 text-[12.5px]">
+                  {luhnBad && <span className="text-stop">Not a valid IMEI (check digit wrong) — check the number</span>}
+                  {!luhnBad && check?.blocked && <span className="font-semibold text-stop">{check.blocked} — can&apos;t buy it again</span>}
+                  {!luhnBad && !check?.blocked && check?.soldBefore && <span className="text-accent-2">We sold this phone {check.soldBefore.at ? `on ${new Date(check.soldBefore.at).toLocaleDateString("en-IN", { timeZone: displayTimeZone() })}` : "before"}{check.soldBefore.customer ? ` to ${check.soldBefore.customer}` : ""}{check.soldBefore.docId ? <> (<Link href={`/sales/${check.soldBefore.docId}`} className="underline" target="_blank">{check.soldBefore.docNo}</Link>)</> : null} — you can still buy it</span>}
+                  {!luhnBad && check && !check.blocked && !check.soldBefore && check.valid && <span className="text-accent-2">✓ New IMEI</span>}
+                </div>
+              </div>
+              <Field label="IMEI 2" error={err("imei2")}><Input value={imei2} onChange={(e) => setImei2(e.target.value)} className="font-mono" autoComplete="off" /></Field>
+            </div>
+            <Checkbox label="Not a phone (tablet / laptop without IMEI — no IMEI check)" checked={notAPhone} onChange={(e) => setNotAPhone(e.target.checked)} />
+            <div className="grid gap-3 md:grid-cols-3">
+              <Field label="Brand" required error={err("brand")}><Input value={brand} onChange={(e) => setBrand(e.target.value)} list="ud-brands" placeholder="Apple, Samsung…" /></Field>
+              <Field label="Model" error={err("model")}><Input value={model} onChange={(e) => setModel(e.target.value)} placeholder="iPhone 13" /></Field>
+              <Field label="Storage"><Input value={storage} onChange={(e) => setStorage(e.target.value)} placeholder="128GB" /></Field>
+              <Field label="RAM"><Input value={ram} onChange={(e) => setRam(e.target.value)} placeholder="6GB" /></Field>
+              <Field label="Colour"><Input value={colour} onChange={(e) => setColour(e.target.value)} /></Field>
+              <Field label="Battery health %" error={err("batteryHealth")}><Input type="number" min={0} max={100} value={battery} onChange={(e) => setBattery(e.target.value)} /></Field>
+            </div>
+            <datalist id="ud-brands">{[...new Set([...brands, "Apple", "Samsung", "OnePlus", "Xiaomi", "Redmi", "Vivo", "Oppo", "Realme", "Motorola", "Google", "Nothing", "iQOO", "Poco"])].map((b) => <option key={b} value={b} />)}</datalist>
+            <div className="flex flex-col gap-1"><span className="text-[13.5px] font-medium text-ink-soft">Came with</span><IncludedChips value={included} onChange={setIncluded} /></div>
+            {locations.length > 1 && (
+              <Field label="Shop" error={err("locationId")}><Select value={locationId ?? ""} onChange={(e) => setLocationId(e.target.value ? Number(e.target.value) : null)} className="!w-60">{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
+            )}
+          </section>
+          <section className="gbox flex flex-col gap-3">
+            <h2 className="font-semibold">Condition</h2>
+            <ConditionChecklist questions={settings.questions} grades={settings.grades} answers={answers} onAnswers={setAnswers} grade={grade} onGrade={setGrade} />
+            <Field label="Remarks"><Textarea rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Anything else about the phone" /></Field>
+          </section>
+          <section className="gbox flex flex-col gap-2">
+            <h2 className="font-semibold">Photos</h2>
+            <PhotoPicker label="Front, back and sides of the phone" files={photos} onChange={setPhotos} multiple />
+            <p className="text-[12px] text-ink-soft">Saved with the phone after you save the buy. More can be added on the phone&apos;s page.</p>
+          </section>
+        </div>
+      </EditorLayout>
+    </form>
+  );
+}

@@ -2,14 +2,12 @@ import Link from "next/link";
 import { LinkButton } from "@/components/ui";
 import { AdminHeader, Box, Empty, Pill, Segments } from "@/components/admin/ui";
 import { listPlans } from "@/lib/services/platform";
-import { OPTIONAL_MODULES, PRICING_LABELS, SETUP_LABELS } from "@/lib/platform/constants";
+import { PRICING_LABELS, SETUP_LABELS } from "@/lib/platform/constants";
+import { MODULE_LABELS, OPTIONAL_MODULES } from "@/lib/modules/registry";
 import { inr, PER, priceLabel } from "@/lib/platform/admin-format";
 
 export const dynamic = "force-dynamic";
 
-const MODULE_LABELS: Record<(typeof OPTIONAL_MODULES)[number], string> = {
-  kitchen: "Kitchen & cutting screens", printer: "Printers", delivery: "Delivery", manufacturing: "Manufacturing", lanes: "Lanes", commissions: "Commissions",
-};
 const SHORT_PRICING: Record<string, string> = { per_business: "Per business", per_device: "Per PC", one_time: "One time" };
 
 export default async function PlansPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {

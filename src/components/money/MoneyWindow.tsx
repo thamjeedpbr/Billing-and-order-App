@@ -7,6 +7,7 @@ import { toast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/useConfirm";
 import { fmt } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
+import { useTimeZone } from "@/components/phone/CountryContext";
 import { getAccountsForMethod, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import { TypeAheadCell } from "@/components/grid/TypeAheadCell";
 import { gridCell, useGridNav } from "@/components/grid/useGridNav";
@@ -42,6 +43,7 @@ export function MoneyWindow({ initialTab, initialParty = null, methods, accounts
   initialTab: Dir; initialParty?: PartyOption | null; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; locations: Array<{ id: number; name: string }>;
   defaultLocationId: number | null; sym: string; today: string; canCancel: boolean; canStatement: boolean; canNewHead: boolean;
 }) {
+  const tz = useTimeZone();
   const router = useRouter();
   const { ask, confirmDialog } = useConfirm();
   const [tab, setTab] = useState<Dir>(initialTab);
@@ -202,11 +204,11 @@ export function MoneyWindow({ initialTab, initialParty = null, methods, accounts
                 {after(focused) != null && <div className="flex justify-between border-t border-line-soft pt-1"><span className="text-ink-soft">After this row</span><span className="font-semibold tabular-nums">{fmt(after(focused)!, sym)}</span></div>}
                 {snap.openBills.length > 0 && (
                   <div><div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Open bills (oldest first)</div>
-                    <ul className="divide-y divide-line-soft text-[12.5px]">{snap.openBills.map((b) => <li key={b.id} className="flex justify-between py-1"><span><span className="font-mono">{b.docNo ?? `#${b.id}`}</span> <span className="text-ink-soft">{fmtDate(b.date)}</span></span><span className="tabular-nums">{fmt(b.due, sym)}</span></li>)}</ul></div>
+                    <ul className="divide-y divide-line-soft text-[12.5px]">{snap.openBills.map((b) => <li key={b.id} className="flex justify-between py-1"><span><span className="font-mono">{b.docNo ?? `#${b.id}`}</span> <span className="text-ink-soft">{fmtDate(b.date, tz)}</span></span><span className="tabular-nums">{fmt(b.due, sym)}</span></li>)}</ul></div>
                 )}
                 {snap.recent.length > 0 && (
                   <div><div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Last entries</div>
-                    <ul className="divide-y divide-line-soft text-[12px]">{snap.recent.map((r, k) => <li key={k} className="flex justify-between gap-2 py-1"><span className="truncate"><span className="text-ink-soft">{fmtDate(r.date)}</span> {r.label}</span><span className="tabular-nums">{fmt(r.amount, sym)}</span></li>)}</ul></div>
+                    <ul className="divide-y divide-line-soft text-[12px]">{snap.recent.map((r, k) => <li key={k} className="flex justify-between gap-2 py-1"><span className="truncate"><span className="text-ink-soft">{fmtDate(r.date, tz)}</span> {r.label}</span><span className="tabular-nums">{fmt(r.amount, sym)}</span></li>)}</ul></div>
                 )}
               </div>
             )}
@@ -291,7 +293,7 @@ export function MoneyWindow({ initialTab, initialParty = null, methods, accounts
         </div>
 
         <div className="mt-5">
-          <div className="mb-1.5 flex items-baseline gap-2"><h2 className="text-[13.5px] font-semibold">{isIn ? "Received" : "Paid"} on {fmtDate(date)}</h2><span className="text-[12px] text-ink-soft">entries saved from this window</span></div>
+          <div className="mb-1.5 flex items-baseline gap-2"><h2 className="text-[13.5px] font-semibold">{isIn ? "Received" : "Paid"} on {fmtDate(date, tz)}</h2><span className="text-[12px] text-ink-soft">entries saved from this window</span></div>
           {entries == null ? <p className="text-[12.5px] text-ink-soft">Loading…</p> : !entries.length ? <p className="text-[12.5px] text-ink-soft">Nothing yet.</p> : (
             <div className="overflow-x-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
               <table className="dt">

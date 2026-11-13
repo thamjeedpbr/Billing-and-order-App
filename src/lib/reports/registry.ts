@@ -10,15 +10,20 @@ import { EXPENSE_REPORTS } from "@/lib/services/reports/expenses";
 import { MANUFACTURING_REPORTS } from "@/lib/services/reports/manufacturing";
 import { KITCHEN_REPORTS } from "@/lib/services/reports/kitchen";
 import { ACTIVITY_REPORTS } from "@/lib/services/reports/activity";
+import { COMMISSION_REPORTS } from "@/lib/services/reports/commissions";
 
 /** Every report, in menu order. The lane report keeps its own page and is listed by `href`. */
 export const REPORTS: ReportDef[] = [
   ...SALES_REPORTS, ...PURCHASE_REPORTS, ...STOCK_REPORTS, ...CONTACT_REPORTS, ...PAYMENT_REPORTS, ...TAX_REPORTS, ...PROFIT_REPORTS,
-  ...EXPENSE_REPORTS, ...MANUFACTURING_REPORTS, ...KITCHEN_REPORTS,
+  ...EXPENSE_REPORTS, ...COMMISSION_REPORTS, ...MANUFACTURING_REPORTS, ...KITCHEN_REPORTS,
   { slug: "lanes", title: "Lane / rep collection report", group: "lanes", description: "Sales, collections, accounts and stops per lane, rep and customer.", perm: "lanes.reports.own", module: "lanes", href: "/reports/lanes" },
+  // shop-type modules (docs/25): each keeps its own reports page
+  { slug: "repairs", title: "Repair reports", group: "shop", description: "Jobs, repair profit, parts used, open jobs, advances held, technicians, re-entries.", perm: "repair.report.own", module: "repair", href: "/repairs/reports" },
+  { slug: "used-devices", title: "Used phone reports", group: "shop", description: "Used stock and its age, profit per phone, bought and sold, by brand, margin-scheme sales.", perm: "used_devices.report", module: "used_devices", href: "/used-devices/reports" },
+  { slug: "rentals", title: "Rental reports", group: "shop", description: "Utilisation per item, rental revenue, deposits held, overdue, late fees and damage.", perm: "rental.report.own", module: "rental", href: "/rentals/reports" },
   ...ACTIVITY_REPORTS,
 ];
 
-export const GROUP_ORDER: ReportGroup[] = ["sales", "purchases", "stock", "contacts", "payments", "tax", "profit", "expenses", "manufacturing", "kitchen", "lanes", "activity"];
+export const GROUP_ORDER: ReportGroup[] = ["sales", "purchases", "stock", "contacts", "payments", "tax", "profit", "expenses", "manufacturing", "kitchen", "lanes", "shop", "activity"];
 
 export function getReport(slug: string) { return REPORTS.find((r) => r.slug === slug) ?? null; }

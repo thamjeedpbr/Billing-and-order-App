@@ -13,19 +13,20 @@ export function sumRows(columns: Column[], rows: Row[]): Row {
 }
 
 /** CSV cell: raw numbers (no symbol) so spreadsheets can sum; dates in the app's display format. */
-export function csvCell(c: Column, v: Cell): string {
+export function csvCell(c: Column, v: Cell, tz?: string | null): string {
   if (v == null) return "";
-  if (c.kind === "date") return fmtDate(String(v));
-  if (c.kind === "datetime") return fmtDateTime(String(v));
+  if (c.kind === "date") return fmtDate(String(v), tz);
+  if (c.kind === "datetime") return fmtDateTime(String(v), tz);
   if (["money", "qty", "int", "pct"].includes(c.kind ?? "")) return String(Number(v));
   return String(v);
 }
 
-export function toCsv(columns: Column[], rows: Row[], totals?: Row | null) {
+/** `tz`: the business's time zone (a route handler has no per-request default — lib/format.ts). */
+export function toCsv(columns: Column[], rows: Row[], totals?: Row | null, tz?: string | null) {
   const esc = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const lines = [columns.map((c) => esc(c.label)).join(",")];
-  for (const r of rows) lines.push(columns.map((c) => esc(csvCell(c, r[c.key]))).join(","));
-  if (totals && Object.keys(totals).length) lines.push(columns.map((c, i) => esc(i === 0 && totals[c.key] == null ? "Total" : csvCell(c, totals[c.key]))).join(","));
+  for (const r of rows) lines.push(columns.map((c) => esc(csvCell(c, r[c.key], tz))).join(","));
+  if (totals && Object.keys(totals).length) lines.push(columns.map((c, i) => esc(i === 0 && totals[c.key] == null ? "Total" : csvCell(c, totals[c.key], tz))).join(","));
   return "﻿" + lines.join("\n");
 }
 

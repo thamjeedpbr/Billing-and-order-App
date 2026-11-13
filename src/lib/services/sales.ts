@@ -33,8 +33,16 @@ export const saveSale = action({
   run: async (input, session) => {
     const db = await getDb();
     if (input.subType === "pos" && !can(session, "pos.access")) throw new AppError("You need permission: pos.access");
+    // a repair job's / rental's bill changes only through its own screens (docs/25)
+    if (input.subType === "repair" || input.subType === "rental") throw new AppError("Open the repair job or rental to bill it");
     // advancePaid / fromOrder are server-only (set by invoiceFromOrder); from the browser they would skip the credit gate and the token.
-    const res = await db.transaction((tx) => saveSaleTx(tx, session, { ...input, advancePaid: 0, fromOrder: null }));
+    const res = await db.transaction(async (tx) => {
+      if (input.id) {
+        const [d] = await tx.select({ subType: s.documents.subType }).from(s.documents).where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, session.business!.id)));
+        if (d?.subType === "repair" || d?.subType === "rental") throw new AppError("Open the repair job or rental to bill it");
+      }
+      return saveSaleTx(tx, session, { ...input, advancePaid: 0, fromOrder: null });
+    });
     if (res.tokenNo) await notifyLocation(input.locationId); // kitchen sale: stations, board and queue refresh
     revalidatePath("/sales"); revalidatePath("/pos"); revalidatePath("/inventory/stock");
     return res;
@@ -148,6 +156,18 @@ export async function customerWallet(contactId: number): Promise<string> {
   if (!c || c.isDefault) return "0";
   return (await walletBalance(db, Number(contactId))).toFixed(2);
 }
+
+// ---------- receipt on a network thermal printer (ESC/POS) ----------
+/** Queue a billed invoice's receipt on a network printer — margin-scheme wording included (sale-receipt.ts). */
+export const printSaleOnNetworkPrinter = action({
+  schema: z.object({ id: z.coerce.number().int(), printerId: z.coerce.number().int() }),
+  permission: "sale.print",
+  run: async (input, session) => {
+    const db = await getDb();
+    const { queueSaleReceiptTx } = await import("./sale-receipt");
+    return db.transaction((tx) => queueSaleReceiptTx(tx, session, input));
+  },
+});
 
 // ---------- sales return (credit note) ----------
 export const createSaleReturn = action({
@@ -299,7 +319,7 @@ export async function salesKpis(session: Session) {
     todayCount: sql<number>`count(*) filter (where status = 'final' and doc_date >= date_trunc('day', now() at time zone ${tz}) at time zone ${tz})`,
     month: sql<string>`coalesce(sum(grand_total) filter (where status = 'final' and doc_date >= date_trunc('month', now() at time zone ${tz}) at time zone ${tz}), 0)`,
     due: sql<string>`coalesce(sum(grand_total - paid_total) filter (where status = 'final'), 0)`,
-    drafts: sql<number>`count(*) filter (where status = 'draft')`,
+    drafts: sql<number>`count(*) filter (where status = 'draft' and coalesce(sub_type, '') not in ('repair', 'rental'))`,
   }).from(s.documents).where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "sale")));
   return { today: r[0]!.today, todayCount: Number(r[0]!.todayCount), month: r[0]!.month, due: r[0]!.due, drafts: Number(r[0]!.drafts) };
 }
@@ -312,6 +332,8 @@ function saleListWhere(session: Session, q: SaleListQuery, items = false) {
   if (!can(session, "sale.view_all")) conds.push(eq(s.documents.createdBy, session.user.id));
   if (!can(session, "location.access_all")) conds.push(inArray(s.documents.locationId, session.locationIds.length ? session.locationIds : [-1]));
   if (q.status && q.status !== "all") conds.push(eq(s.documents.status, q.status)); else conds.push(sql`${s.documents.status} <> 'draft'`);
+  // a repair job's / rental's open bill lives on the job (docs/25), not in the sales drafts
+  conds.push(sql`not (${s.documents.status} = 'draft' and coalesce(${s.documents.subType}, '') in ('repair', 'rental'))`);
   // an order added to today's running bill leaves an unnumbered, merged-away bill behind: not a real invoice
   conds.push(sql`not (${s.documents.status} = 'cancelled' and ${s.documents.docNo} is null)`);
   if (q.payment && q.payment !== "all") conds.push(and(eq(s.documents.paymentStatus, q.payment), eq(s.documents.status, "final"))!);
@@ -457,7 +479,7 @@ export async function parkedSales(session: Session, locationId: number) {
     itemsSummary: sql<string>`(select string_agg(concat(coalesce(nullif(dl.description, ''), p.name), ' (', dl.quantity, ')'), ', ') from document_lines dl join products p on p.id = dl.product_id where dl.document_id = ${s.documents.id})`,
   })
     .from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId))
-    .where(and(eq(s.documents.businessId, session.business!.id), eq(s.documents.type, "sale"), eq(s.documents.status, "draft"), eq(s.documents.locationId, locationId))).orderBy(desc(s.documents.id)).limit(30);
+    .where(and(eq(s.documents.businessId, session.business!.id), eq(s.documents.type, "sale"), eq(s.documents.status, "draft"), eq(s.documents.locationId, locationId), sql`coalesce(${s.documents.subType}, '') not in ('repair', 'rental')`)).orderBy(desc(s.documents.id)).limit(30);
 }
 
 export async function getParkedSalesAction(locationId: number) {
@@ -466,7 +488,7 @@ export async function getParkedSalesAction(locationId: number) {
 }
 export async function loadDraftAction(id: number) {
   const session = await requirePermission("sale.create");
-  const d = await getSale(session, Number(id)); if (!d || d.status !== "draft") return null;
+  const d = await getSale(session, Number(id)); if (!d || d.status !== "draft" || d.subType === "repair" || d.subType === "rental") return null;
   // The counter works in tax-inclusive prices: a back-office line priced ex-tax is handed over as its inc-tax equivalent.
   const asInclusive = (l: (typeof d.lines)[number]["l"]) => {
     if (storedPriceMode(l) === "inclusive" || !(Number(l.unitPriceExc) > 0)) return { unitPrice: Number(l.unitPriceBeforeDiscount), discountValue: Number(l.lineDiscountValue) };
@@ -505,7 +527,7 @@ export async function deleteDraftAction(id: number) {
   const db = await getDb(); const bid = session.business!.id;
   await db.transaction(async (tx) => {
     const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, Number(id)), eq(s.documents.businessId, bid), eq(s.documents.type, "sale"), eq(s.documents.status, "draft"))).for("update");
-    if (!d || !canSeeSale(session, d)) return;
+    if (!d || !canSeeSale(session, d) || d.subType === "repair" || d.subType === "rental") return;
     await tx.delete(s.documents).where(eq(s.documents.id, d.id));
     await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: d.id, action: "draft_deleted", changes: { grandTotal: d.grandTotal } });
   });

@@ -14,6 +14,7 @@ export async function getStationInfo(stationId: number) {
     where: and(eq(s.kitchenStations.id, stationId), isNull(s.kitchenStations.deletedAt)),
   });
   if (!station) return null;
+  const [b] = await db.select({ tz: s.businesses.timeZone }).from(s.businesses).where(eq(s.businesses.id, station.businessId));
   return {
     id: station.id,
     businessId: station.businessId,
@@ -24,5 +25,7 @@ export async function getStationInfo(stationId: number) {
     hasDisplay: station.hasDisplay,
     requiresPin: Boolean(station.displayPin),
     escalationMinutes: station.escalationMinutes ?? [10, 20],
+    /** the business's time zone: order times on the screen are shown in it */
+    timeZone: b?.tz ?? null,
   };
 }

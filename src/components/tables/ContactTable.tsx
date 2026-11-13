@@ -9,10 +9,12 @@ import { RowActions } from "@/components/ui/RowActions";
 import { setContactActive } from "@/lib/services/contacts";
 import { fmt } from "@/components/documents/money";
 import { fmtDateShort } from "@/lib/format";
+import { useTimeZone } from "@/components/phone/CountryContext";
 import { BalanceCell } from "@/components/documents/ListCells";
 import type { PaymentAccountOption, PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import { ContactPaySheet, ShareStatement } from "@/components/contacts/LedgerPanel";
 import { Modal } from "@/components/ui/Modal";
+import { PhoneText } from "@/components/phone/PhoneText";
 
 type Row = Awaited<ReturnType<typeof contactsPage>>["rows"][number];
 type Can = { update: boolean; deactivate: boolean; purchase: boolean; pay: boolean; ledger: boolean; share: boolean };
@@ -22,6 +24,7 @@ type Can = { update: boolean; deactivate: boolean; purchase: boolean; pay: boole
  * split, part payment, date). `payment` = methods + accounts; without it the pay action falls back to the contact page.
  */
 export function ContactTable({ initial, loadMore, sort, sortLink, empty, kind, can, sym, businessName, payment }: { initial: Page<Row>; loadMore: (page: number) => Promise<{ rows: Row[]; total: number }>; sort: string; sortLink: string; empty: React.ReactNode; kind: "customer" | "supplier"; can: Can; sym: string; businessName: string; payment?: { methods: PaymentMethodOption[]; accounts: PaymentAccountOption[] } }) {
+  const tz = useTimeZone();
   const side = kind === "supplier" ? "supplier" : "customer";
   const [payRow, setPayRow] = useState<Row | null>(null);
   const [shareWith, setShareWith] = useState<Row | null>(null);
@@ -38,7 +41,7 @@ export function ContactTable({ initial, loadMore, sort, sortLink, empty, kind, c
           {!r.isActive && <Badge tone="red">inactive</Badge>}
         </div>
         <div className="text-[11.5px] text-ink-soft">
-          {phone && <a href={`tel:${phone}`} className="tabular-nums hover:text-brand">{phone}</a>}
+          {phone && <a href={`tel:${phone}`} className="tabular-nums hover:text-brand"><PhoneText value={phone} /></a>}
           {[phone ? null : "no mobile", sub, r.code].filter(Boolean).map((x, i) => <span key={i}>{phone || i > 0 ? " · " : ""}{x}</span>)}
         </div>
       </div>);
@@ -50,8 +53,8 @@ export function ContactTable({ initial, loadMore, sort, sortLink, empty, kind, c
     // positive = they owe us (customer) / we owe them (supplier); negative = advance / credit held
     { key: "due", label: "Balance", sort: "due", align: "right", render: (r) => <BalanceCell balance={r.balance} overdue={r.overdue} side={side} sym={sym} limit={kind === "customer" ? r.creditLimit : null} /> },
     { key: "activity", label: "Last activity", sort: "activity", render: (r) => (<>
-      <div className="whitespace-nowrap text-[12.5px] tabular-nums">{r.lastActivity ? fmtDateShort(r.lastActivity) : <span className="text-ink-soft">no bills yet</span>}</div>
-      {r.createdAt && <div className="whitespace-nowrap text-[11px] tabular-nums text-ink-soft">added {fmtDateShort(r.createdAt)}</div>}
+      <div className="whitespace-nowrap text-[12.5px] tabular-nums">{r.lastActivity ? fmtDateShort(r.lastActivity, tz) : <span className="text-ink-soft">no bills yet</span>}</div>
+      {r.createdAt && <div className="whitespace-nowrap text-[11px] tabular-nums text-ink-soft">added {fmtDateShort(r.createdAt, tz)}</div>}
     </>) },
     { key: "act", label: "Actions", className: "act w-56 !py-0.5 text-right", render: (r) => <RowActions items={[
       { kind: "link", icon: "eye", title: "View", href: `/contacts/${r.id}?as=${side}` },
@@ -101,7 +104,7 @@ export function ContactTable({ initial, loadMore, sort, sortLink, empty, kind, c
       <Modal title={`Share statement — ${shareWith.displayName}`} onClose={() => setShareWith(null)}>
         <p className="mb-2 text-[12.5px] text-ink-soft">A read-only link the {side} can open any time — no login needed. Shows their statement and current balance.</p>
         <dl className="mb-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-md border border-line-soft bg-zebra px-3 py-2 text-[12.5px]">
-          <dt className="text-ink-soft">Mobile</dt><dd className="tabular-nums">{shareWith.mobile ?? <span className="text-accent-2">none — WhatsApp will ask who to send to</span>}</dd>
+          <dt className="text-ink-soft">Mobile</dt><dd className="tabular-nums">{shareWith.mobile ? <PhoneText value={shareWith.mobile} /> : <span className="text-accent-2">none — WhatsApp will ask who to send to</span>}</dd>
           <dt className="text-ink-soft">{kind === "customer" ? "Balance due" : "We owe"}</dt><dd className="font-semibold tabular-nums">{fmt(Math.max(Number(shareWith.balance), 0), sym)}</dd>
           {shareWith.whatsappOptOut && <><dt className="text-ink-soft">WhatsApp</dt><dd className="text-accent-2">opted out of messages</dd></>}
         </dl>

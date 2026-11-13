@@ -9,7 +9,28 @@ export const JOB_REGISTRY: Record<string, { class: JobClass; handler: (job: type
   purge_old_rows: { class: "light", handler: async () => ({ done: true }) },
   daily_summary_refresh: { class: "light", handler: async () => ({ done: true }) },
   stock_drift_check: { class: "light", handler: async () => ({ done: true, result: await stockDriftCheck() }) },
+  rental_daily: { class: "light", handler: async () => ({ done: true, result: await rentalDaily() }) },
+  // WhatsApp Cloud API auto-messages (services/whatsapp.ts): queued inside the record's transaction, retried with back-off
+  whatsapp_send: { class: "light", handler: async (job) => (await import("@/lib/services/whatsapp")).whatsappSendJob(job) },
 };
+
+/**
+ * Hourly (enqueued by /api/cron): rental maintenance holds that start put the unit under maintenance, holds that end put
+ * it back in stock, and monthly rentals still out get their automatic interim bill (modules/rental.md). Only businesses
+ * with the rental module on; one failing never stops the rest.
+ */
+async function rentalDaily() {
+  const { rentalDailyTx } = await import("@/lib/services/rental-extras");
+  const db = await getDb();
+  const done: Record<number, unknown> = {};
+  for (const b of await db.select({ id: schema.businesses.id, mods: schema.businesses.enabledModules, settings: schema.businesses.settings, currencySymbol: schema.businesses.currencySymbol, timeZone: schema.businesses.timeZone, countryId: schema.businesses.countryId }).from(schema.businesses).where(sql`${schema.businesses.isActive}`)) {
+    if (!(b.mods as Record<string, boolean> | null)?.rental) continue;
+    try { done[b.id] = await db.transaction((tx) => rentalDailyTx(tx, b.id)); } catch (e) { done[b.id] = { error: e instanceof Error ? e.message : String(e) }; }
+    // due-back / overdue WhatsApp messages (only when switched on in Settings › Messaging)
+    try { await db.transaction(async (tx) => (await import("@/lib/services/whatsapp")).whatsappRentalScan(tx, b)); } catch (e) { console.error("whatsapp rental scan", { businessId: b.id, error: e instanceof Error ? e.message : String(e) }); }
+  }
+  return done;
+}
 
 /**
  * Nightly ledger check (docs/06 §stock, enqueued once a day by /api/cron): level = Σ movements = Σ batches per

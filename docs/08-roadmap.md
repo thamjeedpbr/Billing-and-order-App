@@ -39,8 +39,15 @@
 - Go-live minimum from doc 13: IGST place-of-supply + GSTR-1 export, offline-lite POS queue, print agent packaged, UltimatePOS migration run & reconciled, restore drill, FIFO concurrency + tenant isolation tests, security review.
 - Playwright e2e, performance pass (100k rows), backups, Sentry, docs, demo data, data migration script from UltimatePOS (see 09).
 
+## Phase 9 — Shop-type modules (doc 25)
+- **M0** serials table + IMEI scan everywhere, one module registry, shop types, plan templates, Technician role, deposit payments, attachments table.
+- **M1** Repair (+ M1b board, commission basis, re-entry, estimate approval).
+- **M2** Used devices (one-transaction buy, grade, refurbish, resell, margin scheme, KYC register).
+- **M3** Rental (rates, bookings with exclusion constraint, fleet location, deposit, hand over / take back, calendar).
+- **M4** widgets per shop type, POS shortcuts, phone screens, Cloud API messages, rental interim bills.
+
 ## v1.5
-- WhatsApp share & reminders, email invoices, multi-currency purchases, serial numbers, warranties, ageing report, e-invoice/e-way bill (India) if needed.
+- WhatsApp share & reminders, email invoices, multi-currency purchases, warranties, ageing report, e-invoice/e-way bill (India) if needed.
 
 ## v2
 - Offline POS (PWA + sync), sales orders with stock reservation, reward points, recurring invoices, double-entry accounting export, mobile app (React Native / Expo) using the same services via API routes.

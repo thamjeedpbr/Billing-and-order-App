@@ -7,6 +7,7 @@ import { AppError } from "@/lib/errors";
 import { can, type Session } from "@/lib/auth/session";
 import { computeLine, computeTotals, findByClientKey, insertDocument, insertLines, refreshPaid, taxContextFor, type LineInput } from "./documents";
 import { issueStock, lotsForLine, reverseDocumentStock, stockTargetsFor, type Tx } from "./stock";
+import { normaliseSerial, serialsField } from "@/lib/serials";
 import { openRegisterFor } from "./register";
 import { nextToken, sendToKitchen, voidOrderTickets } from "./kitchen";
 import { nextNumber } from "./numbering";
@@ -14,6 +15,9 @@ import { ulid } from "ulid";
 import { customerBalanceSql, spendWallet, tagWalletUse, walletBalance, walletPaymentIds } from "./customer-balance";
 import { atLocalDate } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
+import { marginBreakup } from "./tax";
+import { usedDeviceSettings } from "./used-devices-config";
+import { syncDocumentCommissions } from "./commissions";
 
 /**
  * Sale posting (modules/sales.md): build lines/totals, issue stock, record payments, send to kitchen — all on the caller's
@@ -26,6 +30,7 @@ const lineSchema = z.object({
   unitPrice: num.pipe(z.number().min(0)), priceMode: z.enum(["inclusive", "exclusive"]).default("inclusive"),
   discountType: z.enum(["fixed", "percentage"]).nullable().default(null), discountValue: num.pipe(z.number().min(0)).default(0),
   taxCategoryId: optInt, layerId: optInt,
+  serials: serialsField,
   description: z.string().trim().nullable().default(null),
   name: z.string().trim().nullable().default(null),
   note: z.string().trim().nullable().default(null),
@@ -38,7 +43,8 @@ export const saleSchema = z.object({
   clientKey: z.string().trim().min(8).max(64).nullable().default(null),
   id: optInt,                                            // existing draft to finalise / update
   status: z.enum(["draft", "final"]),
-  subType: z.enum(["pos", "invoice"]).default("pos"),
+  /** repair / rental: the job's or rental's own bill (docs/25) — kept out of the parked-bills and draft lists */
+  subType: z.enum(["pos", "invoice", "repair", "rental"]).default("pos"),
   contactId: optInt,                                     // null = walk-in
   locationId: z.coerce.number({ message: "Pick a location" }).int(),
   priceGroupId: optInt,
@@ -58,6 +64,8 @@ export const saleSchema = z.object({
   advancePaid: num.pipe(z.number().min(0)).default(0),
   /** Pay this much from the customer's wallet (their advances). Capped on the server at the wallet and the bill. */
   walletAmount: num.pipe(z.number().min(0)).default(0),
+  /** Server callers only (repair / rental): take the wallet money from these records' own advances first. */
+  walletPrefer: z.object({ refType: z.enum(["repair_job", "rental"]), refIds: z.array(z.number().int()) }).optional(),
   /** Invoice raised from a sales order: reuse its token and kitchen state — never a second KOT / token. */
   fromOrder: z.object({ id: z.number().int(), tokenNo: z.string().nullable(), kitchenStatus: z.string().nullable() }).nullable().default(null),
   /** POS "Pay & complete": the customer takes the order now — billed and delivered, no kitchen ticket. */
@@ -193,7 +201,9 @@ async function buildSale(tx: Tx, session: Session, input: SaleInput) {
   const at = input.docDate ? atLocalDate(input.docDate, session.business!.timeZone) : new Date();
   const ctx = await taxContextFor(tx, bid, input.locationId, contactId, at.toISOString().slice(0, 10));
   // Bills raised from an order were priced (and checked) when the order was taken.
-  if (!input.fromOrder) await assertPricing(tx, session, input.lines, input.discountValue);
+  // Repair and rental bills are priced by their own services (repair.edit_price / rental.edit_price, server quotes) and
+  // reach here only from them — the public saveSale refuses those sub-types.
+  if (!input.fromOrder && input.subType !== "repair" && input.subType !== "rental") await assertPricing(tx, session, input.lines, input.discountValue);
   // POS: a product marked "requires processing" (cutting) always goes to its station — also when a parked bill
   // or a quick-pay path doesn't send the flag. Bills raised from an order keep the order's own flags.
   const processing = new Set<number>();
@@ -223,6 +233,8 @@ async function buildSale(tx: Tx, session: Session, input: SaleInput) {
       note: l.note ?? null,
     });
   }
+  // used phones under the GST margin scheme: tax on the margin only (no-op for every other line)
+  const margins = await applyMarginScheme(tx, bid, input.lines, lines);
   const roundToWhole = roundToWholeFor(session);
   const totals = computeTotals(lines, { discountType: input.discountType, discountValue: input.discountValue, shippingCharges: input.shippingCharges, otherCharges: input.otherCharges, roundToWhole });
   
@@ -251,7 +263,7 @@ async function buildSale(tx: Tx, session: Session, input: SaleInput) {
     geoLatitude: input.geoLatitude == null ? null : String(input.geoLatitude),
     geoLongitude: input.geoLongitude == null ? null : String(input.geoLongitude),
   };
-  return { lines, totals, header, contact, at, isKitchenOrder };
+  return { lines, totals, header, contact, at, isKitchenOrder, margins };
 }
 
 /** A user's max discount % (header + line discounts together, against the value before any discount). */
@@ -278,8 +290,11 @@ async function postStock(tx: Tx, session: Session, docId: number, lineIds: numbe
   for (const [i, l] of lines.entries()) {
     const target = targets.get(l.variationId); if (!target) continue;
     const own = target.own; // a batch picked on the line belongs to this product (its own or its main item's stock)
-    await issueStock(tx, { businessId: bid, locationId: input.locationId, variationId: target.variationId, productId: target.productId, type: "sale", qty: new Decimal(l.quantity).mul(target.factor).toDecimalPlaces(4).toString(), layerId: own ? input.lines[i]?.layerId ?? null : null, documentId: docId, documentLineId: lineIds[i]!, movedAt: at, createdBy: session.user.id, allowNegative, skipExpired: true });
-    await tx.update(s.documentLines).set({ ...(await lotsForLine(tx, lineIds[i]!)), note: l.note ?? null }).where(eq(s.documentLines.id, lineIds[i]!));
+    await issueStock(tx, { businessId: bid, locationId: input.locationId, variationId: target.variationId, productId: target.productId, type: "sale", qty: new Decimal(l.quantity).mul(target.factor).toDecimalPlaces(4).toString(), layerId: own ? input.lines[i]?.layerId ?? null : null, documentId: docId, documentLineId: lineIds[i]!, movedAt: at, createdBy: session.user.id, allowNegative, skipExpired: true,
+      // serialised units (IMEIs) leave by number; only on the item's own stock — a cut-to-order item has none
+      serials: own && target.factor.eq(1) ? input.lines[i]?.serials : undefined });
+    const serials = own && target.factor.eq(1) && input.lines[i]?.serials?.length ? input.lines[i]!.serials!.map(normaliseSerial) : null;
+    await tx.update(s.documentLines).set({ ...(await lotsForLine(tx, lineIds[i]!)), note: l.note ?? null, ...(serials ? { serialNumbers: serials } : {}) }).where(eq(s.documentLines.id, lineIds[i]!));
   }
 }
 
@@ -342,9 +357,11 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
       referenceNo: input.referenceNo ?? draft.referenceNo, notes: input.notes ?? draft.notes,
     };
   }
-  const { lines, totals, header, contact, at, isKitchenOrder } = await buildSale(tx, session, input);
+  const { lines, totals, header, contact, at, isKitchenOrder, margins } = await buildSale(tx, session, input);
   // billing a parked draft updates it in place (no insertDocument), so the closed-period check is made here too
   if (input.status === "final") await assertOpenPeriod(tx, bid, at);
+  if (input.status === "final") await assertUsedMinPrice(tx, session, input.lines, lines);
+  if (input.status === "final") await assertUsedIdProof(tx, session, input.lines);
   const methodRows = await paymentMethodsFor(tx, bid, input.payments);
   // Wallet: counts as already paid (like an order's advance) — capped at what the customer holds and what the bill needs.
   const wallet = input.status === "final" && input.walletAmount > 0 && !contact.isDefault
@@ -429,21 +446,101 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
     });
     docId = d.id; docNo = d.docNo; lineIds = d.lineIds;
   }
+  await saveMarginLines(tx, bid, docId, lineIds, margins);
   let change = "0.00", dueOut = totals.grandTotal;
   if (final) {
     await postStock(tx, session, docId, lineIds, lines, input, at);
     const pr = await postPayments(tx, session, docId, { locationId: input.locationId, contactId: header.contactId, laneId: header.laneId, tripId: header.tripId }, input.payments, methodRows, totals.grandTotal, at, registerId, prepaid.toNumber());
     change = pr.change; dueOut = pr.due;
     if (wallet.gt(0)) {
-      const used = await spendWallet(tx, header.contactId, docId, wallet);
+      const used = await spendWallet(tx, header.contactId, docId, wallet, "customer", input.walletPrefer);
       await refreshPaid(tx, docId);
       // an order's advance is moved on by the caller; anything the wallet could not cover stays due
       dueOut = Decimal.max(new Decimal(pr.due).plus(wallet.minus(used)), 0).toFixed(2);
     }
     if (isKitchenOrder && !input.fromOrder && !input.deliverNow) await sendToKitchen(tx, docId, bid, input.locationId, session.user.id);
+    await syncDocumentCommissions(tx, session, docId);
   }
   await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: docId, action: input.status === "final" ? "finalised" : input.id ? "draft_updated" : "draft_created", changes: { docNo, grandTotal: totals.grandTotal } });
   return { id: docId, docNo, grandTotal: totals.grandTotal, change, due: dueOut, status: input.status, tokenNo, registerId, contactId: header.contactId, wallet: wallet.toFixed(2) };
+}
+
+/**
+ * GST margin scheme (modules/used-devices.md §Tax, CGST rule 32(5)): a line selling a used phone whose serial carries
+ * `margin_scheme` is taxed on max(0, price − the price paid to the seller) only, at the line's own rates. The line keeps
+ * its price; its tax, price without tax and breakup are recomputed. Lines without such a serial are left as they are.
+ * Returns what saveMarginLines records once the lines have ids.
+ */
+type MarginRow = { index: number; serialId: number; buyPrice: string; salePrice: string; margin: string; taxable: string; tax: string };
+async function applyMarginScheme(tx: Tx, bid: number, input: SaleInput["lines"], lines: Array<Awaited<ReturnType<typeof computeLine>>>): Promise<MarginRow[]> {
+  const wanted = input.flatMap((l, i) => (l.serials ?? []).map((n) => ({ n: normaliseSerial(n), i })));
+  if (!wanted.length) return [];
+  const nums = wanted.map((w) => w.n);
+  const rows = await tx.execute<{ id: number; n: string; n2: string | null; buy: string }>(sql`
+    select ps.id::int as id, ps.serial_number as n, ps.serial_2 as n2, u.buy_price::text as buy from product_serials ps join used_device_details u on u.serial_id = ps.id
+     where ps.business_id = ${bid} and u.business_id = ${bid} and ps.margin_scheme and (ps.serial_number in ${nums} or ps.serial_2 in ${nums})`);
+  if (!rows.length) return [];
+  const out: MarginRow[] = [];
+  for (const [i, l] of lines.entries()) {
+    const mine = wanted.filter((w) => w.i === i).map((w) => rows.find((r) => r.n === w.n || r.n2 === w.n));
+    const hit = mine.find(Boolean);
+    if (!hit) continue;
+    if (mine.length !== 1 || !new Decimal(l.quantity).eq(1)) throw new AppError(`Line ${l.lineNo}: a margin-scheme phone goes on its own line, qty 1`, "lines");
+    const before = new Decimal(l.unitPriceBeforeDiscount);
+    const disc = l.lineDiscountType === "percentage" ? before.mul(l.lineDiscountValue).div(100) : new Decimal(l.lineDiscountValue);
+    const price = Decimal.max(before.minus(disc), 0);
+    const m = marginBreakup(price.toString(), hit.buy, input[i]!.priceMode, l.taxBreakup.map((c) => ({ component: c.component, rate: c.rate })));
+    const s4 = (v: Decimal.Value) => new Decimal(v).toDecimalPlaces(4).toString();
+    Object.assign(l, {
+      unitPriceExc: s4(m.taxableExc), unitTax: s4(m.taxTotal), unitPriceInc: s4(m.priceInc),
+      lineTotal: s4(m.priceInc), lineTax: s4(m.taxTotal), lineExc: s4(m.taxableExc),
+      taxBreakup: m.components.map((c) => ({ ...c, amount: s4(c.amount) })),
+    });
+    out.push({ index: i, serialId: Number(hit.id), buyPrice: s4(hit.buy), salePrice: s4(price), margin: m.margin, taxable: s4(m.taxable), tax: s4(m.taxTotal) });
+  }
+  return out;
+}
+async function saveMarginLines(tx: Tx, bid: number, docId: number, lineIds: number[], margins: MarginRow[]) {
+  if (!margins.length) return;
+  await tx.insert(s.usedMarginLines).values(margins.map((m) => ({ documentLineId: lineIds[m.index]!, businessId: bid, documentId: docId, serialId: m.serialId, buyPrice: m.buyPrice, salePrice: m.salePrice, margin: m.margin, taxable: m.taxable, tax: m.tax })));
+}
+
+/**
+ * Settings › Used devices › "Seller's ID proof is required": a used phone can't be billed until a photo of the
+ * seller's ID (attachment kind `id_proof` on the phone) is saved. Only checked when the module is on.
+ */
+async function assertUsedIdProof(tx: Tx, session: Session, input: SaleInput["lines"]) {
+  if (!session.business!.enabledModules?.used_devices || !usedDeviceSettings(session.business!.settings).idRequired) return;
+  const nums = input.flatMap((l) => (l.serials ?? []).map(normaliseSerial));
+  if (!nums.length) return;
+  const bid = session.business!.id;
+  const [miss] = await tx.execute<{ n: string }>(sql`
+    select ps.serial_number as n from product_serials ps join used_device_details u on u.serial_id = ps.id
+     where ps.business_id = ${bid} and u.business_id = ${bid} and (ps.serial_number in ${nums} or ps.serial_2 in ${nums})
+       -- a listed phone already passed the photo check when it was listed (setListedTx); phones bought before photos existed stay sellable
+       and not u.listed
+       and not exists (select 1 from attachments a where a.business_id = ${bid} and a.entity = 'used_device' and a.entity_id = ps.id and a.kind = 'id_proof' and a.deleted_at is null)
+     limit 1`);
+  if (miss) throw new AppError(`IMEI ${miss.n}: save a photo of the seller's ID proof on the phone's page before selling it`, "lines");
+}
+
+/**
+ * modules/used-devices.md §Sell: a used phone sold under its minimum price needs `used_devices.sell_below_min`. Read
+ * from the phone's IMEI on the line (the POS IMEI scan puts it there); compared on the tax-inclusive unit price.
+ */
+async function assertUsedMinPrice(tx: Tx, session: Session, input: SaleInput["lines"], computed: Array<{ unitPriceInc: string }>) {
+  if (can(session, "used_devices.sell_below_min")) return;
+  const wanted = input.flatMap((l, i) => (l.serials ?? []).map((n) => ({ n: normaliseSerial(n), i })));
+  if (!wanted.length) return;
+  const rows = await tx.execute<{ n: string; n2: string | null; min: string }>(sql`
+    select ps.serial_number as n, ps.serial_2 as n2, d.min_price::text as min from product_serials ps join used_device_details d on d.serial_id = ps.id
+     where ps.business_id = ${session.business!.id} and d.min_price is not null
+       and (ps.serial_number in ${wanted.map((w) => w.n)} or ps.serial_2 in ${wanted.map((w) => w.n)})`);
+  for (const w of wanted) {
+    const r = rows.find((x) => x.n === w.n || x.n2 === w.n);
+    if (r && new Decimal(computed[w.i]!.unitPriceInc).lt(new Decimal(r.min).minus(0.005)))
+      throw new AppError(`IMEI ${w.n}: the lowest price for this used phone is ${new Decimal(r.min).toFixed(2)} — selling below it needs permission (used_devices.sell_below_min)`, "lines");
+  }
 }
 
 /** Cancel a sale: stock back, payments voided. Caller checks `sale.cancel`. */
@@ -468,6 +565,7 @@ export async function cancelSaleTx(tx: Tx, session: Session, id: number, reason:
     await tx.update(s.documents).set({ status: "cancelled", kitchenStatus: "voided", paidTotal: "0", paymentStatus: "due", cancelledAt: new Date(), cancelledReason: reason ?? "Bill cancelled" }).where(eq(s.documents.id, order.id));
     await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sales_order", entityId: order.id, action: "cancelled", changes: { reason, viaInvoice: id } });
   }
+  await syncDocumentCommissions(tx, session, id); // commission earned on it is reversed
   return d;
 }
 
@@ -559,7 +657,7 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
   await assertOpenPeriod(tx, bid, d.docDate);
 
   // The round, register and source stay the invoice's own; the browser can't restamp them.
-  const { lines, totals, header, contact, at } = await buildSale(tx, session, { ...input, subType: (d.subType ?? "invoice") as SaleInput["subType"], laneId: d.laneId, tripId: d.tripId, orderType: null, fromOrder: null });
+  const { lines, totals, header, contact, at, margins } = await buildSale(tx, session, { ...input, subType: (d.subType ?? "invoice") as SaleInput["subType"], laneId: d.laneId, tripId: d.tripId, orderType: null, fromOrder: null });
   await assertOpenPeriod(tx, bid, at); // the new date too: an invoice can't be moved into a closed period
   // A named customer's bill keeps its customer (the payments are theirs). A walk-in bill may be moved onto a customer's
   // account — its payments go with it — which is how a walk-in bill can take a higher total without collecting now.
@@ -599,6 +697,7 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
   const editable = Object.fromEntries(Object.entries(header).filter(([k]) => !KEEP.has(k))) as Partial<typeof header>;
   await tx.update(s.documents).set({ ...editable, ...totals, updatedAt: new Date(), meta: sql`${s.documents.meta} || ${JSON.stringify({ editCount: Number((d.meta as { editCount?: number } | null)?.editCount ?? 0) + 1, lastEditedAt: new Date().toISOString() })}::jsonb` }).where(eq(s.documents.id, d.id));
   const lineIds = await insertLines(tx, bid, d.id, lines);
+  await saveMarginLines(tx, bid, d.id, lineIds, margins);
   await postStock(tx, session, d.id, lineIds, lines, input, at);
   // 5. money: paid above the new total → trim the newest allocations; the rest of those payments is the customer's advance
   let advance = new Decimal(0);
@@ -635,6 +734,7 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
     change = r.change;
   }
   await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: d.id, action: "edited", changes: { docNo: d.docNo, revisionId: rev!.id, before: { grandTotal: d.grandTotal, contactId: d.contactId }, after: { grandTotal: totals.grandTotal, contactId: header.contactId }, collected: collect.toFixed(2), [contact.isDefault ? "refunded" : "keptAsAdvance"]: advance.toFixed(2) } });
+  await syncDocumentCommissions(tx, session, d.id);
   const [after] = await tx.select({ paidTotal: s.documents.paidTotal }).from(s.documents).where(eq(s.documents.id, d.id));
   return { id: d.id, docNo: d.docNo, grandTotal: totals.grandTotal, change, due: Decimal.max(total.minus(after?.paidTotal ?? 0), 0).toFixed(2), status: "final" as const, tokenNo: d.tokenNo, registerId: null as number | null, contactId: header.contactId, keptAsAdvance: contact.isDefault ? "0.00" : advance.toFixed(2), refunded: contact.isDefault ? advance.toFixed(2) : "0.00", wallet: "0.00" };
 }

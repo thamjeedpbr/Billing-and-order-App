@@ -39,6 +39,21 @@ export function breakup(price: string | number, mode: "inclusive" | "exclusive",
   return { taxableExc: taxable.toDecimalPlaces(4).toString(), taxTotal: taxTotal.toDecimalPlaces(4).toString(), priceInc: taxable.plus(taxTotal).toDecimalPlaces(4).toString(), components: comps };
 }
 
+/**
+ * GST margin scheme (CGST rule 32(5), modules/used-devices.md §Tax) for one unit of a second-hand good: only
+ * max(0, price − purchase price) is taxed. `price` follows the line's mode — inclusive: the margin includes the tax and
+ * the customer pays `price`; exclusive: the tax is added on the margin. `taxableExc` / `priceInc` keep the line meaning
+ * (price without tax / with tax); `taxable` is the value the tax was charged on.
+ */
+export function marginBreakup(price: string | number, buyPrice: string | number, mode: "inclusive" | "exclusive", components: Array<{ component: string; rate: number }>): TaxBreakup & { margin: string; taxable: string } {
+  const p = new Decimal(price);
+  const margin = Decimal.max(p.minus(buyPrice), 0);
+  const m = breakup(margin.toString(), mode, components);
+  const tax = new Decimal(m.taxTotal);
+  const exc = mode === "inclusive" ? p.minus(tax) : p;
+  return { taxableExc: exc.toDecimalPlaces(4).toString(), taxTotal: m.taxTotal, priceInc: exc.plus(tax).toDecimalPlaces(4).toString(), components: m.components, margin: margin.toDecimalPlaces(4).toString(), taxable: m.taxableExc };
+}
+
 export async function rulesForCategory(db: Db, businessId: number, taxCategoryId: number): Promise<Rule[]> {
   const rows = await db.select().from(s.taxRules).where(and(eq(s.taxRules.businessId, businessId), eq(s.taxRules.taxCategoryId, taxCategoryId), eq(s.taxRules.isActive, true)));
   return rows.map((r) => ({ supplyType: r.supplyType, customerType: r.customerType, locationId: r.locationId, effectiveFrom: String(r.effectiveFrom), effectiveTo: r.effectiveTo ? String(r.effectiveTo) : null, priority: r.priority, components: r.components }));
