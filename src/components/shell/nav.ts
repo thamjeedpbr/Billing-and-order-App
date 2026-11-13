@@ -50,6 +50,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/rentals", label: "Rentals", perm: "rental.*", icon: "orders" },
     { href: "/rentals/new", label: "New rental", perm: "rental.create", icon: "orders" },
     { href: "/rentals/calendar", label: "Rental calendar", perm: "rental.calendar", icon: "calendar" },
+    { href: "/rentals/availability", label: "Rental availability", perm: "rental.calendar", icon: "calendar" },
     { href: "/rentals/items", label: "Rental items & rates", perm: "rental.rates.manage", icon: "tag" },
     { href: "/rentals/addons", label: "Rental add-ons", perm: "rental.addons.manage", icon: "tag" },
     { href: "/rentals/holds", label: "Maintenance holds", perm: "rental.holds.manage", icon: "adjust" },

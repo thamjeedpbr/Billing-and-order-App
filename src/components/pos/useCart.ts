@@ -4,9 +4,10 @@ import Decimal from "decimal.js";
 import type { loadDraftAction } from "@/lib/services/sales";
 import { useNow } from "@/components/ui/useNow";
 import { itemName } from "@/lib/format";
+import { resolveScan, scaleQuantity } from "@/lib/barcode/scan";
 import { D, lineMath, newCartKey, whenLabel } from "./types";
 import type { Catalog, Item, Stations, Customer, Line } from "./types";
-import type { SerialPick } from "@/lib/services/serial-actions";
+import type { SerialPick } from "@/lib/services/line-scan";
 
 type LoadedDraft = NonNullable<Awaited<ReturnType<typeof loadDraftAction>>>;
 type Discount = "" | "fixed" | "percentage";
@@ -51,6 +52,7 @@ export function useCart({
   onRestore,
   lookupSerial,
   onSerialRefused,
+  onPickUnit,
 }: {
   catalog: Catalog;
   stations: Stations;
@@ -72,6 +74,8 @@ export function useCart({
   lookupSerial?: (q: string) => Promise<SerialPick>;
   /** The IMEI exists but can't be sold here ("is sold (INV-…)"). */
   onSerialRefused?: (message: string) => void;
+  /** A serial-tracked item tapped / searched without its IMEI: PosScreen asks "Which unit?" (then calls addSerial). */
+  onPickUnit?: (item: Item, qty: number) => void;
 }) {
   const [lines, setLines] = useState<Line[]>([]);
   /** Travels with every attempt to post this cart, so a retry after a lost answer returns the bill already made. */
@@ -148,6 +152,7 @@ export function useCart({
 
   const add = useCallback(
     (i: Item, qty = 1) => {
+      if (i.serialised && onPickUnit) { onPickUnit(i, Math.max(1, Math.round(qty))); return; }
       setLastAddedId(i.variationId);
       setLines((ls) => {
         const ex = ls.find((l) => l.variationId === i.variationId && !l.serial);
@@ -174,7 +179,7 @@ export function useCart({
       });
       onAdd?.();
     },
-    [priceOf, onAdd]
+    [priceOf, onAdd, onPickUnit]
   );
 
   const setLine = (k: string, p: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...p } : l)));
@@ -209,11 +214,27 @@ export function useCart({
     }]);
     onAdd?.();
   };
-  const onSearchEnter = async () => {
-    const code = q.trim();
-    const exact = catalog.items.find((i) => i.barcode && i.barcode === code);
+  /**
+   * Enter in the search box — usually a scanner (modules/products.md §Scanning). Order: the exact barcode, the exact
+   * SKU (any letter case), a weighing-scale label (adds the weight inside it), an IMEI / serial, then the first name match.
+   * A SKU is never matched by part ("12" must not add "SKU-1234").
+   */
+  const onSearchEnter = async (scanned?: string) => {
+    // `scanned`: a code from the camera (CameraScan) — the same path as a scanner typing it and pressing Enter
+    const code = (typeof scanned === "string" ? scanned : q).trim();
+    if (!code) return;
+    const hit = resolveScan(code, catalog.items, catalog.scaleBarcode);
+    if (hit) {
+      if (hit.via === "scale") {
+        // a price label: the weight is the price ÷ the price per kg (decimal math, lib/barcode/scan.ts)
+        const qty = Number(scaleQuantity(hit, priceOf(hit.item)));
+        if (qty > 0) add(hit.item, qty);
+      } else add(hit.item);
+      setQ("");
+      return;
+    }
     // not a barcode but shaped like an IMEI / serial: ask before falling back to the first name match
-    if (!exact && lookupSerial && /^[A-Za-z0-9][A-Za-z0-9 -]{5,}$/.test(code) && /\d/.test(code)) {
+    if (lookupSerial && /^[A-Za-z0-9][A-Za-z0-9 -]{5,}$/.test(code) && /\d/.test(code)) {
       const r = await lookupSerial(code).catch(() => null);
       if (r?.ok) {
         const it = catalog.items.find((i) => i.variationId === r.variationId);
@@ -223,7 +244,11 @@ export function useCart({
       }
       if (r && !r.ok) { onSerialRefused?.(r.message); return; }
     }
-    const pick = exact ?? items[0];
+    // a camera code that is not a barcode / SKU / IMEI: put it in the search box so the list shows what matches
+    if (typeof scanned === "string") { setQ(code); return; }
+    // the name search; the list above also matches part of a SKU, but Enter only takes a name match
+    const lc = code.toLowerCase();
+    const pick = items.find((i) => itemName(i.name, i.variation).toLowerCase().includes(lc));
     if (pick) {
       add(pick);
       setQ("");
@@ -330,7 +355,7 @@ export function useCart({
     orderType, setOrderType, promisedMins, setPromisedMins, later, setLater, stationId, setStationId,
     mobilePane, setMobilePane,
     isFuture, isKitchenCart, laterAt, now, laterLabel,
-    variantsOf, items, priceOf, add, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
+    variantsOf, items, priceOf, add, addSerial, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
     sub, tax, disc, total,
     clear, applyDraft, cartKey,
   };

@@ -13,7 +13,7 @@ export type ReceiveLine = { lineId: number; lineNo: number; name: string; sku: s
 export function ReceiveForm({ id, docNo, supplier, location, lines: initial, sym }: { id: number; docNo: string; supplier: string; location: string; lines: ReceiveLine[]; sym: string }) {
   const [state, formAction, pending] = useActionState(receiveFormAction.bind(null, id), null);
   const router = useRouter();
-  useEffect(() => { if (state?.ok) { toast(state.data.status === "received" ? "Stock received — batches created" : "Partially received"); router.push(`/purchases/${id}`); } }, [state, router, id]);
+  useEffect(() => { if (state?.ok) { toast(state.data.status === "received" ? "Stock received — batches created" : "Partially received"); router.push(`/purchases/${id}?received=1`); } }, [state, router, id]);
   const err = state && !state.ok ? state.error : null;
   useEffect(() => { if (err && err.code !== "VALIDATION") toast(err.message, "error"); }, [err]);
   const [now] = useState(nowLocal);

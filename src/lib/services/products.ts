@@ -11,6 +11,8 @@ import { productSchema, type ProductInput, type VariationInput } from "@/lib/val
 import type { ActionResult } from "@/lib/validation/common";
 import { rulesForCategory, pickRule } from "./tax";
 import { syncVariantPrices } from "./variants";
+import { assertBarcodeFree } from "./labels";
+import { AppError } from "@/lib/errors";
 
 function fail(parsedErr: { issues: Array<{ path: PropertyKey[]; message: string }> }): ActionResult<never> {
   const fieldErrors: Record<string, string[]> = {};
@@ -45,7 +47,7 @@ function toRow(i: ProductInput) {
   const n = (v: number | null) => (v == null ? null : String(v));
   return {
     name: i.name, type: i.type, unitId: i.unitId, orderUnit: i.orderUnit, brandId: i.brandId, categoryId: i.categoryId, subCategoryId: i.subCategoryId,
-    taxCategoryId: i.taxCategoryId, taxMode: i.taxMode, hsnCode: i.hsnCode,
+    taxCategoryId: i.taxCategoryId, taxMode: i.taxMode, hsnCode: i.hsnCode, barcodeType: i.barcodeType,
     // stock comes from another product → this one keeps none of its own
     manageStock: i.stockFromVariationId ? false : i.manageStock, stockFromVariationId: i.stockFromVariationId, stockFromFactor: String(i.stockFromVariationId ? i.stockFromFactor : 1), alertQuantity: n(i.alertQuantity),
     trackBatches: i.trackBatches, trackExpiry: i.trackExpiry, expiryPeriod: i.expiryPeriod, expiryPeriodUnit: i.expiryPeriodUnit,
@@ -87,6 +89,10 @@ async function saveVariations(db: Tx, session: Session, productId: number, produ
   const names = input.variations.slice(1).map((v) => v.name.trim().toLowerCase());
   if (single && names.some((n) => !n || n === "default")) throw new RefError("Give every variant a name", "variations");
   if (single && new Set(names).size !== names.length) throw new RefError("Two variants have the same name", "variations");
+  // one item per barcode in a shop (variations_barcode_uq): say which product already has it, before the database does
+  const codes = input.variations.map((v) => v.barcode?.trim()).filter((c): c is string => !!c);
+  if (new Set(codes).size !== codes.length) throw new RefError("Two rows have the same barcode — a barcode can be on one item only", "variations");
+  for (const code of codes) await assertBarcodeFree(db, bid, code, existingIds, "variations");
   const keep: number[] = [];
   let coreId: number | null = null;
   for (const [idx, v] of input.variations.entries()) {
@@ -178,6 +184,8 @@ function dbError(e: unknown): ActionResult<never> {
   if (e instanceof RefError) return { ok: false, error: { code: "VALIDATION", message: e.message, fieldErrors: { [e.field]: [e.message] } } };
   // drizzle wraps the driver error: the constraint name is on the cause
   const msg = `${e instanceof Error ? e.message : String(e)} ${e instanceof Error && e.cause instanceof Error ? e.cause.message : ""}`;
+  if (e instanceof AppError) return { ok: false, error: e.field ? { code: "VALIDATION", message: e.message, fieldErrors: { [e.field]: [e.message] } } : { code: "CONFLICT", message: e.message } };
+  if (/variations_barcode_uq/.test(msg)) return { ok: false, error: { code: "CONFLICT", message: "That barcode is already on another item — a barcode can be on one item only." } };
   if (/variations_sku_uq|products_sku_uq/.test(msg)) return { ok: false, error: { code: "CONFLICT", message: "That SKU is already used by another product/variation." } };
   console.error(e);
   return { ok: false, error: { code: "INTERNAL", message: "Something went wrong. Try again." } };

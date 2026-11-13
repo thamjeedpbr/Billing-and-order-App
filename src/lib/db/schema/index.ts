@@ -14,3 +14,4 @@ export * from "./attachments";
 export * from "./commissions";
 export * from "./accounts";
 export * from "./platform";
+export * from "./labels";

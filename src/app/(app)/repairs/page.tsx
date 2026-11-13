@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { can, requireSession } from "@/lib/auth/session";
-import { listJobs, repairScope, repairUsers } from "@/lib/services/repair";
-import { repairSettings, statusLabels } from "@/lib/services/repair-settings";
+import { listJobs, payState, repairFilterOptions, repairScope, repairUsers } from "@/lib/services/repair";
+import { repairLocations, repairPayOptions } from "@/lib/services/repair-options";
+import { RepairRowMenu } from "@/components/repairs/RepairRowMenu";
+import { REPAIR_WARRANTY_FILTERS, isOpenStatus, repairSettings, statusLabels } from "@/lib/services/repair-settings";
 import { TechFilter } from "@/components/repairs/TechFilter";
-import { EmptyState, LinkButton, LinkTabs, PageHeader, Pager, SearchBox, Toolbar, Badge } from "@/components/ui";
+import { Button, EmptyState, Input, LinkButton, LinkTabs, PageHeader, Pager, SearchBox, Select, Toolbar, Badge } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 import { fmt } from "@/components/documents/money";
@@ -12,13 +14,15 @@ import { linker, str } from "@/lib/list-params";
 import { RepairStatusPill, deviceName } from "@/components/repairs/status";
 import { LiveRefresh } from "@/components/sales-orders/LiveRefresh";
 import { repairChannels } from "@/lib/services/repair-live";
-import { displayTimeZone } from "@/lib/format";
+import { displayTimeZone, fmtDate } from "@/lib/format";
 
 /**
  * Repair jobs (modules/repair.md §6). Tabs with counts: In shop · Waiting for parts · Ready · Overdue · Delivered ·
- * Cancelled. Search (F3): job no, batch no, IMEI, customer name or mobile. URL params: tab · q · page.
+ * Cancelled. Search (F3): job no, batch no, IMEI, customer name or mobile. URL params: tab · q · page · tech · warranty ·
+ * from / to (received, shop days) · due (1 = money still due) · problem · customer (contact id) · loc (location id) ·
+ * resolved (yes / no). warranty = claims · active · ending · intake (1 = claims, old links).
  */
-const TABS = [["open", "In shop"], ["waiting_parts", "Waiting for parts"], ["ready", "Ready"], ["overdue", "Overdue"], ["delivered", "Delivered"], ["cancelled", "Cancelled"]] as const;
+const TABS = [["open", "In shop"], ["waiting_parts", "Waiting for parts"], ["ready", "Ready"], ["overdue", "Overdue"], ["delivered", "Delivered"], ["cancelled", "Cancelled"], ["follow_up", "Follow up"]] as const;
 const when = (v: string | null) => (v ? new Date(v).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit", timeZone: displayTimeZone() }) : "—");
 const day = (v: string) => new Date(v).toLocaleDateString("en-IN", { day: "2-digit", month: "short", timeZone: displayTimeZone() });
 
@@ -28,9 +32,19 @@ export default async function RepairsPage({ searchParams }: { searchParams: SP }
   const sp = await searchParams;
   const tab = str(sp, "tab", "open"), q = str(sp, "q"), page = Math.max(1, Number(str(sp, "page", "1")) || 1);
   const scope = repairScope(session);
-  const tech = scope === "assigned" ? "" : str(sp, "tech"), warranty = str(sp, "warranty") === "1";
-  const [list, users, channels] = await Promise.all([listJobs(session, { tab, q, page, tech, warranty }), scope === "assigned" ? Promise.resolve([]) : repairUsers(session), repairChannels(session)]);
-  const link = linker("/repairs", { tab: list.tab, q, page, tech, warranty: warranty ? "1" : "" }, { tab: "open", page: 1 });
+  const tech = scope === "assigned" ? "" : str(sp, "tech"), warrantyRaw = str(sp, "warranty"), warranty = warrantyRaw === "1" ? "claims" : REPAIR_WARRANTY_FILTERS.some((w) => w[0] === warrantyRaw) ? warrantyRaw : "";
+  const resolved = ["yes", "no"].includes(str(sp, "resolved")) ? str(sp, "resolved") : "";
+  const from = str(sp, "from"), to = str(sp, "to"), due = str(sp, "due") === "1", problem = str(sp, "problem"), customer = Number(str(sp, "customer")) || null, loc = Number(str(sp, "loc")) || null;
+  const [list, users, channels, fopts, locations, pay] = await Promise.all([
+    listJobs(session, { tab, q, page, tech, warranty: warranty || undefined, resolved: resolved || undefined, from, to, due, problem, contactId: customer, locationId: loc }),
+    scope === "assigned" ? Promise.resolve([]) : repairUsers(session), repairChannels(session), repairFilterOptions(session), repairLocations(session), repairPayOptions(session),
+  ]);
+  const extra = { from, to, due: due ? "1" : "", problem, customer: customer ?? "", loc: loc ?? "", resolved };
+  const link = linker("/repairs", { tab: list.tab, q, page, tech, warranty, ...extra }, { tab: "open", page: 1 });
+  const filtered = Boolean(q || tech || warranty || from || to || due || problem || customer || loc || resolved);
+  const rowPerms = { advance: can(session, "repair.create"), changeStatus: can(session, "repair.change_status"), print: can(session, "repair.print"), update: can(session, "repair.update"), delete: can(session, "repair.delete"),
+    backdate: can(session, "repair.backdate"), photo: ["repair.create", "repair.update", "repair.change_status"].some((k) => can(session, k)) };
+  const problems = [...new Set([...repairSettings(session.business!.settings).problems, ...(problem ? [problem] : [])])];
   const L = statusLabels(repairSettings(session.business!.settings));
   const sym = session.business!.currencySymbol;
   return (
@@ -45,10 +59,26 @@ export default async function RepairsPage({ searchParams }: { searchParams: SP }
           {can(session, "repair.create") && <LinkButton href="/repairs/new" variant="primary" hotkey="F2" data-hotkey="new"><Icon name="plus" className="h-4 w-4" />New job</LinkButton>}
         </>} />
       <Toolbar>
-        <form className="flex gap-1.5"><SearchBox defaultValue={q} placeholder="Job no, batch, IMEI, customer or mobile" className="w-96" hidden={{ tab: list.tab !== "open" ? list.tab : undefined, tech: tech || undefined, warranty: warranty ? "1" : undefined }} /></form>
+        <form className="flex gap-1.5"><SearchBox defaultValue={q} placeholder="Job no, batch, IMEI, customer or mobile" className="w-96" hidden={{ tab: list.tab !== "open" ? list.tab : undefined, tech: tech || undefined, warranty: warranty || undefined, resolved: resolved || undefined, from: from || undefined, to: to || undefined, due: due ? "1" : undefined, problem: problem || undefined, customer: customer ? String(customer) : undefined, loc: loc ? String(loc) : undefined }} /></form>
         {scope !== "assigned" && <TechFilter value={tech} users={users} baseHref={link({ tech: "", page: 1 })} />}
-        <LinkButton href={link({ warranty: warranty ? "" : "1", page: 1 })} variant={warranty ? "primary" : "ghost"}>Warranty jobs</LinkButton>
-        {(q || tech || warranty) && <LinkButton href={link({ q: "", tech: "", warranty: "", page: 1 })} variant="ghost">Clear</LinkButton>}
+        <LinkButton href={link({ due: due ? "" : "1", page: 1 })} variant={due ? "primary" : "ghost"}>Payment due</LinkButton>
+        {filtered && <LinkButton href={link({ q: "", tech: "", warranty: "", from: "", to: "", due: "", problem: "", customer: "", loc: "", resolved: "", page: 1 })} variant="ghost">Clear</LinkButton>}
+        {/* received between / problem / customer / shop: a plain GET form, so the filters live in the URL */}
+        <form className="flex flex-wrap items-center gap-1.5">
+          {list.tab !== "open" && <input type="hidden" name="tab" value={list.tab} />}
+          {q && <input type="hidden" name="q" value={q} />}
+          {tech && <input type="hidden" name="tech" value={tech} />}
+          {due && <input type="hidden" name="due" value="1" />}
+          <Input type="date" name="from" defaultValue={from} aria-label="Received from" className="!w-36" />
+          <span className="text-[12.5px] text-ink-soft">to</span>
+          <Input type="date" name="to" defaultValue={to} aria-label="Received to" className="!w-36" />
+          <Select name="warranty" defaultValue={warranty} aria-label="Warranty" className="!w-44"><option value="">Any warranty</option>{REPAIR_WARRANTY_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select>
+          <Select name="resolved" defaultValue={resolved} aria-label="Resolved" className="!w-36"><option value="">Resolved or not</option><option value="yes">Resolved</option><option value="no">Not resolved</option></Select>
+          <Select name="problem" defaultValue={problem} aria-label="Problem" className="!w-36"><option value="">Any problem</option>{problems.map((p) => <option key={p} value={p}>{p}</option>)}</Select>
+          <Select name="customer" defaultValue={customer ?? ""} aria-label="Customer" className="!w-44"><option value="">Any customer</option>{fopts.customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>
+          {locations.length > 1 && <Select name="loc" defaultValue={loc ?? ""} aria-label="Shop" className="!w-36"><option value="">Every shop</option>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select>}
+          <Button type="submit" variant="secondary">Filter</Button>
+        </form>
         <LinkTabs label="Job status" value={list.tab} href={(v) => link({ tab: v, page: 1 })} tabs={TABS.map(([v, l]) => ({ value: v, label: `${l} (${list.counts[v] ?? 0})` }))} />
       </Toolbar>
       {!list.rows.length ? (
@@ -56,20 +86,22 @@ export default async function RepairsPage({ searchParams }: { searchParams: SP }
       ) : (
         <div className="overflow-auto rounded-[10px] border border-line bg-white">
           <table className="dt">
-            <thead><tr><th className="w-32">Job</th><th className="w-20">Date</th><th>Customer</th><th>Device</th><th>Problem</th><th className="w-32">Technician</th><th className="w-36">Status</th><th className="w-32">Promised</th><th className="w-28 num">Total</th><th className="w-28 num">Due</th></tr></thead>
+            <thead><tr><th className="w-32">Job</th><th className="w-20">Date</th><th>Customer</th><th>Device</th><th>Problem</th><th className="w-32">Technician</th><th className="w-36">Status</th><th className="w-32">Promised</th><th className="w-28 num">Total</th><th className="w-28 num">Due</th><th className="w-12" /></tr></thead>
             <tbody>
               {list.rows.map((r) => (
                 <tr key={r.id}>
-                  <td><Link href={`/repairs/${r.id}`} className="font-semibold text-accent hover:underline">{r.jobNo}</Link>{r.batchNo && r.batchNo !== r.jobNo ? <div className="text-[11.5px] text-ink-soft">batch {r.batchNo}</div> : null}</td>
+                  <td><Link href={`/repairs/${r.id}`} className="font-semibold text-accent hover:underline">{r.jobNo}</Link>{r.batchNo ? <div className="text-[11.5px] text-ink-soft" title="Handed in together">⧉ batch {r.batchNo}</div> : null}</td>
                   <td className="text-ink-soft">{day(r.createdAt)}</td>
                   <td><div className="font-medium">{r.customer}</div><div className="text-[12px] text-ink-soft">{r.isInternal ? "Refurbish" : r.mobile}</div></td>
                   <td>{deviceName(r)}{r.imei ? <div className="font-mono text-[11.5px] text-ink-soft">{r.imei}</div> : null}</td>
-                  <td className="text-[13px]">{r.problems.join(", ") || "—"} {r.isWarranty && <Badge tone="blue">Warranty</Badge>}</td>
+                  <td className="text-[13px]">{r.problems.join(", ") || "—"} {r.isWarranty && <Badge tone="blue">{r.warrantyKind === "product" ? "Phone warranty" : "Warranty"}</Badge>}{r.isResolved === false && <Badge tone="red">Not resolved</Badge>}</td>
                   <td>{r.technician ?? <span className="text-ink-soft">—</span>}</td>
-                  <td><RepairStatusPill status={r.status} labels={L} /></td>
+                  <td><RepairStatusPill status={r.status} labels={L} />{r.status === "delivered" && r.warrantyUntil ? <div className="text-[11.5px] text-ink-soft">warranty till {fmtDate(r.warrantyUntil)}</div> : null}</td>
                   <td className={r.overdue ? "font-semibold text-stop" : "text-ink-soft"}>{when(r.promisedAt)}</td>
                   <td className="num">{Number(r.total) ? fmt(r.total, sym) : "—"}</td>
-                  <td className={`num ${Number(r.due) > 0.005 ? "font-semibold" : "text-ink-soft"}`}>{Number(r.due) > 0.005 ? fmt(r.due, sym) : "—"}</td>
+                  <td className={`num ${Number(r.due) > 0.005 ? "font-semibold" : "text-ink-soft"}`}>{Number(r.due) > 0.005 ? fmt(r.due, sym) : "—"}<PayMark r={r} /></td>
+                  <td><RepairRowMenu r={{ id: r.id, jobNo: r.jobNo, status: r.status, customer: r.customer, isInternal: r.isInternal, open: isOpenStatus(r.status), deletable: r.status === "received" && !Number(r.total) && !Number(r.paid) }}
+                    perms={rowPerms} labels={L} sym={sym} methods={pay.methods} accounts={pay.accounts} /></td>
                 </tr>
               ))}
             </tbody>
@@ -79,4 +111,13 @@ export default async function RepairsPage({ searchParams }: { searchParams: SP }
       )}
     </div>
   );
+}
+
+/** Paid / part paid / refunded under the Due amount (the money state at a glance). */
+function PayMark({ r }: { r: { total: string; due: string; paid: string; refunded: string; isInternal: boolean } }) {
+  if (r.isInternal) return null;
+  const s = payState(r);
+  if (s.key === "none" || s.key === "due") return null;
+  const tone = s.key === "paid" ? "text-accent-2" : s.key === "part_paid" ? "text-ink-soft" : "text-stop";
+  return <div className={`text-[11.5px] font-semibold ${tone}`}>{s.label}</div>;
 }

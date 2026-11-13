@@ -12,7 +12,7 @@ import { advancesFor } from "./shop-common";
 import { assertBulkFree, assertUnitFree, overlapping, pickFreeUnit } from "./rental-availability";
 import { coverLabel, quoteLine } from "./rental-pricing";
 import {
-  TIER_HOURS, addonRowFor, addonsOf, event, linesOf, lockRental, priceLines, products, ratesFor, rentalSettings, syncBill, totalsOf, type Rental,
+  TIER_HOURS, addonRowFor, addonsOf, event, linesOf, lockRental, buildBill, previewTotals, priceLines, products, ratesFor, rentTax, rentalSettings, stampAgent, syncBill, totalsOf, type Rental,
 } from "./rental";
 import { serviceProduct } from "./shop-common";
 import { PERMISSION_KEYS } from "@/lib/auth/permissions";
@@ -87,8 +87,10 @@ export async function swapUnitTx(tx: Tx, session: Session, input: z.infer<typeof
   }
   await tx.update(s.rentalLines).set({ serialId }).where(and(eq(s.rentalLines.id, b.rentalLineId), eq(s.rentalLines.rentalId, r.id)));
   if (r.saleDocumentId) await syncBill(tx, session, r);
-  await event(tx, session, r.id, "swapped", `${old?.n ?? "unit"} → ${newSn} (${input.reason}; old unit ${input.oldStatus.replace(/_/g, " ")})`);
-  return { id: r.id, serialId, serial: newSn };
+  // the old unit out of service: its later bookings on other rentals now have no unit to go out
+  const affected = input.oldStatus === "in_stock" ? [] : await swapImpactTx(tx, session, r.id, b.serialId);
+  await event(tx, session, r.id, "swapped", `${old?.n ?? "unit"} → ${newSn} (${input.reason}; old unit ${input.oldStatus.replace(/_/g, " ")})${affected.length ? ` · bookings to re-plan: ${affected.map((a) => a.rentNo).join(", ")}` : ""}`);
+  return { id: r.id, serialId, serial: newSn, affected };
 }
 
 // ───────────────────────────── add-ons ─────────────────────────────
@@ -194,13 +196,13 @@ export async function addItemTx(tx: Tx, session: Session, input: z.infer<typeof 
   const startAt = out ? now : r.startAt;
   const endAt = input.endAt ?? r.endAt;
   if (!(endAt > startAt)) throw new AppError("The end must be after now", "endAt");
-  const priced = await priceLines(tx, session, { startAt, endAt, lines: [{ productId: input.productId, qty: input.qty, serialId: input.serialId, insurance: input.insurance, depositAmount: input.depositAmount, priceOverride: null, overrideReason: null }] }, { checkOverride: false });
+  const priced = await priceLines(tx, session, { startAt, endAt, lines: [{ productId: input.productId, qty: input.qty, serialId: input.serialId, insurance: input.insurance, depositAmount: input.depositAmount, priceOverride: null, overrideReason: null, forceTier: null, manualBreakdown: null, startAt: null, endAt: null }] }, { checkOverride: false });
   const used: number[] = [];
   let deposit = new Decimal(0);
   for (const p of priced) {
     const [l] = await tx.insert(s.rentalLines).values({
       businessId: bid, rentalId: r.id, productId: p.productId, qty: p.qty.toFixed(4), serialId: p.serialId, startAt, endAt, pricingBreakdown: p.breakdown,
-      rentAmount: p.rent, insurance: p.insurance, insuranceAmount: p.insuranceAmount, depositAmount: p.deposit.toFixed(4),
+      rentAmount: p.rent, insurance: p.insurance, insuranceAmount: p.insuranceAmount, depositAmount: p.deposit.toFixed(4), insuranceTerms: p.insuranceTerms,
     }).returning({ id: s.rentalLines.id });
     deposit = deposit.plus(p.deposit);
     if (p.tracking === "unit") {
@@ -335,7 +337,7 @@ export async function interimBillTx(tx: Tx, session: Session, input: z.infer<typ
   const rates = await ratesFor(tx, bid, lines.map((l) => l.productId));
   const prods = await products(tx, bid, lines.map((l) => l.productId));
   const svc = await serviceProduct(tx, bid, "rental_charge");
-  const bill: Array<{ variationId: number; quantity: number; unitPrice: number; priceMode: "inclusive"; taxCategoryId: number | null; description: string }> = [];
+  const bill: Array<{ variationId: number; quantity: number; unitPrice: number; priceMode: "inclusive" | "exclusive"; taxCategoryId: number | null; description: string }> = [];
   const updates: Array<{ id: number; rent: Decimal; ins: Decimal }> = [];
   for (const l of lines) {
     if (!(l.startAt < upTo)) continue;
@@ -348,13 +350,15 @@ export async function interimBillTx(tx: Tx, session: Session, input: z.infer<typ
     const rent = Decimal.max(soFarRent.minus(l.billedRent ?? 0), 0), ins = Decimal.max(soFarIns.minus(l.billedInsurance ?? 0), 0);
     if (rent.lte(0) && ins.lte(0)) continue;
     const name = prods.get(l.productId)?.name ?? "Item";
-    const tax = prods.get(l.productId)?.taxCategoryId ?? null;
-    if (rent.gt(0)) bill.push({ variationId: svc.variationId, quantity: 1, unitPrice: Number(rent.toFixed(2)), priceMode: "inclusive", taxCategoryId: tax, description: `${name} — rent so far (${coverLabel(q.parts)})` });
-    if (ins.gt(0)) bill.push({ variationId: svc.variationId, quantity: 1, unitPrice: Number(ins.toFixed(2)), priceMode: "inclusive", taxCategoryId: tax, description: `Insurance so far — ${name}` });
+    // the item's rental tax (its rent tax category, else its own) in its price mode, as on the final bill
+    const { taxCategoryId: tax, priceMode } = rentTax(prods.get(l.productId));
+    if (rent.gt(0)) bill.push({ variationId: svc.variationId, quantity: 1, unitPrice: Number(rent.toFixed(2)), priceMode, taxCategoryId: tax, description: `${name} — rent so far (${coverLabel(q.parts)})` });
+    if (ins.gt(0)) bill.push({ variationId: svc.variationId, quantity: 1, unitPrice: Number(ins.toFixed(2)), priceMode, taxCategoryId: tax, description: `Insurance so far — ${name}` });
     updates.push({ id: l.id, rent, ins });
   }
   if (!bill.length) throw new AppError("Nothing new to bill yet — the time so far is already covered");
-  const gross = bill.reduce((a, l) => a.plus(l.unitPrice), new Decimal(0));
+  // tax included (rates may be set without tax)
+  const gross = new Decimal((await previewTotals(tx, bid, r, { lines: bill, discount: 0 })).total);
   const discount = r.discountType === "percentage" ? gross.mul(r.discountValue).div(100).toDecimalPlaces(2) : new Decimal(0);
   const total = gross.minus(discount);
   const adv = input.useAdvance ? Decimal.min(Decimal.max(new Decimal((await advancesFor(tx, bid, "rental", r.id)).left), 0), total) : new Decimal(0);
@@ -364,6 +368,7 @@ export async function interimBillTx(tx: Tx, session: Session, input: z.infer<typ
   }));
   for (const u of updates) await tx.update(s.rentalLines).set({ billedRent: sql`${s.rentalLines.billedRent} + ${u.rent.toFixed(4)}`, billedInsurance: sql`${s.rentalLines.billedInsurance} + ${u.ins.toFixed(4)}` }).where(eq(s.rentalLines.id, u.id));
   await tx.insert(s.rentalInterimBills).values({ businessId: bid, rentalId: r.id, documentId: res.id, periodStart: from, periodEnd: upTo, amount: total.toFixed(4), createdBy: session.user.id });
+  await stampAgent(tx, r, res.id);
   // the bill is linked to its rental only now: its commission (rental module, the person who made the rental) is due now
   await syncDocumentCommissions(tx, session, res.id);
   const [up] = await tx.update(s.rentalOrders).set({ billedUntil: upTo, updatedAt: now }).where(eq(s.rentalOrders.id, r.id)).returning() as [Rental];
@@ -456,9 +461,9 @@ export const QUOTE_TOKEN_RE = /^(\d+-)?[A-Za-z0-9_-]{22}$/;
 export type PublicRental = {
   businessId: number; businessName: string; currencySymbol: string; timeZone: string; countryId: number | null; locationId: number;
   rentNo: string; status: string; customer: string; startAt: string; endAt: string;
-  lines: Array<{ name: string; qty: string; label: string; rent: string; insurance: string; deposit: string }>;
+  lines: Array<{ name: string; qty: string; label: string; rent: string; insurance: string; deposit: string; insuranceTerms: string | null }>;
   addons: Array<{ name: string; qty: string; amount: string }>;
-  totals: ReturnType<typeof totalsOf>; billTotal: string | null; billed: string; depositRequired: string;
+  totals: ReturnType<typeof totalsOf> & { tax: string }; billTotal: string | null; billed: string; depositRequired: string;
   terms: string; insuranceTerms: string; graceMinutes: number; acceptedAt: string | null; acceptedName: string | null; canAccept: boolean;
 };
 
@@ -475,7 +480,10 @@ export async function publicRentalTx(db: Tx, token: string): Promise<PublicRenta
   const lines = await linesOf(db, r.id);
   const addons = await addonsOf(db, r.id);
   const prods = await products(db, r.businessId, lines.map((l) => l.productId));
-  const totals = totalsOf({ ...r, }, lines.map((l) => ({ ...l, billedRent: "0", billedInsurance: "0" })), addons);
+  const fullLines = lines.map((l) => ({ ...l, billedRent: "0", billedInsurance: "0" }));
+  // tax included, as the bill will charge it (rates may be set without tax)
+  const taxed = await previewTotals(db, r.businessId, r, await buildBill(db, r.businessId, r, fullLines, addons, 0));
+  const totals = { ...totalsOf(r, fullLines, addons), discount: taxed.discount, total: taxed.total, tax: taxed.tax };
   let billTotal: string | null = null;
   if (r.saleDocumentId) {
     const [d] = await db.select({ total: s.documents.grandTotal, status: s.documents.status }).from(s.documents).where(eq(s.documents.id, r.saleDocumentId));
@@ -486,10 +494,11 @@ export async function publicRentalTx(db: Tx, token: string): Promise<PublicRenta
   return {
     businessId: r.businessId, businessName: b?.name ?? "", currencySymbol: b?.sym ?? "₹", timeZone: b?.tz ?? "Asia/Kolkata", countryId: b?.countryId ?? null, locationId: r.locationId,
     rentNo: r.rentNo, status: r.status, customer: (c?.name ?? "").split(/\s+/)[0] ?? "", startAt: r.startAt.toISOString(), endAt: r.endAt.toISOString(),
-    lines: lines.map((l) => ({ name: prods.get(l.productId)?.name ?? "Item", qty: new Decimal(l.qty).toString(), label: coverLabel(l.pricingBreakdown), rent: new Decimal(l.rentAmount).toFixed(2), insurance: new Decimal(l.insuranceAmount).toFixed(2), deposit: new Decimal(l.depositAmount).toFixed(2) })),
+    lines: lines.map((l) => ({ name: prods.get(l.productId)?.name ?? "Item", qty: new Decimal(l.qty).toString(), label: coverLabel(l.pricingBreakdown), rent: new Decimal(l.rentAmount).toFixed(2), insurance: new Decimal(l.insuranceAmount).toFixed(2), deposit: new Decimal(l.depositAmount).toFixed(2), insuranceTerms: l.insurance && !r.insuranceTerms ? l.insuranceTerms ?? null : null })),
     addons: addons.map((a) => ({ name: a.name, qty: new Decimal(a.qty).toString(), amount: new Decimal(a.amount).toFixed(2) })),
     totals, billTotal, billed: new Decimal(ib?.t ?? 0).toFixed(2), depositRequired: new Decimal(r.depositRequired).toFixed(2),
-    terms: cfg.terms, insuranceTerms: cfg.insuranceTerms, graceMinutes: cfg.graceMinutes,
+    // terms written for this one rental replace the items' / shop's (same rule as the agreement print)
+    terms: cfg.terms, insuranceTerms: r.insuranceTerms || cfg.insuranceTerms, graceMinutes: cfg.graceMinutes,
     acceptedAt: r.quoteAcceptedAt?.toISOString() ?? null, acceptedName: r.quoteAcceptedName ?? null,
     canAccept: r.status === "draft" && !r.quoteAcceptedAt && r.startAt.getTime() > Date.now(),
   };
@@ -531,4 +540,23 @@ export async function swapCandidatesTx(db: Tx, session: Session, rentalId: numbe
 export async function liveLineIds(tx: Tx, rentalId: number) {
   const rows = await tx.select({ id: s.rentalBookings.rentalLineId }).from(s.rentalBookings).where(and(eq(s.rentalBookings.rentalId, rentalId), inArray(s.rentalBookings.status, ["held", "out"])));
   return [...new Set(rows.map((r) => r.id))];
+}
+
+export type SwapImpact = { bookingId: number; rentalId: number; rentNo: string; customer: string; mobile: string | null; startAt: string; endAt: string };
+/**
+ * Bookings of a unit on other rentals that have not gone out yet (held, ending after now): when the unit is marked
+ * damaged or sent to maintenance at a swap, these have no unit — staff swap or re-plan them.
+ */
+export async function swapImpactTx(db: Tx, session: Session, rentalId: number, serialId: number): Promise<SwapImpact[]> {
+  const rows = await db.execute<{ id: number; rental_id: number; rent_no: string; customer: string; mobile: string | null; start_at: string; end_at: string }>(sql`
+    select b.id::int, r.id::int rental_id, r.rent_no, c.display_name customer, c.mobile, b.start_at::text, b.end_at::text
+      from rental_bookings b join rental_orders r on r.id = b.rental_id join contacts c on c.id = r.contact_id
+     where b.business_id = ${session.business!.id} and b.serial_id = ${serialId} and b.status = 'held' and b.rental_id <> ${rentalId} and b.end_at > now()
+     order by b.start_at`);
+  return rows.map((x) => ({ bookingId: Number(x.id), rentalId: Number(x.rental_id), rentNo: x.rent_no, customer: x.customer, mobile: x.mobile, startAt: new Date(x.start_at).toISOString(), endAt: new Date(x.end_at).toISOString() }));
+}
+/** The same list for the Swap modal, by the booking being swapped. */
+export async function swapImpactForBookingTx(db: Tx, session: Session, rentalId: number, bookingId: number) {
+  const [b] = await db.select({ serialId: s.rentalBookings.serialId }).from(s.rentalBookings).where(and(eq(s.rentalBookings.id, bookingId), eq(s.rentalBookings.rentalId, rentalId), eq(s.rentalBookings.businessId, session.business!.id)));
+  return b?.serialId ? swapImpactTx(db, session, rentalId, b.serialId) : [];
 }

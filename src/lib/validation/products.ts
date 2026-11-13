@@ -32,6 +32,8 @@ export const productSchema = z.object({
   taxCategoryId: optInt,
   taxMode: z.enum(["inclusive", "exclusive"]).default("inclusive"),
   hsnCode: optStr,
+  /** the barcode kind on this product's labels; C128 = whatever the label template says (modules/products.md §Labels) */
+  barcodeType: z.preprocess((v) => (v === "" || v == null ? "C128" : v), z.enum(["C128", "EAN13", "EAN8", "UPCA", "C39", "QR"])).default("C128"),
   manageStock: bool,
   stockFromVariationId: optInt,
   stockFromFactor: z.preprocess((v) => (v === "" || v == null ? 1 : v), z.coerce.number().positive("Must be more than 0").max(1000)),

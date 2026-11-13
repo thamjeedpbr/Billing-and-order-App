@@ -35,7 +35,7 @@ const schema = z.object({
   transactionEditDays: z.coerce.number().int().min(0),
   enabledModules: z.record(z.string(), z.boolean()),
   shopType: z.enum(SHOP_TYPE_KEYS).optional(),
-  pos: z.object({ allow_overselling: z.boolean(), require_register: z.boolean(), round_to_whole: z.boolean(), ui_mode: z.enum(["classic", "simple"]), language: z.enum(["en", "ml", "hi"]) }),
+  pos: z.object({ allow_overselling: z.boolean(), require_register: z.boolean(), require_serial: z.boolean().default(false), round_to_whole: z.boolean(), ui_mode: z.enum(["classic", "simple"]), language: z.enum(["en", "ml", "hi"]) }),
   manufacturing: z.object({ allow_negative: z.boolean() }),
   payments: z.object({ opening_first: z.boolean() }),
   purchases: z.object({ supplier_bill: z.object({ required: z.boolean(), unique: z.boolean() }) }),
@@ -76,7 +76,7 @@ export async function saveBusinessForm(_prev: ActionResult<{ ok: boolean }> | nu
   const o = Object.fromEntries(fd.entries()) as Record<string, unknown>;
   o.enabledModules = Object.fromEntries(OPTIONAL_MODULES.map((m) => [m, fd.get(`module_${m}`) === "on"]));
   if (!fd.get("shopType")) delete o.shopType;
-  o.pos = { allow_overselling: fd.get("pos_allow_overselling") === "on", require_register: fd.get("pos_require_register") === "on", round_to_whole: fd.get("pos_round_to_whole") === "on", ui_mode: fd.get("pos_ui_mode") === "simple" ? "simple" : "classic", language: (["ml", "hi"].includes(String(fd.get("pos_language"))) ? String(fd.get("pos_language")) : "en") as "en" | "ml" | "hi" };
+  o.pos = { allow_overselling: fd.get("pos_allow_overselling") === "on", require_register: fd.get("pos_require_register") === "on", require_serial: fd.get("pos_require_serial") === "on", round_to_whole: fd.get("pos_round_to_whole") === "on", ui_mode: fd.get("pos_ui_mode") === "simple" ? "simple" : "classic", language: (["ml", "hi"].includes(String(fd.get("pos_language"))) ? String(fd.get("pos_language")) : "en") as "en" | "ml" | "hi" };
   o.manufacturing = { allow_negative: fd.get("mfg_allow_negative") === "on" };
   o.payments = { opening_first: fd.get("pay_opening_first") === "on" };
   o.purchases = { supplier_bill: { required: fd.get("pur_bill_required") === "on", unique: fd.get("pur_bill_unique") === "on" } };

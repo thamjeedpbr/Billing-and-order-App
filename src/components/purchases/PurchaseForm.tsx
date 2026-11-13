@@ -50,7 +50,7 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
     const no = state.data.docNo ?? "";
     if (state.data.needsDetails) { toast(`Purchase ${no} saved. Type the batch or expiry to bring the stock in.`, "info"); router.push(`/purchases/${state.data.id}/receive`); return; }
     toast(id ? "Purchase updated" : state.data.received ? `Purchase ${no} saved, stock is in` : `Purchase ${no} saved`);
-    router.push(`/purchases/${state.data.id}`);
+    router.push(`/purchases/${state.data.id}${!id && state.data.received ? "?received=1" : ""}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per save result
   }, [state]);
   const err = state && !state.ok ? state.error : null;

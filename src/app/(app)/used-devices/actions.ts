@@ -8,11 +8,13 @@ import { action, AppError } from "@/lib/actions";
 import { can, requirePermission } from "@/lib/auth/session";
 import {
   addRefurbishCostTx, buyDeviceTx, buyRegister, buySchema, cancelBuyTx, checkImeiTx, editBuyPriceTx, editPriceSchema, listDevices, markInRepairTx,
-  refurbishSchema, returnSchema, returnToSellerTx, setListedTx, TABS, updateDetailsSchema, updateDetailsTx, getDevice, paySellerSchema, paySellerTx, priceHint,
+  refurbishSchema, returnSchema, buyerReturnSchema, buyerReturnTx, cleanDeviceFilter, returnToSellerTx, setListedTx, updateDetailsSchema, updateDetailsTx, getDevice, paySellerSchema, paySellerTx, priceHint, ID_TYPE_CODE,
 } from "@/lib/services/used-devices";
 import { usedDeviceSettings, type UsedDeviceSettings } from "@/lib/services/used-devices-config";
 import { businessCountry } from "@/lib/countries";
 import { normalizePhone } from "@/lib/phone";
+import { copySellerIdProof, reverseReturnSchema, reverseUsedReturnTx, sellerIdProofs, setSellerIdVerifiedTx } from "@/lib/services/used-devices-money";
+import { shareTemplatesOf } from "@/lib/share-templates";
 
 /** Used devices (modules/used-devices.md): thin `action()` wrappers — Zod → `used_devices.*` permission → service in one transaction. */
 const touch = (serialId?: number) => { revalidatePath("/used-devices"); if (serialId) revalidatePath(`/used-devices/${serialId}`); revalidatePath("/inventory", "layout"); };
@@ -41,7 +43,7 @@ export const findSeller = action({
     const db = await getDb();
     const ph = normalizePhone(mobile, businessCountry(session.business));
     if (!ph.ok || !ph.value) return null;
-    const [c] = await db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, kind: s.contacts.kind, notes: s.contacts.notes }).from(s.contacts)
+    const [c] = await db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, kind: s.contacts.kind, notes: s.contacts.notes, idType: s.contacts.idType, idNumber: s.contacts.idNumber, idVerifiedAt: s.contacts.idVerifiedAt }).from(s.contacts)
       .where(and(eq(s.contacts.businessId, session.business!.id), eq(s.contacts.mobile, ph.value), isNull(s.contacts.deletedAt), eq(s.contacts.isDefault, false))).orderBy(s.contacts.id).limit(1);
     if (!c) return null;
     // the last ID this person showed us (from their latest buy)
@@ -49,7 +51,10 @@ export const findSeller = action({
       select meta->'usedDevice'->>'idProofType' as t, meta->'usedDevice'->>'idProofNumber' as n, meta->'usedDevice'->>'sellerAddress' as a from documents
        where business_id = ${session.business!.id} and contact_id = ${c.id} and sub_type = 'used_buy' order by id desc limit 1`);
     const seeId = can(session, "used_devices.view_seller");
-    return { id: c.id, name: c.name, mobile: c.mobile, address: seeId ? last?.a ?? null : null, idProofType: seeId ? last?.t ?? null : null, idProofNumber: seeId ? last?.n ?? null : null };
+    // the contact's own ID (rentals / an earlier buy put it there) first, else the last buy's
+    const typeLabel = c.idType ? Object.entries(ID_TYPE_CODE).find(([, v]) => v === c.idType)?.[0] ?? "Other" : null;
+    return { id: c.id, name: c.name, mobile: c.mobile, address: seeId ? last?.a ?? null : null,
+      idProofType: seeId ? (c.idNumber ? typeLabel : last?.t ?? null) : null, idProofNumber: seeId ? c.idNumber ?? last?.n ?? null : null, idVerified: !!c.idVerifiedAt };
   },
 });
 
@@ -115,10 +120,9 @@ export const editBuyPrice = action({
 });
 
 /** InfiniteTable's next page (list-actions pattern): plain rows, permission-checked. */
-export async function usedDevicesPage(f: { tab: string; q?: string }, page: number) {
+export async function usedDevicesPage(f: Record<string, unknown>, page: number) {
   const session = await requirePermission("used_devices.view");
-  const tab = (TABS as readonly string[]).includes(f.tab) ? (f.tab as (typeof TABS)[number]) : "in_stock";
-  const r = await listDevices(await getDb(), session, { tab, q: typeof f.q === "string" ? f.q.slice(0, 80) : "" }, Math.max(1, Math.floor(Number(page) || 1)));
+  const r = await listDevices(await getDb(), session, cleanDeviceFilter(f ?? {}), Math.max(1, Math.floor(Number(page) || 1)));
   return { rows: r.rows, total: r.total };
 }
 
@@ -158,4 +162,51 @@ export const saveUsedDeviceSettings = action({
     revalidatePath("/settings/used-devices"); revalidatePath("/used-devices", "layout");
     return { ok: true };
   },
+});
+
+/** The buyer brings the phone back (a credit note on its sale + fee / wallet / relist): modules/used-devices.md §3. */
+export const buyerReturn = action({
+  schema: buyerReturnSchema, permission: "sale.return.create",
+  run: async (input, session) => {
+    const db = await getDb();
+    const r = await db.transaction((tx) => buyerReturnTx(tx, session, input));
+    touch(input.serialId); revalidatePath("/sales"); revalidatePath("/sales/returns"); revalidatePath("/contacts", "layout");
+    return r;
+  },
+});
+
+// ───────────────────────────── round 2: returns, seller ID, share texts ─────────────────────────────
+/** Reverse a buyer return / a return to the seller from the phone's page (the key is checked by the service: sale.return.delete / purchase.return.delete). */
+export const reverseUsedReturn = action({
+  schema: reverseReturnSchema, permission: "used_devices.view",
+  run: async (input, session) => {
+    const db = await getDb();
+    const r = await db.transaction((tx) => reverseUsedReturnTx(tx, session, input));
+    touch(input.serialId); revalidatePath(r.kind === "buyer" ? "/sales" : "/purchases", "layout"); revalidatePath("/contacts", "layout");
+    return r;
+  },
+});
+
+/** "ID verified" on the seller (kept on their contact): needs to see the seller. */
+export const setSellerIdVerified = action({
+  schema: z.object({ serialId: z.coerce.number().int(), verified: z.boolean() }), permission: "used_devices.view_seller",
+  run: async ({ serialId, verified }, session) => { const db = await getDb(); const r = await db.transaction((tx) => setSellerIdVerifiedTx(tx, session, serialId, verified)); touch(serialId); revalidatePath(`/contacts/${r.contactId}`); return r; },
+});
+
+/** Buy screen: the ID-proof images already stored for this seller (images only with view_seller). */
+export const sellerIdProofsAction = action({
+  schema: z.object({ contactId: z.coerce.number().int() }), permission: "used_devices.buy",
+  run: async ({ contactId }, session) => sellerIdProofs(await getDb(), session, contactId),
+});
+
+/** After the buy: put the seller's stored ID-proof image on the new phone (instead of a new photo). */
+export const copyStoredIdProof = action({
+  schema: idOnly, permission: "used_devices.buy",
+  run: async ({ serialId }, session) => { const n = await copySellerIdProof(await getDb(), session, serialId); touch(serialId); return { copied: n }; },
+});
+
+/** The shop's share texts (Settings › Share messages) for the used-phone send dialog. */
+export const usedShareTemplates = action({
+  schema: z.object({}), permission: "used_devices.view",
+  run: async (_i, session) => { const t = shareTemplatesOf(session.business!.settings); return { usedBought: t.usedBought, usedSold: t.usedSold }; },
 });

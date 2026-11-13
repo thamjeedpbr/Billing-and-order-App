@@ -103,6 +103,7 @@ export function BusinessForm({ b, planModules = null, planName = null }: { b: Re
         <Field label="Allow editing finalised sales for (days)"><Input type="number" name="transactionEditDays" defaultValue={v("transactionEditDays")} /></Field>
         <h2 className="mt-2 font-bold">POS &amp; billing</h2>
         <Checkbox name="pos_allow_overselling" label="Allow negative stock billing — sell even when stock shows 0; the next purchase/production fills the gap" defaultChecked={pos.allow_overselling !== false} />
+        <Checkbox name="pos_require_serial" label="Require serial / IMEI when selling tracked products — a bill of a serial-tracked item must name the unit(s) sold" defaultChecked={pos.require_serial === true} />
         <Checkbox name="pos_require_register" label="Cash register must be open before billing" defaultChecked={pos.require_register === true} />
         <Checkbox name="pos_round_to_whole" label="Round POS totals to the whole rupee" defaultChecked={pos.round_to_whole === true} />
         <Field label="Sell screen" hint="Simple: big tiles, one button per step, plain words (docs/22). Each tablet can switch under More on the sell screen.">

@@ -7,8 +7,9 @@ import { AppError } from "@/lib/errors";
 import type { Session } from "@/lib/auth/session";
 import { seal, open } from "@/lib/db/secret-box";
 import type { Tx } from "./stock";
-import { advancesFor } from "./shop-common";
+import { jobAdvance } from "./repair-money";
 import { businessCountry } from "@/lib/countries";
+import { repairSettings, statusLabels } from "./repair-settings";
 import { WA_EVENTS, WA_EVENT_LABEL, waEventOn, waRecipient, whatsappSettings, type WaEvent, type WhatsappSettings } from "./whatsapp-settings";
 
 /**
@@ -67,40 +68,83 @@ const money = (biz: Biz, v: Decimal.Value) => `${biz.currencySymbol ?? ""}${new 
 const dateTime = (biz: Biz, d: Date) => new Intl.DateTimeFormat("en-IN", { timeZone: biz.timeZone || "Asia/Kolkata", day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" }).format(d);
 const linkBase = (w: WhatsappSettings) => w.linkBase || (process.env.APP_URL ?? "").replace(/\/+$/, "");
 
-/** Repair status → its auto event (only these four send anything). */
-const REPAIR_STATUS_EVENT: Record<string, WaEvent> = { received: "repair_received", waiting_approval: "repair_approval", ready: "repair_ready", delivered: "repair_delivered" };
+/** Repair status → its auto event. Any other open status (diagnosing, back to received) uses the general update. */
+const REPAIR_STATUS_EVENT: Record<string, WaEvent> = {
+  received: "repair_received", waiting_approval: "repair_approval", ready: "repair_ready", delivered: "repair_delivered",
+  in_progress: "repair_in_progress", waiting_parts: "repair_waiting_parts", cancelled: "repair_cancelled", returned_unrepaired: "repair_cancelled",
+};
+/** Events that may go out again on a later move (keyed per status change); the rest go once per job. */
+const REPEATING: ReadonlySet<WaEvent> = new Set<WaEvent>(["repair_in_progress", "repair_waiting_parts", "repair_status", "repair_warranty_ending"]);
 
-/** Hook for repair.ts: a job moved to `to` (or was created, `to` = received). Cheap no-op while auto-messages are off. */
-export async function waRepairStatus(tx: Tx, biz: Biz, jobId: number, to: string | null | undefined) {
-  const event = to ? REPAIR_STATUS_EVENT[to] : undefined;
-  if (event) await waRepairEvent(tx, biz, jobId, event);
+/**
+ * Hook for repair.ts: a job moved to `to` (or was created, `to` = received). Cheap no-op while auto-messages are off.
+ * `round` (the status event id) keeps repeat moves apart for the events that may send again.
+ */
+export async function waRepairStatus(tx: Tx, biz: Biz, jobId: number, to: string | null | undefined, round = "") {
+  if (!to) return;
+  const event = REPAIR_STATUS_EVENT[to] ?? "repair_status";
+  await waRepairEvent(tx, biz, jobId, event, round, to);
 }
 
-export async function waRepairEvent(tx: Tx, biz: Biz, jobId: number, event: WaEvent) {
+/** `statusNow`: the status the job is moving to (the row may still hold the old one inside the transaction). */
+export async function waRepairEvent(tx: Tx, biz: Biz, jobId: number, event: WaEvent, round = "", statusNow?: string) {
   const settings = biz.settings as Record<string, unknown> | null;
   if (!waEventOn(settings, event)) return false;
   const w = whatsappSettings(settings);
-  const [j] = await tx.execute<{ job_no: string; brand: string | null; model: string | null; token: string; internal: boolean; customer: string; mobile: string | null; total: string | null; estimate: string | null }>(sql`
-    select j.job_no, j.brand, j.model, j.public_token as token, j.is_internal as internal, c.display_name as customer, c.mobile,
+  const [j] = await tx.execute<{ job_no: string; brand: string | null; model: string | null; token: string; internal: boolean; opted: boolean; status: string; customer: string; mobile: string | null; total: string | null; estimate: string | null; warranty_until: string | null }>(sql`
+    select j.job_no, j.brand, j.model, j.public_token as token, j.is_internal as internal, j.wa_updates as opted, j.status, c.display_name as customer, c.mobile, j.warranty_until::text as warranty_until,
            d.grand_total::text as total, j.estimate::text as estimate
       from repair_jobs j join contacts c on c.id = j.contact_id left join documents d on d.id = j.sale_document_id
      where j.id = ${jobId} and j.business_id = ${biz.id}`);
-  if (!j || j.internal) return false;
+  // the customer said no to WhatsApp updates at intake (repair_jobs.wa_updates)
+  if (!j || j.internal || !j.opted) return false;
   const to = waRecipient(j.mobile, businessCountry(biz), w.countryCode);
   if (!to) return false;
   const device = [j.brand, j.model].filter(Boolean).join(" ") || "device";
   const link = `${linkBase(w)}/t/${j.token}`;
   const total = new Decimal(j.total ?? 0);
+  const st = statusNow ?? j.status;
+  const statusLabel = statusLabels(repairSettings(settings))[st] ?? st.replace(/_/g, " ");
   let params: string[];
   if (event === "repair_received") params = [j.customer, j.job_no, device, link];
   else if (event === "repair_approval") params = [j.customer, j.job_no, device, money(biz, total), money(biz, j.estimate ?? 0), link];
   else if (event === "repair_ready") {
-    const left = new Decimal((await advancesFor(tx, biz.id, "repair_job", jobId)).left);
+    const left = new Decimal((await jobAdvance(tx, biz.id, jobId)).left);
     params = [j.customer, j.job_no, device, money(biz, Decimal.max(total.minus(Decimal.max(left, 0)), 0)), link];
   } else if (event === "repair_delivered") params = [j.customer, j.job_no, device, money(biz, total)];
+  else if (event === "repair_estimate") params = [j.customer, j.job_no, device, money(biz, j.estimate ?? 0), link];
+  else if (event === "repair_in_progress" || event === "repair_waiting_parts") params = [j.customer, j.job_no, device, link];
+  else if (event === "repair_cancelled") params = [j.customer, j.job_no, device, statusLabel];
+  else if (event === "repair_status") params = [j.customer, j.job_no, device, statusLabel, link];
+  else if (event === "repair_warranty_ending") { if (!j.warranty_until) return false; params = [j.customer, j.job_no, device, dayText(j.warranty_until), link]; }
   else return false;
-  await enqueueTx(tx, biz.id, { entity: "repair_job", entityId: jobId, event, to, template: w.events[event].template, language: w.language, params }, `wa:${biz.id}:repair:${jobId}:${event}`);
+  const key = `wa:${biz.id}:repair:${jobId}:${event}${REPEATING.has(event) && round ? `:${round}` : ""}`;
+  await enqueueTx(tx, biz.id, { entity: "repair_job", entityId: jobId, event, to, template: w.events[event].template, language: w.language, params }, key);
   return true;
+}
+
+/** 2026-11-13 → 13 Nov 2026 */
+const dayText = (day: string) => new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", day: "2-digit", month: "short", year: "numeric" }).format(new Date(`${day}T00:00:00Z`));
+
+/**
+ * Daily from the repair job (jobs/queue.ts repair_daily): delivered jobs whose repair warranty ends within the next N
+ * days (Settings › Repair, default 7) get the "warranty ending" reminder — once per job and warranty date, so a
+ * changed warranty is told again. Only when the event is on in Settings › Messaging, and only jobs whose customer
+ * opted in to WhatsApp updates (checked in waRepairEvent).
+ */
+export async function whatsappRepairWarrantyScan(tx: Tx, biz: Biz) {
+  const settings = biz.settings as Record<string, unknown> | null;
+  if (!waEventOn(settings, "repair_warranty_ending")) return { ending: 0 };
+  const days = repairSettings(settings).warrantyNudgeDays;
+  const tz = biz.timeZone || "Asia/Kolkata";
+  const rows = await tx.execute<{ id: number; until: string }>(sql`
+    select j.id::int as id, j.warranty_until::text as until from repair_jobs j
+     where j.business_id = ${biz.id} and j.deleted_at is null and j.status = 'delivered' and not j.is_internal and j.wa_updates
+       and j.warranty_until >= (now() at time zone ${tz})::date and j.warranty_until <= (now() at time zone ${tz})::date + ${days}::int
+     order by j.warranty_until limit 500`);
+  let n = 0;
+  for (const r of rows) if (await waRepairEvent(tx, biz, r.id, "repair_warranty_ending", r.until)) n++;
+  return { ending: n };
 }
 
 /** Hook for rentals: quote made, due back soon, overdue. `round` keeps reminders apart after an extension (new end time). */
@@ -222,7 +266,7 @@ export async function saveWhatsappSettings(tx: Tx, session: Session, input: WaSe
   const value = whatsappSettings({ whatsapp: { ...input, linkBase: linkBaseIn, accessToken: token } });
   if (value.enabled && !value.phoneNumberId) throw new AppError("Enter the phone number ID from Meta", "phoneNumberId");
   if (value.enabled && !value.accessToken) throw new AppError("Enter the access token", "accessToken");
-  if (value.enabled && !linkBase(value) && WA_EVENTS.some((e) => value.events[e].on && e !== "repair_delivered")) throw new AppError("Enter the app's public address — the messages carry a link", "linkBase");
+  if (value.enabled && !linkBase(value) && WA_EVENTS.some((e) => value.events[e].on && e !== "repair_delivered" && e !== "repair_cancelled")) throw new AppError("Enter the app's public address — the messages carry a link", "linkBase");
   await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{whatsapp}', ${JSON.stringify(value)}::jsonb), updated_at = now() where id = ${bid}`);
   await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "business", entityId: bid, action: "whatsapp_settings",
     changes: { enabled: value.enabled, events: WA_EVENTS.filter((e) => value.events[e].on), tokenChanged: token !== cur.accessToken } });

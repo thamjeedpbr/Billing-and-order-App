@@ -19,6 +19,9 @@ export const commissionRules = pgTable("commission_rules", {
   basis: text("basis").notNull().$type<CommissionBasis>(),
   rateType: text("rate_type").notNull().$type<"percentage" | "fixed">(),
   rate: numeric("rate", { precision: 12, scale: 4 }).notNull(),
+  /** sale rules only: earns on the used (second-hand) items of the bill alone (products.is_used) — a person may hold
+   *  one of these beside their ordinary sale rule */
+  usedOnly: boolean("used_only").notNull().default(false),
   /** rules are never edited or deleted: a change deactivates the old rule and adds a new one */
   isActive: boolean("is_active").notNull().default(true),
   createdBy: fk("created_by").references(() => users.id),
@@ -27,7 +30,7 @@ export const commissionRules = pgTable("commission_rules", {
 }, (t) => [
   index("commission_rules_user_idx").on(t.businessId, t.userId),
   check("commission_rules_module_chk", sql`module in ('sale','repair','rental')`),
-  check("commission_rules_basis_chk", sql`basis in ('order_total','bill_total','profit','labour')`),
+  check("commission_rules_basis_chk", sql`basis in ('order_total','bill_total','profit','labour','order_paid')`),
   check("commission_rules_rate_type_chk", sql`rate_type in ('percentage','fixed')`),
   check("commission_rules_rate_chk", sql`rate >= 0`),
 ]);

@@ -10,6 +10,7 @@ export const JOB_REGISTRY: Record<string, { class: JobClass; handler: (job: type
   daily_summary_refresh: { class: "light", handler: async () => ({ done: true }) },
   stock_drift_check: { class: "light", handler: async () => ({ done: true, result: await stockDriftCheck() }) },
   rental_daily: { class: "light", handler: async () => ({ done: true, result: await rentalDaily() }) },
+  repair_daily: { class: "light", handler: async () => ({ done: true, result: await repairDaily() }) },
   // WhatsApp Cloud API auto-messages (services/whatsapp.ts): queued inside the record's transaction, retried with back-off
   whatsapp_send: { class: "light", handler: async (job) => (await import("@/lib/services/whatsapp")).whatsappSendJob(job) },
 };
@@ -28,6 +29,20 @@ async function rentalDaily() {
     try { done[b.id] = await db.transaction((tx) => rentalDailyTx(tx, b.id)); } catch (e) { done[b.id] = { error: e instanceof Error ? e.message : String(e) }; }
     // due-back / overdue WhatsApp messages (only when switched on in Settings › Messaging)
     try { await db.transaction(async (tx) => (await import("@/lib/services/whatsapp")).whatsappRentalScan(tx, b)); } catch (e) { console.error("whatsapp rental scan", { businessId: b.id, error: e instanceof Error ? e.message : String(e) }); }
+  }
+  return done;
+}
+
+/**
+ * Once a day (enqueued by /api/cron): the "repair warranty ending" WhatsApp reminder (services/whatsapp.ts). Only
+ * businesses with the repair module on; a no-op while the event is off in Settings › Messaging. One failing never stops the rest.
+ */
+async function repairDaily() {
+  const db = await getDb();
+  const done: Record<number, unknown> = {};
+  for (const b of await db.select({ id: schema.businesses.id, mods: schema.businesses.enabledModules, settings: schema.businesses.settings, currencySymbol: schema.businesses.currencySymbol, timeZone: schema.businesses.timeZone, countryId: schema.businesses.countryId }).from(schema.businesses).where(sql`${schema.businesses.isActive}`)) {
+    if (!(b.mods as Record<string, boolean> | null)?.repair) continue;
+    try { done[b.id] = await db.transaction(async (tx) => (await import("@/lib/services/whatsapp")).whatsappRepairWarrantyScan(tx, b)); } catch (e) { done[b.id] = { error: e instanceof Error ? e.message : String(e) }; }
   }
   return done;
 }

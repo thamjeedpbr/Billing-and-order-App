@@ -7,7 +7,7 @@ import { waNumber } from "@/lib/phone-core";
  *
  * The access token is stored sealed (lib/db/secret-box.ts, DB_CRED_KEY) and never sent to the browser.
  */
-export const WA_EVENTS = ["repair_received", "repair_approval", "repair_ready", "repair_delivered", "rental_quote", "rental_due", "rental_overdue"] as const;
+export const WA_EVENTS = ["repair_received", "repair_approval", "repair_ready", "repair_delivered", "repair_estimate", "repair_in_progress", "repair_waiting_parts", "repair_cancelled", "repair_status", "repair_warranty_ending", "rental_quote", "rental_due", "rental_overdue"] as const;
 export type WaEvent = (typeof WA_EVENTS)[number];
 
 export const WA_EVENT_LABEL: Record<WaEvent, string> = {
@@ -15,6 +15,12 @@ export const WA_EVENT_LABEL: Record<WaEvent, string> = {
   repair_approval: "Repair — bill above estimate, needs approval",
   repair_ready: "Repair — ready to collect",
   repair_delivered: "Repair — delivered",
+  repair_estimate: "Repair — estimate given",
+  repair_in_progress: "Repair — work started",
+  repair_waiting_parts: "Repair — waiting for parts",
+  repair_cancelled: "Repair — cancelled / returned unrepaired",
+  repair_status: "Repair — other status change (general)",
+  repair_warranty_ending: "Repair — warranty ending soon (reminder)",
   rental_quote: "Rental — quote made",
   rental_due: "Rental — due back reminder (within 24 h)",
   rental_overdue: "Rental — overdue",
@@ -29,6 +35,12 @@ export const WA_EVENT_PARAMS: Record<WaEvent, string[]> = {
   repair_approval: ["customer", "job no", "device", "new total", "estimate", "approval link"],
   repair_ready: ["customer", "job no", "device", "amount to pay", "tracking link"],
   repair_delivered: ["customer", "job no", "device", "bill total"],
+  repair_estimate: ["customer", "job no", "device", "estimate", "tracking link"],
+  repair_in_progress: ["customer", "job no", "device", "tracking link"],
+  repair_waiting_parts: ["customer", "job no", "device", "tracking link"],
+  repair_cancelled: ["customer", "job no", "device", "status"],
+  repair_status: ["customer", "job no", "device", "status", "tracking link"],
+  repair_warranty_ending: ["customer", "job no", "device", "warranty ends on", "tracking link"],
   rental_quote: ["customer", "rental no", "from", "to", "total", "quote link"],
   rental_due: ["customer", "rental no", "due back", "rental link"],
   rental_overdue: ["customer", "rental no", "was due back", "rental link"],
@@ -36,11 +48,13 @@ export const WA_EVENT_PARAMS: Record<WaEvent, string[]> = {
 
 export const WA_DEFAULT_TEMPLATE: Record<WaEvent, string> = {
   repair_received: "repair_received", repair_approval: "repair_approval", repair_ready: "repair_ready", repair_delivered: "repair_delivered",
+  repair_estimate: "repair_estimate", repair_in_progress: "repair_in_progress", repair_waiting_parts: "repair_waiting_parts", repair_cancelled: "repair_cancelled", repair_status: "repair_status_update", repair_warranty_ending: "repair_warranty_ending",
   rental_quote: "rental_quote", rental_due: "rental_due_back", rental_overdue: "rental_overdue",
 };
 
 /** Which click-to-chat prompt on the job page an auto event replaces (repair-settings.ts message keys). */
-export const WA_REPAIR_PROMPT: Partial<Record<WaEvent, string>> = { repair_received: "received", repair_approval: "waiting_approval", repair_ready: "ready", repair_delivered: "delivered" };
+export const WA_REPAIR_PROMPT: Partial<Record<WaEvent, string>> = { repair_received: "received", repair_approval: "waiting_approval", repair_ready: "ready", repair_delivered: "delivered",
+  repair_estimate: "estimate", repair_in_progress: "in_progress", repair_waiting_parts: "waiting_parts", repair_cancelled: "cancelled", repair_status: "general" };
 
 export type WaEventSetting = { on: boolean; template: string };
 export type WhatsappSettings = {

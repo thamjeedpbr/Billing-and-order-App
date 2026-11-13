@@ -2,12 +2,13 @@ import { notFound } from "next/navigation";
 import { fmt } from "@/components/documents/money";
 import { CopyUpi, StatementToolbar } from "@/components/contacts/PublicStatementActions";
 import { ContactShopCard, ShopHeader } from "@/components/public/PublicShop";
-import { publicShop, publicUpi, saleByPublicId } from "@/lib/services/public-docs";
+import { publicShop, publicUpi, saleByPublicId, usedBuyByPublicId } from "@/lib/services/public-docs";
 import { PUBLIC_TOKEN_RE, businessOfPublicToken, withBusiness } from "@/lib/db/tenant";
 import { getDb } from "@/lib/db/client";
 import { MARGIN_SCHEME_NOTE, usedInvoiceInfo } from "@/lib/services/used-devices";
 import { businessCountry } from "@/lib/countries";
 import { showPhone } from "@/lib/phone-core";
+import { serialNote } from "@/lib/serials";
 
 /**
  * Shared invoice (no login) — the link the "Share invoice" action sends over WhatsApp. `publicId` is the document's
@@ -21,7 +22,7 @@ async function SharedInvoicePage({ params }: { params: Promise<{ publicId: strin
   const { publicId } = await params;
   if (!PUBLIC_TOKEN_RE.test(publicId)) notFound();
   const inv = await saleByPublicId(publicId);
-  if (!inv) notFound();
+  if (!inv) return UsedBuySlip(publicId);
   const { doc: d, business: b, customer, lines, payments } = inv;
   const [shop, upiId, used] = await Promise.all([publicShop(b.id, { locationId: d.locationId, contactId: d.contactId }), publicUpi(b.id), getDb().then((db) => usedInvoiceInfo(db, b.id, d.id))]);
 
@@ -93,7 +94,7 @@ async function SharedInvoicePage({ params }: { params: Promise<{ publicId: strin
               <li key={l.id} className="flex items-start gap-3 px-3 py-2.5">
                 <div className="min-w-0 flex-1">
                   <div className="text-[13.5px] font-semibold">{l.name}{l.variation ? <span className="font-normal text-ink-soft"> - {l.variation}</span> : null}</div>
-                  {l.note && <div className="whitespace-pre-wrap text-[12px] text-ink-soft">{l.note}</div>}<div className="text-[12px] tabular-nums text-ink-soft">{qty(l.quantity)}{l.unit ? ` ${l.unit}` : ""} × {fmt(l.unitPriceInc, sym)}</div>
+                  {l.note && <div className="whitespace-pre-wrap text-[12px] text-ink-soft">{l.note}</div>}{serialNote(l.serialNumbers) && <div className="break-all font-mono text-[11.5px] text-ink-soft">{serialNote(l.serialNumbers)}</div>}<div className="text-[12px] tabular-nums text-ink-soft">{qty(l.quantity)}{l.unit ? ` ${l.unit}` : ""} × {fmt(l.unitPriceInc, sym)}</div>
                   {Number(l.quantityReturned) > 0 && <div className="text-[11.5px] text-amber-700">{qty(l.quantityReturned)} returned</div>}
                 </div>
                 <div className="shrink-0 text-[14px] font-bold tabular-nums">{fmt(l.lineTotal, sym)}</div>
@@ -107,7 +108,7 @@ async function SharedInvoicePage({ params }: { params: Promise<{ publicId: strin
                 {lines.map((l, i) => (
                   <tr key={l.id} className="break-inside-avoid">
                     <td className="px-3 py-2 text-ink-soft">{i + 1}</td>
-                    <td className="px-3 py-2"><span className="font-medium">{l.name}</span>{l.variation ? <span className="text-ink-soft"> - {l.variation}</span> : null}{l.note && <div className="whitespace-pre-wrap text-[12px] text-ink-soft">{l.note}</div>}{Number(l.quantityReturned) > 0 && <div className="text-[11.5px] text-amber-700">{qty(l.quantityReturned)} returned</div>}</td>
+                    <td className="px-3 py-2"><span className="font-medium">{l.name}</span>{l.variation ? <span className="text-ink-soft"> - {l.variation}</span> : null}{l.note && <div className="whitespace-pre-wrap text-[12px] text-ink-soft">{l.note}</div>}{serialNote(l.serialNumbers) && <div className="break-all font-mono text-[11.5px] text-ink-soft">{serialNote(l.serialNumbers)}</div>}{Number(l.quantityReturned) > 0 && <div className="text-[11.5px] text-amber-700">{qty(l.quantityReturned)} returned</div>}</td>
                     <td className="px-3 py-2 font-mono text-[12px] text-ink-soft">{l.hsn ?? "—"}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{qty(l.quantity)}{l.unit ? ` ${l.unit}` : ""}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{fmt(l.unitPriceInc, sym)}</td>
@@ -146,6 +147,49 @@ async function SharedInvoicePage({ params }: { params: Promise<{ publicId: strin
           <p className="mt-4 text-center text-[11px] leading-relaxed text-ink-soft">
             Invoice from {b.name}, shared {stamp.format(new Date())}. Payment status is live.<br className="hidden sm:inline" /> Questions about this bill? Contact {b.name}{shop?.mobile ? ` on ${shop.mobile}` : ""}.
           </p>
+        </div>
+      </article>
+    </div>
+  );
+}
+
+/** A used phone's buy slip, the seller's copy (modules/used-devices.md §3 "Share slip"): same link shape, no login. */
+async function UsedBuySlip(publicId: string) {
+  const buy = await usedBuyByPublicId(publicId);
+  if (!buy) notFound();
+  const { doc: d, business: b, phone } = buy;
+  const shop = await publicShop(b.id, { locationId: d.locationId, contactId: null });
+  const tz = b.timeZone ?? "Asia/Kolkata";
+  const day = new Intl.DateTimeFormat("en-IN", { timeZone: tz, day: "2-digit", month: "short", year: "numeric" });
+  const sym = b.currencySymbol ?? "₹";
+  const cancelled = d.status === "cancelled";
+  const due = Math.max(Number(d.grandTotal) - Number(d.paidTotal), 0);
+  const docNo = d.docNo ?? `#${d.id}`;
+  const row = (k: string, v: string | null | undefined, mono?: boolean) => v ? <div className="flex justify-between gap-3 border-b border-line-soft py-1.5"><dt className="text-ink-soft">{k}</dt><dd className={`text-right font-semibold ${mono ? "font-mono" : ""}`}>{v}</dd></div> : null;
+  return (
+    <div className="mx-auto max-w-xl sm:px-4 print:max-w-none print:px-0">
+      <article className="-mt-4 overflow-hidden bg-white shadow-[var(--shadow)] sm:mt-0 sm:rounded-2xl sm:border sm:border-line print:rounded-none print:border-0 print:shadow-none">
+        <ShopHeader business={b} shop={shop} waText={`Hello ${b.name}, about buy slip ${docNo}`} />
+        <section className="bg-gradient-to-br from-[#1d4ed8] to-[#1e3a8a] px-4 pb-5 pt-4 text-white sm:px-6 print:bg-none print:text-ink">
+          <div className="text-[11px] font-semibold uppercase tracking-[.12em] text-white/75 print:text-ink-soft">Used phone buy slip</div>
+          <div className="font-mono text-[15px] font-semibold">{docNo}</div>
+          <div className="text-[12px] text-white/75 print:text-ink-soft">{day.format(new Date(d.docDate))}{cancelled ? " · cancelled" : ""}</div>
+          <div className="mt-4 text-[12px] text-white/80 print:text-ink-soft">Price paid for your phone</div>
+          <div className="text-[28px] font-bold tabular-nums">{fmt(d.grandTotal, sym)}</div>
+        </section>
+        <div className="px-4 py-4 sm:px-6">
+          <dl className="text-[13.5px]">
+            {row("Seller", buy.sellerName)}
+            {row("Phone", phone ? [phone.brand, phone.model, phone.storage, phone.colour].filter(Boolean).join(" ") : null)}
+            {row("IMEI 1", phone?.imei, true)}
+            {row("IMEI 2", phone?.imei2, true)}
+            {row("Battery health", phone?.battery != null ? `${phone.battery}%` : null)}
+            {row("Grade", phone?.grade)}
+            {!cancelled && row("Paid to you", fmt(d.paidTotal, sym))}
+            {!cancelled && due > 0.005 && row("Still to be paid to you", fmt(due, sym))}
+          </dl>
+          <ContactShopCard businessName={b.name} shop={shop} waText={`Hello ${b.name}, about buy slip ${docNo}`} countryId={b.countryId} />
+          <p className="mt-4 text-center text-[11px] leading-relaxed text-ink-soft">Your copy of the buy slip from {b.name}. Payment status is live.</p>
         </div>
       </article>
     </div>

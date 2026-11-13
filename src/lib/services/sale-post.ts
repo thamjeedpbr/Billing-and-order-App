@@ -18,6 +18,7 @@ import { assertOpenPeriod } from "./period-lock";
 import { marginBreakup } from "./tax";
 import { usedDeviceSettings } from "./used-devices-config";
 import { syncDocumentCommissions } from "./commissions";
+import { agentModeOf } from "@/lib/commission-rules";
 
 /**
  * Sale posting (modules/sales.md): build lines/totals, issue stock, record payments, send to kitchen — all on the caller's
@@ -61,6 +62,8 @@ export const saleSchema = z.object({
   covers: optInt,
   promisedMins: optInt,
   staffNote: z.string().trim().nullable().default(null),
+  /** modules/commissions.md: the sales agent who earns the commission on this bill (a staff member); null = the biller */
+  commissionAgentId: optInt,
   advancePaid: num.pipe(z.number().min(0)).default(0),
   /** Pay this much from the customer's wallet (their advances). Capped on the server at the wallet and the bill. */
   walletAmount: num.pipe(z.number().min(0)).default(0),
@@ -258,12 +261,23 @@ async function buildSale(tx: Tx, session: Session, input: SaleInput) {
     isKitchenOrder,
     promisedAt,
     staffNote: input.staffNote ?? null,
+    commissionAgentId: await agentFor(tx, session, input.commissionAgentId ?? null),
     laneId: input.laneId ?? null,
     tripId: input.tripId ?? null,
     geoLatitude: input.geoLatitude == null ? null : String(input.geoLatitude),
     geoLongitude: input.geoLongitude == null ? null : String(input.geoLongitude),
   };
   return { lines, totals, header, contact, at, isKitchenOrder, margins };
+}
+
+/** The sales agent picked on a bill: an active staff member of this business (an agent-flagged one in "dedicated agents" mode). */
+async function agentFor(tx: Tx, session: Session, id: number | null) {
+  if (!id) return null;
+  const mode = agentModeOf(session.business!.settings);
+  if (mode === "logged_in_user") return null; // the biller earns; a stale id from an old screen is ignored
+  const [u] = await tx.select({ id: s.users.id, agent: s.users.isCommissionAgent }).from(s.users).where(and(eq(s.users.id, id), eq(s.users.businessId, session.business!.id), isNull(s.users.deletedAt), eq(s.users.isActive, true)));
+  if (!u || (mode === "dedicated_agents" && !u.agent)) throw new AppError("Pick a sales agent from the list", "commissionAgentId");
+  return u.id;
 }
 
 /** A user's max discount % (header + line discounts together, against the value before any discount). */
@@ -282,14 +296,26 @@ function assertDiscountLimit(session: Session, lines: Awaited<ReturnType<typeof 
   }
 }
 
+/** Products among these that track serial numbers / IMEIs. */
+async function trackedProducts(tx: Tx, businessId: number, productIds: number[]) {
+  if (!productIds.length) return new Set<number>();
+  const rows = await tx.execute<{ id: number }>(sql`select id from products where business_id = ${businessId} and enable_serial_numbers and id in ${[...new Set(productIds)]}`);
+  return new Set(rows.map((r) => Number(r.id)));
+}
+
 async function postStock(tx: Tx, session: Session, docId: number, lineIds: number[], lines: Awaited<ReturnType<typeof buildSale>>["lines"], input: SaleInput, at: Date) {
   const bid = session.business!.id;
   const allowNegative = posSetting(session, "allow_overselling") !== false; // default on (Settings → Business → POS & billing)
   // Cut / prepared items take their stock from the raw product (× factor); non-stock lines move nothing.
   const targets = await stockTargetsFor(tx, bid, lines.map((l) => l.variationId));
+  // Settings › Business › "Require serial when selling tracked products" (opt-in; off keeps FIFO picking for shops that
+  // never recorded IMEIs). A bill made from an order is let through: the order screens have no unit picker.: a serial-tracked item must name
+  // the unit(s) sold — otherwise FIFO would pick one and the customer's warranty would follow the wrong IMEI.
+  const tracked = posSetting(session, "require_serial") === true && !input.fromOrder ? await trackedProducts(tx, bid, [...targets.values()].flatMap((t) => (t && t.own && t.factor.eq(1) ? [t.productId] : []))) : new Set<number>();
   for (const [i, l] of lines.entries()) {
     const target = targets.get(l.variationId); if (!target) continue;
     const own = target.own; // a batch picked on the line belongs to this product (its own or its main item's stock)
+    if (own && target.factor.eq(1) && tracked.has(target.productId) && !input.lines[i]?.serials?.length) throw new AppError(`${target.name}: pick the serial / IMEI of each unit sold`, undefined, "STOCK");
     await issueStock(tx, { businessId: bid, locationId: input.locationId, variationId: target.variationId, productId: target.productId, type: "sale", qty: new Decimal(l.quantity).mul(target.factor).toDecimalPlaces(4).toString(), layerId: own ? input.lines[i]?.layerId ?? null : null, documentId: docId, documentLineId: lineIds[i]!, movedAt: at, createdBy: session.user.id, allowNegative, skipExpired: true,
       // serialised units (IMEIs) leave by number; only on the item's own stock — a cut-to-order item has none
       serials: own && target.factor.eq(1) ? input.lines[i]?.serials : undefined });

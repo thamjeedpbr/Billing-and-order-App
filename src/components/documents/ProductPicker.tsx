@@ -1,12 +1,17 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { searchVariationsAction } from "@/lib/services/purchases";
+import { scanLineAction, searchVariationsAction } from "@/lib/services/purchases";
 import { Kbd } from "@/components/ui";
+import { CameraScan } from "@/components/shared/CameraScan";
 import { qty } from "@/lib/format";
 
 export type PickedVariation = Awaited<ReturnType<typeof searchVariationsAction>>[number];
 
-/** Search-as-you-type product line picker: type name / SKU / scan barcode → Enter adds the highlighted item. */
+/**
+ * Search-as-you-type product line picker: type name / SKU / scan barcode → Enter adds the highlighted item.
+ * A scan (a scanner's Enter on a code, or the camera button) goes through `scanLineAction` first — the POS order: exact
+ * barcode, exact SKU, weighing-scale label (its weight becomes the quantity), IMEI — then falls back to the name search.
+ */
 export function ProductPicker({
   onPick,
   onAddCustom,
@@ -14,7 +19,8 @@ export function ProductPicker({
   placeholder = "Search product by name, SKU or scan barcode…",
   priceKind = "purchase",
 }: {
-  onPick: (v: PickedVariation) => void;
+  /** `quantity`: set when a weighing-scale label was scanned (its weight); else the caller's default */
+  onPick: (v: PickedVariation, quantity?: string) => void;
   onAddCustom?: (name: string) => void;
   autoFocus?: boolean;
   placeholder?: string;
@@ -52,12 +58,31 @@ export function ProductPicker({
     return () => clearTimeout(t);
   }, [q, priceKind]);
 
-  const pick = (v: PickedVariation) => {
-    onPick(v);
+  const pick = (v: PickedVariation, quantity?: string) => {
+    onPick(v, quantity);
     setQ("");
     setRows([]);
     setOpen(false);
     ref.current?.focus();
+  };
+
+  const [note, setNote] = useState<string | null>(null);
+  // a code (one word with a digit) is resolved on the server first; a name picks from the list as before
+  const scan = async (code: string): Promise<boolean> => {
+    const text = code.trim();
+    if (!/^\S{3,}$/.test(text) || !/\d/.test(text)) return false;
+    const r = await scanLineAction(text, { kind: priceKind }).catch(() => null);
+    if (!r) return false;
+    if (r.via === "refused") { setNote(r.message); return true; }
+    setNote(null);
+    pick(r.variation as PickedVariation, r.via === "scale" ? r.quantity : undefined);
+    return true;
+  };
+  const onCamera = async (code: string) => {
+    if (await scan(code)) return;
+    const found = await searchVariationsAction(code).catch(() => []);
+    const first = (priceKind === "sale" ? found : found.filter((x) => !x.baseVariationId || x.ownStock))[0];
+    if (first) pick(first); else setNote(`No item has the code ${code}`);
   };
 
   const handleAddCustom = (name: string) => {
@@ -90,6 +115,7 @@ export function ProductPicker({
           value={q}
           onChange={(e) => {
             setQ(e.target.value);
+            setNote(null);
             if (!open && e.target.value.trim()) setOpen(true);
           }}
           onFocus={() => (rows.length || q.trim()) && setOpen(true)}
@@ -107,17 +133,18 @@ export function ProductPicker({
               setHi((h) => Math.max(h - 1, 0));
             } else if (e.key === "Enter") {
               e.preventDefault();
-              if (hi < rows.length && rows[hi]) {
-                pick(rows[hi]!);
-              } else if (onAddCustom && q.trim()) {
-                handleAddCustom(q);
-              }
+              const typed = q;
+              void scan(typed).then((done) => {
+                if (done) return;
+                if (hi < rows.length && rows[hi] && q === typed) pick(rows[hi]!);
+                else if (onAddCustom && typed.trim()) handleAddCustom(typed);
+              });
             } else if (e.key === "Escape") {
               setOpen(false);
               (e.target as HTMLInputElement).blur();
             }
           }}
-          className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-16 text-[13px] text-slate-900 placeholder:text-slate-400 shadow-xs transition-colors hover:border-slate-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15"
+          className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-24 text-[13px] text-slate-900 placeholder:text-slate-400 shadow-xs transition-colors hover:border-slate-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15"
         />
         <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5 text-[11px] text-slate-400">
           {loading ? (
@@ -125,8 +152,10 @@ export function ProductPicker({
           ) : (
             <Kbd>F3</Kbd>
           )}
+          <CameraScan label="" title="Scan a barcode with the camera" onScan={(code) => void onCamera(code)} className="!h-[26px]" />
         </div>
       </div>
+      {note && <p className="mt-1 text-[12px] text-red-700" role="alert">{note}</p>}
 
       {open && (rows.length > 0 || (q.trim() && !loading)) && (
         <div className="absolute z-30 mt-1.5 max-h-80 w-full overflow-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg shadow-slate-900/10 divide-y divide-slate-100">

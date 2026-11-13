@@ -2,13 +2,13 @@ import "server-only";
 import { sql } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
 import { ackJob, claimNetworkJobs, type ClaimedJob } from "@/lib/services/print";
-import { toPrinterBytes } from "./escpos";
+import { jobBytes } from "./bytes";
 import { sendToPrinter } from "./send";
 
 /** Print one claimed job and record the outcome. */
 export async function printClaimed(db: Db, businessId: number, j: ClaimedJob): Promise<boolean> {
   try {
-    await sendToPrinter(j.printer.ip!, j.printer.port || 9100, toPrinterBytes(j.payload, j.printer));
+    await sendToPrinter(j.printer.ip!, j.printer.port || 9100, jobBytes(j));
     await ackJob(db as never, { businessId }, j.id, true);
     return true;
   } catch (e) {

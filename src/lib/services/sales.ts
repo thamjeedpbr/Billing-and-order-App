@@ -11,6 +11,7 @@ import { action, AppError } from "@/lib/actions";
 import { can, getSession, requirePermission, type Session, assertServerSession } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
 import { parseLinesForm, refreshPaid, storedPriceMode } from "./documents";
+import { parseSerialList } from "@/lib/serials";
 import type { Tx } from "./stock";
 import { publicShop, saleByPublicId } from "./public-docs";
 import { voidOrderTickets } from "./kitchen";
@@ -183,7 +184,7 @@ export const createSaleReturn = action({
 export async function saleReturnFormAction(saleId: number, _prev: ActionResult<{ id: number; docNo: string | null }> | null, fd: FormData): Promise<ActionResult<{ id: number; docNo: string | null }>> {
   const { lines } = parseLinesForm(fd);
   return createSaleReturn({ saleId, docDate: fd.get("docDate"), notes: fd.get("notes") || null, refundNow: fd.get("refundNow") === "on", paymentMethodId: fd.get("paymentMethodId") || null, accountId: fd.get("accountId") || null,
-    lines: lines.map((l) => ({ lineId: l.lineId, quantity: l.quantity || 0, resalable: l.resalable !== "no", note: l.note || null })) });
+    lines: lines.map((l) => ({ lineId: l.lineId, quantity: l.quantity || 0, resalable: l.resalable !== "no", note: l.note || null, serials: l.serials ? parseSerialList(String(l.serials)) : undefined })) });
 }
 
 export async function saleFormAction(
@@ -250,6 +251,7 @@ export async function saleFormAction(
     docDate: (fd.get("docDate") as string) || null,
     referenceNo: (fd.get("referenceNo") as string)?.trim() || null,
     notes: (fd.get("notes") as string)?.trim() || null,
+    commissionAgentId: fd.get("commissionAgentId") ? Number(fd.get("commissionAgentId")) : null,
     discountType: (fd.get("discountType") as "fixed" | "percentage") || null,
     discountValue: Number(fd.get("discountValue") || 0),
     shippingCharges: Number(fd.get("shippingCharges") || 0),
@@ -266,6 +268,8 @@ export async function saleFormAction(
       taxCategoryId: l.taxCategoryId && l.taxCategoryId !== "" ? Number(l.taxCategoryId) : null,
       layerId: null,
       note: l.note ? String(l.note).trim() : null,
+      // "Which unit?" on the line (LineGrid): one IMEI / serial per line of the hidden field
+      serials: l.serials ? parseSerialList(String(l.serials)) : undefined,
     })),
     payments,
     walletAmount: status === "final" ? Math.max(0, Number(fd.get("walletAmount") || 0)) : 0,
@@ -407,7 +411,8 @@ export async function getSale(session: Session, id: number) {
       variationName: sql<string>`case when ${s.documentLines.description} is not null and ${s.documentLines.description} <> '' then 'DEFAULT' else ${s.variations.name} end`,
       sku: s.variations.sku,
       unit: s.units.shortName,
-      hsn: s.products.hsnCode
+      hsn: s.products.hsnCode,
+      serialised: s.products.enableSerialNumbers
     }).from(s.documentLines).innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).innerJoin(s.variations, eq(s.variations.id, s.documentLines.variationId)).leftJoin(s.units, eq(s.units.id, s.products.unitId)).where(eq(s.documentLines.documentId, id)).orderBy(s.documentLines.lineNo),
     d.contactId ? db.query.contacts.findFirst({ where: eq(s.contacts.id, d.contactId) }) : Promise.resolve(null),
     d.locationId ? db.query.locations.findFirst({ where: eq(s.locations.id, d.locationId) }) : Promise.resolve(null),
@@ -424,7 +429,7 @@ export async function posCatalog(session: Session, locationId: number) {
   const db = await getDb(); const bid = session.business!.id;
   const [items, categories, methods, accounts, priceGroups] = await Promise.all([
     db.select({ variationId: s.variations.id, productId: s.products.id, name: s.products.name, variation: s.variations.name, sku: s.variations.sku, barcode: s.variations.barcode, unit: s.units.shortName, categoryId: s.products.categoryId, image: s.products.imageUrl,
-      sellPriceInc: s.variations.sellPriceInc, taxCategoryId: s.products.taxCategoryId, taxRate: s.taxCategories.nominalRate, taxMode: s.products.taxMode, soldByWeight: s.products.soldByWeight, requiresProcessing: s.products.requiresProcessing, manageStock: sql<boolean>`(${s.products.manageStock} or ${s.products.stockFromVariationId} is not null)`, trackBatches: s.products.trackBatches,
+      sellPriceInc: s.variations.sellPriceInc, taxCategoryId: s.products.taxCategoryId, taxRate: s.taxCategories.nominalRate, taxMode: s.products.taxMode, soldByWeight: s.products.soldByWeight, requiresProcessing: s.products.requiresProcessing, serialised: s.products.enableSerialNumbers, manageStock: sql<boolean>`(${s.products.manageStock} or ${s.products.stockFromVariationId} is not null)`, trackBatches: s.products.trackBatches,
       groupPrices: sql<Record<string, string> | null>`(select json_object_agg(vp.price_group_id, case when vp.price_type = 'percentage' then round(${s.variations.sellPriceInc} * (1 - vp.value / 100), 2) else vp.value end) from variation_prices vp where vp.variation_id = ${s.variations.id})`,
       // product variants (modules/products.md §Variants): grouped under their core item on the POS; one sharing the core's stock shows it
       baseVariationId: s.variations.baseVariationId, isFeatured: s.variations.isFeatured,
@@ -437,7 +442,9 @@ export async function posCatalog(session: Session, locationId: number) {
     db.select({ id: s.paymentAccounts.id, name: s.paymentAccounts.name, accountTypeId: s.paymentAccounts.accountTypeId, accountTypeName: s.accountTypes.name }).from(s.paymentAccounts).leftJoin(s.accountTypes, eq(s.accountTypes.id, s.paymentAccounts.accountTypeId)).where(and(eq(s.paymentAccounts.businessId, bid), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false))).orderBy(s.paymentAccounts.name),
     db.select({ id: s.priceGroups.id, name: s.priceGroups.name }).from(s.priceGroups).where(and(eq(s.priceGroups.businessId, bid), isNull(s.priceGroups.deletedAt))).orderBy(s.priceGroups.id),
   ]);
-  return { items: items.map((i) => ({ ...i, groupPrices: i.groupPrices ?? {}, taxRate: Number(i.taxRate ?? 0), stock: Math.round(Number(i.stock) * 1000) / 1000 })), categories, methods, accounts, priceGroups };
+  return { items: items.map((i) => ({ ...i, groupPrices: i.groupPrices ?? {}, taxRate: Number(i.taxRate ?? 0), stock: Math.round(Number(i.stock) * 1000) / 1000 })), categories, methods, accounts, priceGroups,
+    // how a weighing scale's labels are read (Settings › Labels; lib/barcode/scan.ts)
+    scaleBarcode: (await import("@/lib/barcode/scan")).scaleBarcodeOf(session.business!.settings as Record<string, unknown> | null) };
 }
 export async function searchCustomersAction(q: string) {
   const session = await requirePermission("contact.customer.view_all"); const db = await getDb(); const bid = session.business!.id;

@@ -13,8 +13,9 @@ import { CancelReturnButton } from "@/components/returns/CancelReturnButton";
 
 const STATUS_TONE: Record<string, "neutral" | "green" | "amber" | "red" | "blue"> = { ordered: "blue", partially_received: "amber", received: "green", cancelled: "red" };
 
-export default async function PurchaseView({ params }: { params: Promise<{ id: string }> }) {
+export default async function PurchaseView({ params, searchParams }: { params: Promise<{ id: string }>; searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   const { id } = await params;
+  const justReceived = (await searchParams)?.received === "1";
   const session = await requirePermission("purchase.view_all");
   const [p, o, returns] = await Promise.all([getPurchase(session, Number(id)), purchaseFormOptions(session), purchaseReturns(session, Number(id))]);
   if (!p) notFound();
@@ -30,9 +31,16 @@ export default async function PurchaseView({ params }: { params: Promise<{ id: s
           {open && can(session, "purchase.receive") && <LinkButton href={`/purchases/${p.id}/receive`} variant="money" hotkey="F2" data-hotkey="new">Receive goods</LinkButton>}
           {p.status === "ordered" && can(session, "purchase.update") && <LinkButton href={`/purchases/${p.id}/edit`}>Edit</LinkButton>}
           {(p.status === "received" || p.status === "partially_received") && can(session, "purchase.return.create") && <LinkButton href={`/purchases/${p.id}/return`}>Return to supplier</LinkButton>}
-          <LinkButton variant="ghost" href="#" aria-disabled title="Phase 4">Print PO</LinkButton>
+          <LinkButton variant="ghost" href={`/print/purchases/${p.id}`} target="_blank">{p.status === "ordered" ? "Print PO" : "Print"}</LinkButton>
+          {(p.status === "received" || p.status === "partially_received") && can(session, "product.print_labels") && <LinkButton variant="ghost" href={`/products/labels?doc=${p.id}`} title="Barcode labels for what was received, with this purchase's batches">Print labels</LinkButton>}
           {can(session, "purchase.update_status") && <PurchaseStatusActions id={p.id} status={p.status} canCancel={can(session, "purchase.delete")} />}
         </>} />
+      {justReceived && (p.status === "received" || p.status === "partially_received") && can(session, "product.print_labels") && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-line bg-sel px-3 py-2 text-[13px]">
+          <span>Stock is in. Print barcode labels for what came in? One label per piece received, with this purchase&apos;s batch and expiry.</span>
+          <LinkButton href={`/products/labels?doc=${p.id}`} variant="primary">Print labels</LinkButton>
+        </div>
+      )}
       <div className="grid gap-3 lg:grid-cols-[1fr_340px]">
         <div className="flex flex-col gap-3">
           <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">

@@ -7,6 +7,7 @@ import { can, type Session } from "@/lib/auth/session";
 import type { Tx } from "./stock";
 import { enqueueJob, renderBill } from "./print";
 import { MARGIN_SCHEME_NOTE, usedInvoiceInfo } from "./used-devices";
+import { serialNote } from "@/lib/serials";
 
 /**
  * A sale's receipt for a network thermal printer (ESC/POS, modules/kitchen-orders.md §3 print queue): the same words
@@ -21,9 +22,9 @@ export async function saleReceiptText(tx: Tx, businessId: number, saleId: number
   const [b] = await tx.select({ name: s.businesses.name, timeZone: s.businesses.timeZone, settings: s.businesses.settings }).from(s.businesses).where(eq(s.businesses.id, businessId));
   const [loc] = d.locationId ? await tx.select({ name: s.locations.name, city: s.locations.city, mobile: s.locations.mobile }).from(s.locations).where(eq(s.locations.id, d.locationId)) : [];
   const [cust] = d.contactId ? await tx.select({ name: s.contacts.displayName, isDefault: s.contacts.isDefault }).from(s.contacts).where(eq(s.contacts.id, d.contactId)) : [];
-  const lines = await tx.execute<{ id: number; name: string; quantity: string; unit_price_inc: string; line_total: string; note: string | null }>(sql`
+  const lines = await tx.execute<{ id: number; name: string; quantity: string; unit_price_inc: string; line_total: string; note: string | null; serial_numbers: string[] | null }>(sql`
     select dl.id::int, coalesce(nullif(dl.description, ''), p.name || case when v.name is not null and v.name <> 'DEFAULT' then ' - ' || v.name else '' end) as name,
-           dl.quantity::text, dl.unit_price_inc::text, dl.line_total::text, dl.note
+           dl.quantity::text, dl.unit_price_inc::text, dl.line_total::text, dl.note, dl.serial_numbers
       from document_lines dl join products p on p.id = dl.product_id left join variations v on v.id = dl.variation_id
      where dl.document_id = ${d.id} order by dl.line_no`);
   const pays = await tx.execute<{ method: string | null; amount: string }>(sql`
@@ -40,7 +41,7 @@ export async function saleReceiptText(tx: Tx, businessId: number, saleId: number
     lines: lines.map((l) => {
       const u = used?.lines[Number(l.id)];
       const usedNote = u ? ["Used device", u.imei ? `IMEI ${u.imei}` : null, u.grade ? `Grade ${u.grade}` : null, u.margin ? "Margin scheme" : null].filter(Boolean).join(" · ") : null;
-      return { name: l.name, qty: l.quantity, price: l.unit_price_inc, total: l.line_total, note: [l.note, usedNote].filter(Boolean).join("\n") || null };
+      return { name: l.name, qty: l.quantity, price: l.unit_price_inc, total: l.line_total, note: [l.note, usedNote, u?.imei ? null : serialNote(l.serial_numbers)].filter(Boolean).join("\n") || null };
     }),
     subtotal: d.subtotal, discount: d.discountAmount, tax: d.taxAmount, grandTotal: d.grandTotal,
     // no breakup recorded (older bills): leave taxLines out so renderBill prints the plain "Tax" line instead of none
@@ -60,10 +61,12 @@ export async function queueSaleReceiptTx(tx: Tx, session: Session, input: { id: 
   const otherShop = d?.locationId != null && !can(session, "location.access_all") && !session.locationIds.includes(d.locationId);
   if (!d || otherShop || (!can(session, "sale.view_all") && d.createdBy !== session.user.id)) throw new AppError("Invoice not found");
   if (d.status !== "final") throw new AppError("Only a billed invoice can be printed");
-  const [p] = await tx.select({ id: s.printers.id, locationId: s.printers.locationId, isActive: s.printers.isActive, connection: s.printers.connection }).from(s.printers)
+  const [p] = await tx.select({ id: s.printers.id, locationId: s.printers.locationId, isActive: s.printers.isActive, connection: s.printers.connection, profile: s.printers.profile }).from(s.printers)
     .where(and(eq(s.printers.id, input.printerId), eq(s.printers.businessId, bid)));
   if (!p || !p.isActive) throw new AppError("Printer not found", "printerId");
   if (p.connection === "browser") throw new AppError("That printer prints from the browser — use Print receipt", "printerId");
+  // label printers (TSPL / ZPL, or USB on one computer) can't take a receipt: the job would sit unprinted
+  if (p.profile === "tspl" || p.profile === "zpl" || p.connection === "usb_local") throw new AppError("That is a label printer — pick a receipt printer", "printerId");
   const text = await saleReceiptText(tx, bid, d.id);
   if (!text) throw new AppError("Invoice not found");
   const jobId = await enqueueJob(tx, { businessId: bid, locationId: (p.locationId ?? d.locationId)!, printerId: p.id, kind: "bill", payload: text, previewText: text, refTable: "documents", refId: d.id });

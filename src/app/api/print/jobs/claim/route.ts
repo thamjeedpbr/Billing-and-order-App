@@ -4,7 +4,7 @@ import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { withBusiness } from "@/lib/db/tenant";
 import { liveTopic } from "@/lib/live";
-import { toPrinterBytes } from "@/lib/print/escpos";
+import { jobBytes } from "@/lib/print/bytes";
 import { agentForKey, agentKeyBusiness, claimNetworkJobs } from "@/lib/services/print";
 
 /**
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
       await db.update(s.printAgents).set({ lastSeenAt: new Date(), version: typeof body.version === "string" ? body.version.slice(0, 20) : undefined }).where(eq(s.printAgents.id, agent.id));
       return NextResponse.json({
         ok: true,
-        jobs: jobs.map((j) => ({ id: j.id, kind: j.kind, printer: { name: j.printer.name, ip: j.printer.ip, port: j.printer.port || 9100 }, data: Buffer.from(toPrinterBytes(j.payload, j.printer)).toString("base64") })),
+        jobs: jobs.map((j) => ({ id: j.id, kind: j.kind, printer: { name: j.printer.name, ip: j.printer.ip, port: j.printer.port || 9100 }, data: Buffer.from(jobBytes(j)).toString("base64") })),
         live: await liveTopic(agent.locationId),
       });
     });

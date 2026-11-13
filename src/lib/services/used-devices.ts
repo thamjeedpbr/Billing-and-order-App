@@ -10,11 +10,12 @@ import { isValidImei, normaliseSerial } from "@/lib/serials";
 import { computeLine, computeTotals, insertDocument, refreshPaid, taxContextFor, type LineInput } from "./documents";
 import { addCostToLayer, adjustLayerCost, reverseDocumentStock, type Tx } from "./stock";
 import { inMyLocations, payPurchaseTx, receivePurchaseTx } from "./purchase-post";
-import { createPurchaseReturnTx } from "./return-post";
+import { createPurchaseReturnTx, createSaleReturnTx, saleReturnSchema } from "./return-post";
 import { paymentMethodsFor, voidDocumentPayments } from "./sale-post";
 import { createExpenseTx } from "./expense-post";
 import { countAttachments } from "./attachments";
 import { openRegisterFor } from "./register";
+import { WALLET_TOP_UP } from "./customer-balance";
 import { assertOpenPeriod } from "./period-lock";
 import { conditionScore, defaultPrices, GRADES, INCLUDED_ITEMS, suggestGrade, usedDeviceSettings, usedProductName, type UsedDeviceSettings } from "./used-devices-config";
 import { businessCountry } from "@/lib/countries";
@@ -61,8 +62,10 @@ export const buySchema = z.object({
   }),
   idProofType: optStr, idProofNumber: optStr,
   declaration: z.boolean().default(false),
+  /** staff checked the seller's ID proof at the counter ("ID verified" on the contact) */
+  idVerified: z.boolean().default(false),
   price: z.coerce.number({ message: "Enter the price paid" }).positive("Enter the price paid"),
-  pay: z.object({ amount: z.coerce.number().min(0).default(0), paymentMethodId: optInt, accountId: optInt }).nullable().default(null),
+  pay: z.object({ amount: z.coerce.number().min(0).default(0), paymentMethodId: optInt, accountId: optInt, referenceNo: optStr.optional(), note: optStr.optional() }).nullable().default(null),
   listed: z.boolean().default(true),
   marginScheme: z.boolean().default(false),
 });
@@ -83,6 +86,9 @@ export const returnSchema = z.object({
   refundAmount: z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0, "Cannot be negative")).default(0),
   rest: z.enum(["owed", "write_off"]).default("owed"),
   paymentMethodId: optInt, accountId: optInt,
+  /** kept by the seller out of what they were paid: they give that much less back (our loss, like a write-off) */
+  restockingFee: z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0, "Cannot be negative")).default(0),
+  condition: z.preprocess((v) => (v === "" || v == null ? null : v), z.enum(["good", "damaged", "not_as_described"]).nullable()).default(null),
 });
 export const paySellerSchema = z.object({ serialId: z.coerce.number().int(), amount: z.coerce.number().positive("Enter the amount"), paymentMethodId: z.coerce.number({ message: "Pick how the seller was paid" }).int(), accountId: optInt, referenceNo: optStr });
 export const editPriceSchema = z.object({ serialId: z.coerce.number().int(), price: z.coerce.number().positive("Enter the price paid") });
@@ -90,7 +96,10 @@ export const editPriceSchema = z.object({ serialId: z.coerce.number().int(), pri
 // ───────────────────────────── helpers ─────────────────────────────
 export const settingsOf = (session: Session): UsedDeviceSettings => usedDeviceSettings(session.business!.settings);
 const D = (v: Decimal.Value | null | undefined) => new Decimal(v ?? 0);
+/** the buy screen's ID types → the codes `contacts.id_type` keeps (modules/rental.md §Customer ID) */
+export const ID_TYPE_CODE: Record<string, string> = { Aadhaar: "aadhaar", "Driving licence": "driving_licence", "Voter ID": "voter_id", PAN: "pan", Passport: "passport", Other: "other" };
 const s4 = (v: Decimal) => v.toDecimalPlaces(4).toFixed(4);
+export const CONDITION_WORD: Record<"good" | "damaged" | "not_as_described", string> = { good: "Good", damaged: "Damaged", not_as_described: "Not as described" };
 const IN_HAND = ["in_stock", "held", "in_repair", "rented", "in_transit", "damaged", "under_maintenance", "lost"];
 const STATUS_WORD: Record<string, string> = { in_stock: "in stock", held: "kept for a customer", in_repair: "in repair", rented: "out on rent", in_transit: "on its way to another shop", damaged: "marked damaged", under_maintenance: "under maintenance", lost: "marked lost" };
 
@@ -187,7 +196,7 @@ type DeviceRow = {
   buy_price: string; refurbish_cost: string; asking_price: string | null; min_price: string | null; listed: boolean;
 };
 /** One used phone of this business, row-locked (details + its serial). */
-async function lockDevice(tx: Tx, session: Session, serialId: number): Promise<DeviceRow> {
+export async function lockDevice(tx: Tx, session: Session, serialId: number): Promise<DeviceRow> {
   const [r] = await tx.execute<DeviceRow>(sql`
     select ps.id::int as serial_id, ps.serial_number, ps.serial_2, ps.status, ps.layer_id::int as layer_id, ps.location_id::int as location_id, ps.unit_cost::text as unit_cost,
            ps.margin_scheme, ps.product_id::int as product_id, ps.variation_id::int as variation_id,
@@ -276,8 +285,11 @@ export async function buyDeviceTx(tx: Tx, session: Session, input: BuyInput): Pr
     const [pm] = await tx.select({ ok: s.paymentMethods.allowedInPurchase }).from(s.paymentMethods).where(and(eq(s.paymentMethods.id, input.pay.paymentMethodId), eq(s.paymentMethods.businessId, bid)));
     if (pm && !pm.ok) throw new AppError("This payment method isn't used for paying suppliers — pick another", "pay.paymentMethodId");
     const reg = await openRegisterFor(tx, session.user.id);
-    await payPurchaseTx(tx, session, doc.id, { amount: amount.toNumber(), paymentMethodId: input.pay.paymentMethodId, accountId: input.pay.accountId, referenceNo: null, paidAt: docDate, note: `Used phone ${chk.number}`, registerId: reg?.id ?? null });
+    await payPurchaseTx(tx, session, doc.id, { amount: amount.toNumber(), paymentMethodId: input.pay.paymentMethodId, accountId: input.pay.accountId, referenceNo: input.pay.referenceNo ?? null, paidAt: docDate, note: [`Used phone ${chk.number}`, input.pay.note].filter(Boolean).join(" — "), registerId: reg?.id ?? null });
   }
+  // the seller's ID on their contact too (rentals and later buys read it there) — only when the contact has none yet
+  if (input.idProofNumber) await tx.execute(sql`update contacts set id_type = ${ID_TYPE_CODE[input.idProofType ?? ""] ?? "other"}, id_number = ${input.idProofNumber}, updated_at = now() where id = ${seller.id} and business_id = ${bid} and coalesce(id_number, '') = ''`);
+  if (input.idVerified && input.idProofNumber) await tx.execute(sql`update contacts set id_verified_at = now(), id_verified_by = ${session.user.id}, updated_at = now() where id = ${seller.id} and business_id = ${bid}`);
   await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "used_device", entityId: serial.id, action: "bought", changes: { purchase: doc.id, price: input.price } });
   const sold = chk.soldBefore;
   const warning = sold ? `We sold this phone before${sold.at ? ` on ${new Date(sold.at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: displayTimeZone() })}` : ""}${sold.docNo ? ` (${sold.docNo})` : ""}${sold.customer ? ` to ${sold.customer}` : ""}` : null;
@@ -366,22 +378,28 @@ export async function returnToSellerTx(tx: Tx, session: Session, input: z.infer<
   if (!doc) throw new AppError("The buy was not found");
   const paid = D(doc.paidTotal);
   const refund = D(input.refundAmount).toDecimalPlaces(2);
-  if (refund.gt(paid.plus(0.005))) throw new AppError(`The seller was paid ${paid.toFixed(2)} — they can't refund more`, "refundAmount");
+  // restocking fee: the seller keeps it out of what they were paid, so it can't be more than that
+  const fee = D(input.restockingFee).toDecimalPlaces(2);
+  if (fee.gt(paid.plus(0.005))) throw new AppError(`The seller was paid ${paid.toFixed(2)} — the fee they keep can't be more`, "restockingFee");
+  if (refund.gt(paid.minus(fee).plus(0.005))) throw new AppError(fee.gt(0) ? `The seller was paid ${paid.toFixed(2)} and keeps ${fee.toFixed(2)} — they can't refund more than ${paid.minus(fee).toFixed(2)}` : `The seller was paid ${paid.toFixed(2)} — they can't refund more`, "refundAmount");
   const [method] = refund.gt(0) ? await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId ?? 0, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }]) : [];
   if (refund.gt(0) && (!input.paymentMethodId || method?.kind === "credit")) throw new AppError("Pick how the money came back", "paymentMethodId");
   const [line] = await tx.select({ id: s.documentLines.id }).from(s.documentLines).where(eq(s.documentLines.documentId, d.purchase_document_id)).orderBy(s.documentLines.lineNo).limit(1);
   if (!line) throw new AppError("The buy has no line");
   const today = localDay(new Date(), session.business!.timeZone);
   const ret = await createPurchaseReturnTx(tx, session, {
-    purchaseId: d.purchase_document_id, docDate: today, referenceNo: null, notes: input.reason ?? "Returned to seller",
+    purchaseId: d.purchase_document_id, docDate: today, referenceNo: null, notes: [input.reason ?? "Returned to seller", input.condition ? `Condition: ${CONDITION_WORD[input.condition]}` : null].filter(Boolean).join(" · "),
     lines: [{ lineId: line.id, quantity: 1, note: null, serials: [d.serial_number] }],
     refundNow: false, paymentMethodId: null, accountId: null,
   });
-  const writeOff = input.rest === "write_off" ? Decimal.max(paid.minus(refund), 0) : new Decimal(0);
-  if (writeOff.gt(0.004)) {
-    await tx.execute(sql`update documents set discount_type = 'fixed', discount_value = discount_amount + ${s4(writeOff)}, discount_amount = discount_amount + ${s4(writeOff)},
-      grand_total = grand_total - ${s4(writeOff)}, meta = meta || ${JSON.stringify({ writtenOff: writeOff.toFixed(2) })}::jsonb, updated_at = now() where id = ${ret.id}`);
+  const writeOff = input.rest === "write_off" ? Decimal.max(paid.minus(fee).minus(refund), 0) : new Decimal(0);
+  // the fee and a write-off both make the debit note worth less: the seller owes us that much less
+  const less = fee.plus(writeOff);
+  if (less.gt(0.004)) {
+    await tx.execute(sql`update documents set discount_type = 'fixed', discount_value = discount_amount + ${s4(less)}, discount_amount = discount_amount + ${s4(less)},
+      grand_total = grand_total - ${s4(less)}, updated_at = now() where id = ${ret.id}`);
   }
+  await tx.execute(sql`update documents set meta = meta || ${JSON.stringify({ ...(writeOff.gt(0.004) ? { writtenOff: writeOff.toFixed(2) } : {}), ...(fee.gt(0.004) ? { restockingFee: fee.toFixed(2) } : {}), usedReturn: { serialId: d.serial_id, condition: input.condition, to: "seller" } })}::jsonb where id = ${ret.id}`);
   if (refund.gt(0)) {
     const reg = await openRegisterFor(tx, session.user.id);
     const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: doc.locationId, contactId: doc.contactId, direction: "in", paymentMethodId: input.paymentMethodId!, accountId: input.accountId ?? method?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: s4(refund), paidAt: new Date(), isRefund: true, note: `Refund for ${ret.docNo ?? "return"} (used phone ${d.serial_number})`, createdBy: session.user.id }).returning({ id: s.payments.id });
@@ -389,8 +407,8 @@ export async function returnToSellerTx(tx: Tx, session: Session, input: z.infer<
   }
   await refreshPaid(tx, ret.id);
   await tx.update(s.usedDeviceDetails).set({ listed: false, updatedAt: new Date() }).where(eq(s.usedDeviceDetails.serialId, d.serial_id));
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "used_device", entityId: d.serial_id, action: "returned_to_seller", changes: { returnId: ret.id, refund: refund.toFixed(2), writtenOff: writeOff.toFixed(2), stillOwed: Decimal.max(paid.minus(refund).minus(writeOff), 0).toFixed(2) } });
-  return { serialId: d.serial_id, returnId: ret.id, docNo: ret.docNo, refunded: refund.toFixed(2), writtenOff: writeOff.toFixed(2), sellerOwes: Decimal.max(paid.minus(refund).minus(writeOff), 0).toFixed(2) };
+  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "used_device", entityId: d.serial_id, action: "returned_to_seller", changes: { returnId: ret.id, refund: refund.toFixed(2), fee: fee.toFixed(2), condition: input.condition, writtenOff: writeOff.toFixed(2), stillOwed: Decimal.max(paid.minus(fee).minus(refund).minus(writeOff), 0).toFixed(2) } });
+  return { serialId: d.serial_id, returnId: ret.id, docNo: ret.docNo, refunded: refund.toFixed(2), fee: fee.toFixed(2), writtenOff: writeOff.toFixed(2), sellerOwes: Decimal.max(paid.minus(fee).minus(refund).minus(writeOff), 0).toFixed(2) };
 }
 
 /** Pay the seller what is still due on the buy (bought "pay later"). */
@@ -489,33 +507,110 @@ const tabWhere = (t: Tab) => ({
   returned: sql`ps.status in ('returned', 'void', 'scrapped', 'lost', 'damaged')`,
 }[t]);
 
+export type PayState = "paid" | "part" | "unpaid";
 export type DeviceListRow = {
   serialId: number; docNo: string | null; boughtAt: string; brand: string | null; model: string | null; storage: string | null; colour: string | null;
   imei: string; grade: string | null; days: number; cost: string | null; askingPrice: string | null; status: string; listed: boolean; location: string | null;
+  purchaseId: number; buyCancelled: boolean;
+  /** the seller and how much of the price they have been paid — null without `used_devices.view_seller` */
+  seller: { contactId: number; name: string; mobile: string | null; pay: PayState | null } | null;
+  /** price paid / paid so far / still due to the seller — null without `used_devices.view_buy_price` */
+  buy: { total: string; paid: string; due: string } | null;
+  /** still due to the seller (for "Pay seller"): with `used_devices.view_buy_price` or `used_devices.buy`; "0" when the buy is cancelled or settled */
+  sellerDue: string | null;
+  /** once sold: the bill, the buyer and what the bill still owes */
+  sale: { docId: number; docNo: string | null; contactId: number | null; name: string | null; mobile: string | null; walkIn: boolean; total: string; due: string; pay: PayState } | null;
 };
+export const SELLER_PAY = ["unpaid", "part", "paid", "due"] as const;
+export const BUYER_PAY = ["owes", "part", "paid"] as const;
+/** paid / part / unpaid from a total and what was paid of it */
+export const payState = (total: Decimal.Value, paid: Decimal.Value): PayState => (D(total).minus(paid).lte(0.005) ? "paid" : D(paid).gt(0.005) ? "part" : "unpaid");
 export const PAGE_SIZE = 50;
 
-/** The used phones list: one tab, searched by IMEI, model, UD no. or seller mobile. Cost only with `view_buy_price`. */
-export async function listDevices(db: Tx, session: Session, f: { tab: Tab; q?: string }, page = 1) {
+/**
+ * List filters (all optional, kept in the URL): brand id, grade, at least N days in stock, asking price range, shop,
+ * how far the seller is paid (`unpaid` nothing yet · `part` · `paid` · `due` = anything still due, the old `due=1` link)
+ * and how far the buyer has paid the bill (`owes` nothing yet · `part` · `paid`; sold phones only).
+ */
+export type DeviceFilter = { tab: Tab; q?: string; brand?: number | null; grade?: string | null; days?: number | null; priceMin?: number | null; priceMax?: number | null; loc?: number | null;
+  sellerPay?: (typeof SELLER_PAY)[number] | null; buyerPay?: (typeof BUYER_PAY)[number] | null };
+const posNum = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : null; };
+/** Untrusted input (URL / the next-page action) → a clean filter. */
+export function cleanDeviceFilter(raw: Record<string, unknown>): DeviceFilter {
+  const tab = (TABS as readonly string[]).includes(String(raw.tab)) ? (raw.tab as Tab) : "in_stock";
+  const grade = typeof raw.grade === "string" && /^[A-Za-z0-9+]{1,4}$/.test(raw.grade) ? raw.grade : null;
+  return { tab, q: typeof raw.q === "string" ? raw.q.slice(0, 80) : "", brand: posNum(raw.brand), grade, days: posNum(raw.days), priceMin: posNum(raw.priceMin), priceMax: posNum(raw.priceMax), loc: posNum(raw.loc),
+    sellerPay: (SELLER_PAY as readonly string[]).includes(String(raw.sellerPay)) ? (raw.sellerPay as DeviceFilter["sellerPay"]) : raw.due === true || raw.due === "1" ? "due" : null,
+    buyerPay: (BUYER_PAY as readonly string[]).includes(String(raw.buyerPay)) ? (raw.buyerPay as DeviceFilter["buyerPay"]) : null };
+}
+
+/**
+ * The used phones list: one tab, searched by IMEI, model, UD no., seller name / mobile or buyer name / mobile, narrowed
+ * by brand, grade, days in stock, asking price, shop, and how far the seller / the buyer is paid. Cost and the price
+ * paid only with `view_buy_price`; the seller only with `view_seller`.
+ */
+export async function listDevices(db: Tx, session: Session, f: DeviceFilter, page = 1) {
   const bid = session.business!.id;
   const q = (f.q ?? "").trim();
   const like = `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
   const n = normaliseSerial(q);
-  const search = q ? sql`and (ps.serial_number like ${`%${n}%`} or ps.serial_2 like ${`%${n}%`} or u.model ilike ${like} or p.name ilike ${like} or c.mobile ilike ${like} or d.doc_no ilike ${like})` : sql``;
+  const digits = q.replace(/\D/g, "");
+  const mob = digits.length >= 4 ? sql` or c.mobile like ${`%${digits}%`} or sc.mobile like ${`%${digits}%`}` : sql``;
+  const search = q ? sql`and (ps.serial_number like ${`%${n}%`} or ps.serial_2 like ${`%${n}%`} or u.model ilike ${like} or p.name ilike ${like} or c.mobile ilike ${like} or d.doc_no ilike ${like}
+    or c.display_name ilike ${like} or (sc.is_default is not true and (sc.display_name ilike ${like} or sc.mobile ilike ${like}))${mob})` : sql``;
   const locs = can(session, "location.access_all") ? sql`` : sql`and (ps.location_id is null or ps.location_id in ${session.locationIds.length ? session.locationIds : [0]})`;
+  const daysExpr = sql`greatest(0, extract(day from (coalesce(ps.sold_at, now()) - coalesce(ps.received_at, d.doc_date))))`;
+  const extra = [
+    f.brand ? sql`and p.brand_id = ${f.brand}` : sql``,
+    f.grade ? sql`and u.grade = ${f.grade}` : sql``,
+    f.days ? sql`and ${daysExpr} >= ${f.days}` : sql``,
+    f.priceMin ? sql`and u.asking_price >= ${f.priceMin}` : sql``,
+    f.priceMax ? sql`and u.asking_price <= ${f.priceMax}` : sql``,
+    f.loc ? sql`and ps.location_id = ${f.loc}` : sql``,
+    f.sellerPay === "due" ? sql`and d.status <> 'cancelled' and d.grand_total - d.paid_total > 0.005` : sql``,
+    f.sellerPay === "unpaid" ? sql`and d.status <> 'cancelled' and d.grand_total - d.paid_total > 0.005 and d.paid_total <= 0.005` : sql``,
+    f.sellerPay === "part" ? sql`and d.status <> 'cancelled' and d.grand_total - d.paid_total > 0.005 and d.paid_total > 0.005` : sql``,
+    f.sellerPay === "paid" ? sql`and d.status <> 'cancelled' and d.grand_total - d.paid_total <= 0.005` : sql``,
+    f.buyerPay === "owes" ? sql`and ps.status = 'sold' and sd.grand_total - sd.paid_total > 0.005 and sd.paid_total <= 0.005` : sql``,
+    f.buyerPay === "part" ? sql`and ps.status = 'sold' and sd.grand_total - sd.paid_total > 0.005 and sd.paid_total > 0.005` : sql``,
+    f.buyerPay === "paid" ? sql`and ps.status = 'sold' and sd.grand_total - sd.paid_total <= 0.005` : sql``,
+  ];
   const base = sql`from used_device_details u join product_serials ps on ps.id = u.serial_id join documents d on d.id = u.purchase_document_id
     join products p on p.id = ps.product_id left join brands b on b.id = p.brand_id left join contacts c on c.id = u.seller_contact_id left join locations l on l.id = ps.location_id
-    where u.business_id = ${bid} and ${tabWhere(f.tab)} ${locs} ${search}`;
+    left join document_lines sl on sl.id = ps.sale_line_id left join documents sd on sd.id = sl.document_id left join contacts sc on sc.id = sd.contact_id
+    where u.business_id = ${bid} and ${tabWhere(f.tab)} ${locs} ${search} ${sql.join(extra, sql` `)}`;
   const [rows, [cnt]] = await Promise.all([
-    db.execute<DeviceListRow>(sql`select u.serial_id::int as "serialId", d.doc_no as "docNo", d.doc_date::text as "boughtAt", b.name as brand, u.model, u.storage, u.colour,
+    db.execute<ListSqlRow>(sql`select u.serial_id::int as "serialId", d.doc_no as "docNo", d.doc_date::text as "boughtAt", b.name as brand, u.model, u.storage, u.colour,
         ps.serial_number as imei, u.grade, greatest(0, extract(day from (coalesce(ps.sold_at, now()) - coalesce(ps.received_at, d.doc_date))))::int as days,
-        ps.unit_cost::text as cost, u.asking_price::text as "askingPrice", ps.status, u.listed, l.name as location
+        ps.unit_cost::text as cost, u.asking_price::text as "askingPrice", ps.status, u.listed, l.name as location,
+        d.id::int as purchase_id, d.status as purchase_status, d.grand_total::text as buy_total, d.paid_total::text as buy_paid,
+        c.id::int as seller_id, c.display_name as seller_name, c.mobile as seller_mobile,
+        case when ps.status = 'sold' then sd.id::int end as sale_id, sd.doc_no as sale_no, sd.contact_id::int as buyer_id, sc.display_name as buyer_name, sc.mobile as buyer_mobile,
+        coalesce(sc.is_default, true) as buyer_walk_in, sd.grand_total::text as sale_total, sd.paid_total::text as sale_paid
       ${base} order by d.doc_date desc, u.serial_id desc limit ${PAGE_SIZE} offset ${(page - 1) * PAGE_SIZE}`),
     db.execute<{ n: number }>(sql`select count(*)::int as n ${base}`),
   ]);
-  const showCost = can(session, "used_devices.view_buy_price");
-  return { rows: rows.map((r) => ({ ...r, cost: showCost ? r.cost : null })), total: Number(cnt?.n ?? 0), page, pageSize: PAGE_SIZE };
+  const showCost = can(session, "used_devices.view_buy_price"), showSeller = can(session, "used_devices.view_seller"), mayPay = can(session, "used_devices.buy");
+  const out = rows.map((r): DeviceListRow => {
+    const cancelled = r.purchase_status === "cancelled";
+    const due = cancelled ? new Decimal(0) : Decimal.max(D(r.buy_total).minus(r.buy_paid), 0);
+    return {
+      serialId: Number(r.serialId), docNo: r.docNo, boughtAt: r.boughtAt, brand: r.brand, model: r.model, storage: r.storage, colour: r.colour, imei: r.imei, grade: r.grade, days: Number(r.days),
+      cost: showCost ? r.cost : null, askingPrice: r.askingPrice, status: r.status, listed: r.listed, location: r.location,
+      purchaseId: Number(r.purchase_id), buyCancelled: cancelled,
+      seller: showSeller && r.seller_id ? { contactId: Number(r.seller_id), name: r.seller_name ?? "", mobile: r.seller_mobile, pay: cancelled ? null : payState(r.buy_total, r.buy_paid) } : null,
+      buy: showCost ? { total: D(r.buy_total).toFixed(2), paid: D(r.buy_paid).toFixed(2), due: due.toFixed(2) } : null,
+      sellerDue: showCost || mayPay ? due.toFixed(2) : null,
+      sale: r.sale_id ? { docId: Number(r.sale_id), docNo: r.sale_no, contactId: r.buyer_id == null ? null : Number(r.buyer_id), name: r.buyer_walk_in ? null : r.buyer_name, mobile: r.buyer_walk_in ? null : r.buyer_mobile, walkIn: !!r.buyer_walk_in,
+        total: D(r.sale_total).toFixed(2), due: Decimal.max(D(r.sale_total).minus(D(r.sale_paid)), 0).toFixed(2), pay: payState(D(r.sale_total), D(r.sale_paid)) } : null,
+    };
+  });
+  return { rows: out, total: Number(cnt?.n ?? 0), page, pageSize: PAGE_SIZE };
 }
+type ListSqlRow = Omit<DeviceListRow, "purchaseId" | "buyCancelled" | "seller" | "buy" | "sellerDue" | "sale"> & {
+  purchase_id: number; purchase_status: string; buy_total: string; buy_paid: string; seller_id: number | null; seller_name: string | null; seller_mobile: string | null;
+  sale_id: number | null; sale_no: string | null; buyer_id: number | null; buyer_name: string | null; buyer_mobile: string | null; buyer_walk_in: boolean; sale_total: string | null; sale_paid: string | null;
+};
 
 export async function tabCounts(db: Tx, session: Session): Promise<Record<Tab, number>> {
   const locs = can(session, "location.access_all") ? sql`` : sql`and (ps.location_id is null or ps.location_id in ${session.locationIds.length ? session.locationIds : [0]})`;
@@ -533,6 +628,8 @@ export type Device = {
   batteryHealth: number | null; included: string[]; condition: Record<string, boolean | null>; conditionScore: number | null; grade: string | null; remarks: string | null;
   askingPrice: string | null; minPrice: string | null; location: string | null; locationId: number | null; receivedAt: string | null; days: number;
   purchaseId: number; docNo: string | null; boughtAt: string; purchaseStatus: string; paidTotal: string; grandTotal: string;
+  /** the buy's public id: the no-login buy slip `/i/<id>` sent to the seller on WhatsApp */
+  buyPublicId: string;
   /** with used_devices.view_buy_price */
   money: { buyPrice: string; refurbishCost: string; cost: string | null; expectedProfit: string | null; soldPrice: string | null; profit: string | null;
     /** sold under the GST margin scheme: the margin and the tax charged on it */
@@ -540,8 +637,11 @@ export type Device = {
   /** the debit note when it went back to the seller */
   sellerReturn: { docId: number; docNo: string | null; total: string; refunded: string; writtenOff: string | null } | null;
   /** with used_devices.view_seller */
-  seller: { contactId: number; name: string; mobile: string; idProofType: string | null; idProofNumber: string | null; address: string | null; declarationAccepted: boolean } | null;
-  sale: { docId: number; docNo: string | null; at: string | null; customer: string | null; price: string } | null;
+  seller: { contactId: number; name: string; mobile: string; altMobile: string | null; idProofType: string | null; idProofNumber: string | null; address: string | null; declarationAccepted: boolean;
+    /** staff checked the ID proof (kept on the contact: `contacts.id_verified_at / _by`) */
+    idVerifiedAt: string | null; idVerifiedBy: string | null } | null;
+  /** `total` / `paid` are the whole bill's; `publicId` is its no-login link `/i/<id>` */
+  sale: { docId: number; docNo: string | null; at: string | null; customer: string | null; price: string; walkIn: boolean; contactId: number | null; mobile: string | null; altMobile: string | null; publicId: string; total: string; paid: string } | null;
   snapshot: Record<string, unknown>;
 };
 
@@ -552,9 +652,11 @@ export async function getDevice(db: Tx, session: Session, serialId: number): Pro
     select u.*, ps.serial_number, ps.serial_2, ps.status, ps.margin_scheme, ps.unit_cost::text as unit_cost, ps.location_id::int as location_id, ps.received_at::text as received_at,
            greatest(0, extract(day from (coalesce(ps.sold_at, now()) - coalesce(ps.received_at, d.doc_date))))::int as days,
            p.id::int as product_id, p.name as product_name, b.name as brand_name, l.name as location_name,
-           d.id::int as purchase_id, d.doc_no, d.doc_date::text as doc_date, d.status as purchase_status, d.paid_total::text as paid_total, d.grand_total::text as grand_total, d.meta,
-           c.display_name as seller_name, c.mobile as seller_mobile,
-           sd.id::int as sale_doc_id, sd.doc_no as sale_doc_no, ps.sold_at::text as sold_at, sc.display_name as sale_customer, sl.unit_price_exc::text as sale_price_exc, sl.unit_price_inc::text as sale_price_inc,
+           d.id::int as purchase_id, d.doc_no, d.doc_date::text as doc_date, d.status as purchase_status, d.paid_total::text as paid_total, d.grand_total::text as grand_total, d.meta, d.public_id as buy_public_id,
+           c.display_name as seller_name, c.mobile as seller_mobile, c.alternate_number as seller_alt, c.id_verified_at::text as id_verified_at,
+           (select coalesce(nullif(trim(concat_ws(' ', vu.first_name, vu.last_name)), ''), vu.email) from users vu where vu.id = c.id_verified_by) as id_verified_by_name,
+           sd.contact_id::int as sale_contact_id, sc.mobile as sale_mobile, sc.alternate_number as sale_alt, sd.public_id as sale_public_id, sd.grand_total::text as sale_total, sd.paid_total::text as sale_paid,
+           sd.id::int as sale_doc_id, sd.doc_no as sale_doc_no, ps.sold_at::text as sold_at, sc.display_name as sale_customer, coalesce(sc.is_default, true) as sale_walk_in, sl.unit_price_exc::text as sale_price_exc, sl.unit_price_inc::text as sale_price_inc,
            ml.margin::text as ml_margin, ml.taxable::text as ml_taxable, ml.tax::text as ml_tax,
            pr.id::int as ret_id, pr.doc_no as ret_no, pr.grand_total::text as ret_total, pr.meta->>'writtenOff' as ret_written_off,
            (select coalesce(sum(pa.amount), 0)::text from payment_allocations pa where pa.document_id = pr.id) as ret_refunded
@@ -586,11 +688,13 @@ export async function getDevice(db: Tx, session: Session, serialId: number): Pro
     conditionScore: (r.condition_score as number | null) ?? null, grade: r.grade as string | null, remarks: r.remarks as string | null,
     askingPrice: (r.asking_price as string | null) ?? null, minPrice: (r.min_price as string | null) ?? null,
     location: (r.location_name as string | null) ?? null, locationId, receivedAt: (r.received_at as string | null) ?? null, days: Number(r.days ?? 0),
-    purchaseId: Number(r.purchase_id), docNo: (r.doc_no as string | null) ?? null, boughtAt: String(r.doc_date), purchaseStatus: String(r.purchase_status), paidTotal: String(r.paid_total), grandTotal: String(r.grand_total),
+    purchaseId: Number(r.purchase_id), docNo: (r.doc_no as string | null) ?? null, boughtAt: String(r.doc_date), purchaseStatus: String(r.purchase_status), paidTotal: String(r.paid_total), grandTotal: String(r.grand_total), buyPublicId: String(r.buy_public_id),
     money,
-    seller: can(session, "used_devices.view_seller") ? { contactId: Number(r.seller_contact_id), name: String(r.seller_name ?? ""), mobile: String(r.seller_mobile ?? ""), idProofType: (r.id_proof_type as string | null) ?? null, idProofNumber: (r.id_proof_number as string | null) ?? null, address: (snap.sellerAddress as string | null) ?? null, declarationAccepted: !!r.declaration_accepted } : null,
+    seller: can(session, "used_devices.view_seller") ? { contactId: Number(r.seller_contact_id), name: String(r.seller_name ?? ""), mobile: String(r.seller_mobile ?? ""), altMobile: (r.seller_alt as string | null) ?? null, idVerifiedAt: (r.id_verified_at as string | null) ?? null, idVerifiedBy: (r.id_verified_by_name as string | null) ?? null, idProofType: (r.id_proof_type as string | null) ?? null, idProofNumber: (r.id_proof_number as string | null) ?? null, address: (snap.sellerAddress as string | null) ?? null, declarationAccepted: !!r.declaration_accepted } : null,
     sellerReturn: r.ret_id ? { docId: Number(r.ret_id), docNo: (r.ret_no as string | null) ?? null, total: String(r.ret_total), refunded: String(r.ret_refunded ?? "0"), writtenOff: (r.ret_written_off as string | null) ?? null } : null,
-    sale: r.sale_doc_id ? { docId: Number(r.sale_doc_id), docNo: (r.sale_doc_no as string | null) ?? null, at: (r.sold_at as string | null) ?? null, customer: (r.sale_customer as string | null) ?? null, price: String(r.sale_price_inc ?? "0") } : null,
+    sale: r.sale_doc_id ? { docId: Number(r.sale_doc_id), docNo: (r.sale_doc_no as string | null) ?? null, at: (r.sold_at as string | null) ?? null, customer: (r.sale_customer as string | null) ?? null, price: String(r.sale_price_inc ?? "0"), walkIn: !!r.sale_walk_in,
+      contactId: r.sale_contact_id == null ? null : Number(r.sale_contact_id), mobile: r.sale_walk_in ? null : (r.sale_mobile as string | null) ?? null, altMobile: r.sale_walk_in ? null : (r.sale_alt as string | null) ?? null,
+      publicId: String(r.sale_public_id ?? ""), total: String(r.sale_total ?? "0"), paid: String(r.sale_paid ?? "0") } : null,
     // the buy's own record (seller, ID): for the buy slip — the cashier who bought the phone prints it
     snapshot: can(session, "used_devices.view_seller") || can(session, "used_devices.buy") ? snap : {},
   };
@@ -693,3 +797,90 @@ export async function usedInvoiceInfo(db: Tx, businessId: number, documentId: nu
 
 /** The wording printed on an invoice with margin-scheme lines (confirm with the business's CA). */
 export const MARGIN_SCHEME_NOTE = "Second-hand goods sold under the margin scheme (Rule 32(5), CGST Rules): GST is charged on the margin only and is included in the price; it is not shown separately and no input tax credit is available.";
+
+// ───────────────────────────── buyer return (§3, Quikpair UsedDeviceReturnService buyer_return) ─────────────────────────────
+export const BUYER_RETURN_CONDITIONS = ["good", "damaged", "not_as_described"] as const;
+export const buyerReturnSchema = z.object({
+  serialId: z.coerce.number().int(),
+  docDate: z.string().optional(),
+  /** kept by the shop: the credit note is worth this much less (stays income on the sale) */
+  restockingFee: z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0, "Cannot be negative")).default(0),
+  /** cash = handed back now (a refund on the credit note); wallet = kept as the customer's advance; credit = stays on their account */
+  refundTo: z.enum(["cash", "wallet", "credit"]).default("cash"),
+  paymentMethodId: optInt, accountId: optInt,
+  /** resalable: back in stock and listed for sale again; otherwise kept aside (in stock, not listed) */
+  relist: z.boolean().default(true),
+  condition: z.preprocess((v) => (v === "" || v == null ? null : v), z.enum(BUYER_RETURN_CONDITIONS).nullable()).default(null),
+  note: z.preprocess((v) => (typeof v === "string" ? (v.trim() || null) : v ?? null), z.string().max(1000).nullable()).default(null),
+});
+export type BuyerReturnResult = { returnId: number; docNo: string | null; total: string; fee: string; refunded: string; toWallet: string; listed: boolean; warning: string | null };
+
+/**
+ * The buyer brings a used phone back (modules/used-devices.md §3): an ordinary credit note on its sale, so stock (the
+ * phone goes back into its own qty-1 batch at its cost), GL and the margin-scheme tax follow the sales-return path
+ * (return-post.ts createSaleReturnTx). On top:
+ * - restocking fee: the credit note is worth that much less — the shop keeps it as sales income;
+ * - the money: cash back now (needs `sale.return.refund_cash`), into the customer's wallet (an advance they spend on a
+ *   later bill — booked as a refund on the note and the same amount received as an advance, so no cash moves), or left
+ *   as credit on their account;
+ * - relist (resalable) sets `listed`; otherwise the phone is kept aside, in stock but not for sale;
+ * - the condition and note go on the credit note and the phone's history (photos are uploaded by the screen after).
+ */
+export async function buyerReturnTx(tx: Tx, session: Session, input: z.infer<typeof buyerReturnSchema>): Promise<BuyerReturnResult> {
+  const bid = session.business!.id;
+  const d = await lockDevice(tx, session, input.serialId);
+  if (d.status !== "sold") throw new AppError("Only a sold phone can come back from its buyer");
+  const [sl] = await tx.execute<{ line_id: number; sale_id: number; contact_id: number | null; is_default: boolean | null; status: string; location_id: number | null }>(sql`
+    select dl.id::int as line_id, sd.id::int as sale_id, sd.contact_id::int as contact_id, c.is_default, sd.status, sd.location_id::int as location_id
+      from product_serials ps join document_lines dl on dl.id = ps.sale_line_id join documents sd on sd.id = dl.document_id left join contacts c on c.id = sd.contact_id
+     where ps.id = ${d.serial_id} and sd.business_id = ${bid} and sd.type = 'sale'`);
+  if (!sl || sl.status !== "final") throw new AppError("The bill this phone was sold on can't be found");
+  if (input.refundTo === "cash" && !input.paymentMethodId) throw new AppError("Pick how the money is handed back", "paymentMethodId");
+  if (input.refundTo === "wallet" && (!sl.contact_id || sl.is_default)) throw new AppError("A walk-in sale has no wallet — hand the money back or pick the customer on the bill first", "refundTo");
+  const tz = session.business!.timeZone;
+  const day = input.docDate || localDay(new Date(), tz);
+  const notes = [`Used phone returned by the buyer: ${d.serial_number}`, input.condition ? `Condition: ${CONDITION_WORD[input.condition]}` : null, input.note].filter(Boolean).join(" · ");
+  const ret = await createSaleReturnTx(tx, session, saleReturnSchema.parse({
+    saleId: sl.sale_id, docDate: day, notes, refundNow: input.refundTo === "cash", paymentMethodId: input.paymentMethodId, accountId: input.accountId, restockingFee: input.restockingFee,
+    lines: [{ lineId: sl.line_id, quantity: 1, resalable: true, note: input.condition ? CONDITION_WORD[input.condition] : null, serials: [d.serial_number] }],
+  }));
+  const [cn] = await tx.execute<{ grand_total: string; paid_total: string }>(sql`select grand_total::text, paid_total::text from documents where id = ${ret.id} for update`);
+  const total = D(cn?.grand_total);
+  let toWallet = new Decimal(0); let walletPaymentId: number | null = null;
+  if (input.refundTo === "wallet") {
+    // what the note did not already clear on the bill becomes an advance: refunded on the note, received as an advance
+    toWallet = Decimal.max(total.minus(D(cn?.paid_total)), 0).toDecimalPlaces(2);
+    if (toWallet.gt(0.004)) {
+      const methodId = input.paymentMethodId ?? Number((await tx.execute<{ id: number }>(sql`select id from payment_methods where business_id = ${bid} and kind = 'cash' and deleted_at is null and is_active order by sort_order, id limit 1`))[0]?.id ?? 0);
+      const [m] = methodId ? await paymentMethodsFor(tx, bid, [{ paymentMethodId: methodId, accountId: input.accountId, amount: 1, referenceNo: null, tendered: null }]) : [];
+      if (!m || m.kind === "credit") throw new AppError("Pick a money method (cash, bank…) to book the wallet credit on", "paymentMethodId");
+      const base = { businessId: bid, locationId: sl.location_id, contactId: sl.contact_id!, paymentMethodId: methodId, accountId: input.accountId ?? m.defaultAccountId ?? null, amount: toWallet.toFixed(2), paidAt: atLocalDate(day, tz), createdBy: session.user.id };
+      const [out] = await tx.insert(s.payments).values({ ...base, direction: "out", isRefund: true, note: `Refund ${ret.docNo ?? ""} kept in the wallet` }).returning({ id: s.payments.id });
+      await tx.insert(s.paymentAllocations).values({ paymentId: out!.id, documentId: ret.id, amount: toWallet.toFixed(2) });
+      const [top] = await tx.insert(s.payments).values({ ...base, direction: "in", isRefund: false, note: `${WALLET_TOP_UP} — returned phone ${d.serial_number} (${ret.docNo ?? ""})` }).returning({ id: s.payments.id });
+      walletPaymentId = top!.id;
+      await refreshPaid(tx, ret.id);
+    }
+  }
+  // relist (resalable) or keep aside; listing needs the seller's ID photo when the settings ask for it
+  let listed = input.relist; let warning: string | null = null;
+  if (listed && settingsOf(session).idRequired && !(await countAttachments(tx, bid, "used_device", d.serial_id, "id_proof"))) { listed = false; warning = "Kept aside: save the seller's ID-proof photo to list it again"; }
+  await tx.update(s.usedDeviceDetails).set({ listed, updatedAt: new Date() }).where(eq(s.usedDeviceDetails.serialId, d.serial_id));
+  const refunded = input.refundTo === "cash" ? total : new Decimal(0);
+  const fee = D(input.restockingFee).toDecimalPlaces(2);
+  await tx.execute(sql`update documents set meta = meta || ${JSON.stringify({ usedReturn: { serialId: d.serial_id, condition: input.condition, relist: listed, refundTo: input.refundTo, toWallet: toWallet.toFixed(2), walletPaymentId } })}::jsonb where id = ${ret.id}`);
+  await tx.insert(s.productSerialEvents).values({ businessId: bid, serialId: d.serial_id, event: "buyer_returned", documentId: ret.id, fromStatus: "in_stock", toStatus: "in_stock", locationId: d.location_id ?? sl.location_id, userId: session.user.id,
+    note: [input.condition ? CONDITION_WORD[input.condition] : null, fee.gt(0) ? `Restocking fee ${fee.toFixed(2)}` : null, listed ? "Listed again" : "Kept aside", input.note].filter(Boolean).join(" · ") });
+  return { returnId: ret.id, docNo: ret.docNo, total: total.toFixed(2), fee: fee.toFixed(2), refunded: refunded.toFixed(2), toWallet: toWallet.toFixed(2), listed, warning };
+}
+
+/** The list's filter choices: brands of the used phones on file, and the shops this user can see. */
+export async function deviceFilterOptions(db: Tx, session: Session) {
+  const bid = session.business!.id;
+  const [brands, locs] = await Promise.all([
+    db.execute<{ id: number; name: string }>(sql`select distinct b.id::int, b.name from used_device_details u join product_serials ps on ps.id = u.serial_id join products p on p.id = ps.product_id join brands b on b.id = p.brand_id
+      where u.business_id = ${bid} order by b.name`),
+    db.execute<{ id: number; name: string }>(sql`select id::int, name from locations where business_id = ${bid} and deleted_at is null order by id`),
+  ]);
+  return { brands: [...brands], locations: can(session, "location.access_all") ? [...locs] : locs.filter((l) => session.locationIds.includes(Number(l.id))) };
+}

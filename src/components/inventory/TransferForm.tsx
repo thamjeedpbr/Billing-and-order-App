@@ -7,9 +7,11 @@ import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { toast } from "@/components/ui/toast";
 import { ProductPicker, type PickedVariation } from "@/components/documents/ProductPicker";
 import { BatchPicker } from "./BatchPicker";
+import { ReturnUnits } from "./ReturnUnits";
+import { stockUnitsAction } from "@/lib/services/serial-actions";
 
 type Opt = { id: number; name: string };
-type L = { key: string; variationId: number; name: string; sku: string; unit: string; quantity: string; layerId: string; note: string };
+type L = { key: string; variationId: number; name: string; sku: string; unit: string; quantity: string; layerId: string; note: string; serialised: boolean; serials: string[] };
 
 export function TransferForm({ locations, allLocations, defaultLocationId, canSend }: { locations: Opt[]; allLocations: Opt[]; defaultLocationId: number | null; canSend: boolean }) {
   const [state, formAction, pending] = useActionState(transferFormAction, null);
@@ -22,7 +24,7 @@ export function TransferForm({ locations, allLocations, defaultLocationId, canSe
   const [mode, setMode] = useState<"send" | "draft">(canSend ? "send" : "draft");
   const [lines, setLines] = useState<L[]>([]);
   const set = (k: string, p: Partial<L>) => setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...p } : l)));
-  const add = (v: PickedVariation) => setLines((ls) => [...ls, { key: `${v.variationId}-${Date.now()}`, variationId: v.variationId, name: v.name + (v.variation !== "DEFAULT" ? ` - ${v.variation}` : ""), sku: v.sku, unit: v.unit ?? "", quantity: "1", layerId: "", note: "" }]);
+  const add = (v: PickedVariation, q?: string) => setLines((ls) => [...ls, { key: `${v.variationId}-${Date.now()}`, variationId: v.variationId, name: v.name + (v.variation !== "DEFAULT" ? ` - ${v.variation}` : ""), sku: v.sku, unit: v.unit ?? "", quantity: q ?? "1", layerId: "", note: "", serialised: !!v.serialised, serials: [] }]);
   return (
     <form action={formAction} data-hotkey-form className="contents">
       <EditorLayout backHref="/inventory/transfers" title="Stock transfer" subtitle="Send = stock leaves the source now; the destination receives it later" hints={[["F3", "Find product"], ["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
@@ -52,7 +54,9 @@ export function TransferForm({ locations, allLocations, defaultLocationId, canSe
                   <td className="num text-ink-soft">{i + 1}<input type="hidden" name={`lines[${i}].variationId`} value={l.variationId} /></td>
                   <td><div className="font-medium">{l.name}</div><div className="font-mono text-[11px] text-ink-soft">{l.sku} · {l.unit}</div></td>
                   <td><Input name={`lines[${i}].quantity`} value={l.quantity} onChange={(e) => set(l.key, { quantity: e.target.value })} className="h-[28px] !px-1.5 text-right font-semibold tabular-nums" inputMode="decimal" onFocus={(e) => e.target.select()} /></td>
-                  <td><BatchPicker variationId={l.variationId} locationId={from} name={`lines[${i}].layerId`} value={l.layerId} onChange={(v) => set(l.key, { layerId: v })} /></td>
+                  <td>{l.serialised
+                    ? (from ? <ReturnUnits name={`lines[${i}].serials`} label="Which units?" value={l.serials} qty={Number(l.quantity) || 0} exclude={lines.filter((x) => x.key !== l.key).flatMap((x) => x.serials)} load={(q) => stockUnitsAction(l.variationId, from, "transfer", q)} onChange={(v) => set(l.key, { serials: v, quantity: String(v.length || l.quantity) })} /> : null)
+                    : <BatchPicker variationId={l.variationId} locationId={from} name={`lines[${i}].layerId`} value={l.layerId} onChange={(v) => set(l.key, { layerId: v })} />}</td>
                   <td><Input name={`lines[${i}].note`} value={l.note} onChange={(e) => set(l.key, { note: e.target.value })} className="!h-[28px]" /></td>
                   <td className="!px-1 text-center"><button type="button" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} className="rounded px-1.5 text-ink-soft hover:bg-red-50 hover:text-red-700">✕</button></td>
                 </tr>

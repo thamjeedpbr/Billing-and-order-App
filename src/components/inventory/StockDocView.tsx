@@ -22,6 +22,7 @@ export async function StockDocView({ id, kind }: { id: number; kind: "adjustment
         pills={<><Badge tone={TONE[d.status] ?? "neutral"}>{d.status.replace("_", " ")}</Badge>{d.reason && <Badge tone={d.reason.category === "normal" ? "amber" : "blue"}>{d.reason.category}</Badge>}</>}
         actions={<>
           {isTr && d.status === "in_transit" && can(session, "stock.transfer.receive") && <LinkButton href={`${base}/${d.id}/receive`} variant="money" hotkey="F2" data-hotkey="new">Receive at {d.toLocation?.name}</LinkButton>}
+          {(d.type === "opening_stock" || (d.type === "stock_adjustment" && d.lines.some((r) => Number(r.l.quantity) > 0))) && d.status !== "cancelled" && can(session, "product.print_labels") && <LinkButton variant="ghost" href={`/products/labels?doc=${d.id}`} title="Barcode labels for the stock this brought in">Print labels</LinkButton>}
           <StockDocActions id={d.id} type={d.type} status={d.status} can={{ cancel: can(session, isTr ? "stock.transfer.cancel" : "stock.adjust.cancel"), send: can(session, "stock.transfer.send") }} />
         </>} />
       <div className="grid gap-3 lg:grid-cols-[1fr_320px]">

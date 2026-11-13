@@ -20,6 +20,10 @@ import { linker, str } from "@/lib/list-params";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { businessCountry } from "@/lib/countries";
 import { formatPhone } from "@/lib/phone";
+import { CustomerRepairs } from "@/components/repairs/CustomerRepairs";
+import { CustomerRentals } from "@/components/rentals/CustomerRentals";
+import { ContactIdCard } from "@/components/rentals/ContactIdCard";
+import { contactIdOf } from "@/lib/services/rental-desk";
 
 type Tab = "statement" | "sales" | "purchases" | "payments" | "wallet" | "returns" | "stock" | "notes";
 
@@ -142,6 +146,11 @@ export default async function ContactDetail({ params, searchParams }: { params: 
             <WalletCard side={side} contactId={c.id} wallet={wallet} credit={Math.max(0, Number(ins.heldForThem) - wallet)} openBills={open.length}
               openDue={open.reduce((a, d) => a + Math.max(0, Number(d.grandTotal) - Number(d.paidTotal)), 0)} sym={sym} canPay={can(session, side === "supplier" ? "purchase.add_payment" : "sale.add_payment")} />
           )}
+          {/* repair jobs of this customer (components/repairs/CustomerRepairs.tsx; nothing when the module is off) */}
+          {!c.isDefault && <CustomerRepairs session={session} contactId={c.id} />}
+          {/* rentals of this customer + their ID proof (components/rentals; nothing when the Rental module is off) */}
+          {!c.isDefault && <CustomerRentals session={session} contactId={c.id} />}
+          {!c.isDefault && side === "customer" && <Card><ContactIdCard contactId={c.id} value={await contactIdOf(db, session.business!.id, c.id)} canEdit={can(session, "contact.customer.update")} /></Card>}
           <Card><h2>Details</h2>
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]">
               <dt className="text-ink-soft">Mobile</dt><dd className="tabular-nums">{formatPhone(c.mobile, home)}{c.alternateNumber ? ` · ${formatPhone(c.alternateNumber, home)}` : ""}{c.landline ? ` · ${c.landline}` : ""}</dd>

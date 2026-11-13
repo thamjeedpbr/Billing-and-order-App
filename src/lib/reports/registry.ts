@@ -11,11 +11,12 @@ import { MANUFACTURING_REPORTS } from "@/lib/services/reports/manufacturing";
 import { KITCHEN_REPORTS } from "@/lib/services/reports/kitchen";
 import { ACTIVITY_REPORTS } from "@/lib/services/reports/activity";
 import { COMMISSION_REPORTS } from "@/lib/services/reports/commissions";
+import { PERFORMANCE_REPORTS as PERF } from "@/lib/services/reports/performance";
 
 /** Every report, in menu order. The lane report keeps its own page and is listed by `href`. */
 export const REPORTS: ReportDef[] = [
-  ...SALES_REPORTS, ...PURCHASE_REPORTS, ...STOCK_REPORTS, ...CONTACT_REPORTS, ...PAYMENT_REPORTS, ...TAX_REPORTS, ...PROFIT_REPORTS,
-  ...EXPENSE_REPORTS, ...COMMISSION_REPORTS, ...MANUFACTURING_REPORTS, ...KITCHEN_REPORTS,
+  ...SALES_REPORTS, ...PERF.sales, ...PURCHASE_REPORTS, ...PERF.purchases, ...STOCK_REPORTS, ...CONTACT_REPORTS, ...PERF.contacts, ...PAYMENT_REPORTS, ...TAX_REPORTS, ...PROFIT_REPORTS,
+  ...EXPENSE_REPORTS, ...PERF.expenses, ...COMMISSION_REPORTS, ...MANUFACTURING_REPORTS, ...KITCHEN_REPORTS,
   { slug: "lanes", title: "Lane / rep collection report", group: "lanes", description: "Sales, collections, accounts and stops per lane, rep and customer.", perm: "lanes.reports.own", module: "lanes", href: "/reports/lanes" },
   // shop-type modules (docs/25): each keeps its own reports page
   { slug: "repairs", title: "Repair reports", group: "shop", description: "Jobs, repair profit, parts used, open jobs, advances held, technicians, re-entries.", perm: "repair.report.own", module: "repair", href: "/repairs/reports" },

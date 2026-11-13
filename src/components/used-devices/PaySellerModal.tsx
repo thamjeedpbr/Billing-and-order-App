@@ -1,0 +1,39 @@
+"use client";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { Alert, Button, Field, Input, Select } from "@/components/ui";
+import { Modal } from "@/components/ui/Modal";
+import { toast } from "@/components/ui/toast";
+import { fmt } from "@/components/documents/money";
+import { paySeller } from "@/app/(app)/used-devices/actions";
+
+/** Pay the seller what is still due on a used buy (list row action and the phone's page). */
+export function PaySellerModal({ serialId, due, total, sym, methods, onClose }: { serialId: number; due: number; total?: string | number | null; sym: string; methods: Array<{ id: number; name: string }>; onClose: () => void }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [amount, setAmount] = useState(due.toFixed(2));
+  const [methodId, setMethodId] = useState<number | null>(methods[0]?.id ?? null);
+  const [ref, setRef] = useState("");
+  const [errors, setErrors] = useState<Record<string, string[]>>({});
+  const [msg, setMsg] = useState<string | null>(null);
+  const save = () => start(async () => {
+    setErrors({}); setMsg(null);
+    const r = await paySeller({ serialId, amount, paymentMethodId: methodId ?? "", accountId: null, referenceNo: ref || null });
+    if (!r.ok) { setErrors(r.error.fieldErrors ?? {}); setMsg(r.error.message); return; }
+    toast(`Paid ${fmt(r.data.paid, sym)} to the seller`); onClose(); router.refresh();
+  });
+  return (
+    <Modal title="Pay the seller" onClose={onClose} width="w-[420px]">
+      <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        {msg && <Alert>{msg}</Alert>}
+        <p className="text-[12.5px] text-ink-soft">Still due: <b className="text-ink">{fmt(due, sym)}</b>{total != null ? <> of {fmt(total, sym)}</> : null}</p>
+        <Field label="Amount" required error={errors.amount}><Input type="number" step="any" min={0} max={due} value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus /></Field>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="Paid with" error={errors.paymentMethodId}><Select value={methodId ?? ""} onChange={(e) => setMethodId(Number(e.target.value) || null)}>{methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field>
+          <Field label="Reference"><Input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="UPI ref / cheque no." /></Field>
+        </div>
+        <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" disabled={pending}>{pending ? "Saving…" : "Pay"}</Button></div>
+      </form>
+    </Modal>
+  );
+}

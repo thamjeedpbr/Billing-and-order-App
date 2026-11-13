@@ -90,6 +90,8 @@ export async function issueStock(tx: Tx, m: Common & { type: Extract<MoveType, "
   let need = D(m.qty); if (need.lte(0)) throw new AppError("Quantity must be positive");
   // sales / production resolve a variant to its main item first (stockTargetsFor); counting it out directly is refused
   if (m.type !== "sale" && m.type !== "production_out") await refuseSharedVariant(tx, m.variationId);
+  // named serials pick their own layers (a write-off may take a damaged / lost unit, so the in-stock filter is skipped)
+  const bySerial = !!m.serials?.length;
   if (m.serials?.length) {
     const picked = await layersForSerials(tx, m, m.serials);
     if (!need.eq(picked.length)) throw new AppError(`Quantity ${s4(need)} but ${picked.length} serial number${picked.length === 1 ? "" : "s"} — they must match`, undefined, "STOCK");
@@ -101,7 +103,7 @@ export async function issueStock(tx: Tx, m: Common & { type: Extract<MoveType, "
       ${m.layerId ? sql`and id = ${m.layerId}` : sql``}
       ${m.layerIds?.length ? sql`and id in ${m.layerIds}` : sql``}
       ${m.skipExpired ? sql`and (expiry_date is null or expiry_date >= current_date)` : sql``}
-      ${m.layerId ? sql`` : sql`and not exists (select 1 from product_serials ps where ps.layer_id = stock_layers.id and ps.status <> 'in_stock')`}
+      ${m.layerId || bySerial ? sql`` : sql`and not exists (select 1 from product_serials ps where ps.layer_id = stock_layers.id and ps.status <> 'in_stock')`}
     order by (expiry_date is null), expiry_date, received_at, id
     for update`);
   let costSum = new Decimal(0), taken = new Decimal(0);
@@ -222,6 +224,24 @@ export async function reverseDocumentStock(tx: Tx, documentId: number, opts: { b
   const allocs = await tx.execute<{ id: number; layer_id: number; quantity: string; document_line_id: number }>(sql`
     select a.id, a.layer_id, a.quantity - a.qty_returned as quantity, a.document_line_id from stock_layer_allocations a join document_lines dl on dl.id = a.document_line_id where dl.document_id = ${documentId} for update`);
   const at = opts.at ?? new Date();
+  // A credit note that brought serialised units back (returnStock) is undone unit by unit: each one leaves its own batch
+  // again and is sold on the bill's line as before. Left to the level fix-up below, the oldest batch of the item would
+  // be drained instead — another phone's — and the unit would stay "in stock" with an empty batch.
+  const back = await tx.execute<{ source_line_id: number; serials: string[] }>(sql`
+    select dl.source_line_id::int as source_line_id, dl.serial_numbers as serials from document_lines dl join documents d on d.id = dl.document_id
+     where dl.document_id = ${documentId} and d.type = 'sale_return' and dl.source_line_id is not null and coalesce(array_length(dl.serial_numbers, 1), 0) > 0`);
+  for (const b of back) {
+    const units = await tx.execute<{ alloc_id: number; layer_id: number; serial_number: string; qty_remaining: string }>(sql`
+      select a.id::int as alloc_id, l.id::int as layer_id, ps.serial_number, l.qty_remaining from product_serials ps
+        join stock_layers l on l.id = ps.layer_id join stock_layer_allocations a on a.layer_id = l.id and a.document_line_id = ${b.source_line_id} and a.qty_returned > 0
+       where ps.business_id = ${opts.businessId} and ps.serial_number in ${b.serials} for update of l, a`);
+    for (const u of units) {
+      if (D(u.qty_remaining).lt(1)) throw new AppError(`${u.serial_number} has left stock again — cannot reverse`, undefined, "STOCK");
+      await tx.execute(sql`update stock_layers set qty_remaining = qty_remaining - 1 where id = ${u.layer_id}`);
+      await tx.execute(sql`update stock_layer_allocations set qty_returned = qty_returned - 1 where id = ${u.alloc_id}`);
+    }
+    if (units.length) await syncSerials(tx, { businessId: opts.businessId, layerIds: units.map((u) => u.layer_id), outStatus: "sold", event: "sold", documentId, lineId: b.source_line_id, userId: opts.createdBy, at });
+  }
   // serials received on this document never were: they go `void` (history kept, the number can be received again)
   if (layers.length) await tx.execute(sql`
     with v as (select id, status, location_id from product_serials where layer_id in ${layers.map((l) => Number(l.id))} for update),
@@ -480,4 +500,53 @@ export async function adjustLayerCost(tx: Tx, o: { businessId: number; layerId: 
     insert into product_serial_events (business_id, serial_id, event, document_id, from_status, to_status, location_id, note, user_id, at)
     select ${o.businessId}, u.id, 'cost_added', ${o.documentId}, u.status, u.status, u.location_id, ${o.note ?? `Cost ${amount.gte(0) ? "+" : "−"}${amount.abs().toFixed(2)}`}, ${o.userId}, now() from u`);
   return unitCost;
+}
+
+/**
+ * Serial numbers for stock already on hand (docs/25 M0 polish, "Add serials"): units received before the item tracked
+ * serials, or received without them, get their IMEIs now. Quantity never changes — each serial takes one unit out of
+ * the oldest untracked batch into a batch of its own (qty 1, same cost / date / batch no. / source line), the rule every
+ * serialised unit follows (receiveSerials). Capped at the untracked units on hand. Returns the serial ids.
+ */
+export async function attachSerialsToStock(tx: Tx, m: { businessId: number; locationId: number; variationId: number; productId: number; serials: SerialInput[]; userId: number; at: Date; note?: string | null }): Promise<number[]> {
+  const list = m.serials.map((x) => ({ n: normaliseSerial(x.number), n2: x.number2 ? normaliseSerial(x.number2) : null })).filter((x) => x.n);
+  if (!list.length) throw new AppError("Enter at least one serial number", "serials", "STOCK");
+  const dup = duplicateSerials(list.flatMap((x) => (x.n2 ? [x.n, x.n2] : [x.n])));
+  if (dup.length) throw new AppError(`${dup[0]} is entered twice`, "serials", "STOCK");
+  const [p] = await tx.execute<{ on: boolean; name: string }>(sql`select enable_serial_numbers "on", name from products where id = ${m.productId} and business_id = ${m.businessId}`);
+  if (!p?.on) throw new AppError(`${p?.name ?? "This item"} does not track serial numbers — switch it on in the product first`, undefined, "STOCK");
+  await refuseSharedVariant(tx, m.variationId);
+  // untracked = batches no serial sits on; never more than the level (a negative backlog has no units to tag)
+  const layers = await tx.execute<{ id: number; qty_remaining: string; qty_in: string; unit_cost: string; received_at: string; source_line_id: number | null; source_document_id: number | null; lot_number: string | null; mfg_date: string | null; expiry_date: string | null; not_resalable: boolean }>(sql`
+    select l.id, l.qty_remaining, l.qty_in, l.unit_cost, l.received_at, l.source_line_id, l.source_document_id, l.lot_number, l.mfg_date::text, l.expiry_date::text, l.not_resalable from stock_layers l
+     where l.business_id = ${m.businessId} and l.variation_id = ${m.variationId} and l.location_id = ${m.locationId} and l.qty_remaining >= 1 and not l.not_resalable
+       and not exists (select 1 from product_serials ps where ps.layer_id = l.id)
+     order by l.received_at, l.id for update`);
+  const [lvl] = await tx.execute<{ q: string }>(sql`select coalesce((select qty_on_hand from stock_levels where variation_id = ${m.variationId} and location_id = ${m.locationId}), 0) as q`);
+  const free = Decimal.min(layers.reduce((a, l) => a.plus(D(l.qty_remaining).floor()), new Decimal(0)), Decimal.max(D(lvl?.q), 0)).floor();
+  if (free.lt(list.length)) throw new AppError(`Only ${free.toString()} unit${free.eq(1) ? "" : "s"} on hand without a serial — ${list.length} entered`, "serials", "STOCK");
+  const ids: number[] = [];
+  let li = 0; let left = layers[0] ? D(layers[0].qty_remaining).floor() : new Decimal(0);
+  for (const x of list) {
+    while (left.lt(1)) { li++; left = D(layers[li]!.qty_remaining).floor(); }
+    const src = layers[li]!;
+    const [ex] = await tx.execute<{ id: number; status: string }>(sql`select id, status from product_serials where business_id = ${m.businessId} and (serial_number = ${x.n} or serial_2 = ${x.n}${x.n2 ? sql` or serial_number = ${x.n2} or serial_2 = ${x.n2}` : sql``}) for update`);
+    if (ex && !(SERIAL_GONE as readonly string[]).includes(ex.status)) throw new AppError(`${x.n} is already ${ex.status.replace(/_/g, " ")}`, "serials", "STOCK");
+    await tx.execute(sql`update stock_layers set qty_remaining = qty_remaining - 1, qty_in = greatest(qty_in - 1, 0) where id = ${src.id}`);
+    const [nl] = await tx.execute<{ id: number }>(sql`insert into stock_layers (business_id, location_id, variation_id, product_id, source_line_id, source_document_id, received_at, unit_cost, qty_in, qty_remaining, lot_number, mfg_date, expiry_date, not_resalable)
+      values (${m.businessId}, ${m.locationId}, ${m.variationId}, ${m.productId}, ${src.source_line_id}, ${src.source_document_id}, ${src.received_at}::timestamptz, ${src.unit_cost}, 1, 1, ${src.lot_number}, ${src.mfg_date}::date, ${src.expiry_date}::date, false) returning id`);
+    left = left.minus(1);
+    const [row] = await tx.execute<{ id: number }>(sql`
+      insert into product_serials (business_id, product_id, variation_id, serial_number, serial_2, location_id, status, unit_cost, layer_id, purchase_line_id, received_at)
+      values (${m.businessId}, ${m.productId}, ${m.variationId}, ${x.n}, ${x.n2}, ${m.locationId}, 'in_stock', ${src.unit_cost}, ${nl!.id}, ${src.source_line_id}, ${src.received_at}::timestamptz)
+      on conflict (business_id, serial_number) do update set product_id = excluded.product_id, variation_id = excluded.variation_id, serial_2 = coalesce(excluded.serial_2, product_serials.serial_2),
+        location_id = excluded.location_id, status = 'in_stock', unit_cost = excluded.unit_cost, layer_id = excluded.layer_id, purchase_line_id = excluded.purchase_line_id, received_at = excluded.received_at,
+        sale_line_id = null, sold_at = null, warranty_until = null, updated_at = now()
+      returning id`);
+    await tx.execute(sql`insert into product_serial_events (business_id, serial_id, event, document_id, from_status, to_status, location_id, note, user_id, at)
+      values (${m.businessId}, ${row!.id}, 'tagged', ${src.source_document_id}, ${ex?.status ?? null}, 'in_stock', ${m.locationId}, ${m.note ?? "Serial added to stock on hand"}, ${m.userId}, ${ts(m.at)})`);
+    ids.push(Number(row!.id));
+  }
+  await selfCheck(tx, m.businessId, [{ variationId: m.variationId, locationId: m.locationId }]);
+  return ids;
 }

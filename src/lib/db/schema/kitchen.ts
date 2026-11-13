@@ -17,7 +17,14 @@ export const printers = pgTable("printers", {
   port: integer("port").notNull().default(9100),
   paperWidthMm: smallint("paper_width_mm").notNull().default(80),
   charsPerLine: smallint("chars_per_line").notNull().default(48),
-  profile: text("profile").notNull().default("escpos"), // escpos | star | text
+  profile: text("profile").notNull().default("escpos"), // escpos | star | text — or a label printer: tspl | zpl (lib/print/label.ts)
+  // label printers only
+  dpi: smallint("dpi").notNull().default(203),               // 203 | 300
+  darkness: smallint("darkness").notNull().default(8),       // 0–15
+  speed: smallint("speed").notNull().default(4),             // inches per second
+  offsetXMm: numeric("offset_x_mm", { precision: 6, scale: 2 }).notNull().default("0"),
+  offsetYMm: numeric("offset_y_mm", { precision: 6, scale: 2 }).notNull().default("0"),
+  labelGapMm: numeric("label_gap_mm", { precision: 6, scale: 2 }), // empty = the label template's gap
   cut: boolean("cut").notNull().default(true),
   buzzer: boolean("buzzer").notNull().default(false),
   printAgentId: fk("print_agent_id"), // forward ref, no .references()
@@ -67,7 +74,7 @@ export const printJobs = pgTable("print_jobs", {
   businessId: fk("business_id").notNull().references(() => businesses.id),
   locationId: fk("location_id").notNull().references(() => locations.id),
   printerId: fk("printer_id").notNull().references(() => printers.id),
-  kind: text("kind").notNull(), // kot | bill | test | void
+  kind: text("kind").notNull(), // kot | bill | test | void | label (payload = the printer's own commands, sent as they are)
   payload: text("payload").notNull(),
   previewText: text("preview_text"),
   refTable: text("ref_table"),

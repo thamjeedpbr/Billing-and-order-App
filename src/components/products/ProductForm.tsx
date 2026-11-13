@@ -7,6 +7,7 @@ import { Alert, Button, Card, Checkbox, Field, Input, LinkButton, Select, Textar
 import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { useMinimisable } from "@/components/ui/useMinimisable";
 import { Icon } from "@/components/shell/icons";
+import { LabelBarcodeField } from "./LabelBarcodeField";
 
 type Opts = Awaited<ReturnType<typeof import("@/lib/services/products").productFormOptions>>;
 type Initial = (Record<string, unknown> & { variations?: Array<Record<string, unknown>> }) | null;
@@ -242,11 +243,12 @@ function Editor({ id, initial, opts, onAddAnother }: { id: number | null; initia
               <Group title="Codes and tax">
                 <div className="grid grid-cols-4 gap-3">
                   <Field label="SKU" hint="Auto if blank" error={fe("sku")}><Input name="sku" defaultValue={v("sku")} /></Field>
-                  {single && <Field label="Barcode"><Input name="variations[0].barcode" value={core.barcode} onChange={(e) => setVar(0, { barcode: e.target.value })} /></Field>}
+                  {single && <Field label="Barcode"><LabelBarcodeField name="variations[0].barcode" value={core.barcode} onChange={(b) => setVar(0, { barcode: b })} /></Field>}
                   <Field label="HSN code"><Input name="hsnCode" defaultValue={v("hsnCode")} /></Field>
                   <Field label="Entered prices are"><Select buttons name="taxMode" defaultValue={v("taxMode") || "inclusive"}><option value="inclusive" data-short="With tax">Inclusive of tax</option><option value="exclusive" data-short="Before tax">Exclusive of tax</option></Select></Field>
                   <Field label="Ordered in" hint="For weighed items ordered by count"><Select buttons name="orderUnit" defaultValue={v("orderUnit")}><option value="" data-short="Same">Same as unit</option><option value="pcs">Pieces</option><option value="half">Half</option><option value="quarter">Quarter</option></Select></Field>
                 </div>
+                <div className="w-64"><Field label="Barcode on labels" hint="Most shops leave this as it is"><Select name="barcodeType" defaultValue={v("barcodeType") || "C128"}><option value="C128">As the label template says</option><option value="EAN13">EAN-13</option><option value="EAN8">EAN-8</option><option value="UPCA">UPC-A</option><option value="C39">Code 39</option><option value="QR">QR code</option></Select></Field></div>
                 <Field label="Description"><Textarea name="description" defaultValue={v("description")} rows={2} /></Field>
               </Group>
 
@@ -369,7 +371,7 @@ function VariationGrid({ vars, setVars, setVar, attrName, setAttrName, opts, err
                 <td className="py-1 pr-1"><FeaturedStar on={x.isFeatured} name={`variations[${i}].isFeatured`} onToggle={() => setVar(i, { isFeatured: !x.isFeatured })} /></td>
                 <td className="py-1 pr-2"><Input name={`variations[${i}].attributeValues[${attrName}]`} value={x.attributeValues[attrName] ?? ""} onChange={(e) => setVar(i, { attributeValues: { [attrName]: e.target.value }, name: e.target.value })} placeholder="Curry cut" /><input type="hidden" name={`variations[${i}].name`} value={x.name} /></td>
                 <td className="py-1 pr-2"><input type="hidden" name={`variations[${i}].id`} value={x.id ?? ""} /><input type="hidden" name={`variations[${i}].ownPrice`} value="true" /><input type="hidden" name={`variations[${i}].ownStock`} value="true" /><Input name={`variations[${i}].sku`} value={x.sku} onChange={(e) => setVar(i, { sku: e.target.value })} placeholder="auto" /></td>
-                <td className="py-1 pr-2"><Input name={`variations[${i}].barcode`} value={x.barcode} onChange={(e) => setVar(i, { barcode: e.target.value })} /></td>
+                <td className="py-1 pr-2"><LabelBarcodeField name={`variations[${i}].barcode`} value={x.barcode} onChange={(b) => setVar(i, { barcode: b })} /></td>
                 <td className="py-1 pr-2"><Input type="number" step="any" min="0" inputMode="decimal" className="text-right" name={`variations[${i}].purchasePriceExc`} value={x.purchasePriceExc} onChange={(e) => setVar(i, { purchasePriceExc: e.target.value })} /></td>
                 <td className="py-1 pr-2"><Input type="number" step="any" min="0" inputMode="decimal" className="text-right" name={`variations[${i}].sellPriceInc`} value={x.sellPriceInc} onChange={(e) => setVar(i, { sellPriceInc: e.target.value })} /></td>
                 {opts.priceGroups.map((g) => <td key={g.id} className="py-1 pr-2"><Input type="number" step="any" min="0" inputMode="decimal" className="text-right" name={`variations[${i}].groupPrices[${g.id}]`} value={x.groupPrices[String(g.id)] ?? ""} onChange={(e) => setVar(i, { groupPrices: { ...x.groupPrices, [String(g.id)]: e.target.value } })} placeholder="default" /></td>)}
@@ -413,7 +415,7 @@ function VariantsGroup({ vars, setVars, setVar, opts, productName, stockShared }
                   <div className="mb-1"><FeaturedStar on={x.isFeatured} name={`variations[${i}].isFeatured`} onToggle={() => setVar(i, { isFeatured: !x.isFeatured })} /></div>
                   <div className="min-w-[150px] flex-1"><Field label="Variant name"><Input name={`variations[${i}].name`} value={x.name} onChange={(e) => setVar(i, { name: e.target.value })} placeholder="Alpha" required /></Field></div>
                   <div className="w-32"><Field label="SKU"><Input name={`variations[${i}].sku`} value={x.sku} onChange={(e) => setVar(i, { sku: e.target.value })} placeholder="auto" /></Field></div>
-                  <div className="w-32"><Field label="Barcode"><Input name={`variations[${i}].barcode`} value={x.barcode} onChange={(e) => setVar(i, { barcode: e.target.value })} /></Field></div>
+                  <div className="w-44"><Field label="Barcode"><LabelBarcodeField name={`variations[${i}].barcode`} value={x.barcode} onChange={(b) => setVar(i, { barcode: b })} /></Field></div>
                   <button type="button" title="Remove variant" className="mb-1 h-8 rounded px-2 text-red-700 hover:bg-red-50" onClick={() => setVars((vs) => vs.filter((_, k) => k !== i))}>✕</button>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-1">

@@ -19,6 +19,8 @@ const DEFAULT_SEQUENCES: Record<string, { prefix: string; pattern: string; seqPa
   repair: { prefix: "JOB-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
   used_buy: { prefix: "UD-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
   rental: { prefix: "RENT-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  // the shop's own generated barcodes (services/labels.ts): a plain running number that never resets
+  barcode: { prefix: "", pattern: "{seq}", seqPadding: 10, resetPeriod: "never" },
 };
 
 /**
@@ -28,7 +30,7 @@ const DEFAULT_SEQUENCES: Record<string, { prefix: string; pattern: string; seqPa
  */
 export function seriesFor(docType: string, node?: string | null) {
   const d = DEFAULT_SEQUENCES[docType] ?? { prefix: `${docType.toUpperCase().slice(0, 3)}-`, pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" };
-  return node && node !== "W" && docType !== "token" ? { ...d, pattern: `{prefix}{fyy}-${node}-{seq}` } : d;
+  return node && node !== "W" && docType !== "token" && docType !== "barcode" ? { ...d, pattern: `{prefix}{fyy}-${node}-{seq}` } : d;
 }
 
 /**
@@ -58,12 +60,14 @@ export async function nextNumber(tx: Db, opts: { businessId: number; locationId?
     limit 1 for update`);
 
   if (!rows[0]) {
-    // first number of this kind here: a PC (synced or not) gets its own series with its node code
+    // first number of this kind here: a PC (synced or not) gets its own series with its node code. The series is
+    // business-wide (location null): numbers are unique per business, so two locations each starting their own
+    // "RENT-26-0001" series would clash. A per-location series is still used when one is set up (other prefix).
     const [nd] = await tx.execute<{ n: string | null }>(sql`select sync_node() as n`);
     const def = seriesFor(opts.docType, nd?.n);
     await tx.execute(sql`
       insert into number_sequences (business_id, location_id, doc_type, name, prefix, pattern, seq_padding, next_number, reset_period, is_default)
-      values (${opts.businessId}, ${opts.locationId ?? null}, ${opts.docType}, ${opts.docType}, ${def.prefix}, ${def.pattern}, ${def.seqPadding}, 1, ${def.resetPeriod}, true)
+      values (${opts.businessId}, null, ${opts.docType}, ${opts.docType}, ${def.prefix}, ${def.pattern}, ${def.seqPadding}, 1, ${def.resetPeriod}, true)
       on conflict do nothing
     `);
     rows = await tx.execute<{ id: number; prefix: string; pattern: string; seq_padding: number; next_number: number; reset_period: string; last_reset_key: string | null }>(sql`

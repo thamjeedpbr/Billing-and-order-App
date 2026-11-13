@@ -24,7 +24,8 @@ export function RemindersBoard({ groups, shop, sym, timeZone }: { groups: Array<
             const send = () => setOpen({ key, kind: g.kind, title: g.title, r });
             return (
               <li key={r.id} className="flex items-center gap-2 py-1.5">
-                <span className="flex-1"><Link href={`/rentals/${r.id}`} className="font-medium text-brand hover:underline">{r.rentNo}</Link> · {r.customer}<span className="block text-[11.5px] text-ink-soft"><PhoneText value={r.mobile} fallback="no mobile" /> · {fmtDateTime(r.at, tz)} · {r.items} item{r.items === 1 ? "" : "s"}</span></span>
+                <span className="flex-1"><Link href={`/rentals/${r.id}`} className="font-medium text-brand hover:underline">{r.rentNo}</Link> · {r.customer}<span className="block text-[11.5px] text-ink-soft"><PhoneText value={r.mobile} fallback="no mobile" /> · {fmtDateTime(r.at, tz)} · {r.items} item{r.items === 1 ? "" : "s"}
+                  {g.kind === "pickup" && r.deliveryAt && <> · we deliver {fmtDateTime(r.deliveryAt, tz)}</>}{g.kind !== "pickup" && r.pickupAt && <> · we pick up {fmtDateTime(r.pickupAt, tz)}</>}</span></span>
                 <button type="button" onClick={send} className={`rounded-md border px-2.5 py-1 text-[12.5px] font-semibold ${sent.has(key) ? "border-line text-ink-soft" : "border-brand text-brand hover:bg-brand/5"} disabled:opacity-40`}>{sent.has(key) ? "Sent ✓" : "WhatsApp"}</button>
               </li>
             );

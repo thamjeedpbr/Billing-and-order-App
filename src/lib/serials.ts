@@ -56,3 +56,13 @@ export const SERIAL_GONE = ["sold", "returned", "in_transit", "scrapped", "lost"
 
 /** A line's serial numbers / IMEIs as sent by a screen (optional; qty must match when given). */
 export const serialsField = z.array(z.string().trim().min(1)).max(1000).optional();
+
+/**
+ * The line under an item on a printed bill / purchase (warranty needs it): "IMEI 3569…, 4901…" when every number looks
+ * like an IMEI (15 digits), else "S/N …". null for a line without serials.
+ */
+export function serialNote(list: readonly string[] | null | undefined): string | null {
+  const l = (list ?? []).filter(Boolean);
+  if (!l.length) return null;
+  return `${l.every((n) => /^\d{15}$/.test(n)) ? "IMEI" : "S/N"} ${l.join(", ")}`;
+}

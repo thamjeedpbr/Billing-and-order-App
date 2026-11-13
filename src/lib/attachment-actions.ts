@@ -13,18 +13,23 @@ const MAY_EDIT: Record<AttachmentEntity, string[]> = {
   used_device: ["used_devices.buy", "used_devices.edit"],
   rental: ["rental.create", "rental.update", "rental.handover", "rental.take_back"],
   contact: ["contact.customer.create", "contact.customer.update"],
+  rental_booking: ["rental.update", "rental.handover", "rental.take_back"],
 };
 const MAY_VIEW: Record<AttachmentEntity, string[]> = {
   repair_job: ["repair.view_all", "repair.view_own", "repair.view_assigned_only", ...MAY_EDIT.repair_job],
   used_device: ["used_devices.view", ...MAY_EDIT.used_device],
   rental: ["rental.view_all", "rental.view_own", ...MAY_EDIT.rental],
   contact: ["contact.customer.view_all", "contact.customer.view_own", ...MAY_EDIT.contact],
+  rental_booking: ["rental.view_all", "rental.view_own", ...MAY_EDIT.rental_booking],
 };
 function gate(session: Session, entity: AttachmentEntity, map: Record<AttachmentEntity, string[]>) {
   const keys = map[entity];
   if (!keys.some((k) => can(session, k))) throw new ForbiddenError(keys[0]!);
 }
-/** The page that shows the record, so a new photo appears after upload. */
+/** The page that shows the record, so a new photo appears after upload (a unit's photos sit on its rental's page). */
+function refresh(entity: AttachmentEntity, id: number) {
+  if (entity === "rental_booking") revalidatePath("/rentals/[id]", "page"); else revalidatePath(pageOf(entity, id));
+}
 const pageOf = (entity: AttachmentEntity, id: number) =>
   entity === "repair_job" ? `/repairs/${id}` : entity === "used_device" ? `/used-devices/${id}` : entity === "rental" ? `/rentals/${id}` : `/contacts/${id}`;
 
@@ -36,7 +41,7 @@ export const uploadAttachmentAction = sessionAction({
     gate(session, input.entity, MAY_EDIT);
     const db = await getDb();
     const r = await db.transaction((tx) => addAttachment(tx, session, input));
-    revalidatePath(pageOf(input.entity, input.entityId));
+    refresh(input.entity, input.entityId);
     return r;
   },
 });
@@ -47,7 +52,7 @@ export const deleteAttachmentAction = sessionAction({
     gate(session, input.entity, MAY_EDIT);
     const db = await getDb();
     await db.transaction((tx) => removeAttachment(tx, session, input.id));
-    revalidatePath(pageOf(input.entity, input.entityId));
+    refresh(input.entity, input.entityId);
     return { id: input.id };
   },
 });

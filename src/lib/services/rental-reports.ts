@@ -65,6 +65,36 @@ export async function rentalReportTx(db: Tx, session: Session, q: RentalReportRa
            count(*) filter (where r.closed_at >= ${a} and r.closed_at < ${z})::int closed
       from rental_orders r where r.business_id = ${bid} ${scope}`);
 
+  // status counts: the rentals whose booking window touches the range, by where they stand now
+  const byStatus = await db.execute<{ status: string; n: number; total: string }>(sql`
+    select r.status, count(*)::int n,
+           coalesce(sum(coalesce(case when d.status <> 'cancelled' then d.grand_total end, (select sum(rl.rent_amount + rl.insurance_amount + rl.late_fee + rl.damage_charge) from rental_lines rl where rl.rental_id = r.id), 0)), 0)::text total
+      from rental_orders r left join documents d on d.id = r.sale_document_id
+     where r.business_id = ${bid} and r.start_at < ${z} and r.end_at >= ${a} ${scope}
+     group by r.status`);
+  const [overdueNow] = await db.execute<{ n: number }>(sql`
+    select count(distinct r.id)::int n from rental_orders r join rental_bookings b on b.rental_id = r.id
+     where r.business_id = ${bid} and b.status = 'out' and b.end_at < now() and r.start_at < ${z} and r.end_at >= ${a} ${scope}`);
+
+  // cash flow in the range: what was booked (confirmed), the money that came in for rentals (advances + bill payments),
+  // what was given back, and the deposits taken / given back (deposits are held money, not income)
+  const [flow] = await db.execute<{ booked: string; booked_n: number; money_in: string; refunded: string }>(sql`
+    select
+      coalesce((select sum(coalesce(case when d.status <> 'cancelled' then d.grand_total end, (select sum(rl.rent_amount + rl.insurance_amount) from rental_lines rl where rl.rental_id = r.id), 0))
+                  from rental_orders r left join documents d on d.id = r.sale_document_id
+                 where r.business_id = ${bid} and r.confirmed_at >= ${a} and r.confirmed_at < ${z} ${scope}), 0)::text booked,
+      (select count(*)::int from rental_orders r where r.business_id = ${bid} and r.confirmed_at >= ${a} and r.confirmed_at < ${z} ${scope}) booked_n,
+      (coalesce((select sum(p.amount) from payments p join rental_orders r on r.id = p.ref_id and r.business_id = ${bid}
+                  where p.business_id = ${bid} and p.ref_type = 'rental' and p.purpose = 'payment' and p.direction = 'in' and not p.is_refund and p.deleted_at is null
+                    and p.paid_at >= ${a} and p.paid_at < ${z} ${scope}), 0)
+       + coalesce((select sum(pa.amount) from payment_allocations pa join payments p on p.id = pa.payment_id join documents d on d.id = pa.document_id
+                  where p.business_id = ${bid} and d.type = 'sale' and d.sub_type = 'rental' and p.deleted_at is null and p.direction = 'in' and not p.is_refund
+                    and coalesce(p.ref_type, '') <> 'rental' and p.paid_at >= ${a} and p.paid_at < ${z}
+                    and exists (select 1 from rental_orders r where r.business_id = ${bid} and r.rent_no = d.reference_no ${scope})), 0))::text money_in,
+      coalesce((select sum(p.amount) from payments p join rental_orders r on r.id = p.ref_id and r.business_id = ${bid}
+                 where p.business_id = ${bid} and p.ref_type = 'rental' and p.purpose = 'payment' and p.direction = 'out' and p.is_refund and p.deleted_at is null
+                   and p.paid_at >= ${a} and p.paid_at < ${z} ${scope}), 0)::text refunded`);
+
   // utilisation: booked hours inside the range ÷ available hours (units × hours; bulk: fleet qty × hours)
   const util = await db.execute<{ product_id: number; name: string; tracking: string; units: string; booked_hours: string; rentals: number; revenue: string }>(sql`
     with span as (select ${a} as a, least(${z}, now()) as z),
@@ -93,10 +123,32 @@ export async function rentalReportTx(db: Tx, session: Session, q: RentalReportRa
     return { productId: Number(u.product_id), name: u.name, tracking: u.tracking, units: Number(u.units), bookedHours: Math.round(booked), availableHours: Math.round(avail), pct: avail > 0 ? Math.min(100, (booked / avail) * 100) : 0, rentals: Number(u.rentals), revenue: u.revenue };
   });
 
+  // per unit (serial): the same booked hours, unit by unit — idle units show 0
+  const units = await db.execute<{ serial_id: number; serial: string; product_id: number; name: string; status: string; booked_hours: string; rentals: number }>(sql`
+    with span as (select ${a} as a, least(${z}, now()) as z),
+    b as (
+      select b.serial_id, b.rental_id,
+             greatest(b.start_at, (select a from span)) as s,
+             least(case when b.status = 'out' then greatest(b.end_at, now()) when b.returned_at is not null then b.returned_at else b.end_at end, (select z from span)) as e
+        from rental_bookings b join rental_orders r on r.id = b.rental_id
+       where b.business_id = ${bid} and b.serial_id is not null and b.status in ('held', 'out', 'returned', 'swapped') ${scope}
+    )
+    select ps.id::int serial_id, ps.serial_number serial, p.id::int product_id, p.name, ps.status,
+           coalesce((select sum(extract(epoch from (b.e - b.s)) / 3600) from b where b.serial_id = ps.id and b.e > b.s), 0)::text booked_hours,
+           (select count(distinct b.rental_id)::int from b where b.serial_id = ps.id and b.e > b.s) rentals
+      from product_serials ps join products p on p.id = ps.product_id join locations l on l.id = ps.location_id
+     where ps.business_id = ${bid} and p.is_rentable and p.rental_tracking = 'unit' and p.deleted_at is null and l.is_rental_fleet
+       and ps.status in ('in_stock', 'rented', 'damaged', 'under_maintenance')
+     order by p.name, ps.serial_number`);
+  const unitUtilisation = units.map((u) => {
+    const booked = Number(u.booked_hours);
+    return { serialId: Number(u.serial_id), serial: u.serial, productId: Number(u.product_id), name: u.name, status: u.status, bookedHours: Math.round(booked), availableHours: Math.round(hours), pct: hours > 0 ? Math.min(100, (booked / hours) * 100) : 0, rentals: Number(u.rentals) };
+  });
+
   const deposits = await depositsHeldList(db, session);
   const overdue = await overdueList(db, session);
   return {
-    range: q, hours,
+    range: q, hours, unitUtilisation,
     summary: {
       bills: Number(billed?.bills ?? 0), billed: billed?.total ?? "0", paid: billed?.paid ?? "0", tax: billed?.tax ?? "0", discount: billed?.discount ?? "0",
       rentals: Number(charges?.rentals ?? 0), rent: charges?.rent ?? "0", insurance: charges?.insurance ?? "0", lateFees: charges?.late ?? "0", damage: charges?.damage ?? "0",
@@ -104,6 +156,15 @@ export async function rentalReportTx(db: Tx, session: Session, q: RentalReportRa
       depositsTaken: deps?.taken ?? "0", depositsKept: deps?.kept ?? "0", depositsRefunded: deps?.refunded ?? "0",
       created: Number(counts?.created ?? 0), cancelled: Number(counts?.cancelled ?? 0), closed: Number(counts?.closed ?? 0),
     },
+    statusCounts: {
+      rows: ["draft", "confirmed", "out", "returned", "closed", "cancelled"].map((st) => { const h = byStatus.find((x) => x.status === st); return { status: st, n: Number(h?.n ?? 0), total: new Decimal(h?.total ?? 0).toFixed(2) }; }),
+      overdue: Number(overdueNow?.n ?? 0),
+    },
+    cashFlow: (() => {
+      const moneyIn = new Decimal(flow?.money_in ?? 0), refunded = new Decimal(flow?.refunded ?? 0), depIn = new Decimal(deps?.taken ?? 0), depOut = new Decimal(deps?.refunded ?? 0);
+      return { booked: new Decimal(flow?.booked ?? 0).toFixed(2), bookedCount: Number(flow?.booked_n ?? 0), moneyIn: moneyIn.toFixed(2), refunded: refunded.toFixed(2),
+        depositsTaken: depIn.toFixed(2), depositsRefunded: depOut.toFixed(2), net: moneyIn.plus(depIn).minus(refunded).minus(depOut).toFixed(2) };
+    })(),
     utilisation, deposits, overdue,
     depositsHeld: deposits.reduce((x, d) => x.plus(d.held), new Decimal(0)).toFixed(2),
   };
@@ -145,7 +206,8 @@ export async function overdueList(db: Tx, session: Session) {
   });
 }
 
-export type ReminderRow = { id: number; rentNo: string; customer: string; mobile: string | null; altMobile: string | null; at: string; items: number; token: string; total: string };
+/** deliveryAt / pickupAt: the shop delivers at / collects at (rental delivery), when set */
+export type ReminderRow = { id: number; rentNo: string; customer: string; mobile: string | null; altMobile: string | null; at: string; items: number; token: string; total: string; deliveryAt: string | null; pickupAt: string | null };
 
 /** Who to message today: going out today / tomorrow, due back today / tomorrow, overdue (click-to-chat on the page). */
 export async function rentalReminders(session: Session) {
@@ -153,9 +215,11 @@ export async function rentalReminders(session: Session) {
   const db = await getDb();
   const bid = session.business!.id, tz = session.business!.timeZone;
   const today = sql`(now() at time zone ${tz})::date`;
-  const base = (where: SQL, at: SQL) => db.execute<{ id: number; rent_no: string; customer: string; mobile: string | null; alt_mobile: string | null; at: string; items: number; token: string; total: string }>(sql`
+  const base = (where: SQL, at: SQL) => db.execute<{ id: number; rent_no: string; customer: string; mobile: string | null; alt_mobile: string | null; at: string; items: number; token: string; total: string; delivery_at: string | null; pickup_at: string | null }>(sql`
     select r.id::int, r.rent_no, c.display_name customer, c.mobile, c.alternate_number alt_mobile, ${at}::text at, (select count(*)::int from rental_lines rl where rl.rental_id = r.id) items, r.public_token token,
-           coalesce(d.grand_total, 0)::text total
+           coalesce(d.grand_total, 0)::text total,
+           case when (r.delivery ->> 'required')::boolean then r.delivery ->> 'at' end delivery_at,
+           case when (r.delivery ->> 'required')::boolean then r.delivery ->> 'pickupAt' end pickup_at
       from rental_orders r join contacts c on c.id = r.contact_id left join documents d on d.id = r.sale_document_id
      where r.business_id = ${bid} and ${where} ${can(session, "rental.view_all") ? sql`` : sql`and r.created_by = ${session.user.id}`}
      order by 6`);
@@ -168,7 +232,7 @@ export async function rentalReminders(session: Session) {
     base(outEnd(sql`${today} + 1`), minOutEnd),
     base(sql`r.status = 'out' and exists (select 1 from rental_bookings b where b.rental_id = r.id and b.status = 'out' and b.end_at < now())`, minOutEnd),
   ]);
-  const map = (rows: typeof pickupToday): ReminderRow[] => rows.map((r) => ({ id: Number(r.id), rentNo: r.rent_no, customer: r.customer, mobile: r.mobile, altMobile: r.alt_mobile, at: r.at, items: Number(r.items), token: r.token, total: r.total }));
+  const map = (rows: typeof pickupToday): ReminderRow[] => rows.map((r) => ({ id: Number(r.id), rentNo: r.rent_no, customer: r.customer, mobile: r.mobile, altMobile: r.alt_mobile, at: r.at, items: Number(r.items), token: r.token, total: r.total, deliveryAt: r.delivery_at, pickupAt: r.pickup_at }));
   return { pickupToday: map(pickupToday), pickupTomorrow: map(pickupTomorrow), dueToday: map(dueToday), dueTomorrow: map(dueTomorrow), overdue: map(overdue) };
 }
 
@@ -187,6 +251,9 @@ export async function rentalWidgetData(session: Session) {
       from rental_orders r left join rental_bookings b on b.rental_id = r.id
      where r.business_id = ${bid} and r.status in ('confirmed', 'out') ${scope}`);
   const deposits = await depositsHeldList(db, session);
+  // pickups (going out) and returns (due back) for today and tomorrow — the widget's toggle
+  const rem = await rentalReminders(session);
+  const brief = (rows: ReminderRow[]) => ({ count: rows.length, rows: rows.slice(0, 5).map((x) => ({ id: x.id, rentNo: x.rentNo, customer: x.customer, at: x.at, items: x.items })) });
   const late = await db.execute<{ id: number; rent_no: string; customer: string; end_at: string }>(sql`
     select r.id::int, r.rent_no, c.display_name customer, min(b.end_at)::text end_at
       from rental_orders r join contacts c on c.id = r.contact_id join rental_bookings b on b.rental_id = r.id
@@ -195,6 +262,7 @@ export async function rentalWidgetData(session: Session) {
   return {
     outRentals: Number(k?.out_rentals ?? 0), outUnits: new Decimal(k?.out_units ?? 0).toNumber(), goingToday: Number(k?.going_today ?? 0), dueToday: Number(k?.due_today ?? 0), overdue: Number(k?.overdue ?? 0),
     depositsHeld: deposits.reduce((x, d) => x.plus(d.held), new Decimal(0)).toFixed(2),
+    days: { today: { pickups: brief(rem.pickupToday), returns: brief(rem.dueToday) }, tomorrow: { pickups: brief(rem.pickupTomorrow), returns: brief(rem.dueTomorrow) } },
     overdueList: late.map((r) => ({ id: Number(r.id), rentNo: r.rent_no, customer: r.customer, endAt: r.end_at })),
   };
 }

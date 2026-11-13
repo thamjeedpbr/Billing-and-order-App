@@ -14,7 +14,9 @@ import { openRegisterFor } from "./register";
 import { advancesFor, applyDeposits, depositsHeld, newPublicToken, refundDeposits, serviceProduct, takeMoney } from "./shop-common";
 import { assertBulkFree, assertUnitFree, pickFreeUnit } from "./rental-availability";
 import { countAttachments, hasSignature } from "./attachments";
-import { addonUnitPrice, coverLabel, lateFee, quoteLine, quoteRental, type Rate } from "./rental-pricing";
+import { addonUnitPrice, coverLabel, extraTimeOptions, insuranceFor, lateFee, mergeBreakdown, quoteLine, quoteRental, rentalHours, sameTierExtension, type Rate } from "./rental-pricing";
+import { computeLine, computeTotals, taxContextFor } from "./documents";
+import { agentModeOf } from "@/lib/commission-rules";
 
 /**
  * Rental (modules/rental.md, docs/25 M3) — transaction functions. Each takes the caller's transaction and the session;
@@ -28,7 +30,11 @@ import { addonUnitPrice, coverLabel, lateFee, quoteLine, quoteRental, type Rate 
 
 // ───────────────────────────── settings ─────────────────────────────
 /** autoMonthlyBill: the hourly `rental_daily` job raises an interim bill each month a monthly-rate rental stays out (default on). */
-export type RentalSettings = { graceMinutes: number; earlyReturn: "full" | "requote"; idProofRequired: boolean; terms: string; cancellationFee: number; insuranceTerms: string; autoMonthlyBill: boolean; signatureAtHandover: boolean };
+export type RentalSettings = { graceMinutes: number; earlyReturn: "full" | "requote"; idProofRequired: boolean; terms: string; cancellationFee: number; insuranceTerms: string; autoMonthlyBill: boolean; signatureAtHandover: boolean;
+  /** Confirm only when the customer's ID is marked verified on their contact (default off) */
+  idVerifiedRequired: boolean;
+  /** the printed agreement's layout */
+  agreementStyle: "classic" | "compact" };
 export const DEFAULT_TERMS = "The items stay the property of the shop. Return them on time and in the same condition. Late returns are charged at the rental rates. Damage or loss is charged and may be taken from the deposit. The deposit is refunded on return after inspection.";
 export function rentalSettings(settings: unknown): RentalSettings {
   const r = ((settings as Record<string, unknown> | null)?.rental ?? {}) as Partial<RentalSettings>;
@@ -41,6 +47,8 @@ export function rentalSettings(settings: unknown): RentalSettings {
     cancellationFee: Number(r.cancellationFee) > 0 ? Number(r.cancellationFee) : 0,
     autoMonthlyBill: r.autoMonthlyBill !== false,
     signatureAtHandover: r.signatureAtHandover === true,
+    idVerifiedRequired: r.idVerifiedRequired === true,
+    agreementStyle: r.agreementStyle === "compact" ? "compact" : "classic",
   };
 }
 
@@ -49,6 +57,7 @@ const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.
 const optMoney = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().min(0).nullable());
 const num = z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0));
 const text = z.preprocess((v) => (v === "" ? null : v), z.string().trim().nullable()).default(null);
+const optDate = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.date().nullable());
 
 export const rentalLineSchema = z.object({
   productId: z.coerce.number().int(),
@@ -60,6 +69,13 @@ export const rentalLineSchema = z.object({
   /** a typed rent for the line (needs rental.edit_price and a reason); null = the server's price */
   priceOverride: optMoney.default(null),
   overrideReason: text,
+  /** charge this one tier only (e.g. 5 days as 1 week) — rental.edit_price */
+  forceTier: z.object({ tier: z.string().trim().min(1), hours: optInt.default(null) }).nullable().default(null),
+  /** a breakdown typed by hand — rental.edit_price */
+  manualBreakdown: z.array(z.object({ tier: z.string().trim().min(1), hours: z.coerce.number().int().positive(), units: z.coerce.number().int().min(0), unitPrice: z.coerce.number().min(0) })).nullable().default(null),
+  /** the line's own dates inside the rental (e.g. one item goes back early by plan); null = the rental's dates */
+  startAt: optDate.default(null),
+  endAt: optDate.default(null),
 });
 /** An add-on picked on the New rental screen: a defined one, or a one-off extra typed there (needs rental.edit_price). */
 export const pickAddonSchema = z.object({
@@ -70,7 +86,14 @@ export const pickAddonSchema = z.object({
   productId: optInt.default(null),
   qty: z.coerce.number().positive("Qty must be more than 0").default(1),
 });
-export const deliverySchema = z.object({ required: z.boolean().default(false), address: text, charge: num.default(0), pickupCharge: num.default(0) });
+/** Delivery to the customer and the return pickup: address, times, charges, and the tax on those charges. */
+export const deliverySchema = z.object({
+  required: z.boolean().default(false), address: text, charge: num.default(0), pickupCharge: num.default(0),
+  at: optDate.default(null), pickupAt: optDate.default(null),
+  /** tax category on the delivery / pickup charges (null = no tax); the charges include it or not */
+  taxCategoryId: optInt.default(null), taxInclusive: z.boolean().default(true),
+});
+const DELIVERY_NONE = { required: false, address: null, charge: 0, pickupCharge: 0, at: null, pickupAt: null, taxCategoryId: null, taxInclusive: true };
 export const saveRentalSchema = z.object({
   id: optInt.default(null),
   contactId: z.coerce.number({ message: "Pick a customer" }).int(),
@@ -80,10 +103,14 @@ export const saveRentalSchema = z.object({
   lines: z.array(rentalLineSchema).min(1, "Add at least one item"),
   discountType: z.enum(["fixed", "percentage"]).nullable().default(null),
   discountValue: num.default(0),
-  delivery: deliverySchema.default({ required: false, address: null, charge: 0, pickupCharge: 0 }),
+  delivery: deliverySchema.default(DELIVERY_NONE),
   notes: text,
   /** add-ons taken when the rental is made (later ones go through the rental page's Add-ons card) */
   addons: z.array(pickAddonSchema).default([]),
+  /** the staff member who earns commission on this rental (same modes as a sale's agent; null = whoever made it) */
+  commissionAgentId: optInt.default(null),
+  /** insurance terms written for this one rental; null / empty = the item's / the shop's terms */
+  insuranceTerms: z.preprocess((v) => (v === "" ? null : v), z.string().trim().max(5000).nullable()).default(null),
 });
 export type SaveRentalInput = z.infer<typeof saveRentalSchema>;
 export const quoteSchema = saveRentalSchema.extend({ contactId: optInt.default(null) });
@@ -93,7 +120,10 @@ const moneyIn = z.object({ paymentMethodId: z.coerce.number().int(), accountId: 
 export const handOverSchema = z.object({ id: z.coerce.number().int(), deposit: moneyIn.nullable().default(null), advance: moneyIn.nullable().default(null), note: text });
 export const collectSchema = z.object({ id: z.coerce.number().int(), kind: z.enum(["deposit", "advance"]), money: moneyIn });
 /** `lineIds` empty = every item still on rent moves to the new end; otherwise only those lines (per-line extend). */
-export const extendSchema = z.object({ id: z.coerce.number().int(), endAt: z.coerce.date(), lineIds: z.array(z.coerce.number().int()).default([]) });
+/** mode: requote = the whole period priced again by the cheapest cover; same_tier = the line's main tier repeated for the extra time. */
+export const extendSchema = z.object({ id: z.coerce.number().int(), endAt: z.coerce.date(), lineIds: z.array(z.coerce.number().int()).default([]), mode: z.enum(["requote", "same_tier"]).default("requote") });
+/** A header discount set at take back / settle (rental.discount or rental.edit_price). */
+export const discountInput = z.object({ type: z.enum(["fixed", "percentage"]).default("fixed"), value: num.default(0), reason: text }).nullable().default(null);
 export const takeBackSchema = z.object({
   id: z.coerce.number().int(),
   items: z.array(z.object({
@@ -108,23 +138,48 @@ export const takeBackSchema = z.object({
     /** bulk: how many of what comes back are damaged / lost (written off); null = all of it when the condition isn't good */
     badQty: optMoney.default(null),
     note: text,
+    /** how late time is charged: same_tier (main tier repeated) or requote (whole period re-priced); null = cheapest cover of the late hours */
+    lateMode: z.enum(["same_tier", "requote"]).nullable().default(null),
   })).min(1, "Tick at least one item"),
   /** add-ons checklist: what came back, and a charge for missing / damaged ones */
   addons: z.array(z.object({ id: z.coerce.number().int(), qtyReturned: num.default(0), condition: z.enum(["good", "damaged", "missing"]).default("good"), charge: num.default(0) })).default([]),
+  discount: discountInput,
 });
 export const settleSchema = z.object({
   id: z.coerce.number().int(),
   useDeposit: z.boolean().default(false),
   payments: z.array(paymentSchema).default([]),
   refund: z.object({ paymentMethodId: z.coerce.number().int(), accountId: optInt.default(null) }).nullable().default(null),
+  discount: discountInput,
 });
-export const cancelSchema = z.object({ id: z.coerce.number().int(), reason: z.string().trim().min(1, "Say why"), fee: num.default(0) });
+/** Change the discount and / or insurance after hand over (any status but closed / cancelled; the bill must still be a draft). */
+export const adjustSchema = z.object({
+  id: z.coerce.number().int(),
+  discount: discountInput,
+  insurance: z.array(z.object({ lineId: z.coerce.number().int(), insurance: z.boolean() })).default([]),
+  reason: z.string().trim().min(1, "Say why"),
+});
+/**
+ * charge: what the customer pays for a cancelled rental — none | fee (a fixed cancellation fee, `fee`) | used (handed
+ * over already: only the time each item was actually out, re-quoted) | full (handed over already: the whole booked
+ * charge stays). null = fee when `fee` > 0, else none (the older callers).
+ */
+export const CANCEL_CHARGES = ["none", "fee", "used", "full"] as const;
+export type CancelCharge = (typeof CANCEL_CHARGES)[number];
+export const cancelSchema = z.object({ id: z.coerce.number().int(), reason: z.string().trim().min(1, "Say why"), fee: num.default(0), charge: z.enum(CANCEL_CHARGES).nullable().default(null) });
+/** Confirm with the units staff picked for the lines that had none (null / missing = the first free unit). */
+export const confirmSchema = z.object({ id: z.coerce.number().int(), units: z.array(z.object({ lineId: z.coerce.number().int(), serialId: z.coerce.number().int() })).default([]) });
 export const ratesSchema = z.object({
   productId: z.coerce.number().int(),
   isRentable: z.boolean(),
   tracking: z.enum(["unit", "bulk"]).default("bulk"),
   deposit: optMoney.default(null),
-  rates: z.array(z.object({ tier: z.enum(["hour", "half_day", "day", "week", "fortnight", "month"]), price: optMoney.default(null), insurancePrice: optMoney.default(null) })).default([]),
+  /** custom tiers carry their own length in hours (e.g. a 6-hour block); the standard tiers take theirs from RENTAL_TIERS */
+  rates: z.array(z.object({ tier: z.enum(["hour", "half_day", "day", "week", "fortnight", "month", "custom"]), hours: optInt.default(null), price: optMoney.default(null), insurancePrice: optMoney.default(null) })).default([]),
+  /** rental tax: its own category (null = the product's tax) and whether the rates include it */
+  rentTaxCategoryId: optInt.default(null),
+  rentTaxInclusive: z.boolean().default(true),
+  insuranceTerms: z.string().trim().max(5000).nullable().default(null),
 });
 export const settingsSchema = z.object({
   fleetLocationIds: z.array(z.coerce.number().int()).default([]),
@@ -136,12 +191,17 @@ export const settingsSchema = z.object({
   cancellationFee: num.default(0),
   autoMonthlyBill: z.boolean().default(true),
   signatureAtHandover: z.boolean().default(false),
+  idVerifiedRequired: z.boolean().default(false),
+  agreementStyle: z.enum(["classic", "compact"]).default("classic"),
 });
 
 // ───────────────────────────── shared pieces ─────────────────────────────
 export const TIER_HOURS = s.RENTAL_TIERS as Record<string, number>;
 export type Rental = typeof s.rentalOrders.$inferSelect;
-export type Prod = { id: number; name: string; isRentable: boolean; tracking: "unit" | "bulk"; deposit: string; enableSerialNumbers: boolean; taxCategoryId: number | null };
+export type Prod = { id: number; name: string; isRentable: boolean; tracking: "unit" | "bulk"; deposit: string; enableSerialNumbers: boolean; taxCategoryId: number | null; rentTaxCategoryId: number | null; rentTaxInclusive: boolean; insuranceTerms: string | null };
+/** The tax a rental line of this product carries: the rental tax category, else the product's own; and its price mode. */
+export const rentTax = (p: Pick<Prod, "taxCategoryId" | "rentTaxCategoryId" | "rentTaxInclusive"> | undefined) =>
+  ({ taxCategoryId: p?.rentTaxCategoryId ?? p?.taxCategoryId ?? null, priceMode: p && !p.rentTaxInclusive ? "exclusive" as const : "inclusive" as const });
 
 export async function event(tx: Tx, session: Session, rentalId: number, ev: string, note?: string | null, amount?: Decimal.Value | null) {
   await tx.insert(s.rentalEvents).values({ businessId: session.business!.id, rentalId, event: ev, note: note ?? null, amount: amount == null ? null : new Decimal(amount).toFixed(4), userId: session.user.id });
@@ -156,7 +216,7 @@ export async function lockRental(tx: Tx, session: Session, id: number): Promise<
 
 export async function products(tx: Tx, bid: number, ids: number[]): Promise<Map<number, Prod>> {
   if (!ids.length) return new Map();
-  const rows = await tx.select({ id: s.products.id, name: s.products.name, isRentable: s.products.isRentable, tracking: s.products.rentalTracking, deposit: s.products.rentalDeposit, enableSerialNumbers: s.products.enableSerialNumbers, taxCategoryId: s.products.taxCategoryId })
+  const rows = await tx.select({ id: s.products.id, name: s.products.name, isRentable: s.products.isRentable, tracking: s.products.rentalTracking, deposit: s.products.rentalDeposit, enableSerialNumbers: s.products.enableSerialNumbers, taxCategoryId: s.products.taxCategoryId, rentTaxCategoryId: s.products.rentTaxCategoryId, rentTaxInclusive: s.products.rentTaxInclusive, insuranceTerms: s.products.rentalInsuranceTerms })
     .from(s.products).where(and(eq(s.products.businessId, bid), inArray(s.products.id, [...new Set(ids)]), isNull(s.products.deletedAt)));
   return new Map(rows.map((r) => [r.id, { ...r, tracking: r.tracking === "unit" ? "unit" : "bulk", deposit: r.deposit ?? "0" }]));
 }
@@ -177,7 +237,8 @@ export async function assertFleet(tx: Tx, session: Session, locationId: number) 
   if (!can(session, "location.access_all") && !session.locationIds.includes(locationId)) throw new AppError("No access to this location", "locationId");
 }
 
-export type PricedLine = { productId: number; name: string; tracking: "unit" | "bulk"; qty: Decimal; serialId: number | null; insurance: boolean; deposit: Decimal; priceOverride: string | null; overrideReason: string | null; hours: number; label: string; breakdown: s.RentalBreakdown; rent: string; computedRent: string; insuranceAmount: string };
+export type PricingMode = "auto" | "forced" | "manual" | "same_tier";
+export type PricedLine = { productId: number; name: string; tracking: "unit" | "bulk"; qty: Decimal; serialId: number | null; insurance: boolean; deposit: Decimal; priceOverride: string | null; overrideReason: string | null; hours: number; label: string; breakdown: s.RentalBreakdown; rent: string; computedRent: string; insuranceAmount: string; pricingMode: PricingMode; autoRent: string; insuranceTerms: string | null; startAt: Date; endAt: Date; ownDates: boolean };
 
 /**
  * Validate and price the lines of a rental (or a quote) from the products' own rates. Unit-tracked lines are one unit
@@ -197,9 +258,18 @@ export async function priceLines(tx: Tx, session: Session, input: Pick<SaveRenta
     if (!p.isRentable) throw new AppError(`${p.name} is not set up for rent — Rental items & rates`, "lines");
     const r = rates.get(p.id) ?? [];
     if (!r.length) throw new AppError(`${p.name} has no rental rates yet`, "lines");
-    if (l.priceOverride != null && opts.checkOverride) {
+    const manual = l.manualBreakdown?.filter((x) => x.units > 0) ?? null;
+    const forced = !manual?.length && l.forceTier ? l.forceTier : null;
+    // the line's own dates, inside the rental's
+    const start = l.startAt ?? input.startAt, end = l.endAt ?? input.endAt;
+    if (!(end.getTime() > start.getTime())) throw new AppError(`${p.name}: its end must be after its start`, "lines");
+    if (start.getTime() < input.startAt.getTime() || end.getTime() > input.endAt.getTime()) throw new AppError(`${p.name}: its own dates must be inside the rental's dates`, "lines");
+    const ownDates = start.getTime() !== input.startAt.getTime() || end.getTime() !== input.endAt.getTime();
+    // "bill as half day": a short hire (12 h or less) on the half-day tier is never cheaper than the cheapest mix, so it needs no price permission
+    const halfDay = !!forced && forced.tier === "half_day" && l.priceOverride == null && rentalHours(start, end, grace) <= 12;
+    if ((l.priceOverride != null || (forced && !halfDay) || manual?.length) && opts.checkOverride) {
       if (!can(session, "rental.edit_price")) throw new AppError("Changing the rental price needs permission: rental.edit_price", "lines");
-      if (!l.overrideReason) throw new AppError(`${p.name}: say why the price was changed`, "lines");
+      if (l.priceOverride != null && !l.overrideReason) throw new AppError(`${p.name}: say why the price was changed`, "lines");
     }
     const units = p.tracking === "unit" ? (l.serialId ? [l.serialId] : Array.from({ length: Math.max(1, Math.round(l.qty)) }, () => null)) : [null];
     if (p.tracking === "unit" && l.serialId && l.qty !== 1) throw new AppError(`${p.name}: one unit per line`, "lines");
@@ -214,29 +284,35 @@ export async function priceLines(tx: Tx, session: Session, input: Pick<SaveRenta
       const qty = new Decimal(p.tracking === "unit" ? 1 : l.qty);
       // an override on a split unit line is shared out per unit
       const override = l.priceOverride != null ? new Decimal(l.priceOverride).div(units.length).toDecimalPlaces(2).toFixed(2) : null;
-      const q = quoteLine({ rates: r, start: input.startAt, end: input.endAt, qty, insurance: l.insurance, graceMinutes: grace, priceOverride: override });
+      const q = quoteLine({ rates: r, start, end, qty, insurance: l.insurance, graceMinutes: grace, priceOverride: override, forceTier: forced, manual: manual?.length ? manual : null });
+      const auto = forced || manual?.length ? quoteLine({ rates: r, start, end, qty, insurance: false, graceMinutes: grace }).rent : q.computedRent;
       const deposit = l.depositAmount != null ? new Decimal(l.depositAmount).div(units.length).toDecimalPlaces(2) : new Decimal(p.deposit).mul(qty);
       out.push({
         productId: p.id, name: p.name, tracking: p.tracking, qty, serialId, insurance: l.insurance, deposit, priceOverride: override, overrideReason: override ? l.overrideReason : null,
         hours: q.hours, label: q.label, breakdown: q.parts.map((x) => ({ tier: x.tier, hours: x.hours, units: x.units, unitPrice: x.unitPrice, amount: x.amount })),
         rent: q.rent, computedRent: q.computedRent, insuranceAmount: q.insurance,
+        pricingMode: manual?.length ? "manual" : forced ? "forced" : "auto", autoRent: auto, insuranceTerms: l.insurance ? p.insuranceTerms ?? null : null,
+        startAt: start, endAt: end, ownDates,
       });
     }
   }
   return out;
 }
 
-const deliveryOf = (r: Pick<Rental, "delivery">) => ({ required: !!r.delivery?.required, address: r.delivery?.address ?? null, charge: Number(r.delivery?.charge ?? 0), pickupCharge: Number(r.delivery?.pickupCharge ?? 0) });
+export const deliveryOf = (r: Pick<Rental, "delivery">) => ({
+  required: !!r.delivery?.required, address: r.delivery?.address ?? null, charge: Number(r.delivery?.charge ?? 0), pickupCharge: Number(r.delivery?.pickupCharge ?? 0),
+  at: r.delivery?.at ?? null, pickupAt: r.delivery?.pickupAt ?? null, taxCategoryId: r.delivery?.taxCategoryId ?? null, taxInclusive: r.delivery?.taxInclusive !== false,
+});
 
 type Addon = typeof s.rentalOrderAddons.$inferSelect;
 /**
  * Rental totals from its stored lines and add-ons (the figures the bill is built from). Rent / insurance already billed
  * on interim bills are left out, so this is what the (draft) final bill carries.
  */
-export function totalsOf(r: Rental, lines: Array<typeof s.rentalLines.$inferSelect>, addons: Array<Pick<Addon, "amount" | "charge">> = []) {
+export function totalsOf(r: Pick<Rental, "delivery" | "discountType" | "discountValue">, lines: Array<Pick<typeof s.rentalLines.$inferSelect, "rentAmount" | "billedRent" | "insuranceAmount" | "billedInsurance" | "lateFee" | "damageCharge"> & { depositAmount?: string | null }>, addons: Array<Pick<Addon, "amount" | "charge">> = []) {
   const d = deliveryOf(r);
   return quoteRental({
-    lines: lines.map((l) => ({ rent: Decimal.max(new Decimal(l.rentAmount).minus(l.billedRent ?? 0), 0), insurance: Decimal.max(new Decimal(l.insuranceAmount).minus(l.billedInsurance ?? 0), 0), lateFee: l.lateFee, damage: l.damageCharge, deposit: l.depositAmount })),
+    lines: lines.map((l) => ({ rent: Decimal.max(new Decimal(l.rentAmount).minus(l.billedRent ?? 0), 0), insurance: Decimal.max(new Decimal(l.insuranceAmount).minus(l.billedInsurance ?? 0), 0), lateFee: l.lateFee, damage: l.damageCharge, deposit: l.depositAmount ?? 0 })),
     discountType: (r.discountType as "fixed" | "percentage" | null) ?? null, discountValue: r.discountValue,
     deliveryCharge: d.required ? d.charge : 0, pickupCharge: d.required ? d.pickupCharge : 0,
     addons: addons.reduce((a, x) => a.plus(x.amount).plus(x.charge), new Decimal(0)),
@@ -261,7 +337,13 @@ export async function requote(tx: Tx, session: Session, r: Rental) {
   for (const l of lines) {
     const rs = rates.get(l.productId) ?? [];
     if (!rs.length) throw new AppError(`${prods.get(l.productId)?.name ?? "An item"} has no rental rates`);
-    const q = quoteLine({ rates: rs, start: l.startAt, end: l.endAt, qty: l.qty, insurance: l.insurance, graceMinutes: grace, priceOverride: l.priceOverride });
+    // a typed breakdown or a same-tier extension stays as it is (insurance follows the ticks); a forced tier follows the dates
+    if (l.pricingMode === "manual" || l.pricingMode === "same_tier") {
+      await tx.update(s.rentalLines).set({ insuranceAmount: l.insurance ? insuranceFor(rs, l.pricingBreakdown, l.qty) : "0" }).where(eq(s.rentalLines.id, l.id));
+      continue;
+    }
+    const force = l.pricingMode === "forced" && l.pricingBreakdown[0] ? { tier: l.pricingBreakdown[0].tier, hours: l.pricingBreakdown[0].hours } : null;
+    const q = quoteLine({ rates: rs, start: l.startAt, end: l.endAt, qty: l.qty, insurance: l.insurance, graceMinutes: grace, priceOverride: l.priceOverride, forceTier: force });
     await tx.update(s.rentalLines).set({
       pricingBreakdown: q.parts.map((x) => ({ tier: x.tier, hours: x.hours, units: x.units, unitPrice: x.unitPrice, amount: x.amount })),
       rentAmount: q.rent, insuranceAmount: q.insurance,
@@ -317,6 +399,9 @@ export async function addonRowFor(tx: Tx, session: Session, lines: Array<{ produ
 async function createBookings(tx: Tx, session: Session, r: Rental) {
   const bid = session.business!.id;
   const lines = await linesOf(tx, r.id);
+  // a bulk item is checked over the window its lines cover (lines may have their own dates)
+  const win = new Map<number, { start: Date; end: Date }>();
+  for (const l of lines) { const w = win.get(l.productId); win.set(l.productId, { start: w && w.start < l.startAt ? w.start : l.startAt, end: w && w.end > l.endAt ? w.end : l.endAt }); }
   const prods = await products(tx, bid, lines.map((l) => l.productId));
   const used: number[] = [];
   const bulk = new Map<number, Decimal>();
@@ -337,53 +422,91 @@ async function createBookings(tx: Tx, session: Session, r: Rental) {
     }
   }
   for (const [productId, qty] of bulk) {
-    await assertBulkFree(tx, { businessId: bid, productId, locationId: r.locationId, start: r.startAt, end: r.endAt, qty, name: prods.get(productId)!.name, excludeRentalId: r.id });
+    const w = win.get(productId) ?? { start: r.startAt, end: r.endAt };
+    await assertBulkFree(tx, { businessId: bid, productId, locationId: r.locationId, start: w.start, end: w.end, qty, name: prods.get(productId)!.name, excludeRentalId: r.id });
   }
   for (const l of lines) if (prods.get(l.productId)!.tracking === "bulk") {
     await tx.insert(s.rentalBookings).values({ businessId: bid, rentalId: r.id, rentalLineId: l.id, productId: l.productId, serialId: null, qty: l.qty, startAt: l.startAt, endAt: l.endAt, status: "held" });
   }
 }
 
+type BillLineRow = Pick<typeof s.rentalLines.$inferSelect, "productId" | "serialId" | "qty" | "rentAmount" | "billedRent" | "insuranceAmount" | "billedInsurance" | "lateFee" | "damageCharge" | "pricingBreakdown">;
+type BillAddonRow = Pick<Addon, "name" | "qty" | "amount" | "charge" | "returnCondition" | "productId">;
+export type BillHead = Pick<Rental, "delivery" | "discountType" | "discountValue" | "rentNo" | "locationId"> & { contactId: number | null };
+type SaleLineIn = { variationId: number; quantity: number; unitPrice: number; priceMode: "inclusive" | "exclusive"; taxCategoryId: number | null; description: string };
+
 /**
- * The bill's lines from the rental: rent and insurance (less what interim bills already charged), late fees, damage,
- * add-ons, delivery, pickup. The order discount goes on the bill header (a fixed amount = the rental's discount), so
- * line prices stay the real rates and the invoice shows the discount.
+ * The rental bill's lines from rental figures (stored rows, or a quote's priced lines): rent and insurance (less what
+ * interim bills already charged), late fees, damage, add-ons, delivery, pickup. Rent, insurance, late fee, damage and
+ * the item's add-ons carry the item's rental tax (rent_tax_category_id, else its own tax) in its price mode (tax
+ * included in the rate or added on top); delivery / pickup carry the delivery tax chosen on the rental.
+ * The order discount is a header discount (fixed amount): a percentage is taken of the rent + insurance as billed
+ * (tax included), so it means the same whichever way the rates are set.
  */
-export async function billLines(tx: Tx, session: Session, r: Rental, overrideLines?: Array<{ description: string; amount: string }>) {
-  const bid = session.business!.id;
-  const svc = await serviceProduct(tx, bid, "rental_charge");
-  // rent, insurance, late fee and damage are taxed like the item rented (its own tax category, prices tax-inclusive);
-  // delivery / pickup lines carry no tax of their own
-  const line = (description: string, amount: Decimal.Value, taxCategoryId: number | null = null, quantity = 1) => ({ variationId: svc.variationId, quantity, unitPrice: Number(new Decimal(amount).toFixed(2)), priceMode: "inclusive" as const, taxCategoryId, description });
-  if (overrideLines) return { lines: overrideLines.map((l) => line(l.description, l.amount)), discount: 0 };
-  const lines = await linesOf(tx, r.id);
-  const addons = await addonsOf(tx, r.id);
+export async function buildBill(tx: Tx, bid: number, r: BillHead, lines: BillLineRow[], addons: BillAddonRow[], variationId: number) {
+  type Kind = "rent" | "other";
+  const out: Array<SaleLineIn & { kind: Kind }> = [];
+  const line = (description: string, amount: Decimal.Value, tax: { taxCategoryId: number | null; priceMode: "inclusive" | "exclusive" }, kind: Kind = "other") =>
+    out.push({ variationId, quantity: 1, unitPrice: Number(new Decimal(amount).toFixed(2)), priceMode: tax.priceMode, taxCategoryId: tax.taxCategoryId, description, kind });
   const t = totalsOf(r, lines, addons);
-  const names = await products(tx, bid, [...lines.map((l) => l.productId), ...addons.map((a) => a.productId).filter((v): v is number => v != null)]);
+  const prods = await products(tx, bid, [...lines.map((l) => l.productId), ...addons.map((a) => a.productId).filter((v): v is number => v != null)]);
   const serialIds = lines.map((l) => l.serialId).filter((v): v is number => v != null);
   const serials = serialIds.length ? await tx.select({ id: s.productSerials.id, n: s.productSerials.serialNumber }).from(s.productSerials).where(and(eq(s.productSerials.businessId, bid), inArray(s.productSerials.id, serialIds))) : [];
   const sn = new Map(serials.map((x) => [x.id, x.n]));
-  const out: ReturnType<typeof line>[] = [];
   for (const l of lines) {
-    const name = `${names.get(l.productId)?.name ?? "Item"}${l.serialId && sn.get(l.serialId) ? ` (${sn.get(l.serialId)})` : ""}${new Decimal(l.qty).gt(1) ? ` × ${new Decimal(l.qty).toString()}` : ""}`;
-    const tax = names.get(l.productId)?.taxCategoryId ?? null;
+    const p = prods.get(l.productId);
+    const name = `${p?.name ?? "Item"}${l.serialId && sn.get(l.serialId) ? ` (${sn.get(l.serialId)})` : ""}${new Decimal(l.qty).gt(1) ? ` × ${new Decimal(l.qty).toString()}` : ""}`;
+    const tax = rentTax(p);
     const rent = Decimal.max(new Decimal(l.rentAmount).minus(l.billedRent ?? 0), 0), ins = Decimal.max(new Decimal(l.insuranceAmount).minus(l.billedInsurance ?? 0), 0);
     const billed = new Decimal(l.billedRent ?? 0).gt(0);
-    if (rent.gt(0) || !billed) out.push(line(`${name} — ${coverLabel(l.pricingBreakdown)}${billed ? " (rest of the period)" : ""}`, rent, tax));
-    if (ins.gt(0)) out.push(line(`Insurance — ${name}`, ins, tax));
-    if (new Decimal(l.lateFee).gt(0)) out.push(line(`Late fee — ${name}`, l.lateFee, tax));
-    if (new Decimal(l.damageCharge).gt(0)) out.push(line(`Damage / loss — ${name}`, l.damageCharge, tax));
+    if (rent.gt(0) || !billed) line(`${name} — ${coverLabel(l.pricingBreakdown)}${billed ? " (rest of the period)" : ""}`, rent, tax, "rent");
+    if (ins.gt(0)) line(`Insurance — ${name}`, ins, tax, "rent");
+    if (new Decimal(l.lateFee).gt(0)) line(`Late fee — ${name}`, l.lateFee, tax);
+    if (new Decimal(l.damageCharge).gt(0)) line(`Damage / loss — ${name}`, l.damageCharge, tax);
   }
   for (const a of addons) {
-    const tax = a.productId ? names.get(a.productId)?.taxCategoryId ?? null : null;
+    const tax = a.productId ? rentTax(prods.get(a.productId)) : { taxCategoryId: null, priceMode: "inclusive" as const };
     const q = new Decimal(a.qty);
-    if (new Decimal(a.amount).gt(0)) out.push(line(`Add-on — ${a.name}${q.gt(1) ? ` × ${q.toString()}` : ""}`, a.amount, tax));
-    if (new Decimal(a.charge).gt(0)) out.push(line(`${a.returnCondition === "missing" ? "Missing" : "Damaged"} add-on — ${a.name}`, a.charge, tax));
+    if (new Decimal(a.amount).gt(0)) line(`Add-on — ${a.name}${q.gt(1) ? ` × ${q.toString()}` : ""}`, a.amount, tax);
+    if (new Decimal(a.charge).gt(0)) line(`${a.returnCondition === "missing" ? "Missing" : "Damaged"} add-on — ${a.name}`, a.charge, tax);
   }
-  if (new Decimal(t.delivery).gt(0)) out.push(line("Delivery", t.delivery));
-  if (new Decimal(t.pickup).gt(0)) out.push(line("Return pickup", t.pickup));
-  if (!out.length) out.push(line(`Rental ${r.rentNo}`, 0));
-  return { lines: out, discount: Number(t.discount) };
+  const d = deliveryOf(r);
+  const dtax = { taxCategoryId: d.taxCategoryId, priceMode: d.taxInclusive ? "inclusive" as const : "exclusive" as const };
+  if (new Decimal(t.delivery).gt(0)) line("Delivery", t.delivery, dtax);
+  if (new Decimal(t.pickup).gt(0)) line("Return pickup", t.pickup, dtax);
+  if (!out.length) line(`Rental ${r.rentNo}`, 0, { taxCategoryId: null, priceMode: "inclusive" });
+  let discount = new Decimal(t.discount);
+  if (r.discountType === "percentage" && out.some((l) => l.kind === "rent" && l.priceMode === "exclusive")) {
+    const ctx = await taxContextFor(tx, bid, r.locationId, r.contactId);
+    let gross = new Decimal(0), n = 1;
+    for (const l of out) if (l.kind === "rent") gross = gross.plus((await computeLine(tx, ctx, { ...l, discountType: null, discountValue: 0 }, n++)).lineTotal);
+    discount = Decimal.min(gross.mul(r.discountValue).div(100), gross).toDecimalPlaces(2);
+  }
+  return { lines: out.map((l) => ({ variationId: l.variationId, quantity: l.quantity, unitPrice: l.unitPrice, priceMode: l.priceMode, taxCategoryId: l.taxCategoryId, description: l.description })), discount: Number(discount.toFixed(2)) };
+}
+
+/** Tax and total of a bill before it is saved (the quote screen, a quote not yet confirmed) — the same maths as saveSaleTx. */
+export async function previewTotals(tx: Tx, bid: number, r: Pick<BillHead, "locationId" | "contactId">, b: { lines: SaleLineIn[]; discount: number }) {
+  const ctx = await taxContextFor(tx, bid, r.locationId, r.contactId);
+  const computed = [];
+  let n = 1;
+  for (const l of b.lines) computed.push(await computeLine(tx, ctx, l, n++));
+  const t = computeTotals(computed, { discountType: b.discount > 0 ? "fixed" : null, discountValue: b.discount });
+  return { subtotal: new Decimal(t.subtotal).toFixed(2), tax: new Decimal(t.taxAmount).toFixed(2), discount: new Decimal(t.discountAmount).toFixed(2), total: new Decimal(t.grandTotal).toFixed(2) };
+}
+
+/** The rental bill's lines from the stored rental (or a fixed list, e.g. a cancellation fee). */
+export async function billLines(tx: Tx, session: Session, r: Rental, overrideLines?: Array<{ description: string; amount: string }>) {
+  const bid = session.business!.id;
+  const svc = await serviceProduct(tx, bid, "rental_charge");
+  if (overrideLines) return { lines: overrideLines.map((l) => ({ variationId: svc.variationId, quantity: 1, unitPrice: Number(new Decimal(l.amount).toFixed(2)), priceMode: "inclusive" as const, taxCategoryId: null, description: l.description })), discount: 0 };
+  return buildBill(tx, bid, r, await linesOf(tx, r.id), await addonsOf(tx, r.id), svc.variationId);
+}
+
+/** What the rental bill will come to (tax included) for a rental with no bill yet — a quote. */
+export async function previewRentalBill(tx: Tx, bid: number, r: Rental) {
+  const b = await buildBill(tx, bid, r, await linesOf(tx, r.id), await addonsOf(tx, r.id), 0);
+  return previewTotals(tx, bid, r, b);
 }
 
 /** Sum of a bill's lines less its header discount (what saveSaleTx will total, before rounding). */
@@ -403,7 +526,31 @@ export async function syncBill(tx: Tx, session: Session, r: Rental) {
     referenceNo: r.rentNo, notes: `Rental ${r.rentNo}`, lines: b.lines, ...discountOf(b),
   }));
   if (!r.saleDocumentId) await tx.update(s.rentalOrders).set({ saleDocumentId: res.id }).where(eq(s.rentalOrders.id, r.id));
+  await stampAgent(tx, r, res.id);
   return res;
+}
+
+/**
+ * The rental's commission agent goes on each of its bills (documents.commission_agent_id), so the bill shows who earns
+ * on it. The commission engine reads the rental itself (commissions.ts earnerOf), so this is the bill's own record.
+ */
+export async function stampAgent(tx: Tx, r: Pick<Rental, "businessId" | "commissionAgentId">, documentId: number) {
+  await tx.update(s.documents).set({ commissionAgentId: r.commissionAgentId ?? null }).where(and(eq(s.documents.id, documentId), eq(s.documents.businessId, r.businessId)));
+}
+
+/** The agent picked on a rental: the same rule as a sale's agent (sale-post agentFor) — ignored when the biller earns. */
+export async function rentalAgentFor(tx: Tx, session: Session, id: number | null) {
+  if (!id || !session.business!.enabledModules?.commissions) return null;
+  const mode = agentModeOf(session.business!.settings);
+  if (mode === "logged_in_user") return null;
+  const [u] = await tx.select({ id: s.users.id, agent: s.users.isCommissionAgent }).from(s.users).where(and(eq(s.users.id, id), eq(s.users.businessId, session.business!.id), isNull(s.users.deletedAt), eq(s.users.isActive, true)));
+  if (!u || (mode === "dedicated_agents" && !u.agent)) throw new AppError("Pick a sales agent from the list", "commissionAgentId");
+  return u.id;
+}
+
+export async function assertTaxCategory(tx: Tx, bid: number, id: number, field: string) {
+  const [c] = await tx.select({ id: s.taxCategories.id }).from(s.taxCategories).where(and(eq(s.taxCategories.id, id), eq(s.taxCategories.businessId, bid)));
+  if (!c) throw new AppError("Unknown tax category", field);
 }
 
 export async function assertCustomer(tx: Tx, bid: number, contactId: number) {
@@ -418,21 +565,29 @@ export async function quoteTx(tx: Tx, session: Session, input: QuoteInput) {
   const lines = await priceLines(tx, session, input, { checkOverride: false });
   const d = input.delivery;
   const forAddons = lines.map((l) => ({ productId: l.productId, pricingBreakdown: l.breakdown }));
-  const addons: Array<{ name: string; unitPrice: string; qty: string; amount: string }> = [];
+  const addons: Array<{ name: string; unitPrice: string; qty: string; amount: string; productId: number | null }> = [];
   for (const a of input.addons) {
     const row = await addonRowFor(tx, session, forAddons, a);
-    addons.push({ name: row.name, unitPrice: row.unitPrice, qty: new Decimal(a.qty).toString(), amount: new Decimal(row.unitPrice).mul(a.qty).toFixed(2) });
+    addons.push({ name: row.name, unitPrice: row.unitPrice, qty: new Decimal(a.qty).toString(), amount: new Decimal(row.unitPrice).mul(a.qty).toFixed(2), productId: row.productId ?? null });
   }
+  const discountType = input.discountValue > 0 ? input.discountType ?? "fixed" : null;
   const totals = quoteRental({
     lines: lines.map((l) => ({ rent: l.rent, insurance: l.insuranceAmount, deposit: l.deposit })),
-    discountType: input.discountType, discountValue: input.discountValue,
+    discountType, discountValue: input.discountValue,
     deliveryCharge: d.required ? d.charge : 0, pickupCharge: d.required ? d.pickupCharge : 0,
     addons: addons.reduce((x, a) => x.plus(a.amount), new Decimal(0)),
   });
+  // tax as the bill will charge it (rental tax category, tax included in the rate or not, delivery tax)
+  const bid = session.business!.id;
+  const head: BillHead = { rentNo: "", locationId: input.locationId, contactId: input.contactId ?? null, discountType, discountValue: new Decimal(input.discountValue).toFixed(4),
+    delivery: { required: d.required, address: d.address ?? undefined, charge: d.charge, pickupCharge: d.pickupCharge, taxCategoryId: d.taxCategoryId, taxInclusive: d.taxInclusive } };
+  const bill = await buildBill(tx, bid, head, lines.map((l) => ({ productId: l.productId, serialId: l.serialId, qty: l.qty.toFixed(4), rentAmount: l.rent, billedRent: "0", insuranceAmount: l.insuranceAmount, billedInsurance: "0", lateFee: "0", damageCharge: "0", pricingBreakdown: l.breakdown })),
+    addons.map((a) => ({ name: a.name, qty: a.qty, amount: a.amount, charge: "0", returnCondition: null, productId: a.productId })), 0);
+  const taxed = await previewTotals(tx, bid, head, bill);
   return {
-    lines: lines.map((l) => ({ productId: l.productId, serialId: l.serialId, name: l.name, qty: l.qty.toString(), hours: l.hours, label: l.label, rent: l.rent, computedRent: l.computedRent, insurance: l.insuranceAmount, deposit: l.deposit.toFixed(2) })),
-    addons,
-    totals,
+    lines: lines.map((l) => ({ productId: l.productId, serialId: l.serialId, name: l.name, qty: l.qty.toString(), hours: l.hours, label: l.label, rent: l.rent, computedRent: l.computedRent, autoRent: l.autoRent, pricingMode: l.pricingMode, breakdown: l.breakdown, insurance: l.insuranceAmount, deposit: l.deposit.toFixed(2), startAt: l.startAt.toISOString(), endAt: l.endAt.toISOString() })),
+    addons: addons.map((a) => ({ name: a.name, unitPrice: a.unitPrice, qty: a.qty, amount: a.amount })),
+    totals: { ...totals, discount: taxed.discount, tax: taxed.tax, total: taxed.total, preTax: totals.total },
   };
 }
 
@@ -444,11 +599,15 @@ export async function saveRentalTx(tx: Tx, session: Session, input: SaveRentalIn
   if (input.discountValue > 0 && !can(session, "rental.edit_price")) throw new AppError("A discount needs permission: rental.edit_price", "discountValue");
   if (input.discountType === "percentage" && input.discountValue > 100) throw new AppError("Discount can't be more than 100%", "discountValue");
   const priced = await priceLines(tx, session, input, { checkOverride: true });
-  const delivery = { required: input.delivery.required, address: input.delivery.address ?? undefined, charge: input.delivery.required ? input.delivery.charge : 0, pickupCharge: input.delivery.required ? input.delivery.pickupCharge : 0 };
+  const dl = input.delivery;
+  const delivery = { required: dl.required, address: dl.address ?? undefined, charge: dl.required ? dl.charge : 0, pickupCharge: dl.required ? dl.pickupCharge : 0,
+    at: dl.required && dl.at ? dl.at.toISOString() : null, pickupAt: dl.required && dl.pickupAt ? dl.pickupAt.toISOString() : null, taxCategoryId: dl.required ? dl.taxCategoryId : null, taxInclusive: dl.taxInclusive };
+  if (delivery.taxCategoryId) await assertTaxCategory(tx, bid, delivery.taxCategoryId, "delivery");
   const deposit = priced.reduce((a, l) => a.plus(l.deposit), new Decimal(0));
   const header = {
     contactId: input.contactId, locationId: input.locationId, startAt: input.startAt, endAt: input.endAt, delivery,
     depositRequired: deposit.toFixed(4), discountType: input.discountValue > 0 ? input.discountType ?? "fixed" : null, discountValue: new Decimal(input.discountValue).toFixed(4), notes: input.notes,
+    commissionAgentId: await rentalAgentFor(tx, session, input.commissionAgentId), insuranceTerms: input.insuranceTerms || null,
   };
   let r: Rental;
   if (input.id) {
@@ -464,9 +623,9 @@ export async function saveRentalTx(tx: Tx, session: Session, input: SaveRentalIn
     [r] = await tx.insert(s.rentalOrders).values({ businessId: bid, rentNo, status: "draft", publicToken: `${bid}-${newPublicToken()}`, createdBy: session.user.id, ...header }).returning() as [Rental];
   }
   await tx.insert(s.rentalLines).values(priced.map((l) => ({
-    businessId: bid, rentalId: r.id, productId: l.productId, qty: l.qty.toFixed(4), serialId: l.serialId, startAt: input.startAt, endAt: input.endAt,
+    businessId: bid, rentalId: r.id, productId: l.productId, qty: l.qty.toFixed(4), serialId: l.serialId, startAt: l.startAt, endAt: l.endAt,
     pricingBreakdown: l.breakdown, rentAmount: l.rent, insurance: l.insurance, insuranceAmount: l.insuranceAmount,
-    priceOverride: l.priceOverride, overrideReason: l.overrideReason, depositAmount: l.deposit.toFixed(4),
+    priceOverride: l.priceOverride, overrideReason: l.overrideReason, depositAmount: l.deposit.toFixed(4), pricingMode: l.pricingMode, insuranceTerms: l.insuranceTerms,
   })));
   const addonNames: string[] = [];
   if (!input.id && input.addons.length) {
@@ -479,18 +638,39 @@ export async function saveRentalTx(tx: Tx, session: Session, input: SaveRentalIn
     }
   } else if (input.id) await repriceAddons(tx, r.id); // per-tier add-ons follow new dates / items
   if (r.status === "confirmed") { await createBookings(tx, session, r); await syncBill(tx, session, r); }
-  const overrides = priced.filter((l) => l.priceOverride != null);
-  const notes = [overrides.length ? `Price changed: ${overrides.map((l) => `${l.name} ${l.computedRent} → ${l.priceOverride} (${l.overrideReason})`).join("; ")}` : null, addonNames.length ? `Add-ons: ${addonNames.join(", ")}` : null].filter(Boolean);
+  const overrides = priced.filter((l) => l.priceOverride != null || l.pricingMode !== "auto");
+  const how = (l: PricedLine) => (l.priceOverride != null ? `${l.computedRent} → ${l.priceOverride} (${l.overrideReason})` : `${l.autoRent} → ${l.rent} (${l.pricingMode === "forced" ? `charged as ${l.label}` : `breakdown typed: ${l.label}`})`);
+  const notes = [overrides.length ? `Price changed: ${overrides.map((l) => `${l.name} ${how(l)}`).join("; ")}` : null, addonNames.length ? `Add-ons: ${addonNames.join(", ")}` : null].filter(Boolean);
   await event(tx, session, r.id, input.id ? "updated" : "created", notes.length ? notes.join(" · ") : null);
-  if (overrides.length) await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "rental", entityId: r.id, action: "price_override", changes: { lines: overrides.map((l) => ({ productId: l.productId, computed: l.computedRent, override: l.priceOverride, reason: l.overrideReason })) } });
+  if (overrides.length) await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "rental", entityId: r.id, action: "price_override", changes: { lines: overrides.map((l) => ({ productId: l.productId, computed: l.autoRent, override: l.priceOverride ?? l.rent, mode: l.pricingMode, breakdown: l.pricingMode === "auto" ? undefined : l.breakdown, reason: l.overrideReason })) } });
   return { id: r.id, rentNo: r.rentNo, status: r.status };
 }
 
 // ───────────────────────────── lifecycle ─────────────────────────────
-export async function confirmRentalTx(tx: Tx, session: Session, id: number) {
+export async function confirmRentalTx(tx: Tx, session: Session, id: number, units: Array<{ lineId: number; serialId: number }> = []) {
   const r = await lockRental(tx, session, id);
   if (r.status !== "draft") throw new AppError(`This rental is already ${r.status}`);
   await assertFleet(tx, session, r.locationId);
+  if (rentalSettings(session.business!.settings).idVerifiedRequired) {
+    const [c] = await tx.select({ at: s.contacts.idVerifiedAt, name: s.contacts.displayName }).from(s.contacts).where(and(eq(s.contacts.id, r.contactId), eq(s.contacts.businessId, r.businessId)));
+    if (!c?.at) throw new AppError(`${c?.name ?? "The customer"}'s ID is not verified yet — check it and mark it verified (Update ID) before confirming`, "idVerified");
+  }
+  // units staff picked at Confirm for the lines that had none (each is locked and checked in createBookings)
+  if (units.length) {
+    const lines = await linesOf(tx, r.id);
+    const seen = new Set(lines.map((l) => l.serialId).filter((v): v is number => v != null));
+    for (const u of units) {
+      const l = lines.find((x) => x.id === u.lineId);
+      if (!l) throw new AppError("Unknown item on this rental");
+      if (l.serialId === u.serialId) continue;
+      if (seen.has(u.serialId)) throw new AppError("The same unit is picked for two items", "units");
+      const [ps] = await tx.select({ id: s.productSerials.id }).from(s.productSerials).where(and(eq(s.productSerials.id, u.serialId), eq(s.productSerials.businessId, r.businessId), eq(s.productSerials.productId, l.productId)));
+      if (!ps) throw new AppError("That unit is not this item", "units");
+      if (l.serialId) seen.delete(l.serialId);
+      seen.add(u.serialId);
+      await tx.update(s.rentalLines).set({ serialId: u.serialId }).where(eq(s.rentalLines.id, l.id));
+    }
+  }
   await requote(tx, session, r);
   await createBookings(tx, session, r);
   const [up] = await tx.update(s.rentalOrders).set({ status: "confirmed", confirmedAt: new Date(), updatedAt: new Date() }).where(eq(s.rentalOrders.id, r.id)).returning() as [Rental];
@@ -579,6 +759,25 @@ export async function extendTx(tx: Tx, session: Session, input: z.infer<typeof e
     await assertBulkFree(tx, { businessId: bid, productId, locationId: r.locationId, start: v.from, end: input.endAt, qty: v.qty.plus(mine), name: prods.get(productId)?.name ?? "Item", excludeRentalId: r.id });
   }
   await tx.update(s.rentalLines).set({ endAt: input.endAt }).where(and(eq(s.rentalLines.rentalId, r.id), inArray(s.rentalLines.id, [...ids])));
+  if (input.mode === "same_tier") {
+    // the line's main tier repeated for the extra time; the breakdown is kept from now on (requote skips it)
+    const rates = await ratesFor(tx, bid, pick.map((l) => l.productId));
+    for (const l of pick) {
+      const rs = rates.get(l.productId) ?? [];
+      const ext = sameTierExtension(rs, l.pricingBreakdown, rentalHours(l.endAt, input.endAt, 0));
+      const bd = mergeBreakdown(l.pricingBreakdown, ext.parts);
+      const add = new Decimal(ext.total).mul(l.qty);
+      const override = l.priceOverride != null ? new Decimal(l.priceOverride).plus(add).toFixed(2) : null;
+      await tx.update(s.rentalLines).set({
+        pricingBreakdown: bd, pricingMode: "same_tier", priceOverride: override,
+        rentAmount: override ?? bd.reduce((a, x) => a.plus(x.amount), new Decimal(0)).mul(l.qty).toFixed(2),
+        insuranceAmount: l.insurance ? insuranceFor(rs, bd, l.qty) : "0",
+      }).where(eq(s.rentalLines.id, l.id));
+    }
+  } else {
+    // re-quote: a typed / same-tier breakdown goes back to the cheapest cover of the whole period
+    await tx.update(s.rentalLines).set({ pricingMode: "auto" }).where(and(eq(s.rentalLines.rentalId, r.id), inArray(s.rentalLines.id, [...ids]), inArray(s.rentalLines.pricingMode, ["manual", "same_tier"])));
+  }
   await tx.update(s.rentalBookings).set({ endAt: input.endAt }).where(and(eq(s.rentalBookings.rentalId, r.id), inArray(s.rentalBookings.rentalLineId, [...ids]), inArray(s.rentalBookings.status, ["held", "out"])));
   const newEnd = new Date(Math.max(input.endAt.getTime(), ...allLines.filter((l) => !ids.has(l.id)).map((l) => l.endAt.getTime())));
   const [up] = await tx.update(s.rentalOrders).set({ endAt: newEnd, updatedAt: new Date() }).where(eq(s.rentalOrders.id, r.id)).returning() as [Rental];
@@ -588,7 +787,7 @@ export async function extendTx(tx: Tx, session: Session, input: z.infer<typeof e
   if (opts.preview) return { id: r.id, before: before.total, after: after.total, delta: delta.toFixed(2) };
   await syncBill(tx, session, up);
   const which = input.lineIds.length ? pick.map((l) => prods.get(l.productId)?.name ?? "Item").join(", ") : "all items";
-  await event(tx, session, r.id, "extended", `${which} → ${input.endAt.toISOString()}`, delta);
+  await event(tx, session, r.id, "extended", `${which} → ${input.endAt.toISOString()} (${input.mode === "same_tier" ? "same tier repeated" : "re-quoted"})`, delta);
   return { id: r.id, before: before.total, after: after.total, delta: delta.toFixed(2) };
 }
 
@@ -651,7 +850,7 @@ export async function takeBackTx(tx: Tx, session: Session, input: z.infer<typeof
   const prods = await products(tx, bid, lines.map((l) => l.productId));
   const rates = await ratesFor(tx, bid, lines.map((l) => l.productId));
   let fees = new Decimal(0);
-  const details: Array<{ bookingId: number; name: string; lateHours: number; lateLabel: string; lateFee: string; waived: boolean; damage: string; early: string | null }> = [];
+  const details: Array<{ bookingId: number; name: string; lateHours: number; lateLabel: string; lateFee: string; waived: boolean; damage: string; early: string | null; options: { sameTier: { label: string; amount: string }; requote: { label: string; amount: string } } | null }> = [];
   for (const it of input.items) {
     const [b] = await tx.select().from(s.rentalBookings).where(and(eq(s.rentalBookings.id, it.bookingId), eq(s.rentalBookings.rentalId, r.id), eq(s.rentalBookings.businessId, bid))).for("update");
     if (!b) throw new AppError("Unknown item on this rental");
@@ -673,6 +872,14 @@ export async function takeBackTx(tx: Tx, session: Session, input: z.infer<typeof
     }
     if (back.getTime() < b.startAt.getTime()) throw new AppError(`${name}: the time back is before the start`);
     const late = lateFee(rates.get(b.productId) ?? [], b.endAt, back, b.qty, grace);
+    // the two ways to charge the late time (staff pick one); without a pick the cheapest cover of the late hours
+    const ln = lineById.get(b.rentalLineId);
+    const options = late.hours && ln ? extraTimeOptions(rates.get(b.productId) ?? [], { start: ln.startAt, parts: ln.pricingBreakdown }, late.hours, back, b.qty, grace) : null;
+    if (options && it.lateMode) {
+      const o = it.lateMode === "same_tier" ? options.sameTier : options.requote;
+      late.amount = o.amount;
+      late.label = it.lateMode === "same_tier" ? o.label : `${late.label}, re-quoted as ${o.label}`;
+    }
     let fee = new Decimal(late.amount);
     if (it.waiveLateFee && fee.gt(0)) {
       if (!can(session, "rental.waive_late_fee")) throw new AppError("Waiving a late fee needs permission: rental.waive_late_fee");
@@ -712,7 +919,8 @@ export async function takeBackTx(tx: Tx, session: Session, input: z.infer<typeof
       }
     }
     fees = fees.plus(fee).plus(damage);
-    details.push({ bookingId: b.id, name, lateHours: late.hours, lateLabel: late.label, lateFee: late.amount, waived: it.waiveLateFee && late.hours > 0, damage: damage.toFixed(2), early });
+    details.push({ bookingId: b.id, name, lateHours: late.hours, lateLabel: late.label, lateFee: late.amount, waived: it.waiveLateFee && late.hours > 0, damage: damage.toFixed(2), early,
+      options: options ? { sameTier: { label: options.sameTier.label, amount: options.sameTier.amount }, requote: { label: options.requote.label, amount: options.requote.amount } } : null });
     const bits = [rest.gt(0) ? `${new Decimal(b.qty).toString()} back, ${rest.toString()} still out` : null, it.condition === "good" ? "good" : `${b.serialId ? "" : `${bad.toString()} `}${it.condition}`, late.hours ? (it.waiveLateFee ? `late ${late.label}, fee waived: ${it.waiveReason}` : `late ${late.label}: ${late.amount}`) : null, damage.gt(0) ? `charge ${damage.toFixed(2)}` : null, early ? `back early, re-quoted −${early}` : null, it.note].filter(Boolean);
     await event(tx, session, r.id, "returned", `${name}: ${bits.join(" · ")}`, fee.plus(damage).gt(0) ? fee.plus(damage) : null);
   }
@@ -733,9 +941,65 @@ export async function takeBackTx(tx: Tx, session: Session, input: z.infer<typeof
   }
   const [left] = await tx.execute<{ n: number }>(sql`select count(*)::int n from rental_bookings where rental_id = ${r.id} and status = 'out'`);
   const allBack = Number(left?.n ?? 0) === 0;
-  const [up] = await tx.update(s.rentalOrders).set(allBack ? { status: "returned", returnedAt: now, updatedAt: now } : { updatedAt: now }).where(eq(s.rentalOrders.id, r.id)).returning() as [Rental];
-  await syncBill(tx, session, up);
-  return { id: r.id, allBack, charges: fees.toFixed(2), items: details };
+  let [up] = await tx.update(s.rentalOrders).set(allBack ? { status: "returned", returnedAt: now, updatedAt: now } : { updatedAt: now }).where(eq(s.rentalOrders.id, r.id)).returning() as [Rental];
+  if (input.discount) up = await applyDiscount(tx, session, up, input.discount);
+  const bill = await syncBill(tx, session, up);
+  return { id: r.id, allBack, charges: fees.toFixed(2), items: details, billTotal: new Decimal(bill.grandTotal ?? 0).toFixed(2) };
+}
+
+/**
+ * Set the rental's header discount (take back, settle, or "Change discount / insurance"): rental.discount or
+ * rental.edit_price; logged in the audit log and on the timeline. Returns the updated rental (unchanged when equal).
+ */
+export async function applyDiscount(tx: Tx, session: Session, r: Rental, d: NonNullable<z.infer<typeof discountInput>>): Promise<Rental> {
+  const value = new Decimal(d.value);
+  const type = value.gt(0) ? d.type : null;
+  if ((type ?? null) === (r.discountType ?? null) && value.eq(type ? r.discountValue : 0)) return r;
+  if (!can(session, "rental.discount") && !can(session, "rental.edit_price")) throw new AppError("Changing the discount needs permission: rental.discount", "discount");
+  if (type === "percentage" && value.gt(100)) throw new AppError("Discount can't be more than 100%", "discount");
+  const [up] = await tx.update(s.rentalOrders).set({ discountType: type, discountValue: value.toFixed(4), updatedAt: new Date() }).where(eq(s.rentalOrders.id, r.id)).returning() as [Rental];
+  const show = (t0: string | null, v: Decimal.Value) => (t0 && new Decimal(v).gt(0) ? (t0 === "percentage" ? `${new Decimal(v).toString()}%` : new Decimal(v).toFixed(2)) : "none");
+  await tx.insert(s.auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: "rental", entityId: r.id, action: "discount_changed", changes: { from: { type: r.discountType, value: r.discountValue }, to: { type, value: value.toFixed(4) }, status: r.status, reason: d.reason } });
+  await event(tx, session, r.id, "adjusted", `Discount ${show(r.discountType, r.discountValue)} → ${show(type, value)}${d.reason ? ` (${d.reason})` : ""}`);
+  return up;
+}
+
+/**
+ * Change the discount and / or insurance on a rental at any status but closed / cancelled (also after hand over) —
+ * the bill must still be a draft. Insurance is priced from the item's insurance rates for the line's breakdown.
+ * Every change goes to the audit log and the timeline; the draft bill follows.
+ */
+export async function adjustRentalTx(tx: Tx, session: Session, input: z.infer<typeof adjustSchema>) {
+  const bid = session.business!.id;
+  let r = await lockRental(tx, session, input.id);
+  if (r.status === "closed" || r.status === "cancelled") throw new AppError(`A rental that is ${r.status} can't change`);
+  if (r.saleDocumentId) {
+    const [d] = await tx.select({ status: s.documents.status }).from(s.documents).where(and(eq(s.documents.id, r.saleDocumentId), eq(s.documents.businessId, bid)));
+    if (d && d.status !== "draft") throw new AppError("The rental bill is already final — it can't change now");
+  }
+  if (input.discount) r = await applyDiscount(tx, session, r, { ...input.discount, reason: input.discount.reason ?? input.reason });
+  if (input.insurance.length) {
+    const lines = await linesOf(tx, r.id);
+    const rates = await ratesFor(tx, bid, lines.map((l) => l.productId));
+    const prods = await products(tx, bid, lines.map((l) => l.productId));
+    const changes: Array<{ lineId: number; name: string; from: string; to: string }> = [];
+    for (const c of input.insurance) {
+      const l = lines.find((x) => x.id === c.lineId);
+      if (!l) throw new AppError("Unknown item on this rental");
+      if (l.insurance === c.insurance) continue;
+      const name = prods.get(l.productId)?.name ?? "Item";
+      const amount = c.insurance ? insuranceFor(rates.get(l.productId) ?? [], l.pricingBreakdown, l.qty) : "0.00";
+      if (c.insurance && new Decimal(amount).lte(0)) throw new AppError(`${name} has no insurance price for its tiers`);
+      await tx.update(s.rentalLines).set({ insurance: c.insurance, insuranceAmount: amount, insuranceTerms: c.insurance ? prods.get(l.productId)?.insuranceTerms ?? null : null }).where(eq(s.rentalLines.id, l.id));
+      changes.push({ lineId: l.id, name, from: new Decimal(l.insuranceAmount).toFixed(2), to: amount });
+    }
+    if (changes.length) {
+      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "rental", entityId: r.id, action: "insurance_changed", changes: { lines: changes, status: r.status, reason: input.reason } });
+      await event(tx, session, r.id, "adjusted", `Insurance: ${changes.map((c) => `${c.name} ${c.from} → ${c.to}`).join("; ")} (${input.reason})`);
+    }
+  }
+  if (r.saleDocumentId || r.status !== "draft") await syncBill(tx, session, r);
+  return { id: r.id };
 }
 
 /** What is held / owed on a rental right now. */
@@ -767,9 +1031,14 @@ export async function settleTx(tx: Tx, session: Session, input: z.infer<typeof s
   let held = await heldOf();
   if (input.useDeposit && held.gt(0) && !can(session, "rental.deposit_apply")) throw new AppError("Using the deposit needs permission: rental.deposit_apply");
   let depositUsed = new Decimal(0);
+  if (input.discount && doc.status !== "draft") {
+    if (input.discount.type !== (r.discountType ?? "fixed") || !new Decimal(input.discount.value).eq(r.discountValue)) throw new AppError("The bill is already final — its discount can't change now");
+  }
   if (doc.status === "draft") {
-    const b = await billLines(tx, session, r);
-    const total = billTotal(b);
+    const rr = input.discount ? await applyDiscount(tx, session, r, input.discount) : r;
+    const b = await billLines(tx, session, rr);
+    // what the bill will come to with its tax (rates may be set without tax)
+    const total = new Decimal((await previewTotals(tx, bid, rr, b)).total);
     const adv = Decimal.max(new Decimal((await advancesFor(tx, bid, "rental", r.id)).left), 0);
     const wallet = Decimal.min(adv, total);
     const depositUse = input.useDeposit ? Decimal.min(held, Decimal.max(total.minus(wallet), 0)) : new Decimal(0);
@@ -777,6 +1046,7 @@ export async function settleTx(tx: Tx, session: Session, input: z.infer<typeof s
       id: doc.id, status: "final", subType: "rental", contactId: r.contactId, locationId: r.locationId, referenceNo: r.rentNo, notes: `Rental ${r.rentNo}`,
       lines: b.lines, ...discountOf(b), walletAmount: Number(wallet.toFixed(2)), walletPrefer: { refType: "rental", refIds: [r.id] }, advancePaid: Number(depositUse.toFixed(2)), payments: input.payments,
     }));
+    await stampAgent(tx, r, doc.id);
     if (depositUse.gt(0)) depositUsed = await applyDeposits(tx, bid, "rental", r.id, doc.id, depositUse);
   } else if (doc.status === "final") {
     const due = () => tx.select({ total: s.documents.grandTotal, paid: s.documents.paidTotal }).from(s.documents).where(eq(s.documents.id, doc.id)).then(([d]) => Decimal.max(new Decimal(d!.total).minus(d!.paid), 0));
@@ -804,37 +1074,134 @@ export async function settleTx(tx: Tx, session: Session, input: z.infer<typeof s
   return { id: r.id, billId: doc.id, docNo: m.bill?.docNo ?? null, due: m.due ?? "0.00", held: held.toFixed(2), depositUsed: depositUsed.toFixed(2), refunded: refunded.toFixed(2), closed };
 }
 
-/** Cancel from draft / confirmed / out (units must all be back). A cancellation fee becomes a final bill. */
+/**
+ * What each cancel choice would charge (nothing is written): the fixed fee, the time actually used (a rental already
+ * handed over: every line re-quoted from its start to when its items came back, late fees and damage kept), or the
+ * whole booked charge. `started` = it was handed over, so "used" and "full" are on offer.
+ */
+export async function cancelOptionsTx(tx: Tx, session: Session, r: Rental) {
+  const bid = session.business!.id;
+  const cfg = rentalSettings(session.business!.settings);
+  const started = !!r.handedOverAt;
+  const lines = await linesOf(tx, r.id), addons = await addonsOf(tx, r.id);
+  const totalOf = async (ls: typeof lines) => (await previewTotals(tx, bid, r, await buildBill(tx, bid, r, ls, addons, 0))).total;
+  if (!started) return { started, fee: new Decimal(cfg.cancellationFee).toFixed(2), full: null as string | null, used: null as string | null, usedLines: [] as UsedLine[] };
+  const used = await usedLines(tx, session, r, lines);
+  const usedTotal = await totalOf(lines.map((l) => { const u = used.find((x) => x.id === l.id); return u ? { ...l, rentAmount: u.rent, insuranceAmount: u.insurance, pricingBreakdown: u.breakdown } : l; }));
+  return { started, fee: new Decimal(cfg.cancellationFee).toFixed(2), full: await totalOf(lines), used: usedTotal, usedLines: used };
+}
+
+type UsedLine = { id: number; name: string; endAt: Date; rent: string; insurance: string; breakdown: s.RentalBreakdown; label: string };
+/** Each line priced for the time it was really out: its start → the latest time one of its items came back (never more than booked). */
+async function usedLines(tx: Tx, session: Session, r: Rental, lines: Awaited<ReturnType<typeof linesOf>>): Promise<UsedLine[]> {
+  const bid = session.business!.id;
+  const grace = rentalSettings(session.business!.settings).graceMinutes;
+  const rates = await ratesFor(tx, bid, lines.map((l) => l.productId));
+  const prods = await products(tx, bid, lines.map((l) => l.productId));
+  const backs = await tx.execute<{ line_id: number; back: string | null; out_at: string | null }>(sql`
+    select rental_line_id::int line_id, max(returned_at)::text back, min(handed_over_at)::text out_at from rental_bookings
+     where rental_id = ${r.id} and status in ('returned', 'swapped') group by rental_line_id`);
+  const out: UsedLine[] = [];
+  for (const l of lines) {
+    const b = backs.find((x) => Number(x.line_id) === l.id);
+    const name = prods.get(l.productId)?.name ?? "Item";
+    // never handed over (a booking still held): nothing was used
+    if (!b?.back || !b.out_at) { out.push({ id: l.id, name, endAt: l.startAt, rent: "0.00", insurance: "0.00", breakdown: [], label: "not used" }); continue; }
+    const end = new Date(Math.min(new Date(b.back).getTime(), l.endAt.getTime()));
+    // interim bills already charged stay charged; a typed price is shared by time
+    if (!(end > l.startAt)) { out.push({ id: l.id, name, endAt: l.startAt, rent: new Decimal(l.billedRent ?? 0).toFixed(2), insurance: new Decimal(l.billedInsurance ?? 0).toFixed(2), breakdown: [], label: "not used" }); continue; }
+    const q = quoteLine({ rates: rates.get(l.productId) ?? [], start: l.startAt, end, qty: l.qty, insurance: l.insurance, graceMinutes: grace });
+    const share = Math.min(1, (end.getTime() - l.startAt.getTime()) / Math.max(1, l.endAt.getTime() - l.startAt.getTime()));
+    const rent = l.priceOverride != null ? new Decimal(l.priceOverride).mul(share).toDecimalPlaces(2) : Decimal.min(q.rent, l.rentAmount);
+    out.push({ id: l.id, name, endAt: end, rent: Decimal.max(rent, l.billedRent ?? 0).toFixed(2), insurance: Decimal.max(Decimal.min(q.insurance, l.insuranceAmount), l.billedInsurance ?? 0).toFixed(2), breakdown: q.parts.map((x) => ({ tier: x.tier, hours: x.hours, units: x.units, unitPrice: x.unitPrice, amount: x.amount })), label: q.label });
+  }
+  return out;
+}
+
+/**
+ * Cancel a quote, a booking, or a rental already handed over once everything is back (status out / returned, bill not
+ * final). What the customer pays is a choice (`charge`): nothing, a fixed cancellation fee, only the time used, or the
+ * whole booked charge. "used" and "full" finalise the rental bill (the advance pays first, then the deposit; what is
+ * left of the deposit stays held and shows as owed to the customer — give it back with Refund).
+ */
 export async function cancelRentalTx(tx: Tx, session: Session, input: z.infer<typeof cancelSchema>) {
   const bid = session.business!.id;
   const r = await lockRental(tx, session, input.id);
-  if (!["draft", "confirmed", "out"].includes(r.status)) throw new AppError(`A rental that is ${r.status} can't be cancelled`);
+  if (!["draft", "confirmed", "out", "returned"].includes(r.status)) throw new AppError(`A rental that is ${r.status} can't be cancelled`);
   const [out] = await tx.execute<{ n: number }>(sql`select count(*)::int n from rental_bookings where rental_id = ${r.id} and status = 'out'`);
   if (Number(out?.n ?? 0) > 0) throw new AppError("Some items are still with the customer — take them back first");
-  const held = (await depositsHeld(tx, bid, "rental", r.id)).reduce((a, d) => a.plus(d.held), new Decimal(0));
-  if (held.gt(0.005)) throw new AppError("A deposit is still held — refund it first");
-  await tx.update(s.rentalBookings).set({ status: "cancelled" }).where(and(eq(s.rentalBookings.rentalId, r.id), eq(s.rentalBookings.status, "held")));
-  const fee = new Decimal(input.fee);
+  const charge: CancelCharge = input.charge ?? (input.fee > 0 ? "fee" : "none");
+  const started = !!r.handedOverAt;
+  if ((charge === "used" || charge === "full") && !started) throw new AppError("Nothing was handed over yet — cancel with no charge or a cancellation fee", "charge");
+  let doc: { id: number; status: string } | null = null;
   if (r.saleDocumentId) {
-    const [d] = await tx.select({ status: s.documents.status }).from(s.documents).where(and(eq(s.documents.id, r.saleDocumentId), eq(s.documents.businessId, bid))).for("update");
-    if (d?.status === "draft") {
-      if (fee.gt(0)) {
-        const { lines } = await billLines(tx, session, r, [{ description: `Cancellation fee — ${r.rentNo}`, amount: fee.toFixed(2) }]);
-        const adv = Decimal.max(new Decimal((await advancesFor(tx, bid, "rental", r.id)).left), 0);
-        await saveSaleTx(tx, session, saleSchema.parse({ id: r.saleDocumentId, status: "final", subType: "rental", contactId: r.contactId, locationId: r.locationId, referenceNo: r.rentNo, notes: `Rental ${r.rentNo} cancelled`, lines, walletAmount: Number(Decimal.min(adv, fee).toFixed(2)), walletPrefer: { refType: "rental", refIds: [r.id] } }));
-      } else {
-        await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date(), cancelledReason: `Rental ${r.rentNo} cancelled: ${input.reason}` }).where(and(eq(s.documents.id, r.saleDocumentId), eq(s.documents.status, "draft")));
+    const [d] = await tx.select({ id: s.documents.id, status: s.documents.status }).from(s.documents).where(and(eq(s.documents.id, r.saleDocumentId), eq(s.documents.businessId, bid))).for("update");
+    doc = d ?? null;
+  }
+  if (r.status === "returned" && doc?.status === "final") throw new AppError("This rental is already billed — it can't be cancelled now");
+  const heldOf = async () => (await depositsHeld(tx, bid, "rental", r.id)).reduce((a, d) => a.plus(d.held), new Decimal(0));
+  const keepsBill = charge === "used" || charge === "full";
+  if (!keepsBill && (await heldOf()).gt(0.005)) throw new AppError("A deposit is still held — refund it first");
+  await tx.update(s.rentalBookings).set({ status: "cancelled" }).where(and(eq(s.rentalBookings.rentalId, r.id), eq(s.rentalBookings.status, "held")));
+  const fee = charge === "fee" ? new Decimal(input.fee) : new Decimal(0);
+  if (charge === "fee" && fee.lte(0)) throw new AppError("Give the cancellation fee", "fee");
+  const advLeft = async () => Decimal.max(new Decimal((await advancesFor(tx, bid, "rental", r.id)).left), 0);
+  let billed = new Decimal(0);
+  if (keepsBill) {
+    if (!doc || doc.status !== "draft") throw new AppError("This rental has no open bill to charge");
+    if (charge === "used") {
+      const cur = await linesOf(tx, r.id);
+      for (const u of await usedLines(tx, session, r, cur)) {
+        const l = cur.find((x) => x.id === u.id)!;
+        await tx.update(s.rentalLines).set({ ...(u.endAt > l.startAt ? { endAt: u.endAt } : {}), rentAmount: u.rent, insuranceAmount: u.insurance, pricingBreakdown: u.breakdown, priceOverride: null, pricingMode: "manual" }).where(eq(s.rentalLines.id, u.id));
       }
     }
-  } else if (fee.gt(0)) {
+    const b = await billLines(tx, session, r);
+    const total = new Decimal((await previewTotals(tx, bid, r, b)).total);
+    const wallet = Decimal.min(await advLeft(), total);
+    const held = await heldOf();
+    const depositUse = Decimal.min(held, Decimal.max(total.minus(wallet), 0));
+    if (depositUse.gt(0) && !can(session, "rental.deposit_apply")) throw new AppError("Using the deposit needs permission: rental.deposit_apply");
+    await saveSaleTx(tx, session, saleSchema.parse({
+      id: doc.id, status: "final", subType: "rental", contactId: r.contactId, locationId: r.locationId, referenceNo: r.rentNo, notes: `Rental ${r.rentNo} cancelled`,
+      lines: b.lines, ...discountOf(b), walletAmount: Number(wallet.toFixed(2)), walletPrefer: { refType: "rental", refIds: [r.id] }, advancePaid: Number(depositUse.toFixed(2)),
+    }));
+    if (depositUse.gt(0)) await applyDeposits(tx, bid, "rental", r.id, doc.id, depositUse);
+    await stampAgent(tx, r, doc.id);
+    billed = total;
+  } else if (doc?.status === "draft") {
+    if (fee.gt(0)) {
+      const { lines } = await billLines(tx, session, r, [{ description: `Cancellation fee — ${r.rentNo}`, amount: fee.toFixed(2) }]);
+      await saveSaleTx(tx, session, saleSchema.parse({ id: doc.id, status: "final", subType: "rental", contactId: r.contactId, locationId: r.locationId, referenceNo: r.rentNo, notes: `Rental ${r.rentNo} cancelled`, lines, walletAmount: Number(Decimal.min(await advLeft(), fee).toFixed(2)), walletPrefer: { refType: "rental", refIds: [r.id] } }));
+      await stampAgent(tx, r, doc.id);
+    } else {
+      await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date(), cancelledReason: `Rental ${r.rentNo} cancelled: ${input.reason}` }).where(and(eq(s.documents.id, doc.id), eq(s.documents.status, "draft")));
+    }
+    billed = fee;
+  } else if (!doc && fee.gt(0)) {
     const { lines } = await billLines(tx, session, r, [{ description: `Cancellation fee — ${r.rentNo}`, amount: fee.toFixed(2) }]);
-    const adv = Decimal.max(new Decimal((await advancesFor(tx, bid, "rental", r.id)).left), 0);
-    const res = await saveSaleTx(tx, session, saleSchema.parse({ status: "final", subType: "rental", contactId: r.contactId, locationId: r.locationId, referenceNo: r.rentNo, notes: `Rental ${r.rentNo} cancelled`, lines, walletAmount: Number(Decimal.min(adv, fee).toFixed(2)), walletPrefer: { refType: "rental", refIds: [r.id] } }));
+    const res = await saveSaleTx(tx, session, saleSchema.parse({ status: "final", subType: "rental", contactId: r.contactId, locationId: r.locationId, referenceNo: r.rentNo, notes: `Rental ${r.rentNo} cancelled`, lines, walletAmount: Number(Decimal.min(await advLeft(), fee).toFixed(2)), walletPrefer: { refType: "rental", refIds: [r.id] } }));
     await tx.update(s.rentalOrders).set({ saleDocumentId: res.id }).where(eq(s.rentalOrders.id, r.id));
+    await stampAgent(tx, r, res.id);
+    billed = fee;
   }
   await tx.update(s.rentalOrders).set({ status: "cancelled", cancelledAt: new Date(), cancelReason: input.reason, updatedAt: new Date() }).where(eq(s.rentalOrders.id, r.id));
-  await event(tx, session, r.id, "cancelled", input.reason, fee.gt(0) ? fee : null);
-  return { id: r.id };
+  const how = charge === "used" ? "charged for the time used" : charge === "full" ? "the full charge kept" : charge === "fee" ? "cancellation fee" : "no charge";
+  await event(tx, session, r.id, "cancelled", `${input.reason} — ${how}`, billed.gt(0) ? billed : null);
+  return { id: r.id, charge, billed: billed.toFixed(2) };
+}
+
+/** Delete a quote that went nowhere (a draft with no bill and no money taken). Not a cancel: nothing is kept. */
+export async function deleteDraftRentalTx(tx: Tx, session: Session, id: number) {
+  const r = await lockRental(tx, session, id);
+  if (r.status !== "draft") throw new AppError("Only a quote can be deleted — cancel a booked rental instead");
+  if (r.saleDocumentId) throw new AppError("This quote already has a bill — cancel it instead");
+  const [p] = await tx.execute<{ n: number }>(sql`select count(*)::int n from payments where business_id = ${r.businessId} and ref_type = 'rental' and ref_id = ${r.id} and deleted_at is null`);
+  if (Number(p?.n ?? 0) > 0) throw new AppError("Money was taken on this quote — cancel it instead, so the money can be given back");
+  await tx.delete(s.rentalBookings).where(eq(s.rentalBookings.rentalId, r.id));
+  await tx.delete(s.rentalOrders).where(and(eq(s.rentalOrders.id, r.id), eq(s.rentalOrders.businessId, r.businessId)));
+  await tx.insert(s.auditLogs).values({ businessId: r.businessId, userId: session.user.id, entity: "rental", entityId: r.id, action: "deleted", changes: { rentNo: r.rentNo, contactId: r.contactId } });
+  return { id: r.id, rentNo: r.rentNo };
 }
 
 export async function rotateTokenTx(tx: Tx, session: Session, id: number) {
@@ -852,12 +1219,23 @@ export async function saveRatesTx(tx: Tx, session: Session, input: z.infer<typeo
   const [p] = await tx.select({ id: s.products.id, name: s.products.name, serial: s.products.enableSerialNumbers }).from(s.products).where(and(eq(s.products.id, input.productId), eq(s.products.businessId, bid), isNull(s.products.deletedAt)));
   if (!p) throw new AppError("Unknown product");
   if (input.isRentable && input.tracking === "unit" && !p.serial) throw new AppError(`${p.name} has no serial numbers — turn them on for the product, or rent it as bulk`, "tracking");
-  const rates = input.rates.filter((r) => r.price != null);
+  const rates = input.rates.filter((r) => r.price != null).map((r) => {
+    if (r.tier !== "custom") return { ...r, hours: TIER_HOURS[r.tier]! };
+    if (!r.hours || r.hours < 1) throw new AppError("A custom tier needs its length in hours", "rates");
+    if (r.hours > 24 * 366) throw new AppError("A custom tier can't be longer than a year", "rates");
+    return { ...r, hours: r.hours };
+  });
+  const seen = new Set<string>();
+  for (const r of rates) { const k = `${r.tier}:${r.hours}`; if (seen.has(k)) throw new AppError(`Two custom tiers of ${r.hours} h — keep one`, "rates"); seen.add(k); }
   if (input.isRentable && !rates.length) throw new AppError("Give at least one rate", "rates");
-  await tx.update(s.products).set({ isRentable: input.isRentable, rentalTracking: input.isRentable ? input.tracking : null, rentalDeposit: input.deposit == null ? null : new Decimal(input.deposit).toFixed(4), updatedAt: new Date() }).where(eq(s.products.id, p.id));
+  if (input.rentTaxCategoryId) await assertTaxCategory(tx, bid, input.rentTaxCategoryId, "rentTaxCategoryId");
+  await tx.update(s.products).set({
+    isRentable: input.isRentable, rentalTracking: input.isRentable ? input.tracking : null, rentalDeposit: input.deposit == null ? null : new Decimal(input.deposit).toFixed(4),
+    rentTaxCategoryId: input.rentTaxCategoryId, rentTaxInclusive: input.rentTaxInclusive, rentalInsuranceTerms: input.insuranceTerms || null, updatedAt: new Date(),
+  }).where(eq(s.products.id, p.id));
   await tx.delete(s.rentalRates).where(and(eq(s.rentalRates.businessId, bid), eq(s.rentalRates.productId, p.id)));
-  if (rates.length) await tx.insert(s.rentalRates).values(rates.map((r) => ({ businessId: bid, productId: p.id, tier: r.tier, hours: TIER_HOURS[r.tier]!, price: new Decimal(r.price!).toFixed(4), insurancePrice: r.insurancePrice == null ? null : new Decimal(r.insurancePrice).toFixed(4), isActive: true })));
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "product", entityId: p.id, action: "rental_rates", changes: { isRentable: input.isRentable, tracking: input.tracking, deposit: input.deposit, rates } });
+  if (rates.length) await tx.insert(s.rentalRates).values(rates.map((r) => ({ businessId: bid, productId: p.id, tier: r.tier, hours: r.hours, price: new Decimal(r.price!).toFixed(4), insurancePrice: r.insurancePrice == null ? null : new Decimal(r.insurancePrice).toFixed(4), isActive: true })));
+  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "product", entityId: p.id, action: "rental_rates", changes: { isRentable: input.isRentable, tracking: input.tracking, deposit: input.deposit, rates, rentTaxCategoryId: input.rentTaxCategoryId, rentTaxInclusive: input.rentTaxInclusive } });
   return { productId: p.id };
 }
 
@@ -878,7 +1256,7 @@ export async function saveSettingsTx(tx: Tx, session: Session, input: z.infer<ty
     const ok = await tx.select({ id: s.locations.id }).from(s.locations).where(and(eq(s.locations.businessId, bid), inArray(s.locations.id, input.fleetLocationIds)));
     if (ok.length !== new Set(input.fleetLocationIds).size) throw new AppError("Unknown location", "fleetLocationIds");
   }
-  const rental = { graceMinutes: input.graceMinutes, earlyReturn: input.earlyReturn, idProofRequired: input.idProofRequired, terms: input.terms, insuranceTerms: input.insuranceTerms, cancellationFee: input.cancellationFee, autoMonthlyBill: input.autoMonthlyBill, signatureAtHandover: input.signatureAtHandover };
+  const rental = { graceMinutes: input.graceMinutes, earlyReturn: input.earlyReturn, idProofRequired: input.idProofRequired, terms: input.terms, insuranceTerms: input.insuranceTerms, cancellationFee: input.cancellationFee, autoMonthlyBill: input.autoMonthlyBill, signatureAtHandover: input.signatureAtHandover, idVerifiedRequired: input.idVerifiedRequired, agreementStyle: input.agreementStyle };
   await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{rental}', ${JSON.stringify(rental)}::jsonb), updated_at = now() where id = ${bid}`);
   await tx.update(s.locations).set({ isRentalFleet: sql`${s.locations.id} in ${input.fleetLocationIds.length ? input.fleetLocationIds : [-1]}` }).where(eq(s.locations.businessId, bid));
   await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "business", entityId: bid, action: "rental_settings", changes: { ...rental, fleetLocationIds: input.fleetLocationIds } });

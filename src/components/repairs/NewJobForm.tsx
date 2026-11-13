@@ -6,7 +6,7 @@ import { createJobsAction, imeiInfoAction } from "@/app/(app)/repairs/actions";
 import { uploadAttachmentAction } from "@/lib/attachment-actions";
 import type { CustomerOption } from "@/lib/services/sale-options";
 import type { RepairSettings } from "@/lib/services/repair-settings";
-import { Alert, Badge, Button, Choice, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
+import { Alert, Badge, Button, Checkbox, Choice, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
 import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { CustomerPicker } from "@/components/sales/CustomerPicker";
 import { getAccountsForMethod, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
@@ -14,12 +14,17 @@ import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { SignaturePad, saveSignature, type PadHandle } from "@/components/shared/Signature";
 import { displayTimeZone } from "@/lib/format";
+import { ChipPicker, PatternLock } from "./IntakeBits";
+import { CameraScan } from "@/components/shared/CameraScan";
 
 type ImeiInfo = Awaited<ReturnType<typeof imeiInfoAction>>;
 type Device = {
   key: number; imei: string; imei2: string; brand: string; model: string; colour: string; productId: number | null;
   problems: string[]; description: string; accessoriesIn: string[]; risks: string[]; condition: Record<string, boolean | null>;
   lockType: "none" | "pin" | "password" | "pattern"; lockSecret: string; estimate: string; notes: string; info: ImeiInfo | null; photos: File[];
+  intakeWarranty: boolean; intakeWarrantyNote: string; intakeWarrantyUntil: string;
+  /** the one warranty check: treat as a warranty job when it applies; "came back" from an earlier closed job (lock kept) */
+  warrantyClaim: boolean; cameBackFromJobId: number | null; cameBackFromJobNo: string; keepLock: boolean;
 };
 
 /** Phone photos are 3–12 MB: shrink to 1600 px JPEG before upload (same as the shared Attachments box). */
@@ -36,8 +41,7 @@ async function shrink(file: File): Promise<File> {
   } catch { return file; }
 }
 let seq = 1;
-const blank = (): Device => ({ key: seq++, imei: "", imei2: "", brand: "", model: "", colour: "", productId: null, problems: [], description: "", accessoriesIn: [], risks: [], condition: {}, lockType: "none", lockSecret: "", estimate: "", notes: "", info: null, photos: [] });
-const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+const blank = (): Device => ({ key: seq++, imei: "", imei2: "", brand: "", model: "", colour: "", productId: null, problems: [], description: "", accessoriesIn: [], risks: [], condition: {}, lockType: "none", lockSecret: "", estimate: "", notes: "", info: null, photos: [], intakeWarranty: false, intakeWarrantyNote: "", intakeWarrantyUntil: "", warrantyClaim: true, cameBackFromJobId: null, cameBackFromJobNo: "", keepLock: false });
 const LOCKS = [["none", "None"], ["pin", "PIN"], ["password", "Password"], ["pattern", "Pattern"]] as const;
 
 /**
@@ -45,10 +49,13 @@ const LOCKS = [["none", "None"], ["pin", "PIN"], ["password", "Password"], ["pat
  * accessories, risks, condition checklist, lock, estimate), promised time, technician and an advance.
  * Ctrl+S saves, Esc goes back. "+ Another device" puts several devices in one batch.
  */
-export function NewJobForm({ customers: initialCustomers, locations, users, methods, accounts, defaultLocationId, settings, sym, canAssign, defaultTechnicianId, canPrint }: {
+export function NewJobForm({ customers: initialCustomers, locations, users, methods, accounts, defaultLocationId, settings, sym, canAssign, defaultTechnicianId, canPrint, canBackdate = false, canLearnChips = false, suggestions }: {
   customers: CustomerOption[]; locations: Array<{ id: number; name: string }>; users: Array<{ id: number; name: string }>;
   methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; defaultLocationId: number | null; settings: RepairSettings; sym: string;
   canAssign: boolean; defaultTechnicianId: number | null; canPrint: boolean;
+  /** repair.backdate: the intake date can be set in the past */ canBackdate?: boolean;
+  /** repair.settings: typed chips join the settings lists */ canLearnChips?: boolean;
+  /** brands and models typed on earlier jobs (datalist) */ suggestions?: { brands: string[]; models: Array<{ brand: string; model: string }> };
 }) {
   const router = useRouter();
   const [customers, setCustomers] = useState(initialCustomers);
@@ -56,6 +63,8 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
   const [locationId, setLocationId] = useState(String(defaultLocationId ?? ""));
   const [technicianId, setTechnicianId] = useState(defaultTechnicianId ? String(defaultTechnicianId) : "");
   const [promisedAt, setPromisedAt] = useState("");
+  const [receivedAt, setReceivedAt] = useState("");
+  const [waUpdates, setWaUpdates] = useState(true);
   const [devices, setDevices] = useState<Device[]>([blank()]);
   const money = methods.filter((m) => m.kind !== "credit" && m.code !== "credit");
   const [adv, setAdv] = useState({ amount: "", methodId: String(money[0]?.id ?? ""), accountId: "", ref: "" });
@@ -80,9 +89,11 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
     const amount = Number(adv.amount || 0);
     start(async () => {
       const r = await createJobsAction({
-        contactId: Number(contactId), locationId: locationId || null, technicianId: technicianId || null, promisedAt: promisedAt || null,
+        contactId: Number(contactId), locationId: locationId || null, technicianId: technicianId || null, promisedAt: promisedAt || null, receivedAt: receivedAt || null,
         devices: devices.map((d) => ({ imei: d.imei, imei2: d.imei2, brand: d.brand, model: d.model, colour: d.colour, productId: d.productId, problems: d.problems, description: d.description, accessoriesIn: d.accessoriesIn, risks: d.risks, condition: d.condition,
-          lockType: d.lockType, lockSecret: d.lockType === "none" ? null : d.lockSecret, estimate: d.estimate || null, notes: d.notes })),
+          lockType: d.lockType, lockSecret: d.lockType === "none" ? null : d.lockSecret, estimate: d.estimate || null, notes: d.notes, waUpdates,
+          intakeWarranty: d.intakeWarranty, intakeWarrantyNote: d.intakeWarranty ? d.intakeWarrantyNote : null, intakeWarrantyUntil: d.intakeWarranty ? d.intakeWarrantyUntil : null,
+          warrantyClaim: d.warrantyClaim, cameBackFromJobId: d.cameBackFromJobId, keepLock: d.keepLock })),
         advance: amount > 0 ? [{ paymentMethodId: Number(adv.methodId), accountId: adv.accountId ? Number(adv.accountId) : null, amount, referenceNo: adv.ref || null, tendered: null }] : [],
       });
       if (!r.ok) { setError(r.error.message + (r.error.fieldErrors ? ` (${Object.keys(r.error.fieldErrors).join(", ")})` : "")); return; }
@@ -117,12 +128,17 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
           <SideSection title="When and who">
             {locations.length > 1 && <Field label="Shop"><Select value={locationId} onChange={(e) => setLocationId(e.target.value)}>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>}
             <Field label="Promised date and time"><Input type="datetime-local" value={promisedAt} onChange={(e) => setPromisedAt(e.target.value)} /></Field>
+            {canBackdate && <Field label="Received on" hint="Leave empty for now — set it only for a device that came in earlier"><Input type="datetime-local" value={receivedAt} onChange={(e) => setReceivedAt(e.target.value)} /></Field>}
             <Field label="Technician">
               <Select value={technicianId} onChange={(e) => setTechnicianId(e.target.value)} disabled={!canAssign}>
                 <option value="">— nobody yet —</option>
                 {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
               </Select>
             </Field>
+          </SideSection>
+          <SideSection title="Updates">
+            <Checkbox label="Send updates on WhatsApp" checked={waUpdates} onChange={(e) => setWaUpdates(e.target.checked)} />
+            <p className="text-[12px] text-ink-soft">The customer gets automatic status messages (when switched on in Settings › Messaging).</p>
           </SideSection>
           <SideSection title="Customer signature" hint="Optional — printed on the job card">
             <SignaturePad ref={pad} height={120} />
@@ -155,19 +171,38 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
                 {devices.length > 1 && <Button type="button" variant="ghost" onClick={() => setDevices((ds) => ds.filter((x) => x.key !== d.key))}>Remove</Button>}
               </div>
               <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                <Field label="IMEI / serial"><Input value={d.imei} onChange={(e) => set(d.key, { imei: e.target.value })} onBlur={() => void lookup(d)} placeholder="Scan or *#06#" className="font-mono" autoFocus={i === 0} /></Field>
-                <Field label="Brand"><Input value={d.brand} onChange={(e) => set(d.key, { brand: e.target.value })} placeholder="Samsung" /></Field>
-                <Field label="Model"><Input value={d.model} onChange={(e) => set(d.key, { model: e.target.value })} placeholder="Galaxy A15" /></Field>
+                <Field label="IMEI / serial"><div className="flex gap-1"><Input value={d.imei} onChange={(e) => set(d.key, { imei: e.target.value })} onBlur={() => void lookup(d)} placeholder="Scan or *#06#" className="font-mono" autoFocus={i === 0} /><CameraScan label="" onScan={(v) => { set(d.key, { imei: v }); void lookup({ ...d, imei: v }); }} /></div></Field>
+                <Field label="Brand"><Input value={d.brand} onChange={(e) => set(d.key, { brand: e.target.value })} placeholder="Samsung" list="repair-brands" autoComplete="off" /></Field>
+                <Field label="Model"><Input value={d.model} onChange={(e) => set(d.key, { model: e.target.value })} placeholder="Galaxy A15" list={`repair-models-${d.key}`} autoComplete="off" /></Field>
+                <datalist id={`repair-models-${d.key}`}>{[...new Set((suggestions?.models ?? []).filter((m) => !d.brand || !m.brand || m.brand.toLowerCase() === d.brand.trim().toLowerCase()).map((m) => m.model))].slice(0, 80).map((m) => <option key={m} value={m} />)}</datalist>
                 <Field label="Colour"><Input value={d.colour} onChange={(e) => set(d.key, { colour: e.target.value })} /></Field>
               </div>
               {d.info?.sold && <p className="text-[12.5px] text-ink-soft">We sold this unit: <b className="text-ink">{d.info.sold.productName}</b>{d.info.sold.soldAt ? ` on ${new Date(d.info.sold.soldAt).toLocaleDateString("en-IN", { timeZone: displayTimeZone() })}` : ""}.</p>}
-              {!!d.info?.jobs.length && (
-                <p className="text-[12.5px] text-ink-soft">Been in before: {d.info.jobs.map((j, k) => <span key={j.id}>{k > 0 && ", "}<Link href={`/repairs/${j.id}`} target="_blank" className="font-semibold text-accent hover:underline">{j.jobNo}</Link>{j.inWarranty ? " (repair warranty — use Came back on that job)" : ""}</span>)}</p>
+              {d.info && (
+                <div className={`flex flex-wrap items-center gap-2 rounded-md px-3 py-2 text-[13px] ${d.info.warranty ? "bg-brand-soft text-accent-2" : "bg-zebra text-ink-soft"}`}>
+                  <span className="min-w-0 flex-1 font-medium">{d.info.warrantyText}</span>
+                  {d.info.warranty && <Checkbox label="Warranty job" checked={d.warrantyClaim} onChange={(e) => set(d.key, { warrantyClaim: e.target.checked })} />}
+                </div>
               )}
-              <Chips label="What's wrong" options={settings.problems} value={d.problems} onToggle={(v) => set(d.key, { problems: toggle(d.problems, v) })} />
+              {!!d.info?.jobs.length && (
+                <div className="flex flex-col gap-1 text-[12.5px] text-ink-soft">
+                  <span>Been in before:</span>
+                  {d.info.jobs.map((j) => (
+                    <div key={j.id} className="flex flex-wrap items-center gap-2">
+                      <Link href={`/repairs/${j.id}`} target="_blank" className="font-semibold text-accent hover:underline">{j.jobNo}</Link>
+                      <span>{[j.brand, j.model].filter(Boolean).join(" ")}{j.problems.length ? ` · ${j.problems.join(", ")}` : ""}{j.inWarranty ? " · under repair warranty" : ""}</span>
+                      {j.closed && (d.cameBackFromJobId === j.id
+                        ? <Button type="button" variant="ghost" className="!h-7" onClick={() => set(d.key, { cameBackFromJobId: null, cameBackFromJobNo: "", keepLock: false })}>✓ Came back — undo</Button>
+                        : <Button type="button" variant="secondary" className="!h-7" onClick={() => set(d.key, { cameBackFromJobId: j.id, cameBackFromJobNo: j.jobNo, keepLock: j.hasLock, brand: d.brand || j.brand || "", model: d.model || j.model || "", colour: d.colour || j.colour || "", problems: d.problems.length ? d.problems : j.problems })}>Came back</Button>)}
+                    </div>
+                  ))}
+                  {d.cameBackFromJobId && <span className="text-ink">Linked to {d.cameBackFromJobNo} — device, problems{d.keepLock ? " and lock" : ""} copied.</span>}
+                </div>
+              )}
+              <ChipPicker label="What's wrong" options={settings.problems} value={d.problems} onChange={(v) => set(d.key, { problems: v })} canLearn={canLearnChips} />
               <Field label="Description"><Textarea rows={2} value={d.description} onChange={(e) => set(d.key, { description: e.target.value })} placeholder="What the customer says" /></Field>
-              <Chips label="Handed in with" options={settings.accessories} value={d.accessoriesIn} onToggle={(v) => set(d.key, { accessoriesIn: toggle(d.accessoriesIn, v) })} />
-              <Chips label="Customer accepts" options={settings.risks} value={d.risks} onToggle={(v) => set(d.key, { risks: toggle(d.risks, v) })} />
+              <ChipPicker label="Handed in with" options={settings.accessories} value={d.accessoriesIn} onChange={(v) => set(d.key, { accessoriesIn: v })} canLearn={canLearnChips} />
+              <ChipPicker label="Customer accepts" options={settings.risks} value={d.risks} onChange={(v) => set(d.key, { risks: v })} canLearn={canLearnChips} />
               {settings.conditions.length > 0 && (
                 <div className="flex flex-col gap-1.5">
                   <span className="text-[13.5px] font-medium text-ink-soft">Condition</span>
@@ -182,13 +217,22 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
                 </div>
               )}
               <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                {d.cameBackFromJobId && d.keepLock && d.lockType === "none" && <p className="text-[12.5px] text-ink-soft md:col-span-3">The lock from {d.cameBackFromJobNo} is kept. <button type="button" className="text-accent hover:underline" onClick={() => set(d.key, { keepLock: false })}>Don&apos;t keep it</button></p>}
                 <Field label="Lock">
                   <div className="flex gap-1">{LOCKS.map(([v, l]) => <Choice key={v} on={d.lockType === v} onClick={() => set(d.key, { lockType: v })} className="flex-1">{l}</Choice>)}</div>
                 </Field>
-                {d.lockType !== "none" && <Field label={d.lockType === "pattern" ? "Pattern (dots 1–9)" : d.lockType === "pin" ? "PIN" : "Password"} hint="Saved encrypted — never printed">
-                  <Input value={d.lockSecret} onChange={(e) => set(d.key, { lockSecret: e.target.value })} placeholder={d.lockType === "pattern" ? "1-5-9-6" : ""} autoComplete="off" />
+                {d.lockType === "pattern" && <div className="flex flex-col gap-1"><span className="text-[13.5px] font-medium text-ink-soft">Pattern — saved encrypted, never printed</span><PatternLock value={d.lockSecret} onChange={(v) => set(d.key, { lockSecret: v })} /></div>}
+                {d.lockType !== "none" && d.lockType !== "pattern" && <Field label={d.lockType === "pin" ? "PIN" : "Password"} hint="Saved encrypted — never printed">
+                  <Input value={d.lockSecret} onChange={(e) => set(d.key, { lockSecret: e.target.value })} autoComplete="off" />
                 </Field>}
                 <Field label="Estimate"><Input type="number" step="any" min="0" value={d.estimate} onChange={(e) => set(d.key, { estimate: e.target.value })} placeholder="0" /></Field>
+              </div>
+              <div className="flex flex-col gap-2">
+                <Checkbox label="Under warranty (customer's own — brand / shop warranty)" checked={d.intakeWarranty} onChange={(e) => set(d.key, { intakeWarranty: e.target.checked })} />
+                {d.intakeWarranty && <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_180px]">
+                  <Field label="Warranty details"><Input value={d.intakeWarrantyNote} onChange={(e) => set(d.key, { intakeWarrantyNote: e.target.value })} placeholder="Brand warranty, bill seen" maxLength={300} /></Field>
+                  <Field label="Warranty till"><Input type="date" value={d.intakeWarrantyUntil} onChange={(e) => set(d.key, { intakeWarrantyUntil: e.target.value })} /></Field>
+                </div>}
               </div>
               <Field label="Staff note (not shown to the customer)"><Input value={d.notes} onChange={(e) => set(d.key, { notes: e.target.value })} /></Field>
               <div className="flex flex-wrap items-center gap-2">
@@ -205,18 +249,9 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
             </section>
           ))}
           <Button type="button" variant="secondary" onClick={() => setDevices((ds) => [...ds, blank()])} className="self-start">+ Another device</Button>
+          <datalist id="repair-brands">{(suggestions?.brands ?? []).map((b) => <option key={b} value={b} />)}</datalist>
         </div>
       </EditorLayout>
     </form>
-  );
-}
-
-function Chips({ label, options, value, onToggle }: { label: string; options: string[]; value: string[]; onToggle: (v: string) => void }) {
-  if (!options.length) return null;
-  return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-[13.5px] font-medium text-ink-soft">{label}</span>
-      <div className="flex flex-wrap gap-1.5">{options.map((o) => <Choice key={o} on={value.includes(o)} onClick={() => onToggle(o)}>{o}</Choice>)}</div>
-    </div>
   );
 }

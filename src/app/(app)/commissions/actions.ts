@@ -22,3 +22,13 @@ export const payCommissionAction = action({
   schema: C.payoutSchema, permission: "commissions.payout",
   run: async (input, session) => { const db = await getDb(); const r = await db.transaction((t) => C.payCommission(t, session, input)); done(); revalidatePath("/expenses"); return r; },
 });
+
+export const recalculateCommissionsAction = action({
+  schema: C.recalcSchema, permission: "commissions.recalculate",
+  run: async (input, session) => { const db = await getDb(); const r = await db.transaction((t) => C.recalculateCommissions(t, session, input)); done(); return r; },
+});
+
+export const saveAgentModeAction = action({
+  schema: C.agentModeSchema, permission: "commissions.rules.manage",
+  run: async (input, session) => { const db = await getDb(); const r = await db.transaction((t) => C.saveAgentMode(t, session, input)); done(); revalidatePath("/pos"); return r; },
+});

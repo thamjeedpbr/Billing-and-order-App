@@ -106,7 +106,7 @@ export function SimplePos({
   q: string;
   setQ: (q: string) => void;
   searchRef: RefObject<HTMLInputElement | null>;
-  onSearchEnter: () => void;
+  onSearchEnter: (scanned?: string) => void;
   variantsOf: Map<number, Item[]>;
   priceOf: (i: Item) => number;
   add: (i: Item, qty?: number) => void;

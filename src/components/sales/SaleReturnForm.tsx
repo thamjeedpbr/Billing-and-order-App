@@ -7,10 +7,11 @@ import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { toast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/useConfirm";
 import { fmt } from "@/components/documents/money";
+import { ReturnUnits } from "@/components/inventory/ReturnUnits";
 
 type Opt = { id: number; name: string };
 type Method = Opt & { kind?: string | null; defaultAccountId?: number | null };
-export type RetLine = { lineId: number; lineNo: number; name: string; sku: string; unit: string; lot: string | null; sold: string; returned: string; unitPriceInc: string };
+export type RetLine = { lineId: number; lineNo: number; name: string; sku: string; unit: string; lot: string | null; sold: string; returned: string; unitPriceInc: string; /** serials sold on the line and not back yet */ units?: string[] };
 export function SaleReturnForm({ saleId, docNo, customer, lines: init, methods, accounts, sym, canRefund }: { saleId: number; docNo: string; customer: string; lines: RetLine[]; methods: Method[]; accounts: Opt[]; sym: string; canRefund: boolean }) {
   const [state, formAction, pending] = useActionState(saleReturnFormAction.bind(null, saleId), null);
   const { ask, confirmDialog } = useConfirm();
@@ -18,7 +19,7 @@ export function SaleReturnForm({ saleId, docNo, customer, lines: init, methods, 
   useEffect(() => { if (state?.ok) { toast(`Credit note ${state.data.docNo ?? ""} posted`); router.push(`/sales/${saleId}`); } }, [state, router, saleId]);
   const err = state && !state.ok ? state.error : null;
   useEffect(() => { if (err && err.code !== "VALIDATION") toast(err.message, "error"); }, [err]);
-  const [lines, setLines] = useState(init.map((l) => ({ ...l, qty: "", resalable: true, note: "" })));
+  const [lines, setLines] = useState(init.map((l) => ({ ...l, qty: "", resalable: true, note: "", serials: [] as string[] })));
   const [refund, setRefund] = useState(false);
   // "Credit" is not money — it can't be handed back. The account follows the method (cash → cash drawer) unless changed.
   const moneyMethods = methods.filter((m) => m.kind !== "credit");
@@ -62,7 +63,7 @@ export function SaleReturnForm({ saleId, docNo, customer, lines: init, methods, 
             <tbody>{lines.map((l, i) => { const max = Number(l.sold) - Number(l.returned); return (
               <tr key={l.lineId} data-selected={Number(l.qty) > 0}>
                 <td className="num text-ink-soft">{l.lineNo}<input type="hidden" name={`lines[${i}].lineId`} value={l.lineId} /></td>
-                <td><div className="font-medium">{l.name}</div><div className="font-mono text-[11px] text-ink-soft">{l.sku} · {l.unit}</div></td>
+                <td><div className="font-medium">{l.name}</div><div className="font-mono text-[11px] text-ink-soft">{l.sku} · {l.unit}</div><ReturnUnits name={`lines[${i}].serials`} units={l.units ?? []} value={l.serials} qty={Number(l.qty) || 0} onChange={(v) => set(i, { serials: v, qty: v.length ? String(v.length) : l.qty })} /></td>
                 <td className="font-mono text-[12px]">{l.lot ?? "—"}</td><td className="num">{Number(l.sold)}</td><td className="num text-ink-soft">{Number(l.returned) || "—"}</td>
                 <td><Input name={`lines[${i}].quantity`} value={l.qty} onChange={(e) => set(i, { qty: e.target.value })} className="h-[28px] !px-1.5 text-right font-semibold tabular-nums" inputMode="decimal" placeholder={`≤ ${max}`} disabled={max <= 0} /></td>
                 <td className="num">{fmt(l.unitPriceInc, sym)}</td><td className="num font-semibold">{fmt(Number(l.qty || 0) * Number(l.unitPriceInc), sym)}</td>

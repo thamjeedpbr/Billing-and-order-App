@@ -4,7 +4,7 @@ import { AppError } from "@/lib/errors";
 
 export async function enqueueJob(tx: Tx, opts: {
   businessId: number; locationId: number; printerId: number;
-  kind: 'kot' | 'bill' | 'test' | 'void';
+  kind: 'kot' | 'bill' | 'test' | 'void' | 'label';
   payload: string;
   previewText?: string;
   refTable?: string; refId?: number;

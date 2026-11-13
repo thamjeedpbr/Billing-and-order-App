@@ -14,6 +14,8 @@ import { spendWallet, walletBalance, walletPaymentIds } from "./customer-balance
 import { assertOpenPeriod } from "./period-lock";
 import { createPurchaseReturnTx, purchaseReturnSchema } from "./return-post";
 import { parseSerialList } from "@/lib/serials";
+import { variationPickQuery } from "./variation-pick";
+import { resolveLineScan, type LineScan } from "./line-scan";
 import { assertSupplierBill, buildPurchase, createPurchaseTx, headerSchema, inMyLocations, payPurchaseTx, receivePurchaseTx, receiveSchema, type SavedPurchase } from "./purchase-post";
 
 /**
@@ -346,31 +348,40 @@ export async function searchVariations(session: Session, q: string, limit = 15) 
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const term = `%${q.trim()}%`;
-  return db.select({
-    variationId: s.variations.id, productId: s.products.id, name: s.products.name, variation: s.variations.name, sku: s.variations.sku, barcode: s.variations.barcode,
-    unit: s.units.shortName, unitId: s.products.unitId, purchasePriceExc: s.variations.purchasePriceExc, sellPriceInc: s.variations.sellPriceInc,
-    taxCategoryId: s.products.taxCategoryId, taxRate: s.taxCategories.nominalRate, taxMode: s.products.taxMode, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry, manageStock: s.products.manageStock,
-    // cut-to-order: no stock of its own, but it can still be consumed — it draws from this raw product (manufacturing.ts).
-    // stockFromRate is that raw product's rate expressed per unit of *this* product, for recipe cost previews.
-    stockFromVariationId: s.products.stockFromVariationId,
-    // product variants (modules/products.md §Variants): a variant that shares the core's stock can't be bought / counted
-    baseVariationId: s.variations.baseVariationId, ownStock: s.variations.ownStock,
-    // price-group prices (inc tax) for sale lines — same resolution as the POS catalogue (sales.ts posCatalog)
-    groupPrices: sql<Record<string, string> | null>`(select json_object_agg(vp.price_group_id, case when vp.price_type = 'percentage' then round(${s.variations.sellPriceInc} * (1 - vp.value / 100), 2) else vp.value end) from variation_prices vp where vp.variation_id = ${s.variations.id})`,
-    stockFromRate: sql<string | null>`(select sv.purchase_price_exc * coalesce(nullif(${s.products.stockFromFactor}, 0), 1) from variations sv where sv.id = ${s.products.stockFromVariationId})`,
-  }).from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId)).leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.taxCategories, eq(s.taxCategories.id, s.products.taxCategoryId))
-    .where(and(eq(s.variations.businessId, bid), isNull(s.variations.deletedAt), isNull(s.products.deletedAt), eq(s.products.isActive, true), q.trim() ? or(ilike(s.products.name, term), sql`(${s.variations.name} <> 'DEFAULT' and ${s.variations.name} ilike ${term})`, ilike(s.variations.sku, term), eq(s.variations.barcode, q.trim()))! : undefined))
-    .orderBy(s.products.name, sql`${s.variations.baseVariationId} is not null`, s.variations.id).limit(limit);
+  return variationPickQuery(db, bid, q.trim() ? or(ilike(s.products.name, term), sql`(${s.variations.name} <> 'DEFAULT' and ${s.variations.name} ilike ${term})`, ilike(s.variations.sku, term), eq(s.variations.barcode, q.trim())) : undefined)
+    // a scan lands on its item first: the exact barcode, then the exact SKU (any letter case), then by name
+    .orderBy(sql`case when ${s.variations.barcode} = ${q.trim()} then 0 when lower(${s.variations.sku}) = lower(${q.trim()}) then 1 else 2 end`, s.products.name, sql`${s.variations.baseVariationId} is not null`, s.variations.id).limit(limit);
+}
+/** Who may use the line search: "costs" (buys / counts stock — sees cost prices), "sell" (sale lines, no costs) or null. */
+function lineSearchAccess(session: Session): "costs" | "sell" | null {
+  if (["purchase.create", "purchase.update", "stock.adjust.create", "stock.transfer.create", "product.opening_stock", "manufacturing.recipe.create", "manufacturing.production.create"].some((k) => can(session, k))) return "costs";
+  return ["sale.create", "sale.update", "sales_order.create"].some((k) => can(session, k)) ? "sell" : null;
 }
 export async function searchVariationsAction(q: string) {
   // returns purchase prices — for the people who buy / count stock, not every login
-  const { requireSession, can } = await import("@/lib/auth/session");
+  const { requireSession } = await import("@/lib/auth/session");
   const session = await requireSession();
-  const costs = ["purchase.create", "purchase.update", "stock.adjust.create", "stock.transfer.create", "product.opening_stock", "manufacturing.recipe.create", "manufacturing.production.create"].some((k) => can(session, k));
+  const access = lineSearchAccess(session);
   // people who only sell get the same search for their invoice lines, minus the cost prices
-  if (!costs && !["sale.create", "sale.update", "sales_order.create"].some((k) => can(session, k))) return [];
+  if (!access) return [];
   const rows = await searchVariations(session, q);
-  return costs ? rows : rows.map((r) => ({ ...r, purchasePriceExc: "0", stockFromRate: null }));
+  return access === "costs" ? rows : rows.map((r) => ({ ...r, purchasePriceExc: "0", stockFromRate: null }));
+}
+/**
+ * Enter / camera scan in a sale or purchase line grid (modules/products.md §Scanning): the same order as the POS —
+ * exact barcode, exact SKU, weighing-scale label (with its quantity), then (sale) an IMEI / serial at `locationId`.
+ * null = not a code; the grid falls back to the name search.
+ */
+export async function scanLineAction(code: string, opts: { kind: "sale" | "purchase"; locationId?: number | null; priceGroupId?: number | null }): Promise<LineScan | null> {
+  const { requireSession } = await import("@/lib/auth/session");
+  const session = await requireSession();
+  const access = lineSearchAccess(session);
+  if (!access || typeof code !== "string" || code.length > 128) return null;
+  const kind = opts?.kind === "purchase" ? "purchase" : "sale";
+  if (kind === "purchase" && access !== "costs") return null;
+  const r = await resolveLineScan(session, code, { kind, locationId: Number(opts?.locationId) || null, priceGroupId: Number(opts?.priceGroupId) || null });
+  if (r && "variation" in r && access !== "costs") return { ...r, variation: { ...r.variation, purchasePriceExc: "0", stockFromRate: null } };
+  return r;
 }
 
 // ---------- purchase return (debit note) against a received purchase ----------
@@ -385,7 +396,7 @@ export const createPurchaseReturn = action({
 });
 export async function purchaseReturnFormAction(purchaseId: number, _prev: ActionResult<{ id: number; docNo: string | null }> | null, fd: FormData): Promise<ActionResult<{ id: number; docNo: string | null }>> {
   const { lines } = parseLinesForm(fd);
-  return createPurchaseReturn({ purchaseId, docDate: fd.get("docDate"), referenceNo: fd.get("referenceNo") || null, notes: fd.get("notes") || null, lines: lines.map((l) => ({ lineId: l.lineId, quantity: l.quantity || 0, note: l.note || null })), refundNow: fd.get("refundNow") === "on", paymentMethodId: fd.get("paymentMethodId") || null, accountId: fd.get("accountId") || null });
+  return createPurchaseReturn({ purchaseId, docDate: fd.get("docDate"), referenceNo: fd.get("referenceNo") || null, notes: fd.get("notes") || null, lines: lines.map((l) => ({ lineId: l.lineId, quantity: l.quantity || 0, note: l.note || null, serials: l.serials ? parseSerialList(String(l.serials)) : undefined })), refundNow: fd.get("refundNow") === "on", paymentMethodId: fd.get("paymentMethodId") || null, accountId: fd.get("accountId") || null });
 }
 export async function purchaseReturns(session: Session, purchaseId: number) {
   assertServerSession(session);

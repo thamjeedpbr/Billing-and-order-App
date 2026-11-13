@@ -10,7 +10,7 @@ export default async function Page({ searchParams }: { searchParams: SP }) {
   const db = await getDb();
   const bid = session.business!.id;
   const [printers, locations, agents] = await Promise.all([
-    db.execute<{ id: number; name: string; connection: string; ip: string | null; port: number }>(sql`select id, name, connection, ip_address as ip, port from printers where business_id = ${bid} and is_active order by name`),
+    db.execute<{ id: number; name: string; connection: string; ip: string | null; port: number; profile: string }>(sql`select id, name, connection, ip_address as ip, port, profile from printers where business_id = ${bid} and is_active order by name`),
     db.execute<{ id: number; name: string }>(sql`select id, name from locations where business_id = ${bid} and is_active and deleted_at is null order by id`),
     listPrintAgents(db as never, bid),
   ]);

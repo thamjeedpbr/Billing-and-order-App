@@ -4,16 +4,18 @@ import { useRouter } from "next/navigation";
 import { updateJobAction } from "@/app/(app)/repairs/actions";
 import type { CustomerOption } from "@/lib/services/sale-options";
 import type { RepairSettings } from "@/lib/services/repair-settings";
-import { Alert, Button, Choice, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
+import { Alert, Button, Checkbox, Choice, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
 import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { CustomerPicker } from "@/components/sales/CustomerPicker";
 import { toast } from "@/components/ui/toast";
+import { PatternLock } from "./IntakeBits";
 
 type LockType = "none" | "pin" | "password" | "pattern";
 export type EditJob = {
   id: number; jobNo: string; contactId: number; isInternal: boolean; imei: string; imei2: string; brand: string; model: string; colour: string;
   problems: string[]; description: string; accessoriesIn: string[]; risks: string[]; condition: Record<string, boolean | null>;
   lockType: LockType; hasLock: boolean; estimate: string; promisedAt: string; technicianId: number | null; notes: string; advanceTaken: boolean;
+  waUpdates: boolean; intakeWarranty: boolean; intakeWarrantyNote: string; intakeWarrantyUntil: string;
 };
 const LOCKS = [["none", "None"], ["pin", "PIN"], ["password", "Password"], ["pattern", "Pattern"]] as const;
 const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
@@ -39,6 +41,7 @@ export function EditJobForm({ job, customers: initialCustomers, users, settings,
         jobId: job.id, imei: d.imei, imei2: d.imei2, brand: d.brand, model: d.model, colour: d.colour, problems: d.problems, description: d.description,
         accessoriesIn: d.accessoriesIn, risks: d.risks, condition: d.condition, estimate: d.estimate, promisedAt: d.promisedAt, notes: d.notes,
         lockType: d.lockType, lockSecret: d.lockType === "none" ? null : d.lockSecret, keepLock: true,
+        waUpdates: d.waUpdates, intakeWarranty: d.intakeWarranty, intakeWarrantyNote: d.intakeWarrantyNote, intakeWarrantyUntil: d.intakeWarrantyUntil,
         ...(Number(d.contactId) !== job.contactId ? { contactId: Number(d.contactId) } : {}),
         ...(canAssign ? { technicianId: d.technicianId || null } : {}),
       });
@@ -65,6 +68,7 @@ export function EditJobForm({ job, customers: initialCustomers, users, settings,
                 {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
               </Select>
             </Field>
+            {!job.isInternal && <Checkbox label="Send updates on WhatsApp" checked={d.waUpdates} onChange={(e) => set({ waUpdates: e.target.checked })} />}
             <Field label={`Estimate (${sym})`} hint="A bill above it by more than the setting asks the customer again"><Input type="number" step="any" min="0" value={d.estimate} onChange={(e) => set({ estimate: e.target.value })} /></Field>
           </SideSection>
         </>}
@@ -102,9 +106,17 @@ export function EditJobForm({ job, customers: initialCustomers, users, settings,
           )}
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <Field label="Lock"><div className="flex gap-1">{LOCKS.map(([v, l]) => <Choice key={v} on={d.lockType === v} onClick={() => set({ lockType: v })} className="flex-1">{l}</Choice>)}</div></Field>
-            {d.lockType !== "none" && <Field label={d.lockType === "pattern" ? "Pattern (dots 1–9)" : d.lockType === "pin" ? "PIN" : "Password"} hint={job.hasLock ? "Leave blank to keep the saved one" : "Saved encrypted — never printed"}>
+            {d.lockType === "pattern" && <div className="flex flex-col gap-1"><span className="text-[13.5px] font-medium text-ink-soft">{job.hasLock ? "Pattern — leave empty to keep the saved one" : "Pattern — saved encrypted, never printed"}</span><PatternLock value={d.lockSecret} onChange={(v) => set({ lockSecret: v })} /></div>}
+            {d.lockType !== "none" && d.lockType !== "pattern" && <Field label={d.lockType === "pin" ? "PIN" : "Password"} hint={job.hasLock ? "Leave blank to keep the saved one" : "Saved encrypted — never printed"}>
               <Input value={d.lockSecret} onChange={(e) => set({ lockSecret: e.target.value })} autoComplete="off" placeholder={job.hasLock ? "••••" : ""} />
             </Field>}
+          </div>
+          <div className="flex flex-col gap-2">
+            <Checkbox label="Under warranty (customer's own — brand / shop warranty)" checked={d.intakeWarranty} onChange={(e) => set({ intakeWarranty: e.target.checked })} />
+            {d.intakeWarranty && <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_180px]">
+              <Field label="Warranty details"><Input value={d.intakeWarrantyNote} onChange={(e) => set({ intakeWarrantyNote: e.target.value })} maxLength={300} /></Field>
+              <Field label="Warranty till"><Input type="date" value={d.intakeWarrantyUntil} onChange={(e) => set({ intakeWarrantyUntil: e.target.value })} /></Field>
+            </div>}
           </div>
           <Field label="Staff note (not shown to the customer)"><Input value={d.notes} onChange={(e) => set({ notes: e.target.value })} /></Field>
         </section>

@@ -4,6 +4,7 @@ import * as s from "@/lib/db/schema";
 import type { Session } from "@/lib/auth/session";
 import { saleUiSettings } from "@/lib/sale-settings";
 import { customerBalanceSql } from "./customer-balance";
+import { agentOptions } from "./commissions";
 
 export type CustomerOption = {
   id: number;
@@ -107,5 +108,6 @@ export async function saleFormOptions(session: Session) {
     defaultLocationId: session.user.defaultLocationId ?? locations[0]?.id ?? null,
     walkInId: walkIn[0]?.id ?? null,
     sym: session.business!.currencySymbol,
+    agents: await agentOptions(session),
   };
 }
