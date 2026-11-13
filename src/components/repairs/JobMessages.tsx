@@ -8,7 +8,7 @@ import { Modal } from "@/components/ui/Modal";
 import { fmt } from "@/components/documents/money";
 import { deviceName } from "./status";
 import { useBusinessCountry } from "@/components/phone/CountryContext";
-import { showPhone, waLink } from "@/lib/phone-core";
+import { firstNumber, openWhatsApp, RecipientField } from "@/components/phone/WhatsAppSend";
 import { displayTimeZone } from "@/lib/format";
 
 export type MessageCtx = { templates: Record<RepairMessageEvent, string>; labels: Record<string, string>; shop: string; shopPhone: string; sym: string; batchDevices?: string[];
@@ -36,10 +36,11 @@ export function jobMessage(v: RepairJobView, ctx: MessageCtx, event: RepairMessa
 export function MessageModal({ v, ctx, initial, onClose }: { v: RepairJobView; ctx: MessageCtx; initial: RepairMessageEvent; onClose: () => void }) {
   const [event, setEvent] = useState<RepairMessageEvent>(initial);
   const [text, setText] = useState(() => jobMessage(v, ctx, initial));
-  const mobile = customerMobile(v);
+  const to = [{ label: "Mobile", value: customerMobile(v) }, { label: "Alternate", value: v.customer?.altMobile }];
+  const [phone, setPhone] = useState(() => firstNumber(to));
   const country = useBusinessCountry();
   const send = () => {
-    window.open(waLink(mobile, country, text), "_blank", "noopener");
+    openWhatsApp(phone, country, text);
     void logMessageAction({ jobId: v.job.id, event });
     onClose();
   };
@@ -51,7 +52,8 @@ export function MessageModal({ v, ctx, initial, onClose }: { v: RepairJobView; c
             {REPAIR_MESSAGE_EVENTS.map((e) => <option key={e} value={e}>{REPAIR_MESSAGE_LABEL[e]}</option>)}
           </Select>
         </Field>
-        <Field label={mobile ? `To ${v.customer?.name} · ${showPhone(mobile, country)}` : "No mobile on file — WhatsApp asks who to send it to"}><Textarea rows={6} value={text} onChange={(e) => setText(e.target.value)} /></Field>
+        <RecipientField to={to} value={phone} onChange={setPhone} label={`To ${v.customer?.name ?? "the customer"}`} />
+        <Field label="Text"><Textarea rows={6} value={text} onChange={(e) => setText(e.target.value)} /></Field>
         <p className="text-[12px] text-ink-soft">The wording comes from Settings › Repair › Messages.</p>
         <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Back</Button><Button onClick={send} disabled={!text.trim()}>Open WhatsApp</Button></div>
       </div>

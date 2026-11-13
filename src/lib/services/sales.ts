@@ -350,7 +350,7 @@ export async function listSales(session: Session, q: SaleListQuery) {
   const db = await getDb(); const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 30;
   const where = saleListWhere(session, q);
   const col = SALE_SORT[(q.sort ?? "-id").replace(/^-/, "") as keyof typeof SALE_SORT] ?? s.documents.id;
-  const rows = await db.select({ id: s.documents.id, publicId: s.documents.publicId, docNo: s.documents.docNo, docDate: s.documents.docDate, status: s.documents.status, subType: s.documents.subType, source: s.documents.source, paymentStatus: s.documents.paymentStatus, grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, customer: s.contacts.displayName, mobile: s.contacts.mobile, location: s.locations.name, by: s.users.firstName,
+  const rows = await db.select({ id: s.documents.id, publicId: s.documents.publicId, docNo: s.documents.docNo, docDate: s.documents.docDate, status: s.documents.status, subType: s.documents.subType, source: s.documents.source, paymentStatus: s.documents.paymentStatus, grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, customer: s.contacts.displayName, mobile: s.contacts.mobile, altMobile: s.contacts.alternateNumber, location: s.locations.name, by: s.users.firstName,
     laneId: s.documents.laneId,
     // for the list's merge tick boxes (the merge itself re-checks everything on the server)
     contactId: s.documents.contactId, locationId: s.documents.locationId, tripId: s.documents.tripId, walkIn: s.contacts.isDefault,
@@ -378,7 +378,7 @@ export async function listSaleLines(session: Session, q: SaleListQuery) {
   const col = SALE_SORT[(q.sort ?? "-id").replace(/^-/, "") as keyof typeof SALE_SORT] ?? s.documents.id;
   const from = () => db.select({
     lineId: s.documentLines.id, id: s.documents.id, docNo: s.documents.docNo, docDate: s.documents.docDate, status: s.documents.status, subType: s.documents.subType,
-    paymentStatus: s.documents.paymentStatus, grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, party: s.contacts.displayName, mobile: s.contacts.mobile,
+    paymentStatus: s.documents.paymentStatus, grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, party: s.contacts.displayName, mobile: s.contacts.mobile, altMobile: s.contacts.alternateNumber,
     product: sql<string>`coalesce(nullif(${s.documentLines.description}, ''), ${s.products.name})`, variation: s.variations.name, sku: s.variations.sku, unit: s.units.shortName,
     quantity: s.documentLines.quantity, quantityReturned: s.documentLines.quantityReturned, unitPriceInc: s.documentLines.unitPriceInc, taxRate: s.documentLines.taxRate, lineTotal: s.documentLines.lineTotal,
     // first line *among the matching ones* (a search can skip line 1); the window runs before LIMIT, so it holds across pages

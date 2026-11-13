@@ -1,11 +1,11 @@
 "use client";
-import { useEffect, useState, type ComponentType, type FocusEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type ComponentType, type FocusEvent, type KeyboardEvent } from "react";
 import type { CountryRow } from "@/lib/countries";
 import { checkNational, digitsOnly, phonePlaceholder } from "@/lib/phone-core";
 import { useBusinessCountry } from "./CountryContext";
 
 const cx = (...c: Array<string | false | undefined | null>) => c.filter(Boolean).join(" ");
-type ListProps = { selected: CountryRow; home: CountryRow; onPick: (c: CountryRow) => void; onClose: () => void };
+type ListProps = { selected: CountryRow; home: CountryRow; anchor: HTMLElement | null; onPick: (c: CountryRow) => void; onClose: () => void };
 
 /**
  * Every phone field (docs/06 §17): a country-code button that starts on the business's own country (+91 for an Indian
@@ -28,6 +28,9 @@ export function PhoneInput({ name, defaultValue, required, className, wrapClassN
   const [err, setErr] = useState<string | null>(null);
   const [List, setList] = useState<ComponentType<ListProps> | null>(null);
   const [open, setOpen] = useState(false);
+  const [row, setRow] = useState<HTMLDivElement | null>(null); const input = useRef<HTMLInputElement>(null);
+  // focus leaving the number for the code button / list is not "done typing": no "required" error yet
+  const picking = useRef(false);
 
   // a saved number from another country: load the list once to find its country, then show it split
   useEffect(() => {
@@ -53,26 +56,26 @@ export function PhoneInput({ name, defaultValue, required, className, wrapClassN
     setOpen(true);
   };
   const pick = (c: CountryRow) => {
-    setCountry(c); setOpen(false);
+    setCountry(c); setOpen(false); picking.current = false; input.current?.focus();
     if (err) setErr(check(text, c));
     onPhoneChange?.(valueFor(text, c));
   };
 
   return (
     <div className={cx("relative", wrapClassName)}>
-      <div className="flex items-stretch">
-        <button type="button" onClick={() => (open ? setOpen(false) : void openList())} title={`${country.name} — change country code`} aria-haspopup="dialog" aria-expanded={open}
+      <div ref={setRow} className="flex items-stretch">
+        <button type="button" onMouseDown={() => { picking.current = true; }} onClick={() => (open ? (setOpen(false), picking.current = false) : void openList())} title={`${country.name} — change country code`} aria-haspopup="dialog" aria-expanded={open}
           className="inline-flex shrink-0 items-center gap-1 rounded-l-lg border border-r-0 border-line bg-zebra px-2 text-[13.5px] text-ink hover:bg-sel max-sm:text-[15px]">
           {country.flag && <span>{country.flag}</span>}<span className="tabular-nums">+{country.dialCode}</span><span className="text-[10px] text-ink-soft">▾</span>
         </button>
-        <input id={id} type="tel" inputMode="tel" autoComplete="tel-national" autoFocus={autoFocus} required={required} placeholder={placeholder ?? phonePlaceholder(country)}
+        <input ref={input} id={id} type="tel" inputMode="tel" autoComplete="tel-national" autoFocus={autoFocus} required={required} placeholder={placeholder ?? phonePlaceholder(country)}
           value={text} onKeyDown={onKeyDown} aria-invalid={err ? true : undefined}
           onChange={(e) => { setText(e.target.value); if (err) setErr(null); onPhoneChange?.(valueFor(e.target.value, country)); }}
-          onBlur={(e: FocusEvent<HTMLInputElement>) => { setErr(check(e.target.value, country)); onPhoneBlur?.(valueFor(e.target.value, country)); }}
+          onBlur={(e: FocusEvent<HTMLInputElement>) => { if (!picking.current) setErr(check(e.target.value, country)); onPhoneBlur?.(valueFor(e.target.value, country)); }}
           className={cx("h-[38px] w-full min-w-0 rounded-r-lg border border-line bg-white px-3 text-[14px] text-ink placeholder:text-[#8a97ad] hover:border-[#b9c6d8] focus:border-accent focus:outline-none focus:ring-[3px] focus:ring-accent/15 max-sm:h-12 max-sm:text-[16px]", err && "border-stop", className)} />
         {name && <input type="hidden" name={name} value={value} />}
       </div>
-      {open && List && <List selected={country} home={home} onPick={pick} onClose={() => setOpen(false)} />}
+      {open && List && <List selected={country} home={home} anchor={row} onPick={pick} onClose={() => { setOpen(false); picking.current = false; }} />}
       {err && <p className="mt-1 text-[12.5px] text-stop">{err}</p>}
     </div>
   );

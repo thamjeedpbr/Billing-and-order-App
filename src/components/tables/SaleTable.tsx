@@ -109,7 +109,7 @@ export function SaleTable({ initial, loadMore, sort, sortLink, sym, businessName
         onClose={() => setPayRow(null)} onDone={() => { setPayRow(null); router.refresh(); }} />
     )}
     {shareRow && (
-      <ShareInvoiceModal inv={{ publicId: shareRow.publicId, docNo: shareRow.docNo, customer: shareRow.customer, mobile: shareRow.mobile, total: shareRow.grandTotal, due: due(shareRow) }}
+      <ShareInvoiceModal inv={{ publicId: shareRow.publicId, docNo: shareRow.docNo, customer: shareRow.customer, mobile: shareRow.mobile, altMobile: shareRow.altMobile, total: shareRow.grandTotal, due: due(shareRow) }}
         sym={sym} businessName={businessName} onClose={() => setShareRow(null)} />
     )}
     {cancelRow && <CancelSaleDialog id={cancelRow.id} sym={sym} onClose={() => setCancelRow(null)} onDone={() => { setCancelRow(null); router.refresh(); }} />}

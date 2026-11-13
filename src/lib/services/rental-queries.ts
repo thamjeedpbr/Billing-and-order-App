@@ -78,7 +78,7 @@ export async function getRental(session: Session, id: number) {
   const db = await getDb(); const bid = session.business!.id;
   const [r] = await db.select().from(s.rentalOrders).where(and(eq(s.rentalOrders.id, id), eq(s.rentalOrders.businessId, bid)));
   if (!r || (!can(session, "rental.view_all") && r.createdBy !== session.user.id)) return null;
-  const [contact] = await db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, email: s.contacts.email }).from(s.contacts).where(eq(s.contacts.id, r.contactId));
+  const [contact] = await db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, altMobile: s.contacts.alternateNumber, email: s.contacts.email }).from(s.contacts).where(eq(s.contacts.id, r.contactId));
   const [location] = await db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(eq(s.locations.id, r.locationId));
   const lines = await db.execute<{ id: number; product_id: number; name: string; sku: string | null; qty: string; serial_id: number | null; serial: string | null; start_at: string; end_at: string; breakdown: s.RentalBreakdown; rent: string; insurance: boolean; insurance_amount: string; price_override: string | null; override_reason: string | null; deposit: string; late_fee: string; damage: string; tracking: string | null; deposit_default: string | null }>(sql`
     select rl.id::int, rl.product_id::int, p.name, p.sku, rl.qty::text, rl.serial_id::int, ps.serial_number as serial, rl.start_at::text, rl.end_at::text, rl.pricing_breakdown as breakdown,

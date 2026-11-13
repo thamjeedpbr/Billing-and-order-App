@@ -10,25 +10,24 @@ import { downloadCsv } from "@/components/contacts/ContactListActions";
 import { fmtDate } from "@/lib/format";
 import { useTimeZone } from "@/components/phone/CountryContext";
 import { printPage } from "@/lib/desktop";
-import { useBusinessCountry } from "@/components/phone/CountryContext";
-import { waLink } from "@/lib/phone-core";
+import { WhatsAppSendModal } from "@/components/phone/WhatsAppSend";
 
 
 /**
  * Payment reminder over WhatsApp (click-to-chat, modules/contacts.md §Sharing): the message carries the balance, the
  * oldest unpaid bill and the statement link. Nothing is sent by the server — the cashier reviews it in WhatsApp.
  */
-export function ReminderButton({ name, mobile, due, sym, businessName, oldest, statementUrl, optOut }: { name: string; mobile: string | null; due: number; sym: string; businessName: string; oldest: { docNo: string | null; date: string | Date } | null; statementUrl: string | null; optOut: boolean }) {
+export function ReminderButton({ name, mobile, alternate, due, sym, businessName, oldest, statementUrl, optOut }: { name: string; mobile: string | null; alternate?: string | null; due: number; sym: string; businessName: string; oldest: { docNo: string | null; date: string | Date } | null; statementUrl: string | null; optOut: boolean }) {
   const tz = useTimeZone();
-  const country = useBusinessCountry();
-  if (due <= 0.005 || !mobile) return null;
+  const [open, setOpen] = useState(false);
+  if (due <= 0.005) return null;
   const text = `Dear ${name}, a gentle reminder from ${businessName}: your balance due is ${sym}${due.toFixed(2)}${oldest ? ` (oldest bill ${oldest.docNo ?? ""} of ${fmtDate(oldest.date, tz)})` : ""}.${statementUrl ? ` Statement: ${statementUrl}` : ""} Thank you.`;
-  return (
-    <Button variant="secondary" title={optOut ? "This contact opted out of WhatsApp messages" : "Open WhatsApp with a reminder message"} disabled={optOut}
-      onClick={() => window.open(waLink(mobile, country, text), "_blank", "noopener")}>
+  return (<>
+    <Button variant="secondary" title={optOut ? "This contact opted out of WhatsApp messages" : "Check the number and message, then open WhatsApp"} disabled={optOut} onClick={() => setOpen(true)}>
       Send reminder
     </Button>
-  );
+    {open && <WhatsAppSendModal title={`Payment reminder — ${name}`} to={[{ label: "Mobile", value: mobile }, { label: "Alternate", value: alternate }]} message={text} optOut={optOut} onClose={() => setOpen(false)} />}
+  </>);
 }
 
 export function ActiveToggle({ id, name, isActive }: { id: number; name: string; isActive: boolean }) {

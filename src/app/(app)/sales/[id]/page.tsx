@@ -63,7 +63,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
         .where(and(eq(s.printers.businessId, session.business!.id), eq(s.printers.isActive, true), sql`${s.printers.connection} <> 'browser'`,
           sql`(${s.printers.locationId} is null or ${s.printers.locationId} = ${sale.locationId})`)).orderBy(s.printers.name)
     : [];
-  const share = sale.status === "final" ? { publicId: sale.publicId, docNo: sale.docNo, customer: sale.customer?.displayName ?? null, mobile: sale.customer?.mobile ?? null, total: sale.grandTotal, due } : null;
+  const share = sale.status === "final" ? { publicId: sale.publicId, docNo: sale.docNo, customer: sale.customer?.displayName ?? null, mobile: sale.customer?.mobile ?? null, altMobile: sale.customer?.alternateNumber ?? null, total: sale.grandTotal, due } : null;
   // every action except print / share: the desktop toolbar, and the ⋯ sheet on phones
   const otherActions = (<>
     {sale.status === "final" && can(session, "sale.return.create") && <LinkButton href={`/sales/${sale.id}/return`}>Return items</LinkButton>}

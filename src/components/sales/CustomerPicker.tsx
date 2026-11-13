@@ -67,7 +67,7 @@ export function CustomerPicker({ customers, value, onChange, onAdded, name = "co
   const toggle = (next: boolean) => { if (next) { setQ(""); setHi(0); setAdding(null); } setOpen(next); };
   useEffect(() => {
     if (!open) return;
-    const click = (e: MouseEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
+    const click = (e: MouseEvent) => { if (!root.current?.contains(e.target as Node) && !(e.target as Element).closest?.("[data-country-list]")) setOpen(false); };
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } };
     document.addEventListener("mousedown", click); document.addEventListener("keydown", key, true);
     return () => { document.removeEventListener("mousedown", click); document.removeEventListener("keydown", key, true); };

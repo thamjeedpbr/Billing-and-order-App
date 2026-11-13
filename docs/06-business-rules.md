@@ -194,6 +194,11 @@ for each output o (primary + by-products):
 - **Shown everywhere** through `<PhoneText>` / `showPhone` (lists, POS sheets, rentals, lanes, repairs, prints and public
   pages), so a number always reads `+<code> <number>`.
 - Duplicate-mobile warnings compare the normalised digits.
+- **Sending** (`components/phone/WhatsAppSend`): every WhatsApp share — invoice, statement, payment reminder, rental
+  messages and reminders, repair messages — opens one dialog. The contact's saved numbers (mobile, alternate) are chips
+  to pick from, plus "Other number"; the chosen number sits in the normal phone field (country code + number) and can be
+  changed for this message only — it is never saved. The text is editable; WhatsApp (click-to-chat), SMS or Copy.
+- The country-code list floats above the page (a portal), so a sheet or modal never clips it.
 
 ## 18. Time zone (`src/lib/format.ts`)
 - Every date and time on screen, on prints, in CSV exports and on the kitchen screen is shown on the **business's clock**:

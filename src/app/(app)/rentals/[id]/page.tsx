@@ -115,7 +115,7 @@ export default async function RentalView({ params }: { params: Promise<{ id: str
             <li key={b.id} className="flex justify-between gap-2 py-1"><Link href={`/sales/${b.document_id}`} className="text-brand hover:underline">{b.doc_no ?? "Bill"}</Link><span className="text-ink-soft">to {fmtDateTime(b.period_end)}</span><span className="tabular-nums">{fmt(b.total, sym)}</span></li>))}</ul>
             {r.nextMonthlyBill && <p className="mt-1 text-[12px] text-ink-soft">Next monthly bill by itself on {fmtDateTime(r.nextMonthlyBill)} (Settings › Rental).</p>}</Card>}
           {r.status !== "cancelled" && <Card><h2>{r.status === "draft" ? "Share the quote" : "Message the customer"}</h2>
-            <RentalShare token={r.publicToken} mobile={r.contact?.mobile ?? null} status={r.status} overdue={r.overdue}
+            <RentalShare token={r.publicToken} mobile={r.contact?.mobile ?? null} altMobile={r.contact?.altMobile ?? null} status={r.status} overdue={r.overdue}
               data={{ rentNo: r.rentNo, customer: r.contact?.name ?? "", shop: session.business!.name, startAt: r.startAt.toISOString(), endAt: r.endAt.toISOString(), total: fmt(r.money.fullTotal, sym), deposit: Number(r.depositRequired) > 0 ? fmt(r.depositRequired, sym) : undefined, items: r.lines.map((l) => l.name).join(", "), timeZone: session.business!.timeZone }} />
           </Card>}
           <Card><h2>Details</h2><dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]">

@@ -3,7 +3,7 @@ import { useEffect, type ReactNode } from "react";
 
 /** Centered modal sheet for short forms (payments, pickers); a bottom sheet on phones. Esc closes; click on the backdrop closes. */
 export function Modal({ title, children, onClose, width = "w-[520px]" }: { title: ReactNode; children: ReactNode; onClose: () => void; width?: string }) {
-  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }; window.addEventListener("keydown", k, true); return () => window.removeEventListener("keydown", k, true); }, [onClose]);
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector("[data-country-list]")) { e.stopPropagation(); onClose(); } }; window.addEventListener("keydown", k, true); return () => window.removeEventListener("keydown", k, true); }, [onClose]);
   return (
     <div className="fixed inset-0 z-[150] flex items-center justify-center bg-title/40 p-4 max-sm:items-end max-sm:p-0" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className={`${width} max-h-[92vh] max-w-full overflow-auto rounded-lg border border-line bg-white shadow-[0_16px_48px_rgba(16,24,40,.3)] max-sm:!w-full max-sm:max-h-[92dvh] max-sm:rounded-b-none max-sm:rounded-t-[18px] max-sm:border-0 max-sm:animate-[sheet-up_.18s_ease-out]`}>

@@ -286,7 +286,7 @@ function ItemSearch({ locationId, start, end, excludeRentalId, onPick, sym }: { 
     }, 200);
     return () => clearTimeout(t);
   }, [q, open, locationId, start, end, excludeRentalId]);
-  useEffect(() => { const h = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); }; document.addEventListener("mousedown", h); return () => document.removeEventListener("mousedown", h); }, []);
+  useEffect(() => { const h = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node) && !(e.target as Element).closest?.("[data-country-list]")) setOpen(false); }; document.addEventListener("mousedown", h); return () => document.removeEventListener("mousedown", h); }, []);
   return (
     <div ref={box} className="relative">
       <Input value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} placeholder="Search rentable items (F3)" data-hotkey="search" aria-label="Search rentable items" />

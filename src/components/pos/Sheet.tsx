@@ -20,7 +20,8 @@ export function Sheet({
 }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      // Escape closes an open country-code list first (components/phone/CountryCodeList)
+      if (e.key === "Escape" && !document.querySelector("[data-country-list]")) {
         e.stopPropagation();
         onClose();
       }

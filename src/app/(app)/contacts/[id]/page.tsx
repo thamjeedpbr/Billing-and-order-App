@@ -83,7 +83,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
           {side === "supplier" && can(session, "purchase.create") && <LinkButton href={`/purchases/new?supplier=${c.id}`}>New purchase</LinkButton>}
           {can(session, "payment.pay_contact_due") && !c.isDefault && <SettleForm contactId={c.id} name={c.displayName} kind={side} due={closing} methods={o.methods} accounts={o.accounts} sym={sym} />}
           {can(session, "payment.refund") && !c.isDefault && <MoneyBackActions contactId={c.id} name={c.displayName} side={side} held={Number(ins.heldForThem)} methods={o.methods} accounts={o.accounts} sym={sym} />}
-          {side === "customer" && can(session, "contact.send_reminder") && !c.isDefault && <ReminderButton name={c.displayName} mobile={c.mobile} due={closing} sym={sym} businessName={session.business!.name} oldest={oldest ? { docNo: oldest.docNo, date: oldest.docDate } : null} statementUrl={statementUrl} optOut={c.whatsappOptOut} />}
+          {side === "customer" && can(session, "contact.send_reminder") && !c.isDefault && <ReminderButton name={c.displayName} mobile={c.mobile} alternate={c.alternateNumber} due={closing} sym={sym} businessName={session.business!.name} oldest={oldest ? { docNo: oldest.docNo, date: oldest.docDate } : null} statementUrl={statementUrl} optOut={c.whatsappOptOut} />}
           {can(session, side === "supplier" ? "contact.supplier.update" : "contact.customer.deactivate") && !c.isDefault && <ActiveToggle id={c.id} name={c.displayName} isActive={c.isActive} />}
         </>} />
 
@@ -137,7 +137,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
         </div>
 
         <div className="flex flex-col gap-3 print:hidden">
-          {can(session, "contact.share_statement") && !c.isDefault && <Card><h2 id="share">Share statement</h2><p className="mb-2 text-[12px] text-ink-soft">A read-only link the {side} can open any time — no login needed. Shows their statement and current balance.</p><ShareStatement contactId={c.id} name={c.displayName} mobile={c.mobile} token={c.publicToken} due={String(closing)} sym={sym} businessName={session.business!.name} /></Card>}
+          {can(session, "contact.share_statement") && !c.isDefault && <Card><h2 id="share">Share statement</h2><p className="mb-2 text-[12px] text-ink-soft">A read-only link the {side} can open any time — no login needed. Shows their statement and current balance.</p><ShareStatement contactId={c.id} name={c.displayName} mobile={c.mobile} alternate={c.alternateNumber} token={c.publicToken} due={String(closing)} sym={sym} businessName={session.business!.name} /></Card>}
           {!c.isDefault && (wallet > 0.005 || Number(ins.heldForThem) > 0.005) && (
             <WalletCard side={side} contactId={c.id} wallet={wallet} credit={Math.max(0, Number(ins.heldForThem) - wallet)} openBills={open.length}
               openDue={open.reduce((a, d) => a + Math.max(0, Number(d.grandTotal) - Number(d.paidTotal)), 0)} sym={sym} canPay={can(session, side === "supplier" ? "purchase.add_payment" : "sale.add_payment")} />

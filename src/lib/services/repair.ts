@@ -783,7 +783,7 @@ export async function getJob(session: Session, id: number) {
   const [job] = await db.select().from(s.repairJobs).where(and(eq(s.repairJobs.id, id), eq(s.repairJobs.businessId, bid), isNull(s.repairJobs.deletedAt)));
   if (!job || !canSeeJob(session, job)) return null;
   const { lockSecret, ...safe } = job;
-  const [contact] = await db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile }).from(s.contacts).where(eq(s.contacts.id, job.contactId));
+  const [contact] = await db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, altMobile: s.contacts.alternateNumber }).from(s.contacts).where(eq(s.contacts.id, job.contactId));
   const [loc] = await db.select({ name: s.locations.name }).from(s.locations).where(eq(s.locations.id, job.locationId));
   const users = await db.select({ id: s.users.id, first: s.users.firstName, last: s.users.lastName }).from(s.users).where(and(eq(s.users.businessId, bid), eq(s.users.isActive, true))).orderBy(s.users.firstName);
   const userName = (uid: number | null) => { const u = users.find((x) => x.id === uid); return u ? `${u.first} ${u.last ?? ""}`.trim() : null; };

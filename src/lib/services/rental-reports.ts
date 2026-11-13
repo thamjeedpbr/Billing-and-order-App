@@ -145,7 +145,7 @@ export async function overdueList(db: Tx, session: Session) {
   });
 }
 
-export type ReminderRow = { id: number; rentNo: string; customer: string; mobile: string | null; at: string; items: number; token: string; total: string };
+export type ReminderRow = { id: number; rentNo: string; customer: string; mobile: string | null; altMobile: string | null; at: string; items: number; token: string; total: string };
 
 /** Who to message today: going out today / tomorrow, due back today / tomorrow, overdue (click-to-chat on the page). */
 export async function rentalReminders(session: Session) {
@@ -153,12 +153,12 @@ export async function rentalReminders(session: Session) {
   const db = await getDb();
   const bid = session.business!.id, tz = session.business!.timeZone;
   const today = sql`(now() at time zone ${tz})::date`;
-  const base = (where: SQL, at: SQL) => db.execute<{ id: number; rent_no: string; customer: string; mobile: string | null; at: string; items: number; token: string; total: string }>(sql`
-    select r.id::int, r.rent_no, c.display_name customer, c.mobile, ${at}::text at, (select count(*)::int from rental_lines rl where rl.rental_id = r.id) items, r.public_token token,
+  const base = (where: SQL, at: SQL) => db.execute<{ id: number; rent_no: string; customer: string; mobile: string | null; alt_mobile: string | null; at: string; items: number; token: string; total: string }>(sql`
+    select r.id::int, r.rent_no, c.display_name customer, c.mobile, c.alternate_number alt_mobile, ${at}::text at, (select count(*)::int from rental_lines rl where rl.rental_id = r.id) items, r.public_token token,
            coalesce(d.grand_total, 0)::text total
       from rental_orders r join contacts c on c.id = r.contact_id left join documents d on d.id = r.sale_document_id
      where r.business_id = ${bid} and ${where} ${can(session, "rental.view_all") ? sql`` : sql`and r.created_by = ${session.user.id}`}
-     order by 5`);
+     order by 6`);
   const outEnd = (day: SQL) => sql`r.status = 'out' and exists (select 1 from rental_bookings b where b.rental_id = r.id and b.status = 'out' and (b.end_at at time zone ${tz})::date = ${day})`;
   const minOutEnd = sql`(select min(b.end_at) from rental_bookings b where b.rental_id = r.id and b.status = 'out')`;
   const [pickupToday, pickupTomorrow, dueToday, dueTomorrow, overdue] = await Promise.all([
@@ -168,7 +168,7 @@ export async function rentalReminders(session: Session) {
     base(outEnd(sql`${today} + 1`), minOutEnd),
     base(sql`r.status = 'out' and exists (select 1 from rental_bookings b where b.rental_id = r.id and b.status = 'out' and b.end_at < now())`, minOutEnd),
   ]);
-  const map = (rows: typeof pickupToday): ReminderRow[] => rows.map((r) => ({ id: Number(r.id), rentNo: r.rent_no, customer: r.customer, mobile: r.mobile, at: r.at, items: Number(r.items), token: r.token, total: r.total }));
+  const map = (rows: typeof pickupToday): ReminderRow[] => rows.map((r) => ({ id: Number(r.id), rentNo: r.rent_no, customer: r.customer, mobile: r.mobile, altMobile: r.alt_mobile, at: r.at, items: Number(r.items), token: r.token, total: r.total }));
   return { pickupToday: map(pickupToday), pickupTomorrow: map(pickupTomorrow), dueToday: map(dueToday), dueTomorrow: map(dueTomorrow), overdue: map(overdue) };
 }
 

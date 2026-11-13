@@ -108,7 +108,7 @@ export function ContactTable({ initial, loadMore, sort, sortLink, empty, kind, c
           <dt className="text-ink-soft">{kind === "customer" ? "Balance due" : "We owe"}</dt><dd className="font-semibold tabular-nums">{fmt(Math.max(Number(shareWith.balance), 0), sym)}</dd>
           {shareWith.whatsappOptOut && <><dt className="text-ink-soft">WhatsApp</dt><dd className="text-accent-2">opted out of messages</dd></>}
         </dl>
-        <ShareStatement contactId={shareWith.id} name={shareWith.displayName} mobile={shareWith.mobile} token={shareWith.publicToken} due={String(shareWith.balance)} sym={sym} businessName={businessName} />
+        <ShareStatement contactId={shareWith.id} name={shareWith.displayName} mobile={shareWith.mobile} alternate={shareWith.alternateNumber} token={shareWith.publicToken} due={String(shareWith.balance)} sym={sym} businessName={businessName} />
         <div className="mt-3 border-t border-line-soft pt-2 text-[12px]"><Link prefetch={false} href={`/contacts/${shareWith.id}?as=${side}&tab=statement`} className="text-brand hover:underline">Open full statement →</Link></div>
       </Modal>
     )}
