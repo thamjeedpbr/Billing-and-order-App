@@ -56,6 +56,7 @@ jobs:
   # What this run releases, from the tag (or the manual run's inputs), and its version.
   plan:
     runs-on: ubuntu-latest
+    permissions: { contents: read, actions: write }
     outputs:
       version: ${{ steps.p.outputs.version }}
       desktop: ${{ steps.p.outputs.desktop }}
@@ -63,6 +64,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
+      # Artifacts count against the account's storage quota (installers are a few hundred MB a release), and a full quota
+      # fails the build's uploads (desktop-v0.2.10). Earlier release runs' leftovers go first: only one release runs at a
+      # time (concurrency), so none of them is still needed. GitHub recounts usage every 6–12 hours, so this helps the
+      # next release more than this one.
+      - name: Clear old release artifacts
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          for RUN in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/desktop-release.yml/runs?per_page=50" --jq '.workflow_runs[].id'); do
+            [ "$RUN" = "$GITHUB_RUN_ID" ] && continue
+            for A in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts?per_page=100" --jq '.artifacts[] | select(.expired | not) | .id'); do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$A" && echo "deleted artifact $A (run $RUN)" || true
+            done
+          done
       - name: What to release
         id: p
         # hand-typed inputs go through env, never straight into the script
@@ -405,3 +419,18 @@ jobs:
           else
             gh release create "v$VERSION" -R "$RELEASES_REPO" --target main --title "Billing & Orders $VERSION" --notes-file notes.md --latest dist/*
           fi
+
+  # Once the release is out, this run's own artifacts go at once rather than waiting out their retention. Kept when
+  # something failed, so "Re-run failed jobs" can still pick them up.
+  cleanup:
+    needs: [plan, play, manifest, public-release]
+    if: ${{ always() && needs.public-release.result == 'success' && needs.manifest.result != 'failure' && needs.play.result != 'failure' }}
+    runs-on: ubuntu-latest
+    permissions: { actions: write }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - name: Delete this run's artifacts
+        run: |
+          for A in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts[].id'); do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$A" && echo "deleted artifact $A" || true
+          done
