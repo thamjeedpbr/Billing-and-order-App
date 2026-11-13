@@ -3,6 +3,8 @@ package com.quikpair.billing
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.pm.PackageManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -17,6 +19,8 @@ import android.view.MotionEvent
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -84,7 +88,7 @@ class MainActivity : Activity() {
         }
         web.addJavascriptInterface(Bridge(), "BillingAndroid")
         web.addJavascriptInterface(Connect(), "BillingConnect")
-        web.webChromeClient = WebChromeClient()
+        web.webChromeClient = Chrome()
         web.webViewClient = Client()
         // a tablet in use never jumps back to the website mid-bill
         web.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_DOWN) fallback?.input(); false }
@@ -223,6 +227,58 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Later") { _, _ -> prefs.edit().putLong("update_later_${l.version}", System.currentTimeMillis() + 24 * 3600_000L).apply() }
             .show()
+    }
+
+    /** A page's camera request waiting for Android's camera permission; a file picker waiting for its result. */
+    private var cameraAsk: PermissionRequest? = null
+    private var filePick: ValueCallback<Array<Uri>>? = null
+
+    /**
+     * The page may use the camera (barcode / IMEI scan) — only the website or the shop PC in use, only the camera (never
+     * the microphone), and only after Android's camera permission (asked once). Photo / ID-proof upload buttons get the
+     * system file picker (gallery, files, or the camera app where the picker offers it).
+     */
+    private inner class Chrome : WebChromeClient() {
+        override fun onPermissionRequest(request: PermissionRequest) {
+            runOnUiThread {
+                val wantsCamera = PermissionRequest.RESOURCE_VIDEO_CAPTURE in request.resources
+                if (!wantsCamera || !allowed(Fallback.originOf(request.origin.toString()))) { request.deny(); return@runOnUiThread }
+                if (checkSelfPermission(android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                    request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+                } else {
+                    cameraAsk?.deny()
+                    cameraAsk = request
+                    requestPermissions(arrayOf(android.Manifest.permission.CAMERA), REQ_CAMERA)
+                }
+            }
+        }
+
+        override fun onPermissionRequestCanceled(request: PermissionRequest) { if (cameraAsk == request) cameraAsk = null }
+
+        override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+            filePick?.onReceiveValue(null)
+            filePick = callback
+            return try { startActivityForResult(params.createIntent(), REQ_FILE); true }
+            catch (_: ActivityNotFoundException) { filePick = null; callback.onReceiveValue(null); false }
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_CAMERA) return
+        val ask = cameraAsk ?: return
+        cameraAsk = null
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) ask.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+        else { ask.deny(); Toast.makeText(this, "Camera not allowed — turn it on in Android Settings › Apps › Billing & Orders", Toast.LENGTH_LONG).show() }
+    }
+
+    @Deprecated("Activity result of the file picker")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_FILE) return
+        val cb = filePick ?: return
+        filePick = null
+        cb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
     }
 
     private inner class Client : WebViewClient() {
@@ -383,5 +439,7 @@ class MainActivity : Activity() {
         const val OFFLINE_PAGE = "${ASSETS}offline.html"
         const val CONNECT_PAGE = "${ASSETS}connect.html"
         const val UPDATE_EVERY_MS = 4 * 3600_000L
+        const val REQ_CAMERA = 41
+        const val REQ_FILE = 42
     }
 }
