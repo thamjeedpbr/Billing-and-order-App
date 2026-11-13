@@ -12,7 +12,8 @@ import { addLine, createJobs, createJobsSchema, deliver, deliverSchema, lineInSc
 import { saveSaleTx, saleSchema, cancelSaleTx } from "../src/lib/services/sale-post";
 import { mergeSalesTx } from "../src/lib/services/sale-merge-post";
 import { createSaleReturnTx, saleReturnSchema, cancelReturnTx } from "../src/lib/services/return-post";
-import { saveRule, ruleSchema, stopRule, commissionSummary, listCommissionEntries, payCommission, payoutSchema, pendingFor, commissionFor } from "../src/lib/services/commissions";
+import { saveRule, ruleSchema, stopRule, commissionSummary, listCommissionEntries, payCommission, payoutSchema, pendingFor, commissionFor, recalculateCommissions, recalcSchema, paidShare, commissionStatement } from "../src/lib/services/commissions";
+import { refreshPaid } from "../src/lib/services/documents";
 import { hasSignature } from "../src/lib/services/attachments";
 import { latestSignatures } from "../src/lib/signatures";
 
@@ -199,6 +200,102 @@ run("staff commissions", () => {
     expect(commissionFor({ rateType: "fixed", rate: "50" }, D(0)).toNumber()).toBe(0);
     expect(commissionFor({ rateType: "fixed", rate: "50" }, D(10)).toNumber()).toBe(50);
     expect(commissionFor({ rateType: "percentage", rate: "2.5" }, D(1000)).toNumber()).toBe(25);
+  });
+});
+
+run("staff commissions — agents, when paid, recalculate", () => {
+  /** money in against a sale, the way the payment sheet records it */
+  const addSalePaymentTx = async (tx: Tx, session: Session, docId: number, methodId: number, amount: number) => {
+    const [d] = await tx.execute<{ location_id: number; contact_id: number }>(sql`select location_id::int, contact_id::int from documents where id = ${docId}`);
+    const [p] = await tx.execute<{ id: number }>(sql`insert into payments (business_id, location_id, contact_id, direction, payment_method_id, amount, paid_at, created_by)
+      values (${session.business!.id}, ${d!.location_id}, ${d!.contact_id}, 'in', ${methodId}, ${amount}, now(), ${session.user.id}) returning id::int`);
+    await tx.execute(sql`insert into payment_allocations (payment_id, document_id, amount) values (${p!.id}, ${docId}, ${amount})`);
+    await refreshPaid(tx, docId);
+  };
+  /** a second staff member, optionally flagged as a commission agent */
+  const staff = async (tx: Tx, bid: number, agent = false) => {
+    const [u] = await tx.execute<{ id: number }>(sql`insert into users (business_id, auth_user_id, username, first_name, is_commission_agent)
+      values (${bid}, gen_random_uuid(), ${"t-agent-" + Math.floor(Math.random() * 1e8)}, 'Agent', ${agent}) returning id::int`);
+    return Number(u!.id);
+  };
+  const withMode = (s: Session, agentMode: string) => ({ ...s, business: { ...s.business!, settings: { ...(s.business!.settings ?? {}), commissions: { agentMode } } } }) as Session;
+
+  it("a sales agent picked on the bill earns instead of the biller; only agents in 'dedicated agents' mode", { timeout: 60000 }, async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx);
+      const item = await f.product("T-CAgent", 100);
+      await f.receive(item, 10, 60);
+      const A = await staff(tx, f.bid, true), plain = await staff(tx, f.bid, false);
+      await saveRule(tx, f.session, ruleSchema.parse({ userId: f.U, module: "sale", basis: "order_total", rateType: "percentage", rate: 5 }));
+      await saveRule(tx, f.session, ruleSchema.parse({ userId: A, module: "sale", basis: "order_total", rateType: "percentage", rate: 10 }));
+      const sess = withMode(f.session, "dedicated_agents");
+      const sale = (s: Session, agent: number | null) => saveSaleTx(tx, s, saleSchema.parse({ status: "final", subType: "invoice", contactId: f.C, locationId: f.L, commissionAgentId: agent,
+        lines: [{ variationId: item.variationId, quantity: 2, unitPrice: 100 }], payments: [{ paymentMethodId: f.cash, accountId: null, amount: 200 }] }));
+      const a = await sale(sess, A);
+      const e = await f.entries(a.id);
+      expect(e).toHaveLength(1);
+      expect(e[0]).toMatchObject({ user_id: A });
+      expect(await f.earned(a.id)).toBe(20); // the agent's 10%, not the biller's 5%
+      // not an agent → refused in dedicated mode, fine in "any staff" mode
+      await expect(sale(sess, plain)).rejects.toThrow(/agent/);
+      const b = await sale(withMode(f.session, "selected_user"), plain);
+      expect(await f.earned(b.id)).toBe(0); // the picked person has no rule
+      // the business pays the biller: a stale agent id is ignored
+      const c = await sale(withMode(f.session, "logged_in_user"), A);
+      expect((await f.entries(c.id))[0]).toMatchObject({ user_id: f.U });
+      expect(await f.earned(c.id)).toBe(10);
+    });
+  });
+
+  it("'when paid' earns as the money comes in: nothing on credit, part on a part payment, all when paid", { timeout: 60000 }, async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx);
+      // payments load the business from the DB (not the session): switch the module on there
+      await tx.execute(sql`update businesses set enabled_modules = coalesce(enabled_modules, '{}'::jsonb) || '{"commissions": true}'::jsonb where id = ${f.bid}`);
+      const item = await f.product("T-CPaid", 100);
+      await f.receive(item, 10, 60);
+      await saveRule(tx, f.session, ruleSchema.parse({ userId: f.U, module: "sale", basis: "order_paid", rateType: "percentage", rate: 10 }));
+      const sale = await saveSaleTx(tx, f.session, saleSchema.parse({ status: "final", subType: "invoice", contactId: f.C, locationId: f.L,
+        lines: [{ variationId: item.variationId, quantity: 4, unitPrice: 100 }] }));
+      expect(await f.earned(sale.id)).toBe(0);
+      await addSalePaymentTx(tx, f.session, sale.id, f.cash, 100);
+      expect(await f.earned(sale.id)).toBe(10); // a quarter paid → 10% of 100
+      await addSalePaymentTx(tx, f.session, sale.id, f.cash, 300);
+      expect(await f.earned(sale.id)).toBe(40);
+      const notes = (await tx.execute<{ note: string | null }>(sql`select note from commission_entries where source_id = ${sale.id} order by id`)).map((r) => r.note);
+      expect(notes).toEqual(["Payment received", "Payment received"]);
+      // pure share: a return that clears an unpaid bill is not money in
+      expect(paidShare(1000, 200, 200).toNumber()).toBe(0);
+      expect(paidShare(1000, 500, 0).toNumber()).toBe(0.5);
+      expect(paidShare(1000, 1200, 200).toNumber()).toBe(1);
+    });
+  });
+
+  it("recalculate period: bills made before a rule existed take today's rule; a second run changes nothing", { timeout: 60000 }, async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx);
+      const item = await f.product("T-CRecalc", 100);
+      await f.receive(item, 10, 60);
+      const sale = await saveSaleTx(tx, f.session, saleSchema.parse({ status: "final", subType: "invoice", contactId: f.C, locationId: f.L,
+        lines: [{ variationId: item.variationId, quantity: 3, unitPrice: 100 }], payments: [{ paymentMethodId: f.cash, accountId: null, amount: 300 }] }));
+      await saveRule(tx, f.session, ruleSchema.parse({ userId: f.U, module: "sale", basis: "order_total", rateType: "percentage", rate: 5 }));
+      const { syncDocumentCommissions } = await import("../src/lib/services/commissions");
+      expect((await syncDocumentCommissions(tx, f.session, sale.id)).changed).toBe(0); // normal sync: no backfill
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+      const r = await recalculateCommissions(tx, f.session, recalcSchema.parse({ from: today, to: today }));
+      expect(r.bills).toBeGreaterThanOrEqual(1);
+      expect(await f.earned(sale.id)).toBe(15);
+      expect((await f.entries(sale.id))[0]).toMatchObject({ user_id: f.U });
+      expect((await recalculateCommissions(tx, f.session, recalcSchema.parse({ from: today, to: today }))).entries).toBe(0);
+      // the backfilled rule keeps counting: a return lowers it instead of wiping it out
+      const [line] = await tx.execute<{ id: number }>(sql`select id::int from document_lines where document_id = ${sale.id}`);
+      await createSaleReturnTx(tx, f.session, saleReturnSchema.parse({ saleId: sale.id, docDate: today, lines: [{ lineId: line!.id, quantity: 1 }] }));
+      expect(await f.earned(sale.id)).toBe(10);
+      expect(recalcSchema.safeParse({ from: today, to: "2000-01-01" }).success).toBe(false);
+      // the statement adds up
+      const st = (await commissionStatement(f.session, { userId: f.U, from: today, to: today }))!;
+      expect(Number(st.closing)).toBeCloseTo(Number(st.opening) + Number(st.earned) - Number(st.reversed) - Number(st.paid), 2);
+    });
   });
 });
 

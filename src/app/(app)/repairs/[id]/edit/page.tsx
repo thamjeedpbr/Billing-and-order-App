@@ -27,6 +27,7 @@ export default async function EditRepairJobPage({ params }: { params: Promise<{ 
         problems: job.problems, description: job.description ?? "", accessoriesIn: job.accessoriesIn, risks: job.risks, condition: job.condition ?? {},
         lockType: job.lockType as "none" | "pin" | "password" | "pattern", hasLock: job.hasLock, estimate: job.estimate != null ? String(Number(job.estimate)) : "", promisedAt: local,
         technicianId: job.technicianId, notes: job.notes ?? "", advanceTaken: Number(v.money.advanceTaken) > 0,
+        waUpdates: job.waUpdates, intakeWarranty: job.intakeWarranty, intakeWarrantyNote: job.intakeWarrantyNote ?? "", intakeWarrantyUntil: job.intakeWarrantyUntil ?? "",
       }}
       customers={customers} users={opts.users} settings={repairSettings(session.business!.settings)} sym={session.business!.currencySymbol}
       canAssign={can(session, "repair.assign_technician")}

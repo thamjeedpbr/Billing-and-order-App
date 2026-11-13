@@ -31,6 +31,7 @@ export default async function EditSalePage({ params }: { params: Promise<{ id: s
     docDate: sale.docDate ? new Date(sale.docDate).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10),
     referenceNo: sale.referenceNo,
     notes: sale.notes,
+    commissionAgentId: sale.commissionAgentId ?? null,
     discountType: sale.discountType,
     discountValue: sale.discountValue ?? "0",
     shippingCharges: sale.shippingCharges ?? "0",
@@ -53,6 +54,8 @@ export default async function EditSalePage({ params }: { params: Promise<{ id: s
       note: r.l.note ?? "",
       trackBatches: false,
       trackExpiry: false,
+      serialised: !!r.serialised,
+      serials: r.l.serialNumbers ?? [],
     })),
   };
 

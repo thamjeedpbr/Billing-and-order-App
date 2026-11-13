@@ -6,7 +6,7 @@ import { batchJobIds, getJob } from "@/lib/services/repair";
 import { publicShop } from "@/lib/services/public-docs";
 import { repairSettings } from "@/lib/services/repair-settings";
 import { fmt } from "@/components/documents/money";
-import { fmtDateTime } from "@/lib/format";
+import { fmtDate, fmtDateTime } from "@/lib/format";
 import { ReceiptAutoPrint } from "@/app/(print)/print/sales/[id]/print";
 import { deviceName } from "@/components/repairs/status";
 import { getDb } from "@/lib/db/client";
@@ -37,6 +37,8 @@ export default async function JobCard({ params, searchParams }: { params: Promis
   const thermal = format === "80";
   const qr = first.job.isInternal ? null : await QRCode.toString(`${origin}/t/${first.job.publicToken}`, { type: "svg", margin: 1, errorCorrectionLevel: "M" });
   const advance = jobs.reduce((a, j) => a + Number(j.money.advanceTaken), 0);
+  const billed = jobs.reduce((a, j) => a + Number(j.money.total), 0);
+  const discount = jobs.reduce((a, j) => a + Number(j.money.discount) + Number(j.money.lineDiscount), 0);
   const estimate = jobs.reduce((a, j) => a + Number(j.job.estimate ?? 0), 0);
   const c = first.customer;
   // the customer's on-screen signatures (intake, and delivery once handed back)
@@ -74,13 +76,29 @@ export default async function JobCard({ params, searchParams }: { params: Promis
             {j.job.hasLock && <tr><td>Lock</td><td>Given ({j.job.lockType}) — kept by the shop</td></tr>}
             {j.job.estimate != null && <tr><td>Estimate</td><td>{fmt(j.job.estimate, sym)}</td></tr>}
             {j.job.isWarranty && <tr><td>Warranty</td><td>Repair warranty re-entry</td></tr>}
+            {j.job.intakeWarranty && <tr><td>Under warranty</td><td>Yes{j.job.intakeWarrantyUntil ? ` — till ${j.job.intakeWarrantyUntil}` : ""}{j.job.intakeWarrantyNote ? ` · ${j.job.intakeWarrantyNote}` : ""}</td></tr>}
+            {Number(j.money.total) > 0 && (Number(j.money.discount) > 0.005 || Number(j.money.lineDiscount) > 0.005) && <tr><td>Bill</td><td>{fmt(j.money.gross, sym)} − discount {fmt(Number(j.money.discount) + Number(j.money.lineDiscount), sym)} = <b>{fmt(j.money.total, sym)}</b></td></tr>}
           </tbody></table>
         </div>
       ))}
       <table className="jc mt-2"><tbody>
         {estimate > 0 && <tr><td className="font-semibold">Total estimate</td><td className="text-right">{fmt(estimate, sym)}</td></tr>}
+        {discount > 0.005 && <tr><td className="font-semibold">Discount</td><td className="text-right">− {fmt(discount, sym)}</td></tr>}
+        {billed > 0 && <tr><td className="font-semibold">Bill so far</td><td className="text-right">{fmt(billed, sym)}</td></tr>}
         {advance > 0 && <tr><td className="font-semibold">Advance paid</td><td className="text-right">{fmt(advance, sym)}</td></tr>}
       </tbody></table>
+      {/* once delivered: the warranty (the delivery receipt carries the full card) and the after-repair terms */}
+      {jobs.some((j) => j.job.status === "delivered") && !first.job.isInternal && (
+        <div className="mt-2 border-2 border-black p-2" style={{ breakInside: "avoid" }}>
+          <div className="font-bold">WARRANTY</div>
+          {jobs.filter((j) => j.job.status === "delivered").map((j) => (
+            <div key={j.job.id}>{jobs.length > 1 ? `${j.job.jobNo}: ` : ""}{j.job.warrantyUntil ? `Repair warranty till ${fmtDate(j.job.warrantyUntil)}` : "No repair warranty"}{j.job.warrantyNote ? ` — ${j.job.warrantyNote}` : ""}
+              {j.lines.filter((l) => l.warrantyUntil).map((l) => <div key={l.lineId} className="pl-3 text-[12px]">{l.name}: till {fmtDate(l.warrantyUntil)}</div>)}
+            </div>
+          ))}
+          {settings.afterTerms && <p className="mt-1 whitespace-pre-line text-[11.5px]">{settings.afterTerms}</p>}
+        </div>
+      )}
       <div className={thermal ? "mt-2 text-center" : "mt-3 flex items-end justify-between gap-4"}>
         <div className="text-[11.5px]">
           {settings.cardTerms && <p className="whitespace-pre-line"><b>Terms: </b>{settings.cardTerms}</p>}
@@ -94,6 +112,24 @@ export default async function JobCard({ params, searchParams }: { params: Promis
           <div className="text-[10px]">Scan to track</div>
         </div>}
       </div>
+      {/* A4: a tear-off slip for the customer — job no(s), device, promised time and advance — to bring at collection */}
+      {!thermal && !first.job.isInternal && (
+        <div className="mt-5" style={{ breakInside: "avoid" }}>
+          <div className="flex items-center gap-2 text-[10px] text-gray-500"><span>✂</span><span className="flex-1 border-t border-dashed border-gray-500" /><span>Customer copy — cut here</span></div>
+          <div className="mt-2 flex items-start justify-between gap-4 rounded border border-black p-2">
+            <div className="min-w-0">
+              <div className="font-bold">{shop?.name ?? b.name}{shop?.mobile ? ` · ${showPhone(shop.mobile, businessCountry(session.business))}` : ""}</div>
+              <div className="mt-1 text-[14px] font-bold">{first.job.batchNo && jobs.length > 1 ? `Batch ${first.job.batchNo}` : first.job.jobNo}</div>
+              <div>{jobs.map((j) => `${j.job.jobNo} — ${deviceName(j.job)}`).join(" · ")}</div>
+              <div>Received {fmtDateTime(first.job.createdAt)}{first.job.promisedAt ? ` · Promised ${fmtDateTime(first.job.promisedAt)}` : ""}</div>
+              <div>{c?.name}</div>
+              {(estimate > 0 || advance > 0) && <div>{estimate > 0 ? `Estimate ${fmt(estimate, sym)}` : ""}{estimate > 0 && advance > 0 ? " · " : ""}{advance > 0 ? `Advance paid ${fmt(advance, sym)}` : ""}</div>}
+              <div className="mt-1 text-[10.5px]">Bring this slip when you collect the device.</div>
+            </div>
+            {qr && <div className="w-20 shrink-0 text-center"><div dangerouslySetInnerHTML={{ __html: qr }} /><div className="text-[9px]">Track</div></div>}
+          </div>
+        </div>
+      )}
       <div className="no-print mt-3 flex justify-center gap-2 text-[12px]">
         <a className="rounded border px-3 py-1" href={`?format=${thermal ? "a4" : "80"}`}>{thermal ? "A4" : "80 mm"}</a>
       </div>

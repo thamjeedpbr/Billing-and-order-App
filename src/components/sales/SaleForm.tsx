@@ -36,6 +36,8 @@ export type SaleInitial = {
   docDate: string;
   referenceNo: string | null;
   notes: string | null;
+  /** modules/commissions.md: the sales agent picked on the bill */
+  commissionAgentId?: number | null;
   discountType: string | null;
   discountValue: string;
   shippingCharges: string;
@@ -78,6 +80,7 @@ export function SaleForm({
   editFinal = null,
   ui,
   startAsOrder = false,
+  agents = [],
 }: {
   initial: SaleInitial | null;
   customers: CustomerOption[];
@@ -100,6 +103,8 @@ export function SaleForm({
   ui: SaleUiSettings;
   /** Open in "Take order" mode (from the orders board: /sales/new?order=1). */
   startAsOrder?: boolean;
+  /** Sales agents who can earn the commission on this bill (empty = the biller earns; services/commissions.ts agentOptions). */
+  agents?: Opt[];
 }) {
   const id = initial?.id ?? null;
   const [state, formAction, pending] = useActionState(saleFormAction.bind(null, id), null);
@@ -275,6 +280,8 @@ export function SaleForm({
     note: "",
     trackBatches: !!v.trackBatches,
     trackExpiry: !!v.trackExpiry,
+    serialised: !!v.serialised,
+    serials: [],
   });
   const makeCustom = (customName: string): EditLine => ({
     key: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -654,6 +661,14 @@ export function SaleForm({
                     <Input name="referenceNo" value={referenceNo} onChange={(e) => setReferenceNo(e.target.value)} placeholder="PO-8821" />
                   </Field>
                 </div>
+                {agents.length > 0 && (
+                  <Field label="Sales agent" hint="Earns the commission on this bill" error={err?.fieldErrors?.commissionAgentId}>
+                    <Select name="commissionAgentId" defaultValue={initial?.commissionAgentId ?? ""}>
+                      <option value="">— the person billing —</option>
+                      {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                    </Select>
+                  </Field>
+                )}
                 <Field label="Notes">
                   <Textarea name="notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Printed on the bill" />
                 </Field>
@@ -756,6 +771,7 @@ export function SaleForm({
           cols={{ unitPrice: col.unit_price, taxMode: col.tax_mode, discount: col.discount, tax: col.tax }}
           contactId={contactId && !isWalkIn ? Number(contactId) : null}
           priceGroups={priceGroups} makeLine={makeLine} makeCustom={makeCustom} autoFocus={!id}
+          locationId={locationId ? Number(locationId) : null}
         />
       </EditorLayout>
       {payModalOpen && (

@@ -342,4 +342,37 @@ create table serial_holds (                          -- maintenance; also used b
 - Public quote `/r/[token]` (token `<businessId>-<22 chars>`): items, period, money, terms; "Accept" only records the name and time (staff still Confirm).
 - Screens: `/rentals/addons`, `/rentals/holds`, `/rentals/reminders` (WhatsApp click-to-chat), `/rentals/reports`; widget `components/dashboard/widgets/RentalWidget.tsx`.
 - WhatsApp Cloud API auto-messages (Settings › Messaging, `services/whatsapp.ts`, off by default): a new quote, due back within 24 h and overdue (past end + grace, at most 7 days back) — the last two from the hourly `rental_daily` job, once per end time (an extension that runs late is told again). Result on the rental timeline (`rental_events.event = whatsapp`).
-- Not yet: delivery / pickup times on the editor, add-ons on the New rental screen (added from the rental page), signatures, rental lines in the main Reports index, Cloud API auto-messages, depreciation.
+- Built since: delivery / pickup times on the editor, add-ons on the New rental screen, on-screen signatures (hand over), Cloud API auto-messages (above).
+- Not yet: rental lines in the main Reports index, depreciation.
+
+## Quikpair parity (2026-11-13)
+- Custom rate tiers: a product can have extra "N h block" rows with their own hours; the cheapest-cover solver uses them like the fixed tiers.
+- Rental tax per product: `products.rent_tax_category_id` (else the product's own tax) and `rent_tax_inclusive` ("Rates include tax"). The quote, the rental page, the agreement, the public quote and the bill all show the tax row. Delivery charge has its own tax category and included switch (in `rental_orders.delivery`).
+- Discount and insurance can be changed after hand over (any status except closed / cancelled, and only while the bill is a draft) — "Discount / insurance" on the rental page; a discount can also be set at take back and at settle. Key `rental.discount` or `rental.edit_price`; audit `discount_changed` / `insurance_changed`, timeline event `adjusted`. A % discount is taken on the gross (with tax) rent + insurance.
+- Delivery and pickup times on the editor, rental page, agreement, calendar (D / P marks, "Deliveries & pickups" list) and reminders.
+- `/rentals/availability`: total / booked / on hold / free per item for a period; a unit row opens `/rentals/availability/[unitId]` with its bookings and holds.
+- Reports: "Utilisation by unit" (booked hours / hours in the period).
+- Extend and late return offer "same tier repeated" (Quikpair) or "cheapest re-quote"; the screen picks the cheaper by default. A line priced "same tier" keeps its breakdown until it is edited again.
+- Per-line "Charge as": cheapest (auto), only one tier (forced, follows the dates) or a typed breakdown (manual, kept on re-quote) — needs `rental.edit_price`, audited. `rental_lines.pricing_mode`.
+- Insurance terms per product (`products.rental_insurance_terms`, copied to `rental_lines.insurance_terms`), printed on the agreement and the public quote.
+- **Photos per unit**: each booking row on the rental page has its own photos (attachment entity `rental_booking`, kinds Before / After / Photo), so a dent stays with the unit that had it — a swap gives the new unit its own set. Loaded for all units in one query (`listAttachmentsMany`); add / remove needs `rental.update`, `rental.handover` or `rental.take_back`.
+
+## Round 2 (2026-11-13)
+- **Booking desk** `/rentals/availability`: search name / SKU / barcode / serial, presets Today / Tomorrow / Weekend / Next 7 days, each item's tier rates and the price of the window for one unit (`windowPricesTx`, services/rental-desk.ts). "Book" or a small cart opens New rental prefilled: `/rentals/new?start=&end=&loc=&items=12,15x2,18:55` (`lib/rental-prefill.ts`; productId, productId x qty, productId : serialId).
+- **Calendar**: Month view (default) with bars coloured by item, "+N more", product filter and legend; a day opens a drawer (pickups, returns, booked all day, "New rental on this day"), a bar opens a drawer linking to the rental. The 14-day grid is the "Units" view; an empty cell starts a new rental for that unit and day.
+- **Rentals list**: filters in the URL (`from`, `to` = booking window, `customer`, `loc`, `delivery`, `due=1`, `min`, `max`) with presets and removable chips; row buttons Open, Edit (quote), Take money, Print, WhatsApp, Cancel (each by permission; Take money / Cancel open the rental with `?do=money` / `?do=cancel`).
+- **Payment ledger** on the rental page and the agreement: advance, deposit, bill payments, paid from wallet, advance / deposit set against the bill, refunds, deposit refunds, left in wallet — date, method, who, reference. "We owe the customer ₹x" (unused advance; deposit once the rental is over) and **Refund** at any status (`rental.refund`): to cash (refund payments, deposit first) or kept in the wallet (deposit out + back in as wallet money; advance marked `refund_wallet`). A returned rental with a final bill and nothing held closes.
+- **Line breakdown**: "2 × day @ ₹500 + 1 × 6 h block @ ₹150", duration "3d 4h", the tax rate and whether it is included — on the rental page and the agreement.
+- **Commission agent** on a rental (`rental_orders.commission_agent_id`, same modes as a sale's agent): picker on New / Edit and "Agent & terms" on the rental page; copied to every bill's `documents.commission_agent_id`; the commission engine's rental earner is the agent, else whoever made it. The rental page shows who earns and the state (earned / on the final bill / no rule).
+- **Customer ID** on the contact (`contacts.id_type`, `id_number`, `id_verified_at`, `id_verified_by`): contact page and rental page ("Update ID"). Settings › Rental "Confirm only when the customer's ID is verified" (default off).
+- **Rentals on the contact page** (`components/rentals/CustomerRentals.tsx`): open, overdue, deposits held, lifetime rent, latest rentals.
+- **Cancel** offers: no charge, a fixed fee, time used (re-quoted to when the items came back) or the full charge — the last two only after hand over; they finalise the bill (advance first, then deposit; the rest shows as owed).
+- **Swap warning**: marking the old unit damaged / maintenance lists its later bookings on other rentals (`swapImpactTx`).
+- **Confirm picker**: lines with no unit show the units to be assigned; staff can change them.
+- **Per-line dates**: a line can have its own start / end inside the rental ("Own dates…" on the editor); pricing and bookings use them.
+- **Insurance terms per rental** (`rental_orders.insurance_terms`) override the item / shop terms on the agreement.
+- **Agreement**: payment history, a PAID / BALANCE DUE stamp, Settings › Rental › layout classic / compact.
+- **Reports**: rentals by status, cash-flow block, CSV export (`/rentals/reports/export`) and Print.
+- **Dashboard widget**: Today / Tomorrow switch for pickups and returns.
+- Small: Call link on the rental header, delete a quote with no bill or money (`rental.delete`), "Bill as half day" after the "Today 8–8" preset when an item has a half-day rate (no price permission needed, ≤ 12 h).
+- Schema: `contacts.id_*`, `rental_orders.commission_agent_id`, `rental_orders.insurance_terms`, `commission_rules.used_only` — needs a migration. Run `pnpm db:seed` for `rental.refund`.

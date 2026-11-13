@@ -349,7 +349,7 @@ export async function searchVariations(session: Session, q: string, limit = 15) 
   return db.select({
     variationId: s.variations.id, productId: s.products.id, name: s.products.name, variation: s.variations.name, sku: s.variations.sku, barcode: s.variations.barcode,
     unit: s.units.shortName, unitId: s.products.unitId, purchasePriceExc: s.variations.purchasePriceExc, sellPriceInc: s.variations.sellPriceInc,
-    taxCategoryId: s.products.taxCategoryId, taxRate: s.taxCategories.nominalRate, taxMode: s.products.taxMode, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry, manageStock: s.products.manageStock,
+    taxCategoryId: s.products.taxCategoryId, taxRate: s.taxCategories.nominalRate, taxMode: s.products.taxMode, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry, manageStock: s.products.manageStock, serialised: s.products.enableSerialNumbers,
     // cut-to-order: no stock of its own, but it can still be consumed — it draws from this raw product (manufacturing.ts).
     // stockFromRate is that raw product's rate expressed per unit of *this* product, for recipe cost previews.
     stockFromVariationId: s.products.stockFromVariationId,
@@ -360,7 +360,8 @@ export async function searchVariations(session: Session, q: string, limit = 15) 
     stockFromRate: sql<string | null>`(select sv.purchase_price_exc * coalesce(nullif(${s.products.stockFromFactor}, 0), 1) from variations sv where sv.id = ${s.products.stockFromVariationId})`,
   }).from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId)).leftJoin(s.units, eq(s.units.id, s.products.unitId)).leftJoin(s.taxCategories, eq(s.taxCategories.id, s.products.taxCategoryId))
     .where(and(eq(s.variations.businessId, bid), isNull(s.variations.deletedAt), isNull(s.products.deletedAt), eq(s.products.isActive, true), q.trim() ? or(ilike(s.products.name, term), sql`(${s.variations.name} <> 'DEFAULT' and ${s.variations.name} ilike ${term})`, ilike(s.variations.sku, term), eq(s.variations.barcode, q.trim()))! : undefined))
-    .orderBy(s.products.name, sql`${s.variations.baseVariationId} is not null`, s.variations.id).limit(limit);
+    // a scan lands on its item first: the exact barcode, then the exact SKU (any letter case), then by name
+    .orderBy(sql`case when ${s.variations.barcode} = ${q.trim()} then 0 when lower(${s.variations.sku}) = lower(${q.trim()}) then 1 else 2 end`, s.products.name, sql`${s.variations.baseVariationId} is not null`, s.variations.id).limit(limit);
 }
 export async function searchVariationsAction(q: string) {
   // returns purchase prices — for the people who buy / count stock, not every login
@@ -385,7 +386,7 @@ export const createPurchaseReturn = action({
 });
 export async function purchaseReturnFormAction(purchaseId: number, _prev: ActionResult<{ id: number; docNo: string | null }> | null, fd: FormData): Promise<ActionResult<{ id: number; docNo: string | null }>> {
   const { lines } = parseLinesForm(fd);
-  return createPurchaseReturn({ purchaseId, docDate: fd.get("docDate"), referenceNo: fd.get("referenceNo") || null, notes: fd.get("notes") || null, lines: lines.map((l) => ({ lineId: l.lineId, quantity: l.quantity || 0, note: l.note || null })), refundNow: fd.get("refundNow") === "on", paymentMethodId: fd.get("paymentMethodId") || null, accountId: fd.get("accountId") || null });
+  return createPurchaseReturn({ purchaseId, docDate: fd.get("docDate"), referenceNo: fd.get("referenceNo") || null, notes: fd.get("notes") || null, lines: lines.map((l) => ({ lineId: l.lineId, quantity: l.quantity || 0, note: l.note || null, serials: l.serials ? parseSerialList(String(l.serials)) : undefined })), refundNow: fd.get("refundNow") === "on", paymentMethodId: fd.get("paymentMethodId") || null, accountId: fd.get("accountId") || null });
 }
 export async function purchaseReturns(session: Session, purchaseId: number) {
   assertServerSession(session);

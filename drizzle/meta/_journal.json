@@ -267,6 +267,13 @@
       "when": 1794531027422,
       "tag": "0037_phones_with_code",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1794545504679,
+      "tag": "0038_rapid_thunderball",
+      "breakpoints": true
     }
   ]
 }

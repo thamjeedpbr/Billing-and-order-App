@@ -198,3 +198,113 @@ export async function usedDevicesWidgetData(db: Tx, session: Session): Promise<U
     soldThisMonth: Number(r?.sold ?? 0), salesThisMonth: m2(r?.sales), profitThisMonth: money ? m2(r?.profit) : null, oldest: Number(r?.oldest ?? 0),
   };
 }
+
+// ───────────────────────────── all phones (bought in the period) ─────────────────────────────
+export const REPORT_STATUSES = { in_stock: "In stock", in_repair: "In repair", sold: "Sold", returned: "Returned / cancelled" } as const;
+export type ReportStatus = keyof typeof REPORT_STATUSES;
+const statusWhere = (st: ReportStatus | null | undefined) => (st === "in_stock" ? sql`and ps.status = 'in_stock'` : st === "in_repair" ? sql`and ps.status = 'in_repair'` : st === "sold" ? sql`and ps.status = 'sold'`
+  : st === "returned" ? sql`and ps.status in ('returned', 'void', 'scrapped', 'lost', 'damaged')` : sql``);
+const esc = (q: string) => `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
+
+export type PhoneRow = {
+  serialId: number; boughtAt: string; docNo: string | null; purchaseId: number; brand: string | null; model: string | null; storage: string | null; imei: string; grade: string | null; status: string;
+  sellerName: string | null; sellerMobile: string | null;
+  /** with `used_devices.view_buy_price` */
+  buyPrice: string | null; paidToSeller: string | null; sellerDue: string | null; profit: string | null;
+  soldAt: string | null; saleDocId: number | null; saleDocNo: string | null; buyerName: string | null; buyerMobile: string | null;
+  /** the phone's price on the bill, and its share of what the bill has been paid (a bill may hold other things too) */
+  soldFor: string | null; collected: string | null; buyerDue: string | null;
+};
+export type PhoneFilter = { from: string | null; to: string | null; q?: string; status?: ReportStatus | null };
+
+/**
+ * Every used phone bought in the period (all time when `from` / `to` are null), searched by IMEI, model, brand, UD no.,
+ * seller or buyer, narrowed by status. Totals: bought and paid to sellers, sold and collected from buyers, what is
+ * still due each way. A cancelled buy counts nothing. Buy figures need `view_buy_price`, the seller `view_seller`.
+ */
+export async function phonesReport(db: Tx, session: Session, f: PhoneFilter) {
+  const bid = session.business!.id;
+  const q = (f.q ?? "").trim();
+  const like = esc(q); const digits = q.replace(/\D/g, "");
+  const seeSeller = can(session, "used_devices.view_seller");
+  const search = q ? sql`and (ps.serial_number ilike ${like} or ps.serial_2 ilike ${like} or u.model ilike ${like} or b.name ilike ${like} or d.doc_no ilike ${like} or sd.doc_no ilike ${like}
+    or (ps.status = 'sold' and sc.is_default is not true and (sc.display_name ilike ${like}${digits.length >= 4 ? sql` or sc.mobile like ${`%${digits}%`}` : sql``}))
+    ${seeSeller ? sql`or c.display_name ilike ${like}${digits.length >= 4 ? sql` or c.mobile like ${`%${digits}%`}` : sql``}` : sql``})` : sql``;
+  const dated = f.from && f.to ? sql`and ${day(session, sql`d.doc_date`)} between ${f.from}::date and ${f.to}::date` : sql``;
+  const rows = await db.execute<{ serial_id: number; doc_date: string; doc_no: string | null; purchase_id: number; purchase_status: string; brand: string | null; model: string | null; storage: string | null; imei: string; grade: string | null; status: string;
+    seller_name: string | null; seller_mobile: string | null; buy_total: string; buy_paid: string; cost: string | null;
+    sold_at: string | null; sale_id: number | null; sale_no: string | null; buyer_name: string | null; buyer_mobile: string | null; walk_in: boolean; line_total: string | null; line_exc: string | null; sale_total: string | null; sale_paid: string | null }>(sql`
+    select ps.id::int as serial_id, d.doc_date::text as doc_date, d.doc_no, d.id::int as purchase_id, d.status as purchase_status, b.name as brand, u.model, u.storage, ps.serial_number as imei, u.grade, ps.status,
+           c.display_name as seller_name, c.mobile as seller_mobile, d.grand_total::text as buy_total, d.paid_total::text as buy_paid, ps.unit_cost::text as cost,
+           case when ps.status = 'sold' then ps.sold_at::text end as sold_at, case when ps.status = 'sold' then sd.id::int end as sale_id, sd.doc_no as sale_no, sc.display_name as buyer_name, sc.mobile as buyer_mobile, coalesce(sc.is_default, true) as walk_in,
+           sl.unit_price_inc::text as line_total, sl.unit_price_exc::text as line_exc, sd.grand_total::text as sale_total, sd.paid_total::text as sale_paid
+      from used_device_details u join product_serials ps on ps.id = u.serial_id join documents d on d.id = u.purchase_document_id
+      join products p on p.id = ps.product_id left join brands b on b.id = p.brand_id left join contacts c on c.id = u.seller_contact_id
+      left join document_lines sl on sl.id = ps.sale_line_id and ps.status = 'sold' left join documents sd on sd.id = sl.document_id left join contacts sc on sc.id = sd.contact_id
+     where u.business_id = ${bid} and ps.business_id = ${bid} ${locs(session)} ${dated} ${statusWhere(f.status)} ${search}
+     order by d.doc_date desc, ps.id desc limit 2000`);
+  const money = can(session, "used_devices.view_buy_price");
+  const zero = () => new Decimal(0);
+  const t = { bought: zero(), paid: zero(), sellerDue: zero(), sales: zero(), collected: zero(), buyerDue: zero(), profit: zero(), sold: 0, count: 0 };
+  const out: PhoneRow[] = rows.map((r) => {
+    const cancelled = r.purchase_status === "cancelled";
+    const buy = cancelled ? zero() : D(r.buy_total), paid = cancelled ? zero() : D(r.buy_paid), sDue = Decimal.max(buy.minus(paid), 0);
+    const sold = r.sale_id != null;
+    // the phone's share of the bill's payments: its price × (paid ÷ bill total), never more than its price
+    const price = sold ? Decimal.min(D(r.line_total), D(r.sale_total)) : zero();
+    const ratio = sold && D(r.sale_total).gt(0) ? Decimal.min(D(r.sale_paid).div(r.sale_total!), 1) : new Decimal(sold ? 1 : 0);
+    const collected = price.mul(ratio).toDecimalPlaces(2), bDue = price.minus(collected);
+    const profit = sold && r.cost != null ? D(r.line_exc).minus(r.cost) : null;
+    if (!cancelled) { t.count++; t.bought = t.bought.plus(buy); t.paid = t.paid.plus(paid); t.sellerDue = t.sellerDue.plus(sDue); }
+    if (sold) { t.sold++; t.sales = t.sales.plus(price); t.collected = t.collected.plus(collected); t.buyerDue = t.buyerDue.plus(bDue); if (profit) t.profit = t.profit.plus(profit); }
+    return {
+      serialId: Number(r.serial_id), boughtAt: r.doc_date, docNo: r.doc_no, purchaseId: Number(r.purchase_id), brand: r.brand, model: r.model, storage: r.storage, imei: r.imei, grade: r.grade, status: r.status,
+      sellerName: seeSeller ? r.seller_name : null, sellerMobile: seeSeller ? r.seller_mobile : null,
+      buyPrice: money ? m2(buy) : null, paidToSeller: money ? m2(paid) : null, sellerDue: money ? m2(sDue) : null, profit: money && profit ? m2(profit) : null,
+      soldAt: r.sold_at, saleDocId: r.sale_id == null ? null : Number(r.sale_id), saleDocNo: sold ? r.sale_no : null, buyerName: sold && !r.walk_in ? r.buyer_name : null, buyerMobile: sold && !r.walk_in ? r.buyer_mobile : null,
+      soldFor: sold ? m2(price) : null, collected: sold ? m2(collected) : null, buyerDue: sold ? m2(bDue) : null,
+    };
+  });
+  return { rows: out, truncated: rows.length >= 2000, totals: { count: t.count, bought: money ? m2(t.bought) : null, paidToSellers: money ? m2(t.paid) : null, sellerDue: money ? m2(t.sellerDue) : null,
+    soldCount: t.sold, sales: m2(t.sales), collectedFromBuyers: m2(t.collected), buyerDue: m2(t.buyerDue), profit: money ? m2(t.profit) : null } };
+}
+
+// ───────────────────────────── seller dues / buyer dues ─────────────────────────────
+export type DueRow = { kind: "seller" | "buyer"; docId: number; docNo: string | null; date: string; contactId: number | null; name: string | null; mobile: string | null; phones: string; serialId: number | null; total: string; paid: string; due: string; days: number };
+
+/**
+ * Money still open on used phones, as of now: what we owe sellers (used buys not fully paid — needs `view_buy_price`;
+ * names with `view_seller`) and what buyers owe us (bills with a used phone on them that are not fully paid — the whole
+ * bill's due, each bill once).
+ */
+export async function usedDues(db: Tx, session: Session, q = "") {
+  const bid = session.business!.id;
+  const like = esc(q.trim()); const has = !!q.trim();
+  const money = can(session, "used_devices.view_buy_price"), seeSeller = can(session, "used_devices.view_seller");
+  type R = { doc_id: number; doc_no: string | null; doc_date: string; contact_id: number | null; name: string | null; mobile: string | null; phones: string; serial_id: number | null; total: string; paid: string; days: number };
+  const sellers = money ? await db.execute<R>(sql`
+    select d.id::int as doc_id, d.doc_no, d.doc_date::text as doc_date, c.id::int as contact_id, c.display_name as name, c.mobile, concat_ws(' ', b.name, u.model, u.storage) || ' · ' || ps.serial_number as phones, ps.id::int as serial_id,
+           d.grand_total::text as total, d.paid_total::text as paid, greatest(0, extract(day from now() - d.doc_date))::int as days
+      from used_device_details u join product_serials ps on ps.id = u.serial_id join documents d on d.id = u.purchase_document_id
+      join products p on p.id = ps.product_id left join brands b on b.id = p.brand_id left join contacts c on c.id = u.seller_contact_id
+     where u.business_id = ${bid} and d.status <> 'cancelled' and d.grand_total - d.paid_total > 0.005 ${locs(session, sql`d.location_id`)}
+       ${has ? sql`and (ps.serial_number ilike ${like} or u.model ilike ${like} or d.doc_no ilike ${like}${seeSeller ? sql` or c.display_name ilike ${like} or c.mobile ilike ${like}` : sql``})` : sql``}
+     order by d.doc_date, d.id`) : [];
+  const buyers = await db.execute<R>(sql`
+    select sd.id::int as doc_id, sd.doc_no, sd.doc_date::text as doc_date, sc.id::int as contact_id, case when sc.is_default then null else sc.display_name end as name, case when sc.is_default then null else sc.mobile end as mobile,
+           string_agg(concat_ws(' ', b.name, u.model, u.storage) || ' · ' || ps.serial_number, ', ' order by ps.id) as phones, min(ps.id)::int as serial_id,
+           sd.grand_total::text as total, sd.paid_total::text as paid, greatest(0, extract(day from now() - sd.doc_date))::int as days
+      from used_device_details u join product_serials ps on ps.id = u.serial_id and ps.status = 'sold'
+      join document_lines sl on sl.id = ps.sale_line_id join documents sd on sd.id = sl.document_id left join contacts sc on sc.id = sd.contact_id
+      join products p on p.id = ps.product_id left join brands b on b.id = p.brand_id
+     where u.business_id = ${bid} and sd.business_id = ${bid} and sd.type = 'sale' and sd.status = 'final' and sd.grand_total - sd.paid_total > 0.005 ${locs(session, sql`sd.location_id`)}
+       ${has ? sql`and (ps.serial_number ilike ${like} or u.model ilike ${like} or sd.doc_no ilike ${like} or sc.display_name ilike ${like} or sc.mobile ilike ${like})` : sql``}
+     group by sd.id, sc.id
+     order by sd.doc_date, sd.id`);
+  const row = (kind: "seller" | "buyer") => (r: R): DueRow => ({ kind, docId: Number(r.doc_id), docNo: r.doc_no, date: r.doc_date, contactId: r.contact_id == null ? null : Number(r.contact_id),
+    name: kind === "seller" && !seeSeller ? null : r.name, mobile: kind === "seller" && !seeSeller ? null : r.mobile, phones: r.phones, serialId: r.serial_id == null ? null : Number(r.serial_id),
+    total: m2(r.total), paid: m2(r.paid), due: m2(D(r.total).minus(r.paid)), days: Number(r.days) });
+  const s = [...sellers].map(row("seller")), b = [...buyers].map(row("buyer"));
+  const sum = (x: DueRow[]) => x.reduce((a, r) => a.plus(D(r.due)), new Decimal(0)).toFixed(2);
+  return { sellers: s, buyers: b, canSeeSellers: money, totals: { sellerDue: money ? sum(s) : null, sellerCount: s.length, buyerDue: sum(b), buyerCount: b.length } };
+}

@@ -9,6 +9,7 @@ import { AppError } from "@/lib/errors";
 import type { Session } from "@/lib/auth/session";
 import { assertOpenPeriod } from "./period-lock";
 import { publicToken } from "@/lib/db/tenant";
+import { syncPaidCommissions } from "./commissions";
 
 /**
  * Shared document maths (docs/06 §1–2): line discount → exc price → tax (dynamic engine) → inc price → line total;
@@ -160,6 +161,8 @@ export async function refreshPaid(tx: Tx, documentId: number) {
     update documents d set paid_total = p.paid,
       payment_status = case when p.paid >= d.grand_total - 0.005 then 'paid' when p.paid > 0 then 'partial' else 'due' end,
       updated_at = now() from p where d.id = p.id`);
+  // commission "when paid" follows the money (modules/commissions.md) — a no-op unless the business has such a rule
+  await syncPaidCommissions(tx, documentId);
 }
 
 /**

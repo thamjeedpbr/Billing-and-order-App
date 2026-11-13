@@ -57,6 +57,7 @@ async function QuotePage({ token }: { token: string }) {
             {Number(t.discount) > 0 && <div className="flex justify-between"><span className="text-[#6b7280]">Discount</span><span className="tabular-nums">−{fmt(t.discount, sym)}</span></div>}
             {Number(t.delivery) + Number(t.pickup) > 0 && <div className="flex justify-between"><span className="text-[#6b7280]">Delivery &amp; pickup</span><span className="tabular-nums">{fmt(Number(t.delivery) + Number(t.pickup), sym)}</span></div>}
             {Number(t.extras) > 0 && <div className="flex justify-between"><span className="text-[#6b7280]">Late fees &amp; charges</span><span className="tabular-nums">{fmt(t.extras, sym)}</span></div>}
+            {Number(t.tax) > 0 && <div className="flex justify-between"><span className="text-[#6b7280]">Tax</span><span className="tabular-nums">{fmt(t.tax, sym)}</span></div>}
             <div className="mt-1 flex justify-between border-t border-[#e5e7eb] pt-1 text-[16px] font-semibold"><span>Total</span><span className="tabular-nums">{fmt(total, sym)}</span></div>
             {Number(r.depositRequired) > 0 && <div className="mt-1 flex justify-between text-[13.5px]"><span className="text-[#6b7280]">Refundable deposit</span><span className="tabular-nums">{fmt(r.depositRequired, sym)}</span></div>}
           </div>
@@ -67,7 +68,7 @@ async function QuotePage({ token }: { token: string }) {
             <div className="mb-1 font-semibold">Terms</div>
             <p className="whitespace-pre-wrap">{r.terms}</p>
             <p className="mt-1">Late returns are charged at the rental rates for the extra time (after {r.graceMinutes} minutes&apos; grace). Please bring a photo ID.</p>
-            {r.insuranceTerms && r.lines.some((l) => Number(l.insurance) > 0) && <p className="mt-1 whitespace-pre-wrap"><b>Insurance:</b> {r.insuranceTerms}</p>}
+            {[...new Set(r.lines.filter((l) => Number(l.insurance) > 0).map((l) => l.insuranceTerms ?? r.insuranceTerms).filter(Boolean))].map((x) => <p key={x} className="mt-1 whitespace-pre-wrap"><b>Insurance:</b> {x}</p>)}
           </div>
           {shop && (
             <div className="rounded-xl bg-[#f6f7f9] p-3 text-[13.5px]">

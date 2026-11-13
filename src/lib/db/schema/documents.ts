@@ -71,6 +71,8 @@ export const documents = pgTable("documents", {
   waiterId: fk("waiter_id"),
   kitchenStatus: text("kitchen_status"),
   createdBy: fk("created_by").notNull().references(() => users.id),
+  /** modules/commissions.md: the sales agent picked on the bill (a staff member); earns the sale commission instead of created_by */
+  commissionAgentId: fk("commission_agent_id").references(() => users.id),
   finalisedAt: timestamp("finalised_at", { withTimezone: true }),
   cancelledAt: timestamp("cancelled_at", { withTimezone: true }), cancelledReason: text("cancelled_reason"),
   ...timestamps,

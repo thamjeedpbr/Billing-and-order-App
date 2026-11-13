@@ -3,6 +3,7 @@ import type { Session } from "@/lib/auth/session";
 import { Card } from "@/components/ui";
 import { money, fmtDateTime } from "@/lib/format";
 import { rentalWidgetData } from "@/lib/services/rental-reports";
+import { RentalDayToggle } from "@/components/rentals/RentalDayToggle";
 
 /**
  * Dashboard widget "Rentals" (modules/rental.md §Dashboard widgets): out now, going out / due back today, overdue,
@@ -28,6 +29,7 @@ export async function RentalWidget({ session }: { session: Session }) {
         {tile("Overdue", d.overdue, "/rentals?tab=overdue", d.overdue ? "text-red-700" : "")}
         {tile("Deposits held", money(d.depositsHeld, sym), "/rentals/reports")}
       </div>
+      <RentalDayToggle days={d.days} />
       {d.overdueList.length > 0 && (
         <ul className="mt-2 divide-y divide-line-soft text-[13px]">{d.overdueList.map((r) => (
           <li key={r.id} className="flex justify-between gap-2 py-1"><Link href={`/rentals/${r.id}`} className="text-brand hover:underline">{r.rentNo}</Link><span className="flex-1 truncate text-ink-soft">{r.customer}</span><span className="tabular-nums text-red-700">due {fmtDateTime(r.endAt)}</span></li>

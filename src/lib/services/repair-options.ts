@@ -33,3 +33,10 @@ export async function repairFormOptions(session: Session) {
   const locations = session.permissions.has("location.access_all") ? locs : locs.filter((l) => session.locationIds.includes(l.id));
   return { customers, locations, users, ...pay, defaultLocationId: session.user.defaultLocationId && locations.some((l) => l.id === session.user.defaultLocationId) ? session.user.defaultLocationId : locations[0]?.id ?? null };
 }
+
+/** The shops this user may see (the list's location filter). */
+export async function repairLocations(session: Session) {
+  const db = await getDb();
+  const locs = await db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(and(eq(s.locations.businessId, session.business!.id), isNull(s.locations.deletedAt))).orderBy(s.locations.id);
+  return session.permissions.has("location.access_all") ? locs : locs.filter((l) => session.locationIds.includes(l.id));
+}

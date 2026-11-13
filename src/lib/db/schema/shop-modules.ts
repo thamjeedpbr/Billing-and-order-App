@@ -49,6 +49,21 @@ export const repairJobs = pgTable("repair_jobs", {
   saleDocumentId: fk("sale_document_id").references(() => documents.id),
   publicToken: text("public_token").notNull(),
   notes: text("notes"),                                    // staff only, never on the tracking page
+  /** job-level discount, carried onto the bill as its header discount (repair.discount) */
+  discountType: text("discount_type"),                     // fixed | percentage | null
+  discountValue: numeric("discount_value", money).notNull().default("0"),
+  /** the customer opted in to WhatsApp status updates at intake; auto-messages go only to these jobs */
+  waUpdates: boolean("wa_updates").notNull().default(true),
+  /** warranty the customer says the device has, typed in at intake (not our own sale / repair warranty) */
+  intakeWarranty: boolean("intake_warranty").notNull().default(false),
+  intakeWarrantyNote: text("intake_warranty_note"),
+  intakeWarrantyUntil: date("intake_warranty_until", { mode: "string" }),
+  /** what the repair warranty covers, written at Deliver (printed on the receipt, shown on the tracking page) */
+  warrantyNote: text("warranty_note"),
+  /** a warranty job (`isWarranty`): which rule prices it — a repair that came back, or a phone we sold under product warranty */
+  warrantyKind: text("warranty_kind").$type<"repair" | "product" | null>(),
+  /** was the fault fixed? null until the job is ready / closed; false = needs follow-up */
+  isResolved: boolean("is_resolved"),
   createdBy: fk("created_by").notNull().references(() => users.id),
   ...timestamps,
   ...softDelete,
@@ -60,6 +75,9 @@ export const repairJobs = pgTable("repair_jobs", {
   index("repair_jobs_tech_idx").on(t.businessId, t.technicianId, t.status),
   check("repair_status_chk", sql`status in ('received','diagnosing','waiting_approval','waiting_parts','in_progress','ready','delivered','cancelled','returned_unrepaired')`),
   check("repair_lock_chk", sql`lock_type in ('none','pin','password','pattern')`),
+  check("repair_discount_chk", sql`discount_type is null or discount_type in ('fixed','percentage')`),
+  check("repair_warranty_kind_chk", sql`warranty_kind is null or warranty_kind in ('repair','product')`),
+  index("repair_jobs_warranty_idx").on(t.businessId, t.warrantyUntil).where(sql`deleted_at is null and warranty_until is not null`),
 ]);
 
 export const repairStatusEvents = pgTable("repair_status_events", {
@@ -72,6 +90,30 @@ export const repairStatusEvents = pgTable("repair_status_events", {
   userId: fk("user_id").references(() => users.id),
   at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("repair_status_events_job_idx").on(t.jobId, t.at)]);
+
+/**
+ * "Outside part" lines on a repair job bill (a part bought from another shop for this job): no stock moves, the line is
+ * a non-stock line on the bill (like labour), and its purchase cost lives here for the repair profit report. One row per
+ * bill line; the draft bill's lines are rewritten on every save, so repair.ts writes the rows again after each save.
+ */
+export const repairLineCosts = pgTable("repair_line_costs", {
+  documentLineId: fk("document_line_id").primaryKey().references(() => documentLines.id, { onDelete: "cascade" }),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  jobId: fk("job_id").notNull().references(() => repairJobs.id, { onDelete: "cascade" }),
+  unitCost: numeric("unit_cost", money).notNull(),          // per unit, what the shop paid
+}, (t) => [index("repair_line_costs_job_idx").on(t.businessId, t.jobId)]);
+
+/**
+ * Part-level warranty on a repair job bill line (a battery 6 months, a display 3): the days ride with the line like
+ * `repair_line_costs` (written again after every save of the draft); `warranty_until` is set when the job is delivered.
+ */
+export const repairLineWarranties = pgTable("repair_line_warranties", {
+  documentLineId: fk("document_line_id").primaryKey().references(() => documentLines.id, { onDelete: "cascade" }),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  jobId: fk("job_id").notNull().references(() => repairJobs.id, { onDelete: "cascade" }),
+  warrantyDays: integer("warranty_days").notNull(),
+  warrantyUntil: date("warranty_until", { mode: "string" }),
+}, (t) => [index("repair_line_warranties_job_idx").on(t.businessId, t.jobId)]);
 
 // ───────────────────────────── Used devices ─────────────────────────────
 export const usedDeviceDetails = pgTable("used_device_details", {
@@ -123,7 +165,7 @@ export const rentalOrders = pgTable("rental_orders", {
   status: text("status").notNull().default("draft").$type<RentalStatus>(),
   startAt: timestamp("start_at", { withTimezone: true }).notNull(),
   endAt: timestamp("end_at", { withTimezone: true }).notNull(),
-  delivery: jsonb("delivery").$type<{ required?: boolean; address?: string; charge?: number; pickupCharge?: number; at?: string | null; pickupAt?: string | null }>(),
+  delivery: jsonb("delivery").$type<{ required?: boolean; address?: string; charge?: number; pickupCharge?: number; at?: string | null; pickupAt?: string | null; taxCategoryId?: number | null; taxInclusive?: boolean }>(),
   depositRequired: numeric("deposit_required", money).notNull().default("0"),
   discountType: text("discount_type"), discountValue: numeric("discount_value", money).notNull().default("0"),
   notes: text("notes"),
@@ -140,6 +182,10 @@ export const rentalOrders = pgTable("rental_orders", {
   /** the customer accepted the quote on the public page (/r/[token]) — staff still Confirm */
   quoteAcceptedAt: timestamp("quote_accepted_at", { withTimezone: true }),
   quoteAcceptedName: text("quote_accepted_name"),
+  /** the staff member who earns commission on this rental — copied to its bills (documents.commission_agent_id) */
+  commissionAgentId: fk("commission_agent_id").references(() => users.id),
+  /** insurance terms written for this one rental (null = the item's / the shop's terms) */
+  insuranceTerms: text("insurance_terms"),
   createdBy: fk("created_by").notNull().references(() => users.id),
   ...timestamps,
 }, (t) => [
@@ -171,6 +217,11 @@ export const rentalLines = pgTable("rental_lines", {
   /** already billed on interim bills (rent / insurance); the draft bill carries the rest */
   billedRent: numeric("billed_rent", money).notNull().default("0"),
   billedInsurance: numeric("billed_insurance", money).notNull().default("0"),
+  /** how the rent was priced: auto (cheapest cover, follows the dates) | forced (one tier, follows the dates) | manual (typed
+   *  breakdown, kept) | same_tier (extended by repeating its tier, kept) — rental.edit_price for forced / manual */
+  pricingMode: text("pricing_mode").notNull().default("auto"),
+  /** the item's insurance terms when insurance was taken (snapshot for the agreement) */
+  insuranceTerms: text("insurance_terms"),
 });
 
 export const rentalBookings = pgTable("rental_bookings", {

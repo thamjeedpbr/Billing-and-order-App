@@ -13,33 +13,55 @@ import { PhoneInput } from "@/components/phone/PhoneInput";
 import { PhoneText } from "@/components/phone/PhoneText";
 
 type Customer = { id: number; name: string; mobile: string | null };
-type Line = { key: string; productId: number; name: string; tracking: "unit" | "bulk"; qty: string; serialId: number | null; units: RentableItem["units"]; insurance: boolean; hasInsurance: boolean; depositAmount: string; priceOverride: string; overrideReason: string };
-type Quote = { lines: Array<{ productId: number; serialId: number | null; label: string; rent: string; computedRent: string; insurance: string; deposit: string; hours: number }>; addons: Array<{ name: string; unitPrice: string; qty: string; amount: string }>; totals: { rent: string; insurance: string; subtotal: string; discount: string; delivery: string; pickup: string; addons: string; total: string; deposit: string } };
+type RateOpt = { tier: string; hours: number; price: string };
+type ManualRow = { tier: string; hours: number; units: string; unitPrice: string };
+/** force: "" = cheapest mix (auto), "tier:hours" = charge on that tier only, "manual" = the breakdown typed below */
+type Line = { key: string; productId: number; name: string; tracking: "unit" | "bulk"; qty: string; serialId: number | null; units: RentableItem["units"]; insurance: boolean; hasInsurance: boolean; depositAmount: string; priceOverride: string; overrideReason: string; rates: RateOpt[]; force: string; manual: ManualRow[]; startAt: string; endAt: string };
+type Breakdown = Array<{ tier: string; hours: number; units: number; unitPrice: string; amount: string }>;
+type Quote = { lines: Array<{ productId: number; serialId: number | null; label: string; rent: string; computedRent: string; autoRent: string; pricingMode: string; breakdown: Breakdown; insurance: string; deposit: string; hours: number }>; addons: Array<{ name: string; unitPrice: string; qty: string; amount: string }>; totals: { rent: string; insurance: string; subtotal: string; discount: string; delivery: string; pickup: string; addons: string; total: string; deposit: string; tax: string; preTax: string } };
+export type TaxOpt = { id: number; name: string };
+const TIER_NAME: Record<string, string> = { hour: "Hour", half_day: "Half day", day: "Day", week: "Week", fortnight: "Fortnight", month: "Month" };
+const tierName = (r: { tier: string; hours: number }) => TIER_NAME[r.tier] ?? (r.hours % 24 === 0 ? `${r.hours / 24} day block` : `${r.hours} h block`);
+type Delivery = { required: boolean; address: string | null; charge: number; pickupCharge: number; at: string | null; pickupAt: string | null; taxCategoryId: number | null; taxInclusive: boolean };
 export type AddonDef = { id: number; name: string; productId: number | null; product: string | null; pricing: string; flatPrice: string | null };
 type PickedAddon = { key: string; addonId: number | null; name: string; price: string; productId: number | null; qty: string };
 
 export type RentalEditorInitial = {
   id: number; rentNo: string; status: string; contact: Customer; locationId: number; startAt: string; endAt: string; notes: string | null;
-  discountType: "fixed" | "percentage" | null; discountValue: string; delivery: { required: boolean; address: string | null; charge: number; pickupCharge: number };
-  lines: Array<{ productId: number; name: string; tracking: "unit" | "bulk"; qty: string; serialId: number | null; serial: string | null; insurance: boolean; deposit: string; priceOverride: string | null; overrideReason: string | null }>;
+  discountType: "fixed" | "percentage" | null; discountValue: string; delivery: Delivery;
+  commissionAgentId?: number | null; insuranceTerms?: string | null;
+  /** `startAt` / `endAt`: the line's own dates when they differ from the rental's (null = the rental's) */
+  lines: Array<{ productId: number; name: string; tracking: "unit" | "bulk"; qty: string; serialId: number | null; serial: string | null; insurance: boolean; deposit: string; priceOverride: string | null; overrideReason: string | null; rates: RateOpt[]; pricingMode: string; breakdown: Breakdown; startAt?: string | null; endAt?: string | null }>;
 };
+/** The New rental screen opened from the availability desk / calendar (lib/rental-prefill): window and items. */
+export type RentalPrefillView = { start: string | null; end: string | null; locationId: number | null; items: Array<{ item: RentableItem; qty: number; serialId: number | null }> };
 
 let k = 0;
 const key = () => `l${++k}`;
 
-export function RentalEditor({ fleets, sym, canEditPrice, initial, addonDefs = [] }: { fleets: Array<{ id: number; name: string }>; sym: string; canEditPrice: boolean; initial?: RentalEditorInitial; addonDefs?: AddonDef[] }) {
+const newLine = (it: RentableItem, qty: number, serialId: number | null): Line => ({ key: key(), productId: it.id, name: it.name, tracking: it.tracking, qty: String(qty), serialId, units: it.units, insurance: false, hasInsurance: it.rates.some((r) => r.insurancePrice != null), depositAmount: "", priceOverride: "", overrideReason: "", rates: it.rates.map((r) => ({ tier: r.tier, hours: r.hours, price: r.price })), force: "", manual: [], startAt: "", endAt: "" });
+
+export function RentalEditor({ fleets, sym, canEditPrice, initial, addonDefs = [], taxes = [], prefill, agents = [], insuranceDefault = "" }: { fleets: Array<{ id: number; name: string }>; sym: string; canEditPrice: boolean; initial?: RentalEditorInitial; addonDefs?: AddonDef[]; taxes?: TaxOpt[]; prefill?: RentalPrefillView; agents?: Array<{ id: number; name: string }>; insuranceDefault?: string }) {
   const router = useRouter();
   const [customer, setCustomer] = useState<Customer | null>(initial?.contact ?? null);
-  const [locationId, setLocationId] = useState<number>(initial?.locationId ?? fleets[0]?.id ?? 0);
+  const [locationId, setLocationId] = useState<number>(initial?.locationId ?? (prefill?.locationId && fleets.some((f) => f.id === prefill.locationId) ? prefill.locationId : fleets[0]?.id ?? 0));
   const p0 = useMemo(() => preset("1d"), []);
-  const [start, setStart] = useState(initial ? toLocalInput(initial.startAt) : p0.start);
-  const [end, setEnd] = useState(initial ? toLocalInput(initial.endAt) : p0.end);
-  const [lines, setLines] = useState<Line[]>(() => (initial?.lines ?? []).map((l) => ({
+  const [start, setStart] = useState(initial ? toLocalInput(initial.startAt) : prefill?.start ?? p0.start);
+  const [end, setEnd] = useState(initial ? toLocalInput(initial.endAt) : prefill?.end ?? (prefill?.start ? toLocalInput(new Date(new Date(prefill.start).getTime() + 86400000).toISOString()) : p0.end));
+  const [agentId, setAgentId] = useState<number | null>(initial?.commissionAgentId ?? null);
+  const [insuranceTerms, setInsuranceTerms] = useState(initial?.insuranceTerms ?? "");
+  // "Today 8–8" on an item with a half-day tier: bill it as a half day (no price permission needed, ≤ 12 h)
+  const [todayPreset, setTodayPreset] = useState(false);
+  const [halfDay, setHalfDay] = useState(false);
+  const [lines, setLines] = useState<Line[]>(() => initial ? initial.lines.map((l) => ({
     key: key(), productId: l.productId, name: l.name, tracking: l.tracking, qty: String(Number(l.qty)), serialId: l.serialId,
     units: l.serialId ? [{ id: l.serialId, serial: l.serial ?? "", free: true }] : [], insurance: l.insurance, hasInsurance: true,
     depositAmount: String(Number(l.deposit)), priceOverride: l.priceOverride ? String(Number(l.priceOverride)) : "", overrideReason: l.overrideReason ?? "",
-  })));
-  const [delivery, setDelivery] = useState(initial?.delivery ?? { required: false, address: null as string | null, charge: 0, pickupCharge: 0 });
+    rates: l.rates, force: l.pricingMode === "forced" && l.breakdown[0] ? `${l.breakdown[0].tier}:${l.breakdown[0].hours}` : l.pricingMode === "manual" ? "manual" : "",
+    manual: l.pricingMode === "manual" ? l.breakdown.map((b) => ({ tier: b.tier, hours: b.hours, units: String(b.units), unitPrice: String(Number(b.unitPrice)) })) : [],
+    startAt: l.startAt ? toLocalInput(l.startAt) : "", endAt: l.endAt ? toLocalInput(l.endAt) : "",
+  })) : (prefill?.items ?? []).map((p) => newLine(p.item, p.item.tracking === "unit" ? 1 : p.qty, p.item.tracking === "unit" ? p.serialId ?? p.item.units.find((u) => u.free)?.id ?? null : null)));
+  const [delivery, setDelivery] = useState<Delivery>(initial?.delivery ? { ...initial.delivery, at: toLocalInput(initial.delivery.at), pickupAt: toLocalInput(initial.delivery.pickupAt) } : { required: false, address: null, charge: 0, pickupCharge: 0, at: null, pickupAt: null, taxCategoryId: null, taxInclusive: true });
   const [discountType, setDiscountType] = useState<"fixed" | "percentage">(initial?.discountType ?? "fixed");
   const [discountValue, setDiscountValue] = useState(initial ? String(Number(initial.discountValue)) : "");
   const [notes, setNotes] = useState(initial?.notes ?? "");
@@ -52,11 +74,24 @@ export function RentalEditor({ fleets, sym, canEditPrice, initial, addonDefs = [
   const startIso = fromLocalInput(start), endIso = fromLocalInput(end);
   const datesOk = !!startIso && !!endIso && endIso > startIso;
 
+  const halfDayRate = (l: Line) => l.rates.find((r) => r.tier === "half_day");
+  const offerHalfDay = todayPreset && lines.some((l) => halfDayRate(l)) && datesOk && (new Date(endIso).getTime() - new Date(startIso).getTime()) <= 12 * 3600000;
   const payload = () => ({
     id: initial?.id ?? null, contactId: customer?.id ?? null, locationId, startAt: startIso, endAt: endIso,
-    lines: lines.map((l) => ({ productId: l.productId, qty: l.qty, serialId: l.serialId, insurance: l.insurance, depositAmount: l.depositAmount === "" ? null : l.depositAmount, priceOverride: canEditPrice && l.priceOverride !== "" ? l.priceOverride : null, overrideReason: l.overrideReason || null })),
+    commissionAgentId: agents.length ? agentId : null, insuranceTerms: insuranceTerms.trim() || null,
+    lines: lines.map((l) => {
+      const hd = offerHalfDay && halfDay && !l.force ? halfDayRate(l) : undefined;
+      const [ft, fh] = l.force && l.force !== "manual" ? l.force.split(":") : [];
+      const own = l.startAt && l.endAt ? { startAt: fromLocalInput(l.startAt) || null, endAt: fromLocalInput(l.endAt) || null } : { startAt: null, endAt: null };
+      return {
+        ...own,
+        productId: l.productId, qty: l.qty, serialId: l.serialId, insurance: l.insurance, depositAmount: l.depositAmount === "" ? null : l.depositAmount, priceOverride: canEditPrice && l.priceOverride !== "" ? l.priceOverride : null, overrideReason: l.overrideReason || null,
+        forceTier: canEditPrice && ft ? { tier: ft, hours: Number(fh) || null } : hd ? { tier: "half_day", hours: hd.hours } : null,
+        manualBreakdown: canEditPrice && l.force === "manual" ? l.manual.filter((m) => m.units !== "" && m.unitPrice !== "").map((m) => ({ tier: m.tier, hours: m.hours, units: m.units, unitPrice: m.unitPrice })) : null,
+      };
+    }),
     discountType: canEditPrice && Number(discountValue) > 0 ? discountType : null, discountValue: canEditPrice ? discountValue || 0 : 0,
-    delivery: { required: delivery.required, address: delivery.address, charge: delivery.charge, pickupCharge: delivery.pickupCharge }, notes: notes || null,
+    delivery: { required: delivery.required, address: delivery.address, charge: delivery.charge, pickupCharge: delivery.pickupCharge, at: delivery.at ? fromLocalInput(delivery.at) || null : null, pickupAt: delivery.pickupAt ? fromLocalInput(delivery.pickupAt) || null : null, taxCategoryId: delivery.taxCategoryId, taxInclusive: delivery.taxInclusive }, notes: notes || null,
     addons: initial ? [] : addons.map((a) => ({ addonId: a.addonId, name: a.addonId ? null : a.name || null, price: a.addonId ? null : a.price === "" ? null : a.price, productId: a.productId, qty: a.qty || 1 })),
   });
 
@@ -83,7 +118,7 @@ export function RentalEditor({ fleets, sym, canEditPrice, initial, addonDefs = [
       }
       const taken = new Set(ls.map((l) => l.serialId).filter(Boolean));
       const unit = it.units.find((u) => u.free && !taken.has(u.id));
-      return [...ls, { key: key(), productId: it.id, name: it.name, tracking: it.tracking, qty: "1", serialId: it.tracking === "unit" ? unit?.id ?? null : null, units: it.units, insurance: false, hasInsurance: it.rates.some((r) => r.insurancePrice != null), depositAmount: "", priceOverride: "", overrideReason: "" }];
+      return [...ls, newLine(it, 1, it.tracking === "unit" ? unit?.id ?? null : null)];
     });
   };
 
@@ -114,11 +149,12 @@ export function RentalEditor({ fleets, sym, canEditPrice, initial, addonDefs = [
           <SideSection title="Dates">
             <div className="flex flex-wrap gap-1">
               {([["today", "Today 8–8"], ["1d", "1 day"], ["3d", "3 days"], ["1w", "1 week"], ["1m", "1 month"]] as const).map(([v, label]) => (
-                <button key={v} type="button" className="rounded-md border border-line px-2 py-1 text-[12.5px] hover:border-accent" onClick={() => { const p = preset(v); setStart(p.start); setEnd(p.end); }}>{label}</button>
+                <button key={v} type="button" className="rounded-md border border-line px-2 py-1 text-[12.5px] hover:border-accent" onClick={() => { const p = preset(v); setStart(p.start); setEnd(p.end); setTodayPreset(v === "today"); setHalfDay(false); }}>{label}</button>
               ))}
             </div>
-            <Field label="Start" required><Input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} required /></Field>
-            <Field label="End" required><Input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} required /></Field>
+            {offerHalfDay && <Checkbox label="Bill as half day" checked={halfDay} onChange={(e) => setHalfDay(e.target.checked)} />}
+            <Field label="Start" required><Input type="datetime-local" value={start} onChange={(e) => { setStart(e.target.value); setTodayPreset(false); }} required /></Field>
+            <Field label="End" required><Input type="datetime-local" value={end} onChange={(e) => { setEnd(e.target.value); setTodayPreset(false); }} required /></Field>
             {fleets.length > 1 && <Field label="From fleet"><Select value={locationId} onChange={(e) => setLocationId(Number(e.target.value))} disabled={editingConfirmed}>{fleets.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</Select></Field>}
           </SideSection>
           <SideSection title="Delivery">
@@ -126,9 +162,15 @@ export function RentalEditor({ fleets, sym, canEditPrice, initial, addonDefs = [
             {delivery.required && <>
               <Field label="Address"><Textarea rows={2} value={delivery.address ?? ""} onChange={(e) => setDelivery({ ...delivery, address: e.target.value })} /></Field>
               <div className="grid grid-cols-2 gap-2">
+                <Field label="Deliver at"><Input type="datetime-local" value={delivery.at ?? ""} onChange={(e) => setDelivery({ ...delivery, at: e.target.value || null })} /></Field>
                 <Field label="Delivery charge"><Input inputMode="decimal" value={delivery.charge || ""} onChange={(e) => setDelivery({ ...delivery, charge: Number(e.target.value) || 0 })} /></Field>
+                <Field label="Pick up at"><Input type="datetime-local" value={delivery.pickupAt ?? ""} onChange={(e) => setDelivery({ ...delivery, pickupAt: e.target.value || null })} /></Field>
                 <Field label="Pickup charge"><Input inputMode="decimal" value={delivery.pickupCharge || ""} onChange={(e) => setDelivery({ ...delivery, pickupCharge: Number(e.target.value) || 0 })} /></Field>
               </div>
+              {(delivery.charge > 0 || delivery.pickupCharge > 0) && <div className="grid grid-cols-[1fr_auto] items-end gap-2">
+                <Field label="Tax on these charges"><Select value={delivery.taxCategoryId ?? ""} onChange={(e) => setDelivery({ ...delivery, taxCategoryId: e.target.value ? Number(e.target.value) : null })}><option value="">No tax</option>{taxes.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select></Field>
+                {delivery.taxCategoryId != null && <div className="pb-2"><Checkbox label="Included" checked={delivery.taxInclusive} onChange={(e) => setDelivery({ ...delivery, taxInclusive: e.target.checked })} /></div>}
+              </div>}
             </>}
           </SideSection>
           {!initial && (addonDefs.length > 0 || canEditPrice) && <SideSection title="Add-ons">
@@ -140,6 +182,13 @@ export function RentalEditor({ fleets, sym, canEditPrice, initial, addonDefs = [
               <Select value={discountType} onChange={(e) => setDiscountType(e.target.value as "fixed" | "percentage")} aria-label="Discount type"><option value="fixed">{sym}</option><option value="percentage">%</option></Select>
             </div>
           </SideSection>}
+          {agents.length > 0 && <SideSection title="Commission">
+            <Field label="Commission agent"><Select value={agentId ?? ""} onChange={(e) => setAgentId(e.target.value ? Number(e.target.value) : null)}><option value="">— who makes it —</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
+          </SideSection>}
+          {lines.some((l) => l.insurance) && <SideSection title="Insurance terms">
+            <Textarea rows={3} value={insuranceTerms} onChange={(e) => setInsuranceTerms(e.target.value)} placeholder={insuranceDefault || "The shop's insurance terms (Settings › Rental)"} />
+            <p className="text-[11px] text-ink-soft">Only for this rental; leave empty to print the shop&apos;s terms.</p>
+          </SideSection>}
           <SideSection title="Notes"><Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Shown to staff only" /></SideSection>
         </>}
         footer={<div className="flex flex-col gap-2">
@@ -149,6 +198,7 @@ export function RentalEditor({ fleets, sym, canEditPrice, initial, addonDefs = [
             {Number(quote?.totals.addons) > 0 && <><dt className="text-ink-soft">Add-ons</dt><dd className="text-right tabular-nums">{fmt(quote!.totals.addons, sym)}</dd></>}
             {Number(quote?.totals.discount) > 0 && <><dt className="text-ink-soft">Discount</dt><dd className="text-right tabular-nums text-accent">−{fmt(quote!.totals.discount, sym)}</dd></>}
             {Number(quote?.totals.delivery) + Number(quote?.totals.pickup) > 0 && <><dt className="text-ink-soft">Delivery & pickup</dt><dd className="text-right tabular-nums">{fmt(Number(quote!.totals.delivery) + Number(quote!.totals.pickup), sym)}</dd></>}
+            {Number(quote?.totals.tax) > 0 && <><dt className="text-ink-soft">Tax{Number(quote!.totals.total) > Number(quote!.totals.preTax) - Number(quote!.totals.discount) + 0.005 ? " (added)" : " (included)"}</dt><dd className="text-right tabular-nums">{fmt(quote!.totals.tax, sym)}</dd></>}
             <dt className="text-ink-soft">Deposit (held, refundable)</dt><dd className="text-right tabular-nums">{fmt(quote?.totals.deposit ?? 0, sym)}</dd>
           </dl>
           <div className="flex items-end justify-between"><span className="text-[12.5px] font-semibold text-ink-soft">Rental total</span><span className="text-[22px] font-semibold leading-none tabular-nums text-accent">{fmt(quote?.totals.total ?? 0, sym)}</span></div>
@@ -173,11 +223,27 @@ export function RentalEditor({ fleets, sym, canEditPrice, initial, addonDefs = [
                       <option value="">Pick at Confirm</option>
                       {l.units.map((u) => <option key={u.id} value={u.id} disabled={!u.free && u.id !== l.serialId}>{u.serial}{u.free ? "" : " (booked)"}</option>)}
                     </Select>) : <span className="text-[12px] text-ink-soft">—</span>}</td>
-                  <td className="text-[12.5px]">{q(i)?.label ?? "…"}</td>
+                  <td className="text-[12.5px]">{q(i)?.label ?? "…"}
+                    {l.startAt || l.endAt ? <div className="mt-1 flex flex-col gap-1">
+                      <Input type="datetime-local" value={l.startAt} onChange={(e) => set(i, { startAt: e.target.value })} className="!h-[26px] text-[12px]" aria-label="Line start" />
+                      <Input type="datetime-local" value={l.endAt} onChange={(e) => set(i, { endAt: e.target.value })} className="!h-[26px] text-[12px]" aria-label="Line end" />
+                      <button type="button" className="self-start text-[11px] text-ink-soft hover:underline" onClick={() => set(i, { startAt: "", endAt: "" })}>Use the rental&apos;s dates</button>
+                    </div> : <button type="button" className="block text-[11px] text-accent hover:underline" onClick={() => set(i, { startAt: start, endAt: end })}>Own dates…</button>}</td>
                   <td>{l.hasInsurance ? <input type="checkbox" checked={l.insurance} onChange={(e) => set(i, { insurance: e.target.checked })} aria-label="Insurance" /> : <span className="text-[11px] text-ink-soft">—</span>}{Number(q(i)?.insurance) > 0 && <div className="text-[11px] tabular-nums text-ink-soft">{fmt(q(i)!.insurance, sym)}</div>}</td>
                   <td><Input value={l.depositAmount} onChange={(e) => set(i, { depositAmount: e.target.value })} placeholder={q(i)?.deposit ? String(Number(q(i)!.deposit)) : "default"} inputMode="decimal" className="!h-[30px] text-right tabular-nums" /></td>
-                  {canEditPrice && <td><Input value={l.priceOverride} onChange={(e) => set(i, { priceOverride: e.target.value })} placeholder="rent" inputMode="decimal" className="!h-[30px] text-right tabular-nums" />{l.priceOverride !== "" && <Input value={l.overrideReason} onChange={(e) => set(i, { overrideReason: e.target.value })} placeholder="why?" className="mt-1 !h-[30px]" />}</td>}
-                  <td className="num font-semibold">{q(i) ? fmt(q(i)!.rent, sym) : "…"}{q(i) && q(i)!.rent !== q(i)!.computedRent && <div className="text-[11px] font-normal text-ink-soft line-through">{fmt(q(i)!.computedRent, sym)}</div>}</td>
+                  {canEditPrice && <td>
+                    <Select value={l.force} onChange={(e) => {
+                      const v = e.target.value;
+                      const seed = q(i)?.breakdown?.length ? q(i)!.breakdown.map((b) => ({ tier: b.tier, hours: b.hours, units: String(b.units), unitPrice: String(Number(b.unitPrice)) })) : l.rates.slice(0, 1).map((r) => ({ tier: r.tier, hours: r.hours, units: "1", unitPrice: String(Number(r.price)) }));
+                      set(i, { force: v, manual: v === "manual" && !l.manual.length ? seed : l.manual });
+                    }} className="!h-[30px]" aria-label="Charge as">
+                      <option value="">Cheapest mix</option>
+                      {l.rates.map((r) => <option key={`${r.tier}:${r.hours}`} value={`${r.tier}:${r.hours}`}>Only {tierName(r).toLowerCase()} ({fmt(r.price, sym)})</option>)}
+                      <option value="manual">Type the breakdown…</option>
+                    </Select>
+                    {l.force === "manual" && <ManualRows rows={l.manual} rates={l.rates} sym={sym} onChange={(m) => set(i, { manual: m })} />}
+                    <Input value={l.priceOverride} onChange={(e) => set(i, { priceOverride: e.target.value })} placeholder="or type the rent" inputMode="decimal" className="mt-1 !h-[30px] text-right tabular-nums" aria-label="Rent override" />{l.priceOverride !== "" && <Input value={l.overrideReason} onChange={(e) => set(i, { overrideReason: e.target.value })} placeholder="why?" className="mt-1 !h-[30px]" />}</td>}
+                  <td className="num font-semibold">{q(i) ? fmt(q(i)!.rent, sym) : "…"}{q(i) && q(i)!.rent !== q(i)!.autoRent && <div className="text-[11px] font-normal text-ink-soft line-through">{fmt(q(i)!.autoRent, sym)}</div>}</td>
                   <td><button type="button" className="rounded px-1.5 text-ink-soft hover:bg-red-50 hover:text-red-700" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))} aria-label="Remove">✕</button></td>
                 </tr>
               ))}
@@ -186,6 +252,26 @@ export function RentalEditor({ fleets, sym, canEditPrice, initial, addonDefs = [
         </div>
       </EditorLayout>
     </form>
+  );
+}
+
+/** A breakdown typed by hand: tier (from the item's rates), units, price per unit. The server works out the amounts. */
+function ManualRows({ rows, rates, sym, onChange }: { rows: ManualRow[]; rates: RateOpt[]; sym: string; onChange: (r: ManualRow[]) => void }) {
+  const set = (i: number, p: Partial<ManualRow>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
+  return (
+    <div className="mt-1 flex flex-col gap-1 rounded-md bg-zebra p-1">
+      {rows.map((r, i) => (
+        <div key={i} className="grid grid-cols-[1fr_44px_64px_16px] items-center gap-1">
+          <Select value={`${r.tier}:${r.hours}`} onChange={(e) => { const rt = rates.find((x) => `${x.tier}:${x.hours}` === e.target.value); if (rt) set(i, { tier: rt.tier, hours: rt.hours, unitPrice: String(Number(rt.price)) }); }} className="!h-[26px] text-[12px]" aria-label="Tier">
+            {rates.map((x) => <option key={`${x.tier}:${x.hours}`} value={`${x.tier}:${x.hours}`}>{tierName(x)}</option>)}
+          </Select>
+          <Input value={r.units} onChange={(e) => set(i, { units: e.target.value })} inputMode="numeric" className="!h-[26px] text-right text-[12px] tabular-nums" aria-label="Units" />
+          <Input value={r.unitPrice} onChange={(e) => set(i, { unitPrice: e.target.value })} inputMode="decimal" className="!h-[26px] text-right text-[12px] tabular-nums" aria-label={`Price per unit (${sym})`} />
+          <button type="button" className="text-ink-soft hover:text-red-700" onClick={() => onChange(rows.filter((_, j) => j !== i))} aria-label="Remove tier">✕</button>
+        </div>
+      ))}
+      {rates[0] && <button type="button" className="self-start text-[11.5px] text-accent hover:underline" onClick={() => onChange([...rows, { tier: rates[0]!.tier, hours: rates[0]!.hours, units: "1", unitPrice: String(Number(rates[0]!.price)) }])}>+ tier</button>}
+    </div>
   );
 }
 
@@ -294,7 +380,7 @@ function ItemSearch({ locationId, start, end, excludeRentalId, onPick, sym }: { 
         {rows.length === 0 && <li className="px-3 py-3 text-[13px] text-ink-soft">No rentable items match. Set items up in Rental items & rates.</li>}
         {rows.map((it) => (
           <li key={it.id}><button type="button" onClick={() => { onPick(it); setOpen(false); setQ(""); }} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-sel">
-            <span className="flex-1"><span className="font-medium">{it.name}</span> <span className="text-[11.5px] text-ink-soft">{it.rates.map((r) => `${r.tier.replace("_", " ")} ${fmt(r.price, sym)}`).join(" · ")}</span></span>
+            <span className="flex-1"><span className="font-medium">{it.name}</span> <span className="text-[11.5px] text-ink-soft">{it.rates.map((r) => `${tierName(r).toLowerCase()} ${fmt(r.price, sym)}`).join(" · ")}</span></span>
             <Badge tone={Number(it.free) > 0 ? "green" : "red"}>{Number(it.free)} / {Number(it.total)} free</Badge>
           </button></li>
         ))}

@@ -129,5 +129,11 @@ export async function advancesFor(tx: Tx, businessId: number, refType: "repair_j
       from payments p
      where p.business_id = ${businessId} and p.purpose = 'payment' and p.direction = 'in' and not p.is_refund and p.deleted_at is null
        and p.ref_type = ${refType} and p.ref_id = ${refId}`);
-  return { taken: r?.taken ?? "0", left: r?.left ?? "0" };
+  // advance money given back for this record (rental-desk refundRentalTx): no longer there to apply
+  const [back] = await tx.execute<{ refunded: string }>(sql`
+    select coalesce(sum(p.amount), 0)::text as refunded from payments p
+     where p.business_id = ${businessId} and p.purpose = 'payment' and p.direction = 'out' and p.is_refund and p.deleted_at is null
+       and p.ref_type = ${refType} and p.ref_id = ${refId}`);
+  const left = new Decimal(r?.left ?? 0).minus(back?.refunded ?? 0);
+  return { taken: r?.taken ?? "0", left: left.toFixed(4), refunded: back?.refunded ?? "0" };
 }

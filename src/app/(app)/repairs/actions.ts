@@ -25,7 +25,8 @@ export const updateJobAction = action({
   run: async (input, session) => { const r = await tx((t) => R.updateJob(t, session, input)); await touched(session, input.jobId); return r; },
 });
 export const changeStatusAction = action({
-  schema: jobId.extend({ to: z.enum(REPAIR_STATUSES), note: z.string().trim().max(500).nullable().default(null) }), permission: "repair.change_status",
+  // note · `at` = Ready earlier than now (repair.backdate) · `resolved` = was the fault fixed (at Ready)
+  schema: jobId.extend({ to: z.enum(REPAIR_STATUSES), note: z.string().trim().max(500).nullable().default(null), at: z.string().trim().max(40).nullable().default(null), resolved: z.boolean().optional() }), permission: "repair.change_status",
   run: async (input, session) => { const r = await tx((t) => R.changeStatus(t, session, input)); await touched(session, input.jobId); return r; },
 });
 export const assignTechnicianAction = action({
@@ -56,6 +57,16 @@ export const deliverAction = action({
   schema: R.deliverSchema, permission: "repair.deliver",
   run: async (input, session) => { const r = await tx((t) => R.deliver(t, session, input)); await touched(session, input.jobId); revalidatePath("/sales"); return r; },
 });
+/** Change the warranty of a delivered job (its last day, the note, each part's last day). */
+export const editWarrantyAction = action({
+  schema: R.editWarrantySchema, permission: "repair.edit_warranty",
+  run: async (input, session) => { const r = await tx((t) => R.editWarranty(t, session, input)); await touched(session, input.jobId); return r; },
+});
+/** Give money back from the job: the advance before delivery, a credit note on the bill after (never more than was paid). */
+export const refundJobAction = action({
+  schema: R.refundSchema, permission: "payment.refund",
+  run: async (input, session) => { const r = await tx((t) => R.refundJob(t, session, input)); await touched(session, input.jobId); revalidatePath("/sales"); return r; },
+});
 export const cancelJobAction = action({
   schema: R.cancelSchema, permission: "repair.cancel",
   run: async (input, session) => { const r = await tx((t) => R.cancelJob(t, session, input)); await touched(session, input.jobId); return r; },
@@ -80,6 +91,37 @@ export const revealLockAction = action({
   schema: jobId, permission: "repair.view_lock",
   run: async (input, session) => tx((t) => R.revealLock(t, session, input)),
 });
+export const setJobDiscountAction = action({
+  schema: R.jobDiscountSchema, permission: "repair.discount",
+  run: async (input, session) => { const r = await tx((t) => R.setJobDiscount(t, session, input)); await touched(session, input.jobId); return r; },
+});
+/** Batches: apply a status to all, add / link / remove a device, deliver every ready job with one payment. */
+export const batchStatusAction = action({
+  schema: R.batchStatusSchema, permission: "repair.change_status",
+  run: async (input, session) => { const r = await tx((t) => R.batchChangeStatus(t, session, input)); await touched(session, input.jobId, ...r.moved.map((m) => m.id)); return r; },
+});
+export const addDeviceToBatchAction = action({
+  schema: R.addToBatchSchema, permission: "repair.create",
+  run: async (input, session) => { const r = await tx((t) => R.addDeviceToBatch(t, session, input)); await touched(session, input.jobId, r.id); return r; },
+});
+export const linkJobToBatchAction = action({
+  schema: R.linkToBatchSchema, permission: "repair.update",
+  run: async (input, session) => { const r = await tx((t) => R.linkJobToBatch(t, session, input)); await touched(session, input.jobId, input.otherJobId); return r; },
+});
+export const removeFromBatchAction = action({
+  schema: R.removeFromBatchSchema, permission: "repair.update",
+  run: async (input, session) => { const r = await tx((t) => R.removeFromBatch(t, session, input)); await touched(session, input.jobId); return r; },
+});
+export const deliverBatchAction = action({
+  schema: R.deliverBatchSchema, permission: "repair.deliver",
+  run: async (input, session) => { const r = await tx((t) => R.deliverBatch(t, session, input)); await touched(session, input.jobId, ...r.delivered.map((d) => d.id)); revalidatePath("/sales"); return r; },
+});
+/** Open jobs of the same customer that could join this job's batch. */
+export const batchCandidatesAction = action({
+  schema: jobId, permission: "repair.update",
+  run: async (input, session) => R.batchCandidates(session, input.jobId),
+});
+
 export const startInternalJobAction = action({
   schema: R.internalJobSchema, permission: "repair.create",
   run: async (input, session) => { const r = await tx((t) => R.startInternalJob(t, session, input)); await touched(session, r.id); return r; },
@@ -92,6 +134,8 @@ export const saveRepairSettingsAction = action({
     cardTerms: z.string().max(2000).default(""), afterTerms: z.string().max(2000).default(""),
     statusLabels: z.record(z.string(), z.string().max(40)).default({}),
     warrantyLabour: z.enum(["free", "normal"]).default("free"), warrantyParts: z.enum(["cost", "free", "normal"]).default("cost"),
+    productWarrantyLabour: z.enum(["free", "normal"]).default("free"), productWarrantyParts: z.enum(["cost", "free", "normal"]).default("cost"),
+    warrantyTerms: z.array(z.string().max(300)).max(20).default([]), receiptShowParts: z.boolean().default(true), warrantyNudgeDays: z.coerce.number().int().min(1).max(90).default(7),
     messages: z.record(z.string(), z.string().max(1000)).default({}),
     stickerSize: z.enum(STICKER_SIZES).default("50x25"),
     signatureAtDelivery: z.boolean().default(false),
@@ -121,4 +165,10 @@ export async function imeiInfoAction(imei: string) {
 export const boardCardsAction = action({
   schema: z.object({ tech: z.string().max(20).default("") }), permission: "repair.board",
   run: async (input, session) => R.boardJobs(session, { tech: R.repairScope(session) === "assigned" ? "" : input.tech }),
+});
+
+/** The repairs list row menu: what "Change status" may move this job to (same map as the job page). */
+export const jobMovesAction = action({
+  schema: jobId, permission: "repair.change_status",
+  run: async (input, session) => { const v = await R.getJob(session, input.jobId); return v ? { status: v.job.status, next: v.next } : { status: null, next: [] }; },
 });

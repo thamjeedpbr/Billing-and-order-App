@@ -17,6 +17,8 @@ export default async function ProductsPage({ searchParams }: { searchParams: SP 
   return (
     <div>
       <PageHeader title="Products" tabs={<ProductTabs current="/products" />} actions={<>
+        {can(session, "product.print_labels") && <LinkButton href="/products/labels" variant="secondary">Labels</LinkButton>}
+        {can(session, "product.import") && can(session, "product.create") && <LinkButton href="/products/import" variant="secondary">Import</LinkButton>}
         {can(session, "product.create") && <LinkButton href="/products/new" variant="primary" hotkey="F2" data-hotkey="new">New product</LinkButton>}</>} />
       <Toolbar>
         <form className="flex gap-1.5"><SearchBox defaultValue={q} placeholder="Search name, SKU, HSN…" className="w-80" hidden={{ status: status !== "active" ? status : undefined, flag: flag || undefined }} /><Button type="submit" variant="secondary">Find</Button>{q && <LinkButton href={link({ q: "" })} variant="ghost">Clear</LinkButton>}</form>
@@ -30,6 +32,6 @@ export default async function ProductsPage({ searchParams }: { searchParams: SP 
 }
 async function Grid({ session, params, sort, sortLink, q }: { session: Session; params: Parameters<typeof listProducts>[1]; sort: string; sortLink: string; q: string }) {
   const list = await listProducts(session, { ...params, page: 1, pageSize: PAGE_SIZE });
-  return <ProductTable initial={list} loadMore={productsPage.bind(null, params)} sort={sort} sortLink={sortLink} sym={session.business!.currencySymbol} canEdit={can(session, "product.update")}
+  return <ProductTable initial={list} loadMore={productsPage.bind(null, params)} sort={sort} sortLink={sortLink} sym={session.business!.currencySymbol} canEdit={can(session, "product.update")} canLabels={can(session, "product.print_labels")}
     empty={<EmptyState title={q ? "No matches" : "No products yet"} hint="Add units and categories first, then products." action={!q && can(session, "product.create") ? <LinkButton href="/products/new" variant="primary">Add the first product</LinkButton> : undefined} />} />;
 }

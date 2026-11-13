@@ -6,16 +6,17 @@ import { Alert, Button, Checkbox, Field, Input, LinkButton, Select, Textarea } f
 import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
+import { ReturnUnits } from "@/components/inventory/ReturnUnits";
 
 type Opt = { id: number; name: string };
-export type ReturnLine = { lineId: number; lineNo: number; name: string; sku: string; unit: string; lot: string | null; received: string; returned: string; unitPriceInc: string };
+export type ReturnLine = { lineId: number; lineNo: number; name: string; sku: string; unit: string; lot: string | null; received: string; returned: string; unitPriceInc: string; /** serials received on the line, still in stock */ units?: string[] };
 export function PurchaseReturnForm({ purchaseId, docNo, supplier, lines: init, methods, accounts, sym }: { purchaseId: number; docNo: string; supplier: string; lines: ReturnLine[]; methods: Opt[]; accounts: Opt[]; sym: string }) {
   const [state, formAction, pending] = useActionState(purchaseReturnFormAction.bind(null, purchaseId), null);
   const router = useRouter();
   useEffect(() => { if (state?.ok) { toast(`Return ${state.data.docNo ?? ""} posted — stock removed`); router.push(`/purchases/${purchaseId}`); } }, [state, router, purchaseId]);
   const err = state && !state.ok ? state.error : null;
   useEffect(() => { if (err && err.code !== "VALIDATION") toast(err.message, "error"); }, [err]);
-  const [lines, setLines] = useState(init.map((l) => ({ ...l, qty: "", note: "" })));
+  const [lines, setLines] = useState(init.map((l) => ({ ...l, qty: "", note: "", serials: [] as string[] })));
   const [refund, setRefund] = useState(false);
   const set = (i: number, p: Partial<(typeof lines)[number]>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...p } : l)));
   const total = lines.reduce((a, l) => a + Number(l.qty || 0) * Number(l.unitPriceInc), 0);
@@ -38,7 +39,7 @@ export function PurchaseReturnForm({ purchaseId, docNo, supplier, lines: init, m
             <tbody>{lines.map((l, i) => { const max = Number(l.received) - Number(l.returned); return (
               <tr key={l.lineId} data-selected={Number(l.qty) > 0}>
                 <td className="num text-ink-soft">{l.lineNo}<input type="hidden" name={`lines[${i}].lineId`} value={l.lineId} /></td>
-                <td><div className="font-medium">{l.name}</div><div className="font-mono text-[11px] text-ink-soft">{l.sku} · {l.unit}</div></td>
+                <td><div className="font-medium">{l.name}</div><div className="font-mono text-[11px] text-ink-soft">{l.sku} · {l.unit}</div><ReturnUnits name={`lines[${i}].serials`} units={l.units ?? []} value={l.serials} qty={Number(l.qty) || 0} onChange={(v) => set(i, { serials: v, qty: v.length ? String(v.length) : l.qty })} /></td>
                 <td className="font-mono text-[12px]">{l.lot ?? "—"}</td><td className="num">{Number(l.received)}</td><td className="num text-ink-soft">{Number(l.returned) || "—"}</td>
                 <td><Input name={`lines[${i}].quantity`} value={l.qty} onChange={(e) => set(i, { qty: e.target.value })} className="h-[28px] !px-1.5 text-right font-semibold tabular-nums" inputMode="decimal" placeholder={`≤ ${max}`} disabled={max <= 0} /></td>
                 <td className="num">{fmt(l.unitPriceInc, sym)}</td><td className="num font-semibold">{fmt(Number(l.qty || 0) * Number(l.unitPriceInc), sym)}</td>

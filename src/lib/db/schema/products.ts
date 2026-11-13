@@ -54,6 +54,10 @@ export const products = pgTable("products", {
   isRentable: boolean("is_rentable").notNull().default(false),
   rentalTracking: text("rental_tracking"),            // unit (serialised) | bulk
   rentalDeposit: numeric("rental_deposit", money),
+  /** modules/rental.md §Pricing 4: rental lines are taxed by this category (else the product's own tax); the rates include tax or not */
+  rentTaxCategoryId: fk("rent_tax_category_id").references(() => taxCategories.id),
+  rentTaxInclusive: boolean("rent_tax_inclusive").notNull().default(true),
+  rentalInsuranceTerms: text("rental_insurance_terms"),
   warrantyId: fk("warranty_id").references(() => warranties.id),
   weight: numeric("weight", qty),
   soldByWeight: boolean("sold_by_weight").notNull().default(false),
@@ -120,6 +124,8 @@ export const variations = pgTable("variations", {
   uniqueIndex("variations_sku_uq").on(t.businessId, t.sku).where(notDeleted),
   index("variations_product_idx").on(t.productId),
   index("variations_base_idx").on(t.baseVariationId).where(sql`base_variation_id is not null`),
+  // one product per barcode in a shop: a scan must find exactly one item (services/labels.ts assertBarcodeFree)
+  uniqueIndex("variations_barcode_uq").on(t.businessId, t.barcode).where(sql`deleted_at is null and barcode is not null and barcode <> ''`),
 ]);
 
 export const variationPrices = pgTable("variation_prices", {

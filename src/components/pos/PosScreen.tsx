@@ -9,7 +9,8 @@ import { useBillChoice } from "@/components/sales-orders/BillChoice";
 import { Badge, Kbd, Select } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
 import { ScreensMenu } from "./ScreensMenu";
-import { findSerialForSale } from "@/lib/services/serial-actions";
+import { findSerialForSale, unitsForSaleAction } from "@/lib/services/serial-actions";
+import { UnitPicker } from "@/components/inventory/UnitPicker";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { CollectPaymentModal as PaySheet } from "@/components/payments/CollectPaymentModal";
@@ -54,11 +55,14 @@ export function PosScreen({
   liveTopic,
   initialCustomer,
   initialDraftId,
+  initialSerial = null,
+  requireSerial = false,
   register,
   requireRegister,
   uiMode = "classic",
   uiLocked = false,
   screens = [],
+  agents = [],
   prefs = resolvePrefs(() => undefined, null, null, uiMode === "simple"),
 }: {
   /** Language, text size, sounds, spoken total for this device (docs/22 §4.5). */
@@ -69,6 +73,8 @@ export function PosScreen({
   uiLocked?: boolean;
   /** Other screens this user may open (lib/auth/landing.ts allowedScreens); they come back with "Back to POS". */
   screens?: Array<{ href: string; label: string; icon: string; group: string }>;
+  /** Sales agents who can earn the commission on a bill (modules/commissions.md); empty = the cashier earns. */
+  agents?: Array<{ id: number; name: string }>;
   /** `openedBy`: first name of the cashier who opened it — the top band says "Register open, Cathy". */
   register: { id: number; openedAt: string; opening: string; cash: string; sales: number; openedBy?: string | null } | null;
   requireRegister: boolean;
@@ -76,6 +82,10 @@ export function PosScreen({
   liveTopic: LiveChannel;
   initialCustomer: Customer | null;
   initialDraftId?: number | null;
+  /** `?imei=` (used phone page › Sell on POS): this unit goes into the cart on open. */
+  initialSerial?: string | null;
+  /** Settings › Business: a serial-tracked item can't be billed without its IMEI (the picker has no "without serial"). */
+  requireSerial?: boolean;
   catalog: Catalog;
   parked: Parked;
   pendingOrders?: Pending;
@@ -115,6 +125,9 @@ export function PosScreen({
    */
   const practice = uiMode === "simple" && prefs.practice;
   const tr = (text: string) => translate(prefs.lang, text);
+  /** "Which unit?" for a serial-tracked item added without its IMEI (docs/25 M0 polish). */
+  const [unitPick, setUnitPick] = useState<{ item: Item; qty: number } | null>(null);
+  const onPickUnit = useCallback((item: Item, qty: number) => setUnitPick({ item, qty }), []);
   const onRestoreCart = useCallback((n: number) => toast(translate(prefs.lang, n === 1 ? "Your cart is back: 1 item" : "Your cart is back: {n} items", { n }), "info"), [prefs.lang]);
   const {
     lines, setLines, customer, setCustomer, priceGroupId, setPriceGroupId, draftId, draftOrigin,
@@ -123,19 +136,34 @@ export function PosScreen({
     orderType, setOrderType, promisedMins, setPromisedMins, later, setLater, stationId, setStationId,
     mobilePane, setMobilePane,
     isFuture, isKitchenCart, laterAt, now, laterLabel,
-    variantsOf, items, priceOf, add, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
+    variantsOf, items, priceOf, add, addSerial, setLine, variantChoices, switchVariant, listPriceOf, commitPrice, onSearchEnter, lastAddedId,
     sub, tax, disc, total,
     clear, applyDraft, cartKey,
   } = useCart({ catalog, stations, initialCustomer, defaultPriceGroupId, roundToWhole, defaultBillDiscount, onAdd, onClear: onClearCart,
     // the cart is kept on this device (per location) so a reload or another screen does not lose it; a practice cart is not
     storageKey: practice ? null : `pos.cart.${locationId}`, skipRestore: !!initialDraftId, onRestore: onRestoreCart,
-    lookupSerial: (code) => findSerialForSale(code, locationId), onSerialRefused: (m) => toast(m, "error") });
+    lookupSerial: (code) => findSerialForSale(code, locationId), onSerialRefused: (m) => toast(m, "error"), onPickUnit });
+  // Sell on POS from a used phone's page: its IMEI goes into the cart once, on open
+  const serialDone = useRef(false);
+  useEffect(() => {
+    if (!initialSerial || serialDone.current) return;
+    serialDone.current = true;
+    void findSerialForSale(initialSerial, locationId).then((r) => {
+      if (!r) { toast(`IMEI ${initialSerial} not found`, "error"); return; }
+      if (!r.ok) { toast(r.message, "error"); return; }
+      const it = catalog.items.find((i) => i.variationId === r.variationId);
+      if (!it) { toast("This phone is not sold at this counter", "error"); return; }
+      addSerial(it, r.serial, r.warrantyUntil, { price: r.price, label: r.label });
+    }).catch(() => toast("Could not add the phone — scan its IMEI", "error"));
+  }, [initialSerial, locationId, catalog.items, addSerial]);
   const { parkedList, ordersList, refreshParked, refreshOrders, refreshAll, setOrdersOverride } = useOrdersLive({ locationId, parked, pendingOrders, liveTopic, sym });
 
   /** Collect-balance sheet: `deliver` = opened from "Complete order" (hand over once paid), `force` = kitchen not finished. */
   const [settle, setSettle] = useState<{ order: Pending[number]; deliver: boolean; force: boolean } | null>(null);
   const [settleParked, setSettleParked] = useState<Parked[number] | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // sales agent for the bills rung up here; stays picked until changed (one agent usually works a counter)
+  const [agentId, setAgentId] = useState<number | null>(null);
   const [drawerTab, setDrawerTab] = useState<"parked" | "orders">("parked");
   // The sheet follows the live order: when the cutter confirms a weight while it is open, the amount to collect updates.
   const settleOrder = settle ? (ordersList.find((o) => o.id === settle.order.id) ?? settle.order) : null;
@@ -258,7 +286,7 @@ export function PosScreen({
       id: draftId,
       status,
       walletAmount: status === "final" ? walletAmount : 0,
-      subType: "pos",
+      subType: "pos", commissionAgentId: agentId,
       contactId: activeContactId,
       locationId,
       priceGroupId,
@@ -450,7 +478,7 @@ export function PosScreen({
     const r = await saveSale({
       id: d.id,
       status: "final",
-      subType: "pos",
+      subType: "pos", commissionAgentId: agentId,
       contactId: d.contactId,
       locationId,
       priceGroupId: d.priceGroupId,
@@ -498,7 +526,7 @@ export function PosScreen({
     const r = await saveSale({
       id: d.id,
       status: "final",
-      subType: "pos",
+      subType: "pos", commissionAgentId: agentId,
       contactId: c.id,
       locationId,
       priceGroupId: d.priceGroupId,
@@ -854,6 +882,12 @@ export function PosScreen({
           <span className="text-[14px] font-semibold text-accent">Change</span>
           <Kbd>F4</Kbd>
         </button>
+        {agents.length > 0 && (
+          <Select value={agentId ?? ""} onChange={(e) => setAgentId(Number(e.target.value) || null)} className="!h-8 !w-32 !text-[12.5px]" aria-label="Sales agent" title="Sales agent — earns the commission on this bill">
+            <option value="">Agent: me</option>
+            {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </Select>
+        )}
       </div>
 
       {/* How it goes out: Dine-in / Takeaway / Delivery, the station, now or later */}
@@ -1330,7 +1364,7 @@ export function PosScreen({
               id: d.id,
               status: "final",
               walletAmount: meta.wallet,
-              subType: "pos",
+              subType: "pos", commissionAgentId: agentId,
               contactId: d.contactId,
               locationId,
               priceGroupId: d.priceGroupId,
@@ -1467,6 +1501,14 @@ export function PosScreen({
           onCompleteOrder={handleCompleteDoneOrder}
           onDeliver={handleDeliverFromDone}
         />
+      )}
+      {unitPick && (
+        <UnitPicker title={`Which unit? · ${unitPick.item.name}${unitPick.item.variation && unitPick.item.variation !== "DEFAULT" ? ` - ${unitPick.item.variation}` : ""}`}
+          need={0} max={Math.max(unitPick.qty, 50)} exclude={lines.flatMap((l) => (l.serial ? [l.serial] : []))}
+          load={(q) => unitsForSaleAction(unitPick.item.variationId, locationId, q)}
+          onPick={(units) => { const it = unitPick.item; setUnitPick(null); for (const u of units) addSerial(it, u.serialNumber, null, { price: u.price, label: u.label }); searchRef.current?.focus(); }}
+          onSkip={requireSerial ? undefined : () => { const { item, qty } = unitPick; setUnitPick(null); setLines((ls) => [...ls, { key: `${item.variationId}-${Date.now()}`, variationId: item.variationId, name: item.variation && item.variation !== "DEFAULT" ? `${item.name} - ${item.variation}` : item.name, sku: item.sku, unit: item.unit ?? "", quantity: qty, unitPrice: priceOf(item), discountType: "", discountValue: 0, taxCategoryId: item.taxCategoryId, taxRate: item.taxRate, soldByWeight: !!item.soldByWeight, requiresProcessing: !!item.requiresProcessing, note: "" }]); }}
+          onClose={() => { setUnitPick(null); searchRef.current?.focus(); }} />
       )}
       {confirmDialog}
     </div>

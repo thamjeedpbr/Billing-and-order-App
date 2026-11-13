@@ -7,6 +7,7 @@ import { can, type Session } from "@/lib/auth/session";
 import type { Tx } from "./stock";
 import { enqueueJob, renderBill } from "./print";
 import { MARGIN_SCHEME_NOTE, usedInvoiceInfo } from "./used-devices";
+import { serialNote } from "@/lib/serials";
 
 /**
  * A sale's receipt for a network thermal printer (ESC/POS, modules/kitchen-orders.md §3 print queue): the same words
@@ -21,9 +22,9 @@ export async function saleReceiptText(tx: Tx, businessId: number, saleId: number
   const [b] = await tx.select({ name: s.businesses.name, timeZone: s.businesses.timeZone, settings: s.businesses.settings }).from(s.businesses).where(eq(s.businesses.id, businessId));
   const [loc] = d.locationId ? await tx.select({ name: s.locations.name, city: s.locations.city, mobile: s.locations.mobile }).from(s.locations).where(eq(s.locations.id, d.locationId)) : [];
   const [cust] = d.contactId ? await tx.select({ name: s.contacts.displayName, isDefault: s.contacts.isDefault }).from(s.contacts).where(eq(s.contacts.id, d.contactId)) : [];
-  const lines = await tx.execute<{ id: number; name: string; quantity: string; unit_price_inc: string; line_total: string; note: string | null }>(sql`
+  const lines = await tx.execute<{ id: number; name: string; quantity: string; unit_price_inc: string; line_total: string; note: string | null; serial_numbers: string[] | null }>(sql`
     select dl.id::int, coalesce(nullif(dl.description, ''), p.name || case when v.name is not null and v.name <> 'DEFAULT' then ' - ' || v.name else '' end) as name,
-           dl.quantity::text, dl.unit_price_inc::text, dl.line_total::text, dl.note
+           dl.quantity::text, dl.unit_price_inc::text, dl.line_total::text, dl.note, dl.serial_numbers
       from document_lines dl join products p on p.id = dl.product_id left join variations v on v.id = dl.variation_id
      where dl.document_id = ${d.id} order by dl.line_no`);
   const pays = await tx.execute<{ method: string | null; amount: string }>(sql`
@@ -40,7 +41,7 @@ export async function saleReceiptText(tx: Tx, businessId: number, saleId: number
     lines: lines.map((l) => {
       const u = used?.lines[Number(l.id)];
       const usedNote = u ? ["Used device", u.imei ? `IMEI ${u.imei}` : null, u.grade ? `Grade ${u.grade}` : null, u.margin ? "Margin scheme" : null].filter(Boolean).join(" · ") : null;
-      return { name: l.name, qty: l.quantity, price: l.unit_price_inc, total: l.line_total, note: [l.note, usedNote].filter(Boolean).join("\n") || null };
+      return { name: l.name, qty: l.quantity, price: l.unit_price_inc, total: l.line_total, note: [l.note, usedNote, u?.imei ? null : serialNote(l.serial_numbers)].filter(Boolean).join("\n") || null };
     }),
     subtotal: d.subtotal, discount: d.discountAmount, tax: d.taxAmount, grandTotal: d.grandTotal,
     // no breakup recorded (older bills): leave taxLines out so renderBill prints the plain "Tax" line instead of none

@@ -4,8 +4,9 @@ import { Alert, Badge, Button, Card, Field, Input, Select } from "@/components/u
 import { toast } from "@/components/ui/toast";
 import { createPrintAgentKey, printJobStatus, revokePrintAgentKey, testPrinter } from "@/lib/services/print-actions";
 import { displayTimeZone } from "@/lib/format";
+import { labelPrinterToolAction } from "@/app/(app)/products/labels/actions";
 
-type PrinterRow = { id: number; name: string; connection: string; ip: string | null; port: number };
+type PrinterRow = { id: number; name: string; connection: string; ip: string | null; port: number; profile?: string };
 type AgentRow = { id: number; name: string; location: string; lastSeenAt: string | null; version: string | null; isActive: boolean };
 
 /** Settings › Printers, under the list: Test print per printer, and the print agents that print the website's orders. */
@@ -31,6 +32,20 @@ export function PrinterTools({ printers, agents, locations, canTest, canAgents }
     setTest((t) => ({ ...t, [p.id]: t[p.id]?.startsWith("Not printed") ? t[p.id]! : "Waiting — no PC has collected it. Is the desktop app running at the shop (and, for website orders, a print agent set up below)?" }));
   }
 
+  /** Label printers (TSPL / ZPL): a test label or "find the gap", queued — or saved as a .prn file for a USB printer. */
+  async function labelTool(p: PrinterRow, what: "test" | "calibrate", download: boolean) {
+    if (!download) setTest((x) => ({ ...x, [p.id]: "Sending…" }));
+    const r = await labelPrinterToolAction({ printerId: p.id, what, download });
+    if (!r.ok) { if (download) toast(r.error.message, "error"); else setTest((x) => ({ ...x, [p.id]: r.error.message })); return; }
+    if (download && r.data.commands) {
+      const url = URL.createObjectURL(new Blob([r.data.commands], { type: "application/octet-stream" }));
+      const a = document.createElement("a"); a.href = url; a.download = r.data.fileName ?? "label.prn"; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      return;
+    }
+    setTest((x) => ({ ...x, [p.id]: what === "test" ? "Test label queued — the shop PC prints it" : "Calibration queued — the printer feeds a few labels to find the gap" }));
+  }
+
   async function addAgent(fd: FormData) {
     setBusy(true);
     const r = await createPrintAgentKey({ name: String(fd.get("name") ?? ""), locationId: Number(fd.get("locationId")) });
@@ -48,7 +63,11 @@ export function PrinterTools({ printers, agents, locations, canTest, canAgents }
             <tr key={p.id}>
               <td className="font-medium">{p.name}<div className="text-[11.5px] text-ink-soft">{p.connection === "network" ? `${p.ip ?? "no IP"}:${p.port}` : p.connection === "agent_usb" ? "USB — not supported yet, use a network printer" : "browser"}</div></td>
               <td className="text-[12.5px]">{test[p.id] ?? ""}</td>
-              <td className="text-right"><Button variant="secondary" disabled={p.connection !== "network" || !p.ip} onClick={() => void runTest(p)}>Test print</Button></td>
+              <td className="whitespace-nowrap text-right">{p.profile === "tspl" || p.profile === "zpl" ? <span className="inline-flex gap-1">
+                <Button variant="secondary" disabled={p.connection !== "network" || !p.ip} onClick={() => void labelTool(p, "test", false)}>Test label</Button>
+                <Button variant="secondary" disabled={p.connection !== "network" || !p.ip} onClick={() => void labelTool(p, "calibrate", false)} title="The printer feeds a few labels and learns where each starts — do it after loading a new roll">Calibrate</Button>
+                <Button variant="ghost" onClick={() => void labelTool(p, "test", true)} title="The test label as a file, for a USB printer's own tool">Download .prn</Button>
+              </span> : <Button variant="secondary" disabled={p.connection !== "network" || !p.ip} onClick={() => void runTest(p)}>Test print</Button>}</td>
             </tr>
           ))}</tbody></table>
         </Card>

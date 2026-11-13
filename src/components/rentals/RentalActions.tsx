@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
-import { addRentalItem, cancelRental, collectRentalMoney, confirmRental, extendRental, handOverRental, interimRentalBill, previewExtend, previewTakeBack, searchRentable, settleRental, swapCandidates, swapRentalUnit, takeBackRental } from "@/app/(app)/rentals/actions";
+import { addRentalItem, adjustRental, cancelOptions, cancelRental, collectRentalMoney, confirmPreview, confirmRental, deleteDraftRental, extendRental, handOverRental, interimRentalBill, previewExtend, previewTakeBack, refundRental, searchRentable, setRentalDetails, settleRental, swapCandidates, swapImpact, swapRentalUnit, takeBackRental } from "@/app/(app)/rentals/actions";
 import { Alert, Button, Checkbox, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
@@ -25,14 +25,34 @@ export type ActionRental = {
   /** unit bookings that can be swapped */
   swappable: Array<{ id: number; name: string; serial: string | null; status: string }>;
   addons: Array<{ id: number; name: string; qty: string }>;
+  discountType: "fixed" | "percentage" | null; discountValue: string;
+  /** lines for the insurance switch (Change discount / insurance) */
+  lines: Array<{ id: number; name: string; serial: string | null; insurance: boolean; hasInsurance: boolean }>;
+  /** what the shop owes the customer now (unused advance / deposit of a finished rental) */
+  owed: { advance: string; deposit: string; total: string };
+  /** it was handed over (cancel offers "time used" / "full charge") */
+  started: boolean;
+  /** unit-tracked lines with no unit yet (Confirm shows the picker) */
+  unpinned: number;
+  /** commission agent picker (empty = the biller earns / module off) and this rental's own insurance terms */
+  agents: Array<{ id: number; name: string }>; agentId: number | null; insuranceTerms: string | null; insuranceDefault: string;
+  /** a quote with no bill and no money: it can be deleted outright */
+  deletable: boolean;
 };
-export type ActionPerms = { swap: boolean; update: boolean; confirm: boolean; handover: boolean; extend: boolean; takeBack: boolean; bill: boolean; cancel: boolean; depositCollect: boolean; depositApply: boolean; depositRefund: boolean; chargeDamage: boolean; waiveLateFee: boolean };
+export type ActionPerms = { discount: boolean; swap: boolean; update: boolean; confirm: boolean; handover: boolean; extend: boolean; takeBack: boolean; bill: boolean; cancel: boolean; depositCollect: boolean; depositApply: boolean; depositRefund: boolean; chargeDamage: boolean; waiveLateFee: boolean; refund: boolean; remove: boolean };
 
 const D = (v: string | number | null | undefined) => { try { return new Decimal(v || 0); } catch { return new Decimal(0); } };
 
-export function RentalActions({ r, can, methods, sym }: { r: ActionRental; can: ActionPerms; methods: Method[]; sym: string }) {
+type Open = null | "handover" | "money" | "extend" | "takeback" | "settle" | "cancel" | "swap" | "additem" | "interim" | "adjust" | "confirm" | "refund" | "details";
+/** `initial`: a modal to open straight away (the rentals list's row actions link here with ?do=money / cancel / refund). */
+export function RentalActions({ r, can, methods, sym, initial = null }: { r: ActionRental; can: ActionPerms; methods: Method[]; sym: string; initial?: string | null }) {
   const router = useRouter();
-  const [open, setOpen] = useState<null | "handover" | "money" | "extend" | "takeback" | "settle" | "cancel" | "swap" | "additem" | "interim">(null);
+  const s0 = r.status;
+  const allowed: Record<string, boolean> = {
+    money: ["confirmed", "out", "returned"].includes(s0) && can.handover, cancel: ["draft", "confirmed", "out", "returned"].includes(s0) && can.cancel && r.money.billStatus !== "final",
+    refund: can.refund && Number(r.owed.total) > 0, handover: s0 === "confirmed" && can.handover, takeback: s0 === "out" && can.takeBack, settle: s0 === "returned" && can.bill,
+  };
+  const [open, setOpen] = useState<Open>(initial && allowed[initial] ? (initial as Open) : null);
   const [pending, start] = useTransition();
   const done = (msg: string) => { setOpen(null); toast(msg); router.refresh(); };
   const close = () => setOpen(null);
@@ -42,7 +62,8 @@ export function RentalActions({ r, can, methods, sym }: { r: ActionRental; can: 
   });
   const s = r.status;
   return (<>
-    {s === "draft" && can.confirm && <Button variant="money" disabled={pending} onClick={() => run(confirmRental({ id: r.id }), `${r.rentNo} booked`)}>Confirm</Button>}
+    {s === "draft" && can.confirm && <Button variant="money" disabled={pending} onClick={() => (r.unpinned > 0 ? setOpen("confirm") : run(confirmRental({ id: r.id, units: [] }), `${r.rentNo} booked`))}>Confirm</Button>}
+    {allowed.refund && <Button variant="secondary" onClick={() => setOpen("refund")}>Refund</Button>}
     {s === "confirmed" && can.handover && <Button variant="money" onClick={() => setOpen("handover")} hotkey="F2" data-hotkey="new">Hand over</Button>}
     {s === "out" && can.takeBack && <Button variant="money" onClick={() => setOpen("takeback")} hotkey="F2" data-hotkey="new">Take back</Button>}
     {s === "returned" && can.bill && <Button variant="money" onClick={() => setOpen("settle")} hotkey="F2" data-hotkey="new">Bill & settle</Button>}
@@ -51,18 +72,26 @@ export function RentalActions({ r, can, methods, sym }: { r: ActionRental; can: 
     {(s === "confirmed" || s === "out") && can.update && <Button variant="secondary" onClick={() => setOpen("additem")}>Add item</Button>}
     {s === "out" && can.bill && r.interimDue && <Button variant="secondary" onClick={() => setOpen("interim")}>Bill so far</Button>}
     {(s === "draft" || s === "confirmed") && can.update && <LinkButton href={`/rentals/${r.id}/edit`}>Edit</LinkButton>}
+    {["confirmed", "out", "returned"].includes(s) && can.update && r.money.billStatus !== "final" && <Button variant="secondary" onClick={() => setOpen("adjust")}>Discount / insurance</Button>}
     {["confirmed", "out", "returned"].includes(s) && can.handover && <Button variant="secondary" onClick={() => setOpen("money")}>Take money</Button>}
     <LinkButton href={`/rentals/${r.id}/agreement`} target="_blank" variant="ghost">{s === "draft" ? "Print quote" : "Print agreement"}</LinkButton>
-    {["draft", "confirmed", "out"].includes(s) && can.cancel && <Button variant="ghost" className="!text-red-700" onClick={() => setOpen("cancel")}>Cancel rental</Button>}
+    {s !== "cancelled" && can.update && (r.agents.length > 0 || s !== "closed") && <Button variant="ghost" onClick={() => setOpen("details")}>{r.agents.length ? "Agent & terms" : "Insurance terms"}</Button>}
+    {allowed.cancel && <Button variant="ghost" className="!text-red-700" onClick={() => setOpen("cancel")}>Cancel rental</Button>}
+    {s === "draft" && r.deletable && can.remove && <Button variant="ghost" className="!text-red-700" disabled={pending} onClick={() => { if (window.confirm(`Delete the quote ${r.rentNo}? Nothing of it is kept.`)) start(async () => { const res = await deleteDraftRental({ id: r.id }); if (res.ok) { toast(`${r.rentNo} deleted`); router.push("/rentals"); router.refresh(); } else toast(res.error.message, "error"); }); }}>Delete quote</Button>}
+
+    {open === "confirm" && <ConfirmUnits r={r} pending={pending} onClose={close} onSubmit={(units) => run(confirmRental({ id: r.id, units }), `${r.rentNo} booked`)} />}
+    {open === "refund" && <Refund r={r} can={can} methods={methods} sym={sym} pending={pending} onClose={close} onSubmit={(v) => run(refundRental(v), (d) => (v.to === "wallet" ? `${fmt(d.refunded, sym)} left in the wallet` : `${fmt(d.refunded, sym)} refunded`))} />}
+    {open === "details" && <Details r={r} pending={pending} onClose={close} onSubmit={(v) => run(setRentalDetails(v), "Saved")} />}
 
     {open === "handover" && <HandOver r={r} can={can} methods={methods} sym={sym} pending={pending} onClose={close} onSubmit={(v) => run(handOverRental(v), "Handed over")} />}
     {open === "money" && <TakeMoney r={r} can={can} methods={methods} sym={sym} pending={pending} onClose={close} onSubmit={(v) => run(collectRentalMoney(v), "Money recorded")} />}
-    {open === "extend" && <Extend r={r} sym={sym} pending={pending} onClose={close} onSubmit={(endAt, lineIds) => run(extendRental({ id: r.id, endAt, lineIds }), (d) => `Extended (${Number(d.delta) >= 0 ? "+" : ""}${fmt(d.delta, sym)})`)} />}
-    {open === "takeback" && <TakeBack r={r} can={can} sym={sym} pending={pending} onClose={close} onSubmit={(items, addons) => run(takeBackRental({ id: r.id, items, addons }), (d) => (d.allBack ? "All back — bill & settle next" : "Taken back"))} />}
-    {open === "swap" && <Swap r={r} pending={pending} onClose={close} onSubmit={(v) => run(swapRentalUnit(v), (d) => `Swapped to ${d.serial}`)} />}
+    {open === "extend" && <Extend r={r} sym={sym} pending={pending} onClose={close} onSubmit={(endAt, lineIds, mode) => run(extendRental({ id: r.id, endAt, lineIds, mode }), (d) => `Extended (${Number(d.delta) >= 0 ? "+" : ""}${fmt(d.delta, sym)})`)} />}
+    {open === "takeback" && <TakeBack r={r} can={can} sym={sym} pending={pending} onClose={close} onSubmit={(items, addons, discount) => run(takeBackRental({ id: r.id, items, addons, discount }), (d) => (d.allBack ? "All back — bill & settle next" : "Taken back"))} />}
+    {open === "adjust" && <Adjust r={r} can={can} sym={sym} pending={pending} onClose={close} onSubmit={(v) => run(adjustRental(v), "Rental changed — the bill follows")} />}
+    {open === "swap" && <Swap r={r} pending={pending} onClose={close} onSubmit={(v) => run(swapRentalUnit(v), (d) => `Swapped to ${d.serial}${d.affected.length ? ` — ${d.affected.length} later booking${d.affected.length === 1 ? "" : "s"} to re-plan` : ""}`)} />}
     {open === "additem" && <AddItem r={r} sym={sym} pending={pending} onClose={close} onSubmit={(v) => run(addRentalItem(v), r.status === "out" ? "Item added and handed over" : "Item added")} />}
     {open === "interim" && <Interim r={r} methods={methods} sym={sym} pending={pending} onClose={close} onSubmit={(v) => run(interimRentalBill(v), (d) => `Bill ${d.docNo ?? ""} for ${fmt(d.total, sym)}`)} />}
-    {open === "settle" && <Settle r={r} can={can} methods={methods} sym={sym} pending={pending} onClose={close} onSubmit={(v) => run(settleRental(v), (d) => (d.closed ? `Settled — bill ${d.docNo ?? ""}` : `Bill ${d.docNo ?? ""} done; deposit still held`))} />}
+    {open === "settle" && <Settle r={r} can={can} methods={methods} sym={sym} pending={pending} onClose={close} onDiscount={can.update && r.money.billStatus !== "final" ? () => setOpen("adjust") : undefined} onSubmit={(v) => run(settleRental(v), (d) => (d.closed ? `Settled — bill ${d.docNo ?? ""}` : `Bill ${d.docNo ?? ""} done; deposit still held`))} />}
     {open === "cancel" && <Cancel r={r} sym={sym} pending={pending} onClose={close} onSubmit={(v) => run(cancelRental(v), "Rental cancelled")} />}
   </>);
 }
@@ -126,49 +155,93 @@ function TakeMoney({ r, can, methods, sym, pending, onClose, onSubmit }: { r: Ac
   );
 }
 
-function Extend({ r, sym, pending, onClose, onSubmit }: { r: ActionRental; sym: string; pending: boolean; onClose: () => void; onSubmit: (endAt: string, lineIds: number[]) => void }) {
+type ExtendOpt = { before: string; after: string; delta: string; problem: string | null };
+function ExtendChoice({ value, chosen, onPick, sym, title, hint, o }: { value: "requote" | "same_tier"; chosen: string; onPick: (v: "requote" | "same_tier") => void; sym: string; title: string; hint: string; o: ExtendOpt }) {
+  return (
+    <label className={`flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 text-[13px] ${chosen === value ? "border-accent bg-sel" : "border-line"}`}>
+      <input type="radio" name="extend-mode" checked={chosen === value} onChange={() => onPick(value)} className="mt-0.5" />
+      <span className="flex-1"><b>{title}</b><span className="block text-[12px] text-ink-soft">{hint}</span></span>
+      <span className="tabular-nums">{o.problem ? "—" : <>+{fmt(o.delta, sym)}<span className="block text-right text-[11px] text-ink-soft">total {fmt(o.after, sym)}</span></>}</span>
+    </label>
+  );
+}
+function Extend({ r, sym, pending, onClose, onSubmit }: { r: ActionRental; sym: string; pending: boolean; onClose: () => void; onSubmit: (endAt: string, lineIds: number[], mode: "requote" | "same_tier") => void }) {
   const tz = useTimeZone();
   const [end, setEnd] = useState(toLocalInput(new Date(new Date(r.endAt).getTime() + 86400000)));
   const [ticked, setTicked] = useState<Set<number>>(new Set(r.liveLines.map((l) => l.id)));
-  const [pv, setPv] = useState<{ before: string; after: string; delta: string; problem: string | null } | null>(null);
+  const [pv, setPv] = useState<{ requote: ExtendOpt; sameTier: ExtendOpt } | null>(null);
+  // the extra time is charged one of two ways (Quikpair): the whole period re-priced at the cheapest mix, or the
+  // rental's own tier repeated — staff pick; the cheaper one is chosen until they do
+  const [mode, setMode] = useState<"" | "requote" | "same_tier">("");
   const iso = fromLocalInput(end);
   const all = ticked.size === r.liveLines.length;
   const lineIds = all ? [] : [...ticked];
   const key = lineIds.join(",");
   useEffect(() => {
     if (!iso || !ticked.size) return;
-    const t = setTimeout(async () => { const res = await previewExtend({ id: r.id, endAt: iso, lineIds: key ? key.split(",").map(Number) : [] }); setPv(res.ok ? res.data : { before: "0", after: "0", delta: "0", problem: res.error.message }); }, 250);
+    const t = setTimeout(async () => {
+      const res = await previewExtend({ id: r.id, endAt: iso, lineIds: key ? key.split(",").map(Number) : [], mode: "requote" });
+      const bad: ExtendOpt = { before: "0", after: "0", delta: "0", problem: res.ok ? null : res.error.message };
+      setPv(res.ok ? res.data.options : { requote: bad, sameTier: bad });
+    }, 250);
     return () => clearTimeout(t);
   }, [iso, r.id, key, ticked.size]);
+  const cheaper: "requote" | "same_tier" = pv && !pv.sameTier.problem && D(pv.sameTier.delta).lt(D(pv.requote.delta)) ? "same_tier" : "requote";
+  const chosen = mode || cheaper;
+  const problem = pv ? (chosen === "same_tier" ? pv.sameTier : pv.requote).problem : null;
   return (
     <Modal title={`Extend ${r.rentNo}`} onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); if (iso && ticked.size) onSubmit(iso, lineIds); }} className="flex flex-col gap-3">
+      <form onSubmit={(e) => { e.preventDefault(); if (iso && ticked.size) onSubmit(iso, lineIds, chosen); }} className="flex flex-col gap-3">
         <p className="text-[13px] text-ink-soft">Now due back {fmtDateTime(r.endAt, tz)}. Tick the items that stay longer.</p>
         {r.liveLines.length > 1 && <ul className="flex flex-col gap-1 rounded-md border border-line px-3 py-2 text-[13px]">{r.liveLines.map((l) => (
           <li key={l.id}><label className="flex items-center gap-2"><input type="checkbox" checked={ticked.has(l.id)} onChange={(e) => setTicked((x) => { const n = new Set(x); if (e.target.checked) n.add(l.id); else n.delete(l.id); return n; })} />
             <span className="flex-1">{l.name}{l.serial ? <span className="font-mono text-[11.5px] text-ink-soft"> · {l.serial}</span> : null}</span><span className="text-[12px] text-ink-soft">due {fmtDateTime(l.endAt, tz)}</span></label></li>
         ))}</ul>}
         <Field label="New end" required><Input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} required /></Field>
-        {!ticked.size ? <Alert>Tick at least one item.</Alert> : pv?.problem ? <Alert>{pv.problem}</Alert> : pv && <div className="rounded-md bg-zebra px-3 py-2 text-[13px]">Rental total {fmt(pv.before, sym)} → <b>{fmt(pv.after, sym)}</b> <span className="text-accent">(+{fmt(pv.delta, sym)})</span></div>}
-        <Footer onClose={onClose} pending={pending} label="Extend" disabled={!pv || !!pv.problem || !ticked.size} />
+        {!ticked.size ? <Alert>Tick at least one item.</Alert> : pv?.requote.problem && pv.sameTier.problem ? <Alert>{pv.requote.problem}</Alert> : pv && <div className="flex flex-col gap-1.5">
+          <span className="text-[12.5px] font-medium text-ink-soft">Charge the extra time as</span>
+          <ExtendChoice value="same_tier" chosen={chosen} onPick={setMode} sym={sym} title="Same tier repeated" hint="More of the tier the rental is on (e.g. 2 more days)" o={pv.sameTier} />
+          <ExtendChoice value="requote" chosen={chosen} onPick={setMode} sym={sym} title="Cheapest re-quote" hint="The whole period priced again at the cheapest mix" o={pv.requote} />
+          <span className="text-[11.5px] text-ink-soft">Rental total now {fmt(pv.requote.before, sym)}.</span>
+        </div>}
+        {problem && <Alert>{problem}</Alert>}
+        <Footer onClose={onClose} pending={pending} label="Extend" disabled={!pv || !!problem || !ticked.size} />
       </form>
     </Modal>
   );
 }
 
-type BackItem = { bookingId: number; returnedAt: string; condition: "good" | "damaged" | "lost"; damageCharge: number; waiveLateFee: boolean; waiveReason: string | null; qty: number | null; badQty: number | null; note: string | null };
+type LateMode = "same_tier" | "requote";
+type BackItem = { bookingId: number; returnedAt: string; condition: "good" | "damaged" | "lost"; damageCharge: number; waiveLateFee: boolean; waiveReason: string | null; qty: number | null; badQty: number | null; note: string | null; lateMode: LateMode | null };
+type Discount = { type: "fixed" | "percentage"; value: number; reason: string | null } | null;
+type LateOpts = { sameTier: { label: string; amount: string }; requote: { label: string; amount: string } } | null;
+const cheaperLate = (o: LateOpts): LateMode => (o && D(o.sameTier.amount).lt(D(o.requote.amount)) ? "same_tier" : "requote");
+
+/** Discount on the rental (fixed or %); used at take back and in "Discount / insurance". */
+function DiscountRow({ sym, type, value, onType, onValue }: { sym: string; type: "fixed" | "percentage"; value: string; onType: (v: "fixed" | "percentage") => void; onValue: (v: string) => void }) {
+  return (
+    <div className="grid grid-cols-[1fr_90px] gap-2">
+      <Input inputMode="decimal" value={value} onChange={(e) => onValue(e.target.value)} placeholder="0" aria-label="Discount" />
+      <Select value={type} onChange={(e) => onType(e.target.value as "fixed" | "percentage")} aria-label="Discount type"><option value="fixed">{sym}</option><option value="percentage">%</option></Select>
+    </div>
+  );
+}
 type BackAddon = { id: number; qtyReturned: number; condition: "good" | "damaged" | "missing"; charge: number };
-function TakeBack({ r, can, sym, pending, onClose, onSubmit }: { r: ActionRental; can: ActionPerms; sym: string; pending: boolean; onClose: () => void; onSubmit: (items: BackItem[], addons: BackAddon[]) => void }) {
+function TakeBack({ r, can, sym, pending, onClose, onSubmit }: { r: ActionRental; can: ActionPerms; sym: string; pending: boolean; onClose: () => void; onSubmit: (items: BackItem[], addons: BackAddon[], discount: Discount) => void }) {
   const tz = useTimeZone();
-  const [rows, setRows] = useState(r.outBookings.map((b) => ({ ...b, tick: true, back: toLocalInput(new Date()), condition: "good" as BackItem["condition"], damage: "", waive: false, why: "", bad: "", note: "", qtyBack: "" })));
+  const [rows, setRows] = useState(r.outBookings.map((b) => ({ ...b, tick: true, back: toLocalInput(new Date()), condition: "good" as BackItem["condition"], damage: "", waive: false, why: "", bad: "", note: "", qtyBack: "", lateMode: "" as "" | LateMode })));
+  const [discType, setDiscType] = useState<"fixed" | "percentage">(r.discountType ?? "fixed");
+  const [discValue, setDiscValue] = useState(D(r.discountValue).gt(0) ? String(Number(r.discountValue)) : "");
   const [ads, setAds] = useState(r.addons.map((a) => ({ ...a, back: String(Number(a.qty)), condition: "good" as BackAddon["condition"], charge: "" })));
   // a bulk line can come back in part (qty back now); the rest stays out on the rental
   const partial = (x: (typeof rows)[number]) => x.bulk && x.qtyBack !== "" && D(x.qtyBack).lt(D(x.qty));
   const allBack = rows.every((x) => x.tick && !partial(x));
-  const [pv, setPv] = useState<{ charges: string; items: Array<{ bookingId: number; lateLabel: string; lateFee: string; lateHours: number }>; problem: string | null } | null>(null);
-  const items = rows.filter((x) => x.tick).map((x) => ({ bookingId: x.id, returnedAt: fromLocalInput(x.back) || new Date().toISOString(), condition: x.condition, damageCharge: Number(D(x.damage).toFixed(2)), waiveLateFee: x.waive, waiveReason: x.why || null, qty: x.bulk && x.qtyBack !== "" ? Number(D(x.qtyBack).toFixed(4)) : null, badQty: x.bulk && x.condition !== "good" && x.bad !== "" ? Number(D(x.bad).toFixed(4)) : null, note: x.note || null }));
+  const [pv, setPv] = useState<{ charges: string; items: Array<{ bookingId: number; lateLabel: string; lateFee: string; lateHours: number; options: LateOpts }>; problem: string | null } | null>(null);
+  // late time: staff pick "same tier repeated" or "cheapest re-quote" (the cheaper one until they do)
+  const modeOf = (x: (typeof rows)[number]): LateMode | null => { const o = pv?.items.find((p) => p.bookingId === x.id)?.options ?? null; return o ? x.lateMode || cheaperLate(o) : null; };
+  const items = rows.filter((x) => x.tick).map((x) => ({ bookingId: x.id, returnedAt: fromLocalInput(x.back) || new Date().toISOString(), condition: x.condition, damageCharge: Number(D(x.damage).toFixed(2)), waiveLateFee: x.waive, waiveReason: x.why || null, qty: x.bulk && x.qtyBack !== "" ? Number(D(x.qtyBack).toFixed(4)) : null, badQty: x.bulk && x.condition !== "good" && x.bad !== "" ? Number(D(x.bad).toFixed(4)) : null, note: x.note || null, lateMode: modeOf(x) }));
   const addonsOut: BackAddon[] = allBack ? ads.map((a) => ({ id: a.id, qtyReturned: Number(D(a.back).toFixed(4)), condition: a.condition, charge: Number(D(a.charge).toFixed(2)) })) : [];
-  const body = JSON.stringify(items);
+  const body = JSON.stringify(items.map((i) => ({ ...i, lateMode: null })));
   useEffect(() => {
     const list = JSON.parse(body) as BackItem[];
     const t = setTimeout(async () => {
@@ -179,7 +252,7 @@ function TakeBack({ r, can, sym, pending, onClose, onSubmit }: { r: ActionRental
   const set = (i: number, p: Partial<(typeof rows)[number]>) => setRows((xs) => xs.map((x, j) => (j === i ? { ...x, ...p } : x)));
   return (
     <Modal title={`Take back ${r.rentNo}`} onClose={onClose} width="w-[760px]">
-      <form onSubmit={(e) => { e.preventDefault(); if (items.length) onSubmit(items, addonsOut); }} className="flex flex-col gap-3">
+      <form onSubmit={(e) => { e.preventDefault(); if (items.length) onSubmit(items, addonsOut, can.discount ? { type: discType, value: Number(D(discValue).toFixed(2)), reason: null } : null); }} className="flex flex-col gap-3">
         {pv?.problem && <Alert>{pv.problem}</Alert>}
         <div className="overflow-auto rounded-md border border-line">
           <table className="dt">
@@ -196,7 +269,11 @@ function TakeBack({ r, can, sym, pending, onClose, onSubmit }: { r: ActionRental
                   <td><Select value={x.condition} onChange={(e) => set(i, { condition: e.target.value as BackItem["condition"] })} className="!h-[30px]"><option value="good">Good</option><option value="damaged">Damaged</option><option value="lost">Lost</option></Select>
                     {x.bulk && x.condition !== "good" && <Input value={x.bad} onChange={(e) => set(i, { bad: e.target.value })} inputMode="decimal" placeholder={`how many (all ${Number(x.qty)})`} className="mt-1 !h-[26px] text-[12px]" aria-label="Damaged or lost qty" />}</td>
                   <td className="text-[12.5px]">{late && late.lateHours > 0 ? <>
-                    <span className={x.waive ? "line-through" : "font-semibold text-accent-2"}>{fmt(late.lateFee, sym)}</span> <span className="text-ink-soft">({late.lateLabel} late)</span>
+                    {late.options ? <div className={`flex flex-col gap-0.5 ${x.waive ? "line-through opacity-60" : ""}`}>
+                      <span className="text-[11.5px] text-ink-soft">{late.lateHours} h late — charge as</span>
+                      {(["same_tier", "requote"] as const).map((m) => <label key={m} className="flex items-center gap-1 text-[12px]"><input type="radio" name={`late-${x.id}`} checked={modeOf(x) === m} onChange={() => set(i, { lateMode: m })} />
+                        <span className="flex-1">{m === "same_tier" ? `Same tier (${late.options!.sameTier.label})` : "Cheapest re-quote"}</span><b className="tabular-nums text-accent-2">{fmt(m === "same_tier" ? late.options!.sameTier.amount : late.options!.requote.amount, sym)}</b></label>)}
+                    </div> : <><span className={x.waive ? "line-through" : "font-semibold text-accent-2"}>{fmt(late.lateFee, sym)}</span> <span className="text-ink-soft">({late.lateLabel} late)</span></>}
                     {can.waiveLateFee && <div className="mt-1 flex items-center gap-2"><label className="flex items-center gap-1 text-[12px]"><input type="checkbox" checked={x.waive} onChange={(e) => set(i, { waive: e.target.checked })} />Waive</label>{x.waive && <Input value={x.why} onChange={(e) => set(i, { why: e.target.value })} placeholder="why?" className="!h-[28px]" />}</div>}
                   </> : <span className="text-ink-soft">{late ? "on time" : "…"}</span>}</td>
                   {can.chargeDamage && <td><Input value={x.damage} onChange={(e) => set(i, { damage: e.target.value })} inputMode="decimal" placeholder="0" className="!h-[30px] text-right tabular-nums" disabled={x.condition === "good"} /></td>}
@@ -214,6 +291,7 @@ function TakeBack({ r, can, sym, pending, onClose, onSubmit }: { r: ActionRental
                 {can.chargeDamage && <td><Input value={a.charge} onChange={(e) => setAds((xs) => xs.map((y, j) => (j === i ? { ...y, charge: e.target.value } : y)))} inputMode="decimal" placeholder="0" className="!h-[30px] text-right tabular-nums" /></td>}
               </tr>))}</tbody></table>
         </div> : <p className="text-[12px] text-ink-soft">The add-ons checklist comes with the last items back.</p>)}
+        {can.discount && allBack && <Field label="Discount on the bill (optional)" hint="Changes the rental's discount; logged"><DiscountRow sym={sym} type={discType} value={discValue} onType={setDiscType} onValue={setDiscValue} /></Field>}
         <p className="text-[12px] text-ink-soft">Back early: {r.earlyReturn === "requote" ? "the item is re-priced to the actual time" : "the full booked period stays charged"}. A lost unit — or the damaged / lost part of a bulk item — is written off from the fleet stock (adjustment “Rental loss” / “Rental damage”). Add return photos under ID proof &amp; photos (kind “After”).</p>
         <Footer onClose={onClose} pending={pending} label="Take back" disabled={!items.length} />
       </form>
@@ -221,7 +299,7 @@ function TakeBack({ r, can, sym, pending, onClose, onSubmit }: { r: ActionRental
   );
 }
 
-function Settle({ r, can, methods, sym, pending, onClose, onSubmit }: { r: ActionRental; can: ActionPerms; methods: Method[]; sym: string; pending: boolean; onClose: () => void; onSubmit: (v: { id: number; useDeposit: boolean; payments: Array<{ paymentMethodId: number; accountId: null; amount: number; referenceNo: null; tendered: null }>; refund: { paymentMethodId: number; accountId: null } | null }) => void }) {
+function Settle({ r, can, methods, sym, pending, onClose, onDiscount, onSubmit }: { r: ActionRental; can: ActionPerms; methods: Method[]; sym: string; pending: boolean; onClose: () => void; onDiscount?: () => void; onSubmit: (v: { id: number; useDeposit: boolean; payments: Array<{ paymentMethodId: number; accountId: null; amount: number; referenceNo: null; tendered: null }>; refund: { paymentMethodId: number; accountId: null } | null }) => void }) {
   const final = r.money.billStatus === "final";
   const total = D(r.money.total), held = D(r.money.held);
   const fromWallet = final ? new Decimal(0) : Decimal.min(D(r.money.advanceLeft), total);
@@ -240,7 +318,7 @@ function Settle({ r, can, methods, sym, pending, onClose, onSubmit }: { r: Actio
     <Modal title={`Bill & settle ${r.rentNo}`} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); onSubmit({ id: r.id, useDeposit: useDep, payments: D(amt).gt(0) ? [{ paymentMethodId: m, accountId: null, amount: Number(D(amt).toFixed(2)), referenceNo: null, tendered: null }] : [], refund: refund && left.gt(0) ? { paymentMethodId: rm, accountId: null } : null }); }} className="flex flex-col gap-3">
         <dl className="grid grid-cols-[1fr_auto] gap-y-1 rounded-md bg-zebra px-3 py-2 text-[13px]">
-          <dt>Bill total</dt><dd className="text-right tabular-nums font-semibold">{fmt(total, sym)}</dd>
+          <dt>Bill total{onDiscount && <button type="button" className="ml-2 text-[12px] font-normal text-accent hover:underline" onClick={onDiscount}>change discount</button>}</dt><dd className="text-right tabular-nums font-semibold">{fmt(total, sym)}</dd>
           {final ? <><dt className="text-ink-soft">Still due on the bill</dt><dd className="text-right tabular-nums">{fmt(dueBefore, sym)}</dd></>
             : <><dt className="text-ink-soft">Advance applied (wallet)</dt><dd className="text-right tabular-nums">−{fmt(fromWallet, sym)}</dd></>}
           <dt className="text-ink-soft">Deposit held</dt><dd className="text-right tabular-nums">{fmt(held, sym)}</dd>
@@ -256,15 +334,140 @@ function Settle({ r, can, methods, sym, pending, onClose, onSubmit }: { r: Actio
   );
 }
 
-function Cancel({ r, sym, pending, onClose, onSubmit }: { r: ActionRental; sym: string; pending: boolean; onClose: () => void; onSubmit: (v: { id: number; reason: string; fee: number }) => void }) {
+/** Change the discount and insurance after hand over (until the bill is final); a reason is asked and logged. */
+function Adjust({ r, can, sym, pending, onClose, onSubmit }: { r: ActionRental; can: ActionPerms; sym: string; pending: boolean; onClose: () => void; onSubmit: (v: { id: number; discount: Discount; insurance: Array<{ lineId: number; insurance: boolean }>; reason: string }) => void }) {
+  const [type, setType] = useState<"fixed" | "percentage">(r.discountType ?? "fixed");
+  const [value, setValue] = useState(D(r.discountValue).gt(0) ? String(Number(r.discountValue)) : "");
+  const [ins, setIns] = useState<Record<number, boolean>>(Object.fromEntries(r.lines.map((l) => [l.id, l.insurance])));
+  const [reason, setReason] = useState("");
+  const changed = r.lines.filter((l) => ins[l.id] !== l.insurance).map((l) => ({ lineId: l.id, insurance: !!ins[l.id] }));
+  const withIns = r.lines.filter((l) => l.hasInsurance || l.insurance);
+  return (
+    <Modal title={`Discount / insurance — ${r.rentNo}`} onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); onSubmit({ id: r.id, discount: can.discount ? { type, value: Number(D(value).toFixed(2)), reason: null } : null, insurance: changed, reason }); }} className="flex flex-col gap-3">
+        {can.discount ? <Field label="Discount on the rental"><DiscountRow sym={sym} type={type} value={value} onType={setType} onValue={setValue} /></Field>
+          : <p className="text-[12.5px] text-ink-soft">Changing the discount needs permission (rental.discount).</p>}
+        {withIns.length > 0 && <div className="flex flex-col gap-1"><span className="text-[13.5px] font-medium text-ink-soft">Insurance</span>
+          {withIns.map((l) => <Checkbox key={l.id} label={`${l.name}${l.serial ? ` · ${l.serial}` : ""}`} checked={!!ins[l.id]} onChange={(e) => setIns((x) => ({ ...x, [l.id]: e.target.checked }))} />)}</div>}
+        <Field label="Why" required><Input value={reason} onChange={(e) => setReason(e.target.value)} required placeholder="e.g. regular customer, asked for cover" /></Field>
+        <p className="text-[12px] text-ink-soft">The rental bill follows. Every change is kept in the audit log and on the timeline.</p>
+        <Footer onClose={onClose} pending={pending} label="Save" variant="primary" disabled={!reason.trim()} />
+      </form>
+    </Modal>
+  );
+}
+
+type CancelCharge = "none" | "fee" | "used" | "full";
+type CancelOpts = { started: boolean; fee: string; full: string | null; used: string | null; usedLines: Array<{ id: number; name: string; label: string; rent: string }> };
+function Cancel({ r, sym, pending, onClose, onSubmit }: { r: ActionRental; sym: string; pending: boolean; onClose: () => void; onSubmit: (v: { id: number; reason: string; fee: number; charge: CancelCharge }) => void }) {
   const [reason, setReason] = useState(""); const [fee, setFee] = useState(r.status === "draft" ? "" : r.cancellationFee ? String(r.cancellationFee) : "");
+  const [opts, setOpts] = useState<CancelOpts | null>(null);
+  const [charge, setCharge] = useState<CancelCharge>(r.status === "draft" ? "none" : r.started ? "used" : r.cancellationFee ? "fee" : "none");
+  useEffect(() => { let live = true; if (r.status !== "draft") cancelOptions({ id: r.id }).then((res) => { if (live && res.ok) setOpts(res.data); }); return () => { live = false; }; }, [r.id, r.status]);
+  const row = (v: CancelCharge, title: string, hint: string, amount: string | null) => (
+    <label key={v} className={`flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 text-[13px] ${charge === v ? "border-accent bg-sel" : "border-line"}`}>
+      <input type="radio" name="cancel-charge" checked={charge === v} onChange={() => setCharge(v)} className="mt-0.5" />
+      <span className="flex-1"><b>{title}</b><span className="block text-[12px] text-ink-soft">{hint}</span></span>
+      {amount != null && <span className="tabular-nums font-semibold">{fmt(amount, sym)}</span>}
+    </label>
+  );
+  const feeBad = charge === "fee" && !D(fee).gt(0);
   return (
     <Modal title={`Cancel ${r.rentNo}`} onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); onSubmit({ id: r.id, reason, fee: Number(D(fee).toFixed(2)) }); }} className="flex flex-col gap-3">
+      <form onSubmit={(e) => { e.preventDefault(); onSubmit({ id: r.id, reason, fee: charge === "fee" ? Number(D(fee).toFixed(2)) : 0, charge }); }} className="flex flex-col gap-3">
         {r.outBookings.length > 0 && <Alert>Items are still with the customer — take them back first.</Alert>}
         <Field label="Why" required><Input value={reason} onChange={(e) => setReason(e.target.value)} required autoFocus /></Field>
-        {r.status !== "draft" && <Field label={`Cancellation fee (${sym}) — billed now; 0 for none`}><Input inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} placeholder="0" /></Field>}
-        <Footer onClose={onClose} pending={pending} label="Cancel rental" variant="danger" disabled={!reason.trim()} />
+        {r.status !== "draft" && <div className="flex flex-col gap-1.5">
+          <span className="text-[12.5px] font-medium text-ink-soft">What does the customer pay?</span>
+          {r.started && row("used", "Only the time used", opts?.usedLines.length ? opts.usedLines.map((l) => `${l.name}: ${l.label}`).join(" · ") : "Each item priced again for the time it was out", opts?.used ?? null)}
+          {r.started && row("full", "The full charge", "The whole booked period stays charged", opts?.full ?? null)}
+          {row("fee", "A cancellation fee", "A fixed fee, billed now", D(fee).gt(0) ? D(fee).toFixed(2) : null)}
+          {charge === "fee" && <Input inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} placeholder={`Fee (${sym})`} aria-label="Cancellation fee" />}
+          {row("none", "Nothing", "No bill — the booking is simply dropped", "0")}
+        </div>}
+        {(charge === "used" || charge === "full") && <p className="text-[12px] text-ink-soft">The bill is made now. The advance pays it first, then the deposit; anything left of the deposit is owed to the customer — give it back with Refund.</p>}
+        {(charge === "none" || charge === "fee") && D(r.money.held).gt(0) && <Alert tone="info">A deposit of {fmt(r.money.held, sym)} is held — refund it first (Refund), or pick a charge that uses it.</Alert>}
+        <Footer onClose={onClose} pending={pending} label="Cancel rental" variant="danger" disabled={!reason.trim() || feeBad} />
+      </form>
+    </Modal>
+  );
+}
+
+/** Confirm a quote whose unit lines have no unit yet: the units that will be assigned, changeable before confirming. */
+type UnitPick = { lineId: number; productId: number; name: string; assigned: { id: number; serial: string } | null; options: Array<{ id: number; serial: string }> };
+function ConfirmUnits({ r, pending, onClose, onSubmit }: { r: ActionRental; pending: boolean; onClose: () => void; onSubmit: (units: Array<{ lineId: number; serialId: number }>) => void }) {
+  const [picks, setPicks] = useState<UnitPick[] | null>(null);
+  const [chosen, setChosen] = useState<Record<number, number | null>>({});
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    confirmPreview({ id: r.id }).then((res) => {
+      if (!live) return;
+      if (!res.ok) { setErr(res.error.message); setPicks([]); return; }
+      setPicks(res.data); setChosen(Object.fromEntries(res.data.map((p) => [p.lineId, p.assigned?.id ?? null])));
+    });
+    return () => { live = false; };
+  }, [r.id]);
+  const taken = (lineId: number) => new Set(Object.entries(chosen).filter(([k, v]) => Number(k) !== lineId && v != null).map(([, v]) => v as number));
+  const missing = picks?.some((p) => chosen[p.lineId] == null) ?? true;
+  return (
+    <Modal title={`Confirm ${r.rentNo}`} onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); if (picks) onSubmit(picks.filter((p) => chosen[p.lineId] != null).map((p) => ({ lineId: p.lineId, serialId: chosen[p.lineId]! }))); }} className="flex flex-col gap-3">
+        <p className="text-[13px] text-ink-soft">These units will be booked for the customer. Change one if another unit should go out.</p>
+        {err && <Alert>{err}</Alert>}
+        {picks == null ? <p className="text-[13px] text-ink-soft">Finding free units…</p> : picks.map((p) => (
+          <Field key={p.lineId} label={p.name} hint={!p.options.length ? "No unit of this item is free for those dates" : undefined}>
+            <Select value={chosen[p.lineId] ?? ""} onChange={(e) => setChosen((c) => ({ ...c, [p.lineId]: e.target.value ? Number(e.target.value) : null }))} disabled={!p.options.length}>
+              {chosen[p.lineId] == null && <option value="">No free unit</option>}
+              {p.options.map((u) => <option key={u.id} value={u.id} disabled={taken(p.lineId).has(u.id)}>{u.serial}{u.id === p.assigned?.id ? " (first free)" : ""}</option>)}
+            </Select>
+          </Field>
+        ))}
+        <Footer onClose={onClose} pending={pending} label="Confirm" disabled={picks == null || missing} />
+      </form>
+    </Modal>
+  );
+}
+
+/** Give back what the customer is owed (unused advance, or the deposit of a finished rental): cash or to their wallet. */
+function Refund({ r, can, methods, sym, pending, onClose, onSubmit }: { r: ActionRental; can: ActionPerms; methods: Method[]; sym: string; pending: boolean; onClose: () => void; onSubmit: (v: { id: number; to: "cash" | "wallet"; amount: number; paymentMethodId: number | null; accountId: null; referenceNo: string | null; note: string | null }) => void }) {
+  const max = can.depositRefund ? D(r.owed.total) : D(r.owed.advance);
+  const [to, setTo] = useState<"cash" | "wallet">("cash");
+  const [amt, setAmt] = useState(max.toFixed(2)); const [m, setM] = useState(methods[0]?.id ?? 0);
+  const [ref, setRef] = useState(""); const [note, setNote] = useState("");
+  const bad = !D(amt).gt(0) || D(amt).gt(max.plus(0.005));
+  return (
+    <Modal title={`Refund — ${r.rentNo}`} onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); if (!bad) onSubmit({ id: r.id, to, amount: Number(D(amt).toFixed(2)), paymentMethodId: to === "cash" ? m : null, accountId: null, referenceNo: ref || null, note: note || null }); }} className="flex flex-col gap-3">
+        <dl className="grid grid-cols-[1fr_auto] gap-y-1 rounded-md bg-zebra px-3 py-2 text-[13px]">
+          {D(r.owed.deposit).gt(0) && <><dt className="text-ink-soft">Deposit still held</dt><dd className="text-right tabular-nums">{fmt(r.owed.deposit, sym)}</dd></>}
+          {D(r.owed.advance).gt(0) && <><dt className="text-ink-soft">Advance not used</dt><dd className="text-right tabular-nums">{fmt(r.owed.advance, sym)}</dd></>}
+          <dt className="font-semibold">We owe the customer</dt><dd className="text-right font-semibold tabular-nums">{fmt(r.owed.total, sym)}</dd>
+        </dl>
+        {!can.depositRefund && D(r.owed.deposit).gt(0) && <p className="text-[12px] text-ink-soft">Refunding the deposit needs permission (rental.deposit_refund).</p>}
+        <Field label="Give it back as"><Select value={to} onChange={(e) => setTo(e.target.value as "cash" | "wallet")}><option value="cash">Money back now (cash, UPI, bank…)</option><option value="wallet">Keep it in the customer&apos;s wallet</option></Select></Field>
+        {to === "cash" ? <MoneyRow label="Amount" amount={amt} method={m} onAmount={setAmt} onMethod={setM} methods={methods} />
+          : <Field label="Amount"><Input inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)} /></Field>}
+        {to === "cash" && <Field label="Reference"><Input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="UPI / cheque no. (optional)" /></Field>}
+        <Field label="Note"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" /></Field>
+        {to === "wallet" && <p className="text-[12px] text-ink-soft">Wallet money pays the customer&apos;s next bill. No cash leaves the shop.</p>}
+        <Footer onClose={onClose} pending={pending} label={to === "cash" ? "Refund" : "Keep in wallet"} disabled={bad} />
+      </form>
+    </Modal>
+  );
+}
+
+/** Who earns the commission on this rental, and insurance terms written for this one rental. */
+function Details({ r, pending, onClose, onSubmit }: { r: ActionRental; pending: boolean; onClose: () => void; onSubmit: (v: { id: number; commissionAgentId?: number | null; insuranceTerms?: string | null }) => void }) {
+  const [agent, setAgent] = useState<number | null>(r.agentId);
+  const [terms, setTerms] = useState(r.insuranceTerms ?? "");
+  const canTerms = r.status !== "closed";
+  return (
+    <Modal title={`${r.agents.length ? "Agent & terms" : "Insurance terms"} — ${r.rentNo}`} onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); onSubmit({ id: r.id, ...(r.agents.length ? { commissionAgentId: agent } : {}), ...(canTerms ? { insuranceTerms: terms.trim() || null } : {}) }); }} className="flex flex-col gap-3">
+        {r.agents.length > 0 && <Field label="Commission agent" hint="Earns the rental commission on this rental's bills"><Select value={agent ?? ""} onChange={(e) => setAgent(e.target.value ? Number(e.target.value) : null)}><option value="">Whoever made the rental</option>{r.agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>}
+        {canTerms && <Field label="Insurance terms for this rental" hint="Leave empty to print the item's / the shop's terms"><Textarea rows={4} value={terms} onChange={(e) => setTerms(e.target.value)} placeholder={r.insuranceDefault || "What the insurance covers, and what the customer still pays"} /></Field>}
+        <Footer onClose={onClose} pending={pending} label="Save" variant="primary" />
       </form>
     </Modal>
   );
@@ -276,9 +479,13 @@ function Swap({ r, pending, onClose, onSubmit }: { r: ActionRental; pending: boo
   const [serialId, setSerialId] = useState<number | null>(null);
   const [oldStatus, setOldStatus] = useState<"in_stock" | "damaged" | "under_maintenance">("damaged");
   const [reason, setReason] = useState("");
+  const tz = useTimeZone();
+  // the old unit's later bookings on other rentals: they lose their unit if it goes out of service
+  const [impact, setImpact] = useState<Array<{ bookingId: number; rentalId: number; rentNo: string; customer: string; startAt: string; endAt: string }>>([]);
   useEffect(() => {
     let live = true;
     swapCandidates({ id: r.id, bookingId }).then((res) => { if (live) setUnits(res.ok ? res.data : []); });
+    swapImpact({ id: r.id, bookingId }).then((res) => { if (live) setImpact(res.ok ? res.data : []); });
     return () => { live = false; };
   }, [bookingId, r.id]);
   return (
@@ -291,6 +498,8 @@ function Swap({ r, pending, onClose, onSubmit }: { r: ActionRental; pending: boo
           </Select>
         </Field>
         <Field label="The old unit is"><Select value={oldStatus} onChange={(e) => setOldStatus(e.target.value as typeof oldStatus)}><option value="damaged">Damaged — out of service</option><option value="under_maintenance">Under maintenance</option><option value="in_stock">Fine — back in stock</option></Select></Field>
+        {oldStatus !== "in_stock" && impact.length > 0 && <Alert tone="info"><b>{impact.length} later booking{impact.length === 1 ? "" : "s"} of this unit</b> will have no unit — swap or re-plan {impact.length === 1 ? "it" : "them"}:
+          <ul className="mt-1 list-disc pl-4">{impact.map((x) => <li key={x.bookingId}><a href={`/rentals/${x.rentalId}`} target="_blank" rel="noreferrer" className="font-semibold underline">{x.rentNo}</a> · {x.customer} · {fmtDateTime(x.startAt, tz)} → {fmtDateTime(x.endAt, tz)}</li>)}</ul></Alert>}
         <Field label="Why" required><Input value={reason} onChange={(e) => setReason(e.target.value)} required placeholder="e.g. battery not charging" /></Field>
         <p className="text-[12px] text-ink-soft">The price stays the same. The new unit runs from now to the same end and is marked rented.</p>
         <Footer onClose={onClose} pending={pending} label="Swap" variant="primary" disabled={!reason.trim() || units?.length === 0} />

@@ -26,7 +26,16 @@ export type RepairSettings = {
   /** a warranty re-entry job: labour defaults to 0, parts at cost / 0 / the normal price */
   warrantyLabour: "free" | "normal";
   warrantyParts: "cost" | "free" | "normal";
-  /** WhatsApp click-to-chat text per event; {customer} {job_no} {device} {status} {total} {due} {estimate} {promised} {track_link} {shop} {shop_phone} */
+  /** a product-warranty claim (a phone we sold, still under its warranty): its own pricing rule */
+  productWarrantyLabour: "free" | "normal";
+  productWarrantyParts: "cost" | "free" | "normal";
+  /** saved warranty terms offered at Deliver ("Covers the same fault only", …) */
+  warrantyTerms: string[];
+  /** the delivery receipt lists the parts fitted (with serials) */
+  receiptShowParts: boolean;
+  /** the "warranty ending" WhatsApp reminder goes out this many days before the warranty ends (Settings › Messaging switches it on) */
+  warrantyNudgeDays: number;
+  /** WhatsApp click-to-chat text per event; {customer} {job_no} {device} {status} {total} {due} {estimate} {promised} {track_link} {shop} {shop_phone} {warranty_until} {warranty_note} */
   messages: Record<RepairMessageEvent, string>;
   /** sticker size on the label printer, mm */
   stickerSize: string;
@@ -34,10 +43,11 @@ export type RepairSettings = {
   signatureAtDelivery: boolean;
 };
 
-export const REPAIR_MESSAGE_EVENTS = ["received", "estimate", "waiting_approval", "ready", "delivered", "cancelled"] as const;
+export const REPAIR_MESSAGE_EVENTS = ["received", "estimate", "waiting_approval", "in_progress", "waiting_parts", "ready", "delivered", "cancelled", "general"] as const;
 export type RepairMessageEvent = (typeof REPAIR_MESSAGE_EVENTS)[number];
 export const REPAIR_MESSAGE_LABEL: Record<RepairMessageEvent, string> = {
-  received: "Job received", estimate: "Estimate", waiting_approval: "Ask approval (bill above estimate)", ready: "Ready to collect", delivered: "Delivered", cancelled: "Cancelled / returned",
+  received: "Job received", estimate: "Estimate", waiting_approval: "Ask approval (bill above estimate)", in_progress: "Work started", waiting_parts: "Waiting for parts",
+  ready: "Ready to collect", delivered: "Delivered", cancelled: "Cancelled / returned", general: "General status update",
 };
 export const REPAIR_MESSAGE_DEFAULTS: Record<RepairMessageEvent, string> = {
   received: "Hello {customer}, we have received your {device} for repair (job {job_no}).{promised_line} Track it here: {track_link} — {shop}",
@@ -46,12 +56,15 @@ export const REPAIR_MESSAGE_DEFAULTS: Record<RepairMessageEvent, string> = {
   ready: "Hello {customer}, your {device} (job {job_no}) is ready to collect.{due_line} Track it here: {track_link} — {shop} {shop_phone}",
   delivered: "Thank you {customer}! Your {device} (job {job_no}) was delivered. Bill {total}.{warranty_line} — {shop}",
   cancelled: "Hello {customer}, your {device} (job {job_no}) is {status}. Please collect it. — {shop} {shop_phone}",
+  in_progress: "Hello {customer}, we have started work on your {device} (job {job_no}). Track it here: {track_link} — {shop}",
+  waiting_parts: "Hello {customer}, your {device} (job {job_no}) is waiting for a part. We will tell you when it arrives. Track it here: {track_link} — {shop}",
+  general: "Hello {customer}, your {device} (job {job_no}) is now: {status}. Track it here: {track_link} — {shop}",
 };
 export const STICKER_SIZES = ["38x25", "50x25", "50x30", "58x40"] as const;
 
 export const REPAIR_DEFAULTS: RepairSettings = {
   problems: ["Display", "Battery", "Charging port", "Water damage", "Software", "Camera", "Speaker / Mic", "Back glass", "Other"],
-  accessories: ["SIM tray", "Cover", "Charger", "Memory card", "Box"],
+  accessories: ["SIM tray", "Cover", "Charger", "Memory card", "Box", "Warranty card"],
   risks: ["Data may be lost", "Display may not survive", "Already opened elsewhere"],
   conditions: ["Screen cracked", "Back cracked", "Powers on", "Touch works"],
   warrantyDays: 30,
@@ -62,6 +75,11 @@ export const REPAIR_DEFAULTS: RepairSettings = {
   statusLabels: {},
   warrantyLabour: "free",
   warrantyParts: "cost",
+  productWarrantyLabour: "free",
+  productWarrantyParts: "cost",
+  warrantyTerms: ["Covers the same fault only", "Covers the parts fitted", "No warranty on physical or water damage"],
+  receiptShowParts: true,
+  warrantyNudgeDays: 7,
   messages: { ...REPAIR_MESSAGE_DEFAULTS },
   stickerSize: "50x25",
   signatureAtDelivery: false,
@@ -88,6 +106,12 @@ export function repairSettings(settings: Record<string, unknown> | null | undefi
     statusLabels: labels(r.statusLabels),
     warrantyLabour: r.warrantyLabour === "normal" ? "normal" : "free",
     warrantyParts: r.warrantyParts === "free" || r.warrantyParts === "normal" ? r.warrantyParts : "cost",
+    // a product-warranty claim follows the repair-warranty rule until the shop sets its own
+    productWarrantyLabour: r.productWarrantyLabour === "normal" || r.productWarrantyLabour === "free" ? r.productWarrantyLabour : r.warrantyLabour === "normal" ? "normal" : "free",
+    productWarrantyParts: r.productWarrantyParts === "free" || r.productWarrantyParts === "normal" || r.productWarrantyParts === "cost" ? r.productWarrantyParts : r.warrantyParts === "free" || r.warrantyParts === "normal" ? r.warrantyParts : "cost",
+    warrantyTerms: Array.isArray(r.warrantyTerms) ? r.warrantyTerms.map((x) => String(x).trim().slice(0, 300)).filter(Boolean).slice(0, 20) : d.warrantyTerms,
+    receiptShowParts: r.receiptShowParts !== false,
+    warrantyNudgeDays: Math.max(1, Math.round(num(r.warrantyNudgeDays, d.warrantyNudgeDays, 90))),
     messages: Object.fromEntries(REPAIR_MESSAGE_EVENTS.map((e) => {
       const m = (r.messages as Record<string, unknown> | undefined)?.[e];
       return [e, typeof m === "string" && m.trim() ? m.slice(0, 1000) : REPAIR_MESSAGE_DEFAULTS[e]];
@@ -113,6 +137,8 @@ export function statusLabels(s: Pick<RepairSettings, "statusLabels">): Record<st
 export type RepairMessageVars = {
   customer: string; job_no: string; device: string; status: string; total: string; due: string; estimate: string; promised: string;
   track_link: string; shop: string; shop_phone: string; warranty: string;
+  /** the repair warranty's last day and what it covers ("" when the job has none) */
+  warranty_until?: string; warranty_note?: string;
 };
 /**
  * Fill a message template. `{x_line}` helpers expand to a short sentence only when the value is there (no "Due: ₹0").
@@ -124,12 +150,15 @@ export function renderRepairMessage(template: string, v: RepairMessageVars & { h
     due_line: v.hasDue ? ` Amount to pay: ${v.due}.` : "",
     warranty_line: v.warranty ? ` Repair warranty till ${v.warranty}.` : "",
   };
+  v = { warranty_until: v.warranty, warranty_note: "", ...v };
   return template.replace(/\{([a-z_]+)\}/g, (all, k: string) => (k in lines ? lines[k]! : k in v ? String((v as Record<string, unknown>)[k] ?? "") : all)).replace(/[ \t]{2,}/g, " ").trim();
 }
 
 /** The message that fits a job's status now. */
 export function messageEventFor(status: string): RepairMessageEvent {
   if (status === "waiting_approval") return "waiting_approval";
+  if (status === "in_progress") return "in_progress";
+  if (status === "waiting_parts") return "waiting_parts";
   if (status === "ready") return "ready";
   if (status === "delivered") return "delivered";
   if (status === "cancelled" || status === "returned_unrepaired") return "cancelled";
@@ -145,3 +174,38 @@ export const REPAIR_CLOSED = ["delivered", "cancelled", "returned_unrepaired"] a
 export const isOpenStatus = (s: string) => (REPAIR_OPEN as readonly string[]).includes(s);
 export const LOCK_TYPES = ["none", "pin", "password", "pattern"] as const;
 export type LockType = (typeof LOCK_TYPES)[number];
+
+// ───────────────────────────── warranty ─────────────────────────────
+/** The quick picks at Deliver (days). 0 = no warranty. */
+export const WARRANTY_CHOICES = [[0, "No warranty"], [7, "1 week"], [30, "1 month"], [90, "3 months"], [180, "6 months"], [365, "1 year"]] as const;
+/** A product warranty (the `warranties` master: 6 months, 1 year…) in days, as the part-warranty default. */
+export function warrantyDaysOf(duration: number | null | undefined, unit: string | null | undefined): number | null {
+  const n = Number(duration);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const u = String(unit ?? "months").toLowerCase();
+  return Math.round(n * (u.startsWith("day") ? 1 : u.startsWith("week") ? 7 : u.startsWith("year") ? 365 : 30));
+}
+/** "3 months" / "45 days" / "1 year" for a number of warranty days. */
+export function warrantyDaysText(days: number | null | undefined): string {
+  const n = Number(days);
+  if (!Number.isFinite(n) || n <= 0) return "No warranty";
+  const hit = WARRANTY_CHOICES.find(([d]) => d === n);
+  if (hit) return hit[1];
+  if (n % 365 === 0) return `${n / 365} years`;
+  if (n % 30 === 0) return `${n / 30} months`;
+  return `${n} days`;
+}
+/** Whole days from `today` to `until` (both YYYY-MM-DD): 0 = ends today, negative = ended. */
+export function daysLeft(until: string, today: string): number {
+  return Math.round((Date.parse(`${until}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
+}
+/** "Under warranty: 12 days left" / "Warranty ends today" / "Warranty ended 3 days ago". */
+export function warrantyStateText(until: string | null | undefined, today: string): string {
+  if (!until) return "No warranty";
+  const n = daysLeft(until, today);
+  if (n > 0) return `Under warranty: ${n} day${n === 1 ? "" : "s"} left`;
+  if (n === 0) return "Under warranty: ends today";
+  return `Warranty ended ${-n} day${n === -1 ? "" : "s"} ago`;
+}
+export const REPAIR_WARRANTY_FILTERS = [["claims", "Warranty claims (came back)"], ["active", "Delivered — under warranty"], ["ending", "Warranty ending in 7 days"], ["intake", "Customer's own warranty"]] as const;
+export type RepairWarrantyFilter = (typeof REPAIR_WARRANTY_FILTERS)[number][0];

@@ -9,7 +9,7 @@ import { atLocalDate } from "@/lib/dates";
 import { syncDocumentCommissions } from "./commissions";
 import { applyReturnCredit, computeTotals, insertDocument, refreshPaid, taxDiscountFactor, type ComputedLine } from "./documents";
 import { issueStock, returnStock, reverseDocumentStock, stockTargetsFor, type Tx } from "./stock";
-import { normaliseSerial, serialsField } from "@/lib/serials";
+import { duplicateSerials, normaliseSerial, serialsField } from "@/lib/serials";
 import { paymentMethodsFor, voidDocumentPayments } from "./sale-post";
 import { openRegisterFor } from "./register";
 import { assertOpenPeriod } from "./period-lock";
@@ -25,7 +25,39 @@ function canSeeSale(session: Session, d: { locationId: number | null; createdBy:
 }
 
 
+/** Settings › Business › "Require serial when selling tracked products" (default on) also asks which units come back. */
+const requireSerial = (session: Session) => ((session.business!.settings as Record<string, unknown> | null)?.pos as Record<string, unknown> | undefined)?.require_serial === true;
+
+/**
+ * The serials named on a return line (docs/25 M0 polish): no repeats, one per unit, and each one of THIS line's units
+ * (`col` = sale_line_id: sold on the invoice line and not back yet; purchase_line_id: received on it and still in
+ * stock). With none named, a line whose units carry serials is refused while serials are required.
+ */
+async function checkReturnSerials(tx: Tx, session: Session, o: { lineNo: number; lineId: number; qty: Decimal; serials?: string[]; kind: "sale" | "purchase" }) {
+  const bid = session.business!.id;
+  const units = o.kind === "sale"
+    ? await tx.execute<{ n: string; n2: string | null }>(sql`select serial_number n, serial_2 n2 from product_serials where business_id = ${bid} and status = 'sold' and sale_line_id = ${o.lineId}`)
+    : await tx.execute<{ n: string; n2: string | null }>(sql`select serial_number n, serial_2 n2 from product_serials where business_id = ${bid} and status = 'in_stock' and purchase_line_id = ${o.lineId}`);
+  const list = (o.serials ?? []).map(normaliseSerial).filter(Boolean);
+  if (!list.length) {
+    if (units.length && requireSerial(session)) throw new AppError(`Line ${o.lineNo}: pick which unit${o.qty.gt(1) ? "s" : ""} ${o.kind === "sale" ? "come back" : "go back"} (IMEI / serial)`);
+    return undefined;
+  }
+  const dup = duplicateSerials(list);
+  if (dup.length) throw new AppError(`Line ${o.lineNo}: ${dup[0]} is entered twice`);
+  if (!o.qty.eq(list.length)) throw new AppError(`Line ${o.lineNo}: quantity ${o.qty.toString()} but ${list.length} serial number${list.length === 1 ? "" : "s"} — they must match`);
+  const out: string[] = [];
+  for (const n of list) {
+    const hit = units.find((u) => u.n === n || u.n2 === n);
+    if (!hit) throw new AppError(o.kind === "sale" ? `Line ${o.lineNo}: ${n} was not sold on this line, or is already back` : `Line ${o.lineNo}: ${n} did not come in on this line, or is no longer in stock`);
+    out.push(hit.n);
+  }
+  return out;
+}
+
 export const saleReturnSchema = z.object({ saleId: z.coerce.number().int(), docDate: z.string().min(1), notes: z.string().trim().nullable().default(null), refundNow: z.boolean().default(false), paymentMethodId: optInt, accountId: optInt,
+    /** kept by the shop (used phone buyer return): the credit note is worth this much less, so it stays income on the sale */
+    restockingFee: z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0, "Cannot be negative")).default(0),
     lines: z.array(z.object({ lineId: z.coerce.number().int(), quantity: z.coerce.number().min(0), resalable: z.boolean().default(true), note: z.string().trim().nullable().default(null), serials: serialsField })) });
 /** Credit note against a final invoice: items back into the batches they were sold from (resalable ones), optional refund. */
 export async function createSaleReturnTx(tx: Tx, session: Session, input: z.infer<typeof saleReturnSchema>) {
@@ -42,13 +74,18 @@ export async function createSaleReturnTx(tx: Tx, session: Session, input: z.infe
     const returnable = new Decimal(l.quantity).minus(l.quantityReturned); if (qty.gt(returnable)) throw new AppError(`Line ${l.lineNo}: only ${returnable} can be returned`);
     computed.push({ lineNo: n++, variationId: l.variationId, description: null, note: inp.note, unitId: l.unitId, quantity: qty.toString(), unitPriceBeforeDiscount: l.unitPriceBeforeDiscount, lineDiscountType: l.lineDiscountType as "fixed" | "percentage" | null, lineDiscountValue: l.lineDiscountValue, unitPriceExc: l.unitPriceExc, taxCategoryId: l.taxCategoryId, taxRate: l.taxRate, unitTax: l.unitTax,
       taxBreakup: l.taxBreakup.map((c) => ({ ...c, amount: new Decimal(c.amount).div(l.quantity).mul(qty).toDecimalPlaces(4).toString() })), unitPriceInc: l.unitPriceInc, lineTotal: qty.mul(l.unitPriceInc).toDecimalPlaces(4).toString(), lineTax: qty.mul(l.unitTax).toDecimalPlaces(4).toString(), lineExc: qty.mul(l.unitPriceExc).toDecimalPlaces(4).toString(), lotNumber: l.lotNumber, mfgDate: l.mfgDate, expiryDate: l.expiryDate, sellPriceInc: null });
-    ops.push({ line: l, qty, resalable: inp.resalable, serials: inp.serials });
+    ops.push({ line: l, qty, resalable: inp.resalable, serials: await checkReturnSerials(tx, session, { lineNo: l.lineNo, lineId: l.id, qty, serials: inp.serials, kind: "sale" }) });
   }
   if (!computed.length) throw new AppError("Enter a quantity on at least one line");
   // proportional share of the invoice-level discount
   const share = new Decimal(sale.subtotal).gt(0) ? new Decimal(sale.discountAmount).div(sale.subtotal) : new Decimal(0);
-  const totals = computeTotals(computed, { discountType: "fixed", discountValue: share.mul(computed.reduce((a, l) => a.plus(l.lineTotal), new Decimal(0))).toDecimalPlaces(2).toString(), discountReducesTax: taxDiscountFactor(sale, lines).lt(0.99995) });
-  const ret = await insertDocument(tx, session, { type: "sale_return", status: "final", docType: "sale_return", header: { locationId: sale.locationId, contactId: sale.contactId, parentId: sale.id, docDate: at, notes: input.notes, finalisedAt: at }, lines: computed, totals });
+  const gross = computed.reduce((a, l) => a.plus(l.lineTotal), new Decimal(0));
+  const billShare = share.mul(gross).toDecimalPlaces(2);
+  // a restocking fee is a smaller credit (taken like a discount on the note, tax included): the shop keeps it as sales income
+  const fee = new Decimal(input.restockingFee).toDecimalPlaces(2);
+  if (fee.gt(gross.minus(billShare).plus(0.005))) throw new AppError(`The restocking fee can't be more than the return value (${gross.minus(billShare).toFixed(2)})`, "restockingFee");
+  const totals = computeTotals(computed, { discountType: "fixed", discountValue: billShare.plus(fee).toString(), discountReducesTax: fee.gt(0) || taxDiscountFactor(sale, lines).lt(0.99995) });
+  const ret = await insertDocument(tx, session, { type: "sale_return", status: "final", docType: "sale_return", header: { locationId: sale.locationId, contactId: sale.contactId, parentId: sale.id, docDate: at, notes: input.notes, finalisedAt: at, ...(fee.gt(0) ? { meta: { restockingFee: fee.toFixed(2) } } : {}) }, lines: computed, totals });
   for (const [i, op] of ops.entries()) {
     await tx.update(s.documentLines).set({ sourceLineId: op.line.id }).where(eq(s.documentLines.id, ret.lineIds[i]!));
     await tx.update(s.documentLines).set({ quantityReturned: sql`${s.documentLines.quantityReturned} + ${op.qty.toString()}` }).where(eq(s.documentLines.id, op.line.id));
@@ -61,6 +98,13 @@ export async function createSaleReturnTx(tx: Tx, session: Session, input: z.infe
     const target = orig && new Decimal(op.line.quantity).gt(0)
       ? { variationId: Number(orig.variation_id), productId: Number(orig.product_id), factor: new Decimal(orig.q).div(op.line.quantity) }
       : targets.get(op.line.variationId);
+    if (op.serials?.length && !op.resalable) {
+      // a damaged unit came back but not into stock: the serial is written off (it can be received again later)
+      await tx.update(s.documentLines).set({ serialNumbers: op.serials }).where(eq(s.documentLines.id, ret.lineIds[i]!));
+      await tx.execute(sql`with u as (update product_serials set status = 'scrapped', updated_at = now() where business_id = ${bid} and serial_number in ${op.serials} and status = 'sold' returning id, location_id)
+        insert into product_serial_events (business_id, serial_id, event, document_id, document_line_id, from_status, to_status, location_id, note, user_id, at)
+        select ${bid}, id, 'returned_damaged', ${ret.id}, ${ret.lineIds[i]!}, 'sold', 'scrapped', location_id, 'Returned damaged — not back in stock', ${session.user.id}, ${at.toISOString()} from u`);
+    }
     if (!target || !op.resalable) continue;
     // back into the batches they were sold from, last consumed first (stock.ts returnStock)
     const fallback = (await tx.execute<{ c: string | null }>(sql`select coalesce((select unit_cost from stock_movements where document_line_id = ${op.line.id} and type = 'sale' order by id limit 1), (select purchase_price_exc from variations where id = ${target.variationId})) as c`))[0]?.c ?? "0";
@@ -118,7 +162,7 @@ export async function createPurchaseReturnTx(tx: Tx, session: Session, input: z.
       unitPriceExc: l.unitPriceExc, taxCategoryId: l.taxCategoryId, taxRate: l.taxRate, unitTax: l.unitTax, taxBreakup: l.taxBreakup.map((c) => ({ ...c, amount: new Decimal(c.amount).div(l.quantity).mul(qty).toDecimalPlaces(4).toString() })),
       unitPriceInc: l.unitPriceInc, lineTotal: qty.mul(l.unitPriceInc).toDecimalPlaces(4).toString(), lineTax: qty.mul(l.unitTax).toDecimalPlaces(4).toString(), lineExc: qty.mul(l.unitPriceExc).toDecimalPlaces(4).toString(),
       lotNumber: l.lotNumber, mfgDate: l.mfgDate, expiryDate: l.expiryDate, sellPriceInc: null });
-    stockOps.push({ line: l, qty, serials: inp.serials });
+    stockOps.push({ line: l, qty, serials: await checkReturnSerials(tx, session, { lineNo: l.lineNo, lineId: l.id, qty, serials: inp.serials, kind: "purchase" }) });
   }
   if (!computed.length) throw new AppError("Enter a quantity on at least one line");
   // proportional share of the bill-level discount, as on a sales return
@@ -164,6 +208,11 @@ export async function cancelReturnTx(tx: Tx, session: Session, id: number, type:
   if (r.parentId) await tx.select({ id: s.documents.id }).from(s.documents).where(eq(s.documents.id, r.parentId)).for("update");
 
   await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
+  // units this credit note wrote off as damaged are the customer's again (sold on the invoice)
+  if (type === "sale_return") await tx.execute(sql`with v as (select distinct e.serial_id from product_serial_events e where e.business_id = ${bid} and e.document_id = ${id} and e.event = 'returned_damaged'),
+      u as (update product_serials ps set status = 'sold', updated_at = now() from v where ps.id = v.serial_id and ps.status = 'scrapped' returning ps.id, ps.location_id)
+    insert into product_serial_events (business_id, serial_id, event, document_id, from_status, to_status, location_id, note, user_id, at)
+    select ${bid}, id, 'return_cancelled', ${id}, 'scrapped', 'sold', location_id, 'Credit note cancelled', ${session.user.id}, now() from u`);
   const lines = await tx.select({ sourceLineId: s.documentLines.sourceLineId, quantity: s.documentLines.quantity }).from(s.documentLines).where(and(eq(s.documentLines.documentId, id), isNotNull(s.documentLines.sourceLineId)));
   for (const l of lines) {
     await tx.update(s.documentLines).set({ quantityReturned: sql`greatest(${s.documentLines.quantityReturned} - ${l.quantity}, 0)` }).where(eq(s.documentLines.id, l.sourceLineId!));

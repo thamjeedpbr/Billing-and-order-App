@@ -12,7 +12,7 @@ import type { ActionResult } from "@/lib/validation/common";
 import { nextNumber } from "./numbering";
 import { parseLinesForm } from "./documents";
 import { availableLayers, issueStock, lotsForLine, receiveStock, reverseDocumentStock, type Tx } from "./stock";
-import { normaliseSerial, serialsField } from "@/lib/serials";
+import { normaliseSerial, parseSerialList, serialsField } from "@/lib/serials";
 import { atLocalDate } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
 
@@ -129,42 +129,46 @@ const adjSchema = z.object({
 export const createAdjustment = action({
   schema: adjSchema, permission: "stock.adjust.create",
   run: async (input, session) => {
-    const db = await getDb(); const bid = session.business!.id; assertLoc(session, input.locationId);
-    return db.transaction(async (tx) => {
-      const reason = await tx.query.stockAdjustmentReasons.findFirst({ where: and(eq(s.stockAdjustmentReasons.id, input.reasonId), eq(s.stockAdjustmentReasons.businessId, bid)) });
-      if (!reason) throw new AppError("Pick a reason", "reasonId");
-      if (reason.requiresNote && !input.notes) throw new AppError(`Reason "${reason.name}" needs a note`, "notes");
-      const at = atDate(input.docDate, session.business!.timeZone);
-      const doc = await newDoc(tx, session, "stock_adjustment", "final", "stock_adjustment", { locationId: input.locationId, docDate: at, referenceNo: input.referenceNo, notes: input.notes, finalisedAt: at, meta: { reasonId: reason.id, reasonCode: reason.code, category: reason.category, amountRecovered: input.amountRecovered } });
-      let total = new Decimal(0), n = 1;
-      for (const l of input.lines) {
-        if (reason.direction !== "both" && reason.direction !== l.direction) throw new AppError(`Reason "${reason.name}" only allows stock ${reason.direction}`);
-        const qty = String(l.quantity);
-        if (l.direction === "out") {
-          const line = await addLine(tx, doc.id, n, l.variationId, `-${qty}`, "0", { layerId: l.layerId, note: l.note, serialNumbers: serialList(l.serials) });
-          const r = await issueStock(tx, { businessId: bid, locationId: input.locationId, variationId: l.variationId, productId: line.productId, type: "adjustment_out", qty, layerId: l.serials?.length ? null : l.layerId, documentId: doc.id, documentLineId: line.id, movedAt: at, createdBy: session.user.id, serials: l.serials });
-          await tx.update(s.documentLines).set({ unitPriceExc: r.unitCost, unitPriceInc: r.unitCost, lineTotal: r.totalCost, ...(await lotsForLine(tx, line.id)) }).where(eq(s.documentLines.id, line.id));
-          total = total.plus(r.totalCost);
-        } else {
-          const last = (await tx.select({ c: s.variations.purchasePriceExc }).from(s.variations).where(and(eq(s.variations.id, l.variationId), eq(s.variations.businessId, bid))))[0];
-          // A typed cost changes stock value and COGS: without stock.adjust.edit_cost the last purchase price is used.
-          const cost = l.unitCost != null && can(session, "stock.adjust.edit_cost") ? String(l.unitCost) : (last?.c ?? "0");
-          const line = await addLine(tx, doc.id, n, l.variationId, qty, cost, { lotNumber: l.lotNumber, expiryDate: l.expiryDate || null, note: l.note, serialNumbers: serialList(l.serials) });
-          await receiveStock(tx, { businessId: bid, locationId: input.locationId, variationId: l.variationId, productId: line.productId, type: "adjustment_in", qty, unitCost: cost, documentId: doc.id, documentLineId: line.id, movedAt: at, createdBy: session.user.id, batch: { lotNumber: l.lotNumber, expiryDate: l.expiryDate || null }, serials: l.serials?.map((x) => ({ number: x })) });
-          total = total.plus(new Decimal(qty).mul(cost));
-        }
-        n++;
-      }
-      await tx.update(s.documents).set({ subtotal: total.toString(), grandTotal: total.toString() }).where(eq(s.documents.id, doc.id));
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "stock_adjustment", entityId: doc.id, action: "created", changes: { reason: reason.code, value: total.toString() } });
-      return { id: doc.id, docNo: doc.docNo };
-    });
+    const db = await getDb();
+    return db.transaction((tx) => createAdjustmentTx(tx, session, input));
   },
 });
+/** One stock adjustment in the caller's transaction (also used by services/serial-edit.ts to write off a lost unit). */
+export async function createAdjustmentTx(tx: Tx, session: Session, input: z.infer<typeof adjSchema>) {
+  assertServerSession(session); // a "use server" export: only ever called with a real session from the server
+  const bid = session.business!.id; assertLoc(session, input.locationId);
+  const reason = await tx.query.stockAdjustmentReasons.findFirst({ where: and(eq(s.stockAdjustmentReasons.id, input.reasonId), eq(s.stockAdjustmentReasons.businessId, bid)) });
+  if (!reason) throw new AppError("Pick a reason", "reasonId");
+  if (reason.requiresNote && !input.notes) throw new AppError(`Reason "${reason.name}" needs a note`, "notes");
+  const at = atDate(input.docDate, session.business!.timeZone);
+  const doc = await newDoc(tx, session, "stock_adjustment", "final", "stock_adjustment", { locationId: input.locationId, docDate: at, referenceNo: input.referenceNo, notes: input.notes, finalisedAt: at, meta: { reasonId: reason.id, reasonCode: reason.code, category: reason.category, amountRecovered: input.amountRecovered } });
+  let total = new Decimal(0), n = 1;
+  for (const l of input.lines) {
+    if (reason.direction !== "both" && reason.direction !== l.direction) throw new AppError(`Reason "${reason.name}" only allows stock ${reason.direction}`);
+    const qty = String(l.quantity);
+    if (l.direction === "out") {
+      const line = await addLine(tx, doc.id, n, l.variationId, `-${qty}`, "0", { layerId: l.layerId, note: l.note, serialNumbers: serialList(l.serials) });
+      const r = await issueStock(tx, { businessId: bid, locationId: input.locationId, variationId: l.variationId, productId: line.productId, type: "adjustment_out", qty, layerId: l.serials?.length ? null : l.layerId, documentId: doc.id, documentLineId: line.id, movedAt: at, createdBy: session.user.id, serials: l.serials });
+      await tx.update(s.documentLines).set({ unitPriceExc: r.unitCost, unitPriceInc: r.unitCost, lineTotal: r.totalCost, ...(await lotsForLine(tx, line.id)) }).where(eq(s.documentLines.id, line.id));
+      total = total.plus(r.totalCost);
+    } else {
+      const last = (await tx.select({ c: s.variations.purchasePriceExc }).from(s.variations).where(and(eq(s.variations.id, l.variationId), eq(s.variations.businessId, bid))))[0];
+      // A typed cost changes stock value and COGS: without stock.adjust.edit_cost the last purchase price is used.
+      const cost = l.unitCost != null && can(session, "stock.adjust.edit_cost") ? String(l.unitCost) : (last?.c ?? "0");
+      const line = await addLine(tx, doc.id, n, l.variationId, qty, cost, { lotNumber: l.lotNumber, expiryDate: l.expiryDate || null, note: l.note, serialNumbers: serialList(l.serials) });
+      await receiveStock(tx, { businessId: bid, locationId: input.locationId, variationId: l.variationId, productId: line.productId, type: "adjustment_in", qty, unitCost: cost, documentId: doc.id, documentLineId: line.id, movedAt: at, createdBy: session.user.id, batch: { lotNumber: l.lotNumber, expiryDate: l.expiryDate || null }, serials: l.serials?.map((x) => ({ number: x })) });
+      total = total.plus(new Decimal(qty).mul(cost));
+    }
+    n++;
+  }
+  await tx.update(s.documents).set({ subtotal: total.toString(), grandTotal: total.toString() }).where(eq(s.documents.id, doc.id));
+  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "stock_adjustment", entityId: doc.id, action: "created", changes: { reason: reason.code, value: total.toString() } });
+  return { id: doc.id, docNo: doc.docNo };
+}
 export async function adjustmentFormAction(_prev: ActionResult<{ id: number; docNo: string }> | null, fd: FormData): Promise<ActionResult<{ id: number; docNo: string }>> {
   const { lines } = parseLinesForm(fd);
   const res = await createAdjustment({ locationId: fd.get("locationId"), reasonId: fd.get("reasonId"), docDate: fd.get("docDate"), referenceNo: fd.get("referenceNo") || null, notes: fd.get("notes") || null, amountRecovered: fd.get("amountRecovered"),
-    lines: lines.map((l) => ({ variationId: l.variationId, direction: l.direction || "out", quantity: l.quantity, layerId: l.layerId || null, unitCost: l.unitCost || null, lotNumber: l.lotNumber || null, expiryDate: l.expiryDate || null, note: l.note || null })) });
+    lines: lines.map((l) => ({ variationId: l.variationId, direction: l.direction || "out", quantity: l.quantity, layerId: l.layerId || null, unitCost: l.unitCost || null, lotNumber: l.lotNumber || null, expiryDate: l.expiryDate || null, note: l.note || null, serials: l.serials ? parseSerialList(String(l.serials)) : undefined })) });
   if (res.ok) { revalidatePath("/inventory/adjustments"); revalidatePath("/inventory/stock"); }
   return res;
 }
@@ -256,7 +260,7 @@ export const createTransfer = action({
 export async function transferFormAction(_prev: ActionResult<{ id: number; docNo: string }> | null, fd: FormData): Promise<ActionResult<{ id: number; docNo: string }>> {
   const { lines } = parseLinesForm(fd);
   const res = await createTransfer({ fromLocationId: fd.get("fromLocationId"), toLocationId: fd.get("toLocationId"), docDate: fd.get("docDate"), expectedAt: fd.get("expectedAt") || null, referenceNo: fd.get("referenceNo") || null, notes: fd.get("notes") || null, shippingCharges: fd.get("shippingCharges"), send: fd.get("send") !== "draft",
-    lines: lines.map((l) => ({ variationId: l.variationId, quantity: l.quantity, layerId: l.layerId || null, note: l.note || null })) });
+    lines: lines.map((l) => ({ variationId: l.variationId, quantity: l.quantity, layerId: l.layerId || null, note: l.note || null, serials: l.serials ? parseSerialList(String(l.serials)) : undefined })) });
   if (res.ok) { revalidatePath("/inventory/transfers"); revalidatePath("/inventory/stock"); }
   return res;
 }

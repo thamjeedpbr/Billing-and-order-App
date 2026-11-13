@@ -7,23 +7,33 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import type { UsedDeviceSettings } from "@/lib/services/used-devices-config";
-import { addRefurbishCost, cancelBuy, editBuyPrice, paySeller, returnToSeller, sendToRepair, setListed, updateDetails } from "@/app/(app)/used-devices/actions";
+import { addRefurbishCost, buyerReturn, cancelBuy, editBuyPrice, returnToSeller, sendToRepair, setListed, updateDetails } from "@/app/(app)/used-devices/actions";
+import { PaySellerModal } from "./PaySellerModal";
 import { ConditionChecklist, IncludedChips, type Answers } from "./ConditionChecklist";
+import { uploadAttachmentAction } from "@/lib/attachment-actions";
+import { PhotoPicker } from "./PhotoPicker";
+import { shrinkImage } from "./shrink";
 
 type Dev = {
   serialId: number; status: string; listed: boolean; imei2: string | null; model: string | null; storage: string | null; ram: string | null; colour: string | null;
   batteryHealth: number | null; included: string[]; condition: Record<string, boolean | null>; grade: string | null; remarks: string | null;
   askingPrice: string | null; minPrice: string | null; marginScheme: boolean; buyPrice: string | null; refurbishCost: string | null; paidTotal: string; grandTotal: string;
   purchaseCancelled: boolean; title: string; imei: string; needsIdProof: boolean;
+  /** the bill it was sold on, for "Buyer return" */
+  sale: { docNo: string | null; price: string; walkIn: boolean } | null;
 };
-type Perms = { edit: boolean; refurbish: boolean; returnToSeller: boolean; cancel: boolean; editPrice: boolean; repair: boolean; sell: boolean; paySeller: boolean };
-type Res = { ok: true } | { ok: false; error: { message: string; fieldErrors?: Record<string, string[]> } };
-type Open = null | "refurbish" | "repair" | "edit" | "price" | "return" | "cancel" | "pay";
+type Perms = { edit: boolean; refurbish: boolean; returnToSeller: boolean; cancel: boolean; editPrice: boolean; repair: boolean; sell: boolean; paySeller: boolean; buyerReturn: boolean; refundCash: boolean };
+type Res = { ok: true; data?: unknown } | { ok: false; error: { message: string; fieldErrors?: Record<string, string[]> } };
+type Open = null | "refurbish" | "repair" | "edit" | "price" | "return" | "cancel" | "pay" | "buyerReturn";
 
-/** Device page actions (modules/used-devices.md §3): sell, refurbish, list / unlist, edit, return to seller, cancel, print. */
-export function DeviceActions({ device: d, settings, sym, methods, can }: { device: Dev; settings: UsedDeviceSettings; sym: string; methods: Array<{ id: number; name: string }>; can: Perms }) {
+/**
+ * Device page actions (modules/used-devices.md §3): sell, refurbish, list / unlist, edit, pay the seller, buyer return,
+ * return to seller, cancel. Print and Send sit beside them (`extra`). `initial` opens a dialog on arrival (`?do=edit`
+ * from the list's row menu).
+ */
+export function DeviceActions({ device: d, settings, sym, methods, can, initial = null, extra }: { device: Dev; settings: UsedDeviceSettings; sym: string; methods: Array<{ id: number; name: string }>; can: Perms; initial?: "edit" | "pay" | null; extra?: React.ReactNode }) {
   const router = useRouter();
-  const [open, setOpen] = useState<Open>(null);
+  const [open, setOpen] = useState<Open>(() => (initial === "edit" && can.edit ? "edit" : initial === "pay" && can.paySeller ? "pay" : null));
   const [pending, start] = useTransition();
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [msg, setMsg] = useState<string | null>(null);
@@ -41,7 +51,7 @@ export function DeviceActions({ device: d, settings, sym, methods, can }: { devi
   const [amount, setAmount] = useState(""); const [note, setNote] = useState("");
   const [paidNow, setPaidNow] = useState(false); const [paidTo, setPaidTo] = useState("");
   const [refund, setRefund] = useState(""); const [rest, setRest] = useState<"owed" | "write_off">("owed");
-  const [payAmount, setPayAmount] = useState(""); const [payRef, setPayRef] = useState("");
+  const [sellerFee, setSellerFee] = useState(""); const [retCond, setRetCond] = useState<"" | "good" | "damaged" | "not_as_described">("");
   const [problems, setProblems] = useState(""); const [desc, setDesc] = useState("");
   const [price, setPrice] = useState(d.buyPrice ?? "");
   const [reason, setReason] = useState(""); const [methodId, setMethodId] = useState<number | null>(methods[0]?.id ?? null);
@@ -51,23 +61,37 @@ export function DeviceActions({ device: d, settings, sym, methods, can }: { devi
   const [grade, setGrade] = useState<string | null>(d.grade);
   const paid = Number(d.paidTotal);
   const due = Math.max(Number(d.grandTotal) - paid, 0);
-  const refundN = Math.min(Number(refund) || 0, paid);
+  const feeN = Math.min(Number(sellerFee) || 0, paid);
+  const refundN = Math.min(Number(refund) || 0, paid - feeN);
   // WhatsApp: the phone's details and price, typed into the customer's chat (click-to-chat, no number)
-  const share = `https://wa.me/?text=${encodeURIComponent([`*${d.title}*`, d.grade ? `Grade ${d.grade}` : null, d.batteryHealth != null ? `Battery ${d.batteryHealth}%` : null, d.included.length ? `With ${d.included.join(", ")}` : null, d.askingPrice ? `Price ${fmt(d.askingPrice, sym)}` : null].filter(Boolean).join("\n"))}`;
-
+  // buyer return (§3): fee kept, money to cash / wallet / account, relist or keep aside, condition + photos
+  const [br, setBr] = useState({ fee: "", refundTo: "cash" as "cash" | "wallet" | "credit", relist: true, condition: "good" as "good" | "damaged" | "not_as_described", note: "" });
+  const [retPhotos, setRetPhotos] = useState<File[]>([]);
+  const salePrice = Number(d.sale?.price ?? 0);
+  const backN = Math.max(salePrice - (Number(br.fee) || 0), 0);
+  const doBuyerReturn = () => start(async () => {
+    setErrors({}); setMsg(null);
+    const r = await buyerReturn({ serialId: d.serialId, restockingFee: br.fee || 0, refundTo: br.refundTo, paymentMethodId: br.refundTo === "credit" ? null : methodId, accountId: null, relist: br.relist, condition: br.condition, note: br.note || null }) as Res;
+    if (!r.ok) { setErrors(r.error.fieldErrors ?? {}); setMsg(r.error.message); toast(r.error.message, "error"); return; }
+    let failed = 0;
+    for (const file of retPhotos) { const u = await uploadAttachmentAction({ entity: "used_device", entityId: d.serialId, kind: "return_photo", file: await shrinkImage(file) }); if (!u.ok) failed++; }
+    const res = r.data as { docNo: string | null; warning: string | null } | undefined;
+    toast(`Taken back${res?.docNo ? ` on ${res.docNo}` : ""}${failed ? ` — ${failed} photo${failed === 1 ? "" : "s"} not saved` : ""}`, failed ? "error" : undefined);
+    if (res?.warning) toast(res.warning, "error");
+    setRetPhotos([]); close(); router.refresh();
+  });
   return (
     <>
-      {can.sell && inStock && d.listed && <LinkButton href="/pos" variant="primary" title="Open the POS and scan this IMEI">Sell on POS</LinkButton>}
+      {can.sell && inStock && d.listed && <LinkButton href={`/pos?imei=${encodeURIComponent(d.imei)}`} variant="primary" title="Open the POS with this phone in the cart">Sell on POS</LinkButton>}
       {can.refurbish && unsold && <Button variant="secondary" onClick={() => setOpen("refurbish")}>Add refurbish cost</Button>}
       {can.refurbish && can.repair && inStock && <Button variant="secondary" onClick={() => setOpen("repair")}>Send to repair</Button>}
       {can.edit && inStock && <Button variant="secondary" disabled={pending} title={!d.listed && d.needsIdProof ? "Save the seller's ID-proof photo first" : undefined} onClick={() => run(() => setListed({ serialId: d.serialId, listed: !d.listed }) as Promise<Res>, d.listed ? "Taken off sale" : "Listed for sale")}>{d.listed ? "Unlist" : "List for sale"}</Button>}
-      {can.paySeller && !d.purchaseCancelled && due > 0.005 && <Button variant="secondary" onClick={() => { setPayAmount(due.toFixed(2)); setOpen("pay"); }}>Pay seller</Button>}
+      {can.paySeller && !d.purchaseCancelled && due > 0.005 && <Button variant="secondary" onClick={() => setOpen("pay")}>Pay seller {fmt(due, sym)}</Button>}
       {can.edit && <Button variant="secondary" onClick={() => setOpen("edit")}>Edit details</Button>}
       {can.editPrice && unsold && d.buyPrice != null && <Button variant="ghost" onClick={() => setOpen("price")}>Edit price paid</Button>}
-      <LinkButton href={`/used-devices/print/tag/${d.serialId}`} target="_blank" variant="ghost">Price tag</LinkButton>
-      <LinkButton href={`/used-devices/print/slip/${d.serialId}`} target="_blank" variant="ghost">Buy slip</LinkButton>
-      {inStock && d.askingPrice && <LinkButton href={share} target="_blank" variant="ghost" title="Send the phone's details and price on WhatsApp">WhatsApp</LinkButton>}
+      {extra}
       <span className="flex-1" />
+      {can.buyerReturn && d.status === "sold" && d.sale && <Button variant="secondary" onClick={() => { setBr((x) => ({ ...x, refundTo: can.refundCash ? "cash" : d.sale!.walkIn ? "cash" : "credit" })); setOpen("buyerReturn"); }}>Buyer return</Button>}
       {can.returnToSeller && inStock && <Button variant="ghost" onClick={() => setOpen("return")}>Return to seller</Button>}
       {can.cancel && inStock && Number(d.refurbishCost ?? 0) === 0 && <Button variant="ghost" className="!text-stop" onClick={() => setOpen("cancel")}>Cancel buy</Button>}
 
@@ -115,17 +139,27 @@ export function DeviceActions({ device: d, settings, sym, methods, can }: { devi
 
       {open === "return" && (
         <Modal title="Return to seller" onClose={close} width="w-[460px]">
-          <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); run(() => returnToSeller({ serialId: d.serialId, reason: reason || null, refundAmount: refund || 0, rest, paymentMethodId: refundN > 0 ? methodId : null, accountId: null }) as Promise<Res>, "Returned to the seller"); }}>
+          <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); run(() => returnToSeller({ serialId: d.serialId, reason: reason || null, refundAmount: refund || 0, rest, paymentMethodId: refundN > 0 ? methodId : null, accountId: null, restockingFee: sellerFee || 0, condition: retCond || null }) as Promise<Res>, "Returned to the seller"); }}>
             {msg && <Alert>{msg}</Alert>}
             <Field label="Reason"><Input value={reason} onChange={(e) => setReason(e.target.value)} autoFocus placeholder="Seller wants it back / reported stolen" /></Field>
             <p className="text-[12.5px] text-ink-soft">Paid to the seller so far: <b className="text-ink">{fmt(paid, sym)}</b>{due > 0.005 ? <> · still owed to them {fmt(due, sym)} (cleared by this return)</> : null}</p>
+            <div className="flex flex-col gap-1">
+              <span className="text-[13px] text-ink-soft">Condition going back</span>
+              <div className="grid grid-cols-3 gap-2">
+                <Choice on={retCond === "good"} onClick={() => setRetCond(retCond === "good" ? "" : "good")}>Good</Choice>
+                <Choice on={retCond === "damaged"} onClick={() => setRetCond(retCond === "damaged" ? "" : "damaged")}>Damaged</Choice>
+                <Choice on={retCond === "not_as_described"} onClick={() => setRetCond(retCond === "not_as_described" ? "" : "not_as_described")}>Not as described</Choice>
+              </div>
+            </div>
             {paid > 0.005 && <>
               <div className="grid grid-cols-2 gap-2">
-                <Field label="Money back now" hint={`Up to ${fmt(paid, sym)}`} error={errors.refundAmount}><Input type="number" step="any" min={0} max={paid} value={refund} onChange={(e) => setRefund(e.target.value)} placeholder="0" /></Field>
+                <Field label="Fee the seller keeps" hint="Taken off what they give back" error={errors.restockingFee}><Input type="number" step="any" min={0} max={paid} value={sellerFee} onChange={(e) => setSellerFee(e.target.value)} placeholder="0" /></Field>
+                <div />
+                <Field label="Money back now" hint={`Up to ${fmt(paid - feeN, sym)}`} error={errors.refundAmount}><Input type="number" step="any" min={0} max={paid - feeN} value={refund} onChange={(e) => setRefund(e.target.value)} placeholder="0" /></Field>
                 {refundN > 0 && <Field label="Received as" error={errors.paymentMethodId}><Select value={methodId ?? ""} onChange={(e) => setMethodId(Number(e.target.value) || null)}>{methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field>}
               </div>
-              {paid - refundN > 0.005 && <div className="flex flex-col gap-1">
-                <span className="text-[13px] text-ink-soft">The other {fmt(paid - refundN, sym)}</span>
+              {paid - feeN - refundN > 0.005 && <div className="flex flex-col gap-1">
+                <span className="text-[13px] text-ink-soft">The other {fmt(paid - feeN - refundN, sym)}</span>
                 <div className="grid grid-cols-2 gap-2">
                   <Choice on={rest === "owed"} onClick={() => setRest("owed")}>Seller still owes it</Choice>
                   <Choice on={rest === "write_off"} onClick={() => setRest("write_off")}>Let it go (loss)</Choice>
@@ -137,20 +171,7 @@ export function DeviceActions({ device: d, settings, sym, methods, can }: { devi
         </Modal>
       )}
 
-      {open === "pay" && (
-        <Modal title="Pay the seller" onClose={close} width="w-[420px]">
-          <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); run(() => paySeller({ serialId: d.serialId, amount: payAmount, paymentMethodId: methodId ?? "", accountId: null, referenceNo: payRef || null }) as Promise<Res>, "Seller paid"); }}>
-            {msg && <Alert>{msg}</Alert>}
-            <p className="text-[12.5px] text-ink-soft">Still due: <b className="text-ink">{fmt(due, sym)}</b> of {fmt(d.grandTotal, sym)}</p>
-            <Field label="Amount" required error={errors.amount}><Input type="number" step="any" min={0} max={due} value={payAmount} onChange={(e) => setPayAmount(e.target.value)} autoFocus /></Field>
-            <div className="grid grid-cols-2 gap-2">
-              <Field label="Paid with" error={errors.paymentMethodId}><Select value={methodId ?? ""} onChange={(e) => setMethodId(Number(e.target.value) || null)}>{methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field>
-              <Field label="Reference"><Input value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="UPI ref / cheque no." /></Field>
-            </div>
-            <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={close}>Cancel</Button><Button type="submit" disabled={pending}>{pending ? "Saving…" : "Pay"}</Button></div>
-          </form>
-        </Modal>
-      )}
+      {open === "pay" && <PaySellerModal serialId={d.serialId} due={due} total={d.grandTotal} sym={sym} methods={methods} onClose={close} />}
 
       {open === "edit" && (
         <Modal title="Edit details" onClose={close} width="w-[860px]">
@@ -174,6 +195,45 @@ export function DeviceActions({ device: d, settings, sym, methods, can }: { devi
             <ConditionChecklist questions={settings.questions} grades={settings.grades} answers={answers} onAnswers={setAnswers} grade={grade} onGrade={setGrade} />
             <Field label="Remarks"><Textarea rows={2} value={f.remarks} onChange={(e) => setF({ ...f, remarks: e.target.value })} /></Field>
             <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={close}>Cancel</Button><Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save"}</Button></div>
+          </form>
+        </Modal>
+      )}
+
+      {open === "buyerReturn" && d.sale && (
+        <Modal title="Buyer return" onClose={close} width="w-[500px]">
+          <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); doBuyerReturn(); }}>
+            {msg && <Alert>{msg}</Alert>}
+            <p className="text-[12.5px] text-ink-soft">Sold on <b className="text-ink">{d.sale.docNo ?? "the bill"}</b> for {fmt(salePrice, sym)}. A credit note is made on that bill and the phone goes back into stock.</p>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Restocking fee" hint="Kept by the shop" error={errors.restockingFee}><Input type="number" step="any" min={0} max={salePrice} value={br.fee} onChange={(e) => setBr({ ...br, fee: e.target.value })} placeholder="0" autoFocus /></Field>
+              <div className="flex flex-col justify-end pb-1 text-[13px]">Back to the buyer: <b className="text-[15px]">{fmt(backN, sym)}</b></div>
+            </div>
+            <div className="flex flex-col gap-1">
+              <span className="text-[13px] text-ink-soft">The money</span>
+              <div className="grid grid-cols-3 gap-2">
+                <Choice on={br.refundTo === "cash"} onClick={() => setBr({ ...br, refundTo: "cash" })} disabled={!can.refundCash}>Hand back now</Choice>
+                <Choice on={br.refundTo === "wallet"} onClick={() => setBr({ ...br, refundTo: "wallet" })} disabled={d.sale.walkIn}>To wallet</Choice>
+                <Choice on={br.refundTo === "credit"} onClick={() => setBr({ ...br, refundTo: "credit" })}>On account</Choice>
+              </div>
+              {errors.refundTo && <span className="text-[12px] text-stop">{errors.refundTo[0]}</span>}
+              <span className="text-[12px] text-ink-soft">{br.refundTo === "cash" ? "Paid out now from the till." : br.refundTo === "wallet" ? "Kept as the customer's advance, spent on a later bill." : "Clears what they still owe on the bill; any rest stays as credit on their account."}</span>
+            </div>
+            {br.refundTo !== "credit" && <Field label={br.refundTo === "cash" ? "Paid out with" : "Book it on"} error={errors.paymentMethodId}><Select value={methodId ?? ""} onChange={(e) => setMethodId(Number(e.target.value) || null)}>{methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field>}
+            <div className="flex flex-col gap-1">
+              <span className="text-[13px] text-ink-soft">Condition</span>
+              <div className="grid grid-cols-3 gap-2">
+                <Choice on={br.condition === "good"} onClick={() => setBr({ ...br, condition: "good" })}>Good</Choice>
+                <Choice on={br.condition === "damaged"} onClick={() => setBr({ ...br, condition: "damaged", relist: false })}>Damaged</Choice>
+                <Choice on={br.condition === "not_as_described"} onClick={() => setBr({ ...br, condition: "not_as_described" })}>Not as described</Choice>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <Choice on={br.relist} onClick={() => setBr({ ...br, relist: true })}>List for sale again</Choice>
+              <Choice on={!br.relist} onClick={() => setBr({ ...br, relist: false })}>Keep aside</Choice>
+            </div>
+            <Field label="Note"><Textarea rows={2} value={br.note} onChange={(e) => setBr({ ...br, note: e.target.value })} placeholder="Why it came back, what is wrong" /></Field>
+            <PhotoPicker label="Photos" files={retPhotos} onChange={setRetPhotos} multiple />
+            <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={close}>Cancel</Button><Button type="submit" disabled={pending}>{pending ? "Saving…" : "Take back"}</Button></div>
           </form>
         </Modal>
       )}

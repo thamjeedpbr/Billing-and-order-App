@@ -2,14 +2,14 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Alert, Button, Field, Input, Select } from "@/components/ui";
+import { Alert, Button, Checkbox, Field, Input, Select } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTable";
 import { fmt } from "@/components/documents/money";
 import { getAccountsForMethod, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
-import { payCommissionAction, saveCommissionRuleAction, stopCommissionRuleAction } from "@/app/(app)/commissions/actions";
-import { COMMISSION_BASES_FOR, COMMISSION_BASIS_LABEL as BASIS_LABEL, COMMISSION_MODULE_LABEL as MODULE_LABEL, type CommissionBasis, type CommissionModule } from "@/lib/commission-rules";
+import { payCommissionAction, recalculateCommissionsAction, saveAgentModeAction, saveCommissionRuleAction, stopCommissionRuleAction } from "@/app/(app)/commissions/actions";
+import { AGENT_MODES, AGENT_MODE_LABEL, COMMISSION_BASES_FOR, COMMISSION_BASIS_LABEL as BASIS_LABEL, COMMISSION_MODULE_LABEL as MODULE_LABEL, type AgentMode, type CommissionBasis, type CommissionModule } from "@/lib/commission-rules";
 import type { EntryRow } from "@/lib/services/commissions";
 
 /** Staff commissions screens (modules/commissions.md): payout sheet, rules editor, ledger grid. */
@@ -81,9 +81,10 @@ function RuleModal({ staff, modules, sym, onClose }: { staff: Array<{ id: number
   const [basis, setBasis] = useState<CommissionBasis>(COMMISSION_BASES_FOR[modules[0] ?? "sale"][0]!);
   const [rateType, setRateType] = useState<"percentage" | "fixed">("percentage");
   const [rate, setRate] = useState("");
+  const [usedOnly, setUsedOnly] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const save = () => start(async () => {
-    const r = await saveCommissionRuleAction({ userId, module, basis, rateType, rate });
+    const r = await saveCommissionRuleAction({ userId, module, basis, rateType, rate, usedOnly: module === "sale" && usedOnly });
     if (!r.ok) { setErr(r.error.fieldErrors ? Object.values(r.error.fieldErrors).flat().join(" ") || r.error.message : r.error.message); return; }
     toast("Rule saved"); onClose(); router.refresh();
   });
@@ -93,7 +94,7 @@ function RuleModal({ staff, modules, sym, onClose }: { staff: Array<{ id: number
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Staff"><Select value={userId} onChange={(e) => setUserId(e.target.value)}>{staff.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select></Field>
           <Field label="Earns on"><Select value={module} onChange={(e) => { const m = e.target.value as CommissionModule; setModule(m); setBasis(COMMISSION_BASES_FOR[m][0]!); }}>{modules.map((m) => <option key={m} value={m}>{MODULE_LABEL[m]}</option>)}</Select></Field>
-          <Field label="Worked out on" hint={basis === "profit" ? "Bill before tax minus the cost of the stock it used" : basis === "labour" ? "Only the labour / service lines of the job bill" : "The bill before tax, after discounts, minus returns"}>
+          <Field label="Worked out on" hint={basis === "profit" ? "Bill before tax minus the cost of the stock it used" : basis === "labour" ? "Only the labour / service lines of the job bill" : basis === "order_paid" ? "Earned only as the bill is paid — part payments earn their share, dated when the money comes in" : "The bill before tax, after discounts, minus returns"}>
             <Select value={basis} onChange={(e) => setBasis(e.target.value as CommissionBasis)}>{COMMISSION_BASES_FOR[module].map((b) => <option key={b} value={b}>{BASIS_LABEL[b]}</option>)}</Select>
           </Field>
           <Field label="Rate"><div className="flex gap-1.5">
@@ -101,7 +102,9 @@ function RuleModal({ staff, modules, sym, onClose }: { staff: Array<{ id: number
             <Select value={rateType} onChange={(e) => setRateType(e.target.value as "percentage" | "fixed")} className="!w-36"><option value="percentage">%</option><option value="fixed">{sym} per bill</option></Select>
           </div></Field>
         </div>
-        <p className="text-[12.5px] text-ink-soft">A person has one rule per module: saving replaces their current one from now on. Bills already made keep the rule they were made under.</p>
+        {module === "sale" && <div><Checkbox label="Only used / second-hand items" checked={usedOnly} onChange={(e) => setUsedOnly(e.target.checked)} />
+          <p className="mt-0.5 text-[12px] text-ink-soft">Earns only on the used phones / second-hand items on the bill (their share of any bill discount comes off). Kept apart from their normal sales rule.</p></div>}
+        <p className="text-[12.5px] text-ink-soft">A person has one rule per module (plus one &ldquo;used items only&rdquo; sales rule): saving replaces their current one from now on. Bills already made keep the rule they were made under.</p>
         {err && <Alert>{err}</Alert>}
         <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Back</Button><Button disabled={busy || !userId || rate === ""} onClick={save}>{busy ? "Saving…" : "Save rule"}</Button></div>
       </div>
@@ -129,4 +132,55 @@ export function EntriesTable({ initial, loadMore, sym, showName, empty }: { init
     { key: "amt", label: "Commission", align: "right", render: (r) => <span className={`font-semibold tabular-nums ${Number(r.amount) < 0 ? "text-stop" : ""}`}>{fmt(r.amount, sym)}</span> },
   ];
   return <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} empty={empty} />;
+}
+
+// ───────────────────────────── recalculate a period ─────────────────────────────
+/** Re-run the commission sync for every bill in a period (fills in bills billed before a rule existed). */
+export function RecalcButton({ from, to }: { from?: string; to?: string }) {
+  const [open, setOpen] = useState(false);
+  return (<>
+    <Button variant="secondary" onClick={() => setOpen(true)}>Recalculate period</Button>
+    {open && <RecalcModal from={from} to={to} onClose={() => setOpen(false)} />}
+  </>);
+}
+function RecalcModal({ from, to, onClose }: { from?: string; to?: string; onClose: () => void }) {
+  const router = useRouter(); const [busy, start] = useTransition();
+  const [f, setF] = useState(from || `${today().slice(0, 7)}-01`);
+  const [t, setT] = useState(to || today());
+  const [err, setErr] = useState<string | null>(null);
+  const run = () => start(async () => {
+    const r = await recalculateCommissionsAction({ from: f, to: t });
+    if (!r.ok) { setErr(r.error.fieldErrors ? Object.values(r.error.fieldErrors).flat().join(" ") || r.error.message : r.error.message); return; }
+    toast(`${r.data.bills} bills checked, ${r.data.bills_changed} corrected`); onClose(); router.refresh();
+  });
+  return (
+    <Modal title="Recalculate commissions" onClose={onClose}>
+      <div className="flex flex-col gap-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Bills from"><Input type="date" value={f} onChange={(e) => setF(e.target.value)} /></Field>
+          <Field label="To"><Input type="date" value={t} onChange={(e) => setT(e.target.value)} /></Field>
+        </div>
+        <p className="text-[12.5px] text-ink-soft">Every bill dated in these days is checked again. A bill made before its seller had a rule takes the rule they have now; anything out of step is corrected with a new entry dated today. Nothing already earned is deleted.</p>
+        {err && <Alert>{err}</Alert>}
+        <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Back</Button><Button disabled={busy || !f || !t} onClick={run}>{busy ? "Working…" : "Recalculate"}</Button></div>
+      </div>
+    </Modal>
+  );
+}
+
+// ───────────────────────────── who earns on a sale ─────────────────────────────
+export function AgentModeForm({ value }: { value: AgentMode }) {
+  const router = useRouter(); const [busy, start] = useTransition();
+  const [mode, setMode] = useState<AgentMode>(value);
+  const save = (m: AgentMode) => { setMode(m); start(async () => {
+    const r = await saveAgentModeAction({ agentMode: m });
+    if (!r.ok) toast(r.error.message, "error"); else { toast("Saved"); router.refresh(); }
+  }); };
+  return (
+    <div className="gbox flex flex-wrap items-center gap-3 p-3 text-[13px]">
+      <span className="font-semibold">A sale earns for</span>
+      <Select value={mode} onChange={(e) => save(e.target.value as AgentMode)} disabled={busy} className="!w-80">{AGENT_MODES.map((m) => <option key={m} value={m}>{AGENT_MODE_LABEL[m]}</option>)}</Select>
+      <span className="text-[12px] text-ink-soft">{mode === "logged_in_user" ? "No agent box on the POS or the sale form." : mode === "dedicated_agents" ? "Mark sales agents under Settings › Users (Commission agent). No agent picked = the biller earns." : "Any staff member can be picked on the bill. No agent picked = the biller earns."}</span>
+    </div>
+  );
 }

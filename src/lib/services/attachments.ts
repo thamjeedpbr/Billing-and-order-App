@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import * as s from "@/lib/db/schema";
 import type { AttachmentEntity, AttachmentKind } from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
@@ -17,7 +17,7 @@ const OK_TYPES = /^(image\/(jpeg|png|webp|heic|heif)|application\/pdf)$/;
 
 /** The record must exist in this business (an attachment can't be hung on another shop's job). */
 async function assertOwned(tx: Tx, businessId: number, entity: AttachmentEntity, entityId: number) {
-  const t = entity === "repair_job" ? s.repairJobs : entity === "used_device" ? s.productSerials : entity === "rental" ? s.rentalOrders : s.contacts;
+  const t = entity === "repair_job" ? s.repairJobs : entity === "used_device" ? s.productSerials : entity === "rental" ? s.rentalOrders : entity === "rental_booking" ? s.rentalBookings : s.contacts;
   const [hit] = await tx.select({ id: t.id }).from(t).where(and(eq(t.id, entityId), eq(t.businessId, businessId))).limit(1);
   if (!hit) throw new AppError("That record was not found");
 }
@@ -32,6 +32,20 @@ export async function listAttachments(tx: Tx, businessId: number, entity: Attach
     id: r.id, kind: r.kind, fileName: r.fileName, contentType: r.contentType, size: r.size, createdAt: r.createdAt.toISOString(),
     url: await signedUrl("attachments", r.storageKey).catch(() => ""),
   })));
+}
+
+/** Files of several records of one kind at once (a rental's units), keyed by record id. */
+export async function listAttachmentsMany(tx: Tx, businessId: number, entity: AttachmentEntity, entityIds: number[]): Promise<Map<number, AttachmentView[]>> {
+  const out = new Map<number, AttachmentView[]>();
+  if (!entityIds.length) return out;
+  const rows = await tx.select().from(s.attachments)
+    .where(and(eq(s.attachments.businessId, businessId), eq(s.attachments.entity, entity), inArray(s.attachments.entityId, entityIds), isNull(s.attachments.deletedAt)))
+    .orderBy(asc(s.attachments.id));
+  for (const r of rows) {
+    const v = { id: r.id, kind: r.kind, fileName: r.fileName, contentType: r.contentType, size: r.size, createdAt: r.createdAt.toISOString(), url: await signedUrl("attachments", r.storageKey).catch(() => "") };
+    out.set(Number(r.entityId), [...(out.get(Number(r.entityId)) ?? []), v]);
+  }
+  return out;
 }
 
 /** How many ID-proof files a record has (used to enforce "ID proof required" settings). */

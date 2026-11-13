@@ -29,13 +29,19 @@ function scope(session: Session, f: ReportFilters, alias = "j"): SQL {
     and ${locScope(session, f, `${alias}.location_id`)} ${own}`;
 }
 
-/** Per final bill: labour (non-stock lines), parts revenue (stock lines), part cost (FIFO on its stock movements). Alias `bm`. */
+/**
+ * Per final bill: labour (non-stock lines), parts revenue (stock lines and outside parts), part cost (FIFO on its stock
+ * movements plus what the outside parts cost — repair_line_costs). Revenue is after the job (bill) discount: each line
+ * gives up the same share (1 − discount ÷ items total), as on the invoice. Alias `bm`.
+ */
 const BILL_MONEY = sql`
   left join lateral (
-    select coalesce(sum(dl.quantity * dl.unit_price_exc) filter (where not (p.manage_stock or p.stock_from_variation_id is not null)), 0) as labour,
-           coalesce(sum(dl.quantity * dl.unit_price_exc) filter (where p.manage_stock or p.stock_from_variation_id is not null), 0) as parts,
-           coalesce((select sum(-m.quantity * coalesce(m.unit_cost, 0)) from stock_movements m where m.document_id = d.id and m.type in ('sale', 'sale_return')), 0) as cost
+    select coalesce(sum(dl.quantity * dl.unit_price_exc) filter (where not (p.manage_stock or p.stock_from_variation_id is not null) and rc.document_line_id is null), 0) * (case when d.subtotal > 0 then 1 - d.discount_amount / d.subtotal else 1 end) as labour,
+           coalesce(sum(dl.quantity * dl.unit_price_exc) filter (where p.manage_stock or p.stock_from_variation_id is not null or rc.document_line_id is not null), 0) * (case when d.subtotal > 0 then 1 - d.discount_amount / d.subtotal else 1 end) as parts,
+           coalesce((select sum(-m.quantity * coalesce(m.unit_cost, 0)) from stock_movements m where m.document_id = d.id and m.type in ('sale', 'sale_return')), 0)
+             + coalesce(sum(dl.quantity * rc.unit_cost), 0) as cost
       from document_lines dl join products p on p.id = dl.product_id
+      left join repair_line_costs rc on rc.document_line_id = dl.id
      where dl.document_id = d.id
   ) bm on true`;
 const TECH = sql`coalesce(nullif(trim(coalesce(u.first_name, '') || ' ' || coalesce(u.last_name, '')), ''), 'Nobody')`;
@@ -108,7 +114,7 @@ async function repairProfit(session: Session, f: ReportFilters): Promise<ReportR
       { label: "Parts billed", value: sum("parts").toFixed(2), kind: "money" },
       ...(showCost ? [{ label: "Profit", value: profit.toFixed(2), kind: "money" as const, tone: (profit >= 0 ? "green" : "red") as "green" | "red", hint: rev > 0 ? `${((profit * 100) / rev).toFixed(1)}% margin` : undefined }] : []),
     ],
-    note: "Delivered jobs in the period. Amounts before tax; part cost is the FIFO cost of the parts that left stock with the bill. Later sales returns on a job bill are not taken off here.",
+    note: "Delivered jobs in the period. Amounts before tax and after the job discount; part cost is the FIFO cost of the parts that left stock with the bill, plus what outside parts cost. Later sales returns on a job bill are not taken off here.",
   };
 }
 
@@ -116,14 +122,24 @@ async function repairProfit(session: Session, f: ReportFilters): Promise<ReportR
 async function partsUsed(session: Session, f: ReportFilters): Promise<ReportResult> {
   const db = await getDb();
   const showCost = can(session, "repair.view_part_cost");
-  const rows = await db.execute<Row>(sql`
+  const rows = await db.execute<Row>(sql`select * from (
     select p.name as product, '/products/' || p.id as _href, sum(dl.quantity)::text as qty, count(distinct j.id)::int as jobs,
            sum(dl.quantity * dl.unit_price_exc)::text as billed,
            coalesce(sum((select sum(-m.quantity * coalesce(m.unit_cost, 0)) from stock_movements m where m.document_line_id = dl.id and m.type = 'sale')), 0)::text as cost
       from repair_jobs j join documents d on d.id = j.sale_document_id and d.status = 'final'
       join document_lines dl on dl.document_id = d.id join products p on p.id = dl.product_id
      where ${scope(session, f)} and j.status = 'delivered' and ${window(f, "j.delivered_at")} and (p.manage_stock or p.stock_from_variation_id is not null)
-     group by p.id, p.name order by sum(dl.quantity) desc limit ${MAX}`);
+       and not exists (select 1 from repair_line_costs rc where rc.document_line_id = dl.id)
+     group by p.id, p.name
+    union all
+    -- outside parts (bought for the job, no stock): one row per name
+    select coalesce(dl.description, 'Outside part') || ' (outside)' as product, null as _href, sum(dl.quantity)::text as qty, count(distinct j.id)::int as jobs,
+           sum(dl.quantity * dl.unit_price_exc)::text as billed, sum(dl.quantity * rc.unit_cost)::text as cost
+      from repair_jobs j join documents d on d.id = j.sale_document_id and d.status = 'final'
+      join document_lines dl on dl.document_id = d.id join repair_line_costs rc on rc.document_line_id = dl.id
+     where ${scope(session, f)} and j.status = 'delivered' and ${window(f, "j.delivered_at")}
+     group by coalesce(dl.description, 'Outside part')
+    ) x order by x.qty::numeric desc limit ${MAX}`);
   return {
     columns: [
       { key: "product", label: "Part", href: "_href" }, { key: "qty", label: "Qty used", kind: "qty" }, { key: "jobs", label: "Jobs", kind: "int", noTotal: true },
@@ -142,8 +158,9 @@ async function openJobsValue(session: Session, f: ReportFilters): Promise<Report
   const rows = await db.execute<Row>(sql`
     select j.job_no, '/repairs/' || j.id as _href, j.status, c.display_name as customer, ${TECH} as technician,
            floor(${DAYS("j.created_at", "now()")})::int as age,
-           coalesce((select sum(dl.quantity * v.purchase_price_exc) from document_lines dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id
-                      where dl.document_id = d.id and (p.manage_stock or p.stock_from_variation_id is not null)), 0)::text as parts_cost,
+           (coalesce((select sum(dl.quantity * v.purchase_price_exc) from document_lines dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id
+                      where dl.document_id = d.id and (p.manage_stock or p.stock_from_variation_id is not null)), 0)
+            + coalesce((select sum(dl.quantity * rc.unit_cost) from document_lines dl join repair_line_costs rc on rc.document_line_id = dl.id where dl.document_id = d.id), 0))::text as parts_cost,
            coalesce(d.grand_total, 0)::text as bill,
            coalesce((select sum(pm.amount - pm.opening_amount - coalesce((select sum(a.amount) from payment_allocations a where a.payment_id = pm.id), 0)) from payments pm
                       where pm.business_id = j.business_id and pm.ref_type = 'repair_job' and pm.ref_id = j.id and pm.purpose = 'payment' and pm.direction = 'in' and not pm.is_refund and pm.deleted_at is null), 0)::text as advance
@@ -251,6 +268,159 @@ async function reentryRate(session: Session, f: ReportFilters): Promise<ReportRe
   };
 }
 
+// ---------------------------------------------------------------- warranty claims
+/**
+ * Per bill line of a warranty job: what was billed and what it cost the shop. Part cost is the FIFO cost once the bill
+ * is final, else the part's purchase price now; an outside part costs what was paid for it. `list_value` is the normal
+ * price of a catalogue line (a service product or a part), so "given free" = list value − billed.
+ */
+const CLAIM_LINES = sql`
+  select dl.id, dl.document_id, dl.product_id, dl.quantity, dl.description, p.name as product,
+         (p.manage_stock or p.stock_from_variation_id is not null) as is_stock, rc.document_line_id is not null as is_outside,
+         dl.quantity * dl.unit_price_exc as billed,
+         case when p.sku like 'SVC-REPAIR-%' then null else dl.quantity * v.sell_price_exc end as list_value,
+         case when rc.document_line_id is not null then dl.quantity * rc.unit_cost
+              when p.manage_stock or p.stock_from_variation_id is not null then coalesce((select sum(-m.quantity * coalesce(m.unit_cost, 0)) from stock_movements m where m.document_line_id = dl.id and m.type = 'sale'), dl.quantity * v.purchase_price_exc)
+              else 0 end as cost
+    from document_lines dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id
+    left join repair_line_costs rc on rc.document_line_id = dl.id`;
+
+async function warrantyClaims(session: Session, f: ReportFilters): Promise<ReportResult> {
+  const db = await getDb();
+  const showCost = can(session, "repair.view_part_cost");
+  const where = sql`${scope(session, f)} and j.is_warranty and ${window(f, "j.created_at")}`;
+  const note = "Warranty jobs taken in during the period: repairs that came back under warranty and claims on phones we sold. Labour given free = the normal price of the service lines less what was billed. Part cost is what the parts cost the shop (the stock cost once delivered). Amounts before tax.";
+  const [k] = await db.execute<Row>(sql`
+    select count(distinct j.id)::int as claims, count(distinct j.id) filter (where j.warranty_kind = 'product')::int as product_claims,
+           coalesce(sum(l.cost) filter (where l.is_stock or l.is_outside), 0)::text as cost, coalesce(sum(l.billed), 0)::text as billed,
+           coalesce(sum(greatest(l.list_value - l.billed, 0)) filter (where not l.is_stock and not l.is_outside), 0)::text as labour_free
+      from repair_jobs j left join (${CLAIM_LINES}) l on l.document_id = j.sale_document_id where ${where}`);
+  const kpis: ReportResult["kpis"] = [
+    { label: "Warranty claims", value: String(k?.claims ?? 0), kind: "int", tone: Number(k?.claims ?? 0) > 0 ? "amber" : "green", hint: `${k?.product_claims ?? 0} on phones we sold` },
+    { label: "Labour given free", value: n2(k?.labour_free ?? 0), kind: "money" },
+    ...(showCost ? [{ label: "Parts at cost", value: n2(k?.cost ?? 0), kind: "money" as const, tone: "red" as const, hint: "What the parts cost the shop" }] : []),
+    { label: "Billed to customers", value: n2(k?.billed ?? 0), kind: "money" },
+  ];
+  if (f.view === "part") {
+    const rows = await db.execute<Row>(sql`
+      select coalesce(case when l.is_outside then l.description || ' (outside)' end, l.product) as part, sum(l.quantity)::text as qty, count(distinct j.id)::int as jobs, sum(l.cost)::text as cost, sum(l.billed)::text as billed
+        from repair_jobs j join (${CLAIM_LINES}) l on l.document_id = j.sale_document_id
+       where ${where} and (l.is_stock or l.is_outside) group by 1 order by sum(l.cost) desc limit ${MAX}`);
+    return { columns: [{ key: "part", label: "Part" }, { key: "qty", label: "Qty", kind: "qty" }, { key: "jobs", label: "Claims", kind: "int", noTotal: true }, ...(showCost ? [{ key: "cost", label: "Cost to the shop", kind: "money" as const }] : []), { key: "billed", label: "Billed", kind: "money" }],
+      rows: showCost ? [...rows] : rows.map(({ cost: _c, ...r }) => r), kpis, note };
+  }
+  if (f.view === "technician") {
+    // a repair that came back counts against the technician of the first job; a product claim against who works on it
+    const rows = await db.execute<Row>(sql`
+      select ${TECH} as technician, count(distinct j.id)::int as claims, coalesce(sum(l.cost) filter (where l.is_stock or l.is_outside), 0)::text as cost, coalesce(sum(l.billed), 0)::text as billed,
+             coalesce(sum(greatest(l.list_value - l.billed, 0)) filter (where not l.is_stock and not l.is_outside), 0)::text as labour_free
+        from repair_jobs j left join repair_jobs o on o.id = j.reopened_from_job_id left join users u on u.id = coalesce(o.technician_id, j.technician_id)
+        left join (${CLAIM_LINES}) l on l.document_id = j.sale_document_id
+       where ${where} group by 1 order by 2 desc limit ${MAX}`);
+    return { columns: [{ key: "technician", label: "Technician" }, { key: "claims", label: "Claims", kind: "int" }, { key: "labour_free", label: "Labour given free", kind: "money" }, ...(showCost ? [{ key: "cost", label: "Parts at cost", kind: "money" as const }] : []), { key: "billed", label: "Billed", kind: "money" }],
+      rows: showCost ? [...rows] : rows.map(({ cost: _c, ...r }) => r), kpis, note: `${note} A repair that came back is counted for the technician of the first job.` };
+  }
+  const labels = statusLabels(repairSettings(session.business!.settings));
+  const rows = await db.execute<Row>(sql`
+    select j.job_no, '/repairs/' || j.id as _href, j.created_at::text as received, c.display_name as customer, trim(coalesce(j.brand, '') || ' ' || coalesce(j.model, '')) as device,
+           case when j.warranty_kind = 'product' then 'Phone we sold' else 'Repair came back' end as claim, o.job_no as first_job, ${TECH} as technician, j.status,
+           coalesce(x.labour_free, 0)::text as labour_free, coalesce(x.cost, 0)::text as cost, coalesce(x.billed, 0)::text as billed
+      from repair_jobs j join contacts c on c.id = j.contact_id left join repair_jobs o on o.id = j.reopened_from_job_id left join users u on u.id = j.technician_id
+      left join lateral (select sum(l.cost) filter (where l.is_stock or l.is_outside) as cost, sum(l.billed) as billed, sum(greatest(l.list_value - l.billed, 0)) filter (where not l.is_stock and not l.is_outside) as labour_free
+                           from (${CLAIM_LINES}) l where l.document_id = j.sale_document_id) x on true
+     where ${where} order by j.created_at desc limit ${MAX + 1}`);
+  const truncated = rows.length > MAX; if (truncated) rows.length = MAX;
+  return {
+    columns: [{ key: "job_no", label: "Job", href: "_href" }, { key: "received", label: "Came in", kind: "datetime" }, { key: "customer", label: "Customer" }, { key: "device", label: "Device" }, { key: "claim", label: "Claim" },
+      { key: "first_job", label: "First job" }, { key: "technician", label: "Technician" }, { key: "status", label: "Status" }, { key: "labour_free", label: "Labour given free", kind: "money" },
+      ...(showCost ? [{ key: "cost", label: "Parts at cost", kind: "money" as const }] : []), { key: "billed", label: "Billed", kind: "money" }],
+    rows: rows.map((r) => { const o: Row = { ...r, status: labels[String(r.status)] ?? r.status }; if (!showCost) delete o.cost; return o; }), truncated, kpis, note,
+  };
+}
+
+// ---------------------------------------------------------------- warranty expiring
+async function warrantyExpiring(session: Session, f: ReportFilters): Promise<ReportResult> {
+  const db = await getDb();
+  const days = f.view === "30" ? 30 : f.view === "90" ? 90 : 7;
+  const today = sql`(now() at time zone ${f.tz})::date`;
+  const rows = await db.execute<Row>(sql`select * from (
+    select j.job_no, '/repairs/' || j.id as _href, j.delivered_at::text as delivered, c.display_name as customer, c.mobile, trim(coalesce(j.brand, '') || ' ' || coalesce(j.model, '')) as device,
+           'Whole repair' as covers, j.warranty_until::text as until, (j.warranty_until - ${today})::int as days_left, j.warranty_note as note
+      from repair_jobs j join contacts c on c.id = j.contact_id
+     where ${scope(session, f)} and j.status = 'delivered' and j.warranty_until >= ${today} and j.warranty_until <= ${today} + ${days}::int
+    union all
+    select j.job_no, '/repairs/' || j.id, j.delivered_at::text, c.display_name, c.mobile, trim(coalesce(j.brand, '') || ' ' || coalesce(j.model, '')),
+           'Part: ' || coalesce(dl.description, p.name), w.warranty_until::text, (w.warranty_until - ${today})::int, null
+      from repair_jobs j join contacts c on c.id = j.contact_id join repair_line_warranties w on w.job_id = j.id
+      join document_lines dl on dl.id = w.document_line_id join products p on p.id = dl.product_id
+     where ${scope(session, f)} and j.status = 'delivered' and w.warranty_until >= ${today} and w.warranty_until <= ${today} + ${days}::int
+    ) x order by x.until, x.job_no limit ${MAX}`);
+  return {
+    columns: [{ key: "job_no", label: "Job", href: "_href" }, { key: "delivered", label: "Delivered", kind: "datetime" }, { key: "customer", label: "Customer" }, { key: "mobile", label: "Mobile", kind: "mono" }, { key: "device", label: "Device" },
+      { key: "covers", label: "Covers" }, { key: "until", label: "Warranty till", kind: "date" }, { key: "days_left", label: "Days left", kind: "int", noTotal: true }, { key: "note", label: "Warranty note" }],
+    rows: [...rows], totals: null,
+    kpis: [{ label: `Ending in ${days} days`, value: String(rows.length), kind: "int", tone: rows.length ? "amber" : "green" }, { label: "Ending today", value: String(rows.filter((r) => Number(r.days_left) === 0).length), kind: "int" }],
+    note: "Delivered jobs whose repair warranty — or a fitted part's own warranty — ends soon. Call the customer before it ends.",
+  };
+}
+
+// ---------------------------------------------------------------- daily trend
+async function dailyTrend(session: Session, f: ReportFilters): Promise<ReportResult> {
+  const db = await getDb();
+  const rows = await db.execute<Row>(sql`
+    with r as (select (j.created_at at time zone ${f.tz})::date as day, count(*)::int as n from repair_jobs j where ${scope(session, f)} and ${window(f, "j.created_at")} group by 1),
+         d as (select (j.delivered_at at time zone ${f.tz})::date as day, count(*)::int as n, coalesce(sum(doc.grand_total), 0) as value
+                 from repair_jobs j left join documents doc on doc.id = j.sale_document_id and doc.status = 'final'
+                where ${scope(session, f)} and j.status = 'delivered' and ${window(f, "j.delivered_at")} group by 1),
+         x as (select (j.updated_at at time zone ${f.tz})::date as day, count(*)::int as n from repair_jobs j where ${scope(session, f)} and j.status in ('cancelled','returned_unrepaired') and ${window(f, "j.updated_at")} group by 1),
+         days as (select day from r union select day from d union select day from x)
+    select days.day::text as day, coalesce(r.n, 0) as received, coalesce(d.n, 0) as delivered, coalesce(x.n, 0) as closed, coalesce(d.value, 0)::text as billed
+      from days left join r on r.day = days.day left join d on d.day = days.day left join x on x.day = days.day
+     order by days.day desc limit ${MAX}`);
+  const sum = (key: string) => rows.reduce((a, r) => a + Number(r[key] ?? 0), 0);
+  return {
+    columns: [{ key: "day", label: "Day", kind: "date" }, { key: "received", label: "Received", kind: "int" }, { key: "delivered", label: "Delivered", kind: "int" }, { key: "closed", label: "Cancelled / returned", kind: "int" }, { key: "billed", label: "Billed on delivery", kind: "money" }],
+    rows: [...rows],
+    kpis: [{ label: "Received", value: String(sum("received")), kind: "int", tone: "blue" }, { label: "Delivered", value: String(sum("delivered")), kind: "int", tone: "green" },
+      { label: "Net in shop", value: String(sum("received") - sum("delivered") - sum("closed")), kind: "int", hint: "Received − delivered − cancelled / returned" }],
+    note: "One row per day with any movement: devices taken in, handed back, and jobs cancelled or returned. Billed includes tax.",
+  };
+}
+
+// ---------------------------------------------------------------- ageing of open jobs
+async function openAgeing(session: Session, f: ReportFilters): Promise<ReportResult> {
+  const db = await getDb();
+  const age = sql`floor(${DAYS("j.created_at", "now()")})`;
+  const bucket = sql`case when ${age} <= 7 then '0-7 days' when ${age} <= 14 then '8-14 days' when ${age} <= 30 then '15-30 days' else 'More than 30 days' end`;
+  if (f.view === "jobs") {
+    const labels = statusLabels(repairSettings(session.business!.settings));
+    const rows = await db.execute<Row>(sql`
+      select j.job_no, '/repairs/' || j.id as _href, ${bucket} as bucket, ${age}::int as age, j.status, c.display_name as customer, c.mobile, trim(coalesce(j.brand, '') || ' ' || coalesce(j.model, '')) as device,
+             ${TECH} as technician, j.promised_at::text as promised, coalesce(d.grand_total, 0)::text as bill
+        from repair_jobs j join contacts c on c.id = j.contact_id left join users u on u.id = j.technician_id left join documents d on d.id = j.sale_document_id
+       where ${scope(session, f)} and j.status in ${OPEN_SQL} order by j.created_at limit ${MAX}`);
+    return {
+      columns: [{ key: "job_no", label: "Job", href: "_href" }, { key: "age", label: "Days in shop", kind: "int", noTotal: true }, { key: "bucket", label: "Age" }, { key: "status", label: "Status" }, { key: "customer", label: "Customer" },
+        { key: "mobile", label: "Mobile", kind: "mono" }, { key: "device", label: "Device" }, { key: "technician", label: "Technician" }, { key: "promised", label: "Promised", kind: "datetime" }, { key: "bill", label: "Bill so far", kind: "money" }],
+      rows: rows.map((r) => ({ ...r, status: labels[String(r.status)] ?? r.status })), note: "Every job still in the shop, oldest first.",
+    };
+  }
+  const rows = await db.execute<Row>(sql`
+    select ${bucket} as bucket, min(${age})::int as _o, count(*)::int as jobs, count(*) filter (where j.status = 'waiting_parts')::int as waiting_parts, count(*) filter (where j.status = 'waiting_approval')::int as waiting_approval,
+           count(*) filter (where j.status = 'ready')::int as ready, count(*) filter (where j.status <> 'ready' and j.promised_at < now())::int as overdue, coalesce(sum(d.grand_total), 0)::text as bill
+      from repair_jobs j left join documents d on d.id = j.sale_document_id
+     where ${scope(session, f)} and j.status in ${OPEN_SQL} group by 1 order by 2`);
+  const total = rows.reduce((a, r) => a + Number(r.jobs), 0);
+  const old = rows.filter((r) => String(r.bucket).startsWith("More")).reduce((a, r) => a + Number(r.jobs), 0);
+  return {
+    columns: [{ key: "bucket", label: "In the shop for" }, { key: "jobs", label: "Jobs", kind: "int" }, { key: "waiting_parts", label: "Waiting for parts", kind: "int" }, { key: "waiting_approval", label: "Waiting approval", kind: "int" },
+      { key: "ready", label: "Ready, not collected", kind: "int" }, { key: "overdue", label: "Overdue", kind: "int" }, { key: "bill", label: "Bill so far", kind: "money" }],
+    rows: rows.map(({ _o, ...r }) => r),
+    kpis: [{ label: "In shop now", value: String(total), kind: "int" }, { label: "More than 30 days", value: String(old), kind: "int", tone: old ? "red" : "green" }],
+    note: "Open jobs now, by how long the device has been in the shop (from the day it came in).",
+  };
+}
+
 export const REPAIR_REPORTS: ReportDef[] = [
   { slug: "repair-jobs-summary", title: "Jobs summary", group: "sales", module: "repair", perm: "repair.report.own", defaultRange: "this_month", description: "Jobs received by status now, delivered, turnaround, overdue and came-back counts.", run: jobsSummary },
   { slug: "repair-profit", title: "Repair profit", group: "sales", module: "repair", perm: "repair.report.own", defaultRange: "this_month", description: "Per delivered job: labour, parts billed, part cost, profit and margin.", run: repairProfit },
@@ -260,5 +430,12 @@ export const REPAIR_REPORTS: ReportDef[] = [
   { slug: "repair-technicians", title: "Technician performance", group: "sales", module: "repair", perm: "repair.report.own", defaultRange: "this_month", description: "Per technician: delivered, turnaround, labour, part profit, came back and open jobs.", run: technicianPerformance },
   { slug: "repair-reentry", title: "Re-entry rate", group: "sales", module: "repair", perm: "repair.report.own", defaultRange: "quarter", description: "Delivered jobs that came back, by technician or by problem.",
     views: [{ value: "technician", label: "By technician", hint: "Per technician of the first job" }, { value: "problem", label: "By problem", hint: "Per problem chip" }], run: reentryRate },
+  { slug: "repair-warranty-claims", title: "Warranty claims", group: "sales", module: "repair", perm: "repair.report.own", defaultRange: "this_month", description: "Warranty jobs in the period: labour given free and what the parts cost the shop, per job, technician or part.",
+    views: [{ value: "jobs", label: "By job", hint: "One row per warranty job" }, { value: "technician", label: "By technician", hint: "Technician of the first job" }, { value: "part", label: "By part", hint: "Parts used on warranty jobs" }], run: warrantyClaims },
+  { slug: "repair-warranty-expiring", title: "Warranty expiring", group: "sales", module: "repair", perm: "repair.report.own", dated: false, description: "Delivered jobs whose repair or part warranty ends in the next 7, 30 or 90 days.",
+    views: [{ value: "7", label: "Next 7 days", hint: "Ending this week" }, { value: "30", label: "Next 30 days", hint: "Ending this month" }, { value: "90", label: "Next 90 days", hint: "Ending this quarter" }], run: warrantyExpiring },
+  { slug: "repair-daily-trend", title: "Daily trend", group: "sales", module: "repair", perm: "repair.report.own", defaultRange: "this_month", description: "Per day: devices received, delivered and cancelled / returned.", run: dailyTrend },
+  { slug: "repair-ageing", title: "Open jobs ageing", group: "sales", module: "repair", perm: "repair.report.own", dated: false, description: "Jobs still in the shop by age: 0-7, 8-14, 15-30 and more than 30 days.",
+    views: [{ value: "buckets", label: "By age", hint: "Counts per age band" }, { value: "jobs", label: "Job list", hint: "Every open job, oldest first" }], run: openAgeing },
 ];
 export const getRepairReport = (slug: string) => REPAIR_REPORTS.find((r) => r.slug === slug) ?? null;

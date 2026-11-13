@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { businessOfPublicToken, withBusiness } from "@/lib/db/tenant";
-import { TRACK_TOKEN_RE, trackJob } from "@/lib/services/repair";
+import { TRACK_TOKEN_RE, fmtDay, trackJob } from "@/lib/services/repair";
+import { daysLeft, warrantyStateText } from "@/lib/services/repair-settings";
 import { publicShop } from "@/lib/services/public-docs";
 import { allow, clientIp } from "@/lib/rate-limit";
 import { ApproveBox } from "./ApproveBox";
@@ -30,6 +31,10 @@ async function TrackPage({ token }: { token: string }) {
   const closed = t.status === "cancelled" || t.status === "returned_unrepaired";
   const step = stepOf(t.status);
   const phone = shop?.mobile ? waNumber(shop.mobile, businessCountry(t)) : "";
+  // after delivery the page is the warranty card
+  const delivered = t.status === "delivered";
+  const live = delivered && !!t.warrantyUntil && daysLeft(t.warrantyUntil, t.today) >= 0;
+  const partLive = delivered && t.partWarranties.some((p) => p.until >= t.today);
   return (
     <div className="mx-auto max-w-[480px] px-4">
       <article className="overflow-hidden rounded-2xl bg-white shadow-[0_8px_24px_rgba(16,24,40,.12)]">
@@ -38,6 +43,12 @@ async function TrackPage({ token }: { token: string }) {
           <h1 className="mt-1 text-[22px] font-semibold leading-tight">{t.device}</h1>
           <div className="mt-1 text-[14px] opacity-90">Job {t.jobNo}</div>
         </header>
+        {delivered && (
+          <div className={`px-5 py-3 text-[15px] font-semibold ${live ? "bg-[#e8f0ff] text-[#1e3a8a]" : "bg-[#f6f7f9] text-[#374151]"}`}>
+            {t.warrantyUntil ? warrantyStateText(t.warrantyUntil, t.today) : "No repair warranty"}
+            {t.warrantyUntil && <div className="text-[12.5px] font-normal">Till {fmtDay(t.warrantyUntil)}</div>}
+          </div>
+        )}
         {t.status === "ready" && <div className="bg-[#e8f0ff] px-5 py-3 text-[15px] font-semibold text-[#1e3a8a]">Your device is ready — please collect it{Number(t.due) > 0.005 ? ` (${fmt(t.due, sym)} to pay)` : ""}.</div>}
         <div className="flex flex-col gap-4 p-5 text-[14.5px]">
           {closed ? (
@@ -54,10 +65,24 @@ async function TrackPage({ token }: { token: string }) {
             <div><dt className="text-[12px] text-[#6b7280]">Received</dt><dd className="font-semibold">{dt.format(new Date(t.createdAt))}</dd></div>
             {t.promisedAt && t.status !== "delivered" && !closed && <div><dt className="text-[12px] text-[#6b7280]">Promised</dt><dd className="font-semibold">{dt.format(new Date(t.promisedAt))}</dd></div>}
             {t.deliveredAt && <div><dt className="text-[12px] text-[#6b7280]">Delivered</dt><dd className="font-semibold">{dt.format(new Date(t.deliveredAt))}</dd></div>}
-            {t.warrantyUntil && <div><dt className="text-[12px] text-[#6b7280]">Repair warranty till</dt><dd className="font-semibold">{t.warrantyUntil}</dd></div>}
+            {t.warrantyUntil && <div><dt className="text-[12px] text-[#6b7280]">Repair warranty till</dt><dd className="font-semibold">{fmtDay(t.warrantyUntil)}</dd></div>}
+            {t.isResolved != null && (t.status === "ready" || delivered || closed) && <div><dt className="text-[12px] text-[#6b7280]">Issue</dt><dd className="font-semibold">{t.isResolved ? "Issue resolved" : "Not resolved"}</dd></div>}
           </dl>
+          {delivered && (t.warrantyCover || t.partWarranties.length > 0 || t.afterTerms) && (
+            <div className="rounded-xl border border-[#c7d2fe] p-3 text-[13.5px]">
+              <div className="mb-1 font-semibold">Warranty</div>
+              {t.warrantyCover && <div className="whitespace-pre-line">{t.warrantyCover}</div>}
+              {t.partWarranties.map((p) => <div key={p.name + p.until} className="flex justify-between gap-2"><span>{p.name}</span><span className={p.until >= t.today ? "" : "text-[#6b7280]"}>till {fmtDay(p.until)}</span></div>)}
+              {t.afterTerms && <p className="mt-1 whitespace-pre-line text-[12px] text-[#6b7280]">{t.afterTerms}</p>}
+              {phone && (live || partLive) && <a href={`https://wa.me/${phone}?text=${encodeURIComponent(`Hello, I want to claim the repair warranty for job ${t.jobNo} (${t.device}).`)}`} className="mt-2 inline-block rounded-lg bg-[#1f45d1] px-3 py-1.5 font-semibold text-white">Claim warranty</a>}
+            </div>
+          )}
           {Number(t.total) > 0 && (
             <div className="rounded-xl border border-[#e5e7eb] p-3">
+              {Number(t.discount) > 0.005 && <>
+                <div className="flex justify-between"><span className="text-[#6b7280]">Before discount</span><span className="tabular-nums">{fmt(t.gross, sym)}</span></div>
+                <div className="flex justify-between"><span className="text-[#6b7280]">Discount</span><span className="tabular-nums">− {fmt(t.discount, sym)}</span></div>
+              </>}
               <div className="flex justify-between"><span className="text-[#6b7280]">Bill</span><span className="tabular-nums">{fmt(t.total, sym)}</span></div>
               <div className="flex justify-between"><span className="text-[#6b7280]">Paid</span><span className="tabular-nums">{fmt(t.paid, sym)}</span></div>
               <div className="mt-1 flex justify-between border-t border-[#e5e7eb] pt-1 font-semibold"><span>Due</span><span className="tabular-nums">{fmt(t.due, sym)}</span></div>

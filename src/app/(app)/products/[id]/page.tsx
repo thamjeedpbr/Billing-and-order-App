@@ -2,6 +2,8 @@ import { notFound } from "next/navigation";
 import { requirePermission, can } from "@/lib/auth/session";
 import { getProduct, productFormOptions } from "@/lib/services/products";
 import { Badge, Card, LinkButton, RecordHeader } from "@/components/ui";
+import { ProductSalesPanel } from "@/components/products/ProductSalesPanel";
+import { ProductSerials } from "@/components/products/ProductSerials";
 import { num2, fmtDateTime } from "@/lib/format";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
@@ -34,7 +36,7 @@ export default async function ProductDetail({ params }: { params: Promise<{ id: 
     <div>
       <RecordHeader backHref="/products" title={p.name} code={p.sku ?? undefined} meta={<>{opts.units.find((u) => u.id === p.unitId)?.shortName ?? ""}{p.type === "variable" ? " · variable" : ""}</>}
         pills={<>{p.requiresProcessing && <Badge tone="amber">✂ {p.processingType}</Badge>}{p.soldByWeight && <Badge tone="blue">weight</Badge>}{p.isActive ? <Badge tone="green">active</Badge> : <Badge tone="red">inactive</Badge>}</>}
-        actions={<>{can(session, "product.update") && <LinkButton href={`/products/${p.id}/edit`} variant="primary" hotkey="F2" data-hotkey="new">Edit</LinkButton>}{stockVar && can(session, "stock.history") && <LinkButton variant="ghost" href={`/inventory/history?variation=${stockVar}`}>Stock history</LinkButton>}<LinkButton variant="ghost" href="#" aria-disabled title="Coming soon">Print label</LinkButton></>} />
+        actions={<>{can(session, "product.update") && <LinkButton href={`/products/${p.id}/edit`} variant="primary" hotkey="F2" data-hotkey="new">Edit</LinkButton>}{stockVar && can(session, "stock.history") && <LinkButton variant="ghost" href={`/inventory/history?variation=${stockVar}`}>Stock history</LinkButton>}{can(session, "product.print_labels") && <LinkButton variant="ghost" href={`/products/labels?p=${p.id}`}>Print label</LinkButton>}</>} />
       <div className="grid gap-3 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <h2 className="mb-3 font-bold">Variations & prices</h2>
@@ -64,6 +66,8 @@ export default async function ProductDetail({ params }: { params: Promise<{ id: 
           )}
           {levels.some((l) => Number(l.qty) < 0) && <p className="mt-2 text-[11.5px] text-accent-2">Negative on-hand: sold more than was received (overselling is allowed in POS settings). Receive a purchase or an adjustment to correct it.</p>}
         </Card>
+        {p.enableSerialNumbers && <ProductSerials session={session} productId={p.id} variations={p.variations} />}
+        {can(session, "report.sales_items") && <ProductSalesPanel productId={p.id} sym={sym} unit={unit} />}
         <Card>
           <h2 className="mb-3 font-bold">Details</h2>
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">

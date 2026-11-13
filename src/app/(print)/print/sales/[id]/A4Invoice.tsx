@@ -7,6 +7,7 @@ import { ReceiptAutoPrint } from "./print";
 import { MARGIN_SCHEME_NOTE, type UsedInvoiceInfo } from "@/lib/services/used-devices";
 import { businessCountry } from "@/lib/countries";
 import { showPhone } from "@/lib/phone-core";
+import { serialNote } from "@/lib/serials";
 
 type Sale = NonNullable<Awaited<ReturnType<typeof getSale>>>;
 type Business = { name: string; currencySymbol: string; currencyCode?: string | null; taxLabel1?: string | null; taxNumber1?: string | null; logoUrl?: string | null; timeZone?: string | null; countryId?: number | null };
@@ -19,7 +20,7 @@ const q = (v: Decimal.Value) => new Decimal(v).toNumber().toLocaleString("en-IN"
  * A4 tax invoice for sales made in the table view (the POS keeps its 80 mm receipt). Rates are shown before tax and
  * before discount, so Rate × Qty − Disc = Taxable value, + Tax = Amount — the way a GST invoice reads.
  */
-export function A4Invoice({ sale, business: b, shop, billingAddress, used = null }: { sale: Sale; business: Business; shop: PublicShop | null; billingAddress: string | null; used?: UsedInvoiceInfo | null }) {
+export function A4Invoice({ sale, business: b, shop, billingAddress, used = null, repairNote = null }: { sale: Sale; business: Business; shop: PublicShop | null; billingAddress: string | null; used?: UsedInvoiceInfo | null; /** a repair bill: "Repair job R-12 · Repair warranty till …" */ repairNote?: string | null }) {
   const sym = b.currencySymbol;
   const tz = b.timeZone ?? "Asia/Kolkata";
   const day = new Intl.DateTimeFormat("en-IN", { timeZone: tz, day: "2-digit", month: "short", year: "numeric" });
@@ -39,6 +40,8 @@ export function A4Invoice({ sale, business: b, shop, billingAddress, used = null
       qty, unit: r.unit, rateExc, discExc, discLabel: l.lineDiscountType === "percentage" && D(l.lineDiscountValue).gt(0) ? `${Number(l.lineDiscountValue)}%` : null,
       taxable: margin ? new Decimal(0) : qty.mul(D(l.unitPriceExc)), taxRate: Number(l.taxRate), tax: margin ? new Decimal(0) : qty.mul(D(l.unitTax)), amount: D(l.lineTotal),
       realTax: qty.mul(D(l.unitTax)), margin, usedInfo: used?.lines[l.id] ?? null,
+      // IMEI / serial of every serial-tracked unit (warranty); a used phone already shows its IMEI on its own line
+      serials: used?.lines[l.id]?.imei ? null : serialNote(l.serialNumbers),
     };
   });
   const marginTotal = rows.filter((r) => r.margin).reduce((a, r) => a.plus(r.amount), new Decimal(0));
@@ -140,6 +143,7 @@ export function A4Invoice({ sale, business: b, shop, billingAddress, used = null
                 <div className="font-medium">{r.name}</div>
                 {r.note && <div className="muted whitespace-pre-wrap text-[10.5px]">{r.note}</div>}
                 {r.usedInfo && <div className="muted text-[10.5px]">Used device{r.usedInfo.imei ? ` · IMEI ${r.usedInfo.imei}` : ""}{r.usedInfo.grade ? ` · Grade ${r.usedInfo.grade}` : ""}{r.margin ? " · margin scheme" : ""}</div>}
+                {r.serials && <div className="muted break-all font-mono text-[10.5px]">{r.serials}</div>}
               </td>
               {showHsn && <td className="font-mono text-[10.5px]">{r.hsn ?? "—"}</td>}
               <td className="r whitespace-nowrap">{q(r.qty)}{r.unit ? ` ${r.unit}` : ""}</td>
@@ -186,10 +190,11 @@ export function A4Invoice({ sale, business: b, shop, billingAddress, used = null
               </tbody></table>
             </div>
           )}
-          {sale.notes && (
+          {(sale.notes || repairNote) && (
             <div>
               <div className="muted text-[10px] font-semibold uppercase tracking-[.1em]">Notes</div>
-              <div className="whitespace-pre-wrap">{sale.notes}</div>
+              {repairNote && <div className="font-semibold">{repairNote}</div>}
+              {sale.notes && !(repairNote && repairNote.startsWith(sale.notes)) && <div className="whitespace-pre-wrap">{sale.notes}</div>}
             </div>
           )}
         </div>

@@ -1,18 +1,25 @@
 import Link from "next/link";
-import { requirePermission } from "@/lib/auth/session";
-import { Badge, Button, Card, EmptyState, PageHeader, SearchBox, Toolbar } from "@/components/ui";
+import { Suspense } from "react";
+import { requirePermission, can, type Session } from "@/lib/auth/session";
+import { Badge, Button, Card, EmptyState, LinkButton, PageHeader, Select, TableSkeleton, Toolbar } from "@/components/ui";
 import type { SP } from "@/components/crud/SimpleCrudPage";
-import { findSerial, serialHistory } from "@/lib/services/serials";
+import { cleanSerialFilter, findSerial, serialHistory, serialList, type SerialListFilter } from "@/lib/services/serials";
+import { serialsPage } from "@/lib/services/serial-actions";
+import { inventoryOptions } from "@/lib/services/inventory";
 import { displayTimeZone } from "@/lib/format";
+import { linker, num, str } from "@/lib/list-params";
+import { SerialTable } from "@/components/inventory/SerialTable";
+import { SerialActions } from "@/components/inventory/SerialActions";
+import { SERIAL_FILTERS, SERIAL_STATUS } from "@/components/inventory/serial-status";
 
-/** "Where is this IMEI?" (docs/mockups/serials-and-shop-types.html §3): F3, scan or type → status, shop, warranty, history. */
-const STATUS: Record<string, { label: string; tone: "neutral" | "green" | "amber" | "red" | "blue" }> = {
-  in_stock: { label: "In stock", tone: "blue" }, sold: { label: "Sold", tone: "green" }, held: { label: "Kept for a customer", tone: "amber" },
-  returned: { label: "Returned to supplier", tone: "neutral" }, in_transit: { label: "In transit", tone: "amber" }, rented: { label: "On rent", tone: "amber" },
-  in_repair: { label: "In repair", tone: "amber" }, damaged: { label: "Damaged", tone: "red" }, lost: { label: "Lost", tone: "red" },
-  under_maintenance: { label: "Under maintenance", tone: "amber" }, scrapped: { label: "Written off", tone: "neutral" }, void: { label: "Cancelled", tone: "neutral" },
-};
-const EVENT: Record<string, string> = { received: "Received", sold: "Sold", returned: "Returned to supplier", restored: "Back in stock", transferred: "Arrived from another shop", adjusted: "Stock adjustment", void: "Cancelled" };
+/**
+ * Stock › IMEI / serials (docs/mockups/serials-and-shop-types.html §3; docs/25 M0 polish): every unit, filtered by
+ * status / shop / product and a partial IMEI search (URL: q · status · loc · product). A search that is one unit's full
+ * number opens that unit: status, shop, warranty, history and the hand edits (fix the number, set status).
+ */
+const STATUS = SERIAL_STATUS;
+const EVENT: Record<string, string> = { received: "Received", sold: "Sold", returned: "Returned to supplier", restored: "Back in stock", transferred: "Arrived from another shop", adjusted: "Stock adjustment", void: "Cancelled",
+  renamed: "Number corrected", status_changed: "Status set by hand", tagged: "Serial added to stock on hand", returned_damaged: "Returned damaged (not back in stock)", return_cancelled: "Credit note cancelled", cost_added: "Cost added" };
 const eventLabel = (e: { event: string; toStatus: string | null }) => (e.event === "transferred" && e.toStatus === "in_transit" ? "Sent to another shop" : EVENT[e.event] ?? e.event);
 const HREF: Record<string, string> = { sale: "/sales/", sale_return: "/sales/", purchase: "/purchases/", purchase_return: "/purchases/", stock_transfer: "/inventory/transfers/", stock_adjustment: "/inventory/adjustments/" };
 
@@ -22,19 +29,27 @@ const when = (v: string) => new Date(v).toLocaleString("en-IN", { day: "2-digit"
 export default async function SerialsPage({ searchParams }: { searchParams: SP }) {
   const session = await requirePermission("product.serials.view");
   const sp = await searchParams;
-  const q = typeof sp.q === "string" ? sp.q.trim() : "";
-  const r = q ? await findSerial(session, q) : null;
+  const q = str(sp, "q").trim().slice(0, 40);
+  const f = cleanSerialFilter({ q, status: str(sp, "status"), locationId: num(sp, "loc"), productId: num(sp, "product") });
+  const link = linker("/inventory/serials", { q, status: f.status ?? "", loc: f.locationId ?? "", product: f.productId ?? "" });
+  const [r, opts] = await Promise.all([q ? findSerial(session, q) : null, inventoryOptions(session)]);
   const history = r ? await serialHistory(session, r.id) : [];
   const sym = session.business!.currencySymbol;
   const st = r ? STATUS[r.status] ?? { label: r.status, tone: "neutral" as const } : null;
   return (
     <div>
-      <PageHeader title="IMEI / serials" subtitle="Scan or type an IMEI to see where the phone is" />
+      <PageHeader title="IMEI / serials" subtitle="Every unit with a serial number: where it is, who bought it, its warranty" />
       <Toolbar>
-        <form className="flex gap-1.5"><SearchBox defaultValue={q} placeholder="IMEI 1, IMEI 2 or serial no." className="w-80" /><Button type="submit" variant="secondary">Find</Button></form>
+        <form className="flex flex-wrap items-center gap-1.5">
+          <input name="q" defaultValue={q} placeholder="IMEI 1, IMEI 2 or part of it" className="h-[30px] w-72 rounded border border-line bg-white px-2 font-mono text-[13px] focus:border-brand focus:outline-none" data-hotkey="search" autoComplete="off" />
+          <Select name="status" defaultValue={f.status ?? ""} className="!h-[30px] !w-auto"><option value="">Any status</option>{SERIAL_FILTERS.map((x) => <option key={x} value={x}>{STATUS[x]?.label ?? x}</option>)}</Select>
+          <Select name="loc" defaultValue={f.locationId ?? ""} className="!h-[30px] !w-auto"><option value="">All shops</option>{opts.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select>
+          {f.productId && <input type="hidden" name="product" value={f.productId} />}
+          <Button type="submit" variant="secondary">Find</Button>
+        </form>
+        {f.productId && <LinkButton href={link({ product: "" })} variant="ghost" title="Show every product">One product only ✕</LinkButton>}
+        {(q || f.status || f.locationId || f.productId) && <LinkButton href="/inventory/serials" variant="ghost">Clear</LinkButton>}
       </Toolbar>
-      {!q && <EmptyState title="Find a phone by its IMEI" hint="Press F3, scan the box or the phone (*#06#) and press Enter. IMEIs are saved when stock is received with Serial numbers switched on in the product." />}
-      {q && !r && <EmptyState title={`No phone with IMEI ${q}`} hint="Check the number, or receive it on a purchase first." />}
       {r && st && (
         <div className="flex flex-col gap-3">
           <Card className="flex flex-col gap-3">
@@ -43,6 +58,9 @@ export default async function SerialsPage({ searchParams }: { searchParams: SP }
               <Badge tone={st.tone}>{st.label}</Badge>
               <span className="flex-1" />
               {r.saleDocId && <Link href={`/sales/${r.saleDocId}`} className="text-[13px] font-semibold text-accent hover:underline">Open bill {r.saleDocNo ?? ""}</Link>}
+              {can(session, "product.print_labels") && <LinkButton variant="ghost" href={`/products/labels?serials=${r.id}`} title="A barcode label of this IMEI / serial">Print IMEI label</LinkButton>}
+              <SerialActions serial={{ id: r.id, serialNumber: r.serialNumber, serial2: r.serial2, status: r.status, inShop: r.locationId != null }}
+                can={{ rename: can(session, "serial.edit"), status: can(session, "product.serials.manage"), writeOff: can(session, "stock.adjust.create") }} />
             </div>
             <div className="text-[13px] text-ink-soft">
               <Link href={`/products/${r.productId}`} className="font-semibold text-ink hover:underline">{r.productName}{r.variationName !== "DEFAULT" ? ` · ${r.variationName}` : ""}</Link>
@@ -78,8 +96,21 @@ export default async function SerialsPage({ searchParams }: { searchParams: SP }
           </div>
         </div>
       )}
+      <div className={r ? "mt-4" : undefined}>
+        {r && <h2 className="mb-2 text-[13px] font-semibold text-ink-soft">All units</h2>}
+        <Suspense key={JSON.stringify(f)} fallback={<TableSkeleton cols={7} />}>
+          <Grid session={session} f={r ? { ...f, q: "" } : f} />
+        </Suspense>
+      </div>
     </div>
   );
+}
+
+async function Grid({ session, f }: { session: Session; f: SerialListFilter }) {
+  const list = await serialList(session, f);
+  const filtered = !!(f.q || f.status || f.locationId || f.productId);
+  return <SerialTable initial={list} loadMore={serialsPage.bind(null, f)}
+    empty={<EmptyState title={filtered ? "Nothing matches" : "No serial numbers yet"} hint={filtered ? "Check the number or clear the filters." : "IMEIs are saved when stock is received with Serial numbers switched on in the product."} />} />;
 }
 
 function Fact({ k, v }: { k: string; v: string }) {

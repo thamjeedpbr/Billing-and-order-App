@@ -9,7 +9,9 @@ import { fmt } from "@/components/documents/money";
 import { isValidImei, normaliseSerial } from "@/lib/serials";
 import { defaultPrices, ID_TYPES, type UsedDeviceSettings } from "@/lib/services/used-devices-config";
 import type { ImeiCheck, PriceHint } from "@/lib/services/used-devices";
-import { buyDevice, checkImei, findSeller, priceHintAction, setListed as listPhone } from "@/app/(app)/used-devices/actions";
+import { buyDevice, checkImei, findSeller, priceHintAction, sellerIdProofsAction, setListed as listPhone, copyStoredIdProof } from "@/app/(app)/used-devices/actions";
+import type { StoredIdProof } from "@/lib/services/used-devices-money";
+import { CameraScan } from "@/components/shared/CameraScan";
 import { uploadAttachmentAction } from "@/lib/attachment-actions";
 import { ConditionChecklist, IncludedChips, type Answers } from "./ConditionChecklist";
 import { PhotoPicker } from "./PhotoPicker";
@@ -41,6 +43,11 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
   const [listed, setListed] = useState(true); const [marginScheme, setMarginScheme] = useState(settings.marginSchemeDefault);
   const [photos, setPhotos] = useState<File[]>([]); const [idPhotos, setIdPhotos] = useState<File[]>([]);
   const [hintRes, setHint] = useState<PriceHint | null>(null);
+  const [payRef, setPayRef] = useState(""); const [payNote, setPayNote] = useState("");
+  const [idVerified, setIdVerified] = useState(false);
+  // ID-proof images we already hold for a picked seller: reuse the newest, or take a new photo ("Update ID proof")
+  const [stored, setStored] = useState<StoredIdProof[]>([]); const [updateId, setUpdateId] = useState(false);
+  const reuseId = !!sellerId && stored.length > 0 && !updateId && !idPhotos.length;
   const [payNow, setPayNow] = useState(true); const [methodId, setMethodId] = useState<number | null>(methods[0]?.id ?? null); const [accountId, setAccountId] = useState<number | null>(null); const [payAmount, setPayAmount] = useState("");
 
   // IMEI live check (debounced): Luhn on the client at once, duplicates from the server
@@ -76,21 +83,22 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
     if (m.replace(/\D/g, "").length < 6) return;
     const r = await findSeller({ mobile: m });
     if (r.ok && r.data) {
-      setSellerId(r.data.id); setName(r.data.name);
+      setSellerId(r.data.id); setName(r.data.name); setIdVerified(r.data.idVerified); setUpdateId(false);
+      void sellerIdProofsAction({ contactId: r.data.id }).then((p) => setStored(p.ok ? p.data : []));
       if (r.data.address && !address) setAddress(r.data.address);
       if (r.data.idProofNumber && !idNumber) { setIdNumber(r.data.idProofNumber); if (r.data.idProofType) setIdType(r.data.idProofType); }
-    } else setSellerId(null);
+    } else { setSellerId(null); setStored([]); }
   };
 
   const err = (k: string) => errors[k];
   const save = () => start(async () => {
     setErrors({}); setFormError(null);
-    if (settings.idRequired && !idPhotos.length) { setErrors({ idPhoto: ["Take a photo of the seller's ID proof"] }); setFormError("Take a photo of the seller's ID proof (Settings › Used devices requires it)"); return; }
+    if (settings.idRequired && !idPhotos.length && !reuseId) { setErrors({ idPhoto: ["Take a photo of the seller's ID proof"] }); setFormError("Take a photo of the seller's ID proof (Settings › Used devices requires it)"); return; }
     const r = await buyDevice({
       locationId, imei: n, imei2: imei2 || null, notAPhone, brand, model, storage, ram, colour, batteryHealth: battery, included, condition: answers, grade, remarks,
-      seller: { contactId: sellerId, name, mobile, address: address || null }, idProofType: idType, idProofNumber: idNumber, declaration,
+      seller: { contactId: sellerId, name, mobile, address: address || null }, idProofType: idType, idProofNumber: idNumber, declaration, idVerified,
       price, askingPrice: askingShown, minPrice: minShown, listed, marginScheme,
-      pay: payNow ? { amount: payAmount === "" ? Number(price) || 0 : Number(payAmount), paymentMethodId: methodId, accountId } : null,
+      pay: payNow ? { amount: payAmount === "" ? Number(price) || 0 : Number(payAmount), paymentMethodId: methodId, accountId, referenceNo: payRef || null, note: payNote || null } : null,
     });
     if (!r.ok) { setErrors(r.error.fieldErrors ?? {}); setFormError(r.error.message); toast(r.error.message, "error"); return; }
     toast(`Bought · ${r.data.docNo ?? ""}`);
@@ -104,6 +112,7 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
         if (u.ok) { if (kind === "id_proof") idSaved++; } else failed++;
       }
     }
+    if (reuseId) { const c = await copyStoredIdProof({ serialId }); if (c.ok && c.data.copied) idSaved += c.data.copied; else toast("The stored ID proof could not be copied — add it on the phone's page", "error"); }
     if (failed) toast(`${failed} photo${failed === 1 ? "" : "s"} could not be saved — add them on the phone's page`, "error");
     if (r.data.listPending && idSaved) {
       const l = await listPhone({ serialId, listed: true });
@@ -125,7 +134,7 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
         side={<>
           <SideSection title="Seller">
             <Field label="Mobile" required error={err("seller.mobile")}>
-              <PhoneInput defaultValue={mobile} onPhoneChange={(m) => { setMobile(m); setSellerId(null); }} onPhoneBlur={(m) => void lookupSeller(m)} required />
+              <PhoneInput defaultValue={mobile} onPhoneChange={(m) => { setMobile(m); setSellerId(null); setStored([]); }} onPhoneBlur={(m) => void lookupSeller(m)} required />
             </Field>
             {sellerId && <p className="text-[12.5px] text-accent-2">Existing contact — {name}</p>}
             <Field label="Name" required error={err("seller.name")}><Input value={name} onChange={(e) => setName(e.target.value)} disabled={!!sellerId} /></Field>
@@ -134,7 +143,18 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
               <Field label="ID proof" required={settings.idRequired}><Select value={idType} onChange={(e) => setIdType(e.target.value)}>{ID_TYPES.map((t) => <option key={t}>{t}</option>)}</Select></Field>
               <Field label="ID number" required={settings.idRequired} error={err("idProofNumber")}><Input value={idNumber} onChange={(e) => setIdNumber(e.target.value)} autoComplete="off" /></Field>
             </div>
-            <PhotoPicker label="Photo of the ID proof" required={settings.idRequired} files={idPhotos} onChange={setIdPhotos} error={err("idPhoto")} />
+            {sellerId && stored.length > 0 && (
+              <div className="rounded-lg border border-line-soft bg-zebra p-2 text-[12.5px]">
+                <div className="flex items-center gap-2"><span className="font-semibold text-ink">ID proof on file ({stored.length})</span>
+                  <button type="button" className="ml-auto text-brand hover:underline" onClick={() => setUpdateId((u) => !u)}>{updateId ? "Use the one on file" : "Update ID proof"}</button></div>
+                {stored.some((x) => x.url) && <div className="mt-1 flex flex-wrap gap-1.5">{stored.filter((x) => x.url).map((x) => (
+                  // eslint-disable-next-line @next/next/no-img-element -- a signed storage link
+                  <a key={x.id} href={x.url!} target="_blank" rel="noreferrer"><img src={x.url!} alt={x.fileName} className="h-14 w-14 rounded border border-line object-cover" /></a>))}</div>}
+                {!updateId && <p className="mt-1 text-ink-soft">The newest one is saved with this phone. Take a new photo if the seller shows a different ID.</p>}
+              </div>
+            )}
+            {(!sellerId || !stored.length || updateId) && <PhotoPicker label={updateId ? "New photo of the ID proof" : "Photo of the ID proof"} required={settings.idRequired && !reuseId} files={idPhotos} onChange={setIdPhotos} error={err("idPhoto")} />}
+            <Checkbox label="I checked the ID proof (ID verified)" checked={idVerified} onChange={(e) => setIdVerified(e.target.checked)} />
             {!canSeeSeller && <p className="text-[12px] text-ink-soft">Seller details are saved for the KYC register; only managers see them later.</p>}
             <label className="flex items-start gap-2 rounded-lg border border-line-soft bg-zebra p-2 text-[13px]">
               <input type="checkbox" checked={declaration} onChange={(e) => setDeclaration(e.target.checked)} className="mt-0.5 h-4 w-4 accent-accent" />
@@ -172,6 +192,8 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
               <div className="grid grid-cols-2 gap-2">
                 <Field label="Amount" hint="Blank = all of it"><Input type="number" step="any" min={0} value={payAmount} placeholder={price || "0"} onChange={(e) => setPayAmount(e.target.value)} /></Field>
                 <Field label="Account"><Select value={accountId ?? ""} onChange={(e) => setAccountId(e.target.value ? Number(e.target.value) : null)}><option value="">Default</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
+                <Field label="Reference"><Input value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="UPI ref / cheque no." autoComplete="off" /></Field>
+                <Field label="Note"><Input value={payNote} onChange={(e) => setPayNote(e.target.value)} placeholder="Advance, balance on Monday…" /></Field>
               </div>
             </> : <p className="text-[12.5px] text-ink-soft">The amount stays due to the seller (Purchases › supplier dues).</p>}
           </SideSection>
@@ -184,7 +206,10 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
             <div className="grid gap-3 md:grid-cols-3">
               <div className="md:col-span-2">
                 <Field label={notAPhone ? "Serial number" : "IMEI 1"} required error={err("imei")}>
-                  <Input value={imei} onChange={(e) => setImei(e.target.value)} autoFocus placeholder={notAPhone ? "Serial no." : "15 digits — scan the box or dial *#06#"} className="font-mono" autoComplete="off" />
+                  <div className="flex gap-1">
+                    <Input value={imei} onChange={(e) => setImei(e.target.value)} autoFocus placeholder={notAPhone ? "Serial no." : "15 digits — scan the box or dial *#06#"} className="font-mono" autoComplete="off" />
+                    <CameraScan label="" title="Scan the IMEI barcode" digits={!notAPhone} onScan={setImei} />
+                  </div>
                 </Field>
                 <div className="mt-1 min-h-5 text-[12.5px]">
                   {luhnBad && <span className="text-stop">Not a valid IMEI (check digit wrong) — check the number</span>}

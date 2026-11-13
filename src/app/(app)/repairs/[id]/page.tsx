@@ -15,6 +15,9 @@ import { Badge, Card, RecordHeader } from "@/components/ui";
 import { fmt } from "@/components/documents/money";
 import { RepairStatusPill, deviceName } from "@/components/repairs/status";
 import { JobActions, JobLines, MoneyPanel, JobExtras } from "@/components/repairs/JobView";
+import { BatchPanel } from "@/components/repairs/BatchPanel";
+import { WarrantyBox } from "@/components/repairs/JobWarranty";
+import { PhoneText } from "@/components/phone/PhoneText";
 import { displayTimeZone } from "@/lib/format";
 
 /** One repair job (modules/repair.md §2): header, next moves, parts & labour, money, timeline. */
@@ -45,8 +48,11 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
     editPrice: can(session, "repair.edit_price"), viewCost: can(session, "repair.view_part_cost"), viewLock: can(session, "repair.view_lock"), approve: can(session, "repair.approve_estimate"),
     deliver: can(session, "repair.deliver"), cancel: can(session, "repair.cancel"), reopen: can(session, "repair.reopen"), print: can(session, "repair.print"), share: can(session, "repair.share"),
     advance: can(session, "repair.create"), credit: can(session, "sale.credit_sale"), update: can(session, "repair.update"), delete: can(session, "repair.delete"),
+    discount: can(session, "repair.discount"), backdate: can(session, "repair.backdate"), editWarranty: can(session, "repair.edit_warranty"), refund: can(session, "payment.refund"),
+    photo: ["repair.create", "repair.update", "repair.change_status"].some((k) => can(session, k)),
   };
-  const canPhoto = ["repair.create", "repair.update", "repair.change_status"].some((k) => can(session, k));
+  const canPhoto = perms.photo;
+  const warranty = { days: settings.warrantyDays, terms: settings.warrantyTerms };
   return (
     <div className="flex flex-col gap-3">
       <RecordHeader backHref="/repairs" title={<>{job.jobNo} · {deviceName(job)}</>} code={job.batchNo && job.batchNo !== job.jobNo ? `batch ${job.batchNo}` : undefined}
@@ -55,15 +61,22 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
           <RepairStatusPill status={job.status} labels={L} />
           {job.isInternal && <Badge tone="neutral">Refurbish</Badge>}
           {job.isWarranty && <Badge tone="blue">Warranty job</Badge>}
+          {job.intakeWarranty && <Badge tone="blue">Under warranty{job.intakeWarrantyUntil ? ` till ${job.intakeWarrantyUntil}` : ""}</Badge>}
           {productWarranty && <Badge tone={productWarranty >= new Date().toISOString().slice(0, 10) ? "blue" : "neutral"}>Phone warranty till {productWarranty}</Badge>}
         </>}
-        actions={<JobActions v={v} perms={perms} sym={sym} methods={pay.methods} accounts={pay.accounts} inspectionCharge={settings.inspectionCharge} msg={msg} problems={settings.problems}
+        actions={<JobActions v={v} perms={perms} sym={sym} methods={pay.methods} accounts={pay.accounts} inspectionCharge={settings.inspectionCharge} msg={msg} problems={settings.problems} warranty={warranty}
           signDelivery={!job.isInternal && settings.signatureAtDelivery && !latestSignatures(photos).delivery} />}
       />
       <div className="grid gap-3 lg:grid-cols-[1fr_340px]">
         <div className="flex min-w-0 flex-col gap-3">
           <Card className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Fact k="Customer" v={v.customer ? <>{v.customer.name}<div className="text-[12.5px] font-normal text-ink-soft">{job.isInternal ? "Own phone (refurbish)" : v.customer.mobile}</div></> : "—"} />
+            <Fact k="Customer" v={v.customer ? <>{v.customer.name}{job.isInternal ? <div className="text-[12.5px] font-normal text-ink-soft">Own phone (refurbish)</div> : <div className="text-[12.5px] font-normal text-ink-soft">
+              {v.customer.businessName && <div>{v.customer.businessName}</div>}
+              {v.customer.mobile && <div><PhoneText value={v.customer.mobile} /></div>}
+              {v.customer.altMobile && <div>Alt: <PhoneText value={v.customer.altMobile} /></div>}
+              {v.customer.address && <div className="line-clamp-2">{v.customer.address}</div>}
+              {can(session, "contact.customer.update") && <Link href={`/contacts/${v.customer.id}/edit`} className="text-accent hover:underline">Edit customer</Link>}
+            </div>}</> : "—"} />
             <Fact k="Device" v={<>{deviceName(job)}{v.productName && v.productName !== job.model ? <div className="text-[12.5px] font-normal text-ink-soft">{v.productName}</div> : null}</>} />
             <Fact k="IMEI" v={<span className="font-mono">{job.imei ?? "—"}{job.imei2 ? <div className="text-[12.5px] font-normal text-ink-soft">{job.imei2}</div> : null}</span>} />
             <Fact k="Promised" v={<span className={overdue ? "text-stop" : ""}>{when(job.promisedAt)}{overdue ? " · overdue" : ""}</span>} />
@@ -71,7 +84,10 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
             <Fact k="Received" v={<>{when(job.createdAt)}<div className="text-[12.5px] font-normal text-ink-soft">by {v.createdByName ?? "—"}</div></>} />
             {job.deliveredAt && <Fact k="Delivered" v={<>{when(job.deliveredAt)}<div className="text-[12.5px] font-normal text-ink-soft">by {v.deliveredByName ?? "—"}</div></>} />}
             {job.warrantyUntil && <Fact k="Repair warranty till" v={job.warrantyUntil} />}
+            {job.isResolved != null && <Fact k="Issue" v={job.isResolved ? "Resolved" : <span className="text-stop">Not resolved — follow up</span>} />}
             {job.cancelReason && <Fact k="Reason" v={job.cancelReason} />}
+            {job.intakeWarranty && <Fact k="Customer's warranty" v={<>{job.intakeWarrantyUntil ? `Till ${job.intakeWarrantyUntil}` : "Yes"}{job.intakeWarrantyNote ? <div className="text-[12.5px] font-normal text-ink-soft">{job.intakeWarrantyNote}</div> : null}</>} />}
+            {!job.isInternal && <Fact k="WhatsApp updates" v={job.waUpdates ? "Yes" : <span className="text-ink-soft">No — the customer opted out</span>} />}
           </Card>
           <Card className="flex flex-col gap-2 text-[14px]">
             <div><span className="text-ink-soft">Problem: </span>{job.problems.join(", ") || "—"}{job.description ? <span> — {job.description}</span> : null}</div>
@@ -79,11 +95,10 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
             {job.risks.length > 0 && <div><span className="text-ink-soft">Customer accepts: </span>{job.risks.join(", ")}</div>}
             {Object.keys(job.condition ?? {}).length > 0 && <div><span className="text-ink-soft">Condition: </span>{Object.entries(job.condition).filter(([, a]) => a != null).map(([q, a]) => `${q}: ${a ? "yes" : "no"}`).join(" · ")}</div>}
             {job.notes && <div><span className="text-ink-soft">Staff note: </span>{job.notes}</div>}
-            {(v.reopenedFrom || v.cameBackAs.length > 0 || v.batch.length > 0) && (
+            {(v.reopenedFrom || v.cameBackAs.length > 0) && (
               <div className="text-[13px] text-ink-soft">
                 {v.reopenedFrom && <>Came back from <Link className="font-semibold text-accent hover:underline" href={`/repairs/${v.reopenedFrom.id}`}>{v.reopenedFrom.jobNo}</Link>. </>}
                 {v.cameBackAs.length > 0 && <>Came back as {v.cameBackAs.map((j, i) => <span key={j.id}>{i > 0 && ", "}<Link className="font-semibold text-accent hover:underline" href={`/repairs/${j.id}`}>{j.jobNo}</Link></span>)}. </>}
-                {v.batch.length > 0 && <>Same batch: {v.batch.map((j, i) => <span key={j.id}>{i > 0 && ", "}<Link className="font-semibold text-accent hover:underline" href={`/repairs/${j.id}`}>{j.jobNo}</Link> ({L[j.status]})</span>)}</>}
               </div>
             )}
           </Card>
@@ -107,6 +122,9 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
         </div>
         <div className="flex flex-col gap-3">
           <MoneyPanel v={v} perms={perms} sym={sym} methods={pay.methods} accounts={pay.accounts} />
+          <WarrantyBox v={v} terms={settings.warrantyTerms} canEdit={perms.editWarranty} canPrint={perms.print} />
+          <BatchPanel v={v} sym={sym} labels={L} problems={settings.problems} methods={pay.methods} accounts={pay.accounts}
+            perms={{ changeStatus: perms.changeStatus, deliver: perms.deliver, update: perms.update, create: perms.advance, credit: perms.credit, backdate: perms.backdate }} warranty={warranty} />
           <JobExtras v={v} perms={perms} msg={msg} />
           {!job.isInternal && <SignaturesCard entity="repair_job" entityId={job.id} items={photos} moments={["intake", "delivery"]} canSign={canPhoto || perms.deliver} />}
           {v.bill?.status === "final" && <Card className="text-[13.5px]">Bill <Link href={`/sales/${v.bill.id}`} className="font-semibold text-accent hover:underline">{v.bill.docNo}</Link> · {fmt(v.money.total, sym)}</Card>}

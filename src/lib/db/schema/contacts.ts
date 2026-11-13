@@ -1,4 +1,4 @@
-import { pgTable, text, boolean, integer, numeric, jsonb, date, primaryKey, uniqueIndex, index } from "drizzle-orm/pg-core";
+import { pgTable, text, boolean, integer, numeric, jsonb, date, timestamp, primaryKey, uniqueIndex, index } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { id, fk, timestamps, softDelete, money } from "./_shared";
 import { businesses } from "./tenant";
@@ -37,6 +37,11 @@ export const contacts = pgTable("contacts", {
   whatsappOptOut: boolean("whatsapp_opt_out").notNull().default(false),
   publicToken: text("public_token").unique(),
   notes: text("notes"),
+  // identity document (rentals ask for it; used-phone sellers reuse it) — docs/modules/rental.md §Customer ID
+  idType: text("id_type"),                              // aadhaar | pan | driving_licence | passport | voter_id | other
+  idNumber: text("id_number"),
+  idVerifiedAt: timestamp("id_verified_at", { withTimezone: true }),
+  idVerifiedBy: fk("id_verified_by").references(() => users.id),
   customFields: jsonb("custom_fields").notNull().default(sql`'{}'::jsonb`).$type<Record<string, unknown>>(),
   createdBy: fk("created_by").references(() => users.id),
   ...timestamps, ...softDelete,

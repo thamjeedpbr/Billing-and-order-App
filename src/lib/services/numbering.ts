@@ -19,6 +19,8 @@ const DEFAULT_SEQUENCES: Record<string, { prefix: string; pattern: string; seqPa
   repair: { prefix: "JOB-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
   used_buy: { prefix: "UD-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
   rental: { prefix: "RENT-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" },
+  // the shop's own generated barcodes (services/labels.ts): a plain running number that never resets
+  barcode: { prefix: "", pattern: "{seq}", seqPadding: 10, resetPeriod: "never" },
 };
 
 /**
@@ -28,7 +30,7 @@ const DEFAULT_SEQUENCES: Record<string, { prefix: string; pattern: string; seqPa
  */
 export function seriesFor(docType: string, node?: string | null) {
   const d = DEFAULT_SEQUENCES[docType] ?? { prefix: `${docType.toUpperCase().slice(0, 3)}-`, pattern: "{prefix}{fyy}-{seq}", seqPadding: 4, resetPeriod: "fy" };
-  return node && node !== "W" && docType !== "token" ? { ...d, pattern: `{prefix}{fyy}-${node}-{seq}` } : d;
+  return node && node !== "W" && docType !== "token" && docType !== "barcode" ? { ...d, pattern: `{prefix}{fyy}-${node}-{seq}` } : d;
 }
 
 /**

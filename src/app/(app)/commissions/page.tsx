@@ -4,7 +4,7 @@ import { can, ForbiddenError, requireSession, type Session } from "@/lib/auth/se
 import { commissionSummary, commissionStaff } from "@/lib/services/commissions";
 import { expenseOptions } from "@/lib/services/expenses";
 import { Button, EmptyState, Input, LinkButton, PageHeader, Segmented, Select, Stat, StatsSkeleton, TableSkeleton, Toolbar } from "@/components/ui";
-import { PayButton, type PayoutOptions } from "@/components/commissions/CommissionsUI";
+import { PayButton, RecalcButton, type PayoutOptions } from "@/components/commissions/CommissionsUI";
 import type { SP } from "@/components/crud/SimpleCrudPage";
 import { fmt } from "@/components/documents/money";
 import { linker, num, str } from "@/lib/list-params";
@@ -27,6 +27,7 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
           <LinkButton href={`/commissions/entries${user ? `?user=${user}` : ""}`}>All entries</LinkButton>
           {can(session, "commissions.rules.manage") && <LinkButton href="/commissions/rules">Rules</LinkButton>}
           {can(session, "commissions.report") && <LinkButton href="/reports/staff-commission">Report</LinkButton>}
+          {can(session, "commissions.recalculate") && <RecalcButton from={from || undefined} to={to || undefined} />}
         </>} />
       <Suspense key={JSON.stringify({ from, to, user })} fallback={<><StatsSkeleton n={4} /><TableSkeleton cols={7} /></>}>
         <Body session={session} from={from} to={to} user={user} range={range} link={link} />
@@ -68,7 +69,7 @@ async function Body({ session, from, to, user, range, link }: { session: Session
       ? <EmptyState title="No commissions yet" hint="Give a person a rule; their bills, repairs and rentals earn from then on." action={can(session, "commissions.rules.manage") ? <LinkButton href="/commissions/rules" variant="primary">Set up rules</LinkButton> : undefined} />
       : <div className="overflow-x-auto rounded-[10px] border border-line bg-white">
         <table className="dt">
-          <thead><tr><th>Staff</th><th className="num">Entries</th><th className="num">Earned</th><th className="num">Reversed</th><th className="num">Net</th><th className="num">Paid out</th><th className="num">Pending now</th>{payout && <th />}</tr></thead>
+          <thead><tr><th>Staff</th><th className="num">Entries</th><th className="num">Earned</th><th className="num">Reversed</th><th className="num">Net</th><th className="num">Paid out</th><th className="num">Pending now</th><th />{payout && <th />}</tr></thead>
           <tbody>{sum.rows.map((r) => (
             <tr key={r.userId}>
               <td><Link href={entriesHref(r.userId)} className="font-semibold text-accent hover:underline">{r.name}</Link></td>
@@ -78,10 +79,11 @@ async function Body({ session, from, to, user, range, link }: { session: Session
               <td className="num font-semibold">{fmt(r.net, sym)}</td>
               <td className="num">{Number(r.paid) ? fmt(r.paid, sym) : "—"}</td>
               <td className="num font-semibold text-accent">{fmt(r.pending, sym)}</td>
+              <td className="text-right"><a href={`/commissions/statement?user=${r.userId}${from ? `&from=${from}` : ""}${to ? `&to=${to}` : ""}`} target="_blank" rel="noopener" className="text-[12.5px] text-brand hover:underline">Statement</a></td>
               {payout && <td className="text-right">{opts && <PayButton userId={r.userId} name={r.name} pending={r.pending} sym={sym} opts={opts} from={from || undefined} to={to || undefined} />}</td>}
             </tr>
           ))}</tbody>
-          <tfoot><tr><td className="font-semibold">Total</td><td /><td className="num">{fmt(sum.totals.earned, sym)}</td><td className="num">{fmt(sum.totals.reversed, sym)}</td><td className="num font-semibold">{fmt(sum.totals.net, sym)}</td><td className="num">{fmt(sum.totals.paid, sym)}</td><td className="num font-semibold">{fmt(sum.totals.pending, sym)}</td>{payout && <td />}</tr></tfoot>
+          <tfoot><tr><td className="font-semibold">Total</td><td /><td className="num">{fmt(sum.totals.earned, sym)}</td><td className="num">{fmt(sum.totals.reversed, sym)}</td><td className="num font-semibold">{fmt(sum.totals.net, sym)}</td><td className="num">{fmt(sum.totals.paid, sym)}</td><td className="num font-semibold">{fmt(sum.totals.pending, sym)}</td><td />{payout && <td />}</tr></tfoot>
         </table>
       </div>}
   </>);

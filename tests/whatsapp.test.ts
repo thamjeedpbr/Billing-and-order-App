@@ -78,7 +78,7 @@ describe("whatsapp settings (pure)", () => {
     expect(w.enabled).toBe(false);
     expect(WA_EVENTS.every((e) => !w.events[e].on)).toBe(true);
     expect(whatsappSettings({ whatsapp: { events: { repair_ready: { on: true, template: "Bad Name!" } } } }).events.repair_ready.template).toBe("repair_ready");
-    expect(autoRepairPrompts({ whatsapp: { ...ON, accessToken: "v1.x.y" } })).toEqual(["received", "waiting_approval", "ready", "delivered"]);
+    expect(autoRepairPrompts({ whatsapp: { ...ON, accessToken: "v1.x.y" } })).toEqual(["received", "waiting_approval", "ready", "delivered", "estimate", "in_progress", "waiting_parts", "cancelled", "general"]);
     expect(autoRepairPrompts({ whatsapp: { ...ON, accessToken: null } })).toEqual([]); // no token: nothing is automatic
   });
   it("normalises mobiles to WhatsApp numbers", () => {
@@ -144,7 +144,8 @@ run("whatsapp auto-messages", () => {
       await changeStatus(tx, f.session, { jobId: id, to: "in_progress" });
       await changeStatus(tx, f.session, { jobId: id, to: "ready" });
       jobs = await f.waJobs(id);
-      expect(jobs.map((j) => j.payload.event)).toEqual(["repair_received", "repair_ready"]);
+      // (work started is its own event and may send on every move; "ready" goes once)
+      expect(jobs.map((j) => j.payload.event)).toEqual(["repair_received", "repair_ready", "repair_in_progress"]);
       expect(jobs[1]!.payload.params).toHaveLength(5);
     });
   });

@@ -54,7 +54,7 @@ export async function saleByPublicId(publicId: string) {
       id: s.documentLines.id, quantity: s.documentLines.quantity, quantityReturned: s.documentLines.quantityReturned, unitPriceInc: s.documentLines.unitPriceInc, lineTotal: s.documentLines.lineTotal,
       name: sql<string>`coalesce(nullif(${s.documentLines.description}, ''), ${s.products.name})`,
       variation: sql<string | null>`case when coalesce(${s.documentLines.description}, '') = '' and ${s.variations.name} <> 'DEFAULT' then ${s.variations.name} end`,
-      unit: s.units.shortName, hsn: s.products.hsnCode, note: s.documentLines.note,
+      unit: s.units.shortName, hsn: s.products.hsnCode, note: s.documentLines.note, serialNumbers: s.documentLines.serialNumbers,
     }).from(s.documentLines).innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).innerJoin(s.variations, eq(s.variations.id, s.documentLines.variationId)).leftJoin(s.units, eq(s.units.id, s.products.unitId))
       .where(eq(s.documentLines.documentId, d.id)).orderBy(s.documentLines.lineNo),
     db.select({ amount: s.paymentAllocations.amount, method: s.paymentMethods.name, paidAt: s.payments.paidAt }).from(s.paymentAllocations)
@@ -64,4 +64,25 @@ export async function saleByPublicId(publicId: string) {
   ]);
   if (!b) return null;
   return { doc: d, business: b, customer: customer && !customer.isDefault ? customer : null, lines, payments: pays };
+}
+
+/**
+ * A used-phone buy (purchase, sub_type `used_buy`) by its public id: the seller's copy of the buy slip, sent from the
+ * device page over WhatsApp. What the seller already knows — the phone, the price, what is paid and still due — and
+ * no ID-proof number, address, cost or internal notes.
+ */
+export async function usedBuyByPublicId(publicId: string) {
+  const db = await getDb();
+  const d = await db.query.documents.findFirst({ where: and(eq(s.documents.publicId, publicId), eq(s.documents.type, "purchase"), eq(s.documents.subType, "used_buy")) });
+  if (!d || d.status === "ordered") return null;
+  const [b, seller, [phone]] = await Promise.all([
+    db.query.businesses.findFirst({ where: eq(s.businesses.id, d.businessId) }),
+    d.contactId ? db.query.contacts.findFirst({ where: eq(s.contacts.id, d.contactId) }) : Promise.resolve(null),
+    db.execute<{ imei: string; imei2: string | null; brand: string | null; model: string | null; storage: string | null; colour: string | null; grade: string | null; battery: number | null }>(sql`
+      select ps.serial_number as imei, ps.serial_2 as imei2, br.name as brand, u.model, u.storage, u.colour, u.grade, u.battery_health as battery
+        from used_device_details u join product_serials ps on ps.id = u.serial_id join products p on p.id = ps.product_id left join brands br on br.id = p.brand_id
+       where u.purchase_document_id = ${d.id} and u.business_id = ${d.businessId} limit 1`),
+  ]);
+  if (!b) return null;
+  return { doc: d, business: b, sellerName: seller?.displayName ?? null, phone: phone ?? null };
 }

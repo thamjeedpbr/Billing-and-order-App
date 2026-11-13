@@ -87,4 +87,16 @@ What v1 does, and the choices made where this spec is silent:
 - **Merging invoices keeps the original earners** (decided 2026-11-13). Before a bill's lines move, `freezeMergeBases` stores what it earns on in its `meta.commissionBases`. The merged-away bill keeps earning on that, under its own maker's rules, while the kept invoice stands. The kept invoice earns only on the rest (its bases less the frozen parts). Cancelling the kept invoice reverses every merged bill's commission too. A later return on the kept invoice lowers the kept invoice's own part only, even when the returned line came from a merged bill.
 - `syncDocumentCommissions` runs in `saveSaleTx` (final), `editFinalSaleTx`, `cancelSaleTx`, `createSaleReturnTx`, `cancelReturnTx`, `mergeSalesTx` and repair `deliver`. The first entry is dated on the billing / delivery day; later deltas on the day they happen. Each entry snapshots module, basis, rate type and rate.
 - Payout: amount ≤ pending (advisory lock per person); creates a final expense in category "Staff commission" (created if missing) for the staff member, paid now (needs `expense.pay` too), and a `commission_payouts` row. A payout whose expense is cancelled stops counting.
-- Not built: `order_paid`, `payment_collected`, repair `paid`, `production`, `lane_collection`, category overrides, used-phones-only rules, `commission_agent_mode`, "recalculate period", the sales-representative view.
+- Not built: `payment_collected` (credited to who took the money), repair `paid`, `production`, `lane_collection`, category overrides, used-phones-only rules, the sales-representative view.
+
+## Quikpair parity additions (2026-11-13)
+- **Sales agent** (`documents.commission_agent_id`, SQL in the products agent's `sql-products.sql`): `settings.commissions.agentMode` = `logged_in_user` (default — the biller earns), `selected_user` (pick any staff) or `dedicated_agents` (only users flagged *commission agent*). Picker on the POS customer strip ("Agent: me") and in the sale form's More options; validated in `saveSaleTx` (`agentFor`). A sale earns for `commission_agent_id ?? created_by`. Mode set on Commissions › Rules (`commissions.rules.manage`).
+- **Basis "Bill total, when paid"** (`order_paid`): bill total before tax × paid share (1 − due ÷ (grand − returns)). Re-synced from `documents.refreshPaid` whenever money on a sale changes (only if the business has such a rule); entries dated on the latest payment day. A fixed amount is earned once the bill is fully paid.
+- **Recalculate period** (`commissions.recalculate`, ≤ 366 days, advisory lock): re-syncs every sale billed in the range; a bill with no rule in force for its earner when billed takes the earner's active rule (note "Recalculated"), which then keeps counting for that bill. Idempotent. Merged bills keep `freezeMergeBases`.
+- **Statement** `/commissions/statement?user=&from=&to=` (print): opening, each entry and payout, running balance, closing.
+- Tests: `tests/commissions.test.ts` (agent, when paid, recalculate).
+
+## Rental agent and used-only rule (2026-11-13)
+- A rental can name its commission agent (`rental_orders.commission_agent_id`); it is copied to the rental's bills and the rental earner is the agent, else whoever made the rental.
+- A sales rule can be "Only used / second-hand items" (`commission_rules.used_only`): its base is only the bill's `products.is_used` lines (their share of the header discount comes off; profit uses their cost). It sits beside the person's normal sales rule — saving one replaces only the rule of the same kind.
+

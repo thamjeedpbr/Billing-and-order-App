@@ -55,17 +55,18 @@ Serial status carries the state: `in_stock`, `in_repair`, `sold`, `returned`, `s
    - Prints the **buy slip**: seller, ID, IMEI, condition, price, declaration and signature line.
 2. **Used phones list** (PageHeader + Toolbar + InfiniteTable):
    - Tabs with counts: **In stock** · Not listed · In repair · Sold · Returned / sent back.
-   - Columns: UD no, date bought, brand / model / storage, IMEI, grade, days in stock, cost (with `view_buy_price`), asking price, status.
-   - Filters: brand, grade, days in stock, price range, location.
-   - Search by IMEI, model or seller mobile.
-3. **Device page** (RecordHeader):
-   - Header: model, IMEI, grade pill, status, cost, asking price, expected profit.
-   - Tabs:
-     - **Details**: specs, condition answers, remarks.
-     - **Photos.**
-     - **History**: bought, refurbish jobs and their cost, listed, sold to, returns. Read from `product_serial_events`.
-     - **Seller**: contact, ID proof (with `used_devices.view_seller`).
-   - Actions: **Sell** (opens the POS with this serial in the cart), **Refurbish** (new internal repair job, or Add refurbish cost), List / Unlist, Edit details, **Return to seller**, Print price tag / sticker (label printer: model, storage, grade, price, barcode), WhatsApp share (photos and price to a customer).
+   - Columns: brand / model / storage, IMEI, UD no. and date bought, **seller** (name → contact page, mobile, and a Paid / Part paid / Unpaid badge with what is still due; with `view_seller`), **buyer** on the Sold tab (name → contact page, the bill, Paid / Owes ₹x), grade, days in stock, cost (with `view_buy_price`), asking price, status.
+   - Row "···" menu: Open · **Pay seller ₹x** (when due, `used_devices.buy`) · **Collect ₹x from buyer** (when the bill is due, `sale.add_payment`: the same payment sheet as the Sales list) · Price tag · Buy slip (`view_seller` or `buy`) · Edit details (`used_devices.edit`, opens the phone with `?do=edit`).
+   - Filters: brand, grade, days in stock, price range (asking), location, **seller paid / part paid / unpaid** and **buyer owes / part paid / paid** — all in the URL (`tab · q · brand · grade · days · min · max · loc · sellerPay · buyerPay`; an old `due=1` link still means "seller still due"; `cleanDeviceFilter` / `listDevices`).
+   - Search by IMEI, model, UD no., seller name / mobile or buyer name / mobile; the **Scan** button reads an IMEI barcode with the camera (`components/shared/CameraScan.tsx`).
+3. **Device page** (RecordHeader, then one page of cards — no tabs):
+   - Header: model, IMEI, grade pill, status; actions **Sell on POS**, Add refurbish cost / Send to repair, List / Unlist, **Pay seller ₹x**, Edit details, Edit price paid, Buyer return, Return to seller, Cancel buy, one **Print** menu (Buy slip — seller copy · Bill — buyer copy, when sold · Price tag with a number of copies, `?qty=`) and one **Send** menu (the shared WhatsApp / SMS dialog, `WhatsAppSendModal`: to the buyer with the bill link, to the seller with the buy-slip link, or the phone's details to a customer; the texts come from Settings › Share messages › "Used phone: …"). `?do=edit` / `?do=pay` opens that dialog on arrival.
+   - **Details**: specs, and **every condition answer grouped** — Yes (problem found), No (checked, fine), Not checked (folded).
+   - **Price**: asking / minimum, price paid, refurbish, cost, profit; links to the buy and the bill (buyer → contact page).
+   - **Payments** (`used-devices-money.ts devicePayments`): every payment to the seller on the buy (date, amount, method, who, reference / note) with total / paid / still to pay — with `view_buy_price` or `buy`; every payment from the buyer on the bill (the whole bill's figures, it may hold other items). A return's credit counted in "paid" is called out.
+   - **Returns** (`deviceReturns`): buyer returns (credit notes) and returns to the seller (debit notes) of this IMEI — number (→ its bill / buy), date, value, money back (wallet / let go), fee kept, condition, who, a **Reversed** badge, and **Reverse** on the newest live one (`reverseUsedReturnTx` → `cancelReturnTx`; keys `sale.return.delete` / `purchase.return.delete`). Reversing a buyer return puts the phone back on its bill as sold (off sale) and takes back wallet money (refused once spent); reversing a return to the seller brings it back in stock, not listed.
+   - **Seller** (with `view_seller`): name → contact page, mobile, ID proof and an **ID verified** badge with who / when, and Mark ID verified / Undo. The tick is kept on the contact (`contacts.id_verified_at / id_verified_by`, shared with rentals), so it holds for that seller's next phone; the buy also copies the ID type / number onto the contact when it has none.
+   - **Photos & ID proof**, then **History** (`product_serial_events`, incl. `return_reversed`).
 4. **Refurbish:**
    - **With Repair on:** "Refurbish" creates an internal job (contact = "Own shop", `is_internal`, `serial_id` = this phone). The serial goes to `in_repair`. When the job is delivered, its **part cost plus any labour cost entered** is added to the serial's cost. The serial goes back to `in_stock`.
    - **Without Repair:** "Add refurbish cost" takes an amount, a note and how it was paid (paid now from an account, or a supplier bill). It writes a **cost adjustment** on the serial's stock layer.
@@ -79,6 +80,9 @@ Serial status carries the state: `in_stock`, `in_repair`, `sold`, `returned`, `s
 6. **Returns:**
    - **Buyer brings it back:** a normal sales return. The serial goes back to `in_stock` (relist) or `returned` (kept aside). The refund goes to cash, the account or the wallet; a restocking fee is a line on the credit note. This reuses modules/returns.md.
    - **Back to the seller** (the seller wants it back, or it was stolen): a **purchase return** of the `used_buy`. The serial becomes `returned`. The seller refunds what they were paid, or it is set off against their due.
+   - **Built (2026-11-13), "Buyer return" on the device page of a sold phone** (`used-devices.ts buyerReturnTx`, action `buyerReturn`, key `sale.return.create`): a credit note on its sale through `createSaleReturnTx` (stock back into the phone's own batch, GL and margin-scheme tax follow the sales return). **Restocking fee** = a bill discount on the credit note (`meta.restockingFee`), so the shop keeps it as sales income. Money: **hand back now** (needs `sale.return.refund_cash`), **to wallet** (a refund on the note + the same amount received as an advance, note "Wallet top-up"; not for a walk-in sale) or **on account**. **List again** sets `listed` (kept aside when the ID-proof photo rule blocks it), **Keep aside** leaves it in stock unlisted. Condition (good / damaged / not as described) and the note go on the credit note and the phone's history (`buyer_returned`); photos are saved as attachments of kind `return_photo`.
+   - **Return to seller (round 2):** a **fee the seller keeps** (`restockingFee`, up to what they were paid) — they give that much less back; it lowers the debit note like a write-off (`meta.restockingFee`) — and the **condition** going back (good / damaged / not as described, on the note and `meta.usedReturn`).
+   - **Price tag:** Code128 barcode of the IMEI (`lib/barcode/code128.ts`), `?qr=1` adds a QR of it. **Sell on POS** opens `/pos?imei=…` with the phone in the cart. **Send slip** (WhatsApp click-to-chat to the seller's mobile) sends a summary and the no-login slip link `/i/<buy public id>` (the shared-invoice route also serves a `used_buy`: phone, price, paid / still due; no ID number or address).
 7. **Police / KYC register:** a report and export of phones bought (date, UD no, seller name, address, mobile, ID type and number, IMEI 1 and 2, model, price), plus who it was sold to and when. Many states ask dealers to keep this; the business prints it monthly.
 8. **Settings › Used devices** (`used_devices.settings`):
    - product style (generic / per model);
@@ -88,8 +92,8 @@ Serial status carries the state: `in_stock`, `in_repair`, `sold`, `returned`, `s
    - default margin % for the asking price, and the minimum price rule;
    - default warranty days on resale;
    - margin scheme on by default;
-   - buy-slip declaration text;
-   - price tag layout.
+   - buy-slip declaration text.
+   (The price tag has a fixed 58 mm layout with `?qr=1` and `?qty=N`; there is no layout setting — the labels engine may take it over.)
 
 ## Tax (India) — to confirm with the business's CA
 - **Margin scheme** (CGST Rules, rule 32(5)): for second-hand goods bought from an unregistered person with no input tax credit taken, GST is charged on **sale price − purchase price** only. If the margin is negative, no tax is due.
@@ -127,8 +131,12 @@ Serial status carries the state: `in_stock`, `in_repair`, `sold`, `returned`, `s
 Selling uses the normal `sale.*` and `pos.*` keys. Default roles: Manager gets all except cancel_buy. Cashier gets view, buy, edit and upload_photos (no view_buy_price, no view_seller).
 
 ## Reports (group "Used devices")
+Built (round 2): one page `/used-devices/reports` with period presets (this month · last month · this year · all · custom), a search (IMEI, model, UD / bill no., seller, buyer) and a status filter on **All phones**; CSV (`/used-devices/reports/export`, needs `report.export`) and Print (`/used-devices/print/report`) of the view on screen through the reports engine's `toCsv` / `ReportTable` (`used-devices-report-table.ts`).
+
 | Report | Rows / figures |
 |---|---|
+| All phones | Every phone bought in the period: seller, price paid, paid to the seller, seller due, buyer, sold for, collected (the phone's share of the bill's payments), buyer due, profit. Totals **paid to sellers** and **collected from buyers** |
+| Seller / buyer dues | As of now: used buys not fully paid (we owe the seller — needs `view_buy_price`) and bills with a used phone still due (the buyer owes) |
 | Used stock | In-stock phones: model, grade, days in stock, cost, asking price, expected profit; totals and age buckets |
 | Profit per device | Sold in period: bought, refurbish, sold, profit, margin %, days to sell |
 | Bought / sold | By day / month: count and value bought, count and value sold |
@@ -201,3 +209,9 @@ create table used_device_questions (
 - Buyer return (relist) → serial back in stock. Return to seller → purchase return, and the serial becomes `returned`.
 - The price paid cannot be edited after the sale. `cancel_buy` is blocked after a refurbish.
 - Tenant isolation on serial, contact and product ids.
+- Round 2 (`tests/used-parity2.test.ts`): list payment states and filters (and what each permission hides), the Payments card, reversing a buyer return from the phone (cash and wallet; refused once sold again), the seller's restocking fee and reversing a return to the seller, ID verified on the contact, the phones report totals / search / status, the dues view, the CSV table, the used-phone share texts.
+
+## Buy screen (round 2)
+- **Scan** next to the IMEI reads the box barcode with the camera (BarcodeDetector; where the browser lacks it — iPhone Safari, Firefox — the dialog says so and the number is typed or scanned with a scanner).
+- A picked seller's **ID proof on file** (contact + earlier buys) is shown; the newest is copied onto the new phone unless **Update ID proof** takes a new photo. **I checked the ID proof** sets ID verified on the contact.
+- The payment to the seller takes a **reference** and a **note**.

@@ -13,6 +13,7 @@ import { cookies } from "next/headers";
 import { POS_UI_COOKIE, type PosUiMode } from "@/components/pos/ui-mode";
 import { resolvePrefs } from "@/components/pos/device-prefs";
 import { allowedScreens } from "@/lib/auth/landing";
+import { agentOptions } from "@/lib/services/commissions";
 
 export default async function PosPage({ searchParams }: { searchParams: SP }) {
   const session = await requirePermission("pos.access");
@@ -48,7 +49,8 @@ export default async function PosPage({ searchParams }: { searchParams: SP }) {
   if (uiMode === "simple" && makeStock) moneyButtons.push("/manufacturing/productions/new");
   const screens = allowedScreens(session, ["/pos", ...moneyButtons]);
   const prefs = resolvePrefs((n) => jar.get(n)?.value, session.user.language, pos.language, uiMode === "simple");
-  return <PosScreen uiMode={uiMode} uiLocked={!!userMode} screens={screens} prefs={prefs} register={reg ? { id: reg.id, openedAt: reg.openedAt.toISOString(), opening: String(reg.openingAmount), cash: reg.totals.cashNet, sales: reg.totals.sales, openedBy: session.user.firstName } : null} requireRegister={pos.require_register === true} liveTopic={topic} initialCustomer={initialCustomer} initialDraftId={initialDraftId} catalog={catalog} parked={parked} pendingOrders={pending} stations={stations} locationId={locationId} locationName={loc?.name ?? ""} sym={session.business!.currencySymbol} defaultPriceGroupId={null} roundToWhole={pos.round_to_whole === true} defaultBillDiscount={saleUiSettings(session.business!.settings).posBillDiscount}
+  const agents = await agentOptions(session);
+  return <PosScreen uiMode={uiMode} uiLocked={!!userMode} screens={screens} agents={agents} prefs={prefs} register={reg ? { id: reg.id, openedAt: reg.openedAt.toISOString(), opening: String(reg.openingAmount), cash: reg.totals.cashNet, sales: reg.totals.sales, openedBy: session.user.firstName } : null} requireRegister={pos.require_register === true} requireSerial={pos.require_serial === true} initialSerial={typeof sp.imei === "string" && sp.imei ? sp.imei.slice(0, 40) : null} liveTopic={topic} initialCustomer={initialCustomer} initialDraftId={initialDraftId} catalog={catalog} parked={parked} pendingOrders={pending} stations={stations} locationId={locationId} locationName={loc?.name ?? ""} sym={session.business!.currencySymbol} defaultPriceGroupId={null} roundToWhole={pos.round_to_whole === true} defaultBillDiscount={saleUiSettings(session.business!.settings).posBillDiscount}
     can={{ discount: can(session, "pos.discount"), editPrice: can(session, "pos.edit_price"), credit: can(session, "sale.credit_sale"), park: can(session, "pos.draft") || can(session, "pos.suspend"), changePriceGroup: can(session, "pos.change_price_group"), openRegister: can(session, "cash_register.open"), closeRegister: can(session, "cash_register.close"),
       // More › Receive money / Pay money (counter-money.ts): the same checks the voucher posting makes
       receiveMoney: can(session, "payment.create") && can(session, "payment.pay_contact_due"),

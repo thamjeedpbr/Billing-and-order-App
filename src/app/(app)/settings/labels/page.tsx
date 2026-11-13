@@ -1,0 +1,19 @@
+import { requirePermission } from "@/lib/auth/session";
+import { listLabelTemplates } from "@/lib/services/labels";
+import { scaleBarcodeOf } from "@/lib/barcode/scan";
+import { LabelTemplatesManager } from "@/components/products/LabelTemplatesManager";
+import { LinkButton, PageHeader } from "@/components/ui";
+
+/** Settings › Labels (modules/products.md §Labels): the shop's label templates, and how weighing-scale labels are read. */
+export default async function LabelSettingsPage() {
+  const session = await requirePermission("settings.labels");
+  const b = session.business!;
+  const templates = await listLabelTemplates(session);
+  return (
+    <div>
+      <PageHeader title="Labels" subtitle="Label sizes and what prints on them — used by Products › Print labels"
+        actions={<><LinkButton href="/products/labels" variant="secondary">Print labels</LinkButton><LinkButton href="/settings" variant="secondary" hotkey="Esc" data-hotkey="cancel">Back</LinkButton></>} />
+      <LabelTemplatesManager templates={templates} scale={scaleBarcodeOf(b.settings as Record<string, unknown> | null)} shop={b.name} sym={b.currencySymbol} />
+    </div>
+  );
+}

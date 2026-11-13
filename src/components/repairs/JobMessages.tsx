@@ -28,7 +28,7 @@ export function jobMessage(v: RepairJobView, ctx: MessageCtx, event: RepairMessa
     customer: v.customer?.name ?? "", job_no: job.jobNo, device, status: (ctx.labels[job.status] ?? job.status).toLowerCase(),
     total: fmt(money.total, ctx.sym), due: fmt(money.due, ctx.sym), estimate: money.estimate != null ? fmt(money.estimate, ctx.sym) : "",
     promised: dateText(job.promisedAt), track_link: `${window.location.origin}/t/${job.publicToken}`, shop: ctx.shop, shop_phone: ctx.shopPhone,
-    warranty: job.warrantyUntil ?? "", hasDue: Number(money.due) > 0.005,
+    warranty: job.warrantyUntil ?? "", warranty_until: job.warrantyUntil ?? "", warranty_note: job.warrantyNote ?? "", hasDue: Number(money.due) > 0.005,
   });
 }
 
