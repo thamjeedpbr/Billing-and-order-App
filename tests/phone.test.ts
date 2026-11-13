@@ -44,9 +44,9 @@ describe("country master", () => {
 });
 
 describe("normalizePhone", () => {
-  it("UAE: every way of typing a mobile ends up as the 9-digit national number", () => {
+  it("UAE: every way of typing a mobile is stored as +971 and the 9-digit number", () => {
     for (const typed of ["501234567", "050 123 4567", "+971 50 123 4567", "00971501234567", "971501234567", "+971-0501234567"]) {
-      expect(normalizePhone(typed, AE), typed).toEqual({ ok: true, value: "501234567" });
+      expect(normalizePhone(typed, AE), typed).toEqual({ ok: true, value: "+971501234567" });
     }
   });
 
@@ -61,7 +61,7 @@ describe("normalizePhone", () => {
   });
 
   it("India: 10 digits starting 6–9, with or without 0 / +91", () => {
-    for (const typed of ["9876543210", "09876543210", "+91 98765 43210", "919876543210"]) expect(normalizePhone(typed, IN)).toEqual({ ok: true, value: "9876543210" });
+    for (const typed of ["9876543210", "09876543210", "+91 98765 43210", "919876543210"]) expect(normalizePhone(typed, IN)).toEqual({ ok: true, value: "+919876543210" });
     expect(normalizePhone("5876543210", IN).ok).toBe(false);
     expect(normalizePhone("987654321", IN).ok).toBe(false);
   });
@@ -84,6 +84,7 @@ describe("display and WhatsApp", () => {
   it("shows the business's +code before a home number and a foreign number with its own", () => {
     expect(formatPhone("501234567", AE)).toBe("+971 501234567");
     expect(formatPhone("+447400123456", AE)).toBe("+44 7400123456");
+    expect(formatPhone("+971501234567", AE)).toBe("+971 501234567");
     expect(formatPhone("", AE)).toBe("");
     expect(formatPhone("98765 43210 (home)", IN)).toBe("98765 43210 (home)"); // old free text untouched
   });
@@ -96,6 +97,7 @@ describe("display and WhatsApp", () => {
     expect(waNumber("501234567", SA)).toBe("966501234567");
     expect(waNumber("+447400123456", GB)).toBe("447400123456");
     expect(waNumber(null, AE)).toBe("");
+    expect(waNumber("+971501234567", AE)).toBe("971501234567");
     expect(waLink("501234567", AE, "Hi there")).toBe("https://wa.me/971501234567?text=Hi%20there");
   });
 
@@ -112,13 +114,22 @@ describe("phone field helpers (no country list)", () => {
     const { INDIA } = await import("../src/components/phone/CountryContext");
     expect(INDIA).toEqual(IN);
   });
-  it("checkNational / joinPhone: the business's own country stays national, another gets +code", async () => {
+  it("checkNational / joinPhone: every number is joined with its country code", async () => {
     const { checkNational, joinPhone } = await import("../src/lib/phone-core");
     expect(checkNational("050 123 4567", AE)).toEqual({ ok: true, value: "501234567" });
     expect(checkNational("", AE, { required: true }).ok).toBe(false);
-    expect(joinPhone("501234567", AE, AE)).toBe("501234567");
-    expect(joinPhone("501234567", SA, IN)).toBe("+966501234567");
+    expect(joinPhone("501234567", AE)).toBe("+971501234567");
+    expect(joinPhone("501234567", SA)).toBe("+966501234567");
     // what the field submits for another country is stored by the server as that country's E.164
-    expect(normalizePhone(joinPhone("501234567", SA, IN), IN)).toEqual({ ok: true, value: "+966501234567" });
+    expect(normalizePhone(joinPhone("501234567", SA), IN)).toEqual({ ok: true, value: "+966501234567" });
+  });
+
+  it("showPhone (browser, list-free) splits the business's own code and leaves placeholders", async () => {
+    const { showPhone } = await import("../src/lib/phone-core");
+    expect(showPhone("+919876543210", IN)).toBe("+91 9876543210");
+    expect(showPhone("9876543210", IN)).toBe("+91 9876543210");
+    expect(showPhone("+447400123456", IN)).toBe("+447400123456");
+    expect(showPhone("0000000000", IN)).toBe("0000000000");
+    expect(showPhone("-", IN)).toBe("-");
   });
 });

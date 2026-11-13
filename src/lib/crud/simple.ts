@@ -6,6 +6,7 @@ import { requirePermission, type Session, ReadOnlyError, READ_ONLY_MESSAGE } fro
 import { auditLogs } from "@/lib/db/schema";
 import type { ActionResult } from "@/lib/validation/common";
 import { ForbiddenError, UnauthenticatedError } from "@/lib/auth/session";
+import { AppError } from "@/lib/errors";
 
 /**
  * Config-driven CRUD for "simple" tenant tables (name-ish rows: units, brands, categories, tax components, …).
@@ -79,6 +80,8 @@ function wrap<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
     if (e instanceof ForbiddenError) return { ok: false as const, error: { code: "FORBIDDEN" as const, message: `You need permission: ${e.permission}` } };
     if (e instanceof RefError) return { ok: false as const, error: { code: "VALIDATION" as const, message: e.message, fieldErrors: { [e.field]: [e.message] } } };
     if (e instanceof GuardError) return { ok: false as const, error: { code: "CONFLICT" as const, message: e.message } };
+    // a field check in beforeSave (e.g. the mobile number, docs/06 §17)
+    if (e instanceof AppError && e.field) return { ok: false as const, error: { code: "VALIDATION" as const, message: e.message, fieldErrors: { [e.field]: [e.message] } } };
     const msg = e instanceof Error ? e.message : String(e);
     if (/duplicate key|unique/i.test(msg)) return { ok: false as const, error: { code: "CONFLICT" as const, message: "A record with the same name/code already exists." } };
     console.error(e);

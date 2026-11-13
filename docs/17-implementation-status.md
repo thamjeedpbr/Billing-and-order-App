@@ -146,6 +146,7 @@ No migration.
 - **Country picker** in Super admin › New business, Settings › Business and the desktop first-run setup; it fills currency code / symbol / placement / decimals and time zone as defaults. State / GST state code only for India; tax label "GSTIN" only for India.
 - **Mobiles** checked and normalised against the business's country for contacts (form, import, POS quick add, Buy stock supplier) and staff (`lib/phone.ts`; `components/phone/PhoneInput`: a country-code button on the business's country, the full list loaded only on click); WhatsApp links in contacts, statements, invoice sharing and the public invoice / statement pages use the country's code (`waLink`). Tests: `tests/phone.test.ts`, `tests/countries.test.ts`.
 - **Merged with Repair / Used devices / Rental** (branch `claude/repair-modules`): their WhatsApp helpers use the business's code, their phone fields use `PhoneInput`, and every number shown goes through `PhoneText` / `showPhone`.
+- **Numbers stored with their code** (`+919876543210`, docs/06 §17; migration `0037_phones_with_code` rewrote existing contacts / staff / shop mobiles). One WhatsApp send dialog everywhere (mobile / alternate / other number, editable).
 - **Time zone** (docs/06 §18): all dates and times print in the business's time zone (`lib/format.ts` per-request zone, `useTimeZone()` in client components, KDS, CSV exports). Test: `tests/format-tz.test.ts`.
 - **Open**: no super admin screen to edit countries (change the list + a migration); super admin screens show times in India time.
 

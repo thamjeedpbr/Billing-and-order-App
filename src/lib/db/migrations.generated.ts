@@ -781,6 +781,21 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "SELECT setval(pg_get_serial_sequence('\"countries\"', 'id'), (SELECT max(\"id\") FROM \"countries\"));",
    "-- every business so far was set up for India (the old fixed default)\nUPDATE \"businesses\" SET \"country_id\" = (SELECT \"id\" FROM \"countries\" WHERE \"code\" = 'IN') WHERE \"country_id\" IS NULL AND \"currency_code\" = 'INR';"
   ]
+ },
+ {
+  "tag": "0037_phones_with_code",
+  "when": 1794531027422,
+  "hash": "646df9410f774772f5e85826be5fa2d8a0738b858b22ca01e646ecd35d495f0c",
+  "statements": [
+   "-- docs/06 §17: every mobile number is stored WITH its country code (\"+919876543210\"). Numbers saved before this\n-- rule were the business's own national number (\"9876543210\"): give them the business's dialling code (India for a\n-- business without a country). Values that already start with \"+\", placeholders (\"-\", zeros) and free text that is\n-- not a number are left as they are. \"00…\" becomes \"+…\"; a number typed with its code but no \"+\" gets just the \"+\".\n-- Every database runs this same migration, so the rewrite is marked as not-for-sync (app.sync_origin, drizzle/custom/0004_sync.sql).\nselect set_config('app.sync_origin', 'migration', true);",
+   "create or replace function _phone_with_code(v text, bid bigint) returns text language sql stable as $$\n  select case\n    when v is null or v !~ '^\\s*[0-9][0-9 ()./-]*$' then v\n    when regexp_replace(v, '\\D', '', 'g') ~ '^0*$' then v\n    when v ~ '^\\s*00' then '+' || substr(regexp_replace(v, '\\D', '', 'g'), 3)\n    else coalesce((\n      select case\n        when length(x.n) between x.lo and x.hi then '+' || x.d || x.n\n        when x.n like x.d || '%' and length(x.n) - length(x.d) between x.lo and x.hi then '+' || x.n\n        else v end\n      from (select ltrim(regexp_replace(v, '\\D', '', 'g'), '0') as n, c.country_code as d,\n                   coalesce((c.phone_validation->>'length')::int, (c.phone_validation->>'min_length')::int, 6) as lo,\n                   coalesce((c.phone_validation->>'length')::int, (c.phone_validation->>'max_length')::int, 12) as hi\n              from countries c\n             where c.id = coalesce((select b.country_id from businesses b where b.id = bid), 22)) x), v)\n  end\n$$;",
+   "update contacts set mobile = _phone_with_code(mobile, business_id) where mobile is distinct from _phone_with_code(mobile, business_id);",
+   "update contacts set alternate_number = _phone_with_code(alternate_number, business_id) where alternate_number is distinct from _phone_with_code(alternate_number, business_id);",
+   "update users set mobile = _phone_with_code(mobile, business_id) where mobile is distinct from _phone_with_code(mobile, business_id);",
+   "update locations set mobile = _phone_with_code(mobile, business_id) where mobile is distinct from _phone_with_code(mobile, business_id);",
+   "drop function _phone_with_code(text, bigint);",
+   "select set_config('app.sync_origin', '', true);"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

@@ -4,20 +4,16 @@ import { digitsOnly, nationalError, stripTrunk, type PhoneCheck } from "./phone-
 export * from "./phone-core";
 
 /**
- * Mobile numbers (docs/06 §Phone numbers). How they are stored:
- *
- *  - a number in the BUSINESS's own country is stored as its national number: digits only, no country code, no
- *    leading 0 ("501234567" for a UAE shop, "9876543210" for an Indian one) — the same as Quikpair, and what every
- *    number already in the database looks like. The country comes from the business (businesses.country_id).
- *  - a number from ANOTHER country is stored in E.164 with its "+" ("+447400123456"): typed with + or 00 in front.
- *
- * So a stored value is either all digits (home) or starts with "+" (foreign) — `formatPhone` and `waNumber` read both,
- * and still cope with older free-text values ("+91 98765 43210", "09876543210").
+ * Mobile numbers (docs/06 §17). Every number is stored WITH its country code, in E.164: "+919876543210",
+ * "+971501234567", "+447400123456". A number typed without a code belongs to the business's country
+ * (businesses.country_id); one typed with + or 00 keeps its own. Migration 0037 gave the numbers saved before this
+ * rule their business's code. `formatPhone` / `showPhone` / `waNumber` still read an older digits-only value as a
+ * home number, and placeholders ("-", zeros) are left alone.
  */
 
 /**
  * Check and normalise what someone typed into a mobile field, for a business in `home`.
- * "050 123 4567", "+971 50 123 4567", "00971501234567" and "971501234567" all become "501234567" for a UAE business.
+ * "050 123 4567", "+971 50 123 4567", "00971501234567" and "971501234567" all become "+971501234567" for a UAE business.
  */
 export function normalizePhone(raw: string | null | undefined, home: CountryRow, opts: { required?: boolean; label?: string } = {}): PhoneCheck {
   const label = opts.label ?? "Mobile";
@@ -30,7 +26,7 @@ export function normalizePhone(raw: string | null | undefined, home: CountryRow,
     if (digits.startsWith(home.dialCode)) {
       const nat = stripTrunk(digits.slice(home.dialCode.length));
       const err = nationalError(nat, home);
-      return err ? { ok: false, message: err } : { ok: true, value: nat };
+      return err ? { ok: false, message: err } : { ok: true, value: `+${home.dialCode}${nat}` };
     }
     const foreign = countryByDialPrefix(digits);
     if (foreign) {
@@ -43,11 +39,11 @@ export function normalizePhone(raw: string | null | undefined, home: CountryRow,
   }
   const nat = stripTrunk(digits);
   const err = nationalError(nat, home);
-  if (!err) return { ok: true, value: nat };
+  if (!err) return { ok: true, value: `+${home.dialCode}${nat}` };
   // typed with the country code but no "+" (971501234567)
   if (nat.startsWith(home.dialCode)) {
     const rest = stripTrunk(nat.slice(home.dialCode.length));
-    if (!nationalError(rest, home)) return { ok: true, value: rest };
+    if (!nationalError(rest, home)) return { ok: true, value: `+${home.dialCode}${rest}` };
   }
   return { ok: false, message: err };
 }

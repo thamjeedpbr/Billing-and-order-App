@@ -42,9 +42,9 @@ export function checkNational(raw: string | null | undefined, c: Pick<CountryRow
   return { ok: false, message: err };
 }
 
-/** What a phone field submits: the national number in the business's own country, "+<code><number>" for another. */
-export const joinPhone = (national: string, c: Pick<CountryRow, "dialCode">, home: Pick<CountryRow, "dialCode">) =>
-  !national ? "" : c.dialCode === home.dialCode ? national : `+${c.dialCode}${national}`;
+/** The stored form of a national number in country `c`: "+<code><number>" (docs/06 §17). */
+export const joinPhone = (national: string, c: Pick<CountryRow, "dialCode">) =>
+  !national ? "" : `+${c.dialCode}${national}`;
 
 /**
  * The number wa.me wants (country code + national number, digits only). A home number gets the business's dialling
@@ -78,5 +78,8 @@ export const phonePlaceholder = (c: Pick<CountryRow, "phoneValidation">) => (c.p
 export function showPhone(stored: string | null | undefined, home: Pick<CountryRow, "dialCode">): string {
   const s = String(stored ?? "").trim();
   if (!s || /^0+$/.test(s) || s === "-") return s;
-  return /^\d+$/.test(s) ? `+${home.dialCode} ${s}` : s;
+  if (/^\d+$/.test(s)) return `+${home.dialCode} ${s}`; // saved before numbers carried their code
+  // "+919876543210" → "+91 9876543210" (another country's number is shown whole: no list here to split its code)
+  if (s.startsWith(`+${home.dialCode}`) && /^\+\d+$/.test(s)) return `+${home.dialCode} ${s.slice(1 + home.dialCode.length)}`;
+  return s;
 }

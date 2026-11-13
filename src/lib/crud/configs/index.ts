@@ -5,6 +5,9 @@ import * as s from "@/lib/db/schema";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import { limitReached, schemaFromFields, type SimpleCrudConfig, type FieldDef } from "../simple";
+import { AppError } from "@/lib/errors";
+import { normalizePhone } from "@/lib/phone";
+import { businessCountry } from "@/lib/countries";
 import { accountCell, balanceCell, statusCell, typeCell } from "./payment-account-cells";
 
 // ---- option loaders (tenant-scoped) ----
@@ -173,6 +176,12 @@ export const locations = simple({
     if (Number(c?.n ?? 0) >= max) throw limitReached(`Your plan allows ${max} shop${max === 1 ? "" : "s"} — ask us to upgrade the plan`);
   },
   permissions: { view: "settings.locations", create: "settings.locations", update: "settings.locations", delete: "settings.locations" },
+  // the shop's mobile is stored like every other number: with its country code (docs/06 §17)
+  beforeSave: (input, session) => {
+    const m = normalizePhone(input.mobile as string | null, businessCountry(session.business));
+    if (!m.ok) throw new AppError(m.message, "mobile");
+    return { ...input, mobile: m.value };
+  },
   fields: [
     { name: "name", label: "Name", type: "text", required: true, placeholder: "Kakkanad stall" }, { name: "code", label: "Code", type: "text", placeholder: "KKD" },
     { name: "addressLine1", label: "Address line 1", type: "text" }, { name: "addressLine2", label: "Address line 2", type: "text" },

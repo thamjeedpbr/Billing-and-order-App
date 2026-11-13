@@ -15,13 +15,13 @@ const DEMO_DOMAIN = process.env.SEED_DUMMY_DOMAIN ?? "demo.local";
 const PASSWORD = process.env.SEED_DUMMY_PASSWORD ?? "Demo@12345";
 
 const DUMMY_USERS = [
-  { username: "owner", firstName: "Owner", lastName: "Demo", role: "Admin", mobile: "9000000001" },
-  { username: "manager", firstName: "Manu", lastName: "Manager", role: "Manager", mobile: "9000000002" },
-  { username: "cashier", firstName: "Cathy", lastName: "Cashier", role: "Cashier", mobile: "9000000003", maxSalesDiscountPercent: "5" },
-  { username: "cutter", firstName: "Kumar", lastName: "Cutter", role: "Cutter", mobile: "9000000004" },
-  { username: "store", firstName: "Sara", lastName: "Storekeeper", role: "Store keeper", mobile: "9000000005" },
-  { username: "accounts", firstName: "Anil", lastName: "Accountant", role: "Accountant", mobile: "9000000006" },
-  { username: "viewer", firstName: "Vijay", lastName: "Viewer", role: "Viewer", mobile: "9000000007" },
+  { username: "owner", firstName: "Owner", lastName: "Demo", role: "Admin", mobile: "+919000000001" },
+  { username: "manager", firstName: "Manu", lastName: "Manager", role: "Manager", mobile: "+919000000002" },
+  { username: "cashier", firstName: "Cathy", lastName: "Cashier", role: "Cashier", mobile: "+919000000003", maxSalesDiscountPercent: "5" },
+  { username: "cutter", firstName: "Kumar", lastName: "Cutter", role: "Cutter", mobile: "+919000000004" },
+  { username: "store", firstName: "Sara", lastName: "Storekeeper", role: "Store keeper", mobile: "+919000000005" },
+  { username: "accounts", firstName: "Anil", lastName: "Accountant", role: "Accountant", mobile: "+919000000006" },
+  { username: "viewer", firstName: "Vijay", lastName: "Viewer", role: "Viewer", mobile: "+919000000007" },
 ] as const;
 
 async function main() {

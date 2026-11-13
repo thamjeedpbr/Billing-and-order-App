@@ -39,7 +39,7 @@ async function saveAddresses(db: Tx, contactId: number, input: ContactInput) {
 
 /**
  * Mobile + alternate number checked against the business's country and stored the one way (docs/06 §Phone numbers):
- * a home number as its national digits, a foreign one as +E.164. Throws a field error the form shows.
+ * always with its country code (+E.164). Throws a field error the form shows.
  */
 function withPhones(input: ContactInput, business: Session["business"]): ContactInput {
   const home = businessCountry(business);

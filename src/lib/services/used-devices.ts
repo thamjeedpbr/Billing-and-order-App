@@ -134,7 +134,7 @@ async function resolveSeller(tx: Tx, session: Session, seller: BuyInput["seller"
     [c] = await tx.select(cols).from(s.contacts).where(and(eq(s.contacts.id, seller.contactId), eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isDefault, false)));
     if (!c) throw new AppError("Seller not found", "seller.contactId");
   } else {
-    // stored like every contact's mobile: national digits at home, +E.164 for another country (docs/06 §17)
+    // stored like every contact's mobile: with its country code, +E.164 (docs/06 §17)
     const ph = normalizePhone(seller.mobile, businessCountry(session.business), { required: true, label: "The seller's mobile" });
     if (!ph.ok) throw new AppError(ph.message, "seller.mobile");
     const mobile = ph.value!;

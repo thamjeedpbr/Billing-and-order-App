@@ -180,15 +180,16 @@ for each output o (primary + by-products):
 - A mobile number belongs to the **business's country** unless typed with `+` or `00`. Rules come from the country's
   `phone_validation`: exact length or a min/max, and a pattern that also fixes the allowed leading digits (UAE mobiles
   start 50/52/54/55/56/58…, Indian ones 6–9).
-- **Stored**: a home number as its national number — digits only, no country code, no trunk `0` (`501234567`,
-  `9876543210`); a foreign number in E.164 with its `+` (`+447400123456`), checked against that country's rules.
-  "050 123 4567", "+971 50 123 4567", "00971501234567" and "971501234567" all store as `501234567` in a UAE business.
-  Numbers saved before this rule are left as they are and are normalised the next time the contact is saved.
-- Checked on the server for contacts (form, import, POS quick add, Buy stock "+ New supplier") and staff.
+- **Stored** with its country code, in E.164: `+919876543210`, `+971501234567`, `+447400123456`. A number typed
+  without a code belongs to the business's country; one typed with `+` or `00` keeps its own and is checked against
+  that country's rules. "050 123 4567", "+971 50 123 4567", "00971501234567" and "971501234567" all store as
+  `+971501234567` in a UAE business. Migration `0037_phones_with_code` gave the numbers saved before this rule
+  (contacts' mobile and alternate, staff and shop mobiles) their business's code; placeholders (`-`, zeros) and free
+  text were left as they were. So changing the business's country later never changes what a saved number means.
+- Checked on the server for contacts (form, import, POS quick add, Buy stock "+ New supplier"), staff and shop (location) mobiles.
 - **Every phone field** (`components/phone/PhoneInput`) has a country-code button that starts on the business's country
   (+91 for an Indian business, +966 for a Saudi one). Only that country is loaded with the screen; the list of all
-  countries (`CountryCodeList`) is fetched the first time the button is clicked. Picking another country submits
-  `+<code><number>`. The field runs the same check as the server when it is left (`lib/phone-core.ts`, list-free).
+  countries (`CountryCodeList`) is fetched the first time the button is clicked. The field runs the same check as the server when it is left (`lib/phone-core.ts`, list-free).
 - **Shown** as `+971 501234567` (`formatPhone`). **WhatsApp** links (`waNumber` / `waLink`) put the business's dialling
   code in front of a home number — never an assumed 91; a value that already carries the code is not given it twice.
 - **Shown everywhere** through `<PhoneText>` / `showPhone` (lists, POS sheets, rentals, lanes, repairs, prints and public
