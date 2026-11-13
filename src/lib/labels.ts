@@ -167,7 +167,7 @@ export function fieldText(key: LabelField, item: LabelItem, t: LabelTemplate, ct
 
 // ---------- the layout ----------
 export type LabelEl =
-  | { kind: "text"; xMm: number; yMm: number; wMm: number; hMm: number; text: string; bold: boolean; mono?: boolean }
+  | { kind: "text"; xMm: number; yMm: number; wMm: number; hMm: number; text: string; bold: boolean; mono?: boolean; align?: "left" }
   | { kind: "bar"; xMm: number; yMm: number; wMm: number; hMm: number; type: BarcodeType; value: string; modules: number };
 export type LabelLayout = { els: LabelEl[]; warnings: string[] };
 
@@ -178,15 +178,27 @@ export const MIN_MODULE_MM = 0.25;
 /** …and under this the code simply doesn't fit */
 const TOO_LONG_MM = 0.17;
 
+/** One line of words on a label. */
+export type LabelLine = { text: string; size: FieldSize; bold: boolean };
+/**
+ * What a label carries, in order — lines and (at most) one barcode. Product labels build it from the template's
+ * fields (`layoutLabel`); other labels (used-phone price tag, repair job sticker — lib/label-kinds.ts) build their own
+ * and are placed by the same code (`layoutContent`), so they print the same way on paper and on a label printer.
+ * `qrSide`: a QR code goes on the left with the lines beside it (on a label wider than it is tall).
+ */
+export type LabelContent = {
+  rows: Array<{ line: LabelLine } | { bar: { want: BarcodeType; code: string } }>;
+  showCodeText?: boolean;
+  qrSide?: boolean;
+};
+type Row = { line: LabelLine } | { bar: true };
+
 /**
  * Where everything goes on one label, in mm from its top-left corner. Lines stack in the template's order; the barcode
  * takes the height the words leave. Also says what is wrong with this label (no code, bars too thin, not an EAN…).
  */
 export function layoutLabel(item: LabelItem, t: LabelTemplate, ctx: LabelContext): LabelLayout {
   const warnings: string[] = [];
-  const innerW = t.labelWMm - 2 * PAD_X, innerH = t.labelHMm - 2 * PAD_Y;
-  const fs = Math.max(1.8, Math.min(3.4, t.labelHMm / 9));
-  type Row = { f: FieldSetting; text: string } | { f: FieldSetting; bar: true };
   const rows: Row[] = [];
   let picked: ReturnType<typeof pickBarcode> | null = null;
   for (const f of t.fields) {
@@ -196,14 +208,36 @@ export function layoutLabel(item: LabelItem, t: LabelTemplate, ctx: LabelContext
       const want = item.barcodeType && isBarcodeType(item.barcodeType) && item.barcodeType !== "C128" ? item.barcodeType : t.barcodeType;
       picked = pickBarcode(want, item.code);
       if (picked.warning) warnings.push(picked.warning);
-      if (picked.value) rows.push({ f, bar: true });
+      if (picked.value) rows.push({ bar: true });
       continue;
     }
     const text = fieldText(f.key, item, t, ctx);
-    if (text) rows.push({ f, text });
+    if (text) rows.push({ line: { text, size: f.size, bold: f.bold } });
   }
-  const codeText = picked && picked.type !== "QR" && t.showCodeText;
-  const wordsH = (k: number) => rows.reduce((a, r) => a + ("text" in r ? fs * SIZE[r.f.size] * LINE * k : 0), 0) + (codeText ? fs * 0.85 * LINE * k : 0);
+  return placeRows(rows, picked, t.showCodeText, t, warnings, false);
+}
+
+/** A label built by its own code (lib/label-kinds.ts) placed on a template's label — the same rules as `layoutLabel`. */
+export function layoutContent(c: LabelContent, t: LabelTemplate): LabelLayout {
+  const warnings: string[] = [];
+  const rows: Row[] = [];
+  let picked: ReturnType<typeof pickBarcode> | null = null;
+  for (const r of c.rows) {
+    if ("line" in r) { if (r.line.text) rows.push(r); continue; }
+    if (picked || !r.bar.code.trim()) continue;
+    picked = pickBarcode(r.bar.want, r.bar.code);
+    if (picked.warning) warnings.push(picked.warning);
+    if (picked.value) rows.push({ bar: true });
+  }
+  return placeRows(rows, picked, c.showCodeText ?? t.showCodeText, t, warnings, !!c.qrSide);
+}
+
+function placeRows(rows: Row[], picked: ReturnType<typeof pickBarcode> | null, showCodeText: boolean, t: LabelTemplate, warnings: string[], qrSide: boolean): LabelLayout {
+  const innerW = t.labelWMm - 2 * PAD_X, innerH = t.labelHMm - 2 * PAD_Y;
+  const fs = Math.max(1.8, Math.min(3.4, t.labelHMm / 9));
+  if (qrSide && picked && picked.type === "QR" && innerW >= innerH * 1.4) return placeQrSide(rows, picked, t, warnings, fs);
+  const codeText = picked && picked.type !== "QR" && showCodeText;
+  const wordsH = (k: number) => rows.reduce((a, r) => a + ("line" in r ? fs * SIZE[r.line.size] * LINE * k : 0), 0) + (codeText ? fs * 0.85 * LINE * k : 0);
   const minBar = picked ? (picked.type === "QR" ? Math.min(innerW, 9) : 4) : 0;
   // too many lines for the height: the words shrink (down to 60%) so the barcode keeps a height that scans
   let k = 1;
@@ -214,9 +248,9 @@ export function layoutLabel(item: LabelItem, t: LabelTemplate, ctx: LabelContext
   let y = PAD_Y + Math.max(0, (innerH - total) / 2);
   const els: LabelEl[] = [];
   for (const r of rows) {
-    if ("text" in r) {
-      const h = fs * SIZE[r.f.size] * k;
-      els.push({ kind: "text", xMm: PAD_X, yMm: round2(y + (h * LINE - h) / 2), wMm: round2(innerW), hMm: round2(h), text: r.text, bold: r.f.bold });
+    if ("line" in r) {
+      const h = fs * SIZE[r.line.size] * k;
+      els.push({ kind: "text", xMm: PAD_X, yMm: round2(y + (h * LINE - h) / 2), wMm: round2(innerW), hMm: round2(h), text: r.line.text, bold: r.line.bold });
       y += h * LINE;
       continue;
     }
@@ -244,6 +278,32 @@ export function layoutLabel(item: LabelItem, t: LabelTemplate, ctx: LabelContext
   }
   return { els, warnings: [...new Set(warnings)] };
 }
+
+/** QR on the left (as tall as the label allows, at most 45% of its width), the lines beside it, left-aligned. */
+function placeQrSide(rows: Row[], picked: ReturnType<typeof pickBarcode>, t: LabelTemplate, warnings: string[], fs: number): LabelLayout {
+  const innerW = t.labelWMm - 2 * PAD_X, innerH = t.labelHMm - 2 * PAD_Y;
+  const modules = barcodeWidth(picked);
+  const side = Math.min(innerH, innerW * 0.45);
+  if (side / modules < MIN_MODULE_MM) warnings.push("The QR code is too small to scan on this label");
+  const els: LabelEl[] = [{ kind: "bar", xMm: PAD_X, yMm: round2(PAD_Y + (innerH - side) / 2), wMm: round2(side), hMm: round2(side), type: "QR", value: picked.value, modules }];
+  const x = PAD_X + side + 1, w = innerW - side - 1;
+  const lines = rows.filter((r): r is { line: LabelLine } => "line" in r);
+  const wordsH = (k: number) => lines.reduce((a, r) => a + fs * SIZE[r.line.size] * LINE * k, 0);
+  let k = 1;
+  if (wordsH(1) > innerH) k = Math.max(0.6, innerH / wordsH(1));
+  if (wordsH(k) > innerH + 0.05) warnings.push("Too many lines for this label — some will be cut off");
+  let y = PAD_Y + Math.max(0, (innerH - wordsH(k)) / 2);
+  for (const r of lines) {
+    const h = fs * SIZE[r.line.size] * k;
+    els.push({ kind: "text", xMm: round2(x), yMm: round2(y + (h * LINE - h) / 2), wMm: round2(w), hMm: round2(h), text: r.line.text, bold: r.line.bold, align: "left" });
+    y += h * LINE;
+  }
+  return { els, warnings: [...new Set(warnings)] };
+}
+
+/** A label whose elements are already placed (a used-phone tag, a repair sticker): drawn and printed as they are. */
+export type PlacedLabel = { key: string; els: LabelEl[] };
+export const isPlacedLabel = (x: object): x is PlacedLabel => "els" in x && Array.isArray((x as PlacedLabel).els);
 
 // ---------- a label run (the label screen → the print page) ----------
 export const MAX_LABELS_PER_ITEM = 500;

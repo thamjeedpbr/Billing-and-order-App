@@ -1,18 +1,22 @@
-import type { LabelEl } from "@/lib/labels";
 import { QUIET } from "@/lib/barcode";
-import { dots, type LabelPrinter, type ThermalJob } from "./label";
+import { zplGraphic } from "./bitmap";
+import { dots, type LabelPrinter, type ThermalEl, type ThermalJob } from "./label";
 
-/** ZPL II (Zebra). Pure. See lib/print/label.ts. One ^XA … ^XZ per row; identical rows are one format with ^PQn. */
+/**
+ * ZPL II (Zebra). Pure. See lib/print/label.ts. One ^XA … ^XZ per row; identical rows are one format with ^PQn.
+ * A line in another script comes with a picture the browser drew (`glyph`): it goes as ^GFA (ASCII hex).
+ */
 const NL = "\n";
 /** field data with ^FH: the caret, tilde, underscore and backslash go as _hex */
 const fd = (s: string) => [...s].map((c) => ("^~_\\".includes(c) ? `_${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}` : c)).join("");
 
-function element(e: LabelEl, x0: number, dpi: number): string[] {
+function element(e: ThermalEl, x0: number, dpi: number): string[] {
   const x = x0 + dots(e.xMm, dpi), y = dots(e.yMm, dpi), w = dots(e.wMm, dpi), h = dots(e.hMm, dpi);
+  if (e.kind === "text" && e.glyph) return [zplGraphic(x + e.glyph.dx, y + e.glyph.dy, e.glyph)];
   if (e.kind === "text") {
     // font 0 is scalable: about half as wide as it is tall
     const text = e.text.slice(0, Math.max(1, Math.floor(w / (h * 0.5))));
-    const line = (dx: number) => `^FO${x + dx},${y}^A0N,${h},${h}^FB${w},1,0,C^FH^FD${fd(text)}\\&^FS`;
+    const line = (dx: number) => `^FO${x + dx},${y}^A0N,${h},${h}^FB${w},1,0,${e.align === "left" ? "L" : "C"}^FH^FD${fd(text)}\\&^FS`;
     return e.bold ? [line(0), line(1)] : [line(0)];
   }
   if (e.type === "QR") {

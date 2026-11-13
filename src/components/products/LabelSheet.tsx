@@ -1,18 +1,21 @@
 import { barcodeSvg } from "@/lib/barcode";
-import { layoutLabel, pageOf, type LabelContext, type LabelItem, type LabelTemplate } from "@/lib/labels";
+import { isPlacedLabel, layoutLabel, pageOf, type LabelContext, type LabelItem, type LabelTemplate, type PlacedLabel } from "@/lib/labels";
+
+/** A label of a sheet: a product label (laid out from the template) or one already placed (used-phone tag, repair sticker). */
+export type SheetItem = LabelItem | PlacedLabel;
 
 /**
  * Barcode labels on paper (modules/products.md §Labels). Server- and client-safe: the print page and the preview on
  * /products/labels draw the same markup from the same layout (lib/labels.ts `layoutLabel`), so print = preview.
  * Everything is placed in mm. The barcode SVG is generated from the code only (no user HTML).
  */
-export function Label({ item, t, ctx }: { item: LabelItem; t: LabelTemplate; ctx: LabelContext }) {
-  const { els } = layoutLabel(item, t, ctx);
+export function Label({ item, t, ctx }: { item: SheetItem; t: LabelTemplate; ctx: LabelContext }) {
+  const els = isPlacedLabel(item) ? item.els : layoutLabel(item, t, ctx).els;
   return (
     <div className="label relative overflow-hidden bg-white text-black" style={{ width: `${t.labelWMm}mm`, height: `${t.labelHMm}mm`, fontFamily: "Arial, Helvetica, sans-serif" }}>
       {els.map((e, i) => e.kind === "text" ? (
         <div key={i} style={{ position: "absolute", left: `${e.xMm}mm`, top: `${e.yMm}mm`, width: `${e.wMm}mm`, height: `${e.hMm * 1.15}mm`, fontSize: `${e.hMm}mm`, lineHeight: 1.15, fontWeight: e.bold ? 700 : 400,
-          fontFamily: e.mono ? "ui-monospace, Menlo, Consolas, monospace" : undefined, letterSpacing: e.mono ? "0.04em" : undefined, textAlign: "center", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{e.text}</div>
+          fontFamily: e.mono ? "ui-monospace, Menlo, Consolas, monospace" : undefined, letterSpacing: e.mono ? "0.04em" : undefined, textAlign: e.align ?? "center", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{e.text}</div>
       ) : (
         <div key={i} style={{ position: "absolute", left: `${e.xMm}mm`, top: `${e.yMm}mm`, width: `${e.wMm}mm`, height: `${e.hMm}mm`, lineHeight: 0 }}
           dangerouslySetInnerHTML={{ __html: barcodeSvg(e, { width: e.wMm, height: e.hMm }) }} />
@@ -28,13 +31,13 @@ export const labelTotal = (items: Array<{ qty: number }>) => items.reduce((a, i)
  * The pages: each item repeated `qty` times, filled left to right, top to bottom. A sheet page is the paper with its
  * margins and gaps; a roll page is one row of labels. `onlyPage` draws just that page (the preview shows the first).
  */
-export function LabelPages({ items, t, ctx, onlyPage }: { items: Array<LabelItem & { qty: number }>; t: LabelTemplate; ctx: LabelContext; onlyPage?: number }) {
+export function LabelPages({ items, t, ctx, onlyPage }: { items: Array<SheetItem & { qty: number }>; t: LabelTemplate; ctx: LabelContext; onlyPage?: number }) {
   const page = pageOf(t);
   const total = labelTotal(items);
   const pages = Math.ceil(total / page.perPage);
   const from = onlyPage == null ? 0 : onlyPage * page.perPage, to = onlyPage == null ? total : Math.min(total, from + page.perPage);
   // the labels of the wanted range, without building the whole run
-  const slots: Array<{ n: number; item: LabelItem }> = [];
+  const slots: Array<{ n: number; item: SheetItem }> = [];
   let n = 0;
   for (const it of items) {
     const q = Math.max(0, Math.floor(it.qty));
@@ -63,7 +66,7 @@ export function LabelPages({ items, t, ctx, onlyPage }: { items: Array<LabelItem
 }
 
 /** The print page's sheet: the paper size for the printer, one page after another; on screen, pages with a faint edge. */
-export function LabelSheet({ items, t, ctx }: { items: Array<LabelItem & { qty: number }>; t: LabelTemplate; ctx: LabelContext }) {
+export function LabelSheet({ items, t, ctx }: { items: Array<SheetItem & { qty: number }>; t: LabelTemplate; ctx: LabelContext }) {
   const page = pageOf(t);
   return (<>
     <style>{`@page { size: ${page.wMm}mm ${page.hMm}mm; margin: 0; }

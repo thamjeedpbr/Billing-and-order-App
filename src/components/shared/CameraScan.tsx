@@ -5,20 +5,37 @@ import { Modal } from "@/components/ui/Modal";
 
 /**
  * Scan a barcode / QR code with the device camera (an IMEI on the box, a price tag) and hand the text back.
- * Uses the browser's own BarcodeDetector (Chrome / Edge on Android, Windows, macOS; Samsung Internet). Where it is
- * missing (iPhone Safari, Firefox) the dialog says so and the field can still be typed or filled by a USB / Bluetooth
- * scanner. No library is bundled, so nothing loads until the dialog opens.
+ * Uses the browser's own BarcodeDetector where it exists (Chrome / Edge on Android, Windows, macOS; Samsung Internet).
+ * Elsewhere (iPhone / iPad Safari, Firefox) it falls back to ZXing (`./zxing-decoder`, @zxing/library), loaded with a
+ * dynamic import only then, so nothing extra ships in the page bundles. Both read EAN-13/8, UPC-A/E, Code 128/39,
+ * ITF, QR and Data Matrix. The field can always be typed or filled by a USB / Bluetooth scanner instead.
  *
- * Shared: used phones (list search, buy screen IMEI), repair New job IMEI; meant for the POS search later.
+ * Shared: POS and Simple POS search, sale / purchase line entry, used phones (list search, buy screen IMEI), repair New job IMEI.
  */
 type Detected = { rawValue: string };
 type Detector = { detect: (src: CanvasImageSource) => Promise<Detected[]> };
 type DetectorCtor = { new (o?: { formats?: string[] }): Detector; getSupportedFormats?: () => Promise<string[]> };
 const WANT = ["code_128", "code_39", "ean_13", "ean_8", "upc_a", "upc_e", "qr_code", "data_matrix", "itf"];
 
-/** Whether this browser can scan with the camera at all (BarcodeDetector + a camera API). */
+/** Whether this browser can scan with the camera at all — a camera API (https only); the decoder is BarcodeDetector or ZXing. */
 export function cameraScanSupported(): boolean {
-  return typeof window !== "undefined" && "BarcodeDetector" in window && !!navigator.mediaDevices?.getUserMedia;
+  return typeof window !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
+}
+
+/** One frame → the barcode text in it, or null. BarcodeDetector when the browser has it (with our formats), else ZXing. */
+async function makeReader(): Promise<(v: HTMLVideoElement) => Promise<string | null>> {
+  const Ctor = (window as unknown as { BarcodeDetector?: DetectorCtor }).BarcodeDetector;
+  if (Ctor) {
+    const have = (await Ctor.getSupportedFormats?.().catch(() => [] as string[])) ?? WANT;
+    const formats = WANT.filter((f) => have.includes(f));
+    if (formats.length) {
+      const detector = new Ctor({ formats });
+      return async (v) => (await detector.detect(v)).map((h) => h.rawValue.trim()).find(Boolean) ?? null;
+    }
+  }
+  const { createZxingDecoder } = await import("./zxing-decoder");
+  const z = createZxingDecoder();
+  return async (v) => z.read(v)?.trim() || null;
 }
 
 /**
@@ -44,33 +61,34 @@ function ScanDialog({ onScan, onClose, digits }: { onScan: (v: string) => void; 
   const video = useRef<HTMLVideoElement>(null);
   const done = useRef(onScan);
   useEffect(() => { done.current = onScan; }, [onScan]);
-  const [error, setError] = useState<string | null>(() => cameraScanSupported() ? null : "This browser can't read barcodes with the camera. Use Chrome on Android or a computer, type the number, or use a barcode scanner.");
+  const [error, setError] = useState<string | null>(() => cameraScanSupported() ? null : "This browser can't open the camera here (it needs a secure https page). Type the number, or use a barcode scanner.");
   useEffect(() => {
     if (error) return;
     let stream: MediaStream | null = null; let stop = false; let timer: ReturnType<typeof setTimeout> | undefined;
     (async () => {
       try {
-        const Ctor = (window as unknown as { BarcodeDetector: DetectorCtor }).BarcodeDetector;
-        const have = (await Ctor.getSupportedFormats?.()) ?? WANT;
-        const detector = new Ctor({ formats: WANT.filter((f) => have.includes(f)) });
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+        // start the camera and load the decoder side by side (ZXing is a separate chunk, fetched on first use)
+        const cam = navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+        cam.then((s) => { stream = s; if (stop) s.getTracks().forEach((t) => t.stop()); }, () => {});
+        const [read, s] = await Promise.all([makeReader(), cam]);
         if (stop) return;
         const v = video.current!;
-        v.srcObject = stream; await v.play();
+        v.srcObject = s; await v.play();
         const tick = async () => {
           if (stop) return;
           try {
-            const hits = v.readyState >= 2 ? await detector.detect(v) : [];
-            const raw = hits.map((h) => h.rawValue.trim()).find(Boolean);
+            const raw = v.readyState >= 2 ? await read(v) : null;
             const value = raw && digits ? raw.replace(/\D/g, "") : raw;
             if (value) { stop = true; navigator.vibrate?.(60); done.current(value); return; }
           } catch { /* a frame that could not be read */ }
-          timer = setTimeout(tick, 180);
+          timer = setTimeout(tick, 200);
         };
         void tick();
       } catch (e) {
+        (stream as MediaStream | null)?.getTracks().forEach((t) => t.stop()); // set by the camera promise, out of TS's sight
         const name = (e as { name?: string })?.name;
-        setError(name === "NotAllowedError" ? "Camera permission was refused — allow the camera for this site and try again." : name === "NotFoundError" ? "No camera found on this device." : "The camera could not be started.");
+        setError(name === "NotAllowedError" ? "Camera permission was refused — allow the camera for this site and try again." : name === "NotFoundError" ? "No camera found on this device."
+          : name === "ChunkLoadError" ? "The scanner could not be loaded — check the connection and try again." : "The camera could not be started.");
       }
     })();
     return () => { stop = true; if (timer) clearTimeout(timer); stream?.getTracks().forEach((t) => t.stop()); };

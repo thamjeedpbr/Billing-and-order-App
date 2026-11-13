@@ -8,25 +8,20 @@ import {
   type LabelRunItem, type LabelTemplate, type SavedLabelTemplate,
 } from "@/lib/labels";
 import {
-  generateBarcodesAction, labelCommandsAction, labelJobStatusAction, printLabelsOnPrinterAction, saveLabelTemplateAction, searchLabelItemsAction,
+  generateBarcodesAction, labelCommandsAction, printLabelsOnPrinterAction, saveLabelTemplateAction, searchLabelItemsAction,
 } from "@/app/(app)/products/labels/actions";
+import { LabelPrinterBox, type LabelPrinterOption, type LabelSend } from "@/components/print/LabelPrinterBox";
 import type { LabelRow } from "@/lib/services/labels";
 import { LabelPages, labelTotal } from "./LabelSheet";
 import { LabelTemplateFields } from "./LabelTemplateFields";
 import { num2, qty as fmtQty } from "@/lib/format";
 
 type Row = LabelRow & { priceGroupId: number | null };
-type Printer = { id: number; name: string; networked: boolean; profile: string };
 /** A browser tab can't sensibly lay out more than this; a label printer repeats a label by itself, so it has no limit. */
 const MAX_BROWSER_LABELS = 5000;
 const MM_PX = 96 / 25.4;
 
 const stripTemplate = (t: LabelTemplate & { id?: number | null; isDefault?: boolean }): LabelTemplate => { const { id: _i, isDefault: _d, ...rest } = t; void _i; void _d; return rest; };
-const saveFile = (name: string, text: string) => {
-  const url = URL.createObjectURL(new Blob([Uint8Array.from(text, (c) => c.charCodeAt(0) & 0xff)], { type: "application/octet-stream" }));
-  const a = document.createElement("a"); a.href = url; a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
-};
 
 /**
  * Products › Print labels: the rows (item × how many, with a batch / expiry / price group of their own), the template
@@ -34,7 +29,7 @@ const saveFile = (name: string, text: string) => {
  * what the preview shows.
  */
 export function LabelsWorkbench({ initial, from, templates, startTemplateId, priceGroups, printers, canEditLayout, canGenerate, shop, sym, today }: {
-  initial: LabelRow[]; from: string | null; templates: SavedLabelTemplate[]; startTemplateId: number | null; priceGroups: Array<{ id: number; name: string }>; printers: Printer[];
+  initial: LabelRow[]; from: string | null; templates: SavedLabelTemplate[]; startTemplateId: number | null; priceGroups: Array<{ id: number; name: string }>; printers: LabelPrinterOption[];
   canEditLayout: boolean; canGenerate: boolean; shop: string; sym: string; today: string;
 }) {
   const [rows, setRows] = useState<Row[]>(() => initial.map((r) => ({ ...r, priceGroupId: null })));
@@ -46,9 +41,7 @@ export function LabelsWorkbench({ initial, from, templates, startTemplateId, pri
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<LabelRow[]>([]);
   const [allN, setAllN] = useState("1");
-  const [printerId, setPrinterId] = useState<number | null>(printers[0]?.id ?? null);
   const [saveAs, setSaveAs] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(null);
   const [busy, start] = useTransition();
   const seq = useRef(0);
   const ctx = useMemo(() => ({ shop, sym }), [shop, sym]);
@@ -87,16 +80,13 @@ export function LabelsWorkbench({ initial, from, templates, startTemplateId, pri
   const problem = templateProblem(t);
 
   // what is wrong, grouped: "Bars are thinner than 0.25 mm — Rice 5 kg, Sugar (+3 more)"
-  const { warnings, foreign } = useMemo(() => {
+  const warnings = useMemo(() => {
     const by = new Map<string, string[]>();
-    let foreign = 0;
     for (const it of items) {
       if (it.qty <= 0) continue;
-      const l = layoutLabel(it, t, ctx);
-      for (const w of l.warnings) by.set(w, [...(by.get(w) ?? []), it.variation ? `${it.product} - ${it.variation}` : it.product]);
-      if (l.els.some((e) => e.kind === "text" && /[^\x20-\x7e]/.test(e.text))) foreign++;
+      for (const w of layoutLabel(it, t, ctx).warnings) by.set(w, [...(by.get(w) ?? []), it.variation ? `${it.product} - ${it.variation}` : it.product]);
     }
-    return { warnings: [...by.entries()], foreign };
+    return [...by.entries()];
   }, [items, t, ctx]);
 
   const noBarcode = rows.filter((r) => !r.hasBarcode && !r.serial && r.variationId != null);
@@ -123,31 +113,12 @@ export function LabelsWorkbench({ initial, from, templates, startTemplateId, pri
     } catch { toast("This browser would not keep the labels for the print tab — allow site storage and try again", "error"); return; }
     window.open(`/labels?run=${id}`, "_blank", "noopener");
   };
-  const printer = printers.find((p) => p.id === printerId) ?? null;
-  const toPrinter = () => {
-    if (!ready() || !printer) return;
-    start(async () => {
-      setNote(null);
-      const r = await printLabelsOnPrinterAction({ printerId: printer.id, template: t, items: items.filter((i) => i.qty > 0) });
-      if (!r.ok) { toast(r.error.message, "error"); return; }
-      if (r.data.skippedLines) setNote(`${r.data.skippedLines} line${r.data.skippedLines === 1 ? " was" : "s were"} left out: a label printer's own letters are English only. Use Print (browser) for labels in Malayalam, Hindi or Arabic.`);
-      toast(`${r.data.labels} label${r.data.labels === 1 ? "" : "s"} sent to ${printer.name}`);
-      for (let i = 0; i < 8; i++) {
-        await new Promise((ok) => setTimeout(ok, 1500));
-        const s = await labelJobStatusAction({ jobId: r.data.jobId });
-        if (!s.ok || s.data.status === "printed") return;
-        if (s.data.status === "failed" && s.data.error) { toast(`${printer.name}: ${s.data.error}`, "error"); return; }
-      }
-      toast(`${printer.name} has not taken the labels yet — is the shop PC (desktop app) running?`, "info");
-    });
-  };
-  const download = () => {
-    if (!ready() || !printer) return;
-    start(async () => {
-      const r = await labelCommandsAction({ printerId: printer.id, template: t, items: items.filter((i) => i.qty > 0) });
-      if (r.ok) saveFile(r.data.fileName, r.data.commands); else toast(r.error.message, "error");
-    });
-  };
+  // a label printer gets exactly this run; lines in other scripts go as pictures this browser draws (LabelPrinterBox)
+  const toPrint = () => items.filter((i) => i.qty > 0);
+  const printerBlocked = !total ? "Set how many labels to print" : problem ? problem.message : t.media !== "roll" ? "A label printer needs a roll template — this one is a sheet." : null;
+  const sendToPrinter: LabelSend = ({ printerId, glyphs, download }) =>
+    (download ? labelCommandsAction : printLabelsOnPrinterAction)({ printerId, template: t, items: toPrint(), glyphs });
+  const printerTexts = () => toPrint().flatMap((it) => layoutLabel(it, t, ctx).els);
 
   const save = (name: string | null) => start(async () => {
     const r = await saveLabelTemplateAction(name == null && saved ? { ...t, id: saved.id } : { ...t, name: name ?? t.name });
@@ -279,19 +250,7 @@ export function LabelsWorkbench({ initial, from, templates, startTemplateId, pri
           )}
           <div className="mt-3 flex flex-col gap-2">
             <Button type="button" className="w-full justify-center" onClick={print} disabled={!total} hotkey="Ctrl+P">Print {total || ""} label{total === 1 ? "" : "s"}</Button>
-            {printers.length > 0 && (
-              <div className="rounded border border-line p-2">
-                <div className="mb-1 text-[12px] font-semibold text-ink-soft">Label printer</div>
-                <div className="flex gap-1.5">
-                  <Select value={printerId ?? ""} onChange={(e) => setPrinterId(Number(e.target.value))} aria-label="Label printer" className="min-w-0 flex-1">{printers.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.profile.toUpperCase()})</option>)}</Select>
-                  <Button type="button" variant="money" onClick={toPrinter} disabled={busy || !total || t.media !== "roll" || !printer?.networked} title={!printer?.networked ? "This printer has no network address — use Download .prn" : undefined}>Print on it</Button>
-                  <Button type="button" variant="secondary" onClick={download} disabled={busy || !total || t.media !== "roll"} title="The printer's commands as a file">Download .prn</Button>
-                </div>
-                {t.media !== "roll" && <p className="mt-1 text-[11.5px] text-ink-soft">A label printer needs a roll template — this one is a sheet.</p>}
-                {t.media === "roll" && foreign > 0 && <p className="mt-1 text-[11.5px] text-amber-800">{foreign} item{foreign === 1 ? " has" : "s have"} words that are not in English letters (or the {sym} sign). A label printer&apos;s own letters can&apos;t print them: those lines are left out and the price prints with the currency code. The barcode and English lines print as shown. Use Print above for the full label.</p>}
-                {note && <div className="mt-1"><Alert tone="info">{note}</Alert></div>}
-              </div>
-            )}
+            <LabelPrinterBox printers={printers} blocked={printerBlocked} texts={printerTexts} send={sendToPrinter} />
           </div>
         </Card>
       </div>

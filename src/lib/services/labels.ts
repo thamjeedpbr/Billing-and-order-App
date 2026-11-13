@@ -12,7 +12,9 @@ import {
 import { isBarcodeType } from "@/lib/barcode";
 import { instoreEan13 } from "@/lib/barcode/ean";
 import { scaleBarcodeSchema, type ScaleBarcode } from "@/lib/barcode/scan";
-import { buildThermalJob, calibrateLabels, encodeLabels, isLabelProfile, thermalSym, type LabelPrinter } from "@/lib/print/label";
+import { buildThermalJob, calibrateLabels, encodeLabels, isLabelProfile, labelPayloadForQueue, thermalSym, type LabelPrinter, type ThermalItem } from "@/lib/print/label";
+import { glyphMap, type GlyphWire } from "@/lib/print/bitmap";
+import { LABEL_USES, labelUsesSchema, type LabelUses } from "@/lib/label-kinds";
 import { nextNumber } from "./numbering";
 import { enqueueJob } from "./print";
 import type { Tx } from "./stock";
@@ -320,6 +322,22 @@ export async function saveScaleBarcode(tx: Tx, session: Session, input: ScaleBar
   return v;
 }
 
+// ---------- which template the other modules' labels use (Settings › Labels) ----------
+/** The used-phone price tag / repair sticker template choices (lib/label-kinds.ts), checked against the shop's templates. */
+export async function saveLabelUses(tx: Tx, session: Session, input: LabelUses) {
+  const bid = session.business!.id;
+  const v = labelUsesSchema.parse(input);
+  for (const k of LABEL_USES) {
+    const c = v[k];
+    if (typeof c !== "number") continue;
+    const [t] = await tx.execute<{ id: number }>(sql`select id from label_templates where id = ${c} and business_id = ${bid}`);
+    if (!t) throw new AppError("That template no longer exists", k);
+  }
+  await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{labelUses}', ${JSON.stringify(v)}::jsonb), updated_at = now() where id = ${bid}`);
+  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "label_settings", entityId: bid, action: "label_uses", changes: v });
+  return v;
+}
+
 // ---------- label printers (TSPL / ZPL) through the print queue ----------
 export type LabelPrinterRow = { id: number; name: string; locationId: number | null; connection: string; ip: string | null; port: number; cfg: LabelPrinter };
 
@@ -335,6 +353,9 @@ export async function labelPrinters(session: Session, tx?: Tx): Promise<LabelPri
   }));
 }
 
+/** What the "Print to label printer" box needs to know about a printer (components/print/LabelPrinterBox.tsx). */
+export const labelPrinterOption = (p: LabelPrinterRow) => ({ id: p.id, name: p.name, profile: p.cfg.profile, dpi: p.cfg.dpi, connection: p.connection, networked: p.connection === "network" && !!p.ip });
+
 async function labelPrinter(tx: Tx, session: Session, printerId: number) {
   const p = (await labelPrinters(session, tx)).find((x) => x.id === printerId);
   if (!p) throw new AppError("Pick a label printer (Settings › Printers, command profile TSPL or ZPL)", "printerId");
@@ -343,26 +364,39 @@ async function labelPrinter(tx: Tx, session: Session, printerId: number) {
   return { ...p, jobLocationId: Number(loc.id) };
 }
 
-/** The commands for a run on a given printer — what goes in the queue, and what "Download .prn" saves. */
-export function labelRunCommands(session: Session, cfg: LabelPrinter, template: LabelTemplate, items: LabelRunItem[]) {
+/**
+ * The commands for a run on a given printer — what goes in the queue, what "Download .prn" saves and what a USB
+ * printer on this computer is sent. `glyphs` = the lines in other scripts as pictures the browser drew at this
+ * printer's dpi (lib/print/bitmap.ts); without one, a line is printed with the currency code or left out.
+ */
+export function labelRunCommands(session: Session, cfg: LabelPrinter, template: LabelTemplate, items: ThermalItem[], glyphs?: GlyphWire[] | null) {
   const b = session.business!;
-  const { job, labels, skippedLines } = buildThermalJob(template, items, { shop: b.name, sym: thermalSym(b.currencySymbol ?? "", b.currencyCode) }, cfg.gapMm);
+  const sym = b.currencySymbol ?? "";
+  const { job, labels, skippedLines } = buildThermalJob(template, items, { shop: b.name, sym }, cfg.gapMm, { dpi: cfg.dpi, glyphs: glyphMap(glyphs), asciiSym: thermalSym(sym, b.currencyCode) });
   if (!labels) throw new AppError("Set how many labels to print");
   return { commands: encodeLabels(job, cfg), labels, skippedLines };
+}
+
+/** Why a printer can't take a queued job (it has no network address / it is plugged into a computer), or null. */
+function notQueueable(p: { connection: string; ip: string | null }) {
+  if (p.connection === "usb_local") return "This label printer is plugged into a computer — print from Chrome or Edge on that computer, or use Download .prn";
+  if (p.connection !== "network" || !p.ip) return "This label printer has no network address — set its IP in Settings › Printers, or use Download .prn";
+  return null;
 }
 
 /**
  * Queue a label run on a network label printer (`print_jobs.kind = 'label'`; the shop PC / print agent sends the
  * commands as they are — lib/print/bytes.ts). Returns the job id, how many labels, and how many lines were left out
- * because the printer's built-in fonts can't print their script.
+ * (another script with no picture for it). `items` may be product labels or labels already placed (lib/label-kinds.ts).
  */
-export async function queueLabelPrint(tx: Tx, session: Session, input: { printerId: number; template: LabelTemplate; items: LabelRunItem[] }) {
+export async function queueLabelPrint(tx: Tx, session: Session, input: { printerId: number; template: LabelTemplate; items: ThermalItem[]; glyphs?: GlyphWire[] | null }) {
   const p = await labelPrinter(tx, session, input.printerId);
-  if (p.connection !== "network" || !p.ip) throw new AppError("This label printer has no network address — set its IP in Settings › Printers, or use Download .prn");
+  const why = notQueueable(p);
+  if (why) throw new AppError(why);
   const template = labelTemplateSchema.parse(input.template);
   if (template.media !== "roll") throw new AppError("A label printer needs a roll template — pick one (or print this sheet from the browser)");
-  const { commands, labels, skippedLines } = labelRunCommands(session, p.cfg, template, input.items);
-  const jobId = await enqueueJob(tx, { businessId: session.business!.id, locationId: p.jobLocationId, printerId: p.id, kind: "label", payload: commands,
+  const { commands, labels, skippedLines } = labelRunCommands(session, p.cfg, template, input.items, input.glyphs);
+  const jobId = await enqueueJob(tx, { businessId: session.business!.id, locationId: p.jobLocationId, printerId: p.id, kind: "label", payload: labelPayloadForQueue(commands),
     previewText: `${labels} label${labels === 1 ? "" : "s"} · ${template.name}`, refTable: "printers", refId: p.id });
   return { jobId, labels, skippedLines, locationId: p.jobLocationId };
 }
@@ -386,8 +420,9 @@ export async function labelPrinterTool(tx: Tx, session: Session, printerId: numb
 /** Queue a test label or a calibration on a network label printer. */
 export async function queueLabelPrinterTool(tx: Tx, session: Session, printerId: number, what: "test" | "calibrate") {
   const { printer, commands, template } = await labelPrinterTool(tx, session, printerId, what);
-  if (printer.connection !== "network" || !printer.ip) throw new AppError("This label printer has no network address — set its IP, or use Download .prn");
-  const jobId = await enqueueJob(tx, { businessId: session.business!.id, locationId: printer.jobLocationId, printerId: printer.id, kind: "label", payload: commands,
+  const why = notQueueable(printer);
+  if (why) throw new AppError(why);
+  const jobId = await enqueueJob(tx, { businessId: session.business!.id, locationId: printer.jobLocationId, printerId: printer.id, kind: "label", payload: labelPayloadForQueue(commands),
     previewText: `${what === "test" ? "Test label" : "Calibrate"} · ${template.name}`, refTable: "printers", refId: printer.id });
   return { jobId, locationId: printer.jobLocationId };
 }

@@ -771,7 +771,7 @@ export function SaleForm({
           cols={{ unitPrice: col.unit_price, taxMode: col.tax_mode, discount: col.discount, tax: col.tax }}
           contactId={contactId && !isWalkIn ? Number(contactId) : null}
           priceGroups={priceGroups} makeLine={makeLine} makeCustom={makeCustom} autoFocus={!id}
-          locationId={locationId ? Number(locationId) : null}
+          locationId={locationId ? Number(locationId) : null} priceGroupId={priceGroup ? Number(priceGroup) : null}
         />
       </EditorLayout>
       {payModalOpen && (

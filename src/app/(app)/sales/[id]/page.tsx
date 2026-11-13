@@ -60,7 +60,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
   // shop thermal printers at the bill's location (network / print agent; "browser" ones print from the page itself)
   const printers = sale.status === "final" && can(session, "sale.print")
     ? await (await getDb()).select({ id: s.printers.id, name: s.printers.name }).from(s.printers)
-        .where(and(eq(s.printers.businessId, session.business!.id), eq(s.printers.isActive, true), sql`${s.printers.connection} <> 'browser'`,
+        .where(and(eq(s.printers.businessId, session.business!.id), eq(s.printers.isActive, true), sql`${s.printers.connection} not in ('browser', 'usb_local')`, sql`${s.printers.profile} not in ('tspl', 'zpl')`,
           sql`(${s.printers.locationId} is null or ${s.printers.locationId} = ${sale.locationId})`)).orderBy(s.printers.name)
     : [];
   const share = sale.status === "final" ? { publicId: sale.publicId, docNo: sale.docNo, customer: sale.customer?.displayName ?? null, mobile: sale.customer?.mobile ?? null, altMobile: sale.customer?.alternateNumber ?? null, total: sale.grandTotal, due } : null;

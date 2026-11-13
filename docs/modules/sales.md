@@ -17,7 +17,7 @@ Reference: `SellController`, `SellPosController`, `transaction_sell_lines`.
 
 ## POS specifics
 - Register must be open (opening cash). Cashier's location fixed by `default_location_id`.
-- Add by scan/search/click; qty edit inline; **weighable items** open the scale capture widget (live weight from a connected scale — Web Serial/Bluetooth/agent — or a weight-embedded barcode from a label scale; see kitchen-orders.md §4c); per-line discount & price edit gated by permissions.
+- Add by scan (scanner, or the camera button next to the search — products.md §Scanning)/search/click; qty edit inline; **weighable items** open the scale capture widget (live weight from a connected scale — Web Serial/Bluetooth/agent — or a weight-embedded barcode from a label scale; see kitchen-orders.md §4c); per-line discount & price edit gated by permissions.
 - **Park / resume** direct carts (one tap; parked carts shown as chips) for serving several walk-ins; kitchen orders never need parking.
 - **Order mode** (Sales Order) vs **direct sale**: a direct sale invoices immediately; anything needing kitchen/packing/delivery/future date is a Sales Order first (sales-orders.md).
 - **Order type** on the header: Dine-in (table, covers), Takeaway (token, packing charge), **Delivery** (address from the customer's saved addresses or new with map pin, phone, zone → **delivery charge** auto (zone/distance/free-above), rider, COD/prepaid, delivery status pipeline, delivery slip) — see kitchen-orders.md §1. Works for direct sales too (a shop delivering groceries without a kitchen).

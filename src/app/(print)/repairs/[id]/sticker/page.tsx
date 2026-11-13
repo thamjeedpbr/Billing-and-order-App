@@ -1,8 +1,11 @@
 import { notFound } from "next/navigation";
 import QRCode from "qrcode";
 import { requirePermission } from "@/lib/auth/session";
-import { batchJobIds, getJob } from "@/lib/services/repair";
 import { repairSettings, STICKER_SIZES } from "@/lib/services/repair-settings";
+import { repairStickerLabels } from "@/lib/services/label-uses";
+import { labelPrinterOption, labelPrinters } from "@/lib/services/labels";
+import { LabelSheet } from "@/components/products/LabelSheet";
+import { UseLabelTools } from "@/components/print/UseLabelTools";
 import { ReceiptAutoPrint } from "@/app/(print)/print/sales/[id]/print";
 import { deviceName } from "@/components/repairs/status";
 import { businessCountry } from "@/lib/countries";
@@ -10,22 +13,37 @@ import { showPhone } from "@/lib/phone-core";
 import { displayTimeZone } from "@/lib/format";
 
 /**
- * Device sticker (modules/repair.md §2 Print): a small label for the label printer, stuck on the phone or its bag —
- * job no in large type, a QR of the job number (scan it into the repairs search, F3), customer, device, problem and
- * date. One label per device of the batch. Size from Settings › Repair, or `?size=50x25`. Never the lock or prices.
+ * Device sticker (modules/repair.md §2 Print; products.md §Labels › Other labels): stuck on the phone or its bag — job
+ * no in large type with a QR of it (scan it into the repairs search, F3), customer and the mobile's last digits,
+ * device, problem, received / promised date. One label per device of the batch (`?one=1` = just this job). Prints on
+ * the label template chosen in Settings › Labels (sheet or roll) and can go straight to a TSPL / ZPL label printer;
+ * a shop with no templates (or "Built-in layout", `?t=builtin`) gets the fixed layout, sized by Settings › Repair or
+ * `?size=50x25`. Never the lock or prices.
  */
 export const metadata = { title: "Device sticker" };
 
-export default async function JobSticker({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ size?: string; one?: string }> }) {
+export default async function JobSticker({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ size?: string; one?: string; t?: string }> }) {
   const { id } = await params; const sp = await searchParams;
   const session = await requirePermission("repair.print");
-  const first = await getJob(session, Number(id));
-  if (!first) notFound();
+  const t = typeof sp.t === "string" ? sp.t.slice(0, 20) : null;
+  const one = !!sp.one;
+  const r = await repairStickerLabels(session, Number(id), one, t);
+  if (!r) notFound();
+  const jobs = r.data.jobs;
+  const keep = { one: one ? "1" : null, t };
+  if (r.template) {
+    const printers = (await labelPrinters(session)).map(labelPrinterOption);
+    const b = session.business!;
+    return (<>
+      <LabelSheet items={r.items} t={r.template} ctx={{ shop: b.name, sym: b.currencySymbol }} />
+      <UseLabelTools use="repairSticker" id={Number(id)} qty={1} one={one} t={t} templates={r.templates.map((x) => ({ id: x.id, name: x.name, media: x.media }))} current={r.template.id}
+        keep={keep} printers={printers} els={r.items.flatMap((i) => i.els)} warnings={r.warnings} copies={false} autoPrint={!(r.template.media === "roll" && printers.length > 0)} />
+    </>);
+  }
+  // the fixed layout from before label templates
   const settings = repairSettings(session.business!.settings);
   const size = (STICKER_SIZES as readonly string[]).includes(sp.size ?? "") ? sp.size! : settings.stickerSize;
   const [w, h] = size.split("x").map(Number) as [number, number];
-  const ids = sp.one ? [first.job.id] : await batchJobIds(session, first.job);
-  const jobs = (await Promise.all(ids.map((x) => (x === first.job.id ? first : getJob(session, x))))).filter((x): x is NonNullable<typeof x> => !!x);
   const qrs = await Promise.all(jobs.map((j) => QRCode.toString(j.job.jobNo, { type: "svg", margin: 0, errorCorrectionLevel: "M" })));
   const qr = Math.min(h - 4, w * 0.4);
   const small = h <= 25;
@@ -48,7 +66,8 @@ export default async function JobSticker({ params, searchParams }: { params: Pro
         </div>
       ))}
       <div className="no-print mt-3 flex flex-wrap justify-center gap-2 p-2 text-[12px]">
-        {STICKER_SIZES.map((z) => <a key={z} className={`rounded border px-3 py-1 ${z === size ? "border-black font-semibold" : ""}`} href={`?size=${z}${sp.one ? "&one=1" : ""}`}>{z.replace("x", " × ")} mm</a>)}
+        {STICKER_SIZES.map((z) => <a key={z} className={`rounded border px-3 py-1 ${z === size ? "border-black font-semibold" : ""}`} href={`?size=${z}${sp.one ? "&one=1" : ""}${t ? `&t=${encodeURIComponent(t)}` : ""}`}>{z.replace("x", " × ")} mm</a>)}
+        {r.templates.map((x) => <a key={x.id} className="rounded border px-3 py-1" href={`?t=${x.id}${sp.one ? "&one=1" : ""}`}>{x.name}</a>)}
       </div>
       <ReceiptAutoPrint kind="receipt" />
     </div>

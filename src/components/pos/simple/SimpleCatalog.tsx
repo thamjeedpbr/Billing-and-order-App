@@ -2,6 +2,7 @@
 import type { RefObject } from "react";
 import { fmt } from "@/components/documents/money";
 import { useT } from "@/lib/i18n";
+import { CameraScan } from "@/components/shared/CameraScan";
 import { TILE_COLOURS, tilePrice } from "../PosCatalog";
 import type { Catalog, Item } from "../types";
 
@@ -30,7 +31,8 @@ export function SimpleCatalog({
   q: string;
   setQ: (q: string) => void;
   searchRef: RefObject<HTMLInputElement | null>;
-  onSearchEnter: () => void;
+  /** Enter in the search box, or a camera scan (`scanned` = the code read) */
+  onSearchEnter: (scanned?: string) => void;
   variantsOf: Map<number, Item[]>;
   priceOf: (i: Item) => number;
   sym: string;
@@ -72,6 +74,8 @@ export function SimpleCatalog({
             </button>
           )}
         </div>
+        <CameraScan label="" title={t("Scan a barcode with the camera")} onScan={(code) => onSearchEnter(code)}
+          className="!h-14 !w-14 shrink-0 justify-center !rounded-xl max-sm:!h-11 max-sm:!w-11 max-sm:!border-white/25 max-sm:!bg-white/10 max-sm:!text-white" />
       </div>
       <div className="flex gap-2 overflow-x-auto border-b border-line bg-white px-3 py-2 max-sm:py-2.5">
         {hasFeatured && <button type="button" onClick={() => setCat("featured")} className={chip(cat === "featured")}>{t("Favourites")}</button>}

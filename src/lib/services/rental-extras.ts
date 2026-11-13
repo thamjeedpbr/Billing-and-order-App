@@ -494,10 +494,11 @@ export async function publicRentalTx(db: Tx, token: string): Promise<PublicRenta
   return {
     businessId: r.businessId, businessName: b?.name ?? "", currencySymbol: b?.sym ?? "₹", timeZone: b?.tz ?? "Asia/Kolkata", countryId: b?.countryId ?? null, locationId: r.locationId,
     rentNo: r.rentNo, status: r.status, customer: (c?.name ?? "").split(/\s+/)[0] ?? "", startAt: r.startAt.toISOString(), endAt: r.endAt.toISOString(),
-    lines: lines.map((l) => ({ name: prods.get(l.productId)?.name ?? "Item", qty: new Decimal(l.qty).toString(), label: coverLabel(l.pricingBreakdown), rent: new Decimal(l.rentAmount).toFixed(2), insurance: new Decimal(l.insuranceAmount).toFixed(2), deposit: new Decimal(l.depositAmount).toFixed(2), insuranceTerms: l.insurance ? l.insuranceTerms ?? null : null })),
+    lines: lines.map((l) => ({ name: prods.get(l.productId)?.name ?? "Item", qty: new Decimal(l.qty).toString(), label: coverLabel(l.pricingBreakdown), rent: new Decimal(l.rentAmount).toFixed(2), insurance: new Decimal(l.insuranceAmount).toFixed(2), deposit: new Decimal(l.depositAmount).toFixed(2), insuranceTerms: l.insurance && !r.insuranceTerms ? l.insuranceTerms ?? null : null })),
     addons: addons.map((a) => ({ name: a.name, qty: new Decimal(a.qty).toString(), amount: new Decimal(a.amount).toFixed(2) })),
     totals, billTotal, billed: new Decimal(ib?.t ?? 0).toFixed(2), depositRequired: new Decimal(r.depositRequired).toFixed(2),
-    terms: cfg.terms, insuranceTerms: cfg.insuranceTerms, graceMinutes: cfg.graceMinutes,
+    // terms written for this one rental replace the items' / shop's (same rule as the agreement print)
+    terms: cfg.terms, insuranceTerms: r.insuranceTerms || cfg.insuranceTerms, graceMinutes: cfg.graceMinutes,
     acceptedAt: r.quoteAcceptedAt?.toISOString() ?? null, acceptedName: r.quoteAcceptedName ?? null,
     canAccept: r.status === "draft" && !r.quoteAcceptedAt && r.startAt.getTime() > Date.now(),
   };

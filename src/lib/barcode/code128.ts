@@ -18,15 +18,20 @@ const PATTERNS = [
   "214121", "412121", "111143", "111341", "131141", "114113", "114311", "411113", "411311", "113141",
   "114131", "311141", "411131", "211412", "211214", "211232", "2331112",
 ];
-const START_B = 104, START_C = 105, STOP = 106;
+const START_B = 104, START_C = 105, STOP = 106, CODE_B = 100;
 
 /** The symbol values (start … checksum, stop) for a value. */
 export function code128Codes(value: string): number[] {
   const text = [...value].filter((ch) => { const c = ch.charCodeAt(0); return c >= 32 && c <= 126; }).join("");
-  const useC = /^\d+$/.test(text) && text.length >= 4 && text.length % 2 === 0;
+  // all digits: code set C (two digits a symbol); an odd count ends with CODE B (100) and the last digit, so a 15-digit
+  // IMEI stays as short as a 14-digit code instead of falling back to set B (twice as long, bars too thin on a label)
+  const useC = /^\d+$/.test(text) && text.length >= 4;
   const codes: number[] = [useC ? START_C : START_B];
-  if (useC) for (let i = 0; i < text.length; i += 2) codes.push(Number(text.slice(i, i + 2)));
-  else for (const ch of text) codes.push(ch.charCodeAt(0) - 32);
+  if (useC) {
+    const even = text.length - (text.length % 2);
+    for (let i = 0; i < even; i += 2) codes.push(Number(text.slice(i, i + 2)));
+    if (even < text.length) codes.push(CODE_B, text.charCodeAt(even) - 32);
+  } else for (const ch of text) codes.push(ch.charCodeAt(0) - 32);
   const check = codes.reduce((sum, c, i) => sum + c * (i === 0 ? 1 : i), 0) % 103;
   return [...codes, check, STOP];
 }

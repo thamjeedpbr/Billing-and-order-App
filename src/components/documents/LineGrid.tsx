@@ -1,7 +1,10 @@
 "use client";
 import { useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
-import { searchVariationsAction } from "@/lib/services/purchases";
+import { scanLineAction, searchVariationsAction } from "@/lib/services/purchases";
+import type { LineScan } from "@/lib/services/line-scan";
+import { CameraScan } from "@/components/shared/CameraScan";
+import { toast } from "@/components/ui/toast";
 import { lastRatesAction, type PastRate } from "@/lib/services/line-rates";
 import { Badge } from "@/components/ui";
 import { fmt, lineMath, totalsMath, type EditLine } from "@/components/documents/money";
@@ -20,11 +23,13 @@ import { serialNote } from "@/lib/serials";
  * Rate cell opens the price list (default + price groups) and what this customer / supplier was charged before.
  * Enter moves to the next cell; past the last one the next row starts. Ctrl+Delete removes a row, Ctrl+D copies it.
  * Every field is posted as hidden `lines[i].*` inputs, so the services read the form exactly as before.
+ * Scanning (a scanner's Enter, or the camera button) goes through `scanLineAction` first — the POS order: exact
+ * barcode, exact SKU, weighing-scale label (adds its weight), then on a sale an IMEI / serial in stock at the shop.
  */
 export type LineGridCols = { unitPrice: boolean; taxMode: boolean; discount: boolean; tax: boolean; sellInc?: boolean };
 type Col = "item" | "qty" | "rate" | "mode" | "dtype" | "dval" | "tax" | "sell";
 
-export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId, priceGroups = [], makeLine, makeCustom, autoFocus, error, locationId = null }: {
+export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId, priceGroups = [], makeLine, makeCustom, autoFocus, error, locationId = null, priceGroupId = null }: {
   kind: "sale" | "purchase";
   lines: EditLine[]; setLines: Dispatch<SetStateAction<EditLine[]>>;
   cols: LineGridCols; taxCats: Array<{ id: number; name: string; rate: number }>; sym: string;
@@ -37,6 +42,8 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
   error?: ReactNode;
   /** sale: the bill's shop — the "Which unit?" picker lists serial-tracked units in stock there */
   locationId?: number | null;
+  /** sale: the bill's price group — a price-embedded scale label is divided by its price */
+  priceGroupId?: number | null;
 }) {
   const [pickFor, setPickFor] = useState<string | null>(null);
   const picking = pickFor ? lines.find((l) => l.key === pickFor) ?? null : null;
@@ -63,7 +70,36 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
       <span className={`shrink-0 tabular-nums text-[12px] ${active ? "" : "text-ink-soft"}`}>{fmt(kind === "sale" ? (o.sellPriceInc ?? 0) : (o.purchasePriceExc ?? 0), sym)}{o.unit ? ` / ${o.unit}` : ""}</span>
     </div>
   );
-  const addAt = (line: EditLine) => { const at = lines.length; setLines((ls) => [...ls, line]); grid.focusCell(at, 1); if (kind === "sale" && line.serialised && locationId) setPickFor(line.key); };
+  const addAt = (line: EditLine) => { const at = lines.length; setLines((ls) => [...ls, line]); grid.focusCell(at, 1); if (kind === "sale" && line.serialised && locationId && !line.serials?.length) setPickFor(line.key); };
+
+  // a scanned code → its line (null from the server = not a code: the name search carries on)
+  const applyScan = (r: LineScan | null): boolean => {
+    if (!r) return false;
+    if (r.via === "refused") { toast(r.message, "error"); return true; }
+    const line = makeLine(r.variation);
+    if (r.via === "scale") {
+      if (!(Number(r.quantity) > 0)) { toast(`${line.name} has no price — the label's price can't be turned into a weight`, "error"); return true; }
+      addAt({ ...line, quantity: r.quantity });
+      toast(`${fmtQty(r.quantity)}${line.unit ? ` ${line.unit}` : ""} of ${line.name}`);
+      return true;
+    }
+    if (r.via === "serial") {
+      const price = r.price != null ? String(r.price) : null;
+      addAt({ ...line, name: r.label ? `${line.name} (${r.label})` : line.name, quantity: "1", serials: [r.serial], ...(price ? { unitPrice: price, sellPriceInc: price } : {}) });
+      return true;
+    }
+    addAt(line);
+    return true;
+  };
+  const scanOpts = { kind, locationId, priceGroupId };
+  // only codes go to the server first: one word with a digit (a barcode, SKU, scale label, IMEI); names pick at once
+  const onEnterText = (text: string) => (/^\S{3,}$/.test(text) && /\d/.test(text) ? scanLineAction(text, scanOpts).then(applyScan) : null);
+  const onCamera = async (code: string) => {
+    const hit = applyScan(await scanLineAction(code, scanOpts).catch(() => null));
+    if (hit) return;
+    const [first] = await search(code).then((g) => g[0]?.options ?? []).catch(() => []);
+    if (first) addAt(makeLine(first)); else toast(`No item has the code ${code}`, "error");
+  };
   const replaceAt = (i: number, v: PickedVariation) => {
     const key = lines[i]?.key;
     setLines((ls) => ls.map((x, j) => (j === i ? { ...makeLine(v), key: x.key, quantity: x.quantity, note: x.note } : x)));
@@ -190,15 +226,21 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
             <tr className="bg-zebra/40">
               <td className="!px-2 text-center text-[12px] text-ink-soft">{lines.length + 1}</td>
               <td colSpan={order.length + 2}>
-                <TypeAheadCell<PickedVariation>
-                  key={lines.length}
-                  value="" minChars={1} className={cell}
-                  placeholder={lines.length ? "Next item: type a name or scan a barcode" : "Type an item name or scan a barcode. Enter adds it."}
-                  inputProps={{ ...gridCell(lines.length, 0), autoFocus, "aria-label": "New line item" }}
-                  search={search} optionKey={(o) => String(o.variationId)} renderOption={productOption}
-                  onPick={(v) => addAt(makeLine(v))}
-                  extras={(q) => (q ? [{ label: `Add "${q}" as a custom item`, hint: "no stock · type its rate", onSelect: (name) => addAt(makeCustom(name)) }] : [])}
-                />
+                <div className="flex items-center">
+                  <div className="min-w-0 flex-1">
+                    <TypeAheadCell<PickedVariation>
+                      key={lines.length}
+                      value="" minChars={1} className={cell}
+                      placeholder={lines.length ? "Next item: type a name or scan a barcode" : "Type an item name or scan a barcode. Enter adds it."}
+                      inputProps={{ ...gridCell(lines.length, 0), autoFocus, "aria-label": "New line item" }}
+                      search={search} optionKey={(o) => String(o.variationId)} renderOption={productOption}
+                      onPick={(v) => addAt(makeLine(v))}
+                      onEnterText={onEnterText}
+                      extras={(q) => (q ? [{ label: `Add "${q}" as a custom item`, hint: "no stock · type its rate", onSelect: (name) => addAt(makeCustom(name)) }] : [])}
+                    />
+                  </div>
+                  <CameraScan label="" title="Scan a barcode with the camera" onScan={(code) => void onCamera(code)} className="mx-1 !h-[26px] shrink-0" />
+                </div>
               </td>
             </tr>
           </tbody>

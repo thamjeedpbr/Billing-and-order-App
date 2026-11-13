@@ -5,6 +5,7 @@ import { toast } from "@/components/ui/toast";
 import { createPrintAgentKey, printJobStatus, revokePrintAgentKey, testPrinter } from "@/lib/services/print-actions";
 import { displayTimeZone } from "@/lib/format";
 import { labelPrinterToolAction } from "@/app/(app)/products/labels/actions";
+import { LocalDeviceControls, saveCommandsFile, sendToLocalPrinter, useLocalDevice } from "./LabelPrinterBox";
 
 type PrinterRow = { id: number; name: string; connection: string; ip: string | null; port: number; profile?: string };
 type AgentRow = { id: number; name: string; location: string; lastSeenAt: string | null; version: string | null; isActive: boolean };
@@ -37,12 +38,7 @@ export function PrinterTools({ printers, agents, locations, canTest, canAgents }
     if (!download) setTest((x) => ({ ...x, [p.id]: "Sending…" }));
     const r = await labelPrinterToolAction({ printerId: p.id, what, download });
     if (!r.ok) { if (download) toast(r.error.message, "error"); else setTest((x) => ({ ...x, [p.id]: r.error.message })); return; }
-    if (download && r.data.commands) {
-      const url = URL.createObjectURL(new Blob([r.data.commands], { type: "application/octet-stream" }));
-      const a = document.createElement("a"); a.href = url; a.download = r.data.fileName ?? "label.prn"; a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
-      return;
-    }
+    if (download && r.data.commands) { saveCommandsFile(r.data.fileName ?? "label.prn", r.data.commands); return; }
     setTest((x) => ({ ...x, [p.id]: what === "test" ? "Test label queued — the shop PC prints it" : "Calibration queued — the printer feeds a few labels to find the gap" }));
   }
 
@@ -61,9 +57,9 @@ export function PrinterTools({ printers, agents, locations, canTest, canAgents }
           <p className="mb-2 text-[12px] text-ink-soft">Prints a short test page. Network printers are printed by the desktop app on the shop&apos;s network.</p>
           <table className="dt"><tbody>{printers.map((p) => (
             <tr key={p.id}>
-              <td className="font-medium">{p.name}<div className="text-[11.5px] text-ink-soft">{p.connection === "network" ? `${p.ip ?? "no IP"}:${p.port}` : p.connection === "agent_usb" ? "USB — not supported yet, use a network printer" : "browser"}</div></td>
+              <td className="font-medium">{p.name}<div className="text-[11.5px] text-ink-soft">{p.connection === "network" ? `${p.ip ?? "no IP"}:${p.port}` : p.connection === "agent_usb" ? "USB — not supported yet, use a network printer" : p.connection === "usb_local" ? "USB on this computer — printed by Chrome / Edge here" : "browser"}</div></td>
               <td className="text-[12.5px]">{test[p.id] ?? ""}</td>
-              <td className="whitespace-nowrap text-right">{p.profile === "tspl" || p.profile === "zpl" ? <span className="inline-flex gap-1">
+              <td className="whitespace-nowrap text-right">{(p.profile === "tspl" || p.profile === "zpl") && p.connection === "usb_local" ? <LocalLabelTools p={p} onMessage={(m) => setTest((x) => ({ ...x, [p.id]: m }))} /> : p.profile === "tspl" || p.profile === "zpl" ? <span className="inline-flex gap-1">
                 <Button variant="secondary" disabled={p.connection !== "network" || !p.ip} onClick={() => void labelTool(p, "test", false)}>Test label</Button>
                 <Button variant="secondary" disabled={p.connection !== "network" || !p.ip} onClick={() => void labelTool(p, "calibrate", false)} title="The printer feeds a few labels and learns where each starts — do it after loading a new roll">Calibrate</Button>
                 <Button variant="ghost" onClick={() => void labelTool(p, "test", true)} title="The test label as a file, for a USB printer's own tool">Download .prn</Button>
@@ -95,6 +91,33 @@ export function PrinterTools({ printers, agents, locations, canTest, canAgents }
           ))}</tbody></table>}
         </Card>
       )}
+    </div>
+  );
+}
+
+/** Test label / Calibrate / Download .prn for a label printer plugged into this computer: this browser sends them. */
+function LocalLabelTools({ p, onMessage }: { p: PrinterRow; onMessage: (m: string) => void }) {
+  const local = useLocalDevice(p.id);
+  const send = (what: "test" | "calibrate") => {
+    sendToLocalPrinter(local, async () => {
+      const r = await labelPrinterToolAction({ printerId: p.id, what, download: true });
+      if (!r.ok) { onMessage(r.error.message); return null; }
+      return r.data.commands;
+    }).then((sent) => { if (sent) onMessage(what === "test" ? "✓ Test label sent" : "✓ Calibration sent — the printer feeds a few labels to find the gap"); })
+      .catch((e: Error) => { if (e.message !== "No printer was picked" && !/No device selected/i.test(e.message)) onMessage(e.message); });
+  };
+  const download = async () => {
+    const r = await labelPrinterToolAction({ printerId: p.id, what: "test", download: true });
+    if (r.ok && r.data.commands) saveCommandsFile(r.data.fileName ?? "label.prn", r.data.commands); else if (!r.ok) toast(r.error.message, "error");
+  };
+  return (
+    <div className="inline-flex flex-col items-end">
+      <span className="inline-flex gap-1">
+        <Button variant="secondary" disabled={!local.supported} onClick={() => send("test")}>Test label</Button>
+        <Button variant="secondary" disabled={!local.supported} onClick={() => send("calibrate")} title="The printer feeds a few labels and learns where each starts — do it after loading a new roll">Calibrate</Button>
+        <Button variant="ghost" onClick={() => void download()} title="The test label as a file">Download .prn</Button>
+      </span>
+      <div className="whitespace-normal text-left"><LocalDeviceControls local={local} /></div>
     </div>
   );
 }

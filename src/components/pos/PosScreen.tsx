@@ -24,6 +24,7 @@ import { SettleOrderSheet } from "./SettleOrderSheet";
 import { DoneSheet } from "./DoneSheet";
 import { BillsAndOrdersSheet } from "./BillsAndOrdersSheet";
 import { useCart } from "./useCart";
+import { CameraScan } from "@/components/shared/CameraScan";
 import { useOrdersLive } from "./useOrdersLive";
 import { PosCatalog } from "./PosCatalog";
 import { CartLines } from "./CartLines";
@@ -1121,6 +1122,8 @@ export function PosScreen({
           />
           <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-white [&>.kbd]:opacity-100"><Kbd>F3</Kbd></span>
         </div>
+        <CameraScan label="" title="Scan a barcode with the camera" onScan={(code) => void onSearchEnter(code)}
+          className="!h-10 !w-10 shrink-0 justify-center !border-white/25 !bg-white/10 !text-white hover:!bg-white/20" />
         {draftId && (
           <Link href={`/sales/${draftId}/edit`} className={`${chip} hidden lg:inline-flex`} title="This cart is a kept bill — open it in the detailed bill screen">
             <Icon name="pause" className="h-4 w-4" />

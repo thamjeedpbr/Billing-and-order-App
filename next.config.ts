@@ -21,7 +21,7 @@ const nextConfig: NextConfig = {
       { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
       // the desktop server is plain http on 127.0.0.1 / the shop LAN: HSTS there would lock tablets out
       ...(desktop ? [] : [{ key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" }]),
-      { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+      { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=()" },
     ];
     return [
       { source: "/:path*", headers: base },

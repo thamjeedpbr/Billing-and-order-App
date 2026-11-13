@@ -10,8 +10,11 @@ export type TypeAheadExtra = { label: string; hint?: string; onSelect: (text: st
  * scroll box never clips it. ↑ / ↓ move, Enter picks, Esc closes — those keys are consumed (preventDefault) while the
  * list is open so the grid's own Enter / arrow handling stays out of the way. `extras` are rows after the results, e.g.
  * "+ New expense head" or "Use as custom item".
+ * `onEnterText`: Enter on typed text (a scanner, a camera) goes here first. Return null to skip (plain typing — the
+ * highlighted option is picked at once), or a promise: true = handled (the cell resets), false = pick as usual from
+ * the results for that text (searched now if the list hasn't caught up with a fast scanner yet).
  */
-export function TypeAheadCell<T>({ value, search, optionKey, renderOption, onPick, extras, placeholder, className, inputProps, minChars = 0, onTextChange }: {
+export function TypeAheadCell<T>({ value, search, optionKey, renderOption, onPick, extras, placeholder, className, inputProps, minChars = 0, onTextChange, onEnterText }: {
   value: string;
   search: (q: string) => Promise<Array<TypeAheadGroup<T>>>;
   optionKey: (o: T) => string;
@@ -21,6 +24,7 @@ export function TypeAheadCell<T>({ value, search, optionKey, renderOption, onPic
   placeholder?: string; className?: string; minChars?: number;
   inputProps?: InputHTMLAttributes<HTMLInputElement> & Record<`data-${string}`, string>;
   onTextChange?: (text: string) => void;
+  onEnterText?: (text: string) => Promise<boolean> | null;
 }) {
   const [text, setText] = useState(value);
   const [open, setOpen] = useState(false);
@@ -30,6 +34,9 @@ export function TypeAheadCell<T>({ value, search, optionKey, renderOption, onPic
   const [pos, setPos] = useState<{ left: number; top: number; width: number; up: boolean } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const seq = useRef(0);
+  /** the text the shown results were searched for */
+  const resultsFor = useRef<string | null>(null);
+  const entering = useRef(false);
   /** The user typed since the last pick — the text is theirs, not `value`. */
   const [dirty, setDirty] = useState(false);
   // follow `value` (a pick, a reset) unless the user is mid-typing
@@ -45,7 +52,7 @@ export function TypeAheadCell<T>({ value, search, optionKey, renderOption, onPic
   const run = (q: string) => {
     if (q.trim().length < minChars) { setGroups([]); return; }
     const n = ++seq.current; setLoading(true);
-    search(q).then((g) => { if (n === seq.current) { setGroups(g); setHi(0); } }).catch(() => {}).finally(() => { if (n === seq.current) setLoading(false); });
+    search(q).then((g) => { if (n === seq.current) { setGroups(g); setHi(0); resultsFor.current = q; } }).catch(() => {}).finally(() => { if (n === seq.current) setLoading(false); });
   };
   useEffect(() => {
     if (!open) return;
@@ -72,6 +79,26 @@ export function TypeAheadCell<T>({ value, search, optionKey, renderOption, onPic
     if (i < flat.length) { const o = flat[i]!; close(); setText(value); onPick(o); return; }
     const x = extraRows[i - flat.length]; if (x) { close(); x.onSelect(text.trim()); }
   };
+  // read after an awaited onEnterText — the latest render's values, not the ones the key press saw
+  const live = useRef({ text, hi, total, pick });
+  useLayoutEffect(() => { live.current = { text, hi, total, pick }; });
+  const enter = (typed: string, job: Promise<boolean>) => {
+    entering.current = true;
+    const fallback = () => {
+      const L = live.current;
+      if (L.text !== typed) return; // typed on meanwhile
+      if (resultsFor.current === typed && L.total > 0) { L.pick(L.hi); return; }
+      // a fast scanner beat the search: search now and take the first result (or the first extra row)
+      search(typed).then((g) => {
+        if (live.current.text !== typed) return;
+        const first = g.flatMap((x) => x.options)[0];
+        if (first !== undefined) { close(); setText(value); onPick(first); return; }
+        const x = extras?.(typed.trim())[0]; if (x) { close(); x.onSelect(typed.trim()); }
+      }).catch(() => {});
+    };
+    job.then((handled) => { if (handled) { close(); setText(latest.current); } else fallback(); }, fallback)
+      .finally(() => { entering.current = false; });
+  };
 
   return (
     <>
@@ -86,6 +113,11 @@ export function TypeAheadCell<T>({ value, search, optionKey, renderOption, onPic
         onBlur={(e) => { setTimeout(() => { close(); setText(latest.current); }, 120); inputProps?.onBlur?.(e); }}
         onChange={(e) => { setDirty(true); setText(e.target.value); setOpen(true); onTextChange?.(e.target.value); }}
         onKeyDown={(e) => {
+          if (e.key === "Enter" && entering.current) { e.preventDefault(); return; }
+          if (e.key === "Enter" && onEnterText && dirty && text.trim() && hi === 0) {
+            const job = onEnterText(text.trim());
+            if (job) { e.preventDefault(); enter(text, job); return; }
+          }
           if (open && total > 0) {
             if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => (h + 1) % total); return; }
             if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => (h - 1 + total) % total); return; }

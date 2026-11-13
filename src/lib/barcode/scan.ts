@@ -1,10 +1,11 @@
 import { z } from "zod";
+import Decimal from "decimal.js";
 import { isValidGtin } from "./ean";
 
 /**
  * What a scanned code means at the counter (modules/products.md §Scanning). Pure: the POS cart, the Simple POS and the
  * tests share it. Order: the exact barcode, then the exact SKU (any letter case), then a weighing-scale label
- * (item code + weight or price inside the barcode). IMEI / serial and the name search come after, in the cart.
+ * (item code + weight or price inside the barcode). IMEI / serial and the name search come after (the POS cart; `services/line-scan.ts` for the sale / purchase forms).
  */
 
 /** Settings › Labels › Weighing-scale labels, kept in `businesses.settings.scaleBarcode`. */
@@ -44,6 +45,17 @@ export function parseScaleBarcode(code: string, cfg: ScaleBarcode | null | undef
   const value = Number(c.slice(cfg.prefix.length + cfg.itemDigits, body)) / 10 ** cfg.decimals;
   if (!(value > 0)) return null;
   return { itemCode, value, kind: cfg.value };
+}
+
+/**
+ * The quantity a scale label stands for: the weight itself, or the label's price ÷ the price per unit (kg), to 3
+ * decimals. 0 when a price label meets an item with no price. Decimal math — never floats (CLAUDE.md).
+ */
+export function scaleQuantity(hit: { value: number; kind: "weight" | "price" }, unitPrice: Decimal.Value | null | undefined): string {
+  const v = new Decimal(hit.value);
+  if (hit.kind === "weight") return v.toDecimalPlaces(3).toString();
+  const each = new Decimal(unitPrice || 0);
+  return each.gt(0) ? v.div(each).toDecimalPlaces(3, Decimal.ROUND_HALF_UP).toString() : "0";
 }
 
 export type ScanItem = { sku: string; barcode: string | null };

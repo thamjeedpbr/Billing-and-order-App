@@ -1,5 +1,5 @@
 import { requirePermission, can } from "@/lib/auth/session";
-import { labelPriceGroups, labelPrinters, labelRowsForDocument, labelRowsForSerials, labelVariations, labelVariationsOfProducts, listLabelTemplates, type LabelRow } from "@/lib/services/labels";
+import { labelPriceGroups, labelPrinterOption, labelPrinters, labelRowsForDocument, labelRowsForSerials, labelVariations, labelVariationsOfProducts, listLabelTemplates, type LabelRow } from "@/lib/services/labels";
 import { decodeLabelItems } from "@/lib/labels";
 import { LabelsWorkbench } from "@/components/products/LabelsWorkbench";
 import { LinkButton, PageHeader } from "@/components/ui";
@@ -40,7 +40,7 @@ export default async function ProductLabelsPage({ searchParams }: { searchParams
       <PageHeader title="Print labels" subtitle="Barcode labels for shelves and packs — pick the items, how many of each, and the label size."
         actions={<LinkButton href={back} variant="secondary" hotkey="Esc" data-hotkey="cancel">Back</LinkButton>} />
       <LabelsWorkbench initial={initial} from={doc ? `${DOC_WORD[doc.type] ?? "stock"} ${doc.docNo ?? ""}`.trim() : null} templates={templates} startTemplateId={Number(str("t")) || null}
-        priceGroups={priceGroups} printers={printers.map((p) => ({ id: p.id, name: p.name, networked: p.connection === "network" && !!p.ip, profile: p.cfg.profile }))}
+        priceGroups={priceGroups} printers={printers.map(labelPrinterOption)}
         canEditLayout={can(session, "settings.labels")} canGenerate={can(session, "product.update")} shop={b.name} sym={b.currencySymbol}
         today={new Intl.DateTimeFormat("en-CA", { timeZone: b.timeZone ?? "Asia/Kolkata" }).format(new Date())} />
     </div>

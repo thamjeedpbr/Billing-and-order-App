@@ -187,6 +187,9 @@ describe("share message templates", () => {
 describe("barcode labels", () => {
   it("Code128: set C for even digit runs, set B otherwise, with the checksum", () => {
     expect(code128Codes("1234")).toEqual([105, 12, 34, 82, 106]);
+    // an odd digit count stays in set C and ends with CODE B + the last digit (a 15-digit IMEI is not set B)
+    expect(code128Codes("12345")).toEqual([105, 12, 34, 100, 21, (105 + 12 + 34 * 2 + 100 * 3 + 21 * 4) % 103, 106]);
+    expect(code128Codes("490154203237518")).toHaveLength(1 + 7 + 2 + 2);
     const b = code128Codes("AB");
     expect(b[0]).toBe(104);
     expect(b.at(-1)).toBe(106);

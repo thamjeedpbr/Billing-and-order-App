@@ -1,10 +1,11 @@
-import type { LabelEl } from "@/lib/labels";
 import { QUIET } from "@/lib/barcode";
-import { dots, type LabelPrinter, type ThermalJob } from "./label";
+import { tsplBitmap } from "./bitmap";
+import { dots, type LabelPrinter, type ThermalEl, type ThermalJob } from "./label";
 
 /**
  * TSPL / TSPL2 (TSC, Xprinter, Gprinter, most generic label printers). Pure. See lib/print/label.ts.
  * SIZE / GAP or BLINE / DENSITY / SPEED / DIRECTION / REFERENCE once, then per row CLS … PRINT 1,n.
+ * A line in another script comes with a picture the browser drew (`glyph`): it goes as BITMAP (binary data).
  */
 const NL = "\r\n";
 /** built-in fonts at 203 dpi: name, character width, height (dots); on a 300 dpi head they are 1.5× */
@@ -22,12 +23,13 @@ function pickFont(heightDots: number, widthDots: number, chars: number, dpi: num
   return { name: pick[0], w: Math.round(pick[1] * k), h: Math.round(pick[2] * k) };
 }
 
-function element(e: LabelEl, x0: number, dpi: number): string[] {
+function element(e: ThermalEl, x0: number, dpi: number): string[] {
   const x = x0 + dots(e.xMm, dpi), y = dots(e.yMm, dpi), w = dots(e.wMm, dpi), h = dots(e.hMm, dpi);
+  if (e.kind === "text" && e.glyph) return [tsplBitmap(x + e.glyph.dx, y + e.glyph.dy, e.glyph)];
   if (e.kind === "text") {
     const f = pickFont(Math.round(h * 1.2), w, e.text.length, dpi);
     const text = e.text.slice(0, Math.max(1, Math.floor(w / f.w)));
-    const tx = x + Math.max(0, Math.round((w - text.length * f.w) / 2)), ty = y + Math.max(0, Math.round((h - f.h) / 2));
+    const tx = x + (e.align === "left" ? 0 : Math.max(0, Math.round((w - text.length * f.w) / 2))), ty = y + Math.max(0, Math.round((h - f.h) / 2));
     const line = (dx: number) => `TEXT ${tx + dx},${ty},"${f.name}",0,1,1,${q(text)}`;
     return e.bold ? [line(0), line(1)] : [line(0)]; // bold = struck twice, one dot apart
   }

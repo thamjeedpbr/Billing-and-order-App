@@ -7,6 +7,7 @@ export const ml: Record<string, string> = {
   // catalogue
   "Search or scan": "തിരയുക / സ്കാൻ",
   "Search or scan a barcode": "പേര് തിരയുക അല്ലെങ്കിൽ ബാർകോഡ് സ്കാൻ ചെയ്യുക",
+  "Scan a barcode with the camera": "ക്യാമറ ഉപയോഗിച്ച് ബാർകോഡ് സ്കാൻ ചെയ്യുക",
   "Clear search": "തിരച്ചിൽ മായ്ക്കുക",
   "★ Favourites": "★ പ്രിയപ്പെട്ടവ",
   "All": "എല്ലാം",

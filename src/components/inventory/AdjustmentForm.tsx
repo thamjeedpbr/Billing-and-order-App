@@ -45,7 +45,7 @@ export function AdjustmentForm({ locations, reasons, defaultLocationId, preset }
         </>}
         footer={<div className="grid grid-cols-5 gap-2"><LinkButton href="/inventory/adjustments" variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton><Button type="submit" disabled={pending || !lines.length} hotkey="Ctrl+S" className="col-span-3">{pending ? "Posting…" : "Post adjustment"}</Button></div>}>
         {err && <div className="mb-3"><Alert>{err.message}</Alert></div>}
-        <div className="mb-3"><ProductPicker onPick={(v) => setLines((ls) => [...ls, mk(v)])} autoFocus /></div>
+        <div className="mb-3"><ProductPicker onPick={(v, q) => setLines((ls) => [...ls, { ...mk(v), quantity: q ?? "1" }])} autoFocus /></div>
         <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
           <table className="dt">
             <thead><tr><th className="w-8 num">#</th><th>Item</th><th className="w-24">Direction</th><th className="w-24 num">Qty</th><th className="w-56">Batch (out) / new batch (in)</th><th className="w-28 num">Unit cost (in)</th><th className="w-40">Expiry (in)</th><th>Line note</th><th className="w-8" /></tr></thead>

@@ -4,10 +4,10 @@ import Decimal from "decimal.js";
 import type { loadDraftAction } from "@/lib/services/sales";
 import { useNow } from "@/components/ui/useNow";
 import { itemName } from "@/lib/format";
-import { resolveScan } from "@/lib/barcode/scan";
+import { resolveScan, scaleQuantity } from "@/lib/barcode/scan";
 import { D, lineMath, newCartKey, whenLabel } from "./types";
 import type { Catalog, Item, Stations, Customer, Line } from "./types";
-import type { SerialPick } from "@/lib/services/serial-actions";
+import type { SerialPick } from "@/lib/services/line-scan";
 
 type LoadedDraft = NonNullable<Awaited<ReturnType<typeof loadDraftAction>>>;
 type Discount = "" | "fixed" | "percentage";
@@ -219,15 +219,15 @@ export function useCart({
    * SKU (any letter case), a weighing-scale label (adds the weight inside it), an IMEI / serial, then the first name match.
    * A SKU is never matched by part ("12" must not add "SKU-1234").
    */
-  const onSearchEnter = async () => {
-    const code = q.trim();
+  const onSearchEnter = async (scanned?: string) => {
+    // `scanned`: a code from the camera (CameraScan) — the same path as a scanner typing it and pressing Enter
+    const code = (typeof scanned === "string" ? scanned : q).trim();
     if (!code) return;
     const hit = resolveScan(code, catalog.items, catalog.scaleBarcode);
     if (hit) {
       if (hit.via === "scale") {
-        const each = priceOf(hit.item);
-        // a price label: the weight is the price ÷ the price per kg
-        const qty = hit.kind === "price" ? (each > 0 ? Math.round((hit.value / each) * 1000) / 1000 : 0) : hit.value;
+        // a price label: the weight is the price ÷ the price per kg (decimal math, lib/barcode/scan.ts)
+        const qty = Number(scaleQuantity(hit, priceOf(hit.item)));
         if (qty > 0) add(hit.item, qty);
       } else add(hit.item);
       setQ("");
@@ -244,6 +244,8 @@ export function useCart({
       }
       if (r && !r.ok) { onSerialRefused?.(r.message); return; }
     }
+    // a camera code that is not a barcode / SKU / IMEI: put it in the search box so the list shows what matches
+    if (typeof scanned === "string") { setQ(code); return; }
     // the name search; the list above also matches part of a SKU, but Enter only takes a name match
     const lc = code.toLowerCase();
     const pick = items.find((i) => itemName(i.name, i.variation).toLowerCase().includes(lc));

@@ -7,6 +7,7 @@ export const hi: Record<string, string> = {
   // catalogue
   "Search or scan": "खोजें या स्कैन करें",
   "Search or scan a barcode": "नाम खोजें या बारकोड स्कैन करें",
+  "Scan a barcode with the camera": "कैमरे से बारकोड स्कैन करें",
   "Clear search": "खोज मिटाएँ",
   "★ Favourites": "★ पसंदीदा",
   "All": "सब",
