@@ -98,7 +98,7 @@ describe("repair job sticker", () => {
     const c = repairStickerContent(d);
     expect(c.rows.map((r) => ("line" in r ? r.line.text : `[${r.bar.want} ${r.bar.code}]`))).toEqual(["[QR RJ-25-0042]", "RJ-25-0042", "Anil ..3210", "Samsung A52 - Black", "Screen broken", "In 13 Nov - Due 15 Nov"]);
     expect(mobileTail(null)).toBe("");
-    expect(repairStickerContent({ ...d, mobile: null, warranty: true }).rows.map((r) => ("line" in r ? r.line.text : "")).filter(Boolean)).toContain("In 13 Nov - Due 15 Nov - W");
+    expect(repairStickerContent({ ...d, mobile: null, warranty: true }).rows.map((r) => ("line" in r ? r.line.text : "")).filter(Boolean)).toContain("In 13 Nov - Due 15 Nov - Warranty");
   });
   it("on a wide label the QR sits on the left and the lines beside it, left-aligned", () => {
     const l = layoutContent(repairStickerContent(d), tmpl({}));
