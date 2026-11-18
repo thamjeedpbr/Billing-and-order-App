@@ -1,6 +1,6 @@
 # 24 — Android offline, phone screens, and "Direct to own database"
 
-Status (2026-11-06): phone mock-ups approved (`docs/mockups/phone.html`); **M2 phone layout in progress** (§4.5). A track not started.
+Status (2026-11-06): phone mock-ups approved (`docs/mockups/phone.html`); **M2 phone layout in progress** (§4.5). **A0 trial run 2026-11-18/19 on the Mac and an Android emulator (§3.3a–§3.3c): it works; a real tablet, storage flushing and start-up time decide the date.**
 **D: offered two ways** (§7 Q1 answered) — plain D (no offline copy, §2.1–§2.4) and D+ with an offline copy, hub or every PC (§2.5). **Plain D for PCs built (2026-11-07, §2.4a)**; D+ and Android D not started. Three requests, one licensing change that ties them together:
 
 1. **Android works offline** like the Windows / Mac app (docs/18).
@@ -228,6 +228,104 @@ internet** — a phone as its own node.
 
 If the spike fails → ship (b) for **POS only** (Simple POS, docs/22) with the rule logic moved into a shared pure-TS
 module used by both server and client, so there is still only one copy of the pricing / tax code.
+
+### 3.3a Trial results so far (A0, 2026-11-18)
+Tooling and how to run it again: `spikes/android-offline/`. Everything below was measured **on the Mac** (Apple
+Silicon, Node 22). No tablet or emulator was at hand, so the four numbers the go / no-go rests on — cold start, time
+per bill, RAM and battery **on a tablet** — are not measured yet.
+
+**The database (PGlite 0.5.16 = PostgreSQL 18.6 as WebAssembly) — works.** The app's driver (postgres.js) connects to
+it through `@electric-sql/pglite-socket` on 127.0.0.1, so no app code changed.
+
+| Check | Result |
+|---|---|
+| Schema, as a shop PC builds it (`bootSchema`: 39 migrations, `custom/*.sql`, 446 permissions) | loads unchanged in 0.7–1.4 s (native Postgres 17: 0.8 s) — 111 tables, 99 triggers, 25 policies |
+| The app's test suites | native Postgres 17: 368 of 368. PGlite: **362 of 368** (read with §3.3c: four suites that make their own database ran inside the shared one) — every billing, stock, FIFO, accounts, purchase, rental, repair, numbering and manufacturing suite, and 5 of the 6 sync suites (engine, client, capture, reviews, inbox). The 6 misses are below — none is a wrong result |
+| Sync between two PGlite databases (one as the website, one as the device) | `sync-engine`, `sync-client`, `sync-reviews` pass: first download, push, pull, ownership, reviews |
+| One bill (3 lines + cash, `saveSaleTx`, own transaction; a back-office invoice, **not flushed to storage** — §3.3c) | **20 ms** median, 26 ms p95 — native Postgres 17 on the same Mac: 15 ms / 27 ms |
+| Opening the database | first time 1.0–1.8 s; afterwards **0.2 s** |
+| Killed (`kill -9`) in the middle of billing (once, by hand) | reopens in 0.2 s; 255 bills, no gap in the numbers, every bill has its stock moves, levels = ledger. Says nothing about a **power cut** — §3.3c |
+| The real server (the 2026-11-06 desktop build, Next 16 standalone) on PGlite | `boot.cjs` 1.1 s, server answering in 0.8 s, `/api/health` → `db: up`, `/` → `/login` → `/setup` |
+| Memory | server ≈ 110 MB. PGlite: 560–700 MB for a moment on its very first start, 200–320 MB at later starts, 70–150 MB while working |
+| Size | server bundle 67 MB (18 MB of it is `sharp` for the Mac, which Android can't use anyway); PGlite 26 MB unpacked; data folder 66 MB with the schema and 255 bills |
+
+**What PGlite does differently — to design around (the serious one, storage flushing, is in §3.3c):**
+- **One session.** Several connections may be open, but while one has a transaction open the others wait. So on the
+  tablet the pool is 1, and nothing may query outside a transaction's own connection while it is open — on a PC
+  that works, here it waits for ever. (`sync-conflicts` fails for exactly this: the *test* inserts through a second
+  connection inside a transaction.) A1 needs a guard in development that throws when this happens, and a pass over
+  the services.
+- **LISTEN / NOTIFY** doesn't arrive through the socket. Only setup D uses it (`bo_live`), and there the listening is
+  on the remote, real Postgres.
+- **Backup:** `tests/desktop-backup.test.ts` hangs (`COPY … TO STDOUT` works; the restore's `COPY … FROM STDIN` is the
+  likely cause, not isolated). The tablet's backup should be PGlite's own `dumpDataDir()` instead of `boot.cjs
+  backup / restore`.
+- **Not rerun, website-only:** `tenants`, `tenant-move`, `platform-overview` and one case of `setup-d` need several
+  real databases or restricted logins in one server; a tablet has neither.
+- PGlite is Postgres **18**, the PCs' is 17. Sync moves rows, not files, and the suites pass across the two.
+
+**The runtime (Node on Android) — nodejs-mobile is out; the replacement is not yet tried on a tablet.**
+- nodejs-mobile's last release is Node **18.20.4** (October 2024). The app is on Next 16.3.5, which needs Node
+  **≥ 20.9**. So §3.2 (a) can't use it.
+- Current Node does run on Android: Termux builds Node 26 for Android arm64 from the official source
+  (`--dest-os=android`), and Node's own `android-configure` does the same with the NDK. The plan: a `node` built for
+  arm64 shipped inside the APK as a native library (Android only runs programs from there), started by the foreground
+  service of §3.3 step 2. For the trial Termux's build is the fastest way; for a release we build our own in CI.
+- `sharp` has no Android build → the Android bundle sets `images.unoptimized`.
+
+**Still to measure, on a real mid-range tablet** (USB debugging on): Node starts inside our APK; cold start (< 8 s);
+one bill (< 500 ms — a tablet's cores are several times slower than this Mac, so 20 ms should leave room); RAM, with
+PGlite's first-start peak the number to watch on 4 GB; battery over 8 h; APK size. **Go / no-go waits for these.**
+
+### 3.3b On Android (emulator, 2026-11-18) — and the independent check
+Android 14 emulator, 4 GB RAM, 4 cores, on an Apple Silicon Mac — **faster than a real mid-range tablet**, so these
+show that it works, not how fast it will be in a shop. Node 24.22.3 for Android arm64 came from Termux (trial only).
+
+| Check | Result |
+|---|---|
+| Node 24 + PGlite + the desktop server build inside an **installed app** (`spikes/android-offline/apk`, targetSdk 36, `untrusted_app` sandbox) | works: the app starts Node from its native-library folder and the WebView shows the server's "Set up this PC" page (`setup-page-on-android.png`) |
+| Features (`03-features.ts`) | 11 of 13, the same two misses as on the Mac |
+| One bill, inside the app sandbox | **40 ms** median, 93 ms p95, 178 ms max |
+| Start, three processes in turn (as the PC does) | first ever 16.5 s (unpack 3.7 s + new database 8.2 s + schema 3.3 s + server 1.3 s); later **4.3–7.8 s** |
+| Start, **one Node process** (`one-process.mjs`: database + server together, schema step skipped when current) | **1.4–3.6 s** to the first page, also after a kill |
+| Memory | default V8: a 1.3 GB spike for ~2 s after each start (optimising WebAssembly compiler). With `--liftoff-only`: no spike, bill time unchanged — database ≈ 270–330 MB, server ≈ 130 MB, one process ≈ 320–335 MB; the app with its WebView ≈ 220 MB more |
+| APK | 62 MB debug build (Node 46 MB → ~18 MB packed, the rest JS) |
+
+**Independent check (9 agents: code sweep of every transaction, Android's rules, a review of this trial's tooling).**
+- *One-session limit in the app's code:* 218 transaction sites read. **3 places to fix for the tablet**:
+  `services/contacts.ts:72` and `:287` (`nextCode()` queries outside the open transaction — pass `tx`), and
+  `lib/desktop/login.ts:40` (`checkOnWebsite()` reads `sync_meta` and waits on the website inside a transaction).
+  Two more in `tenant-move.ts` are website-only. Everywhere else helpers take `tx`.
+- *Android rules to design for:* (1) Android 12+ can kill child processes ("phantom processes") — supervise and
+  restart, use one Node process, or host Node in-process; (2) put Node's libraries in the native-library folder too,
+  not app storage (allowed today, being tightened); (3) every native file 16 KB-aligned (ours is) and re-tested on a
+  16 KB image — the Android 14 emulator used here has 4 KB pages; (4) no `dataSync` service (6 h/day limit on
+  Android 15) — start with no foreground service and a fast, safe restart on resume; (5) the 127.0.0.1 ports are
+  reachable by other apps — put PGlite in the server's process with no listener, and a per-launch secret on the web
+  port; (6) keep the database out of Android's app backup; (7) Play: Node + JS must come inside the Play-delivered
+  app, not from our server.
+
+### 3.3c What the tooling review changed (2026-11-19)
+The review went looking for ways the numbers above could mislead. What it found, and what was re-checked:
+
+| Finding | Checked? | What it means |
+|---|---|---|
+| **PGlite never flushes to storage.** It starts Postgres with `-F` (`fsync = off`), its `fdatasync` is an empty stub and its Node file layer has no `fsync`. | **Measured** (`04-durability.mjs`): 20 commits → 22 writes, **0 flushes**. | A bill that "saved" is in the tablet's memory cache, not yet on the flash. A killed app loses nothing (so the kill test passed); a **power cut or hard reset can lose the last bills or damage the database**. The 20 ms / 40 ms bill times also leave the flush out. |
+| …and it can be fixed in a few lines. | **Measured**: start without `-F`, `wal_sync_method=fsync`, and give the Node file layer an `fsync` → 20 commits, **20 flushes**, 3.4 ms per commit on the Mac. | A1 must ship this and then test a real power cut on a tablet (pull the battery / hold power while billing). The flush will cost more on tablet flash than on the Mac — unmeasured. |
+| With several connections, queries can cross **outside** a transaction too (the driver sends a query in two steps; the socket bridge shares one session). | From reading the code — not run. | A pool of 1 is needed for correct answers, not only to avoid waiting. Better: PGlite inside the server's process with no socket (`one-process.mjs` direction). The server-on-PGlite runs here only loaded `/`, `/login`, `/setup` and `/api/health`. |
+| The socket bridge hangs for ever after one internal PGlite error (its queue never recovers). | From reading the code (`pglite-socket/src/index.ts`, the `catch` in `processQueue`). | Probably why `tests/desktop-backup.test.ts` hung. Another reason not to ship the socket bridge. |
+| Four suites that make their own database (`countries`, `licensing`, `impersonation`, `security-review`) ran inside the one shared PGlite database. | From reading the tests. | "362 of 368" stands for the billing and stock suites; those four did not test their from-empty paths. |
+| `sync-conflicts` is one test and it does not pass. | Known (§3.3a). | Sync on PGlite is **5 of 6** suites. Conflict handling is unproven until that test is changed to use one connection and passes. |
+| The bill benchmark is the lightest case: a back-office invoice with every permission, three products with one stock layer each, a few hundred bills, the first five bills not counted. | From reading `02-bill-bench.ts`. | It times the posting transaction, not what the cashier feels after tapping Bill, and says nothing about a year of data. |
+| "Android" here is an emulator on Apple Silicon. | — | Tablet cores are several times slower: expect roughly 120–320 ms for the same transaction, and a three-process start well over 8 s. Only the one-process start (1.4–3.6 s here) leaves room. |
+| `--liftoff-only` is a V8 testing flag. | Our own run: `--no-wasm-tier-up` did **not** remove the 1.3 GB spike; only `--liftoff-only` did. | Fine for the trial; for a release we need a supported way to avoid the spike, and to time reports and the first sync download with it (they are CPU-heavy; a bill is not). |
+| The trial app (`apk/`) is not a base for the real one: children are only stopped in `onDestroy`, an update can lose the data folder, any app on the tablet can reach the database port. | From reading `MainActivity.kt`. | It proves "an installed app can start Node and serve the app". A1 writes this part properly. |
+
+**Verdict.** Feasible — and worth going on, on a different shape than §3.2 (a): our own Node 24 build for Android
+(not nodejs-mobile), **one Node process** holding PGlite and the server with no database socket, storage flushing
+switched on, and a pool of one connection. **Not yet a go with a date.** Three things decide that, all on a real
+mid-range tablet: (1) start-up and the Bill tap, timed with flushing on; (2) a power cut while billing loses nothing
+that was confirmed; (3) 8 hours of battery. Then A1 starts with the three code fixes above and `sync-conflicts`.
 
 ### 3.4 Android + setup D
 Needs the same on-phone server as (a) (the WebView alone can't hold a database connection). So D on Android comes
