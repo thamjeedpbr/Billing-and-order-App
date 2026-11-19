@@ -28,7 +28,8 @@ import java.util.zip.ZipInputStream
 class OfflineHost(private val app: Context, private val onState: (State) -> Unit) {
     sealed class State {
         object Stopped : State()
-        data class Starting(val step: String) : State()
+        /** `ownData`: an activated tablet that was set up on its own first — it can't download until it is cleared. */
+        data class Starting(val step: String, val ownData: Boolean = false) : State()
         data class Ready(val port: Int, val ms: Long) : State()
         data class Failed(val message: String) : State()
     }
@@ -40,6 +41,9 @@ class OfflineHost(private val app: Context, private val onState: (State) -> Unit
     @Volatile var state: State = State.Stopped
         private set
     private val restarts = ArrayDeque<Long>()
+    @Volatile private var gen = 0 // which start a watcher belongs to: an old one never restarts a newer engine
+    @Volatile private var lastNews = 0L // the start timeout counts from the engine's last progress line
+    private val activation = Activation(app)
 
     private val base get() = File(app.noBackupFilesDir, "offline")
     private val code get() = File(base, "code")
@@ -66,11 +70,36 @@ class OfflineHost(private val app: Context, private val onState: (State) -> Unit
         }
     }
 
+    /**
+     * Stop it and start it again — after an activation, so it starts with the licence and token. With `clearData`: an
+     * activated tablet that had a business of its own (set up before activation) can't take the website's, so the
+     * tablet's own database and files are deleted — only after the shop said yes on screen — and the new start
+     * downloads the website's business. The activation (licence, token) and the server secret stay.
+     */
+    fun restart(clearData: Boolean = false) {
+        wanted = false
+        gen++
+        val p = process
+        runCatching { p?.outputStream?.close() }
+        set(State.Starting(if (clearData) "Clearing this tablet's own data…" else "Starting…"))
+        work.execute {
+            if (p != null && !p.waitFor(8, TimeUnit.SECONDS)) { p.destroy(); if (!p.waitFor(3, TimeUnit.SECONDS)) p.destroyForcibly() }
+            process = null
+            if (clearData) {
+                for (d in listOf("pg", "files", "run")) File(data, d).deleteRecursively()
+                Log.w(TAG, "cleared the tablet's own data for the website's business")
+            }
+            wanted = true
+            runCatching { start() }.onFailure { fail(it.message ?: it.toString()) }
+        }
+    }
+
     private fun set(s: State) { state = s; onState(s) }
     private fun fail(message: String) { Log.e(TAG, message); set(State.Failed(message)) }
 
     private fun start() {
         val t0 = System.currentTimeMillis()
+        val mine = ++gen
         unpack()
         data.mkdirs()
         stopStale()
@@ -92,6 +121,15 @@ class OfflineHost(private val app: Context, private val onState: (State) -> Unit
             put("PORT", port.toString())
             put("HOSTNAME", "127.0.0.1")
             put("TABLET_PARENT_PIPE", "1")
+            put("TABLET_APP_VERSION", BuildConfig.VERSION_NAME)
+            // activated (Activation.kt): the website, the token (unsealed only here), the licence key and this tablet's id
+            val token = activation.token()
+            if (token != null && activation.licenceFile.exists()) {
+                put("DESKTOP_APP_URL", BuildConfig.APP_URL)
+                put("DESKTOP_DEVICE_TOKEN", token)
+                put("LICENCE_PUBLIC_KEY", BuildConfig.LICENCE_PUBLIC_KEY)
+                put("DESKTOP_MACHINE_HASH", activation.machineHash())
+            }
         }
         val p = pb.start()
         process = p
@@ -105,6 +143,12 @@ class OfflineHost(private val app: Context, private val onState: (State) -> Unit
                         val ms = System.currentTimeMillis() - t0
                         Log.i(TAG, "ready in $ms ms: $line")
                         set(State.Ready(JSONObject(line).optInt("port", port), ms))
+                    } else if (!ready && line.startsWith("{\"progress\"")) {
+                        // the first download of the business (an activated tablet on a sync plan)
+                        lastNews = System.currentTimeMillis()
+                        val j = runCatching { JSONObject(line) }.getOrNull()
+                        if (j != null) set(State.Starting(j.optString("progress"), j.optBoolean("ownData")))
+                        appendLog(line)
                     } else {
                         Log.i(TAG, line)
                         synchronized(tail) { tail.addLast(line); while (tail.size > 12) tail.removeFirst() }
@@ -114,7 +158,7 @@ class OfflineHost(private val app: Context, private val onState: (State) -> Unit
             }
             val code = runCatching { p.waitFor() }.getOrDefault(-1)
             if (process === p) process = null
-            if (!wanted) return@Thread
+            if (!wanted || gen != mine) return@Thread
             val why = when (code) {
                 3 -> "This tablet's data is from a newer version of the app. Update the app."
                 5 -> "The offline engine is already running."
@@ -131,8 +175,8 @@ class OfflineHost(private val app: Context, private val onState: (State) -> Unit
         }, "offline-host").start()
         work.execute {
             // a first start builds the whole database; anything longer than this is stuck
-            val deadline = System.currentTimeMillis() + START_TIMEOUT_MS
-            while (process === p && p.isAlive && state is State.Starting && System.currentTimeMillis() < deadline) Thread.sleep(200)
+            lastNews = System.currentTimeMillis()
+            while (process === p && p.isAlive && state is State.Starting && System.currentTimeMillis() < lastNews + START_TIMEOUT_MS) Thread.sleep(200)
             if (process === p && p.isAlive && state is State.Starting) { p.destroy(); fail("The offline engine did not start within ${START_TIMEOUT_MS / 1000} s.") }
         }
     }
@@ -196,8 +240,9 @@ class OfflineHost(private val app: Context, private val onState: (State) -> Unit
         private const val START_TIMEOUT_MS = 180_000L
 
         /**
-         * This build carries the offline engine and may use it. For now only a debug build may: a tablet holding its
-         * own data must be activated and licensed like a PC (docs/19), and that part is not built yet (docs/24 §3.6).
+         * This build carries the offline engine and may use it. For now only a debug build may: activation and the
+         * licence are built (docs/24 §3.3f), but the mid-range tablet checks (power cut, battery) and our own Node
+         * build are not (§3.3e).
          */
         fun included(app: Context): Boolean =
             BuildConfig.OFFLINE && BuildConfig.DEBUG && File(app.applicationInfo.nativeLibraryDir, NODE).exists() && runCatching { app.assets.open(VERSION_ASSET).close() }.isSuccess

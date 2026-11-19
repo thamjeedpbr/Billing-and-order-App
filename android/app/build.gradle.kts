@@ -7,6 +7,11 @@ plugins {
 val appVersion = (findProperty("appVersion") as String?) ?: "0.1.0"
 val versionParts = appVersion.split(".").map { it.toIntOrNull() ?: 0 } + listOf(0, 0, 0)
 val appUrl = (findProperty("appUrl") as String?) ?: "https://erp.quikpair.com"
+// the website's licence key (public half) — the same one the desktop app ships with (desktop/app.json);
+// -PlicenceKey=… for a test website with its own key pair
+val licenceKey = (findProperty("licenceKey") as String?)
+    ?: Regex("\"licencePublicKey\"\\s*:\\s*\"([^\"]+)\"").find(rootProject.file("../desktop/app.json").readText())?.groupValues?.get(1)
+    ?: error("no licence key: desktop/app.json has none and -PlicenceKey wasn't given")
 // -Poffline=true: carry the tablet's own server and database (docs/24 §3) — `pnpm build:android` makes
 // src/offline/assets (the build) and ../offline/jniLibs (Node for Android) first. Off by default: the ordinary app
 // stays small and its release builds are unchanged.
@@ -29,6 +34,7 @@ android {
         versionName = appVersion
         buildConfigField("String", "APP_URL", "\"$appUrl\"")
         buildConfigField("boolean", "OFFLINE", offline.toString())
+        buildConfigField("String", "LICENCE_PUBLIC_KEY", "\"$licenceKey\"")
         manifestPlaceholders["appLabel"] = "@string/app_name"
         if (offline) ndk { abiFilters += "arm64-v8a" } // the only Node build there is
         // a trial build of its own beside the installed app: a debug key can't update the release-signed app, and

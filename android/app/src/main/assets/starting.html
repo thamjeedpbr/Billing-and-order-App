@@ -28,6 +28,7 @@
     <p id="text">Starting…</p>
     <div class="row">
       <button id="again" hidden>Try again</button>
+      <button id="clear" hidden>Start empty and download</button>
       <button id="change" class="ghost" hidden>Change connection</button>
     </div>
   </div>
@@ -35,15 +36,22 @@
     // The app's own server on this tablet is starting (MainActivity.startTablet); the page opens by itself when it is ready.
     const C = window.BillingConnect;
     const $ = (id) => document.getElementById(id);
-    window.__starting = (text, failed) => {
+    window.__starting = (text, failed, ownData) => {
       $("text").textContent = text;
       $("text").className = failed ? "err" : "";
-      $("title").textContent = failed ? "Could not start" : "Starting";
-      $("spin").hidden = failed; $("again").hidden = !failed; $("change").hidden = !failed;
+      $("title").textContent = failed ? "Could not start" : ownData ? "This tablet has its own business" : "Starting";
+      $("spin").hidden = failed || !!ownData; $("again").hidden = !failed; $("change").hidden = !failed && !ownData;
+      $("clear").hidden = !ownData;
+    };
+    // an activated tablet that was set up on its own first: its own business must go before the website's comes down
+    $("clear").onclick = () => {
+      if (!confirm("Delete everything this tablet saved on its own — its bills, products and customers — and download your business from the website instead?\n\nThis can't be undone.")) return;
+      window.__starting("Clearing this tablet's own data…", false, false);
+      C.clearTabletData();
     };
     $("again").onclick = () => { window.__starting("Starting…", false); C.retryTablet(); };
     $("change").onclick = () => C.open();
-    try { const s = JSON.parse(C.tabletState() || "{}"); if (s.text) window.__starting(s.text, !!s.failed); } catch (e) {}
+    try { const s = JSON.parse(C.tabletState() || "{}"); if (s.text) window.__starting(s.text, !!s.failed, !!s.ownData); } catch (e) {}
     // a way out if it takes too long
     setTimeout(() => { $("change").hidden = false; }, 20000);
   </script>

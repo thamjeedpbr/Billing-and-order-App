@@ -11,7 +11,7 @@ itself: one code base. Only the small shell in `android/` is Android code.
   The second choice is **Online** (it also says whether the website answers from this tablet).
 - **This tablet** (2026-11-19, offline builds only — `-Poffline=true`, debug until activation exists): the tablet
   runs the app's own server and database itself (`OfflineHost.kt` starts `tablet/host.ts`), so it bills with no PC
-  and no internet; `assets/starting.html` shows while it starts. Design and status: docs/24 §3.3d.
+  and no internet; `assets/starting.html` shows while it starts. It is activated first (`assets/activate.html`: the admin's sign-in or an activation key, as a PC) and, on a plan with cloud sync, downloads the business and keeps in step with the website. Design and status: docs/24 §3.3d, §3.3f.
 - **Online** = the website with the shop PC fallback (below). **Shop PC** = the shop PC's own pages
   (`http://<ip>:<port>`) — for a company that runs offline only (the website turns its users away), or one that wants
   its tablets on the PC. Staff sign in with the logins on that PC.

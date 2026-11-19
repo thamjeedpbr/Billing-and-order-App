@@ -379,7 +379,7 @@ the licence check (§3.3 steps 4–5) exist: `OfflineHost.included()` needs `Bui
 - On a real mid-range tablet: start-up and the Bill tap **with flushing on**, a **power cut** while billing, 8 h of
   battery, a 16 KB-page image (§3.3c verdict).
 - Our own Node build for Android (the trial's is Termux's, with 9 loose libraries in the payload).
-- Activation + licence (§3.3 steps 4–5), then lift the debug-only gate; joining sync as a node (A2); backup with
+- ~~Activation + licence, joining sync as a node (A2)~~ — **built, §3.3f**; then lift the debug-only gate; backup with
   `dumpDataDir()` (§3.3a); the APK split of §3.5.
 
 ### 3.3e On a real phone — Galaxy S24 (2026-11-19)
@@ -404,6 +404,60 @@ battery, and a 16 KB-page device.
 
 Found on the phone: the trial offered the store version as an "update" (now off in offline builds); the set-up page
 says "Set up this PC" on a phone (needs the server to know it runs on a tablet — next server build).
+
+### 3.3f As built — the tablet in cloud sync (A2, first slice, 2026-11-19)
+A "This tablet" install now activates and joins the business's cloud sync **exactly as a shop PC in setup C does** —
+same website endpoints, same licence, same sync engine. No new protocol, no new website code.
+
+**Activation** (`Activation.kt`, `assets/activate.html`) — shown after choosing This tablet, until done:
+- **Sign in** (the business admin's email + password) or **Activation key**, posted to `/api/licence/activate` with
+  `platform: "android"` and the tablet's name (`"<maker> <model>"`). The tablet takes a device slot of the plan like
+  a PC (no separate phone limits yet — P0) and gets its node: bills numbered `…-S1-…`.
+- **The tablet's id**: SHA-256 of `android | ANDROID_ID | signing-cert SHA-256 | package` — the same across
+  reinstalls of the same build, so a reinstalled tablet keeps its slot and series.
+- **The signed licence** goes in `offline/data/licence.txt`; **the device token** is sealed with AES-GCM under a key
+  in the **Android Keystore** (`offline/device.token`) — it never leaves the tablet, and is unsealed only to start the
+  engine. The licence's public key is built into the APK (`-PlicenceKey`, else `desktop/app.json`).
+- Debug builds keep a **Try it without activating** link (the A1 trial); no licence file = the engine runs with no
+  licence check, as before.
+
+**The engine** (`tablet/cloud.ts`, used by `tablet/host.ts`) — the desktop shell's `startSync` + `renew`, done here
+because on a tablet this program is the shell's other half:
+- reads and **verifies** the licence (signature + this tablet's id) before anything starts; the node goes to the
+  schema step and `setNode`, so the database has the tablet's series **before** anything is billed. The app server
+  gets `DESKTOP_LICENCE_FILE` and checks the licence as on a PC (read-only after the grace days).
+- on a plan with cloud sync (`hub_sync` / `per_pc`): **downloads the whole business before the app is shown** — an
+  empty tablet must never offer to set up a business of its own. The start screen shows "Downloading your business…
+  N records"; with no internet it keeps trying every 30 s and says so. **Only the first start waits**: once the
+  business is on the tablet (`sync.state.pull` in `sync_meta`), a start with no internet opens at once and syncs
+  when it can — found by the tests below; before that fix an offline restart sat on "Can't download" for ever.
+- then keeps in step through the app server's `/api/sync/run` (the same code a PC runs): the tablet's own saves are
+  looked for every 3 s and go up at once; the website's changes come down every minute (no ping channel yet).
+- renews the licence at start and every 6 h whenever the website answers.
+- **A tablet set up on its own before activation** can't take the website's business ("already has its own data"):
+  the start screen offers **Start empty and download**, behind a confirm that says the tablet's data will be deleted
+  and can't be undone. Only the database and files go; the activation and server secret stay.
+
+**Checked:**
+| Check | Result |
+|---|---|
+| `tests/tablet-sync.test.ts` — `host.cjs` as packed, against a fake website (the real activate / renew / pull / push services on a second database) | passes (~85 s): activation by key; ready with `sync: true`, node `S1`, the business downloaded, a progress line; `/` → `/login`; on the tablet: node S1, the business, stock 25; a customer made on the tablet reaches the website with origin S1; a product renamed on the website arrives within 90 s; the licence was renewed; after `kill -9` the next start downloads nothing again; closing stdin stops it cleanly |
+| `tests/tablet-sync-more.test.ts` — the same packed host and fake website, two tablets and a third set up on its own | passes (6 tests, ~45 s). **Bills:** a bill made on the tablet through the app's bill code (`saveSaleTx`, paid in cash) reaches the website by itself within seconds, numbered in the S1 series, origin S1, stock 40 → 38 on the website too, the tablet's levels = its ledger + FIFO layers. **Two tablets:** the second is S2; each gets the other's bill; its own bill is numbered S2. **Edited on both while one was cut off:** the cut-off tablet keeps its version, and the clash goes to the website as an open review with both names (docs/18 §7g) — nothing overwritten silently. **Restart with no internet:** ready with nothing to download in ~1 s, bills, and the bill goes up once the internet is back (the same test **fails** on the engine without the fix — times out). **Blocked** on the website (Settings › Devices): its syncs are refused ("blocked"), what it makes stays on it, and its next renewal brings a revoked licence → the signed-in page says "blocked … read-only". **Expired** (offline past the grace days): "licence has ended — read-only"; back online, the renewal at start lifts it. **Set up on its own, then activated:** a `{"ownData":true}` progress line and it never opens on the wrong business; cleared as `restart(clearData = true)` clears it (pg, files, run — licence and secret kept), it downloads the website's business with the bills of all tablets |
+| The whole suite on Postgres 17 (`--no-file-parallelism`) | **383 of 383** |
+| **Galaxy S24** (§3.3e), against a test website on the Mac (`adb reverse`), activated with a key | first download of **824 records**, the app up in **5.6 s** from the tap; licence renewed; a customer added on the phone on the website in **2 s**; a product renamed on the website on the phone in **61 s** (the minute pull); a customer added with the link cut stayed queued ("Offline — will sync when the internet is back") and reached the website **2 s** after the link came back |
+
+**Not done yet:**
+- **Offline activation code** (the third way, §3.3 step 4) on the tablet.
+- A **ping channel** for near-instant pulls (the website's changes now take up to a minute).
+- Plan fields for phones (**P0**) — tablets now use the plan's PC slots.
+- The debug-only gate (`OfflineHost.included()`) stays until the mid-range tablet checks of §3.3e (power cut, 8 h
+  battery, 16 KB pages) and our own Node build; then a release build can offer This tablet.
+- Setup A on a tablet (standalone, no cloud sync, with a licence) works through the same code but has no test of its
+  own yet; backup with `dumpDataDir()`.
+- Not tested here: **activation by sign-in** and a website user's **first sign-in on the tablet** (both go through
+  Supabase on the website — the tablet side is the PC's code), the **Start empty and download** button and its
+  confirm in the app itself (the engine side is tested), and anything against the **real website**.
+- Wording: the read-only banner and the set-up page say "This PC" on a tablet.
 
 ### 3.4 Android + setup D
 Needs the same on-phone server as (a) (the WebView alone can't hold a database connection). So D on Android comes
@@ -533,7 +587,7 @@ writes; the super admin can additionally **rotate the database password** to cut
 | **P0** | Plan fields: lifetime period, phone limits, "Android offline" setup | — |
 | **A0** | Android offline spike (go / no-go) | — |
 | **A1** | Android node: runtime, PGlite, activation, licence, local backup — **first slice built (§3.3d)**: runtime + PGlite + "This tablet"; activation, licence, backup to do | A0 go, P0 |
-| **A2** | Android node in sync (setup C) + standalone (setup A) | A1 |
+| **A2** | Android node in sync (setup C) + standalone (setup A) — **first slice built (§3.3f)**: activation (sign-in / key), licence, first download, push / pull; offline code, ping channel to do | A1 |
 | **A3** | Android + setup D | A1, DO3 |
 
 M-, D- and A0 tracks are independent and can run in parallel.

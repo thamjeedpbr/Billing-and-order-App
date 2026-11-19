@@ -45,6 +45,7 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private var fallback: Fallback? = null
     private val appUrl = BuildConfig.APP_URL
+    private val activation by lazy { Activation(applicationContext) }
     private val website = Fallback.originOf(BuildConfig.APP_URL)
     private val io = Executors.newCachedThreadPool()
     private val ui = Handler(Looper.getMainLooper())
@@ -107,7 +108,7 @@ class MainActivity : Activity() {
         super.onResume()
         if (BuildConfig.SELF_UPDATE && !BuildConfig.OFFLINE) checkForUpdate() // the offline trial is its own app: the store version is not its update
         // Android may have stopped the tablet's own server while the app was in the background
-        if (mode() == "tablet" && offline != null && offline?.state !is OfflineHost.State.Ready && offline?.state !is OfflineHost.State.Starting) startTablet()
+        if (mode() == "tablet" && offline != null && offline?.state !is OfflineHost.State.Ready && offline?.state !is OfflineHost.State.Starting && web.url?.startsWith(ACTIVATE_PAGE) != true) startTablet()
     }
 
     /**
@@ -157,6 +158,8 @@ class MainActivity : Activity() {
     private fun startTablet() {
         fallback?.stop(); fallback = null
         ui.removeCallbacks(hostRetry)
+        // not activated yet: the activation screen first (a development build may also try it without: "tablet_trial")
+        if (!activation.activated() && !(BuildConfig.DEBUG && prefs.getBoolean("tablet_trial", false))) { web.loadUrl(ACTIVATE_PAGE); return }
         if (web.url?.startsWith(STARTING_PAGE) != true) web.loadUrl(STARTING_PAGE)
         val host = offline ?: OfflineHost(applicationContext) { s -> ui.post { tabletState(s) } }.also { offline = it }
         val now = host.state
@@ -170,16 +173,16 @@ class MainActivity : Activity() {
                 tabletOrigin = "http://127.0.0.1:${s.port}"
                 if (web.url?.startsWith(STARTING_PAGE) == true) web.loadUrl(tabletOrigin + tabletPath)
             }
-            is OfflineHost.State.Starting -> startingNote(s.step, false)
+            is OfflineHost.State.Starting -> startingNote(s.step, false, s.ownData)
             is OfflineHost.State.Failed -> startingNote(s.message, true)
             OfflineHost.State.Stopped -> {}
         }
     }
 
     /** Text for the starting screen (it also asks for it itself when it opens: Connect.tabletState). */
-    private fun startingNote(text: String, failed: Boolean) {
+    private fun startingNote(text: String, failed: Boolean, ownData: Boolean = false) {
         if (web.url?.startsWith(STARTING_PAGE) != true) return
-        web.evaluateJavascript("window.__starting && window.__starting(${JSONObject.quote(text)}, $failed)", null)
+        web.evaluateJavascript("window.__starting && window.__starting(${JSONObject.quote(text)}, $failed, $ownData)", null)
     }
 
     private fun useTablet() {
@@ -449,6 +452,8 @@ class MainActivity : Activity() {
                 .put("onLan", Net.onLan())
                 .put("version", BuildConfig.VERSION_NAME)
                 .put("offline", OfflineHost.included(this@MainActivity))
+                .put("activated", activation.activated())
+                .put("trial", BuildConfig.DEBUG) // a development build may try "This tablet" without activating
                 .put("shopPc", pc?.let { JSONObject().put("name", it.host.name).put("address", it.host.address).put("port", it.host.port) } ?: JSONObject.NULL)
                 .toString()
         }
@@ -474,12 +479,34 @@ class MainActivity : Activity() {
         @JavascriptInterface fun tabletState(): String {
             if (!onAsset) return "{}"
             return when (val s = offline?.state) {
-                is OfflineHost.State.Starting -> JSONObject().put("text", s.step).put("failed", false)
+                is OfflineHost.State.Starting -> JSONObject().put("text", s.step).put("failed", false).put("ownData", s.ownData)
                 is OfflineHost.State.Failed -> JSONObject().put("text", s.message).put("failed", true)
                 else -> JSONObject().put("text", "Starting…").put("failed", false)
             }.toString()
         }
         @JavascriptInterface fun retryTablet() { if (onAsset && mode() == "tablet") ui.post { startTablet() } }
+
+        /** The activation screen: sign-in or key → the website (Activation.kt); a running engine restarts with the licence. */
+        @JavascriptInterface fun activate(id: Int, json: String) {
+            if (!onAsset || !OfflineHost.included(this@MainActivity)) return
+            io.execute {
+                val r = runCatching { activation.activate(appUrl, JSONObject(json)) }.getOrElse { JSONObject().put("ok", false).put("error", "Activation failed — try again") }
+                if (r.optBoolean("ok")) ui.post {
+                    prefs.edit().remove("tablet_trial").apply()
+                    offline?.let { if (it.state !is OfflineHost.State.Stopped) it.restart() }
+                }
+                answer(id, r.toString())
+            }
+        }
+        /** Development builds: use "This tablet" without activating (no website, no licence check). */
+        @JavascriptInterface fun skipActivation() {
+            if (!onAsset || !BuildConfig.DEBUG) return
+            ui.post { prefs.edit().putString("mode", "tablet").putBoolean("tablet_trial", true).apply(); tabletPath = "/"; startTablet() }
+        }
+        /** The starting screen, after the shop confirmed: delete the tablet's own business so the website's can come down. */
+        @JavascriptInterface fun clearTabletData() {
+            if (onAsset && mode() == "tablet" && (offline?.state as? OfflineHost.State.Starting)?.ownData == true) ui.post { offline?.restart(clearData = true) }
+        }
 
         /** Connect to this shop PC (found or typed) — checked here first, so only a running billing app is ever saved. */
         @JavascriptInterface fun useShopPc(id: Int, address: String, port: Int, name: String) {
@@ -516,6 +543,7 @@ class MainActivity : Activity() {
         const val OFFLINE_PAGE = "${ASSETS}offline.html"
         const val CONNECT_PAGE = "${ASSETS}connect.html"
         const val STARTING_PAGE = "${ASSETS}starting.html"
+        const val ACTIVATE_PAGE = "${ASSETS}activate.html"
         const val UPDATE_EVERY_MS = 4 * 3600_000L
         const val REQ_CAMERA = 41
         const val REQ_FILE = 42

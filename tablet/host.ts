@@ -12,10 +12,13 @@
  *   TABLET_SERVER_DIR  the unpacked build: app/ (server.js), drizzle/ (migrations)
  *   PORT, HOSTNAME     where the app server listens (default 3017 on 127.0.0.1)
  *   TABLET_PARENT_PIPE "1": stop when stdin closes — the Android app holds the other end, so this never outlives it
- *   DESKTOP_NODE, DESKTOP_APP_URL, DESKTOP_DEVICE_TOKEN, DESKTOP_LICENCE_FILE, LICENCE_PUBLIC_KEY,
- *   DESKTOP_MACHINE_HASH   passed through to the app server exactly as on a PC
+ *   TABLET_APP_VERSION the app's version, for licence renewals
+ *   DESKTOP_APP_URL, DESKTOP_DEVICE_TOKEN, LICENCE_PUBLIC_KEY, DESKTOP_MACHINE_HASH   an activated tablet: the website,
+ *                      its token, the licence key and this tablet's id (tablet/cloud.ts) — passed on to the app server
+ *                      as on a PC, with DESKTOP_LICENCE_FILE = <data>/licence.txt
  *
- * Prints one JSON line when the app can be shown: {"ready":true,"port":…,"ms":…}. Exit codes: 2 bad environment,
+ * Prints {"progress":"…"} lines while the first download runs, then one JSON line when the app can be shown:
+ * {"ready":true,"port":…,"ms":…}. Exit codes: 2 bad environment,
  * 3 the data is from a newer app, 5 another host already runs on this data, 1 anything else.
  */
 import fs from "node:fs";
@@ -24,7 +27,9 @@ import { randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import { appliedMigrations, flushCount, openDatabase } from "./database";
 import { PgBridge } from "./bridge";
-import { bootSchema } from "../scripts/boot-schema";
+import { bootSchema, connect } from "../scripts/boot-schema";
+import { setNode } from "../src/lib/sync/node";
+import { cloudSync, readCloud, renew } from "./cloud";
 
 const started = performance.now();
 const since = () => Math.round(performance.now() - started);
@@ -58,6 +63,15 @@ function loadSecrets(dataDir: string): { app: string; job: string } {
   return s;
 }
 
+/** The first download finished on an earlier start (lib/sync/client.ts keeps `pull` in sync_meta once it has). */
+async function downloadedBefore(url: string): Promise<boolean> {
+  const c = connect(url);
+  try {
+    const [r] = await c<{ v: string }[]>`select value as v from sync_meta where key = 'sync.state'`;
+    return !!r && !!(JSON.parse(r.v) as { pull?: unknown }).pull;
+  } finally { await c.end(); }
+}
+
 async function main() {
   const dataDir = need("TABLET_DATA_DIR");
   const serverDir = need("TABLET_SERVER_DIR");
@@ -72,6 +86,8 @@ async function main() {
   // "address in use". On a tablet it is ~60 bytes (/data/user/0/<app>/no_backup/offline/data/run/pg.sock).
   if (Buffer.byteLength(socket) > 100) { console.error(`tablet host: the data folder's path is too long for the database socket (${socket})`); process.exit(2); }
   const url = "postgres://postgres:postgres@localhost/postgres"; // the socket (DESKTOP_DB_SOCKET) is what is dialled
+  const cloud = await readCloud(dataDir).catch((e: Error) => { console.error(`tablet host: ${e.message}`); process.exit(2); });
+  const node = cloud?.licence?.node ?? null;
 
   // The app server starts at once — it needs the database only when the first request arrives.
   Object.assign(process.env, {
@@ -79,6 +95,8 @@ async function main() {
     DATABASE_URL: url, DESKTOP_DB_SOCKET: socket, APP_SECRET: secrets.app, JOB_RUNNER_SECRET: secrets.job,
     DESKTOP_DATA_DIR: path.join(dataDir, "files"), NEXT_TELEMETRY_DISABLED: "1",
     NEXT_MANUAL_SIG_HANDLE: "true", // this program stops the server itself, after the database is safely closed
+    // an activated tablet: the app server checks the licence (read-only when it lapses) as on a PC
+    ...(cloud ? { DESKTOP_LICENCE_FILE: cloud.licenceFile } : {}),
   });
   const serverJs = path.join(serverDir, "app", "server.js");
   createRequire(serverJs)(serverJs);
@@ -102,17 +120,21 @@ async function main() {
     // worst lose the last few steps (never damage the data — the log is still written in order), and they are simply
     // applied again at the next start. PGlite is one session, so this setting covers the schema tool's connection.
     await db.exec("set synchronous_commit = off");
-    try { await bootSchema(url, migrations); } finally { await db.exec("set synchronous_commit = on; checkpoint"); }
+    try { await bootSchema(url, migrations, node ?? undefined); } finally { await db.exec("set synchronous_commit = on; checkpoint"); }
   }
+  // the tablet's bill series (S1, S2 …) from its licence — before anything is billed; rows made before activation take it
+  if (node) { const c = connect(url); try { await setNode(c, node); } finally { await c.end(); } }
   const tSchema = since();
 
   let stopping = false;
   const timers: NodeJS.Timeout[] = [];
+  const onStop: Array<() => void> = [];
   const stop = async (why: string) => {
     if (stopping) return;
     stopping = true;
     log(`stopping (${why})`);
     for (const t of timers) clearInterval(t);
+    for (const f of onStop) f();
     const force = setTimeout(() => process.exit(1), 15_000); // never hang on the way out
     try { await bridge.close(); await db.exec("checkpoint"); await db.close(); } catch (e) { log(`stop: ${(e as Error)?.message ?? e}`); }
     unlock();
@@ -138,7 +160,27 @@ async function main() {
   // the light job runner — what the cloud's cron worker does online, and the desktop shell does on a PC
   timers.push(setInterval(() => void fetch(`${base}/api/cron`, { method: "POST", headers: { Authorization: `Bearer ${secrets.job}` } }).catch(() => {}), 5 * 60_000));
 
-  console.log(JSON.stringify({ ready: true, port, ms: since(), dbOpenMs: tDb, schemaMs: tSchema - tDb, migrations: mine, updated: theirs < mine, flushes: flushCount(), rssMb: Math.round(process.memoryUsage().rss / 1048576) }));
+  // the website: licence renewal now and every 6 h; on a sync plan, the business comes down before the app is shown
+  let downloaded = 0;
+  if (cloud) {
+    const version = process.env.TABLET_APP_VERSION ?? "0";
+    void renew(cloud, version, log);
+    timers.push(setInterval(() => void renew(cloud, version, log), 6 * 3600_000));
+    if (cloud.syncs) {
+      const progress = (step: string, extra?: { ownData?: boolean }) => console.log(JSON.stringify({ progress: step, ...extra }));
+      const sync = cloudSync({ base, jobSecret: secrets.job, appUrl: cloud.appUrl!, token: cloud.token!, progress, log });
+      // only the first start waits for the website: once the business is here, a start with no internet opens at once
+      if (!(await downloadedBefore(url))) {
+        progress("Getting your business from the website…");
+        downloaded = await sync.download();
+      }
+      sync.start();
+      onStop.push(sync.stop);
+    }
+  }
+
+  console.log(JSON.stringify({ ready: true, port, ms: since(), dbOpenMs: tDb, schemaMs: tSchema - tDb, migrations: mine, updated: theirs < mine, flushes: flushCount(), rssMb: Math.round(process.memoryUsage().rss / 1048576),
+    business: cloud?.licence?.business ?? null, node, sync: !!cloud?.syncs, downloaded }));
 }
 
 main().catch((e) => { console.error("tablet host failed:", e); process.exit(1); });
