@@ -1,0 +1,8 @@
+{
+  // The tablet engine is Node code (like desktop/): checked with Node's types, apart from the app, whose Workers types
+  // declare `Buffer` as `any` and hide Node's Buffer methods (readInt32BE, toString("hex")…). `pnpm typecheck` runs both.
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "types": ["node", "../cloudflare-env.d.ts"], "plugins": [] },
+  "include": ["./**/*.ts", "../tests/tablet-database.test.ts"],
+  "exclude": []
+}
