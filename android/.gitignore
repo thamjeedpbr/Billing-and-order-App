@@ -4,3 +4,6 @@ app/build/
 local.properties
 *.keystore
 *.jks
+# the tablet's own server and Node, made by `pnpm build:android` (docs/24 §3)
+offline/
+app/src/offline/

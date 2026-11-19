@@ -9,6 +9,9 @@ itself: one code base. Only the small shell in `android/` is Android code.
   app's own pages). On opening it looks for shop PCs on the Wi-Fi by itself; with one found it asks "Found the shop PC
   X — connect this tablet to it?"; several → a list; none → what to turn on, and **Type its address** (IP + port 3017).
   The second choice is **Online** (it also says whether the website answers from this tablet).
+- **This tablet** (2026-11-19, offline builds only — `-Poffline=true`, debug until activation exists): the tablet
+  runs the app's own server and database itself (`OfflineHost.kt` starts `tablet/host.ts`), so it bills with no PC
+  and no internet; `assets/starting.html` shows while it starts. Design and status: docs/24 §3.3d.
 - **Online** = the website with the shop PC fallback (below). **Shop PC** = the shop PC's own pages
   (`http://<ip>:<port>`) — for a company that runs offline only (the website turns its users away), or one that wants
   its tablets on the PC. Staff sign in with the logins on that PC.

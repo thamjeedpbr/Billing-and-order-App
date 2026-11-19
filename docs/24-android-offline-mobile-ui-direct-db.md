@@ -327,6 +327,61 @@ switched on, and a pool of one connection. **Not yet a go with a date.** Three t
 mid-range tablet: (1) start-up and the Bill tap, timed with flushing on; (2) a power cut while billing loses nothing
 that was confirmed; (3) 8 hours of battery. Then A1 starts with the three code fixes above and `sync-conflicts`.
 
+### 3.3d As built — A1, first slice: "This tablet" (2026-11-19)
+The shape the verdict asked for, built on branch `feat/android-offline`. **Debug builds only** until activation and
+the licence check (§3.3 steps 4–5) exist: `OfflineHost.included()` needs `BuildConfig.OFFLINE && BuildConfig.DEBUG`.
+
+**The back end, one Node process** (`tablet/`, packed by `pnpm build:android`):
+- `tablet/database.ts` — `openDatabase()`: PGlite started **without `-F`** and with `wal_sync_method=fsync`, and its
+  Node file layer given a real `fsync`. A fresh database is flushed file by file once. Every open **proves** it: one
+  COMMIT (`pg_logical_emit_message`, so nothing is left in the shop's tables) must reach `fsync`, or it refuses to
+  open ("would not survive a power cut").
+- `tablet/bridge.ts` — `PgBridge`: our own wire-protocol listener in place of `pglite-socket`. One connection owns
+  PGlite's single session until the backend reports idle (ReadyForQuery 'I'), so nothing can land inside someone
+  else's transaction **or** between the two round trips of a query with parameters. A connection that drops while it
+  owns the session is rolled back. An engine crash ("Program terminated") ends the process so it can be restarted.
+  Development warns when a connection has waited 15 s (the shape of a query made outside its transaction). It listens
+  on a **Unix socket** (`data/run/pg.sock`, mode 0600) — no network port another app could reach.
+- `tablet/host.ts` — the database, the bridge, the schema step (`scripts/boot-schema.ts`, split out of
+  `desktop-boot.ts`; **run only when the build has more migrations than the data**, with `synchronous_commit` off for
+  the run) and the **same** Next standalone server a shop PC runs (`APP_RUNTIME=desktop`), all in one process. It
+  takes `data/run/host.pid` (a second host exits 5), keeps its secrets in `data/secret` (0600), exits 3 if the data
+  is from a newer app, runs `/api/cron` every 5 min, prints one `{"ready":true,…}` line, and on stdin closing (the app
+  died) or SIGTERM closes the bridge, checkpoints and closes the database.
+- App code: `lib/db/local-socket.ts` — with `DESKTOP_DB_SOCKET` set, `getDb()` dials the socket with a pool of
+  **one** connection. The three one-session hazards of §3.3b are fixed (`nextCode(tx, …)` in `contacts.ts`,
+  `checkOnWebsite(tx, …)` in `desktop/login.ts`), and `tests/sync-conflicts.test.ts` no longer writes through a
+  second connection inside a transaction.
+- `pnpm build:android [--reuse-server] [--node <folder>]` — the desktop server build without `sharp`, `drizzle/`,
+  `host.cjs` (esbuild) and PGlite's runtime files (`pg_trgm` only), load-checked from the payload alone, scanned for
+  every secret in `.env*`, zipped to `android/app/src/offline/assets/payload.zip` + `payload.version`; `--node` copies
+  an arm64 Node to `android/offline/jniLibs/arm64-v8a/libnode.so`.
+
+**The Android side** (`android/`, `-Poffline=true`, arm64 only):
+- `OfflineHost.kt` — unpacks the payload once per version into `noBackupFilesDir/offline/code`; the shop's data is
+  `offline/data`, apart from the code and out of Android's backup. Stops a stale host, picks a free port (3017–3026),
+  starts `libnode.so --liftoff-only host.cjs` from the native-library folder, waits up to 180 s for the ready line,
+  restarts it up to 3 times in 2 minutes if Android kills it, logs to `data/logs/host.log`. Its stdin is held open, so
+  the host never outlives the app.
+- `MainActivity.kt` / `connect.html` — a third choice, **This tablet**, beside Online and Shop PC (shown only in an
+  offline build); `starting.html` while the host starts; the connection switch and offline screen know the mode.
+
+**Checked (on the Mac):**
+| Check | Result |
+|---|---|
+| `tests/tablet-database.test.ts` (7) | flushes per commit, reopen, two connections with different statements never cross, a waiting connection gets its turn after COMMIT, a dropped connection's transaction is rolled back, errors keep the session usable, a pool of 4 |
+| The whole test suite on the tablet's database (`pnpm tablet:db` — the same `openDatabase` + `PgBridge`, one PGlite per database name) | **369 of 373** (364 in one full run; the five sync / tenant tests that timed out connecting there — the Mac was also building, 8 GB — pass when run alone). `sync-conflicts` passes. `setup-d` can't run: its roles are made in one database and granted in another, which the harness keeps as two engines — setup D is PC-only anyway |
+| `tests/tablet-host.test.ts` — `host.cjs` as packed, started the way the app starts it | passes: first start on an empty folder builds the schema (39 migrations, 1,355 flushes) and serves `/api/health` → `db: up`, `/` → `/login`, `/setup`; the socket and `secret` are 0600; a second host on the same data exits 5; after `kill -9` the next start finds the data whole with no schema work; closing stdin stops it cleanly and removes the pid file. On the Mac: **3.7 s** first start (database 1.7 s + schema 1.9 s), **0.7 s** after a kill, 315–450 MB. A data path too long for a socket (Mac 104 bytes) exits 2 with a plain message |
+| Payload | 4,369 files, 124 MB unpacked (incl. Termux's 9 loose libraries), `payload.zip` **38.7 MB**; secret scan clean |
+| APK (`assembleDirectDebug -Poffline=true`) | **58 MB** debug APK: `libnode.so` 46 MB (17 MB packed, extracted on install — legacy packaging), `payload.zip` stored; `zipalign -c -P 16` passes. **Not installed anywhere yet** (no tablet or emulator at hand). The full suite on Postgres 17: 376 of 376 (`--no-file-parallelism`; in parallel, files deadlock on the shared demo business — as before this change) |
+
+**Not done yet — before any shop uses it:**
+- On a real mid-range tablet: start-up and the Bill tap **with flushing on**, a **power cut** while billing, 8 h of
+  battery, a 16 KB-page image (§3.3c verdict).
+- Our own Node build for Android (the trial's is Termux's, with 9 loose libraries in the payload).
+- Activation + licence (§3.3 steps 4–5), then lift the debug-only gate; joining sync as a node (A2); backup with
+  `dumpDataDir()` (§3.3a); the APK split of §3.5.
+
 ### 3.4 Android + setup D
 Needs the same on-phone server as (a) (the WebView alone can't hold a database connection). So D on Android comes
 **after** the Android node works; then it is only the `client.ts` switch of §2.3.
@@ -454,7 +509,7 @@ writes; the super admin can additionally **rotate the database password** to cut
 | **DO3–DO5** | D+ (offline copy): direct sync transport, online-only edits, rotation / health (§2.5) | DO1–DO2 |
 | **P0** | Plan fields: lifetime period, phone limits, "Android offline" setup | — |
 | **A0** | Android offline spike (go / no-go) | — |
-| **A1** | Android node: runtime, PGlite, activation, licence, local backup | A0 go, P0 |
+| **A1** | Android node: runtime, PGlite, activation, licence, local backup — **first slice built (§3.3d)**: runtime + PGlite + "This tablet"; activation, licence, backup to do | A0 go, P0 |
 | **A2** | Android node in sync (setup C) + standalone (setup A) | A1 |
 | **A3** | Android + setup D | A1, DO3 |
 

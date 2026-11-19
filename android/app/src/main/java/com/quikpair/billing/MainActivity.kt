@@ -57,9 +57,14 @@ class MainActivity : Activity() {
     /** Shop PC mode: the page to go back to once the PC answers again. */
     @Volatile private var hostPath = "/"
 
+    /** "This tablet" mode (docs/24 §3): the server and database on the tablet itself, and where it answers. */
+    private var offline: OfflineHost? = null
+    @Volatile private var tabletOrigin: String? = null
+    @Volatile private var tabletPath = "/"
+
     private fun savedHosts(): Net.Hosts? = prefs.getString("hosts", null)?.let { Net.parseHosts(it) }
 
-    /** The connection chosen on this tablet: "online", "host" (a shop PC), or null — not chosen yet. */
+    /** The connection chosen on this tablet: "online", "host" (a shop PC), "tablet" (this tablet itself), or null — not chosen yet. */
     private fun mode(): String? = prefs.getString("mode", null)
 
     data class ShopPc(val host: Net.Host, val business: String?)
@@ -70,7 +75,7 @@ class MainActivity : Activity() {
         return ShopPc(Net.Host(prefs.getString("pc_name", "") ?: "", a, p), prefs.getString("pc_business", null))
     }
 
-    private fun homeOrigin(): String? = if (mode() == "host") shopPc()?.host?.origin else website
+    private fun homeOrigin(): String? = when (mode()) { "host" -> shopPc()?.host?.origin; "tablet" -> tabletOrigin; else -> website }
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -98,7 +103,12 @@ class MainActivity : Activity() {
         if (!restored) open()
     }
 
-    override fun onResume() { super.onResume(); if (BuildConfig.SELF_UPDATE) checkForUpdate() }
+    override fun onResume() {
+        super.onResume()
+        if (BuildConfig.SELF_UPDATE) checkForUpdate()
+        // Android may have stopped the tablet's own server while the app was in the background
+        if (mode() == "tablet" && offline != null && offline?.state !is OfflineHost.State.Ready && offline?.state !is OfflineHost.State.Starting) startTablet()
+    }
 
     /**
      * Android 15+ draws an app targeting 35+ under the status and navigation bars, and doesn't shrink it for the keyboard
@@ -113,7 +123,7 @@ class MainActivity : Activity() {
         }
     }
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); web.saveState(outState) }
-    override fun onDestroy() { ui.removeCallbacksAndMessages(null); fallback?.stop(); io.shutdownNow(); web.destroy(); super.onDestroy() }
+    override fun onDestroy() { ui.removeCallbacksAndMessages(null); fallback?.stop(); offline?.stop(); io.shutdownNow(); web.destroy(); super.onDestroy() }
 
     @Deprecated("Back goes back in the page history first")
     override fun onBackPressed() { if (web.canGoBack()) web.goBack() else @Suppress("DEPRECATION") super.onBackPressed() }
@@ -123,6 +133,7 @@ class MainActivity : Activity() {
         when (mode()) {
             "online" -> web.loadUrl(appUrl)
             "host" -> shopPc()?.let { web.loadUrl(it.host.origin + "/") } ?: showConnect()
+            "tablet" -> if (OfflineHost.included(this)) startTablet() else showConnect()
             else -> showConnect()
         }
     }
@@ -139,6 +150,46 @@ class MainActivity : Activity() {
         }).also { it.start() }
     }
 
+    /**
+     * "This tablet": show the starting screen, start the tablet's own server (or find it running) and open it when it
+     * says it is ready. Called again whenever its page fails to load — Android may stop the server at any time.
+     */
+    private fun startTablet() {
+        fallback?.stop(); fallback = null
+        ui.removeCallbacks(hostRetry)
+        if (web.url?.startsWith(STARTING_PAGE) != true) web.loadUrl(STARTING_PAGE)
+        val host = offline ?: OfflineHost(applicationContext) { s -> ui.post { tabletState(s) } }.also { offline = it }
+        val now = host.state
+        if (now is OfflineHost.State.Ready) tabletState(now) else host.ensure()
+    }
+
+    private fun tabletState(s: OfflineHost.State) {
+        if (mode() != "tablet") return
+        when (s) {
+            is OfflineHost.State.Ready -> {
+                tabletOrigin = "http://127.0.0.1:${s.port}"
+                if (web.url?.startsWith(STARTING_PAGE) == true) web.loadUrl(tabletOrigin + tabletPath)
+            }
+            is OfflineHost.State.Starting -> startingNote(s.step, false)
+            is OfflineHost.State.Failed -> startingNote(s.message, true)
+            OfflineHost.State.Stopped -> {}
+        }
+    }
+
+    /** Text for the starting screen (it also asks for it itself when it opens: Connect.tabletState). */
+    private fun startingNote(text: String, failed: Boolean) {
+        if (web.url?.startsWith(STARTING_PAGE) != true) return
+        web.evaluateJavascript("window.__starting && window.__starting(${JSONObject.quote(text)}, $failed)", null)
+    }
+
+    private fun useTablet() {
+        prefs.edit().putString("mode", "tablet").apply()
+        tabletPath = "/"
+        startTablet()
+    }
+
+    private fun leaveTablet() { offline?.stop(); offline = null; tabletOrigin = null }
+
     private fun showConnect() {
         ui.removeCallbacks(hostRetry)
         web.loadUrl(CONNECT_PAGE + (if (mode() == null) "?first=1" else ""))
@@ -147,6 +198,7 @@ class MainActivity : Activity() {
     /** Main thread: save the choice and go there. */
     private fun useOnline() {
         prefs.edit().putString("mode", "online").apply()
+        leaveTablet()
         ui.removeCallbacks(hostRetry)
         startFallback()
         web.loadUrl(appUrl)
@@ -155,6 +207,7 @@ class MainActivity : Activity() {
     private fun useShopPc(pc: ShopPc) {
         prefs.edit().putString("mode", "host").putString("pc_address", pc.host.address).putInt("pc_port", pc.host.port)
             .putString("pc_name", pc.host.name).putString("pc_business", pc.business).apply()
+        leaveTablet()
         fallback?.stop(); fallback = null
         hostPath = "/"
         web.loadUrl(pc.host.origin + "/")
@@ -294,6 +347,7 @@ class MainActivity : Activity() {
             onAsset = url.startsWith(ASSETS)
             pageOrigin = Fallback.originOf(url)
             if (mode() == "host" && pageOrigin != null && pageOrigin == shopPc()?.host?.origin) hostPath = Fallback.pathOf(url)
+            if (mode() == "tablet" && pageOrigin != null && pageOrigin == tabletOrigin) tabletPath = Fallback.pathOf(url)
             fallback?.pageStarted(url)
         }
 
@@ -312,6 +366,13 @@ class MainActivity : Activity() {
             val url = request.url.toString()
             val origin = Fallback.originOf(url)
             if (!allowed(origin)) return
+            if (mode() == "tablet") {
+                // the tablet's own server isn't answering (Android stopped it, or it is still starting): back to the
+                // starting screen, start it again, and return to this page when it is ready
+                tabletPath = Fallback.pathOf(url)
+                startTablet()
+                return
+            }
             val pc = shopPc()
             if (mode() == "host" && pc != null && origin == pc.host.origin) {
                 // the shop PC is off or moved: the offline screen, while it is asked again / looked for on the Wi-Fi
@@ -336,6 +397,7 @@ class MainActivity : Activity() {
         @JavascriptInterface fun connection(): String {
             if (!allowed(pageOrigin)) return "{}"
             val pc = shopPc()
+            if (mode() == "tablet") return JSONObject().put("mode", "tablet").put("label", "This tablet").toString()
             return if (mode() == "host" && pc != null) JSONObject().put("mode", "host").put("label", "Shop PC ${pc.host.label}").toString()
             else JSONObject().put("mode", "online").put("label", "Online").toString()
         }
@@ -386,6 +448,7 @@ class MainActivity : Activity() {
                 .put("website", website ?: appUrl)
                 .put("onLan", Net.onLan())
                 .put("version", BuildConfig.VERSION_NAME)
+                .put("offline", OfflineHost.included(this@MainActivity))
                 .put("shopPc", pc?.let { JSONObject().put("name", it.host.name).put("address", it.host.address).put("port", it.host.port) } ?: JSONObject.NULL)
                 .toString()
         }
@@ -403,6 +466,20 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface fun useOnline() { if (onAsset) ui.post { this@MainActivity.useOnline() } }
+
+        /** Keep the data on this tablet itself (only in a build that carries the offline engine). */
+        @JavascriptInterface fun useTablet() { if (onAsset && OfflineHost.included(this@MainActivity)) ui.post { this@MainActivity.useTablet() } }
+
+        /** The starting screen asks where the tablet's own server has got to, and asks for another try. */
+        @JavascriptInterface fun tabletState(): String {
+            if (!onAsset) return "{}"
+            return when (val s = offline?.state) {
+                is OfflineHost.State.Starting -> JSONObject().put("text", s.step).put("failed", false)
+                is OfflineHost.State.Failed -> JSONObject().put("text", s.message).put("failed", true)
+                else -> JSONObject().put("text", "Starting…").put("failed", false)
+            }.toString()
+        }
+        @JavascriptInterface fun retryTablet() { if (onAsset && mode() == "tablet") ui.post { startTablet() } }
 
         /** Connect to this shop PC (found or typed) — checked here first, so only a running billing app is ever saved. */
         @JavascriptInterface fun useShopPc(id: Int, address: String, port: Int, name: String) {
@@ -438,6 +515,7 @@ class MainActivity : Activity() {
         const val ASSETS = "file:///android_asset/"
         const val OFFLINE_PAGE = "${ASSETS}offline.html"
         const val CONNECT_PAGE = "${ASSETS}connect.html"
+        const val STARTING_PAGE = "${ASSETS}starting.html"
         const val UPDATE_EVERY_MS = 4 * 3600_000L
         const val REQ_CAMERA = 41
         const val REQ_FILE = 42

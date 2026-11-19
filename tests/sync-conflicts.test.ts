@@ -100,9 +100,13 @@ run("sync conflicts", () => {
         return { businessId: bid, locationId: Number(loc!.id), productId: Number(productId), variationId: Number(variationId), documentId: Number(d!.id), documentLineId: Number(l!.id), movedAt: new Date(), createdBy: Number(user!.id) };
       };
       const pVarOnWeb = (await web<{ id: string }[]>`select id::text from variations where product_id = ${pOnWeb!.id}`)[0]!.id;
+      // the two documents are made before the transaction opens: moveDoc uses another connection, which a database
+      // with one session (the tablet's, docs/24 §3) would keep waiting until this transaction ended
+      const openingDoc = await moveDoc("opening_stock", pOnWeb!.id, pVarOnWeb, "5");
+      const saleDoc = await moveDoc("sale", W.product.id, W.variation, "2");
       await wdb.transaction(async (tx) => {
-        await receiveStock(tx, { ...(await moveDoc("opening_stock", pOnWeb!.id, pVarOnWeb, "5")), type: "opening", qty: "5", unitCost: "10" });
-        await issueStock(tx, { ...(await moveDoc("sale", W.product.id, W.variation, "2")), type: "sale", qty: "2", allowNegative: true });
+        await receiveStock(tx, { ...openingDoc, type: "opening", qty: "5", unitCost: "10" });
+        await issueStock(tx, { ...saleDoc, type: "sale", qty: "2", allowNegative: true });
       });
       expect((await oversold(wdb as never, bid)).map((o) => [o.product, o.qty])).toEqual([["Lemon Soda", "-2.0000"]]);
       // a bill the PC made for its customer (it belongs to S1 — only the merge may re-point it)

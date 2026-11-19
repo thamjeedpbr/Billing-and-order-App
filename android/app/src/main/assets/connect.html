@@ -68,6 +68,11 @@
       <p id="net" class="msg"></p>
       <div class="row" style="margin-top:12px"><button id="online">Use online</button></div>
     </section>
+    <section class="card" id="tabletCard" hidden>
+      <h2>This tablet</h2>
+      <p class="soft">Works without internet and without a shop PC. Bills are saved on this tablet. Use it for a shop with one tablet and no computer.</p>
+      <div class="row" style="margin-top:12px"><button id="tablet">Use this tablet</button></div>
+    </section>
   </main>
   <p class="soft now" id="ver"></p>
   <script>
@@ -84,7 +89,7 @@
     $("ver").textContent = `App version ${st.version || ""}`;
     if (st.mode) {
       // changing an existing choice: say what it is now, and offer to keep it
-      const sub = $("sub"); sub.textContent = `Now: ${st.mode === "host" && st.shopPc ? "Shop PC " + label(st.shopPc) : "Online"}. `;
+      const sub = $("sub"); sub.textContent = `Now: ${st.mode === "tablet" ? "This tablet" : st.mode === "host" && st.shopPc ? "Shop PC " + label(st.shopPc) : "Online"}. `;
       const keep = el("button", "Keep this", "ghost"); keep.style.cssText = "margin-left:8px;padding:4px 12px;font-size:13px;background:#fff";
       keep.onclick = () => C.back(); sub.appendChild(keep);
     }
@@ -140,6 +145,7 @@
     $("search").onclick = search;
     $("typed").onclick = () => connect({ address: $("ip").value.trim(), port: Number($("port").value) || 3017, name: "" }, $("typed"), $("typedMsg"));
     $("online").onclick = () => C.useOnline();
+    if (st.offline) { $("tabletCard").hidden = false; $("tablet").onclick = () => { $("tablet").disabled = true; C.useTablet(); }; }
 
     (async () => {
       const n = $("net"); n.replaceChildren(el("span", null, "spin"), document.createTextNode("Checking the internet…"));

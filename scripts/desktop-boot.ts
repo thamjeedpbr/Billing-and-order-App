@@ -19,23 +19,10 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import * as schema from "../src/lib/db/schema";
 import { seedPermissionRegistry } from "../src/lib/services/provision";
-import { setNode } from "../src/lib/sync/node";
+import { bootSchema, connect, migrationsDir } from "./boot-schema";
 
+export { bootSchema };
 const FORMAT = "billing-backup/1";
-const connect = (url: string) => postgres(url, { prepare: false, max: 1, onnotice: () => {} });
-const migrationsDir = () => process.env.DESKTOP_MIGRATIONS_DIR ?? path.join(process.cwd(), "drizzle");
-
-export async function bootSchema(url: string, dir = migrationsDir(), node = process.env.DESKTOP_NODE) {
-  const client = connect(url);
-  const db = drizzle(client, { schema, casing: "snake_case" });
-  // the RLS files grant to Supabase's role; locally it just has to exist
-  await client.unsafe(`do $$ begin if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated; end if; end $$`);
-  await migrate(db, { migrationsFolder: dir });
-  for (const f of readdirSync(path.join(dir, "custom")).filter((f) => f.endsWith(".sql")).sort()) await client.unsafe(readFileSync(path.join(dir, "custom", f), "utf8"));
-  await seedPermissionRegistry(db as never);
-  if (node) await setNode(client, node);
-  await client.end();
-}
 
 /**
  * Setup D (docs/24 §2.3): this PC works straight on the business's own database, which every PC of the business and the
