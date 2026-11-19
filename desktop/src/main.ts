@@ -10,6 +10,7 @@ import { backupNow, defaultBackupDir, restoreFrom } from "./backup";
 import { listen, type Live } from "./realtime";
 import { agentStatus, clearAgentKey, collectOnce, KEY_FORMAT, readAgentKey, runLocalPrinting, saveAgentKey, startAgent } from "./print-agent";
 import { checkHost, cleanHosts, findHosts, hostOrigin, startFallback, type Fallback } from "./fallback";
+import { listBluetooth, writeBluetooth } from "./bluetooth";
 import { answerDiscovery, HUB_PORTS, lanAddresses, portFree } from "./lan-scan";
 import { checkNow, startUpdates, updateState } from "./updates";
 import { activate as activateLicence, activateWithCode, currentLicence, licenceFile, machineHash, pcCode, readDirect, readToken, renew as renewLicence } from "./licence";
@@ -148,6 +149,13 @@ function ipc() {
     if (before === JSON.stringify({ ...h, savedAt: 0 })) return true;
     config.offlineHosts = h; saveConfig(config); void buildMenu();
     return true;
+  });
+  // Bluetooth printers (bluetooth.ts, kitchen-orders.md §3): the paired printers' ports, and one ticket to one of them
+  ipcMain.handle("desktop:bt-list", async (e) => (isAppUrl(e.sender.getURL()) ? listBluetooth() : { ok: false, error: "Not allowed" }));
+  ipcMain.handle("desktop:bt-write", async (e, v: { device?: unknown; data?: unknown }) => {
+    if (!isAppUrl(e.sender.getURL())) return { ok: false, error: "Not allowed" };
+    if (typeof v?.device !== "string" || typeof v?.data !== "string" || v.data.length > 4_000_000) return { ok: false, error: "Nothing to print" };
+    return writeBluetooth(v.device, v.data);
   });
   // Settings › Business › Check: can this PC reach that shop PC now?
   ipcMain.handle("desktop:check-host", async (e, v: { address?: unknown; port?: unknown; business?: unknown }) => {

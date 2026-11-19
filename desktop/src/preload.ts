@@ -9,6 +9,11 @@ contextBridge.exposeInMainWorld("desktop", {
   platform: process.platform,
   /** Print the current page: silently to the chosen receipt / document printer, or with the dialog when none is set. */
   print: (kind: "receipt" | "document") => ipcRenderer.invoke("desktop:print", kind) as Promise<{ ok: boolean; error?: string }>,
+  /** Bluetooth printers paired with this PC (kitchen-orders.md §3): their ports, and one ticket's bytes (base64) to one. */
+  bluetooth: {
+    list: () => ipcRenderer.invoke("desktop:bt-list") as Promise<{ ok: true; devices: Array<{ id: string; name: string }> } | { ok: false; error: string }>,
+    write: (device: string, data: string) => ipcRenderer.invoke("desktop:bt-write", { device, data }) as Promise<{ ok: boolean; error?: string }>,
+  },
   /** The website only: the company's shop PC list, kept so this counter can switch to it offline (docs/18 §7d). */
   rememberHosts: (v: unknown) => ipcRenderer.invoke("desktop:remember-hosts", v) as Promise<boolean>,
   /** Can this PC reach that shop PC now, and does it hold this business? (Settings › Business) */

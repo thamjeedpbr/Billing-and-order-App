@@ -159,6 +159,14 @@ async function main() {
 
   // the light job runner — what the cloud's cron worker does online, and the desktop shell does on a PC
   timers.push(setInterval(() => void fetch(`${base}/api/cron`, { method: "POST", headers: { Authorization: `Bearer ${secrets.job}` } }).catch(() => {}), 5 * 60_000));
+  // kitchen tickets for network printers, as the desktop shell does for a PC (desktop/src/print-agent.ts); Bluetooth
+  // printers are printed by the app itself (components/print/BluetoothPrinting.tsx)
+  let printing = false;
+  timers.push(setInterval(() => {
+    if (printing) return;
+    printing = true;
+    void fetch(`${base}/api/print/run`, { method: "POST", headers: { Authorization: `Bearer ${secrets.job}` } }).catch(() => {}).finally(() => { printing = false; });
+  }, 2_000));
 
   // the website: licence renewal now and every 6 h; on a sync plan, the business comes down before the app is shown
   let downloaded = 0;

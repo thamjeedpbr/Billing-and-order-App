@@ -7,6 +7,7 @@ import { Button, Input } from "@/components/ui";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { toast } from "@/components/ui/toast";
 import { useScale } from "./useScale";
+import { BluetoothPrinterPicker, BluetoothPrinting } from "@/components/print/BluetoothPrinting";
 import { useCoalesced, useLiveUpdates } from "@/lib/live-client";
 import type { LiveChannel } from "@/lib/live";
 import { BellIcon, CheckIcon, ClockIcon, KnifeIcon, OrderTypeIcon, PhoneIcon, ScaleIcon, UserIcon, XIcon } from "@/components/display/icons";
@@ -16,7 +17,7 @@ import { localDay } from "@/lib/dates";
 type Ticket = Awaited<ReturnType<typeof getKdsDataAction>>["data"] extends (infer T)[] ? T : never;
 type Line = Ticket["lines"][number];
 type User = { name: string; exitHref: string | null; canVoid: boolean; locations: Array<{ id: number; name: string; stationId: number | null; current: boolean }> };
-type Station = { id: number; name: string; code: string | null; color: string | null; requiresPin: boolean; escalationMinutes: number[]; timeZone?: string | null };
+type Station = { id: number; name: string; code: string | null; color: string | null; requiresPin: boolean; escalationMinutes: number[]; timeZone?: string | null; bluetoothPrinter?: { id: number; name: string } | null };
 
 // times in the business's time zone (the screen sets it from the station: setDisplayTimeZone below)
 const fmtTime = (iso: string) => { const d = new Date(iso), timeZone = displayTimeZone(); const today = localDay(d, timeZone) === localDay(new Date(), timeZone); return d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone }) + (today ? "" : ` · ${d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", timeZone })}`); };
@@ -123,6 +124,7 @@ export function KdsScreen({ station, user }: { station: Station; user?: User | n
 
   return (
     <div className="flex h-screen select-none flex-col overflow-hidden bg-zinc-950 text-zinc-100">
+      <BluetoothPrinting stationId={station.id} />
       <header className="flex min-h-16 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-zinc-800 bg-zinc-900 px-4 py-2">
         <span className="flex h-10 items-center rounded-lg px-3 text-sm font-black uppercase tracking-wider shadow" style={{ backgroundColor: station.color || "#e11d48" }}>{station.code || station.name}</span>
         <span className="text-xl font-bold">{station.name}</span>
@@ -139,6 +141,7 @@ export function KdsScreen({ station, user }: { station: Station; user?: User | n
           </select>
         )}
         {user && <span className="flex items-center gap-2 border-l border-zinc-800 pl-3 text-xs text-zinc-400"><span className="hidden lg:inline">{user.name}</span>{user.exitHref && <a href={user.exitHref} className="rounded border border-zinc-700 px-2 py-1 text-zinc-300 hover:bg-zinc-800">Back to app</a>}<a href="/logout" className="rounded border border-zinc-700 px-2 py-1 text-zinc-300 hover:bg-zinc-800">Sign out</a></span>}
+        {station.bluetoothPrinter && <BluetoothPrinterPicker printerId={station.bluetoothPrinter.id} printerName={station.bluetoothPrinter.name} dark />}
         <button onClick={() => setSoundEnabled(!soundEnabled)} title={soundEnabled ? "Sound on" : "Sound off"} className={`h-10 rounded-lg border px-3 text-base ${soundEnabled ? "border-zinc-700 bg-zinc-800" : "border-zinc-800 text-zinc-500"}`}>{soundEnabled ? "🔔" : "🔕"}</button>
       </header>
 

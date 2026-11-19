@@ -48,6 +48,9 @@ class MainActivity : Activity() {
     private val activation by lazy { Activation(applicationContext) }
     private val website = Fallback.originOf(BuildConfig.APP_URL)
     private val io = Executors.newCachedThreadPool()
+    private val printers by lazy { BluetoothPrinters(this) }
+    private val btWork = Executors.newSingleThreadExecutor() // one Bluetooth print at a time
+    private val btWaiting = mutableListOf<Int>() // printer lists waiting for the "Nearby devices" permission
     private val ui = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("billing", Context.MODE_PRIVATE) }
 
@@ -321,6 +324,11 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_BLUETOOTH) {
+            val ids = btWaiting.toList(); btWaiting.clear()
+            for (id in ids) btWork.execute { bridgeAnswer(id, printers.list().toString()) }
+            return
+        }
         if (requestCode != REQ_CAMERA) return
         val ask = cameraAsk ?: return
         cameraAsk = null
@@ -429,6 +437,15 @@ class MainActivity : Activity() {
                 "checkHost" -> io.execute {
                     answer(id, checkJson(Net.checkHost(v.optString("address").trim().lowercase(), v.optInt("port"), v.optString("business").ifEmpty { null })).toString())
                 }
+                // Bluetooth printers (BluetoothPrinters.kt): the paired ones, and one ticket's bytes to one of them
+                "btList" -> runOnUiThread {
+                    if (printers.allowed()) btWork.execute { answer(id, printers.list().toString()) }
+                    else { btWaiting += id; if (btWaiting.size == 1) requestPermissions(arrayOf(BluetoothPrinters.CONNECT), REQ_BLUETOOTH) }
+                }
+                "btWrite" -> btWork.execute {
+                    val bytes = runCatching { android.util.Base64.decode(v.optString("data"), android.util.Base64.DEFAULT) }.getOrNull()
+                    answer(id, (if (bytes == null || bytes.isEmpty()) JSONObject().put("ok", false).put("error", "Nothing to print") else printers.write(v.optString("device"), bytes)).toString())
+                }
                 "findHosts" -> io.execute {
                     val ports = v.optJSONArray("ports")?.let { a -> (0 until minOf(a.length(), 5)).map { a.optInt(it) } } ?: emptyList()
                     answer(id, foundJson(Net.findHosts(v.optString("business").ifEmpty { null }, ports)).toString())
@@ -436,9 +453,14 @@ class MainActivity : Activity() {
             }
         }
 
-        private fun answer(id: Int, json: String) = runOnUiThread {
-            web.evaluateJavascript("window.__billingAndroid && window.__billingAndroid.done($id, ${JSONObject.quote(json)})", null)
-        }
+        private fun answer(id: Int, json: String) = bridgeAnswer(id, json)
+
+        /** This app can print to Bluetooth printers (src/lib/desktop.ts offers `bluetooth` only then). */
+        @JavascriptInterface fun hasBluetooth(): Boolean = allowed(pageOrigin) && printers.present()
+    }
+
+    private fun bridgeAnswer(id: Int, json: String) = runOnUiThread {
+        web.evaluateJavascript("window.__billingAndroid && window.__billingAndroid.done($id, ${JSONObject.quote(json)})", null)
     }
 
     /** window.BillingConnect — only for the app's own connect / offline screens (assets). */
@@ -547,5 +569,6 @@ class MainActivity : Activity() {
         const val UPDATE_EVERY_MS = 4 * 3600_000L
         const val REQ_CAMERA = 41
         const val REQ_FILE = 42
+        const val REQ_BLUETOOTH = 43
     }
 }

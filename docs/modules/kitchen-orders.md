@@ -88,8 +88,27 @@ Scope here is **only** the order → kitchen → ready → served loop with auto
   **✓ READY — COLLECT** opens the usual collect sheet. Orders at a screen station get WEIGH beside COLLECT (the cutter
   calls the weight out). Items that can't be re-weighed just get ✓ READY; billed items confirm as they are. Printer-only
   stations are left off `/kds` and listed as "No screen" on Kitchen → Display screens.
+- **Bluetooth printers (2026-11-19):** Settings › Printers › Connection type **Bluetooth** — a 58 / 80 mm thermal printer
+  paired with a tablet or PC; **that device prints it**. On it (Android app, or the Windows app), Settings › Printers ›
+  **Use on this device** (or **🖨 Connect printer** in the station screen's header) lists the paired printers and
+  remembers the one picked (this app's storage on that device, per printer). From then on, while the app is open on any
+  screen or the station screen, it collects that printer's tickets every 3 s (`claimBluetoothPrintsAction`: only
+  printers it names, only `connection = 'bluetooth'` — the shop PC's runner and print agents never take them; a station
+  unlocked with its PIN only its own location's) as printer-ready ESC/POS bytes, sends them over Bluetooth and reports
+  each (`ackBluetoothPrintAction`; a failure is collected again, 5 tries, then "Kitchen ticket not printed" as for any
+  printer). Test print works the same way. Works in every connection: Online, Shop PC and This tablet.
+  - **Android** (`BluetoothPrinters.kt`): Bluetooth Classic serial port (SPP, the standard service, then channel 1),
+    512-byte pieces, one print at a time; asks once for **Nearby devices** (Android 12+), no scanning, so no location.
+    The list leaves out headphones, phones, watches and computers.
+  - **Windows** (`desktop/src/bluetooth.ts`): the printer's outgoing Bluetooth COM port, listed with the paired
+    device's name and written with PowerShell's .NET SerialPort (no native module; a printer that is off can't hang the
+    app — the helper is stopped after 30 s). A Mac uses `/dev/cu.<name>`.
+  - A Bluetooth printer takes one connection and reaches about 10 m: pair each one with the device beside it (the
+    station's tablet, the counter PC). It prints only while the app is open on that device.
+- **This tablet** (docs/24 §3.3f) now also prints its network printers' tickets itself (`tablet/host.ts` runs
+  `/api/print/run` every 2 s, as the desktop shell does).
 - **Not yet:** USB printers (use a network printer), Malayalam / ₹ on raw tickets (code page), auto-print of the customer
-  bill to a counter printer, printing from the KDS itself, station reassignment slips.
+  bill to a counter printer, station reassignment slips, Bluetooth Low Energy-only printers (BLE, no serial port).
 
 ### 4. Kitchen Display (KDS)
 - A URL per station (`/kds/[stationId]`, device-login with a PIN, no full user account needed) showing live tickets as cards: token/table, elapsed time (colour escalation at configurable minutes, e.g. amber 10, red 20), items with qty/notes/modifiers, "ADDED"/"VOID" markers.

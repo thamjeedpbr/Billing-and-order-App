@@ -47,8 +47,12 @@ itself: one code base. Only the small shell in `android/` is Android code.
 
 ## Limits
 - **Scale:** no Web Serial in Android's WebView, so the weighing scale's cable doesn't work. Type the weight instead.
-- **Printing:** receipts go through Android's print screen, not silently. Kitchen tickets already print from the server
-  or the desktop print agent to network printers.
+- **Printing:** receipts go through Android's print screen, not silently. Kitchen tickets print to network printers
+  (from the server, a shop PC, or "This tablet" itself) and to **Bluetooth printers** paired with the tablet: set the
+  printer to Bluetooth in Settings › Printers, then on the tablet "Use on this device" picks it from the paired devices
+  (or 🖨 on the station screen). The app then prints that printer's tickets while it is open — Bluetooth Classic serial
+  (SPP), which nearly every 58/80 mm thermal printer speaks; Android 12+ asks once for "Nearby devices". BLE-only
+  printers are not supported yet. The Windows app does the same through the printer's outgoing Bluetooth COM port.
 - **Updates:** no silent auto-update outside the Play Store — see **Updates** below. Install the new APK over the old
   one: data is on the website or the shop PC, so nothing is lost. This only works if every version is signed with the
   same key (below).
