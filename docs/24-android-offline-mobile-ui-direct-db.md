@@ -382,6 +382,29 @@ the licence check (§3.3 steps 4–5) exist: `OfflineHost.included()` needs `Bui
 - Activation + licence (§3.3 steps 4–5), then lift the debug-only gate; joining sync as a node (A2); backup with
   `dumpDataDir()` (§3.3a); the APK split of §3.5.
 
+### 3.3e On a real phone — Galaxy S24 (2026-11-19)
+Samsung Galaxy S24 (SM-S9210, Snapdragon 8 Gen 3, 7 GB RAM), Android 17, 4 KB pages, f2fs. The offline trial build
+installs as its own app — **`com.quikpair.billing.offline`, "Quikpair ERP (offline trial)"** — beside the installed
+release app, which a debug-signed build could not update without wiping it. A flagship phone: **faster than the
+mid-range tablet** the verdict asks for, so these are the best case.
+
+| Check | Result |
+|---|---|
+| First ever start (This tablet) | **7.3 s** to the set-up page: unpack 1.2 s, new database 3.2 s, schema (39 migrations, 1,355 flushes) 2.4 s. Memory peak 759 MB during it, 316–395 MB after |
+| Later starts (app force-stopped, opened again) | **3.0–4.3 s** to the first page, almost all of it opening the database (2.4–3.5 s; the Mac: 0.6 s). App window up in ~0.5 s |
+| Android kills only the engine (`kill -9` of the Node child) | the app starts a new one: ready again in **2.0 s**, data whole |
+| One bill, **storage flushing on** (`saveSaleTx`, 3 lines + cash, 2 × 100 bills, a throwaway database in `/data/local/tmp` with the same Node, `openDatabase` and bridge) | **51 ms** median, 72 ms p95, < 100 ms max |
+| The database killed (`kill -9`) in the middle of billing, 4 times | reopens in 0.6–1.4 s; 662 bills, **no gap** in the numbers, every bill has its stock moves, levels = ledger |
+| Billing cut off without warning 3 more times (USB dropped: the phone's debug service restarted and killed the processes — once the database too) — every bill number recorded **on the Mac** as soon as its COMMIT returned | 7,048 confirmed bills recorded, **all present**; 7,770 bills in all, no gap, none half-saved, levels = ledger |
+
+A process kill leaves the phone's write cache intact, so this still says nothing about a **power cut**. Still open
+from the verdict: a **forced restart** while billing — tried on the S24 (Power + Volume down) but the phone
+never restarted, so it moves to the mid-range tablet, with the same off-device record of confirmed bills — 8 h of
+battery, and a 16 KB-page device.
+
+Found on the phone: the trial offered the store version as an "update" (now off in offline builds); the set-up page
+says "Set up this PC" on a phone (needs the server to know it runs on a tablet — next server build).
+
 ### 3.4 Android + setup D
 Needs the same on-phone server as (a) (the WebView alone can't hold a database connection). So D on Android comes
 **after** the Android node works; then it is only the `client.ts` switch of §2.3.

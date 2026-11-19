@@ -105,7 +105,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (BuildConfig.SELF_UPDATE) checkForUpdate()
+        if (BuildConfig.SELF_UPDATE && !BuildConfig.OFFLINE) checkForUpdate() // the offline trial is its own app: the store version is not its update
         // Android may have stopped the tablet's own server while the app was in the background
         if (mode() == "tablet" && offline != null && offline?.state !is OfflineHost.State.Ready && offline?.state !is OfflineHost.State.Starting) startTablet()
     }

@@ -29,7 +29,11 @@ android {
         versionName = appVersion
         buildConfigField("String", "APP_URL", "\"$appUrl\"")
         buildConfigField("boolean", "OFFLINE", offline.toString())
+        manifestPlaceholders["appLabel"] = "@string/app_name"
         if (offline) ndk { abiFilters += "arm64-v8a" } // the only Node build there is
+        // a trial build of its own beside the installed app: a debug key can't update the release-signed app, and
+        // replacing it would wipe that app's data. Dropped when "This tablet" ships in the real app (docs/24 §3.3d).
+        if (offline) { applicationIdSuffix = ".offline"; manifestPlaceholders["appLabel"] = "Quikpair ERP (offline trial)" }
     }
     if (offline) {
         sourceSets["main"].assets.srcDir("src/offline/assets")
