@@ -1,0 +1,152 @@
+import { describe, it, expect } from "vitest";
+import { periodFromArgs, PERIODS, resolvePeriod } from "../src/lib/mcp/periods";
+import { handleBody, handleMessage, MAX_BATCH, MAX_RESULT_CHARS, textResult, type McpServer } from "../src/lib/mcp/protocol";
+import { displayPrefix, looksLikeToken, newToken, sha256Hex, TOKEN_PREFIX } from "../src/lib/mcp/tokens";
+import { CATALOG, gate, isForbiddenEntry } from "../src/lib/mcp/catalog";
+import { MCP_REPORTS } from "../src/lib/mcp/reports";
+import { RECORD_TYPES } from "../src/lib/mcp/records";
+import { jsonSchema } from "../src/lib/mcp/tools";
+import { PERMISSIONS, PERMISSION_KEYS } from "../src/lib/auth/permissions";
+import { OPTIONAL_MODULES } from "../src/lib/modules/registry";
+import type { Session } from "../src/lib/auth/session";
+
+/** docs/26 — the AI connector's pure parts: dates, the wire protocol, tokens, and the allow-list itself. */
+
+describe("named report periods", () => {
+  it("works out calendar periods from the business's today", () => {
+    expect(resolvePeriod("last_month", "2026-01-15")).toEqual({ from: "2025-12-01", to: "2025-12-31" });
+    expect(resolvePeriod("last_month", "2026-03-31")).toEqual({ from: "2026-02-01", to: "2026-02-28" });
+    expect(resolvePeriod("this_week", "2026-11-20")).toEqual({ from: "2026-11-16", to: "2026-11-20" }); // a Friday; weeks start Monday
+    expect(resolvePeriod("this_week", "2026-11-16")).toEqual({ from: "2026-11-16", to: "2026-11-16" });
+    expect(resolvePeriod("last_week", "2026-11-22")).toEqual({ from: "2026-11-09", to: "2026-11-15" }); // a Sunday
+    expect(resolvePeriod("last_quarter", "2026-02-10")).toEqual({ from: "2025-10-01", to: "2025-12-31" });
+    expect(resolvePeriod("this_quarter", "2026-11-20")).toEqual({ from: "2026-10-01", to: "2026-11-20" });
+    expect(resolvePeriod("last_year", "2026-11-20")).toEqual({ from: "2025-01-01", to: "2025-12-31" });
+    expect(resolvePeriod("last_7_days", "2026-03-02")).toEqual({ from: "2026-02-24", to: "2026-03-02" });
+    expect(resolvePeriod("yesterday", "2026-01-01")).toEqual({ from: "2025-12-31", to: "2025-12-31" });
+  });
+  it("follows the financial-year start month", () => {
+    expect(resolvePeriod("this_fy", "2026-11-20", 4)).toEqual({ from: "2026-04-01", to: "2026-11-20" });
+    expect(resolvePeriod("this_fy", "2026-02-20", 4)).toEqual({ from: "2025-04-01", to: "2026-02-20" });
+    expect(resolvePeriod("last_fy", "2026-11-20", 4)).toEqual({ from: "2025-04-01", to: "2026-03-31" });
+    expect(resolvePeriod("this_fy", "2026-11-20", 1)).toEqual({ from: "2026-01-01", to: "2026-11-20" });
+  });
+  it("every named period gives from ≤ to", () => {
+    for (const p of PERIODS) for (const today of ["2026-01-01", "2026-03-31", "2026-12-31", "2028-02-29"]) {
+      const r = resolvePeriod(p, today, 4);
+      expect(r.from <= r.to, `${p} @ ${today}`).toBe(true);
+      expect(r.to <= today).toBe(true);
+    }
+  });
+  it("explicit dates win, and bad input comes back as text the model can fix", () => {
+    expect(periodFromArgs({ period: "today", start_date: "2026-01-01", end_date: "2026-01-31" }, "2026-11-20", 4)).toMatchObject({ from: "2026-01-01", to: "2026-01-31" });
+    expect(periodFromArgs({}, "2026-11-20", 4)).toMatchObject({ from: "2026-10-22", to: "2026-11-20" });
+    expect(periodFromArgs({ start_date: "2026-02-30", end_date: "2026-03-01" }, "2026-11-20", 4)).toHaveProperty("error");
+    expect(periodFromArgs({ start_date: "2026-03-01", end_date: "2026-02-01" }, "2026-11-20", 4)).toHaveProperty("error");
+    expect(periodFromArgs({ period: "fortnight" }, "2026-11-20", 4)).toHaveProperty("error");
+  });
+});
+
+const server: McpServer = {
+  info: { name: "t", title: "T", version: "1" },
+  instructions: () => "hello",
+  listTools: () => [{ name: "echo", title: "Echo", description: "", inputSchema: { type: "object" } }],
+  callTool: async (name, args) => (name === "echo" ? textResult(args) : null),
+};
+
+describe("MCP protocol", () => {
+  it("negotiates the protocol version and returns the instructions", async () => {
+    const r = await handleMessage(server, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } });
+    expect(r?.result).toMatchObject({ protocolVersion: "2025-06-18", instructions: "hello", capabilities: { tools: {} } });
+    const old = await handleMessage(server, { jsonrpc: "2.0", id: 2, method: "initialize", params: { protocolVersion: "1999-01-01" } });
+    expect((old?.result as { protocolVersion: string }).protocolVersion).toBe("2025-11-25");
+  });
+  it("answers notifications with 202 and nothing else", async () => {
+    expect(await handleBody(server, { jsonrpc: "2.0", method: "notifications/initialized" })).toEqual({ status: 202, json: null });
+  });
+  it("uses the JSON-RPC error codes", async () => {
+    expect((await handleMessage(server, { jsonrpc: "2.0", id: 1, method: "nope" }))?.error?.code).toBe(-32601);
+    expect((await handleMessage(server, { id: 1, method: "ping" }))?.error?.code).toBe(-32600);
+    expect((await handleMessage(server, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "missing" } }))?.error?.code).toBe(-32602);
+    expect((await handleMessage(server, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "echo", arguments: [1] } }))?.error?.code).toBe(-32602);
+    const boom: McpServer = { ...server, callTool: async () => { throw new Error("SELECT secret FROM x"); } };
+    const r = await handleMessage(boom, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "echo" } });
+    expect(r?.error).toEqual({ code: -32603, message: "Internal error" }); // never the details
+  });
+  it("runs batches up to the limit and refuses bigger ones", async () => {
+    const ping = (id: number) => ({ jsonrpc: "2.0", id, method: "ping" });
+    const ok = await handleBody(server, Array.from({ length: MAX_BATCH }, (_, i) => ping(i)));
+    expect(ok.status).toBe(200);
+    expect((ok.json as unknown[]).length).toBe(MAX_BATCH);
+    const big = await handleBody(server, Array.from({ length: MAX_BATCH + 1 }, (_, i) => ping(i)));
+    expect(big.status).toBe(400);
+  });
+  it("cuts long results with a hint to narrow the query", () => {
+    const t = textResult("x".repeat(MAX_RESULT_CHARS + 500)).content[0]!.text;
+    expect(t.length).toBeLessThan(MAX_RESULT_CHARS + 300);
+    expect(t).toMatch(/Narrow it/);
+  });
+});
+
+describe("connector tokens", () => {
+  it("are random, recognisable and only displayed by a short prefix", async () => {
+    const a = newToken(TOKEN_PREFIX.personal), b = newToken(TOKEN_PREFIX.personal);
+    expect(a).not.toBe(b);
+    expect(looksLikeToken(a)).toBe(true);
+    expect(looksLikeToken(`${a}x`)).toBe(false);
+    expect(looksLikeToken("Bearer abc")).toBe(false);
+    expect(displayPrefix(a)).toBe(`${a.slice(0, 11)}…`);
+    expect(await sha256Hex("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  });
+});
+
+const fakeSession = (perms: string[], modules: Record<string, boolean> = {}, denied: string[] = []) =>
+  ({ permissions: new Set(perms), denied: new Set(denied), locationIds: [], business: { enabledModules: modules } }) as unknown as Session;
+
+describe("the allow-list (action catalog)", () => {
+  it("never offers an action behind a dangerous permission, and every key is registered", () => {
+    const dangerous = new Set(PERMISSIONS.filter((p) => p.dangerous).map((p) => p.key));
+    const names = new Set<string>();
+    for (const e of CATALOG) {
+      expect(names.has(e.name), e.name).toBe(false); names.add(e.name);
+      expect(isForbiddenEntry(e), e.name).toBe(false);
+      expect(e.permission.length, e.name).toBeGreaterThan(0);
+      for (const p of e.permission) { expect(PERMISSION_KEYS.has(p), `${e.name}: ${p}`).toBe(true); expect(dangerous.has(p)).toBe(false); }
+      if (e.module) expect(OPTIONAL_MODULES as readonly string[]).toContain(e.module);
+      expect(jsonSchema(e.input)).toHaveProperty("type", "object");
+    }
+  });
+  it("keeps sensitive areas out: users, roles, settings, platform, printing, sharing, lock codes", () => {
+    for (const e of CATALOG) {
+      expect(e.name).not.toMatch(/^(users?|roles?|settings|platform|print|labels|share|attachments|devices|whatsapp)\b/);
+      for (const p of e.permission) expect(p).not.toMatch(/^(user|role|settings)\.|view_lock|kyc|impersonate|share|print|export|import/);
+    }
+  });
+  it("slice 1 is reads only", () => {
+    expect(CATALOG.every((e) => e.kind === "read")).toBe(true);
+  });
+  it("gates by module, then connection access, then permission (any of)", () => {
+    const e = { kind: "read" as const, module: "repair", permission: ["repair.view_all", "repair.view_own"] };
+    expect(gate(fakeSession(["repair.view_own"], { repair: true }), "read", e)).toBeNull();
+    expect(gate(fakeSession(["repair.view_own"], { repair: false }), "read", e)).toMatch(/switched off/);
+    expect(gate(fakeSession([], { repair: true }), "read", e)).toMatch(/Settings › Roles/);
+    expect(gate(fakeSession(["repair.view_own"], { repair: true }, ["repair.view_own"]), "read", e)).toMatch(/lacks/);
+    const w = { kind: "write" as const, permission: ["sale.create"] };
+    expect(gate(fakeSession(["sale.create"]), "read", w)).toMatch(/read only/);
+    expect(gate(fakeSession(["sale.create"]), "write", w)).toBeNull();
+  });
+});
+
+describe("search / fetch types and reports", () => {
+  it("every record type and report is gated by registered permissions", () => {
+    for (const [k, t] of Object.entries(RECORD_TYPES)) for (const p of t.permission) expect(PERMISSION_KEYS.has(p), `${k}: ${p}`).toBe(true);
+    const keys = new Set<string>();
+    for (const r of MCP_REPORTS) {
+      expect(keys.has(r.key), r.key).toBe(false); keys.add(r.key);
+      for (const p of r.permission) expect(PERMISSION_KEYS.has(p), `${r.key}: ${p}`).toBe(true);
+      expect(r.def?.run ?? r.custom, r.key).toBeTruthy();
+    }
+    expect(keys.has("activity-log")).toBe(false);
+    for (const k of ["sales", "profit-loss", "stock-value", "receivables-ageing", "tax", "repair-profit", "rentals"]) expect(keys.has(k), k).toBe(true);
+  });
+});

@@ -44,6 +44,8 @@ export const PERMISSIONS: PermissionDef[] = [
   ...def("rental", ["view_all", "view_own", "create", "update", "confirm", "handover", "take_back", "extend", "swap", "edit_price", "waive_late_fee", "charge_damage", "deposit_collect", "deposit_refund", "deposit_apply", "refund", "bill", ["cancel", { dangerous: true }], ["delete", { dangerous: true }], "rates.manage", "addons.manage", "holds.manage", "calendar", "settings", "report.own", "report.all", "discount", "backdate"]),
   // modules/commissions.md — prefix = the optional module key, so enabled_modules.commissions gates them
   ...def("commissions", ["view_own", "view_all", "rules.manage", "payout", "report", "recalculate"]),
+  // docs/26 — AI connector (MCP). Prefix = the optional module key, so enabled_modules.ai gates them.
+  ...def("ai", [["connect", { label: "Connect an AI assistant to my account" }], ["manage", { label: "See and disconnect everyone's AI assistants" }]]),
   ...def("delivery", ["assign_rider", "update_status", "view_own", "view_all", "zones.manage", "collect_cod", "cancel_in_transit"]),
   ...def("printer", ["manage", "agents.manage", "test_print", "view_queue", "retry_jobs", "scales.manage", "scales.test"]),
   ...def("report", ["sales", "sales_items", "purchases", "stock", "stock_value", "contacts", "ledger", "ageing_receivable", "ageing_payable", "payments", "day_book", "cash_book", "bank_book", "cash_flow", "register", "tax", "gst_sales", "gst_purchase", "profit_loss", "trial_balance", "balance_sheet", "expenses", "production", "kitchen", "activity_log", "export", "view_all_locations"]),

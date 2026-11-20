@@ -1,0 +1,64 @@
+import { pgTable, text, integer, timestamp, index, uniqueIndex, uuid, boolean } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { id, fk, timestamps } from "./_shared";
+import { businesses } from "./tenant";
+
+// docs/26 — AI connector (MCP). Control database only: a bearer token is looked up before we know which business's
+// database to open (the same reason as login_directory). The user lives in the business's database, so `user_id` is
+// a plain number with no foreign key; `auth_user_id` is the login, the same in every database.
+
+/** One row per connected assistant: an OAuth connection (Claude, ChatGPT …) or a personal access token. */
+export const aiConnections = pgTable("ai_connections", {
+  id: id(),
+  publicId: uuid("public_id").notNull().defaultRandom(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  userId: fk("user_id").notNull(),
+  authUserId: uuid("auth_user_id").notNull(),
+  /** OAuth client (docs/26 slice 2); null for a personal token. */
+  clientId: text("client_id"),
+  name: text("name").notNull(),
+  type: text("type").notNull().$type<"oauth" | "token">(),
+  access: text("access").notNull().$type<"read" | "write">(),
+  /** First characters of the token, to tell tokens apart on screen — never enough to use it. */
+  tokenPrefix: text("token_prefix").notNull(),
+  /** sha256 of the access token; the token itself is shown once and never stored. */
+  accessTokenHash: text("access_token_hash").notNull(),
+  /** null = no expiry (a personal token made without one). */
+  accessExpiresAt: timestamp("access_expires_at", { withTimezone: true }),
+  refreshTokenHash: text("refresh_token_hash"),
+  /** The refresh token rotated away last; using it again after the grace window revokes the connection. */
+  prevRefreshTokenHash: text("prev_refresh_token_hash"),
+  refreshRotatedAt: timestamp("refresh_rotated_at", { withTimezone: true }),
+  refreshExpiresAt: timestamp("refresh_expires_at", { withTimezone: true }),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  lastUsedIp: text("last_used_ip"),
+  lastUserAgent: text("last_user_agent"),
+  callsCount: integer("calls_count").notNull().default(0),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  revokedBy: fk("revoked_by"),
+  ...timestamps,
+}, (t) => [
+  uniqueIndex("ai_connections_public_uq").on(t.publicId),
+  uniqueIndex("ai_connections_access_uq").on(t.accessTokenHash),
+  uniqueIndex("ai_connections_refresh_uq").on(t.refreshTokenHash).where(sql`refresh_token_hash is not null`),
+  index("ai_connections_business_idx").on(t.businessId, t.userId),
+]);
+
+/** One row per tool call — what was asked and how it went; never the request or the answer. */
+export const aiToolCalls = pgTable("ai_tool_calls", {
+  id: id(),
+  connectionId: fk("connection_id").notNull().references(() => aiConnections.id),
+  businessId: fk("business_id").notNull(),
+  userId: fk("user_id").notNull(),
+  tool: text("tool").notNull(),
+  /** The action, report or record type the call reached (e.g. `sales.list`, `report:profit-loss`). */
+  target: text("target"),
+  isError: boolean("is_error").notNull().default(false),
+  /** Short reason when refused or failed (permission, validation, not found) — never a stack trace. */
+  error: text("error"),
+  durationMs: integer("duration_ms").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index("ai_tool_calls_connection_idx").on(t.connectionId, t.createdAt),
+  index("ai_tool_calls_business_idx").on(t.businessId, t.createdAt),
+]);

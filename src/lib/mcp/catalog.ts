@@ -1,0 +1,224 @@
+import "server-only";
+import { z, type ZodType } from "zod";
+import { can, type Session } from "@/lib/auth/session";
+import { PERMISSIONS } from "@/lib/auth/permissions";
+import { PAGE_SIZE } from "@/lib/list-params";
+import { getDb } from "@/lib/db/client";
+import * as L from "@/lib/services/list-actions";
+import { getContact } from "@/lib/services/contacts";
+import { contactLedger } from "@/lib/services/ledger";
+import { listJobs, REPAIR_TABS, repairScope } from "@/lib/services/repair";
+import { RENTAL_TABS } from "@/lib/services/rental-queries";
+import { TABS as DEVICE_TABS } from "@/lib/services/used-devices";
+import { rentalsPage } from "@/app/(app)/rentals/actions";
+import { usedDevicesPage } from "@/app/(app)/used-devices/actions";
+import { redactFor } from "./redact";
+
+/**
+ * docs/26 — the action catalog: everything an AI assistant may reach besides search / fetch / reports. It is the
+ * allow-list (deny by default): an action that is not here does not exist for an assistant. Every entry runs the app's
+ * own server function — the list actions the screens page through, the services the pages call — as the connected
+ * user, so scoping, own-vs-all rules and validation are the screens' own. The catalog checks the permission again
+ * first because several read services leave that check to their page.
+ *
+ * Slice 1: reads only. Writes (slice 3) reuse each `action()`'s own Zod schema; any action whose permission is marked
+ * `dangerous` in the registry is never listed (a test checks).
+ */
+export type CatalogEntry = {
+  name: string;
+  kind: "read" | "write";
+  /** Optional module that must be switched on. */
+  module?: string;
+  /** Any one of these lets the user call it (checked with `can()`: role ∩ modules ∩ plan, deny overrides). */
+  permission: string[];
+  description: string;
+  input: ZodType<Record<string, unknown>>;
+  run: (session: Session, input: Record<string, unknown>) => Promise<unknown>;
+};
+
+const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a date in YYYY-MM-DD form");
+const page = z.coerce.number().int().min(1).max(10_000).default(1).describe(`Page number; ${PAGE_SIZE} rows a page`);
+const search = z.string().trim().max(100).optional().describe("Text to look for (name, number, phone …)");
+const id = z.coerce.number().int().positive();
+
+/** A page of rows with how many there are, so the model knows when a list was cut short. */
+function paged(r: { rows: unknown[]; total: number }, p: number) {
+  const more = r.total > p * PAGE_SIZE;
+  return { page: p, per_page: PAGE_SIZE, total: r.total, rows: r.rows, ...(more ? { next_page: p + 1 } : {}) };
+}
+
+const entry = <S extends z.ZodObject>(e: Omit<CatalogEntry, "input" | "run"> & { input: S; run: (session: Session, input: z.output<S>) => Promise<unknown> }) => e as unknown as CatalogEntry;
+
+export const CATALOG: CatalogEntry[] = [
+  entry({
+    name: "sales.list", kind: "read", permission: ["sale.view_own"],
+    description: "Sales bills, newest first; drafts only when asked for with status. Staff without sale.view_all see only their own. Search finds a bill number, customer name or mobile.",
+    input: z.object({ search, status: z.enum(["final", "draft", "cancelled", "all"]).optional(), payment: z.enum(["paid", "partial", "due"]).optional(),
+      contact_id: id.optional().describe("Only this customer"), from: DAY.optional(), to: DAY.optional(), page }),
+    run: async (s, q) => paged(await L.salesPage({ search: q.search, status: q.status, payment: q.payment, contactId: q.contact_id, from: q.from, to: q.to }, q.page), q.page),
+  }),
+  entry({
+    name: "sales.lines", kind: "read", permission: ["sale.view_own"],
+    description: "Item lines of sales bills (one row per item sold), with the same filters as sales.list.",
+    input: z.object({ search, contact_id: id.optional(), from: DAY.optional(), to: DAY.optional(), page }),
+    run: async (s, q) => redactFor(s, "sale", paged(await L.saleLinesPage({ search: q.search, contactId: q.contact_id, from: q.from, to: q.to }, q.page), q.page)),
+  }),
+  entry({
+    name: "purchases.list", kind: "read", permission: ["purchase.view_all"],
+    description: "Purchase bills from suppliers, newest first.",
+    input: z.object({ search, status: z.string().max(20).optional().describe("ordered, pending, received, cancelled"), payment: z.enum(["paid", "partial", "due"]).optional(),
+      contact_id: id.optional().describe("Only this supplier"), from: DAY.optional(), to: DAY.optional(), page }),
+    run: async (s, q) => paged(await L.purchasesPage({ search: q.search, status: q.status, payment: q.payment, contactId: q.contact_id, from: q.from, to: q.to }, q.page), q.page),
+  }),
+  entry({
+    name: "purchases.lines", kind: "read", permission: ["purchase.view_all"],
+    description: "Item lines of purchase bills.",
+    input: z.object({ search, contact_id: id.optional(), from: DAY.optional(), to: DAY.optional(), page }),
+    run: async (s, q) => paged(await L.purchaseLinesPage({ search: q.search, contactId: q.contact_id, from: q.from, to: q.to }, q.page), q.page),
+  }),
+  entry({
+    name: "contacts.list", kind: "read", permission: ["contact.customer.view_all", "contact.supplier.view_all"],
+    description: "Customers or suppliers with their balance. `due` narrows to those who owe / are owed money.",
+    input: z.object({ kind: z.enum(["customer", "supplier"]), search, status: z.enum(["active", "inactive", "all"]).optional(), due: z.enum(["any", "due", "overdue", "credit", "none"]).optional(), page }),
+    run: async (s, q) => paged(await L.contactsPage({ kind: q.kind, search: q.search, status: q.status, due: q.due }, q.page), q.page),
+  }),
+  entry({
+    name: "contacts.ledger", kind: "read", permission: ["contact.view_ledger"],
+    description: "One customer's or supplier's account: every bill, payment and return with the running balance.",
+    input: z.object({ contact_id: id, from: DAY.optional(), to: DAY.optional() }),
+    run: async (s, q) => {
+      const c = await getContact(s, q.contact_id); // business-scoped: another business's id is simply not found
+      if (!c) return { error: "No such customer or supplier. Find it with search first." };
+      const kind = c.kind === "supplier" ? "supplier" : "customer";
+      if (!can(s, `contact.${kind}.view_all`)) return { error: `Your role lacks contact.${kind}.view_all; an admin can grant it in Settings › Roles.` };
+      return contactLedger(await getDb(), c.id, kind, { from: q.from, to: q.to });
+    },
+  }),
+  entry({
+    name: "products.list", kind: "read", permission: ["product.view"],
+    description: "Products and services with prices.",
+    input: z.object({ search, status: z.enum(["active", "inactive", "all"]).optional(), category_id: id.optional(), page }),
+    run: async (s, q) => redactFor(s, "product", paged(await L.productsPage({ search: q.search, status: q.status, categoryId: q.category_id }, q.page), q.page)),
+  }),
+  entry({
+    name: "stock.list", kind: "read", permission: ["stock.view"],
+    description: "Stock on hand per product. filter: low = at or below the alert level, out = none left.",
+    input: z.object({ search, filter: z.enum(["all", "low", "out", "instock"]).optional(), location_id: id.optional(), category_id: id.optional(), page }),
+    run: async (s, q) => redactFor(s, "stock", paged(await L.stockPage({ search: q.search, filter: q.filter, locationId: q.location_id ?? null, categoryId: q.category_id }, q.page), q.page)),
+  }),
+  entry({
+    name: "stock.history", kind: "read", permission: ["stock.history"],
+    description: "Every stock movement of one product variation (variation_id from fetch on a product).",
+    input: z.object({ variation_id: id, location_id: id.optional(), page }),
+    run: async (s, q) => paged(await L.stockHistoryPage({ variationId: q.variation_id, locationId: q.location_id ?? null }, q.page), q.page),
+  }),
+  entry({
+    name: "stock.batches", kind: "read", permission: ["stock.batches.view"],
+    description: "Stock by batch / lot, with expiry dates. expiring_days narrows to batches expiring within that many days.",
+    input: z.object({ search, location_id: id.optional(), expiring_days: z.coerce.number().int().min(1).max(3650).optional(), page }),
+    run: async (s, q) => paged(await L.batchesPage({ search: q.search, locationId: q.location_id ?? null, expiringDays: q.expiring_days ?? null, onlyWithStock: true }, q.page), q.page),
+  }),
+  entry({
+    name: "stock.adjustments", kind: "read", permission: ["stock.adjust.view"],
+    description: "Stock adjustments (damage, loss, corrections), newest first.",
+    input: z.object({ search, page }),
+    run: async (s, q) => paged(await L.stockDocsPage("stock_adjustment", { search: q.search }, q.page), q.page),
+  }),
+  entry({
+    name: "stock.transfers", kind: "read", permission: ["stock.transfer.view"],
+    description: "Stock transfers between locations, newest first.",
+    input: z.object({ search, status: z.string().max(20).optional(), page }),
+    run: async (s, q) => paged(await L.stockDocsPage("stock_transfer", { search: q.search, status: q.status }, q.page), q.page),
+  }),
+  entry({
+    name: "expenses.list", kind: "read", permission: ["expense.view_own"],
+    description: "Expenses, newest first. Staff without expense.view_all see only their own.",
+    input: z.object({ search, category_id: id.optional(), from: DAY.optional(), to: DAY.optional(), page }),
+    run: async (s, q) => paged(await L.expensesPage({ search: q.search, categoryId: q.category_id ?? null, from: q.from, to: q.to }, q.page), q.page),
+  }),
+  entry({
+    name: "returns.list", kind: "read", permission: ["sale.return.view", "purchase.return.view"],
+    description: "Sales returns (customer brought goods back) or purchase returns (goods sent back to a supplier).",
+    input: z.object({ type: z.enum(["sale_return", "purchase_return"]), search, from: DAY.optional(), to: DAY.optional(), page }),
+    run: async (s, q) => paged(await L.returnsPage(q.type, { search: q.search, from: q.from, to: q.to }, q.page), q.page),
+  }),
+  entry({
+    name: "sales_orders.list", kind: "read", permission: ["sales_order.view_all"],
+    description: "Orders taken for later (counter orders, kitchen orders, delivery), newest first.",
+    input: z.object({ search, status: z.string().max(20).optional(), page }),
+    run: async (s, q) => paged(await L.salesOrdersPage({ search: q.search, status: q.status }, q.page), q.page),
+  }),
+  entry({
+    name: "registers.list", kind: "read", permission: ["cash_register.view_own"],
+    description: "Cash register sessions (open / close, counted cash), newest first.",
+    input: z.object({ page }),
+    run: async (s, q) => paged(await L.registerHistoryPage(q.page), q.page),
+  }),
+  entry({
+    name: "trips.list", kind: "read", module: "lanes", permission: ["lanes.view"],
+    description: "Van-sales trips on lanes (rounds): who went, when, what was sold and collected.",
+    input: z.object({ lane_id: id.optional(), status: z.string().max(20).optional(), from: DAY.optional(), to: DAY.optional(), page }),
+    run: async (s, q) => paged(await L.tripsPage({ laneId: q.lane_id ?? null, status: q.status, from: q.from, to: q.to }, q.page), q.page),
+  }),
+  entry({
+    name: "productions.list", kind: "read", module: "manufacturing", permission: ["manufacturing.production.view_all"],
+    description: "Production runs (recipes made into products), newest first.",
+    input: z.object({ search, status: z.string().max(20).optional(), page }),
+    run: async (s, q) => paged(await L.productionsPage({ search: q.search, status: q.status }, q.page), q.page),
+  }),
+  entry({
+    name: "commissions.list", kind: "read", module: "commissions", permission: ["commissions.view_own", "commissions.view_all"],
+    description: "Staff commission entries. Without commissions.view_all only your own.",
+    input: z.object({ from: DAY.optional(), to: DAY.optional(), user_id: id.optional(), page }),
+    run: async (s, q) => paged(await L.commissionEntriesPage({ from: q.from, to: q.to, userId: q.user_id ?? null }, q.page), q.page),
+  }),
+  entry({
+    name: "repairs.list", kind: "read", module: "repair", permission: ["repair.view_all", "repair.view_own", "repair.view_assigned_only"],
+    description: "Repair jobs (tickets) on one tab. Search by job no., customer, phone or IMEI. Technicians see only jobs assigned to them.",
+    input: z.object({ tab: z.enum(REPAIR_TABS).default("open"), search, from: DAY.optional(), to: DAY.optional(), due: z.boolean().optional().describe("Only jobs with money due"), contact_id: id.optional(), page }),
+    run: async (s, q) => {
+      if (repairScope(s) === "none") return { error: "Your role can't see repair jobs." };
+      const r = await listJobs(s, { tab: q.tab, q: q.search, from: q.from, to: q.to, due: q.due, contactId: q.contact_id ?? null, page: q.page, pageSize: PAGE_SIZE });
+      return { tab: r.tab, page: r.page, pages: r.pages, counts: r.counts, rows: r.rows, ...(r.page < r.pages ? { next_page: r.page + 1 } : {}) };
+    },
+  }),
+  entry({
+    name: "rentals.list", kind: "read", module: "rental", permission: ["rental.view_all", "rental.view_own"],
+    description: "Rentals on one tab (today, out, overdue, upcoming, quotes, settle, closed, cancelled, all).",
+    input: z.object({ tab: z.enum(RENTAL_TABS).default("today"), search, page }),
+    run: async (s, q) => paged(await rentalsPage({ tab: q.tab, q: q.search ?? "" }, q.page), q.page),
+  }),
+  entry({
+    name: "used_devices.list", kind: "read", module: "used_devices", permission: ["used_devices.view"],
+    description: "Second-hand phones bought from customers, on one tab. Search by IMEI, model, seller or buyer.",
+    input: z.object({ tab: z.enum(DEVICE_TABS).default("in_stock"), search, page }),
+    run: async (s, q) => paged(await usedDevicesPage({ tab: q.tab, q: q.search ?? "" }, q.page), q.page),
+  }),
+];
+
+const DANGEROUS = new Set(PERMISSIONS.filter((p) => p.dangerous).map((p) => p.key));
+/** True when an entry may never be offered to an assistant (a test runs this over the whole catalog). */
+export const isForbiddenEntry = (e: CatalogEntry) => e.permission.length === 0 || e.permission.some((p) => DANGEROUS.has(p));
+
+export function catalogEntry(name: string): CatalogEntry | null {
+  const e = CATALOG.find((x) => x.name === name);
+  return e && !isForbiddenEntry(e) ? e : null;
+}
+
+export type Access = "read" | "write";
+
+/**
+ * May this user, on this connection, run this entry? null = yes, else the reason in words the model can pass on.
+ * Order: module, connection access, permission.
+ */
+export function gate(session: Session, access: Access, e: Pick<CatalogEntry, "kind" | "module" | "permission">): string | null {
+  if (e.module && !session.business?.enabledModules?.[e.module]) return `The ${e.module.replace(/_/g, " ")} module is switched off for this business.`;
+  if (e.kind === "write" && access !== "write") return "This connection is read only. To make changes, reconnect the assistant and choose Read & write.";
+  if (!e.permission.some((p) => can(session, p))) {
+    return `Your role lacks the permission ${e.permission.join(" or ")}. An admin can grant it in Settings › Roles. Don't look for another way to do this.`;
+  }
+  return null;
+}
+
+/** The entries this user and connection may call — what list_actions shows. */
+export const allowedEntries = (session: Session, access: Access) => CATALOG.filter((e) => !isForbiddenEntry(e) && !gate(session, access, e));
