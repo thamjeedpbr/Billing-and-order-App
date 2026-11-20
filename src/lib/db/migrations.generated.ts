@@ -888,6 +888,26 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE INDEX \"oauth_codes_expires_idx\" ON \"oauth_codes\" USING btree (\"expires_at\");",
    "CREATE INDEX \"ai_connections_prev_refresh_idx\" ON \"ai_connections\" USING btree (\"prev_refresh_token_hash\") WHERE prev_refresh_token_hash is not null;"
   ]
+ },
+ {
+  "tag": "0041_kind_epoch",
+  "when": 1795173951555,
+  "hash": "887a55fc85da12b52c0b11f2d19c87f37260c4681ad8cd71df8bb75312951586",
+  "statements": [
+   "ALTER TABLE \"ai_tool_calls\" ADD COLUMN \"input_hash\" text;",
+   "ALTER TABLE \"ai_tool_calls\" ADD COLUMN \"result\" text;",
+   "CREATE INDEX \"ai_tool_calls_input_idx\" ON \"ai_tool_calls\" USING btree (\"connection_id\",\"input_hash\") WHERE input_hash is not null;"
+  ]
+ },
+ {
+  "tag": "0042_sweet_silver_sable",
+  "when": 1795175759909,
+  "hash": "4ddaa2c05cf2b86f93fdae11cc59994ffb8f7f3042c488db17b063bda7d3f8f6",
+  "statements": [
+   "ALTER TABLE \"ai_connections\" ADD COLUMN \"revoked_reason\" text;",
+   "ALTER TABLE \"oauth_clients\" ADD COLUMN \"blocked_at\" timestamp with time zone;",
+   "ALTER TABLE \"oauth_clients\" ADD COLUMN \"blocked_reason\" text;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

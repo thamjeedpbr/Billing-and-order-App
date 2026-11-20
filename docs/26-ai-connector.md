@@ -10,9 +10,9 @@ A remote MCP server that lets Claude, ChatGPT, Gemini, Cursor and other AI apps 
 |---|---|---|
 | 1 | Tables, module, user binding, catalog + gate, read tools, `/mcp`, personal tokens, Settings › AI assistants | **done** |
 | 2 | OAuth 2.1: discovery, dynamic client registration, PKCE S256, consent page, token + refresh rotation with replay revocation, revoke | **done** |
-| 3 | Write actions in the catalog (each `action()`'s own Zod schema), confirm-before-write "common jobs" in the server instructions | next |
-| 4 | Admin view polish, super-admin overview across businesses, setup steps per client | |
-| 5 | Prune job (audit > 90 days, expired codes, unused clients), the blueprint's remaining tests | |
+| 3 | Write actions in the catalog (each `action()`'s own Zod schema), confirm-before-write "common jobs" in the server instructions | **done** |
+| 4 | Settings › AI assistants (setup steps per app, Mine / Everyone, activity, make read only), Super admin › AI assistants (overview, Disconnect all, Block an app) | **done** |
+| 5 | Prune job (audit > 90 days, expired codes, unused clients), the blueprint's remaining tests, the gaps found against Quikpair's connector | **done** |
 
 ## How a request runs
 
@@ -31,16 +31,43 @@ A remote MCP server that lets Claude, ChatGPT, Gemini, Cursor and other AI apps 
 | `search` | customers, suppliers, products, sales, purchases, expenses, orders, repair jobs, rentals, used phones — through the catalog's list entries; ids like `sale:12` |
 | `fetch` | one record by id through the screen's own `get*` service, with its app URL |
 | `run_report` | every report with a runner (generic engine + repair, rental, used phones), `period` named (today … last_365_days, this_fy, last_fy; weeks start Monday) or start/end dates, normalised in `lib/mcp/periods.ts`; the reply states the dates |
-| `list_actions` / `describe_action` / `call_action` | the catalog: filtered lists in slice 1, writes from slice 3; `describe_action` is JSON Schema generated from the entry's Zod schema |
+| `list_actions` / `describe_action` / `call_action` | the catalog: filtered lists, `options.list` (the ids a change needs), and on Read & write connections the changes below; `describe_action` is JSON Schema generated from the entry's Zod schema |
 
 **Hidden fields.** Several read services leave field-level hiding to the page. `lib/mcp/redact.ts` drops cost / profit / buy price / seller fields unless the role may see them, and lock codes, tokens and hashes always.
 
 **Never offered:** anything behind a permission marked `dangerous` (a test checks), users and roles, settings, platform, print / labels / import / export, attachments, share links and token rotation, phone lock codes, seller ID proofs and KYC registers, sync and conflict tools, POS / KDS counter flows, the activity log.
 
+## Changes (slice 3)
+
+Read & write connections get the write entries in `lib/mcp/writes.ts`. Each is **one of the app's own actions, offered with that action's own Zod schema and permission** — `action()` records them (`actionMeta` in `lib/actions.ts`, a WeakMap, no behaviour change), so nothing is copied and a schema change reaches assistants by itself. The action runs as the user: validation, permission, location access, credit limits, stock rules, numbering and the document transaction are the screen's own; errors come back as fields to fix.
+
+| Area | Actions |
+|---|---|
+| Customers & suppliers | `contacts.create`, `contacts.update` |
+| Products | `products.create`, `products.update`, `products.set_prices` |
+| Sales | `sales.create` (always a non-POS invoice, draft or final), `sales.add_payment`, `sales.return` |
+| Purchases | `purchases.create`, `purchases.receive`, `purchases.add_payment`, `purchases.return` |
+| Money | `payments.receive`, `payments.pay` (settle a contact, in / out), `payments.refund`, `payments.voucher`, `wallet.top_up` |
+| Expenses | `expenses.create`, `expenses.update`, `expenses.pay` |
+| Stock | `stock.adjust`, `stock.transfer`, `stock.transfer_send`, `stock.transfer_receive` |
+| Orders | `sales_orders.create`, `sales_orders.confirm` |
+| Repairs | `repairs.create`, `.update`, `.set_status`, `.assign`, `.add_part`, `.take_advance`, `.approve_estimate`, `.deliver` |
+| Rentals | `rentals.create`, `.confirm`, `.hand_over`, `.extend`, `.take_back`, `.settle` (+ read-only `rentals.quote`, `.extend_preview`, `.take_back_preview`) |
+| Used phones | `used_devices.buy`, `.update`, `.pay_seller` |
+
+**Guards in `call_action` (tools.ts):**
+- **Read & write only** — the gate refuses writes on a read-only connection.
+- **`confirmed: true`** is required; without it nothing runs and the model is told to show the user a summary first. The server instructions say the same, with a "common jobs" section (`lib/mcp/instructions.ts`) on Read & write connections.
+- **No repeats:** the input's SHA-256 is kept on the audit row (`ai_tool_calls.input_hash`, with `result` = what it made, e.g. `sale:40`); exactly the same successful change on the same connection within 10 minutes is refused unless `repeat: true`.
+- **Narrowed input:** `hide` drops fields the screens set themselves (POS / kitchen / idempotency / server-only fields of a bill, phone lock codes on repair jobs) and `fixed` pins some (`subType: "invoice"`, `direction`).
+- **Patch updates:** contact, product, expense and used-phone updates replace the whole record in the app (a missing flag means "off"). Their entries take only the fields to change: the stored record is read through the screen's own getter, the change laid over it, and the full record goes through the action. Product variations are matched by id and never removed here.
+
+**Not offered on purpose:** cancel / delete / merge / revert (dangerous permissions), editing a bill or a purchase after saving (full-replace with lines — in the app), purchase status changes, POS and kitchen counter flows, opening / closing a register, WhatsApp sends, attachments and ID-proof photos, phone lock codes.
+
 ## Adding something assistants should use
 
 - **A list or read:** add a `CatalogEntry` in `lib/mcp/catalog.ts` that calls the existing page action / service, with its permission(s), module and a Zod input. Run `pnpm test tests/mcp.test.ts`.
-- **A write (slice 3):** reuse the action's own schema; never a permission marked `dangerous`.
+- **A write:** add a `write({ name, fn, description })` to `lib/mcp/writes.ts` with the `action()` itself — its schema and permission come along. Hide server-only fields; if its update replaces the whole record, use `patch()` with the screen's getter. Never an action behind a `dangerous` permission (the test fails). Add a case to `tests/mcp-writes.test.ts`.
 - **A report:** nothing to do — every `REPORTS` entry with a runner is offered automatically.
 - A new route or action is invisible to assistants until it is in the catalog (deny by default).
 
@@ -70,9 +97,33 @@ claude mcp add --transport http billing https://<your-host>/mcp --header "Author
 
 Tokens can't be made while a super admin is using "Log in as". A user can disconnect their own; `ai.manage` can disconnect anyone's in the business.
 
+## Screens (slice 4)
+
+Mock-up: `docs/mockups/ai-assistants.html`.
+
+- **Settings › AI assistants** (`/settings/ai`, `ai.connect`): the connector address with Copy; one button per AI app (Claude, ChatGPT, Claude Code, Cursor, VS Code, Other apps) showing 3–4 steps, copyable commands / `mcp.json` and a "Good to know" note (`AiConnectCard`). Below, the assistants: **Mine**, and **Everyone** with `ai.manage` — who it works as, Read & write / Read only, last used, calls and changes in 30 days, until when. Row actions: **Activity**, **Make read only** (down only — going back up means signing in again or a new token; an admin can't give someone's assistant more), **Disconnect** (an admin closing someone else's records "Disconnected by an admin"). Personal tokens are folded into one line at the bottom.
+- **Activity** (`?activity=<id>`, side panel, `aiConnectionActivity`): works as, how and when it connected, last used and the IP (masked to two parts), 30-day totals; then the last 100 calls in plain words (`lib/mcp/activity.ts`, pure) — *Made a bill INV-26-0142* (linked), *Looked up a product*, *Ran the report Profit & loss* — with Done / ok / Refused / Waited. Waited = the assistant called a change without `confirmed: true`, so nothing ran; it is not counted as refused. Filters: All, Changes, Refused. Only what a call reached is stored, never what was asked or answered.
+- **Super admin › AI assistants** (`/admin/ai`, `lib/services/ai-admin.ts`, control database only): KPIs (businesses using it of those with the module on; connected assistants and how many can make changes; calls with the change on the 30 days before; changes; refused; AI apps registered and how many unverified). **By business**: assistants, people, calls / changes / refused, last used, Open, **Disconnect all** (asks for a reason; `audit_logs` `ai_connection.disconnected_all`). **AI apps that signed in**: Verified (a known name from its own domain), On a computer (loopback), Other app, **Unverified** (a known name from somewhere else) — **Block** closes all its connections and makes it unknown to `/oauth/*` (`oauth_clients.blocked_at`, `findClient`); Unblock lets it sign in again. Both are logged (`oauth_client.blocked` / `unblocked`) and shown in Super admin › Activity.
+- Why a connection was closed is kept in `ai_connections.revoked_reason` (an admin, a super admin's reason, a blocked app, a sign-in code or refresh token used twice, the app's own revoke) — migration `0042`.
+- Settings also shows example questions and short answers (what it can see, whether it asks first, what is kept, how to stop it), Active / Expired / Disconnected, and "renews while in use" for signed-in apps. Without `ai.connect` the page says why (module off, or the role) instead of refusing. Personal tokens: 30 / 90 / 180 / 365 days or never.
+- One-click **Add to Cursor** (`cursor://anysphere.cursor-deeplink/mcp/install?…`) and **Add to VS Code** (`vscode:mcp/install?…`), links to Claude's connectors and ChatGPT's plugins, and a Gemini CLI tab. ChatGPT's steps follow its Plugins screen (Add custom MCP server, OAuth).
+- Super admin › AI assistants › **Connections**: every connection across businesses — Active / Expired / Disconnected, access, kind, a search (business, assistant, token start), 50 a page, its activity in a side panel, and Disconnect with a reason (`ai_connection.disconnected`, logged); calls and errors in the last 24 hours; the connector address.
+- The consent page always says where it sends you back to, and has "Not you? Use another account" (`/logout?next=` → sign-in → back to the same consent).
+- Tests: `tests/mcp-activity.test.ts`.
+
+## Slice 5 — prune job and hardening
+
+- **`ai_prune`** (daily, `/api/cron`, the control database only — `lib/mcp/prune.ts`): deletes tool-call rows older than 90 days (`AUDIT_DAYS`) in chunks, sign-in codes that expired over a day ago, and AI apps registered over a week ago that never got a connection or a code. Blocked apps are kept so the block stays on record.
+- A **refresh** is refused when the user may no longer use assistants (switched off, role without `ai.connect`, module or business off) — `/mcp` checks every call too, but a refused user no longer keeps renewing for 90 days.
+- `/oauth/authorize` and `/oauth/revoke` are rate-limited (60 a minute per IP), like register and token.
+- `state` may be up to 4096 characters (returned byte for byte). `redirect_uri` may be left out at authorize and token when the app registered exactly one.
+- `/mcp` without a token answers 401 with no `error=` in `WWW-Authenticate` (RFC 6750 §3.1), only `resource_metadata`. A JSON-RPC response sent to the server is accepted with 202.
+- Tools: `get_help` (the same guide as `instructions`, for apps that drop it); `search` says which record types the role couldn't search (`not_searched`), so "nothing found" isn't read as "doesn't exist"; `fetch` adds `metadata.type`; `serverInfo.websiteUrl`.
+- Kept as is on purpose: inside the 60-second grace window the previous refresh token still gets a new pair (a client that lost the answer recovers) rather than a 400.
+
 ## Deploy notes
 
-- Migrations `0039` (`ai_connections`, `ai_tool_calls`) and `0040` (`oauth_clients`, `oauth_codes`) — all local-only for desktop sync: `LOCAL_TABLES` and `drizzle/custom/0004_sync.sql`); businesses with their own database are brought up by the usual tenant migration.
+- Migrations `0039` (`ai_connections`, `ai_tool_calls`), `0040` (`oauth_clients`, `oauth_codes`) `0041` (`ai_tool_calls.input_hash` / `result`) and `0042` (`ai_connections.revoked_reason`, `oauth_clients.blocked_at` / `blocked_reason`) — control database only: moving a business to its own database leaves them where they are (`CONTROL_ONLY` in `tenant-move.ts`); all local-only for desktop sync: `LOCAL_TABLES` and `drizzle/custom/0004_sync.sql`); businesses with their own database are brought up by the usual tenant migration.
 - `APP_URL` must be the exact public https address — it is the OAuth issuer and the resource URL, and a wrong one makes apps refuse to sign in.
 - `proxy.ts` skips `/mcp`, `/.well-known/*` and `/oauth/*` (bearer auth, no Supabase cookie). The proxy / Cloudflare must pass those paths to the app.
 - The ticket and the consent page use the app's signing secret (`sign()`); rotating it only expires sign-ins in progress.

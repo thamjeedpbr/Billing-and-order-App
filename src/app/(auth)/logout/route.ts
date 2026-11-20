@@ -18,5 +18,8 @@ export async function GET(req: NextRequest) {
   else { await clearImpersonation(); await (await supabaseServer()).auth.signOut(); }
   (await cookies()).delete(HINT_COOKIE); // a screen link's business hint must not outlive the sign-in (lib/db/tenant.ts)
   // relative: behind the desktop server or a proxy, req.url's host isn't always the one the browser used
-  return new NextResponse(null, { status: 303, headers: { Location: "/login" } });
+  // ?next= (the AI connect page's "Not you?"): sign in as someone else and come back — same-site paths only
+  const next = req.nextUrl.searchParams.get("next") ?? "";
+  const login = /^\/(?![\/\\])[^\\\s]*$/.test(next) ? `/login?next=${encodeURIComponent(next)}` : "/login";
+  return new NextResponse(null, { status: 303, headers: { Location: login } });
 }

@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI assistants — mock-ups (docs/26 slice 4)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  /* Same tokens as the app (src/app/globals.css): deep blue band, bright blue for money / confirm, red only for warnings. */
+  :root {
+    --brand: #0B3D91; --brand-2: #124AA6; --brand-soft: #E8F0FD;
+    --accent: #1A5FE0; --stop: #C62828; --stop-soft: #FBEAEA;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #fff; --line: #D5DEEA; --line-soft: #E6ECF5; --well: #F4F7FC;
+    --r: 8px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 14px; line-height: 1.4; font-feature-settings: "tnum"; -webkit-font-smoothing: antialiased; }
+  h1, h2, h3, p { margin: 0; }
+  .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12.5px; }
+  .caption { max-width: 1440px; margin: 40px auto 12px; font-weight: 600; color: #22304a; font-size: 16px; }
+  .caption small { display: block; font-weight: 400; color: #4b5872; margin-top: 3px; font-size: 14px; }
+  .screen { width: 1440px; height: 900px; overflow: hidden; position: relative; background: var(--floor); margin: 0 auto 56px; display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(11,61,145,.18); }
+
+  /* top band */
+  .top { height: 52px; flex: none; background: var(--brand); color: #fff; display: flex; align-items: stretch; padding: 0 20px; gap: 2px; }
+  .top .who { display: flex; align-items: center; gap: 10px; padding-right: 18px; margin-right: 10px; border-right: 1px solid rgba(255,255,255,.15); }
+  .top .mark { width: 32px; height: 32px; border-radius: 8px; background: #fff; color: var(--brand); display: grid; place-items: center; font-weight: 700; }
+  .top .who b { display: block; font-size: 14.5px; line-height: 1.1; }
+  .top .who span { font-size: 12px; color: rgba(255,255,255,.7); }
+  .tab { display: flex; align-items: center; gap: 6px; padding: 0 13px; font-size: 14.5px; font-weight: 500; color: rgba(255,255,255,.82); }
+  .tab.on { color: #fff; box-shadow: inset 0 -3px 0 #fff; }
+  .tab .n { min-width: 20px; height: 19px; padding: 0 6px; border-radius: 10px; background: rgba(255,255,255,.18); font-size: 12px; font-weight: 600; display: grid; place-items: center; }
+  .tab .n.red { background: var(--stop); }
+  .tools { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .search { height: 36px; width: 250px; border-radius: var(--r); background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.2); display: flex; align-items: center; gap: 8px; padding: 0 12px; color: rgba(255,255,255,.72); font-size: 13.5px; white-space: nowrap; }
+  .kbd { margin-left: auto; padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; font-size: 11px; line-height: 16px; opacity: .7; }
+  .tbtn { height: 36px; padding: 0 14px; border-radius: var(--r); background: #fff; color: var(--brand); font-weight: 600; display: flex; align-items: center; font-size: 13.5px; }
+  .av { width: 32px; height: 32px; border-radius: 50%; background: #fff; color: var(--brand); font-weight: 700; font-size: 12px; display: grid; place-items: center; }
+
+  main { flex: 1; padding: 18px 20px; overflow: hidden; display: flex; flex-direction: column; gap: 14px; }
+  .ph { display: flex; align-items: flex-end; gap: 12px; }
+  .ph h1 { font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
+  .ph p { color: var(--ink-2); font-size: 13.5px; margin-top: 2px; }
+  .ph .acts { margin-left: auto; display: flex; gap: 8px; }
+  .btn { height: 36px; padding: 0 14px; border-radius: var(--r); border: 1px solid var(--line); background: #fff; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; white-space: nowrap; }
+  .btn.pri { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .btn.money { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--accent); }
+  .btn.red { color: var(--stop); }
+  .btn.sm { height: 28px; padding: 0 10px; font-size: 12.5px; }
+  .box { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; }
+  .box > h2 { font-size: 14.5px; font-weight: 600; padding: 12px 14px 0; display: flex; align-items: center; gap: 8px; }
+  .box > h2 a { margin-left: auto; font-size: 13px; font-weight: 500; color: var(--accent); }
+  .pad { padding: 12px 14px; }
+
+  .kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+  .kpi { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .kpi span { font-size: 13px; color: var(--ink-2); }
+  .kpi b { display: block; font-size: 26px; font-weight: 600; margin-top: 2px; letter-spacing: -.01em; }
+  .kpi small { font-size: 12px; color: var(--ink-3); }
+  .kpi.red b { color: var(--stop); }
+  .kpi.blue b { color: var(--accent); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 12.5px; padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--well); white-space: nowrap; }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  .num { text-align: right; }
+  .sub { display: block; font-size: 12px; color: var(--ink-3); }
+  .lnk { color: var(--brand); font-weight: 600; }
+  .pill { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 11px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .pill.blue { background: var(--accent); color: #fff; }
+  .pill.soft { background: var(--brand-soft); color: var(--brand-2); }
+  .pill.red { background: var(--stop); color: #fff; }
+  .pill.redsoft { background: var(--stop-soft); color: var(--stop); }
+  .pill.grey { background: #E3E8F0; color: var(--ink-2); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+
+  .toolbar { display: flex; align-items: center; gap: 8px; }
+  .inp { height: 36px; border: 1px solid var(--line); border-radius: var(--r); background: #fff; display: flex; align-items: center; padding: 0 12px; color: var(--ink-3); font-size: 13.5px; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: var(--r); background: #fff; overflow: hidden; }
+  .seg a { padding: 0 12px; height: 34px; display: flex; align-items: center; gap: 6px; font-size: 13.5px; border-right: 1px solid var(--line-soft); color: var(--ink-2); }
+  .seg a:last-child { border-right: 0; }
+  .seg a.on { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+  .seg a i { font-style: normal; font-size: 12px; color: var(--ink-3); }
+  .seg a.on i { color: var(--brand); }
+
+  .rec { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 0; }
+  .rec .back { font-size: 13px; color: var(--accent); }
+  .rec .row1 { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+  .rec h1 { font-size: 22px; font-weight: 600; }
+  .rec .meta { color: var(--ink-2); font-size: 13px; margin-top: 3px; }
+  .rec .acts { margin-left: auto; display: flex; gap: 8px; }
+  .rtabs { display: flex; gap: 2px; margin-top: 12px; }
+  .rtabs a { padding: 9px 13px; font-size: 14px; color: var(--ink-2); font-weight: 500; display: flex; gap: 6px; align-items: center; }
+  .rtabs a.on { color: var(--brand); box-shadow: inset 0 -3px 0 var(--brand); font-weight: 600; }
+  .rtabs a i { font-style: normal; font-size: 12px; background: var(--well); border-radius: 9px; padding: 0 6px; color: var(--ink-3); }
+
+  .facts { display: grid; grid-template-columns: repeat(6, 1fr); }
+  .facts div { padding: 12px 14px; border-right: 1px solid var(--line-soft); }
+  .facts div:last-child { border-right: 0; }
+  .facts span { font-size: 12.5px; color: var(--ink-2); }
+  .facts b { display: block; font-size: 16px; font-weight: 600; margin-top: 2px; }
+  .facts small { font-size: 12px; color: var(--ink-3); }
+  .bar { height: 5px; background: var(--line-soft); border-radius: 3px; margin-top: 6px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+
+  .list { display: flex; flex-direction: column; }
+  .li { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-top: 1px solid var(--line-soft); font-size: 13.5px; }
+  .li:first-child { border-top: 0; }
+  .li .r { margin-left: auto; text-align: right; }
+  .act { font-size: 13px; color: var(--ink-2); }
+  .act b { color: var(--ink); font-weight: 600; }
+
+  .fld { display: flex; flex-direction: column; gap: 4px; }
+  .fld label { font-size: 13px; font-weight: 500; color: var(--ink-2); }
+  .fld .inp { color: var(--ink); }
+  .fld .inp.ph { color: var(--ink-3); }
+  .fld .help { font-size: 12px; color: var(--ink-3); }
+  .choice { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: #fff; }
+  .choice b { display: block; font-size: 14px; }
+  .choice span { font-size: 12.5px; color: var(--ink-2); }
+  .choice.on { border: 2px solid var(--brand); background: var(--brand-soft); padding: 11px; }
+
+  .side { position: absolute; top: 52px; right: 0; bottom: 0; width: 470px; background: #fff; border-left: 1px solid var(--line); box-shadow: -18px 0 40px rgba(11,61,145,.14); display: flex; flex-direction: column; }
+  .side header { display: flex; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--line-soft); }
+  .side header b { font-size: 16px; }
+  .side header span { margin-left: auto; color: var(--ink-3); font-size: 18px; }
+  .side .body { padding: 14px 18px; overflow: hidden; display: flex; flex-direction: column; gap: 12px; font-size: 13.5px; }
+  .step { display: flex; gap: 10px; }
+  .step > i { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--brand); color: #fff; font-style: normal; font-size: 12px; font-weight: 700; display: grid; place-items: center; margin-top: 1px; }
+  .code { background: var(--well); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; font-family: "IBM Plex Mono", monospace; font-size: 11.5px; word-break: break-all; color: var(--ink); }
+  .code em { font-style: normal; color: var(--accent); font-weight: 500; }
+
+  .plans { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .plan { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+  .plan.pop { border: 2px solid var(--brand); padding: 15px; }
+  .plan h3 { font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .plan .price { font-size: 28px; font-weight: 600; letter-spacing: -.01em; }
+  .plan .price small { font-size: 13px; font-weight: 400; color: var(--ink-2); }
+  .plan ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--ink-2); }
+  .plan ul li::before { content: "✓"; color: var(--accent); font-weight: 700; margin-right: 7px; }
+  .plan ul li.no { color: var(--ink-3); }
+  .plan ul li.no::before { content: "–"; color: var(--ink-3); }
+  .plan .foot { margin-top: auto; display: flex; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line-soft); font-size: 13px; color: var(--ink-2); }
+
+  .steps-nav { width: 230px; flex: none; display: flex; flex-direction: column; gap: 2px; }
+  .steps-nav a { display: flex; gap: 10px; align-items: center; padding: 9px 10px; border-radius: 8px; font-size: 14px; color: var(--ink-2); }
+  .steps-nav a i { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--line); font-style: normal; font-size: 12px; font-weight: 600; display: grid; place-items: center; }
+  .steps-nav a.done i { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .steps-nav a.on { background: #fff; color: var(--brand); font-weight: 600; border: 1px solid var(--line); }
+  .steps-nav a.on i { border-color: var(--brand); color: var(--brand); }
+  .foot-bar { flex: none; height: 60px; background: #fff; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 10px; padding: 0 20px; }
+
+  /* AI assistants mock-up additions */
+  .menu { display:flex; align-items:center; padding:0 10px; color:#fff; font-size:20px; }
+  .addr { display:flex; align-items:center; gap:8px; margin-top:10px; }
+  .addr .val { flex:1; max-width:520px; height:38px; display:flex; align-items:center; padding:0 12px; border:1px solid var(--line); border-radius:var(--r); background:var(--well); font-family:"IBM Plex Mono",monospace; font-size:13.5px; }
+  .apps { display:flex; gap:6px; margin-top:14px; flex-wrap:wrap; }
+  .app { height:34px; padding:0 14px; border:1px solid var(--line); border-radius:17px; display:flex; align-items:center; gap:8px; font-weight:500; background:#fff; font-size:13.5px; }
+  .app.on { background:var(--brand); border-color:var(--brand); color:#fff; }
+  .howto { display:grid; grid-template-columns: 1fr 300px; gap:18px; margin-top:12px; padding:14px; background:var(--well); border:1px solid var(--line-soft); border-radius:var(--r); }
+  .howto ol { margin:0; padding-left:20px; display:flex; flex-direction:column; gap:8px; font-size:14px; }
+  .howto ol b { font-weight:600; }
+  .howto .note { font-size:13px; color:var(--ink-2); border-left:3px solid var(--accent); padding:4px 0 4px 12px; align-self:start; display:flex; flex-direction:column; gap:6px; }
+  .cmd { display:flex; align-items:center; gap:8px; margin-top:6px; }
+  .cmd code { flex:1; background:#fff; border:1px solid var(--line); border-radius:6px; padding:7px 10px; font-family:"IBM Plex Mono",monospace; font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .rowact { display:flex; gap:12px; justify-content:flex-end; font-size:13px; white-space:nowrap; }
+  .rowact a { color:var(--accent); font-weight:500; }
+  .rowact a.stop { color:var(--stop); }
+  .fold { display:flex; align-items:center; justify-content:space-between; padding:12px 16px; border:1px dashed var(--line); border-radius:var(--r); background:#fff; font-size:13.5px; color:var(--ink-2); }
+  .shade { position:absolute; inset:52px 0 0 0; background:rgba(18,28,46,.28); }
+  .panel { position:absolute; top:52px; right:0; bottom:0; width:560px; background:#fff; box-shadow:-12px 0 32px rgba(11,61,145,.18); display:flex; flex-direction:column; }
+  .panel .hd { padding:16px 20px 12px; border-bottom:1px solid var(--line-soft); }
+  .panel .hd h2 { font-size:18px; display:flex; align-items:center; gap:10px; }
+  .panel .hd .x { margin-left:auto; font-size:20px; color:var(--ink-3); font-weight:400; }
+  .panel .bd { flex:1; overflow:hidden; padding:12px 20px; display:flex; flex-direction:column; gap:12px; }
+  .panel .ft { padding:12px 20px; border-top:1px solid var(--line-soft); display:flex; gap:8px; justify-content:flex-end; }
+  .kv { display:grid; grid-template-columns:120px 1fr; gap:6px 12px; font-size:13.5px; }
+  .kv span { color:var(--ink-2); }
+  .ev { display:grid; grid-template-columns:62px 1fr auto; gap:10px; padding:8px 0; border-bottom:1px solid var(--line-soft); font-size:13.5px; align-items:baseline; }
+  .ev .t { color:var(--ink-3); font-size:12.5px; }
+  .ev .sub { display:block; }
+</style>
+</head>
+<body>
+<!-- ============ 1 · Settings › AI assistants ============ -->
+<div class="caption">1 · Settings › AI assistants (an owner or admin)<small>Top: the one address and, per AI app, the exact steps to connect it — pick the app, follow 3–4 lines, copy with one click. Below: every connected assistant with who it works as, Read only / Read &amp; write, when it was last used and how much it did in 30 days. Activity opens what it did; Make read only takes write access away without disconnecting. Admins (ai.manage) also get the Everyone tab. Personal tokens are folded away at the bottom — most people never need one.</small></div>
+<section class="screen">
+  <div class="top">
+    <div class="menu">☰</div>
+    <div class="who"><div class="mark">Q</div><div><b>Demo Chicken Stall</b><span>Kakkanad stall</span></div></div>
+    <a class="tab">Home</a><a class="tab">Sales</a><a class="tab">Purchases</a><a class="tab">Stock</a><a class="tab">Contacts</a><a class="tab">Reports</a><a class="tab on">Settings</a>
+    <div class="tools"><div class="search">Search… <span class="kbd">F3</span></div><a class="tbtn">Actions</a><div class="av">FA</div></div>
+  </div>
+  <main>
+    <div class="ph"><div><h1>AI assistants</h1><p>Claude, ChatGPT and other AI apps can look things up, answer questions and — if you allow it — make bills and payments, as you, with your permissions. Never more.</p></div></div>
+
+    <div class="box">
+      <h2>Connect an AI app</h2>
+      <div class="pad" style="padding-top:0">
+        <div class="addr"><span style="font-weight:600;width:130px">Connector address</span><div class="val">https://erp.quikpair.com/mcp</div><a class="btn">Copy</a></div>
+        <div class="apps"><span class="app on">Claude</span><span class="app">ChatGPT</span><span class="app">Claude Code</span><span class="app">Cursor</span><span class="app">VS Code</span><span class="app">Other apps</span></div>
+        <div class="howto">
+          <ol>
+            <li>In Claude (website or desktop app) open <b>Settings › Connectors</b> and choose <b>Add custom connector</b>.</li>
+            <li>Name it <b>Billing &amp; Order</b> and paste the connector address. Leave the other fields empty.</li>
+            <li>Click <b>Connect</b>. This app's sign-in page opens: choose <b>Read only</b> or <b>Read &amp; write</b>, then <b>Allow</b>.</li>
+            <li>In a new chat, turn the connector on and ask: <i>"Who am I in Billing &amp; Order?"</i></li>
+          </ol>
+          <div class="note"><b style="color:var(--ink)">Good to know</b>Claude asks you before every change it makes — a bill, a payment, a stock move.<span>On a Team or Enterprise plan, an owner of the Claude organisation adds the connector first.</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="box" style="flex:1;min-height:0;overflow:hidden">
+      <h2>Assistants <span class="rtabs" style="margin-left:14px"><a class="on">Mine <span class="n">2</span></a><a>Everyone <span class="n">5</span></a></span></h2>
+      <table style="margin-top:8px">
+        <thead><tr><th>Assistant</th><th>Works as</th><th>Access</th><th>Last used</th><th class="num">Calls · 30 days</th><th class="num">Changes · 30 days</th><th>Until</th><th></th></tr></thead>
+        <tbody>
+          <tr><td><span class="lnk">Claude</span><span class="sub">signed in · claude.ai</span></td><td>Fathima (you)</td><td><span class="pill blue">Read &amp; write</span></td><td>today 10:42</td><td class="num">318</td><td class="num">27</td><td>18 Feb 2027</td><td><div class="rowact"><a>Activity</a><a>Make read only</a><a class="stop">Disconnect</a></div></td></tr>
+          <tr><td><span class="lnk">ChatGPT</span><span class="sub">signed in · chatgpt.com</span></td><td>Fathima (you)</td><td><span class="pill soft">Read only</span></td><td>yesterday 19:05</td><td class="num">54</td><td class="num">—</td><td>9 Feb 2027</td><td><div class="rowact"><a>Activity</a><a class="stop">Disconnect</a></div></td></tr>
+          <tr style="opacity:.5"><td><span class="lnk">Claude Code on my laptop</span><span class="sub mono">token bo_pat_k3Zq…</span></td><td>Fathima (you)</td><td><span class="pill soft">Read only</span></td><td>2 Nov</td><td class="num">12</td><td class="num">—</td><td>—</td><td><div class="rowact"><a>Activity</a><span class="pill soft">Disconnected 4 Nov</span></div></td></tr>
+        </tbody>
+      </table>
+      <div class="fold" style="margin-top:14px"><span><b style="color:var(--ink)">Personal token</b> — only for apps that can't sign in, or your own scripts. Shown once; works as you.</span><a class="btn">Make a token</a></div>
+    </div>
+  </main>
+</section>
+
+<!-- ============ 2 · Activity ============ -->
+<div class="caption">2 · Activity of one assistant<small>A side panel over the list. Who it works as and how it connected, then every call in plain words, newest first — what it looked at, the changes it made (with a link to the bill / payment / customer) and what was refused and why. Changes and Refused narrow the list. Never the content of a call — only what it reached.</small></div>
+<section class="screen">
+  <div class="top">
+    <div class="menu">☰</div>
+    <div class="who"><div class="mark">Q</div><div><b>Demo Chicken Stall</b><span>Kakkanad stall</span></div></div>
+    <a class="tab">Home</a><a class="tab">Sales</a><a class="tab">Purchases</a><a class="tab">Stock</a><a class="tab">Contacts</a><a class="tab">Reports</a><a class="tab on">Settings</a>
+    <div class="tools"><div class="search">Search… <span class="kbd">F3</span></div><a class="tbtn">Actions</a><div class="av">FA</div></div>
+  </div>
+  <main style="filter:saturate(.6)">
+    <div class="ph"><div><h1>AI assistants</h1><p>Claude, ChatGPT and other AI apps can look things up…</p></div></div>
+    <div class="box" style="height:300px"></div>
+    <div class="box" style="flex:1"></div>
+  </main>
+  <div class="shade"></div>
+  <div class="panel">
+    <div class="hd"><h2>Claude <span class="pill blue">Read &amp; write</span><span class="x">×</span></h2>
+      <div class="kv" style="margin-top:10px"><span>Works as</span><b>Fathima · Owner</b><span>Connected</span><div>12 Nov 2026 · signed in from claude.ai</div><span>Last used</span><div>today 10:42 · 49.37.x.x</div><span>30 days</span><div>318 calls · 27 changes · 3 refused</div></div>
+    </div>
+    <div class="bd">
+      <div class="seg"><a class="on">All</a><a>Changes</a><a>Refused</a></div>
+      <div>
+        <div class="ev"><span class="t">10:42</span><div><b>Made a bill</b> <span class="lnk">INV-26-0142</span><span class="sub">sales.create</span></div><span class="pill blue">Done</span></div>
+        <div class="ev"><span class="t">10:41</span><div>Looked up a product<span class="sub">fetch · product</span></div><span class="sub">ok</span></div>
+        <div class="ev"><span class="t">10:41</span><div>Searched customers<span class="sub">search · customer</span></div><span class="sub">ok</span></div>
+        <div class="ev"><span class="t">10:30</span><div><b>Took a payment</b> from <span class="lnk">Rahman Traders</span><span class="sub">payments.receive</span></div><span class="pill blue">Done</span></div>
+        <div class="ev"><span class="t">10:12</span><div>Ran the report <b>Profit &amp; loss</b><span class="sub">run_report · last_month</span></div><span class="sub">ok</span></div>
+        <div class="ev"><span class="t">09:58</span><div>Tried to <b>cancel a bill</b><span class="sub">Not offered to assistants — done in the app</span></div><span class="pill red">Refused</span></div>
+        <div class="ev"><span class="t">09:57</span><div>Tried <b>stock.adjust</b><span class="sub">Not confirmed by you yet — nothing changed</span></div><span class="pill soft">Waited</span></div>
+        <div class="ev"><span class="t">Yesterday</span><div><b>Added a customer</b> <span class="lnk">Fatima Rahman</span><span class="sub">contacts.create</span></div><span class="pill blue">Done</span></div>
+        <div class="ev"><span class="t">Yesterday</span><div>Ran the report <b>Stock value</b><span class="sub">run_report</span></div><span class="sub">ok</span></div>
+      </div>
+    </div>
+    <div class="ft"><a class="btn">Make read only</a><a class="btn" style="color:var(--stop);border-color:var(--stop)">Disconnect</a></div>
+  </div>
+</section>
+
+<!-- ============ 3 · Super admin › AI assistants ============ -->
+<div class="caption">3 · Super admin › AI assistants<small>A new tab across every business: how many use it, how many assistants can make changes, calls and changes in 30 days, and what was refused. Per business: Open (the business page), Disconnect all (with a reason, logged). On the right, the AI apps that registered to sign in — an app calling itself a known name from a foreign address shows as Unverified, with Block.</small></div>
+<section class="screen">
+  <div class="top">
+    <div class="who"><div class="mark">Q</div><div><b>Super admin</b><span>erp.quikpair.com</span></div></div>
+    <a class="tab">Dashboard</a><a class="tab">Businesses <span class="n">24</span></a><a class="tab">Plans</a><a class="tab">Payments</a><a class="tab">PCs &amp; keys</a><a class="tab on">AI assistants</a><a class="tab">Activity</a><a class="tab">Guide</a>
+    <div class="tools"><div class="search">Find a business, owner, phone… <span class="kbd">F3</span></div><a class="tbtn">+ New business</a><div class="av">TH</div></div>
+  </div>
+  <main>
+    <div class="ph"><div><h1>AI assistants</h1><p>Every business that has AI assistants switched on · last 30 days</p></div></div>
+    <div class="kpis">
+      <div class="kpi"><span>Businesses using it</span><b>6</b><small>of 9 with the module on</small></div>
+      <div class="kpi blue"><span>Connected assistants</span><b>14</b><small>9 can make changes</small></div>
+      <div class="kpi"><span>Calls</span><b>3,210</b><small>+18% on the 30 days before</small></div>
+      <div class="kpi blue"><span>Changes made</span><b>412</b><small>bills, payments, stock …</small></div>
+      <div class="kpi red"><span>Refused</span><b>38</b><small>permission or read only</small></div>
+      <div class="kpi"><span>AI apps registered</span><b>7</b><small>1 unverified</small></div>
+    </div>
+    <div style="display:grid;grid-template-columns:1.6fr 1fr;gap:14px;flex:1;min-height:0">
+      <div class="box" style="overflow:hidden">
+        <h2>By business</h2>
+        <table style="margin-top:10px">
+          <thead><tr><th>Business</th><th>Assistants</th><th>People</th><th class="num">Calls</th><th class="num">Changes</th><th class="num">Refused</th><th>Last used</th><th></th></tr></thead>
+          <tbody>
+            <tr><td><span class="lnk">Rahman Stores</span><span class="sub">Pro · own database</span></td><td>4 <span class="sub" style="display:inline">· 3 read &amp; write</span></td><td>2</td><td class="num">1,204</td><td class="num">188</td><td class="num">9</td><td>today 10:42</td><td><div class="rowact"><a>Open</a><a class="stop">Disconnect all</a></div></td></tr>
+            <tr><td><span class="lnk">Sea Pearl Fish</span><span class="sub">Pro</span></td><td>3 <span class="sub" style="display:inline">· 2 read &amp; write</span></td><td>3</td><td class="num">866</td><td class="num">120</td><td class="num">4</td><td>today 09:15</td><td><div class="rowact"><a>Open</a><a class="stop">Disconnect all</a></div></td></tr>
+            <tr><td><span class="lnk">Malabar Poultry</span><span class="sub">Pro yearly</span></td><td>2 <span class="sub" style="display:inline">· read only</span></td><td>1</td><td class="num">402</td><td class="num">—</td><td class="num">0</td><td>yesterday</td><td><div class="rowact"><a>Open</a><a class="stop">Disconnect all</a></div></td></tr>
+            <tr><td><span class="lnk">City Meat Hub</span><span class="sub">Basic</span></td><td>2 <span class="sub" style="display:inline">· 1 read &amp; write</span></td><td>2</td><td class="num">391</td><td class="num">61</td><td class="num">21</td><td>3 Nov</td><td><div class="rowact"><a>Open</a><a class="stop">Disconnect all</a></div></td></tr>
+            <tr><td><span class="lnk">Green Mart</span><span class="sub">Trial · Pro</span></td><td>2 <span class="sub" style="display:inline">· 2 read &amp; write</span></td><td>1</td><td class="num">297</td><td class="num">43</td><td class="num">4</td><td>2 Nov</td><td><div class="rowact"><a>Open</a><a class="stop">Disconnect all</a></div></td></tr>
+            <tr><td><span class="lnk">Al Noor Chicken</span><span class="sub">Pro · own database</span></td><td>1 <span class="sub" style="display:inline">· read only</span></td><td>1</td><td class="num">50</td><td class="num">—</td><td class="num">0</td><td>28 Oct</td><td><div class="rowact"><a>Open</a><a class="stop">Disconnect all</a></div></td></tr>
+            <tr><td><span class="lnk">Fresh Cuts Kozhikode</span><span class="sub">Basic</span></td><td><span class="sub" style="display:inline">module on, nobody connected</span></td><td>—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td>—</td><td><div class="rowact"><a>Open</a></div></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="box" style="overflow:hidden">
+        <h2>AI apps that signed in</h2>
+        <div class="list" style="margin-top:6px">
+          <div class="li"><div><b>Claude</b><span class="sub">claude.ai · 8 connections</span></div><div class="r"><span class="pill blue">Verified</span><span class="sub">today</span></div></div>
+          <div class="li"><div><b>ChatGPT</b><span class="sub">chatgpt.com · 3 connections</span></div><div class="r"><span class="pill blue">Verified</span><span class="sub">yesterday</span></div></div>
+          <div class="li"><div><b>Cursor</b><span class="sub">cursor:// on a computer · 1 connection</span></div><div class="r"><span class="pill soft">On a computer</span><span class="sub">2 Nov</span></div></div>
+          <div class="li"><div><b>Claude Code</b><span class="sub">localhost · 1 connection</span></div><div class="r"><span class="pill soft">On a computer</span><span class="sub">1 Nov</span></div></div>
+          <div class="li"><div><b>Unverified app (claude-helper.example)</b><span class="sub">calls itself "Claude" · 0 connections</span></div><div class="r"><span class="pill red">Unverified</span><a class="btn sm" style="color:var(--stop)">Block</a></div></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</section>
+
+</body>
+</html>

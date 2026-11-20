@@ -22,7 +22,9 @@ function unauthorized(req: Request, r: Refusal) {
   const base = publicBase(req);
   const headers: Record<string, string> = { "content-type": "application/json", "cache-control": "no-store" };
   // 401 tells the client where to start signing in (OAuth discovery, docs/26 slice 2)
-  if (r.status === 401) headers["www-authenticate"] = `Bearer realm="Billing & Order", error="${r.error}", error_description="${headerSafe(r.message)}", resource_metadata="${base}/.well-known/oauth-protected-resource/mcp"`;
+  if (r.status === 401) headers["www-authenticate"] = r.error === "no_token" // RFC 6750 §3.1: no credentials sent → no error code, just where to sign in
+    ? `Bearer realm="Billing & Order", resource_metadata="${base}/.well-known/oauth-protected-resource/mcp"`
+    : `Bearer realm="Billing & Order", error="${r.error}", error_description="${headerSafe(r.message)}", resource_metadata="${base}/.well-known/oauth-protected-resource/mcp"`;
   return new Response(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32001, message: r.message } }), { status: r.status, headers });
 }
 
@@ -51,7 +53,7 @@ async function handle(req: Request): Promise<Response> {
     return await withPrincipal({ authUserId: conn.authUserId, via: "mcp", connectionId: conn.id }, async () => {
       const auth = await sessionFor(conn);
       if (!auth.ok) return unauthorized(req, auth);
-      const server = buildServer({ session: auth.session, access: conn.access, connectionName: conn.name, baseUrl: publicBase(req) }, (row) => audit.push(row));
+      const server = buildServer({ session: auth.session, access: conn.access, connectionName: conn.name, connectionId: conn.id, baseUrl: publicBase(req) }, (row) => audit.push(row));
       const out = await handleBody(server, body, (e) => console.error("[mcp]", e));
       return out.json === null
         ? new Response(null, { status: 202 })

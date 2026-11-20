@@ -24,7 +24,7 @@ export function bearer(req: Request): string | null {
 }
 
 export async function findConnection(token: string | null): Promise<{ ok: true; conn: Connection } | Refusal> {
-  if (!token) return refuse(401, "invalid_request", "Sign in to connect this assistant.");
+  if (!token) return refuse(401, "no_token", "Sign in to connect this assistant.");
   if (!looksLikeToken(token)) return refuse(401, "invalid_token", "This is not a Billing & Order connector token.");
   const db = await getControlDb();
   const [conn] = await db.select().from(s.aiConnections).where(eq(s.aiConnections.accessTokenHash, await sha256Hex(token))).limit(1);
@@ -53,7 +53,7 @@ export async function recordUsage(conn: Connection, req: Request, rows: AuditRow
   if (!rows.length && !stale) return;
   const db = await getControlDb();
   if (rows.length) {
-    await db.insert(s.aiToolCalls).values(rows.map((r) => ({ connectionId: conn.id, businessId: conn.businessId, userId: conn.userId, tool: r.tool, target: r.target, isError: r.isError, error: r.error, durationMs: r.durationMs })));
+    await db.insert(s.aiToolCalls).values(rows.map((r) => ({ connectionId: conn.id, businessId: conn.businessId, userId: conn.userId, tool: r.tool, target: r.target, isError: r.isError, error: r.error, durationMs: r.durationMs, inputHash: r.inputHash ?? null, result: r.result ?? null })));
   }
   const ip = req.headers.get("cf-connecting-ip") ?? req.headers.get("x-real-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
   await db.update(s.aiConnections).set({

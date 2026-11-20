@@ -5,7 +5,7 @@ import { displayPrefix, looksLikeToken, newToken, sha256Hex, TOKEN_PREFIX } from
 import { CATALOG, gate, isForbiddenEntry } from "../src/lib/mcp/catalog";
 import { MCP_REPORTS } from "../src/lib/mcp/reports";
 import { RECORD_TYPES } from "../src/lib/mcp/records";
-import { jsonSchema } from "../src/lib/mcp/tools";
+import { jsonSchema, shownSchema } from "../src/lib/mcp/tools";
 import { PERMISSIONS, PERMISSION_KEYS } from "../src/lib/auth/permissions";
 import { OPTIONAL_MODULES } from "../src/lib/modules/registry";
 import type { Session } from "../src/lib/auth/session";
@@ -122,8 +122,22 @@ describe("the allow-list (action catalog)", () => {
       for (const p of e.permission) expect(p).not.toMatch(/^(user|role|settings)\.|view_lock|kyc|impersonate|share|print|export|import/);
     }
   });
-  it("slice 1 is reads only", () => {
-    expect(CATALOG.every((e) => e.kind === "read")).toBe(true);
+  it("writes reuse the action's own schema, and hide what the screens set themselves", () => {
+    const writes = CATALOG.filter((e) => e.kind === "write");
+    expect(writes.length).toBeGreaterThan(30);
+    for (const e of writes) expect(e.raw, e.name).toBe(true); // the action parses its own input
+    const shown = (name: string) => shownSchema(CATALOG.find((e) => e.name === name)!) as { properties: Record<string, { items?: { properties?: Record<string, unknown> } }>; required?: string[] };
+    const sale = shown("sales.create");
+    for (const k of ["subType", "clientKey", "stationId", "tableId", "advancePaid", "fromOrder", "walletPrefer", "id", "laneId", "tripId", "geoLatitude", "geoLongitude", "deliverNow"]) expect(sale.properties, k).not.toHaveProperty(k);
+    expect(sale.properties).toHaveProperty("lines");
+    expect(CATALOG.find((e) => e.name === "sales.create")!.prepare!({ subType: "pos", stationId: 3, status: "final" })).toEqual({ status: "final", subType: "invoice" });
+    // lock codes never pass through an assistant
+    expect(shown("repairs.create").properties.devices!.items!.properties).not.toHaveProperty("lockSecret");
+    expect(shown("repairs.update").properties).not.toHaveProperty("lockSecret");
+    // a patch update requires only the id
+    expect(shown("contacts.update").required).toEqual(["contactId"]);
+    expect(shown("contacts.update").properties).toHaveProperty("mobile");
+    expect(shown("products.update").required).toEqual(["productId"]);
   });
   it("gates by module, then connection access, then permission (any of)", () => {
     const e = { kind: "read" as const, module: "repair", permission: ["repair.view_all", "repair.view_own"] };

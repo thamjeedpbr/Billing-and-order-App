@@ -42,12 +42,16 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
   const userName = `${session.user.firstName} ${session.user.lastName ?? ""}`.trim();
   return (
     <Shell>
-      <h1 className="text-[18px] font-semibold leading-snug">Connect <span className={who.verified ? "" : "text-amber-700"}>{who.title}</span>?</h1>
+      <h1 className="text-[18px] font-semibold leading-snug">Connect <span className={who.verified ? "" : "text-stop"}>{who.title}</span>?</h1>
       {!who.verified && who.claimed !== who.title && (
-        <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-[12.5px] text-amber-900">It calls itself “{who.claimed}”, but we can&apos;t confirm that. Only continue if you started connecting it yourself just now.</p>
+        <p className="mt-2 rounded-md border border-[#f3c6c6] bg-stop-soft p-2 text-[12.5px] text-stop">It calls itself “{who.claimed}”, but we can&apos;t confirm that. Only continue if you started connecting it yourself just now.</p>
       )}
-      {who.local && <p className="mt-2 text-[12.5px] text-ink-soft">This app signs in through {who.host === "this computer" ? "this computer" : `the “${who.host}” app`}.</p>}
-      <p className="mt-3 text-[13px]">It will work as <b>{userName}</b> in <b>{session.business!.name}</b>, with your permissions — never more.</p>
+      <p className="mt-2 text-[12.5px] text-ink-soft">
+        {who.local ? <>Sends you back to {who.host === "this computer" ? "an app on this computer" : `the “${who.host}” app`}.</> : <>Sends you back to <b className="text-ink">{who.host}</b>.</>}
+      </p>
+      <p className="mt-3 text-[13px]">It will work as <b>{userName}</b> in <b>{session.business!.name}</b>, with your permissions — never more.{" "}
+        {/* a plain <a>: /logout signs out only on a real page load, never on a prefetch */}
+        <a href={`/logout?next=${encodeURIComponent(`/ai/connect?t=${raw}`)}`} className="text-[12.5px] font-medium text-accent hover:underline">Not you? Use another account</a></p>
 
       <form action={decideConsent} className="mt-4 flex flex-col gap-3">
         <input type="hidden" name="t" value={raw} />

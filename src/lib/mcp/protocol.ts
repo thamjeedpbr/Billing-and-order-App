@@ -22,7 +22,7 @@ export type ToolDef = {
 export type ToolResult = { content: Array<{ type: "text"; text: string }>; structuredContent?: Record<string, unknown>; isError?: boolean };
 
 export type McpServer = {
-  info: { name: string; title: string; version: string };
+  info: { name: string; title: string; version: string; websiteUrl?: string };
   instructions: () => string;
   listTools: () => ToolDef[];
   /** Unknown tool → null (a protocol error); anything else is a result, `isError` for failures the model should read. */
@@ -42,6 +42,13 @@ function isRpc(m: unknown): m is Rpc {
   return !("id" in r) || r.id === null || typeof r.id === "string" || typeof r.id === "number";
 }
 
+/** A JSON-RPC response sent to us (result / error, no method) — the spec says accept it with 202. */
+function isClientResponse(m: unknown): boolean {
+  if (!m || typeof m !== "object" || Array.isArray(m)) return false;
+  const r = m as Record<string, unknown>;
+  return r.jsonrpc === "2.0" && !("method" in r) && ("result" in r || "error" in r) && "id" in r;
+}
+
 /** A tool's text, cut at MAX_RESULT_CHARS with a hint to narrow it. */
 export function textResult(value: unknown, isError = false): ToolResult {
   let text = typeof value === "string" ? value : JSON.stringify(value, null, 1);
@@ -57,6 +64,7 @@ export function negotiateVersion(asked: unknown): string {
 
 /** One message → its reply; null for a notification (no id). */
 export async function handleMessage(server: McpServer, msg: unknown, onError?: (e: unknown) => void): Promise<Reply | null> {
+  if (isClientResponse(msg)) return null; // a reply to something we never ask: nothing to answer (202)
   if (!isRpc(msg)) return fail(null, ERR.invalidRequest, "Invalid JSON-RPC request");
   const isNotification = !("id" in msg) || msg.id === undefined;
   const id = msg.id ?? null;

@@ -245,4 +245,45 @@ run("AI connector sign-in (OAuth 2.1)", () => {
     // unknown tokens are not an error
     expect((await routes.revoke(new Request(`${BASE}/oauth/revoke`, { method: "POST", body: new URLSearchParams({ token: "nope" }).toString(), headers: { "content-type": "application/x-www-form-urlencoded" } }))).status).toBe(200);
   });
+
+  it("tolerates what real apps send: no redirect_uri with one registered, a long state, a reply message; 401 says where to sign in", async () => {
+    const p = await pkce();
+    const longState = "s".repeat(3000);
+    const res = await authorize({ response_type: "code", client_id: clientId, code_challenge: p.challenge, code_challenge_method: "S256", state: longState });
+    expect(res.status).toBe(302);
+    const to = new URL(res.headers.get("location")!);
+    signedIn = OWNER;
+    const f = new FormData();
+    f.set("t", to.searchParams.get("t")!); f.set("decision", "approve"); f.set("access", "read");
+    const back = await redirectOf(decide(f));
+    expect(back.origin + back.pathname).toBe(CALLBACK);
+    expect(back.searchParams.get("state")).toBe(longState);
+    const r = await token({ grant_type: "authorization_code", code: back.searchParams.get("code")!, code_verifier: p.verifier });
+    expect(r.status).toBe(200);
+    expect((await authorize({ response_type: "code", client_id: clientId, code_challenge: p.challenge, code_challenge_method: "S256", state: "s".repeat(5000) })).headers.get("location")).toMatch(/error=invalid_request/);
+
+    // no token at all: RFC 6750 §3.1 — no error code, just the metadata address
+    const anon = await routes.mcp(new Request(`${BASE}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }));
+    expect(anon.status).toBe(401);
+    expect(anon.headers.get("www-authenticate")).not.toMatch(/error=/);
+    expect(anon.headers.get("www-authenticate")).toMatch(/resource_metadata=/);
+    // a JSON-RPC response sent to us is accepted and ignored
+    const reply = await routes.mcp(new Request(`${BASE}/mcp`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${r.json.access_token}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 9, result: {} }) }));
+    expect(reply.status).toBe(202);
+  });
+
+  it("won't refresh for a user who may no longer use assistants", async () => {
+    const { back, verifier } = await signIn({ access: "read" });
+    const t = await token({ grant_type: "authorization_code", code: back.searchParams.get("code")!, code_verifier: verifier, redirect_uri: CALLBACK });
+    const { eq } = await import("drizzle-orm");
+    await db.update(s.users).set({ isActive: false }).where(eq(s.users.authUserId, OWNER));
+    try {
+      const r = await token({ grant_type: "refresh_token", refresh_token: t.json.refresh_token });
+      expect(r.json.error).toBe("invalid_grant");
+      expect(r.json.error_description).toMatch(/can no longer/);
+    } finally {
+      await db.update(s.users).set({ isActive: true }).where(eq(s.users.authUserId, OWNER));
+    }
+    expect((await token({ grant_type: "refresh_token", refresh_token: t.json.refresh_token })).status).toBe(200); // back on: works again
+  });
 });

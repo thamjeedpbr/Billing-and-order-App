@@ -94,7 +94,8 @@ run("AI connector over /mcp", () => {
     expect((await call({ jsonrpc: "2.0", method: "notifications/initialized" })).res.status).toBe(202);
     const list = await call({ jsonrpc: "2.0", id: 2, method: "tools/list" });
     const names = list.json.result.tools.map((t: { name: string }) => t.name);
-    expect(names).toEqual(expect.arrayContaining(["get_current_user", "search", "fetch", "run_report", "list_actions", "describe_action", "call_action"]));
+    expect(names).toEqual(expect.arrayContaining(["get_current_user", "search", "fetch", "run_report", "list_actions", "describe_action", "call_action", "get_help"]));
+    expect(init.json.result.serverInfo.websiteUrl).toBeTruthy();
   });
 
   it("acts as the token's user, in their business", async () => {

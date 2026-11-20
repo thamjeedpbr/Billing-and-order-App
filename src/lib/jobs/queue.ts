@@ -11,6 +11,8 @@ export const JOB_REGISTRY: Record<string, { class: JobClass; handler: (job: type
   stock_drift_check: { class: "light", handler: async () => ({ done: true, result: await stockDriftCheck() }) },
   rental_daily: { class: "light", handler: async () => ({ done: true, result: await rentalDaily() }) },
   repair_daily: { class: "light", handler: async () => ({ done: true, result: await repairDaily() }) },
+  // docs/26: old AI tool-call rows, used sign-in codes, AI apps that never signed in — control database only
+  ai_prune: { class: "light", handler: async () => ({ done: true, result: await (await import("@/lib/mcp/prune")).pruneAi() }) },
   // WhatsApp Cloud API auto-messages (services/whatsapp.ts): queued inside the record's transaction, retried with back-off
   whatsapp_send: { class: "light", handler: async (job) => (await import("@/lib/services/whatsapp")).whatsappSendJob(job) },
 };

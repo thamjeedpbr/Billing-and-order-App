@@ -1,3 +1,4 @@
+import { allow } from "@/lib/rate-limit";
 import { isDesktop } from "@/lib/runtime";
 import { authenticateClient, readForm, revokeToken } from "@/lib/mcp/oauth";
 import { preflight, withCors } from "@/lib/mcp/url";
@@ -6,6 +7,8 @@ import { preflight, withCors } from "@/lib/mcp/url";
 export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   if (isDesktop()) return new Response("Not found", { status: 404 });
+  const ip = req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  if (!allow(`oauth-revoke:${ip}`, 60, 60_000)) return withCors(Response.json({ error: "slow_down", error_description: "Too many requests" }, { status: 429 }));
   const form = await readForm(req);
   let clientId: string | null = null;
   if (form.client_id || req.headers.get("authorization")?.startsWith("Basic ")) {

@@ -288,6 +288,20 @@
       "when": 1795171081382,
       "tag": "0040_large_lockheed",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1795173951555,
+      "tag": "0041_kind_epoch",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1795175759909,
+      "tag": "0042_sweet_silver_sable",
+      "breakpoints": true
     }
   ]
 }

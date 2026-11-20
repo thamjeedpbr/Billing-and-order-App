@@ -36,6 +36,8 @@ export const aiConnections = pgTable("ai_connections", {
   callsCount: integer("calls_count").notNull().default(0),
   revokedAt: timestamp("revoked_at", { withTimezone: true }),
   revokedBy: fk("revoked_by"),
+  /** Why it was closed when it wasn't the user's own Disconnect (slice 4): a super admin's reason, a blocked app, a replayed token. */
+  revokedReason: text("revoked_reason"),
   ...timestamps,
 }, (t) => [
   uniqueIndex("ai_connections_public_uq").on(t.publicId),
@@ -58,9 +60,14 @@ export const aiToolCalls = pgTable("ai_tool_calls", {
   /** Short reason when refused or failed (permission, validation, not found) — never a stack trace. */
   error: text("error"),
   durationMs: integer("duration_ms").notNull().default(0),
+  /** Writes only (slice 3): SHA-256 of the action name + input, so the same change isn't made twice by a retry. */
+  inputHash: text("input_hash"),
+  /** Writes only: what the change made or touched, e.g. `customer:12`, `sale:40`. */
+  result: text("result"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   index("ai_tool_calls_connection_idx").on(t.connectionId, t.createdAt),
+  index("ai_tool_calls_input_idx").on(t.connectionId, t.inputHash).where(sql`input_hash is not null`),
   index("ai_tool_calls_business_idx").on(t.businessId, t.createdAt),
 ]);
 
@@ -76,6 +83,9 @@ export const oauthClients = pgTable("oauth_clients", {
   clientUri: text("client_uri"),
   registrationIp: text("registration_ip"),
   lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  /** Blocked by a super admin (slice 4): it can't sign in again and its connections were closed. */
+  blockedAt: timestamp("blocked_at", { withTimezone: true }),
+  blockedReason: text("blocked_reason"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex("oauth_clients_client_uq").on(t.clientId)]);
 

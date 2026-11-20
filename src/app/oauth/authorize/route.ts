@@ -1,3 +1,4 @@
+import { allow } from "@/lib/rate-limit";
 import { isDesktop } from "@/lib/runtime";
 import { backTo, findClient, makeTicket } from "@/lib/mcp/oauth";
 import { CHALLENGE_RE, maxAccessFor, redirectMatches } from "@/lib/mcp/oauth-rules";
@@ -20,11 +21,14 @@ function page(title: string, body: string, status = 400) {
 
 export async function GET(req: Request) {
   if (isDesktop()) return new Response("Not found", { status: 404 });
+  const ip = req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  if (!allow(`oauth-authorize:${ip}`, 60, 60_000)) return page("Too many tries", "Wait a minute and connect again.", 429);
   const q = new URL(req.url).searchParams;
   const base = publicBase(req.url);
   const client = await findClient(q.get("client_id"));
   if (!client) return page("Can't connect this app", "The AI app isn't registered here (unknown client_id). Remove the connector in the app and add it again.");
-  const redirectUri = q.get("redirect_uri") ?? ""; // OAuth 2.1: always sent, and sent again to /oauth/token
+  // left out only when the app registered exactly one (RFC 6749 §3.1.2.3); then the token request may leave it out too
+  const redirectUri = q.get("redirect_uri") ?? (client.redirectUris.length === 1 ? client.redirectUris[0]! : "");
   if (!redirectUri || !redirectMatches(client.redirectUris, redirectUri)) return page("Can't connect this app", "The return address doesn't match the one this app registered.");
 
   const state = q.get("state");
@@ -36,7 +40,7 @@ export async function GET(req: Request) {
   if (q.get("code_challenge_method") !== "S256" || !CHALLENGE_RE.test(challenge)) return fail("invalid_request", "PKCE is required: code_challenge with code_challenge_method=S256");
   const resource = q.get("resource");
   if (resource && resource !== resourceUrl(base) && resource !== base) return fail("invalid_target", `resource must be ${resourceUrl(base)}`);
-  if (state && state.length > 500) return fail("invalid_request", "state is too long");
+  if (state && state.length > 4096) return fail("invalid_request", "state is too long"); // returned byte for byte; some apps pack a lot in it
 
   const ticket = await makeTicket({ c: client.clientId, r: redirectUri, ch: challenge, st: state, a: maxAccessFor(q.get("scope")), res: resource });
   return Response.redirect(`${base}/ai/connect?t=${encodeURIComponent(ticket)}`, 302);

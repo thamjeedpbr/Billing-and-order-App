@@ -1,4 +1,6 @@
 import "server-only";
+import { withPrincipal } from "@/lib/auth/session";
+import { sessionFor } from "./auth";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { getControlDb, schema as s } from "@/lib/db/client";
 import { sign, verify } from "@/lib/auth/signing";
@@ -21,7 +23,7 @@ export async function findClient(clientId: string | null | undefined): Promise<C
   if (!clientId || clientId.length > 80) return null;
   const db = await getControlDb();
   const [c] = await db.select().from(s.oauthClients).where(eq(s.oauthClients.clientId, clientId)).limit(1);
-  return c ?? null;
+  return c && !c.blockedAt ? c : null; // a blocked app (Super admin › AI assistants) is unknown everywhere: authorize, token, revoke
 }
 
 // ---------------------------------------------------------------- registration (RFC 7591)
@@ -72,7 +74,8 @@ export async function makeTicket(t: Omit<Ticket, "exp">): Promise<string> {
 
 export async function readTicket(ticket: string | null | undefined): Promise<Ticket | null> {
   const [body, mac] = (ticket ?? "").split(".");
-  if (!body || !mac || body.length > 4000 || !(await verify("oauth-ticket", body, mac))) return null;
+  // a 4096-character state (authorize) plus the rest, base64: under 8000
+  if (!body || !mac || body.length > 8000 || !(await verify("oauth-ticket", body, mac))) return null;
   try {
     const t = JSON.parse(atob(body.replace(/-/g, "+").replace(/_/g, "/"))) as Ticket;
     return t.exp > Date.now() / 1000 ? t : null;
@@ -136,12 +139,14 @@ export async function exchangeCode(client: Client, form: Record<string, string>,
   if (!row) {
     // presented again: whatever it was exchanged for is cut off (RFC 6749 §4.1.2)
     const [used] = await db.select({ connectionId: s.oauthCodes.connectionId }).from(s.oauthCodes).where(eq(s.oauthCodes.codeHash, hash));
-    if (used?.connectionId) await db.update(s.aiConnections).set({ revokedAt: new Date(), updatedAt: new Date() }).where(and(eq(s.aiConnections.id, used.connectionId), isNull(s.aiConnections.revokedAt)));
+    if (used?.connectionId) await db.update(s.aiConnections).set({ revokedAt: new Date(), revokedReason: "Sign-in code used twice", updatedAt: new Date() }).where(and(eq(s.aiConnections.id, used.connectionId), isNull(s.aiConnections.revokedAt)));
     return oerr("invalid_grant", "The code was already used or is unknown");
   }
   if (row.clientId !== client.clientId) return oerr("invalid_grant", "The code was issued to another client");
   if (row.expiresAt.getTime() <= Date.now()) return oerr("invalid_grant", "The code has expired — sign in again");
-  if (!redirectUri || redirectUri !== row.redirectUri) return oerr("invalid_grant", "redirect_uri does not match the one used to sign in");
+  // may be left out only when the app registered exactly that one address (authorize allowed the same)
+  const sentUri = redirectUri ?? (client.redirectUris.length === 1 ? client.redirectUris[0] : undefined);
+  if (!sentUri || sentUri !== row.redirectUri) return oerr("invalid_grant", "redirect_uri does not match the one used to sign in");
   if (!CHALLENGE_RE.test(row.codeChallenge) || !(await pkceMatches(verifier, row.codeChallenge))) return oerr("invalid_grant", "PKCE check failed (code_verifier)");
   if (form.resource && form.resource !== resourceUrl && form.resource !== row.resource) return oerr("invalid_target", `resource must be ${resourceUrl}`);
 
@@ -172,11 +177,15 @@ export async function refreshTokens(client: Client, form: Record<string, string>
   if (conn.clientId !== client.clientId) return oerr("invalid_grant", "The refresh token was issued to another client");
   if (conn.refreshExpiresAt && conn.refreshExpiresAt.getTime() <= Date.now()) return oerr("invalid_grant", "The refresh token has expired — sign in again");
 
+  // the user must still be able to use an assistant (switched off, role lost ai.connect, module or business off):
+  // /mcp checks this on every call too, but a refused user shouldn't keep minting tokens for 90 days
+  if (!(await stillAllowed(conn))) return oerr("invalid_grant", "This user can no longer connect AI assistants — ask an admin, then sign in again.");
+
   const isPrevious = conn.refreshTokenHash !== hash;
   if (isPrevious) {
     const age = conn.refreshRotatedAt ? (Date.now() - conn.refreshRotatedAt.getTime()) / 1000 : Infinity;
     if (age > REFRESH_GRACE_S) {
-      await db.update(s.aiConnections).set({ revokedAt: new Date(), updatedAt: new Date() }).where(eq(s.aiConnections.id, conn.id));
+      await db.update(s.aiConnections).set({ revokedAt: new Date(), revokedReason: "An old sign-in token was used again (copied?)", updatedAt: new Date() }).where(eq(s.aiConnections.id, conn.id));
       return oerr("invalid_grant", "This refresh token was already used — the connection was closed for safety. Sign in again.");
     }
   }
@@ -191,12 +200,18 @@ export async function refreshTokens(client: Client, form: Record<string, string>
   return { access_token: t.access, token_type: "Bearer", expires_in: ACCESS_TTL_S, refresh_token: t.refresh, scope: scopeFor(conn.access) };
 }
 
+async function stillAllowed(conn: typeof s.aiConnections.$inferSelect): Promise<boolean> {
+  try {
+    return await withPrincipal({ authUserId: conn.authUserId, via: "mcp", connectionId: conn.id }, async () => (await sessionFor(conn)).ok);
+  } catch { return false; } // the business's database is off or unavailable
+}
+
 /** RFC 7009: any access or refresh token of the connection closes it. Unknown tokens are not an error. */
 export async function revokeToken(token: string | undefined, clientId: string | null): Promise<void> {
   if (!token || token.length > 200) return;
   const hash = await sha256Hex(token);
   const db = await getControlDb();
-  await db.update(s.aiConnections).set({ revokedAt: new Date(), updatedAt: new Date() }).where(and(
+  await db.update(s.aiConnections).set({ revokedAt: new Date(), revokedReason: "Disconnected by the AI app", updatedAt: new Date() }).where(and(
     isNull(s.aiConnections.revokedAt),
     or(eq(s.aiConnections.accessTokenHash, hash), eq(s.aiConnections.refreshTokenHash, hash), eq(s.aiConnections.prevRefreshTokenHash, hash)),
     // a client may revoke only its own connections; a personal token can be revoked by whoever holds it

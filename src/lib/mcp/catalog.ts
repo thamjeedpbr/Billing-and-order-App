@@ -13,6 +13,8 @@ import { TABS as DEVICE_TABS } from "@/lib/services/used-devices";
 import { rentalsPage } from "@/app/(app)/rentals/actions";
 import { usedDevicesPage } from "@/app/(app)/used-devices/actions";
 import { redactFor } from "./redact";
+import { OPTIONS_ENTRY } from "./options";
+import { PREVIEWS, WRITES } from "./writes";
 
 /**
  * docs/26 — the action catalog: everything an AI assistant may reach besides search / fetch / reports. It is the
@@ -21,8 +23,8 @@ import { redactFor } from "./redact";
  * user, so scoping, own-vs-all rules and validation are the screens' own. The catalog checks the permission again
  * first because several read services leave that check to their page.
  *
- * Slice 1: reads only. Writes (slice 3) reuse each `action()`'s own Zod schema; any action whose permission is marked
- * `dangerous` in the registry is never listed (a test checks).
+ * Writes (slice 3, writes.ts) reuse each `action()`'s own Zod schema and permission; any action whose permission is
+ * marked `dangerous` in the registry is never listed (a test checks).
  */
 export type CatalogEntry = {
   name: string;
@@ -34,6 +36,14 @@ export type CatalogEntry = {
   description: string;
   input: ZodType<Record<string, unknown>>;
   run: (session: Session, input: Record<string, unknown>) => Promise<unknown>;
+  /** Writes (writes.ts): `run` gets the input as sent (after `prepare`), not the parsed copy — the action parses it once, itself. */
+  raw?: boolean;
+  /** Fields the model is not shown ("a.b" = b inside a, or inside each item of list a). */
+  hide?: string[];
+  /** Applied to the input before it is checked: drops hidden fields, pins fixed ones. */
+  prepare?: (input: Record<string, unknown>) => Record<string, unknown>;
+  /** The JSON Schema describe_action shows, when it isn't the input schema's (patch updates). */
+  display?: () => Record<string, unknown>;
 };
 
 const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a date in YYYY-MM-DD form");
@@ -194,6 +204,9 @@ export const CATALOG: CatalogEntry[] = [
     input: z.object({ tab: z.enum(DEVICE_TABS).default("in_stock"), search, page }),
     run: async (s, q) => paged(await usedDevicesPage({ tab: q.tab, q: q.search ?? "" }, q.page), q.page),
   }),
+  OPTIONS_ENTRY,
+  ...PREVIEWS,
+  ...WRITES,
 ];
 
 const DANGEROUS = new Set(PERMISSIONS.filter((p) => p.dangerous).map((p) => p.key));
