@@ -24,7 +24,10 @@ const CONTROL_ONLY = new Set(["permissions", "plans", "subscriptions", "subscrip
   // sync bookkeeping is per database: the new database starts its own change log
   "sync_meta", "sync_changes", "sync_inbox", "sync_conflicts", "sync_aliases", "sync_peers",
   // the country master: every database gets the same rows (same ids) from its migrations
-  "countries"]);
+  "countries",
+  // the AI connector (docs/26): tokens are looked up here before any business database is chosen — never moved,
+  // never deleted with the moved rows, never in an export file (token hashes)
+  "ai_connections", "ai_tool_calls", "oauth_clients", "oauth_codes"]);
 
 export type TablePlan = { table: string; columns: string[]; where: string };
 

@@ -26,16 +26,17 @@ export async function GET(req: Request) {
 
 async function run() {
   // Once a day (the key is the UTC date; later ticks hit the unique key and do nothing).
-  const tick = async () => {
+  const tick = async (control = false) => {
+    if (control) await enqueue("ai_prune", {}, { idempotencyKey: `ai_prune:${new Date().toISOString().slice(0, 10)}` }); // the AI tables live only here
     await enqueue("stock_drift_check", {}, { idempotencyKey: `stock_drift_check:${new Date().toISOString().slice(0, 10)}` });
     await enqueue("rental_daily", {}, { idempotencyKey: `rental_daily:${new Date().toISOString().slice(0, 13)}` }); // hourly
     await enqueue("repair_daily", {}, { idempotencyKey: `repair_daily:${new Date().toISOString().slice(0, 10)}` }); // daily: warranty-ending reminders
     return runLightJobs();
   };
   // the control database, then every business with its own database (docs/20 §2) — one failing never stops the rest
-  const ran: Record<string, unknown> = { control: await withBusiness(null, tick) };
+  const ran: Record<string, unknown> = { control: await withBusiness(null, () => tick(true)) };
   for (const bid of await readyTenants()) {
-    try { ran[bid] = await withBusiness(bid, tick); } catch (e) { ran[bid] = { error: e instanceof Error ? e.message : String(e) }; }
+    try { ran[bid] = await withBusiness(bid, () => tick()); } catch (e) { ran[bid] = { error: e instanceof Error ? e.message : String(e) }; }
   }
   return Response.json({ ran });
 }

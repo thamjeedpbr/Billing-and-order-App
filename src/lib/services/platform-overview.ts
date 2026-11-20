@@ -186,7 +186,7 @@ export async function listActivity({ businessId, limit = 100 }: { businessId?: n
   return [...await (await getControlDb()).execute<ActivityRow>(sql`
     select a.id, a.business_id, b.name as business, u.first_name as who, u.is_super_admin as super_admin, a.entity, a.entity_id, a.action, a.changes, a.created_at
     from audit_logs a left join users u on u.id = a.user_id left join businesses b on b.id = a.business_id
-    where (u.is_super_admin or a.user_id is null or a.entity in ('subscription', 'tenant_database', 'activation_key', 'device', 'plan'))
+    where (u.is_super_admin or a.user_id is null or a.entity in ('subscription', 'tenant_database', 'activation_key', 'device', 'plan', 'ai_connection', 'oauth_client'))
       ${businessId ? sql`and a.business_id = ${businessId}` : sql``}
     order by a.created_at desc, a.id desc limit ${limit}`)].map((r) => ({ ...r, id: Number(r.id), business_id: Number(r.business_id), entity_id: Number(r.entity_id) }));
 }
@@ -221,6 +221,10 @@ export function describeActivity(a: Pick<ActivityRow, "entity" | "action" | "cha
     "user.password_reset_by_admin": "set a new password for a user",
     "user.activated_by_admin": "turned a user on",
     "user.deactivated_by_admin": "turned a user off",
+    "ai_connection.disconnected": `disconnected the AI assistant ${c.name ?? ""}${c.reason ? ` — ${c.reason}` : ""}`,
+    "ai_connection.disconnected_all": `disconnected all its AI assistants${c.count ? ` (${c.count})` : ""}${c.reason ? ` — ${c.reason}` : ""}`,
+    "oauth_client.blocked": `blocked the AI app ${c.name ?? "?"}${c.reason ? ` — ${c.reason}` : ""}`,
+    "oauth_client.unblocked": `unblocked the AI app ${c.name ?? "?"}`,
   };
   return words[key] ?? `${a.entity.replace(/_/g, " ")}: ${a.action.replace(/_/g, " ")}`;
 }

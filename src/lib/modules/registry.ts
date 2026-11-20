@@ -26,6 +26,8 @@ export const MODULE_REGISTRY = [
   { key: "repair", label: "Repair", desc: "Repair jobs, technicians, parts and a tracking link" },
   { key: "used_devices", label: "Used phones", desc: "Buy, refurbish and resell second-hand phones by IMEI" },
   { key: "rental", label: "Rental", desc: "Rent items by the hour, day or month with deposits" },
+  // docs/26 — AI connector: Claude, ChatGPT and other assistants work inside the app as one signed-in user (MCP)
+  { key: "ai", label: "AI assistants", desc: "Connect Claude, ChatGPT and other AI apps to work as a signed-in user" },
 ] as const satisfies readonly ModuleDef[];
 
 export type ModuleKey = (typeof MODULE_REGISTRY)[number]["key"];

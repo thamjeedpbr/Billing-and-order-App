@@ -1,4 +1,5 @@
 import "server-only";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -59,8 +60,20 @@ export function assertServerSession(session: Session): void {
   if (!session || typeof session !== "object" || !issued.has(session)) throw new UnauthenticatedError();
 }
 
+/**
+ * An AI assistant's request (docs/26): `/mcp` checked the bearer token and runs the tool inside `withPrincipal`, so the
+ * whole request acts as that connection's login — no cookie, no "Log in as". Everything downstream (getSession, the
+ * permission checks, which business database to open) is the same code a browser request goes through.
+ */
+export type Principal = { authUserId: string; via: "mcp"; connectionId: number };
+const principalStore = new AsyncLocalStorage<Principal>();
+export const withPrincipal = <T>(p: Principal, fn: () => Promise<T>) => principalStore.run(p, fn);
+export const currentPrincipal = (): Principal | null => principalStore.getStore() ?? null;
+
 /** The login that actually signed in: the Supabase Auth user online, the desktop's signed session cookie in the app. */
 export const realAuthUserId = cache(async (): Promise<string | null> => {
+  const principal = currentPrincipal();
+  if (principal) return isDesktop() ? null : principal.authUserId;
   if (isDesktop()) {
     const { readSessionToken, SESSION_COOKIE } = await import("@/lib/desktop/local-auth");
     return readSessionToken((await cookies()).get(SESSION_COOKIE)?.value);
@@ -86,7 +99,7 @@ export async function impersonationToken(targetAuthUserId: string, realId: strin
 }
 
 export const impersonation = cache(async (): Promise<Impersonation | null> => {
-  if (isDesktop()) return null;
+  if (isDesktop() || currentPrincipal()) return null;
   const raw = (await cookies()).get(IMPERSONATE_COOKIE)?.value;
   if (!raw) return null;
   const [target, real, exp, sig] = raw.split(".");
@@ -144,6 +157,8 @@ export const getSession = cache(async (): Promise<Session | null> => {
   const imp = await impersonation();
   // "Log in as" works even for a user who may not sign in themselves (a super admin looking at their screens)
   if (!user.isActive || (!user.allowLogin && !imp)) return null;
+  // an AI assistant acts only as a business user — never as a super admin (docs/26)
+  if (currentPrincipal() && (user.isSuperAdmin || !user.businessId)) return null;
   const business = r.business ? (camel(r.business as unknown as Record<string, unknown>) as Session["business"]) : null;
   // on a business's own subdomain (docs/20 §3) only that business's logins count as signed in
   if (!isDesktop()) {
