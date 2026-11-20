@@ -36,14 +36,14 @@ export function AiConnectorsPanel({ connectorUrl, mine, everyone }: { connectorU
           <Button type="button" variant="secondary" className="!h-7" onClick={() => copy(connectorUrl, "Address")}>Copy</Button>
         </div>
         <p className="text-[12.5px] text-ink-soft">
-          <b>Claude Code</b>: make a token below, then run <span className="font-mono">claude mcp add --transport http billing {connectorUrl} --header &quot;Authorization: Bearer &lt;token&gt;&quot;</span>.
-          Signing in from Claude, ChatGPT and other apps with just this address is coming next.
+          <b>Claude, ChatGPT and other AI apps</b>: add a custom connector with this address. The app opens a sign-in page here where you choose read only or read &amp; write.
+          <br /><b>Claude Code</b>: run <span className="font-mono">claude mcp add --transport http billing {connectorUrl}</span>, then <span className="font-mono">/mcp</span> to sign in — or use a token from below with <span className="font-mono">--header &quot;Authorization: Bearer &lt;token&gt;&quot;</span>.
         </p>
       </Card>
 
       <Card className="flex flex-col gap-2">
         <h2 className="font-bold">New personal token</h2>
-        <p className="text-[12.5px] text-ink-soft">For AI apps that take a token. It works as you, with your permissions. Read only: look things up and run reports. Read &amp; write: changes come with the next update.</p>
+        <p className="text-[12.5px] text-ink-soft">For AI apps that can&apos;t sign in, or scripts. It works as you, with your permissions. Read only: look things up and run reports. Read &amp; write: changes come with the next update.</p>
         {shown && (
           <div className="rounded-md border border-[#c9d9f8] bg-brand-soft p-2 text-[13px] text-accent">
             Copy it now — it is not shown again: <span className="select-all break-all font-mono font-bold">{shown}</span>
@@ -75,7 +75,7 @@ function Connections({ title, rows, onRevoke, showUser, empty }: { title: string
         <div className="overflow-x-auto"><table className="dt"><thead><tr><th>Assistant</th>{showUser && <th>User</th>}<th>Access</th><th>Made</th><th>Last used</th><th className="text-right">Calls</th><th>Expires</th><th /></tr></thead>
           <tbody>{rows.map((c) => (
             <tr key={c.id} className={c.revokedAt ? "opacity-50" : ""}>
-              <td>{c.name}<div className="font-mono text-[11.5px] text-ink-soft">{c.type === "token" ? "token " : ""}{c.tokenPrefix}</div></td>
+              <td>{c.name}<div className="font-mono text-[11.5px] text-ink-soft">{c.type === "token" ? `token ${c.tokenPrefix}` : "signed in"}</div></td>
               {showUser && <td>{c.userName}</td>}
               <td>{c.access === "write" ? <Badge tone="amber">Read &amp; write</Badge> : <Badge>Read only</Badge>}</td>
               <td>{fmtDate(c.createdAt, tz)}</td>

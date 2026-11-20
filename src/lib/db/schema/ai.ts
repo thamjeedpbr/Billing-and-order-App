@@ -1,4 +1,4 @@
-import { pgTable, text, integer, timestamp, index, uniqueIndex, uuid, boolean } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, timestamp, index, uniqueIndex, uuid, boolean, jsonb } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { id, fk, timestamps } from "./_shared";
 import { businesses } from "./tenant";
@@ -41,6 +41,7 @@ export const aiConnections = pgTable("ai_connections", {
   uniqueIndex("ai_connections_public_uq").on(t.publicId),
   uniqueIndex("ai_connections_access_uq").on(t.accessTokenHash),
   uniqueIndex("ai_connections_refresh_uq").on(t.refreshTokenHash).where(sql`refresh_token_hash is not null`),
+  index("ai_connections_prev_refresh_idx").on(t.prevRefreshTokenHash).where(sql`prev_refresh_token_hash is not null`),
   index("ai_connections_business_idx").on(t.businessId, t.userId),
 ]);
 
@@ -62,3 +63,37 @@ export const aiToolCalls = pgTable("ai_tool_calls", {
   index("ai_tool_calls_connection_idx").on(t.connectionId, t.createdAt),
   index("ai_tool_calls_business_idx").on(t.businessId, t.createdAt),
 ]);
+
+/** docs/26 slice 2 — OAuth clients, made by dynamic client registration (RFC 7591) when an AI app first connects. */
+export const oauthClients = pgTable("oauth_clients", {
+  id: id(),
+  clientId: text("client_id").notNull(),
+  /** sha256 of the secret, for clients that registered as confidential; null = public client (PKCE only). */
+  secretHash: text("secret_hash"),
+  name: text("name").notNull(),
+  redirectUris: jsonb("redirect_uris").notNull().$type<string[]>(),
+  authMethod: text("auth_method").notNull().$type<"none" | "client_secret_post" | "client_secret_basic">(),
+  clientUri: text("client_uri"),
+  registrationIp: text("registration_ip"),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("oauth_clients_client_uq").on(t.clientId)]);
+
+/** Short-lived authorization codes (10 minutes, one use), from an approved consent screen. */
+export const oauthCodes = pgTable("oauth_codes", {
+  id: id(),
+  codeHash: text("code_hash").notNull(),
+  clientId: text("client_id").notNull(),
+  businessId: fk("business_id").notNull(),
+  userId: fk("user_id").notNull(),
+  authUserId: uuid("auth_user_id").notNull(),
+  redirectUri: text("redirect_uri").notNull(),
+  codeChallenge: text("code_challenge").notNull(),
+  access: text("access").notNull().$type<"read" | "write">(),
+  resource: text("resource"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+  /** The connection the code was exchanged for — revoked if the code is ever presented again. */
+  connectionId: fk("connection_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("oauth_codes_hash_uq").on(t.codeHash), index("oauth_codes_expires_idx").on(t.expiresAt)]);

@@ -9,15 +9,15 @@ A remote MCP server that lets Claude, ChatGPT, Gemini, Cursor and other AI apps 
 | Slice | What | Status |
 |---|---|---|
 | 1 | Tables, module, user binding, catalog + gate, read tools, `/mcp`, personal tokens, Settings › AI assistants | **done** |
-| 2 | OAuth 2.1: discovery, dynamic client registration, PKCE S256, consent page, token + refresh rotation with replay revocation, revoke | next |
-| 3 | Write actions in the catalog (each `action()`'s own Zod schema), confirm-before-write "common jobs" in the server instructions | |
+| 2 | OAuth 2.1: discovery, dynamic client registration, PKCE S256, consent page, token + refresh rotation with replay revocation, revoke | **done** |
+| 3 | Write actions in the catalog (each `action()`'s own Zod schema), confirm-before-write "common jobs" in the server instructions | next |
 | 4 | Admin view polish, super-admin overview across businesses, setup steps per client | |
 | 5 | Prune job (audit > 90 days, expired codes, unused clients), the blueprint's remaining tests | |
 
 ## How a request runs
 
-1. `POST /mcp` (`src/app/mcp/route.ts`) with `Authorization: Bearer <token>`. No token / unknown / expired / revoked → **401** with `WWW-Authenticate: Bearer … resource_metadata="<APP_URL>/.well-known/oauth-protected-resource/mcp"` so clients start OAuth (slice 2). `GET`/`DELETE` → 405. Rate limit per IP and per connection (in-isolate `allow()`; put a Cloudflare rule on `/mcp` for a hard limit).
-2. The token's SHA-256 is looked up in **`ai_connections` in the control database** (before any business database is chosen — the same reason as `login_directory`).
+1. `POST /mcp` (`src/app/mcp/route.ts`) with `Authorization: Bearer <token>`. No token / unknown / expired / revoked → **401** with `WWW-Authenticate: Bearer … resource_metadata="<APP_URL>/.well-known/oauth-protected-resource/mcp"` so clients start OAuth. `GET`/`DELETE` → 405. Rate limit per IP and per connection (in-isolate `allow()`; put a Cloudflare rule on `/mcp` for a hard limit).
+2. The token (`bo_mca_…` from sign-in, or a personal `bo_pat_…`) is looked up by its SHA-256 in **`ai_connections` in the control database** (before any business database is chosen — the same reason as `login_directory`).
 3. The request runs inside `withPrincipal()` (`lib/auth/session.ts`): `currentAuthUserId()` returns the connection's login, "Log in as" is off. So `getSession()`, `can()`, plan read-only mode, modules and the per-business database routing are the browser's own code. The session must be the same user and business and hold `ai.connect` (off with the module) — super admins are never served.
 4. `lib/mcp/protocol.ts` — JSON-RPC 2.0, stateless, plain JSON; batches ≤ 20; notifications → 202; `initialize` negotiates 2024-11-05 … 2025-11-25 and returns the server instructions (`lib/mcp/instructions.ts`).
 5. A tool (`lib/mcp/tools.ts`) checks its arguments, then the **gate** (`lib/mcp/catalog.ts`: module → connection read/write → permission, any of), then runs the app's function. Results over 60,000 characters are cut with a hint to narrow the query. Errors are text the model can act on ("Your role lacks … an admin can grant it in Settings › Roles").
@@ -44,11 +44,27 @@ A remote MCP server that lets Claude, ChatGPT, Gemini, Cursor and other AI apps 
 - **A report:** nothing to do — every `REPORTS` entry with a runner is offered automatically.
 - A new route or action is invisible to assistants until it is in the catalog (deny by default).
 
-## Connecting (slice 1)
+## Signing in (OAuth 2.1, slice 2)
 
-Settings › AI assistants (`/settings/ai`, website only) shows the connector address `<APP_URL>/mcp` and makes **personal tokens** (`bo_pat_…`, shown once, read only or read & write, 30/90/365 days or never). Claude Code:
+An AI app is given only `<APP_URL>/mcp`. Everything else it discovers:
+
+1. `POST /mcp` without a token → 401 naming `/.well-known/oauth-protected-resource/mcp` (RFC 9728) → `authorization_servers: [APP_URL]` → `/.well-known/oauth-authorization-server` (RFC 8414; also served under `/mcp`). Both CORS-open, cached an hour.
+2. **`POST /oauth/register`** (RFC 7591, 20/hour per IP) → `oauth_clients` (`bo_cli_…`; confidential clients also get a `bo_cls_…` secret, stored hashed). Return addresses: https, http only on loopback, or an app scheme (`cursor://…`); no fragments or passwords.
+3. **`GET /oauth/authorize`** checks the client and its **exact** `redirect_uri` (a loopback address may change port, RFC 8252) — until then errors are a page here, never a redirect. Then `response_type=code`, **PKCE S256 only**, `resource` = `<APP_URL>/mcp`; errors go back to the app with `state` and `iss`. It sends the browser to **`/ai/connect?t=<ticket>`** — the checked request, HMAC-signed, 30 minutes.
+4. **Consent page** (`app/(auth)/ai/connect`): sign in first if needed (`/login?next=…`). It names the app — a name claiming Claude / ChatGPT / Gemini / Cursor / … from an address that isn't theirs shows as **"Unverified app (host)"** with a warning — the user and business it will act as, and Read only / Read & write. `scope=read` disables write. Refused (`lib/mcp/consent.ts`, checked again on submit): platform admins, "Log in as", module off, no `ai.connect`.
+5. Allow → `decideConsent` (`lib/services/oauth-consent.ts`) re-checks everything and issues a one-use **code** (`bo_mcc_…`, 10 min, hashed in `oauth_codes`) back to the app; Don't allow → `access_denied`.
+6. **`POST /oauth/token`** (60/min per IP, no-store): `authorization_code` checks client, expiry, the same `redirect_uri`, the PKCE verifier and resource, then creates an `oauth` row in `ai_connections`: access token `bo_mca_…` (1 hour) + refresh `bo_mcr_…` (90 days, sliding). A code presented twice revokes what it was exchanged for.
+7. `refresh_token` **rotates** the pair. The previous refresh token works again for 60 s (a lost answer); after that, seeing it means it was copied — **the connection is revoked**. A conditional update stops two refreshes both winning.
+8. **`POST /oauth/revoke`** (RFC 7009) closes the connection for any of its tokens; unknown tokens → 200. Disconnect in Settings does the same.
+
+Every `/mcp` call still checks the user, business, module and `ai.connect` — revoking a role's permission cuts off its apps at once, without touching tokens. Code: `lib/mcp/oauth.ts` (server), `lib/mcp/oauth-rules.ts` (pure rules), `lib/mcp/metadata.ts`, `lib/mcp/url.ts`, `app/oauth/*`, `app/.well-known/*`. Tests: `tests/mcp.test.ts` (rules), `tests/mcp-oauth.test.ts` (the whole flow through the routes).
+
+## Connecting
+
+**Claude, ChatGPT, Gemini, Cursor…:** add a custom connector with `<APP_URL>/mcp`; the app opens the sign-in page above. Settings › AI assistants (`/settings/ai`, website only) shows that address and makes **personal tokens** for apps that can't sign in (`bo_pat_…`, shown once, read only or read & write, 30/90/365 days or never). Claude Code:
 
 ```bash
+claude mcp add --transport http billing https://<your-host>/mcp          # then /mcp → sign in
 claude mcp add --transport http billing https://<your-host>/mcp --header "Authorization: Bearer <token>"
 ```
 
@@ -56,7 +72,8 @@ Tokens can't be made while a super admin is using "Log in as". A user can discon
 
 ## Deploy notes
 
-- Migration `0039` adds `ai_connections` and `ai_tool_calls` (local-only for desktop sync: `LOCAL_TABLES` and `drizzle/custom/0004_sync.sql`); businesses with their own database are brought up by the usual tenant migration.
-- `APP_URL` must be the exact public https address (issuer / resource URLs in slice 2, record links now).
+- Migrations `0039` (`ai_connections`, `ai_tool_calls`) and `0040` (`oauth_clients`, `oauth_codes`) — all local-only for desktop sync: `LOCAL_TABLES` and `drizzle/custom/0004_sync.sql`); businesses with their own database are brought up by the usual tenant migration.
+- `APP_URL` must be the exact public https address — it is the OAuth issuer and the resource URL, and a wrong one makes apps refuse to sign in.
 - `proxy.ts` skips `/mcp`, `/.well-known/*` and `/oauth/*` (bearer auth, no Supabase cookie). The proxy / Cloudflare must pass those paths to the app.
-- Smoke test: `POST /mcp` with no token → 401 with `WWW-Authenticate`; then add the address with a token in Claude Code and run `get_current_user`.
+- The ticket and the consent page use the app's signing secret (`sign()`); rotating it only expires sign-ins in progress.
+- Smoke test: `GET /.well-known/oauth-authorization-server` shows `issuer` = APP_URL; `POST /mcp` with no token → 401 with `WWW-Authenticate`; then add the address in Claude (Settings › Connectors) and ask "who am I in Billing & Order?".

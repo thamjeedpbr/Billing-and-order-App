@@ -4,6 +4,9 @@ import { allow } from "@/lib/rate-limit";
 import { bearer, findConnection, recordUsage, sessionFor, type Refusal } from "@/lib/mcp/auth";
 import { ERR, handleBody } from "@/lib/mcp/protocol";
 import { buildServer, type AuditRow } from "@/lib/mcp/tools";
+import { preflight, publicBase as baseOf, withCors } from "@/lib/mcp/url";
+
+const publicBase = (req: Request) => baseOf(req.url);
 
 /**
  * docs/26 — the AI connector: POST /mcp, JSON-RPC 2.0 over stateless Streamable HTTP (plain JSON replies, no
@@ -11,10 +14,6 @@ import { buildServer, type AuditRow } from "@/lib/mcp/tools";
  */
 export const dynamic = "force-dynamic";
 
-/** The public address assistants use — APP_URL (exact, https) behind a proxy, else this request's own origin. */
-function publicBase(req: Request) {
-  return (process.env.APP_URL ?? "").replace(/\/+$/, "") || new URL(req.url).origin;
-}
 
 /** Header values are ASCII only: "Settings › AI assistants" becomes "Settings > AI assistants". */
 const headerSafe = (v: string) => v.replace(/›/g, ">").replace(/[‘’]/g, "'").replace(/[“”"]/g, "'").replace(/[^\x20-\x7e]/g, "");
@@ -31,6 +30,10 @@ const rpcError = (status: number, code: number, message: string) =>
   Response.json({ jsonrpc: "2.0", id: null, error: { code, message } }, { status, headers: { "cache-control": "no-store" } });
 
 export async function POST(req: Request) {
+  return withCors(await handle(req));
+}
+
+async function handle(req: Request): Promise<Response> {
   if (isDesktop()) return new Response("Not found", { status: 404 });
   const ip = req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
   if (!allow(`mcp:${ip}`, 240, 60_000)) return rpcError(429, ERR.invalidRequest, "Too many requests — slow down and try again in a minute.");
@@ -65,5 +68,6 @@ export async function POST(req: Request) {
 }
 
 const notAllowed = () => new Response("Method not allowed: this MCP server speaks JSON over POST only.", { status: 405, headers: { allow: "POST" } });
-export const GET = notAllowed;
-export const DELETE = notAllowed;
+export const GET = () => withCors(notAllowed());
+export const DELETE = () => withCors(notAllowed());
+export const OPTIONS = preflight;

@@ -9,9 +9,11 @@ export const TOKEN_PREFIX = {
   refresh: "bo_mcr_",
   /** personal access token, made on Settings › AI assistants */
   personal: "bo_pat_",
+  /** authorization code (10 minutes, one use) */
+  code: "bo_mcc_",
 } as const;
 
-const TOKEN_RE = /^bo_(mca|mcr|pat)_[A-Za-z0-9_-]{43}$/;
+const TOKEN_RE = /^bo_(mca|pat)_[A-Za-z0-9_-]{43}$/;
 
 /** 32 random bytes, base64url (43 characters), after the prefix. */
 export function newToken(prefix: string): string {
@@ -21,6 +23,7 @@ export function newToken(prefix: string): string {
   return prefix + btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+/** A token /mcp accepts: an OAuth access token or a personal token (never a refresh token or a code). */
 export const looksLikeToken = (t: string) => TOKEN_RE.test(t);
 
 export async function sha256Hex(text: string): Promise<string> {

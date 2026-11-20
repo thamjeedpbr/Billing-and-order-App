@@ -150,3 +150,46 @@ describe("search / fetch types and reports", () => {
     for (const k of ["sales", "profit-loss", "stock-value", "receivables-ageing", "tax", "repair-profit", "rentals"]) expect(keys.has(k), k).toBe(true);
   });
 });
+
+import { clientDisplay, maxAccessFor, pkceMatches, redirectMatches, redirectUriProblem } from "../src/lib/mcp/oauth-rules";
+
+describe("OAuth rules (docs/26 slice 2)", () => {
+  it("accepts https, loopback http and app schemes as redirect addresses — nothing else", () => {
+    expect(redirectUriProblem("https://claude.ai/api/mcp/auth_callback")).toBeNull();
+    expect(redirectUriProblem("http://localhost:33418/callback")).toBeNull();
+    expect(redirectUriProblem("http://127.0.0.1:5000/cb")).toBeNull();
+    expect(redirectUriProblem("cursor://anysphere.cursor-retrieval/oauth/callback")).toBeNull();
+    expect(redirectUriProblem("http://evil.example/cb")).toMatch(/https/);
+    expect(redirectUriProblem("https://a.example/cb#x")).toMatch(/fragment/);
+    expect(redirectUriProblem("javascript:alert(1)")).toMatch(/not allowed/);
+    expect(redirectUriProblem("https://user:pw@a.example/cb")).toMatch(/password/);
+    expect(redirectUriProblem("not a url")).toBeTruthy();
+  });
+  it("matches redirect addresses exactly, except a loopback port", () => {
+    const reg = ["https://claude.ai/api/mcp/auth_callback", "http://localhost:33418/callback"];
+    expect(redirectMatches(reg, "https://claude.ai/api/mcp/auth_callback")).toBe(true);
+    expect(redirectMatches(reg, "https://claude.ai/api/mcp/auth_callback/")).toBe(false);
+    expect(redirectMatches(reg, "https://claude.ai/api/mcp/auth_callback?x=1")).toBe(false);
+    expect(redirectMatches(reg, "http://localhost:51000/callback")).toBe(true);
+    expect(redirectMatches(reg, "http://localhost:51000/other")).toBe(false);
+    expect(redirectMatches(reg, "http://127.0.0.1:33418/callback")).toBe(false);
+  });
+  it("checks PKCE S256 (RFC 7636 appendix B example)", async () => {
+    expect(await pkceMatches("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")).toBe(true);
+    expect(await pkceMatches("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXx", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")).toBe(false);
+    expect(await pkceMatches("short", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")).toBe(false);
+  });
+  it("a read-only request can never become write", () => {
+    expect(maxAccessFor("read")).toBe("read");
+    expect(maxAccessFor("read write")).toBe("write");
+    expect(maxAccessFor("")).toBe("write");
+    expect(maxAccessFor(undefined)).toBe("write");
+  });
+  it("names a client by what it can prove", () => {
+    expect(clientDisplay("Claude", ["https://claude.ai/api/mcp/auth_callback"])).toMatchObject({ title: "Claude", verified: true });
+    expect(clientDisplay("ChatGPT", ["https://chatgpt.com/connector_platform_oauth_redirect"])).toMatchObject({ title: "ChatGPT", verified: true });
+    expect(clientDisplay("Claude", ["https://claude.ai.evil.example/cb"])).toMatchObject({ title: "Unverified app (claude.ai.evil.example)", claimed: "Claude", verified: false });
+    expect(clientDisplay("Claude Code", ["http://localhost:4000/callback"])).toMatchObject({ title: "Unverified app (this computer)", local: true });
+    expect(clientDisplay("My shop helper", ["https://helper.example/cb"])).toMatchObject({ title: "My shop helper", verified: false });
+  });
+});
