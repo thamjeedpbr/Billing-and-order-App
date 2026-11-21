@@ -309,6 +309,13 @@
       "when": 1795224144050,
       "tag": "0043_pink_leo",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1795228359573,
+      "tag": "0044_thick_jamie_braddock",
+      "breakpoints": true
     }
   ]
 }

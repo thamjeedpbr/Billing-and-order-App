@@ -41,7 +41,7 @@ export async function duplicateGroups(tx: Tx, businessId: number): Promise<DupGr
       group by btrim(v.barcode) having count(distinct v.product_id) > 1`);
   const customers = await tx.execute<{ label: string; ids: number[] }>(sql`
     select min(mobile) as label, array_agg(id order by id) as ids from contacts
-      where business_id = ${businessId} and deleted_at is null and not is_default and kind in ('customer', 'both')
+      where business_id = ${businessId} and deleted_at is null and not is_default and not ecom_test and kind in ('customer', 'both')
         and length(regexp_replace(mobile, '\\D', '', 'g')) >= 6
       group by right(regexp_replace(mobile, '\\D', '', 'g'), 10) having count(*) > 1`);
   const pIds = [...new Set(products.flatMap((g) => g.ids.map(Number)))];

@@ -32,13 +32,12 @@ export type WaPayload = { entity: "repair_job" | "rental"; entityId: number; eve
 export type SendResult = { ok: true; messageId: string | null } | { ok: false; status: number; error: string; retry: boolean };
 
 /** One template message. Never throws: network errors and Graph errors come back with `retry` set when worth retrying. */
-export async function sendTemplate(o: { phoneNumberId: string; token: string; to: string; template: string; language: string; params: string[] }): Promise<SendResult> {
+export async function sendTemplate(o: { phoneNumberId: string; token: string; to: string; template: string; language: string; params: string[]; components?: unknown[] }): Promise<SendResult> {
+  // `components` replaces the body parameters for templates with buttons (the sign-in code's copy button, lib/store/otp.ts)
+  const components = o.components ?? (o.params.length ? [{ type: "body", parameters: o.params.map((t) => ({ type: "text", text: clip(t) })) }] : null);
   const body = {
     messaging_product: "whatsapp", recipient_type: "individual", to: o.to, type: "template",
-    template: {
-      name: o.template, language: { code: o.language },
-      ...(o.params.length ? { components: [{ type: "body", parameters: o.params.map((t) => ({ type: "text", text: clip(t) })) }] } : {}),
-    },
+    template: { name: o.template, language: { code: o.language }, ...(components ? { components } : {}) },
   };
   let res: Response;
   try {

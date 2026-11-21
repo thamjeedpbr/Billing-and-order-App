@@ -5,7 +5,7 @@ one delivered (with proof and the cash he collected), and while he is out the sh
 is. It serves every delivery order — online (docs/27), POS, phone, WhatsApp — not only the online store.
 
 We ship the **Rider API** (`/api/rider/v1`), its OpenAPI file and a developer guide, the same way as the Store API
-(docs/27 §5a). The rider app itself is built in its own repo (or later as a screen of our Android tablet app).
+(docs/27 §5a). The rider app is a **Flutter Android app in its own repo** (decided 2026-11-21, §14.4).
 
 Status: **planned 2026-11-21, nothing built.** Phases R1–R3 in §13; R1 starts after the online store's orders (docs/27
 E4). Decisions in §14. Screens get a mock-up before any code.
@@ -198,7 +198,7 @@ planner keeps time windows and capacity; positions refused off duty; tracking li
    deliveries, self-hosted tiles later.
 3. **Address lookup (geocoding)** — the public Nominatim service (1 lookup a second, staff-confirmed, cached) to start,
    or self-hosted with the planner.
-4. **Rider app** — its own repo built by a developer against the Rider API (like the shop front), or a "Rider" screen
-   in our Android tablet app.
+4. ~~**Rider app**~~ — **decided 2026-11-21: a Flutter Android app in its own repo** (the user will give the repo),
+   built against the Rider API only, like the shop front (docs/27 §5b). iPhone later from the same Flutter code.
 5. **Proof of delivery default** — code required, or code / photo either.
 6. **Delivery pay** — none in v1, per delivery, or per km.

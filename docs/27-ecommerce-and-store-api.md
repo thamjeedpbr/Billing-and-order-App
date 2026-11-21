@@ -4,7 +4,7 @@ Goal: sell the business's products online — a website shop or a mobile app bui
 the stock, prices, customers and orders that already live in this app. An online order lands in the normal
 **Sales › Orders** list, and staff confirm it and bill it as they do a phone order.
 
-Status: **E1 (Online store set-up) and E2 (Store API catalogue) built** — see §10. Next: E3, then E4 with delivery options (§7a)
+Status: **E1 (Online store set-up), E2 (Store API catalogue) and E3 back end (customer sign-in, profile, addresses) built** — see §10. Next: E3's customer screens (mock-up first), then E4 with delivery options (§7a)
 "As built". Decisions are in §9.
 
 ## 1. How long things take to arrive today (the base this plan sits on)
@@ -74,12 +74,16 @@ New tables (all with `business_id`, cloud-owned, synced down so PCs can show the
 - store settings in `businesses.settings.ecommerce`
 
 Cloud-only (in `LOCAL_TABLES`, never synced):
-- `ecom_customer_sessions (contact_id, token_hash, channel, device, created_at, last_used_at, expires_at, revoked_at)`
-- `ecom_otp_requests (phone_hash, code_hash, attempts, expires_at, ip)` — pruned by a light job
+- `ecom_customer_sessions (contact_id, token_hash, mode, key_id, channel, device, ip, created_at, last_used_at, expires_at, revoked_at)`
+- `ecom_otp_requests (business_id, mode, phone_hash, code_hash, attempts, status, failed_reason, wa_message_id, ip, expires_at, used_at)`
+  — in the **control database** (built 2026-11-21): Meta's delivery webhook carries only the message id, before any
+  business database is known. Pruned by the daily `store_prune` job.
 - `store_api_keys` in the **control database** (like `ai_connections`): `bo_pk_…` hash → business, channel, allowed
   origins, revoked
 
-On `contacts`: `ecom_linked_at`, `ecom_last_login_at` (two columns; the badge = `ecom_linked_at is not null`).
+On `contacts`: `ecom_linked_at`, `ecom_last_login_at` (the badge = `ecom_linked_at is not null`) and `ecom_test`
+(a customer made by a test key's sign-in; never matched by a live one). On `contact_addresses`: `source` (staff /
+online), so the staff contact form no longer rewrites addresses a customer saved.
 **Last online order date and online order count are derived** (from `documents` where `source = 'web'`), never stored —
 the repo's rule for running totals (docs/18 §8a).
 
@@ -152,6 +156,45 @@ Because someone else's code is the only client, the API has to be complete on it
 - **API keys screen** shows the base URL, the store key, a "Copy for developer" block and the last 50 **refused or
   failed** calls (method, path, status, code, origin — no bodies) to help debugging. Successful calls are only counted
   (last used + about how many), so a busy shop front adds no write per call.
+
+## 5b. Our own shop front: `quikpair-erp-customer` (decided 2026-11-21, mock-up first)
+
+> **Built 2026-11-21 (first version, not deployed):** home, categories, product, search, cart (on the device; "Send
+> this order on WhatsApp" until E4), WhatsApp sign-in, account with addresses and a GPS pin, footer pages, sitemap,
+> robots, manifest, icon, service worker. ERP side: the **Look & pages** card (`components/store/StoreLook.tsx`;
+> `setStoreBrandImageAction` uploads the logo and icon on their own), `GET /store` gained `iconUrl`, `secondaryColor`,
+> `look`, `seo`, `social`, `pages` and `country`, and `GET /pages/{slug}` is new. As built, two things differ from the
+> plan below: the PWA uses SvelteKit's own service worker and a manifest route instead of `@vite-pwa/sveltekit` (the
+> manifest has to be per shop at run time anyway), and the store key is a public setting rather than a secret,
+> because the browser sends it for sign-in (it is publishable and tied to the key's web addresses). Checked against a
+> local ERP with the demo meat & fish shop and a test key. The repo's README covers setting up and deploying a shop.
+
+The user's own customer website + installable app, in a separate private repo
+(`github.com/thamjeedpbr/quikpair-erp-customer`), built only against this API (§5a). One code base for every
+business: a shop's name, logo, colours, banners, categories, products and pages come from **Online store** in the
+ERP, so nothing is designed per shop in code.
+
+- **Framework: SvelteKit** on **Cloudflare Workers** (`@sveltejs/adapter-cloudflare`). Server-rendered for search
+  engines (each product at `/p/{id}-{slug}`, categories at `/c/{id}-{slug}`, `<title>` / description / Open Graph per
+  page, JSON-LD `Product` + `Offer`, `sitemap.xml` and `robots.txt` built from the API), very little JavaScript per
+  page, and app-like pages (cart, sign-in, account) without a second framework. Chosen over Astro (best for content
+  sites, but the cart and account would be islands bolted on) and Next.js (heavier on Workers).
+- **PWA** with `@vite-pwa/sveltekit`: the manifest is made per shop from `GET /store` (name, colour, app icon),
+  the shell and pictures cached, pages seen before open offline, "Add to home screen" on Android and iPhone.
+- **Calls:** catalogue pages load on the server (the store key as a Worker secret, answers cached at the edge for a
+  minute or two); a customer's own calls (`/auth/*`, `/me…`, later cart and orders) go from the browser straight to
+  the API with the public store key (CORS) and the customer token, so the per-IP sign-in limits count each customer,
+  not the Worker.
+- **One deployment per shop** in v1 (`STORE_API_URL`, `STORE_KEY`, the shop's domain on Cloudflare). Many shops from
+  one deployment (domain → key) can come later without changing the pages.
+- **ERP side it needs (new "Look & pages" card in Store settings, mock-up screen 9):** a store logo and a square app
+  icon (uploaded; the business logo has no upload screen), a second colour, rounded / square, font (from a short
+  list), product cards per row, the search title and description, social links, and short footer pages (About,
+  Delivery & returns, Privacy, Terms). `GET /store` returns them; a `GET /pages/{slug}` endpoint serves the pages.
+- **Order of work:** the shop front's catalogue, sign-in and account now (E1–E3 are in the API); cart → order after
+  E4 (until then the cart lives on the phone and the button says "Ordering opens soon").
+- Mock-up: `docs/mockups/shop-front.html` (phone: home, category, product, cart, sign-in, account; desktop; another
+  shop's colour; the ERP card).
 
 ## 6. Customers: phone sign-in and linking
 
@@ -260,7 +303,7 @@ on Sales › Orders), as with E1.
 |---|---|---|
 | **E1** | Module, permissions, Store settings, Categories / Products listings with offer price, Banners; tables + sync lists | an admin can set up the store; listings sync to PCs |
 | **E2** | Store API read side: test / live keys, CORS, rate limit, `/store`, `/banners`, `/categories`, `/products`; OpenAPI file + developer guide (§5a); API keys screen | a test page lists the catalogue with the right prices and stock |
-| **E3** | WhatsApp OTP sign-in (§6a), phone linking, customer sessions, addresses, Online badge / filter / fields on customers | a known customer signs in by phone and is linked; a new one is created |
+| **E3** | WhatsApp OTP sign-in (§6a), phone linking, customer sessions, addresses, Online badge / filter / fields on customers — *back end built 2026-11-21* | a known customer signs in by phone and is linked; a new one is created |
 | **E4** | Delivery options (§7a: Express, slots with caps, courier, pickup; per-product methods and prep time; Pause Express; slot sheet), then `/cart/quote`, `/orders`, status, cancel; Online badge, filter, chime and "To confirm" on Sales › Orders | an order placed from the API with a slot is confirmed and billed on a hybrid PC; a full slot refuses the next order |
 | **E5** | Online payment (advance on the order, gateway webhook), order-status messages on WhatsApp, `order.status_changed` webhooks to the shop-front app, a business's own WhatsApp number | paid online orders reconcile; customers get status updates |
 
@@ -282,6 +325,43 @@ idempotent order placement, tenant isolation per key, and the sync round-trip (w
    slots can be booked by default (proposed: today + 2 days), courier charge by weight in v1 or flat only.
 
 ## 10. As built (2026-11-21)
+
+**E3 — Customer sign-in: back end done; the staff screens (Online badge, filter, fields) wait for their mock-up.**
+- Migration 0044: `ecom_customer_sessions` (business database, local-only), `ecom_otp_requests` (control database:
+  `LOCAL_TABLES`, the sync SQL's local list, `tenant-move`'s control-only list), `contacts.ecom_linked_at` /
+  `ecom_last_login_at` / `ecom_test`, `contact_addresses.source`.
+- Endpoints (`lib/store/customers.ts`, rules in `lib/store/signin.ts`): `POST /auth/otp`, `/auth/verify`,
+  `/auth/logout`, `GET` / `PATCH /me`, `GET` / `POST /me/addresses`, `PATCH` / `DELETE /me/addresses/{id}`; in the
+  OpenAPI file with their error codes; developer guide §7.
+- Codes: 6 digits, hashed with the number, 5 minutes, 5 tries (counted atomically), one per number per 30 s, 3 per
+  number per 15 minutes, 10 per IP per hour, a daily cap per business (300 unless `settings.ecommerce.otpDailyLimit`);
+  limits per key mode, so a test key can't hold up a real customer's codes. `/auth/otp` answers the same for every
+  number.
+- WhatsApp (`lib/store/otp-sender.ts`): the platform number's authentication template (body + copy-code button)
+  through the existing `sendTemplate` (services/whatsapp.ts); Worker secrets `WHATSAPP_OTP_PHONE_NUMBER_ID`,
+  `WHATSAPP_OTP_TOKEN`, `WHATSAPP_OTP_TEMPLATE` (default `verification_code`), `WHATSAPP_OTP_LANGUAGE` (default `en`).
+  Not set → live keys get `503 OTP_UNAVAILABLE`. Delivery webhook `/api/store/whatsapp/webhook` (GET checks
+  `WHATSAPP_VERIFY_TOKEN`; POST signed with `WHATSAPP_APP_SECRET`) marks undeliverable codes, so the API answers
+  `NOT_ON_WHATSAPP` and doesn't try that number again for an hour.
+- Linking (after the code is right, never before): active customers / both with that mobile (E.164, or a digits-only
+  number saved before 0037), never the walk-in; several → the one already linked, then the latest bill, then the
+  newest; only inactive ones → `403 CUSTOMER_BLOCKED`; none → `422 NAME_REQUIRED`, then a new customer (`CU…` code,
+  audit `created_online`). An advisory lock per number stops two first sign-ins making two customers.
+- Test keys: the code comes back as `testCode`, nothing is sent; their sign-ins find or make **test customers**
+  (`ecom_test`), never the shop's real ones, and test customers are left out of Possible duplicates. A token works only
+  with keys of its own mode and business.
+- Tokens `bo_ct_…` (SHA-256 stored), 90 days from the last use (touched at most hourly), 10 devices per customer.
+  `/me` shows name, phone, email, online since — never dues, credit, wallet or notes. A business customer's name stays
+  the shop's (`409 NAME_LOCKED`).
+- Addresses: the customer's own (`source = online`, 10 at most, one default, pin = both coordinates or neither) and the
+  shop's (read-only, `fromShop`). The contact form now rewrites only its own billing / shipping rows.
+- Daily `store_prune` job (control database and each own database): codes older than 7 days, sessions signed out or
+  expired over 30 days ago.
+- Tests: `tests/store-customers.test.ts` (through the route, WhatsApp stubbed), `tests/store-signin.test.ts`.
+- **Setup outside the code** (§6a): Meta Business verified, the platform WhatsApp number, the authentication template
+  approved, a system-user token, the webhook subscribed to `messages` → the secrets above.
+- **Not yet:** the Online badge / "Online customers" filter / Online since · Last online order · Online orders on the
+  customer page, and the codes-sent count on the Overview (mock-up first).
 
 **E2 — Store API catalogue: done.**
 - Routes: `src/app/api/store/v1/[...path]/route.ts` → `lib/store/routes.ts` (`GET /store`, `/banners`, `/categories`,

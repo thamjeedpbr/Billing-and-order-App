@@ -10,7 +10,7 @@ import { PhoneInput } from "@/components/phone/PhoneInput";
 
 type Opt = { value: string; label: string };
 type Addr = { label: string; line1?: string | null; line2?: string | null; landmark?: string | null; city?: string | null; state?: string | null; stateCode?: string | null; country?: string | null; zipCode?: string | null } | null;
-export type ContactInitial = Record<string, unknown> & { addresses?: Array<Addr & { isDefaultBilling: boolean; isDefaultShipping: boolean }> };
+export type ContactInitial = Record<string, unknown> & { addresses?: Array<Addr & { isDefaultBilling: boolean; isDefaultShipping: boolean; source?: string }> };
 type Kind = "customer" | "supplier" | "both";
 
 type Props = { id: number | null; initial: ContactInitial | null; defaultKind: "customer" | "supplier"; customerGroups: Opt[]; priceGroups: Opt[]; backTo: string };
@@ -51,8 +51,10 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
 
   const [entityType, setEntityType] = useState<string>(v("entityType") || "individual");
   const business = entityType === "business";
-  const billing = initial?.addresses?.find((a) => a.isDefaultBilling) ?? null;
-  const shipping = initial?.addresses?.find((a) => a.label === "Shipping") ?? null;
+  // the form edits its own billing / shipping rows; addresses saved in the shop front (source online) aren't its to change
+  const own = initial?.addresses?.filter((a) => a.source !== "online");
+  const billing = own?.find((a) => a.isDefaultBilling) ?? null;
+  const shipping = own?.find((a) => a.label === "Shipping") ?? null;
   const [sameAsBilling, setSame] = useState(!shipping);
   const isCustomer = kind !== "supplier";
   // old balance: a customer usually owes us, a supplier is usually owed — follows the choice until the user picks one

@@ -6,9 +6,10 @@ import { action, AppError } from "@/lib/actions";
 import { requirePermission } from "@/lib/auth/session";
 import { isDesktop } from "@/lib/runtime";
 import { dropStoreImages } from "@/lib/store/images";
+import { MAX_PAGE_CHARS, SOCIAL_KEYS, STORE_FONTS, STORE_PAGES } from "@/lib/store/rules";
 import {
   addProductListingsTx, changeProductImagesTx, createOnlineCategoryTx, deleteBannerTx, listProductListings, removeProductListingTx, saveBannerTx, saveProductListingTx,
-  saveStoreSettingsTx, searchProductsToAdd, setCategoryImage, setCategoryListingTx, setProductListingsVisibleTx, getProductListing, type ProductListingQuery,
+  saveStoreSettingsTx, searchProductsToAdd, setCategoryImage, setStoreBrandImageTx, setCategoryListingTx, setProductListingsVisibleTx, getProductListing, type ProductListingQuery,
 } from "@/lib/services/store";
 import { createStoreKey, revokeStoreKey, storeKeyErrors, updateStoreKey } from "@/lib/services/store-keys";
 
@@ -39,6 +40,12 @@ export const saveStoreSettingsAction = action({
     pickup: z.object({ enabled: z.boolean() }),
     payments: z.object({ cod: z.boolean(), payAtPickup: z.boolean() }),
     showStock: z.enum(["status", "hide"]),
+    // Look & pages (docs/27 §5b)
+    secondaryColor: z.string().regex(/^(#[0-9a-fA-F]{6})?$/, "A colour like #e8743b"),
+    corners: z.enum(["rounded", "square"]), font: z.enum(STORE_FONTS), cards: z.enum(["grid", "list"]),
+    seoTitle: z.string().trim().max(70, "70 characters at most (Google cuts the rest)"), seoDescription: z.string().trim().max(170, "170 characters at most"),
+    social: z.object(Object.fromEntries(SOCIAL_KEYS.map((k) => [k, z.string().trim().max(300)])) as Record<(typeof SOCIAL_KEYS)[number], z.ZodString>),
+    pages: z.object(Object.fromEntries(STORE_PAGES.map((k) => [k, z.string().max(MAX_PAGE_CHARS, `${MAX_PAGE_CHARS} characters at most`)])) as Record<(typeof STORE_PAGES)[number], z.ZodString>),
   }),
   permission: "ecommerce.manage",
   run: async (input, session) => {
@@ -46,6 +53,18 @@ export const saveStoreSettingsAction = action({
     const db = await getDb();
     const r = await db.transaction((tx) => saveStoreSettingsTx(tx, session, input));
     revalidatePath("/", "layout");
+    return r;
+  },
+});
+
+/** The store's logo / app icon: a picture, or null to remove it. */
+export const setStoreBrandImageAction = action({
+  schema: z.object({ which: z.enum(["logo", "icon"]), file: z.instanceof(File).nullable().default(null) }),
+  permission: "ecommerce.manage",
+  run: async (input, session) => {
+    websiteOnly();
+    const r = await (await getDb()).transaction((tx) => setStoreBrandImageTx(tx, session, input.which, input.file));
+    revalidatePath("/store/settings");
     return r;
   },
 });

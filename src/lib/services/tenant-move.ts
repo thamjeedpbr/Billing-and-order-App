@@ -29,7 +29,9 @@ const CONTROL_ONLY = new Set(["permissions", "plans", "subscriptions", "subscrip
   // never deleted with the moved rows, never in an export file (token hashes)
   "ai_connections", "ai_tool_calls", "oauth_clients", "oauth_codes",
   // the Store API's keys (docs/27): looked up here, by hash, before any business database is chosen
-  "store_api_keys", "store_api_errors"]);
+  "store_api_keys", "store_api_errors",
+  // sign-in codes (docs/27 §6): found by WhatsApp's message id before any business database is chosen
+  "ecom_otp_requests"]);
 
 export type TablePlan = { table: string; columns: string[]; where: string };
 

@@ -16,6 +16,10 @@ const BASE = "/store/keys";
 const SAY: Record<string, string> = {
   KEY_REVOKED: "Key revoked", ORIGIN_NOT_ALLOWED: "Web address not allowed", MODULE_OFF: "Online store module off", STORE_OFFLINE: "Store switched off",
   STORE_UNAVAILABLE: "Business not available", BAD_PARAMETER: "Wrong parameter", NOT_FOUND: "Not found", METHOD_NOT_ALLOWED: "Wrong method", INTERNAL: "Failed on our side",
+  BAD_BODY: "Wrong body", BAD_FIELD: "Wrong field", PHONE_INVALID: "Wrong mobile number", OTP_TOO_SOON: "Code asked again too soon", OTP_LIMIT: "Too many codes",
+  OTP_INVALID: "Wrong code", OTP_EXPIRED: "Code expired", OTP_UNAVAILABLE: "WhatsApp sign-in not set up", OTP_SEND_FAILED: "WhatsApp didn't send", NOT_ON_WHATSAPP: "Number not on WhatsApp",
+  NAME_REQUIRED: "New customer: name needed", CUSTOMER_BLOCKED: "Customer switched off", SIGN_IN_REQUIRED: "Customer not signed in", SESSION_INVALID: "Customer signed out",
+  NAME_LOCKED: "Business name kept", ADDRESS_LOCKED: "Shop's address", ADDRESS_LIMIT: "Too many addresses",
 };
 
 /** docs/27 §5a — Store API keys (mock-up screens 7–8). Owner / admin only (ecommerce.keys). `?errors=<id>` opens a key's refused calls. */

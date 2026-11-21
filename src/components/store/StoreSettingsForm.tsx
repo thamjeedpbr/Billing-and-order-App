@@ -8,6 +8,7 @@ import type { ActionResult } from "@/lib/validation/common";
 import type { StoreSettings } from "@/lib/store/rules";
 import { saveStoreSettingsAction } from "@/app/(app)/store/actions";
 import { Note, Toggle, fieldError, useRun } from "./StoreUI";
+import { LookCard } from "./StoreLook";
 
 /** docs/27 — Store settings (mock-up screen 6): the usual editor, Save at the bottom (Ctrl+S). */
 
@@ -28,7 +29,10 @@ export function StoreSettingsForm({ initial, businessName, locations, timeZone, 
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    const r = await run(() => saveStoreSettingsAction(f), "Store settings saved");
+    // the logo / icon / daily limit are not the form's to send (they save on their own, or are a platform knob)
+    const { logoKey: _l, iconKey: _i, otpDailyLimit: _o, ...input } = f;
+    void _l; void _i; void _o;
+    const r = await run(() => saveStoreSettingsAction(input), "Store settings saved");
     setRes(r);
     if (r.ok) setF(r.data);
   };
@@ -112,6 +116,10 @@ export function StoreSettingsForm({ initial, businessName, locations, timeZone, 
             </div>
             <div className="mt-2"><Note>In the business&apos;s time zone ({timeZone}). A close time before the open time runs past midnight. The API tells the shop front whether it is open now.</Note></div>
             {err("hours") && <span className="text-[12.5px] text-stop">{err("hours")}</span>}
+          </Card>
+          <Card>
+            <h2>Look &amp; pages</h2>
+            <LookCard f={f} set={set} res={res} canManage={canManage} />
           </Card>
         </fieldset>
       </EditorLayout>

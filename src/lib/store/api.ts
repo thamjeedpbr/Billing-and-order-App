@@ -29,7 +29,7 @@ export type StoreCtx = {
   key: StoreKey;
   mode: "test" | "live";
   businessId: number;
-  business: { name: string; logoUrl: string | null; currencyCode: string; currencySymbol: string; currencyPlacement: string; currencyPrecision: number; quantityPrecision: number; timeZone: string };
+  business: { name: string; logoUrl: string | null; countryId: number | null; currencyCode: string; currencySymbol: string; currencyPlacement: string; currencyPrecision: number; quantityPrecision: number; timeZone: string };
   settings: StoreSettings;
   /** absolute base of this API's host, for image links */
   base: string;
@@ -39,7 +39,7 @@ export type StoreCtx = {
 /** The public address the API is reached on (APP_URL when set, else the request's own origin). */
 export const publicBase = (req: Request) => (process.env.APP_URL ?? "").replace(/\/+$/, "") || new URL(req.url).origin;
 
-const ipOf = (req: Request) => req.headers.get("cf-connecting-ip") ?? req.headers.get("x-real-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+export const ipOf = (req: Request) => req.headers.get("cf-connecting-ip") ?? req.headers.get("x-real-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
 
 /** CORS headers for an answer to a browser on `origin` (none when the call isn't from a browser). */
 function corsHeaders(origin: string | null): Record<string, string> {
@@ -138,7 +138,7 @@ export async function runStoreApi(req: Request, handler: Handler): Promise<Respo
       if (mode === "live" && !settings.live) throw new StoreApiError(403, "STORE_OFFLINE", "The store is switched off. Switch it on in Online store › Store settings (test keys work while it is off).");
       const ctx: StoreCtx = {
         key: k, mode, businessId: k.businessId, settings, base: publicBase(req), url,
-        business: { name: b.name, logoUrl: b.logoUrl, currencyCode: b.currencyCode, currencySymbol: b.currencySymbol, currencyPlacement: b.currencyPlacement, currencyPrecision: b.currencyPrecision, quantityPrecision: b.quantityPrecision, timeZone: b.timeZone },
+        business: { name: b.name, logoUrl: b.logoUrl, countryId: b.countryId ?? null, currencyCode: b.currencyCode, currencySymbol: b.currencySymbol, currencyPlacement: b.currencyPlacement, currencyPrecision: b.currencyPrecision, quantityPrecision: b.quantityPrecision, timeZone: b.timeZone },
       };
       return handler(ctx, req);
     });
@@ -171,4 +171,19 @@ export function enumParam<T extends string>(url: URL, name: string, values: read
   if (raw === null || raw === "") return def;
   if (!(values as readonly string[]).includes(raw)) throw new StoreApiError(400, "BAD_PARAMETER", `${name} must be one of: ${values.join(", ")}`, name);
   return raw as T;
+}
+
+// ── Request bodies ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+const MAX_BODY = 16 * 1024;
+
+/** The JSON object a POST / PATCH sends (at most 16 KB). Anything else is a 400 BAD_BODY. */
+export async function readBody(req: Request): Promise<Record<string, unknown>> {
+  if (!/^application\/json\b/i.test(req.headers.get("content-type") ?? "")) throw new StoreApiError(400, "BAD_BODY", "Send a JSON body with Content-Type: application/json.");
+  const text = await req.text();
+  if (text.length > MAX_BODY) throw new StoreApiError(400, "BAD_BODY", "The body is too large (16 KB at most).");
+  let v: unknown;
+  try { v = JSON.parse(text || "{}"); } catch { throw new StoreApiError(400, "BAD_BODY", "The body isn't valid JSON."); }
+  if (!v || typeof v !== "object" || Array.isArray(v)) throw new StoreApiError(400, "BAD_BODY", "The body must be a JSON object.");
+  return v as Record<string, unknown>;
 }

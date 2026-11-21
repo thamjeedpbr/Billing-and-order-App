@@ -5,7 +5,7 @@ import * as s from "@/lib/db/schema";
 import { getDb } from "@/lib/db/client";
 import { AppError } from "@/lib/errors";
 import type { Session } from "@/lib/auth/session";
-import { amount, localNow, offerError, offerPrice, storeSettings, type StoreSettings } from "@/lib/store/rules";
+import { amount, localNow, offerError, offerPrice, SOCIAL_KEYS, storeSettings, type StoreSettings } from "@/lib/store/rules";
 import { dropStoreImages, isStoreImageOf, storeImageUrl, uploadStoreImage, type StoreImageKind } from "@/lib/store/images";
 import { inStockSql, storeLocationId } from "@/lib/store/availability";
 import { normalizePhone } from "@/lib/phone";
@@ -33,9 +33,15 @@ export async function storeSettingsView(session: Session) {
   return { settings: storeSettings(b?.settings as Record<string, unknown> | null), businessName: b?.name ?? "", locations };
 }
 
-export async function saveStoreSettingsTx(tx: Tx, session: Session, input: StoreSettings) {
+export async function saveStoreSettingsTx(tx: Tx, session: Session, input: Omit<StoreSettings, "logoKey" | "iconKey" | "otpDailyLimit">) {
   const bid = bidOf(session);
-  const value = storeSettings({ ecommerce: input });
+  // the pictures are uploaded on their own and the daily code limit is a platform knob: a save keeps what is stored
+  const [b] = await tx.select({ settings: s.businesses.settings }).from(s.businesses).where(eq(s.businesses.id, bid)).for("update");
+  const cur = storeSettings(b?.settings as Record<string, unknown> | null);
+  const value = storeSettings({ ecommerce: { ...input, logoKey: cur.logoKey, iconKey: cur.iconKey, otpDailyLimit: cur.otpDailyLimit } });
+  for (const k of SOCIAL_KEYS) {
+    if (String(input.social?.[k] ?? "").trim() && !value.social[k]) throw new AppError("This link doesn't look right — use an https:// address, like instagram.com/yourshop", `social.${k}`);
+  }
   if (value.locationId) {
     const [l] = await tx.select({ id: s.locations.id }).from(s.locations).where(and(eq(s.locations.id, value.locationId), eq(s.locations.businessId, bid), eq(s.locations.isActive, true)));
     if (!l) throw new AppError("Pick one of your shops", "locationId");
@@ -53,6 +59,19 @@ export async function saveStoreSettingsTx(tx: Tx, session: Session, input: Store
   await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{ecommerce}', ${JSON.stringify(value)}::jsonb), updated_at = now() where id = ${bid}`);
   await audit(tx, session, "business", bid, "store_settings", { live: value.live, locationId: value.locationId });
   return value;
+}
+
+/** The store's logo or app icon (Look & pages): a new picture, or null to remove it. */
+export async function setStoreBrandImageTx(tx: Tx, session: Session, which: "logo" | "icon", file: File | null) {
+  const bid = bidOf(session);
+  const [b] = await tx.select({ settings: s.businesses.settings }).from(s.businesses).where(eq(s.businesses.id, bid)).for("update");
+  const cur = storeSettings(b?.settings as Record<string, unknown> | null);
+  const field = which === "logo" ? "logoKey" : "iconKey";
+  const key = file ? await uploadStoreImage(bid, "brand", file) : null;
+  await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{ecommerce}', ${JSON.stringify({ ...cur, [field]: key })}::jsonb), updated_at = now() where id = ${bid}`);
+  await audit(tx, session, "business", bid, `store_${which}`, { set: !!key });
+  await dropStoreImages(bid, [cur[field]]);
+  return { url: storeImageUrl(key) };
 }
 
 /** The overview's numbers. */

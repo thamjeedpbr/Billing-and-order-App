@@ -68,6 +68,8 @@ run("Online store services", () => {
     live: false, locationId: null, name: "", tagline: "", primaryColor: "#2563eb", phone: "", email: "", whatsapp: "", address: "", notice: "",
     hours: [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, closed: false, open: "09:00", close: "21:00" })),
     delivery: { enabled: true, charge: "30", freeAbove: "", minOrder: "" }, pickup: { enabled: true }, payments: { cod: true, payAtPickup: true }, showStock: "status",
+    secondaryColor: "", corners: "rounded", font: "inter", cards: "grid", seoTitle: "", seoDescription: "",
+    social: { instagram: "", facebook: "", youtube: "", website: "" }, pages: { about: "", delivery: "", privacy: "", terms: "" },
   }))), ...over });
 
   it("saves the store settings; refuses a store that can't take an order", async () => {
@@ -128,6 +130,16 @@ run("Online store services", () => {
     expect((await svc.productListingCounts(session)).out).toBe(0);
     const o = await svc.storeOverview(session);
     expect(o).toMatchObject({ products: 2, outOfStock: 0, location: { id: ids.loc } });
+  });
+
+  it("look & pages: social links must be https; the logo and the daily code limit survive a save", async () => {
+    await sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'), '{ecommerce}', coalesce(settings->'ecommerce', '{}') || ${sql.json({ logoKey: `${session.business.id}/store/brand/55555555-5555-5555-5555-555555555555.png`, otpDailyLimit: 50 })}::jsonb) where id = ${session.business.id}`;
+    const saved = await db.transaction((tx) => svc.saveStoreSettingsTx(tx, session, settingsInput({ font: "serif", social: { instagram: "https://instagram.com/x", facebook: "", youtube: "", website: "" }, pages: { about: "  Hi\r\nthere  ", delivery: "", privacy: "", terms: "" } }) as never));
+    expect(saved).toMatchObject({ font: "serif", social: { instagram: "https://instagram.com/x" }, pages: { about: "Hi\nthere" }, otpDailyLimit: 50 });
+    expect(saved.logoKey).toMatch(/brand\/5{8}/);
+    await expect(db.transaction((tx) => svc.saveStoreSettingsTx(tx, session, settingsInput({ social: { instagram: "http://instagram.com/x", facebook: "", youtube: "", website: "" } }) as never))).rejects.toThrow(/https/);
+    const bare = await db.transaction((tx) => svc.saveStoreSettingsTx(tx, session, settingsInput({ social: { instagram: "", facebook: "facebook.com/cornerbakes", youtube: "", website: "" } }) as never));
+    expect(bare.social.facebook).toBe("https://facebook.com/cornerbakes");
   });
 
   it("store phone numbers are kept with their country code", async () => {

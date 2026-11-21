@@ -43,6 +43,11 @@ export const contacts = pgTable("contacts", {
   idVerifiedAt: timestamp("id_verified_at", { withTimezone: true }),
   idVerifiedBy: fk("id_verified_by").references(() => users.id),
   customFields: jsonb("custom_fields").notNull().default(sql`'{}'::jsonb`).$type<Record<string, unknown>>(),
+  // docs/27 §6 — online store sign-in: first linked to a shop-front sign-in, last signed in; `ecom_test` = made by a
+  // test store key (a developer's sign-in), never matched by a live sign-in and left out of duplicate checks
+  ecomLinkedAt: timestamp("ecom_linked_at", { withTimezone: true }),
+  ecomLastLoginAt: timestamp("ecom_last_login_at", { withTimezone: true }),
+  ecomTest: boolean("ecom_test").notNull().default(false),
   createdBy: fk("created_by").references(() => users.id),
   ...timestamps, ...softDelete,
 }, (t) => [
@@ -60,6 +65,8 @@ export const contactAddresses = pgTable("contact_addresses", {
   latitude: numeric("latitude", { precision: 10, scale: 7 }), longitude: numeric("longitude", { precision: 10, scale: 7 }),
   isDefaultBilling: boolean("is_default_billing").notNull().default(false),
   isDefaultShipping: boolean("is_default_shipping").notNull().default(false),
+  /** staff = the contact form's billing / shipping (it rewrites those); online = saved by the customer in the shop front (docs/27 §6) */
+  source: text("source").notNull().default("staff").$type<"staff" | "online">(),
 });
 
 export const userContactAccess = pgTable("user_contact_access", {

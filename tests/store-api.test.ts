@@ -132,6 +132,7 @@ run("Store API v1 (catalogue)", () => {
     expect(t.res.status).toBe(200);
     expect(t.body).toMatchObject({ name: "Corner Bakes Online", live: false, mode: "test", currency: { code: "INR", decimals: 2 }, orderTypes: { delivery: { enabled: true, charge: "30.00", freeAbove: "500.00" } } });
     expect(t.body.hours).toHaveLength(7);
+    expect(t.body.country).toMatchObject({ dialCode: expect.stringMatching(/^\d+$/) });
   });
 
   it("CORS: only listed web addresses, exact; apps (no Origin) are fine", async () => {
@@ -204,6 +205,28 @@ run("Store API v1 (catalogue)", () => {
     const banners = (await call("/banners")).body.items;
     expect(banners).toHaveLength(1);
     expect(banners[0]).toMatchObject({ title: "Diwali", link: { type: "category", id: ids.food } });
+  });
+
+  it("the look, SEO and footer pages the shop front shows", async () => {
+    const before = (await call("/store")).body;
+    expect(before).toMatchObject({ secondaryColor: null, look: { corners: "rounded", font: "inter", cards: "grid" }, seo: { title: null, description: null }, pages: [], iconUrl: null });
+    await sql`update businesses set settings = jsonb_set(settings, '{ecommerce}', settings->'ecommerce' || ${sql.json({
+      logoKey: `${bizId}/store/brand/44444444-4444-4444-4444-444444444444.png`, secondaryColor: "#E8743B", corners: "square", font: "poppins", cards: "list",
+      seoTitle: "Corner Bakes — cakes in Kakkanad", social: { instagram: "https://instagram.com/cornerbakes", facebook: "http://not-https.example.com" },
+      pages: { delivery: "## Delivery\n- Free above 500", terms: "   ", about: "We bake." },
+    })}::jsonb) where id = ${bizId}`;
+    const st = (await call("/store")).body;
+    expect(st).toMatchObject({
+      secondaryColor: "#e8743b", look: { corners: "square", font: "poppins", cards: "list" }, seo: { title: "Corner Bakes — cakes in Kakkanad", description: null },
+      social: { instagram: "https://instagram.com/cornerbakes", facebook: null },
+      pages: [{ slug: "about", title: "About us" }, { slug: "delivery", title: "Delivery & returns" }],
+    });
+    expect(st.logoUrl).toMatch(/\/api\/store\/v1\/images\/\d+\/store\/brand\/4{8}-.*\.png$/);
+    expect(st.iconUrl).toBe(st.logoUrl); // no icon of its own → the logo
+    const page = await call("/pages/delivery");
+    expect(page.body).toEqual({ slug: "delivery", title: "Delivery & returns", text: "## Delivery\n- Free above 500", format: "simple" });
+    expect((await call("/pages/terms")).body.error.code).toBe("NOT_FOUND"); // empty
+    expect((await call("/pages/nope")).res.status).toBe(404);
   });
 
   it("module off, revoked key — and refusals are logged for the keys screen", async () => {

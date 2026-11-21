@@ -12,6 +12,8 @@ const standalone = desktop || process.env.BUILD_TARGET === "node";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // a second `next dev` beside the usual one (e.g. against a local database, port 3001) needs its own build folder
+  ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   ...(standalone ? { output: "standalone" as const } : {}),
   async headers() {
     const base = [

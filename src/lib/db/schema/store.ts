@@ -4,6 +4,7 @@ import { id, fk, timestamps, softDelete, money, qty } from "./_shared";
 import { businesses } from "./tenant";
 import { categories } from "./master";
 import { products } from "./products";
+import { contacts } from "./contacts";
 
 // docs/27 — Online store (optional module `ecommerce`) and the public Store API.
 //
@@ -108,3 +109,56 @@ export const storeApiErrors = pgTable("store_api_errors", {
   origin: text("origin"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("store_api_errors_key_idx").on(t.keyId, t.createdAt)]);
+
+// docs/27 §6 — customer sign-in on the shop front.
+
+/**
+ * A signed-in shop-front customer (business database, never synced: LOCAL_TABLES). The app holds `bo_ct_…` as a bearer
+ * token; only its SHA-256 is kept. A token works only with keys of the mode it was made with (test / live).
+ */
+export const ecomCustomerSessions = pgTable("ecom_customer_sessions", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  contactId: fk("contact_id").notNull().references(() => contacts.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull(),
+  mode: text("mode").notNull().$type<"test" | "live">(),
+  /** the store key it signed in with (control database; no foreign key) */
+  keyId: fk("key_id"),
+  channel: text("channel"),
+  device: text("device"),
+  ip: text("ip"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+}, (t) => [
+  uniqueIndex("ecom_customer_sessions_hash_uq").on(t.tokenHash),
+  index("ecom_customer_sessions_contact_idx").on(t.contactId),
+]);
+
+/**
+ * One sign-in code sent (or, for a test key, shown) to a phone. Control database only: Meta's delivery webhook carries
+ * just the message id, before any business database is known. Phone and code are kept as hashes. Pruned daily.
+ */
+export const ecomOtpRequests = pgTable("ecom_otp_requests", {
+  id: id(),
+  businessId: fk("business_id").notNull(),
+  keyId: fk("key_id"),
+  mode: text("mode").notNull().$type<"test" | "live">(),
+  phoneHash: text("phone_hash").notNull(),
+  codeHash: text("code_hash").notNull(),
+  attempts: integer("attempts").notNull().default(0),
+  /** sent → used; failed = WhatsApp couldn't deliver it (no WhatsApp on the number); test = shown to a test key */
+  status: text("status").notNull().$type<"sent" | "test" | "failed" | "used">(),
+  failedReason: text("failed_reason"),
+  waMessageId: text("wa_message_id"),
+  ip: text("ip"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index("ecom_otp_requests_phone_idx").on(t.businessId, t.phoneHash, t.createdAt),
+  index("ecom_otp_requests_business_idx").on(t.businessId, t.createdAt),
+  index("ecom_otp_requests_ip_idx").on(t.ip, t.createdAt),
+  index("ecom_otp_requests_wa_idx").on(t.waMessageId),
+]);

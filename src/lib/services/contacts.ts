@@ -12,6 +12,7 @@ import type { ActionResult } from "@/lib/validation/common";
 import { ulid } from "ulid";
 import { businessCountry } from "@/lib/countries";
 import { normalizePhone } from "@/lib/phone";
+import { nextContactCode } from "./contact-code";
 
 export type ContactRow = typeof s.contacts.$inferSelect;
 
@@ -20,16 +21,11 @@ function displayName(c: Pick<ContactInput, "entityType" | "businessName" | "pref
   return (c.entityType === "business" ? c.businessName || person : person || c.businessName || "") || "Unnamed";
 }
 
-async function nextCode(businessId: number, kind: string) {
-  const db = await getDb();
-  const prefix = kind === "supplier" ? "SU" : "CU";
-  // Highest numeric suffix + 1 (a row count repeats a code as soon as someone types one by hand or a contact is removed).
-  const r = await db.execute<{ n: number }>(sql`select coalesce(max(substring(code from ${"^" + prefix + "([0-9]+)$"})::bigint), 0)::int as n from contacts where business_id = ${businessId} and code ~ ${"^" + prefix + "[0-9]+$"}`);
-  return `${prefix}${String((r[0]?.n ?? 0) + 1).padStart(4, "0")}`;
-}
+const nextCode = async (businessId: number, kind: string) => nextContactCode(await getDb(), businessId, kind);
 
 async function saveAddresses(db: Tx, contactId: number, input: ContactInput) {
-  await db.delete(s.contactAddresses).where(eq(s.contactAddresses.contactId, contactId));
+  // only the form's own rows: addresses a customer saved in the shop front (source = online) stay as they are
+  await db.delete(s.contactAddresses).where(and(eq(s.contactAddresses.contactId, contactId), eq(s.contactAddresses.source, "staff")));
   const b = input.billing;
   const hasB = Object.values(b).some((v) => v && v !== "Billing");
   if (hasB) await db.insert(s.contactAddresses).values({ contactId, ...b, label: "Billing", isDefaultBilling: true, isDefaultShipping: input.shipping.sameAsBilling });

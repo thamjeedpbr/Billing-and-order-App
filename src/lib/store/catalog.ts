@@ -2,8 +2,9 @@ import "server-only";
 import { sql, type SQL } from "drizzle-orm";
 import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
+import { businessCountry } from "@/lib/countries";
 import { storeImageUrl } from "./images";
-import { isOpenNow, localNow, offerPrice, type Offer } from "./rules";
+import { isOpenNow, localNow, offerPrice, STORE_PAGE_TITLES, STORE_PAGES, type Offer, type StorePage } from "./rules";
 import { enumParam, intParam, StoreApiError, type StoreCtx } from "./api";
 import { freeStock, inStockSql, stockSource, storeLocationId } from "./availability";
 
@@ -27,12 +28,21 @@ export async function getStore(ctx: StoreCtx) {
   return {
     name: st.name || ctx.business.name,
     tagline: st.tagline || null,
-    logoUrl: httpsOnly(ctx.business.logoUrl),
+    // the store's own logo first (Store settings › Look & pages), then the business logo when it is a public https link
+    logoUrl: storeImageUrl(st.logoKey, ctx.base) ?? httpsOnly(ctx.business.logoUrl),
+    iconUrl: storeImageUrl(st.iconKey ?? st.logoKey, ctx.base),
     primaryColor: st.primaryColor,
+    secondaryColor: st.secondaryColor || null,
+    look: { corners: st.corners, font: st.font, cards: st.cards },
+    seo: { title: st.seoTitle || null, description: st.seoDescription || null },
+    social: { instagram: st.social.instagram || null, facebook: st.social.facebook || null, youtube: st.social.youtube || null, website: st.social.website || null },
+    pages: STORE_PAGES.filter((k) => st.pages[k]).map((k) => ({ slug: k, title: STORE_PAGE_TITLES[k] })),
     notice: st.notice || null,
     contact: { phone: st.phone || null, email: st.email || null, whatsapp: st.whatsapp || null, address: st.address || null },
     currency: { code: ctx.business.currencyCode, symbol: ctx.business.currencySymbol, decimals: dp, placement: ctx.business.currencyPlacement === "after" ? "after" : "before" },
     timeZone: ctx.business.timeZone,
+    // what a number typed without "+" is taken as (sign-in), so the shop front shows the right prefix
+    country: (({ code, dialCode }) => ({ code, dialCode }))(businessCountry(ctx.business)),
     hours: st.hours,
     openNow: isOpenNow(st.hours, ctx.business.timeZone),
     orderTypes: {
@@ -44,6 +54,15 @@ export async function getStore(ctx: StoreCtx) {
     live: st.live,
     mode: ctx.mode,
   };
+}
+
+// ── GET /pages/{slug} ──────────────────────────────────────────────────────────────────────────────────────────────
+
+/** A footer page (About us, Delivery & returns, Privacy, Terms): its text with simple formatting, as typed. */
+export async function getPage(ctx: StoreCtx, slug: string) {
+  const k = slug as StorePage;
+  if (!(STORE_PAGES as readonly string[]).includes(slug) || !ctx.settings.pages[k]) throw new StoreApiError(404, "NOT_FOUND", "There is no such page");
+  return { slug: k, title: STORE_PAGE_TITLES[k], text: ctx.settings.pages[k], format: "simple" as const };
 }
 
 // ── GET /banners ───────────────────────────────────────────────────────────────────────────────────────────────────

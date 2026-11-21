@@ -3,15 +3,15 @@ import { AppError } from "@/lib/errors";
 import { deleteFile, readFile, uploadFile } from "@/lib/files/storage";
 
 /**
- * docs/27 — the online store's pictures: categories, products and banners. Stored in the private `products` bucket
+ * docs/27 — the online store's pictures: categories, products, banners and the store's logo / app icon (brand). Stored in the private `products` bucket
  * under `<business_id>/store/<kind>/<uuid>.<ext>` and served by the public `/api/store/v1/images/<key>` route — they are
  * meant to be seen by anyone who opens the shop. Nothing outside `…/store/` can ever be served by that route.
  */
-export const STORE_IMAGE_KINDS = ["category", "product", "banner"] as const;
+export const STORE_IMAGE_KINDS = ["category", "product", "banner", "brand"] as const;
 export type StoreImageKind = (typeof STORE_IMAGE_KINDS)[number];
 export const MAX_STORE_IMAGE_BYTES = 3 * 1024 * 1024;
 const TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
-export const STORE_IMAGE_KEY_RE = /^(\d+)\/store\/(category|product|banner)\/[0-9a-f-]{36}\.(jpg|png|webp)$/;
+export const STORE_IMAGE_KEY_RE = /^(\d+)\/store\/(category|product|banner|brand)\/[0-9a-f-]{36}\.(jpg|png|webp)$/;
 
 /** Upload one picture for business `bid`; returns its storage key. */
 export async function uploadStoreImage(bid: number, kind: StoreImageKind, file: File): Promise<string> {

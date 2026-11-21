@@ -31,7 +31,38 @@ export type StoreSettings = {
   payments: { cod: boolean; payAtPickup: boolean };
   /** "status" = in stock / out of stock on every product; "hide" = never say */
   showStock: "status" | "hide";
+  // ── Look & pages (docs/27 §5b): what a shop front shows besides the catalogue ──
+  /** store pictures (images.ts kind "brand"), uploaded on their own — a settings save keeps them */
+  logoKey: string | null;
+  iconKey: string | null;
+  /** #rrggbb, for banners and accents; "" = a shade of the main colour */
+  secondaryColor: string;
+  corners: "rounded" | "square";
+  font: StoreFont;
+  /** products on a phone: two a row, or a list */
+  cards: "grid" | "list";
+  seoTitle: string;
+  seoDescription: string;
+  social: { instagram: string; facebook: string; youtube: string; website: string };
+  /** footer pages, short text with simple formatting (## heading, - list, [text](https://…)); "" = no page */
+  pages: Record<StorePage, string>;
+  /** sign-in codes a day (platform knob, not on the screen; a save keeps it) */
+  otpDailyLimit: number | null;
 };
+
+export const STORE_FONTS = ["inter", "poppins", "serif"] as const;
+export type StoreFont = (typeof STORE_FONTS)[number];
+export const STORE_PAGES = ["about", "delivery", "privacy", "terms"] as const;
+export type StorePage = (typeof STORE_PAGES)[number];
+export const STORE_PAGE_TITLES: Record<StorePage, string> = { about: "About us", delivery: "Delivery & returns", privacy: "Privacy", terms: "Terms" };
+export const SOCIAL_KEYS = ["instagram", "facebook", "youtube", "website"] as const;
+const BRAND_KEY = /^\d+\/store\/brand\/[0-9a-f-]{36}\.(jpg|png|webp)$/;
+/** an https address, or "" */
+export function httpsUrl(v: unknown, max = 300): string {
+  const t = typeof v === "string" ? v.trim().slice(0, max) : "";
+  if (!t) return "";
+  try { const u = new URL(/^https?:\/\//i.test(t) ? t : `https://${t}`); return u.protocol === "https:" && u.hostname.includes(".") ? u.toString() : ""; } catch { return ""; }
+}
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 export const dayName = (d: number) => DAY_NAMES[d] ?? "";
@@ -70,8 +101,22 @@ export function storeSettings(settings: Record<string, unknown> | null | undefin
     pickup: { enabled: bool(p.enabled, true) },
     payments: { cod: bool(pay.cod, true), payAtPickup: bool(pay.payAtPickup, true) },
     showStock: e.showStock === "hide" ? "hide" : "status",
+    logoKey: typeof e.logoKey === "string" && BRAND_KEY.test(e.logoKey) ? e.logoKey : null,
+    iconKey: typeof e.iconKey === "string" && BRAND_KEY.test(e.iconKey) ? e.iconKey : null,
+    secondaryColor: /^#[0-9a-f]{6}$/i.test(str(e.secondaryColor, 7)) ? str(e.secondaryColor, 7).toLowerCase() : "",
+    corners: e.corners === "square" ? "square" : "rounded",
+    font: (STORE_FONTS as readonly string[]).includes(e.font as string) ? (e.font as StoreFont) : "inter",
+    cards: e.cards === "list" ? "list" : "grid",
+    seoTitle: str(e.seoTitle, 70), seoDescription: str(e.seoDescription, 170),
+    social: Object.fromEntries(SOCIAL_KEYS.map((k) => [k, httpsUrl(((e.social ?? {}) as Record<string, unknown>)[k])])) as StoreSettings["social"],
+    pages: Object.fromEntries(STORE_PAGES.map((k) => [k, pageText(((e.pages ?? {}) as Record<string, unknown>)[k])])) as StoreSettings["pages"],
+    otpDailyLimit: Number.isInteger(Number(e.otpDailyLimit)) && Number(e.otpDailyLimit) > 0 ? Number(e.otpDailyLimit) : null,
   };
 }
+
+export const MAX_PAGE_CHARS = 8000;
+/** A footer page's text: kept as typed (line breaks too), at most MAX_PAGE_CHARS. */
+const pageText = (v: unknown) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim().slice(0, MAX_PAGE_CHARS) : "");
 
 /** "HH:MM" and the weekday now in the business's time zone. */
 export function localNow(timeZone: string, now = new Date()): { day: number; time: string; date: string } {
