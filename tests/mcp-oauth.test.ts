@@ -141,12 +141,10 @@ run("AI connector sign-in (OAuth 2.1)", () => {
     // unknown client or a return address it didn't register: shown here, never sent anywhere
     expect((await authorize({ ...q, client_id: "bo_cli_nope" })).status).toBe(400);
     expect((await authorize({ ...q, redirect_uri: "https://claude.ai/elsewhere" })).status).toBe(400);
-    // everything else goes back to the app with an error
-    const noPkce = new URL((await authorize({ ...q, code_challenge_method: "plain" })).headers.get("location")!);
-    expect(noPkce.origin + noPkce.pathname).toBe(CALLBACK);
-    expect(Object.fromEntries(noPkce.searchParams)).toMatchObject({ error: "invalid_request", state: "s", iss: BASE });
-    const wrongResource = new URL((await authorize({ ...q, resource: "https://other.example/mcp" })).headers.get("location")!);
-    expect(wrongResource.searchParams.get("error")).toBe("invalid_target");
+    // an app that never finished a sign-in: errors stay on our page — anyone can register, so no open redirect
+    const fresh = await authorize({ ...q, code_challenge_method: "plain" });
+    expect(fresh.status).toBe(400);
+    expect(fresh.headers.get("location")).toBeNull();
   });
 
   it("consent: not signed in → sign-in page; Don't allow → access_denied; no permission → no code", async () => {
@@ -161,8 +159,8 @@ run("AI connector sign-in (OAuth 2.1)", () => {
     expect(blocked.pathname).toBe("/ai/connect");
     expect(blocked.searchParams.get("code")).toBeNull();
     f.set("decision", "deny");
-    const denied = await redirectOf(decide(f));
-    expect(Object.fromEntries(denied.searchParams)).toMatchObject({ error: "access_denied", state: "x" });
+    const denied = await redirectOf(decide(f)); // never signed in yet: a "no" stays here (open-redirect guard)
+    expect(denied.pathname + denied.search).toBe("/ai/connect?denied=1");
     // a forged ticket is refused
     f.set("t", to.searchParams.get("t")!.slice(0, -2) + "xx"); f.set("decision", "approve"); signedIn = OWNER;
     expect((await redirectOf(decide(f))).searchParams.get("expired")).toBe("1");
@@ -189,6 +187,20 @@ run("AI connector sign-in (OAuth 2.1)", () => {
     const [conn] = await db.select().from(s.aiConnections).where((await import("drizzle-orm")).eq(s.aiConnections.type, "oauth"));
     expect(conn).toMatchObject({ name: "Claude", clientId, access: "write" });
     expect(conn!.accessTokenHash).not.toContain(access); // only hashes are stored
+  });
+
+  it("once an app has signed in, errors and a \"no\" go back to it, as the spec says", async () => {
+    const p = await pkce();
+    const q = { response_type: "code", client_id: clientId, redirect_uri: CALLBACK, code_challenge: p.challenge, code_challenge_method: "S256", state: "s" };
+    const noPkce = new URL((await authorize({ ...q, code_challenge_method: "plain" })).headers.get("location")!);
+    expect(noPkce.origin + noPkce.pathname).toBe(CALLBACK);
+    expect(Object.fromEntries(noPkce.searchParams)).toMatchObject({ error: "invalid_request", state: "s", iss: BASE });
+    const wrongResource = new URL((await authorize({ ...q, resource: "https://other.example/mcp" })).headers.get("location")!);
+    expect(wrongResource.searchParams.get("error")).toBe("invalid_target");
+    const to = new URL((await authorize(q)).headers.get("location")!);
+    const f = new FormData();
+    f.set("t", to.searchParams.get("t")!); f.set("decision", "deny"); signedIn = OWNER;
+    expect(Object.fromEntries((await redirectOf(decide(f))).searchParams)).toMatchObject({ error: "access_denied", state: "s" });
   });
 
   it("refuses a wrong PKCE verifier or return address", async () => {

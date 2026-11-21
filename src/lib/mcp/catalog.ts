@@ -126,7 +126,8 @@ export const CATALOG: CatalogEntry[] = [
     name: "stock.batches", kind: "read", permission: ["stock.batches.view"],
     description: "Stock by batch / lot, with expiry dates. expiring_days narrows to batches expiring within that many days.",
     input: z.object({ search, location_id: id.optional(), expiring_days: z.coerce.number().int().min(1).max(3650).optional(), page }),
-    run: async (s, q) => paged(await L.batchesPage({ search: q.search, locationId: q.location_id ?? null, expiringDays: q.expiring_days ?? null, onlyWithStock: true }, q.page), q.page),
+    // unit cost only for roles that see purchase prices (the batches screen hides it the same way)
+    run: async (s, q) => redactFor(s, "stock", paged(await L.batchesPage({ search: q.search, locationId: q.location_id ?? null, expiringDays: q.expiring_days ?? null, onlyWithStock: true }, q.page), q.page)),
   }),
   entry({
     name: "stock.adjustments", kind: "read", permission: ["stock.adjust.view"],
@@ -202,7 +203,8 @@ export const CATALOG: CatalogEntry[] = [
     name: "used_devices.list", kind: "read", module: "used_devices", permission: ["used_devices.view"],
     description: "Second-hand phones bought from customers, on one tab. Search by IMEI, model, seller or buyer.",
     input: z.object({ tab: z.enum(DEVICE_TABS).default("in_stock"), search, page }),
-    run: async (s, q) => paged(await usedDevicesPage({ tab: q.tab, q: q.search ?? "" }, q.page), q.page),
+    // buy price and the seller only with used_devices.view_buy_price / view_seller, as on the screen
+    run: async (s, q) => redactFor(s, "used_device", paged(await usedDevicesPage({ tab: q.tab, q: q.search ?? "" }, q.page), q.page)),
   }),
   OPTIONS_ENTRY,
   ...PREVIEWS,

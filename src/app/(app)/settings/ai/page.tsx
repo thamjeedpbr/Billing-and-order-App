@@ -60,7 +60,7 @@ export default async function AiAssistantsPage({ searchParams }: { searchParams:
               <div className="flex items-center gap-2"><AccessPill access={c.access} />{c.revokedAt && <span className="text-[12.5px] text-ink-soft">Disconnected {fmtDate(c.revokedAt, tz)}{c.revokedReason ? ` — ${c.revokedReason}` : ""}</span>}</div>
               <dl className="grid grid-cols-[100px_1fr] gap-x-3 gap-y-1.5 text-[13.5px]">
                 <dt className="text-ink-soft">Works as</dt><dd className="font-semibold">{c.userName}</dd>
-                <dt className="text-ink-soft">Connected</dt><dd>{fmtDate(c.createdAt, tz)} · {c.type === "token" ? <>personal token <span className="font-mono text-[12.5px]">{c.tokenPrefix}…</span></> : `signed in from ${c.clientHost ?? "an AI app"}`}</dd>
+                <dt className="text-ink-soft">Connected</dt><dd>{fmtDate(c.createdAt, tz)} · {c.type === "token" ? <>personal token <span className="font-mono text-[12.5px]">{c.tokenPrefix}</span></> : `signed in from ${c.clientHost ?? "an AI app"}`}</dd>
                 <dt className="text-ink-soft">Last used</dt><dd>{c.lastUsedAt ? `${fmtDateTime(c.lastUsedAt, tz)}${lastUsedIp ? ` · ${maskIp(lastUsedIp)}` : ""}` : "never"}</dd>
                 <dt className="text-ink-soft">30 days</dt><dd>{c.calls30} calls · {c.changes30} changes · {c.refused30} refused</dd>
               </dl>

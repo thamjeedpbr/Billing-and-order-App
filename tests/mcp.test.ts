@@ -207,3 +207,14 @@ describe("OAuth rules (docs/26 slice 2)", () => {
     expect(clientDisplay("My shop helper", ["https://helper.example/cb"])).toMatchObject({ title: "My shop helper", verified: false });
   });
 });
+
+describe("redaction keeps dates", () => {
+  it("drops secrets but leaves Dates and other non-plain values as they are", async () => {
+    const { dropSecrets } = await import("../src/lib/mcp/redact");
+    const at = new Date("2026-11-20T10:00:00Z");
+    const out = dropSecrets({ docDate: at, lines: [{ createdAt: at, lockSecret: "1234" }], tokenHash: "x" }) as Record<string, unknown>;
+    expect(out.docDate).toBeInstanceOf(Date);
+    expect(JSON.parse(JSON.stringify(out))).toEqual({ docDate: at.toISOString(), lines: [{ createdAt: at.toISOString() }] });
+  });
+});
+

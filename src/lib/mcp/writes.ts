@@ -1,4 +1,5 @@
 import "server-only";
+import Decimal from "decimal.js";
 import { z, type ZodType } from "zod";
 import type { Session } from "@/lib/auth/session";
 import { actionMeta, AppError } from "@/lib/actions";
@@ -182,7 +183,7 @@ async function expenseInput(s: Session, id: number) {
   if (!e || e.status === "cancelled") return null;
   return {
     expenseCategoryId: e.expenseCategoryId, locationId: e.locationId, docDate: e.docDate.toISOString().slice(0, 10),
-    amount: Number(e.grandTotal) - Number(e.taxAmount), taxAmount: Number(e.taxAmount), contactId: e.contactId, expenseForUserId: e.expenseForUserId,
+    amount: new Decimal(e.grandTotal).minus(e.taxAmount).toNumber(), taxAmount: new Decimal(e.taxAmount).toNumber(), // decimal.js, never float maths on money contactId: e.contactId, expenseForUserId: e.expenseForUserId,
     referenceNo: e.referenceNo, notes: e.notes,
   };
 }

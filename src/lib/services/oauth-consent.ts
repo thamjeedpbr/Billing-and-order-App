@@ -25,7 +25,11 @@ export async function decideConsent(formData: FormData) {
   const client = await findClient(t.c);
   if (!client || !redirectMatches(client.redirectUris, t.r)) redirect("/ai/connect?expired=1");
   const iss = await issuer();
-  if (formData.get("decision") !== "approve") redirect(backTo(t.r, { error: "access_denied", error_description: "The user did not allow the connection", state: t.st, iss }));
+  if (formData.get("decision") !== "approve") {
+    // an app that never signed in here doesn't get the browser back on a "no" (open-redirect guard, see /oauth/authorize)
+    if (!client.lastUsedAt) redirect("/ai/connect?denied=1");
+    redirect(backTo(t.r, { error: "access_denied", error_description: "The user did not allow the connection", state: t.st, iss }));
+  }
 
   const session = await getSession();
   if (!session) redirect(`/login?next=${encodeURIComponent(`/ai/connect?t=${raw}`)}`);

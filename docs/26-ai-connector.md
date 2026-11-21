@@ -119,6 +119,8 @@ Mock-up: `docs/mockups/ai-assistants.html`.
 - `state` may be up to 4096 characters (returned byte for byte). `redirect_uri` may be left out at authorize and token when the app registered exactly one.
 - `/mcp` without a token answers 401 with no `error=` in `WWW-Authenticate` (RFC 6750 §3.1), only `resource_metadata`. A JSON-RPC response sent to the server is accepted with 202.
 - Tools: `get_help` (the same guide as `instructions`, for apps that drop it); `search` says which record types the role couldn't search (`not_searched`), so "nothing found" isn't read as "doesn't exist"; `fetch` adds `metadata.type`; `serverInfo.websiteUrl`.
+- **Open-redirect guard**: anyone can register an app, so an app that has never finished a sign-in (`oauth_clients.last_used_at` null) gets its authorize errors on our own page and a "Don't allow" ends on `/ai/connect?denied=1` — not a redirect to its address. Apps that have signed in get the redirects the spec asks for.
+- Review fixes: redaction walks only plain records (Dates in fetched records and lists were coming out as `{}`); `used_devices.list` and `stock.batches` drop the buy price, seller and unit cost for roles the screens hide them from; the expense patch computes amounts with decimal.js.
 - Kept as is on purpose: inside the 60-second grace window the previous refresh token still gets a new pair (a client that lost the answer recovers) rather than a 400.
 
 ## Deploy notes

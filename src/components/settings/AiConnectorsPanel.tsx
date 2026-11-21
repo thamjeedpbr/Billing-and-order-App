@@ -211,7 +211,7 @@ export function AiAssistantsList({ rows, tab, counts, canManage, meId, base }: {
             return (
             <tr key={c.id} className={c.revokedAt || expired ? "opacity-55" : ""}>
               <td><Link href={href({ activity: String(c.id) })} scroll={false} className="font-medium text-accent hover:underline">{c.name}</Link>
-                <div className={cx("text-[12px] text-ink-soft", c.type === "token" && "font-mono")}>{c.type === "token" ? `token ${c.tokenPrefix}…` : `signed in · ${c.clientHost ?? "AI app"}`}</div></td>
+                <div className={cx("text-[12px] text-ink-soft", c.type === "token" && "font-mono")}>{c.type === "token" ? `token ${c.tokenPrefix}` : `signed in · ${c.clientHost ?? "AI app"}`}</div></td>
               <td>{c.userName}{c.userId === meId && <span className="text-ink-soft"> (you)</span>}</td>
               <td><AccessPill access={c.access} /></td>
               <td className="whitespace-nowrap">{c.lastUsedAt ? fmtDateTime(c.lastUsedAt, tz) : "never"}</td>

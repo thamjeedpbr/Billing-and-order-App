@@ -26,9 +26,10 @@ function Shell({ children }: { children: React.ReactNode }) {
 }
 const Note = ({ title, body }: { title: string; body: string }) => <Shell><h1 className="text-[18px] font-semibold">{title}</h1><p className="mt-2 text-[13px] text-ink-soft">{body}</p></Shell>;
 
-export default async function ConnectPage({ searchParams }: { searchParams: Promise<{ t?: string; expired?: string }> }) {
+export default async function ConnectPage({ searchParams }: { searchParams: Promise<{ t?: string; expired?: string; denied?: string }> }) {
   if (isDesktop()) return <Note title="Connect from the website" body="AI assistants connect to the website, not to the shop PC." />;
-  const { t: raw } = await searchParams;
+  const { t: raw, denied } = await searchParams;
+  if (denied) return <Note title="Not connected" body="You didn't allow it, so nothing was connected. You can close this tab." />;
   const t = await readTicket(raw);
   const client = t ? await findClient(t.c) : null;
   if (!t || !client) return <Note title="This sign-in link has expired" body="Go back to your AI app and start connecting again." />;

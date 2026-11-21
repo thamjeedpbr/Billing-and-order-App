@@ -30,8 +30,8 @@ export type AiConnectionRow = {
 
 const DAYS_30 = () => new Date(Date.now() - 30 * 86_400_000);
 
-/** Calls / changes / refusals in the last 30 days, per connection (control database). */
-export async function usage30(connectionIds: number[]): Promise<Map<number, { calls: number; changes: number; refused: number }>> {
+/** Calls / changes / refusals in the last 30 days, per connection (control database). Not exported: every export of a "use server" file is a callable action. */
+async function usage30(connectionIds: number[]): Promise<Map<number, { calls: number; changes: number; refused: number }>> {
   const out = new Map<number, { calls: number; changes: number; refused: number }>();
   if (!connectionIds.length) return out;
   const t = s.aiToolCalls;

@@ -19,6 +19,9 @@ const RULES: Record<string, Rule[]> = {
 function strip(v: unknown, keys: RegExp, depth = 0): unknown {
   if (depth > 8 || v === null || typeof v !== "object") return v;
   if (Array.isArray(v)) return v.map((x) => strip(x, keys, depth + 1));
+  // only plain records are walked: a Date (every timestamp a row has), Decimal, Map … is kept as it is
+  const proto = Object.getPrototypeOf(v);
+  if (proto !== Object.prototype && proto !== null) return v;
   const out: Record<string, unknown> = {};
   for (const [k, x] of Object.entries(v)) if (!keys.test(k)) out[k] = strip(x, keys, depth + 1);
   return out;

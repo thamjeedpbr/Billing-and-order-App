@@ -32,8 +32,11 @@ export async function GET(req: Request) {
   if (!redirectUri || !redirectMatches(client.redirectUris, redirectUri)) return page("Can't connect this app", "The return address doesn't match the one this app registered.");
 
   const state = q.get("state");
-  const fail = (error: string, description: string) =>
-    Response.redirect(backTo(redirectUri, { error, error_description: description, state, iss: base }), 302);
+  // Anyone can register an app (RFC 7591), so redirecting errors to an app that never finished a sign-in would make this
+  // an open redirector (OAuth security BCP §4.11): show those here instead. Known apps get the redirect the spec asks for.
+  const fail = (error: string, description: string) => client.lastUsedAt
+    ? Response.redirect(backTo(redirectUri, { error, error_description: description, state, iss: base }), 302)
+    : page("Can't connect this app", `${description}. Remove the connector in the app and add it again.`);
 
   if (q.get("response_type") !== "code") return fail("unsupported_response_type", "response_type must be code");
   const challenge = q.get("code_challenge") ?? "";
