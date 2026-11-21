@@ -47,7 +47,15 @@ export const PERMISSIONS: PermissionDef[] = [
   // docs/26 — AI connector (MCP). Prefix = the optional module key, so enabled_modules.ai gates them.
   ...def("ai", [["connect", { label: "Connect an AI assistant to my account" }], ["manage", { label: "See and disconnect everyone's AI assistants" }]]),
   // docs/27 — Online store + Store API. Prefix = the optional module key, so enabled_modules.ecommerce gates them.
-  ...def("ecommerce", [["view", { label: "See the online store setup" }], ["manage", { label: "Set up the online store: settings, categories, products, banners" }],
+  // One key per option (docs/27 §7f); `ecommerce.manage` was split into these (PERMISSION_SPLITS below).
+  ...def("ecommerce", [["view", { label: "See the online store (read only)" }],
+    ["settings", { label: "Store settings: shop, hours, delivery, pickup, look & pages" }],
+    ["catalog", { label: "Products online: which products and categories show, titles, pictures, offers" }],
+    ["banners", { label: "Banners: add, change and order them" }],
+    ["checkout", { label: "Checkout and customer account settings; unblock numbers" }],
+    ["block_number", { label: "Block the number an online order came from" }],
+    ["payments", { dangerous: true, label: "Online payments: connect or change Razorpay and the payment switches" }],
+    ["refund", { dangerous: true, label: "Refund online payments through Razorpay" }],
     ["keys", { dangerous: true, label: "Create and revoke Store API keys for shop fronts" }]]),
   ...def("delivery", ["assign_rider", "update_status", "view_own", "view_all", "zones.manage", "collect_cod", "cancel_in_transit"]),
   ...def("printer", ["manage", "agents.manage", "test_print", "view_queue", "retry_jobs", "scales.manage", "scales.test"]),
@@ -59,6 +67,15 @@ export const PERMISSIONS: PermissionDef[] = [
 
 export const PERMISSION_KEYS = new Set(PERMISSIONS.map((p) => p.key));
 
+/**
+ * Retired keys and what replaced them. On every registry seed (provision.ts seedPermissionRegistry) each role and user
+ * override holding the old key gets the new ones, then the old key is removed — so nobody loses access. The
+ * dangerous keys (payments, refund) are deliberately not in a split: they stay owner/admin until someone ticks them.
+ */
+export const PERMISSION_SPLITS: Record<string, string[]> = {
+  "ecommerce.manage": ["ecommerce.settings", "ecommerce.catalog", "ecommerce.banners", "ecommerce.checkout", "ecommerce.block_number"],
+};
+
 /** Module gate: a permission is effective only when its module is enabled for the business. Core modules are always on. */
 export const CORE_MODULES = new Set(["dashboard", "location", "contact", "product", "serial", "pricing", "purchase", "sale", "sales_order", "pos", "cash_register", "payment", "account", "stock", "expense", "report", "settings", "user", "role"]);
 /** The optional modules live in one registry (lib/modules/registry.ts); re-exported here for existing imports. */
@@ -67,7 +84,7 @@ export { OPTIONAL_MODULES } from "@/lib/modules/registry";
 /** Default roles (modules/permissions-roles.md). Admin gets everything (handled in code). */
 export const DEFAULT_ROLES: Record<string, (k: string) => boolean> = {
   Admin: () => true,
-  Manager: (k) => !k.startsWith("user.") && !k.startsWith("role.") && k !== "settings.business" && k !== "lanes.view_assigned_only" && k !== "repair.view_assigned_only" && k !== "ecommerce.keys" && !/\.(delete|cancel)$/.test(k),
+  Manager: (k) => !k.startsWith("user.") && !k.startsWith("role.") && k !== "settings.business" && k !== "lanes.view_assigned_only" && k !== "repair.view_assigned_only" && !["ecommerce.keys", "ecommerce.payments", "ecommerce.refund"].includes(k) && !/\.(delete|cancel)$/.test(k),
   Cashier: (k) =>
     k.startsWith("pos.") || k.startsWith("sales_order.") || k.startsWith("cash_register.") ||
     // A counter hand who also runs a round: their own lanes, their own trips, their own figures.

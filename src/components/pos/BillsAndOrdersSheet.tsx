@@ -9,6 +9,7 @@ import { Sheet } from "./Sheet";
 import type { Parked, Pending } from "./types";
 import { PhoneText } from "@/components/phone/PhoneText";
 import { displayTimeZone } from "@/lib/format";
+import { OnlineTag } from "@/components/documents/ListCells";
 
 /** The drawer behind the "kept for later" and "Orders" chips on the top band: two tabs, a quick search, one card per bill / order. */
 export function BillsAndOrdersSheet({
@@ -255,6 +256,7 @@ export function BillsAndOrdersSheet({
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 truncate text-[15px] font-semibold text-ink">
                             <span>{o.customer ?? "Walk-in customer"}</span>
+                            {o.online && <OnlineTag />}
                             {o.mobile && <span className="text-[13px] font-normal text-ink-soft"><PhoneText value={o.mobile} /></span>}
                           </div>
                           <div className={meta}>

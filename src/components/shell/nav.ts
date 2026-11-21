@@ -63,7 +63,8 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/store/products", label: "Online products", perm: "ecommerce.view", icon: "box" },
     { href: "/store/categories", label: "Online categories", perm: "ecommerce.view", icon: "tag" },
     { href: "/store/banners", label: "Banners", perm: "ecommerce.view", icon: "layers" },
-    { href: "/store/settings", label: "Store settings", perm: "ecommerce.manage", icon: "cog" },
+    { href: "/store/settings", label: "Store settings", perm: "ecommerce.view", icon: "cog" },
+    { href: "/store/payments", label: "Online payments", perm: "ecommerce.view", icon: "card" },
     { href: "/store/keys", label: "Store API keys", perm: "ecommerce.keys", icon: "shield" },
   ]},
   { title: "Lanes", items: [

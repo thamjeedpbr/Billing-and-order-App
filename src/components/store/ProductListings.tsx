@@ -243,15 +243,21 @@ function AddProductsModal({ categories, onClose }: { categories: Array<{ id: num
     return () => clearTimeout(t);
   }, [q, cat]);
 
+  // the toast says which categories came online with the products, and which stay hidden (switched off on purpose)
+  const addedText = (d: { added: number; categoriesOn: string[]; categoriesHidden: string[] }) => [
+    `${d.added} added to the online store`,
+    d.categoriesOn.length ? `${d.categoriesOn.length === 1 ? "category" : "categories"} now online: ${d.categoriesOn.join(", ")}` : "",
+    d.categoriesHidden.length ? `still hidden: ${d.categoriesHidden.join(", ")} (Online categories)` : "",
+  ].filter(Boolean).join(" · ");
   const toggle = (p: Pick) => setPicked((m) => { const n = new Map(m); if (n.has(p.id)) n.delete(p.id); else n.set(p.id, p); return n; });
   const add = async () => {
-    const r = await run(() => addProductListingsAction({ productIds: [...picked.keys()], categoryId: null }), (d) => `${d.added} added to the online store`);
+    const r = await run(() => addProductListingsAction({ productIds: [...picked.keys()], categoryId: null }), addedText);
     if (r.ok) onClose();
   };
   const addCategory = async () => {
     const c = categories.find((x) => x.id === cat);
     if (!c || !(await ask({ title: `Add everything in ${c.name}?`, message: "Every product in this category that isn't online yet is added, shown, with no offer.", confirmLabel: "Add the category", danger: false }))) return;
-    const r = await run(() => addProductListingsAction({ productIds: [], categoryId: c.id }), (d) => `${d.added} added to the online store`);
+    const r = await run(() => addProductListingsAction({ productIds: [], categoryId: c.id }), addedText);
     if (r.ok) onClose();
   };
   const parentName = (id: number | null) => categories.find((c) => c.id === id)?.name;

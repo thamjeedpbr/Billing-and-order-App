@@ -5,12 +5,13 @@ import * as s from "@/lib/db/schema";
 import { getDb } from "@/lib/db/client";
 import { AppError } from "@/lib/errors";
 import type { Session } from "@/lib/auth/session";
-import { amount, localNow, offerError, offerPrice, SOCIAL_KEYS, storeSettings, type StoreSettings } from "@/lib/store/rules";
+import { amount, localNow, MAX_BLOCKED_PHONES, offerError, offerPrice, SOCIAL_KEYS, storeSettings, type StoreSettings } from "@/lib/store/rules";
 import { dropStoreImages, isStoreImageOf, storeImageUrl, uploadStoreImage, type StoreImageKind } from "@/lib/store/images";
 import { inStockSql, storeLocationId } from "@/lib/store/availability";
 import { normalizePhone } from "@/lib/phone";
 import { businessCountry } from "@/lib/countries";
 import type { Tx } from "./stock";
+import { publicUpi } from "./public-docs";
 
 /**
  * docs/27 — Online store (module `ecommerce`): the store's settings, which categories and products it shows (with an
@@ -30,15 +31,28 @@ export async function storeSettingsView(session: Session) {
   const [b] = await db.select({ settings: s.businesses.settings, name: s.businesses.name }).from(s.businesses).where(eq(s.businesses.id, bid));
   const locations = await db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations)
     .where(and(eq(s.locations.businessId, bid), eq(s.locations.isActive, true))).orderBy(asc(s.locations.id));
-  return { settings: storeSettings(b?.settings as Record<string, unknown> | null), businessName: b?.name ?? "", locations };
+  // Pay by UPI on the customer's account needs a UPI ID on a payment account (docs/27 §7c)
+  const upiId = await publicUpi(bid);
+  return { settings: storeSettings(b?.settings as Record<string, unknown> | null), businessName: b?.name ?? "", locations, upiId };
 }
 
-export async function saveStoreSettingsTx(tx: Tx, session: Session, input: Omit<StoreSettings, "logoKey" | "iconKey" | "otpDailyLimit">) {
+/** The Checkout and Customer account cards (permission ecommerce.checkout); the rest is ecommerce.settings (docs/27 §7f). */
+const CHECKOUT_FIELDS = ["checkout", "guestPin", "guestDailyLimit", "accountBills", "accountStatement", "accountUpi", "accountAdvance"] as const;
+
+export async function saveStoreSettingsTx(tx: Tx, session: Session, input: Omit<StoreSettings, "logoKey" | "iconKey" | "otpDailyLimit" | "blockedPhones">,
+  allow: { settings: boolean; checkout: boolean } = { settings: true, checkout: true }) {
   const bid = bidOf(session);
-  // the pictures are uploaded on their own and the daily code limit is a platform knob: a save keeps what is stored
+  // the pictures are uploaded on their own, the daily code limit is a platform knob and numbers are blocked from an
+  // order (blockOnlineNumberTx): a save keeps what is stored
   const [b] = await tx.select({ settings: s.businesses.settings }).from(s.businesses).where(eq(s.businesses.id, bid)).for("update");
   const cur = storeSettings(b?.settings as Record<string, unknown> | null);
-  const value = storeSettings({ ecommerce: { ...input, logoKey: cur.logoKey, iconKey: cur.iconKey, otpDailyLimit: cur.otpDailyLimit } });
+  const isCheckout = (k: string) => (CHECKOUT_FIELDS as readonly string[]).includes(k);
+  // the part the role may not change stays as stored
+  const merged: Record<string, unknown> = { ...input };
+  for (const k of Object.keys(cur)) {
+    if ((isCheckout(k) && !allow.checkout) || (!isCheckout(k) && !allow.settings)) merged[k] = cur[k as keyof StoreSettings];
+  }
+  const value = storeSettings({ ecommerce: { ...merged, logoKey: cur.logoKey, iconKey: cur.iconKey, otpDailyLimit: cur.otpDailyLimit, blockedPhones: cur.blockedPhones } });
   for (const k of SOCIAL_KEYS) {
     if (String(input.social?.[k] ?? "").trim() && !value.social[k]) throw new AppError("This link doesn't look right — use an https:// address, like instagram.com/yourshop", `social.${k}`);
   }
@@ -47,7 +61,11 @@ export async function saveStoreSettingsTx(tx: Tx, session: Session, input: Omit<
     if (!l) throw new AppError("Pick one of your shops", "locationId");
   }
   if (value.live && !value.delivery.enabled && !value.pickup.enabled) throw new AppError("Switch on delivery or pickup — or both", "delivery");
-  if (value.live && !value.payments.cod && !value.payments.payAtPickup) throw new AppError("Allow at least one way to pay", "payments");
+  if (value.live && !value.payments.cod && !value.payments.payAtPickup) {
+    // online payment (docs/27 §7d) is a way to pay too
+    const [on] = await tx.select({ id: s.ecomPaymentAccounts.id }).from(s.ecomPaymentAccounts).where(and(eq(s.ecomPaymentAccounts.businessId, bid), eq(s.ecomPaymentAccounts.mode, "live"), eq(s.ecomPaymentAccounts.onCheckout, true)));
+    if (!on) throw new AppError("Allow at least one way to pay", "payments");
+  }
   if (value.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.email)) throw new AppError("That email address doesn't look right", "email");
   // docs/06 §17: numbers are stored with their country code, read against the business's country
   const home = businessCountry(session.business);
@@ -59,6 +77,63 @@ export async function saveStoreSettingsTx(tx: Tx, session: Session, input: Omit<
   await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{ecommerce}', ${JSON.stringify(value)}::jsonb), updated_at = now() where id = ${bid}`);
   await audit(tx, session, "business", bid, "store_settings", { live: value.live, locationId: value.locationId });
   return value;
+}
+
+// ── Online orders (docs/27 §7b): staff actions on an order from the shop front ─────────────────────────────────────
+
+/** An online order of this business, row-locked. */
+async function onlineOrderTx(tx: Tx, session: Session, orderId: number) {
+  const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, orderId), eq(s.documents.businessId, bidOf(session)), eq(s.documents.type, "sales_order"), eq(s.documents.source, "web"))).for("update");
+  if (!d) throw new AppError("Online order not found");
+  return d;
+}
+
+/**
+ * Block this number / unblock it: the store stops taking orders and sign-ins from it ("We can't take this order
+ * online — please call the shop"). The customer record itself is not touched.
+ */
+export async function setNumberBlockedTx(tx: Tx, session: Session, phone: string, blocked: boolean) {
+  const bid = bidOf(session);
+  const ph = normalizePhone(phone, businessCountry(session.business), { required: true });
+  if (!ph.ok || !ph.value) throw new AppError(ph.ok ? "Enter a mobile number" : ph.message, "phone");
+  const [b] = await tx.select({ settings: s.businesses.settings }).from(s.businesses).where(eq(s.businesses.id, bid)).for("update");
+  const cur = storeSettings(b?.settings as Record<string, unknown> | null);
+  const list = blocked ? [...new Set([...cur.blockedPhones, ph.value])] : cur.blockedPhones.filter((x) => x !== ph.value);
+  if (list.length > MAX_BLOCKED_PHONES) throw new AppError(`${MAX_BLOCKED_PHONES} numbers can be blocked at most. Unblock some in Store settings › Checkout.`);
+  await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{ecommerce}', ${JSON.stringify({ ...cur, blockedPhones: list })}::jsonb), updated_at = now() where id = ${bid}`);
+  await audit(tx, session, "business", bid, blocked ? "store_block_number" : "store_unblock_number", { phone: ph.value });
+  return { phone: ph.value, blocked };
+}
+
+/** Block the number an online order came from. */
+export async function blockOrderNumberTx(tx: Tx, session: Session, orderId: number) {
+  const d = await onlineOrderTx(tx, session, orderId);
+  const phone = ((d.meta ?? {}) as { online?: { phone?: string } }).online?.phone ?? d.deliveryAddress?.phone ?? "";
+  if (!phone) throw new AppError("This order has no number to block");
+  return setNumberBlockedTx(tx, session, phone, true);
+}
+
+/** Save to customer: the address typed on an online order becomes one of the customer's own (the shop's) addresses. */
+export async function saveOrderAddressTx(tx: Tx, session: Session, orderId: number) {
+  const d = await onlineOrderTx(tx, session, orderId);
+  const a = d.deliveryAddress;
+  if (!d.contactId || !a?.line1) throw new AppError("This order has no address to save");
+  const [c] = await tx.select({ id: s.contacts.id, isDefault: s.contacts.isDefault }).from(s.contacts).where(and(eq(s.contacts.id, d.contactId), eq(s.contacts.businessId, bidOf(session))));
+  if (!c || c.isDefault) throw new AppError("This order isn't on a customer");
+  const ca = s.contactAddresses;
+  const lat = a.lat == null ? null : String(a.lat), lng = a.lng == null ? null : String(a.lng);
+  const same = await tx.select({ id: ca.id }).from(ca).where(and(eq(ca.contactId, c.id), eq(ca.line1, a.line1), lat == null ? isNull(ca.latitude) : eq(ca.latitude, new Decimal(lat).toFixed(7)))).limit(1);
+  if (same[0]) return { id: same[0].id, added: false };
+  const [has] = await tx.select({ n: sql<number>`count(*)::int` }).from(ca).where(and(eq(ca.contactId, c.id), sql`${ca.source} <> 'online'`, eq(ca.isDefaultShipping, true)));
+  const [row] = await tx.insert(ca).values({
+    contactId: c.id, label: "Delivery", line1: a.line1, line2: a.line2 ?? null, landmark: a.landmark ?? null, city: a.city ?? null, zipCode: a.pincode ?? null,
+    latitude: lat == null ? null : new Decimal(lat).toFixed(7), longitude: lng == null ? null : new Decimal(lng).toFixed(7),
+    // the first one the shop saves for delivery becomes the default
+    isDefaultShipping: (has?.n ?? 0) === 0, isDefaultBilling: false, source: "staff",
+  }).returning({ id: ca.id });
+  await tx.update(s.documents).set({ meta: sql`${s.documents.meta} || ${JSON.stringify({ addressSaved: row!.id })}::jsonb` }).where(eq(s.documents.id, d.id));
+  await audit(tx, session, "contact", c.id, "address_from_online_order", { orderId: d.id, addressId: row!.id });
+  return { id: row!.id, added: true };
 }
 
 /** The store's logo or app icon (Look & pages): a new picture, or null to remove it. */
@@ -301,9 +376,39 @@ export async function addProductListingsTx(tx: Tx, session: Session, input: { pr
   if (!ok.length) throw new AppError("Those products were not found");
   const [{ max } = { max: 0 }] = await tx.execute<{ max: number }>(sql`select coalesce(max(sort_order), 0)::int as max from ecom_product_listings where business_id = ${bid}`);
   const added = await tx.insert(s.ecomProductListings).values(ok.map((p, i) => ({ businessId: bid, productId: p.id, sortOrder: Number(max) + i + 1 })))
-    .onConflictDoNothing().returning({ id: s.ecomProductListings.id });
-  await audit(tx, session, "ecom_product", 0, "added_online", { count: added.length, categoryId: input.categoryId });
-  return { added: added.length, skipped: ok.length - added.length };
+    .onConflictDoNothing().returning({ id: s.ecomProductListings.id, productId: s.ecomProductListings.productId });
+  const cats = await categoriesOnWithProductsTx(tx, bid, added.map((r) => r.productId));
+  await audit(tx, session, "ecom_product", 0, "added_online", { count: added.length, categoryId: input.categoryId, categoriesOn: cats.on });
+  return { added: added.length, skipped: ok.length - added.length, categoriesOn: cats.on, categoriesHidden: cats.hidden };
+}
+
+/**
+ * Products just added online bring their categories (and the parents of those) online too, so the shop's menu shows
+ * them. Only categories never set up online: one already there stays as it is — hidden stays hidden (the shop chose
+ * that, or set its picture first), and its name comes back so the screen can say so.
+ */
+async function categoriesOnWithProductsTx(tx: Tx, bid: number, productIds: number[]): Promise<{ on: string[]; hidden: string[] }> {
+  if (!productIds.length) return { on: [], hidden: [] };
+  const list = sql.join(productIds.map((id) => sql`${id}`), sql`, `);
+  const rows = await tx.execute<{ id: number; name: string; listed: boolean; visible: boolean | null }>(sql`
+    with own as (
+      select p.category_id as id from products p where p.business_id = ${bid} and p.id in (${list}) and p.category_id is not null
+      union select p.sub_category_id from products p where p.business_id = ${bid} and p.id in (${list}) and p.sub_category_id is not null
+    ), wanted as (
+      select c.id from categories c join own on own.id = c.id where c.business_id = ${bid} and c.deleted_at is null
+      union select c.parent_id from categories c join own on own.id = c.id where c.business_id = ${bid} and c.parent_id is not null
+    )
+    select c.id, c.name, l.id is not null as listed, l.is_visible as visible
+    from categories c join wanted w on w.id = c.id
+    left join ecom_category_listings l on l.category_id = c.id and l.business_id = ${bid}
+    where c.business_id = ${bid} and c.deleted_at is null
+    order by c.name`);
+  const fresh = rows.filter((r) => !r.listed);
+  if (fresh.length) {
+    const [{ max } = { max: 0 }] = await tx.execute<{ max: number }>(sql`select coalesce(max(sort_order), 0)::int as max from ecom_category_listings where business_id = ${bid}`);
+    await tx.insert(s.ecomCategoryListings).values(fresh.map((c, i) => ({ businessId: bid, categoryId: Number(c.id), isVisible: true, sortOrder: Number(max) + i + 1 }))).onConflictDoNothing();
+  }
+  return { on: fresh.map((r) => r.name), hidden: rows.filter((r) => r.listed && !r.visible).map((r) => r.name) };
 }
 
 export type ProductListingInput = {

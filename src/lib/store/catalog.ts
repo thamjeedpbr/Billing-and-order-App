@@ -6,6 +6,8 @@ import { businessCountry } from "@/lib/countries";
 import { storeImageUrl } from "./images";
 import { isOpenNow, localNow, offerPrice, STORE_PAGE_TITLES, STORE_PAGES, type Offer, type StorePage } from "./rules";
 import { enumParam, intParam, StoreApiError, type StoreCtx } from "./api";
+import { publicUpi } from "@/lib/services/public-docs";
+import { storePayAccount } from "./pay";
 import { freeStock, inStockSql, stockSource, storeLocationId } from "./availability";
 
 /**
@@ -23,6 +25,10 @@ const storeLocation = (ctx: StoreCtx) => storeLocationId(ctx.businessId, ctx.set
 
 export async function getStore(ctx: StoreCtx) {
   const st = ctx.settings;
+  const upi = st.accountUpi && st.accountBills ? await publicUpi(ctx.businessId) : null;
+  // docs/27 §7d: the shop's own Razorpay for this key's mode
+  const rzp = await storePayAccount(ctx);
+  const online = !!rzp && rzp.onCheckout;
   const dp = ctx.business.currencyPrecision;
   const opt = (v: string) => (v ? money(v, dp) : null);
   return {
@@ -49,7 +55,14 @@ export async function getStore(ctx: StoreCtx) {
       delivery: { enabled: st.delivery.enabled, charge: opt(st.delivery.charge) ?? money("0", dp), freeAbove: opt(st.delivery.freeAbove), minOrder: opt(st.delivery.minOrder) },
       pickup: { enabled: st.pickup.enabled },
     },
-    payments: { cashOnDelivery: st.payments.cod, payAtPickup: st.payments.payAtPickup },
+    payments: {
+      cashOnDelivery: st.payments.cod && !(online && rzp!.onlineOnly), payAtPickup: st.payments.payAtPickup && !(online && rzp!.onlineOnly),
+      online: online ? { provider: "razorpay", keyId: rzp!.keyId, only: rzp!.onlineOnly } : null,
+    },
+    // docs/27 §7b: signin = a WhatsApp code before ordering, guest = no sign-in at all, both = the customer chooses
+    checkout: { mode: st.checkout, guestPin: st.guestPin },
+    // docs/27 §7c: what a signed-in customer's account shows (never to guests or on the order link)
+    account: { bills: st.accountBills, statement: st.accountStatement, payByUpi: !!upi, payOnline: st.accountBills && !!rzp && rzp.onBills, showAdvance: st.accountAdvance },
     showStock: st.showStock === "status",
     live: st.live,
     mode: ctx.mode,
@@ -88,7 +101,7 @@ export async function getBanners(ctx: StoreCtx) {
 // ── Products: what is visible, and its stock ───────────────────────────────────────────────────────────────────────
 
 /** A listing the store shows: switched on, the product active, sellable and with at least one variation to sell. */
-const visible = (bid: number) => sql`l.business_id = ${bid} and l.is_visible and p.deleted_at is null and p.is_active and not p.not_for_selling and not p.is_rentable
+export const visible = (bid: number) => sql`l.business_id = ${bid} and l.is_visible and p.deleted_at is null and p.is_active and not p.not_for_selling and not p.is_rentable
   and exists (select 1 from variations v where v.product_id = p.id and v.deleted_at is null and v.is_active)`;
 
 type ListRow = {

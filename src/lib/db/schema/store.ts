@@ -162,3 +162,64 @@ export const ecomOtpRequests = pgTable("ecom_otp_requests", {
   index("ecom_otp_requests_ip_idx").on(t.ip, t.createdAt),
   index("ecom_otp_requests_wa_idx").on(t.waMessageId),
 ]);
+
+// docs/27 §7d — online payment with Razorpay. Business database, never synced (LOCAL_TABLES): the keys never reach a PC.
+
+/**
+ * The shop's own Razorpay account, one row per mode: a test store key uses the test keys, a live key the live ones.
+ * `keySecret` / `webhookSecret` are sealed (lib/db/secret-box). The webhook address carries `webhookToken`
+ * (`/api/store/razorpay/<business id>.<token>`), so Razorpay's calls find the right business and database.
+ */
+export const ecomPaymentAccounts = pgTable("ecom_payment_accounts", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  provider: text("provider").notNull().default("razorpay"),
+  mode: text("mode").notNull().$type<"test" | "live">(),
+  keyId: text("key_id").notNull(),
+  keySecret: text("key_secret").notNull(),
+  webhookSecret: text("webhook_secret"),
+  webhookToken: text("webhook_token").notNull(),
+  /** Check the keys: when it last worked, or what Razorpay said */
+  checkedAt: timestamp("checked_at", { withTimezone: true }),
+  checkError: text("check_error"),
+  /** where customers may pay online, and what happens when a weighed bill comes to less than was paid */
+  onCheckout: boolean("on_checkout").notNull().default(true),
+  onBills: boolean("on_bills").notNull().default(true),
+  onlineOnly: boolean("online_only").notNull().default(false),
+  whenLess: text("when_less").notNull().default("refund").$type<"refund" | "keep">(),
+  updatedBy: fk("updated_by"),
+  ...timestamps,
+}, (t) => [
+  uniqueIndex("ecom_payment_accounts_mode_uq").on(t.businessId, t.provider, t.mode),
+  uniqueIndex("ecom_payment_accounts_webhook_uq").on(t.webhookToken),
+]);
+
+/**
+ * One Razorpay order made for a customer to pay: an online order, one bill, or what the account owes. Paid, it becomes
+ * a `payments` row (method Razorpay, reference = Razorpay's payment id) — once, whether the shop front's check or the
+ * webhook comes first. `refunds`: each refund asked for (our refund payment row) and what Razorpay did with it.
+ */
+export const ecomOnlinePayments = pgTable("ecom_online_payments", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  mode: text("mode").notNull().$type<"test" | "live">(),
+  purpose: text("purpose").notNull().$type<"order" | "bill" | "account">(),
+  documentId: fk("document_id"),
+  contactId: fk("contact_id").notNull().references(() => contacts.id),
+  rzpOrderId: text("rzp_order_id").notNull(),
+  amount: numeric("amount", money).notNull(),
+  currency: text("currency").notNull(),
+  status: text("status").notNull().default("created").$type<"created" | "paid" | "failed">(),
+  rzpPaymentId: text("rzp_payment_id"),
+  /** how it was paid (upi, card, netbanking, wallet) and the last failure Razorpay gave */
+  method: text("method"),
+  error: text("error"),
+  paymentId: fk("payment_id"),
+  refunds: jsonb("refunds").notNull().default(sql`'[]'::jsonb`).$type<Array<{ paymentId: number; amount: string; status: "pending" | "sent" | "failed"; rzpRefundId?: string; error?: string; at: string }>>(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  paidAt: timestamp("paid_at", { withTimezone: true }),
+}, (t) => [
+  uniqueIndex("ecom_online_payments_order_uq").on(t.rzpOrderId),
+  uniqueIndex("ecom_online_payments_payment_uq").on(t.businessId, t.rzpPaymentId).where(sql`rzp_payment_id is not null`),
+  index("ecom_online_payments_doc_idx").on(t.documentId),
+]);

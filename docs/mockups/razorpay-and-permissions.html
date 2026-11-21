@@ -1,0 +1,318 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>Razorpay online payment, server settings from the ERP, Online store permissions — mock-ups (docs/27 §7d–7f)</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root {
+  /* shop front: the shop's own colour */
+  --shop:#B3261E; --shop-soft:#FBEAE8; --ink:#1B1B1F; --ink-2:#55565E; --ink-3:#8A8B93; --line:#E4E4EA; --well:#F6F6F9; --ok:#1E7B34; --ok-soft:#E7F4EA; --warn:#9A5B00; --warn-soft:#FFF4E0;
+  /* ERP: blue and white (src/app/globals.css) */
+  --brand:#0B3D91; --brand-soft:#E8F0FD; --accent:#1A5FE0; --stop:#C62828; --stop-soft:#FBEAEA;
+  --e-ink:#121C2E; --e-ink-2:#4B5872; --e-ink-3:#7A869C; --floor:#EEF3FA; --e-line:#D5DEEA; --e-well:#F4F7FC;
+}
+* { box-sizing:border-box; } h1,h2,h3,p { margin:0; }
+body { margin:0; background:#dfe3ea; font-family:"Inter",system-ui,sans-serif; color:var(--ink); font-size:14px; line-height:1.4; -webkit-font-smoothing:antialiased; }
+svg.i { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+svg.i.s { width:16px; height:16px; }
+.caption { max-width:1500px; margin:36px auto 12px; padding:0 20px; font-weight:600; color:#22304a; font-size:16px; }
+.caption small { display:block; font-weight:400; color:#4b5872; margin-top:3px; font-size:14px; max-width:1100px; }
+.row { max-width:1500px; margin:0 auto 20px; padding:0 20px; display:flex; gap:28px; flex-wrap:wrap; align-items:flex-start; }
+.wrap { position:relative; padding-top:30px; } .lbl { position:absolute; top:0; left:0; font-weight:600; color:#22304a; font-size:14px; }
+
+/* ---------- phone ---------- */
+.ph { width:360px; height:760px; background:#fff; border-radius:34px; overflow:hidden; position:relative; box-shadow:0 12px 40px rgba(20,30,60,.18); border:9px solid #111; display:flex; flex-direction:column; }
+.status { height:28px; flex:none; display:flex; justify-content:space-between; padding:6px 20px 0; font-size:12px; font-weight:600; }
+.bar { flex:none; display:flex; align-items:center; gap:10px; padding:8px 14px; border-bottom:1px solid var(--line); }
+.bar b { font-size:16px; }
+.body { flex:1; overflow:hidden; padding:14px; display:flex; flex-direction:column; gap:12px; } .body > * { flex:none; }
+.box { border:1px solid var(--line); border-radius:14px; padding:12px; }
+.box h3 { font-size:14px; margin-bottom:8px; }
+.ln { display:flex; justify-content:space-between; font-size:13.5px; padding:3px 0; color:var(--ink-2); } .ln b { color:var(--ink); }
+.ln.tot { border-top:1px solid var(--line); margin-top:6px; padding-top:8px; font-size:15px; color:var(--ink); font-weight:700; }
+.opt { display:flex; gap:10px; align-items:flex-start; border:1px solid var(--line); border-radius:12px; padding:11px; }
+.opt.on { border:2px solid var(--shop); background:var(--shop-soft); padding:10px; }
+.opt .rd { width:18px; height:18px; border-radius:50%; border:2px solid var(--ink-3); margin-top:1px; flex:none; }
+.opt.on .rd { border:5px solid var(--shop); }
+.opt b { display:block; font-size:14px; } .opt span { font-size:12.5px; color:var(--ink-2); }
+.ways { display:flex; gap:5px; margin-top:6px; } .ways i { font-style:normal; font-size:10.5px; font-weight:600; border:1px solid var(--line); background:#fff; border-radius:5px; padding:1px 6px; color:var(--ink-2); }
+.cta { margin-top:auto; padding:12px 14px 18px; border-top:1px solid var(--line); flex:none; }
+.btn { height:48px; border-radius:12px; background:var(--shop); color:#fff; font-weight:700; font-size:15px; display:flex; align-items:center; justify-content:center; gap:8px; }
+.btn.ghost { background:#fff; color:var(--ink); border:1px solid var(--line); }
+.small { font-size:12px; color:var(--ink-3); text-align:center; margin-top:8px; }
+.pill { display:inline-flex; align-items:center; gap:4px; font-size:12px; font-weight:600; border-radius:20px; padding:2px 9px; }
+.pill.ok { background:var(--ok-soft); color:var(--ok); } .pill.warn { background:var(--warn-soft); color:var(--warn); } .pill.mute { background:var(--well); color:var(--ink-2); }
+.hero { text-align:center; padding:8px 0 2px; } .hero .tick { width:56px; height:56px; border-radius:50%; background:var(--ok-soft); color:var(--ok); display:grid; place-items:center; margin:0 auto 8px; }
+.hero .tick.w { background:var(--warn-soft); color:var(--warn); }
+.hero h2 { font-size:19px; } .hero p { color:var(--ink-2); font-size:13px; margin-top:3px; }
+.sheet { position:absolute; left:0; right:0; bottom:0; height:62%; background:#fff; border-radius:18px 18px 0 0; box-shadow:0 -8px 30px rgba(0,0,0,.25); padding:16px; display:flex; flex-direction:column; gap:10px; }
+.dim { position:absolute; inset:0; background:rgba(0,0,0,.45); }
+.pg { border:2px dashed #c5c8d2; border-radius:12px; flex:1; display:grid; place-items:center; text-align:center; color:var(--ink-3); font-size:13px; padding:16px; }
+.topay { border-radius:14px; background:var(--shop); color:#fff; padding:14px; }
+.topay span { font-size:12.5px; opacity:.9; } .topay b { display:block; font-size:26px; margin:2px 0 8px; }
+.topay .row2 { display:flex; gap:8px; } .topay .b { flex:1; height:38px; border-radius:10px; background:#fff; color:var(--shop); font-weight:700; font-size:13.5px; display:flex; align-items:center; justify-content:center; gap:6px; }
+.topay .b.o { background:transparent; color:#fff; border:1px solid rgba(255,255,255,.6); }
+
+/* ---------- ERP window ---------- */
+.win { width:700px; background:var(--floor); font-family:"IBM Plex Sans",system-ui,sans-serif; color:var(--e-ink); box-shadow:0 10px 40px rgba(11,61,145,.18); border-radius:8px; overflow:hidden; font-feature-settings:"tnum"; }
+.win.wide { width:1000px; }
+.top { height:46px; background:var(--brand); color:#fff; display:flex; align-items:center; padding:0 16px; gap:12px; font-size:14px; }
+.top .mark { width:28px; height:28px; border-radius:7px; background:#fff; color:var(--brand); display:grid; place-items:center; font-weight:700; }
+.top .crumb { color:rgba(255,255,255,.75); } .top .crumb b { color:#fff; font-weight:600; }
+.ph2 { padding:14px 18px 6px; display:flex; align-items:center; gap:10px; } .ph2 h1 { font-size:19px; } .ph2 .sub { color:var(--e-ink-2); font-size:13px; }
+.tabs { display:flex; gap:2px; padding:0 18px; border-bottom:1px solid var(--e-line); } .tabs a { padding:8px 12px; font-size:13.5px; color:var(--e-ink-2); }
+.tabs a.on { color:var(--brand); font-weight:600; box-shadow:inset 0 -2px 0 var(--brand); }
+.pad { padding:14px 18px 18px; display:flex; flex-direction:column; gap:12px; }
+.card { background:#fff; border:1px solid var(--e-line); border-radius:8px; padding:14px; }
+.card h3 { font-size:14.5px; display:flex; align-items:center; gap:8px; } .card .hint { font-size:12.5px; color:var(--e-ink-2); margin-top:2px; }
+.fld { display:grid; grid-template-columns:150px 1fr; gap:10px; align-items:center; margin-top:10px; font-size:13.5px; }
+.fld label { color:var(--e-ink-2); }
+.in { height:34px; border:1px solid var(--e-line); border-radius:6px; background:#fff; padding:0 10px; display:flex; align-items:center; gap:8px; font-size:13.5px; }
+.in.mono, .mono { font-family:"IBM Plex Mono",monospace; font-size:12.5px; }
+.in .r { margin-left:auto; color:var(--accent); font-weight:600; font-family:"IBM Plex Sans"; font-size:13px; }
+.seg { display:inline-flex; border:1px solid var(--e-line); border-radius:6px; overflow:hidden; } .seg i { font-style:normal; padding:6px 14px; font-size:13px; background:#fff; } .seg i.on { background:var(--brand); color:#fff; font-weight:600; }
+.ebtn { height:34px; padding:0 14px; border-radius:6px; background:var(--accent); color:#fff; font-weight:600; font-size:13.5px; display:inline-flex; align-items:center; gap:6px; }
+.ebtn.g { background:#fff; color:var(--e-ink); border:1px solid var(--e-line); } .ebtn.red { background:#fff; color:var(--stop); border:1px solid #efc4c4; }
+.okline { display:flex; align-items:center; gap:8px; background:#E7F4EA; color:#1E6B34; border-radius:6px; padding:8px 10px; font-size:13px; margin-top:10px; }
+.sw { display:flex; align-items:center; gap:12px; padding:9px 0; border-top:1px solid var(--e-line); font-size:13.5px; } .sw:first-of-type { border-top:0; }
+.sw .t { flex:1; } .sw .t span { display:block; font-size:12.5px; color:var(--e-ink-2); }
+.tg { width:36px; height:20px; border-radius:10px; background:#C9D3E2; position:relative; flex:none; } .tg::after { content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:#fff; }
+.tg.on { background:var(--accent); } .tg.on::after { left:18px; }
+.foot { display:flex; justify-content:flex-end; gap:8px; padding:10px 18px; background:#fff; border-top:1px solid var(--e-line); }
+.tag { font-size:11.5px; font-weight:600; border-radius:4px; padding:1px 7px; } .tag.b { background:var(--brand-soft); color:var(--brand); } .tag.g { background:var(--e-well); color:var(--e-ink-2); border:1px solid var(--e-line); } .tag.ok { background:#E7F4EA; color:#1E6B34; } .tag.d { background:var(--stop-soft); color:var(--stop); }
+.kv { display:grid; grid-template-columns:130px 1fr; gap:6px 10px; font-size:13.5px; margin-top:10px; } .kv span { color:var(--e-ink-2); }
+.modal { position:absolute; inset:0; background:rgba(18,28,46,.35); display:grid; place-items:center; }
+.modal .m { width:420px; background:#fff; border-radius:8px; box-shadow:0 10px 40px rgba(0,0,0,.25); }
+.modal .m h3 { padding:12px 16px; border-bottom:1px solid var(--e-line); font-size:15px; } .modal .m .mb { padding:12px 16px; display:flex; flex-direction:column; gap:10px; font-size:13.5px; }
+table.p { width:100%; border-collapse:collapse; font-size:13.5px; } table.p td { padding:8px 6px; border-top:1px solid var(--e-line); vertical-align:top; } table.p td:first-child { width:28px; }
+table.p td span { display:block; font-size:12.5px; color:var(--e-ink-2); }
+.cb { width:16px; height:16px; border-radius:3px; border:1.5px solid #9AA8BF; display:grid; place-items:center; margin-top:2px; } .cb.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+.note { max-width:1500px; margin:0 auto 10px; padding:0 20px; color:#33415e; font-size:13.5px; }
+</style></head><body>
+
+<!-- Lucide icons (lucide.dev, ISC) — the same set the shop front now uses -->
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="card" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/></symbol>
+  <symbol id="cash" viewBox="0 0 24 24"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></symbol>
+  <symbol id="lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></symbol>
+  <symbol id="refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+  <symbol id="plug" viewBox="0 0 24 24"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></symbol>
+</svg>
+
+<div class="caption">1 · Shop front: paying online at checkout
+  <small>Shows only when the shop has connected Razorpay and switched on “Pay online at checkout”. Without it the checkout is exactly as today. The payment window is Razorpay's own (their page, their security), so card or UPI details never pass through us or the shop's website.</small></div>
+<div class="row">
+  <div class="wrap"><div class="lbl">A · Review: how to pay</div>
+  <div class="ph"><div class="status"><span>9:41</span><span>●●● 5G</span></div>
+    <div class="bar"><svg class="i"><use href="#back"/></svg><b>Review and place order</b></div>
+    <div class="body">
+      <div class="box"><h3>Delivery to Home</h3><div style="font-size:13px;color:var(--ink-2)">Asha · 12 Lake Road, Kochi · Today 6–7 pm</div></div>
+      <div class="box"><div class="ln"><span>Items (4)</span><b>₹612.00</b></div><div class="ln"><span>Delivery</span><b>₹30.00</b></div><div class="ln tot"><span>To pay</span><span>₹642.00</span></div>
+        <div style="font-size:12px;color:var(--ink-3);margin-top:4px">Chicken is weighed when packed; the bill may differ a little.</div></div>
+      <h3 style="font-size:14px">How do you want to pay?</h3>
+      <div class="opt on"><div class="rd"></div><div><b>Pay online now</b><span>UPI, cards, netbanking, wallets</span><div class="ways"><i>UPI</i><i>Cards</i><i>Netbanking</i><i>Wallets</i></div></div></div>
+      <div class="opt"><div class="rd"></div><div><b>Cash on delivery</b><span>Pay the rider in cash or UPI</span></div></div>
+    </div>
+    <div class="cta"><div class="btn"><svg class="i s"><use href="#lock"/></svg>Pay ₹642.00</div><div class="small">Secured by Razorpay</div></div>
+  </div></div>
+
+  <div class="wrap"><div class="lbl">B · Razorpay's window opens</div>
+  <div class="ph"><div class="status"><span>9:41</span><span>●●● 5G</span></div>
+    <div class="bar"><svg class="i"><use href="#back"/></svg><b>Review and place order</b></div>
+    <div class="body" style="opacity:.5"><div class="box" style="height:90px"></div><div class="box" style="height:110px"></div></div>
+    <div class="dim"></div>
+    <div class="sheet"><div style="display:flex;justify-content:space-between;font-size:13px"><b>Demo Chicken Centre</b><b>₹642.00</b></div>
+      <div class="pg">Razorpay's own payment window<br>(UPI apps, card, netbanking…)<br><br>drawn by Razorpay's checkout.js — not by us</div>
+      <div class="small" style="margin:0">The order is already saved as “Payment pending”, so nothing is lost if the phone drops.</div>
+    </div>
+  </div></div>
+
+  <div class="wrap"><div class="lbl">C · Paid</div>
+  <div class="ph"><div class="status"><span>9:42</span><span>●●● 5G</span></div>
+    <div class="bar"><b>Order SO-26-0014</b></div>
+    <div class="body">
+      <div class="hero"><div class="tick"><svg class="i" style="width:28px;height:28px"><use href="#check"/></svg></div><h2>Order placed and paid</h2><p>The shop will confirm it shortly.</p></div>
+      <div class="box"><div class="ln"><span>Paid online</span><b>₹642.00</b></div><div class="ln"><span>How</span><b>UPI · 9:42 am</b></div><div class="ln"><span>Payment ref.</span><b class="mono" style="font-family:'IBM Plex Mono';font-size:12px">pay_N8xQ2…</b></div>
+        <div style="margin-top:6px"><span class="pill ok"><svg class="i s"><use href="#check"/></svg>Paid</span></div></div>
+      <div class="box" style="font-size:12.5px;color:var(--ink-2)">If the weighed bill comes to more, the rest is collected on delivery. If it comes to less, the difference is refunded to the same UPI / card (or kept for your next order, as the shop chooses).</div>
+      <div class="box"><h3>Items</h3><div class="ln"><span>Chicken curry cut · about 1 kg</span><b>₹260.00</b></div><div class="ln"><span>Boneless · about 500 g</span><b>₹210.00</b></div><div class="ln"><span>+ 2 more</span><b>₹142.00</b></div></div>
+    </div>
+  </div></div>
+
+  <div class="wrap"><div class="lbl">D · Payment not done</div>
+  <div class="ph"><div class="status"><span>9:44</span><span>●●● 5G</span></div>
+    <div class="bar"><b>Order SO-26-0015</b></div>
+    <div class="body">
+      <div class="hero"><div class="tick w"><svg class="i" style="width:28px;height:28px"><use href="#alert"/></svg></div><h2>Payment not done</h2><p>The window was closed or the bank declined it.<br>No money was taken.</p></div>
+      <div class="box"><div class="ln"><span>To pay</span><b>₹642.00</b></div><div style="margin-top:6px"><span class="pill warn">Payment pending</span></div>
+        <div style="font-size:12px;color:var(--ink-3);margin-top:6px">We keep the order for 30 minutes. After that it waits for the shop to call you.</div></div>
+    </div>
+    <div class="cta" style="display:flex;flex-direction:column;gap:8px"><div class="btn"><svg class="i s"><use href="#refresh"/></svg>Try again</div><div class="btn ghost"><svg class="i s"><use href="#cash"/></svg>Pay on delivery instead</div><div class="small" style="margin-top:0">“Pay on delivery” is hidden when the shop takes online payment only.</div></div>
+  </div></div>
+</div>
+
+<div class="caption">2 · Shop front: paying bills online (signed-in customers)
+  <small>“Pay bills online” switch. Paid online, the bill settles at once (no staff step); the UPI link stays as the fallback when Razorpay isn't connected.</small></div>
+<div class="row">
+  <div class="wrap"><div class="lbl">E · Account › To pay</div>
+  <div class="ph"><div class="status"><span>9:41</span><span>●●● 5G</span></div>
+    <div class="bar"><b>My account</b></div>
+    <div class="body">
+      <div class="topay"><span>To pay · 2 bills · oldest 4 Nov</span><b>₹855.00</b><div class="row2"><div class="b"><svg class="i s"><use href="#card"/></svg>Pay ₹855 online</div><div class="b o">See bills</div></div></div>
+      <div class="box"><div class="ln"><span>INV-26-0918 · 4 Nov</span><b>₹405.00 due</b></div><div class="ln"><span>INV-26-0902 · 1 Nov</span><b>₹450.00 due</b></div>
+        <div style="font-size:12px;color:var(--ink-3);margin-top:4px">Paying the whole amount clears the oldest bill first.</div></div>
+      <div class="box"><h3>Last payment</h3><div class="ln"><span>12 Nov · Cash</span><b>₹500.00</b></div></div>
+    </div>
+  </div></div>
+
+  <div class="wrap"><div class="lbl">F · A bill</div>
+  <div class="ph"><div class="status"><span>9:41</span><span>●●● 5G</span></div>
+    <div class="bar"><svg class="i"><use href="#back"/></svg><b>INV-26-0902</b></div>
+    <div class="body">
+      <div class="box"><div class="ln"><span>Bill total</span><b>₹450.00</b></div><div class="ln"><span>Paid</span><b>₹0.00</b></div><div class="ln tot"><span>Due</span><span>₹450.00</span></div><div style="margin-top:6px"><span class="pill warn">Due</span></div></div>
+      <div class="box"><h3>Items</h3><div class="ln"><span>Chicken curry cut · 1.2 kg</span><b>₹312.00</b></div><div class="ln"><span>Eggs · 30</span><b>₹138.00</b></div></div>
+      <div class="box" style="font-size:12.5px;color:var(--ink-2)">Paid ₹450 online → this card changes to <span class="pill ok">Paid</span> and the payment shows in Payments and the statement straight away.</div>
+    </div>
+    <div class="cta"><div class="btn"><svg class="i s"><use href="#lock"/></svg>Pay ₹450.00 online</div><div class="small">Or pay by UPI app · Download bill</div></div>
+  </div></div>
+</div>
+
+<div class="caption">3 · ERP › Online store › Payments (the business connects its own Razorpay)
+  <small>Needs <b>ecommerce.payments</b> (dangerous, owner/admin only by default). Secrets are stored encrypted and never shown again — only the last 4 characters. A Test store key always uses the Test keys, so a website under construction never takes real money.</small></div>
+<div class="row">
+  <div class="wrap"><div class="lbl">G · Connect Razorpay</div>
+  <div class="win wide">
+    <div class="top"><div class="mark">Q</div><span class="crumb">Online store › <b>Payments</b></span></div>
+    <div class="ph2"><h1>Online store</h1><span class="sub">· Demo Chicken Centre</span></div>
+    <div class="tabs"><a>Products</a><a>Categories</a><a>Banners</a><a>Settings</a><a class="on">Payments</a><a>API keys</a></div>
+    <div class="pad" style="display:grid;grid-template-columns:1.25fr 1fr;gap:12px">
+      <div class="card">
+        <h3><svg class="i s"><use href="#plug"/></svg>Razorpay <span class="tag ok">Connected</span></h3>
+        <div class="hint">Customers pay into your own Razorpay account. Get the keys at Razorpay Dashboard › Account &amp; Settings › API keys.</div>
+        <div class="fld"><label>Mode</label><div><span class="seg"><i>Test</i><i class="on">Live</i></span> &nbsp;<span style="font-size:12.5px;color:var(--e-ink-2)">Test keys are kept separately</span></div></div>
+        <div class="fld"><label>Key ID</label><div class="in mono">rzp_live_R4b…9KqT</div></div>
+        <div class="fld"><label>Key secret</label><div class="in mono">•••••••••••••4f2a<span class="r">Replace</span></div></div>
+        <div class="fld"><label>Webhook secret</label><div class="in mono">•••••••••••••a91c<span class="r">Replace</span></div></div>
+        <div class="fld"><label>Webhook address</label><div class="in mono" style="font-size:11.5px">https://app.quikpair.in/api/store/razorpay/wh_7Hq2kD…<span class="r"><svg class="i s"><use href="#copy"/></svg></span></div></div>
+        <div style="font-size:12px;color:var(--e-ink-3);margin:6px 0 0 160px">Paste it in Razorpay › Webhooks with the events payment.captured, payment.failed, refund.processed.</div>
+        <div class="okline"><svg class="i s"><use href="#check"/></svg>Connected as <b>Demo Chicken Centre</b> · checked today 9:12 am</div>
+        <div style="display:flex;gap:8px;margin-top:10px"><span class="ebtn g"><svg class="i s"><use href="#refresh"/></svg>Check the keys</span><span class="ebtn red">Disconnect</span></div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <div class="card"><h3>Where customers can pay online</h3>
+          <div class="sw"><div class="t">Pay online at checkout<span>Shown first on the review screen</span></div><div class="tg on"></div></div>
+          <div class="sw"><div class="t">Pay bills online<span>Account › To pay and each bill</span></div><div class="tg on"></div></div>
+          <div class="sw"><div class="t">Online payment only<span>Hide cash on delivery / pay at pickup</span></div><div class="tg"></div></div>
+        </div>
+        <div class="card"><h3>When the weighed bill differs</h3>
+          <div class="sw"><div class="t">Bill is more<span>Collect the rest on delivery</span></div><span class="tag g">always</span></div>
+          <div class="sw"><div class="t">Bill is less<span>Refund the difference · or keep it as advance</span></div><span class="seg"><i class="on">Refund</i><i>Keep</i></span></div>
+        </div>
+        <div class="card" style="font-size:12.5px;color:var(--e-ink-2)">Payments come in under the payment method <b>Razorpay</b> (made for you). Razorpay's payout to your bank is a transfer you enter when it lands.</div>
+      </div>
+    </div>
+    <div class="foot"><span class="ebtn g">Cancel</span><span class="ebtn">Save</span></div>
+  </div></div>
+</div>
+
+<div class="caption">4 · ERP › Sales order: the online order card, with refund
+  <small>Everyone who can see the order sees the payment line. <b>Refund</b> needs <b>ecommerce.refund</b>. Cancelling a paid order asks to refund in the same step.</small></div>
+<div class="row">
+  <div class="wrap"><div class="lbl">H · Paid online · Refund</div>
+  <div class="win" style="position:relative;height:430px">
+    <div class="top"><div class="mark">Q</div><span class="crumb">Sales › Orders › <b>SO-26-0014</b></span></div>
+    <div class="pad">
+      <div class="card"><h3>Online order <span class="tag b">Delivery</span> <span class="tag ok">Paid online</span></h3>
+        <div class="kv"><span>Customer</span><b>Asha · +91 98470 12345</b><span>Paid</span><b>₹642.00 · UPI · 21 Nov 9:42 am</b><span>Razorpay ref.</span><span class="mono" style="color:var(--e-ink)">pay_N8xQ2LmT0aZk · order_N8xP…</span><span>Refunded</span><b>—</b></div>
+        <div style="display:flex;gap:8px;margin-top:12px"><span class="ebtn">Confirm order</span><span class="ebtn g"><svg class="i s"><use href="#undo"/></svg>Refund…</span><span class="ebtn red">Cancel order</span></div>
+      </div>
+    </div>
+    <div class="modal"><div class="m"><h3>Refund to the customer</h3><div class="mb">
+      <div>Goes back to the same UPI / card through Razorpay. Usually 5–7 days for cards, faster for UPI.</div>
+      <div class="fld" style="margin:0;grid-template-columns:110px 1fr"><label>Amount</label><div class="in">₹ 642.00 <span class="r" style="color:var(--e-ink-3);font-weight:400">of 642.00</span></div></div>
+      <div class="fld" style="margin:0;grid-template-columns:110px 1fr"><label>Reason</label><div class="in" style="color:var(--e-ink-3)">Out of stock</div></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px"><span class="ebtn g">Back</span><span class="ebtn" style="background:var(--stop)">Refund ₹642.00</span></div>
+    </div></div></div>
+  </div></div>
+
+  <div class="wrap"><div class="lbl">I · Payment pending (staff view)</div>
+  <div class="win" style="height:430px">
+    <div class="top"><div class="mark">Q</div><span class="crumb">Sales › Orders › <b>SO-26-0015</b></span></div>
+    <div class="pad">
+      <div class="card"><h3>Online order <span class="tag b">Delivery</span> <span class="tag d">Payment not done</span></h3>
+        <div class="kv"><span>Customer</span><b>Ravi · +91 99461 55555</b><span>To pay</span><b>₹642.00 online — not paid</b><span>Tried</span><b>21 Nov 9:43 am · declined by bank</b></div>
+        <div style="font-size:12.5px;color:var(--e-ink-2);margin-top:10px">The customer can still try again from the order link. Confirming it now makes it cash on delivery.</div>
+        <div style="display:flex;gap:8px;margin-top:12px"><span class="ebtn">Confirm as cash on delivery</span><span class="ebtn red">Cancel order</span></div>
+      </div>
+    </div>
+  </div></div>
+</div>
+
+<div class="caption">5 · Super admin › Integrations (platform settings, no redeploy)
+  <small>For the platform owner only. Each value says where it comes from: <b>Set here</b> wins; otherwise the server's own setting is used, so nothing breaks before this is filled in. Database, Supabase and encryption keys stay on the server and are not listed.</small></div>
+<div class="row">
+  <div class="wrap"><div class="lbl">J · Integrations</div>
+  <div class="win wide">
+    <div class="top" style="background:#121C2E"><div class="mark" style="color:#121C2E">Q</div><span class="crumb">Super admin › <b>Integrations</b></span></div>
+    <div class="tabs" style="background:#fff;padding-top:6px"><a>Businesses</a><a>Plans</a><a>Payments</a><a>PCs</a><a>AI</a><a class="on">Integrations</a><a>Activity</a></div>
+    <div class="pad" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div class="card"><h3>WhatsApp sign-in codes <span class="tag ok">Set here</span></h3><div class="hint">The number that sends customers their sign-in code (all shops share it).</div>
+        <div class="fld"><label>Phone number ID</label><div class="in mono">1098 4472 1150 233</div></div>
+        <div class="fld"><label>Access token</label><div class="in mono">••••••••••••EZAx<span class="r">Replace</span></div></div>
+        <div class="fld"><label>Template</label><div class="in">login_code</div></div>
+        <div class="fld"><label>Language</label><div class="in">en</div></div>
+        <div style="display:flex;gap:8px;margin-top:10px"><span class="ebtn g">Send a test code…</span></div>
+      </div>
+      <div class="card"><h3>WhatsApp delivery updates <span class="tag g">From the server</span></h3><div class="hint">Checks messages Meta sends back (delivered, read).</div>
+        <div class="fld"><label>App secret</label><div class="in mono" style="color:var(--e-ink-3)">set on the server<span class="r">Set here</span></div></div>
+        <div class="fld"><label>Verify token</label><div class="in mono" style="color:var(--e-ink-3)">set on the server<span class="r">Set here</span></div></div>
+        <div class="fld"><label>Webhook address</label><div class="in mono" style="font-size:11.5px">https://app.quikpair.in/api/whatsapp/webhook<span class="r"><svg class="i s"><use href="#copy"/></svg></span></div></div>
+      </div>
+      <div class="card"><h3>Maps <span class="tag g">From the server</span></h3><div class="hint">Routing server for delivery distance and the rider's route.</div>
+        <div class="fld"><label>Routing (OSRM) URL</label><div class="in mono" style="color:var(--e-ink-3)">https://router.project-osrm.org<span class="r">Set here</span></div></div>
+      </div>
+      <div class="card"><h3>Subscription payments <span class="tag g">Later (L4)</span></h3><div class="hint">The platform's own Razorpay account, for shops paying their plan. Not the shops' store payments — each shop connects its own.</div></div>
+    </div>
+    <div class="foot"><span class="ebtn g">Cancel</span><span class="ebtn">Save</span></div>
+  </div></div>
+</div>
+
+<div class="caption">6 · ERP › Settings › Roles: the Online store permissions
+  <small>The broad “Manage the online store” is split into one tick per option. Roles that had it keep everything except the three ⚠ ones, which stay owner/admin until someone ticks them.</small></div>
+<div class="row">
+  <div class="wrap"><div class="lbl">K · Role “Manager” › Online store</div>
+  <div class="win">
+    <div class="top"><div class="mark">Q</div><span class="crumb">Settings › Roles › <b>Manager</b></span></div>
+    <div class="pad"><div class="card"><h3><svg class="i s"><use href="#shield"/></svg>Online store <span style="margin-left:auto;font-size:12.5px;font-weight:400;color:var(--accent)">Tick all · Clear</span></h3>
+      <table class="p">
+        <tr><td><div class="cb on"><svg class="i" style="width:12px;height:12px;stroke-width:3"><use href="#check"/></svg></div></td><td><b>See the online store</b><span>Open the Online store screens, read only</span></td></tr>
+        <tr><td><div class="cb on"><svg class="i" style="width:12px;height:12px;stroke-width:3"><use href="#check"/></svg></div></td><td><b>Store settings</b><span>Shop, hours, delivery, pickup, look &amp; pages</span></td></tr>
+        <tr><td><div class="cb on"><svg class="i" style="width:12px;height:12px;stroke-width:3"><use href="#check"/></svg></div></td><td><b>Products online</b><span>Which products and categories show, titles, pictures, offers</span></td></tr>
+        <tr><td><div class="cb on"><svg class="i" style="width:12px;height:12px;stroke-width:3"><use href="#check"/></svg></div></td><td><b>Banners</b><span>Add, change and order the banners</span></td></tr>
+        <tr><td><div class="cb on"><svg class="i" style="width:12px;height:12px;stroke-width:3"><use href="#check"/></svg></div></td><td><b>Checkout and customer account</b><span>The Checkout and Customer account cards; unblock numbers</span></td></tr>
+        <tr><td><div class="cb on"><svg class="i" style="width:12px;height:12px;stroke-width:3"><use href="#check"/></svg></div></td><td><b>Block a number</b><span>“Block this number” on an online order</span></td></tr>
+        <tr><td><div class="cb"></div></td><td><b>Online payments</b> <span class="tag d" style="display:inline">⚠ sensitive</span><span>Connect or change Razorpay and the payment switches</span></td></tr>
+        <tr><td><div class="cb"></div></td><td><b>Refund online payments</b> <span class="tag d" style="display:inline">⚠ sensitive</span><span>Send money back through Razorpay</span></td></tr>
+        <tr><td><div class="cb"></div></td><td><b>Store API keys</b> <span class="tag d" style="display:inline">⚠ sensitive</span><span>Make and revoke keys for the website or app</span></td></tr>
+      </table>
+      <div style="font-size:12.5px;color:var(--e-ink-2);margin-top:8px">Confirming and billing online orders stay under <b>Sales orders</b>; “Save to customer” stays under <b>Customers</b>.</div>
+    </div></div>
+  </div></div>
+
+  <div class="wrap"><div class="lbl">L · Without the tick (a cashier opening Payments)</div>
+  <div class="win">
+    <div class="top"><div class="mark">Q</div><span class="crumb">Online store › <b>Payments</b></span></div>
+    <div class="tabs"><a>Products</a><a>Categories</a><a>Banners</a><a>Settings</a><a class="on">Payments</a></div>
+    <div class="pad"><div class="card"><h3><svg class="i s"><use href="#plug"/></svg>Razorpay <span class="tag ok">Connected</span></h3>
+      <div class="hint">Customers can pay online at checkout and pay their bills online.</div>
+      <div style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px;color:var(--e-ink-2)"><svg class="i s"><use href="#lock"/></svg>Only someone with “Online payments” can see or change the keys and switches.</div>
+    </div>
+    <div style="font-size:12.5px;color:var(--e-ink-2)">Tabs, cards and buttons hide or turn read-only without their tick, and the server checks every save again — hiding is not the only lock. The API keys tab is hidden altogether here.</div></div>
+  </div></div>
+</div>
+<div style="height:40px"></div>
+</body></html>

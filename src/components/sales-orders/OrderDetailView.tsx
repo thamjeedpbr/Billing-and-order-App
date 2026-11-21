@@ -12,6 +12,7 @@ import { useBillChoice } from "@/components/sales-orders/BillChoice";
 import { isKitchenDone } from "@/lib/orders";
 import { PhoneText } from "@/components/phone/PhoneText";
 import { displayTimeZone } from "@/lib/format";
+import { OnlineOrderCard, type OnlinePaymentRow } from "@/components/sales-orders/OnlineOrderCard";
 
 type Order = Awaited<ReturnType<typeof import("@/lib/services/sales-orders").getSalesOrder>> extends infer T
   ? NonNullable<T>
@@ -24,6 +25,10 @@ export function OrderDetailView({
   canInvoice,
   canCancel,
   canReprint = false,
+  canBlockNumber = false,
+  canSaveAddress = false,
+  onlinePayments = [],
+  canRefund = false,
 }: {
   order: Order;
   sym: string;
@@ -31,7 +36,12 @@ export function OrderDetailView({
   canInvoice: boolean;
   canCancel: boolean;
   canReprint?: boolean;
+  canBlockNumber?: boolean;
+  canSaveAddress?: boolean;
+  onlinePayments?: OnlinePaymentRow[];
+  canRefund?: boolean;
 }) {
+  const online = order.source === "web";
   const router = useRouter();
   const { ask, confirmDialog } = useConfirm();
   const [busy, setBusy] = useState(false);
@@ -108,8 +118,10 @@ export function OrderDetailView({
     }
   };
 
+  // paid online (docs/27 §7d): cancelling refunds it through Razorpay
+  const paidOnline = onlinePayments.filter((p) => p.status === "paid").reduce((a, p) => a + Number(p.refundable), 0);
   const handleCancel = async () => {
-    const reason = prompt("Enter cancellation reason:");
+    const reason = prompt(paidOnline > 0.004 ? `Cancelling refunds ${fmt(paidOnline, sym)} paid online, through Razorpay.\n\nEnter cancellation reason:` : "Enter cancellation reason:");
     if (!reason?.trim()) return;
     setBusy(true);
     const res = await cancelOrder({ id: order.id, reason: reason.trim() });
@@ -152,7 +164,7 @@ export function OrderDetailView({
                   : "amber"
               }
             >
-              {order.status}
+              {online && order.status === "draft" ? "Online — to confirm" : order.status}
             </Badge>
             <LinkButton href="/sales/orders" variant="secondary">
               ← Back to orders
@@ -169,7 +181,7 @@ export function OrderDetailView({
             )}
             {order.status === "draft" && (
               <Button variant="primary" disabled={busy} onClick={handleConfirmOrder}>
-                Send to Kitchen
+                {online ? "Confirm order" : "Send to Kitchen"}
               </Button>
             )}
             {(order.status === "ready" || (order.status === "confirmed" && canInvoice)) && (
@@ -190,8 +202,8 @@ export function OrderDetailView({
               )
             )}
             {isOpen && canCancel && (
-              <Button variant="danger" disabled={busy} onClick={handleCancel}>
-                Cancel Order
+              <Button variant="danger" disabled={busy || (paidOnline > 0.004 && !canRefund)} onClick={handleCancel} title={paidOnline > 0.004 && !canRefund ? "Paid online: cancelling refunds it, which needs \"Refund online payments\"" : undefined}>
+                {paidOnline > 0.004 ? `Cancel and refund ${fmt(paidOnline, sym)}` : "Cancel Order"}
               </Button>
             )}
           </div>
@@ -237,6 +249,14 @@ export function OrderDetailView({
           )}
         </Card>
       </div>
+
+      {online && (
+        <OnlineOrderCard orderId={order.id} meta={(order.meta ?? {}) as Record<string, unknown>} address={order.deliveryAddress} customerName={order.customer?.displayName ?? null}
+          canBlock={canBlockNumber} canSaveAddress={canSaveAddress} payments={onlinePayments} canRefund={canRefund} sym={sym} />
+      )}
+      {online && order.notes && (
+        <Card className="p-3 text-[13.5px]"><span className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Note from the customer</span><div className="mt-1 whitespace-pre-wrap">{order.notes}</div></Card>
+      )}
 
       {/* Tickets & stations breakdown */}
       {order.tickets.length > 0 && (

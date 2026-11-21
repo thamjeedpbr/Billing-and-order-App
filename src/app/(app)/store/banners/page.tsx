@@ -16,7 +16,7 @@ export default async function BannersPage({ searchParams }: { searchParams: Prom
   const { session } = g;
   const sp = await searchParams;
   const edit = num(sp, "edit"), isNew = str(sp, "new") === "1";
-  const manage = can(session, "ecommerce.manage");
+  const manage = can(session, "ecommerce.banners");
   const [banners, { categories }, products] = await Promise.all([listBanners(session), storePickLists(session), onlineProductPickList(session)]);
   const today = localNow(session.business!.timeZone).date;
   const views: BannerView[] = banners.map((b) => ({ id: b.id, imageUrl: b.imageUrl, title: b.title, subtitle: b.subtitle, linkType: b.linkType as BannerView["linkType"], linkRef: b.linkRef, startsOn: b.startsOn, endsOn: b.endsOn, sortOrder: b.sortOrder, isActive: b.isActive }));

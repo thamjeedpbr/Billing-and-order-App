@@ -1,0 +1,202 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Customer account: orders, bills, dues, payments, statement — mock-ups (docs/27 §7c)</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Sans:wght@400;500;600&display=swap"><style>
+:root { --shop:#B3261E; --shop-soft:#FBEAE8; --ink:#1B1B1F; --ink-2:#55565E; --ink-3:#8A8B93; --line:#E4E4EA; --well:#F6F6F9; --ok:#1E7B34; }
+* { box-sizing:border-box; } h1,h2,h3,p { margin:0; }
+body { margin:0; background:#dfe3ea; font-family:"Inter",system-ui,-apple-system,sans-serif; color:var(--ink); font-size:14px; line-height:1.4; -webkit-font-smoothing:antialiased; }
+.caption { max-width:1440px; margin:36px auto 12px; font-weight:600; color:#22304a; font-size:16px; }
+.caption small { display:block; font-weight:400; color:#4b5872; margin-top:3px; font-size:14px; }
+.row { max-width:1440px; margin:0 auto 20px; display:flex; gap:28px; flex-wrap:wrap; }
+.ph { width:390px; height:844px; background:#fff; border-radius:36px; overflow:hidden; position:relative; box-shadow:0 12px 40px rgba(20,30,60,.18); border:10px solid #111; display:flex; flex-direction:column; }
+.ph .lbl { position:absolute; top:-34px; left:0; font-weight:600; color:#22304a; }
+.wrap { position:relative; padding-top:34px; }
+.status { height:30px; flex:none; display:flex; justify-content:space-between; padding:6px 22px 0; font-size:12px; font-weight:600; }
+.hd { flex:none; display:flex; align-items:center; gap:10px; padding:8px 14px; }
+.logo { width:36px; height:36px; border-radius:10px; background:var(--shop); color:#fff; display:grid; place-items:center; font-weight:800; font-size:15px; }
+.hd b { font-size:15.5px; display:block; line-height:1.1; } .hd span { font-size:12px; color:var(--ink-2); }
+.ico { margin-left:auto; display:flex; gap:12px; font-size:19px; } .ico i { font-style:normal; position:relative; }
+.ico i em { position:absolute; top:-6px; right:-8px; background:var(--shop); color:#fff; font-style:normal; font-size:10px; font-weight:700; border-radius:8px; padding:0 5px; }
+.search { margin:4px 14px 8px; height:40px; border-radius:12px; background:var(--well); display:flex; align-items:center; padding:0 12px; color:var(--ink-3); gap:8px; }
+.notice { background:var(--shop-soft); color:var(--shop); font-size:12.5px; font-weight:600; padding:7px 14px; }
+.body { flex:1; overflow:hidden; padding:0 14px; display:flex; flex-direction:column; gap:14px; } .body > * { flex:none; }
+.ban { height:150px; border-radius:16px; background:linear-gradient(120deg,var(--shop),#E8743B); color:#fff; padding:16px; display:flex; flex-direction:column; justify-content:flex-end; position:relative; }
+.ban b { font-size:20px; } .ban span { font-size:13px; opacity:.9; }
+.dots { position:absolute; bottom:10px; right:14px; display:flex; gap:4px; } .dots i { width:6px; height:6px; border-radius:3px; background:rgba(255,255,255,.5); } .dots i.on { width:16px; background:#fff; }
+.chip-row { display:flex; gap:8px; overflow:hidden; }
+.chip { flex:none; height:32px; padding:0 12px; border-radius:16px; border:1px solid var(--line); display:flex; align-items:center; font-size:13px; font-weight:500; white-space:nowrap; }
+.chip.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+.cats { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; text-align:center; font-size:12px; font-weight:500; }
+.cats div i { display:block; width:64px; height:64px; margin:0 auto 5px; border-radius:50%; background:var(--well); font-style:normal; font-size:28px; line-height:64px; }
+.sec { display:flex; align-items:baseline; } .sec h3 { font-size:16px; } .sec a { margin-left:auto; color:var(--shop); font-size:13px; font-weight:600; }
+.cards { display:flex; gap:10px; overflow:hidden; }
+.card { flex:none; width:150px; border:1px solid var(--line); border-radius:14px; overflow:hidden; }
+.grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.grid .card { width:auto; }
+.img { height:110px; background:linear-gradient(135deg,#f1e4dc,#e9d3c5); display:grid; place-items:center; font-size:40px; position:relative; }
+.off { position:absolute; top:8px; left:8px; background:var(--shop); color:#fff; font-size:11px; font-weight:700; padding:2px 7px; border-radius:6px; }
+.out { position:absolute; inset:0; background:rgba(255,255,255,.6); display:grid; place-items:center; font-size:12px; font-weight:700; color:var(--ink-2); }
+.cb { padding:8px 10px 10px; } .cb b { font-size:13.5px; display:block; font-weight:600; line-height:1.25; } .cb small { color:var(--ink-3); font-size:12px; }
+.pr { display:flex; align-items:center; gap:6px; margin-top:5px; } .pr b { font-size:14.5px; } .pr s { color:var(--ink-3); font-size:12px; }
+.add { margin-left:auto; height:30px; padding:0 12px; border-radius:9px; border:1.5px solid var(--shop); color:var(--shop); font-weight:700; font-size:12.5px; display:flex; align-items:center; }
+.nav { flex:none; height:64px; border-top:1px solid var(--line); display:grid; grid-template-columns:repeat(4,1fr); text-align:center; font-size:11.5px; color:var(--ink-3); padding-top:8px; }
+.nav div i { display:block; font-style:normal; font-size:20px; } .nav .on { color:var(--shop); font-weight:600; }
+.btn { height:50px; border-radius:14px; background:var(--shop); color:#fff; font-weight:700; font-size:15.5px; display:flex; align-items:center; justify-content:center; gap:8px; }
+.btn.ghost { background:#fff; color:var(--ink); border:1px solid var(--line); }
+.fld { display:flex; flex-direction:column; gap:6px; } .fld label { font-size:13px; font-weight:600; color:var(--ink-2); }
+.inp { height:50px; border:1.5px solid var(--line); border-radius:12px; display:flex; align-items:center; padding:0 14px; font-size:16px; gap:8px; }
+.inp.focus { border-color:var(--shop); }
+.otp { display:grid; grid-template-columns:repeat(6,1fr); gap:8px; } .otp i { height:56px; border:1.5px solid var(--line); border-radius:12px; display:grid; place-items:center; font-style:normal; font-size:22px; font-weight:700; } .otp i.f { border-color:var(--shop); }
+.muted { color:var(--ink-2); font-size:13px; }
+.line { display:flex; gap:10px; align-items:center; padding:10px 0; border-bottom:1px solid var(--line); }
+.line .th { width:56px; height:56px; border-radius:10px; background:linear-gradient(135deg,#f1e4dc,#e9d3c5); display:grid; place-items:center; font-size:26px; flex:none; }
+.step { display:flex; align-items:center; border:1px solid var(--line); border-radius:10px; height:32px; } .step span { width:30px; text-align:center; font-weight:700; color:var(--shop); } .step b { min-width:52px; text-align:center; font-size:13px; }
+.tot { display:flex; justify-content:space-between; font-size:14px; padding:3px 0; } .tot.big { font-size:17px; font-weight:700; padding-top:8px; border-top:1px solid var(--line); margin-top:4px; }
+.box { border:1px solid var(--line); border-radius:14px; padding:12px; }
+.pill { display:inline-flex; height:20px; padding:0 8px; border-radius:10px; font-size:11px; font-weight:700; align-items:center; background:var(--shop-soft); color:var(--shop); }
+.map { height:150px; border-radius:14px; background:repeating-linear-gradient(0deg,#eef1f4 0 22px,#e3e8ee 22px 23px),repeating-linear-gradient(90deg,#eef1f4 0 22px,#e3e8ee 22px 23px); background-blend-mode:multiply; position:relative; }
+.map .pin { position:absolute; left:50%; top:45%; transform:translate(-50%,-100%); font-size:32px; }
+.map .me { position:absolute; right:10px; bottom:10px; background:#fff; border:1px solid var(--line); border-radius:10px; padding:6px 10px; font-size:12.5px; font-weight:600; }
+.desk { width:1440px; height:860px; margin:0 auto 20px; background:#fff; overflow:hidden; box-shadow:0 12px 40px rgba(20,30,60,.18); display:flex; flex-direction:column; }
+.dh { display:flex; align-items:center; gap:14px; padding:14px 48px; border-bottom:1px solid var(--line); }
+.dh .search { width:460px; margin:0 0 0 30px; }
+.dh nav { display:flex; gap:22px; font-weight:500; margin-left:auto; } .dh nav a { color:var(--ink-2); }
+.dmain { padding:20px 48px; display:flex; flex-direction:column; gap:22px; overflow:hidden; }
+.dban { height:300px; border-radius:20px; background:linear-gradient(120deg,var(--shop),#E8743B); color:#fff; padding:36px; display:flex; flex-direction:column; justify-content:flex-end; gap:6px; }
+.dban b { font-size:38px; } .dban span { font-size:17px; opacity:.9; } .dban .btn { width:180px; background:#fff; color:var(--shop); margin-top:8px; }
+.dgrid { display:grid; grid-template-columns:repeat(6,1fr); gap:16px; } .dgrid .card { width:auto; } .dgrid .img { height:150px; }
+.note { max-width:1440px; margin:0 auto; font-size:13.5px; color:#22304a; } .note li { margin:3px 0; }
+.erp { width:1440px; margin:0 auto 20px; background:#EEF3FA; padding:20px; font-family:"IBM Plex Sans",system-ui,sans-serif; box-shadow:0 12px 40px rgba(20,30,60,.18); }
+.erp .gbox { background:#fff; border:1px solid #D5DEEA; border-radius:10px; padding:14px 16px; max-width:900px; }
+.erp h2 { font-size:15px; margin-bottom:10px; } .erp .g3 { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; } .erp .fld label { color:#4B5872; font-weight:500; }
+.erp .inp { height:38px; border-radius:8px; border:1px solid #D5DEEA; font-size:14px; } .erp .up { height:84px; border:1px dashed #D5DEEA; border-radius:8px; display:grid; place-items:center; color:#1A5FE0; font-weight:500; font-size:13px; }
+.erp .new { outline:2px dashed #1A5FE0; outline-offset:4px; border-radius:8px; }
+.erp .seg { display:flex; border:1px solid #D5DEEA; border-radius:8px; overflow:hidden; } .erp .seg a { flex:1; text-align:center; padding:8px; font-size:13px; border-right:1px solid #E6ECF5; } .erp .seg a.on { background:#E8F0FD; color:#0B3D91; font-weight:600; }
+.sw { display:flex; gap:6px; } .sw i { width:28px; height:28px; border-radius:8px; display:block; } 
+
+.opt { border:1.5px solid var(--line); border-radius:14px; padding:12px; display:flex; gap:10px; align-items:flex-start; }
+.opt.on { border-color:var(--shop); background:#fff; box-shadow:0 0 0 3px var(--shop-soft); }
+.opt .rd { width:20px; height:20px; border-radius:50%; border:2px solid var(--line); flex:none; margin-top:1px; }
+.opt.on .rd { border:6px solid var(--shop); }
+.opt b { display:block; font-size:14px; } .opt small { color:var(--ink-2); font-size:12.5px; display:block; margin-top:2px; }
+.tag { display:inline-flex; height:19px; padding:0 7px; border-radius:6px; font-size:10.5px; font-weight:700; align-items:center; background:var(--well); color:var(--ink-2); margin-left:6px; vertical-align:1px; }
+.tag.def { background:var(--shop-soft); color:var(--shop); }
+.or { display:flex; align-items:center; gap:10px; color:var(--ink-3); font-size:12px; } .or:before,.or:after { content:""; flex:1; height:1px; background:var(--line); }
+.two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.inp.sm { height:44px; font-size:14.5px; } .ph-t { color:var(--ink-3); }
+.chk { display:flex; gap:8px; align-items:center; font-size:13px; } .chk i { width:18px; height:18px; border-radius:5px; background:var(--shop); color:#fff; font-style:normal; font-size:12px; display:grid; place-items:center; }
+.foot { flex:none; padding:10px 14px 18px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:8px; }
+.back { flex:none; display:flex; align-items:center; gap:10px; padding:8px 14px 10px; font-weight:700; font-size:16px; } .back i { font-style:normal; font-size:20px; color:var(--ink-2); }
+.erp .badge { display:inline-flex; height:22px; padding:0 9px; border-radius:11px; font-size:12px; font-weight:600; align-items:center; }
+.erp .b-warn { background:#FFF4DB; color:#8A5A00; } .erp .b-blue { background:#E8F0FD; color:#0B3D91; }
+.erp .lnk { color:#1A5FE0; font-weight:500; font-size:13px; } .erp .lnk.red { color:#B42318; }
+.erp .kv { display:grid; grid-template-columns:150px 1fr; gap:6px 12px; font-size:13.5px; } .erp .kv span { color:#4B5872; }
+.erp .hint { font-size:12.5px; color:#4B5872; margin-top:6px; }
+
+.ac-tabs { display:flex; gap:6px; overflow:hidden; } .ac-tabs .chip { height:30px; font-size:12.5px; }
+.due { border-radius:16px; background:var(--shop); color:#fff; padding:14px; display:flex; flex-direction:column; gap:4px; }
+.due small { opacity:.85; font-size:12.5px; } .due b { font-size:26px; } .due .row2 { display:flex; gap:8px; margin-top:6px; }
+.due .wbtn { flex:1; height:40px; border-radius:11px; background:#fff; color:var(--shop); font-weight:700; display:flex; align-items:center; justify-content:center; font-size:14px; }
+.due .obtn { flex:1; height:40px; border-radius:11px; border:1.5px solid rgba(255,255,255,.6); color:#fff; font-weight:600; display:flex; align-items:center; justify-content:center; font-size:13.5px; }
+.due.zero { background:#E6F4EA; color:var(--ok); }
+.li { display:flex; gap:10px; align-items:center; padding:10px 0; border-bottom:1px solid var(--line); }
+.li .m { flex:1; min-width:0; } .li .m b { display:block; font-size:14px; } .li .m span { color:var(--ink-2); font-size:12.5px; }
+.li .r { text-align:right; } .li .r b { display:block; font-size:14px; }
+.st { display:inline-flex; height:20px; padding:0 8px; border-radius:10px; font-size:11px; font-weight:700; align-items:center; }
+.st.due-s { background:#FDECEA; color:#B42318; } .st.paid { background:#E6F4EA; color:var(--ok); } .st.part { background:#FFF4DB; color:#8A5A00; } .st.wait { background:var(--well); color:var(--ink-2); }
+.steps { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; font-size:11.5px; color:var(--ink-3); } .steps i { font-style:normal; border-top:4px solid var(--line); padding-top:5px; } .steps i.on { border-color:var(--shop); color:var(--ink); font-weight:600; }
+.billcard { border:1.5px solid var(--shop); border-radius:14px; padding:12px; background:#fff; }
+.sttab { width:100%; border-collapse:collapse; font-size:12.5px; } .sttab td { padding:7px 0; border-bottom:1px solid var(--line); vertical-align:top; } .sttab td.n { text-align:right; white-space:nowrap; } .sttab tr.h td { color:var(--ink-3); font-size:11.5px; font-weight:600; }
+.sttab td small { display:block; color:var(--ink-3); font-size:11.5px; }
+.lock { background:var(--well); border-radius:14px; padding:14px; display:flex; flex-direction:column; gap:8px; }
+.erp .tg { display:flex; align-items:flex-start; gap:10px; padding:10px 0; border-bottom:1px solid #E6ECF5; } .erp .tg:last-child { border-bottom:0; }
+.erp .tg i { width:36px; height:20px; border-radius:10px; background:#1A5FE0; flex:none; position:relative; margin-top:2px; } .erp .tg i:after { content:""; position:absolute; right:2px; top:2px; width:16px; height:16px; border-radius:50%; background:#fff; }
+.erp .tg i.off { background:#C9D3E1; } .erp .tg i.off:after { right:auto; left:2px; }
+.erp .tg b { display:block; font-size:14px; } .erp .tg span { font-size:12.5px; color:#4B5872; }
+</style></head><body>
+<p class="caption">Customer account — mock-ups<small>docs/27 §7c · only after the WhatsApp code: orders, the bills they became, what's due, payments, statement · guests and the order link see their one order only · red = the demo shop's colour</small></p>
+<div class="row" style="margin-top:44px"><div class="wrap"><div class="ph"><span class="lbl">1 · Account (signed in with the code)</span><div class="status"><span>9:41</span><span>●●● 5G ▮</span></div><div class="hd"><div class="logo">DC</div><div><b>Demo Chicken Stall</b><span>Fresh cuts, delivered</span></div><div class="ico"><i>🔍</i><i>🛒</i></div></div><div class="body">
+ <div style="display:flex;align-items:center"><div><h2 style="font-size:20px">Hi, Asha</h2><span class="muted">+91 98765 43210</span></div><span class="chip" style="margin-left:auto">Sign out</span></div>
+ <div class="due"><small>To pay the shop</small><b>₹ 1,240.00</b><small>2 bills · oldest from 4 Nov · last payment ₹ 500 on 12 Nov</small>
+  <div class="row2"><span class="wbtn">Pay by UPI</span><span class="obtn">See bills</span></div></div>
+ <div class="ac-tabs"><span class="chip on">Orders</span><span class="chip">Bills</span><span class="chip">Payments</span><span class="chip">Statement</span><span class="chip">Addresses</span><span class="chip">Profile</span></div>
+ <div>
+  <div class="li"><div class="m"><b>SO-26-0142 <span class="st wait">To confirm</span></b><span>Today, 9:42 am · 3 items</span></div><div class="r"><b>₹ 642</b><span class="muted">about</span></div></div>
+  <div class="li"><div class="m"><b>SO-26-0131 <span class="st part">Billed · ₹ 240 due</span></b><span>18 Nov · billed as INV-26-0918</span></div><div class="r"><b>₹ 740</b></div></div>
+  <div class="li"><div class="m"><b>SO-26-0117 <span class="st paid">Delivered · paid</span></b><span>12 Nov · INV-26-0871</span></div><div class="r"><b>₹ 1,180</b></div></div>
+  <div class="li"><div class="m"><b>SO-26-0102 <span class="st wait">Cancelled by you</span></b><span>9 Nov</span></div><div class="r"><b style="color:var(--ink-3)">₹ 320</b></div></div>
+ </div></div><div class="nav"><div class=""><i>🏠</i>Home</div><div class=""><i>▦</i>Categories</div><div class=""><i>🛒</i>Cart</div><div class="on"><i>👤</i>Account</div></div></div></div><div class="wrap"><div class="ph"><span class="lbl">2 · An order that became a bill</span><div class="status"><span>9:41</span><span>●●● 5G ▮</span></div><div class="back"><i>←</i>SO-26-0131</div><div class="body">
+ <div class="box"><div class="tot"><b>Billed</b><span class="muted">18 Nov, 6:10 pm</span></div>
+  <div class="steps" style="margin-top:8px"><i class="on">Sent</i><i class="on">Confirmed</i><i class="on">Billed</i><i>Delivered</i></div></div>
+ <div class="billcard"><div class="tot"><b>Bill INV-26-0918</b><span class="st part">₹ 240 due</span></div>
+  <div class="tot"><span>Ordered (about)</span><span>₹ 722.00</span></div>
+  <div class="tot"><span>Billed — weighed at the shop</span><b>₹ 740.00</b></div>
+  <div class="tot"><span>Paid · cash on delivery</span><span>₹ 500.00</span></div>
+  <div class="tot big"><span>Still to pay</span><span>₹ 240.00</span></div>
+  <div class="row2" style="display:flex;gap:8px;margin-top:10px"><span class="btn" style="flex:1;height:42px;font-size:14px">Pay ₹ 240 by UPI</span><span class="btn ghost" style="flex:1;height:42px;font-size:14px">View bill</span></div></div>
+ <div class="box"><b>Items</b>
+  <div class="tot"><span>Curry cut chicken × 1.54 kg</span><span>₹ 388.08</span></div>
+  <div class="tot"><span>Seer fish × 0.39 kg</span><span>₹ 351.92</span></div></div>
+ <div class="box"><b>Delivered to</b><div class="muted">Home · 4 Palm Grove, Kochi 682001</div></div></div><div class="nav"><div class=""><i>🏠</i>Home</div><div class=""><i>▦</i>Categories</div><div class=""><i>🛒</i>Cart</div><div class="on"><i>👤</i>Account</div></div></div></div><div class="wrap"><div class="ph"><span class="lbl">3 · Bills: everything the shop billed you</span><div class="status"><span>9:41</span><span>●●● 5G ▮</span></div><div class="back"><i>←</i>Bills</div><div class="body">
+ <div class="ac-tabs"><span class="chip">Orders</span><span class="chip on">Bills</span><span class="chip">Payments</span><span class="chip">Statement</span><span class="chip">Addresses</span><span class="chip">Profile</span></div>
+ <div class="chip-row"><span class="chip on">All</span><span class="chip">To pay (2)</span></div>
+ <div>
+  <div class="li"><div class="m"><b>INV-26-0918</b><span>18 Nov · online order SO-26-0131</span></div><div class="r"><b>₹ 740</b><span class="st part">₹ 240 due</span></div></div>
+  <div class="li"><div class="m"><b>INV-26-0902</b><span>15 Nov · at the shop</span></div><div class="r"><b>₹ 1,000</b><span class="st due-s">₹ 1,000 due</span></div></div>
+  <div class="li"><div class="m"><b>INV-26-0871</b><span>12 Nov · online order SO-26-0117</span></div><div class="r"><b>₹ 1,180</b><span class="st paid">Paid</span></div></div>
+  <div class="li"><div class="m"><b>INV-26-0850</b><span>4 Nov · at the shop</span></div><div class="r"><b>₹ 260</b><span class="st paid">Paid</span></div></div>
+  <div class="li"><div class="m"><b>CN-26-0012 <span class="tag">Return</span></b><span>5 Nov · against INV-26-0850</span></div><div class="r"><b>− ₹ 60</b></div></div>
+ </div>
+ <p class="muted" style="font-size:12px">Bills made at the counter show here too, because they are on your number.</p></div><div class="nav"><div class=""><i>🏠</i>Home</div><div class=""><i>▦</i>Categories</div><div class=""><i>🛒</i>Cart</div><div class="on"><i>👤</i>Account</div></div></div></div><div class="wrap"><div class="ph"><span class="lbl">4 · One bill</span><div class="status"><span>9:41</span><span>●●● 5G ▮</span></div><div class="back"><i>←</i>INV-26-0902</div><div class="body">
+ <div class="box"><div class="tot"><b>15 Nov 2026, 7:22 pm</b><span class="st due-s">₹ 1,000 due</span></div><div class="muted">Demo Chicken Stall · Kakkanad</div></div>
+ <div class="box">
+  <div class="tot"><span>Broiler whole × 4.2 kg</span><span>₹ 840.00</span></div>
+  <div class="tot"><span>Eggs (tray of 12) × 2</span><span>₹ 168.00</span></div>
+  <div class="tot"><span>Round off</span><span>− ₹ 8.00</span></div>
+  <div class="tot big"><span>Total</span><span>₹ 1,000.00</span></div>
+  <div class="muted" style="font-size:12px;margin-top:4px">Prices include GST · GST ₹ 47.62</div></div>
+ <div class="box"><b>Payments on this bill</b><div class="muted" style="margin-top:4px">None yet</div></div>
+ </div><div class="foot"><div class="btn">Pay ₹ 1,000 by UPI</div><div class="btn ghost">Download the bill (PDF)</div></div></div></div></div>
+<div class="row" style="margin-top:44px"><div class="wrap"><div class="ph"><span class="lbl">5 · Payments</span><div class="status"><span>9:41</span><span>●●● 5G ▮</span></div><div class="back"><i>←</i>Payments</div><div class="body">
+ <div class="ac-tabs"><span class="chip">Orders</span><span class="chip">Bills</span><span class="chip on">Payments</span><span class="chip">Statement</span><span class="chip">Addresses</span><span class="chip">Profile</span></div>
+ <div>
+  <div class="li"><div class="m"><b>₹ 500.00 · Cash</b><span>18 Nov · for INV-26-0918</span></div><div class="r"><span class="st paid">Received</span></div></div>
+  <div class="li"><div class="m"><b>₹ 1,180.00 · UPI</b><span>12 Nov · for INV-26-0871 · ref 4471…</span></div><div class="r"><span class="st paid">Received</span></div></div>
+  <div class="li"><div class="m"><b>₹ 260.00 · Cash</b><span>4 Nov · for INV-26-0850</span></div><div class="r"><span class="st paid">Received</span></div></div>
+  <div class="li"><div class="m"><b>₹ 60.00 · Cash</b><span>5 Nov · return CN-26-0012</span></div><div class="r"><span class="st wait">Paid back</span></div></div>
+ </div>
+ <div class="lock"><b style="font-size:13.5px">Paid by UPI just now?</b><span class="muted">The shop checks it and marks the bill paid. It shows here once they do.</span></div></div><div class="nav"><div class=""><i>🏠</i>Home</div><div class=""><i>▦</i>Categories</div><div class=""><i>🛒</i>Cart</div><div class="on"><i>👤</i>Account</div></div></div></div><div class="wrap"><div class="ph"><span class="lbl">6 · Statement</span><div class="status"><span>9:41</span><span>●●● 5G ▮</span></div><div class="back"><i>←</i>Statement</div><div class="body">
+ <div class="ac-tabs"><span class="chip">Orders</span><span class="chip">Bills</span><span class="chip">Payments</span><span class="chip on">Statement</span><span class="chip">Addresses</span><span class="chip">Profile</span></div>
+ <div class="chip-row"><span class="chip">This month</span><span class="chip on">Last 3 months</span><span class="chip">This year</span><span class="chip">Dates…</span></div>
+ <table class="sttab">
+  <tr class="h"><td>Date · what</td><td class="n">Billed</td><td class="n">Paid</td><td class="n">Balance</td></tr>
+  <tr><td>1 Sep<small>Opening balance</small></td><td class="n"></td><td class="n"></td><td class="n">₹ 0.00</td></tr>
+  <tr><td>4 Nov<small>Bill INV-26-0850</small></td><td class="n">260.00</td><td class="n"></td><td class="n">260.00</td></tr>
+  <tr><td>4 Nov<small>Payment · cash</small></td><td class="n"></td><td class="n">260.00</td><td class="n">0.00</td></tr>
+  <tr><td>12 Nov<small>Bill INV-26-0871</small></td><td class="n">1,180.00</td><td class="n"></td><td class="n">1,180.00</td></tr>
+  <tr><td>12 Nov<small>Payment · UPI</small></td><td class="n"></td><td class="n">1,180.00</td><td class="n">0.00</td></tr>
+  <tr><td>15 Nov<small>Bill INV-26-0902</small></td><td class="n">1,000.00</td><td class="n"></td><td class="n">1,000.00</td></tr>
+  <tr><td>18 Nov<small>Bill INV-26-0918</small></td><td class="n">740.00</td><td class="n"></td><td class="n">1,740.00</td></tr>
+  <tr><td>18 Nov<small>Payment · cash</small></td><td class="n"></td><td class="n">500.00</td><td class="n">1,240.00</td></tr>
+  <tr><td><b>21 Nov</b><small>To pay</small></td><td class="n"></td><td class="n"></td><td class="n"><b>₹ 1,240.00</b></td></tr>
+ </table></div><div class="foot"><div class="btn ghost">Download statement (PDF)</div></div><div class="nav"><div class=""><i>🏠</i>Home</div><div class=""><i>▦</i>Categories</div><div class=""><i>🛒</i>Cart</div><div class="on"><i>👤</i>Account</div></div></div></div><div class="wrap"><div class="ph"><span class="lbl">7 · The order link without the code (guest)</span><div class="status"><span>9:41</span><span>●●● 5G ▮</span></div><div class="back"><i>←</i>Your order</div><div class="body">
+ <div class="box"><div class="tot"><b>SO-26-0143</b><span class="muted">21 Nov, 9:39 am</span></div><div style="font-weight:600;margin-top:4px">Billed — on its way soon</div>
+  <div class="steps" style="margin-top:8px"><i class="on">Sent</i><i class="on">Confirmed</i><i class="on">On its way</i><i>Delivered</i></div></div>
+ <div class="box">
+  <div class="tot"><span>Eggs (tray of 12) × 2</span><span>₹ 168</span></div>
+  <div class="tot"><span>Curry cut chicken × 1 kg</span><span>₹ 252</span></div>
+  <div class="tot big"><span>Total (about)</span><span>₹ 450</span></div>
+  <div class="muted" style="font-size:12px">Cash on delivery · the bill shows the weighed amount</div></div>
+ <div class="lock"><b>Your bills, payments and statement</b><span class="muted">Get a 6-digit code on WhatsApp to see them. Without the code this page shows this order only.</span><span class="btn" style="height:44px;font-size:14.5px">Send me a code</span></div></div></div></div></div>
+<p class="caption">ERP · Online store › Store settings — new card (blue and white)</p>
+<div class="erp"><div class="gbox new"><h2>Customer account <span class="badge b-blue" style="margin-left:6px">New</span></h2>
+ <div class="hint" style="margin:-4px 0 6px">What a customer sees after signing in with the WhatsApp code. Guests and the order link never see any of it.</div>
+ <div class="tg"><i></i><div><b>Bills and what's due</b><span>Every final bill and return on the customer's number — online and at the counter — with what is still to pay. Never drafts, staff notes, costs or the credit limit.</span></div></div>
+ <div class="tg"><i></i><div><b>Payments and statement</b><span>Money received and paid back, and the statement (the same figures as Customers › Statement), with a PDF.</span></div></div>
+ <div class="tg"><i></i><div><b>Pay by UPI</b><span>A "Pay by UPI" button opens the customer's UPI app with the shop's UPI ID (Settings › Payments) and the amount. Staff still record the payment when it arrives.</span></div></div>
+ <div class="tg"><i class="off"></i><div><b>Show the advance the shop holds</b><span>Off: an advance shows only as a negative balance on the statement. On: "₹ 300 with the shop" on the account.</span></div></div>
+</div></div>
+<ul class="note">
+<li>All figures come from the ERP's own: the balance is the statement's closing balance (<code>customerBalanceSql</code>), the statement is <code>contactLedger</code>, a bill's due is its <code>paid_total</code>.</li>
+<li>An online order that was billed points to its bill (<code>parent_id</code>); "Ordered (about)" vs "Billed" shows the weighed difference.</li>
+<li>Counter bills show too: the customer proved the number with the code, and the shop already sends the same statement link on WhatsApp.</li>
+<li>"Pay by UPI" doesn't mark anything paid: online payment that settles itself comes with the gateway (E5).</li>
+</ul></body></html>

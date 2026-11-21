@@ -35,9 +35,16 @@ const fail = (p: { field: string; message: string }): never => { throw new Store
 
 // ── POST /auth/otp ─────────────────────────────────────────────────────────────────────────────────────────────────
 
+/** docs/27 §7b: a Guest-only store has no sign-in; numbers staff blocked can't sign in either. */
+function signInAllowed(ctx: StoreCtx, phone: string) {
+  if (ctx.settings.checkout === "guest") throw new StoreApiError(403, "SIGN_IN_OFF", "This store takes orders without signing in (Guest only): send the order with the guest's details instead.");
+  if (ctx.settings.blockedPhones.includes(phone)) throw new StoreApiError(403, "CUSTOMER_BLOCKED", "This number can't sign in to the store. The customer should call the shop.");
+}
+
 export async function requestOtp(ctx: StoreCtx, req: Request) {
   const body = await readBody(req);
   const phone = phoneOf(ctx, body.phone);
+  signInAllowed(ctx, phone);
   const ctl = await getControlDb();
   const ip = ipOf(req);
   const phoneHash = await sha256Hex(phoneHashInput(ctx.businessId, phone));
@@ -96,6 +103,7 @@ const dailyLimit = (ctx: StoreCtx): number => ctx.settings.otpDailyLimit ?? OTP.
 export async function verifyOtp(ctx: StoreCtx, req: Request) {
   const body = await readBody(req);
   const phone = phoneOf(ctx, body.phone);
+  signInAllowed(ctx, phone);
   const code = typeof body.code === "string" ? body.code.replace(/\s+/g, "") : typeof body.code === "number" ? String(body.code) : "";
   if (!new RegExp(`^\\d{${OTP.length}}$`).test(code)) throw new StoreApiError(400, "OTP_INVALID", `The code is ${OTP.length} digits.`, "code");
   const ctl = await getControlDb();
@@ -171,7 +179,7 @@ type Q = Pick<Db, "select">;
  * duplicate case): one already linked to the store first, then the one with the latest bill, then the newest — the
  * group stays on Settings › Conflicts › Possible duplicates for staff to merge. Only inactive ones: "blocked".
  */
-async function matchCustomer(db: Q, businessId: number, phone: string, dialCode: string, test: boolean): Promise<{ id: number } | "blocked" | null> {
+export async function matchCustomer(db: Q, businessId: number, phone: string, dialCode: string, test: boolean): Promise<{ id: number } | "blocked" | null> {
   const c = s.contacts;
   const national = phone.startsWith(`+${dialCode}`) ? phone.slice(1 + dialCode.length) : null;
   const rows = await db.select({ id: c.id, active: c.isActive }).from(c)
@@ -206,6 +214,11 @@ export async function requireCustomer(ctx: StoreCtx, req: Request): Promise<Cust
     await db.update(t).set({ lastUsedAt: new Date(), expiresAt: new Date(Date.now() + SESSION.days * 86_400_000) }).where(eq(t.id, row.id));
   }
   return { contactId: row.contactId, sessionId: row.id };
+}
+
+/** The signed-in customer when the call carries a token, else null (a guest). A bad or old token is still a 401. */
+export async function optionalCustomer(ctx: StoreCtx, req: Request): Promise<Customer | null> {
+  return req.headers.get("authorization") ? requireCustomer(ctx, req) : null;
 }
 
 export async function signOut(ctx: StoreCtx, req: Request) {
@@ -257,22 +270,41 @@ export async function updateMe(ctx: StoreCtx, req: Request) {
 // ── /me/addresses ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 type AddrRow = typeof s.contactAddresses.$inferSelect;
-const addrOut = (a: AddrRow) => ({
+const addrOut = (defaultId: number | null) => (a: AddrRow) => ({
   id: a.id, label: a.label, line1: a.line1, line2: a.line2, landmark: a.landmark, city: a.city, state: a.state, zipCode: a.zipCode,
   latitude: a.latitude == null ? null : Number(a.latitude), longitude: a.longitude == null ? null : Number(a.longitude),
-  isDefault: a.source === "online" && a.isDefaultShipping,
+  isDefault: a.id === defaultId,
   /** saved by the shop: read-only here (the shop's customer form keeps it) */
   fromShop: a.source !== "online",
 });
 
+/**
+ * docs/27 §7b — the shop's own default address stays the default (chosen first at checkout); only when the shop has
+ * none is the customer's own default used. Listed default first, then the shop's others, then the customer's.
+ */
+function defaultOf(rows: AddrRow[]): number | null {
+  const shop = rows.filter((a) => a.source !== "online");
+  const own = rows.filter((a) => a.source === "online");
+  return (shop.find((a) => a.isDefaultShipping) ?? shop.find((a) => a.isDefaultBilling) ?? own.find((a) => a.isDefaultShipping) ?? null)?.id ?? null;
+}
+
 async function addressesOf(contactId: number) {
   const a = s.contactAddresses;
-  return (await getDb()).select().from(a).where(eq(a.contactId, contactId)).orderBy(asc(sql`case when ${a.source} = 'online' then 0 else 1 end`), desc(a.isDefaultShipping), asc(a.id));
+  const rows = await (await getDb()).select().from(a).where(eq(a.contactId, contactId)).orderBy(asc(sql`case when ${a.source} = 'online' then 1 else 0 end`), desc(a.isDefaultShipping), asc(a.id));
+  const def = defaultOf(rows);
+  return [...rows.filter((r) => r.id === def), ...rows.filter((r) => r.id !== def)].map(addrOut(def));
+}
+
+/** One address as the list shows it (whether it is the default depends on the others). */
+async function oneAddress(contactId: number, id: number) {
+  const row = (await addressesOf(contactId)).find((a) => a.id === id);
+  if (!row) throw new StoreApiError(404, "NOT_FOUND", "No such address.");
+  return row;
 }
 
 export async function listAddresses(ctx: StoreCtx, req: Request) {
   const me = await requireCustomer(ctx, req);
-  return { items: (await addressesOf(me.contactId)).map(addrOut) };
+  return { items: await addressesOf(me.contactId) };
 }
 
 function addressId(v: string): number {
@@ -309,7 +341,7 @@ export async function addAddress(ctx: StoreCtx, req: Request) {
     const [r] = await tx.insert(a).values({ ...toRow({ ...v.value, isDefault }), contactId: me.contactId, label: v.value.label ?? "Home", source: "online", isDefaultBilling: false }).returning();
     return r!;
   });
-  return addrOut(row);
+  return oneAddress(me.contactId, row.id);
 }
 
 export async function updateAddress(ctx: StoreCtx, req: Request, idParam: string) {
@@ -328,7 +360,7 @@ export async function updateAddress(ctx: StoreCtx, req: Request, idParam: string
       : await tx.select().from(a).where(eq(a.id, id));
     return r!;
   });
-  return addrOut(row);
+  return oneAddress(me.contactId, row.id);
 }
 
 export async function deleteAddress(ctx: StoreCtx, req: Request, idParam: string) {

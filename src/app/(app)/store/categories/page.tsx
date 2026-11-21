@@ -15,7 +15,7 @@ export default async function OnlineCategoriesPage() {
   return (
     <div className="flex flex-col gap-1">
       <PageHeader title="Online categories" subtitle="The same categories as in Products. Switch on the ones your website or app lists." />
-      <CategoryListings rows={rows} canManage={can(session, "ecommerce.manage")} canCreate={can(session, "product.categories.manage")} />
+      <CategoryListings rows={rows} canManage={can(session, "ecommerce.catalog")} canCreate={can(session, "product.categories.manage")} />
     </div>
   );
 }

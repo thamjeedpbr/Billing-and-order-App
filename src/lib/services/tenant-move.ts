@@ -31,7 +31,9 @@ const CONTROL_ONLY = new Set(["permissions", "plans", "subscriptions", "subscrip
   // the Store API's keys (docs/27): looked up here, by hash, before any business database is chosen
   "store_api_keys", "store_api_errors",
   // sign-in codes (docs/27 §6): found by WhatsApp's message id before any business database is chosen
-  "ecom_otp_requests"]);
+  "ecom_otp_requests",
+  // the platform's own integration settings (docs/27 §7e): control database only
+  "platform_settings"]);
 
 export type TablePlan = { table: string; columns: string[]; where: string };
 

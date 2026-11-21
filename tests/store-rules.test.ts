@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { isOpenNow, normaliseOrigin, offerError, offerPrice, originAllowed, storeSettings, looksLikeStoreKey, KEY_PREFIX } from "../src/lib/store/rules";
 import { storeOpenApi } from "../src/lib/store/openapi";
 import { ROUTES, matchRoute } from "../src/lib/store/routes";
-import { PERMISSION_KEYS } from "../src/lib/auth/permissions";
+import { DEFAULT_ROLES, PERMISSION_KEYS, PERMISSION_SPLITS } from "../src/lib/auth/permissions";
 import { OPTIONAL_MODULES } from "../src/lib/modules/registry";
 import { newToken } from "../src/lib/mcp/tokens";
 
@@ -111,6 +111,12 @@ describe("Store API contract", () => {
   });
   it("the module and its permissions are registered", () => {
     expect(OPTIONAL_MODULES).toContain("ecommerce");
-    for (const k of ["ecommerce.view", "ecommerce.manage", "ecommerce.keys"]) expect(PERMISSION_KEYS.has(k)).toBe(true);
+    for (const k of ["ecommerce.view", "ecommerce.settings", "ecommerce.catalog", "ecommerce.banners", "ecommerce.checkout", "ecommerce.block_number", "ecommerce.payments", "ecommerce.refund", "ecommerce.keys"]) expect(PERMISSION_KEYS.has(k)).toBe(true);
+    // docs/27 §7f: the broad key is retired; its replacements are real keys and never the dangerous ones
+    expect(PERMISSION_KEYS.has("ecommerce.manage")).toBe(false);
+    for (const k of PERMISSION_SPLITS["ecommerce.manage"]!) expect(PERMISSION_KEYS.has(k)).toBe(true);
+    expect(PERMISSION_SPLITS["ecommerce.manage"]).not.toContain("ecommerce.payments");
+    for (const k of ["ecommerce.payments", "ecommerce.refund", "ecommerce.keys"]) expect(DEFAULT_ROLES.Manager!(k)).toBe(false);
+    expect(DEFAULT_ROLES.Manager!("ecommerce.catalog")).toBe(true);
   });
 });

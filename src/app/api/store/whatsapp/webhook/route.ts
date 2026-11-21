@@ -3,26 +3,28 @@ import { getControlDb, schema as s } from "@/lib/db/client";
 import { withBusiness } from "@/lib/db/tenant";
 import { isDesktop } from "@/lib/runtime";
 import { failedReasonOf } from "@/lib/store/otp-sender";
+import { platformSettings } from "@/lib/platform-settings";
 
 /**
  * docs/27 §6a — Meta's webhook for the platform WhatsApp number that sends sign-in codes. Only delivery statuses
  * matter: a code WhatsApp couldn't deliver is marked failed, so the next /auth/verify (or a new /auth/otp) answers
  * NOT_ON_WHATSAPP instead of leaving the customer waiting. Website only.
- *   GET  — Meta's subscription check: hub.verify_token must equal WHATSAPP_VERIFY_TOKEN.
- *   POST — signed with the app secret (X-Hub-Signature-256 = HMAC-SHA256 of the raw body, WHATSAPP_APP_SECRET).
+ *   GET  — Meta's subscription check: hub.verify_token must equal the verify token.
+ *   POST — signed with the app secret (X-Hub-Signature-256 = HMAC-SHA256 of the raw body).
+ * Both from Super admin › Integrations, else WHATSAPP_VERIFY_TOKEN / WHATSAPP_APP_SECRET (docs/27 §7e).
  */
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   if (isDesktop()) return new Response("Not found", { status: 404 });
   const u = new URL(req.url);
-  const want = process.env.WHATSAPP_VERIFY_TOKEN;
+  const want = (await platformSettings(["whatsapp_webhook.verify_token"]))["whatsapp_webhook.verify_token"];
   if (!want || u.searchParams.get("hub.mode") !== "subscribe" || u.searchParams.get("hub.verify_token") !== want) return new Response("forbidden", { status: 403 });
   return new Response(u.searchParams.get("hub.challenge") ?? "", { status: 200, headers: { "content-type": "text/plain" } });
 }
 
 async function validSignature(raw: string, header: string | null): Promise<boolean> {
-  const secret = process.env.WHATSAPP_APP_SECRET;
+  const secret = (await platformSettings(["whatsapp_webhook.app_secret"]))["whatsapp_webhook.app_secret"];
   if (!secret || !header?.startsWith("sha256=")) return false;
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(raw)));

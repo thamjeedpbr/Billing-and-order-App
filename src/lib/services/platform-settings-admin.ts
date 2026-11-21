@@ -1,0 +1,88 @@
+"use server";
+import { inArray, sql } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { AppError, superAction } from "@/lib/actions";
+import { requireSuperAdmin } from "@/lib/auth/session";
+import { getControlDb, schema as s } from "@/lib/db/client";
+import { withBusiness } from "@/lib/db/tenant";
+import { seal } from "@/lib/db/secret-box";
+import { PLATFORM_SETTINGS, PLATFORM_SETTING_KEYS, storedPlatformSettings } from "@/lib/platform-settings";
+import { sendOtpOnWhatsapp } from "@/lib/store/otp-sender";
+
+/**
+ * Super admin › Integrations (docs/27 §7e): what each platform setting is and where it comes from — set here, from the
+ * server's environment, or not set. A secret is never sent back, only its last four characters.
+ */
+export type PlatformSettingView = {
+  key: string; group: string; label: string; secret: boolean; placeholder: string; env: string;
+  source: "here" | "server" | "none"; value: string | null; tail: string | null; updatedAt: string | null;
+};
+
+const tailOf = (v: string) => (v.length > 8 ? v.slice(-4) : null);
+
+export async function platformSettingsView(): Promise<PlatformSettingView[]> {
+  await requireSuperAdmin();
+  const stored = await storedPlatformSettings();
+  return PLATFORM_SETTINGS.map((d) => {
+    const row = stored.get(d.key);
+    const env = process.env[d.env] ?? "";
+    const source = row ? "here" : env ? "server" : "none";
+    // a sealed secret: keep its last four characters readable in a separate note when saved (below), never the value
+    const tail = d.secret ? (row ? (row.value.split("|")[1] ?? null) : env ? tailOf(env) : null) : null;
+    const value = d.secret ? null : row ? row.value : env || null;
+    return { key: d.key, group: d.group, label: d.label, secret: d.secret, placeholder: d.placeholder, env: d.env, source, value, tail, updatedAt: row ? row.updatedAt.toISOString() : null };
+  });
+}
+
+/**
+ * Save: `values[key]` = a new value, "" = clear it here (back to the server's setting), absent = keep. Secrets are
+ * sealed; the stored text is `<sealed>|<last four>` so the screen can say which one is saved without opening it.
+ */
+export const savePlatformSettings = superAction({
+  schema: z.object({ values: z.record(z.string(), z.string().max(2000)) }),
+  run: async ({ values }, session) => {
+    const keys = Object.keys(values).filter((k) => PLATFORM_SETTING_KEYS.has(k));
+    if (!keys.length) throw new AppError("Nothing to save");
+    const clear: string[] = [];
+    const set: Array<{ key: string; value: string; isSecret: boolean }> = [];
+    for (const k of keys) {
+      const d = PLATFORM_SETTINGS.find((x) => x.key === k)!;
+      const v = values[k]!.trim();
+      if (!v) { clear.push(k); continue; }
+      if (/\s/.test(v) && d.key !== "whatsapp_otp.template") throw new AppError(`${d.label}: no spaces`, `values.${k}`);
+      if (d.key === "whatsapp_otp.phone_number_id" && !/^\d{6,30}$/.test(v)) throw new AppError("The phone number ID is the long number Meta shows (digits only), not the phone number", `values.${k}`);
+      if (d.key === "whatsapp_otp.language" && !/^[a-z]{2,3}(_[A-Z]{2})?$/.test(v)) throw new AppError("A language code like en or en_US", `values.${k}`);
+      set.push({ key: k, value: d.secret ? `${await seal(v)}|${tailOf(v) ?? ""}` : v, isSecret: d.secret });
+    }
+    await withBusiness(null, async () => {
+      const db = await getControlDb();
+      await db.transaction(async (tx) => {
+        if (clear.length) await tx.delete(s.platformSettings).where(inArray(s.platformSettings.key, clear));
+        for (const r of set) {
+          await tx.insert(s.platformSettings).values({ ...r, updatedBy: session.user.id, updatedAt: new Date() })
+            .onConflictDoUpdate({ target: s.platformSettings.key, set: { value: r.value, isSecret: r.isSecret, updatedBy: session.user.id, updatedAt: sql`now()` } });
+        }
+        // which settings changed, never their values
+        await tx.insert(s.auditLogs).values({ businessId: 0, userId: session.user.id, entity: "platform_settings", entityId: 0, action: "updated", changes: { set: set.map((r) => r.key), cleared: clear } });
+      });
+    });
+    revalidatePath("/admin/integrations");
+    return { saved: set.length, cleared: clear.length };
+  },
+});
+
+/** Send a test sign-in code ("123456") from the platform number, to check the WhatsApp settings. */
+export const sendTestOtp = superAction({
+  schema: z.object({ phone: z.string().trim().min(6).max(30) }),
+  run: async ({ phone }) => {
+    // the platform has no country of its own: the number must carry its country code
+    const e164 = phone.startsWith("+") ? `+${phone.replace(/\D/g, "")}` : null;
+    if (!e164 || !/^\+\d{8,15}$/.test(e164)) throw new AppError("Type the number with its country code, like +91 98470 12345", "phone");
+    const r = await sendOtpOnWhatsapp(e164, "123456");
+    if (r.ok) return { sent: true, messageId: r.messageId };
+    if (r.reason === "not_configured") throw new AppError("Fill in the phone number ID and access token first, and save.");
+    if (r.reason === "not_on_whatsapp") throw new AppError("That number isn't on WhatsApp.", "phone");
+    throw new AppError(`WhatsApp said: ${(r.error ?? "error").slice(0, 200)}`);
+  },
+});

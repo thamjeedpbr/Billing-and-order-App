@@ -250,17 +250,22 @@ run("Store API v1 (customers)", () => {
     expect(p.body).toMatchObject({ name: "Asha M", email: "asha@example.com" });
 
     let list = (await call("GET", "/me/addresses", { token })).body.items;
-    expect(list).toEqual([expect.objectContaining({ id: ids.staffAddr, fromShop: true, isDefault: false, line1: "12 MG Road" })]);
+    // docs/27 §7b: the shop's address is the default (its default shipping address, else its default billing one)
+    expect(list).toEqual([expect.objectContaining({ id: ids.staffAddr, fromShop: true, isDefault: true, line1: "12 MG Road" })]);
     expect((await call("PATCH", `/me/addresses/${ids.staffAddr}`, { token, body: { line1: "x" } })).body.error.code).toBe("ADDRESS_LOCKED");
 
     expect((await call("POST", "/me/addresses", { token, body: { line2: "no line 1" } })).body.error).toMatchObject({ code: "BAD_FIELD", field: "line1" });
     expect((await call("POST", "/me/addresses", { token, body: { line1: "A", latitude: 10 } })).body.error.code).toBe("BAD_FIELD");
     const home = (await call("POST", "/me/addresses", { token, body: { line1: "Flat 4B, Sea View", city: "Kochi", zipCode: "682001", latitude: 9.9312, longitude: 76.2673 } })).body;
-    expect(home).toMatchObject({ label: "Home", isDefault: true, fromShop: false, latitude: 9.9312, longitude: 76.2673 });
+    // the shop's default stays the default; the customer's own default is kept for when the shop has none
+    expect(home).toMatchObject({ label: "Home", isDefault: false, fromShop: false, latitude: 9.9312, longitude: 76.2673 });
     const work = (await call("POST", "/me/addresses", { token, body: { label: "Work", line1: "Infopark", isDefault: true } })).body;
-    expect(work.isDefault).toBe(true);
+    expect(work.isDefault).toBe(false);
     list = (await call("GET", "/me/addresses", { token })).body.items;
-    expect(list.map((a: { label: string; isDefault: boolean }) => [a.label, a.isDefault])).toEqual([["Work", true], ["Home", false], ["Billing", false]]);
+    expect(list.map((a: { label: string; isDefault: boolean }) => [a.label, a.isDefault])).toEqual([["Billing", true], ["Work", false], ["Home", false]]);
+    await sql`update contact_addresses set is_default_billing = false where id = ${ids.staffAddr}`;
+    list = (await call("GET", "/me/addresses", { token })).body.items;
+    expect(list.map((a: { label: string; isDefault: boolean }) => [a.label, a.isDefault])).toEqual([["Work", true], ["Billing", false], ["Home", false]]);
 
     const moved = (await call("PATCH", `/me/addresses/${home.id}`, { token, body: { landmark: "Near the church", latitude: null, longitude: null } })).body;
     expect(moved).toMatchObject({ landmark: "Near the church", latitude: null, line1: "Flat 4B, Sea View" });
