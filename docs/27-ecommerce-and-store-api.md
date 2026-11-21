@@ -4,7 +4,7 @@ Goal: sell the business's products online — a website shop or a mobile app bui
 the stock, prices, customers and orders that already live in this app. An online order lands in the normal
 **Sales › Orders** list, and staff confirm it and bill it as they do a phone order.
 
-Status: **E1 (Online store set-up) and E2 (Store API catalogue) built** — see §10
+Status: **E1 (Online store set-up) and E2 (Store API catalogue) built** — see §10. Next: E3, then E4 with delivery options (§7a)
 "As built". Decisions are in §9.
 
 ## 1. How long things take to arrive today (the base this plan sits on)
@@ -208,6 +208,52 @@ Because someone else's code is the only client, the API has to be complete on it
 - **One place confirms.** If staff on the website and on an offline shop PC both act on the same order, it lands on
   Conflicts › To decide (docs/18 §7g). Store setting: "confirm online orders at: this shop's PC / anywhere".
 
+## 7a. Delivery options: Express, slots, courier, pickup (planned 2026-11-21, part of E4)
+
+The same module serves a fresh-cut stall ("at your door in 10–20 minutes"), a shop that delivers in a morning and an
+evening round, and a shop that posts packed goods by courier. The customer picks **how** at checkout; the store and
+each product decide **what may be offered**. Sales orders already carry a delivery address, delivery charge, rider and
+`promised_at` (docs/modules/sales-orders.md), so this adds the choice and its rules, not a second order flow.
+
+**Methods** (Store settings, each on / off with its own charge: amount, free above, minimum order):
+
+| Method | For | Settings | On the order |
+|---|---|---|---|
+| **Express** | fresh cut, food | "in *from*–*to* minutes" (e.g. 10–20), surcharge, delivery areas, last order *n* min before closing, optional cap (orders per 15 min) | `promised_at` = placed + *to* minutes |
+| **Slots** | planned rounds | slots per weekday (name, from–to, e.g. Morning 07:00–10:00), cap per slot, book up to *n* days ahead, stops *n* min before the slot starts | slot date + slot; `promised_at` = slot end |
+| **Courier / parcel** | packed goods, far away | "ships in *a*–*b* days", flat charge or by weight, PIN codes served (or "anywhere") | courier name and tracking number, filled by staff when it ships |
+| **Pickup** | exists today | may use the same slots ("pick up in the evening slot") | slot, or "as soon as ready" |
+
+Shared rules: **delivery areas** as a list of PIN codes / area names, each with an optional extra charge (a map and
+distance come later); **holiday dates** (no Express or slots on those days); everything in the business's time zone
+and inside the opening hours (§10).
+
+**Per product** (Online products side panel): *Delivery methods* = "Store default" or a pick of the store's methods
+(fresh fish: Express + Slots; masala packs: everything; made-to-order cake: Slots only), and a **preparation time**
+(e.g. 4 h) that pushes back the earliest Express time / slot. Stored on `ecom_product_listings`
+(`delivery_methods text[]`, null = store default; `prep_minutes`).
+
+**Checkout (Store API)** — `POST /cart/quote` also returns the methods the *whole cart* allows (the intersection of
+its products' methods, inside the address's area), each with its charge and ETA, and for Slots the next days' slots
+with places left (full ones marked full). A cart that mixes "Express only" and "courier only" items gets a clear
+reason instead of a method. `POST /orders` sends the method (+ slot); the server checks it all again and counts the
+slot's orders inside the order's transaction (row lock on the slot's day), so two customers can't take the last place.
+
+**Staff side:**
+- **Pause Express** on Sales › Orders (rush hour, rider out): Express disappears from the shop front until resumed or
+  for 30 / 60 min; slots keep working.
+- Express orders sit at the top of the orders board with the countdown and late colour the board already has.
+- **Slot sheet**: one slot's orders together, the total of each product to cut / pack, a packing list, riders. Riders, runs and routes for a slot: docs/28.
+- Courier orders: "Shipped" with courier name + tracking number, which the customer's order status shows.
+- E5: WhatsApp updates ("Out for delivery, arriving 10:20").
+
+**Data** (sketch): `settings.ecommerce.delivery` grows from one charge into `{ express, slots[], courier, pickup,
+areas[], holidays[] }` — today's charge / free above / minimum become the slots' defaults, so saved settings keep
+working; the order gets `delivery_method`, `slot_date`, `slot_id`, `courier_name`, `tracking_no`.
+
+**Screens** — a mock-up first (Store settings › Delivery, the product panel's methods, Pause Express and the slot sheet
+on Sales › Orders), as with E1.
+
 ## 8. Phases
 
 | Phase | What | Done when |
@@ -215,8 +261,10 @@ Because someone else's code is the only client, the API has to be complete on it
 | **E1** | Module, permissions, Store settings, Categories / Products listings with offer price, Banners; tables + sync lists | an admin can set up the store; listings sync to PCs |
 | **E2** | Store API read side: test / live keys, CORS, rate limit, `/store`, `/banners`, `/categories`, `/products`; OpenAPI file + developer guide (§5a); API keys screen | a test page lists the catalogue with the right prices and stock |
 | **E3** | WhatsApp OTP sign-in (§6a), phone linking, customer sessions, addresses, Online badge / filter / fields on customers | a known customer signs in by phone and is linked; a new one is created |
-| **E4** | `/cart/quote`, `/orders`, status, cancel; Online badge, filter, chime and "To confirm" on Sales › Orders | an order placed from the API is confirmed and billed on a hybrid PC |
+| **E4** | Delivery options (§7a: Express, slots with caps, courier, pickup; per-product methods and prep time; Pause Express; slot sheet), then `/cart/quote`, `/orders`, status, cancel; Online badge, filter, chime and "To confirm" on Sales › Orders | an order placed from the API with a slot is confirmed and billed on a hybrid PC; a full slot refuses the next order |
 | **E5** | Online payment (advance on the order, gateway webhook), order-status messages on WhatsApp, `order.status_changed` webhooks to the shop-front app, a business's own WhatsApp number | paid online orders reconcile; customers get status updates |
+
+After E4: the rider app, delivery runs, route planning and live tracking — docs/28 (phases R1–R3).
 
 Tests: price re-check (tampered prices refused), offer dates in the business time zone, OTP limits, linking rules,
 idempotent order placement, tenant isolation per key, and the sync round-trip (web order → PC confirm → bill → status).
@@ -226,11 +274,12 @@ idempotent order placement, tenant isolation per key, and the sync round-trip (w
 1. ~~**OTP sender**~~ — **decided 2026-11-21: WhatsApp OTP** through the WhatsApp Cloud API, one platform number in v1 (§6a).
 2. ~~**Who builds the shop front**~~ — **decided 2026-11-21: only the API.** We ship the Store API, its OpenAPI file,
    the admin screens and a developer guide; the website / mobile app is built by the business or its developer (§5a).
-3. **Offers** — one offer price per product with dates (this plan), or full promotions (buy X get Y, coupon codes,
-   category-wide % off).
-4. **"To confirm" status** — reuse `draft` + `source = 'web'` (this plan, no schema change), or a new `pending` status
-   on sales orders.
-5. **Prices online** — the normal selling price, or a separate "Online" price group.
+3. ~~**Offers**~~ — **decided 2026-11-21: one offer per product** (fixed price or % off, with dates). Full promotions
+   (buy X get Y, coupon codes, category-wide % off) can come later.
+4. ~~**"To confirm" status**~~ — **decided 2026-11-21: reuse `draft` + `source = 'web'`** (no schema change).
+5. ~~**Prices online**~~ — **decided 2026-11-21: the normal selling price.**
+6. **Delivery options** (§7a) — planned 2026-11-21; open: Express cap per 15 min on by default or off, how far ahead
+   slots can be booked by default (proposed: today + 2 days), courier charge by weight in v1 or flat only.
 
 ## 10. As built (2026-11-21)
 
