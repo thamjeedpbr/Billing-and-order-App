@@ -8,7 +8,7 @@ import { invoiceFromOrder } from "@/lib/services/sales-orders";
 import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTable";
 import { DeliverButton } from "@/components/sales-orders/DeliverButton";
 import { fmt } from "@/components/documents/money";
-import { DocCell, PartyCell, PaymentCell } from "@/components/documents/ListCells";
+import { DocCell, OnlineTag, PartyCell, PaymentCell } from "@/components/documents/ListCells";
 import type { salesOrdersPage } from "@/lib/services/list-actions";
 import { displayTimeZone } from "@/lib/format";
 
@@ -32,11 +32,12 @@ export function SalesOrdersTable({ initial, loadMore, sym, canDeliver, canInvoic
   };
   const isSale = (r: Row) => r.type === "sale"; // paid at POS first, then cut — lives in the sales list, shown here for the kitchen view
   const hrefOf = (r: Row) => (isSale(r) ? `/sales/${r.id}` : `/sales/orders/${r.id}`);
-  const orderStatus = (r: Row) => isSale(r) ? (r.status === "final" ? "paid" : r.status) : r.status;
+  const orderStatus = (r: Row) => isSale(r) ? (r.status === "final" ? "paid" : r.status) : r.online && r.status === "draft" ? "Online — to confirm" : r.status;
   const statusTone = (r: Row) => isSale(r) ? (r.status === "cancelled" ? "red" : "neutral") : r.status === "ready" ? "green" : r.status === "confirmed" ? "blue" : r.status === "invoiced" ? "neutral" : r.status === "cancelled" ? "red" : "amber";
   const cols: Col<Row>[] = [
     { key: "token", label: "Token", className: "w-20", mobile: "title", render: (r) => <span className="inline-block font-mono text-[15px] font-bold text-brand">#{r.tokenNo ?? r.id}</span> },
-    { key: "order", label: "Order", render: (r) => <DocCell no={r.docNo ?? `#${r.id}`} href={hrefOf(r)} date={r.createdAt ?? r.docDate} channel={isSale(r) ? "pos" : "order"} extra={r.orderType ? <span className="capitalize">{r.orderType.replace("_", " ")}</span> : null} /> },
+    { key: "order", label: "Order", render: (r) => <DocCell no={r.docNo ?? `#${r.id}`} href={hrefOf(r)} date={r.createdAt ?? r.docDate} channel={r.online ? undefined : isSale(r) ? "pos" : "order"} tag={r.online ? <OnlineTag /> : null}
+      extra={r.orderType || r.online ? <span className="capitalize">{[r.orderType?.replace("_", " "), r.online ? (r.online.guest ? "guest" : "signed in") : null].filter(Boolean).join(" · ")}</span> : null} /> },
     { key: "when", label: "Deliver on", render: (r) => <DeliverOn at={r.promisedAt} done={r.deliveryStatus === "delivered" || r.status === "cancelled"} /> },
     { key: "customer", label: "Customer", mobile: "sub", render: (r) => <PartyCell name={r.customer} mobile={r.customerMobile} /> },
     { key: "items", label: "Items", mobile: "sub", render: (r) => <div className="line-clamp-2 max-w-xs text-[12.5px] text-ink-soft" title={r.itemsSummary ?? ""}>{r.itemsSummary ? tidyQty(r.itemsSummary) : `${r.lineCount} item(s)`}</div> },
@@ -49,7 +50,7 @@ export function SalesOrdersTable({ initial, loadMore, sym, canDeliver, canInvoic
       </div>
     </>) },
     { key: "total", label: "Total", align: "right", mobile: "value", render: (r) => <span className="font-semibold tabular-nums">{fmt(r.grandTotal, sym)}</span> },
-    { key: "pay", label: "Payment", align: "right", render: (r) => <PaymentCell total={r.grandTotal} paid={r.paidTotal} sym={sym} status={r.status === "cancelled" ? "cancelled" : undefined} /> },
+    { key: "pay", label: "Payment", align: "right", render: (r) => <OrderPayment r={r} sym={sym} /> },
     { key: "act", label: "Action", className: "w-56 text-right", mobile: "actions", render: (r) => (
       <div className="flex items-center justify-end gap-1">
         {r.canDeliver && canDeliver && <DeliverButton id={r.id} token={r.tokenNo ?? String(r.id)} />}
@@ -71,7 +72,7 @@ export function SalesOrdersTable({ initial, loadMore, sym, canDeliver, canInvoic
         <div className="flex items-center gap-2.5">
           <div className={`grid h-[52px] w-[52px] shrink-0 place-items-center rounded-xl text-[20px] font-bold tabular-nums ${ready ? "bg-accent text-white" : "bg-brand-soft text-brand"}`}>{r.tokenNo ?? r.id}</div>
           <div className="min-w-0 flex-1">
-            <div className="truncate text-[15px] font-semibold text-ink">{r.customer || "Walk-in"}</div>
+            <div className="flex items-center gap-1.5"><span className="truncate text-[15px] font-semibold text-ink">{r.customer || "Walk-in"}</span>{r.online && <OnlineTag />}</div>
             <div className="truncate text-[13px] text-ink-soft">{[when, kind].filter(Boolean).join(" · ")}</div>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
@@ -93,7 +94,7 @@ export function SalesOrdersTable({ initial, loadMore, sym, canDeliver, canInvoic
   };
   return (<>
     <InfiniteTable columns={cols} mobileCard={card} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} empty={empty}
-      rowClassName={(r) => (r.status === "ready" || (isSale(r) && r.kitchenStatus === "ready") ? "[&>td]:!bg-brand-soft/60" : undefined)} />
+      rowClassName={(r) => [r.status === "ready" || (isSale(r) && r.kitchenStatus === "ready") ? "[&>td]:!bg-brand-soft/60" : "", r.online ? "[&>td:first-child]:shadow-[inset_3px_0_0_var(--color-accent)]" : ""].filter(Boolean).join(" ") || undefined} />
     {billChoice.dialog}
   </>);
 }
@@ -130,4 +131,23 @@ function whenLabel(at: string | Date) {
   const dayDiff = Math.round((new Date(d.toDateString()).getTime() - new Date(now.toDateString()).getTime()) / 86400000);
   const day = dayDiff === 0 ? "Today" : dayDiff === 1 ? "Tomorrow" : dayDiff === -1 ? "Yesterday" : d.toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short", timeZone: displayTimeZone() });
   return `${day} ${timeOf(d)}`;
+}
+
+const PAY_IN_PERSON: Record<string, string> = { cod: "Cash on delivery", pay_at_pickup: "Pay at pickup" };
+
+/**
+ * The payment column. Online orders (docs/27 §7d) say what came in through Razorpay, or that the customer hasn't paid
+ * online yet; one to be paid in person says how, until it is billed. Everything else: paid / due as before.
+ */
+function OrderPayment({ r, sym }: { r: Row; sym: string }) {
+  const o = r.online;
+  const cell = <PaymentCell total={r.grandTotal} paid={r.paidTotal} sym={sym} status={r.status === "cancelled" ? "cancelled" : undefined} />;
+  if (!o || r.status === "cancelled") return cell;
+  const two = (top: React.ReactNode, sub: React.ReactNode) => (
+    <div className="text-right text-[12.5px] leading-tight"><div className="whitespace-nowrap font-semibold">{top}</div><div className="whitespace-nowrap text-[11.5px] text-ink-soft">{sub}</div></div>
+  );
+  if (o.paid && Number(o.paid) > 0.004) return two(<span className="text-accent">Paid online</span>, `${fmt(o.paid, sym)}${o.method ? ` · ${o.method.toUpperCase()}` : ""}`);
+  if (o.payment === "online") return two(<span className="text-stop">Online · not paid</span>, o.failed ? "customer can try again" : "waiting for the customer");
+  if (r.status === "draft" && o.payment && PAY_IN_PERSON[o.payment]) return two(PAY_IN_PERSON[o.payment], `${fmt(Math.max(Number(r.grandTotal) - Number(r.paidTotal), 0), sym)} due`);
+  return cell;
 }

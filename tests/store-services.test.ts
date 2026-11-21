@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import postgres from "postgres";
+import { eq } from "drizzle-orm";
 
 /**
  * docs/27 — the Online store screens' services: settings, category / product listings with offers, banners and Store
@@ -95,9 +96,9 @@ run("Online store services", () => {
 
   it("adds a whole category's products once; offers are checked", async () => {
     const r = await db.transaction((tx) => svc.addProductListingsTx(tx, session, { productIds: [], categoryId: ids.cat }));
-    expect(r).toEqual({ added: 2, skipped: 0 });
+    expect(r).toEqual({ added: 2, skipped: 0, categoriesOn: [], categoriesHidden: ["Cakes"] }); // hidden by the test above: stays hidden
     const again = await db.transaction((tx) => svc.addProductListingsTx(tx, session, { productIds: [ids.one, ids.other], categoryId: null }));
-    expect(again).toEqual({ added: 1, skipped: 1 });
+    expect(again).toEqual({ added: 1, skipped: 1, categoriesOn: [], categoriesHidden: [] }); // Bread has no category
     const list = await svc.listProductListings(session, {});
     expect(list.total).toBe(3);
     const box = list.rows.find((x) => x.productId === ids.two)!;
@@ -189,5 +190,24 @@ run("Online store services", () => {
     await keys.revokeStoreKey(session, id);
     await expect(keys.updateStoreKey(session, { id, name: "Website", allowedOrigins: [] })).rejects.toThrow(/revoked/);
     await expect(keys.revokeStoreKey({ ...session, business: { ...session.business, id: session.business.id + 1 } }, id)).rejects.toThrow(/isn't in this business/);
+  });
+
+  it("products added online bring their categories (and parents) online, once", async () => {
+    const [bakery] = await db.insert(s.categories).values({ businessId: session.business.id, name: "Bakery" }).returning();
+    const [rolls] = await db.insert(s.categories).values({ businessId: session.business.id, name: "Rolls", parentId: bakery!.id }).returning();
+    const [unit] = await db.select().from(s.units).where(eq(s.units.businessId, session.business.id));
+    const [bun] = await db.insert(s.products).values({ businessId: session.business.id, name: "Bun", sku: "BUN", unitId: unit!.id, categoryId: bakery!.id, subCategoryId: rolls!.id }).returning();
+    const [cup] = await db.insert(s.products).values({ businessId: session.business.id, name: "Cup cake", sku: "CUP", unitId: unit!.id, categoryId: ids.cat, subCategoryId: ids.sub }).returning();
+    const r = await db.transaction((tx) => svc.addProductListingsTx(tx, session, { productIds: [bun!.id, cup!.id], categoryId: null }));
+    expect(r).toEqual({ added: 2, skipped: 0, categoriesOn: ["Bakery", "Cup cakes", "Rolls"], categoriesHidden: ["Cakes"] });
+    const rows = await svc.listCategoryListings(session);
+    for (const id of [bakery!.id, rolls!.id, ids.sub]) expect(rows.find((x) => x.categoryId === id)).toMatchObject({ isVisible: true });
+    expect(rows.find((x) => x.categoryId === ids.cat)).toMatchObject({ isVisible: false });
+    // switched off later, it stays off when more products come in
+    await db.transaction((tx) => svc.setCategoryListingTx(tx, session, { categoryId: rolls!.id, isVisible: false }));
+    const bunRow = (await svc.listProductListings(session, { search: "Bun" })).rows[0]!;
+    await db.transaction((tx) => svc.removeProductListingTx(tx, session, bunRow.id));
+    const back = await db.transaction((tx) => svc.addProductListingsTx(tx, session, { productIds: [bun!.id], categoryId: null }));
+    expect(back).toMatchObject({ categoriesOn: [], categoriesHidden: ["Rolls"] });
   });
 });

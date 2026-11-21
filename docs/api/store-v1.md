@@ -61,12 +61,12 @@ English, for you, and may change). Codes are listed in the OpenAPI file (`compon
 |---|---|
 | 400 | `BAD_PARAMETER` (`field` names the parameter), `BAD_BODY`, `BAD_FIELD` (`field` names it), `PHONE_INVALID`, `OTP_INVALID`, `OTP_EXPIRED` |
 | 401 | `KEY_MISSING`, `KEY_INVALID`, `KEY_REVOKED`, `SIGN_IN_REQUIRED`, `SESSION_INVALID` (sign the customer in again) |
-| 403 | `ORIGIN_NOT_ALLOWED`, `MODULE_OFF`, `STORE_OFFLINE`, `STORE_UNAVAILABLE`, `CUSTOMER_BLOCKED` |
+| 403 | `ORIGIN_NOT_ALLOWED`, `MODULE_OFF`, `STORE_OFFLINE`, `STORE_UNAVAILABLE`, `CUSTOMER_BLOCKED`, `SIGN_IN_OFF`, `GUEST_CHECKOUT_OFF`, `ORDER_REFUSED` (ask them to call the shop) |
 | 404 | `NOT_FOUND` |
 | 405 | `METHOD_NOT_ALLOWED` |
-| 409 | `NAME_LOCKED`, `ADDRESS_LOCKED`, `ADDRESS_LIMIT` |
-| 422 | `NAME_REQUIRED`, `NOT_ON_WHATSAPP` |
-| 429 | `RATE_LIMITED` — wait for `Retry-After` seconds; `OTP_TOO_SOON`, `OTP_LIMIT` |
+| 409 | `NAME_LOCKED`, `ADDRESS_LOCKED`, `ADDRESS_LIMIT`, `CART_CHANGED` (`field` = `items.N`), `TOO_LATE` |
+| 422 | `NAME_REQUIRED`, `NOT_ON_WHATSAPP`, `MIN_ORDER`, `PIN_REQUIRED`, `ORDER_TYPE_OFF`, `PAYMENT_UNAVAILABLE` |
+| 429 | `RATE_LIMITED` — wait for `Retry-After` seconds; `OTP_TOO_SOON`, `OTP_LIMIT`, `ORDER_LIMIT` |
 | 502 | `OTP_SEND_FAILED` — WhatsApp didn't take the message; try again in a minute |
 | 503 | `STORE_UNAVAILABLE` — try again shortly; `OTP_UNAVAILABLE` — WhatsApp sign-in isn't set up on the server (use a test key) |
 
@@ -91,7 +91,7 @@ origin — never bodies).
   "from ₹120".
 - `offerPrice` is set while an offer is live today (the business's time zone); show `price` struck through. It is
   already worked out — never compute offers yourself. `offerEndsOn` is its last day (null = no end).
-- The server re-prices every cart when orders arrive (E4), so a stale page can't sell at an old price.
+- The server re-prices every cart (`POST /cart/quote`, and again on `POST /orders`), so a stale page can't sell at an old price.
 
 ### Stock
 - `inStock` is `true` / `false`, or `null` when the business chose not to show stock. You never get quantities.
@@ -157,7 +157,7 @@ this store. `401 SESSION_INVALID` = signed out (by `POST /auth/logout`, after 90
 | `POST /auth/logout` | sign this device out |
 | `GET /me` | `{ name, phone, email, onlineSince }` — never dues, credit or the shop's notes |
 | `PATCH /me` | `{ "name"?, "email"? }` (`email: null` clears it). A business customer's name is the shop's: `409 NAME_LOCKED` |
-| `GET /me/addresses` | the customer's own addresses first (the default on top), then any the shop saved (`fromShop: true`, read-only) |
+| `GET /me/addresses` | the default first (the shop's default when it has one), then the others the shop saved (`fromShop: true`, read-only), then the customer's own |
 | `POST /me/addresses` | `{ label?, line1, line2?, landmark?, city?, state?, zipCode?, latitude?, longitude?, isDefault? }` — 10 at most (`409 ADDRESS_LIMIT`); the first is the default |
 | `PATCH /me/addresses/{id}` | only the fields sent change; `isDefault: true` moves the default here |
 | `DELETE /me/addresses/{id}` | removes it; if it was the default, the newest one left takes over |
@@ -166,3 +166,83 @@ this store. `401 SESSION_INVALID` = signed out (by `POST /auth/logout`, after 90
   pin the customer drops on a map, not a geocoded guess. `null` for both removes the pin.
 - An address the shop saved (`fromShop: true`) can't be changed here (`409 ADDRESS_LOCKED`); the customer adds their
   own instead.
+
+## 8. Cart and orders
+
+`GET /store` → `checkout.mode` says how customers may order: `signin` (the WhatsApp code first), `guest` (no code;
+`/auth/*` answers `SIGN_IN_OFF`) or `both`. With `both`, ask for the number and offer **the code** (saved details) or
+**continue without a code** (type the details). Never look a number up or fill anything in before the code.
+
+| Endpoint | Use |
+|---|---|
+| `POST /cart/quote` | `{ items: [{ variationId, quantity }], orderType: "delivery" \| "pickup" }` → the shop's own prices: lines (each with `problem` when it can't be sold as asked), subtotal, delivery charge, round-off, total, `canOrder` and `reasons` (e.g. below the minimum order). Call it on the review screen |
+| `POST /orders` | header `Idempotency-Key` (8–64 letters, digits, `-`, `_`; one per checkout, the same on a retry). Body: `items`, `orderType`, `note?`, and **either** `Authorization: Bearer <customer token>` with `addressId` (delivery) **or** `guest: { phone, name, email?, address? }` (the address with `latitude` / `longitude`; the pin is required for delivery when `checkout.guestPin`). → the order, `201` |
+| `GET /orders` | signed in: their own orders, `page` → `{ items, page, hasMore }` |
+| `GET /orders/{id}` | the order link: status, `statusText`, items, totals, `canCancel`; `address` only for the signed-in customer who placed it |
+| `POST /orders/{id}/cancel` | `{ reason? }`, only while `canCancel` (else `409 TOO_LATE`) |
+
+- The order `id` is its link: show `/o/{id}` after ordering. Anyone with it sees the status and items, never the address.
+- Status: `placed` (waiting for the shop to confirm — every online order is confirmed by staff) → `confirmed` →
+  `ready` → `billed` → `delivered`, or `cancelled`.
+- Payment: `payment: "online"` (when `GET /store` → `payments.online`) or `"in_person"` (cash on delivery / pay at
+  pickup, when `payments.cashOnDelivery` / `payAtPickup`). Left out: in person when the store takes it, else online.
+  See §10.
+- Guest limits: 3 orders an hour per number, 10 a day per connection, and a daily cap per store (`429 ORDER_LIMIT`).
+
+## 9. The customer's account (signed in only)
+
+`GET /store` → `account` says what the shop shows: `bills` (`/me/account`, `/me/bills`), `statement` (`/me/payments`,
+`/me/statement`), `payByUpi`, `showAdvance`. What is off answers `404 NOT_FOUND`. None of it is ever shown without the
+customer's token — not to guests, not on an order link.
+
+| Endpoint | Use |
+|---|---|
+| `GET /me/account` | `{ toPay, advance, openBills, oldestOpenOn, lastPayment, payByUpi }` — `toPay` is the statement's closing balance (0 when the shop holds an advance; `advance` only when `showAdvance`) |
+| `GET /me/bills` | `status=due` for bills with something to pay, `page` → `{ items, page, hasMore }`; each with `kind` (bill / return), `total`, `paid`, `due`, `status` (paid · part_paid · due · return), `onlineOrder` (null = made at the counter) |
+| `GET /me/bills/{id}` | one bill: `items`, `discount`, `deliveryCharge`, `roundOff`, `taxIncluded`, `payments`, `printUrl` (the shop's printable bill), `payByUpi` |
+| `GET /me/payments` | `page` → money received (`received`), paid back (`paid_back`) and cash change (`change`), with the bills they settled |
+| `GET /me/statement` | `from`, `to` (YYYY-MM-DD; default: the 1st of the month two months back → today) → `opening`, `rows` (bill · return · payment · refund · adjustment, `billed` / `paid`, running `balance`), `closing`. A negative balance = the shop holds the customer's money |
+
+- `GET /orders` and `GET /orders/{id}` carry `bill` (`{ id, number, total, paid, due }`) for the signed-in customer who
+  placed the order, once the shop billed it. Weighed items can make the bill differ from the order.
+- `payByUpi` is a `upi://pay` link (it opens the customer's UPI app on a phone). Paying **marks nothing paid**: the shop
+  records the payment when it arrives, then it shows in `/me/payments`.
+
+## 10. Paying online (Razorpay)
+
+When the shop has connected its own Razorpay account, `GET /store` → `payments.online` is
+`{ provider: "razorpay", keyId, only }` (`only`: no cash on delivery / pay at pickup), and `account.payOnline` says
+whether signed-in customers may pay their bills online. The money goes to the shop's Razorpay account. A test store
+key always uses the shop's Razorpay **test** keys.
+
+| Endpoint | Use |
+|---|---|
+| `POST /orders` with `payment: "online"` | the order as usual, plus `pay` (below). `pay` is null and `payError` says why when Razorpay didn't answer: the order is still placed — offer Try again |
+| `POST /orders/{id}/pay` | while the order's `canPay`: `{ pay }` again (the same Razorpay order for a day). `409 ALREADY_PAID` / `NOT_PAYABLE` otherwise |
+| `POST /orders/{id}/pay-in-person` | give up paying online: the order becomes cash on delivery / pay at pickup. `422 PAYMENT_UNAVAILABLE` when the store takes online payment only |
+| `POST /me/bills/{id}/pay` | signed in, while the bill's `payOnline`: `{ pay }` for what is due on it |
+| `POST /me/account/pay` | signed in, while the account's `payOnline`: `{ pay }` for everything due (clears the oldest bills first). `409 NOTHING_TO_PAY` / `ALREADY_PAID` |
+| `POST /pay/verify` | what Razorpay's window returned → `{ status: paid \| pending \| failed, purpose, amount, orderId, billId, error }`. `400 BAD_SIGNATURE` if it wasn't signed with the shop's key |
+
+`pay` = `{ provider, keyId, orderId, amount, currency, name, description, prefill: { name, contact, email } }`
+(`amount` in paise). Open Razorpay's checkout.js with it:
+
+```js
+new Razorpay({
+  key: pay.keyId, order_id: pay.orderId, amount: pay.amount, currency: pay.currency,
+  name: pay.name, description: pay.description, prefill: pay.prefill,
+  handler: (r) => fetch(`${API}/pay/verify`, { method: "POST", headers: { "x-store-key": KEY, "content-type": "application/json" },
+    body: JSON.stringify({ razorpayOrderId: r.razorpay_order_id, razorpayPaymentId: r.razorpay_payment_id, razorpaySignature: r.razorpay_signature }) }),
+  modal: { ondismiss: () => { /* not paid: show Try again */ } },
+}).open();
+```
+
+- `verify` is safe to repeat. The shop's webhook records the payment too, so if the phone drops after paying, the
+  order still turns paid: show "Checking your payment…" and read `GET /orders/{id}` again.
+- On an order: `paymentStatus` (`pending` · `paid` · `failed` · `refunded`), `paidOnline` (`amount`, `refunded`,
+  `method`, `at`, `reference`) and `canPay`. Unpaid online orders stay open; the shop may still confirm them.
+- Cancelling a paid order (`POST /orders/{id}/cancel`) refunds it to the same UPI / card / bank. Weighed items: if the
+  bill comes to less than was paid, the shop refunds the difference or keeps it as the customer's advance; if more,
+  the rest is collected on delivery.
+- New error codes: `PAYMENT_UNAVAILABLE`, `NOT_PAYABLE`, `ALREADY_PAID`, `NOTHING_TO_PAY`, `BAD_SIGNATURE`,
+  `PAYMENT_CHECK_FAILED`.

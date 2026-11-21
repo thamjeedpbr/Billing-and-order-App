@@ -1,0 +1,55 @@
+import "server-only";
+import { getControlDb, schema as s } from "@/lib/db/client";
+import { withBusiness } from "@/lib/db/tenant";
+import { open } from "@/lib/db/secret-box";
+
+/**
+ * docs/27 §7e — platform-wide integration settings: set in Super admin › Integrations (control database,
+ * `platform_settings`, secrets sealed), else the server's environment variable of the same meaning, so nothing breaks
+ * before the screen is filled in. Read per call (never cached at module scope: a Worker isolate outlives a save).
+ * Database addresses, Supabase keys, DB_CRED_KEY, the licence key and the app's own secrets are not here: they are
+ * needed before this table can be read, or protect everything else.
+ */
+export const PLATFORM_SETTINGS = [
+  { key: "whatsapp_otp.phone_number_id", env: "WHATSAPP_OTP_PHONE_NUMBER_ID", group: "otp", label: "Phone number ID", secret: false, placeholder: "e.g. 109844721150233" },
+  { key: "whatsapp_otp.token", env: "WHATSAPP_OTP_TOKEN", group: "otp", label: "Access token", secret: true, placeholder: "The permanent system-user token" },
+  { key: "whatsapp_otp.template", env: "WHATSAPP_OTP_TEMPLATE", group: "otp", label: "Template", secret: false, placeholder: "verification_code", fallback: "verification_code" },
+  { key: "whatsapp_otp.language", env: "WHATSAPP_OTP_LANGUAGE", group: "otp", label: "Language", secret: false, placeholder: "en", fallback: "en" },
+  { key: "whatsapp_webhook.app_secret", env: "WHATSAPP_APP_SECRET", group: "webhook", label: "App secret", secret: true, placeholder: "Meta app › Settings › Basic › App secret" },
+  { key: "whatsapp_webhook.verify_token", env: "WHATSAPP_VERIFY_TOKEN", group: "webhook", label: "Verify token", secret: true, placeholder: "Any long random text; the same in Meta's webhook setup" },
+] as const satisfies ReadonlyArray<{ key: string; env: string; group: string; label: string; secret: boolean; placeholder: string; fallback?: string }>;
+
+export type PlatformSettingKey = (typeof PLATFORM_SETTINGS)[number]["key"];
+export const PLATFORM_SETTING_KEYS = new Set<string>(PLATFORM_SETTINGS.map((d) => d.key));
+
+const defOf = (key: PlatformSettingKey) => PLATFORM_SETTINGS.find((d) => d.key === key)!;
+
+/** The stored rows (control database), keyed. */
+export async function storedPlatformSettings(): Promise<Map<string, { value: string; isSecret: boolean; updatedAt: Date }>> {
+  return withBusiness(null, async () => {
+    const db = await getControlDb();
+    const rows = await db.select().from(s.platformSettings);
+    return new Map(rows.map((r) => [r.key, { value: r.value, isSecret: r.isSecret, updatedAt: r.updatedAt }]));
+  });
+}
+
+/**
+ * The values for these keys: the saved one (opened when secret), else the environment variable, else the default.
+ * A sealed value that can't be opened (DB_CRED_KEY changed) counts as not set, so the environment still works.
+ */
+export async function platformSettings<K extends PlatformSettingKey>(keys: readonly K[]): Promise<Record<K, string | null>> {
+  let stored: Map<string, { value: string; isSecret: boolean }>;
+  try { stored = await storedPlatformSettings(); } catch { stored = new Map(); }
+  const out = {} as Record<K, string | null>;
+  for (const k of keys) {
+    const d = defOf(k);
+    const row = stored.get(k);
+    let v: string | null = null;
+    if (row?.value) {
+      // a secret is stored as "<sealed>|<last four>" (platform-settings-admin.ts)
+      try { v = row.isSecret ? await open(row.value.split("|")[0]!) : row.value; } catch { v = null; }
+    }
+    out[k] = v || process.env[d.env] || ("fallback" in d ? d.fallback : null) || null;
+  }
+  return out;
+}

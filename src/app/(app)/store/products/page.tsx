@@ -20,7 +20,7 @@ export default async function OnlineProductsPage({ searchParams }: { searchParam
   const q = str(sp, "q"), cat = num(sp, "cat"), open = num(sp, "open");
   const show: Show = (SHOW as readonly string[]).includes(str(sp, "show")) ? (str(sp, "show") as Show) : "all";
   const link = linker("/store/products", { q, cat, show }, { show: "all" });
-  const manage = can(session, "ecommerce.manage");
+  const manage = can(session, "ecommerce.catalog");
   const { categories } = await storePickLists(session);
   const query: ProductListingQuery = { search: q, category: cat, show, pageSize: 50 };
   const closeHref = link();

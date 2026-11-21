@@ -4,6 +4,7 @@ import { Badge, Card, LinkButton, PageHeader, Stat, STAT_STRIP } from "@/compone
 import { can } from "@/lib/auth/session";
 import { listProductListings, productListingCounts, storeOverview } from "@/lib/services/store";
 import { listStoreKeys } from "@/lib/services/store-keys";
+import { onlinePayStatus } from "@/lib/services/online-pay-settings";
 import { fmtDate } from "@/lib/format";
 import { StoreSwitch } from "@/components/store/StoreSwitch";
 import { showMoney } from "@/components/store/StoreUI";
@@ -17,11 +18,12 @@ export default async function StoreOverviewPage() {
   if (!g.ok) return g.block;
   const { session } = g;
   const canKeys = can(session, "ecommerce.keys");
-  const [o, offers, keys, counts] = await Promise.all([
+  const [o, offers, keys, counts, rzp] = await Promise.all([
     storeOverview(session),
     listProductListings(session, { show: "offers", pageSize: 5 }),
     canKeys ? listStoreKeys(session) : Promise.resolve(null),
     productListingCounts(session),
+    onlinePayStatus(session.business!.id),
   ]);
   const st = o.settings;
   const sym = session.business!.currencySymbol;
@@ -31,10 +33,10 @@ export default async function StoreOverviewPage() {
   const calls = keys?.reduce((a, k) => a + Number(k.callsCount), 0) ?? 0;
   const h = await headers();
   const origin = (process.env.APP_URL ?? "").replace(/\/+$/, "") || `${h.get("x-forwarded-proto") ?? "https"}://${h.get("host")}`;
-  const manage = can(session, "ecommerce.manage");
+  const manage = can(session, "ecommerce.settings");
 
   const delivery = [st.delivery.enabled && `Delivery${st.delivery.charge ? ` ${showMoney(sym, st.delivery.charge)}` : " free"}${st.delivery.freeAbove ? `, free above ${showMoney(sym, st.delivery.freeAbove)}` : ""}`, st.pickup.enabled && "Pickup on"].filter(Boolean).join(" · ");
-  const pays = [st.payments.cod && "Cash on delivery", st.payments.payAtPickup && "Pay at pickup"].filter(Boolean).join(" · ");
+  const pays = [rzp.live && rzp.onCheckout && "Online (Razorpay)", st.payments.cod && "Cash on delivery", st.payments.payAtPickup && "Pay at pickup"].filter(Boolean).join(" · ");
   const ready: Array<{ done: boolean; title: string; sub: string; href?: string; link: string; perm?: boolean }> = [
     { done: o.products > 0, title: "Products added", sub: o.products ? `${o.products} shown on the shop front` : "None yet: add the products to sell online", href: "/store/products", link: "Online products" },
     { done: !!o.location, title: o.location ? `Stock from ${o.location.name}` : "Stock from", sub: "\"In stock\" on the shop front counts this location's free stock", href: "/store/settings", link: "Change", perm: manage },

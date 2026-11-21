@@ -48,7 +48,30 @@ export type StoreSettings = {
   pages: Record<StorePage, string>;
   /** sign-in codes a day (platform knob, not on the screen; a save keeps it) */
   otpDailyLimit: number | null;
+  // ── Checkout (docs/27 §7b) ──
+  /** how customers order: a WhatsApp code first, no code (guest), or the customer chooses */
+  checkout: CheckoutMode;
+  /** guest orders the whole store takes in 24 hours */
+  guestDailyLimit: number;
+  /** a guest's delivery address needs a pin on the map */
+  guestPin: boolean;
+  /** numbers staff blocked from ordering and signing in (Block this number on an online order); a save keeps them */
+  blockedPhones: string[];
+  // ── The customer's account after the code (docs/27 §7c) ──
+  /** every final bill and return on the customer, with what is still due */
+  accountBills: boolean;
+  /** payments and the statement */
+  accountStatement: boolean;
+  /** a Pay by UPI button with the shop's UPI ID (needs one; marks nothing paid) */
+  accountUpi: boolean;
+  /** "₹ 300 with the shop" when the shop holds an advance (else only a negative balance) */
+  accountAdvance: boolean;
 };
+
+export const CHECKOUT_MODES = ["signin", "guest", "both"] as const;
+export type CheckoutMode = (typeof CHECKOUT_MODES)[number];
+export const CHECKOUT_LABELS: Record<CheckoutMode, string> = { signin: "Sign-in only", guest: "Guest only", both: "Both" };
+export const MAX_BLOCKED_PHONES = 500;
 
 export const STORE_FONTS = ["inter", "poppins", "serif"] as const;
 export type StoreFont = (typeof STORE_FONTS)[number];
@@ -111,6 +134,15 @@ export function storeSettings(settings: Record<string, unknown> | null | undefin
     social: Object.fromEntries(SOCIAL_KEYS.map((k) => [k, httpsUrl(((e.social ?? {}) as Record<string, unknown>)[k])])) as StoreSettings["social"],
     pages: Object.fromEntries(STORE_PAGES.map((k) => [k, pageText(((e.pages ?? {}) as Record<string, unknown>)[k])])) as StoreSettings["pages"],
     otpDailyLimit: Number.isInteger(Number(e.otpDailyLimit)) && Number(e.otpDailyLimit) > 0 ? Number(e.otpDailyLimit) : null,
+    checkout: (CHECKOUT_MODES as readonly string[]).includes(e.checkout as string) ? (e.checkout as CheckoutMode) : "both",
+    guestDailyLimit: Number.isInteger(Number(e.guestDailyLimit)) && Number(e.guestDailyLimit) > 0 ? Math.min(Number(e.guestDailyLimit), 10_000) : 50,
+    guestPin: bool(e.guestPin, true),
+    blockedPhones: Array.isArray(e.blockedPhones)
+      ? [...new Set((e.blockedPhones as unknown[]).filter((x): x is string => typeof x === "string" && /^\+\d{6,15}$/.test(x)))].slice(0, MAX_BLOCKED_PHONES) : [],
+    accountBills: bool(e.accountBills, true),
+    accountStatement: bool(e.accountStatement, true),
+    accountUpi: bool(e.accountUpi, true),
+    accountAdvance: bool(e.accountAdvance, false),
   };
 }
 

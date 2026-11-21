@@ -225,6 +225,8 @@ export function describeActivity(a: Pick<ActivityRow, "entity" | "action" | "cha
     "ai_connection.disconnected_all": `disconnected all its AI assistants${c.count ? ` (${c.count})` : ""}${c.reason ? ` — ${c.reason}` : ""}`,
     "oauth_client.blocked": `blocked the AI app ${c.name ?? "?"}${c.reason ? ` — ${c.reason}` : ""}`,
     "oauth_client.unblocked": `unblocked the AI app ${c.name ?? "?"}`,
+    "app_update.update_started": `started an update of the app${c.ref ? ` to ${c.ref}` : ""}`,
+    "app_update.rollback_started": `rolled the app back${c.release ? ` to ${String(c.release).slice(-7)}` : ""}`,
   };
   return words[key] ?? `${a.entity.replace(/_/g, " ")}: ${a.action.replace(/_/g, " ")}`;
 }

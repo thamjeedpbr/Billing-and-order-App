@@ -4,7 +4,7 @@ Goal: sell the business's products online — a website shop or a mobile app bui
 the stock, prices, customers and orders that already live in this app. An online order lands in the normal
 **Sales › Orders** list, and staff confirm it and bill it as they do a phone order.
 
-Status: **E1 (Online store set-up), E2 (Store API catalogue) and E3 back end (customer sign-in, profile, addresses) built** — see §10. Next: E3's customer screens (mock-up first), then E4 with delivery options (§7a)
+Status: **E1 (Online store set-up), E2 (Store API catalogue), E3 back end (customer sign-in, profile, addresses) and E4 ordering with guest checkout (§7b) and E4b the customer's account (§7c) built** — see §10. Next: E4's delivery options (§7a)
 "As built". Decisions are in §9.
 
 ## 1. How long things take to arrive today (the base this plan sits on)
@@ -108,8 +108,10 @@ calls the same services; no business rule lives in the route.
 | `GET /me`, `PATCH /me`, `GET/POST/PATCH/DELETE /me/addresses` | the customer's profile and addresses (`contact_addresses`) |
 | `POST /cart/quote` | the server prices the cart: line prices, offers, tax, delivery charge, total, items no longer available. **Client prices are never trusted.** |
 | `POST /orders` | places the order (idempotency key → `clientKey`) |
-| `GET /orders`, `GET /orders/:id` | the customer's orders with a customer-facing status (Placed → Confirmed → Preparing → Ready / Out for delivery → Delivered, or Cancelled with the reason) |
-| `POST /orders/:id/cancel` | only while still unconfirmed |
+| `GET /orders` | the signed-in customer's own orders (not guest orders on the same number) |
+| `GET /orders/{id}` | one order by its id — the order link (`/o/{id}`): status (placed → confirmed → ready → billed → delivered, or cancelled "by you" / "by the shop", never the staff's reason), items, totals; the address only to the signed-in customer who placed it |
+| `POST /orders/{id}/cancel` | only while still unconfirmed (`TOO_LATE` after) |
+| `GET /me/account`, `/me/bills`, `/me/bills/{id}`, `/me/payments`, `/me/statement` | signed in only: what is due, bills (online and at the counter), payments, the statement (§7c) |
 
 ## 5a. API only — what we hand to the shop-front developer (decided 2026-11-21)
 
@@ -297,6 +299,217 @@ working; the order gets `delivery_method`, `slot_date`, `slot_id`, `courier_name
 **Screens** — a mock-up first (Store settings › Delivery, the product panel's methods, Pause Express and the slot sheet
 on Sales › Orders), as with E1.
 
+## 7b. Guest checkout (decided 2026-11-21, part of E4)
+
+A shop may let customers order **without the WhatsApp code**. Store settings › **Checkout**:
+
+| Setting | Shop front |
+|---|---|
+| **Sign-in only** | "Sign in to order" (§6) |
+| **Guest only** | no sign-in; every order asks for the phone number, name and address |
+| **Both** (default) | "Sign in for faster checkout" or "Continue as guest" |
+
+**The rule that does not move (§6.3): saved details only after a code.** Typing a number never shows anyone's name,
+addresses or orders, because anyone can type anyone's number. Under the mobile field, **every** number gets the same
+two ways on:
+
+- **"Send me a code to use my saved details"** — the WhatsApp code (§6a). Once it is verified this is a normal
+  sign-in: name, saved addresses and past orders appear, and checkout goes on as below.
+- **"Continue without a code"** — the guest types their details, and the ERP links the order quietly:
+
+1. **The guest types:** mobile (normalised with the business's country), name, optional email, and for delivery the
+   full address: house / building / street, area, landmark, city, PIN, and a **pin** on the map ("I'm here now" or drag
+   the map). The pin is required for Express and slot delivery and optional for courier; pickup needs no address.
+2. **The answer is the same for every number**: no "welcome back", no name filled in. Whether the number is a customer
+   is only ever known on the ERP side.
+3. **Linking, on the server, inside the order's transaction:**
+   - **The number matches an active customer** (the same match as §6.2): the order goes on that customer, so staff see
+     one customer with all their orders. The contact's name and saved addresses **are not changed**. The typed name and
+     address live only on the order ("Name given: Asha", the order's delivery address).
+   - **No match:** a new customer is made with the typed name and number (not "linked": `ecom_linked_at` stays empty
+     until they verify a code), with the address on the order only.
+   - **Only an inactive customer matches** (the shop switched them off): the same refusal as any other order the shop
+     won't take ("We can't take this order online — please call the shop"), without saying why.
+4. **What a guest types is never added to the customer's saved addresses**, or the real owner of the number would see
+   a stranger's address in their account. Staff can **Save to customer** from the order once they have spoken to them.
+5. **Signed-in customers' order history shows only the orders they placed signed in.** Guest orders on the same number
+   aren't listed there (they may hold someone else's address); staff see them all.
+
+**Every order confirms where it goes.** At checkout the delivery box shows one address, with **Change**:
+- **Signed in (or verified with a code):** the customer's addresses come in two kinds.
+  - **Saved by the shop** (staff made it on the customer, `source = staff`). It is shown with a "Saved by the shop"
+    mark and **is never changed or removed from the shop front** (the API answers `ADDRESS_LOCKED`, as built in E3).
+    The shop's **default address stays the default**: it is chosen first at checkout whenever there is one. (Change in E4: today `/me/addresses`
+    lists the customer's own first and marks only those as default; it will list the shop's default first.)
+  - **Added online** — the customer can add as many as they like (Home, Office, Mum's…), each with a pin, and edit or
+    remove their own. If the shop has no address on file, the customer's own default is chosen first.
+  - The customer picks one for **every order** ("Deliver here"), so a stale default can't slip through. Picking
+    another one does not change the default. **Add an address** at checkout saves it to their account.
+- **Guest:** the address they typed, shown back with its pin before "Place order". The shop front may remember it **on
+  that phone only** (localStorage, "Remember on this phone"), never on the server.
+
+**Following a guest order:** `POST /orders` answers with the order's id, which is its link (`/o/{id}`, the
+document's `public_id`, a random secret like the statement links). It opens the order's status, items and total,
+without the address. It is shown after ordering and
+later sent on WhatsApp (E5).
+
+**Abuse** (no code proves the number): every online order is already confirmed by staff (§7), so a fake order costs a
+call, not a trip. On top of that there are limits per phone (3 guest orders an hour), per connection (10 a day) and
+per store (a daily cap, setting). Staff get **Block this number** on the order, which adds the number to the store's blocked list
+(`settings.ecommerce.blockedPhones`, Store settings › Checkout, with Unblock): that number can't order or sign in
+(`ORDER_REFUSED` / `CUSTOMER_BLOCKED`); the customer record itself is untouched. A shop that sees abuse switches to Sign-in only.
+
+**API** (with E4's `/cart/quote` and `/orders`): send either `Authorization: Bearer <customer token>` or a `guest`
+object `{ phone, name, email?, address? }` (the address with `latitude` / `longitude`). New error codes:
+`GUEST_CHECKOUT_OFF` (the shop is Sign-in only), `SIGN_IN_OFF` (Guest only: `/auth/*` answers this),
+`ORDER_LIMIT`, `ORDER_REFUSED`, `PIN_REQUIRED`. `GET /store` gains `checkout: { mode: "signin" | "guest" | "both", guestPin }`,
+and `GET /orders/{id}` serves the order link.
+
+**Staff side:** the order shows a **Guest** badge ("not verified by a code"), the name given when it differs from the
+customer's, the address "from this order" with **Save to customer**, and **Block this number**.
+
+**Data** (as built, no migration): `settings.ecommerce.checkout` / `guestPin` / `guestDailyLimit` / `blockedPhones`;
+on the order `meta.online` (`guest`, `phone`, `name`, `email`, `channel`, `test`, `payment`, a hash of the IP,
+`cancelledBy`), the delivery address snapshot in `delivery_address` (lines + `lat` / `lng`), and `public_id` as the link.
+
+Mock-up: `docs/mockups/guest-checkout.html`.
+
+## 7c. The customer's account: bills, dues, payments, statement (decided and built 2026-11-21)
+
+A regular customer who signs in with the WhatsApp code sees their whole account with the shop. **Only after the code**:
+a guest, and anyone holding an order link, sees that one order's status, items and total, and a "Send me a code"
+box — never bills, dues, payments or other orders (as §7b).
+
+| Tab | What | From |
+|---|---|---|
+| **To pay** card (top of the account) | what they owe the shop now, how many bills are open, the oldest, the last payment; **Pay by UPI**, **See bills** | `customerBalanceSql` (= the statement's closing balance) |
+| **Orders** | online orders placed signed in; a billed one shows its bill number and what is still due on it | `documents` `source = 'web'`; the bill via the order's `parent_id` |
+| An order | status; once billed: ordered (about) vs billed (weighed), paid, still to pay, **View bill** | as above |
+| **Bills** | every final bill and return on the customer — online and at the counter — with Paid / Part paid / ₹ due; filter "To pay" | `documents` `sale` / `sale_return`, `status = 'final'`, `paid_total` |
+| A bill | lines, round-off, total, tax included, payments on it; **Pay by UPI**, **Download the bill (PDF)** (opens the shop's printable bill `/i/{publicId}`) | `documents` + `payment_allocations` |
+| **Payments** | money received (method, reference, which bill) and paid back | `payments` + `payment_allocations` |
+| **Statement** | This month / Last 3 months / This year / dates: opening, bills, payments, running balance, closing; **Print or save as PDF** from the shop front (no statement link is made) | `contactLedger` (ledger.ts), the same as Customers › Statement |
+
+Rules:
+- The customer is the contact the code linked (§6); test keys see test customers only, so a test shop never shows a
+  real customer's money.
+- Never shown: drafts and quotations, staff notes, cancel reasons, costs and margins, the credit limit, other
+  contacts. Dates in the business's time zone; amounts as strings with the currency's decimals.
+- **Pay by UPI** opens the customer's UPI app (`upi://pay`) with the shop's UPI ID (`publicUpi`), the amount and the
+  bill number as the note. It marks nothing paid: staff record the payment when it arrives, as today. Payments that
+  settle themselves come with the gateway (E5).
+- An advance the shop holds shows as a negative balance on the statement; "₹ 300 with the shop" on the account only
+  when the shop turns that on.
+- Store settings › **Customer account** card: Bills and what's due · Payments and statement · Pay by UPI (on by
+  default; Pay by UPI only when the shop has a UPI ID) · Show the advance (off). Off → the API answers `404` for those
+  endpoints and `GET /store` says which are on (`account: { bills, statement, payByUpi, showAdvance }`). Stored as
+  `settings.ecommerce.accountBills` / `accountStatement` / `accountUpi` / `accountAdvance`.
+
+API (signed in only, `Authorization: Bearer`): `GET /me/account` (the To pay card), `GET /me/bills?status=due&page=`,
+`GET /me/bills/{id}` (the bill's `publicId` as id, with `printUrl` and `payByUpi`), `GET /me/payments?page=`,
+`GET /me/statement?from=&to=` (rows + opening / closing). `GET /orders` and `GET /orders/{id}` gain `bill`
+(`{ id, number, total, paid, due }`) for the signed-in owner only. No migration.
+
+Mock-up: `docs/mockups/customer-account.html`.
+
+## 7d. Online payment with Razorpay (decided and built 2026-11-21)
+
+A shop connects **its own Razorpay account**; only then does the shop front offer **Pay online** (UPI, cards,
+netbanking, wallets). The money goes straight to the shop's Razorpay account — we never hold it. Without a connected
+account the shop front shows what it does today (cash on delivery / pay at pickup, the UPI link).
+
+**Connecting (ERP › Online store › Payments, permission `ecommerce.payments`):**
+- Key ID, Key secret and Webhook secret from the shop's Razorpay dashboard, **Test** or **Live** (a test store key
+  only ever uses the test Razorpay keys). The secrets are stored encrypted (`lib/db/secret-box.ts`, as the shop's own
+  WhatsApp token already is), shown afterwards only as `••••4f2a` with **Replace**; they never reach a browser or a PC.
+- **Check the keys** calls Razorpay once (a read of recent payments) and says "The keys work" or what Razorpay said;
+  saving new keys checks them too. Razorpay has no API for the account's name, so none is shown.
+- The webhook address to paste into Razorpay is shown with a Copy button (`/api/store/razorpay/<business token>`).
+- Switches: **Pay online at checkout** · **Pay bills online** (the account's bills and To pay card) · **Only online
+  payment** (no cash on delivery). Fees are the shop's (no convenience fee in v1).
+
+**At checkout:**
+1. The review screen lists the shop's payment ways: Pay online · Cash on delivery / Pay at pickup.
+2. **Place order** with Pay online (`payment: "online"`; without `payment`, in person when the store takes it, else
+   online): `POST /orders` makes the draft order as today plus a Razorpay order for the server's own total
+   (`meta.online.payment = "online"`, `paymentStatus = "pending"`) and answers the order with
+   `pay: { provider, keyId, orderId, amount (paise), currency, name, description, prefill }`. If Razorpay doesn't
+   answer, the order is still placed and `payError` says why.
+3. The shop front opens Razorpay's own payment window (checkout.js) with `pay`. On success it sends `POST /pay/verify`
+   `{ razorpayOrderId, razorpayPaymentId, razorpaySignature }`; the server checks the signature (HMAC with the key
+   secret), asks Razorpay for the payment (capturing it if only authorized), records it and answers
+   `{ status, purpose, amount, orderId | billId }`. The **webhook** (`payment.authorized`, `payment.captured`,
+   `payment.failed`, `refund.processed`, `refund.failed`), checked with the webhook secret, records it too if the
+   phone lost the connection — whichever comes first, once (`ecom_online_payments`, one row per Razorpay order, locked
+   while recording).
+4. Not paid (closed the window, declined) → the order stays "to confirm" with **Payment not done**, for as long as it
+   is open (no time limit). The order page offers **Try again** (`POST /orders/{id}/pay`, the same Razorpay order
+   for a day) and **Pay on delivery / at the shop instead** (`POST /orders/{id}/pay-in-person`, hidden when the store
+   takes online payment only). Staff see Payment pending / not done, and may confirm it anyway.
+- The payment is an advance on the order (`payments`, method "Razorpay", allocated to the order); when the order is
+  billed it settles the bill like any advance. Weighed items: the customer pays the server's total ("about"); at
+  billing a shortfall is collected on delivery; extra is refunded automatically or kept as an advance, as the shop's **When the bill is less** switch says (default Refund) — the bill shows which.
+
+**Paying bills (signed in, §7c):** the bill page and the To pay card get **Pay online** (`POST /me/bills/{id}/pay`,
+`POST /me/account/pay` for the whole amount due → a Razorpay order → the same window and check). The payment is
+allocated to that bill (or the oldest bills first) and shows in Payments at once — unlike the UPI link, nothing waits
+for staff.
+
+**Staff side:** the online order card shows **Paid online ₹642 · UPI · 9:42 am** with the Razorpay reference and each
+refund's state (or Payment pending / not done). **Refund…** (permission `ecommerce.refund`, full or part, a reason)
+records the refund and asks Razorpay at once (a `razorpay_refund` job retries if Razorpay doesn't answer; refused for
+good, the refund is taken back off the books and the card says why). Cancelling a paid order refunds what is left
+automatically — the customer's Cancel on the shop front, and staff's **Cancel and refund ₹X** (needs
+`ecommerce.refund`). Online payments are in the day book under the Razorpay method; Razorpay's settlement to the
+bank is a normal transfer entry later (v1: by hand).
+
+**Data (migration 0045):** `ecom_payment_accounts` (business database, local-only, not synced: provider, mode, key id,
+sealed secrets with their last four, webhook token, checked at / error, the switches, **When the bill is less**) and
+`ecom_online_payments` (local-only: purpose order / bill / account, the Razorpay order and payment, amount, status,
+the `payments` row it made, its refunds). Payments use the existing `payments` / `payment_allocations` with the
+"Razorpay" payment method and account made on first connect (`reference_no = pay_…`).
+
+## 7e. Server settings from the ERP, not the deploy (decided and built 2026-11-21)
+
+Settings that are now Worker secrets move to screens:
+- **Super admin › Integrations** (platform-wide): the WhatsApp sign-in number (phone number id, token, template,
+  language, with **Send a test code**), the WhatsApp app secret and verify token for the delivery webhook, and later
+  the platform's own Razorpay account for subscriptions (docs/19 L4). Stored in the control-database table
+  `platform_settings` (key → value, secrets sealed, shown by their last four; `lib/platform-settings.ts`), read per
+  request. Each row shows where its value comes from (Set here / From the server / Not set); the Worker secret stays
+  the fallback, so nothing breaks before an admin fills the screen. *Built 2026-11-21.*
+- The map routing server (`NEXT_PUBLIC_OSRM_URL`) stays a build setting: it is read in the browser bundle, which is
+  built before any database can be asked.
+- **Each business** keeps its own integrations in its own screens (Razorpay above; its WhatsApp number is already in
+  Settings › WhatsApp).
+- **Stays in the server** (needed before the database can be read, or protects everything else): database addresses,
+  Supabase keys, `DB_CRED_KEY` (the key that seals the others), the licence signing key, `APP_SECRET`, `CRON_SECRET`,
+  `JOB_RUNNER_SECRET`, `APP_URL`.
+
+## 7f. Permissions for each Online store option (decided and built 2026-11-21)
+
+Today: `ecommerce.view`, `ecommerce.manage` (everything) and `ecommerce.keys`. Split `manage` so a role gets only what
+it needs:
+
+| Key | Lets them |
+|---|---|
+| `ecommerce.view` | open the Online store screens (read only) |
+| `ecommerce.settings` | Store settings: shop, hours, delivery, pickup, look & pages |
+| `ecommerce.catalog` | which products and categories are online, titles, pictures, offers |
+| `ecommerce.banners` | banners |
+| `ecommerce.checkout` | the Checkout and Customer account cards; unblock numbers |
+| `ecommerce.block_number` | Block this number on an online order |
+| `ecommerce.payments` ⚠ | connect / change Razorpay, the payment switches |
+| `ecommerce.refund` ⚠ | refund an online payment |
+| `ecommerce.keys` ⚠ | Store API keys (as today) |
+
+Confirming and billing online orders stay on the sales-order permissions; Save to customer stays
+`contact.customer.update`. ⚠ = dangerous: not in the Manager template. A one-off data step gives every role that has
+`ecommerce.manage` today the new non-dangerous keys, so no one loses access; `manage` is then retired. Each card and
+button hides (or is read-only) without its key, and every action checks it on the server.
+
+Mock-up: `docs/mockups/razorpay-and-permissions.html`.
+
 ## 8. Phases
 
 | Phase | What | Done when |
@@ -304,7 +517,9 @@ on Sales › Orders), as with E1.
 | **E1** | Module, permissions, Store settings, Categories / Products listings with offer price, Banners; tables + sync lists | an admin can set up the store; listings sync to PCs |
 | **E2** | Store API read side: test / live keys, CORS, rate limit, `/store`, `/banners`, `/categories`, `/products`; OpenAPI file + developer guide (§5a); API keys screen | a test page lists the catalogue with the right prices and stock |
 | **E3** | WhatsApp OTP sign-in (§6a), phone linking, customer sessions, addresses, Online badge / filter / fields on customers — *back end built 2026-11-21* | a known customer signs in by phone and is linked; a new one is created |
-| **E4** | Delivery options (§7a: Express, slots with caps, courier, pickup; per-product methods and prep time; Pause Express; slot sheet), then `/cart/quote`, `/orders`, status, cancel; Online badge, filter, chime and "To confirm" on Sales › Orders | an order placed from the API with a slot is confirmed and billed on a hybrid PC; a full slot refuses the next order |
+| **E4** | Delivery options (§7a: Express, slots with caps, courier, pickup; per-product methods and prep time; Pause Express; slot sheet), then `/cart/quote`, `/orders` (signed in or as a guest, §7b; the address confirmed on every order), status, order link, cancel; Online badge, filter, chime and "To confirm" on Sales › Orders | an order placed from the API with a slot is confirmed and billed on a hybrid PC; a full slot refuses the next order |
+| **E4b** | The customer's account (§7c): To pay card, Orders → bills, Bills, Payments, Statement with PDF, Pay by UPI; the Customer account settings card | a signed-in customer sees the same balance as Customers › Statement; a guest sees one order only |
+| **E5a** | Permissions per option (§7f), server settings from the ERP (§7e), Razorpay online payment at checkout and for bills with refunds (§7d) — *built 2026-11-21* | a customer pays online and the order shows Paid; a refund reaches Razorpay; a role without `ecommerce.payments` can't see the keys |
 | **E5** | Online payment (advance on the order, gateway webhook), order-status messages on WhatsApp, `order.status_changed` webhooks to the shop-front app, a business's own WhatsApp number | paid online orders reconcile; customers get status updates |
 
 After E4: the rider app, delivery runs, route planning and live tracking — docs/28 (phases R1–R3).
@@ -321,10 +536,84 @@ idempotent order placement, tenant isolation per key, and the sync round-trip (w
    (buy X get Y, coupon codes, category-wide % off) can come later.
 4. ~~**"To confirm" status**~~ — **decided 2026-11-21: reuse `draft` + `source = 'web'`** (no schema change).
 5. ~~**Prices online**~~ — **decided 2026-11-21: the normal selling price.**
-6. **Delivery options** (§7a) — planned 2026-11-21; open: Express cap per 15 min on by default or off, how far ahead
+6. ~~**Guest checkout**~~ — **decided 2026-11-21:** a shop chooses Sign-in only / Guest only / Both. A guest always
+   types their details, the ERP links the order to the customer with that number quietly, and nothing typed by a
+   guest changes the customer's record or saved addresses. Saved details (name, addresses, orders) show only after
+   the WhatsApp code; the shop's own default address is never changed online (§7b).
+7. **Delivery options** (§7a) — planned 2026-11-21; open: Express cap per 15 min on by default or off, how far ahead
    slots can be booked by default (proposed: today + 2 days), courier charge by weight in v1 or flat only.
 
 ## 10. As built (2026-11-21)
+
+**E5a — Permissions per option, server settings, Razorpay (§7d–7f): built** (mock-up
+`docs/mockups/razorpay-and-permissions.html`).
+- Permissions: `ecommerce.manage` split into `settings`, `catalog`, `banners`, `checkout`, `block_number`; new
+  dangerous `payments` and `refund` (not in Manager). `PERMISSION_SPLITS` in `lib/auth/permissions.ts`;
+  `seedPermissionRegistry` gives each role / user override that had `manage` the new keys, then drops `manage`.
+  Store settings saves only the cards the role may change (the rest keep their stored values).
+- Super admin › **Integrations** (`/admin/integrations`): `platform_settings`, read by `platformSettings()` with the
+  Worker secret as fallback; the WhatsApp OTP sender and the WhatsApp webhook read it.
+- Online store › **Online payments** (`/store/payments`): Test / Live keys, the webhook address, the switches, When the
+  bill is less; read-only status without `ecommerce.payments`.
+- Store API: `POST /orders` → `pay`, `POST /orders/{id}/pay`, `/orders/{id}/pay-in-person`, `/me/bills/{id}/pay`,
+  `/me/account/pay`, `/pay/verify`; `GET /store` → `payments.online`, `account.payOnline`; orders → `paymentStatus`,
+  `paidOnline`, `canPay`; bills and the account → `payOnline`. Webhook `/api/store/razorpay/{business}.{token}`.
+  Services: `lib/razorpay.ts` (REST + signatures), `lib/services/online-pay.ts` (recording, refunds, the job),
+  `lib/store/pay.ts`.
+- Billing a paid order for less: the extra is refunded through Razorpay, or kept as the customer's advance (the
+  switch). Cancelling refunds what is left.
+- Shop front: the payment choice at checkout (Pay ₹X, checkout.js), Payment not done / Try again / Pay in person
+  instead, Paid online on the order, Pay online on the To pay card and each bill (`src/lib/razorpay.ts`).
+- Tests: `tests/store-pay.test.ts` (a fake Razorpay answers `fetch`).
+- Not tried against Razorpay itself yet: needs the shop's own Test keys.
+
+**Online orders in the shop's screens, and categories with products (mock-up `docs/mockups/online-orders-in-sales.html`): built.**
+- Sales orders: an **Online** tag after the number (blue row edge; delivery / pickup · guest / signed in under the
+  date), **From: All / Online / In shop** (`from` in the address), an **Online — to confirm** tile (count, oldest,
+  how many paid online; only with the module), and the payment column says Paid online ₹X · UPI / Online · not paid /
+  Cash on delivery. The POS pending-orders list shows the tag too (online orders reach it once confirmed).
+- Adding products online switches their categories (and parent categories) on in Online categories; one the shop
+  had hidden stays hidden and the message names it (`categoriesOn` / `categoriesHidden`).
+
+**E4b — The customer's account (§7c): built** (mock-up `docs/mockups/customer-account.html`).
+- Endpoints (`lib/store/account.ts`), signed in only: `GET /me/account` (to pay = `customerBalanceSql` clamped at 0,
+  the advance when shown, open bills, the oldest, the last payment, a `upi://pay` link), `GET /me/bills`
+  (`status=due`, 20 a page; final `sale` / `sale_return`, with the online order a bill came from), `GET /me/bills/{id}`
+  (lines, discount, delivery, round-off, tax included, payments, `printUrl` = `/i/{publicId}`), `GET /me/payments`
+  (received / paid back / change, which bills; payments that settled an expense left out, as on the statement),
+  `GET /me/statement` (`contactLedger`; journal rows as "adjustment" without their narration). Notes, cancel
+  reasons, costs and the credit limit are never sent.
+- `GET /orders` / `GET /orders/{id}`: `bill` for the signed-in owner (the order's `parent_id`); the order list shows
+  "Cancelled by you / by the shop" too.
+- Pay by UPI: the first open payment account with a UPI ID (`publicUpi`), INR only, the bill number as the note.
+- ERP: Store settings › **Customer account** card (Bills and what's due · Payments and statement · Pay by UPI ·
+  Show the advance you hold); `GET /store` → `account`.
+- Shop front: the To pay card and the Bills / Payments / Statement tabs on `/account` (the tab in the address),
+  `/account/bills/{id}`, the bill on `/o/{id}` for its owner, "Send me a code" there for everyone else; the
+  statement prints as a clean page.
+- Tests: `tests/store-account.test.ts`.
+
+**E4 — Ordering with guest checkout (§7b): built; delivery options (§7a) not yet.**
+- Endpoints (`lib/store/orders.ts`, pure rules in `lib/store/order-rules.ts`): `POST /cart/quote`, `POST /orders`
+  (`Idempotency-Key` header → `clientKey` `web:<key>:<idempotency key>`), `GET /orders`, `GET /orders/{id}`,
+  `POST /orders/{id}/cancel`; in the OpenAPI file.
+- The cart is priced again on the server (`computeLine` / `computeTotals`, tax-inclusive, offers today); a line that
+  changed answers `CART_CHANGED` with the line as `field`; minimum order `MIN_ORDER`; delivery charge / free above.
+  Payment: cash on delivery or pay at pickup.
+- The order is a draft `sales_order`, `source = 'web'`, made by the business's first active user, the location told
+  after the transaction. Staff confirm it as any order ("Online — to confirm", **Confirm order**).
+- Guests: `guest { phone, name, email?, address? }`, the pin required for delivery unless `guestPin` is off; linked
+  quietly to the active customer with that number (advisory lock), else a new customer; an inactive one or a blocked
+  number → `ORDER_REFUSED`. Nothing a guest types changes the customer. Limits: 3 an hour per number, 10 a day per
+  connection, the store's daily cap (`guestDailyLimit`, 50), test and live counted apart.
+- Signed in: `addressId` from `/me/addresses`, listed the shop's default first (then the shop's others, then the
+  customer's own); `/auth/*` answers `SIGN_IN_OFF` on a Guest-only store.
+- ERP: Store settings › **Checkout** card (mode, guest daily limit, pin, blocked numbers with Unblock); the sales
+  order shows an **Online order** card (Guest / Signed in with a code / Test, payment, the number and name given,
+  "Deliver to" with the pin, **Save to customer**, **Block this number**) and the customer's note.
+- Shop front: `/checkout` (who → details with "I'm here now" pin → review with the server's quote → Place order),
+  `/o/{id}`, the account's Orders tab.
+- Tests: `tests/store-orders.test.ts`.
 
 **E3 — Customer sign-in: back end done; the staff screens (Online badge, filter, fields) wait for their mock-up.**
 - Migration 0044: `ecom_customer_sessions` (business database, local-only), `ecom_otp_requests` (control database:

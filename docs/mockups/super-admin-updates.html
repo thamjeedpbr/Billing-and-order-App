@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Super admin › Updates — mock-up</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    --brand: #0B3D91; --brand-2: #124AA6; --brand-soft: #E8F0FD;
+    --accent: #1A5FE0; --stop: #C62828; --stop-soft: #FBEAEA; --amber: #8A5A00; --amber-soft: #FFF4DC;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #fff; --line: #D5DEEA; --line-soft: #E6ECF5; --well: #F4F7FC; --r: 8px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 14px; line-height: 1.4; font-feature-settings: "tnum"; }
+  h1, h2, h3, p { margin: 0; }
+  .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12.5px; }
+  .caption { max-width: 1280px; margin: 40px auto 12px; font-weight: 600; color: #22304a; font-size: 16px; }
+  .caption small { display: block; font-weight: 400; color: #4b5872; margin-top: 3px; font-size: 14px; }
+  .screen { width: 1280px; margin: 0 auto 56px; background: var(--floor); box-shadow: 0 10px 40px rgba(11,61,145,.18); position: relative; }
+  .top { height: 50px; background: var(--brand); color: #fff; display: flex; align-items: center; gap: 18px; padding: 0 20px; font-size: 14px; }
+  .top b { font-size: 15px; }
+  .top span { color: rgba(255,255,255,.8); }
+  .top span.on { color: #fff; font-weight: 600; box-shadow: inset 0 -3px 0 #fff; padding: 15px 0; }
+  main { padding: 18px 20px 24px; display: flex; flex-direction: column; gap: 12px; }
+  .ph { display: flex; align-items: flex-end; gap: 12px; }
+  .ph h1 { font-size: 22px; font-weight: 600; }
+  .ph p { color: var(--ink-2); font-size: 13.5px; margin-top: 2px; }
+  .ph .acts { margin-left: auto; display: flex; gap: 8px; }
+  .btn { height: 34px; padding: 0 13px; border-radius: var(--r); border: 1px solid var(--line); background: #fff; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; white-space: nowrap; }
+  .btn.pri { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.red { color: var(--stop); }
+  .btn.dis { opacity: .5; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .card { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .card h2 { font-size: 14.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .card h2 .r { margin-left: auto; font-size: 12.5px; font-weight: 400; color: var(--ink-3); }
+  .kv { display: grid; grid-template-columns: 130px 1fr; gap: 4px 10px; font-size: 13.5px; }
+  .kv span:nth-child(odd) { color: var(--ink-2); }
+  .pill { display: inline-flex; align-items: center; height: 21px; padding: 0 8px; border-radius: 11px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .pill.blue { background: var(--brand-soft); color: var(--brand-2); }
+  .pill.solid { background: var(--accent); color: #fff; }
+  .pill.amber { background: var(--amber-soft); color: var(--amber); }
+  .pill.red { background: var(--stop-soft); color: var(--stop); }
+  .pill.grey { background: #E3E8F0; color: var(--ink-2); }
+  .commits { border: 1px solid var(--line-soft); border-radius: 8px; overflow: hidden; }
+  .commit { display: grid; grid-template-columns: 74px 1fr 120px; gap: 10px; padding: 6px 10px; border-top: 1px solid var(--line-soft); font-size: 13px; }
+  .commit:first-child { border-top: 0; }
+  .commit .mono { color: var(--brand); font-weight: 500; }
+  .commit .d { color: var(--ink-3); text-align: right; font-size: 12px; }
+  .hint { font-size: 12.5px; color: var(--ink-3); margin-top: 8px; }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 12.5px; padding: 7px 10px; border-bottom: 1px solid var(--line); background: var(--well); }
+  td { padding: 7px 10px; border-bottom: 1px solid var(--line-soft); }
+  tr:last-child td { border-bottom: 0; }
+  .box { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .box > h2 { font-size: 14.5px; font-weight: 600; padding: 10px 14px; border-bottom: 1px solid var(--line-soft); }
+  .steps { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin: 4px 0 10px; }
+  .step { border-top: 4px solid var(--line); padding-top: 6px; font-size: 12.5px; color: var(--ink-3); }
+  .step b { display: block; font-size: 13px; color: var(--ink-2); }
+  .step.done { border-color: var(--accent); }
+  .step.done b { color: var(--ink); }
+  .step.now { border-color: var(--accent); border-top-style: dashed; }
+  .step.now b { color: var(--accent); }
+  .log { background: var(--well); border: 1px solid var(--line-soft); border-radius: 8px; padding: 8px 10px; height: 170px; overflow: hidden; font-family: "IBM Plex Mono"; font-size: 12px; color: var(--ink-2); white-space: pre; line-height: 1.55; }
+  .notice { background: var(--brand-soft); color: var(--brand-2); border-radius: 8px; padding: 8px 12px; font-size: 13px; }
+  .warn { background: var(--amber-soft); color: var(--amber); border-radius: 8px; padding: 8px 12px; font-size: 13px; }
+  .modal-dim { position: absolute; inset: 0; background: rgba(18,28,46,.35); display: grid; place-items: center; }
+  .modal { width: 480px; background: #fff; border-radius: 12px; box-shadow: 0 20px 50px rgba(0,0,0,.25); }
+  .modal h3 { font-size: 16px; padding: 14px 16px; border-bottom: 1px solid var(--line-soft); }
+  .modal .b { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; }
+  .modal .f { padding: 12px 16px; border-top: 1px solid var(--line-soft); display: flex; justify-content: flex-end; gap: 8px; }
+  .modal ul { margin: 0; padding-left: 18px; color: var(--ink-2); }
+  .field label { display: block; font-size: 12.5px; color: var(--ink-2); margin-bottom: 4px; font-weight: 500; }
+  .input { height: 34px; border: 1px solid var(--line); border-radius: var(--r); padding: 0 10px; display: flex; align-items: center; }
+</style>
+</head>
+<body>
+
+<div class="caption">A · Super admin › Updates — new code is waiting on GitHub
+  <small>What runs on this server, what is new on GitHub since then (from the last <b>Check for updates</b>), <b>Update now</b>, the release before it to go back to, and every past update. Only super admins; every click is in the audit log. The website never runs commands itself: the button leaves a request that a service on the VPS picks up.</small></div>
+<div class="screen">
+  <div class="top"><b>Quikpair ERP · Super admin</b><span>Businesses</span><span>Plans</span><span>Integrations</span><span class="on">Updates</span><span>Audit log</span></div>
+  <main>
+    <div class="ph"><div><h1>Updates</h1><p>Update the app on this server from GitHub. The app stays up: its two copies restart one at a time.</p></div>
+      <div class="acts"><span class="btn">Check for updates</span><span class="btn pri">Update now</span></div></div>
+    <div class="grid">
+      <div class="card">
+        <h2>Running now <span class="pill blue">Live</span></h2>
+        <div class="kv">
+          <span>Version</span><span><span class="mono">c3d73b0</span> · Online store E3 sign-in + Look &amp; pages</span>
+          <span>Released</span><span>18 Nov, 4:12 pm · by Thamjeed · took 9 min</span>
+          <span>Branch</span><span>main</span>
+          <span>Server</span><span>2 copies healthy · billing@3101, billing@3102</span>
+        </div>
+      </div>
+      <div class="card">
+        <h2>On GitHub <span class="pill solid">3 new</span><span class="r">checked 2 min ago</span></h2>
+        <div class="commits">
+          <div class="commit"><span class="mono">9f2a41e</span><span>Online payments with Razorpay, permissions per option, Integrations</span><span class="d">21 Nov, 11:40 am</span></div>
+          <div class="commit"><span class="mono">7b10c2d</span><span>Online orders marked in Sales orders; categories with products</span><span class="d">21 Nov, 11:05 am</span></div>
+          <div class="commit"><span class="mono">3186a18</span><span>docs: delivery options and the rider app plan</span><span class="d">20 Nov, 6:30 pm</span></div>
+        </div>
+        <div class="hint">Has database changes (migration 0045) — they run before the restart.</div>
+      </div>
+    </div>
+    <div class="grid">
+      <div class="card">
+        <h2>Go back</h2>
+        <p style="font-size:13.5px">The release before this one: <span class="mono">20261115-1f16dab</span> · 15 Nov</p>
+        <div class="hint">Puts the previous code back in about a minute. Database changes made since stay (they are written so old code still works with them).</div>
+        <div class="row"><span class="btn red">Roll back to 1f16dab</span></div>
+      </div>
+      <div class="card">
+        <h2>How it updates</h2>
+        <div style="font-size:13px;color:var(--ink-2)">Get the code → Install → Build (at low priority, so Quikpair isn't slowed) → Update the databases → Restart copy 1, then copy 2 (each must be healthy, or the old version comes straight back) → Done. About 8–12 minutes. Only one update runs at a time.</div>
+      </div>
+    </div>
+    <div class="box">
+      <h2>Past updates</h2>
+      <table>
+        <thead><tr><th>When</th><th>From → to</th><th>By</th><th>Took</th><th>Result</th><th></th></tr></thead>
+        <tbody>
+          <tr><td>18 Nov, 4:03 pm</td><td class="mono">1f16dab → c3d73b0</td><td>Thamjeed</td><td>9 min</td><td><span class="pill blue">Live</span></td><td><span style="color:var(--accent);font-weight:500">Log</span></td></tr>
+          <tr><td>18 Nov, 3:40 pm</td><td class="mono">1f16dab → c3d73b0</td><td>Thamjeed</td><td>6 min</td><td><span class="pill red">Stopped at Build</span> <span style="font-size:12px;color:var(--ink-3)">nothing changed</span></td><td><span style="color:var(--accent);font-weight:500">Log</span></td></tr>
+          <tr><td>15 Nov, 10:12 am</td><td class="mono">0e1e380 → 1f16dab</td><td>VPS command line</td><td>11 min</td><td><span class="pill grey">Replaced</span></td><td><span style="color:var(--accent);font-weight:500">Log</span></td></tr>
+          <tr><td>12 Nov, 9:30 am</td><td class="mono">e093f06 → 0e1e380</td><td>Thamjeed</td><td>1 min</td><td><span class="pill amber">Rolled back</span> <span style="font-size:12px;color:var(--ink-3)">copy 1 failed its health check</span></td><td><span style="color:var(--accent);font-weight:500">Log</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+</div>
+
+<div class="caption">B · Update now — the confirmation
+  <small>Pick main (the default) or a release tag. Says what will happen before anything does.</small></div>
+<div class="screen" style="height:470px">
+  <div class="top"><b>Quikpair ERP · Super admin</b><span>Businesses</span><span>Plans</span><span>Integrations</span><span class="on">Updates</span><span>Audit log</span></div>
+  <div class="modal-dim">
+    <div class="modal">
+      <h3>Update the live app?</h3>
+      <div class="b">
+        <div class="field"><label>Update to</label><div class="input">main · 9f2a41e (latest) ▾</div></div>
+        <ul>
+          <li>Every business uses the new version when it finishes (about 10 minutes).</li>
+          <li>The app stays up; the two copies restart one at a time.</li>
+          <li>Databases update first (migration 0045). Roll back puts old code back, not old data.</li>
+          <li>If the build fails, nothing changes.</li>
+        </ul>
+        <div class="warn">Run the checks (typecheck, tests) before pushing: the server build skips them to fit in its memory.</div>
+      </div>
+      <div class="f"><span class="btn">Cancel</span><span class="btn pri">Update to 9f2a41e</span></div>
+    </div>
+  </div>
+</div>
+
+<div class="caption">C · While it runs
+  <small>The steps and the last lines of the log, refreshed every few seconds. Update now / Roll back are disabled until it finishes; closing the page doesn't stop it.</small></div>
+<div class="screen">
+  <div class="top"><b>Quikpair ERP · Super admin</b><span>Businesses</span><span>Plans</span><span>Integrations</span><span class="on">Updates</span><span>Audit log</span></div>
+  <main>
+    <div class="ph"><div><h1>Updates</h1><p>Update the app on this server from GitHub. The app stays up: its two copies restart one at a time.</p></div>
+      <div class="acts"><span class="btn dis">Check for updates</span><span class="btn pri dis">Updating…</span></div></div>
+    <div class="card">
+      <h2>Updating to <span class="mono">9f2a41e</span> <span class="pill amber">Running · 4 min</span><span class="r">started by Thamjeed at 11:52 am</span></h2>
+      <div class="steps">
+        <div class="step done"><b>✓ Get the code</b>8 s</div>
+        <div class="step done"><b>✓ Install</b>41 s</div>
+        <div class="step now"><b>Build…</b>3 min so far</div>
+        <div class="step"><b>Update databases</b></div>
+        <div class="step"><b>Restart</b>copy 1, then copy 2</div>
+        <div class="step"><b>Done</b></div>
+      </div>
+      <div class="log">==> Get the code: main → 9f2a41e (3 new since c3d73b0)
+==> Install: pnpm install --frozen-lockfile
+    Packages: +1284  Done in 41s
+==> Build (low priority, 3 GB): next build
+   ▲ Next.js 16
+   Creating an optimized production build ...
+ ✓ Compiled successfully in 2.6min
+   Collecting page data ...
+   Generating static pages (42/88) ...</div>
+      <div class="notice" style="margin-top:10px">The live app is still the old version and working normally. It switches over at Restart.</div>
+    </div>
+  </main>
+</div>
+
+</body>
+</html>

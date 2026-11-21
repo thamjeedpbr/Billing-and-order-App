@@ -141,3 +141,14 @@ export const licences = pgTable("licences", {
   renewBy: timestamp("renew_by", { withTimezone: true }).notNull(),
   graceUntil: timestamp("grace_until", { withTimezone: true }).notNull(),
 }, (t) => [index("licences_device_idx").on(t.deviceId, t.issuedAt)]);
+
+// docs/27 §7e — platform-wide integration settings the super admin sets in Super admin › Integrations instead of Worker
+// secrets (the WhatsApp sign-in number and its webhook). Control database only. Secrets are sealed (lib/db/secret-box);
+// a key with no row falls back to the server's environment variable (lib/platform-settings.ts).
+export const platformSettings = pgTable("platform_settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  isSecret: boolean("is_secret").notNull().default(false),
+  updatedBy: integer("updated_by"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

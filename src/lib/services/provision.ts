@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
-import { PERMISSIONS, DEFAULT_ROLES } from "@/lib/auth/permissions";
+import { PERMISSIONS, DEFAULT_ROLES, PERMISSION_SPLITS } from "@/lib/auth/permissions";
 import { DEFAULT_ROLE_HOME } from "@/lib/auth/landing-screens";
 import { seedBusinessDefaults } from "./seed-defaults";
 import { seriesFor } from "./numbering";
@@ -19,6 +19,14 @@ export async function seedPermissionRegistry(db: Db) {
     const [module, ...rest] = p.key.split(".");
     await db.insert(s.permissions).values({ key: p.key, module: module!, action: rest.join("."), label: p.label, groupLabel: p.group, isDangerous: !!p.dangerous, sortOrder: i })
       .onConflictDoUpdate({ target: s.permissions.key, set: { label: p.label, groupLabel: p.group, isDangerous: !!p.dangerous, sortOrder: i } });
+  }
+  // a retired key: whoever had it gets its replacements, then it goes (the delete cascades to its grants). Idempotent.
+  for (const [old, keys] of Object.entries(PERMISSION_SPLITS)) {
+    for (const k of keys) {
+      await db.execute(sql`insert into role_permissions (role_id, permission_key) select role_id, ${k} from role_permissions where permission_key = ${old} on conflict do nothing`);
+      await db.execute(sql`insert into user_permission_overrides (user_id, permission_key, effect) select user_id, ${k}, effect from user_permission_overrides where permission_key = ${old} on conflict do nothing`);
+    }
+    await db.execute(sql`delete from permissions where key = ${old}`);
   }
 }
 

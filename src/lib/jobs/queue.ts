@@ -17,6 +17,8 @@ export const JOB_REGISTRY: Record<string, { class: JobClass; handler: (job: type
   store_prune: { class: "light", handler: async () => ({ done: true, result: await (await import("@/lib/store/prune")).pruneStore() }) },
   // WhatsApp Cloud API auto-messages (services/whatsapp.ts): queued inside the record's transaction, retried with back-off
   whatsapp_send: { class: "light", handler: async (job) => (await import("@/lib/services/whatsapp")).whatsappSendJob(job) },
+  // docs/27 §7d: ask Razorpay to refund an online payment (the refund row is already in the books), retried with back-off
+  razorpay_refund: { class: "light", handler: async (job) => (await import("@/lib/services/online-pay")).razorpayRefundJob(job) },
 };
 
 /**

@@ -12,6 +12,9 @@ const standalone = desktop || process.env.BUILD_TARGET === "node";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // the VPS self-update (deploy/vps/update-runner.mjs) builds on a small shared server: the type check needs ~12 GB, so it
+  // runs before pushing (and in CI's check job), not there
+  ...(process.env.SKIP_TYPECHECK === "1" ? { typescript: { ignoreBuildErrors: true } } : {}),
   // a second `next dev` beside the usual one (e.g. against a local database, port 3001) needs its own build folder
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   ...(standalone ? { output: "standalone" as const } : {}),

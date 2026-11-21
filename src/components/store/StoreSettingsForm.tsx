@@ -9,14 +9,18 @@ import type { StoreSettings } from "@/lib/store/rules";
 import { saveStoreSettingsAction } from "@/app/(app)/store/actions";
 import { Note, Toggle, fieldError, useRun } from "./StoreUI";
 import { LookCard } from "./StoreLook";
+import { AccountCard, CheckoutCard } from "./StoreCheckout";
 
 /** docs/27 — Store settings (mock-up screen 6): the usual editor, Save at the bottom (Ctrl+S). */
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-export function StoreSettingsForm({ initial, businessName, locations, timeZone, sym, canManage }: {
-  initial: StoreSettings; businessName: string; locations: Array<{ id: number; name: string }>; timeZone: string; sym: string; canManage: boolean;
+export function StoreSettingsForm({ initial, businessName, locations, timeZone, sym, canSettings, canCheckout, upiId }: {
+  initial: StoreSettings; businessName: string; locations: Array<{ id: number; name: string }>; timeZone: string; sym: string;
+  /** docs/27 §7f: ecommerce.settings (the shop, hours, delivery, look) and ecommerce.checkout (Checkout, Customer account) */
+  canSettings: boolean; canCheckout: boolean; upiId: string | null;
 }) {
+  const canManage = canSettings || canCheckout;
   const router = useRouter();
   const [f, setF] = useState<StoreSettings>(initial);
   const [res, setRes] = useState<ActionResult<unknown> | null>(null);
@@ -30,8 +34,8 @@ export function StoreSettingsForm({ initial, businessName, locations, timeZone, 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     // the logo / icon / daily limit are not the form's to send (they save on their own, or are a platform knob)
-    const { logoKey: _l, iconKey: _i, otpDailyLimit: _o, ...input } = f;
-    void _l; void _i; void _o;
+    const { logoKey: _l, iconKey: _i, otpDailyLimit: _o, blockedPhones: _b, ...input } = f;
+    void _l; void _i; void _o; void _b;
     const r = await run(() => saveStoreSettingsAction(input), "Store settings saved");
     setRes(r);
     if (r.ok) setF(r.data);
@@ -44,7 +48,7 @@ export function StoreSettingsForm({ initial, businessName, locations, timeZone, 
           <Button type="button" variant="secondary" onClick={() => router.push("/store")}>Cancel</Button>
           <Button type="submit" className="flex-1" disabled={!canManage || busy} hotkey="Ctrl+S" data-hotkey="save">{busy ? "Saving…" : "Save"}</Button>
         </div>}
-        side={<fieldset disabled={!canManage} className="contents">
+        side={<fieldset disabled={!canSettings} className="contents">
           <section className="flex flex-col gap-2.5 border-b border-line-soft p-3">
             <h3 className="text-[14px] font-semibold">Delivery &amp; pickup</h3>
             <label className="flex items-center gap-2 text-[14px] font-medium"><Toggle on={f.delivery.enabled} onChange={(v) => set({ delivery: { ...f.delivery, enabled: v } })} label="Delivery" />Delivery</label>
@@ -62,7 +66,7 @@ export function StoreSettingsForm({ initial, businessName, locations, timeZone, 
             <h3 className="text-[14px] font-semibold">How customers pay</h3>
             <Checkbox label="Cash on delivery" checked={f.payments.cod} onChange={(e) => set({ payments: { ...f.payments, cod: e.target.checked } })} />
             <Checkbox label="Pay at pickup" checked={f.payments.payAtPickup} onChange={(e) => set({ payments: { ...f.payments, payAtPickup: e.target.checked } })} />
-            <span className="text-[12.5px] text-ink-soft">Online payment comes in a later phase.</span>
+            <span className="text-[12.5px] text-ink-soft">Online payment (UPI, cards): Online store › Online payments.</span>
             {err("payments") && <span className="text-[12.5px] text-stop">{err("payments")}</span>}
           </section>
           <section className="flex flex-col gap-2.5 p-3">
@@ -78,7 +82,10 @@ export function StoreSettingsForm({ initial, businessName, locations, timeZone, 
             </div>
           </section>
         </fieldset>}>
-        <fieldset disabled={!canManage} className="flex max-w-[860px] flex-col gap-3">
+        <div className="flex max-w-[860px] flex-col gap-3">
+          {!canSettings && <Note>Your role can change only the Checkout and Customer account cards.</Note>}
+          {canSettings && !canCheckout && <Note>Your role can't change the Checkout and Customer account cards.</Note>}
+          <fieldset disabled={!canSettings} className="contents">
           <Card>
             <h2>Store</h2>
             <div className="flex flex-col gap-3">
@@ -117,11 +124,24 @@ export function StoreSettingsForm({ initial, businessName, locations, timeZone, 
             <div className="mt-2"><Note>In the business&apos;s time zone ({timeZone}). A close time before the open time runs past midnight. The API tells the shop front whether it is open now.</Note></div>
             {err("hours") && <span className="text-[12.5px] text-stop">{err("hours")}</span>}
           </Card>
+          </fieldset>
+          <fieldset disabled={!canCheckout} className="contents">
+          <Card>
+            <h2>Checkout</h2>
+            <CheckoutCard f={f} set={set} res={res} canManage={canCheckout} />
+          </Card>
+          <Card>
+            <h2>Customer account</h2>
+            <AccountCard f={f} set={set} upiId={upiId} />
+          </Card>
+          </fieldset>
+          <fieldset disabled={!canSettings} className="contents">
           <Card>
             <h2>Look &amp; pages</h2>
-            <LookCard f={f} set={set} res={res} canManage={canManage} />
+            <LookCard f={f} set={set} res={res} canManage={canSettings} />
           </Card>
-        </fieldset>
+          </fieldset>
+        </div>
       </EditorLayout>
     </form>
   );
