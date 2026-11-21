@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shop front refresh — mock-up</title>
+<link rel="stylesheet" href="https://fonts.bunny.net/css?family=inter:400,500,600,700,800&display=swap">
+<style>
+/* Mock-up only (docs/27 §5b, repo quikpair-erp-customer). The shop's colour comes from the ERP: try the swatches. */
+:root {
+  --brand: #1a5fe0; --brand-ink: #1a5fe0; --on-brand: #fff; --brand-soft: #e8effc; --brand-2: #7fb0ff;
+  --ink: #14171c; --ink-2: #4b5260; --ink-3: #868d99; --line: #e2e6ec; --well: #f1f3f6;
+  --open: #15803d; --open-soft: #e5f4ea; --soon: #a16207;
+  --r-sm: 10px; --r: 14px; --r-lg: 20px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: Inter, system-ui, sans-serif; color: var(--ink); background: #dfe3ea; font-size: 14px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, p { margin: 0; }
+.doc { max-width: 1500px; margin: 0 auto; padding: 28px 24px 60px; }
+.doc > header { display: flex; gap: 20px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 22px; }
+.doc > header h1 { font-size: 22px; letter-spacing: -0.01em; }
+.doc > header p { color: var(--ink-2); max-width: 70ch; }
+.sw { display: flex; gap: 6px; margin-left: auto; align-items: center; font-size: 12.5px; color: var(--ink-2); }
+.sw button { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; cursor: pointer; box-shadow: 0 0 0 1px var(--line); }
+.frames { display: grid; grid-template-columns: 390px 1fr; gap: 28px; align-items: start; }
+.cap { font-size: 13px; font-weight: 600; color: var(--ink-2); margin: 0 0 8px 2px; }
+.phone { width: 390px; height: 844px; background: #fff; border-radius: 34px; overflow: hidden; position: relative; box-shadow: 0 20px 60px rgba(20, 25, 40, 0.18); display: flex; flex-direction: column; }
+.phone .scroll { flex: 1; overflow-y: auto; scrollbar-width: none; }
+.desk { background: #fff; border-radius: 14px; overflow: hidden; box-shadow: 0 20px 60px rgba(20, 25, 40, 0.14); }
+.notes { margin-top: 30px; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+.note { background: #fff; border-radius: 12px; padding: 16px 18px; }
+.note h3 { font-size: 14.5px; margin-bottom: 6px; }
+.note ul { margin: 0; padding-left: 18px; color: var(--ink-2); }
+.note li + li { margin-top: 4px; }
+
+/* ───────────── the shop ───────────── */
+.top { display: flex; align-items: center; gap: 10px; padding: 12px 16px 10px; }
+.logo { width: 38px; height: 38px; border-radius: 11px; background: var(--brand); color: var(--on-brand); display: grid; place-items: center; font-weight: 800; font-size: 14px; flex: none; }
+.nm b { display: block; font-size: 15.5px; line-height: 1.15; letter-spacing: -0.01em; }
+.status { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--open); font-weight: 600; }
+.status i { width: 7px; height: 7px; border-radius: 50%; background: var(--open); box-shadow: 0 0 0 3px var(--open-soft); }
+.icons { margin-left: auto; display: flex; gap: 14px; }
+.icons svg, .ico { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.srch { margin: 0 16px; height: 44px; border-radius: 12px; background: var(--well); display: flex; align-items: center; gap: 8px; padding: 0 12px; color: var(--ink-3); font-size: 14.5px; }
+.srch .ico { width: 18px; height: 18px; }
+
+/* the slider: the next slide peeks in so people see there is more */
+.slider { position: relative; margin-top: 14px; }
+.track { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; padding: 0 16px; scroll-padding: 0 16px; }
+.slide { flex: 0 0 88%; scroll-snap-align: start; aspect-ratio: 16 / 8.5; border-radius: var(--r-lg); position: relative; overflow: hidden; color: #fff; display: flex; flex-direction: column; justify-content: flex-end; padding: 16px; text-decoration: none; }
+.slide .art { position: absolute; inset: 0; }
+.slide .shade { position: absolute; inset: 0; background: linear-gradient(180deg, transparent 35%, rgba(10, 12, 20, 0.62)); }
+.slide b, .slide span, .slide em { position: relative; }
+.slide b { font-size: 21px; line-height: 1.12; letter-spacing: -0.02em; max-width: 15ch; }
+.slide span { font-size: 13px; opacity: 0.92; margin-top: 3px; max-width: 30ch; }
+.slide em { font-style: normal; margin-top: 10px; align-self: flex-start; background: #fff; color: var(--ink); font-weight: 700; font-size: 12.5px; height: 30px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; }
+.bar { display: flex; justify-content: center; gap: 5px; margin-top: 9px; }
+.bar i { height: 4px; width: 18px; border-radius: 2px; background: var(--line); overflow: hidden; position: relative; }
+.bar i.on::after { content: ""; position: absolute; inset: 0; background: var(--brand); transform-origin: left; animation: fill 5s linear infinite; }
+@keyframes fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { .bar i.on::after { animation: none; } }
+
+/* demo banner art: drawn, not photos (the real ones are the shop's own pictures) */
+.a1 { background: radial-gradient(circle at 78% 30%, #ffd27a 0 14%, transparent 15%), radial-gradient(circle at 92% 75%, #ff8a5c 0 22%, transparent 23%), linear-gradient(125deg, #b8321f, #e5672e); }
+.a2 { background: radial-gradient(circle at 85% 35%, rgba(255,255,255,.22) 0 18%, transparent 19%), radial-gradient(circle at 70% 85%, rgba(255,255,255,.14) 0 24%, transparent 25%), linear-gradient(125deg, #0f6b45, #23a26a); }
+.a3 { background: repeating-linear-gradient(135deg, rgba(255,255,255,.08) 0 14px, transparent 14px 28px), linear-gradient(125deg, var(--brand), var(--brand-2)); }
+
+/* what the shop offers today: facts from Store settings, not marketing */
+.facts { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 14px 16px 2px; }
+.fact { flex: none; display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 8px 11px; }
+.fact .ico { width: 18px; height: 18px; color: var(--brand-ink); }
+.fact b { display: block; font-size: 12.5px; line-height: 1.2; }
+.fact small { color: var(--ink-3); font-size: 11.5px; }
+
+.sec { display: flex; align-items: baseline; padding: 20px 16px 10px; }
+.sec h2 { font-size: 17px; letter-spacing: -0.01em; }
+.sec a { margin-left: auto; font-size: 13px; font-weight: 600; color: var(--brand-ink); text-decoration: none; }
+
+.cats { display: flex; gap: 14px; overflow-x: auto; scrollbar-width: none; padding: 0 16px; }
+.cat { flex: none; width: 70px; text-align: center; font-size: 12px; font-weight: 500; }
+.cat .ci { width: 64px; height: 64px; margin: 0 auto 5px; border-radius: 20px; display: grid; place-items: center; font-weight: 700; color: var(--brand-ink); background: var(--brand-soft); font-size: 20px; }
+
+/* product cards: price first, quantity changes in place */
+.grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; padding: 0 16px; }
+.card { border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: #fff; display: flex; flex-direction: column; }
+.ph { aspect-ratio: 4 / 3.3; position: relative; display: grid; place-items: center; }
+.ph .mono { width: 54px; height: 54px; border-radius: 16px; background: #fff; color: var(--brand-ink); display: grid; place-items: center; font-weight: 800; font-size: 22px; box-shadow: 0 1px 0 var(--line); }
+.p1 { background: linear-gradient(160deg, #fdeee6, #f9d9c9); } .p2 { background: linear-gradient(160deg, #eef3ff, #dbe5fb); } .p3 { background: linear-gradient(160deg, #f3efe6, #e7dcc6); } .p4 { background: linear-gradient(160deg, #e8f5ee, #d0eadb); }
+.off { position: absolute; top: 8px; left: 8px; background: #fff; color: var(--stop, #b3261e); font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 7px; }
+.cb { padding: 9px 10px 10px; display: flex; flex-direction: column; flex: 1; }
+.cb .t { font-size: 13.5px; font-weight: 600; line-height: 1.25; }
+.price { display: flex; align-items: baseline; gap: 4px; margin-top: 3px; font-variant-numeric: tabular-nums; }
+.price b { font-size: 16px; letter-spacing: -0.01em; }
+.price small { color: var(--ink-3); font-size: 12px; }
+.price s { color: var(--ink-3); font-size: 12px; margin-left: 2px; }
+.add { margin-top: 9px; height: 36px; border-radius: 10px; border: 1.5px solid var(--brand); color: var(--brand-ink); font-weight: 700; font-size: 13px; display: flex; align-items: center; justify-content: center; background: #fff; }
+.step { margin-top: 9px; height: 36px; border-radius: 10px; background: var(--brand); color: var(--on-brand); display: grid; grid-template-columns: 36px 1fr 36px; align-items: center; text-align: center; font-weight: 700; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.step span { font-size: 19px; font-weight: 600; line-height: 1; }
+
+/* cart bar: the next step is always one tap away */
+.cartbar { position: absolute; left: 12px; right: 12px; bottom: 74px; background: var(--ink); color: #fff; border-radius: 14px; height: 54px; display: flex; align-items: center; padding: 0 8px 0 14px; gap: 10px; box-shadow: 0 10px 30px rgba(10, 12, 20, 0.28); }
+.cartbar .n { font-size: 12px; opacity: 0.75; }
+.cartbar b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.cartbar em { margin-left: auto; font-style: normal; background: var(--brand); color: var(--on-brand); height: 38px; padding: 0 16px; border-radius: 10px; display: inline-flex; align-items: center; font-weight: 700; font-size: 14px; }
+.bnav { height: 64px; border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(4, 1fr); background: #fff; flex: none; }
+.bnav a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; color: var(--ink-3); text-decoration: none; }
+.bnav a.on { color: var(--brand-ink); font-weight: 600; }
+
+/* no banners yet: the shop's own facts make the first slide */
+.own { background: var(--brand); color: var(--on-brand); }
+.own .art { background: radial-gradient(circle at 100% 0, rgba(255,255,255,.18) 0 30%, transparent 31%), radial-gradient(circle at 85% 110%, rgba(255,255,255,.12) 0 34%, transparent 35%); }
+.own .shade { display: none; }
+
+/* ───────────── desktop ───────────── */
+.dhd { display: flex; align-items: center; gap: 22px; padding: 0 40px; height: 74px; border-bottom: 1px solid var(--line); }
+.dhd .srch { flex: 1; max-width: 520px; margin: 0 0 0 10px; }
+.dnav { margin-left: auto; display: flex; gap: 24px; align-items: center; font-weight: 500; color: var(--ink-2); }
+.dnav .cart { color: var(--brand-ink); font-weight: 700; display: inline-flex; gap: 7px; align-items: center; }
+.dnav .cart em { font-style: normal; background: var(--brand); color: var(--on-brand); border-radius: 9px; font-size: 11px; padding: 0 6px; line-height: 18px; }
+.dmain { padding: 22px 40px 34px; }
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; }
+.hero .slide { aspect-ratio: auto; height: 330px; flex: 0 0 100%; padding: 28px 30px; }
+.hero .slide b { font-size: 38px; max-width: 13ch; }
+.hero .slide span { font-size: 16px; }
+.hero .slide em { height: 38px; padding: 0 18px; font-size: 14px; margin-top: 16px; }
+.hero .track { padding: 0; }
+.arrows { position: absolute; right: 16px; top: 16px; display: flex; gap: 6px; }
+.arrows i { width: 34px; height: 34px; border-radius: 50%; background: rgba(255,255,255,.9); display: grid; place-items: center; color: var(--ink); font-style: normal; font-weight: 700; }
+.counter { border: 1px solid var(--line); border-radius: var(--r-lg); padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+.counter h3 { font-size: 16px; letter-spacing: -0.01em; }
+.counter .status { font-size: 13px; }
+.row { display: flex; gap: 10px; align-items: flex-start; }
+.row .ico { width: 18px; height: 18px; color: var(--brand-ink); margin-top: 1px; flex: none; }
+.row b { display: block; font-size: 13.5px; }
+.row small { color: var(--ink-2); font-size: 12.5px; }
+.counter .wa { margin-top: auto; height: 42px; border-radius: 11px; border: 1.5px solid var(--line); display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 600; font-size: 13.5px; }
+.dmain .cats, .dmain .grid, .dmain .facts, .dmain .sec { padding-left: 0; padding-right: 0; }
+.dmain .cats { gap: 22px; }
+.dmain .cat { width: 86px; font-size: 13px; }
+.dmain .cat .ci { width: 80px; height: 80px; border-radius: 24px; }
+.dmain .grid { grid-template-columns: repeat(5, 1fr); gap: 14px; }
+.dft { background: var(--well); padding: 26px 40px; display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 20px; font-size: 13px; color: var(--ink-2); }
+.dft b { color: var(--ink); display: block; margin-bottom: 4px; }
+.lbl { font-size: 12px; font-weight: 600; color: var(--ink-2); margin: 26px 0 8px 2px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-cart" viewBox="0 0 24 24"><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M3 4h2l2.4 11h11l2-8H6.2"/></symbol>
+  <symbol id="i-bike" viewBox="0 0 24 24"><circle cx="5.5" cy="17" r="3"/><circle cx="18.5" cy="17" r="3"/><path d="M5.5 17 9 9h5l4.5 8M12 9l-1.5-3H8"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6z"/><path d="M9 8a3 3 0 0 1 6 0"/></symbol>
+  <symbol id="i-cash" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="m4 11 8-7 8 7v9H4z"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 20l1.3-3.9A8 8 0 1 1 8 19z"/></symbol>
+</svg>
+
+<div class="doc">
+  <header>
+    <div>
+      <h1>Shop front refresh: home page</h1>
+      <p>Mock-up for quikpair-erp-customer. Every shop gets this layout in its own colour and font (ERP › Online store › Look &amp; pages). Demo Chicken Stall's three products and three demo banners shown.</p>
+    </div>
+    <div class="sw">Shop colour
+      <button style="background:#1a5fe0" onclick="tint('#1a5fe0','#7fb0ff')" aria-label="Blue"></button>
+      <button style="background:#b8321f" onclick="tint('#b8321f','#ff9a6b')" aria-label="Red"></button>
+      <button style="background:#0f6b45" onclick="tint('#0f6b45','#5fd39b')" aria-label="Green"></button>
+      <button style="background:#5b2bb5" onclick="tint('#5b2bb5','#b493ff')" aria-label="Purple"></button>
+    </div>
+  </header>
+
+  <div class="frames">
+    <!-- ───────── A. phone ───────── -->
+    <div>
+      <p class="cap">A · Phone, with a product in the cart</p>
+      <div class="phone">
+        <div class="scroll">
+          <div class="top">
+            <span class="logo">DC</span>
+            <div class="nm"><b>Demo Chicken Stall</b><span class="status"><i></i>Open now, till 9 pm</span></div>
+            <div class="icons"><svg><use href="#i-user"/></svg></div>
+          </div>
+          <div class="srch"><svg class="ico"><use href="#i-search"/></svg>Search chicken, mutton, eggs</div>
+
+          <div class="slider">
+            <div class="track">
+              <a class="slide"><div class="art a1"></div><div class="shade"></div><b>Fresh broiler, cut the way you like</b><span>Curry cut, boneless or whole</span><em>Order now</em></a>
+              <a class="slide"><div class="art a2"></div><div class="shade"></div><b>Free delivery above ₹500</b><span>Today, to your door</span><em>Start shopping</em></a>
+              <a class="slide"><div class="art a3"></div><div class="shade"></div><b>Sunday special</b><span>Mutton at ₹200 a kg</span><em>See the offer</em></a>
+            </div>
+            <div class="bar"><i class="on"></i><i></i><i></i></div>
+          </div>
+
+          <div class="facts">
+            <div class="fact"><svg class="ico"><use href="#i-bike"/></svg><div><b>Delivery ₹30</b><small>free above ₹500</small></div></div>
+            <div class="fact"><svg class="ico"><use href="#i-bag"/></svg><div><b>Pickup</b><small>at the shop</small></div></div>
+            <div class="fact"><svg class="ico"><use href="#i-cash"/></svg><div><b>Cash or UPI</b><small>on delivery</small></div></div>
+          </div>
+
+          <div class="sec"><h2>Shop by category</h2><a>All</a></div>
+          <div class="cats">
+            <div class="cat"><div class="ci">C</div>Chicken</div>
+            <div class="cat"><div class="ci">M</div>Mutton</div>
+            <div class="cat"><div class="ci">E</div>Eggs</div>
+            <div class="cat"><div class="ci">F</div>Fish</div>
+            <div class="cat"><div class="ci">S</div>Specials</div>
+          </div>
+
+          <div class="sec"><h2>Products</h2><a>See all</a></div>
+          <div class="grid">
+            <div class="card"><div class="ph p1"><span class="mono">B</span></div><div class="cb"><span class="t">Broiler</span><div class="price"><b>₹344</b><small>/ kg</small></div><div class="step"><span>−</span>1 kg<span>+</span></div></div></div>
+            <div class="card"><div class="ph p2"><span class="mono">A</span></div><div class="cb"><span class="t">Alpham</span><div class="price"><b>₹192</b><small>/ kg</small></div><div class="add">Add</div></div></div>
+            <div class="card"><div class="ph p3"><span class="off">10% off</span><span class="mono">M</span></div><div class="cb"><span class="t">Meat</span><div class="price"><b>₹200</b><small>/ kg</small><s>₹222</s></div><div class="add">Add</div></div></div>
+            <div class="card"><div class="ph p4"><span class="mono">E</span></div><div class="cb"><span class="t">Country eggs</span><div class="price"><b>₹90</b><small>/ dozen</small></div><div class="add">Add</div></div></div>
+          </div>
+          <div style="height:150px"></div>
+        </div>
+        <div class="cartbar"><div><div class="n">1 item</div><b>₹344</b></div><em>View cart</em></div>
+        <nav class="bnav">
+          <a class="on"><svg class="ico"><use href="#i-home"/></svg>Home</a>
+          <a><svg class="ico"><use href="#i-grid"/></svg>Categories</a>
+          <a><svg class="ico"><use href="#i-cart"/></svg>Cart</a>
+          <a><svg class="ico"><use href="#i-user"/></svg>Account</a>
+        </nav>
+      </div>
+
+      <p class="lbl">C · No banners yet: the first slide is made from the shop's own settings</p>
+      <div class="phone" style="height:auto;padding-bottom:16px">
+        <div class="slider" style="margin-top:16px">
+          <div class="track">
+            <div class="slide own"><div class="art"></div><b>Demo Chicken Stall</b><span>Open till 9 pm. Delivery today, free above ₹500.</span><em>Start shopping</em></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ───────── B. desktop ───────── -->
+    <div>
+      <p class="cap">B · Desktop</p>
+      <div class="desk">
+        <div class="dhd">
+          <span class="logo">DC</span>
+          <div class="nm"><b>Demo Chicken Stall</b><span class="status"><i></i>Open now, till 9 pm</span></div>
+          <div class="srch"><svg class="ico"><use href="#i-search"/></svg>Search chicken, mutton, eggs</div>
+          <nav class="dnav"><span>Categories</span><span>Account</span><span class="cart"><svg class="ico"><use href="#i-cart"/></svg>Cart <em>1</em></span></nav>
+        </div>
+        <div class="dmain">
+          <div class="hero">
+            <div class="slider" style="margin:0">
+              <div class="track">
+                <a class="slide"><div class="art a1"></div><div class="shade"></div><b>Fresh broiler, cut the way you like</b><span>Curry cut, boneless or whole</span><em>Order now</em></a>
+              </div>
+              <div class="arrows"><i>‹</i><i>›</i></div>
+              <div class="bar"><i class="on"></i><i></i><i></i></div>
+            </div>
+            <aside class="counter">
+              <div><h3>Demo Chicken Stall</h3><span class="status"><i></i>Open now, till 9 pm</span></div>
+              <div class="row"><svg class="ico"><use href="#i-bike"/></svg><div><b>Delivery today</b><small>₹30, free above ₹500. Orders from ₹150.</small></div></div>
+              <div class="row"><svg class="ico"><use href="#i-bag"/></svg><div><b>Pickup at the shop</b><small>Ready in about 30 minutes</small></div></div>
+              <div class="row"><svg class="ico"><use href="#i-cash"/></svg><div><b>Pay cash or UPI</b><small>When it arrives, or online</small></div></div>
+              <div class="row"><svg class="ico"><use href="#i-clock"/></svg><div><b>Mon to Sat, 7 am to 9 pm</b><small>Sunday till 1 pm</small></div></div>
+              <div class="wa"><svg class="ico"><use href="#i-chat"/></svg>Order on WhatsApp</div>
+            </aside>
+          </div>
+
+          <div class="sec"><h2>Shop by category</h2><a>All categories</a></div>
+          <div class="cats">
+            <div class="cat"><div class="ci">C</div>Chicken</div>
+            <div class="cat"><div class="ci">M</div>Mutton</div>
+            <div class="cat"><div class="ci">E</div>Eggs</div>
+            <div class="cat"><div class="ci">F</div>Fish</div>
+            <div class="cat"><div class="ci">S</div>Specials</div>
+          </div>
+
+          <div class="sec"><h2>Products</h2><a>See all</a></div>
+          <div class="grid">
+            <div class="card"><div class="ph p1"><span class="mono">B</span></div><div class="cb"><span class="t">Broiler</span><div class="price"><b>₹344</b><small>/ kg</small></div><div class="step"><span>−</span>1 kg<span>+</span></div></div></div>
+            <div class="card"><div class="ph p2"><span class="mono">A</span></div><div class="cb"><span class="t">Alpham</span><div class="price"><b>₹192</b><small>/ kg</small></div><div class="add">Add</div></div></div>
+            <div class="card"><div class="ph p3"><span class="off">10% off</span><span class="mono">M</span></div><div class="cb"><span class="t">Meat</span><div class="price"><b>₹200</b><small>/ kg</small><s>₹222</s></div><div class="add">Add</div></div></div>
+            <div class="card"><div class="ph p4"><span class="mono">E</span></div><div class="cb"><span class="t">Country eggs</span><div class="price"><b>₹90</b><small>/ dozen</small></div><div class="add">Add</div></div></div>
+            <div class="card"><div class="ph p2"><span class="mono">F</span></div><div class="cb"><span class="t">Fish curry cut</span><div class="price"><b>₹420</b><small>/ kg</small></div><div class="add">Add</div></div></div>
+          </div>
+        </div>
+        <div class="dft">
+          <div><b>Demo Chicken Stall</b>Main Road, near the bus stand<br>+91 98xxx xxxxx, WhatsApp</div>
+          <div><b>Shop</b>Chicken<br>Mutton<br>Eggs</div>
+          <div><b>About</b>Delivery &amp; returns<br>Privacy<br>Terms</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <div class="note"><h3>Slider</h3><ul>
+      <li>The next slide peeks in on phones, so people see there is more.</li>
+      <li>Moves on by itself every 5 s; the bar under it fills to show when. Stops when touched, on hover, and for people who turn motion off.</li>
+      <li>Each slide can have a button (Order now, See the offer): the banner's link from the ERP.</li>
+      <li>Desktop: arrows, and the shop counter card beside it.</li>
+    </ul></div>
+    <div class="note"><h3>Shop counter card and facts</h3><ul>
+      <li>Open or closed, the hours, delivery charge, free-delivery limit, minimum order, pickup and how to pay, all from Store settings. Nothing made up.</li>
+      <li>On phones the same facts are a row of small cards under the slider.</li>
+      <li>The open line goes amber in the last hour, grey when closed ("Opens 7 am").</li>
+    </ul></div>
+    <div class="note"><h3>Products</h3><ul>
+      <li>Add turns into − 1 kg + right on the card (half-kilo steps for weighed items). Products with choices (sizes, cuts) still open the product page.</li>
+      <li>Price bigger, unit beside it ("/ kg"), old price struck through on offers.</li>
+      <li>No picture: a soft tile with the first letter, in a colour per product, instead of one big letter.</li>
+      <li>A dark cart bar above the bottom menu as soon as something is in the cart.</li>
+    </ul></div>
+    <div class="note"><h3>Demo banners (the "dummy data")</h3><ul>
+      <li>Three banner pictures made for Demo Chicken Stall (1600 × 600) and added in ERP › Online store › Banners, linked to the products.</li>
+      <li>They're real banners: delete them there any time.</li>
+      <li>Shops with no banners get slide C, made from their own name and settings.</li>
+    </ul></div>
+  </div>
+</div>
+<script>
+function mix(a, b, t) { const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)); const x = p(a), y = p(b); return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join(''); }
+function tint(c, c2) { const r = document.documentElement.style; r.setProperty('--brand', c); r.setProperty('--brand-ink', c); r.setProperty('--brand-2', c2); r.setProperty('--brand-soft', mix(c, '#ffffff', 0.9)); }
+</script>
+</body>
+</html>

@@ -7,7 +7,7 @@ import { listStoreKeys } from "@/lib/services/store-keys";
 import { onlinePayStatus } from "@/lib/services/online-pay-settings";
 import { fmtDate } from "@/lib/format";
 import { StoreSwitch } from "@/components/store/StoreSwitch";
-import { showMoney } from "@/components/store/StoreUI";
+import { showMoney } from "@/components/store/show-money";
 import { storeGate } from "./gate";
 
 export const dynamic = "force-dynamic";

@@ -3,7 +3,6 @@ import { useRouter } from "next/navigation";
 import { useCallback, useState, type ReactNode } from "react";
 import { toast } from "@/components/ui/toast";
 import type { ActionResult } from "@/lib/validation/common";
-import { fmt } from "@/components/documents/money";
 
 /** docs/27 — small pieces shared by the Online store screens. */
 
@@ -53,5 +52,4 @@ export function useRun() {
 /** The first error of a field, from an action result. */
 export const fieldError = (r: ActionResult<unknown> | null, field: string) => (r && !r.ok ? r.error.fieldErrors?.[field] : undefined);
 
-/** The business's money format; "—" for nothing. */
-export const showMoney = (sym: string, v: string | null | undefined) => (v == null || v === "" ? "—" : fmt(v, sym));
+export { showMoney } from "./show-money";

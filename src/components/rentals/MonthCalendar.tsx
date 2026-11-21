@@ -1,4 +1,5 @@
 "use client";
+import { productColour } from "./colours";
 import { useEffect, useState, type ReactNode } from "react";
 import { Badge, LinkButton } from "@/components/ui";
 import { fmtDateTime, fmtTime } from "@/lib/format";
@@ -9,9 +10,6 @@ import { STATUS_LABEL } from "./util";
 export type MonthDay = { day: string; from: number; to: number; inMonth: boolean; today: boolean };
 export type MonthBar = { id: number; rentalId: number; rentNo: string; customer: string; productId: number; product: string; serial: string | null; qty: number; startAt: string; endAt: string; status: string; overdue: boolean; delivery: boolean };
 
-/** One colour per item (stable by product id), muted so the grid stays readable. */
-const PALETTE = ["#2563eb", "#0891b2", "#7c3aed", "#059669", "#d97706", "#db2777", "#4f46e5", "#0d9488", "#9333ea", "#65a30d"];
-export const productColour = (id: number) => PALETTE[id % PALETTE.length]!;
 const MAX = 3;
 const WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
