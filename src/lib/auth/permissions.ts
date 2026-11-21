@@ -46,6 +46,9 @@ export const PERMISSIONS: PermissionDef[] = [
   ...def("commissions", ["view_own", "view_all", "rules.manage", "payout", "report", "recalculate"]),
   // docs/26 — AI connector (MCP). Prefix = the optional module key, so enabled_modules.ai gates them.
   ...def("ai", [["connect", { label: "Connect an AI assistant to my account" }], ["manage", { label: "See and disconnect everyone's AI assistants" }]]),
+  // docs/27 — Online store + Store API. Prefix = the optional module key, so enabled_modules.ecommerce gates them.
+  ...def("ecommerce", [["view", { label: "See the online store setup" }], ["manage", { label: "Set up the online store: settings, categories, products, banners" }],
+    ["keys", { dangerous: true, label: "Create and revoke Store API keys for shop fronts" }]]),
   ...def("delivery", ["assign_rider", "update_status", "view_own", "view_all", "zones.manage", "collect_cod", "cancel_in_transit"]),
   ...def("printer", ["manage", "agents.manage", "test_print", "view_queue", "retry_jobs", "scales.manage", "scales.test"]),
   ...def("report", ["sales", "sales_items", "purchases", "stock", "stock_value", "contacts", "ledger", "ageing_receivable", "ageing_payable", "payments", "day_book", "cash_book", "bank_book", "cash_flow", "register", "tax", "gst_sales", "gst_purchase", "profit_loss", "trial_balance", "balance_sheet", "expenses", "production", "kitchen", "activity_log", "export", "view_all_locations"]),
@@ -64,7 +67,7 @@ export { OPTIONAL_MODULES } from "@/lib/modules/registry";
 /** Default roles (modules/permissions-roles.md). Admin gets everything (handled in code). */
 export const DEFAULT_ROLES: Record<string, (k: string) => boolean> = {
   Admin: () => true,
-  Manager: (k) => !k.startsWith("user.") && !k.startsWith("role.") && k !== "settings.business" && k !== "lanes.view_assigned_only" && k !== "repair.view_assigned_only" && !/\.(delete|cancel)$/.test(k),
+  Manager: (k) => !k.startsWith("user.") && !k.startsWith("role.") && k !== "settings.business" && k !== "lanes.view_assigned_only" && k !== "repair.view_assigned_only" && k !== "ecommerce.keys" && !/\.(delete|cancel)$/.test(k),
   Cashier: (k) =>
     k.startsWith("pos.") || k.startsWith("sales_order.") || k.startsWith("cash_register.") ||
     // A counter hand who also runs a round: their own lanes, their own trips, their own figures.

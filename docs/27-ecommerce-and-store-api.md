@@ -1,10 +1,11 @@
 # 27 — E-commerce module and Store API (plan)
 
-Goal: sell the business's products online — a website shop or a mobile app built by us or by someone else — with
+Goal: sell the business's products online — a website shop or a mobile app built by the business's own developer (we ship the API only, §5a) — with
 the stock, prices, customers and orders that already live in this app. An online order lands in the normal
 **Sales › Orders** list, and staff confirm it and bill it as they do a phone order.
 
-Status: **plan, nothing built.** Open decisions are in §9.
+Status: **E1 (Online store set-up) and E2 (Store API catalogue) built** — see §10
+"As built". Decisions are in §9.
 
 ## 1. How long things take to arrive today (the base this plan sits on)
 
@@ -58,7 +59,7 @@ and the existing `sales_order.*` for the orders themselves. Menu **Online store*
 | **Categories** | the existing categories with an **Online** switch, online image, online order; **+ New category** creates a normal category already switched on |
 | **Products** | pick products for the store (bulk add by category), online title / description / images, **offer price** with from–to dates (shown struck-through against the normal price), featured, max qty per order, "always available" (made-to-order items that show no stock) |
 | **Customers** | the customers list filtered to online customers — the same records, not a second list |
-| **API keys** | one key per channel (Website, Android app, iOS app), allowed web origins, revoke, last used |
+| **API keys** | one key per channel (Website, Android app, iOS app), **allowed web addresses** of the shop front (CORS, §5a), revoke, last used |
 
 Online orders are **not** a separate screen: Sales › Orders gets an **Online** badge, a Source filter, a chime + toast
 when one arrives (live topic), and a "To confirm" count.
@@ -85,7 +86,8 @@ the repo's rule for running totals (docs/18 §8a).
 ## 5. Store API
 
 A small, versioned REST API at `/api/store/v1/…` — unlike the AI connector, which reuses the staff screens' functions,
-this one is customer-facing, so it needs a stable public contract (OpenAPI file in `docs/api/store-v1.yaml`). It still
+this one is customer-facing, so it needs a stable public contract (OpenAPI 3.1, `src/lib/store/openapi.ts`, served at
+`/api/store/v1/openapi.json`). It still
 calls the same services; no business rule lives in the route.
 
 - **Every call:** `X-Store-Key: bo_pk_…` (finds the business and its database; CORS from the key's allowed origins;
@@ -105,10 +107,56 @@ calls the same services; no business rule lives in the route.
 | `GET /orders`, `GET /orders/:id` | the customer's orders with a customer-facing status (Placed → Confirmed → Preparing → Ready / Out for delivery → Delivered, or Cancelled with the reason) |
 | `POST /orders/:id/cancel` | only while still unconfirmed |
 
+## 5a. API only — what we hand to the shop-front developer (decided 2026-11-21)
+
+We build no storefront. The shop front is a **separate repository** (any stack), hosted wherever its owner likes, on
+its own domain (`shop.example.com`, `example.com`, a mobile app). This repo holds the API and all its documentation;
+the shop-front repo only reads that documentation and calls the API.
+
+**Connecting a shop front (CORS):**
+1. In **Online store › API keys**, create a key for the channel (Website / Android / iOS) and enter the shop front's
+   address(es) under **Allowed web addresses** — exact origins such as `https://shop.example.com` and
+   `https://www.example.com`, up to 10 per key (staging addresses too). The address is checked and stored as an origin
+   (scheme + host + port, no path, `https` only — `http://localhost:*` allowed on test keys only).
+2. The API answers browser preflight (`OPTIONS`) and adds `Access-Control-Allow-Origin` with **that exact origin** only
+   when the request's `Origin` is on the key's list; any other site's browser calls are refused. No `*`, no cookies
+   (`Access-Control-Allow-Credentials` stays off — customers use the bearer token), allowed headers `X-Store-Key`,
+   `Authorization`, `Content-Type`, `Idempotency-Key`, preflight cached 10 minutes.
+3. A change to the list takes effect at once (keys are read per request, no restart).
+4. **Mobile apps** send no `Origin`, so CORS does not apply to them; their key simply has no web addresses. CORS only
+   stops other websites from using the key in a browser — the store key is public by design (it ships inside the
+   front end). The real protection is the customer token for anything personal, the server re-pricing every cart,
+   staff confirming every order, and rate limits per key and IP.
+5. The first allowed address of the Website key is also the **shop front URL** the backend uses when it needs a link
+   to the shop (e.g. "view your order" in WhatsApp messages, E5); `{url}/orders/{id}` by default, the path is a setting.
+
+**Documentation for the other repo:** the OpenAPI file is also served live at `/api/store/v1/openapi.json` (public, no
+key), so the shop-front repo can generate its types and client from it (`openapi-typescript` or similar) and stay in
+step; the developer guide is in this repo at `docs/api/store-v1.md`.
+
+Because someone else's code is the only client, the API has to be complete on its own:
+- **Contract:** `src/lib/store/openapi.ts` (OpenAPI 3.1), served live at `/api/store/v1/openapi.json`, is the source of
+  truth; a test fails if a route and the contract disagree. Breaking changes only in a new `/v2`.
+- **Developer guide** (`docs/api/store-v1.md`): getting a key, CORS, sign-in flow, cart → quote → order, statuses,
+  error codes, rate limits, idempotency, a worked example with `curl`.
+- **Keys:** two kinds per channel — **test** keys (`bo_pk_test_…`: real catalogue, orders made as `draft` with
+  `meta.test = true`, hidden from Orders by default, never billed, OTP code shown in the response instead of sent) and
+  **live** keys (`bo_pk_live_…`). A developer can build the whole flow without real orders or WhatsApp costs.
+- **Errors:** one shape `{ error: { code, message, field? } }` with stable codes (`OUT_OF_STOCK`, `PRICE_CHANGED`,
+  `STORE_CLOSED`, `BELOW_MINIMUM`, `OTP_INVALID`, `NOT_ON_WHATSAPP`, `RATE_LIMITED` …), so their app can react without
+  parsing text.
+- **Images:** absolute, public, permanent URLs (one size — the shop front resizes), so an app needs nothing from us to
+  show them.
+- **Change notices (E5):** optional webhook per key (`order.status_changed`, signed) for apps that want to push their own
+  notifications instead of polling `GET /orders/:id`.
+- **API keys screen** shows the base URL, the store key, a "Copy for developer" block and the last 50 **refused or
+  failed** calls (method, path, status, code, origin — no bodies) to help debugging. Successful calls are only counted
+  (last used + about how many), so a busy shop front adds no write per call.
+
 ## 6. Customers: phone sign-in and linking
 
-1. The app asks for a phone number → `POST /auth/otp` sends a 6-digit code (provider: §9). 5 tries, 5 minutes, rate
-   limited per phone and IP.
+1. The app asks for a phone number → `POST /auth/otp` sends a 6-digit code **on WhatsApp** (decided 2026-11-21, §6a).
+   5 tries, 5 minutes, rate limited per phone and IP.
 2. `POST /auth/verify`: the number is normalised with the business's country (`normalizePhone`) and matched against
    `contacts.mobile` (customers / both, active, not deleted):
    - **one match** → that customer is linked: `ecom_linked_at` set (first time), `ecom_last_login_at` updated.
@@ -120,6 +168,26 @@ calls the same services; no business rule lives in the route.
 4. The customer's dues, credit limit, wallet and staff notes are **not** exposed by the API in v1.
 5. In the app: an **Online** badge on the customer (list + record header), "Online since", "Last online order",
    "Online orders" on the customer page, and a "Online customers" filter.
+
+## 6a. WhatsApp OTP (decided 2026-11-21)
+
+- **Sender:** Meta's WhatsApp Cloud API, called from the Worker (`lib/whatsapp/`), with an approved template in the
+  **Authentication** category (Meta's fixed wording: "<code> is your verification code", plus the copy-code button).
+  The first piece of WhatsApp Cloud API in the app (docs/17 lists it as not built), so it is written to be reused
+  later for order-status messages (E5).
+- **Whose number sends it:** one platform WhatsApp Business number for every store in v1 (one Meta account, one
+  template, one approval). A business may connect its **own** WhatsApp Business number later (E5), so codes come from
+  the shop's own name. Credentials are platform secrets (Worker env), never in a business database or a PC.
+- **Cost:** Meta charges per authentication message (country-dependent rate). Each send is counted per business
+  (`ecom_otp_requests`), shown on the Overview, and capped per business per day (setting) so a bot can't run up the bill.
+- **Abuse:** limits per phone (3 codes / 15 min), per IP and per store key; codes stored hashed; resend after 30 s;
+  numbers normalised with the business's country before sending.
+- **Delivery check:** Meta's status webhook (`/api/store/whatsapp/webhook`, verified by the app secret signature) marks a
+  code `failed` when the number has no WhatsApp; the API then answers "This number isn't on WhatsApp".
+- **No WhatsApp:** no SMS fallback in v1 — that customer orders by phone as today. An SMS fallback can be added behind
+  the same `sendOtp()` later.
+- **Setup work outside the code:** Meta Business account verified, a WhatsApp Business number, the authentication
+  template approved, a permanent system-user token, webhook subscribed.
 
 ## 7. An order, end to end
 
@@ -145,21 +213,69 @@ calls the same services; no business rule lives in the route.
 | Phase | What | Done when |
 |---|---|---|
 | **E1** | Module, permissions, Store settings, Categories / Products listings with offer price, Banners; tables + sync lists | an admin can set up the store; listings sync to PCs |
-| **E2** | Store API read side: keys, CORS, rate limit, `/store`, `/banners`, `/categories`, `/products`; OpenAPI file; API keys screen | a test page lists the catalogue with the right prices and stock |
-| **E3** | OTP sign-in, phone linking, customer sessions, addresses, Online badge / filter / fields on customers | a known customer signs in by phone and is linked; a new one is created |
+| **E2** | Store API read side: test / live keys, CORS, rate limit, `/store`, `/banners`, `/categories`, `/products`; OpenAPI file + developer guide (§5a); API keys screen | a test page lists the catalogue with the right prices and stock |
+| **E3** | WhatsApp OTP sign-in (§6a), phone linking, customer sessions, addresses, Online badge / filter / fields on customers | a known customer signs in by phone and is linked; a new one is created |
 | **E4** | `/cart/quote`, `/orders`, status, cancel; Online badge, filter, chime and "To confirm" on Sales › Orders | an order placed from the API is confirmed and billed on a hybrid PC |
-| **E5** | Online payment (advance on the order, gateway webhook), order-status messages (WhatsApp / SMS / push), a ready-made storefront (Next.js template and/or the Android app reusing the API) | paid online orders reconcile; customers get status updates |
+| **E5** | Online payment (advance on the order, gateway webhook), order-status messages on WhatsApp, `order.status_changed` webhooks to the shop-front app, a business's own WhatsApp number | paid online orders reconcile; customers get status updates |
 
 Tests: price re-check (tampered prices refused), offer dates in the business time zone, OTP limits, linking rules,
 idempotent order placement, tenant isolation per key, and the sync round-trip (web order → PC confirm → bill → status).
 
-## 9. Decisions needed before E1
+## 9. Decisions
 
-1. **OTP sender** — SMS (MSG91 / Twilio …), WhatsApp OTP, or Supabase Auth phone sign-in. Needs an account and costs
-   per message.
-2. **Who builds the shop front** — only the API (others build the site / app), or also our own storefront template.
+1. ~~**OTP sender**~~ — **decided 2026-11-21: WhatsApp OTP** through the WhatsApp Cloud API, one platform number in v1 (§6a).
+2. ~~**Who builds the shop front**~~ — **decided 2026-11-21: only the API.** We ship the Store API, its OpenAPI file,
+   the admin screens and a developer guide; the website / mobile app is built by the business or its developer (§5a).
 3. **Offers** — one offer price per product with dates (this plan), or full promotions (buy X get Y, coupon codes,
    category-wide % off).
 4. **"To confirm" status** — reuse `draft` + `source = 'web'` (this plan, no schema change), or a new `pending` status
    on sales orders.
 5. **Prices online** — the normal selling price, or a separate "Online" price group.
+
+## 10. As built (2026-11-21)
+
+**E2 — Store API catalogue: done.**
+- Routes: `src/app/api/store/v1/[...path]/route.ts` → `lib/store/routes.ts` (`GET /store`, `/banners`, `/categories`,
+  `/products`, `/products/{id}`), `images/[...key]` (public pictures, cached a year) and `openapi.json` (public).
+  `src/proxy.ts` skips `/api/store/*` (no staff cookie).
+- Pipeline (`lib/store/api.ts`): preflight answered for any origin; then rate limit per IP (300/min) → `X-Store-Key`
+  by SHA-256 in the control database → Origin exactly on the key's list (test keys: any localhost port too) → rate
+  limit per key (1,200/min) → business switched on, plan current (`subscriptionState`), module `ecommerce` on after
+  the plan ceiling → store `live` (live keys only) → the handler inside `withBusiness()`. Refused / failed calls go to
+  `store_api_errors`; last used is written at most once a minute per key and server instance.
+- Catalogue (`lib/store/catalog.ts`): only visible listings of active, sellable, non-rental products with a sellable
+  variation; prices tax-inclusive as strings with the currency's decimals; offers worked out on the server in the
+  business's time zone (`lib/store/rules.ts`); stock = free stock (on hand − reserved) at the store's shop, following
+  variants that sell from a core item and products that sell from another variation; `always_available` and
+  non-stock products count as in stock; `showStock = hide` → `inStock: null`.
+- Developer guide: `docs/api/store-v1.md`.
+
+**E1 — Online store set-up: built** (screens as in the approved mock-up `docs/mockups/online-store.html`).
+- Module `ecommerce` ("Online store"), permissions `ecommerce.view` / `manage` / `keys` (dangerous; not in Manager).
+  Menu group "Online store" (`/store`, `/store/products`, `/store/categories`, `/store/banners`, `/store/settings`,
+  `/store/keys`) and a Settings tile.
+- Tables (migration 0043): `ecom_category_listings`, `ecom_product_listings` (offer = fixed price for single-variation
+  products, or % off, with dates), `ecom_banners` — synced to PCs (same-category / same-product listings made on two
+  nodes merge, `sync/clash.ts`); `store_api_keys`, `store_api_errors` in the control database (in `LOCAL_TABLES`, the
+  sync SQL's local list and `tenant-move`'s control-only list).
+- Settings in `businesses.settings.ecommerce` (`storeSettings()`): live switch, shop, name, tagline, colour, contact,
+  notice, hours per weekday (past midnight allowed), delivery (charge, free above, minimum), pickup, COD / pay at
+  pickup, show stock.
+- Services `services/store.ts` and `services/store-keys.ts`, actions `app/(app)/store/actions.ts` (website only).
+  Pictures: `products` bucket under `<business>/store/<kind>/<uuid>.<ext>`, ≤ 3 MB, JPG / PNG / WebP.
+- Screens (`app/(app)/store/*`, components `components/store/*`; website only, each page says why when the module is
+  off or the role can't open it, `store/gate.tsx`):
+  - **Online store** (`/store`): the "Get ready" list, today's numbers (online, on offer, out of stock, categories,
+    banners live, API calls), offers now, the API address; switch the store on / off.
+  - **Online products**: tabs All / Shown / Hidden / On offer / Featured / Out of stock with counts, tick boxes for
+    Show / Hide / Remove, a Shown switch per row; `?open=<id>` opens the side panel (pictures, online title and
+    description, offer with a preview, featured, max per order, always available). "+ Add products" (F2) picks
+    products not online yet, or a whole category.
+  - **Online categories**: Shown, picture, order (↑ ↓, written as 10, 20, 30… per level), "New category".
+  - **Banners**: cards in slider order (← →) with Live / Starts … / Ended / Off; `?new=1` / `?edit=<id>` editor.
+  - **Store settings**: `EditorLayout`, Ctrl+S; phone and WhatsApp kept with their country code (docs/06 §17).
+  - **Store API keys** (`ecommerce.keys`): Make a key (shown once, asks before closing uncopied), Edit addresses,
+    Revoke; `?errors=<id>` shows the last 50 refused calls in words.
+- "In stock" on the screens and in the API is one rule (`lib/store/availability.ts`).
+- Tests: `tests/store-rules.test.ts`, `tests/store-api.test.ts` (through the route), `tests/store-services.test.ts`.
+

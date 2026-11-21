@@ -37,3 +37,11 @@ export async function deleteFile(bucket: Bucket, key: string) {
   const { error } = await admin().storage.from(bucket).remove([key]);
   if (error) throw new Error(`delete failed: ${error.message}`);
 }
+
+/** The file's bytes and type (the Store API serves the online store's pictures this way, docs/27); null = not there. */
+export async function readFile(bucket: Bucket, key: string): Promise<{ body: ArrayBuffer; contentType: string } | null> {
+  if (desktop()) return null;
+  const { data, error } = await admin().storage.from(bucket).download(key);
+  if (error || !data) return null;
+  return { body: await data.arrayBuffer(), contentType: data.type || "application/octet-stream" };
+}

@@ -57,6 +57,15 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/rentals/reminders", label: "Rental reminders", perm: "rental.*", icon: "calendar" },
     { href: "/rentals/reports", label: "Rental reports", perm: "rental.report.own", icon: "chart" },
   ]},
+  // docs/27 — Online store (module ecommerce): what a shop front built on the Store API shows (mock-up docs/mockups/online-store.html)
+  { title: "Online store", items: [
+    { href: "/store", label: "Online store", perm: "ecommerce.view", icon: "apps" },
+    { href: "/store/products", label: "Online products", perm: "ecommerce.view", icon: "box" },
+    { href: "/store/categories", label: "Online categories", perm: "ecommerce.view", icon: "tag" },
+    { href: "/store/banners", label: "Banners", perm: "ecommerce.view", icon: "layers" },
+    { href: "/store/settings", label: "Store settings", perm: "ecommerce.manage", icon: "cog" },
+    { href: "/store/keys", label: "Store API keys", perm: "ecommerce.keys", icon: "shield" },
+  ]},
   { title: "Lanes", items: [
     { href: "/lanes", label: "Lanes", perm: "lanes.view", icon: "pin" },
     { href: "/lanes/trips", label: "Trips", perm: "lanes.view", icon: "truck" },

@@ -19,6 +19,7 @@ const GROUPS: Array<{ title: string; items: Array<{ href: string; label: string;
     { href: "/settings/conflicts", label: "Conflicts", perm: "settings.conflicts", desc: "Duplicates made on two PCs while apart, SKUs used twice, stock sold below zero" },
     { href: "/settings/devices", label: "Devices", perm: "settings.business", desc: "Activated desktop PCs — remove a lost or replaced one" },
     { href: "/settings/ai", label: "AI assistants", perm: "ai.connect", desc: "Connect Claude, ChatGPT and other AI apps to work as you" },
+    { href: "/store/settings", label: "Online store", perm: "ecommerce.manage", desc: "Shop front settings, API keys for your website or app" },
   ]},
   { title: "Tax", items: [
     { href: "/settings/taxes", label: "Tax categories & rules", perm: "settings.taxes", desc: "GST 5/12/18/28, intra/inter-state rules" },

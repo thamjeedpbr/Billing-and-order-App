@@ -28,6 +28,8 @@ export const MODULE_REGISTRY = [
   { key: "rental", label: "Rental", desc: "Rent items by the hour, day or month with deposits" },
   // docs/26 — AI connector: Claude, ChatGPT and other assistants work inside the app as one signed-in user (MCP)
   { key: "ai", label: "AI assistants", desc: "Connect Claude, ChatGPT and other AI apps to work as a signed-in user" },
+  // docs/27 — Online store: categories, products, offers and banners for a shop front (website / app) built on the Store API
+  { key: "ecommerce", label: "Online store", desc: "Sell online through your own website or app, using the Store API" },
 ] as const satisfies readonly ModuleDef[];
 
 export type ModuleKey = (typeof MODULE_REGISTRY)[number]["key"];
