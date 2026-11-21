@@ -3,7 +3,8 @@ import { Alert, EmptyState, LinkButton, PageHeader, SidePanel } from "@/componen
 import { listBanners, onlineProductPickList, storePickLists } from "@/lib/services/store";
 import { localNow } from "@/lib/store/rules";
 import { num, str, type SPRec } from "@/lib/list-params";
-import { BannerBoard, BannerForm, bannerState, type BannerView } from "@/components/store/Banners";
+import { BannerBoard, BannerForm } from "@/components/store/Banners";
+import { bannerState, type BannerView } from "@/lib/store/banners";
 import { storeGate } from "../gate";
 
 export const dynamic = "force-dynamic";

@@ -10,22 +10,12 @@ import { fmtDate } from "@/lib/format";
 import type { ActionResult } from "@/lib/validation/common";
 import { deleteBannerAction, saveBannerAction } from "@/app/(app)/store/actions";
 import { Note, Toggle, fieldError, useRun } from "./StoreUI";
+import { bannerState, type BannerView } from "@/lib/store/banners";
 
-/** docs/27 — Banners (mock-up screen 5): the slider at the top of the shop front, in order, and the side panel's editor. */
-
-export type BannerView = {
-  id: number; imageUrl: string; title: string | null; subtitle: string | null; linkType: "none" | "category" | "product" | "url"; linkRef: string | null;
-  startsOn: string | null; endsOn: string | null; sortOrder: number; isActive: boolean;
-};
+export type { BannerView };
 type Names = { categories: Record<number, string>; products: Record<number, string> };
 
-/** What the shop shows today: Live, Starts …, Ended or Off. */
-export function bannerState(b: BannerView, today: string, day: (d: string) => string = (d) => d): { label: string; tone: "blue" | "neutral" | "green"; live: boolean } {
-  if (!b.isActive) return { label: "Off", tone: "neutral", live: false };
-  if (b.endsOn && b.endsOn < today) return { label: "Ended", tone: "neutral", live: false };
-  if (b.startsOn && b.startsOn > today) return { label: `Starts ${day(b.startsOn)}`, tone: "green", live: false };
-  return { label: "Live", tone: "blue", live: true };
-}
+/** docs/27 — Banners (mock-up screen 5): the slider at the top of the shop front, in order, and the side panel's editor. */
 
 const linkText = (b: Pick<BannerView, "linkType" | "linkRef">, names: Names) =>
   b.linkType === "category" ? <>Opens category <b>{names.categories[Number(b.linkRef)] ?? "(removed)"}</b></>
