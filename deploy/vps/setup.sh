@@ -52,6 +52,25 @@ systemctl enable billing@3101 billing@3102 >/dev/null
 # light jobs every 5 minutes, from this machine (replaces the Cloudflare billing-cron Worker's schedule)
 systemctl enable --now billing-cron.timer >/dev/null
 
+echo "==> self-update (Super admin › Updates, \`billing-update\`; deploy/vps/UPDATES.md)"
+command -v git >/dev/null || { echo "    installing git"; apt-get install -y git >/dev/null; }
+# builds run as their own user: it can read the code it fetched, not the app's settings or the running releases
+id billing-build >/dev/null 2>&1 || useradd --system --create-home --home-dir /var/lib/billing-build --shell /usr/sbin/nologin billing-build
+install -d -m 0750 -o billing-build -g billing-build /var/lib/billing-build /var/lib/billing-build/.ssh
+if [ ! -f /var/lib/billing-build/.ssh/id_ed25519 ]; then
+  runuser -u billing-build -- ssh-keygen -q -t ed25519 -N "" -C "billing-update@$(hostname)" -f /var/lib/billing-build/.ssh/id_ed25519
+fi
+# the spool: the app (user billing) may only drop a request into inbox/; status, logs and history are root's
+install -d -m 0755 -o root -g root /var/lib/billing-update /var/lib/billing-update/logs
+install -d -m 0770 -o root -g billing /var/lib/billing-update/inbox
+[ -f /etc/billing/update.env ] || install -m 0600 -o root -g root "$HERE/update.env.example" /etc/billing/update.env
+install -D -m 0755 "$HERE/update-runner.mjs" /usr/local/lib/billing/update-runner.mjs
+install -m 0755 "$HERE/billing-update" /usr/local/bin/billing-update
+install -m 0644 "$HERE/billing-update.service" /etc/systemd/system/billing-update.service
+install -m 0644 "$HERE/billing-update.path" /etc/systemd/system/billing-update.path
+systemctl daemon-reload
+systemctl enable --now billing-update.path >/dev/null
+
 echo "==> nginx site ($DOMAIN)"
 if [ -d /etc/nginx/sites-available ]; then
   SITE=/etc/nginx/sites-available/billing
@@ -69,5 +88,9 @@ cat <<EOF
 Done. Next:
   1. Fill in /etc/billing/billing.env (DATABASE_URL, SUPABASE_SERVICE_ROLE_KEY, JOB_RUNNER_SECRET, DB_CRED_KEY, DEPLOYMENT_LICENCE …)
   2. Point DNS for $DOMAIN at this server, then:  certbot --nginx -d $DOMAIN
-  3. Add the GitHub secrets VPS_SSH_HOST / VPS_SSH_USER / VPS_SSH_KEY (and VPS_SSH_PORT if not 22) and push to main.
+  3. Updates — either:
+     a. from this server (no GitHub Actions minutes): add this key to GitHub › the repository › Settings › Deploy keys
+        (read-only), check BILLING_REPO in /etc/billing/update.env, then  sudo billing-update  (or Super admin › Updates):
+$(sed 's/^/          /' /var/lib/billing-build/.ssh/id_ed25519.pub)
+     b. from CI: add the GitHub secrets VPS_SSH_HOST / VPS_SSH_USER / VPS_SSH_KEY (and VPS_SSH_PORT if not 22), push to main.
 EOF

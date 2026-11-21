@@ -1,0 +1,11 @@
+# /etc/systemd/system/billing-update.path — starts billing-update.service when Super admin › Updates (or the
+# `billing-update` command) leaves a request. The app's user can only write into inbox/; everything else is root's.
+[Unit]
+Description=Billing & Order App — watch for update requests
+
+[Path]
+PathExists=/var/lib/billing-update/inbox/request.json
+Unit=billing-update.service
+
+[Install]
+WantedBy=paths.target
