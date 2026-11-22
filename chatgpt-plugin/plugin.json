@@ -1,0 +1,88 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "quikpair-erp",
+  "version": "1.0.0",
+  "description": "Run your shop's billing, stock and accounts from ChatGPT: look up customers, bills, products and stock, get sales, profit, tax and dues reports, and (with Read & write access) make bills, take payments, record purchases and expenses and move stock.",
+  "author": { "name": "ATSCOM Technology Experts LLP", "email": "info@quikpair.com", "url": "https://www.quikpair.com" },
+  "homepage": "https://erp.quikpair.com",
+  "keywords": ["billing", "point of sale", "inventory", "GST invoicing", "accounts", "reports"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Quikpair ERP",
+        "shortDescription": "Billing, stock and accounts for your shop",
+        "longDescription": "Quikpair ERP is billing and business software for shops, restaurants, distributors and service businesses: POS and GST bills, purchases, stock across locations, accounts, and optional repair, rental and kitchen modules. Connect your Quikpair ERP account to ask about your business in plain words and get answers from your live data.\n\nWhat you can do:\n- Find any customer, supplier, product, bill, purchase, expense, order, repair job or rental by name, phone, bill number, SKU or IMEI.\n- Ask about numbers: sales, profit and loss, tax, stock and its value, low stock, who owes you and whom you owe, payments, expenses and staff performance, for any period.\n- With Read & write access: make a bill, take a payment, record a purchase or an expense, adjust or transfer stock, take an order, book a repair. The assistant always shows a summary and waits for your yes before it changes anything.\n\nThe assistant acts as you and can only do what your role in Quikpair ERP allows. You choose Read only or Read & write when you connect, and you can disconnect at any time from Settings › AI assistants. A Quikpair ERP account is required.",
+        "developerName": "Quikpair",
+        "category": "Productivity",
+        "capabilities": [
+          "Search customers, bills, products, stock and suppliers",
+          "Sales, profit, tax, stock and dues reports",
+          "Make bills, payments, purchases and expenses after you confirm",
+          "Acts only within your role's permissions"
+        ],
+        "websiteURL": "https://erp.quikpair.com",
+        "supportURL": "https://www.quikpair.com/contact/",
+        "privacyPolicyURL": "https://www.quikpair.com/privacy-policy/#ai-connectors",
+        "termsOfServiceURL": "https://www.quikpair.com/terms/#ai-connectors",
+        "defaultPrompt": [
+          "How much did we sell this month, and what was the profit?",
+          "Which products are low on stock?",
+          "Which customers owe us money?"
+        ],
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/logo.png"
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Sales and profit for a period",
+              "prompt": "In Quikpair ERP, how much did we sell last month and what was our profit?",
+              "tools_triggered": "get_current_user, run_report",
+              "expected_behavior": "Runs the sales and profit-loss reports for last month and answers with total sales and profit in the business's currency, stating the date range used."
+            },
+            {
+              "description": "Find a customer and their bills",
+              "prompt": "Find the Quikpair ERP customer with phone 9876543210 and show their recent bills.",
+              "tools_triggered": "search, fetch, list_actions, call_action",
+              "expected_behavior": "Searches customers by phone, fetches the matching customer, and lists their recent sales bills with totals and what is unpaid (sales.list filtered by the customer). If several customers match, asks which one."
+            },
+            {
+              "description": "Low stock list",
+              "prompt": "Which products are low on stock in Quikpair ERP?",
+              "tools_triggered": "run_report",
+              "expected_behavior": "Runs the low-stock report and lists products with the quantity on hand and their alert level."
+            },
+            {
+              "description": "Customers who owe money",
+              "prompt": "Who owes us money right now, and how much in total?",
+              "tools_triggered": "run_report",
+              "expected_behavior": "Runs the receivables-ageing report and lists customers with what they owe, by age, and the total."
+            },
+            {
+              "description": "Record an expense with confirmation (Read & write connection)",
+              "prompt": "Record a 500 rupee electricity expense for today, paid in cash.",
+              "tools_triggered": "list_actions, describe_action, call_action",
+              "expected_behavior": "Looks up the expense categories and payment methods (options.list), shows a summary (category, amount, date, payment method, location) and waits for the user's yes before calling expenses.create with confirmed: true. Creates exactly one expense and returns it. With a Read only connection it explains that changes are not allowed."
+            }
+          ],
+          "negative": [
+            {
+              "description": "General question unrelated to the business",
+              "prompt": "What is the capital of France?"
+            },
+            {
+              "description": "Business advice that needs no business data",
+              "prompt": "Give me tips for writing a good Instagram post for my bakery."
+            },
+            {
+              "description": "Another product's data",
+              "prompt": "Show my Shopify store's orders from yesterday."
+            }
+          ]
+        },
+        "commerce": false
+      }
+    }
+  }
+}
