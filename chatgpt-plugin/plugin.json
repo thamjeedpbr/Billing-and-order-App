@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "quikpair-erp",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Run your shop's billing, stock and accounts from ChatGPT: look up customers, bills, products and stock, get sales, profit, tax and dues reports, and (with Read & write access) make bills, take payments, record purchases and expenses and move stock.",
   "author": { "name": "ATSCOM Technology Experts LLP", "email": "info@quikpair.com", "url": "https://www.quikpair.com" },
   "homepage": "https://erp.quikpair.com",
