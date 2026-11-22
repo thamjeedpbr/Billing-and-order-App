@@ -10,7 +10,7 @@
     "com.openai": {
       "interface": {
         "displayName": "Quikpair ERP",
-        "shortDescription": "Billing, stock and accounts for your shop",
+        "shortDescription": "Billing, stock and accounts",
         "longDescription": "Quikpair ERP is billing and business software for shops, restaurants, distributors and service businesses: POS and GST bills, purchases, stock across locations, accounts, and optional repair, rental and kitchen modules. Connect your Quikpair ERP account to ask about your business in plain words and get answers from your live data.\n\nWhat you can do:\n- Find any customer, supplier, product, bill, purchase, expense, order, repair job or rental by name, phone, bill number, SKU or IMEI.\n- Ask about numbers: sales, profit and loss, tax, stock and its value, low stock, who owes you and whom you owe, payments, expenses and staff performance, for any period.\n- With Read & write access: make a bill, take a payment, record a purchase or an expense, adjust or transfer stock, take an order, book a repair. The assistant always shows a summary and waits for your yes before it changes anything.\n\nThe assistant acts as you and can only do what your role in Quikpair ERP allows. You choose Read only or Read & write when you connect, and you can disconnect at any time from Settings › AI assistants. A Quikpair ERP account is required.",
         "developerName": "Quikpair",
         "category": "Productivity",
