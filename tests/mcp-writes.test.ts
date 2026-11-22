@@ -202,6 +202,14 @@ run("AI connector changes over /mcp", () => {
     const [d] = await sql`select notes, grand_total, expense_category_id::int from documents where id = ${e.v.id}`;
     expect(d).toMatchObject({ notes: "Tea and snacks", expense_category_id: cat.id });
     expect(Number(d!.grand_total)).toBe(300);
+
+    // the payee and "spent for" stay as they were when only the notes change (paid now, and owed on credit)
+    const paidTo = await act("expenses.create", { expenseCategoryId: cat.id, locationId: locId, docDate: "2026-11-02", amount: 120, paymentMethodId: cashId, contactId, notes: "Courier" });
+    const owed = await act("expenses.create", { expenseCategoryId: cat.id, locationId: locId, docDate: "2026-11-02", amount: 80, payNow: false, contactId, notes: "Repairs" });
+    expect(paidTo.v).toMatchObject({ done: true }); expect(owed.v).toMatchObject({ done: true });
+    for (const x of [paidTo, owed]) expect((await act("expenses.update", { id: x.v.id, notes: "Changed" })).v).toMatchObject({ done: true });
+    const kept = await sql`select contact_id::int, notes from documents where id in ${sql([paidTo.v.id, owed.v.id])}`;
+    expect(kept).toEqual([{ contact_id: contactId, notes: "Changed" }, { contact_id: contactId, notes: "Changed" }]);
   });
 
   it("a read-only connection and a role without the permission are refused, with the reason", async () => {

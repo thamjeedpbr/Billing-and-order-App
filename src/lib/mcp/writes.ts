@@ -183,7 +183,9 @@ async function expenseInput(s: Session, id: number) {
   if (!e || e.status === "cancelled") return null;
   return {
     expenseCategoryId: e.expenseCategoryId, locationId: e.locationId, docDate: e.docDate.toISOString().slice(0, 10),
-    amount: new Decimal(e.grandTotal).minus(e.taxAmount).toNumber(), taxAmount: new Decimal(e.taxAmount).toNumber(), // decimal.js, never float maths on money contactId: e.contactId, expenseForUserId: e.expenseForUserId,
+    // decimal.js, never float maths on money
+    amount: new Decimal(e.grandTotal).minus(e.taxAmount).toNumber(), taxAmount: new Decimal(e.taxAmount).toNumber(),
+    contactId: e.contactId, expenseForUserId: e.expenseForUserId,
     referenceNo: e.referenceNo, notes: e.notes,
   };
 }

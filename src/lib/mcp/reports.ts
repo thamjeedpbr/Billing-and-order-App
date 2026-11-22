@@ -10,6 +10,7 @@ import { boughtSold, byBrand, marginSchemeSales, profitPerDevice, usedStock } fr
 import { localDate } from "@/lib/reports/range";
 import { gate, type Access } from "./catalog";
 import { periodFromArgs } from "./periods";
+import { redactFor, redactReport } from "./redact";
 
 /**
  * docs/26 — `run_report`: one key per existing report, run by the report's own code with the dates normalised here
@@ -72,7 +73,11 @@ export async function runMcpReport(session: Session, access: Access, a: ReportAr
   const period = r.dated ? periodFromArgs(a, localDate(tz), b.fyStartMonth ?? 4) : { from: "", to: "", label: "now (this report has no dates)" };
   if ("error" in period) return { error: period.error };
 
-  if (r.custom) return { report: r.key, title: r.title, period: period.label, currency: b.currencyCode, data: await r.custom(session, { from: period.from, to: period.to }) };
+  if (r.custom) {
+    const data = await r.custom(session, { from: period.from, to: period.to });
+    // used phones: buy price and the seller only for roles that see them, as on the screens
+    return { report: r.key, title: r.title, period: period.label, currency: b.currencyCode, data: r.module === "used_devices" ? redactFor(session, "used_device", data) : data };
+  }
 
   const def = r.def!;
   const params: ParamDef[] = def.params ? await def.params(session) : [];
@@ -81,7 +86,7 @@ export async function runMcpReport(session: Session, access: Access, a: ReportAr
   if (a.location_id) sp.locationId = String(a.location_id);
   if (a.view) sp.view = a.view;
   const f = readFilters(session, def, sp, params);
-  const res = await def.run!(session, f);
+  const res = redactReport(session, def, await def.run!(session, f));
   return {
     report: r.key, title: r.title, period: period.label, currency: b.currencyCode,
     ...(f.locationId ? { location_id: f.locationId } : a.location_id ? { note_location: "That location is outside your access; figures are for all your locations." } : {}),

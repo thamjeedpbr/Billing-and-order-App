@@ -34,5 +34,33 @@ export function redactFor<T>(session: Session, kind: keyof typeof RULES, value: 
 }
 
 /** Secrets no assistant needs, whatever the role: lock codes, tokens, hashes. Applied to every fetched record. */
-const ALWAYS = /lock_?secret|lock_?code|pattern_?lock|token|hash|password|pin$/i;
+const ALWAYS = /lock_?secret|lock_?code|pattern_?lock|token(?!_?no$)|hash|password|pin$/i; // tokenNo = the kitchen token printed on an order, not a secret
 export const dropSecrets = <T>(value: T): T => strip(value, ALWAYS) as T;
+
+/**
+ * Report columns that carry cost or profit, for roles the lists and fetch hide them from. Reports whose own permission
+ * is the grant to see those figures (profit & loss, stock value, purchases) and the repair reports (which hide part
+ * cost themselves) keep every column. Keys and KPI labels are matched; the row, total and column go together.
+ */
+const REPORT_RULES: Array<{ perm: string; keys: RegExp; labels: RegExp; groups?: string[] }> = [
+  { perm: "product.view_purchase_price", keys: /cost|cogs|landed/i, labels: /cost|cogs/i },
+  { perm: "sale.view_profit_on_sale", keys: /profit|margin/i, labels: /profit|margin/i },
+  { perm: "product.view_stock_value", keys: /value|gain|loss/i, labels: /value/i, groups: ["stock"] },
+];
+const REPORT_GRANTS = new Set(["report.profit_loss", "report.stock_value", "report.purchases"]);
+
+type ReportShape = { columns: Array<{ key: string }>; rows: Array<Record<string, unknown>>; totals?: Record<string, unknown> | null; kpis?: Array<{ label: string; hint?: string }> };
+export function redactReport<T extends ReportShape>(session: Session, def: { perm: string; group: string }, res: T): T {
+  if (REPORT_GRANTS.has(def.perm) || def.group === "purchases" || def.perm.startsWith("repair.report")) return res;
+  const rules = REPORT_RULES.filter((r) => (!r.groups || r.groups.includes(def.group)) && !can(session, r.perm));
+  if (!rules.length) return res;
+  const hidden = (k: string) => rules.some((r) => r.keys.test(k));
+  const drop = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([k]) => !hidden(k)));
+  return {
+    ...res,
+    columns: res.columns.filter((c) => !hidden(c.key)),
+    rows: res.rows.map(drop),
+    totals: res.totals ? drop(res.totals) : res.totals,
+    kpis: res.kpis?.filter((k) => !rules.some((r) => r.labels.test(k.label) || (k.hint != null && r.labels.test(k.hint)))),
+  };
+}

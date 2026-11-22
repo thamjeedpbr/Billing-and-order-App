@@ -218,3 +218,33 @@ describe("redaction keeps dates", () => {
   });
 });
 
+
+describe("report redaction and the kitchen token", () => {
+  const res = () => ({
+    columns: [{ key: "product" }, { key: "qty" }, { key: "cost" }, { key: "profit" }, { key: "sale_value" }],
+    rows: [{ product: "Tea", qty: 2, cost: 10, profit: 30, sale_value: 50 }],
+    totals: { qty: 2, cost: 10, profit: 30, sale_value: 50 },
+    kpis: [{ label: "Net sales" }, { label: "Gross profit" }, { label: "Cost of goods" }, { label: "Stock value" }],
+  });
+  it("drops cost / profit / stock value for roles that can't see them, like the lists", async () => {
+    const { redactReport } = await import("../src/lib/mcp/redact");
+    const out = redactReport(fakeSession(["report.sales"]), { perm: "report.sales", group: "sales" }, res());
+    expect(out.columns.map((c) => c.key)).toEqual(["product", "qty", "sale_value"]); // "value" is a stock-report rule only
+    expect(out.rows[0]).toEqual({ product: "Tea", qty: 2, sale_value: 50 });
+    expect(out.totals).toEqual({ qty: 2, sale_value: 50 });
+    expect(out.kpis!.map((k) => k.label)).toEqual(["Net sales", "Stock value"]);
+    const stock = redactReport(fakeSession(["report.stock"]), { perm: "report.stock", group: "stock" }, res());
+    expect(stock.columns.map((c) => c.key)).toEqual(["product", "qty"]);
+  });
+  it("keeps every column with the permissions, and on reports that are themselves the grant", async () => {
+    const { redactReport } = await import("../src/lib/mcp/redact");
+    const all = fakeSession(["report.sales", "product.view_purchase_price", "sale.view_profit_on_sale", "product.view_stock_value"]);
+    expect(redactReport(all, { perm: "report.sales", group: "sales" }, res()).columns).toHaveLength(5);
+    for (const def of [{ perm: "report.profit_loss", group: "profit" }, { perm: "report.stock_value", group: "stock" }, { perm: "report.purchases", group: "purchases" }, { perm: "repair.report.own", group: "sales" }])
+      expect(redactReport(fakeSession([def.perm]), def, res()).columns).toHaveLength(5);
+  });
+  it("keeps an order's token number but drops real tokens", async () => {
+    const { dropSecrets } = await import("../src/lib/mcp/redact");
+    expect(dropSecrets({ tokenNo: "A12", token_no: "7", publicToken: "x", trackingToken: "y", tokenHash: "z" })).toEqual({ tokenNo: "A12", token_no: "7" });
+  });
+});
