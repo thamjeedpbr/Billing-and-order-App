@@ -61,7 +61,7 @@ export const PERMISSIONS: PermissionDef[] = [
   ...def("printer", ["manage", "agents.manage", "test_print", "view_queue", "retry_jobs", "scales.manage", "scales.test"]),
   ...def("report", ["sales", "sales_items", "purchases", "stock", "stock_value", "contacts", "ledger", "ageing_receivable", "ageing_payable", "payments", "day_book", "cash_book", "bank_book", "cash_flow", "register", "tax", "gst_sales", "gst_purchase", "profit_loss", "trial_balance", "balance_sheet", "expenses", "production", "kitchen", "activity_log", "export", "view_all_locations"]),
   ...def("settings", ["business", "locations", "taxes", "numbering", "templates", "messages", "custom_fields", "modules", "labels", "payment_methods", "notifications", "whatsapp_api", "backup", "import_export", "jobs.view", "jobs.retry", "audit_log.view", "approval_rules", "devices", "conflicts"]),
-  ...def("user", ["view", "create", "update", ["delete", { dangerous: true }], "deactivate", "reset_password", "assign_roles", "assign_locations", "assign_price_groups", "set_overrides", "set_commission", ["impersonate", { dangerous: true }]]),
+  ...def("user", ["view", "create", "update", ["delete", { dangerous: true }], "deactivate", ["sign_out", { label: "Sign users out of every device" }], "reset_password", "assign_roles", "assign_locations", "assign_price_groups", "set_overrides", "set_commission", ["impersonate", { dangerous: true }]]),
   ...def("role", ["view", "create", "update", ["delete", { dangerous: true }], "clone"]),
 ];
 
@@ -81,10 +81,14 @@ export const CORE_MODULES = new Set(["dashboard", "location", "contact", "produc
 /** The optional modules live in one registry (lib/modules/registry.ts); re-exported here for existing imports. */
 export { OPTIONAL_MODULES } from "@/lib/modules/registry";
 
-/** Default roles (modules/permissions-roles.md). Admin gets everything (handled in code). */
-export const DEFAULT_ROLES: Record<string, (k: string) => boolean> = {
+/**
+ * Default roles (modules/permissions-roles.md). Admin gets everything (handled in code).
+ * docs/26: every role may connect an AI assistant to its own login (`ai.connect`) — the assistant can only do what the
+ * person can, and they see and disconnect only their own. Seeing and disconnecting everyone's (`ai.manage`) stays Admin.
+ */
+const BASE_ROLES: Record<string, (k: string) => boolean> = {
   Admin: () => true,
-  Manager: (k) => !k.startsWith("user.") && !k.startsWith("role.") && k !== "settings.business" && k !== "lanes.view_assigned_only" && k !== "repair.view_assigned_only" && !["ecommerce.keys", "ecommerce.payments", "ecommerce.refund"].includes(k) && !/\.(delete|cancel)$/.test(k),
+  Manager: (k) => !k.startsWith("user.") && !k.startsWith("role.") && k !== "settings.business" && k !== "lanes.view_assigned_only" && k !== "repair.view_assigned_only" && !["ecommerce.keys", "ecommerce.payments", "ecommerce.refund", "ai.manage"].includes(k) && !/\.(delete|cancel)$/.test(k),
   Cashier: (k) =>
     k.startsWith("pos.") || k.startsWith("sales_order.") || k.startsWith("cash_register.") ||
     // A counter hand who also runs a round: their own lanes, their own trips, their own figures.
@@ -104,3 +108,6 @@ export const DEFAULT_ROLES: Record<string, (k: string) => boolean> = {
   Accountant: (k) => k.startsWith("payment.") || k.startsWith("account.") || k.startsWith("expense.") || k.startsWith("report.") || ["contact.view_ledger", "contact.share_statement", "contact.export_statement", "dashboard.view"].includes(k),
   Viewer: (k) => /\.view(_all|_own)?$/.test(k) || k.startsWith("report."),
 };
+export const DEFAULT_ROLES: Record<string, (k: string) => boolean> = Object.fromEntries(
+  Object.entries(BASE_ROLES).map(([name, pick]) => [name, (k: string) => k === "ai.connect" || pick(k)]),
+);

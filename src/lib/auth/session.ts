@@ -13,6 +13,7 @@ import { setDisplayTimeZone } from "@/lib/format";
 import { keepWhenReadOnly, planModules, subscriptionState, type SubInfo } from "@/lib/platform/subscription";
 import { resolveStart, type HomeScreen, type PosUiMode } from "./landing-screens";
 import { logPlatform } from "@/lib/db/log";
+import { signedInAt, signedOutSince } from "./signin-time";
 
 export class ForbiddenError extends Error {
   constructor(public permission: string) { super(`FORBIDDEN: ${permission}`); }
@@ -82,6 +83,17 @@ export const realAuthUserId = cache(async (): Promise<string | null> => {
   const sb = await supabaseServer();
   const { data: { user } } = await sb.auth.getUser();
   return user?.id ?? null;
+});
+
+/**
+ * When this browser's sign-in happened (ms), from the token `getUser()` just checked: the earliest `amr` timestamp —
+ * which a token refresh keeps — else `iat`. Compared with `users.signed_out_at` ("Sign out everywhere"). Website only:
+ * null on the desktop, for an AI assistant (its own connection decides) or without a sign-in.
+ */
+export const realSignedInAt = cache(async (): Promise<number | null> => {
+  if (isDesktop() || currentPrincipal() || !(await realAuthUserId())) return null;
+  const { data: { session } } = await (await supabaseServer()).auth.getSession();
+  return session?.access_token ? signedInAt(session.access_token) : null;
 });
 
 /**
@@ -158,6 +170,9 @@ export const getSession = cache(async (): Promise<Session | null> => {
   const imp = await impersonation();
   // "Log in as" works even for a user who may not sign in themselves (a super admin looking at their screens)
   if (!user.isActive || (!user.allowLogin && !imp)) return null;
+  // "Sign out everywhere": a browser signed in before it must sign in again ("Log in as" is the super admin's own sign-in)
+  // (the token is read only for a user who was signed out — every other request skips it)
+  if (!imp && user.signedOutAt && signedOutSince(user.signedOutAt, await realSignedInAt())) return null;
   // an AI assistant acts only as a business user — never as a super admin (docs/26)
   if (currentPrincipal() && (user.isSuperAdmin || !user.businessId)) return null;
   const business = r.business ? (camel(r.business as unknown as Record<string, unknown>) as Session["business"]) : null;

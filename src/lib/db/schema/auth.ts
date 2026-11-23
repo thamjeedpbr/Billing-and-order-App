@@ -31,6 +31,8 @@ export const users = pgTable("users", {
   servicePinHash: text("service_pin_hash"),
   passwordHash: text("password_hash"),
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+  /** "Sign out everywhere" (Settings › Users): a website sign-in made before this no longer counts (lib/auth/session.ts). */
+  signedOutAt: timestamp("signed_out_at", { withTimezone: true }),
   ...timestamps,
   ...softDelete,
 }, (t) => [

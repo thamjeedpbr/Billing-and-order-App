@@ -351,6 +351,13 @@
       "when": 1795421095371,
       "tag": "0049_keen_forge",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1795436441995,
+      "tag": "0050_user_signed_out_at",
+      "breakpoints": true
     }
   ]
 }

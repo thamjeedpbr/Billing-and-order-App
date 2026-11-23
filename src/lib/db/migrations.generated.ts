@@ -1018,6 +1018,16 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "ALTER TABLE \"log_databases\" ADD COLUMN \"copy_cursor\" jsonb;",
    "ALTER TABLE \"log_databases\" ADD COLUMN \"copy_copied\" integer DEFAULT 0 NOT NULL;"
   ]
+ },
+ {
+  "tag": "0050_user_signed_out_at",
+  "when": 1795436441995,
+  "hash": "7a3605a71b1d13bd93286e1d6b78ff0c9e510688a57b4b90575c63c4fc9b14ee",
+  "statements": [
+   "ALTER TABLE \"users\" ADD COLUMN \"signed_out_at\" timestamp with time zone;",
+   "-- docs/26: every role may connect an AI assistant to its own login. A one-time grant for the roles businesses already\n-- have (new businesses get it from DEFAULT_ROLES); an owner who later unticks it keeps it unticked.\nINSERT INTO \"permissions\" (\"key\", \"module\", \"action\", \"label\") VALUES ('ai.connect', 'ai', 'connect', 'Connect an AI assistant to my account') ON CONFLICT DO NOTHING;",
+   "INSERT INTO \"role_permissions\" (\"role_id\", \"permission_key\") SELECT \"id\", 'ai.connect' FROM \"roles\" WHERE \"deleted_at\" IS NULL AND NOT \"is_system\" ON CONFLICT DO NOTHING;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [
