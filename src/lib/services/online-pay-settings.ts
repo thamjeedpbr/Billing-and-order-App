@@ -8,6 +8,7 @@ import { AppError } from "@/lib/errors";
 import { keyIdMode, rzp } from "@/lib/razorpay";
 import { keysOf, paymentAccountOf, razorpayMethodTx, type Mode, type PaymentAccount } from "./online-pay";
 import type { Tx } from "./stock";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * docs/27 §7d — Online store › Online payments: the shop connects its own Razorpay account (permission
@@ -79,7 +80,7 @@ export async function savePaymentAccountTx(tx: Tx, session: Session, input: Save
   else await tx.insert(s.ecomPaymentAccounts).values({ businessId: bid, provider: "razorpay", mode: input.mode, keySecret: values.keySecret!, webhookToken: ulid().toLowerCase(), ...values });
   // the payment method money comes in under, made once
   await razorpayMethodTx(tx, bid);
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "ecom_payment_account", entityId: cur?.id ?? 0, action: cur ? "updated" : "connected",
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "ecom_payment_account", entityId: cur?.id ?? 0, action: cur ? "updated" : "connected",
     changes: { mode: input.mode, keyId, secret: !!secret, webhookSecret: !!hook, ...switches } });
   return { mode: input.mode, changedKeys };
 }
@@ -100,6 +101,6 @@ export async function disconnectPaymentAccountTx(tx: Tx, session: Session, mode:
   const bid = session.business!.id;
   const [a] = await tx.delete(s.ecomPaymentAccounts).where(and(eq(s.ecomPaymentAccounts.businessId, bid), eq(s.ecomPaymentAccounts.mode, mode))).returning({ id: s.ecomPaymentAccounts.id });
   if (!a) throw new AppError("Not connected");
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "ecom_payment_account", entityId: a.id, action: "disconnected", changes: { mode } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "ecom_payment_account", entityId: a.id, action: "disconnected", changes: { mode } });
   return { mode };
 }

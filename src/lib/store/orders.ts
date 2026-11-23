@@ -26,6 +26,7 @@ import {
   checkoutRefusal, customerMayCancel, customerStatus, CUSTOMER_STATUS_TEXT, deliveryChargeFor, ORDER, parseCart, shortOfMinimum,
   type CartItem, type OrderType,
 } from "./order-rules";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * docs/27 §7 / §7b — the Store API's cart and orders (E4): the server prices the cart (never the shop front), and an
@@ -294,7 +295,7 @@ export async function placeOrder(ctx: StoreCtx, req: Request) {
           email: guest!.email, code: await nextContactCode(tx, ctx.businessId, "customer"), publicToken: ulid().toLowerCase(), ecomTest: test,
         }).returning({ id: s.contacts.id });
         contactId = row!.id;
-        await tx.insert(s.auditLogs).values({ businessId: ctx.businessId, userId: null, entity: "contact", entityId: contactId, action: "created_online", changes: { channel: ctx.key.channel, test, guest: true } });
+        await logEvent(tx, { businessId: ctx.businessId, userId: null, entity: "contact", entityId: contactId, action: "created_online", changes: { channel: ctx.key.channel, test, guest: true } });
       }
     }
 
@@ -319,7 +320,7 @@ export async function placeOrder(ctx: StoreCtx, req: Request) {
         },
         lines: q.computed, totals: q.totals,
       });
-      await tx.insert(s.auditLogs).values({ businessId: ctx.businessId, userId: null, entity: "sales_order", entityId: d.id, action: "placed_online", changes: { channel: ctx.key.channel, guest: !me, test } });
+      await logEvent(tx, { businessId: ctx.businessId, userId: null, entity: "sales_order", entityId: d.id, action: "placed_online", changes: { channel: ctx.key.channel, guest: !me, test } });
       const [row] = await tx.select({ publicId: s.documents.publicId }).from(s.documents).where(eq(s.documents.id, d.id));
       return { id: d.id, publicId: row!.publicId, again: false };
     } catch (e) {
@@ -467,7 +468,7 @@ export async function cancelOrder(ctx: StoreCtx, req: Request, publicId: string)
     madeRefunds.push(...refunds);
     const meta = (d.meta ?? {}) as Record<string, unknown> & Meta;
     await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date(), cancelledReason: reason, meta: { ...meta, online: { ...meta.online, cancelledBy: "customer" } }, updatedAt: new Date() }).where(eq(s.documents.id, o.id));
-    await tx.insert(s.auditLogs).values({ businessId: ctx.businessId, userId: null, entity: "sales_order", entityId: o.id, action: "cancelled_online", changes: { reason } });
+    await logEvent(tx, { businessId: ctx.businessId, userId: null, entity: "sales_order", entityId: o.id, action: "cancelled_online", changes: { reason } });
     return d.locationId;
   });
   if (loc) await notifyLocation(loc);
@@ -513,7 +514,7 @@ export async function payInPerson(ctx: StoreCtx, req: Request, publicId: string)
     const { paymentStatus: _p, ...rest } = meta.online;
     void _p;
     await tx.update(s.documents).set({ meta: { ...meta, online: { ...rest, payment: inPerson } }, updatedAt: new Date() }).where(eq(s.documents.id, d.id));
-    await tx.insert(s.auditLogs).values({ businessId: ctx.businessId, userId: null, entity: "sales_order", entityId: d.id, action: "pay_in_person_online", changes: { payment: inPerson } });
+    await logEvent(tx, { businessId: ctx.businessId, userId: null, entity: "sales_order", entityId: d.id, action: "pay_in_person_online", changes: { payment: inPerson } });
   });
   return orderOut(ctx, o.id, false);
 }

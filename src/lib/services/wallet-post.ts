@@ -10,6 +10,7 @@ import type { Tx } from "./stock";
 import { WALLET_TOP_UP, WALLET_WITHDRAW, walletBalance, walletEntries, type WalletSide } from "./customer-balance";
 import { assertOpenPeriod } from "./period-lock";
 import { atLocalDate } from "@/lib/dates";
+import { logEvent } from "@/lib/db/log";
 
 /** Wallet postings kept out of the "use server" action file (wallet.ts) so they are not reachable from the browser. */
 
@@ -67,7 +68,7 @@ export async function editWalletEntryTx(tx: Tx, session: Session, input: WalletE
   if ((await walletEntries(tx, bid, c.id, input.side)).some((e) => new Decimal(e.balance).lt(-0.005))) {
     throw new AppError(kind === "top_up" ? "That would take the wallet below zero — money from it was already withdrawn or used" : "The wallet did not have that much to withdraw", "amount");
   }
-  await tx.insert(s.auditLogs).values({
+  await logEvent(tx, {
     businessId: bid, userId: session.user.id, entity: "payment", entityId: p.id, action: "wallet_entry_edited",
     changes: { contact: c.id, side: input.side, from: { amount: p.amount, paymentMethodId: p.paymentMethodId, accountId: p.accountId, paidAt: p.paidAt, referenceNo: p.referenceNo, note: p.note }, to },
   });

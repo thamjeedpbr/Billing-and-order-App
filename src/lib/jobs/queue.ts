@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db/client";
 import { stockDrift } from "@/lib/services/stock";
+import { logEvent } from "@/lib/db/log";
 
 // docs/12 — producer API. Detects a Cloudflare Queue binding when present (paid tier); otherwise inserts into `jobs`.
 export type JobClass = "light" | "heavy";
@@ -65,7 +66,7 @@ async function stockDriftCheck() {
     const rows = await stockDrift(db, b.id);
     if (!rows.length) continue;
     drift[b.id] = rows.length;
-    await db.insert(schema.auditLogs).values({ businessId: b.id, entity: "stock_levels", entityId: b.id, action: "drift_detected", changes: { rows: rows.slice(0, 200) } });
+    await logEvent(db, { businessId: b.id, entity: "stock_levels", entityId: b.id, action: "drift_detected", changes: { rows: rows.slice(0, 200) } });
     console.error("stock drift", { businessId: b.id, rows: rows.length });
   }
   return drift;

@@ -30,8 +30,9 @@ export const logOutbox = pgTable("log_outbox", {
 export const securityAttempts = pgTable("security_attempts", {
   id: id(),
   businessId: fk("business_id").notNull(),
-  entity: text("entity").notNull(),        // kitchen_station | desktop_login | activation_key …
+  entity: text("entity").notNull(),        // kitchen_station | desktop_login | licence_activation
   entityId: fk("entity_id").notNull(),
+  subject: text("subject"),                // what was tried, when the count is per name (the login of a desktop sign-in)
   ip: text("ip"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("security_attempts_recent_idx").on(t.businessId, t.entity, t.entityId, t.createdAt)]);

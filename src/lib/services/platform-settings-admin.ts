@@ -9,6 +9,7 @@ import { withBusiness } from "@/lib/db/tenant";
 import { seal } from "@/lib/db/secret-box";
 import { PLATFORM_SETTINGS, PLATFORM_SETTING_KEYS, storedPlatformSettings } from "@/lib/platform-settings";
 import { sendOtpOnWhatsapp } from "@/lib/store/otp-sender";
+import { logPlatform } from "@/lib/db/log";
 
 /**
  * Super admin › Integrations (docs/27 §7e): what each platform setting is and where it comes from — set here, from the
@@ -64,7 +65,7 @@ export const savePlatformSettings = superAction({
             .onConflictDoUpdate({ target: s.platformSettings.key, set: { value: r.value, isSecret: r.isSecret, updatedBy: session.user.id, updatedAt: sql`now()` } });
         }
         // which settings changed, never their values
-        await tx.insert(s.auditLogs).values({ businessId: 0, userId: session.user.id, entity: "platform_settings", entityId: 0, action: "updated", changes: { set: set.map((r) => r.key), cleared: clear } });
+        await logPlatform(tx, { businessId: 0, userId: session.user.id, entity: "platform_settings", entityId: 0, action: "updated", changes: { set: set.map((r) => r.key), cleared: clear } });
       });
     });
     revalidatePath("/admin/integrations");

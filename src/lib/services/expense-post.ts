@@ -12,6 +12,7 @@ import { openRegisterFor } from "./register";
 import type { Tx } from "./stock";
 import { atLocalDate } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
+import { logEvent } from "@/lib/db/log";
 
 /** Expense posting, kept out of the "use server" file so the Money window can post it inside its own voucher transaction. */
 export type ExpenseInput = {
@@ -63,6 +64,6 @@ export async function createExpenseTx(tx: Tx, session: Session, input: ExpenseIn
     await refreshPaid(tx, d!.id);
     paymentId = p!.id;
   }
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "expense", entityId: d!.id, action: "created", changes: { docNo, total: total.toString(), paid: input.payNow } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "expense", entityId: d!.id, action: "created", changes: { docNo, total: total.toString(), paid: input.payNow } });
   return { id: d!.id, docNo, paymentId };
 }

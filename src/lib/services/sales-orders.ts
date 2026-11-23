@@ -16,6 +16,7 @@ import { openRegisterFor } from "./register";
 import { mergeSalesTx } from "./sale-merge-post";
 import { assertPricing, cancelSaleTx, getOrCreateCustomProduct, paymentMethodsFor, paymentSchema, postPayments, roundToWholeFor, saleSchema, saveSaleTx, voidDocumentPayments } from "./sale-post";
 import { keepExcessOf, onlinePaidOnOrder, onlineRefundsMadeTx, refundOrderOnlineTx } from "./online-pay";
+import { logEvent } from "@/lib/db/log";
 
 const num = z.preprocess((v) => (v === "" || v == null ? "0" : v), z.coerce.number());
 const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
@@ -217,7 +218,7 @@ export const cancelOrder = action({
         cancelledAt: new Date(),
         cancelledReason: reason,
       }).where(eq(s.documents.id, id));
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: 'sales_order', entityId: id, action: 'cancelled', changes: { reason, refunded } });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: 'sales_order', entityId: id, action: 'cancelled', changes: { reason, refunded } });
       return d.locationId;
     });
     await notifyLocation(locationId);
@@ -455,7 +456,7 @@ async function setDelivered(session: Session, id: number, forceKitchen = false) 
         .where(and(eq(s.documents.type, "sales_order"), eq(s.documents.parentId, d.parentId), sql`${s.documents.id} <> ${id}`, sql`${s.documents.status} <> 'cancelled'`, sql`coalesce(${s.documents.deliveryStatus}, '') <> 'delivered'`));
       if (!Number(left?.n)) await tx.update(s.documents).set({ deliveryStatus: "delivered", deliveredAt: now, ...(kitchenStatus ? { kitchenStatus } : {}) }).where(eq(s.documents.id, d.parentId));
     }
-    await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: d.type, entityId: id, action: "delivered" });
+    await logEvent(tx, { businessId: bid, userId: session.user.id, entity: d.type, entityId: id, action: "delivered" });
     return d;
   });
 }

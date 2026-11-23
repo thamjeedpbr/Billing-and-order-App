@@ -6,6 +6,7 @@ import { AppError } from "@/lib/errors";
 import { EXTRA_REFS } from "@/lib/sync/meta";
 import { nextNumber } from "./numbering";
 import { issueStock, receiveStock, type Tx } from "./stock";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * Conflicts (docs/18 §9, B3d): what two nodes made while apart that is really one thing, and the stock sold past zero.
@@ -212,8 +213,7 @@ export async function mergeProductsTx(tx: Tx, c: Ctx, intoId: number, fromId: nu
 
   await tx.execute(sql`update variations set deleted_at = now(), is_active = false where product_id = ${fromId} and deleted_at is null`);
   await tx.execute(sql`update products set deleted_at = now(), is_active = false, updated_at = now() where id = ${fromId}`);
-  await tx.execute(sql`insert into audit_logs (business_id, user_id, entity, entity_id, action, changes)
-    values (${c.businessId}, ${c.userId}, 'product', ${fromId}, 'merged', ${JSON.stringify({ into: intoId, intoName: into.name, name: from.name })}::jsonb)`);
+  await logEvent(tx, { businessId: c.businessId, userId: c.userId, entity: "product", entityId: fromId, action: "merged", changes: { into: intoId, intoName: into.name, name: from.name } });
   return { intoId };
 }
 
@@ -246,8 +246,7 @@ export async function mergeCustomersTx(tx: Tx, c: Ctx, intoId: number, fromId: n
   const total = signed(into).plus(signed(from));
   await tx.execute(sql`update contacts set opening_balance = ${total.abs().toString()}, opening_balance_type = ${total.lt(0) ? "payable" : "receivable"}, updated_at = now() where id = ${intoId}`);
   await tx.execute(sql`update contacts set deleted_at = now(), is_active = false, opening_balance = 0, updated_at = now() where id = ${fromId}`);
-  await tx.execute(sql`insert into audit_logs (business_id, user_id, entity, entity_id, action, changes)
-    values (${c.businessId}, ${c.userId}, 'contact', ${fromId}, 'merged', ${JSON.stringify({ into: intoId, intoName: into.display_name, name: from.display_name })}::jsonb)`);
+  await logEvent(tx, { businessId: c.businessId, userId: c.userId, entity: "contact", entityId: fromId, action: "merged", changes: { into: intoId, intoName: into.display_name, name: from.display_name } });
   return { intoId };
 }
 

@@ -9,6 +9,7 @@ import { AppError } from "@/lib/errors";
 import { VIA_PARENT } from "@/lib/db/scope";
 import { seedPermissionRegistry } from "./provision";
 import { addToDirectory, checkDatabase, markTenant, recordTenant, tlsFor } from "./tenants";
+import { logPlatform } from "@/lib/db/log";
 
 /**
  * D2 (docs/20 §6): one business's rows, out of the control database. Used to move a business into its own database
@@ -109,7 +110,7 @@ export async function moveBusiness(bid: number, url: string, directUrl: string |
     // every login of the business now opens the new database
     const logins = await control.select({ authUserId: s.users.authUserId }).from(s.users).where(eq(s.users.businessId, bid));
     for (const l of logins) await addToDirectory(l.authUserId, bid);
-    await control.insert(s.auditLogs).values({ businessId: bid, userId: null, entity: "tenant_database", entityId: bid, action: "moved", changes: { host: new URL(url).host, tables: Object.keys(counts).length, rows: Object.values(counts).reduce((a, n) => a + n, 0) } });
+    await logPlatform(control, { businessId: bid, userId: null, entity: "tenant_database", entityId: bid, action: "moved", changes: { host: new URL(url).host, tables: Object.keys(counts).length, rows: Object.values(counts).reduce((a, n) => a + n, 0) } });
     return { tables: Object.keys(counts).length, rows: Object.values(counts).reduce((a, n) => a + n, 0) };
   } catch (e) {
     // back to the control database, as it was — the business is usable again at once

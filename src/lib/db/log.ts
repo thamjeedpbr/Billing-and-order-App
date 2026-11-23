@@ -20,17 +20,21 @@ export type { LogRow, LogTo } from "./log-frame";
  */
 type Executor = Pick<Db, "insert" | "execute">;
 
-export async function logEvent(tx: Executor, row: LogRow, opts: { to?: LogTo } = {}): Promise<void> {
-  const line = { ...row, createdAt: row.createdAt ?? new Date() };
+export async function logEvent(tx: Executor, row: LogRow | LogRow[], opts: { to?: LogTo } = {}): Promise<void> {
+  const rows = (Array.isArray(row) ? row : [row]).map((r) => ({ ...r, createdAt: r.createdAt ?? new Date() }));
+  if (!rows.length) return;
   if (process.env.APP_RUNTIME === "desktop") {
-    await tx.insert(s.auditLogs).values(auditValues(line));
+    await tx.insert(s.auditLogs).values(rows.map(auditValues));
     return;
   }
-  const to = opts.to ?? (row.businessId === 0 ? "platform" : "business");
+  const lines = rows.map((r) => ({ row: r, to: opts.to ?? (r.businessId === 0 ? "platform" : "business") as LogTo }));
   const frame = frameOf(tx as object);
-  if (frame) frame.push({ row: line, to, db: frame.db });
-  else await flushLogs([{ row: line, to, db: tx }]); // not inside a transaction: write it now
+  if (frame) for (const l of lines) frame.push({ ...l, db: frame.db });
+  else await flushLogs(lines.map((l) => ({ ...l, db: tx }))); // not inside a transaction: write it now
 }
+
+/** A super admin / platform line (plans, subscriptions, devices, database moves …): the platform log (docs/29 §4). */
+export const logPlatform = (tx: Executor, row: LogRow | LogRow[]) => logEvent(tx, row, { to: "platform" });
 
 const auditValues = (r: LogRow & { createdAt: Date }) => ({
   businessId: r.businessId, userId: r.userId ?? null, entity: r.entity, entityId: r.entityId, action: r.action,

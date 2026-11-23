@@ -21,6 +21,7 @@ import { conditionScore, defaultPrices, GRADES, INCLUDED_ITEMS, suggestGrade, us
 import { businessCountry } from "@/lib/countries";
 import { normalizePhone } from "@/lib/phone";
 import { displayTimeZone } from "@/lib/format";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * Used devices (modules/used-devices.md, docs/25 M2): buy a second-hand phone from a walk-in seller, refurbish it,
@@ -151,7 +152,7 @@ async function resolveSeller(tx: Tx, session: Session, seller: BuyInput["seller"
     if (!c) {
       if (!seller.name) throw new AppError("Enter the seller's name", "seller.name");
       const [row] = await tx.insert(s.contacts).values({ businessId: bid, kind: "supplier", firstName: seller.name, displayName: seller.name, mobile, notes: seller.address, createdBy: session.user.id }).returning(cols);
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "contact", entityId: row!.id, action: "created", changes: { from: "used_buy" } });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "contact", entityId: row!.id, action: "created", changes: { from: "used_buy" } });
       return row!;
     }
   }
@@ -258,7 +259,7 @@ export async function buyDeviceTx(tx: Tx, session: Session, input: BuyInput): Pr
     type: "purchase", status: "ordered", docType: "used_buy", lines: [line], totals,
     header: { locationId: input.locationId, contactId: seller.id, docDate: atLocalDate(docDate, session.business!.timeZone), subType: "used_buy", notes: input.remarks, meta: { usedDevice: snapshot } },
   });
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "purchase", entityId: doc.id, action: "created", changes: { docNo: doc.docNo, grandTotal: totals.grandTotal, from: "used_buy", imei: chk.number } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "purchase", entityId: doc.id, action: "created", changes: { docNo: doc.docNo, grandTotal: totals.grandTotal, from: "used_buy", imei: chk.number } });
   await receivePurchaseTx(tx, session, { id: doc.id, receivedAt: docDate, lines: [{ lineId: doc.lineIds[0]!, quantity: 1, unitCost: null, lotNumber: null, mfgDate: null, expiryDate: null, updateSellPrice: null, serials: [chk.number] }] });
 
   const [serial] = await tx.select({ id: s.productSerials.id }).from(s.productSerials).where(and(eq(s.productSerials.businessId, bid), eq(s.productSerials.serialNumber, chk.number)));
@@ -290,7 +291,7 @@ export async function buyDeviceTx(tx: Tx, session: Session, input: BuyInput): Pr
   // the seller's ID on their contact too (rentals and later buys read it there) — only when the contact has none yet
   if (input.idProofNumber) await tx.execute(sql`update contacts set id_type = ${ID_TYPE_CODE[input.idProofType ?? ""] ?? "other"}, id_number = ${input.idProofNumber}, updated_at = now() where id = ${seller.id} and business_id = ${bid} and coalesce(id_number, '') = ''`);
   if (input.idVerified && input.idProofNumber) await tx.execute(sql`update contacts set id_verified_at = now(), id_verified_by = ${session.user.id}, updated_at = now() where id = ${seller.id} and business_id = ${bid}`);
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "used_device", entityId: serial.id, action: "bought", changes: { purchase: doc.id, price: input.price } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "used_device", entityId: serial.id, action: "bought", changes: { purchase: doc.id, price: input.price } });
   const sold = chk.soldBefore;
   const warning = sold ? `We sold this phone before${sold.at ? ` on ${new Date(sold.at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: displayTimeZone() })}` : ""}${sold.docNo ? ` (${sold.docNo})` : ""}${sold.customer ? ` to ${sold.customer}` : ""}` : null;
   return { serialId: serial.id, purchaseId: doc.id, docNo: doc.docNo, warning, listPending: input.listed && settings.idRequired };
@@ -314,7 +315,7 @@ export async function updateDetailsTx(tx: Tx, session: Session, input: z.infer<t
     askingPrice: input.askingPrice != null ? s4(D(input.askingPrice)) : null, minPrice: input.minPrice != null ? s4(D(input.minPrice)) : null, updatedAt: new Date(),
   }).where(eq(s.usedDeviceDetails.serialId, d.serial_id));
   await tx.update(s.productSerials).set({ serial2: imei2, ...(input.marginScheme !== undefined && d.status !== "sold" ? { marginScheme: input.marginScheme } : {}), updatedAt: new Date() }).where(eq(s.productSerials.id, d.serial_id));
-  await tx.insert(s.auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: "used_device", entityId: d.serial_id, action: "updated" });
+  await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: "used_device", entityId: d.serial_id, action: "updated" });
   return { serialId: d.serial_id };
 }
 
@@ -351,7 +352,7 @@ export async function addRefurbishCostTx(tx: Tx, session: Session, input: z.infe
     });
     expense = { id: e.id, docNo: e.docNo };
   }
-  await tx.insert(s.auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: "used_device", entityId: d.serial_id, action: "refurbish_cost", changes: { amount: amount.toFixed(2), note: input.note, paidNow: input.paidNow, paidTo: input.paidTo, expense: expense?.id ?? null } });
+  await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: "used_device", entityId: d.serial_id, action: "refurbish_cost", changes: { amount: amount.toFixed(2), note: input.note, paidNow: input.paidNow, paidTo: input.paidTo, expense: expense?.id ?? null } });
   return { serialId: d.serial_id, expense };
 }
 
@@ -407,7 +408,7 @@ export async function returnToSellerTx(tx: Tx, session: Session, input: z.infer<
   }
   await refreshPaid(tx, ret.id);
   await tx.update(s.usedDeviceDetails).set({ listed: false, updatedAt: new Date() }).where(eq(s.usedDeviceDetails.serialId, d.serial_id));
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "used_device", entityId: d.serial_id, action: "returned_to_seller", changes: { returnId: ret.id, refund: refund.toFixed(2), fee: fee.toFixed(2), condition: input.condition, writtenOff: writeOff.toFixed(2), stillOwed: Decimal.max(paid.minus(fee).minus(refund).minus(writeOff), 0).toFixed(2) } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "used_device", entityId: d.serial_id, action: "returned_to_seller", changes: { returnId: ret.id, refund: refund.toFixed(2), fee: fee.toFixed(2), condition: input.condition, writtenOff: writeOff.toFixed(2), stillOwed: Decimal.max(paid.minus(fee).minus(refund).minus(writeOff), 0).toFixed(2) } });
   return { serialId: d.serial_id, returnId: ret.id, docNo: ret.docNo, refunded: refund.toFixed(2), fee: fee.toFixed(2), writtenOff: writeOff.toFixed(2), sellerOwes: Decimal.max(paid.minus(fee).minus(refund).minus(writeOff), 0).toFixed(2) };
 }
 
@@ -425,7 +426,7 @@ export async function paySellerTx(tx: Tx, session: Session, input: z.infer<typeo
   if (!pm.ok) throw new AppError("This payment method isn't used for paying suppliers — pick another", "paymentMethodId");
   const reg = await openRegisterFor(tx, session.user.id);
   await payPurchaseTx(tx, session, d.purchase_document_id, { amount: amount.toNumber(), paymentMethodId: input.paymentMethodId, accountId: input.accountId, referenceNo: input.referenceNo, paidAt: localDay(new Date(), session.business!.timeZone), note: `Used phone ${d.serial_number}`, registerId: reg?.id ?? null });
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "used_device", entityId: d.serial_id, action: "seller_paid", changes: { amount: amount.toFixed(2) } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "used_device", entityId: d.serial_id, action: "seller_paid", changes: { amount: amount.toFixed(2) } });
   return { serialId: d.serial_id, paid: amount.toFixed(2), due: due.minus(amount).toFixed(2) };
 }
 
@@ -450,7 +451,7 @@ export async function cancelBuyTx(tx: Tx, session: Session, serialId: number, re
   await tx.update(s.documents).set({ status: "cancelled", finalisedAt: null, cancelledAt: new Date(), cancelledReason: reason, paidTotal: "0", paymentStatus: "due", updatedAt: new Date() }).where(eq(s.documents.id, doc.id));
   await refreshPaid(tx, doc.id);
   await tx.update(s.usedDeviceDetails).set({ listed: false, updatedAt: new Date() }).where(eq(s.usedDeviceDetails.serialId, d.serial_id));
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "purchase", entityId: doc.id, action: "cancelled", changes: { reason, from: "used_buy", paymentVoided: voided } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "purchase", entityId: doc.id, action: "cancelled", changes: { reason, from: "used_buy", paymentVoided: voided } });
   return { serialId: d.serial_id, paymentVoided: voided };
 }
 
@@ -486,7 +487,7 @@ export async function editBuyPriceTx(tx: Tx, session: Session, input: z.infer<ty
   // cost and a cost_added serial event), the same trail as a refurbish cost
   await adjustLayerCost(tx, { businessId: bid, layerId: d.layer_id, amount: delta, documentId: doc.id, userId: session.user.id, note: `Price paid ${D(d.buy_price).toFixed(2)} → ${D(input.price).toFixed(2)}` });
   await tx.update(s.usedDeviceDetails).set({ buyPrice: s4(D(input.price)), updatedAt: new Date() }).where(eq(s.usedDeviceDetails.serialId, d.serial_id));
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "used_device", entityId: d.serial_id, action: "buy_price_changed", changes: { from: d.buy_price, to: input.price } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "used_device", entityId: d.serial_id, action: "buy_price_changed", changes: { from: d.buy_price, to: input.price } });
   return { serialId: d.serial_id };
 }
 

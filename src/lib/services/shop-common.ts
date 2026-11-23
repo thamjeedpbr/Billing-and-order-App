@@ -9,6 +9,7 @@ import { paymentMethodsFor } from "./sale-post";
 import type { Tx } from "./stock";
 import { openRegisterFor } from "./register";
 import { assertOpenPeriod } from "./period-lock";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * Pieces shared by the shop-type modules (docs/25): Repair, Used devices, Rental. Not a "use server" file — nothing
@@ -69,7 +70,7 @@ export async function takeMoney(tx: Tx, session: Session, o: MoneyIn & { contact
     accountId: o.accountId ?? m?.defaultAccountId ?? null, amount: new Decimal(o.amount).toFixed(4), paidAt: at, referenceNo: o.referenceNo ?? null,
     note: o.note ?? null, cashRegisterId: reg?.id ?? null, purpose: o.purpose, refType: o.refType, refId: o.refId, createdBy: session.user.id,
   }).returning({ id: s.payments.id });
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: o.purpose === "deposit" ? "deposit_taken" : "advance_taken", changes: { refType: o.refType, refId: o.refId, amount: o.amount } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: o.purpose === "deposit" ? "deposit_taken" : "advance_taken", changes: { refType: o.refType, refId: o.refId, amount: o.amount } });
   return p!.id;
 }
 

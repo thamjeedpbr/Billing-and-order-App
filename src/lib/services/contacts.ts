@@ -13,6 +13,7 @@ import { ulid } from "ulid";
 import { businessCountry } from "@/lib/countries";
 import { normalizePhone } from "@/lib/phone";
 import { nextContactCode } from "./contact-code";
+import { logEvent } from "@/lib/db/log";
 
 export type ContactRow = typeof s.contacts.$inferSelect;
 
@@ -68,7 +69,7 @@ const createContactAs = (permission: string) => action({
         ...toRow(input), businessId: bid, code: input.code || (await nextCode(bid, input.kind)), displayName: displayName(input), publicToken: ulid().toLowerCase(), createdBy: session.user.id,
       }).returning({ id: s.contacts.id });
       await saveAddresses(tx, row!.id, input);
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "contact", entityId: row!.id, action: "created" });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "contact", entityId: row!.id, action: "created" });
       return row!.id;
     });
     revalidatePath("/contacts");
@@ -105,7 +106,7 @@ export async function updateContact(id: number, raw: unknown): Promise<ActionRes
     await db.transaction(async (tx) => {
       await tx.update(s.contacts).set({ ...toRow(input), displayName: displayName(input), updatedAt: new Date() }).where(and(eq(s.contacts.id, id), eq(s.contacts.businessId, bid)));
       await saveAddresses(tx, id, input); // only after the business-scoped lookup above: addresses carry no business_id of their own
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "contact", entityId: id, action: "updated" });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "contact", entityId: id, action: "updated" });
     });
     revalidatePath("/contacts"); revalidatePath(`/contacts/${id}`);
     return { ok: true, data: { id } };
@@ -216,7 +217,7 @@ export async function bulkSetContactActive(ids: number[], active: boolean) {
   const allowed = rows.filter((r) => !r.isDefault && can(session, r.kind === "supplier" ? "contact.supplier.update" : "contact.customer.deactivate")).map((r) => r.id);
   if (allowed.length) {
     await db.update(s.contacts).set({ isActive: active, updatedAt: new Date() }).where(and(eq(s.contacts.businessId, bid), inArray(s.contacts.id, allowed)));
-    await db.insert(s.auditLogs).values(allowed.map((id) => ({ businessId: bid, userId: session.user.id, entity: "contact", entityId: id, action: active ? "activated" : "deactivated" })));
+    await logEvent(db, allowed.map((id) => ({ businessId: bid, userId: session.user.id, entity: "contact", entityId: id, action: active ? "activated" : "deactivated" })));
   }
   revalidatePath("/contacts");
   return { ok: true as const, changed: allowed.length };
@@ -282,7 +283,7 @@ export async function importContacts(kind: "customer" | "supplier", rows: Import
       const id = await db.transaction(async (tx) => {
         const [row] = await tx.insert(s.contacts).values({ ...toRow(input), businessId: bid, code: input.code || (await nextCode(bid, input.kind)), displayName: displayName(input), publicToken: ulid().toLowerCase(), createdBy: session.user.id }).returning({ id: s.contacts.id });
         await saveAddresses(tx, row!.id, input);
-        await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "contact", entityId: row!.id, action: "imported" });
+        await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "contact", entityId: row!.id, action: "imported" });
         return row!.id;
       });
       results.push({ row: rowNo, ok: true, id, name: displayName(input) });

@@ -24,6 +24,7 @@ import { receiveStock, type Tx } from "./stock";
  */
 
 import { type ProductImportRow } from "@/lib/product-import-shape";
+import { logEvent } from "@/lib/db/log";
 export { IMPORT_COLUMNS, IMPORT_COLUMN_LABEL, SAMPLE_ROWS, type ImportColumn, type ProductImportRow } from "@/lib/product-import-shape";
 
 export const importOptionsSchema = z.object({
@@ -255,7 +256,7 @@ export async function importProducts(tx: Tx, session: Session, rows: ProductImpo
   if (touched.length) await syncVariantPrices(tx, [...new Set(touched)]);
   let openingDoc: { id: number; docNo: string } | null = null;
   if (opening.length) openingDoc = await postOpening(tx, session, opts.locationId!, opening);
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "product_import", entityId: result[0]?.id ?? 0, action: "imported",
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "product_import", entityId: result[0]?.id ?? 0, action: "imported",
     changes: { created: result.filter((r) => r.action === "create").length, updated: result.filter((r) => r.action === "update").length, skipped: checks.filter((c) => c.action === "error").length, openingDoc: openingDoc?.docNo ?? null } });
   return { ...summarise(checks), imported: result, openingDoc };
 }

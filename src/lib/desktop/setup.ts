@@ -8,6 +8,7 @@ import { provisionBusiness } from "@/lib/services/provision";
 import { hashSecret, issueSessionToken, SESSION_COOKIE, SESSION_HOURS } from "./local-auth";
 import { desktopNeedsSetup } from "./login";
 import { countryById, DEFAULT_COUNTRY, newBusinessFields } from "@/lib/countries";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * First run of the desktop app (docs/18 §0 setup A): create the business, its first shop and the owner on this PC's
@@ -51,7 +52,7 @@ export async function createLocalBusiness(input: SetupInput) {
     const admin = await tx.query.roles.findFirst({ where: (r, { and, eq: e }) => and(e(r.businessId, b!.id), e(r.isSystem, true)) });
     await tx.insert(s.userRoles).values({ userId: u!.id, roleId: admin!.id });
     await tx.insert(s.userLocations).values({ userId: u!.id, locationId: loc!.id });
-    await tx.insert(s.auditLogs).values({ businessId: b!.id, userId: u!.id, entity: "business", entityId: b!.id, action: "created", changes: { setup: "offline_hub", node: FIRST_NODE } });
+    await logEvent(tx, { businessId: b!.id, userId: u!.id, entity: "business", entityId: b!.id, action: "created", changes: { setup: "offline_hub", node: FIRST_NODE } });
   });
   (await cookies()).set(SESSION_COOKIE, await issueSessionToken(authUserId), { httpOnly: true, sameSite: "lax", path: "/", maxAge: SESSION_HOURS * 3600 });
   await db.update(s.users).set({ lastLoginAt: new Date() }).where(eq(s.users.authUserId, authUserId));

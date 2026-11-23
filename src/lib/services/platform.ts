@@ -17,6 +17,7 @@ import { SHOP_TYPE_KEYS } from "@/lib/modules/shop-types";
 import { companyLimit } from "@/lib/platform/deployment";
 import { cookies, headers } from "next/headers";
 import { countryById, DEFAULT_COUNTRY, newBusinessFields } from "@/lib/countries";
+import { logPlatform } from "@/lib/db/log";
 
 /**
  * Super admin (docs/19): plans, businesses and their subscriptions, payments recorded by hand. Platform-wide — these
@@ -59,7 +60,7 @@ export const savePlan = superAction({
       let pid = id;
       if (id) await tx.update(s.plans).set({ ...values, updatedAt: new Date() }).where(eq(s.plans.id, id));
       else pid = (await tx.insert(s.plans).values(values).returning({ id: s.plans.id }))[0]!.id;
-      await tx.insert(s.auditLogs).values({ businessId: 0, userId: session.user.id, entity: "plan", entityId: pid!, action: id ? "updated" : "created", changes: { name: p.name, price: values.price, period: p.period } });
+      await logPlatform(tx, { businessId: 0, userId: session.user.id, entity: "plan", entityId: pid!, action: id ? "updated" : "created", changes: { name: p.name, price: values.price, period: p.period } });
       return pid!;
     });
     revalidatePath("/admin", "layout");
@@ -147,7 +148,7 @@ export const assignPlan = superAction({
       const set = cur && (cur.status === "suspended" || cur.status === "cancelled") ? { ...values, status: cur.status } : values;
       const [r] = await tx.insert(s.subscriptions).values({ businessId, ...values })
         .onConflictDoUpdate({ target: s.subscriptions.businessId, set }).returning({ id: s.subscriptions.id });
-      await tx.insert(s.auditLogs).values({ businessId, userId: session.user.id, entity: "subscription", entityId: r!.id, action: "plan_assigned", changes: { plan: plan.name, start, periodEnd } });
+      await logPlatform(tx, { businessId, userId: session.user.id, entity: "subscription", entityId: r!.id, action: "plan_assigned", changes: { plan: plan.name, start, periodEnd } });
       return r!;
     });
     revalidatePath("/admin", "layout");
@@ -174,7 +175,7 @@ export const recordPayment = superAction({
       const status = row.sub.status === "trial" ? "active" : row.sub.status;
       await tx.update(s.subscriptions).set({ periodEnd: after, status, updatesUntil, updatedAt: new Date() }).where(eq(s.subscriptions.id, row.sub.id));
       const [p] = await tx.insert(s.subscriptionPayments).values({ subscriptionId: row.sub.id, amount: new Decimal(input.amount).toFixed(4), method: input.method, reference: input.reference, paidAt: new Date(input.paidAt), periods: input.periods, periodEndBefore: before, periodEndAfter: after, note: input.note, recordedBy: session.user.id }).returning({ id: s.subscriptionPayments.id });
-      await tx.insert(s.auditLogs).values({ businessId: row.sub.businessId, userId: session.user.id, entity: "subscription", entityId: row.sub.id, action: "payment_recorded", changes: { amount: input.amount, method: input.method, periods: input.periods, periodEnd: after } });
+      await logPlatform(tx, { businessId: row.sub.businessId, userId: session.user.id, entity: "subscription", entityId: row.sub.id, action: "payment_recorded", changes: { amount: input.amount, method: input.method, periods: input.periods, periodEnd: after } });
       revalidatePath("/admin", "layout");
       return { id: p!.id, periodEnd: after?.toISOString() ?? null };
     });
@@ -188,7 +189,7 @@ export const setSubscriptionStatus = superAction({
     await db.transaction(async (tx) => {
       const [sub] = await tx.update(s.subscriptions).set({ status, updatedAt: new Date() }).where(eq(s.subscriptions.id, subscriptionId)).returning({ businessId: s.subscriptions.businessId });
       if (!sub) throw new AppError("Subscription not found");
-      await tx.insert(s.auditLogs).values({ businessId: sub.businessId, userId: session.user.id, entity: "subscription", entityId: subscriptionId, action: `status_${status}`, changes: { reason } });
+      await logPlatform(tx, { businessId: sub.businessId, userId: session.user.id, entity: "subscription", entityId: subscriptionId, action: `status_${status}`, changes: { reason } });
     });
     revalidatePath("/admin", "layout");
     return { status };
@@ -254,7 +255,7 @@ export const createBusinessAdmin = superAction({
         }
         // kept in the main database: its shop, defaults, roles and owner are made here, in the same transaction
         if (input.dataSetup === "shared") await seedCompany(tx as never, { businessId: b!.id, name: input.businessName, shopName: input.shopName, state: input.state, stateCode: input.stateCode, shopType: input.shopType, countryId: country.id, owner: { authUserId: data.user.id, name: input.ownerName, email: input.ownerEmail } });
-        await tx.insert(s.auditLogs).values({ businessId: b!.id, userId: session.user.id, entity: "business", entityId: b!.id, action: "created_by_super_admin", changes: { owner: input.ownerEmail, country: country.code, plan: plan?.name ?? null, dataSetup: input.dataSetup, subdomain: input.subdomain } });
+        await logPlatform(tx, { businessId: b!.id, userId: session.user.id, entity: "business", entityId: b!.id, action: "created_by_super_admin", changes: { owner: input.ownerEmail, country: country.code, plan: plan?.name ?? null, dataSetup: input.dataSetup, subdomain: input.subdomain } });
         return b!.id;
       });
       if (input.dataSetup !== "shared") await recordTenant(id, input.dataSetup, input.databaseUrl, input.directUrl);
@@ -290,7 +291,7 @@ export const runTenantMigration = superAction({
   run: async ({ businessId }, session) => {
     const r = await migrateTenant(businessId);
     const db = await getControlDb();
-    await db.insert(s.auditLogs).values({ businessId, userId: session.user.id, entity: "tenant_database", entityId: businessId, action: r.ok ? "migrated" : "migration_failed", changes: { version: r.version, error: r.error ?? null } });
+    await logPlatform(db, { businessId, userId: session.user.id, entity: "tenant_database", entityId: businessId, action: r.ok ? "migrated" : "migration_failed", changes: { version: r.version, error: r.error ?? null } });
     revalidatePath("/admin", "layout");
     if (!r.ok) throw new AppError(`Update failed: ${r.error}`);
     return { version: r.version };
@@ -304,7 +305,7 @@ export const moveBusinessToDatabase = superAction({
     if (isDesktop()) throw new AppError("Moves run on the website");
     const { moveBusiness } = await import("./tenant-move");
     const r = await moveBusiness(businessId, databaseUrl, directUrl);
-    await (await getControlDb()).insert(s.auditLogs).values({ businessId, userId: session.user.id, entity: "tenant_database", entityId: businessId, action: "move_started_by", changes: { rows: r.rows } });
+    await logPlatform((await getControlDb()), { businessId, userId: session.user.id, entity: "tenant_database", entityId: businessId, action: "move_started_by", changes: { rows: r.rows } });
     revalidatePath("/admin", "layout");
     return r;
   },
@@ -316,7 +317,7 @@ export const removeOldCopy = superAction({
   run: async ({ businessId }, session) => {
     const { removeMovedRows } = await import("./tenant-move");
     await removeMovedRows(businessId);
-    await (await getControlDb()).insert(s.auditLogs).values({ businessId, userId: session.user.id, entity: "tenant_database", entityId: businessId, action: "old_copy_removed" });
+    await logPlatform((await getControlDb()), { businessId, userId: session.user.id, entity: "tenant_database", entityId: businessId, action: "old_copy_removed" });
     revalidatePath("/admin", "layout");
     return { ok: true };
   },
@@ -359,7 +360,7 @@ export const activateOfflineAdmin = superAction({
 
 // ---------- running a business: on/off, database address, its users, "Log in as" ----------
 const audit = async (businessId: number, userId: number, entity: string, entityId: number, action: string, changes: Record<string, unknown> | null = null) =>
-  (await getControlDb()).insert(s.auditLogs).values({ businessId, userId, entity, entityId, action, changes });
+  logPlatform((await getControlDb()), { businessId, userId, entity, entityId, action, changes });
 
 /** Switch a business off (nobody of it signs in; its PCs stop renewing) or back on. Its data is kept as it is. */
 export const setBusinessActive = superAction({

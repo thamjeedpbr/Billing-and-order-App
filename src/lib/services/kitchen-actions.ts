@@ -16,6 +16,7 @@ import {
   bumpTicket,
   recallLastBumped,
 } from "./kitchen";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * Cookie value proving this browser unlocked a station with its display PIN (kitchen-orders.md §4: device login, no user account).
@@ -84,12 +85,15 @@ export async function verifyStationPinAction(stationId: number, pin: string) {
   const ip = (await headers()).get("cf-connecting-ip") ?? (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
   const verdict = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${PIN_LOCK_NS}, ${stationId})`);
-    const [f] = await tx.execute<{ mine: number; total: number }>(sql`select count(*) filter (where changes->>'ip' = ${ip})::int as mine, count(*)::int as total from audit_logs
-      where business_id = ${station.businessId} and entity = 'kitchen_station' and entity_id = ${stationId} and action = 'pin_failed'
+    // tries are counted in security_attempts (main database, docs/29 §3); older ones are cleared as we go
+    await tx.execute(sql`delete from security_attempts where business_id = ${station.businessId} and entity = 'kitchen_station' and entity_id = ${stationId} and created_at < now() - interval '1 day'`);
+    const [f] = await tx.execute<{ mine: number; total: number }>(sql`select count(*) filter (where ip = ${ip})::int as mine, count(*)::int as total from security_attempts
+      where business_id = ${station.businessId} and entity = 'kitchen_station' and entity_id = ${stationId}
         and created_at > now() - make_interval(mins => ${PIN_WINDOW_MIN})`);
     if (Number(f?.mine ?? 0) >= PIN_MAX_FAILS || Number(f?.total ?? 0) >= PIN_MAX_FAILS_STATION) return "locked" as const;
     if (await verify("kds-pin-try", station.displayPin!, await sign("kds-pin-try", String(pin ?? "").trim()))) return "ok" as const; // constant-time compare
-    await tx.insert(s.auditLogs).values({ businessId: station.businessId, userId: null, entity: "kitchen_station", entityId: stationId, action: "pin_failed", changes: { ip } });
+    await tx.insert(s.securityAttempts).values({ businessId: station.businessId, entity: "kitchen_station", entityId: stationId, ip });
+    await logEvent(tx, { businessId: station.businessId, userId: null, entity: "kitchen_station", entityId: stationId, action: "pin_failed", changes: { ip } });
     return "wrong" as const;
   });
   if (verdict === "locked") return { ok: false, error: `Too many wrong PINs — try again in ${PIN_WINDOW_MIN} minutes` };

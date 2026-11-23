@@ -12,6 +12,7 @@ import { isDesktop } from "@/lib/runtime";
 import { setDisplayTimeZone } from "@/lib/format";
 import { keepWhenReadOnly, planModules, subscriptionState, type SubInfo } from "@/lib/platform/subscription";
 import { resolveStart, type HomeScreen, type PosUiMode } from "./landing-screens";
+import { logPlatform } from "@/lib/db/log";
 
 export class ForbiddenError extends Error {
   constructor(public permission: string) { super(`FORBIDDEN: ${permission}`); }
@@ -124,7 +125,7 @@ export async function endImpersonation(businessId: number | null): Promise<strin
   if (imp && b) {
     const db = await getControlDb();
     const [admin] = await db.select({ id: schema.users.id }).from(schema.users).where(and(eq(schema.users.authUserId, imp.realAuthUserId), eq(schema.users.isSuperAdmin, true)));
-    if (admin) await db.insert(schema.auditLogs).values({ businessId: b, userId: admin.id, entity: "user", entityId: 0, action: "impersonate_end", changes: { authUserId: imp.targetAuthUserId } });
+    if (admin) await logPlatform(db, { businessId: b, userId: admin.id, entity: "user", entityId: 0, action: "impersonate_end", changes: { authUserId: imp.targetAuthUserId } });
   }
   return b ? `/admin/businesses/${b}` : "/admin/businesses";
 }

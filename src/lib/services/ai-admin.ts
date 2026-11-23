@@ -7,6 +7,7 @@ import { requireSuperAdmin } from "@/lib/auth/session";
 import { getControlDb, schema as s } from "@/lib/db/client";
 import { clientDisplay } from "@/lib/mcp/oauth-rules";
 import { CHANGE_ACTIONS } from "@/lib/mcp/activity";
+import { logPlatform } from "@/lib/db/log";
 
 /**
  * docs/26 slice 4 — Super admin › AI assistants: every business's assistants at a glance (last 30 days), the AI apps
@@ -95,7 +96,7 @@ export const disconnectAllForBusiness = superAction({
       const closed = await tx.update(s.aiConnections).set({ revokedAt: new Date(), revokedReason: `Super admin: ${reason}`, updatedAt: new Date() })
         .where(and(eq(s.aiConnections.businessId, businessId), isNull(s.aiConnections.revokedAt))).returning({ id: s.aiConnections.id });
       if (!closed.length) throw new AppError("Nothing to disconnect — no assistant is connected in this business");
-      await tx.insert(s.auditLogs).values({ businessId, userId: session.user.id, entity: "ai_connection", entityId: businessId, action: "disconnected_all", changes: { count: closed.length, reason } });
+      await logPlatform(tx, { businessId, userId: session.user.id, entity: "ai_connection", entityId: businessId, action: "disconnected_all", changes: { count: closed.length, reason } });
       revalidatePath("/admin/ai");
       return { count: closed.length };
     });
@@ -115,7 +116,7 @@ export const blockAiClient = superAction({
       const closed = await tx.update(s.aiConnections).set({ revokedAt: new Date(), revokedReason: `AI app blocked: ${reason}`, updatedAt: new Date() })
         .where(and(eq(s.aiConnections.clientId, c.clientId), isNull(s.aiConnections.revokedAt))).returning({ id: s.aiConnections.id });
       const shown = clientDisplay(c.name, c.redirectUris);
-      await tx.insert(s.auditLogs).values({ businessId: 0, userId: session.user.id, entity: "oauth_client", entityId: id, action: "blocked", changes: { name: shown.title, host: shown.host, reason, connections: closed.length } });
+      await logPlatform(tx, { businessId: 0, userId: session.user.id, entity: "oauth_client", entityId: id, action: "blocked", changes: { name: shown.title, host: shown.host, reason, connections: closed.length } });
       revalidatePath("/admin/ai");
       return { connections: closed.length };
     });
@@ -129,7 +130,7 @@ export const unblockAiClient = superAction({
     const db = await getControlDb();
     const [c] = await db.update(s.oauthClients).set({ blockedAt: null, blockedReason: null }).where(eq(s.oauthClients.id, id)).returning({ name: s.oauthClients.name, uris: s.oauthClients.redirectUris });
     if (!c) throw new AppError("That app isn't registered");
-    await db.insert(s.auditLogs).values({ businessId: 0, userId: session.user.id, entity: "oauth_client", entityId: id, action: "unblocked", changes: { name: clientDisplay(c.name, c.uris).title } });
+    await logPlatform(db, { businessId: 0, userId: session.user.id, entity: "oauth_client", entityId: id, action: "unblocked", changes: { name: clientDisplay(c.name, c.uris).title } });
     revalidatePath("/admin/ai");
     return { ok: true };
   },
@@ -210,7 +211,7 @@ export const superDisconnect = superAction({
     const [c] = await db.update(s.aiConnections).set({ revokedAt: new Date(), revokedReason: `Super admin: ${reason}`, updatedAt: new Date() })
       .where(and(eq(s.aiConnections.id, id), isNull(s.aiConnections.revokedAt))).returning({ businessId: s.aiConnections.businessId, name: s.aiConnections.name });
     if (!c) throw new AppError("Already disconnected");
-    await db.insert(s.auditLogs).values({ businessId: c.businessId, userId: session.user.id, entity: "ai_connection", entityId: id, action: "disconnected", changes: { name: c.name, reason } });
+    await logPlatform(db, { businessId: c.businessId, userId: session.user.id, entity: "ai_connection", entityId: id, action: "disconnected", changes: { name: c.name, reason } });
     revalidatePath("/admin/ai");
     return { ok: true };
   },

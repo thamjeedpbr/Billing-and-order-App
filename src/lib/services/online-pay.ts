@@ -9,6 +9,7 @@ import { rzp, toSubunits, type RzpKeys, type RzpPayment } from "@/lib/razorpay";
 import { refreshPaid } from "./documents";
 import { settleContactTx } from "./settle-post";
 import type { Tx } from "./stock";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * docs/27 §7d — online payment with the shop's own Razorpay account: the posting side, shared by the Store API (pay,
@@ -124,7 +125,7 @@ export async function recordOnlinePaymentTx(tx: Tx, businessId: number, onlineId
     paymentId = r.id;
   }
   await tx.update(s.ecomOnlinePayments).set({ status: "paid", rzpPaymentId: p.id, method: p.method ?? null, error: null, paymentId, paidAt: new Date() }).where(eq(s.ecomOnlinePayments.id, op.id));
-  await tx.insert(s.auditLogs).values({ businessId, userId: null, entity: "payment", entityId: paymentId, action: "paid_online", changes: { purpose: op.purpose, documentId: op.documentId, amount: amount.toFixed(2), rzpPaymentId: p.id, mode: op.mode } });
+  await logEvent(tx, { businessId, userId: null, entity: "payment", entityId: paymentId, action: "paid_online", changes: { purpose: op.purpose, documentId: op.documentId, amount: amount.toFixed(2), rzpPaymentId: p.id, mode: op.mode } });
   // paid for an order that was cancelled meanwhile: give it straight back
   if (op.purpose === "order") {
     const [d] = await tx.select({ status: s.documents.status }).from(s.documents).where(eq(s.documents.id, op.documentId!));
@@ -186,7 +187,7 @@ export async function requestRefundTx(tx: Tx, businessId: number, userId: number
   const refunds = [...op.refunds, { paymentId: row!.id, amount: want.toFixed(2), status: "pending" as const, at: new Date().toISOString() }];
   await tx.update(s.ecomOnlinePayments).set({ refunds }).where(eq(s.ecomOnlinePayments.id, op.id));
   await tx.insert(s.jobs).values({ kind: REFUND_JOB, class: "light", payload: { onlineId: op.id, refundPaymentId: row!.id }, businessId, priority: 2, maxAttempts: 8, idempotencyKey: `rzp-refund:${businessId}:${row!.id}` }).onConflictDoNothing();
-  await tx.insert(s.auditLogs).values({ businessId, userId, entity: "payment", entityId: row!.id, action: "refund_online", changes: { onlineId: op.id, amount: want.toFixed(2), reason } });
+  await logEvent(tx, { businessId, userId, entity: "payment", entityId: row!.id, action: "refund_online", changes: { onlineId: op.id, amount: want.toFixed(2), reason } });
   return { refundPaymentId: row!.id, amount: want.toFixed(2) };
 }
 
@@ -263,7 +264,7 @@ export async function runRefund(businessId: number, onlineId: number, refundPaym
       await tx.update(s.ecomOnlinePayments).set({ refunds: (cur?.refunds ?? []).map((r) => (r.paymentId === refundPaymentId ? { ...r, ...patch } : r)) }).where(eq(s.ecomOnlinePayments.id, op.id));
       if (undo) {
         await tx.update(s.payments).set({ deletedAt: new Date(), note: `Refund refused by Razorpay: ${patch.error ?? ""}`.slice(0, 300) }).where(eq(s.payments.id, refundPaymentId));
-        await tx.insert(s.auditLogs).values({ businessId, userId: null, entity: "payment", entityId: refundPaymentId, action: "refund_online_failed", changes: { onlineId: op.id, error: patch.error } });
+        await logEvent(tx, { businessId, userId: null, entity: "payment", entityId: refundPaymentId, action: "refund_online_failed", changes: { onlineId: op.id, error: patch.error } });
       }
     });
   };

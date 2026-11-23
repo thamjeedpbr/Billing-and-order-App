@@ -11,6 +11,7 @@ import { can, assertServerSession, type Session } from "@/lib/auth/session";
 import { balanceSql } from "./contact-insights";
 import { assertLaneAccess } from "./lanes";
 import { settleContactTx } from "./settle-post";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * modules/lanes-field-sales.md §Trip execution — one run of a lane by a rep on a date.
@@ -76,7 +77,7 @@ export const startTrip = action({
       if (!stops.length) throw new AppError("This lane has no stops yet — add customers to it first");
       for (const [i, st] of stops.entries()) await tx.insert(s.tripStops).values({ tripId: trip!.id, contactId: st.contactId, sequence: i });
 
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "trip", entityId: trip!.id, action: "created", changes: { laneId, stops: stops.length } });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "trip", entityId: trip!.id, action: "created", changes: { laneId, stops: stops.length } });
       revalidatePath("/lanes"); revalidatePath(`/lanes/${laneId}`); revalidatePath("/lanes/trips");
       return { id: trip!.id, resumed: false };
     });
@@ -101,7 +102,7 @@ export const endTrip = action({
       const now = new Date();
       await tx.update(s.trips).set({ status: "completed", endedAt: now, summary, notes: notes ?? trip.notes, updatedAt: now })
         .where(and(eq(s.trips.id, tripId), eq(s.trips.status, "in_progress")));
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "trip", entityId: tripId, action: "completed", changes: summary });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "trip", entityId: tripId, action: "completed", changes: summary });
       revalidatePath("/lanes"); revalidatePath(`/lanes/trips/${tripId}`); revalidatePath("/lanes/trips");
       return summary;
     });

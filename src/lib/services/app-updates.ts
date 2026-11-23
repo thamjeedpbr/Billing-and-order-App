@@ -7,6 +7,7 @@ import { AppError, superAction } from "@/lib/actions";
 import { requireSuperAdmin, type Session } from "@/lib/auth/session";
 import { getControlDb, schema as s } from "@/lib/db/client";
 import { withBusiness } from "@/lib/db/tenant";
+import { logPlatform } from "@/lib/db/log";
 
 /**
  * Super admin › Updates (deploy/vps/UPDATES.md, mock-up docs/mockups/super-admin-updates.html). The VPS updates itself
@@ -126,7 +127,7 @@ async function request(session: Session, body: { action: "check" | "update" | "r
   if (body.action !== "check") {
     await withBusiness(null, async () => {
       const db = await getControlDb();
-      await db.insert(s.auditLogs).values({ businessId: 0, userId: session.user.id, entity: "app_update", entityId: 0, action: body.action === "update" ? "update_started" : "rollback_started", changes: { id, ref: body.ref ?? null, release: body.release ?? null } });
+      await logPlatform(db, { businessId: 0, userId: session.user.id, entity: "app_update", entityId: 0, action: body.action === "update" ? "update_started" : "rollback_started", changes: { id, ref: body.ref ?? null, release: body.release ?? null } });
     });
   }
   return { id };

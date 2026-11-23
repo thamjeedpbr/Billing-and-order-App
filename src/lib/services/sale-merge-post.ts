@@ -8,6 +8,7 @@ import type { TaxComponentAmt, OtherCharge } from "@/lib/db/schema/documents";
 import { refreshPaid } from "./documents";
 import type { Tx } from "./stock";
 import { freezeMergeBases, syncDocumentCommissions } from "./commissions";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * Merge billed invoices (modules/sales.md §Merge invoices): several invoices for one customer — typically one per order
@@ -122,7 +123,7 @@ export async function mergeSalesTx(tx: Tx, session: Session, targetId: number, s
   for (const id of [targetId, ...src.map((r) => r.d.id)]) await syncDocumentCommissions(tx, session, id);
 
   const [after] = await tx.select({ grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal }).from(s.documents).where(eq(s.documents.id, targetId));
-  await tx.insert(s.auditLogs).values([
+  await logEvent(tx, [
     { businessId: bid, userId: session.user.id, entity: "sale", entityId: targetId, action: "merged", changes: { docNo: target.d.docNo, from: src.map((r) => r.d.docNo), before: target.d.grandTotal, after: after?.grandTotal, otherDays: otherDays.map((r) => r.d.docNo) } },
     ...src.map((r) => ({ businessId: bid, userId: session.user.id, entity: "sale", entityId: r.d.id, action: "merged_into", changes: { docNo: r.d.docNo, into: target.d.docNo, grandTotal: r.d.grandTotal } })),
   ]);

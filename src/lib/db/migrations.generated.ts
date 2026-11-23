@@ -986,6 +986,14 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE INDEX \"log_outbox_target_idx\" ON \"log_outbox\" USING btree (\"target_business_id\",\"id\");",
    "CREATE INDEX \"security_attempts_recent_idx\" ON \"security_attempts\" USING btree (\"business_id\",\"entity\",\"entity_id\",\"created_at\");"
   ]
+ },
+ {
+  "tag": "0047_skinny_garia",
+  "when": 1795409480634,
+  "hash": "7ac4e04ed6fa07ce34d6bf1ae61b43b6f95c5574c66641c269d4d44e80370aeb",
+  "statements": [
+   "ALTER TABLE \"security_attempts\" ADD COLUMN \"subject\" text;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

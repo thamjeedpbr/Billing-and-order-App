@@ -1,6 +1,6 @@
 # 29 — A separate log database
 
-Plan, 2026-11-23. **L1 (plumbing) built 2026-11-23**: see §9. L2–L5 to do.
+Plan, 2026-11-23. **L1 (plumbing) and L2 (switch-over) built 2026-11-23**: see §9–§10. L3–L5 to do.
 
 Decided with the owner (2026-11-23):
 - **Separate log database.** The system log goes to its own database, so a company can have **two databases**: its main one and a log one. The super admin can have one too.
@@ -203,7 +203,7 @@ Mock-up: `docs/mockups/super-admin-log-db.html`.
   - `setupLogDatabase`, `markLogDatabase`, `migrateLogDb`, `logDatabasesToMigrate`, `waitingLogLines`.
 - **Cron** (`api/cron`): runs the mover in the control database and in every business database, then `prepareLogDatabases`.
 - **`pnpm db:migrate:tenants`** also migrates every log database.
-- **Not switched over yet:** services still call `tx.insert(auditLogs)`. Until L2 replaces those calls with `logEvent`, every line still goes to the main database, and a log database receives nothing.
+- **Switched over in L2 (§10).**
 - **Tests:** `tests/log-db.test.ts` covers:
   - where a line lands: log database, outbox or main database;
   - a rolled-back save or savepoint logs nothing;
@@ -214,3 +214,22 @@ Mock-up: `docs/mockups/super-admin-log-db.html`.
   - stopped;
   - the platform log with `to: "both"`;
   - one owner per log database, and a main database refused.
+
+## 10. L2 as built (2026-11-23)
+- **Every system-log write goes through `logEvent` or `logPlatform`:**
+  - the 156 `insert(auditLogs)` calls in 58 files;
+  - the raw SQL ones: product and customer merge (`duplicates.ts`), and bill take-over (`reviews.ts`, now logged by `takeOverSale` after it commits).
+  - `repair.ts` already has its own `logEvent` (the job's status timeline), so it imports the system-log one as `auditLog`.
+- **Who goes where:**
+  - **The platform log** (`logPlatform`), for Super admin and platform lines: `platform.ts`, `ai-admin.ts`, `licensing.ts`, `app-updates.ts`, `platform-settings-admin.ts`, `tenant-move.ts`, `licence/http.ts`, and the end of "Log in as" (`auth/session.ts`).
+    - Without a platform log database they land in the control database, as before, so Super admin › Activity reads them as it does today.
+  - **The business's log** for everything else.
+- **Security counters:** they read and write `security_attempts`, with tries older than a day cleared as they go. Each try still writes a system-log line.
+  - KDS station PIN: per device and per station;
+  - desktop sign-in: per login name (`subject`) and per device;
+  - licence activation: per address.
+  - Migration `0047` adds `security_attempts.subject`.
+- **What changes for the shops:** nothing, while no business has a log database: every line lands where it did, just after the commit instead of inside it.
+  - Once a business has a log database, Reports › Activity shows its new lines only after L3 teaches the readers to look there.
+- **Cost:** one control-database lookup (`log_databases`) per request that logs something; it is cached for the request.
+- **Tests:** `tests/security-attempts.test.ts` covers the three caps and that each try is still logged.

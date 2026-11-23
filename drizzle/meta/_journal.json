@@ -330,6 +330,13 @@
       "when": 1795408544698,
       "tag": "0046_burly_scourge",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1795409480634,
+      "tag": "0047_skinny_garia",
+      "breakpoints": true
     }
   ]
 }

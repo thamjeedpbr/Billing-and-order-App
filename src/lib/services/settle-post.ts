@@ -13,6 +13,7 @@ import { openRegisterFor } from "./register";
 import { nextNumber } from "./numbering";
 import { atLocalDate } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * Settling a contact's dues — the posting itself, kept out of the "use server" action file so it is not reachable
@@ -93,7 +94,7 @@ export async function settleContactTx(tx: Tx, session: Session, input: SettleInp
   await assertOpenPeriod(tx, bid, atLocalDate(input.paidAt, session.business!.timeZone));
   const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: session.user.defaultLocationId ?? null, contactId: c.id, direction: input.direction, paymentMethodId: input.paymentMethodId, accountId: input.accountId ?? m?.defaultAccountId ?? null, amount: String(input.amount), openingAmount: opening.toFixed(4), paidAt: atLocalDate(input.paidAt, session.business!.timeZone), referenceNo: input.referenceNo, note: input.note, laneId: stamp?.laneId ?? null, tripId: stamp?.tripId ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
   for (const a of allocs) { await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: a.documentId, amount: a.amount }); await refreshPaid(tx, a.documentId); }
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: "created", changes: { contact: c.id, direction: input.direction, amount: input.amount, openingFirst, opening: opening.toFixed(2), allocated: allocs.length, unallocated: remaining.toFixed(2) } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: "created", changes: { contact: c.id, direction: input.direction, amount: input.amount, openingFirst, opening: opening.toFixed(2), allocated: allocs.length, unallocated: remaining.toFixed(2) } });
   return { id: p!.id, contactId: c.id, allocated: allocs.length, opening: opening.toFixed(2), unallocated: remaining.toFixed(2) };
 }
 
@@ -174,7 +175,7 @@ export async function refundContactTx(tx: Tx, session: Session, input: RefundInp
     await refreshPaid(tx, n.id);
     left = left.minus(amt);
   }
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: "refunded", changes: { contact: c.id, side: input.side, amount: input.amount, fromAdvance: left.toFixed(2), note: input.note } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: "refunded", changes: { contact: c.id, side: input.side, amount: input.amount, fromAdvance: left.toFixed(2), note: input.note } });
   return { id: p!.id, contactId: c.id, amount: new Decimal(input.amount).toFixed(2), fromAdvance: left.toFixed(2) };
 }
 
@@ -208,7 +209,7 @@ export async function moneyReturnTx(tx: Tx, session: Session, input: MoneyReturn
     publicId: ulid(), businessId: bid, type, status: "final", docNo, locationId, contactId: c.id, docDate: at, finalisedAt: at, notes: input.note,
     subtotal: amt, grandTotal: amt, createdBy: session.user.id, meta: { moneyOnly: true },
   }).returning({ id: s.documents.id });
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: type, entityId: d!.id, action: "created", changes: { moneyOnly: true, contact: c.id, amount: input.amount, note: input.note } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: type, entityId: d!.id, action: "created", changes: { moneyOnly: true, contact: c.id, amount: input.amount, note: input.note } });
   let refunded = "0.00";
   if (input.payNow) {
     const paying = input.payNow.reduce((a, l) => a.plus(l.amount), new Decimal(0));
