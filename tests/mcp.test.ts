@@ -250,14 +250,28 @@ describe("report redaction and the kitchen token", () => {
 });
 
 describe("tool annotations", () => {
-  it("every tool states readOnlyHint, destructiveHint and openWorldHint; call_action on Read & write is destructive", async () => {
+  it("every tool states its three hints and an object schema; each action is its own tool, changes destructive", async () => {
     const { buildServer } = await import("../src/lib/mcp/tools");
-    const s = { permissions: new Set(["ai.connect", "product.view", "report.sales"]), denied: new Set(), locationIds: [], business: { id: 1, enabledModules: {}, timeZone: "Asia/Kolkata" }, user: { id: 1 } } as unknown as Session;
+    // every permission and every module: the whole catalog becomes tools
+    const s = { permissions: new Set(PERMISSION_KEYS), denied: new Set(), locationIds: [], business: { id: 1, enabledModules: Object.fromEntries(OPTIONAL_MODULES.map((m) => [m, true])), timeZone: "Asia/Kolkata" }, user: { id: 1 } } as unknown as Session;
     for (const access of ["read", "write"] as const) {
       const tools = buildServer({ session: s, access, connectionName: "t", connectionId: 1, baseUrl: "https://x" }, () => {}).listTools();
-      for (const t of tools) for (const k of ["readOnlyHint", "destructiveHint", "openWorldHint"] as const) expect(typeof t.annotations?.[k], `${t.name}.${k}`).toBe("boolean");
-      const call = tools.find((t) => t.name === "call_action")!;
-      expect(call.annotations).toMatchObject(access === "write" ? { readOnlyHint: false, destructiveHint: true } : { readOnlyHint: true, destructiveHint: false });
+      const names = tools.map((t) => t.name);
+      expect(new Set(names).size).toBe(names.length);
+      for (const t of tools) {
+        expect(t.name, t.name).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
+        expect(t.inputSchema.type, t.name).toBe("object");
+        for (const k of ["readOnlyHint", "destructiveHint", "openWorldHint"] as const) expect(typeof t.annotations?.[k], `${t.name}.${k}`).toBe("boolean");
+      }
+      expect(names).not.toContain("call_action");
+      const allowed = CATALOG.filter((e) => !isForbiddenEntry(e) && (access === "write" || e.kind === "read"));
+      for (const e of allowed) {
+        const t = tools.find((x) => x.name === e.name.replace(/\./g, "_"));
+        expect(t, e.name).toBeDefined();
+        expect(t!.annotations, e.name).toMatchObject(e.kind === "write" ? { readOnlyHint: false, destructiveHint: true } : { readOnlyHint: true, destructiveHint: false });
+        expect(t!.description, e.name).not.toMatch(/\b(sales|purchases|options|rentals|payments|stock)\.(list|create|receive|quote|pay|transfer_receive|take_back_preview)\b/); // names point at tools
+      }
+      expect(tools.some((t) => t.name === "sales_create")).toBe(access === "write");
     }
   });
 });

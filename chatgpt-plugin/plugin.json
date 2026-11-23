@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "quikpair-erp",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Run your shop's billing, stock and accounts from ChatGPT: look up customers, bills, products and stock, get sales, profit, tax and dues reports, and (with Read & write access) make bills, take payments, record purchases and expenses and move stock.",
   "author": { "name": "ATSCOM Technology Experts LLP", "email": "info@quikpair.com", "url": "https://www.quikpair.com" },
   "homepage": "https://erp.quikpair.com",
@@ -44,8 +44,8 @@
             {
               "description": "Find a customer and their bills",
               "prompt": "Find the Quikpair ERP customer with phone 9876543210 and show their recent bills.",
-              "tools_triggered": "search, fetch, list_actions, call_action",
-              "expected_behavior": "Searches customers by phone, fetches the matching customer, and lists their recent sales bills with totals and what is unpaid (sales.list filtered by the customer). If several customers match, asks which one."
+              "tools_triggered": "search, fetch, sales_list",
+              "expected_behavior": "Searches customers by phone, fetches the matching customer, and lists their recent sales bills with totals and what is unpaid (sales_list filtered by the customer). If several customers match, asks which one."
             },
             {
               "description": "Low stock list",
@@ -62,8 +62,8 @@
             {
               "description": "Record an expense with confirmation (Read & write connection)",
               "prompt": "Record a 500 rupee electricity expense for today, paid in cash.",
-              "tools_triggered": "list_actions, describe_action, call_action",
-              "expected_behavior": "Looks up the expense categories and payment methods (options.list), shows a summary (category, amount, date, payment method, location) and waits for the user's yes before calling expenses.create with confirmed: true. Creates exactly one expense and returns it. With a Read only connection it explains that changes are not allowed."
+              "tools_triggered": "options_list, expenses_create",
+              "expected_behavior": "Looks up the expense categories and payment methods (options_list), shows a summary (category, amount, date, payment method, location) and waits for the user's yes before calling expenses_create with confirmed: true. Creates exactly one expense and returns it. With a Read only connection expenses_create is not offered and it explains that changes are not allowed."
             }
           ],
           "negative": [
