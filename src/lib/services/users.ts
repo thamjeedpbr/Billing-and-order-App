@@ -235,6 +235,52 @@ export const setUserActive = action({
   },
 });
 
+/**
+ * "Sign out everywhere" (permission user.sign_out): every browser the user is signed in on must sign in again on its
+ * next click — getSession compares the sign-in time with `signed_out_at`. Website sign-ins only; AI assistants stay
+ * connected (Settings › AI assistants disconnects those). Only an Admin can sign out an Admin.
+ */
+export const signOutUser = action({
+  schema: z.object({ id: z.coerce.number().int().positive() }), permission: "user.sign_out",
+  run: async ({ id }, session) => {
+    if (isDesktop()) throw new AppError("Sign people out from the website: Settings › Users.");
+    if (id === session.user.id) throw new AppError("To sign yourself out, use Sign out");
+    const db = await getDb(); const bid = session.business!.id;
+    const [u] = await db.select({ id: s.users.id }).from(s.users).where(and(eq(s.users.id, id), eq(s.users.businessId, bid), isNull(s.users.deletedAt)));
+    if (!u) throw new AppError("That user isn't in this business");
+    const admins = await adminIds(db, bid);
+    if (admins.has(id) && !session.user.isSuperAdmin && !admins.has(session.user.id)) throw new AppError("Only an Admin can sign out an Admin");
+    await db.update(s.users).set({ signedOutAt: new Date(), updatedAt: new Date() }).where(and(eq(s.users.id, id), eq(s.users.businessId, bid)));
+    await logEvent(db, { businessId: bid, userId: session.user.id, entity: "user", entityId: id, action: "signed_out_everywhere" });
+    revalidatePath("/settings/users");
+    return { ok: true };
+  },
+});
+
+/** Everyone in the business but you (and, unless you are an Admin, but the Admins). Returns how many. */
+export const signOutAllUsers = action({
+  schema: z.object({}), permission: "user.sign_out",
+  run: async (_input, session) => {
+    if (isDesktop()) throw new AppError("Sign people out from the website: Settings › Users.");
+    const db = await getDb(); const bid = session.business!.id;
+    const admins = await adminIds(db, bid);
+    const mayAdmins = session.user.isSuperAdmin || admins.has(session.user.id);
+    const keep = [session.user.id, ...(mayAdmins ? [] : admins)];
+    const rows = await db.update(s.users).set({ signedOutAt: new Date(), updatedAt: new Date() })
+      .where(and(eq(s.users.businessId, bid), isNull(s.users.deletedAt), sql`${s.users.id} not in ${keep}`)).returning({ id: s.users.id });
+    await logEvent(db, { businessId: bid, userId: session.user.id, entity: "user", entityId: 0, action: "signed_out_everyone", changes: { users: rows.length } });
+    revalidatePath("/settings/users");
+    return { count: rows.length };
+  },
+});
+
+const adminIds = async (db: Awaited<ReturnType<typeof getDb>>, bid: number) => {
+  const sys = await systemRoleIds(db, bid);
+  if (!sys.length) return new Set<number>();
+  const rows = await db.select({ userId: s.userRoles.userId }).from(s.userRoles).where(sql`${s.userRoles.roleId} in ${sys}`);
+  return new Set(rows.map((r) => Number(r.userId)));
+};
+
 // ---------- queries ----------
 export async function listUsers(session: Session, q: { search?: string; status?: "active" | "inactive" | "all"; page?: number; pageSize?: number; sort?: string }) {
   assertServerSession(session);

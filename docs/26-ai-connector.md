@@ -1,6 +1,6 @@
 # 26 — AI connector (MCP)
 
-A remote MCP server that lets Claude, ChatGPT, Gemini, Cursor and other AI apps work inside the app **as one signed-in user, with exactly that user's permissions** — never more, usually less. Optional module `ai` ("AI assistants"); permissions `ai.connect` (connect your own account) and `ai.manage` (see and disconnect everyone's in the business).
+A remote MCP server that lets Claude, ChatGPT, Gemini, Cursor and other AI apps work inside the app **as one signed-in user, with exactly that user's permissions** — never more, usually less. Optional module `ai` ("AI assistants"); permissions `ai.connect` (connect your own account — every default role has it, so anyone can connect their own login and sees and disconnects only their own) and `ai.manage` (see and disconnect everyone's in the business — Admin only by default). Signing someone out of the website (Settings › Users › Sign out, `user.sign_out`) leaves their assistants connected; disconnect those here.
 
 **The one rule:** no second API for the AI. Every tool runs the app's own server functions — the list actions the screens page through, the services the pages call, the report engine — as the connected user, so scoping, own-vs-all rules and validation are the screens' own. The app has no REST routes, so the blueprint's `METHOD path` allow-list is an **action catalog** here.
 
