@@ -272,6 +272,10 @@ describe("tool annotations", () => {
         expect(t!.description, e.name).not.toMatch(/\b(sales|purchases|options|rentals|payments|stock)\.(list|create|receive|quote|pay|transfer_receive|take_back_preview)\b/); // names point at tools
       }
       expect(tools.some((t) => t.name === "sales_create")).toBe(access === "write");
+      // docs/26: no tool asks for a government ID (seller ID proof, KYC, passport, Aadhaar, PAN …)
+      const keys = (v: unknown): string[] => (v && typeof v === "object" ? Object.entries(v).flatMap(([k, x]) => [k, ...keys(x)]) : []);
+      for (const t of tools) expect(keys(t.inputSchema).filter((k) => /id_?proof|kyc|passport|aadhaa?r|pan_?(no|number)|licen[cs]e_?(no|number)|^ssn$/i.test(k)), t.name).toEqual([]);
+      if (access === "write") expect(tools.find((t) => t.name === "used_devices_buy")!.description).toMatch(/ID proof is never taken here/);
     }
   });
 });
