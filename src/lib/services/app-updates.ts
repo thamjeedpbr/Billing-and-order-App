@@ -1,6 +1,5 @@
 "use server";
 import { open, readFile, readdir, rename, stat, writeFile, access, constants } from "node:fs/promises";
-import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { z } from "zod";
 import { AppError, superAction } from "@/lib/actions";
@@ -121,7 +120,7 @@ async function request(session: Session, body: { action: "check" | "update" | "r
   const p = (n: number) => String(n).padStart(2, "0");
   const id = `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}-${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}-web`;
   const by = `${session.user.firstName ?? ""} ${session.user.lastName ?? ""}`.trim() || session.user.email || "Super admin";
-  const tmp = path.join(inbox, `.request-${randomBytes(4).toString("hex")}.tmp`);
+  const tmp = path.join(inbox, `.request-${crypto.randomUUID().slice(0, 8)}.tmp`);
   await writeFile(tmp, JSON.stringify({ ...body, id, by }), { mode: 0o640 });
   await rename(tmp, path.join(inbox, "request.json"));
   if (body.action !== "check") {

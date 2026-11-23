@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { getBusinessAdmin, licensingOf, listPlans } from "@/lib/services/platform";
 import { describeActivity, listActivity } from "@/lib/services/platform-overview";
@@ -10,6 +11,8 @@ import { MoveBusiness } from "@/components/admin/MoveBusiness";
 import { BusinessUsers } from "@/components/admin/BusinessUsers";
 import { ChangeDatabaseAddress } from "@/components/admin/ChangeDatabaseAddress";
 import { DirectDatabaseLogin } from "@/components/admin/DirectDatabaseLogin";
+import { LogDatabaseSection } from "@/components/admin/LogDatabaseSection";
+import { MainDatabaseSection } from "@/components/admin/MainDatabaseSection";
 import { BusinessHeaderActions } from "@/components/admin/BusinessHeaderActions";
 import { Box, Empty, Facts, LinkTabs, Pill, StatusPill, Sub } from "@/components/admin/ui";
 import { SCHEMA_VERSION } from "@/lib/db/migrate";
@@ -31,7 +34,7 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
     getBusinessAdmin(id),
     tab === "plan" ? listPlans() : Promise.resolve([] as Awaited<ReturnType<typeof listPlans>>),
     licensingOf(id),
-    tab === "overview" || tab === "activity" ? listActivity({ businessId: id, limit: tab === "activity" ? 200 : 6 }) : Promise.resolve([] as Awaited<ReturnType<typeof listActivity>>),
+    tab === "overview" || tab === "activity" ? listActivity({ businessId: id, limit: tab === "activity" ? 200 : 6, businessLog: true }) : Promise.resolve([] as Awaited<ReturnType<typeof listActivity>>),
   ]);
   if (!d) notFound();
   const { business: b, subscription: sub, plan, state, tenant } = d;
@@ -47,7 +50,7 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
   const activityList = (
     activity.length === 0 ? <Empty>Nothing recorded yet.</Empty> : (
       <ul>{activity.map((a) => (
-        <li key={a.id} className="flex gap-3 border-t border-line-soft px-3.5 py-2 text-[13px] text-ink-soft first:border-t-0">
+        <li key={a.key} className="flex gap-3 border-t border-line-soft px-3.5 py-2 text-[13px] text-ink-soft first:border-t-0">
           <div className="min-w-0"><b className="text-ink">{a.who ?? "System"}</b> {describeActivity(a)}</div>
           <span className="ml-auto shrink-0 text-[12px]">{fmtDateTime(a.created_at)}</span>
         </li>
@@ -175,8 +178,14 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
               </dl>
             )}
             {tenant?.lastError && <p className="mt-2 rounded-md bg-stop-soft px-2.5 py-1.5 text-[12.5px] text-stop">{tenant.lastError}</p>}
+            {!offline && <MainDatabaseSection owner={b.id} canMove={tenant?.kind === "cloud" && tenant.status === "ready"} />}
             {tenant?.kind === "cloud" && <div className="mt-3 flex flex-col items-stretch gap-2 [&>div:first-child]:self-start"><TenantActions businessId={b.id} behind={tenant.schemaVersion < SCHEMA_VERSION || tenant.status !== "ready"} /><ChangeDatabaseAddress businessId={b.id} /></div>}
           </Box>
+          {!offline && (
+            <Suspense fallback={<div className="rounded-[10px] border border-line bg-white px-3.5 py-3 text-[13px] text-ink-soft">Log database — reading…</div>}>
+              <LogDatabaseSection owner={b.id} />
+            </Suspense>
+          )}
           {(tenant?.kind === "cloud" || plan?.setups.includes("direct")) && (
             <Box title="Setup D · PCs straight on the database" pad>
               {tenant?.kind === "cloud"

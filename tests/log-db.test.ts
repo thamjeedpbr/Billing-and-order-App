@@ -1,5 +1,5 @@
 import "../src/lib/env/load";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import postgres from "postgres";
 
 /**
@@ -9,6 +9,9 @@ import postgres from "postgres";
  * mover, safe to repeat), that month partitions appear by themselves, and that a log database can't be shared.
  * Every database is created and dropped here.
  */
+// the Super admin feed checks for a super admin; here the test is one
+vi.mock("@/lib/auth/session", async (orig) => ({ ...(await orig<typeof import("../src/lib/auth/session")>()), requireSuperAdmin: async () => ({ user: { id: null } }) }));
+vi.mock("next/cache", async (orig) => ({ ...(await orig<typeof import("next/cache")>()), revalidatePath: () => {} }));
 const url = process.env.DATABASE_DIRECT_URL ?? process.env.DATABASE_URL;
 const run = url ? describe : describe.skip;
 const dbUrl = (name: string) => { const u = new URL(url!); u.pathname = `/${name}`; return u.toString(); };
@@ -131,6 +134,88 @@ run("log database", () => {
       expect(await count(raw.a, "audit_logs", "after_stop")).toBe(1);
       expect(await withBusiness(A, async () => moveWaitingLogs(await getDb()))).toEqual({ moved: 1, waiting: 0 });
       expect(await count(raw.a, "audit_logs", "left_waiting")).toBe(1);
+
+      // L3 — Reports › Activity reads all three places: the log database (older lines stay readable after "stopped"),
+      // the main database, and lines still waiting; never another business's, never a rolled-back save
+      await raw.a`insert into log_outbox (target_business_id, business_id, entity, entity_id, action) values (${A}, ${A}, 'product', 7, 'still_waiting')`;
+      const { ACTIVITY_REPORTS } = await import("../src/lib/services/reports/activity");
+      const filters = { from: "", to: "", range: "custom", locationId: null, params: {}, tz: "Asia/Kolkata", sort: "" } as never;
+      const report = () => withBusiness(A, () => ACTIVITY_REPORTS[0]!.run!({ business: { id: A } } as never, filters));
+      const res = await report();
+      const actions = res.rows.map((r) => r.action);
+      expect(actions).toEqual(expect.arrayContaining(["saved", "outer", "while_down", "old_month", "no_tx", "after_stop", "left_waiting", "still_waiting"]));
+      expect(actions).not.toContain("rolled_back");
+      expect(actions).not.toContain("by_super_admin");
+      expect(res.kpis![0]!.value).toBe(String(res.rows.length));
+      expect(res.rows.at(-1)!.action).toBe("old_month"); // newest first
+      expect(res.rows[0]!.user_name).toBe("System");
+      // the log database down: the report still opens, with what the main database has, and says so
+      await control.update(s.logDatabases).set({ urlSealed: await seal(bad.toString()) }).where(eq(s.logDatabases.businessId, A));
+      const down = await report();
+      expect(down.note).toContain("can't be reached");
+      expect(down.rows.map((r) => r.action)).toEqual(expect.arrayContaining(["after_stop", "still_waiting"]));
+      expect(down.rows.map((r) => r.action)).not.toContain("saved");
+      await control.update(s.logDatabases).set({ urlSealed: good }).where(eq(s.logDatabases.businessId, A));
+
+      // the Super admin feed: platform lines (here from the platform log database), with the business's name
+      const ov = await import("../src/lib/services/platform-overview");
+      const feed = await ov.listActivity({ limit: 50 });
+      expect(feed.find((r) => r.action === "by_super_admin")).toMatchObject({ business: "Shop B", from: "platform" });
+      expect(feed.some((r) => r.action === "saved")).toBe(false); // a business's day-to-day lines are not platform lines
+      // a business's page mixes in its own log, each line once
+      const page = await ov.listActivity({ businessId: A, businessLog: true, limit: 200 });
+      expect(page.filter((r) => r.from === "business").map((r) => r.action)).toEqual(expect.arrayContaining(["saved", "old_month", "after_stop", "still_waiting"]));
+      expect(new Set(page.map((r) => r.key)).size).toBe(page.length);
+
+      // the log database as a CSV
+      const { exportLogStream } = await import("../src/lib/services/log-databases");
+      const csv = await new Response((await exportLogStream(A)).pipeThrough(new DecompressionStream("gzip") as unknown as ReadableWritablePair<Uint8Array, Uint8Array>)).text();
+      expect(csv.split("\n")[0]).toBe("id,business_id,user_id,entity,entity_id,action,changes,ip,created_at");
+      expect(csv).toContain(",old_month,");
+      expect(csv).not.toContain("after_stop");
+      const feb = await new Response((await exportLogStream(A, { from: new Date("2024-02-01T00:00:00Z"), to: new Date("2024-03-01T00:00:00Z") })).pipeThrough(new DecompressionStream("gzip") as unknown as ReadableWritablePair<Uint8Array, Uint8Array>)).text();
+      expect(feb.trim().split("\n")).toHaveLength(2); // the header and the one February line
+
+      // L4 — the Log database box: what it shows, copying the older lines across, stop / start / remove
+      const ldb = await import("../src/lib/services/log-databases");
+      const before = await ldb.logDatabaseState(A);
+      expect(before).toMatchObject({ row: { status: "stopped", schemaVersion: 1 }, unreachable: null, mainError: null });
+      expect(before.log!.lines).toBeGreaterThan(5);
+      expect(before.inMain).toBe((await raw.a<{ n: number }[]>`select count(*)::int as n from audit_logs`)[0]!.n);
+      expect(before.inMain).toBeGreaterThanOrEqual(2); // after_stop, left_waiting (and the set-up lines)
+      await expect(ldb.copyMainLogToLogDb(A)).rejects.toThrow("ready first"); // stopped: nothing is copied
+      await expect(ldb.removeLogDatabase(0)).rejects.toThrow("Stop"); // in use: can't be removed
+      expect(await ldb.migrateLogDb(A)).toMatchObject({ ok: true }); // "Start using it again"
+      // copied in small batches; then removed from the main database; running again moves nothing
+      expect(await ldb.copyMainLogToLogDb(A, { batch: 1 })).toEqual({ moved: before.inMain, left: 0 });
+      expect(await count(raw.a, "audit_logs", "after_stop")).toBe(0);
+      expect(await count(raw.la, "audit_logs", "after_stop")).toBe(1);
+      expect(await ldb.copyMainLogToLogDb(A)).toEqual({ moved: 0, left: 0 });
+      // the report shows each line once, wherever it is
+      const after = (await report()).rows.map((r) => r.action);
+      expect(after.filter((a) => a === "after_stop")).toHaveLength(1);
+      expect(after).toEqual(expect.arrayContaining(["left_waiting", "saved", "old_month"]));
+      expect((await ldb.logDatabaseState(A)).inMain).toBe(0);
+
+      // the platform's older lines in the control database: only its own — not a business kept in this database
+      const [bc] = await control.insert(s.businesses).values({ name: "Shop C" }).returning();
+      await raw.ctl`insert into audit_logs (business_id, entity, entity_id, action) values (0, 'plan', 1, 'old_platform'), (${bc!.id}, 'product', 1, 'c_day_to_day'), (${bc!.id}, 'subscription', 1, 'c_plan_set')`;
+      const plat = await ldb.copyMainLogToLogDb(0);
+      expect(plat.left).toBe(0);
+      expect(await count(raw.lp, "audit_logs", "old_platform")).toBe(1);
+      expect(await count(raw.lp, "audit_logs", "c_plan_set")).toBe(1);
+      expect(await count(raw.ctl, "audit_logs", "old_platform")).toBe(0);
+      expect(await count(raw.ctl, "audit_logs", "c_day_to_day")).toBe(1);
+      expect(await count(raw.lp, "audit_logs", "c_day_to_day")).toBe(0);
+
+      // the actions: test an address, stop, remove (each in the platform log)
+      const acts = await import("../src/lib/services/log-db-actions");
+      expect(await acts.testLogDatabase({ owner: B, databaseUrl: dbUrl(names.la) })).toMatchObject({ ok: false }); // A's
+      expect(await acts.stopUsingLogDatabase({ owner: A })).toMatchObject({ ok: true });
+      expect(await acts.forgetLogDatabase({ owner: A })).toMatchObject({ ok: true });
+      expect((await control.select().from(s.logDatabases).where(eq(s.logDatabases.businessId, A)))).toHaveLength(0);
+      expect(await count(raw.lp, "audit_logs", "removed")).toBe(1);
+      expect((await ldb.logDatabaseState(A)).row).toBeNull();
     } finally {
       for (const c of Object.values(raw)) await c.end({ timeout: 2 }).catch(() => {});
       await new Promise((r) => setTimeout(r, 300));

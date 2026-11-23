@@ -27,7 +27,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <Wordmark tone="light" erp={false} className="text-[19px]" />
           <b className="hidden border-l border-white/25 pl-3 text-[14px] md:block">Super admin</b>
         </Link>
-        <AdminNav businesses={c.businesses} due={c.due} />
+        <AdminNav businesses={c.businesses} due={c.due} databases={c.databases} />
         <div className="ml-auto flex shrink-0 items-center gap-2">
           <form action="/admin/businesses" className="hidden xl:block">
             <label className="flex h-9 w-[250px] items-center gap-2 rounded-lg border border-white/20 bg-white/10 px-3 text-[13.5px] text-white/70 focus-within:bg-white/15">

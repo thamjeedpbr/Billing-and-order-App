@@ -337,6 +337,20 @@
       "when": 1795409480634,
       "tag": "0047_skinny_garia",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1795412444740,
+      "tag": "0048_demonic_nuke",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1795421095371,
+      "tag": "0049_keen_forge",
+      "breakpoints": true
     }
   ]
 }

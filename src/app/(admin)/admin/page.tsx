@@ -99,7 +99,7 @@ export default async function AdminHome() {
           <Box title="Recent activity" link={{ href: "/admin/activity", label: "Activity" }}>
             {d.activity.length === 0 ? <Empty>Nothing yet.</Empty> : (
               <ul>{d.activity.map((a) => (
-                <li key={a.id} className="flex gap-3 border-t border-line-soft px-3.5 py-2 text-[13px] text-ink-soft first:border-t-0">
+                <li key={a.key} className="flex gap-3 border-t border-line-soft px-3.5 py-2 text-[13px] text-ink-soft first:border-t-0">
                   <div className="min-w-0"><b className="text-ink">{a.who ?? "System"}</b> {describeActivity(a)}{a.business && a.business_id > 0 && <> · <Link href={`/admin/businesses/${a.business_id}`} className="font-semibold text-ink hover:underline">{a.business}</Link></>}</div>
                   <span className="ml-auto shrink-0 text-[12px]">{when(a.created_at)}</span>
                 </li>

@@ -46,7 +46,8 @@ export type LogTarget = { businessId: number; url: string; status: string; schem
 /** A log database by owner (0 = platform); null = none. One lookup per request. */
 export const logTargetById = cache(async (businessId: number): Promise<LogTarget | null> => {
   const db = await getControlDb();
-  const [t] = await db.select().from(s.logDatabases).where(eq(s.logDatabases.businessId, businessId));
+  // only the columns this needs: a deploy whose migration hasn't run yet still writes its log lines
+  const [t] = await db.select({ urlSealed: s.logDatabases.urlSealed, status: s.logDatabases.status, schemaVersion: s.logDatabases.schemaVersion }).from(s.logDatabases).where(eq(s.logDatabases.businessId, businessId));
   if (!t) return null;
   try {
     return { businessId, url: await open(t.urlSealed), status: t.status, schemaVersion: t.schemaVersion };
@@ -64,14 +65,15 @@ export async function getLogDb(businessId: number): Promise<Db | null> {
   return t && usable(t) ? dbAt(t.url) : null;
 }
 
-type Line = LogRow & { createdAt: Date; ref?: string };
+/** `at`: the exact time as Postgres text (microseconds), when copying lines between databases; else createdAt */
+type Line = LogRow & { createdAt: Date; ref?: string; at?: string };
 
 /** Write lines into a log database; a month without its partition yet gets one, then the insert runs again. */
 export async function insertLogLines(logDb: Db, lines: Line[]): Promise<void> {
   if (!lines.length) return;
   const json = JSON.stringify(lines.map((l) => ({
     business_id: l.businessId, user_id: l.userId ?? null, entity: l.entity, entity_id: l.entityId, action: l.action,
-    changes: l.changes ?? null, ip: l.ip ?? null, created_at: l.createdAt.toISOString(), ref: l.ref ?? null,
+    changes: l.changes ?? null, ip: l.ip ?? null, created_at: l.at ?? l.createdAt.toISOString(), ref: l.ref ?? null,
   })));
   const insert = () => logDb.execute(sql`insert into audit_logs (business_id, user_id, entity, entity_id, action, changes, ip, created_at, ref)
     select business_id, user_id, entity, entity_id, action, changes, ip, created_at, ref
@@ -198,8 +200,28 @@ export async function prepareLogDatabases(): Promise<Record<number, string>> {
   for (const { businessId } of rows) {
     try {
       const logDb = await getLogDb(businessId);
-      if (logDb) await ensureLogPartitions(logDb.$client);
+      if (!logDb) continue;
+      await ensureLogPartitions(logDb.$client);
+      // the newest line, for Super admin › Databases "Last write"
+      const [w] = await logDb.execute<{ at: string | null }>(sql`select max(created_at)::text as at from audit_logs`);
+      if (w?.at) await control.update(s.logDatabases).set({ lastWriteAt: new Date(w.at) }).where(eq(s.logDatabases.businessId, businessId));
     } catch (e) { failed[businessId] = message(e); await noteLogError(businessId, e); }
   }
   return failed;
+}
+
+/**
+ * After the mover, each cron tick notes how many lines still wait in this main database for each log database it is
+ * home to (Super admin › Databases "Lines waiting"). `home` = the business whose own database this is, or null for
+ * the control database: home to the platform (0) and every business kept there.
+ */
+export async function noteWaiting(db: Db, home: number | null): Promise<void> {
+  const control = await getControlDb();
+  const counts = await db.select({ owner: s.logOutbox.targetBusinessId, n: sql<number>`count(*)::int` }).from(s.logOutbox).groupBy(s.logOutbox.targetBusinessId);
+  const json = JSON.stringify(counts.map((c) => ({ owner: Number(c.owner), n: c.n })));
+  const mine = home == null
+    ? sql`(business_id = 0 or not exists (select 1 from tenant_databases t where t.business_id = log_databases.business_id))`
+    : sql`business_id = ${home}`;
+  await control.execute(sql`update log_databases set waiting = coalesce((select x.n from jsonb_to_recordset(${json}::jsonb) as x(owner bigint, n int) where x.owner = log_databases.business_id), 0)
+    where ${mine} and waiting is distinct from coalesce((select x.n from jsonb_to_recordset(${json}::jsonb) as x(owner bigint, n int) where x.owner = log_databases.business_id), 0)`);
 }
