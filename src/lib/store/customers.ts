@@ -12,6 +12,7 @@ import {
   checkAddress, checkEmail, checkName, CUSTOMER_TOKEN_PREFIX, looksLikeCustomerToken, maskPhone, MAX_ONLINE_ADDRESSES, newOtpCode, OTP,
   otpHashInput, phoneHashInput, SESSION, type AddressInput,
 } from "./signin";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * docs/27 §6 / §6a — customers of the shop front: a code on WhatsApp → signed in as one of the business's customers
@@ -157,7 +158,7 @@ export async function verifyOtp(ctx: StoreCtx, req: Request) {
         ecomLinkedAt: new Date(), ecomLastLoginAt: new Date(), ecomTest: test,
       }).returning({ id: s.contacts.id });
       contactId = row!.id; isNew = true;
-      await tx.insert(s.auditLogs).values({ businessId: ctx.businessId, userId: null, entity: "contact", entityId: contactId, action: "created_online", changes: { channel: ctx.key.channel, test } });
+      await logEvent(tx, { businessId: ctx.businessId, userId: null, entity: "contact", entityId: contactId, action: "created_online", changes: { channel: ctx.key.channel, test } });
     }
     await tx.insert(s.ecomCustomerSessions).values({
       businessId: ctx.businessId, contactId, tokenHash: await sha256Hex(token), mode: ctx.mode, keyId: ctx.key.id, channel: ctx.key.channel,
@@ -261,7 +262,7 @@ export async function updateMe(ctx: StoreCtx, req: Request) {
     if (cur?.entityType === "business" && "displayName" in set) throw new StoreApiError(409, "NAME_LOCKED", "This customer is a business; the shop keeps its name. Ask the shop to change it.", "name");
     await db.transaction(async (tx) => {
       await tx.update(s.contacts).set({ ...set, updatedAt: new Date() }).where(and(eq(s.contacts.id, me.contactId), eq(s.contacts.businessId, ctx.businessId)));
-      await tx.insert(s.auditLogs).values({ businessId: ctx.businessId, userId: null, entity: "contact", entityId: me.contactId, action: "updated_online", changes: { fields: Object.keys(set).filter((k) => k !== "lastName" && k !== "firstName") } });
+      await logEvent(tx, { businessId: ctx.businessId, userId: null, entity: "contact", entityId: me.contactId, action: "updated_online", changes: { fields: Object.keys(set).filter((k) => k !== "lastName" && k !== "firstName") } });
     });
   }
   return meOf(ctx, me.contactId);

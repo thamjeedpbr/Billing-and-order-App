@@ -13,6 +13,7 @@ import { rulesForCategory, pickRule } from "./tax";
 import { syncVariantPrices } from "./variants";
 import { assertBarcodeFree } from "./labels";
 import { AppError } from "@/lib/errors";
+import { logEvent } from "@/lib/db/log";
 
 function fail(parsedErr: { issues: Array<{ path: PropertyKey[]; message: string }> }): ActionResult<never> {
   const fieldErrors: Record<string, string[]> = {};
@@ -137,7 +138,7 @@ export async function createProduct(raw: unknown): Promise<ActionResult<{ id: nu
       await assertRefs(tx, bid, input);
       const [p] = await tx.insert(s.products).values({ ...toRow(input), sku, businessId: bid, createdBy: session.user.id }).returning({ id: s.products.id });
       await saveVariations(tx, session, p!.id, sku, input, rate, []);
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "product", entityId: p!.id, action: "created" });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "product", entityId: p!.id, action: "created" });
       return p!.id;
     });
     revalidatePath("/products");
@@ -160,7 +161,7 @@ export async function updateProduct(id: number, raw: unknown): Promise<ActionRes
       await tx.update(s.products).set({ ...toRow(input), sku, updatedAt: new Date() }).where(eq(s.products.id, id));
       const ex = await tx.select({ id: s.variations.id }).from(s.variations).where(and(eq(s.variations.productId, id), isNull(s.variations.deletedAt)));
       await saveVariations(tx, session, id, sku, input, rate, ex.map((r) => r.id));
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "product", entityId: id, action: "updated" });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "product", entityId: id, action: "updated" });
     });
     revalidatePath("/products"); revalidatePath(`/products/${id}`);
     return { ok: true, data: { id } };

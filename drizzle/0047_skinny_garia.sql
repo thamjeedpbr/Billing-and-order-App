@@ -1,0 +1,1 @@
+ALTER TABLE "security_attempts" ADD COLUMN "subject" text;

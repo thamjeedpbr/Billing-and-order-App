@@ -10,6 +10,7 @@ import { requirePermission } from "@/lib/auth/session";
 import type { Tx } from "./stock";
 import { syncVariantPrices } from "./variants";
 import { rulesForCategory, pickRule } from "./tax";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * Quick price editor on the product list: the default selling price and every price-group price of one product, per
@@ -153,10 +154,10 @@ export const saveProductPrices = action({
           const rows = Object.entries(src.prices).filter(([, price]) => price != null).map(([g, price]) => ({ variationId: t.id, priceGroupId: Number(g), priceType: "fixed", value: new Decimal(price!).toFixed(4) }));
           if (rows.length) await tx.insert(s.variationPrices).values(rows);
         }
-        for (const id of applyTo) await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "product", entityId: id, action: "prices_updated", changes: { copiedFrom: p.id, sellPriceInc: src.sellPriceInc, prices: src.prices } });
+        for (const id of applyTo) await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "product", entityId: id, action: "prices_updated", changes: { copiedFrom: p.id, sellPriceInc: src.sellPriceInc, prices: src.prices } });
       }
       await syncVariantPrices(tx, [p.id, ...applyTo]); // variants that follow their core item's price
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "product", entityId: p.id, action: "prices_updated", changes: { variations: input.variations, applyTo } });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "product", entityId: p.id, action: "prices_updated", changes: { variations: input.variations, applyTo } });
     });
     revalidatePath("/products"); revalidatePath(`/products/${input.productId}`); input.applyTo.forEach((x) => revalidatePath(`/products/${x}`));
     return { id: input.productId };

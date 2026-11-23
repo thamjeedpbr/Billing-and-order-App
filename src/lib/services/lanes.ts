@@ -9,6 +9,7 @@ import { action } from "@/lib/actions";
 import { AppError } from "@/lib/errors";
 import { can, assertServerSession, type Session } from "@/lib/auth/session";
 import { balanceSql } from "./contact-insights";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * modules/lanes-field-sales.md — van sales / delivery / collection routes.
@@ -253,7 +254,7 @@ export const saveLane = action({
       // editing their own round's stops does not lose the reps on it.
       if (can(session, "lanes.assign_reps")) await setRepsTx(tx, bid, laneId, input.repUserIds);
 
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "lane", entityId: laneId, action: input.id ? "updated" : "created", changes: { name: input.name, stops: input.contactIds.length, reps: input.repUserIds.length } });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "lane", entityId: laneId, action: input.id ? "updated" : "created", changes: { name: input.name, stops: input.contactIds.length, reps: input.repUserIds.length } });
       revalidatePath("/lanes"); revalidatePath(`/lanes/${laneId}`);
       return { id: laneId };
     });

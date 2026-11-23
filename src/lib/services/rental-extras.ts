@@ -16,6 +16,7 @@ import {
 } from "./rental";
 import { serviceProduct } from "./shop-common";
 import { PERMISSION_KEYS } from "@/lib/auth/permissions";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * Rental extras (modules/rental.md §Features 2, 5, 6; docs/25 M4): swap a unit, add-ons, an extra item on a running
@@ -265,7 +266,7 @@ export async function createHoldTx(tx: Tx, session: Session, input: z.infer<type
     await tx.update(s.productSerials).set({ status: "under_maintenance", updatedAt: now }).where(eq(s.productSerials.id, u.id));
     await tx.insert(s.productSerialEvents).values({ businessId: bid, serialId: u.id, event: "status_changed", fromStatus: "in_stock", toStatus: "under_maintenance", locationId: u.location_id, note: `Maintenance hold: ${input.reason}`, userId: session.user.id, at: now });
   }
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "serial_hold", entityId: made!.id, action: "created", changes: { serialId: u.id, start, end: input.endAt, reason: input.reason } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "serial_hold", entityId: made!.id, action: "created", changes: { serialId: u.id, start, end: input.endAt, reason: input.reason } });
   return { id: made!.id };
 }
 

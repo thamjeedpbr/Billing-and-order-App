@@ -68,7 +68,7 @@ run("super admin overview", () => {
       expect(tab("noplan").sort()).toEqual(["No Plan Shop", "Offline Shop"]);
 
       // the top band: 6 businesses, 1 with a payment due
-      expect(await ov.adminCounts()).toEqual({ businesses: 6, due: 1 });
+      expect(await ov.adminCounts()).toEqual({ businesses: 6, due: 1, databases: 0 }); // and no database getting full
 
       // the dashboard
       const d = await ov.adminDashboard();

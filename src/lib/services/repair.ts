@@ -21,6 +21,7 @@ import { repairSettings, statusLabels, isOpenStatus, REPAIR_OPEN, LOCK_TYPES, wa
 import { waRepairStatus, waRepairEvent } from "./whatsapp";
 import { syncDocumentCommissions } from "./commissions";
 import { hasSignature } from "./attachments";
+import { logEvent as auditLog } from "@/lib/db/log";
 
 /**
  * Repair jobs (modules/repair.md, docs/25 M1). Not a "use server" file: every write takes the caller's transaction and
@@ -515,7 +516,7 @@ export async function createJobs(tx: Tx, session: Session, input: CreateJobsInpu
   // the advance belongs to the first job (the batch's); Deliver applies it to any job of the batch
   const lines = input.advance.filter((p) => p.amount > 0);
   for (const p of lines) await takeMoney(tx, session, { ...p, referenceNo: p.referenceNo, contactId: input.contactId, locationId, purpose: "payment", refType: "repair_job", refId: jobs[0]!.id, note: `Advance for ${jobs[0]!.jobNo}` });
-  for (const j of jobs) await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "repair_job", entityId: j.id, action: "created", changes: { jobNo: j.jobNo, batchNo } });
+  for (const j of jobs) await auditLog(tx, { businessId: bid, userId: session.user.id, entity: "repair_job", entityId: j.id, action: "created", changes: { jobNo: j.jobNo, batchNo } });
   return { ids: jobs.map((j) => j.id), jobNos: jobs.map((j) => j.jobNo), batchNo };
 }
 
@@ -557,7 +558,7 @@ async function learnChips(tx: Tx, session: Session, devices: Array<Pick<DeviceIn
   if (!add.problems.length && !add.accessories.length && !add.risks.length) return [];
   const value = { ...cur, problems: [...cur.problems, ...add.problems].slice(0, 40), accessories: [...cur.accessories, ...add.accessories].slice(0, 40), risks: [...cur.risks, ...add.risks].slice(0, 40) };
   await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{repair}', ${JSON.stringify(value)}::jsonb), updated_at = now() where id = ${bid}`);
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "business", entityId: bid, action: "repair_settings", changes: { learnedChips: add } });
+  await auditLog(tx, { businessId: bid, userId: session.user.id, entity: "business", entityId: bid, action: "repair_settings", changes: { learnedChips: add } });
   return [...add.problems, ...add.accessories, ...add.risks];
 }
 
@@ -630,7 +631,7 @@ export async function updateJob(tx: Tx, session: Session, input: z.infer<typeof 
   const norm = (v: unknown) => (v instanceof Date ? v.toISOString() : v == null ? null : JSON.stringify(v));
   const fields = Object.keys(set).filter((k) => k !== "updatedAt" && (k === "lockSecret" ? set.lockSecret !== job.lockSecret && !!set.lockSecret : norm((set as Record<string, unknown>)[k]) !== norm((job as Record<string, unknown>)[k])))
     .map((k) => (k === "lockSecret" ? "lockType" : k)).filter((k, i, a) => a.indexOf(k) === i);
-  await tx.insert(s.auditLogs).values({ businessId: job.businessId, userId: session.user.id, entity: "repair_job", entityId: job.id, action: "updated", changes: { fields } });
+  await auditLog(tx, { businessId: job.businessId, userId: session.user.id, entity: "repair_job", entityId: job.id, action: "updated", changes: { fields } });
   if (fields.length) await logEvent(tx, session, job, null, `Details edited: ${fields.map((f) => FIELD_LABEL[f] ?? f).join(", ")}`);
   // the draft bill follows the customer
   if (recustomer && job.saleDocumentId) {
@@ -940,7 +941,7 @@ export async function editWarranty(tx: Tx, session: Session, input: z.infer<type
   const changed = (job.warrantyUntil ?? null) !== input.warrantyUntil || (job.warrantyNote ?? null) !== input.warrantyNote;
   if (!changed && !parts.length) return { warrantyUntil: job.warrantyUntil, warrantyNote: job.warrantyNote, changed: false };
   if (changed) await tx.update(s.repairJobs).set({ warrantyUntil: input.warrantyUntil, warrantyNote: input.warrantyNote, updatedAt: new Date() }).where(eq(s.repairJobs.id, job.id));
-  await tx.insert(s.auditLogs).values({ businessId: job.businessId, userId: session.user.id, entity: "repair_job", entityId: job.id, action: "warranty_changed",
+  await auditLog(tx, { businessId: job.businessId, userId: session.user.id, entity: "repair_job", entityId: job.id, action: "warranty_changed",
     changes: { from: { warrantyUntil: job.warrantyUntil, warrantyNote: job.warrantyNote }, to: { warrantyUntil: input.warrantyUntil, warrantyNote: input.warrantyNote }, parts } });
   const said = [
     (job.warrantyUntil ?? null) !== input.warrantyUntil ? `${input.warrantyUntil ? `till ${input.warrantyUntil}` : "no warranty"} (was ${job.warrantyUntil ? `till ${job.warrantyUntil}` : "no warranty"})` : null,
@@ -984,7 +985,7 @@ export async function refundJob(tx: Tx, session: Session, input: z.infer<typeof 
   // tag the refund payment(s) just made to this job (found by the note this refund wrote)
   await tx.update(s.payments).set({ refType: "repair_job", refId: job.id, locationId: job.locationId })
     .where(and(eq(s.payments.businessId, job.businessId), eq(s.payments.contactId, job.contactId), eq(s.payments.isRefund, true), eq(s.payments.note, note), isNull(s.payments.refType), eq(s.payments.createdBy, session.user.id)));
-  await tx.insert(s.auditLogs).values({ businessId: job.businessId, userId: session.user.id, entity: "repair_job", entityId: job.id, action: "refunded", changes: { amount: amount.toFixed(2), note: input.note, creditNote: creditNote?.docNo ?? null, fromAdvance: fromAdvance.toFixed(2), fromBill: fromBill.toFixed(2) } });
+  await auditLog(tx, { businessId: job.businessId, userId: session.user.id, entity: "repair_job", entityId: job.id, action: "refunded", changes: { amount: amount.toFixed(2), note: input.note, creditNote: creditNote?.docNo ?? null, fromAdvance: fromAdvance.toFixed(2), fromBill: fromBill.toFixed(2) } });
   await logEvent(tx, session, job, null, `Refund ${amount.toFixed(2)} given back${creditNote ? ` (credit note ${creditNote.docNo})` : " from the advance"}${input.note ? ` — ${input.note}` : ""}`);
   return { amount: amount.toFixed(2), creditNote, left: Decimal.max(m.refundable.minus(amount), 0).toFixed(2) };
 }
@@ -1079,7 +1080,7 @@ export async function reopen(tx: Tx, session: Session, input: { jobId: number; p
     promisedAt: input.promisedAt ? atLocalDate(input.promisedAt, session.business!.timeZone) : null,
     technicianId, status: "received", isWarranty: warranty, warrantyKind: wc?.kind ?? null, reopenedFromJobId: job.id,
   });
-  await tx.insert(s.auditLogs).values({ businessId: job.businessId, userId: session.user.id, entity: "repair_job", entityId: fresh.id, action: "reopened", changes: { from: job.jobNo, warranty } });
+  await auditLog(tx, { businessId: job.businessId, userId: session.user.id, entity: "repair_job", entityId: fresh.id, action: "reopened", changes: { from: job.jobNo, warranty } });
   await logEvent(tx, session, job, null, `Came back as ${fresh.jobNo}${warranty ? " (warranty)" : ""}`);
   if (wc) await logEvent(tx, session, fresh, null, `Warranty job — ${warrantyCaseText(wc)}`);
   return { id: fresh.id, jobNo: fresh.jobNo, isWarranty: warranty, warrantyKind: wc?.kind ?? null };
@@ -1096,7 +1097,7 @@ export async function deleteJob(tx: Tx, session: Session, input: { jobId: number
   if (back) throw new AppError("Another job came back from this one — it can't be deleted", undefined, "CONFLICT");
   await tx.update(s.repairJobs).set({ deletedAt: new Date(), updatedAt: new Date() }).where(eq(s.repairJobs.id, job.id));
   if (job.isInternal && job.serialId) await setSerialStatus(tx, session, job.serialId, "in_stock", `Refurbish job ${job.jobNo} deleted`);
-  await tx.insert(s.auditLogs).values({ businessId: job.businessId, userId: session.user.id, entity: "repair_job", entityId: job.id, action: "deleted", changes: { jobNo: job.jobNo, reason: input.reason } });
+  await auditLog(tx, { businessId: job.businessId, userId: session.user.id, entity: "repair_job", entityId: job.id, action: "deleted", changes: { jobNo: job.jobNo, reason: input.reason } });
   return { id: job.id };
 }
 
@@ -1154,7 +1155,7 @@ export async function addDeviceToBatch(tx: Tx, session: Session, input: z.infer<
   });
   await learnChips(tx, session, [d]);
   await logEvent(tx, session, job, null, `Device added to batch ${batchNo}: ${fresh.jobNo}`);
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "repair_job", entityId: fresh.id, action: "created", changes: { jobNo: fresh.jobNo, batchNo, addedTo: job.jobNo } });
+  await auditLog(tx, { businessId: bid, userId: session.user.id, entity: "repair_job", entityId: fresh.id, action: "created", changes: { jobNo: fresh.jobNo, batchNo, addedTo: job.jobNo } });
   return { id: fresh.id, jobNo: fresh.jobNo, batchNo };
 }
 
@@ -1218,7 +1219,7 @@ export async function removeFromBatch(tx: Tx, session: Session, input: z.infer<t
   const note = `Removed from batch ${batchNo}${movedTo ? ` — advance ${moved.toFixed(2)} stays with the batch (${movedTo})` : ""}`;
   await logEvent(tx, session, job, null, note);
   if (keep) await logEvent(tx, session, keep, null, `${job.jobNo} left batch ${batchNo}${movedTo ? ` — its advance ${moved.toFixed(2)} moved here` : ""}`);
-  await tx.insert(s.auditLogs).values({ businessId: job.businessId, userId: session.user.id, entity: "repair_job", entityId: job.id, action: "batch_removed", changes: { batchNo, advanceMoved: moved.toFixed(2), movedTo } });
+  await auditLog(tx, { businessId: job.businessId, userId: session.user.id, entity: "repair_job", entityId: job.id, action: "batch_removed", changes: { batchNo, advanceMoved: moved.toFixed(2), movedTo } });
   return { batchNo, advanceMoved: moved.toFixed(2), movedTo, disbanded: others.length <= 1 };
 }
 
@@ -1298,7 +1299,7 @@ export async function rotateToken(tx: Tx, session: Session, input: { jobId: numb
   const job = await loadJob(tx, session, input.jobId);
   const token = `${job.businessId}-${newPublicToken()}`;
   await tx.update(s.repairJobs).set({ publicToken: token, updatedAt: new Date() }).where(eq(s.repairJobs.id, job.id));
-  await tx.insert(s.auditLogs).values({ businessId: job.businessId, userId: session.user.id, entity: "repair_job", entityId: job.id, action: "token_rotated", changes: {} });
+  await auditLog(tx, { businessId: job.businessId, userId: session.user.id, entity: "repair_job", entityId: job.id, action: "token_rotated", changes: {} });
   return { token };
 }
 
@@ -1308,7 +1309,7 @@ export async function revealLock(tx: Tx, session: Session, input: { jobId: numbe
   if (job.lockType === "none" || !job.lockSecret) return { lockType: "none", secret: null as string | null };
   let secret: string;
   try { secret = await open(job.lockSecret); } catch { throw new AppError("The lock can't be read on this install (encryption key missing or changed)"); }
-  await tx.insert(s.auditLogs).values({ businessId: job.businessId, userId: session.user.id, entity: "repair_job", entityId: job.id, action: "lock_revealed", changes: { lockType: job.lockType } });
+  await auditLog(tx, { businessId: job.businessId, userId: session.user.id, entity: "repair_job", entityId: job.id, action: "lock_revealed", changes: { lockType: job.lockType } });
   return { lockType: job.lockType, secret };
 }
 
@@ -1685,7 +1686,7 @@ export async function batchJobIds(session: Session, job: { id: number; batchNo: 
 /** Save Settings › Repair (merged into businesses.settings.repair). */
 export async function saveRepairSettings(tx: Tx, session: Session, value: ReturnType<typeof repairSettings>) {
   await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{repair}', ${JSON.stringify(value)}::jsonb), updated_at = now() where id = ${session.business!.id}`);
-  await tx.insert(s.auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: "business", entityId: session.business!.id, action: "repair_settings", changes: {} });
+  await auditLog(tx, { businessId: session.business!.id, userId: session.user.id, entity: "business", entityId: session.business!.id, action: "repair_settings", changes: {} });
 }
 
 
@@ -1754,6 +1755,6 @@ export async function approveByToken(tx: Tx, token: string, seenTotal: string) {
   const back: RepairStatus = ev?.from && isOpenStatus(ev.from) && ev.from !== "waiting_approval" ? ev.from as RepairStatus : "in_progress";
   await tx.update(s.repairJobs).set({ approvedAt: new Date(), approvedBy: null, estimate: total.toFixed(4), status: back, updatedAt: new Date() }).where(eq(s.repairJobs.id, job.id));
   await tx.insert(s.repairStatusEvents).values({ businessId: job.businessId, jobId: job.id, fromStatus: job.status, toStatus: back, note: `Customer approved ${total.toFixed(2)} on the tracking link`, userId: null });
-  await tx.insert(s.auditLogs).values({ businessId: job.businessId, userId: null, entity: "repair_job", entityId: job.id, action: "customer_approved", changes: { amount: total.toFixed(2), via: "tracking_link" } });
+  await auditLog(tx, { businessId: job.businessId, userId: null, entity: "repair_job", entityId: job.id, action: "customer_approved", changes: { amount: total.toFixed(2), via: "tracking_link" } });
   return { status: back, total: total.toFixed(2) };
 }

@@ -17,6 +17,7 @@ import { countAttachments, hasSignature } from "./attachments";
 import { addonUnitPrice, coverLabel, extraTimeOptions, insuranceFor, lateFee, mergeBreakdown, quoteLine, quoteRental, rentalHours, sameTierExtension, type Rate } from "./rental-pricing";
 import { computeLine, computeTotals, taxContextFor } from "./documents";
 import { agentModeOf } from "@/lib/commission-rules";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * Rental (modules/rental.md, docs/25 M3) — transaction functions. Each takes the caller's transaction and the session;
@@ -642,7 +643,7 @@ export async function saveRentalTx(tx: Tx, session: Session, input: SaveRentalIn
   const how = (l: PricedLine) => (l.priceOverride != null ? `${l.computedRent} → ${l.priceOverride} (${l.overrideReason})` : `${l.autoRent} → ${l.rent} (${l.pricingMode === "forced" ? `charged as ${l.label}` : `breakdown typed: ${l.label}`})`);
   const notes = [overrides.length ? `Price changed: ${overrides.map((l) => `${l.name} ${how(l)}`).join("; ")}` : null, addonNames.length ? `Add-ons: ${addonNames.join(", ")}` : null].filter(Boolean);
   await event(tx, session, r.id, input.id ? "updated" : "created", notes.length ? notes.join(" · ") : null);
-  if (overrides.length) await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "rental", entityId: r.id, action: "price_override", changes: { lines: overrides.map((l) => ({ productId: l.productId, computed: l.autoRent, override: l.priceOverride ?? l.rent, mode: l.pricingMode, breakdown: l.pricingMode === "auto" ? undefined : l.breakdown, reason: l.overrideReason })) } });
+  if (overrides.length) await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "rental", entityId: r.id, action: "price_override", changes: { lines: overrides.map((l) => ({ productId: l.productId, computed: l.autoRent, override: l.priceOverride ?? l.rent, mode: l.pricingMode, breakdown: l.pricingMode === "auto" ? undefined : l.breakdown, reason: l.overrideReason })) } });
   return { id: r.id, rentNo: r.rentNo, status: r.status };
 }
 
@@ -827,7 +828,7 @@ export async function writeOff(tx: Tx, session: Session, r: Rental, o: { product
     await tx.update(s.productSerials).set({ status: "lost", updatedAt: at }).where(eq(s.productSerials.id, o.serialId));
     await tx.insert(s.productSerialEvents).values({ businessId: bid, serialId: o.serialId, event: "status_changed", documentId: d!.id, fromStatus: "scrapped", toStatus: "lost", locationId: r.locationId, note: `Lost on rent ${r.rentNo}`, userId: session.user.id, at });
   }
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "stock_adjustment", entityId: d!.id, action: "created", changes: { reason: reason.code, value: res.totalCost, rentalId: r.id } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "stock_adjustment", entityId: d!.id, action: "created", changes: { reason: reason.code, value: res.totalCost, rentalId: r.id } });
   return { id: d!.id, docNo };
 }
 
@@ -959,7 +960,7 @@ export async function applyDiscount(tx: Tx, session: Session, r: Rental, d: NonN
   if (type === "percentage" && value.gt(100)) throw new AppError("Discount can't be more than 100%", "discount");
   const [up] = await tx.update(s.rentalOrders).set({ discountType: type, discountValue: value.toFixed(4), updatedAt: new Date() }).where(eq(s.rentalOrders.id, r.id)).returning() as [Rental];
   const show = (t0: string | null, v: Decimal.Value) => (t0 && new Decimal(v).gt(0) ? (t0 === "percentage" ? `${new Decimal(v).toString()}%` : new Decimal(v).toFixed(2)) : "none");
-  await tx.insert(s.auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: "rental", entityId: r.id, action: "discount_changed", changes: { from: { type: r.discountType, value: r.discountValue }, to: { type, value: value.toFixed(4) }, status: r.status, reason: d.reason } });
+  await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: "rental", entityId: r.id, action: "discount_changed", changes: { from: { type: r.discountType, value: r.discountValue }, to: { type, value: value.toFixed(4) }, status: r.status, reason: d.reason } });
   await event(tx, session, r.id, "adjusted", `Discount ${show(r.discountType, r.discountValue)} → ${show(type, value)}${d.reason ? ` (${d.reason})` : ""}`);
   return up;
 }
@@ -994,7 +995,7 @@ export async function adjustRentalTx(tx: Tx, session: Session, input: z.infer<ty
       changes.push({ lineId: l.id, name, from: new Decimal(l.insuranceAmount).toFixed(2), to: amount });
     }
     if (changes.length) {
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "rental", entityId: r.id, action: "insurance_changed", changes: { lines: changes, status: r.status, reason: input.reason } });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "rental", entityId: r.id, action: "insurance_changed", changes: { lines: changes, status: r.status, reason: input.reason } });
       await event(tx, session, r.id, "adjusted", `Insurance: ${changes.map((c) => `${c.name} ${c.from} → ${c.to}`).join("; ")} (${input.reason})`);
     }
   }
@@ -1200,7 +1201,7 @@ export async function deleteDraftRentalTx(tx: Tx, session: Session, id: number) 
   if (Number(p?.n ?? 0) > 0) throw new AppError("Money was taken on this quote — cancel it instead, so the money can be given back");
   await tx.delete(s.rentalBookings).where(eq(s.rentalBookings.rentalId, r.id));
   await tx.delete(s.rentalOrders).where(and(eq(s.rentalOrders.id, r.id), eq(s.rentalOrders.businessId, r.businessId)));
-  await tx.insert(s.auditLogs).values({ businessId: r.businessId, userId: session.user.id, entity: "rental", entityId: r.id, action: "deleted", changes: { rentNo: r.rentNo, contactId: r.contactId } });
+  await logEvent(tx, { businessId: r.businessId, userId: session.user.id, entity: "rental", entityId: r.id, action: "deleted", changes: { rentNo: r.rentNo, contactId: r.contactId } });
   return { id: r.id, rentNo: r.rentNo };
 }
 
@@ -1235,7 +1236,7 @@ export async function saveRatesTx(tx: Tx, session: Session, input: z.infer<typeo
   }).where(eq(s.products.id, p.id));
   await tx.delete(s.rentalRates).where(and(eq(s.rentalRates.businessId, bid), eq(s.rentalRates.productId, p.id)));
   if (rates.length) await tx.insert(s.rentalRates).values(rates.map((r) => ({ businessId: bid, productId: p.id, tier: r.tier, hours: r.hours, price: new Decimal(r.price!).toFixed(4), insurancePrice: r.insurancePrice == null ? null : new Decimal(r.insurancePrice).toFixed(4), isActive: true })));
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "product", entityId: p.id, action: "rental_rates", changes: { isRentable: input.isRentable, tracking: input.tracking, deposit: input.deposit, rates, rentTaxCategoryId: input.rentTaxCategoryId, rentTaxInclusive: input.rentTaxInclusive } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "product", entityId: p.id, action: "rental_rates", changes: { isRentable: input.isRentable, tracking: input.tracking, deposit: input.deposit, rates, rentTaxCategoryId: input.rentTaxCategoryId, rentTaxInclusive: input.rentTaxInclusive } });
   return { productId: p.id };
 }
 
@@ -1259,6 +1260,6 @@ export async function saveSettingsTx(tx: Tx, session: Session, input: z.infer<ty
   const rental = { graceMinutes: input.graceMinutes, earlyReturn: input.earlyReturn, idProofRequired: input.idProofRequired, terms: input.terms, insuranceTerms: input.insuranceTerms, cancellationFee: input.cancellationFee, autoMonthlyBill: input.autoMonthlyBill, signatureAtHandover: input.signatureAtHandover, idVerifiedRequired: input.idVerifiedRequired, agreementStyle: input.agreementStyle };
   await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{rental}', ${JSON.stringify(rental)}::jsonb), updated_at = now() where id = ${bid}`);
   await tx.update(s.locations).set({ isRentalFleet: sql`${s.locations.id} in ${input.fleetLocationIds.length ? input.fleetLocationIds : [-1]}` }).where(eq(s.locations.businessId, bid));
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "business", entityId: bid, action: "rental_settings", changes: { ...rental, fleetLocationIds: input.fleetLocationIds } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "business", entityId: bid, action: "rental_settings", changes: { ...rental, fleetLocationIds: input.fleetLocationIds } });
   return { ok: true };
 }

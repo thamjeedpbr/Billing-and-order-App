@@ -18,6 +18,7 @@ import { LABEL_USES, labelUsesSchema, type LabelUses } from "@/lib/label-kinds";
 import { nextNumber } from "./numbering";
 import { enqueueJob } from "./print";
 import type { Tx } from "./stock";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * Barcode labels (modules/products.md §Labels): templates, the rows of a label run (from products, a purchase, serial
@@ -78,7 +79,7 @@ async function assertName(tx: Tx, bid: number, name: string, exceptId: number | 
   if (dup) throw new AppError(`There is already a template called "${name}"`, "name");
 }
 const audit = (tx: Tx, session: Session, entityId: number, action: string, changes?: unknown) =>
-  tx.insert(s.auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: "label_template", entityId, action, changes: (changes ?? null) as never });
+  logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: "label_template", entityId, action, changes: (changes ?? null) as never });
 
 /** Add or change a template. The shop's first template becomes the default. */
 export async function saveLabelTemplate(tx: Tx, session: Session, input: LabelTemplate & { id?: number | null; isDefault?: boolean }): Promise<SavedLabelTemplate> {
@@ -310,7 +311,7 @@ export async function generateBarcodes(tx: Tx, session: Session, variationIds: n
     await tx.execute(sql`update variations set barcode = ${code}, updated_at = now() where id = ${v.id}`);
     out[Number(v.id)] = code;
   }
-  if (todo.length) await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "variation", entityId: Number(todo[0]!.id), action: "barcodes_generated", changes: out });
+  if (todo.length) await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "variation", entityId: Number(todo[0]!.id), action: "barcodes_generated", changes: out });
   return out;
 }
 
@@ -318,7 +319,7 @@ export async function generateBarcodes(tx: Tx, session: Session, variationIds: n
 export async function saveScaleBarcode(tx: Tx, session: Session, input: ScaleBarcode) {
   const v = scaleBarcodeSchema.parse(input);
   await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{scaleBarcode}', ${JSON.stringify(v)}::jsonb), updated_at = now() where id = ${session.business!.id}`);
-  await tx.insert(s.auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: "label_settings", entityId: session.business!.id, action: "scale_barcode", changes: v });
+  await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: "label_settings", entityId: session.business!.id, action: "scale_barcode", changes: v });
   return v;
 }
 
@@ -334,7 +335,7 @@ export async function saveLabelUses(tx: Tx, session: Session, input: LabelUses) 
     if (!t) throw new AppError("That template no longer exists", k);
   }
   await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{labelUses}', ${JSON.stringify(v)}::jsonb), updated_at = now() where id = ${bid}`);
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "label_settings", entityId: bid, action: "label_uses", changes: v });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "label_settings", entityId: bid, action: "label_uses", changes: v });
   return v;
 }
 

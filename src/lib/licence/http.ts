@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { getControlDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
+import { logPlatform } from "@/lib/db/log";
 
 /**
  * Shared bits of the licence endpoints (/api/licence/*), called by the desktop app — never by a browser page:
@@ -25,13 +26,16 @@ export const clientIp = (req: Request) => {
 
 export async function tooManyFailures(ip: string): Promise<boolean> {
   const db = await getControlDb();
-  const [r] = await db.execute<{ n: number }>(sql`select count(*)::int as n from audit_logs where business_id = 0 and entity = 'licence_activation' and action = 'failed'
-    and changes->>'ip' = ${ip} and created_at > now() - make_interval(mins => ${WINDOW_MIN})`);
+  const [r] = await db.execute<{ n: number }>(sql`select count(*)::int as n from security_attempts where business_id = 0 and entity = 'licence_activation' and entity_id = 0
+    and ip = ${ip} and created_at > now() - make_interval(mins => ${WINDOW_MIN})`);
   return Number(r?.n ?? 0) >= MAX_FAILS;
 }
 export async function recordFailure(ip: string, method: string) {
   const db = await getControlDb();
-  await db.insert(s.auditLogs).values({ businessId: 0, userId: null, entity: "licence_activation", entityId: 0, action: "failed", changes: { ip, method } });
+  // counted in security_attempts (docs/29 §3); older tries are cleared as we go
+  await db.execute(sql`delete from security_attempts where business_id = 0 and entity = 'licence_activation' and entity_id = 0 and created_at < now() - interval '1 day'`);
+  await db.insert(s.securityAttempts).values({ businessId: 0, entity: "licence_activation", entityId: 0, ip });
+  await logPlatform(db, { businessId: 0, userId: null, entity: "licence_activation", entityId: 0, action: "failed", changes: { ip, method } });
 }
 
 export async function json<T>(fn: () => Promise<T>, onFail?: () => Promise<void>): Promise<Response> {

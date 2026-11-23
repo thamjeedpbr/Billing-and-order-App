@@ -15,6 +15,7 @@ import { availableLayers, issueStock, lotsForLine, receiveStock, reverseDocument
 import { normaliseSerial, parseSerialList, serialsField } from "@/lib/serials";
 import { atLocalDate } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
+import { logEvent } from "@/lib/db/log";
 
 /** modules/inventory.md — stock view, history, adjustments (reasons, batches), transfers (send/receive), opening stock. */
 /** A date-only input becomes "that date at the current time" so same-day documents order correctly. */
@@ -162,7 +163,7 @@ export async function createAdjustmentTx(tx: Tx, session: Session, input: z.infe
     n++;
   }
   await tx.update(s.documents).set({ subtotal: total.toString(), grandTotal: total.toString() }).where(eq(s.documents.id, doc.id));
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "stock_adjustment", entityId: doc.id, action: "created", changes: { reason: reason.code, value: total.toString() } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "stock_adjustment", entityId: doc.id, action: "created", changes: { reason: reason.code, value: total.toString() } });
   return { id: doc.id, docNo: doc.docNo };
 }
 export async function adjustmentFormAction(_prev: ActionResult<{ id: number; docNo: string }> | null, fd: FormData): Promise<ActionResult<{ id: number; docNo: string }>> {
@@ -182,7 +183,7 @@ export const cancelAdjustment = action({
       await assertOpenPeriod(tx, bid, d.docDate);
       await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
       await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date() }).where(eq(s.documents.id, id));
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "stock_adjustment", entityId: id, action: "cancelled" });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "stock_adjustment", entityId: id, action: "cancelled" });
       revalidatePath("/inventory/adjustments"); revalidatePath("/inventory/stock");
       return { ok: true };
     });
@@ -212,7 +213,7 @@ export const createOpeningStock = action({
           total = total.plus(new Decimal(qty).mul(cost));
         }
         await tx.update(s.documents).set({ subtotal: total.toString(), grandTotal: total.toString() }).where(eq(s.documents.id, doc.id));
-        await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "opening_stock", entityId: doc.id, action: "created", changes: { value: total.toString() } });
+        await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "opening_stock", entityId: doc.id, action: "created", changes: { value: total.toString() } });
         out.push(doc);
       }
       return { docs: out };
@@ -252,7 +253,7 @@ export const createTransfer = action({
         }
       }
       await tx.update(s.documents).set({ subtotal: total.toString(), grandTotal: total.toString() }).where(eq(s.documents.id, doc.id));
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "stock_transfer", entityId: doc.id, action: input.send ? "sent" : "created" });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "stock_transfer", entityId: doc.id, action: input.send ? "sent" : "created" });
       return { id: doc.id, docNo: doc.docNo };
     });
   },
@@ -321,7 +322,7 @@ export const receiveTransfer = action({
         await tx.update(s.documentLines).set({ quantityReceived: recv.toString(), lotNumber: src?.lot_number ?? null, expiryDate: src?.expiry_date ?? null }).where(eq(s.documentLines.id, l.id));
       }
       await tx.update(s.documents).set({ status: discrepancies.length ? "partially_received" : "received", finalisedAt: at, meta: { ...d.meta, receivedAt: at.toISOString(), receivedBy: session.user.id, discrepancies }, updatedAt: at }).where(eq(s.documents.id, input.id));
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "stock_transfer", entityId: input.id, action: "received", changes: { discrepancies } });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "stock_transfer", entityId: input.id, action: "received", changes: { discrepancies } });
       revalidatePath("/inventory/transfers"); revalidatePath(`/inventory/transfers/${input.id}`); revalidatePath("/inventory/stock");
       return { ok: true };
     });

@@ -9,6 +9,7 @@ import { PERMISSION_KEYS } from "@/lib/auth/permissions";
 import { assertServerSession, type Session } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/validation/common";
 import { HOME_SCREENS } from "@/lib/auth/landing-screens";
+import { logEvent } from "@/lib/db/log";
 
 // modules/permissions-roles.md — roles are per business; Admin (is_system) always has everything and cannot be edited/deleted.
 const schema = z.object({
@@ -39,7 +40,7 @@ async function writeRole(session: Session, id: number | null, input: z.infer<typ
     }
     if (input.isDefaultForNewUsers) await tx.update(s.roles).set({ isDefaultForNewUsers: false }).where(and(eq(s.roles.businessId, bid), sql`id <> ${roleId}`));
     if (input.permissions.length) await tx.insert(s.rolePermissions).values(input.permissions.map((k) => ({ roleId: roleId!, permissionKey: k })));
-    await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "role", entityId: roleId!, action: id ? "updated" : "created", changes: { name: input.name, homeScreen: input.homeScreen, posUiMode: input.posUiMode, permissions: input.permissions.length } });
+    await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "role", entityId: roleId!, action: id ? "updated" : "created", changes: { name: input.name, homeScreen: input.homeScreen, posUiMode: input.posUiMode, permissions: input.permissions.length } });
     return { id: roleId! };
   });
 }
@@ -65,7 +66,7 @@ export const deleteRole = action({
     const n = Number(cnt[0]?.n ?? 0);
     if (n > 0) return { ok: false as const, reason: `${n} user(s) still have this role` };
     await db.update(s.roles).set({ deletedAt: new Date() }).where(eq(s.roles.id, id));
-    await db.insert(s.auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: "role", entityId: id, action: "deleted" });
+    await logEvent(db, { businessId: session.business!.id, userId: session.user.id, entity: "role", entityId: id, action: "deleted" });
     revalidatePath("/settings/roles");
     return { ok: true as const };
   },

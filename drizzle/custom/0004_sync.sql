@@ -97,7 +97,8 @@ declare
   t text;
   local_only text[] := array['sync_meta', 'sync_changes', 'sync_inbox', 'sync_conflicts', 'sync_aliases', 'sync_peers', 'permissions', 'plans', 'subscriptions', 'subscription_payments',
     'tenant_databases', 'login_directory', 'devices', 'activation_keys', 'licences', 'jobs', 'number_sequences',
-    'print_jobs', 'print_agents', 'auth_audit', 'stock_levels', 'countries', 'ai_connections', 'ai_tool_calls', 'oauth_clients', 'oauth_codes', 'store_api_keys', 'store_api_errors', 'ecom_customer_sessions', 'ecom_otp_requests', 'ecom_payment_accounts', 'ecom_online_payments', 'platform_settings'];
+    'print_jobs', 'print_agents', 'auth_audit', 'stock_levels', 'countries', 'ai_connections', 'ai_tool_calls', 'oauth_clients', 'oauth_codes', 'store_api_keys', 'store_api_errors', 'ecom_customer_sessions', 'ecom_otp_requests', 'ecom_payment_accounts', 'ecom_online_payments', 'platform_settings',
+    'log_databases', 'log_outbox', 'security_attempts', 'database_sizes'];
 begin
   for t in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
            where n.nspname = 'public' and c.relkind = 'r' and c.relname <> all (local_only) order by 1 loop

@@ -12,6 +12,7 @@ import { normalizePhone } from "@/lib/phone";
 import { businessCountry } from "@/lib/countries";
 import type { Tx } from "./stock";
 import { publicUpi } from "./public-docs";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * docs/27 — Online store (module `ecommerce`): the store's settings, which categories and products it shows (with an
@@ -21,7 +22,7 @@ import { publicUpi } from "./public-docs";
 
 const bidOf = (session: Session) => session.business!.id;
 const audit = (tx: Tx, session: Session, entity: string, entityId: number, action: string, changes: Record<string, unknown>) =>
-  tx.insert(s.auditLogs).values({ businessId: bidOf(session), userId: session.user.id, entity, entityId, action, changes });
+  logEvent(tx, { businessId: bidOf(session), userId: session.user.id, entity, entityId, action, changes });
 
 // ── Settings ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -231,7 +232,7 @@ export async function createOnlineCategoryTx(tx: Tx, session: Session, input: { 
     .where(and(eq(s.categories.businessId, bid), isNull(s.categories.deletedAt), eq(s.categories.name, input.name), input.parentId ? eq(s.categories.parentId, input.parentId) : isNull(s.categories.parentId)));
   if (dup) throw new AppError("A category with this name is already there — switch it on in the list", "name");
   const [c] = await tx.insert(s.categories).values({ businessId: bid, name: input.name, parentId: input.parentId }).returning({ id: s.categories.id });
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "categories", entityId: c!.id, action: "created", changes: { name: input.name, parentId: input.parentId, from: "online store" } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "categories", entityId: c!.id, action: "created", changes: { name: input.name, parentId: input.parentId, from: "online store" } });
   await setCategoryListingTx(tx, session, { categoryId: c!.id, isVisible: true });
   return { id: c!.id };
 }

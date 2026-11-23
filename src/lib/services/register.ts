@@ -8,6 +8,7 @@ import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { can, type Session, assertServerSession, requireSession } from "@/lib/auth/session";
 import type { Tx } from "./stock";
+import { logEvent } from "@/lib/db/log";
 
 /** modules/payments.md §4 — one open register per cashier; POS payments carry cash_register_id; totals derived from payments. */
 export async function openRegisterFor(tx: Tx, userId: number) {
@@ -33,7 +34,7 @@ export const openRegister = action({
       await tx.execute(sql`select id from users where id = ${session.user.id} for update`);
       if (await openRegisterFor(tx, session.user.id)) throw new AppError("You already have an open register");
       const [r] = await tx.insert(s.cashRegisters).values({ businessId: bid, locationId: input.locationId, userId: session.user.id, openingAmount: String(input.openingAmount) }).returning({ id: s.cashRegisters.id });
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "cash_register", entityId: r!.id, action: "opened", changes: { openingAmount: input.openingAmount } });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "cash_register", entityId: r!.id, action: "opened", changes: { openingAmount: input.openingAmount } });
       return r;
     });
     revalidatePath("/pos"); revalidatePath("/register");
@@ -72,7 +73,7 @@ export const closeRegister = action({
       await tx.update(s.cashRegisters).set({ status: "closed", closedAt: new Date(), closingAmount: String(input.closingAmount), expectedAmount: expected.toFixed(2), denominations: input.denominations, closingNote: input.note, summary: t as unknown as Record<string, unknown> }).where(eq(s.cashRegisters.id, r.id));
       const variance = new Decimal(input.closingAmount).minus(expected).toDecimalPlaces(2);
       const varianceId = await postCashVariance(tx, session, r, variance);
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "cash_register", entityId: r.id, action: "closed", changes: { expected: expected.toFixed(2), counted: input.closingAmount, variance: variance.toFixed(2), varianceId } });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "cash_register", entityId: r.id, action: "closed", changes: { expected: expected.toFixed(2), counted: input.closingAmount, variance: variance.toFixed(2), varianceId } });
       revalidatePath("/pos"); revalidatePath("/register");
       return { id: r.id, expected: expected.toFixed(2), variance: new Decimal(input.closingAmount).minus(expected).toFixed(2) };
     });

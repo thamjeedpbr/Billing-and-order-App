@@ -17,6 +17,7 @@ import { freeUnits, pickFreeUnit } from "./rental-availability";
 import { quoteLine } from "./rental-pricing";
 import { event, linesOf, lockRental, moneyOf, products, ratesFor, rentalAgentFor, rentalSettings, stampAgent, type Rental } from "./rental";
 import { availabilityTx, type AvailRow } from "./rental-queries";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * Rental, round 2 (modules/rental.md §Booking desk, §Payment ledger, §Customer ID): the availability desk's prices,
@@ -186,7 +187,7 @@ export async function refundRentalTx(tx: Tx, session: Session, input: z.infer<ty
         accountId: input.accountId ?? m?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: fromAdvance.toFixed(4), paidAt: now, referenceNo: input.referenceNo,
         note: `Rental refund — ${r.rentNo}${input.note ? ` · ${input.note}` : ""}`, purpose: "payment", refType: "rental", refId: r.id, createdBy: session.user.id,
       }).returning({ id: s.payments.id });
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: "rental_refund", changes: { rentalId: r.id, amount: fromAdvance.toFixed(2) } });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: "rental_refund", changes: { rentalId: r.id, amount: fromAdvance.toFixed(2) } });
     }
     await event(tx, session, r.id, "refunded", [fromDeposit.gt(0) ? `deposit ${fromDeposit.toFixed(2)}` : null, fromAdvance.gt(0) ? `advance ${fromAdvance.toFixed(2)}` : null, input.note].filter(Boolean).join(" · "), want);
   } else {
@@ -242,7 +243,7 @@ export async function saveContactIdTx(tx: Tx, session: Session, input: z.infer<t
     idType: input.idType, idNumber: input.idNumber,
     idVerifiedAt: input.verified ? (keep ? c.at : now) : null, idVerifiedBy: input.verified ? (keep ? c.by : session.user.id) : null, updatedAt: now,
   }).where(eq(s.contacts.id, c.id));
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "contact", entityId: c.id, action: "id_updated", changes: { idType: input.idType, verified: input.verified, changed: !same } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "contact", entityId: c.id, action: "id_updated", changes: { idType: input.idType, verified: input.verified, changed: !same } });
   return { contactId: c.id, verified: input.verified };
 }
 

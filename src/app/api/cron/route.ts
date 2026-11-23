@@ -2,6 +2,8 @@ import { enqueue, runLightJobs } from "@/lib/jobs/queue";
 import { sign, verify } from "@/lib/auth/signing";
 import { withBusiness } from "@/lib/db/tenant";
 import { readyTenants } from "@/lib/services/tenants";
+import { getDb } from "@/lib/db/client";
+import { moveWaitingLogs, noteWaiting, prepareLogDatabases } from "@/lib/db/log";
 
 // Light job runner (docs/12 §4). Triggered by the Worker `scheduled()` handler (see worker.ts), by a Vercel cron
 // (vercel.json — GET with `Authorization: Bearer $CRON_SECRET`), the desktop shell, or manually with the secret.
@@ -26,18 +28,26 @@ export async function GET(req: Request) {
 
 async function run() {
   // Once a day (the key is the UTC date; later ticks hit the unique key and do nothing).
-  const tick = async (control = false) => {
+  const tick = async (control = false, home: number | null = null) => {
     if (control) await enqueue("ai_prune", {}, { idempotencyKey: `ai_prune:${new Date().toISOString().slice(0, 10)}` }); // the AI tables live only here
+    if (control) await enqueue("db_size_check", {}, { idempotencyKey: `db_size_check:${new Date().toISOString().slice(0, 10)}` }); // sizes and log trims (docs/29 §5a)
     await enqueue("store_prune", {}, { idempotencyKey: `store_prune:${new Date().toISOString().slice(0, 10)}` });
     await enqueue("stock_drift_check", {}, { idempotencyKey: `stock_drift_check:${new Date().toISOString().slice(0, 10)}` });
     await enqueue("rental_daily", {}, { idempotencyKey: `rental_daily:${new Date().toISOString().slice(0, 13)}` }); // hourly
     await enqueue("repair_daily", {}, { idempotencyKey: `repair_daily:${new Date().toISOString().slice(0, 10)}` }); // daily: warranty-ending reminders
-    return runLightJobs();
+    const jobs = await runLightJobs();
+    // log lines that waited for an unreachable log database (docs/29 §3)
+    const db = await getDb();
+    const logs = await moveWaitingLogs(db).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
+    await noteWaiting(db, home).catch(() => {}); // for Super admin › Databases
+    return { jobs, logs };
   };
   // the control database, then every business with its own database (docs/20 §2) — one failing never stops the rest
   const ran: Record<string, unknown> = { control: await withBusiness(null, () => tick(true)) };
   for (const bid of await readyTenants()) {
-    try { ran[bid] = await withBusiness(bid, () => tick()); } catch (e) { ran[bid] = { error: e instanceof Error ? e.message : String(e) }; }
+    try { ran[bid] = await withBusiness(bid, () => tick(false, bid)); } catch (e) { ran[bid] = { error: e instanceof Error ? e.message : String(e) }; }
   }
+  // the coming months' partitions in every log database (docs/29 §2)
+  ran.log_databases = await prepareLogDatabases().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
   return Response.json({ ran });
 }

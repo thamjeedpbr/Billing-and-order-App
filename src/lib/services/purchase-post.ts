@@ -14,6 +14,7 @@ import { syncVariantPrices } from "./variants";
 import { fyRange, normBillNo, supplierBillRule } from "@/lib/supplier-bill";
 import { atLocalDate } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * Purchase posting (modules/purchases.md), kept out of the "use server" file so other screens — the back-office
@@ -158,7 +159,7 @@ export async function receivePurchaseTx(tx: Tx, session: Session, input: z.infer
   const status = allDone ? "received" : "partially_received";
   const receipts = ((doc.meta.receipts as unknown[]) ?? []).concat([{ at: at.toISOString(), by: session.user.id, lines: input.lines.filter((x) => x.quantity > 0) }]);
   await tx.update(s.documents).set({ status, finalisedAt: allDone ? at : null, meta: { ...doc.meta, receipts }, updatedAt: new Date() }).where(eq(s.documents.id, doc.id));
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "purchase", entityId: doc.id, action: allDone ? "received" : "partially_received" });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "purchase", entityId: doc.id, action: allDone ? "received" : "partially_received" });
   return { id: doc.id, status };
 }
 
@@ -176,7 +177,7 @@ export async function payPurchaseTx(tx: Tx, session: Session, id: number, line: 
   const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: doc.locationId, contactId: doc.contactId, direction: "out", paymentMethodId: line.paymentMethodId, accountId: line.accountId ?? method?.defaultAccountId ?? null, amount: String(line.amount), paidAt: atLocalDate(line.paidAt, session.business!.timeZone), referenceNo: line.referenceNo, note: line.note, cashRegisterId: line.registerId ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
   await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: doc.id, amount: String(line.amount) });
   await refreshPaid(tx, doc.id);
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: "created", changes: { purchase: doc.id, amount: line.amount } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: "created", changes: { purchase: doc.id, amount: line.amount } });
   return p!.id;
 }
 
@@ -193,7 +194,7 @@ export type SavedPurchase = { id: number; docNo: string | null; /** stock came i
 export async function createPurchaseTx(tx: Tx, session: Session, input: z.infer<typeof headerSchema>, pay: { amount: number; paymentMethodId: number | null; accountId: number | null; referenceNo: string | null }): Promise<SavedPurchase> {
   const { lines, totals, header } = await buildPurchase(tx, session, input);
   const doc = await insertDocument(tx, session, { type: "purchase", status: "ordered", docType: "purchase", header, lines, totals });
-  await tx.insert(s.auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: "purchase", entityId: doc.id, action: "created", changes: { docNo: doc.docNo, grandTotal: totals.grandTotal } });
+  await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: "purchase", entityId: doc.id, action: "created", changes: { docNo: doc.docNo, grandTotal: totals.grandTotal } });
   let received = false, needsDetails = false;
   if (input.receiveNow) {
     const saved = await tx.select({ id: s.documentLines.id, quantity: s.documentLines.quantity, trackBatches: s.products.trackBatches, trackExpiry: s.products.trackExpiry })
@@ -253,7 +254,7 @@ export async function quickPurchaseTx(tx: Tx, session: Session, input: QuickPurc
   });
   const { lines, totals, header: h } = await buildPurchase(tx, session, header);
   const doc = await insertDocument(tx, session, { type: "purchase", status: "ordered", docType: "purchase", header: h, lines, totals });
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "purchase", entityId: doc.id, action: "created", changes: { docNo: doc.docNo, grandTotal: totals.grandTotal, from: "counter" } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "purchase", entityId: doc.id, action: "created", changes: { docNo: doc.docNo, grandTotal: totals.grandTotal, from: "counter" } });
   // all of it is here: receive every line in full
   const saved = await tx.select({ id: s.documentLines.id, quantity: s.documentLines.quantity }).from(s.documentLines).where(eq(s.documentLines.documentId, doc.id));
   await receivePurchaseTx(tx, session, {

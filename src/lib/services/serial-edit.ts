@@ -7,6 +7,7 @@ import { can, type Session } from "@/lib/auth/session";
 import { normaliseSerial, parseSerialList } from "@/lib/serials";
 import { attachSerialsToStock, stockTargetsFor, type Tx } from "./stock";
 import { createAdjustmentTx } from "./inventory";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * Hand edits to serials / IMEIs (docs/25 M0 polish; Quikpair ProductSerialController update / bulk add / status):
@@ -62,7 +63,7 @@ export async function renameSerialTx(tx: Tx, session: Session, input: z.infer<ty
   const label = input.which === 2 ? "IMEI 2" : "Serial";
   await tx.execute(sql`insert into product_serial_events (business_id, serial_id, event, from_status, to_status, location_id, note, user_id, at)
     values (${bid}, ${r.id}, 'renamed', ${r.status}, ${r.status}, ${r.location_id}, ${`${label} ${old ?? "—"} → ${next || "—"}: ${input.reason}`}, ${session.user.id}, now())`);
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "product_serial", entityId: r.id, action: "renamed", changes: { which: input.which, from: old, to: next || null, reason: input.reason } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "product_serial", entityId: r.id, action: "renamed", changes: { which: input.which, from: old, to: next || null, reason: input.reason } });
   return { serialId: r.id, number: input.which === 2 ? r.serial_number : next };
 }
 
@@ -82,7 +83,7 @@ export async function addSerialsToStockTx(tx: Tx, session: Session, input: z.inf
   const list = parseSerialList(input.serials);
   if (list.length > 1000) throw new AppError("At most 1000 serials at a time", "serials");
   const ids = await attachSerialsToStock(tx, { businessId: bid, locationId: input.locationId, variationId: target.variationId, productId: target.productId, serials: list.map((n) => ({ number: n })), userId: session.user.id, at: new Date() });
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "product", entityId: target.productId, action: "serials_added", changes: { locationId: input.locationId, count: ids.length } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "product", entityId: target.productId, action: "serials_added", changes: { locationId: input.locationId, count: ids.length } });
   return { added: ids.length };
 }
 
@@ -138,6 +139,6 @@ export async function setSerialStatusTx(tx: Tx, session: Session, input: z.infer
     // the adjustment marks it written off; the hand-set reason says why — keep it as lost
     await tx.execute(sql`update product_serials set status = 'lost', updated_at = now() where id = ${r.id} and status = 'scrapped'`);
   }
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "product_serial", entityId: r.id, action: "status_changed", changes: { from: r.status, to: input.status, reason: input.reason, adjustment: adjustment?.id ?? null } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "product_serial", entityId: r.id, action: "status_changed", changes: { from: r.status, to: input.status, reason: input.reason, adjustment: adjustment?.id ?? null } });
   return { serialId: r.id, status: input.status, adjustment };
 }

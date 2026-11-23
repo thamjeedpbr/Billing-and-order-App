@@ -13,6 +13,7 @@ import { refundContactTx, settleContactTx } from "./settle-post";
 import { createExpenseTx, docDateOf } from "./expense-post";
 import type { Tx } from "./stock";
 import { assertOpenPeriod } from "./period-lock";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * Money window (modules/payments.md §Money window) — one receipt (RV) or payment (PV) voucher holds many rows; each row
@@ -92,7 +93,7 @@ export async function transferFundsTx(tx: Tx, session: Session, p: { fromAccount
   const base = { businessId: bid, locationId: p.locationId, contactId: null, paymentMethodId: p.paymentMethodId, amount: String(p.amount), paidAt: p.at, referenceNo: p.referenceNo, transferId, createdBy: session.user.id };
   const [o] = await tx.insert(s.payments).values({ ...base, direction: "out", accountId: from.id, note: p.note ?? `Transfer to ${to.name}` }).returning({ id: s.payments.id });
   const [i] = await tx.insert(s.payments).values({ ...base, direction: "in", accountId: to.id, note: p.note ?? `Transfer from ${from.name}` }).returning({ id: s.payments.id });
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "payment", entityId: o!.id, action: "transfer", changes: { from: from.id, to: to.id, amount: p.amount, transferId } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: o!.id, action: "transfer", changes: { from: from.id, to: to.id, amount: p.amount, transferId } });
   return [o!.id, i!.id];
 }
 
@@ -191,7 +192,7 @@ export async function postMoneyVoucherTx(tx: Tx, session: Session, input: Vouche
     catch (e) { if (e instanceof AppError) throw new AppError(`Row ${i + 1}: ${e.message}`, `rows.${i}`); throw e; }
   }
   if (ids.length) await tx.update(s.payments).set({ voucherId: v!.id, locationId: input.locationId }).where(inArray(s.payments.id, ids));
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "money_voucher", entityId: v!.id, action: "created", changes: { docNo, direction: input.direction, rows: input.rows.length, total: total.toFixed(2) } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "money_voucher", entityId: v!.id, action: "created", changes: { docNo, direction: input.direction, rows: input.rows.length, total: total.toFixed(2) } });
   return { id: v!.id, docNo, total: total.toFixed(2), payments: ids.length };
 }
 
@@ -225,7 +226,7 @@ export async function cancelMoneyVoucherTx(tx: Tx, session: Session, id: number)
     }
   }
   await tx.update(s.moneyVouchers).set({ cancelledAt: new Date(), updatedAt: new Date() }).where(eq(s.moneyVouchers.id, id));
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "money_voucher", entityId: id, action: "cancelled", changes: { docNo: v.docNo, payments: pids.length } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "money_voucher", entityId: id, action: "cancelled", changes: { docNo: v.docNo, payments: pids.length } });
   return { id, docNo: v.docNo };
 }
 

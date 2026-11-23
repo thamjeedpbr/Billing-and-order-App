@@ -14,6 +14,7 @@ import type { ActionResult } from "@/lib/validation/common";
 import { HOME_SCREENS } from "@/lib/auth/landing-screens";
 import { businessCountry } from "@/lib/countries";
 import { normalizePhone } from "@/lib/phone";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * Staff users. Credentials live in Supabase Auth (created/updated here with the service role);
@@ -185,7 +186,7 @@ async function writeUser(session: Session, id: number | null, input: z.infer<typ
     if (input.locationIds.length) await tx.insert(s.userLocations).values([...new Set(input.locationIds)].map((locationId) => ({ userId: userId!, locationId })));
     await tx.delete(s.userPermissionOverrides).where(eq(s.userPermissionOverrides.userId, userId));
     if (input.overrides.length) await tx.insert(s.userPermissionOverrides).values(input.overrides.map((o) => ({ userId: userId!, permissionKey: o.key, effect: o.effect })));
-    await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "user", entityId: userId!, action: id ? "updated" : "created", changes: { username: input.username, homeScreen: input.homeScreen, posUiMode: input.posUiMode, roles: input.roleIds, locations: input.locationIds, passwordChanged: !!input.password, pinChanged: !!input.pin } });
+    await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "user", entityId: userId!, action: id ? "updated" : "created", changes: { username: input.username, homeScreen: input.homeScreen, posUiMode: input.posUiMode, roles: input.roleIds, locations: input.locationIds, passwordChanged: !!input.password, pinChanged: !!input.pin } });
     return { id: userId! };
   });
 }
@@ -228,7 +229,7 @@ export const setUserActive = action({
       if (!active && (await otherActiveAdmins(db, bid, id)) === 0) throw new AppError("This is the only active Admin — give another user the Admin role first");
     }
     await db.update(s.users).set({ isActive: active, updatedAt: new Date() }).where(and(eq(s.users.id, id), eq(s.users.businessId, session.business!.id)));
-    await db.insert(s.auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: "user", entityId: id, action: active ? "activated" : "deactivated" });
+    await logEvent(db, { businessId: session.business!.id, userId: session.user.id, entity: "user", entityId: id, action: active ? "activated" : "deactivated" });
     revalidatePath("/settings/users");
     return { ok: true };
   },

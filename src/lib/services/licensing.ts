@@ -7,6 +7,7 @@ import { withBusiness } from "@/lib/db/tenant";
 import { AppError } from "@/lib/errors";
 import { signLicence, type LicencePayload, type LicenceStatus } from "@/lib/licence/licence";
 import { subscriptionState } from "@/lib/platform/subscription";
+import { logPlatform } from "@/lib/db/log";
 
 /**
  * Desktop activation and licences (docs/19 §4–6). A PC activates once — the business's admin signs in, or types an
@@ -109,7 +110,7 @@ async function activate(businessId: number, via: "login" | "key" | "offline", pc
       const [{ n }] = await tx.execute<{ n: number }>(sql`select coalesce(max(substring(node_code from 2)::int), 0) + 1 as n from devices where business_id = ${businessId} and node_code ~ '^S[0-9]+$'`) as unknown as [{ n: number }];
       [device] = await tx.insert(s.devices).values({ businessId, machineHash: pc.machineHash, name: pc.name, platform: pc.platform, appVersion: pc.appVersion, tokenHash: await sha256(token), nodeCode: `S${n}`, activatedVia: via, lastSeenAt: new Date() }).returning();
     }
-    await tx.insert(s.auditLogs).values({ businessId, userId: by, entity: "device", entityId: device!.id, action: "activated", changes: { via, name: pc.name, node: device!.nodeCode } });
+    await logPlatform(tx, { businessId, userId: by, entity: "device", entityId: device!.id, action: "activated", changes: { via, name: pc.name, node: device!.nodeCode } });
     return device!;
   }).then(async (device) => {
     try {
@@ -183,14 +184,14 @@ export async function revokeDevice(businessId: number, deviceId: number, by: num
   const db = await getControlDb();
   const [d] = await db.update(s.devices).set({ revokedAt: new Date(), updatedAt: new Date() }).where(and(eq(s.devices.id, deviceId), eq(s.devices.businessId, businessId), isNull(s.devices.revokedAt))).returning({ id: s.devices.id });
   if (!d) throw new AppError("PC not found");
-  await db.insert(s.auditLogs).values({ businessId, userId: by, entity: "device", entityId: deviceId, action: "revoked" });
+  await logPlatform(db, { businessId, userId: by, entity: "device", entityId: deviceId, action: "revoked" });
 }
 
 export async function createActivationKey(businessId: number, opts: { usesAllowed: number; expiresAt: Date | null; note: string | null }, by: number | null) {
   const db = await getControlDb();
   const key = newActivationKey();
   const [k] = await db.insert(s.activationKeys).values({ businessId, keyHash: await sha256(normaliseKey(key)), hint: key.slice(-4), usesAllowed: opts.usesAllowed, expiresAt: opts.expiresAt, note: opts.note, createdBy: by }).returning({ id: s.activationKeys.id });
-  await db.insert(s.auditLogs).values({ businessId, userId: by, entity: "activation_key", entityId: k!.id, action: "created", changes: { usesAllowed: opts.usesAllowed, expiresAt: opts.expiresAt } });
+  await logPlatform(db, { businessId, userId: by, entity: "activation_key", entityId: k!.id, action: "created", changes: { usesAllowed: opts.usesAllowed, expiresAt: opts.expiresAt } });
   return key; // shown once
 }
 
@@ -202,7 +203,7 @@ export async function keysOf(businessId: number) {
 export async function revokeKey(businessId: number, keyId: number, by: number) {
   const db = await getControlDb();
   await db.update(s.activationKeys).set({ revokedAt: new Date(), updatedAt: new Date() }).where(and(eq(s.activationKeys.id, keyId), eq(s.activationKeys.businessId, businessId)));
-  await db.insert(s.auditLogs).values({ businessId, userId: by, entity: "activation_key", entityId: keyId, action: "revoked" });
+  await logPlatform(db, { businessId, userId: by, entity: "activation_key", entityId: keyId, action: "revoked" });
 }
 
 /**

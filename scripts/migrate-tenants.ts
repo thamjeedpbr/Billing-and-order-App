@@ -23,6 +23,15 @@ async function main() {
     if (!r.ok) failed++;
   }
   console.log(`${list.length} business database(s) checked, ${failed} failed`);
+  // then every log database (docs/29 §2)
+  const { logDatabasesToMigrate, migrateLogDb } = await import("../src/lib/services/log-databases");
+  const logs = await logDatabasesToMigrate();
+  for (const l of logs) {
+    const r = await migrateLogDb(l.businessId);
+    console.log(`log database ${l.businessId === 0 ? "platform" : `of business ${l.businessId}`}: ${r.ok ? `ok (v${r.version})` : `FAILED — ${r.error}`}`);
+    if (!r.ok) failed++;
+  }
+  console.log(`${logs.length} log database(s) checked`);
   process.exit(failed ? 1 : 0);
 }
 main().catch((e) => { console.error(e); process.exit(1); });

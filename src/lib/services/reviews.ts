@@ -155,8 +155,8 @@ export async function takeOverBill(sql: Sql, bid: number, docId: number, who: st
     await tx`select set_config('app.takeover', '', true)`;
     await tx`update sync_reviews set status = 'done', resolution = ${`taken over by ${me === "W" ? "the website" : `PC ${me}`}`}, resolved_by = ${who}, resolved_at = now()
       where business_id = ${bid} and tbl = 'documents' and row_uid = ${d.uid}::uuid and kind in ('cancel', 'change') and status = 'open'`;
-    await tx`insert into audit_logs (business_id, entity, entity_id, action, changes) values (${bid}, 'sale', ${docId}, 'taken_over', ${JSON.stringify({ from: d.o, to: me, by: who })}::text::jsonb)`;
-    return { taken: true };
+    // the caller logs it once this has committed (logEvent, docs/29): { from, to } say which node had it and has it now
+    return { taken: true, from: d.o, to: me, by: who };
   });
 }
 

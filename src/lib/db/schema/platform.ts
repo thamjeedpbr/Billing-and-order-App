@@ -1,4 +1,4 @@
-import { pgTable, text, boolean, integer, jsonb, timestamp, numeric, index, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { pgTable, text, boolean, integer, bigint, jsonb, timestamp, numeric, index, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { id, fk, money, timestamps } from "./_shared";
 import { businesses } from "./tenant";
@@ -89,6 +89,51 @@ export const tenantDatabases = pgTable("tenant_databases", {
   status: text("status").notNull().default("provisioning"),
   schemaVersion: integer("schema_version").notNull().default(0),
   lastError: text("last_error"),
+  ...timestamps,
+});
+
+// docs/29 — a separate database for the system log (audit_logs): one per business, optional; business_id 0 = the
+// platform's own log (super admin actions, platform events). No row = the log stays in the main database. Control only.
+export const logDatabases = pgTable("log_databases", {
+  businessId: fk("business_id").primaryKey(),       // no FK: 0 is the platform, not a business
+  urlSealed: text("url_sealed").notNull(),          // lib/db/secret-box.ts — never stored or shown in clear
+  host: text("host"),                               // shown to the super admin (no credentials)
+  // provisioning | ready | failed | needs_attention (a log migration failed) | stopped (new lines go back to the main database)
+  status: text("status").notNull().default("provisioning"),
+  schemaVersion: integer("schema_version").notNull().default(0),
+  lastError: text("last_error"),
+  lastErrorAt: timestamp("last_error_at", { withTimezone: true }),
+  // §5a: trim the oldest months above this size; never inside the last keep_days; export a month before dropping it
+  limitMb: integer("limit_mb"),
+  keepDays: integer("keep_days").notNull().default(90),
+  exportBeforeTrim: boolean("export_before_trim").notNull().default(true),
+  // the nightly size check (§5a): its size then, and "full" = the keep_days window alone is over the limit
+  sizeBytes: bigint("size_bytes", { mode: "number" }),
+  sizeCheckedAt: timestamp("size_checked_at", { withTimezone: true }),
+  full: boolean("full").notNull().default(false),
+  // the newest line in it, and the lines waiting for it in its main database's outbox — noted by the cron tick (§5)
+  lastWriteAt: timestamp("last_write_at", { withTimezone: true }),
+  waiting: integer("waiting").notNull().default(0),
+  // a change of address to a new, empty database: the old one (sealed) whose lines are still being copied across,
+  // and how far the copy got (created_at, id of the last line copied). Cleared once everything is across (§5).
+  copyFromSealed: text("copy_from_sealed"),
+  copyFromHost: text("copy_from_host"),
+  copyCursor: jsonb("copy_cursor").$type<{ at: string; id: number } | null>(),
+  copyCopied: integer("copy_copied").notNull().default(0),
+  ...timestamps,
+});
+
+// docs/29 §5a — each business's main database against its limit (0 = the control database itself). The nightly size
+// check fills the sizes; the limits are set in Super admin (null = the platform default). Control only.
+export const databaseSizes = pgTable("database_sizes", {
+  businessId: fk("business_id").primaryKey(),        // no FK: 0 is the control database
+  mainBytes: bigint("main_bytes", { mode: "number" }),
+  mainEstimated: boolean("main_estimated").notNull().default(false), // kept in the control database: its share, estimated
+  logBytes: bigint("log_bytes", { mode: "number" }), // its system log lines still in the main database
+  limitMb: integer("limit_mb"),                      // main database limit; null = platform default
+  logLimitMb: integer("log_limit_mb"),               // the log lines in the main database (no log database); null = default
+  checkedAt: timestamp("checked_at", { withTimezone: true }),
+  lastTrim: jsonb("last_trim").$type<{ at: string; lines: number; bytes: number; before: string } | null>(),
   ...timestamps,
 });
 

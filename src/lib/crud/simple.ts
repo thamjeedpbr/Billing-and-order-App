@@ -3,7 +3,6 @@ import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { z, type ZodObject, type ZodRawShape } from "zod";
 import { getDb } from "@/lib/db/client";
 import { requirePermission, type Session, ReadOnlyError, READ_ONLY_MESSAGE } from "@/lib/auth/session";
-import { auditLogs } from "@/lib/db/schema";
 import type { ActionResult } from "@/lib/validation/common";
 import { ForbiddenError, UnauthenticatedError } from "@/lib/auth/session";
 import { AppError } from "@/lib/errors";
@@ -14,6 +13,7 @@ import { AppError } from "@/lib/errors";
  * effects gets its own service instead.
  */
 import type { ReactNode } from "react";
+import { logEvent } from "@/lib/db/log";
 
 export type FieldType = "text" | "textarea" | "number" | "checkbox" | "select" | "date";
 export type FieldDef = {
@@ -125,7 +125,7 @@ export async function createSimple(cfg: SimpleCrudConfig, raw: unknown): Promise
     const values = { ...(cfg.beforeSave ? cfg.beforeSave(parsed.data, session) : parsed.data), businessId: session.business!.id };
     const [row] = await db.insert(cfg.table).values(values as never).returning({ id: cfg.table.id });
     const id = Number((row as { id: unknown }).id);
-    await db.insert(auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "created", changes: redact(values) });
+    await logEvent(db, { businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "created", changes: redact(values) });
     return { id };
   });
 }
@@ -139,7 +139,7 @@ export async function updateSimple(cfg: SimpleCrudConfig, id: number, raw: unkno
     const db = await getDb();
     const values = { ...(cfg.beforeSave ? cfg.beforeSave(parsed.data, session) : parsed.data), updatedAt: new Date() };
     await db.update(cfg.table).set(values as never).where(and(eq(cfg.table.id, id), eq(cfg.table.businessId, session.business!.id)));
-    await db.insert(auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "updated", changes: redact(values) });
+    await logEvent(db, { businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "updated", changes: redact(values) });
     return { id };
   });
 }
@@ -156,7 +156,7 @@ export async function deleteSimple(cfg: SimpleCrudConfig, id: number): Promise<A
     if (r.isSystem === true || r.isDefault === true) throw new GuardError(`This ${cfg.singular.toLowerCase()} is built in and can't be deleted`);
     if (cfg.table.deletedAt) await db.update(cfg.table).set({ deletedAt: new Date() } as never).where(where);
     else await db.delete(cfg.table).where(where);
-    await db.insert(auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "deleted" });
+    await logEvent(db, { businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "deleted" });
     return { id };
   });
 }
