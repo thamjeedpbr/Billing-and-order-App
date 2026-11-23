@@ -61,7 +61,10 @@ function errorText(e: unknown): string {
   return "Something went wrong on the server. Try again; if it keeps failing, tell the user.";
 }
 
-const READ = { readOnlyHint: true, openWorldHint: false } as const;
+// every tool states all three hints (the ChatGPT plugin review asks for explicit booleans)
+const READ = { readOnlyHint: true, destructiveHint: false, openWorldHint: false } as const;
+/** call_action on a Read & write connection: it can make bills, payments, stock moves — hard to undo, so destructive. */
+const WRITE = { readOnlyHint: false, destructiveHint: true, openWorldHint: false } as const;
 
 type Ran = { value: unknown; target?: string | null; isError?: boolean; inputHash?: string | null; result?: string | null };
 type Tool = { def: ToolDef; input: ZodType<Record<string, unknown>>; run: (a: Record<string, unknown>) => Promise<Ran> };
@@ -143,7 +146,7 @@ export function buildServer(ctx: ToolContext, audit: (row: AuditRow) => void): M
     return { value: { name: e.name, kind: e.kind, description: e.description, input: shownSchema(e), ...(e.kind === "write" ? { to_run: "Show the user a summary of this change, wait for a clear yes, then call_action with confirmed: true." } : {}) }, target: a.name };
   });
 
-  add({ name: "call_action", title: "Run an action", annotations: access === "read" ? READ : { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  add({ name: "call_action", title: "Run an action", annotations: access === "read" ? READ : WRITE,
     description: "Run one action from list_actions as this user, with `input` as describe_action shows it. Lists are paged: pass `page` and say when a list was cut short." + (access === "read" ? " This connection is read only: only read actions run." : " A change (kind: write) runs only with confirmed: true, after the user said yes to your summary of exactly this change; one yes, one call.") },
   z.object({
     name: z.string().trim().max(60), input: z.record(z.string(), z.unknown()).optional(),

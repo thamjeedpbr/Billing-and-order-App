@@ -248,3 +248,16 @@ describe("report redaction and the kitchen token", () => {
     expect(dropSecrets({ tokenNo: "A12", token_no: "7", publicToken: "x", trackingToken: "y", tokenHash: "z" })).toEqual({ tokenNo: "A12", token_no: "7" });
   });
 });
+
+describe("tool annotations", () => {
+  it("every tool states readOnlyHint, destructiveHint and openWorldHint; call_action on Read & write is destructive", async () => {
+    const { buildServer } = await import("../src/lib/mcp/tools");
+    const s = { permissions: new Set(["ai.connect", "product.view", "report.sales"]), denied: new Set(), locationIds: [], business: { id: 1, enabledModules: {}, timeZone: "Asia/Kolkata" }, user: { id: 1 } } as unknown as Session;
+    for (const access of ["read", "write"] as const) {
+      const tools = buildServer({ session: s, access, connectionName: "t", connectionId: 1, baseUrl: "https://x" }, () => {}).listTools();
+      for (const t of tools) for (const k of ["readOnlyHint", "destructiveHint", "openWorldHint"] as const) expect(typeof t.annotations?.[k], `${t.name}.${k}`).toBe("boolean");
+      const call = tools.find((t) => t.name === "call_action")!;
+      expect(call.annotations).toMatchObject(access === "write" ? { readOnlyHint: false, destructiveHint: true } : { readOnlyHint: true, destructiveHint: false });
+    }
+  });
+});
