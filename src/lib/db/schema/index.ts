@@ -17,3 +17,4 @@ export * from "./platform";
 export * from "./labels";
 export * from "./ai";
 export * from "./store";
+export * from "./logs";

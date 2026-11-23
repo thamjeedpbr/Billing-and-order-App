@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Super admin › menus and log databases — mock-up</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    --brand: #0B3D91; --brand-2: #124AA6; --brand-soft: #E8F0FD;
+    --accent: #1A5FE0; --stop: #C62828; --stop-soft: #FBEAEA;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #fff; --line: #D5DEEA; --line-soft: #E6ECF5; --well: #F4F7FC; --sel: #DCE8FB; --r: 8px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 14px; line-height: 1.4; font-feature-settings: "tnum"; }
+  h1, h2, h3, p { margin: 0; }
+  .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12.5px; }
+  .caption { max-width: 1280px; margin: 40px auto 12px; font-weight: 600; color: #22304a; font-size: 16px; }
+  .caption small { display: block; font-weight: 400; color: #4b5872; margin-top: 3px; font-size: 14px; }
+  .screen { width: 1280px; margin: 0 auto 56px; background: var(--floor); box-shadow: 0 10px 40px rgba(11,61,145,.18); position: relative; min-height: 560px; }
+
+  /* top band */
+  .top { height: 52px; background: var(--brand); color: #fff; display: flex; align-items: stretch; gap: 2px; padding: 0 20px; font-size: 14px; position: relative; }
+  .top .logo { display: flex; align-items: center; gap: 12px; padding-right: 16px; margin-right: 4px; border-right: 1px solid rgba(255,255,255,.15); }
+  .top .logo b { font-size: 18px; letter-spacing: -.2px; }
+  .top .logo span { white-space: nowrap; border-left: 1px solid rgba(255,255,255,.25); padding-left: 12px; font-weight: 600; font-size: 14px; }
+  .m { position: relative; display: flex; align-items: center; gap: 6px; padding: 0 12px; color: rgba(255,255,255,.82); font-weight: 500; white-space: nowrap; }
+  .m.on { color: #fff; box-shadow: inset 0 -3px 0 #fff; }
+  .m.open { background: rgba(255,255,255,.12); color: #fff; }
+  .m .car { font-size: 10px; opacity: .8; }
+  .badge { display: grid; place-items: center; height: 19px; min-width: 20px; padding: 0 6px; border-radius: 10px; background: rgba(255,255,255,.2); font-size: 12px; font-weight: 600; }
+  .badge.red { background: var(--stop); }
+  .top .right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .search { height: 36px; width: 250px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.1); border-radius: 8px; display: flex; align-items: center; padding: 0 10px; color: rgba(255,255,255,.7); font-size: 13.5px; }
+  .search .kbd { margin-left: auto; }
+  .kbd { font-family: "IBM Plex Mono", monospace; font-size: 11px; padding: 1px 5px; border-radius: 4px; border: 1px solid rgba(255,255,255,.35); }
+  .newb { height: 36px; display: flex; align-items: center; padding: 0 14px; background: #fff; color: var(--brand); border-radius: 8px; font-weight: 600; font-size: 13.5px; }
+  .av { width: 32px; height: 32px; border-radius: 50%; background: #fff; color: var(--brand); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+
+  .drop { position: absolute; top: 52px; left: 0; z-index: 10; width: 270px; background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 0 0 10px 10px; box-shadow: 0 16px 40px rgba(11,61,145,.22); padding: 4px; }
+  .drop a { display: flex; flex-direction: column; padding: 8px 12px; border-radius: 6px; text-decoration: none; color: var(--ink); }
+  .drop a b { font-weight: 600; font-size: 13.5px; display: flex; align-items: center; gap: 6px; }
+  .drop a small { color: var(--ink-3); font-size: 12px; }
+  .drop a.hi { background: var(--sel); }
+  .drop hr { border: 0; border-top: 1px solid var(--line-soft); margin: 4px 0; }
+
+  main { padding: 18px 20px 24px; display: flex; flex-direction: column; gap: 12px; }
+  .crumb { font-size: 12.5px; color: var(--ink-3); }
+  .ph { display: flex; align-items: flex-end; gap: 12px; }
+  .ph h1 { font-size: 22px; font-weight: 600; }
+  .ph p { color: var(--ink-2); font-size: 13.5px; margin-top: 2px; }
+  .ph .acts { margin-left: auto; display: flex; gap: 8px; }
+  .btn { height: 34px; padding: 0 13px; border-radius: var(--r); border: 1px solid var(--line); background: #fff; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; white-space: nowrap; color: var(--ink); }
+  .btn.pri { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.red { color: var(--stop); }
+  .btn.sm { height: 30px; font-size: 13px; padding: 0 10px; }
+  .pill { display: inline-flex; align-items: center; height: 21px; padding: 0 8px; border-radius: 11px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .pill.blue { background: var(--brand-soft); color: var(--brand-2); }
+  .pill.solid { background: var(--accent); color: #fff; }
+  .pill.red { background: var(--stop-soft); color: var(--stop); }
+  .pill.grey { background: #E3E8F0; color: var(--ink-2); }
+  .toolbar { display: flex; gap: 8px; align-items: center; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs span { height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; font-size: 13px; font-weight: 500; }
+  .tabs span.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+  .tabs span i { font-style: normal; font-size: 11.5px; font-weight: 600; opacity: .75; }
+  .fsearch { height: 32px; width: 260px; border: 1px solid var(--line); border-radius: 8px; background: #fff; display: flex; align-items: center; padding: 0 10px; color: var(--ink-3); font-size: 13px; margin-left: auto; }
+  .box { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .box > h2 { font-size: 14.5px; font-weight: 600; padding: 10px 14px; border-bottom: 1px solid var(--line-soft); display: flex; align-items: center; gap: 8px; }
+  .box > h2 .r { margin-left: auto; display: flex; gap: 6px; }
+  .pad { padding: 12px 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 12.5px; padding: 7px 10px; border-bottom: 1px solid var(--line); background: var(--well); white-space: nowrap; }
+  th.grp { text-align: center; border-left: 1px solid var(--line); color: var(--brand-2); background: var(--brand-soft); }
+  td { padding: 7px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+  td.bl, th.bl { border-left: 1px solid var(--line-soft); }
+  td.num, th.num { text-align: right; }
+  tr:last-child td { border-bottom: 0; }
+  td .sub { display: block; color: var(--ink-3); font-size: 12px; }
+  .warn { color: var(--stop); font-weight: 600; }
+  .dim { color: var(--ink-3); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 10px; font-size: 13.5px; }
+  .kv dt { color: var(--ink-2); }
+  .kv dd { margin: 0; }
+  .acts-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+  .note { font-size: 12.5px; color: var(--ink-3); margin-top: 8px; }
+  .alert { display: flex; gap: 10px; align-items: center; background: var(--stop-soft); color: var(--stop); border-radius: 8px; padding: 8px 12px; font-size: 13px; font-weight: 500; margin-top: 10px; }
+  .alert .btn { margin-left: auto; }
+  .ltabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
+  .ltabs span { padding: 8px 14px; font-size: 13.5px; font-weight: 500; color: var(--ink-2); }
+  .ltabs span.on { color: var(--brand); box-shadow: inset 0 -3px 0 var(--brand); font-weight: 600; }
+
+  .bar { height: 8px; border-radius: 4px; background: var(--line-soft); overflow: hidden; margin-top: 4px; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+  .bar i.red { background: var(--stop); }
+  .size { min-width: 120px; }
+  .size small { color: var(--ink-3); font-size: 12px; }
+  .ck { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--line); display: inline-grid; place-items: center; font-size: 11px; color: #fff; }
+  .ck.on { background: var(--accent); border-color: var(--accent); }
+  /* modal */
+  .veil { position: absolute; inset: 0; background: rgba(18,28,46,.35); display: grid; place-items: center; z-index: 20; }
+  .modal { width: 560px; background: #fff; border-radius: 12px; box-shadow: 0 24px 60px rgba(11,61,145,.3); overflow: hidden; }
+  .modal h3 { font-size: 16px; font-weight: 600; padding: 14px 16px; border-bottom: 1px solid var(--line-soft); }
+  .modal .body { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .modal label { font-size: 12.5px; color: var(--ink-2); font-weight: 500; display: block; margin-bottom: 4px; }
+  .input { height: 38px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; display: flex; align-items: center; font-size: 13px; color: var(--ink-2); }
+  .check { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; }
+  .check .bx { width: 16px; height: 16px; border-radius: 4px; background: var(--accent); flex: none; margin-top: 2px; color: #fff; font-size: 11px; display: grid; place-items: center; }
+  .steps { border: 1px solid var(--line-soft); border-radius: 8px; font-size: 13px; }
+  .steps div { display: flex; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--line-soft); }
+  .steps div:first-child { border-top: 0; }
+  .steps .ok { color: var(--accent); font-weight: 700; width: 16px; }
+  .modal .foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line-soft); background: var(--well); }
+</style>
+</head>
+<body>
+
+<!-- ───────────── Screen 1 ───────────── -->
+<div class="caption">1 · The new top menu, with Databases open, on Databases › Databases
+  <small>10 flat tabs become 6 menus. One list shows every business's main database and log database. The filters pick out businesses with no log database, lines waiting, or a database that needs an update.</small></div>
+<div class="screen">
+  <div class="top">
+    <div class="logo"><b>quikpair</b><span>Super admin</span></div>
+    <div class="m">Dashboard</div>
+    <div class="m">Customers <span class="badge">42</span><span class="badge red">3</span><span class="car">▾</span></div>
+    <div class="m">Devices &amp; connections <span class="car">▾</span></div>
+    <div class="m on open">Databases <span class="car">▾</span>
+      <div class="drop">
+        <a class="hi"><b>Databases</b><small>Every business's main and log database</small></a>
+        <a><b>Platform log database</b><small>Where your own Super admin actions are logged</small></a>
+        <hr>
+        <a><b>Updates <span class="pill red">2 behind</span></b><small>App version, database updates</small></a>
+      </div>
+    </div>
+    <div class="m">System log</div>
+    <div class="m">Guide</div>
+    <div class="right">
+      <div class="search">Find a business or owner… <span class="kbd">F3</span></div>
+      <div class="newb">+ New business</div>
+      <div class="av">TL</div>
+    </div>
+  </div>
+  <main>
+    <div class="ph">
+      <div><h1>Databases</h1><p>Where each business's data and system log are kept.</p></div>
+      <div class="acts"><span class="btn">Update all behind</span></div>
+    </div>
+    <div class="toolbar">
+      <div class="tabs">
+        <span class="on">All <i>42</i></span>
+        <span>No log database <i>31</i></span>
+        <span>Lines waiting <i>1</i></span>
+        <span>Needs attention <i>2</i></span>
+        <span>Getting full <i>1</i></span>
+        <span>Offline only <i>4</i></span>
+      </div>
+      <div class="fsearch">Search business or host…</div>
+    </div>
+    <div class="box">
+      <table>
+        <thead>
+          <tr><th rowspan="2">Business</th><th colspan="3" class="grp">Main database</th><th colspan="4" class="grp">Log database</th></tr>
+          <tr><th class="bl">Where</th><th>Status</th><th>Size / limit</th><th class="bl">Where</th><th>Status</th><th>Size / limit</th><th>Last write</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><b>Rahman Stores</b><span class="sub">#12 · rahmanstores.quikpair.com</span></td>
+            <td class="bl mono">db.rahman-main.supabase.co</td><td><span class="pill solid">Ready</span></td><td class="size">212 MB <small>/ 450</small><div class="bar"><i style="width:47%"></i></div></td>
+            <td class="bl mono">db.rahman-logs.supabase.co</td><td><span class="pill solid">Ready</span></td><td class="size">361 MB <small>/ 450</small><div class="bar"><i style="width:80%"></i></div></td><td>2 min ago</td></tr>
+          <tr><td><b>ABC Mobiles</b><span class="sub">#17</span></td>
+            <td class="bl mono">pg.abc-hosting.in</td><td><span class="pill solid">Ready</span></td><td class="size">96 MB <small>/ 450</small><div class="bar"><i style="width:21%"></i></div></td>
+            <td class="bl mono">pg.abc-hosting.in / abc_logs</td><td><span class="pill red">Can't reach</span></td><td class="size">140 MB <small>/ 450</small><div class="bar"><i style="width:31%"></i></div></td><td><span class="warn">146 waiting</span><span class="sub">since 10:42</span></td></tr>
+          <tr><td><b>Demo Chicken Stall</b><span class="sub">#3</span></td>
+            <td class="bl dim">Main database (this server)</td><td><span class="pill grey">Shared</span></td><td class="size">31 MB <small>/ 450 · est.</small><div class="bar"><i style="width:7%"></i></div></td>
+            <td class="bl dim">In its main database</td><td><span class="pill grey">None</span></td><td class="size dim">4 MB of the 31</td><td>Today 11:05</td></tr>
+          <tr><td><b>City Bakers</b><span class="sub">#21</span></td>
+            <td class="bl mono">db.citybakers.supabase.co</td><td><span class="pill red">Needs update</span></td><td class="size"><span class="warn">412 MB</span> <small>/ 450</small> <span class="pill red">Getting full</span><div class="bar"><i class="red" style="width:92%"></i></div></td>
+            <td class="bl dim">In its main database</td><td><span class="pill grey">None</span></td><td class="size dim">188 MB of the 412</td><td>Yesterday</td></tr>
+          <tr><td><b>Full Access Demo</b><span class="sub">#5</span></td>
+            <td class="bl mono">db.fad-main.supabase.co</td><td><span class="pill solid">Ready</span></td><td class="size">18 MB <small>/ 450</small><div class="bar"><i style="width:4%"></i></div></td>
+            <td class="bl mono">db.fad-logs.supabase.co</td><td><span class="pill solid">Ready</span></td><td class="size">2 MB <small>/ 450</small><div class="bar"><i style="width:1%"></i></div></td><td>18 min ago</td></tr>
+          <tr><td><b>Karim Traders</b><span class="sub">#30</span></td>
+            <td class="bl dim">On its PCs</td><td><span class="pill grey">Offline only</span></td><td class="dim">—</td>
+            <td class="bl dim">On its PCs</td><td><span class="pill grey">—</span></td><td class="dim">—</td><td class="dim">—</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">City Bakers is at 92%: its log is 188 MB of the 412, so adding a log database alone frees almost half. Click a row to open the business's Data tab, where the databases are changed. The other menus: <b>Customers ▾</b> = Businesses, Plans, Payments · <b>Devices &amp; connections ▾</b> = PCs &amp; keys, AI assistants, Integrations.</p>
+  </main>
+</div>
+
+<!-- ───────────── Screen 2 ───────────── -->
+<div class="caption">2 · Business › Data tab: a box for each database
+  <small>The main database box is as it is today. The new Log database box shows where the log is, how many lines it holds, and any lines waiting because the log database couldn't be reached.</small></div>
+<div class="screen">
+  <div class="top">
+    <div class="logo"><b>quikpair</b><span>Super admin</span></div>
+    <div class="m">Dashboard</div>
+    <div class="m on">Customers <span class="badge">42</span><span class="badge red">3</span><span class="car">▾</span></div>
+    <div class="m">Devices &amp; connections <span class="car">▾</span></div>
+    <div class="m">Databases <span class="car">▾</span></div>
+    <div class="m">System log</div>
+    <div class="m">Guide</div>
+    <div class="right"><div class="search">Find a business or owner… <span class="kbd">F3</span></div><div class="newb">+ New business</div><div class="av">TL</div></div>
+  </div>
+  <main>
+    <div class="crumb">Businesses › ABC Mobiles</div>
+    <div class="ph"><div><h1>ABC Mobiles <span class="pill blue">Own database</span> <span class="pill red">Log: 146 waiting</span></h1><p>#17 · Owner abc@… · Mobile shop Pro, paid until 31 Jan 2027</p></div></div>
+    <div class="ltabs"><span>Overview</span><span>Plan &amp; payments</span><span>Users</span><span class="on">Data</span><span>PCs</span><span>Activity</span></div>
+    <div class="grid2">
+      <div class="box">
+        <h2>Main database <span class="pill solid">Ready</span></h2>
+        <div class="pad">
+          <dl class="kv">
+            <dt>Kind</dt><dd>Own cloud database</dd>
+            <dt>Host</dt><dd class="mono">pg.abc-hosting.in</dd>
+            <dt>Version</dt><dd>148 · up to date</dd>
+            <dt>Holds</dt><dd>Bills, stock, contacts, users, settings</dd>
+            <dt>Size</dt><dd>96 MB of 450 MB<div class="bar"><i style="width:21%"></i></div></dd>
+            <dt>Limit</dt><dd>450 MB · warn at 80% <a class="dim">Change</a></dd>
+          </dl>
+          <div class="acts-row"><span class="btn sm">Update database</span><span class="btn sm">Move to a bigger database</span><span class="btn sm">Clean up…</span><span class="btn sm">Export</span></div>
+        </div>
+      </div>
+      <div class="box">
+        <h2>Log database <span class="pill red">Can't reach</span></h2>
+        <div class="pad">
+          <dl class="kv">
+            <dt>Host</dt><dd class="mono">pg.abc-hosting.in / abc_logs</dd>
+            <dt>Version</dt><dd>3 · up to date</dd>
+            <dt>Size</dt><dd>140 MB of 450 MB · 51,904 lines since Mar 2026<div class="bar"><i style="width:31%"></i></div></dd>
+            <dt>Auto-remove</dt><dd>Oldest months over 450 MB · always keep 90 days · export first <a class="dim">Change</a></dd>
+            <dt>Last write</dt><dd>Today 10:41</dd>
+            <dt>Last error</dt><dd class="warn">Connection timed out (10 s)</dd>
+          </dl>
+          <div class="alert">146 log lines are waiting in the main database. They move across by themselves once it answers. <span class="btn sm">Try now</span></div>
+          <div class="acts-row"><span class="btn sm">Test connection</span><span class="btn sm pri">Change address</span><span class="btn sm">Update</span><span class="btn sm red">Stop using it</span></div>
+          <p class="note">"Stop using it" sends new lines back to the main database. Lines already in the log database stay there, and you can copy them back.</p>
+        </div>
+      </div>
+    </div>
+    <div class="box">
+      <h2>A business with no log database: the same box, empty</h2>
+      <div class="pad" style="display:flex;align-items:center;gap:14px">
+        <div style="flex:1"><b>Log kept in the main database</b><p class="note" style="margin-top:2px">22,780 lines. Add a log database to keep the system log apart from the shop's data. The main database stays smaller and faster.</p></div>
+        <span class="btn pri">+ Add log database</span>
+      </div>
+    </div>
+  </main>
+  <div class="veil">
+    <div class="modal">
+      <h3>Change log database: ABC Mobiles</h3>
+      <div class="body">
+        <div><label>New log database address</label><div class="input mono">postgresql://abc_logs:••••••@db.abc-logs.supabase.co:5432/postgres</div></div>
+        <div><label>Direct address for updates (only if the one above goes through a pooler)</label><div class="input dim">Optional</div></div>
+        <div class="steps">
+          <div><span class="ok">✓</span>Reached it over TLS · PostgreSQL 16.4</div>
+          <div><span class="ok">✓</span>Can create tables</div>
+          <div><span class="ok">✓</span>Empty, so safe to use</div>
+        </div>
+        <div class="check"><span class="bx">✓</span><div><b>Copy the existing log across</b> (51,904 lines + 146 waiting)<p class="note" style="margin-top:2px">Runs in the background and checks the counts. The old database is kept until you remove it.</p></div></div>
+      </div>
+      <div class="foot"><span class="btn">Cancel</span><span class="btn pri">Switch to the new address</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- ───────────── Screen 3 ───────────── -->
+<div class="caption">3 · System log (today's "Activity")
+  <small>"All businesses" shows your own Super admin actions and platform events, from the platform log database. Picking a business reads that business's own log, including what its staff did.</small></div>
+<div class="screen" style="min-height:0">
+  <div class="top">
+    <div class="logo"><b>quikpair</b><span>Super admin</span></div>
+    <div class="m">Dashboard</div>
+    <div class="m">Customers <span class="badge">42</span><span class="badge red">3</span><span class="car">▾</span></div>
+    <div class="m">Devices &amp; connections <span class="car">▾</span></div>
+    <div class="m">Databases <span class="car">▾</span></div>
+    <div class="m on">System log</div>
+    <div class="m">Guide</div>
+    <div class="right"><div class="search">Find a business or owner… <span class="kbd">F3</span></div><div class="newb">+ New business</div><div class="av">TL</div></div>
+  </div>
+  <main>
+    <div class="ph">
+      <div><h1>System log</h1><p>Read from the platform log database · db.platform-logs.supabase.co</p></div>
+      <div class="acts"><span class="btn">Export</span></div>
+    </div>
+    <div class="toolbar">
+      <span class="btn sm">Business: All businesses ▾</span>
+      <div class="tabs"><span class="on">Today</span><span>7 days</span><span>30 days</span><span>Custom…</span></div>
+      <span class="btn sm">Who: Anyone ▾</span>
+      <span class="btn sm">What: Everything ▾</span>
+      <div class="fsearch">Search the log…</div>
+    </div>
+    <div class="box">
+      <table>
+        <thead><tr><th style="width:110px">When</th><th>Business</th><th>Who</th><th>What</th><th>Record</th></tr></thead>
+        <tbody>
+          <tr><td>11:48</td><td>ABC Mobiles</td><td>Thamjeed <span class="pill blue">Super admin</span></td><td>changed the log database address</td><td class="mono">tenant_database #17</td></tr>
+          <tr><td>11:20</td><td>Rahman Stores</td><td>Thamjeed <span class="pill blue">Super admin</span></td><td>recorded a payment of ₹1,500 · UPI</td><td class="mono">subscription #12</td></tr>
+          <tr><td>10:42</td><td>ABC Mobiles</td><td class="dim">System</td><td><span class="warn">log database not reachable, writing to the main database</span></td><td class="mono">log_database #17</td></tr>
+          <tr><td>09:15</td><td>City Bakers</td><td class="dim">System</td><td>database update failed: needs attention</td><td class="mono">tenant_database #21</td></tr>
+          <tr><td>08:02</td><td>Karim Traders</td><td class="dim">System</td><td>activated a PC (S2)</td><td class="mono">device #88</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+</div>
+
+<!-- ───────────── Screen 4 ───────────── -->
+<div class="caption">4 · Business › Data › Clean up (City Bakers, main database 92% full)
+  <small>Only housekeeping data is offered. Each row shows how much would go and what you lose. Sales, purchases, payments, stock and accounts are never listed. Preview first, then remove.</small></div>
+<div class="screen" style="min-height:0">
+  <div class="top">
+    <div class="logo"><b>quikpair</b><span>Super admin</span></div>
+    <div class="m">Dashboard</div>
+    <div class="m on">Customers <span class="badge">42</span><span class="badge red">3</span><span class="car">▾</span></div>
+    <div class="m">Devices &amp; connections <span class="car">▾</span></div>
+    <div class="m">Databases <span class="car">▾</span></div>
+    <div class="m">System log</div>
+    <div class="m">Guide</div>
+    <div class="right"><div class="search">Find a business or owner… <span class="kbd">F3</span></div><div class="newb">+ New business</div><div class="av">TL</div></div>
+  </div>
+  <main>
+    <div class="crumb">Businesses › City Bakers › Data</div>
+    <div class="ph">
+      <div><h1>Clean up: City Bakers</h1><p>Main database 412 MB of 450 MB. Ticked rows below free about <b>231 MB</b>.</p></div>
+      <div class="acts"><span class="btn">Cancel</span><span class="btn pri">Remove ticked (231 MB)</span></div>
+    </div>
+    <div class="box">
+      <h2>Best first: move the log out <span class="r"><span class="btn sm pri">+ Add log database</span></span></h2>
+      <div class="pad" style="font-size:13.5px">The system log is <b>188 MB</b> of this database. Moving it to a log database frees that space and keeps every line. Or tick "Old log lines" below to remove lines older than the "always keep" window.</div>
+    </div>
+    <div class="box">
+      <table>
+        <thead><tr><th style="width:34px"></th><th>Data</th><th>Rule</th><th class="num">Rows</th><th class="num">Space</th><th>What you lose</th></tr></thead>
+        <tbody>
+          <tr><td><span class="ck on">✓</span></td><td><b>Old log lines</b></td><td>older than 90 days</td><td class="num">402,118</td><td class="num">162 MB</td><td>activity history before 25 Aug 2026 <span class="dim">(exported to a file first)</span></td></tr>
+          <tr><td><span class="ck on">✓</span></td><td><b>Kitchen tickets</b></td><td>served / cancelled, older than 90 days</td><td class="num">61,440</td><td class="num">38 MB</td><td>kitchen timing reports for those days. Bills are kept.</td></tr>
+          <tr><td><span class="ck on">✓</span></td><td><b>Finished background jobs</b></td><td>done / failed, older than 30 days</td><td class="num">88,902</td><td class="num">17 MB</td><td>nothing the shop sees</td></tr>
+          <tr><td><span class="ck on">✓</span></td><td><b>Print jobs</b></td><td>printed, older than 30 days</td><td class="num">54,210</td><td class="num">9 MB</td><td>the reprint-from-queue history</td></tr>
+          <tr><td><span class="ck on">✓</span></td><td><b>Store sign-in codes &amp; sessions</b></td><td>expired</td><td class="num">12,804</td><td class="num">3 MB</td><td>nothing</td></tr>
+          <tr><td><span class="ck"></span></td><td><b>Parked bills never billed</b></td><td>older than 90 days, no number</td><td class="num">214</td><td class="num">1 MB</td><td>the unfinished carts</td></tr>
+          <tr><td><span class="ck"></span></td><td><b>AI assistant call history</b></td><td>older than 90 days</td><td class="num">1,920</td><td class="num">1 MB</td><td>which tools the AI called back then</td></tr>
+          <tr><td><span class="ck"></span></td><td><b>Store API errors</b></td><td>older than 30 days</td><td class="num">340</td><td class="num">&lt; 1 MB</td><td>old error history</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Never offered here: sales, purchases, returns, payments, journals, stock, numbered cancelled bills, repair / rental / serial history. They are the books and must be kept for tax. To make those smaller, use "Move to a bigger database", or later "Archive old years".</p>
+  </main>
+</div>
+
+</body>
+</html>

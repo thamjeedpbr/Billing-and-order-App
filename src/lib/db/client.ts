@@ -2,6 +2,7 @@ import { cache } from "react";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "./schema";
+import { withLogFrames } from "./log-frame";
 
 const isWorkers = typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers";
 
@@ -31,7 +32,8 @@ const poolOpts = {
 // a business's own database (docs/20): fewer connections each — there may be many of them in one process
 const tenantPoolOpts = { ...poolOpts, max: isWorkers ? 1 : 2, idle_timeout: isWorkers ? 5 : 30 } as const;
 
-const make = (url: string, opts: postgres.Options<Record<string, never>> = poolOpts) => drizzle(postgres(url, opts), { schema, casing: "snake_case" });
+// every client's transactions hold their system-log lines until they commit (log-frame.ts, docs/29 §3)
+const make = (url: string, opts: postgres.Options<Record<string, never>> = poolOpts) => withLogFrames(drizzle(postgres(url, opts), { schema, casing: "snake_case" }));
 export type Db = ReturnType<typeof make>;
 
 let _shared: Db | undefined;
@@ -54,10 +56,11 @@ export async function getControlDb(): Promise<Db> {
 /** The desktop app working straight on the business's own (shared) database — setup D. */
 export const isDirectDesktop = () => process.env.APP_RUNTIME === "desktop" && process.env.DESKTOP_SETUP === "direct";
 
-// Businesses' own databases: one client per address — per request on Workers, per process elsewhere.
+// Businesses' own databases and log databases (docs/20, docs/29): one client per address — per request on Workers,
+// per process elsewhere.
 const tenantClients = new Map<string, Db>();
 const tenantClientsPerRequest = cache(() => new Map<string, Db>());
-function tenantDb(url: string): Db {
+export function dbAt(url: string): Db {
   const m = isWorkers ? tenantClientsPerRequest() : tenantClients;
   let db = m.get(url);
   if (!db) {
@@ -81,7 +84,7 @@ export async function getDb(): Promise<Db> {
   if (!t) return getControlDb();
   const unavailable = tenantReady(t);
   if (unavailable) throw unavailable;
-  return tenantDb(t.url!);
+  return dbAt(t.url!);
 }
 
 export { schema };

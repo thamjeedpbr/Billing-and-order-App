@@ -33,7 +33,9 @@ const CONTROL_ONLY = new Set(["permissions", "plans", "subscriptions", "subscrip
   // sign-in codes (docs/27 §6): found by WhatsApp's message id before any business database is chosen
   "ecom_otp_requests",
   // the platform's own integration settings (docs/27 §7e): control database only
-  "platform_settings"]);
+  "platform_settings",
+  // the log database addresses (docs/29): control database only
+  "log_databases"]);
 
 export type TablePlan = { table: string; columns: string[]; where: string };
 

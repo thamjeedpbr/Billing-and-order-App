@@ -2,6 +2,8 @@ import { enqueue, runLightJobs } from "@/lib/jobs/queue";
 import { sign, verify } from "@/lib/auth/signing";
 import { withBusiness } from "@/lib/db/tenant";
 import { readyTenants } from "@/lib/services/tenants";
+import { getDb } from "@/lib/db/client";
+import { moveWaitingLogs, prepareLogDatabases } from "@/lib/db/log";
 
 // Light job runner (docs/12 §4). Triggered by the Worker `scheduled()` handler (see worker.ts), by a Vercel cron
 // (vercel.json — GET with `Authorization: Bearer $CRON_SECRET`), the desktop shell, or manually with the secret.
@@ -32,12 +34,17 @@ async function run() {
     await enqueue("stock_drift_check", {}, { idempotencyKey: `stock_drift_check:${new Date().toISOString().slice(0, 10)}` });
     await enqueue("rental_daily", {}, { idempotencyKey: `rental_daily:${new Date().toISOString().slice(0, 13)}` }); // hourly
     await enqueue("repair_daily", {}, { idempotencyKey: `repair_daily:${new Date().toISOString().slice(0, 10)}` }); // daily: warranty-ending reminders
-    return runLightJobs();
+    const jobs = await runLightJobs();
+    // log lines that waited for an unreachable log database (docs/29 §3)
+    const logs = await moveWaitingLogs(await getDb()).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
+    return { jobs, logs };
   };
   // the control database, then every business with its own database (docs/20 §2) — one failing never stops the rest
   const ran: Record<string, unknown> = { control: await withBusiness(null, () => tick(true)) };
   for (const bid of await readyTenants()) {
     try { ran[bid] = await withBusiness(bid, () => tick()); } catch (e) { ran[bid] = { error: e instanceof Error ? e.message : String(e) }; }
   }
+  // the coming months' partitions in every log database (docs/29 §2)
+  ran.log_databases = await prepareLogDatabases().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
   return Response.json({ ran });
 }

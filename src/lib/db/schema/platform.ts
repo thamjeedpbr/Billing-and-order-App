@@ -92,6 +92,24 @@ export const tenantDatabases = pgTable("tenant_databases", {
   ...timestamps,
 });
 
+// docs/29 — a separate database for the system log (audit_logs): one per business, optional; business_id 0 = the
+// platform's own log (super admin actions, platform events). No row = the log stays in the main database. Control only.
+export const logDatabases = pgTable("log_databases", {
+  businessId: fk("business_id").primaryKey(),       // no FK: 0 is the platform, not a business
+  urlSealed: text("url_sealed").notNull(),          // lib/db/secret-box.ts — never stored or shown in clear
+  host: text("host"),                               // shown to the super admin (no credentials)
+  // provisioning | ready | failed | needs_attention (a log migration failed) | stopped (new lines go back to the main database)
+  status: text("status").notNull().default("provisioning"),
+  schemaVersion: integer("schema_version").notNull().default(0),
+  lastError: text("last_error"),
+  lastErrorAt: timestamp("last_error_at", { withTimezone: true }),
+  // §5a: trim the oldest months above this size; never inside the last keep_days; export a month before dropping it
+  limitMb: integer("limit_mb"),
+  keepDays: integer("keep_days").notNull().default(90),
+  exportBeforeTrim: boolean("export_before_trim").notNull().default(true),
+  ...timestamps,
+});
+
 // docs/20 §2 — which business a login belongs to, read before the business's own database is opened. No row = the
 // login's user lives in this (control) database (super admins, businesses not moved yet).
 export const loginDirectory = pgTable("login_directory", {
