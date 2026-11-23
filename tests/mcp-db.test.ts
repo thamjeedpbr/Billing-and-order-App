@@ -94,7 +94,9 @@ run("AI connector over /mcp", () => {
     expect((await call({ jsonrpc: "2.0", method: "notifications/initialized" })).res.status).toBe(202);
     const list = await call({ jsonrpc: "2.0", id: 2, method: "tools/list" });
     const names = list.json.result.tools.map((t: { name: string }) => t.name);
-    expect(names).toEqual(expect.arrayContaining(["get_current_user", "search", "fetch", "run_report", "list_actions", "describe_action", "call_action", "get_help"]));
+    expect(names).toEqual(expect.arrayContaining(["get_current_user", "search", "fetch", "run_report", "get_help", "sales_list", "contacts_ledger", "options_list"]));
+    expect(names).not.toEqual(expect.arrayContaining(["call_action"])); // each action is its own tool
+    expect(names.some((n: string) => n === "contacts_create")).toBe(false); // a read-only connection lists no change
     expect(init.json.result.serverInfo.websiteUrl).toBeTruthy();
   });
 
@@ -125,26 +127,26 @@ run("AI connector over /mcp", () => {
     expect(Array.isArray(r.value.rows)).toBe(true);
   });
 
-  it("lists, describes and runs read actions; refuses unknown ones", async () => {
-    const acts = await tool("list_actions", { filter: "sales" });
-    expect((acts.value.actions as Array<{ name: string }>).map((a) => a.name)).toContain("sales.list");
-    const d = await tool("describe_action", { name: "sales.list" });
-    expect((d.value.input as { properties: Record<string, unknown> }).properties).toHaveProperty("from");
-    const r = await tool("call_action", { name: "sales.list", input: { page: 1 } });
+  it("offers each read action as its own tool, with its schema; refuses unknown ones", async () => {
+    const list = await call({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+    const sales = list.json.result.tools.find((t: { name: string }) => t.name === "sales_list");
+    expect(sales.inputSchema.properties).toHaveProperty("from");
+    expect(sales.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+    const r = await tool("sales_list", { page: 1 });
     expect(r.isError).toBe(false);
     expect(r.value).toMatchObject({ page: 1, per_page: 30, total: 0 });
-    expect((await tool("call_action", { name: "users.create", input: {} })).value).toMatch(/No action/);
-    expect((await tool("call_action", { name: "sales.list", input: { from: "yesterday" } })).value).toMatch(/from:/);
+    expect((await call({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "users_create", arguments: {} } })).json.error).toBeTruthy();
+    expect((await tool("sales_list", { from: "yesterday" })).value).toMatch(/from:/);
   });
 
   it("a role without the permission is told so, and sees only what it may", async () => {
     const list = await call({ jsonrpc: "2.0", id: 2, method: "tools/list" }, readerToken);
     const report = list.json.result.tools.find((t: { name: string }) => t.name === "run_report");
     expect(report).toBeUndefined(); // the clerk may run no report at all
-    const r = await tool("call_action", { name: "sales.list", input: {} }, readerToken);
+    const r = await tool("sales_list", {}, readerToken); // not listed for the clerk; called anyway, it says why
     expect(r.isError).toBe(true);
     expect(r.value).toMatch(/lacks the permission sale\.view_own.*Settings › Roles/);
-    const p = await tool("call_action", { name: "products.list", input: {} }, readerToken);
+    const p = await tool("products_list", {}, readerToken);
     expect(p.isError).toBe(false);
   });
 

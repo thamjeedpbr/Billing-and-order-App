@@ -172,7 +172,7 @@ No migration.
 
 ## AI connector (MCP) — slice 1, 2026-11-20 — docs/26
 - Optional module `ai` + `ai.connect` / `ai.manage`; `ai_connections` and `ai_tool_calls` in the control database (migration 0039, never synced to PCs). `POST /mcp` (stateless JSON-RPC, 401 + `WWW-Authenticate` discovery header, 405 on GET, batch ≤ 20, rate limits) acting as the token's user through `withPrincipal()` in `lib/auth/session.ts`.
-- Tools: `get_current_user`, `search`, `fetch`, `run_report` (every report with a runner + repair / rental / used phones; named periods in the business's time zone), `list_actions` / `describe_action` / `call_action` over a read-only action catalog (22 list / ledger entries) with the module → access → permission gate, cost / profit / seller fields hidden per role, audit row per call.
+- Tools: `get_current_user`, `search`, `fetch`, `run_report` (every report with a runner + repair / rental / used phones; named periods in the business's time zone), one tool per entry of a read-only action catalog (`sales_list` …; until 2026-11 the generic `list_actions` / `describe_action` / `call_action`) (22 list / ledger entries) with the module → access → permission gate, cost / profit / seller fields hidden per role, audit row per call.
 - Settings › AI assistants: connector address, personal tokens (shown once), my connections and everyone's (`ai.manage`) with Disconnect. Tests: `tests/mcp.test.ts`, `tests/mcp-db.test.ts` (end to end through the route).
 
 ## AI connector (MCP) — slice 2, 2026-11-20 — docs/26
@@ -181,7 +181,7 @@ No migration.
 
 ## AI connector (MCP) — slice 3, 2026-11-20 — docs/26
 - Read & write connections can make changes: 43 write entries in `lib/mcp/writes.ts` (customers, products and prices, bills, payments, returns, purchases, money vouchers, wallet, expenses, stock adjustments and transfers, orders, repair jobs, rentals, used phones), each the app's own action with its own schema and permission (`actionMeta`), plus `options.list` for the ids they need.
-- `call_action` runs a change only with `confirmed: true`, refuses the same successful change again within 10 minutes (migration 0041: `ai_tool_calls.input_hash` / `result`), hides POS / server-only fields and lock codes, and turns full-replace updates into patches. "Common jobs" in the server instructions. The AI tables stay in the control database when a business moves to its own (`tenant-move.ts`). Tests: `tests/mcp-writes.test.ts`.
+- An action tool runs a change only with `confirmed: true`, refuses the same successful change again within 10 minutes (migration 0041: `ai_tool_calls.input_hash` / `result`), hides POS / server-only fields and lock codes, and turns full-replace updates into patches. "Common jobs" in the server instructions. The AI tables stay in the control database when a business moves to its own (`tenant-move.ts`). Tests: `tests/mcp-writes.test.ts`.
 
 ## AI connector (MCP) — slice 4, 2026-11-20 — docs/26
 - Settings › AI assistants rebuilt from `docs/mockups/ai-assistants.html`: setup steps per AI app, Mine / Everyone, 30-day calls and changes, Make read only, an Activity side panel in plain words with links to what changes made. Super admin › AI assistants (`/admin/ai`): KPIs, by business with Disconnect all, the AI apps that signed in with Block / Unblock — reasons logged. Migration 0042 (`revoked_reason`, `oauth_clients.blocked_*`). Tests: `tests/mcp-activity.test.ts`.

@@ -6,7 +6,7 @@ import { getControlDb, getDb, schema as s } from "@/lib/db/client";
 import { AppError } from "@/lib/errors";
 import { localDate } from "@/lib/reports/range";
 import { textResult, type JsonSchema, type McpServer, type ToolDef, type ToolResult } from "./protocol";
-import { allowedEntries, catalogEntry, CATALOG, gate, type Access, type CatalogEntry } from "./catalog";
+import { allowedEntries, CATALOG, gate, isForbiddenEntry, mentionTools, toolName, toolTitle, type Access, type CatalogEntry } from "./catalog";
 import { fetchRecord, RECORD_TYPES, searchRecords, visibleTypes } from "./records";
 import { PERIODS } from "./periods";
 import { runMcpReport, visibleReports } from "./reports";
@@ -14,8 +14,8 @@ import { serverInstructions } from "./instructions";
 import { sha256Hex } from "./tokens";
 
 /**
- * docs/26 — the connector's tools. Few and generic: search → fetch to look a record up, run_report for any number,
- * list_actions → describe_action → call_action for everything else. Built per request for one user and connection,
+ * docs/26 — the connector's tools: search → fetch to look a record up, run_report for any number, and one tool per
+ * catalog action (sales_list, contacts_create …) for everything else. Built per request for one user and connection,
  * so tools/list already shows only what this user may reach.
  */
 export type ToolContext = { session: Session; access: Access; connectionName: string; connectionId: number; baseUrl: string };
@@ -31,7 +31,7 @@ export function jsonSchema(schema: ZodType): JsonSchema {
   return j;
 }
 
-/** What describe_action shows: the entry's own display, else its input schema without the hidden fields. */
+/** An action tool's input schema: the entry's own display, else its input schema without the hidden fields. */
 export function shownSchema(e: Pick<CatalogEntry, "input" | "hide" | "display">): JsonSchema {
   const j = (e.display ? e.display() : jsonSchema(e.input)) as JsonSchema;
   for (const path of e.hide ?? []) dropPath(j, path.split("."));
@@ -63,11 +63,11 @@ function errorText(e: unknown): string {
 
 // every tool states all three hints (the ChatGPT plugin review asks for explicit booleans)
 const READ = { readOnlyHint: true, destructiveHint: false, openWorldHint: false } as const;
-/** call_action on a Read & write connection: it can make bills, payments, stock moves — hard to undo, so destructive. */
+/** An action that changes data: bills, payments, stock moves — hard to undo, so destructive. */
 const WRITE = { readOnlyHint: false, destructiveHint: true, openWorldHint: false } as const;
 
 type Ran = { value: unknown; target?: string | null; isError?: boolean; inputHash?: string | null; result?: string | null };
-type Tool = { def: ToolDef; input: ZodType<Record<string, unknown>>; run: (a: Record<string, unknown>) => Promise<Ran> };
+type Tool = { def: ToolDef; input: ZodType<Record<string, unknown>>; run: (a: Record<string, unknown>) => Promise<Ran>; audit?: string };
 
 export function buildServer(ctx: ToolContext, audit: (row: AuditRow) => void): McpServer {
   const { session, access } = ctx;
@@ -126,66 +126,65 @@ export function buildServer(ctx: ToolContext, audit: (row: AuditRow) => void): M
     description: "How this connector works: which tool to use for what, the rules for changes, and the common jobs. Call it if you are unsure how to do something." },
   z.object({}), async () => ({ value: serverInstructions({ access, connectionName: ctx.connectionName }) }));
 
-  add({ name: "list_actions", title: "List actions", annotations: READ,
-    description: "Every action you may run for this user with call_action — filtered lists (by date, customer, status, tab …) of sales, purchases, stock, expenses, repairs and more" + (access === "write" ? ", and the changes this user may make (kind: write): customers, products, bills, payments, purchases, expenses, stock moves, orders, repair jobs, rentals, used phones" : "") + ". Optional filter word." + (access === "read" ? " This connection is read only." : "") },
-  z.object({ filter: z.string().trim().max(40).optional() }),
-  async (a) => {
-    const f = a.filter?.toLowerCase();
-    const list = allowedEntries(session, access).filter((e) => !f || e.name.includes(f) || e.description.toLowerCase().includes(f));
-    return { value: { actions: list.map((e) => ({ name: e.name, kind: e.kind, permission: e.permission.join(" | "), description: e.description })), ...(list.length ? {} : { hint: "Nothing matches; call it again without a filter." }) } };
-  });
+  // docs/26 — one tool per catalog action this user may run on this connection, each with its own schema and hints
+  // (ChatGPT's review: every operation exposed upfront). Logged as call_action + the action's name, which the
+  // activity feed and the change counts read.
+  for (const e of allowedEntries(session, access)) {
+    const write = e.kind === "write";
+    const shown = shownSchema(e);
+    const props = (shown.properties ?? {}) as Record<string, unknown>;
+    const inputSchema: JsonSchema = write ? { ...shown, type: "object", properties: { ...props,
+      confirmed: { type: "boolean", description: "true once the user has said yes to your summary of exactly this change" },
+      repeat: { type: "boolean", description: `true only when the user really wants the same change made again within ${REPEAT_WINDOW_MIN} minutes` },
+    } } : { ...shown, type: "object" };
+    tools.push({ audit: "call_action", input: z.record(z.string(), z.unknown()), run: (a) => runAction(e, a), def: {
+      name: toolName(e.name), title: toolTitle(e.name), inputSchema, annotations: write ? WRITE : READ,
+      description: mentionTools(e.description)
+        + ("page" in props ? " Lists are paged: pass `page` and say when a list was cut short." : "")
+        + (write ? `\n\nChanges data${e.permission.length ? ` (permission ${e.permission.join(" or ")})` : ""}: first show the user a short summary of exactly this change and wait for a clear yes, then call with confirmed: true. One yes, one call.` : ""),
+    } });
+  }
 
-  add({ name: "describe_action", title: "Describe an action", annotations: READ,
-    description: "The fields an action takes (JSON Schema, from the app's own validation). Call it before call_action." },
-  z.object({ name: z.string().trim().max(60) }),
-  async (a) => {
-    const e = catalogEntry(a.name);
-    if (!e) return { value: `No action "${a.name}". Call list_actions for the names.`, target: a.name, isError: true };
+  async function runAction(e: CatalogEntry, a: Record<string, unknown>): Promise<Ran> {
     const why = gate(session, access, e);
-    if (why) return { value: why, target: a.name, isError: true };
-    return { value: { name: e.name, kind: e.kind, description: e.description, input: shownSchema(e), ...(e.kind === "write" ? { to_run: "Show the user a summary of this change, wait for a clear yes, then call_action with confirmed: true." } : {}) }, target: a.name };
-  });
-
-  add({ name: "call_action", title: "Run an action", annotations: access === "read" ? READ : WRITE,
-    description: "Run one action from list_actions as this user, with `input` as describe_action shows it. Lists are paged: pass `page` and say when a list was cut short." + (access === "read" ? " This connection is read only: only read actions run." : " A change (kind: write) runs only with confirmed: true, after the user said yes to your summary of exactly this change; one yes, one call.") },
-  z.object({
-    name: z.string().trim().max(60), input: z.record(z.string(), z.unknown()).optional(),
-    confirmed: z.boolean().optional().describe("Changes only: true once the user has said yes to your summary of exactly this change"),
-    repeat: z.boolean().optional().describe(`Changes only: true when the user really wants the same change made again within ${REPEAT_WINDOW_MIN} minutes`),
-  }),
-  async (a) => {
-    const e = catalogEntry(a.name);
-    if (!e) return { value: `No action "${a.name}". Call list_actions for the names — never guess one.`, target: a.name, isError: true };
-    const why = gate(session, access, e);
-    if (why) return { value: why, target: a.name, isError: true };
-    const sent = e.prepare ? e.prepare(stripOverrides(a.input ?? {})) : stripOverrides(a.input ?? {});
+    if (why) return { value: why, target: e.name, isError: true };
+    const { confirmed, repeat, ...given } = a; // the two guard flags are the tool's, not the action's
+    const sent = e.prepare ? e.prepare(stripOverrides(given)) : stripOverrides(given);
     const parsed = e.input.safeParse(sent);
-    if (!parsed.success) return { value: `The input doesn't fit ${a.name}. Fix these and call again (describe_action shows every field):\n${issues(parsed.error)}`, target: a.name, isError: true };
+    if (!parsed.success) return { value: `The input doesn't fit ${toolName(e.name)}. Fix these and call again (the tool's schema lists every field):\n${issues(parsed.error)}`, target: e.name, isError: true };
     const input = e.raw ? sent : parsed.data; // a write's action parses its input itself, once
     if (e.kind !== "write") {
       const out = await e.run(session, input);
-      return { value: out, target: a.name, isError: !!out && typeof out === "object" && "error" in out };
+      return { value: out, target: e.name, isError: !!out && typeof out === "object" && "error" in out };
     }
 
-    if (a.confirmed !== true) return { value: `${a.name} changes data, so it was NOT run. Show the user a short summary of exactly what will change (who, items with quantity and price, totals, payment account, status), wait for a clear yes, then call again with confirmed: true.`, target: a.name, isError: true };
-    const inputHash = await sha256Hex(`${a.name}\n${stableJson(input)}`);
-    if (!a.repeat) {
+    if (confirmed !== true) return { value: `${toolName(e.name)} changes data, so it was NOT run. Show the user a short summary of exactly what will change (who, items with quantity and price, totals, payment account, status), wait for a clear yes, then call again with confirmed: true.`, target: e.name, isError: true };
+    const inputHash = await sha256Hex(`${e.name}\n${stableJson(input)}`);
+    if (repeat !== true) {
       const prev = made.find((r) => r.inputHash === inputHash) ?? await priorWrite(ctx.connectionId, inputHash);
-      if (prev) return { value: `Not run again: exactly this ${a.name} already succeeded${prev.result ? ` (${prev.result})` : ""} a few minutes ago. Don't repeat a change; check it with fetch. If the user really wants a second one, call again with repeat: true.`, target: a.name, isError: true };
+      if (prev) return { value: `Not run again: exactly this ${toolName(e.name)} already succeeded${prev.result ? ` (${prev.result})` : ""} a few minutes ago. Don't repeat a change; check it with fetch. If the user really wants a second one, call again with repeat: true.`, target: e.name, isError: true };
     }
     const out = await e.run(session, input) as { error?: unknown; ref?: string };
-    if (out && typeof out === "object" && "error" in out) return { value: out, target: a.name, isError: true };
+    if (out && typeof out === "object" && "error" in out) return { value: out, target: e.name, isError: true };
     const row = { inputHash, result: out?.ref ?? null };
-    made.push({ tool: "call_action", target: a.name, isError: false, error: null, durationMs: 0, ...row });
-    return { value: out, target: a.name, ...row };
-  });
+    made.push({ tool: "call_action", target: e.name, isError: false, error: null, durationMs: 0, ...row });
+    return { value: out, target: e.name, ...row };
+  }
+
+  /** An action this user or connection may not run isn't listed; called anyway (a tool name from another chat), it says why. */
+  function unlisted(name: string): Tool | null {
+    const e = CATALOG.find((x) => toolName(x.name) === name && !isForbiddenEntry(x));
+    if (!e) return null;
+    return { def: { name, title: name, description: "", inputSchema: {} }, audit: "call_action", input: z.record(z.string(), z.unknown()),
+      run: async () => ({ value: gate(session, access, e) ?? `${name} isn't available here.`, target: e.name, isError: true }) };
+  }
 
   return {
     info: { name: "billing-and-order", title: "Billing & Order", version: "1.0.0", websiteUrl: ctx.baseUrl },
     instructions: () => serverInstructions({ access, connectionName: ctx.connectionName }),
     listTools: () => tools.map((t) => t.def),
     async callTool(name, args) {
-      const t = tools.find((x) => x.def.name === name);
+      const t = tools.find((x) => x.def.name === name) ?? unlisted(name);
       if (!t) return null;
       const started = Date.now();
       let target: string | null = null, isError = false, error: string | null = null, inputHash: string | null = null, result: string | null = null;
@@ -202,7 +201,7 @@ export function buildServer(ctx: ToolContext, audit: (row: AuditRow) => void): M
         error = text.slice(0, 200);
         return textResult(text, true) satisfies ToolResult;
       } finally {
-        audit({ tool: name, target, isError, error, durationMs: Date.now() - started, inputHash, result });
+        audit({ tool: t.audit ?? name, target, isError, error, durationMs: Date.now() - started, inputHash, result });
       }
     },
   };
