@@ -99,6 +99,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/settings/taxes", label: "Taxes", perm: "settings.taxes", icon: "percent" },
     { href: "/settings/users", label: "Users", perm: "user.view", icon: "user" },
     { href: "/settings/roles", label: "Roles", perm: "role.view", icon: "shield" },
+    { href: "/settings/ai", label: "AI assistants", perm: "ai.connect", icon: "sparkles" },
   ]},
 ];
 

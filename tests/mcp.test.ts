@@ -218,3 +218,64 @@ describe("redaction keeps dates", () => {
   });
 });
 
+
+describe("report redaction and the kitchen token", () => {
+  const res = () => ({
+    columns: [{ key: "product" }, { key: "qty" }, { key: "cost" }, { key: "profit" }, { key: "sale_value" }],
+    rows: [{ product: "Tea", qty: 2, cost: 10, profit: 30, sale_value: 50 }],
+    totals: { qty: 2, cost: 10, profit: 30, sale_value: 50 },
+    kpis: [{ label: "Net sales" }, { label: "Gross profit" }, { label: "Cost of goods" }, { label: "Stock value" }],
+  });
+  it("drops cost / profit / stock value for roles that can't see them, like the lists", async () => {
+    const { redactReport } = await import("../src/lib/mcp/redact");
+    const out = redactReport(fakeSession(["report.sales"]), { perm: "report.sales", group: "sales" }, res());
+    expect(out.columns.map((c) => c.key)).toEqual(["product", "qty", "sale_value"]); // "value" is a stock-report rule only
+    expect(out.rows[0]).toEqual({ product: "Tea", qty: 2, sale_value: 50 });
+    expect(out.totals).toEqual({ qty: 2, sale_value: 50 });
+    expect(out.kpis!.map((k) => k.label)).toEqual(["Net sales", "Stock value"]);
+    const stock = redactReport(fakeSession(["report.stock"]), { perm: "report.stock", group: "stock" }, res());
+    expect(stock.columns.map((c) => c.key)).toEqual(["product", "qty"]);
+  });
+  it("keeps every column with the permissions, and on reports that are themselves the grant", async () => {
+    const { redactReport } = await import("../src/lib/mcp/redact");
+    const all = fakeSession(["report.sales", "product.view_purchase_price", "sale.view_profit_on_sale", "product.view_stock_value"]);
+    expect(redactReport(all, { perm: "report.sales", group: "sales" }, res()).columns).toHaveLength(5);
+    for (const def of [{ perm: "report.profit_loss", group: "profit" }, { perm: "report.stock_value", group: "stock" }, { perm: "report.purchases", group: "purchases" }, { perm: "repair.report.own", group: "sales" }])
+      expect(redactReport(fakeSession([def.perm]), def, res()).columns).toHaveLength(5);
+  });
+  it("keeps an order's token number but drops real tokens", async () => {
+    const { dropSecrets } = await import("../src/lib/mcp/redact");
+    expect(dropSecrets({ tokenNo: "A12", token_no: "7", publicToken: "x", trackingToken: "y", tokenHash: "z" })).toEqual({ tokenNo: "A12", token_no: "7" });
+  });
+});
+
+describe("tool annotations", () => {
+  it("every tool states its three hints and an object schema; each action is its own tool, changes destructive", async () => {
+    const { buildServer } = await import("../src/lib/mcp/tools");
+    // every permission and every module: the whole catalog becomes tools
+    const s = { permissions: new Set(PERMISSION_KEYS), denied: new Set(), locationIds: [], business: { id: 1, enabledModules: Object.fromEntries(OPTIONAL_MODULES.map((m) => [m, true])), timeZone: "Asia/Kolkata" }, user: { id: 1 } } as unknown as Session;
+    for (const access of ["read", "write"] as const) {
+      const tools = buildServer({ session: s, access, connectionName: "t", connectionId: 1, baseUrl: "https://x" }, () => {}).listTools();
+      const names = tools.map((t) => t.name);
+      expect(new Set(names).size).toBe(names.length);
+      for (const t of tools) {
+        expect(t.name, t.name).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
+        expect(t.inputSchema.type, t.name).toBe("object");
+        for (const k of ["readOnlyHint", "destructiveHint", "openWorldHint"] as const) expect(typeof t.annotations?.[k], `${t.name}.${k}`).toBe("boolean");
+      }
+      expect(names).not.toContain("call_action");
+      const allowed = CATALOG.filter((e) => !isForbiddenEntry(e) && (access === "write" || e.kind === "read"));
+      for (const e of allowed) {
+        const t = tools.find((x) => x.name === e.name.replace(/\./g, "_"));
+        expect(t, e.name).toBeDefined();
+        expect(t!.annotations, e.name).toMatchObject(e.kind === "write" ? { readOnlyHint: false, destructiveHint: true } : { readOnlyHint: true, destructiveHint: false });
+        expect(t!.description, e.name).not.toMatch(/\b(sales|purchases|options|rentals|payments|stock)\.(list|create|receive|quote|pay|transfer_receive|take_back_preview)\b/); // names point at tools
+      }
+      expect(tools.some((t) => t.name === "sales_create")).toBe(access === "write");
+      // docs/26: no tool asks for a government ID (seller ID proof, KYC, passport, Aadhaar, PAN …)
+      const keys = (v: unknown): string[] => (v && typeof v === "object" ? Object.entries(v).flatMap(([k, x]) => [k, ...keys(x)]) : []);
+      for (const t of tools) expect(keys(t.inputSchema).filter((k) => /id_?proof|kyc|passport|aadhaa?r|pan_?(no|number)|licen[cs]e_?(no|number)|^ssn$/i.test(k)), t.name).toEqual([]);
+      if (access === "write") expect(tools.find((t) => t.name === "used_devices_buy")!.description).toMatch(/ID proof is never taken here/);
+    }
+  });
+});

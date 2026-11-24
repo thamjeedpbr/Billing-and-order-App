@@ -42,7 +42,7 @@ export type CatalogEntry = {
   hide?: string[];
   /** Applied to the input before it is checked: drops hidden fields, pins fixed ones. */
   prepare?: (input: Record<string, unknown>) => Record<string, unknown>;
-  /** The JSON Schema describe_action shows, when it isn't the input schema's (patch updates). */
+  /** The JSON Schema the action's tool shows, when it isn't the input schema's (patch updates). */
   display?: () => Record<string, unknown>;
 };
 
@@ -235,5 +235,16 @@ export function gate(session: Session, access: Access, e: Pick<CatalogEntry, "ki
   return null;
 }
 
-/** The entries this user and connection may call — what list_actions shows. */
+/** The entries this user and connection may call — the action tools tools/list shows. */
 export const allowedEntries = (session: Session, access: Access) => CATALOG.filter((e) => !isForbiddenEntry(e) && !gate(session, access, e));
+
+/** An entry's tool name: "sales.create" → "sales_create" (tool names allow letters, digits, _ and - only). */
+export const toolName = (name: string) => name.replace(/\./g, "_");
+/** "sales_orders.create" → "Sales orders: create" */
+export const toolTitle = (name: string) => {
+  const [m = "", a = ""] = name.split(".");
+  const words = (x: string) => x.replace(/_/g, " ");
+  return `${words(m).charAt(0).toUpperCase()}${words(m).slice(1)}: ${words(a)}`;
+};
+/** Action names in a description ("check with rentals.quote first") → the tool names the model can call. */
+export const mentionTools = (text: string) => text.replace(/\b[a-z_]+\.[a-z_]+\b/g, (m) => (CATALOG.some((e) => e.name === m) ? toolName(m) : m));

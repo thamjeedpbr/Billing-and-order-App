@@ -173,7 +173,7 @@ No migration.
 
 ## AI connector (MCP) — slice 1, 2026-11-20 — docs/26
 - Optional module `ai` + `ai.connect` / `ai.manage`; `ai_connections` and `ai_tool_calls` in the control database (migration 0039, never synced to PCs). `POST /mcp` (stateless JSON-RPC, 401 + `WWW-Authenticate` discovery header, 405 on GET, batch ≤ 20, rate limits) acting as the token's user through `withPrincipal()` in `lib/auth/session.ts`.
-- Tools: `get_current_user`, `search`, `fetch`, `run_report` (every report with a runner + repair / rental / used phones; named periods in the business's time zone), `list_actions` / `describe_action` / `call_action` over a read-only action catalog (22 list / ledger entries) with the module → access → permission gate, cost / profit / seller fields hidden per role, audit row per call.
+- Tools: `get_current_user`, `search`, `fetch`, `run_report` (every report with a runner + repair / rental / used phones; named periods in the business's time zone), one tool per entry of a read-only action catalog (`sales_list` …; until 2026-11 the generic `list_actions` / `describe_action` / `call_action`) (22 list / ledger entries) with the module → access → permission gate, cost / profit / seller fields hidden per role, audit row per call.
 - Settings › AI assistants: connector address, personal tokens (shown once), my connections and everyone's (`ai.manage`) with Disconnect. Tests: `tests/mcp.test.ts`, `tests/mcp-db.test.ts` (end to end through the route).
 
 ## AI connector (MCP) — slice 2, 2026-11-20 — docs/26
@@ -182,13 +182,17 @@ No migration.
 
 ## AI connector (MCP) — slice 3, 2026-11-20 — docs/26
 - Read & write connections can make changes: 43 write entries in `lib/mcp/writes.ts` (customers, products and prices, bills, payments, returns, purchases, money vouchers, wallet, expenses, stock adjustments and transfers, orders, repair jobs, rentals, used phones), each the app's own action with its own schema and permission (`actionMeta`), plus `options.list` for the ids they need.
-- `call_action` runs a change only with `confirmed: true`, refuses the same successful change again within 10 minutes (migration 0041: `ai_tool_calls.input_hash` / `result`), hides POS / server-only fields and lock codes, and turns full-replace updates into patches. "Common jobs" in the server instructions. The AI tables stay in the control database when a business moves to its own (`tenant-move.ts`). Tests: `tests/mcp-writes.test.ts`.
+- An action tool runs a change only with `confirmed: true`, refuses the same successful change again within 10 minutes (migration 0041: `ai_tool_calls.input_hash` / `result`), hides POS / server-only fields and lock codes, and turns full-replace updates into patches. "Common jobs" in the server instructions. The AI tables stay in the control database when a business moves to its own (`tenant-move.ts`). Tests: `tests/mcp-writes.test.ts`.
 
 ## AI connector (MCP) — slice 4, 2026-11-20 — docs/26
 - Settings › AI assistants rebuilt from `docs/mockups/ai-assistants.html`: setup steps per AI app, Mine / Everyone, 30-day calls and changes, Make read only, an Activity side panel in plain words with links to what changes made. Super admin › AI assistants (`/admin/ai`): KPIs, by business with Disconnect all, the AI apps that signed in with Block / Unblock — reasons logged. Migration 0042 (`revoked_reason`, `oauth_clients.blocked_*`). Tests: `tests/mcp-activity.test.ts`.
 
 ## AI connector (MCP) — slice 5, 2026-11-20 — docs/26
 - Daily `ai_prune` job (old tool-call rows, spent codes, apps that never signed in). Hardening from a comparison with Quikpair's connector: refresh refused for a user who lost access, rate limits on authorize / revoke, long `state`, optional `redirect_uri` with one registered, RFC 6750 401 without a token, 202 for client replies, `get_help`, `not_searched`. Settings: example questions, FAQ, Active / Expired, one-click Cursor / VS Code, Gemini CLI, updated ChatGPT steps, a clear notice when the module or permission is off. Super admin: every connection with filters, activity and Disconnect. All slices of docs/26 done; migrations 0039–0042 to run on deploy.
+
+## AI for every role, Sign out everywhere, 2026-11-23 — docs/26, modules/permissions-roles.md
+- Every default role gets `ai.connect`; Manager no longer gets `ai.manage` by default. Migration 0050 grants `ai.connect` once to every existing non-system role.
+- New permission `user.sign_out` (Admin by default): Settings › Users › **Sign out** per user and **Sign out all users** (everyone but you; Admins only by an Admin). `users.signed_out_at` (migration 0050) against the token's sign-in time in `getSession`. Website only. Tests: `tests/user-sign-out-db.test.ts`, `tests/permissions.test.ts`.
 
 ## Online store + Store API — E1, E2, the E3 back end, E4 ordering and E5a payments, 2026-11-21 — docs/27
 - Store API v1 for shop fronts in their own repos and domains: `GET /api/store/v1/store`, `/banners`, `/categories`, `/products`, `/products/{id}`; public `/images/…` and `/openapi.json` (OpenAPI 3.1 from `lib/store/openapi.ts`). `X-Store-Key` (test / live, SHA-256 in the control database), CORS from each key's allowed web addresses, rate limits, the store's live switch, plan and module checks, stable error codes, refused calls logged. Developer guide `docs/api/store-v1.md`.

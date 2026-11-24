@@ -770,7 +770,8 @@ export async function getSalesOrder(session: Session, id: number) {
   const d = await db.query.documents.findFirst({
     where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "sales_order")),
   });
-  if (!d) return null;
+  // same locations as the orders list (locationFilter): an order elsewhere is "not found", not shown by its id
+  if (!d || (d.locationId != null && !can(session, "location.access_all") && !session.locationIds.includes(d.locationId))) return null;
 
   const [lines, customer, location, user, tickets] = await Promise.all([
     db.select({

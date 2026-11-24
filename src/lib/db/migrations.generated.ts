@@ -1020,8 +1020,18 @@ export const MIGRATIONS: EmbeddedMigration[] = [
   ]
  },
  {
-  "tag": "0050_loud_sister_grimm",
-  "when": 1795497068171,
+  "tag": "0050_user_signed_out_at",
+  "when": 1795436441995,
+  "hash": "7a3605a71b1d13bd93286e1d6b78ff0c9e510688a57b4b90575c63c4fc9b14ee",
+  "statements": [
+   "ALTER TABLE \"users\" ADD COLUMN \"signed_out_at\" timestamp with time zone;",
+   "-- docs/26: every role may connect an AI assistant to its own login. A one-time grant for the roles businesses already\n-- have (new businesses get it from DEFAULT_ROLES); an owner who later unticks it keeps it unticked.\nINSERT INTO \"permissions\" (\"key\", \"module\", \"action\", \"label\") VALUES ('ai.connect', 'ai', 'connect', 'Connect an AI assistant to my account') ON CONFLICT DO NOTHING;",
+   "INSERT INTO \"role_permissions\" (\"role_id\", \"permission_key\") SELECT \"id\", 'ai.connect' FROM \"roles\" WHERE \"deleted_at\" IS NULL AND NOT \"is_system\" ON CONFLICT DO NOTHING;"
+  ]
+ },
+ {
+  "tag": "0051_abandoned_chamber",
+  "when": 1795514824582,
   "hash": "ca9e88f1f2b9c81a0082ba86591da80ddd7849021698772fe7ec2f0edd173633",
   "statements": [
    "CREATE TABLE \"zatca_documents\" (\n\t\"document_id\" bigint PRIMARY KEY NOT NULL,\n\t\"business_id\" bigint NOT NULL,\n\t\"unit_id\" bigint NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"doc_type\" text NOT NULL,\n\t\"uuid\" uuid NOT NULL,\n\t\"icv\" bigint NOT NULL,\n\t\"pih\" text NOT NULL,\n\t\"hash\" text NOT NULL,\n\t\"qr\" text NOT NULL,\n\t\"xml\" text NOT NULL,\n\t\"status\" text DEFAULT 'pending' NOT NULL,\n\t\"attempts\" integer DEFAULT 0 NOT NULL,\n\t\"http\" integer,\n\t\"warnings\" jsonb,\n\t\"errors\" jsonb,\n\t\"cleared_xml\" text,\n\t\"submitted_at\" timestamp with time zone,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",

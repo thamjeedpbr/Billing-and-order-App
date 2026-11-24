@@ -183,7 +183,9 @@ async function expenseInput(s: Session, id: number) {
   if (!e || e.status === "cancelled") return null;
   return {
     expenseCategoryId: e.expenseCategoryId, locationId: e.locationId, docDate: e.docDate.toISOString().slice(0, 10),
-    amount: new Decimal(e.grandTotal).minus(e.taxAmount).toNumber(), taxAmount: new Decimal(e.taxAmount).toNumber(), // decimal.js, never float maths on money contactId: e.contactId, expenseForUserId: e.expenseForUserId,
+    // decimal.js, never float maths on money
+    amount: new Decimal(e.grandTotal).minus(e.taxAmount).toNumber(), taxAmount: new Decimal(e.taxAmount).toNumber(),
+    contactId: e.contactId, expenseForUserId: e.expenseForUserId,
     referenceNo: e.referenceNo, notes: e.notes,
   };
 }
@@ -201,6 +203,8 @@ const id = (key: string, type: string): Ref => (d) => (d[key] != null ? `${type}
 /** Server / POS / kitchen fields of a bill: set by the screens, never by an assistant. */
 const SALE_HIDDEN = ["clientKey", "id", "source", "orderType", "stationId", "tableId", "covers", "promisedMins", "staffNote", "deliverNow", "laneId", "tripId", "geoLatitude", "geoLongitude", "advancePaid", "fromOrder", "walletPrefer"];
 /** Phone lock codes never pass through an assistant (docs/26: never offered). */
+/** used_devices.buy: the seller's identity document stays at the counter (docs/26). */
+const SELLER_ID = ["idProofType", "idProofNumber", "idVerified"];
 const LOCK = ["lockType", "lockSecret", "keepLock"];
 
 /** createJobs takes devices[]: no lock codes in any of them. */
@@ -312,8 +316,9 @@ export const WRITES: CatalogEntry[] = [
   write({ name: "rentals.settle", module: "rental", fn: RT.settleRental as Fn, ref: id("id", "rental"), description: "Settle a returned rental: use or refund the deposit, take the balance, close it." }),
 
   // used phones
-  write({ name: "used_devices.buy", module: "used_devices", fn: U.buyDevice as Fn, ref: id("serialId", "used_device"),
-    description: "Buy a second-hand phone from a customer: locationId, imei, brand / model / storage / condition, the seller (contactId, or name + mobile), price, and pay now if paid. If the shop requires ID proof, the photo must be added in the app before it can be listed." }),
+  // docs/26: the seller's ID proof (type, number, "verified") is never asked for or passed on by an assistant
+  write({ name: "used_devices.buy", module: "used_devices", fn: U.buyDevice as Fn, hide: SELLER_ID, ref: id("serialId", "used_device"),
+    description: "Buy a second-hand phone from a customer: locationId, imei, brand / model / storage / condition, the seller (contactId, or name + mobile), price, and pay now if paid. The seller's ID proof is never taken here: if the shop requires it, record the purchase in the app instead." }),
   patch({
     name: "used_devices.update", module: "used_devices", permission: ["used_devices.edit"], schema: actionMeta(U.updateDetails)!.schema, idKey: "serialId",
     description: "Change a bought phone's details (model, storage, colour, battery, condition, grade, asking / minimum price, remarks).",

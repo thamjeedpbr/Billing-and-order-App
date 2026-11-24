@@ -41,7 +41,8 @@ run("AI connector changes over /mcp", () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- results of many shapes
     return { isError: !!r.isError, v: v as any };
   };
-  const act = (n: string, input: Record<string, unknown>, extra: Record<string, unknown> = { confirmed: true }, t = write) => tool("call_action", { name: n, input, ...extra }, t);
+  /** Run catalog action `n` ("sales.create") through its own tool ("sales_create"). */
+  const act = (n: string, input: Record<string, unknown>, extra: Record<string, unknown> = { confirmed: true }, t = write) => tool(n.replace(/\./g, "_"), { ...input, ...extra }, t);
 
   beforeAll(async () => {
     admin = postgres(url!, { max: 1, onnotice: () => {} });
@@ -94,9 +95,14 @@ run("AI connector changes over /mcp", () => {
     const init = (t: string) => rpc({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } }, t);
     expect((await init(write)).result.instructions).toMatch(/Common jobs/);
     expect((await init(read)).result.instructions).not.toMatch(/Common jobs/);
-    const listed = async (t: string) => ((await tool("list_actions", {}, t)).v.actions as Array<{ name: string; kind: string }>);
-    expect((await listed(write)).map((a) => a.name)).toEqual(expect.arrayContaining(["contacts.create", "sales.create", "options.list", "expenses.create"]));
-    expect((await listed(read)).some((a) => a.kind === "write")).toBe(false);
+    const listed = async (t: string) => ((await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" }, t)).result.tools as Array<{ name: string; annotations: { readOnlyHint: boolean; destructiveHint: boolean }; inputSchema: { properties: Record<string, unknown> } }>);
+    const w = await listed(write);
+    expect(w.map((a) => a.name)).toEqual(expect.arrayContaining(["contacts_create", "sales_create", "options_list", "expenses_create"]));
+    const sale = w.find((a) => a.name === "sales_create")!;
+    expect(sale.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
+    expect(sale.inputSchema.properties).toHaveProperty("confirmed");
+    expect(sale.inputSchema.properties).not.toHaveProperty("clientKey"); // hidden fields stay hidden
+    expect((await listed(read)).some((a) => !a.annotations.readOnlyHint)).toBe(false);
     expect((await tool("get_current_user", {})).v.connection).toMatchObject({ access: "write", can_make_changes: true });
   });
 
@@ -202,6 +208,14 @@ run("AI connector changes over /mcp", () => {
     const [d] = await sql`select notes, grand_total, expense_category_id::int from documents where id = ${e.v.id}`;
     expect(d).toMatchObject({ notes: "Tea and snacks", expense_category_id: cat.id });
     expect(Number(d!.grand_total)).toBe(300);
+
+    // the payee and "spent for" stay as they were when only the notes change (paid now, and owed on credit)
+    const paidTo = await act("expenses.create", { expenseCategoryId: cat.id, locationId: locId, docDate: "2026-11-02", amount: 120, paymentMethodId: cashId, contactId, notes: "Courier" });
+    const owed = await act("expenses.create", { expenseCategoryId: cat.id, locationId: locId, docDate: "2026-11-02", amount: 80, payNow: false, contactId, notes: "Repairs" });
+    expect(paidTo.v).toMatchObject({ done: true }); expect(owed.v).toMatchObject({ done: true });
+    for (const x of [paidTo, owed]) expect((await act("expenses.update", { id: x.v.id, notes: "Changed" })).v).toMatchObject({ done: true });
+    const kept = await sql`select contact_id::int, notes from documents where id in ${sql([paidTo.v.id, owed.v.id])}`;
+    expect(kept).toEqual([{ contact_id: contactId, notes: "Changed" }, { contact_id: contactId, notes: "Changed" }]);
   });
 
   it("a read-only connection and a role without the permission are refused, with the reason", async () => {

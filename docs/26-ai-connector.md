@@ -1,6 +1,6 @@
 # 26 — AI connector (MCP)
 
-A remote MCP server that lets Claude, ChatGPT, Gemini, Cursor and other AI apps work inside the app **as one signed-in user, with exactly that user's permissions** — never more, usually less. Optional module `ai` ("AI assistants"); permissions `ai.connect` (connect your own account) and `ai.manage` (see and disconnect everyone's in the business).
+A remote MCP server that lets Claude, ChatGPT, Gemini, Cursor and other AI apps work inside the app **as one signed-in user, with exactly that user's permissions** — never more, usually less. Optional module `ai` ("AI assistants"); permissions `ai.connect` (connect your own account — every default role has it, so anyone can connect their own login and sees and disconnects only their own) and `ai.manage` (see and disconnect everyone's in the business — Admin only by default). Signing someone out of the website (Settings › Users › Sign out, `user.sign_out`) leaves their assistants connected; disconnect those here.
 
 **The one rule:** no second API for the AI. Every tool runs the app's own server functions — the list actions the screens page through, the services the pages call, the report engine — as the connected user, so scoping, own-vs-all rules and validation are the screens' own. The app has no REST routes, so the blueprint's `METHOD path` allow-list is an **action catalog** here.
 
@@ -31,7 +31,7 @@ A remote MCP server that lets Claude, ChatGPT, Gemini, Cursor and other AI apps 
 | `search` | customers, suppliers, products, sales, purchases, expenses, orders, repair jobs, rentals, used phones — through the catalog's list entries; ids like `sale:12` |
 | `fetch` | one record by id through the screen's own `get*` service, with its app URL |
 | `run_report` | every report with a runner (generic engine + repair, rental, used phones), `period` named (today … last_365_days, this_fy, last_fy; weeks start Monday) or start/end dates, normalised in `lib/mcp/periods.ts`; the reply states the dates |
-| `list_actions` / `describe_action` / `call_action` | the catalog: filtered lists, `options.list` (the ids a change needs), and on Read & write connections the changes below; `describe_action` is JSON Schema generated from the entry's Zod schema |
+| one tool per catalog action | `sales_list`, `contacts_ledger`, `options_list` (the ids a change needs) …, and on Read & write connections the changes below (`sales_create` …). The tool name is the entry's name with `.` → `_`; its input schema is JSON Schema generated from the entry's Zod schema (hidden fields dropped), plus `confirmed` / `repeat` on changes; reads are marked `readOnlyHint`, changes `destructiveHint`. tools/list shows only the entries this user and connection pass the gate for. Audit rows keep `tool = 'call_action'` with the entry's name as `target` (the activity feed and change counts read that) |
 
 **Hidden fields.** Several read services leave field-level hiding to the page. `lib/mcp/redact.ts` drops cost / profit / buy price / seller fields unless the role may see them, and lock codes, tokens and hashes always.
 
@@ -39,7 +39,7 @@ A remote MCP server that lets Claude, ChatGPT, Gemini, Cursor and other AI apps 
 
 ## Changes (slice 3)
 
-Read & write connections get the write entries in `lib/mcp/writes.ts`. Each is **one of the app's own actions, offered with that action's own Zod schema and permission** — `action()` records them (`actionMeta` in `lib/actions.ts`, a WeakMap, no behaviour change), so nothing is copied and a schema change reaches assistants by itself. The action runs as the user: validation, permission, location access, credit limits, stock rules, numbering and the document transaction are the screen's own; errors come back as fields to fix.
+Read & write connections get the write entries in `lib/mcp/writes.ts`, each as its own tool (`sales.create` → `sales_create`). Each is **one of the app's own actions, offered with that action's own Zod schema and permission** — `action()` records them (`actionMeta` in `lib/actions.ts`, a WeakMap, no behaviour change), so nothing is copied and a schema change reaches assistants by itself. The action runs as the user: validation, permission, location access, credit limits, stock rules, numbering and the document transaction are the screen's own; errors come back as fields to fix.
 
 | Area | Actions |
 |---|---|
@@ -55,7 +55,7 @@ Read & write connections get the write entries in `lib/mcp/writes.ts`. Each is *
 | Rentals | `rentals.create`, `.confirm`, `.hand_over`, `.extend`, `.take_back`, `.settle` (+ read-only `rentals.quote`, `.extend_preview`, `.take_back_preview`) |
 | Used phones | `used_devices.buy`, `.update`, `.pay_seller` |
 
-**Guards in `call_action` (tools.ts):**
+**Guards on every action tool (`runAction` in tools.ts):**
 - **Read & write only** — the gate refuses writes on a read-only connection.
 - **`confirmed: true`** is required; without it nothing runs and the model is told to show the user a summary first. The server instructions say the same, with a "common jobs" section (`lib/mcp/instructions.ts`) on Read & write connections.
 - **No repeats:** the input's SHA-256 is kept on the audit row (`ai_tool_calls.input_hash`, with `result` = what it made, e.g. `sale:40`); exactly the same successful change on the same connection within 10 minutes is refused unless `repeat: true`.

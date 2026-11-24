@@ -33,13 +33,14 @@ export function describeCall(r: CallRow, reportTitle: (key: string) => string | 
   const t = r.target ?? "";
   if (r.isError) {
     const why = r.error ?? "";
-    // call_action without confirmed: true (tools.ts) — nothing ran, the assistant was told to ask the user first
+    // a change without confirmed: true (tools.ts) — nothing ran, the assistant was told to ask the user first
     if (/was NOT run/.test(why)) return { kind: "waiting", text: DID[t] ? `Tried: ${lower(DID[t])}` : `Tried ${t}`, detail: "Not confirmed by you yet — nothing changed" };
     if (/^Not run again/.test(why)) return { kind: "refused", text: `Tried the same ${t} again`, detail: "Already done a few minutes before — not made twice" };
     const what = r.tool === "call_action" ? (DID[t] ? `Tried: ${lower(DID[t])}` : `Tried ${t || "an action"}`) : r.tool === "run_report" ? `Tried the report ${reportTitle(t.replace(/^report:/, "")) ?? t.replace(/^report:/, "")}` : `Tried ${r.tool.replace(/_/g, " ")}`;
     return { kind: "refused", text: what, detail: why.slice(0, 160) || null };
   }
   switch (r.tool) {
+    // every action tool (sales_list, contacts_create …) is logged as call_action + the action's name (tools.ts)
     case "call_action":
       if (DID[t]) return { kind: "change", text: DID[t], detail: t };
       if (t === "options.list") return { kind: "look", text: "Read a pick list", detail: t };
@@ -49,6 +50,7 @@ export function describeCall(r: CallRow, reportTitle: (key: string) => string | 
     case "search": return { kind: "look", text: t && t !== "all" ? `Searched ${t.split(",").map((x) => TYPE[x] ?? x).join(", ")}` : "Searched", detail: "search" };
     case "fetch": return { kind: "look", text: `Looked up a ${TYPE[t] ?? (t || "record")}`, detail: "fetch" };
     case "get_current_user": return { kind: "look", text: "Checked who it works as", detail: null };
+    // rows from before each action was its own tool
     case "list_actions": case "describe_action": return { kind: "look", text: "Looked at what it may do", detail: r.tool };
     case "get_help": return { kind: "look", text: "Read how to use the connector", detail: null };
     default: return { kind: "look", text: r.tool.replace(/_/g, " "), detail: null };
