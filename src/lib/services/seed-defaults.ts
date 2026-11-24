@@ -1,10 +1,11 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
+import { taxSystemOf, vatPresetOf, type TaxSystem, type VatPreset } from "@/lib/tax-system";
 
 /**
  * Master-data defaults for a new business (idempotent). Called by scripts/seed.ts and by business onboarding.
- * India GST preset: components CGST/SGST/IGST/CESS, categories 0/5/12/18/28 + Exempt, rules intra/inter/export.
+ * Taxes follow the business's tax system (lib/tax-system.ts): `seedTaxPreset`.
  */
 export async function seedBusinessDefaults(db: Db, businessId: number) {
   // Payment methods (modules/payments.md §1)
@@ -56,30 +57,7 @@ export async function seedBusinessDefaults(db: Db, businessId: number) {
     if (!exists) await db.insert(s.units).values({ businessId, ...u });
   }
 
-  // Tax: components, categories, rules (GST)
-  const comps = [["CGST", "Central GST"], ["SGST", "State GST"], ["IGST", "Integrated GST"], ["CESS", "Cess"]] as const;
-  for (const [code, name] of comps) {
-    const exists = await db.query.taxComponents.findFirst({ where: and(eq(s.taxComponents.businessId, businessId), eq(s.taxComponents.code, code)) });
-    if (!exists) await db.insert(s.taxComponents).values({ businessId, code, name });
-  }
-  for (const rate of [0, 5, 12, 18, 28]) {
-    const name = rate === 0 ? "GST 0% (Nil)" : `GST ${rate}%`;
-    let cat = await db.query.taxCategories.findFirst({ where: and(eq(s.taxCategories.businessId, businessId), eq(s.taxCategories.name, name)) });
-    if (!cat) [cat] = await db.insert(s.taxCategories).values({ businessId, name, nominalRate: String(rate) }).returning();
-    const rules = await db.select({ n: sql<number>`count(*)` }).from(s.taxRules).where(eq(s.taxRules.taxCategoryId, cat!.id));
-    if (Number(rules[0]?.n ?? 0) === 0) {
-      await db.insert(s.taxRules).values([
-        { businessId, taxCategoryId: cat!.id, name: `${name} intra-state`, supplyType: "intra_state", components: [{ component: "CGST", rate: rate / 2 }, { component: "SGST", rate: rate / 2 }] },
-        { businessId, taxCategoryId: cat!.id, name: `${name} inter-state`, supplyType: "inter_state", components: [{ component: "IGST", rate }] },
-        { businessId, taxCategoryId: cat!.id, name: `${name} export/SEZ`, supplyType: "export", components: [] },
-      ]);
-    }
-  }
-  const exempt = await db.query.taxCategories.findFirst({ where: and(eq(s.taxCategories.businessId, businessId), eq(s.taxCategories.name, "Exempt")) });
-  if (!exempt) {
-    const [c] = await db.insert(s.taxCategories).values({ businessId, name: "Exempt", nominalRate: "0" }).returning();
-    await db.insert(s.taxRules).values({ businessId, taxCategoryId: c!.id, name: "Exempt", components: [] });
-  }
+  await seedTaxPreset(db, businessId);
 
   // Expense categories
   for (const name of ["Rent", "Salaries & wages", "Electricity", "Transport & fuel", "Packing material", "Marketing", "Bank charges", "Repairs & maintenance", "Staff commission", "Miscellaneous"]) {
@@ -156,3 +134,74 @@ export async function seedBusinessDefaults(db: Db, businessId: number) {
   }
 }
 
+/**
+ * The starting rates of the business's tax system (lib/tax-system.ts), or of `system` when it is being switched to.
+ * Idempotent and additive: what exists (by component code / category name) is kept, nothing is removed, so switching
+ * systems never touches the rates old bills were made with.
+ *   • GST: components CGST / SGST / IGST / CESS, categories 0/5/12/18/28 + Exempt, rules intra / inter / export.
+ *   • VAT: one component named after the country's tax (VAT, GST, MwSt…), the standard and reduced rates (each with a
+ *     zero-rated export rule), "0% (zero-rated)" and Exempt; in the UAE also the two reverse-charge purchase categories.
+ *   • No tax: nothing.
+ */
+export async function seedTaxPreset(db: Db, businessId: number, system?: TaxSystem) {
+  const [b] = await db.select({ countryId: s.businesses.countryId, settings: s.businesses.settings }).from(s.businesses).where(eq(s.businesses.id, businessId));
+  const sys = system ?? taxSystemOf(b);
+  if (sys === "gst") return seedGst(db, businessId);
+  if (sys === "vat") return seedVat(db, businessId, vatPresetOf(b));
+}
+
+async function seedGst(db: Db, businessId: number) {
+  const comps = [["CGST", "Central GST"], ["SGST", "State GST"], ["IGST", "Integrated GST"], ["CESS", "Cess"]] as const;
+  for (const [code, name] of comps) {
+    const exists = await db.query.taxComponents.findFirst({ where: and(eq(s.taxComponents.businessId, businessId), eq(s.taxComponents.code, code)) });
+    if (!exists) await db.insert(s.taxComponents).values({ businessId, code, name });
+  }
+  for (const rate of [0, 5, 12, 18, 28]) {
+    const name = rate === 0 ? "GST 0% (Nil)" : `GST ${rate}%`;
+    let cat = await db.query.taxCategories.findFirst({ where: and(eq(s.taxCategories.businessId, businessId), eq(s.taxCategories.name, name)) });
+    if (!cat) [cat] = await db.insert(s.taxCategories).values({ businessId, name, nominalRate: String(rate) }).returning();
+    const rules = await db.select({ n: sql<number>`count(*)` }).from(s.taxRules).where(eq(s.taxRules.taxCategoryId, cat!.id));
+    if (Number(rules[0]?.n ?? 0) === 0) {
+      await db.insert(s.taxRules).values([
+        { businessId, taxCategoryId: cat!.id, name: `${name} intra-state`, supplyType: "intra_state", components: [{ component: "CGST", rate: rate / 2 }, { component: "SGST", rate: rate / 2 }] },
+        { businessId, taxCategoryId: cat!.id, name: `${name} inter-state`, supplyType: "inter_state", components: [{ component: "IGST", rate }] },
+        { businessId, taxCategoryId: cat!.id, name: `${name} export/SEZ`, supplyType: "export", components: [] },
+      ]);
+    }
+  }
+  const exempt = await db.query.taxCategories.findFirst({ where: and(eq(s.taxCategories.businessId, businessId), eq(s.taxCategories.name, "Exempt")) });
+  if (!exempt) {
+    const [c] = await db.insert(s.taxCategories).values({ businessId, name: "Exempt", nominalRate: "0" }).returning();
+    await db.insert(s.taxRules).values({ businessId, taxCategoryId: c!.id, name: "Exempt", components: [] });
+  }
+
+}
+
+async function seedVat(db: Db, businessId: number, p: VatPreset) {
+  const code = p.tax.toUpperCase().replace(/[^A-Z0-9]/g, "") || "VAT";
+  const comp = await db.query.taxComponents.findFirst({ where: and(eq(s.taxComponents.businessId, businessId), eq(s.taxComponents.code, code)) });
+  if (!comp) await db.insert(s.taxComponents).values({ businessId, code, name: p.tax === code ? p.tax : `${p.tax} (${code})` });
+  const category = async (name: string, rate: number, rules: Array<{ name: string; supplyType: string | null; components: Array<{ component: string; rate: number }> }>) => {
+    let cat = await db.query.taxCategories.findFirst({ where: and(eq(s.taxCategories.businessId, businessId), eq(s.taxCategories.name, name)) });
+    if (!cat) [cat] = await db.insert(s.taxCategories).values({ businessId, name, nominalRate: String(rate) }).returning();
+    const n = await db.select({ n: sql<number>`count(*)` }).from(s.taxRules).where(eq(s.taxRules.taxCategoryId, cat!.id));
+    if (Number(n[0]?.n ?? 0) === 0) await db.insert(s.taxRules).values(rules.map((r) => ({ businessId, taxCategoryId: cat!.id, ...r })));
+  };
+  for (const rate of [p.standard, ...(p.reduced ?? [])].filter((r) => r > 0)) {
+    const name = `${p.tax} ${rate}%`;
+    await category(name, rate, [
+      { name, supplyType: null, components: [{ component: code, rate }] },
+      { name: `${name} export (zero-rated)`, supplyType: "export", components: [] },
+    ]);
+  }
+  await category(`${p.tax} 0% (zero-rated)`, 0, [{ name: `${p.tax} 0% (zero-rated)`, supplyType: null, components: [] }]);
+  await category("Exempt", 0, [{ name: "Exempt", supplyType: null, components: [] }]);
+  // Reverse charge (UAE): the foreign supplier charges no VAT, the buyer accounts for it at the standard rate — the
+  // category carries the rate, its rule none; the VAT 201 report puts it in box 3 / 6 (due) and box 10 (recoverable).
+  if (p.reverseCharge && p.standard > 0) {
+    for (const what of ["imported services", "imported goods"]) {
+      const name = `${p.tax} ${p.standard}% reverse charge (${what})`;
+      await category(name, p.standard, [{ name, supplyType: null, components: [] }]);
+    }
+  }
+}

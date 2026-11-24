@@ -7,7 +7,7 @@ The design (docs 01–12) is complete enough to build. This list is what still s
 | # | Gap | Status | Recommended | Notes |
 |---|---|---|---|---|
 | A1 | **Interstate GST**: IGST vs CGST/SGST by place of supply | **Designed** (modules/tax-and-invoice-templates.md — tax rules engine) | **v1** | state codes on locations/addresses, supply type resolved & frozen per document, breakup per line |
-| A2 | **GSTR-1 / GSTR-3B export** (B2B, B2C large/small, CDNR, HSN summary sheets) in the government Excel/JSON layout | Missing | **v1** | Extends the GST sales/purchase reports in modules/reports.md |
+| A2 | **GSTR-1 / GSTR-3B export** (B2B, B2C large/small, CDNR, HSN summary sheets) in the government Excel/JSON layout | **Built 2026-11-24** (JSON, not the Excel template) | **v1** | modules/reports.md §GST returns; confirm with one real portal upload. Outside India the same engine runs VAT (tax-and-invoice-templates.md §Tax systems; ZATCA Phase 1 QR for Saudi, Phase 2 not built) |
 | A3 | E-invoice (IRN via GSP) and e-way bill | Missing | v1.5 (only if turnover crosses the threshold) | Needs `documents.irn`, `ack_no`, signed QR on invoice |
 | A4 | TDS/TCS on purchases/sales; RCM purchases | Missing | v2 | |
 | A5 | HSN mandatory digits by turnover, invoice fields required by GST rules (place of supply, reverse charge flag) | Partial | v1 | Invoice template checklist |

@@ -7,6 +7,7 @@ import Link from "next/link";
 import { Alert, Button, Card, Checkbox, Choice, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
 import { EditorLayout, SideMore } from "@/components/ui/EditorLayout";
 import { PhoneInput } from "@/components/phone/PhoneInput";
+import { useTaxWords } from "@/components/phone/CountryContext";
 
 type Opt = { value: string; label: string };
 type Addr = { label: string; line1?: string | null; line2?: string | null; landmark?: string | null; city?: string | null; state?: string | null; stateCode?: string | null; country?: string | null; zipCode?: string | null } | null;
@@ -29,6 +30,7 @@ export function ContactForm(props: Props) {
 function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroups, backTo, onSavedNew }: Props & { onSavedNew: () => void }) {
   const [state, formAction, pending] = useActionState(contactFormAction.bind(null, id), null);
   const router = useRouter();
+  const tw = useTaxWords();
   const v = (k: string) => (initial?.[k] == null ? "" : String(initial[k]));
   const [kind, setKind] = useState<Kind>(() => (["customer", "supplier", "both"].includes(v("kind")) ? (v("kind") as Kind) : defaultKind));
   const noun = kind === "supplier" ? "supplier" : kind === "both" ? "customer and supplier" : "customer";
@@ -71,9 +73,13 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
           <Checkbox name="shipping.sameAsBilling" label="Deliver to the same address" checked={sameAsBilling} onChange={(e) => setSame(e.target.checked)} />
           {!sameAsBilling && <><span className="text-[13.5px] font-semibold">Delivery address</span><AddressFields prefix="shipping" addr={shipping} /></>}
         </SideMore>
-        <SideMore title="GST details" summary="GST number, for tax invoices" defaultOpen={!!v("taxNumber")} forceOpen={bad("taxNumber", "gstType")}>
-          <Field label="GST number (GSTIN)" error={fe.taxNumber}><Input name="taxNumber" defaultValue={v("taxNumber")} placeholder="32ABCDE1234F1Z5" /></Field>
-          <Field label="GST registration"><Select name="gstType" defaultValue={v("gstType") || "unregistered"}><option value="unregistered">Not registered</option><option value="regular">Regular</option><option value="composition">Composition</option><option value="export">Export</option><option value="sez">SEZ</option></Select></Field>
+        <SideMore title={`${tw.tax} details`} summary={`${tw.tax} number, for tax invoices`} defaultOpen={!!v("taxNumber")} forceOpen={bad("taxNumber", "gstType")}>
+          <Field label={tw.india ? "GST number (GSTIN)" : `${tw.tax} number (${tw.number})`} error={fe.taxNumber}><Input name="taxNumber" defaultValue={v("taxNumber")} placeholder={tw.india ? "32ABCDE1234F1Z5" : undefined} /></Field>
+          <Field label={`${tw.tax} registration`}>{tw.india
+            ? <Select name="gstType" defaultValue={v("gstType") || "unregistered"}><option value="unregistered">Not registered</option><option value="regular">Regular</option><option value="composition">Composition</option><option value="export">Export</option><option value="sez">SEZ</option></Select>
+            // VAT: registered / not, or abroad (zero-rated export). Composition and SEZ are India's; a contact already on one keeps it.
+            : <Select name="gstType" defaultValue={v("gstType") || "unregistered"}><option value="unregistered">Not registered</option><option value="regular">Registered</option><option value="export">Abroad (export, zero-rated)</option>{["composition", "sez"].includes(v("gstType")) && <option value={v("gstType")}>{v("gstType")}</option>}</Select>}
+          </Field>
         </SideMore>
         <SideMore title="Credit and old balance" summary={isCustomer ? "Credit limit, time to pay, what they already owe" : "Time to pay, what you already owe them"}
           defaultOpen={!!(v("creditLimit") || v("payTermNumber") || Number(v("openingBalance")) || v("customerGroupId") || v("priceGroupId"))} forceOpen={bad("creditLimit", "payTermNumber", "payTermUnit", "openingBalance", "openingDate", "customerGroupId", "priceGroupId")}>
@@ -147,14 +153,16 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
 
 function AddressFields({ prefix, addr }: { prefix: string; addr: Addr }) {
   const g = (k: string) => (addr && (addr as Record<string, unknown>)[k] ? String((addr as Record<string, unknown>)[k]) : "");
+  const { india } = useTaxWords();
   return (
     <div className="grid grid-cols-2 gap-2">
       <div className="col-span-2"><Field label="Address"><Input name={`${prefix}.line1`} defaultValue={g("line1")} placeholder="Building, street" /></Field></div>
       <div className="col-span-2"><Field label="Area or landmark"><Input name={`${prefix}.line2`} defaultValue={g("line2")} /></Field></div>
       <Field label="City"><Input name={`${prefix}.city`} defaultValue={g("city")} /></Field>
-      <Field label="PIN code"><Input name={`${prefix}.zipCode`} defaultValue={g("zipCode")} inputMode="numeric" /></Field>
-      <Field label="State"><Input name={`${prefix}.state`} defaultValue={g("state") || "Kerala"} /></Field>
-      <Field label="GST state code" hint="Kerala is 32"><Input name={`${prefix}.stateCode`} defaultValue={g("stateCode") || "32"} /></Field>
+      <Field label={india ? "PIN code" : "Postcode"}><Input name={`${prefix}.zipCode`} defaultValue={g("zipCode")} inputMode={india ? "numeric" : undefined} /></Field>
+      <Field label={india ? "State" : "State / emirate / region"}><Input name={`${prefix}.state`} defaultValue={g("state") || (india ? "Kerala" : "")} /></Field>
+      {/* GST place of supply needs the state code; outside GST it is kept as it was, unseen */}
+      {india ? <Field label="GST state code" hint="Kerala is 32"><Input name={`${prefix}.stateCode`} defaultValue={g("stateCode") || "32"} /></Field> : <input type="hidden" name={`${prefix}.stateCode`} value={g("stateCode")} />}
     </div>
   );
 }

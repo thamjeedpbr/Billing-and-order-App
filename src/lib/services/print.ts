@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { Tx } from "./stock";
 import { AppError } from "@/lib/errors";
+import { qrLine } from "@/lib/print/escpos";
 
 export async function enqueueJob(tx: Tx, opts: {
   businessId: number; locationId: number; printerId: number;
@@ -175,7 +176,8 @@ export function renderKot(ticket: {
  * A customer's bill as plain text for a thermal printer (ESC/POS bytes via lib/print/escpos.ts). Optional, for the
  * sale receipt (services/sale-receipt.ts): a line `note` (e.g. "Used · IMEI … · Margin scheme") printed under it,
  * `taxLines` (the GST breakup, tax-inclusive) printed instead of the single Tax line, and a `declaration` (the
- * margin-scheme wording) printed above the footer. A margin-scheme line's tax is never in `taxLines`.
+ * margin-scheme wording) printed above the footer. A margin-scheme line's tax is never in `taxLines`. A `title` (e.g.
+ * "Simplified Tax Invoice") prints under the shop's address and a `qr` (the Saudi ZATCA QR text) above the footer.
  */
 export function renderBill(doc: {
   businessName: string; locationName: string; address: string;
@@ -189,6 +191,10 @@ export function renderBill(doc: {
   timeZone?: string;
   customerLabel?: string;
   balanceDue?: string | null;
+  title?: string | null;
+  /** "GSTIN: …" / "VAT no.: …" under the address, as on the browser receipt. */
+  taxNo?: string | null;
+  qr?: string | null;
 }): string {
   const WIDTH = 48;
   const DASHES = '-'.repeat(WIDTH);
@@ -201,6 +207,8 @@ export function renderBill(doc: {
   
   const addressLines = doc.address.match(/.{1,48}/g) || [];
   for (const line of addressLines) lines.push(center(line, WIDTH));
+  if (doc.taxNo) lines.push(center(doc.taxNo, WIDTH));
+  if (doc.title) lines.push(center(doc.title, WIDTH));
   
   lines.push(DASHES);
   
@@ -264,6 +272,8 @@ export function renderBill(doc: {
     for (const d of wrap(doc.declaration, WIDTH)) lines.push(d);
     lines.push(DASHES);
   }
+  
+  if (doc.qr) lines.push(qrLine(doc.qr));
   
   if (doc.footerText) {
     const fLines = doc.footerText.split('\n');

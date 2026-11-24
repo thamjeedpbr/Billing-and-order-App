@@ -22,8 +22,8 @@ const bidOf = (s: Session) => s.business!.id;
 const MAX = 2000;
 
 /** Sales side: final invoices and credit notes. Purchase side: billed purchases and final debit notes. */
-const SALES_DOCS = sql`(d.type in ('sale', 'sale_return') and d.status = 'final')`;
-const PURCHASE_DOCS = sql`((d.type = 'purchase' and d.status in ('received', 'partially_received')) or (d.type = 'purchase_return' and d.status = 'final'))`;
+export const SALES_DOCS = sql`(d.type in ('sale', 'sale_return') and d.status = 'final')`;
+export const PURCHASE_DOCS = sql`((d.type = 'purchase' and d.status in ('received', 'partially_received')) or (d.type = 'purchase_return' and d.status = 'final'))`;
 /** Returns count negative on their side. */
 const SIGN = sql`(case when d.type in ('sale_return', 'purchase_return') then -1 else 1 end)`;
 
@@ -32,7 +32,7 @@ const SIGN = sql`(case when d.type in ('sale_return', 'purchase_return') then -1
  * taxable value and the tax of every line by the same share (documents.ts computeTotals); 1 when there is none and for
  * documents billed before 2026-10-14. Alias `kf.k`, on a query with `d`.
  */
-const KF = sql`cross join lateral (select case when s.lt > 0.0001 then least(d.tax_amount / s.lt, 1) else 1 end as k
+export const KF = sql`cross join lateral (select case when s.lt > 0.0001 then least(d.tax_amount / s.lt, 1) else 1 end as k
   from (select sum(x.quantity * x.unit_tax) as lt from document_lines x where x.document_id = d.id) s) kf`;
 
 /**
@@ -42,7 +42,7 @@ const KF = sql`cross join lateral (select case when s.lt > 0.0001 then least(d.t
  */
 export const UNTAXED = sql`coalesce((select dl.unit_price_exc - ml.taxable from used_margin_lines ml where ml.document_line_id in (dl.id, dl.source_line_id) limit 1), 0)`;
 
-function docWhere(session: Session, f: ReportFilters, docs: SQL): SQL {
+export function docWhere(session: Session, f: ReportFilters, docs: SQL): SQL {
   return sql`d.business_id = ${bidOf(session)} and ${docs} and ${window(f, "d.doc_date")} and ${locScope(session, f, "d.location_id")}`;
 }
 
@@ -192,9 +192,9 @@ const gstParams = (side: Side) => async (): Promise<Array<{ key: string; label: 
 
 export const TAX_REPORTS: ReportDef[] = [
   { slug: "tax", title: "Tax report", group: "tax", description: "Output tax on sales against input tax on purchases and expenses, per tax category, with the net payable.", perm: "report.tax", defaultRange: "this_month",
-    links: [{ label: "GST sales", href: "/reports/gst-sales" }, { label: "GST purchases", href: "/reports/gst-purchases" }], run: taxReport },
-  { slug: "gst-sales", title: "GST sales", group: "tax", description: "Taxable value and CGST / SGST / IGST / CESS per invoice and rate, or summarised by HSN, rate or customer (GSTR-1 working).", perm: "report.gst_sales", defaultRange: "this_month",
+    run: taxReport },
+  { slug: "gst-sales", title: "GST sales", group: "tax", taxSystems: ["gst"], description: "Taxable value and CGST / SGST / IGST / CESS per invoice and rate, or summarised by HSN, rate or customer (GSTR-1 working).", perm: "report.gst_sales", defaultRange: "this_month",
     links: [{ label: "Sales list", href: "/sales" }], params: gstParams("sales"), run: (s, f) => gstReport(s, f, "sales") },
-  { slug: "gst-purchases", title: "GST purchases", group: "tax", description: "Taxable value and CGST / SGST / IGST / CESS per received purchase and rate, or summarised by HSN, rate or supplier (input credit working).", perm: "report.gst_purchase", defaultRange: "this_month",
+  { slug: "gst-purchases", title: "GST purchases", group: "tax", taxSystems: ["gst"], description: "Taxable value and CGST / SGST / IGST / CESS per received purchase and rate, or summarised by HSN, rate or supplier (input credit working).", perm: "report.gst_purchase", defaultRange: "this_month",
     links: [{ label: "Purchases list", href: "/purchases" }], params: gstParams("purchases"), run: (s, f) => gstReport(s, f, "purchases") },
 ];

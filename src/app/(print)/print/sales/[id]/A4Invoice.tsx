@@ -8,9 +8,10 @@ import { MARGIN_SCHEME_NOTE, type UsedInvoiceInfo } from "@/lib/services/used-de
 import { businessCountry } from "@/lib/countries";
 import { showPhone } from "@/lib/phone-core";
 import { serialNote } from "@/lib/serials";
+import { taxWords } from "@/lib/tax-system";
 
 type Sale = NonNullable<Awaited<ReturnType<typeof getSale>>>;
-type Business = { name: string; currencySymbol: string; currencyCode?: string | null; taxLabel1?: string | null; taxNumber1?: string | null; logoUrl?: string | null; timeZone?: string | null; countryId?: number | null };
+type Business = { name: string; currencySymbol: string; currencyCode?: string | null; taxLabel1?: string | null; taxNumber1?: string | null; logoUrl?: string | null; timeZone?: string | null; countryId?: number | null; settings?: unknown };
 
 const D = (v: string | number | null | undefined) => new Decimal(v || 0);
 const n2 = (v: Decimal.Value) => new Decimal(v).toNumber().toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -20,8 +21,9 @@ const q = (v: Decimal.Value) => new Decimal(v).toNumber().toLocaleString("en-IN"
  * A4 tax invoice for sales made in the table view (the POS keeps its 80 mm receipt). Rates are shown before tax and
  * before discount, so Rate × Qty − Disc = Taxable value, + Tax = Amount — the way a GST invoice reads.
  */
-export function A4Invoice({ sale, business: b, shop, billingAddress, used = null, repairNote = null }: { sale: Sale; business: Business; shop: PublicShop | null; billingAddress: string | null; used?: UsedInvoiceInfo | null; /** a repair bill: "Repair job R-12 · Repair warranty till …" */ repairNote?: string | null }) {
+export function A4Invoice({ sale, business: b, shop, billingAddress, used = null, repairNote = null, zatcaQr = null, irn = null }: { zatcaQr?: string | null; /** India: the IRP's registration of this e-invoice */ irn?: { irn: string; ackNo: string | null; ackDate: string | null; ewbNo: string | null; ewbValidTill: string | null } | null; sale: Sale; business: Business; shop: PublicShop | null; billingAddress: string | null; used?: UsedInvoiceInfo | null; /** a repair bill: "Repair job R-12 · Repair warranty till …" */ repairNote?: string | null }) {
   const sym = b.currencySymbol;
+  const tw = taxWords(b);
   const tz = b.timeZone ?? "Asia/Kolkata";
   const day = new Intl.DateTimeFormat("en-IN", { timeZone: tz, day: "2-digit", month: "short", year: "numeric" });
 
@@ -88,20 +90,25 @@ export function A4Invoice({ sale, business: b, shop, billingAddress, used = null
             {shop?.name && shop.name !== b.name && <div className="font-medium">{shop.name}</div>}
             {shop?.address && <div className="muted max-w-[95mm]">{shop.address}</div>}
             <div className="muted">{[shop?.mobile && `Ph: ${showPhone(shop.mobile, businessCountry(b))}`, shop?.email].filter(Boolean).join("  ·  ")}</div>
-            {b.taxNumber1 && <div className="mt-0.5 font-semibold">{b.taxLabel1 ?? "GSTIN"}: {b.taxNumber1}</div>}
+            {b.taxNumber1 && <div className="mt-0.5 font-semibold">{b.taxLabel1 ?? tw.number}: {b.taxNumber1}</div>}
           </div>
         </div>
         <div className="shrink-0 text-right">
-          <div className="text-[18px] font-bold uppercase tracking-[.08em]">{showTax || b.taxNumber1 ? "Tax Invoice" : "Invoice"}</div>
+          <div className="text-[18px] font-bold uppercase tracking-[.08em]">{showTax || b.taxNumber1 ? tw.invoiceTitle : "Invoice"}</div>
+          {zatcaQr && <div className="mt-1 ml-auto h-[26mm] w-[26mm] [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: zatcaQr }} />}
           <table className="mt-2 ml-auto !w-auto text-[11.5px]"><tbody>
             <tr><td className="muted pr-3">Invoice no.</td><td className="r font-mono font-semibold">{sale.docNo ?? `#${sale.id}`}</td></tr>
             <tr><td className="muted pr-3">Date</td><td className="r">{day.format(new Date(sale.docDate))}</td></tr>
             {sale.dueDate && <tr><td className="muted pr-3">Due date</td><td className="r">{day.format(new Date(`${sale.dueDate}T12:00:00Z`))}</td></tr>}
             {sale.referenceNo && <tr><td className="muted pr-3">Reference</td><td className="r">{sale.referenceNo}</td></tr>}
+            {irn?.ackNo && <tr><td className="muted pr-3">Ack no.</td><td className="r font-mono">{irn.ackNo}</td></tr>}
+            {irn?.ackDate && <tr><td className="muted pr-3">Ack date</td><td className="r">{irn.ackDate}</td></tr>}
+            {irn?.ewbNo && <tr><td className="muted pr-3">E-way bill</td><td className="r font-mono">{irn.ewbNo}{irn.ewbValidTill ? ` · till ${irn.ewbValidTill}` : ""}</td></tr>}
           </tbody></table>
         </div>
       </header>
 
+      {irn && <div className="border-b border-black/20 pb-1 text-[10.5px]"><span className="muted">IRN: </span><span className="break-all font-mono">{irn.irn}</span></div>}
       {/* parties */}
       <section className="grid grid-cols-2 gap-6 py-4">
         <div>
@@ -127,7 +134,7 @@ export function A4Invoice({ sale, business: b, shop, billingAddress, used = null
         <thead><tr>
           <th className="w-7">#</th>
           <th>Item</th>
-          {showHsn && <th className="w-20">HSN/SAC</th>}
+          {showHsn && <th className="w-20">{tw.india ? "HSN/SAC" : "HS code"}</th>}
           <th className="r w-20">Qty</th>
           <th className="r w-24">Rate</th>
           {showDisc && <th className="r w-20">Disc.</th>}

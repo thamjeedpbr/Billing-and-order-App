@@ -1,0 +1,101 @@
+import type { ZatcaEnv } from "./csr";
+import { b64 } from "./der";
+
+/**
+ * ZATCA Fatoora API (e-invoicing Phase 2), version V2 — docs/modules/tax-and-invoice-templates.md §ZATCA.
+ *   onboarding:  POST /compliance (OTP + CSR → compliance CSID) → POST /compliance/invoices (sample checks)
+ *                → POST /production/csids (production CSID)
+ *   every bill:  POST /invoices/reporting/single (simplified, within 24 h) · POST /invoices/clearance/single (standard,
+ *                before it is given to the buyer; the response carries the cleared XML)
+ * A CSID is { binarySecurityToken, secret } used as HTTP Basic credentials. `fetch` only — runs on Workers and Node.
+ */
+export const FATOORA_BASE: Record<ZatcaEnv, string> = {
+  sandbox: "https://gw-fatoora.zatca.gov.sa/e-invoicing/developer-portal",
+  simulation: "https://gw-fatoora.zatca.gov.sa/e-invoicing/simulation",
+  production: "https://gw-fatoora.zatca.gov.sa/e-invoicing/core",
+};
+/** The developer portal accepts this fixed OTP; simulation and production take the one shown in the Fatoora portal. */
+export const SANDBOX_OTP = "123345";
+
+export type Csid = { requestId?: string; token: string; secret: string };
+export type ValidationResults = { status?: string; infoMessages?: Message[]; warningMessages?: Message[]; errorMessages?: Message[] };
+type Message = { type?: string; code?: string; category?: string; message?: string; status?: string };
+export type FatooraResult = {
+  ok: boolean;
+  /** HTTP status: 200 accepted, 202 accepted with warnings, 400 rejected, 401 bad credentials, 409 already submitted… */
+  http: number;
+  status: "REPORTED" | "CLEARED" | "NOT_REPORTED" | "NOT_CLEARED" | "PASS" | "WARNING" | "ERROR" | string;
+  warnings: string[];
+  errors: string[];
+  clearedInvoice?: string;
+  /** Network failure or a 5xx: try again later. */
+  retry: boolean;
+  raw: unknown;
+};
+
+const msgs = (m?: Message[]) => (m ?? []).map((x) => [x.code, x.message].filter(Boolean).join(": "));
+const basic = (c: Csid) => `Basic ${btoa(`${c.token}:${c.secret}`)}`;
+
+async function call(env: ZatcaEnv, path: string, init: { body: unknown; csid?: Csid; headers?: Record<string, string>; method?: string }) {
+  try {
+    const res = await fetch(`${FATOORA_BASE[env]}${path}`, {
+      method: init.method ?? "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json", "Accept-Language": "en", "Accept-Version": "V2", ...(init.csid ? { Authorization: basic(init.csid) } : {}), ...init.headers },
+      body: JSON.stringify(init.body),
+    });
+    const text = await res.text();
+    let json: unknown = null; try { json = text ? JSON.parse(text) : null; } catch { json = { body: text.slice(0, 500) }; }
+    return { http: res.status, json: (json ?? {}) as Record<string, unknown> };
+  } catch (e) {
+    return { http: 0, json: { error: e instanceof Error ? e.message : String(e) } as Record<string, unknown> };
+  }
+}
+
+function csidOf(r: { http: number; json: Record<string, unknown> }): Csid | { error: string } {
+  const j = r.json;
+  if (r.http >= 200 && r.http < 300 && typeof j.binarySecurityToken === "string" && typeof j.secret === "string") {
+    return { requestId: j.requestID != null ? String(j.requestID) : undefined, token: j.binarySecurityToken, secret: j.secret };
+  }
+  const errs = Array.isArray(j.errors) ? (j.errors as Array<{ code?: string; message?: string } | string>).map((e) => (typeof e === "string" ? e : [e.code, e.message].filter(Boolean).join(": "))) : [];
+  return { error: `ZATCA ${r.http || "unreachable"}: ${errs.join("; ") || String(j.message ?? j.dispositionMessage ?? j.error ?? "no details")}` };
+}
+
+/** Step 1: the compliance CSID for a CSR (base64 of the PEM) and the OTP from the Fatoora portal. */
+export async function complianceCsid(env: ZatcaEnv, csrForApi: string, otp: string) {
+  return csidOf(await call(env, "/compliance", { body: { csr: csrForApi }, headers: { OTP: otp } }));
+}
+
+/** Step 3: the production CSID, once the compliance checks passed. */
+export async function productionCsid(env: ZatcaEnv, compliance: Csid) {
+  return csidOf(await call(env, "/production/csids", { body: { compliance_request_id: compliance.requestId }, csid: compliance }));
+}
+
+function result(r: { http: number; json: Record<string, unknown> }): FatooraResult {
+  const j = r.json;
+  const v = (j.validationResults ?? {}) as ValidationResults;
+  const status = String(j.reportingStatus ?? j.clearanceStatus ?? v.status ?? (r.http ? "ERROR" : "UNREACHABLE"));
+  const errors = msgs(v.errorMessages);
+  if (!errors.length && r.http >= 400 && r.http !== 409) errors.push(String(j.message ?? j.error ?? (Array.isArray(j.errors) ? JSON.stringify(j.errors) : `HTTP ${r.http}`)));
+  return {
+    ok: r.http === 200 || r.http === 202, http: r.http, status, warnings: msgs(v.warningMessages), errors,
+    clearedInvoice: typeof j.clearedInvoice === "string" ? j.clearedInvoice : undefined,
+    retry: r.http === 0 || r.http === 429 || r.http >= 500, raw: j,
+  };
+}
+
+const body = (xml: string, hash: string, uuid: string) => ({ invoiceHash: hash, uuid, invoice: b64(new TextEncoder().encode(xml)) });
+
+/** Step 2: one sample document checked with the compliance CSID. */
+export async function complianceCheck(env: ZatcaEnv, compliance: Csid, xml: string, hash: string, uuid: string) {
+  return result(await call(env, "/compliance/invoices", { body: body(xml, hash, uuid), csid: compliance }));
+}
+
+/** A simplified invoice / note: report it (ZATCA keeps it; the buyer already has it). */
+export async function reportInvoice(env: ZatcaEnv, production: Csid, xml: string, hash: string, uuid: string) {
+  return result(await call(env, "/invoices/reporting/single", { body: body(xml, hash, uuid), csid: production, headers: { "Clearance-Status": "0" } }));
+}
+
+/** A standard invoice / note: clear it — ZATCA stamps it and returns the cleared XML for the buyer. */
+export async function clearInvoice(env: ZatcaEnv, production: Csid, xml: string, hash: string, uuid: string) {
+  return result(await call(env, "/invoices/clearance/single", { body: body(xml, hash, uuid), csid: production, headers: { "Clearance-Status": "1" } }));
+}
