@@ -15,6 +15,7 @@ import { openRegisterFor } from "./register";
 import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
 import { assertNotWithZatca, zatcaPhase2On, zatcaSignTx } from "./zatca";
+import { queueAspTx } from "./asp";
 
 /**
  * Credit notes (sale_return) and debit notes (purchase_return) against their invoice / purchase: create and cancel.
@@ -135,6 +136,7 @@ export async function createSaleReturnTx(tx: Tx, session: Session, input: z.infe
   await syncDocumentCommissions(tx, session, sale.id); // a return lowers the commission on the bill
   // Saudi Arabia, ZATCA Phase 2: the credit note is signed into the chain now and reported / cleared by a job
   if (zatcaPhase2On(session.business)) await zatcaSignTx(tx, bid, ret.id, session.user.id);
+  await queueAspTx(tx, session.business, ret.id); // UAE: the credit note to the ASP too
   return { id: ret.id, docNo: ret.docNo };
 }
 

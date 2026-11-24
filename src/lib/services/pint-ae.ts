@@ -4,6 +4,7 @@ import Decimal from "decimal.js";
 import * as s from "@/lib/db/schema";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
+import type { Tx } from "./stock";
 import { emirateOf } from "@/lib/services/reports/vat";
 import { pintAeXml, validTrn, type AeCat, type AeLine } from "@/lib/uae/pint-ae";
 import { uaeSettings } from "@/lib/uae/settings";
@@ -23,11 +24,17 @@ export function aeCategory(unitTax: Decimal.Value, category: string | null): AeC
   return "Z";
 }
 
+export type PintAeBusiness = { id: number; name: string; taxNumber1: string | null; settings: unknown; timeZone: string | null; currencyCode: string | null };
+
 export async function pintAeOf(session: Session, documentId: number): Promise<{ filename: string; xml: string } | null> {
-  const db = await getDb(); const bid = session.business!.id;
+  return pintAeOfTx((await getDb()) as unknown as Tx, session.business! as PintAeBusiness, documentId);
+}
+
+/** The same, for a job or a transaction: the business row instead of the session. Also gives the buyer's TRN. */
+export async function pintAeOfTx(db: Tx, b: PintAeBusiness, documentId: number): Promise<{ filename: string; xml: string; docNo: string; kind: "invoice" | "credit"; buyerTrn: string } | null> {
+  const bid = b.id;
   const [d] = await db.select().from(s.documents).where(and(eq(s.documents.id, documentId), eq(s.documents.businessId, bid)));
   if (!d || !["sale", "sale_return"].includes(d.type) || d.status !== "final") return null;
-  const b = session.business!;
   const [c] = d.contactId ? await db.select({ name: s.contacts.displayName, taxNumber: s.contacts.taxNumber, gstType: s.contacts.gstType, isDefault: s.contacts.isDefault }).from(s.contacts).where(eq(s.contacts.id, d.contactId)) : [];
   if (!c || c.isDefault || !validTrn(c.taxNumber)) return null;
   const [addr] = await db.select().from(s.contactAddresses).where(eq(s.contactAddresses.contactId, d.contactId!)).orderBy(desc(s.contactAddresses.isDefaultBilling)).limit(1);
@@ -59,5 +66,5 @@ export async function pintAeOf(session: Session, documentId: number): Promise<{ 
     buyer: { name: c.name, trn: c.taxNumber, street: [addr?.line1, addr?.line2].filter(Boolean).join(", ") || null, city: addr?.city ?? null, emirate: emirateOf(addr?.state)?.name ?? addr?.state ?? null, postalZone: addr?.zipCode ?? null, country: c.gstType === "export" ? (addr?.country || "AE").slice(0, 2).toUpperCase() : "AE" },
     lines,
   });
-  return { filename: `${(d.docNo ?? `D${d.id}`).replace(/[^\w.-]+/g, "_")}-pint-ae.xml`, xml };
+  return { filename: `${(d.docNo ?? `D${d.id}`).replace(/[^\w.-]+/g, "_")}-pint-ae.xml`, xml, docNo: d.docNo ?? `D${d.id}`, kind: d.type === "sale_return" ? "credit" : "invoice", buyerTrn: c.taxNumber!.replace(/\s|-/g, "") };
 }

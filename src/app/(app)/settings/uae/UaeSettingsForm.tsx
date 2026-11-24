@@ -2,7 +2,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Alert, Badge, Button, Card, Checkbox, Field, Input, Select } from "@/components/ui";
+import { Alert, Badge, Button, Card, Checkbox, Field, Select } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { uaeEinvoicingDates, type UaeSettings } from "@/lib/uae/settings";
 import { saveUaeSettingsAction } from "./actions";
@@ -41,7 +41,7 @@ export function UaeSettingsForm({ settings, trn, trnOk, locations }: { settings:
           <option value="50m+">Revenue AED 50 million or more</option><option value="below">Revenue below AED 50 million</option><option value="government">Government entity</option>
         </Select></Field>
         <div className="text-[12.5px]">Appoint a service provider (ASP) by <b>{day(dates.aspBy)}</b>; B2B and B2G e-invoices are mandatory from <b>{day(dates.liveFrom)}</b>. Sales to consumers (B2C) are not included.</div>
-        <Field label="Your Accredited Service Provider" hint="The app makes the PINT AE file of each B2B bill (sale page › UAE e-invoice); your ASP sends it."><Input value={f.aspName} onChange={(e) => setF({ ...f, aspName: e.target.value })} placeholder="e.g. the ASP you signed with" /></Field>
+        <div className="text-[12.5px]">Choose and connect your Accredited Service Provider below. The app makes the PINT AE file of each B2B bill and sends it to them; they deliver it over Peppol and report it to the FTA.</div>
         <div><Button onClick={save} disabled={pending}>Save</Button></div>
       </Card>
     </div>

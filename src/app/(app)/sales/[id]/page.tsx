@@ -25,6 +25,8 @@ import { taxWords } from "@/lib/tax-system";
 import { validTrn } from "@/lib/uae/pint-ae";
 import { einvoiceMetaOf, einvoiceOn, einvoiceSettings, ewbOn, supplyTypeOf } from "@/lib/services/einvoice";
 import { EinvoiceCard } from "@/components/sales/EinvoiceCard";
+import { AspButtons } from "@/components/sales/AspButtons";
+import { aspMetaOf, aspOn } from "@/lib/services/asp";
 
 /** What happened to a credit note's value: money handed back, set against this invoice, or left as the customer's credit. */
 function returnSummary(r: { grandTotal: string; paidTotal: string; meta: Record<string, unknown> }) {
@@ -75,7 +77,8 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
     : [];
   // India: an e-invoice with an IRN is never edited or cancelled here — the IRN is cancelled on the portal first (24 h), or a credit note is made
   const einvMeta = einvoiceMetaOf(sale.meta);
-  const signed = zatca.some((z) => z.id === sale.id) || einvMeta?.status === "generated";
+  const aspLocked = (m: unknown) => ["sent", "delivered"].includes(aspMetaOf(m)?.status ?? "");
+  const signed = zatca.some((z) => z.id === sale.id) || einvMeta?.status === "generated" || aspLocked(sale.meta);
   const einvSet = einvoiceSettings(session.business!.settings);
   const einvB2b = sale.status === "final" && !!sale.customer && !sale.customer.isDefault && !!supplyTypeOf(sale.customer.gstType, sale.customer.taxNumber?.trim().toUpperCase() ?? null, Number(sale.taxAmount) !== 0);
   const showEinv = sale.status === "final" && can(session, "sale.einvoice") && ((einvoiceOn(session.business) && einvB2b) || ewbOn(session.business));
@@ -158,7 +161,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
                   <td className="text-ink-soft">{Number(r.l.taxRate) ? `${Number(r.l.taxRate)}%` : "—"}</td><td className="num font-semibold">{fmt(r.l.lineTotal, sym)}</td><td className="font-mono text-[12px]">{r.l.lotNumber ?? "—"}</td></tr>))}</tbody>
             </table>
           </div>
-          {sale.returns.length > 0 && <Card><h2>Returns</h2><ul className="text-[12.5px]">{sale.returns.map((r) => <li key={r.id} className="flex gap-3 py-1"><span className="font-mono font-semibold">{r.docNo}</span><span className="tabular-nums text-ink-soft">{fmtDate(r.docDate)}</span><span className="flex-1">{returnSummary(r)}</span><span className="font-semibold tabular-nums">{fmt(r.grandTotal, sym)}</span>{can(session, "sale.return.delete") && !zatca.some((z) => z.id === r.id) && einvoiceMetaOf(r.meta)?.status !== "generated" && <CancelReturnButton id={r.id} docNo={r.docNo} kind="sale_return" />}</li>)}</ul></Card>}
+          {sale.returns.length > 0 && <Card><h2>Returns</h2><ul className="text-[12.5px]">{sale.returns.map((r) => <li key={r.id} className="flex gap-3 py-1"><span className="font-mono font-semibold">{r.docNo}</span><span className="tabular-nums text-ink-soft">{fmtDate(r.docDate)}</span><span className="flex-1">{returnSummary(r)}</span><span className="font-semibold tabular-nums">{fmt(r.grandTotal, sym)}</span>{can(session, "sale.return.delete") && !zatca.some((z) => z.id === r.id) && einvoiceMetaOf(r.meta)?.status !== "generated" && !aspLocked(r.meta) && <CancelReturnButton id={r.id} docNo={r.docNo} kind="sale_return" />}</li>)}</ul></Card>}
           {sale.status !== "cancelled" && !!merge?.mergedFrom?.length && <Card><h2>Merged invoices</h2><ul className="text-[12.5px]">{merge.mergedFrom.map((m) => <li key={m.id} className="flex gap-3 py-1"><Link href={`/sales/${m.id}`} className="font-mono font-semibold text-brand hover:underline">{m.docNo}</Link><span className="tabular-nums text-ink-soft">{fmtDateTime(m.docDate)}</span><span className="flex-1" /><span className="font-semibold tabular-nums">{fmt(m.grandTotal, sym)}</span></li>)}</ul></Card>}
           {sale.notes && <Card><h2>Notes</h2><p className="whitespace-pre-wrap text-[13px]">{sale.notes}</p></Card>}
         </div>
@@ -212,8 +215,24 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
             defaults={{ mode: einvSet.ewbDefaultMode, transporterId: einvSet.ewbTransporterId, transporterName: einvSet.ewbTransporterName }}
             rows={[{ id: sale.id, docNo: sale.docNo, kind: "invoice" as const, meta: einvMeta }, ...sale.returns.map((r) => ({ id: r.id, docNo: r.docNo, kind: "credit" as const, meta: einvoiceMetaOf(r.meta) }))]} />}
           {pintAe && <Card><h2>UAE e-invoice</h2><ul className="divide-y divide-line-soft text-[12.5px]">
-            {[{ id: sale.id, docNo: sale.docNo }, ...sale.returns.map((r) => ({ id: r.id, docNo: r.docNo }))].map((x) => <li key={x.id} className="flex items-center gap-2 py-1.5"><span className="font-mono font-semibold">{x.docNo}</span><span className="text-ink-soft">{x.id === sale.id ? "Tax invoice" : "Credit note"} · PINT AE</span><a href={`/api/pint-ae/${x.id}`} className="ml-auto text-brand hover:underline">XML</a></li>)}
-          </ul><p className="mt-1 text-[11.5px] text-ink-soft">For your Accredited Service Provider. UAE e-invoicing starts 1 Jan 2027 (revenue AED 50M+) and 1 Jul 2027 for others.</p></Card>}
+            {[{ id: sale.id, docNo: sale.docNo, meta: sale.meta }, ...sale.returns.map((r) => ({ id: r.id, docNo: r.docNo, meta: r.meta }))].map((x) => {
+              const m = aspMetaOf(x.meta);
+              return (
+                <li key={x.id} className="flex flex-col gap-1 py-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono font-semibold">{x.docNo}</span><span className="text-ink-soft">{x.id === sale.id ? "Tax invoice" : "Credit note"} · PINT AE</span>
+                    {m && <Badge tone={m.status === "delivered" ? "green" : m.status === "rejected" || m.status === "error" ? "red" : "amber"}>{m.status === "queued" ? "waiting to send" : m.status === "sent" ? "with the ASP" : m.status}</Badge>}
+                    <span className="ml-auto flex gap-2">
+                      {aspOn(session.business) && can(session, "sale.einvoice") && <AspButtons id={x.id} status={m?.status ?? null} hasAspId={!!m?.aspId} />}
+                      <a href={`/api/pint-ae/${x.id}`} className="text-brand hover:underline">XML</a>
+                    </span>
+                  </div>
+                  {!!m?.errors?.length && m.status !== "delivered" && <div className="text-[11.5px] text-ink-soft">{m.errors.join(" · ")}</div>}
+                  {m?.aspId && <div className="text-[11.5px] text-ink-soft">ASP id {m.aspId}{m.aspStatus ? ` · ${m.aspStatus}` : ""}</div>}
+                </li>
+              );
+            })}
+          </ul><p className="mt-1 text-[11.5px] text-ink-soft">{aspOn(session.business) ? "Sent to your Accredited Service Provider, who delivers it over Peppol and reports it to the FTA." : "Set up your ASP in Settings › UAE VAT & e-invoicing to send these automatically; until then hand the XML over."}</p></Card>}
           <Card><h2>Details</h2><dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]"><dt className="text-ink-soft">Channel / Type</dt><dd className="flex items-center gap-1.5 font-medium"><span>{sale.subType === "pos" ? "🖥️ Counter sale" : "📄 Detailed bill"}</span>{sale.source && sale.source !== sale.subType && <span className="text-[11px] text-ink-soft font-normal">(created via {sale.source === "pos" ? "the counter" : "the detailed bill screen"})</span>}</dd><dt className="text-ink-soft">Customer</dt><dd><Link href={`/contacts/${sale.contactId}`} className="text-brand hover:underline">{sale.customer?.displayName}</Link>{sale.customer?.mobile && sale.customer.mobile !== "0000000000" && ` · ${showPhone(sale.customer.mobile, businessCountry(session.business))}`}</dd><dt className="text-ink-soft">Billed by</dt><dd>{sale.createdByName}</dd><dt className="text-ink-soft">Created</dt><dd>{fmtDateTime(sale.createdAt)}</dd></dl></Card>
         </div>
       </div>

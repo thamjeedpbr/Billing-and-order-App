@@ -20,6 +20,7 @@ import { usedDeviceSettings } from "./used-devices-config";
 import { syncDocumentCommissions } from "./commissions";
 import { agentModeOf } from "@/lib/commission-rules";
 import { assertNotWithZatca, zatcaPhase2On, zatcaSignTx } from "./zatca";
+import { queueAspTx } from "./asp";
 import { logEvent } from "@/lib/db/log";
 
 /**
@@ -490,6 +491,8 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
     await syncDocumentCommissions(tx, session, docId);
     // Saudi Arabia, ZATCA Phase 2: signed into the EGS chain now (the bill prints the Phase 2 QR); a job reports / clears it
     if (zatcaPhase2On(session.business) && !opts.unnumbered) await zatcaSignTx(tx, bid, docId, session.user.id);
+    // UAE: a B2B bill goes to the business's ASP as PINT AE (a job; nothing waits on the network here)
+    if (!opts.unnumbered) await queueAspTx(tx, session.business, docId);
   }
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sale", entityId: docId, action: input.status === "final" ? "finalised" : input.id ? "draft_updated" : "draft_created", changes: { docNo, grandTotal: totals.grandTotal } });
   return { id: docId, docNo, grandTotal: totals.grandTotal, change, due: dueOut, status: input.status, tokenNo, registerId, contactId: header.contactId, wallet: wallet.toFixed(2) };

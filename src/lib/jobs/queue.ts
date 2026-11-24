@@ -24,6 +24,8 @@ export const JOB_REGISTRY: Record<string, { class: JobClass; handler: (job: type
   razorpay_refund: { class: "light", handler: async (job) => (await import("@/lib/services/online-pay")).razorpayRefundJob(job) },
   // Saudi Arabia, ZATCA Phase 2 (services/zatca.ts): report a signed simplified bill / clear a standard one, retried with back-off
   zatca_submit: { class: "light", handler: async (job) => (await import("@/lib/services/zatca")).zatcaSubmitJob(job) },
+  // UAE (services/asp.ts): a B2B bill's PINT AE XML to the business's Accredited Service Provider, retried with back-off
+  asp_send: { class: "light", handler: async (job) => (await import("@/lib/services/asp")).aspSendJob(job) },
 };
 
 /**

@@ -9,6 +9,9 @@ import { uaeSettings } from "@/lib/uae/settings";
 import { validTrn } from "@/lib/uae/pint-ae";
 import { emirateOf } from "@/lib/services/reports/vat";
 import { UaeSettingsForm } from "./UaeSettingsForm";
+import { AspSettingsForm } from "./AspSettingsForm";
+import { aspConfig } from "@/lib/uae/asp";
+import { aspOverview } from "@/lib/services/asp";
 
 /** Settings › UAE VAT & e-invoicing — UAE only (docs/modules/tax-and-invoice-templates.md §UAE). */
 export default async function UaeSettingsPage() {
@@ -22,6 +25,7 @@ export default async function UaeSettingsPage() {
       <PageHeader title="UAE VAT & e-invoicing" subtitle="VAT 201 by emirate, reverse charge, and PINT AE e-invoices for your service provider." />
       <UaeSettingsForm settings={uaeSettings(b.settings)} trn={b.taxNumber1 ?? ""} trnOk={validTrn(b.taxNumber1)}
         locations={locs.map((l) => ({ id: l.id, name: l.name, state: l.state, emirate: emirateOf(l.state)?.name ?? null }))} />
+      <AspSettingsForm config={(({ secretSealed, ...c }) => ({ ...c, hasSecret: !!secretSealed }))(aspConfig(b.settings))} counts={await aspOverview(b.id)} />
     </div>
   );
 }

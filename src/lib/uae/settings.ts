@@ -22,7 +22,7 @@ export function uaeSettings(settings: unknown): UaeSettings {
 }
 /** The Decision 244/2025 dates for a revenue band: appoint an ASP by, e-invoicing mandatory from. */
 export function uaeEinvoicingDates(revenue: UaeSettings["revenue"]) {
-  if (revenue === "50m+") return { aspBy: "2026-07-31", liveFrom: "2027-01-01" };
+  if (revenue === "50m+") return { aspBy: "2026-10-30", liveFrom: "2027-01-01" };
   if (revenue === "government") return { aspBy: "2027-03-31", liveFrom: "2027-10-01" };
   return { aspBy: "2027-03-31", liveFrom: "2027-07-01" };
 }
