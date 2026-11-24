@@ -35,9 +35,11 @@ export type VatPreset = {
   returnName: string;
   /** Saudi Arabia: every invoice carries the ZATCA (Fatoorah) QR code. */
   zatca?: boolean;
+  /** Seed reverse-charge purchase categories (imported goods / services, the buyer accounts for the VAT) — the UAE's VAT 201 boxes 3, 6 and 10. */
+  reverseCharge?: boolean;
 };
 export const VAT_PRESETS: Record<string, VatPreset> = {
-  AE: { tax: "VAT", standard: 5, numberLabel: "TRN", invoiceTitle: "Tax Invoice", returnName: "VAT 201" },
+  AE: { tax: "VAT", standard: 5, numberLabel: "TRN", invoiceTitle: "Tax Invoice", returnName: "VAT 201", reverseCharge: true },
   SA: { tax: "VAT", standard: 15, numberLabel: "VAT no.", invoiceTitle: "Tax Invoice · فاتورة ضريبية", returnName: "VAT return", zatca: true },
   BH: { tax: "VAT", standard: 10, numberLabel: "VAT no.", invoiceTitle: "Tax Invoice", returnName: "VAT return" },
   OM: { tax: "VAT", standard: 5, numberLabel: "VATIN", invoiceTitle: "Tax Invoice", returnName: "VAT return" },
@@ -58,6 +60,14 @@ export const VAT_PRESETS: Record<string, VatPreset> = {
 /** A country with no preset still gets VAT's shape (0 % and exempt); its standard rate is added in Settings › Taxes. */
 export const GENERIC_VAT: VatPreset = { tax: "VAT", standard: 0, numberLabel: "VAT no.", invoiceTitle: "Tax Invoice", returnName: "VAT return" };
 
+/**
+ * The systems a country may use: GST (CGST / SGST / IGST, GSTR) only in India; VAT (with the country's preset and its
+ * add-ons — ZATCA in Saudi Arabia, VAT 201 and PINT AE in the UAE) everywhere else; "No tax" anywhere.
+ */
+export function allowedTaxSystems(country: CountryRow): TaxSystem[] {
+  return country.code === "IN" ? ["gst", "none"] : ["vat", "none"];
+}
+
 export function defaultTaxSystem(country: CountryRow): TaxSystem {
   if (country.code === "IN") return "gst";
   return VAT_PRESETS[country.code] ? "vat" : "none";
@@ -67,8 +77,10 @@ type BizLike = { countryId?: number | null; settings?: unknown } | null | undefi
 
 export function taxSystemOf(b: BizLike): TaxSystem {
   const v = ((b?.settings as { tax?: { system?: unknown } } | undefined)?.tax?.system);
-  if (v === "gst" || v === "vat" || v === "none") return v;
-  return defaultTaxSystem(countryById(b?.countryId) ?? DEFAULT_COUNTRY);
+  const country = countryById(b?.countryId) ?? DEFAULT_COUNTRY;
+  // a stored system the country can't use (GST outside India, VAT in India) falls back to the country's own
+  if ((v === "gst" || v === "vat" || v === "none") && allowedTaxSystems(country).includes(v)) return v;
+  return defaultTaxSystem(country);
 }
 
 /** The VAT preset of the business's country (generic when it has none). */
@@ -78,6 +90,10 @@ export function vatPresetOf(b: BizLike): VatPreset {
 
 export type TaxWords = {
   system: TaxSystem;
+  /** ISO country code of the business ("IN", "SA", "AE"…): country add-ons switch on it. */
+  country: string;
+  /** United Arab Emirates on VAT: VAT 201 by emirate, PINT AE e-invoice export. */
+  uae: boolean;
   /** "GST", "VAT", "MwSt"…; "Tax" with no tax system. */
   tax: string;
   /** Label of a tax number: "GSTIN", "TRN", "VAT no."… */
@@ -92,10 +108,12 @@ export type TaxWords = {
 /** Words and switches for screens and prints. The business's own tax label (Settings › Business) wins for its number. */
 export function taxWords(b: (NonNullable<BizLike> & { taxLabel1?: string | null }) | null | undefined): TaxWords {
   const system = taxSystemOf(b);
-  if (system === "gst") return { system, tax: "GST", number: "GSTIN", india: true, invoiceTitle: "Tax Invoice", returnName: "GSTR-3B", zatca: false };
-  if (system === "none") return { system, tax: "Tax", number: b?.taxLabel1 || "Tax no.", india: false, invoiceTitle: "Invoice", returnName: "", zatca: false };
+  const country = (countryById(b?.countryId) ?? DEFAULT_COUNTRY).code;
+  if (system === "gst") return { system, country, uae: false, tax: "GST", number: "GSTIN", india: true, invoiceTitle: "Tax Invoice", returnName: "GSTR-3B", zatca: false };
+  if (system === "none") return { system, country, uae: false, tax: "Tax", number: b?.taxLabel1 || "Tax no.", india: false, invoiceTitle: "Invoice", returnName: "", zatca: false };
   const p = vatPresetOf(b);
-  return { system, tax: p.tax, number: p.numberLabel, india: false, invoiceTitle: p.invoiceTitle, returnName: p.returnName, zatca: !!p.zatca };
+  // add-ons only for their own country: the ZATCA QR for Saudi Arabia, VAT 201 / PINT AE for the UAE
+  return { system, country, uae: country === "AE", tax: p.tax, number: p.numberLabel, india: false, invoiceTitle: p.invoiceTitle, returnName: p.returnName, zatca: country === "SA" && !!p.zatca };
 }
 
 /** The tax number label a new business starts with. */

@@ -21,6 +21,10 @@ import { fmt } from "@/components/documents/money";
 import { fmtDateTime, fmtDate } from "@/lib/format";
 import { businessCountry } from "@/lib/countries";
 import { showPhone } from "@/lib/phone-core";
+import { taxWords } from "@/lib/tax-system";
+import { validTrn } from "@/lib/uae/pint-ae";
+import { einvoiceMetaOf, einvoiceOn, einvoiceSettings, ewbOn, supplyTypeOf } from "@/lib/services/einvoice";
+import { EinvoiceCard } from "@/components/sales/EinvoiceCard";
 
 /** What happened to a credit note's value: money handed back, set against this invoice, or left as the customer's credit. */
 function returnSummary(r: { grandTotal: string; paidTotal: string; meta: Record<string, unknown> }) {
@@ -63,11 +67,25 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
         .where(and(eq(s.printers.businessId, session.business!.id), eq(s.printers.isActive, true), sql`${s.printers.connection} not in ('browser', 'usb_local')`, sql`${s.printers.profile} not in ('tspl', 'zpl')`,
           sql`(${s.printers.locationId} is null or ${s.printers.locationId} = ${sale.locationId})`)).orderBy(s.printers.name)
     : [];
+  // Saudi Arabia, ZATCA Phase 2: the bill was signed and sent — a signed bill is never edited or cancelled, only returned
+  const zatca = taxWords(session.business!).zatca
+    ? await (await getDb()).select({ id: s.zatcaDocuments.documentId, kind: s.zatcaDocuments.kind, status: s.zatcaDocuments.status, icv: s.zatcaDocuments.icv, uuid: s.zatcaDocuments.uuid, errors: s.zatcaDocuments.errors, warnings: s.zatcaDocuments.warnings, docNo: s.documents.docNo })
+        .from(s.zatcaDocuments).innerJoin(s.documents, eq(s.documents.id, s.zatcaDocuments.documentId))
+        .where(and(eq(s.zatcaDocuments.businessId, session.business!.id), sql`(${s.zatcaDocuments.documentId} = ${sale.id} or ${s.documents.parentId} = ${sale.id})`)).orderBy(s.zatcaDocuments.icv)
+    : [];
+  // India: an e-invoice with an IRN is never edited or cancelled here — the IRN is cancelled on the portal first (24 h), or a credit note is made
+  const einvMeta = einvoiceMetaOf(sale.meta);
+  const signed = zatca.some((z) => z.id === sale.id) || einvMeta?.status === "generated";
+  const einvSet = einvoiceSettings(session.business!.settings);
+  const einvB2b = sale.status === "final" && !!sale.customer && !sale.customer.isDefault && !!supplyTypeOf(sale.customer.gstType, sale.customer.taxNumber?.trim().toUpperCase() ?? null, Number(sale.taxAmount) !== 0);
+  const showEinv = sale.status === "final" && can(session, "sale.einvoice") && ((einvoiceOn(session.business) && einvB2b) || ewbOn(session.business));
+  // UAE: a B2B bill (the buyer has a TRN) is an e-invoice — PINT AE XML for the business's service provider (ASP)
+  const pintAe = taxWords(session.business!).uae && sale.status === "final" && !sale.customer?.isDefault && validTrn(sale.customer?.taxNumber);
   const share = sale.status === "final" ? { publicId: sale.publicId, docNo: sale.docNo, customer: sale.customer?.displayName ?? null, mobile: sale.customer?.mobile ?? null, altMobile: sale.customer?.alternateNumber ?? null, total: sale.grandTotal, due } : null;
   // every action except print / share: the desktop toolbar, and the ⋯ sheet on phones
   const otherActions = (<>
     {sale.status === "final" && can(session, "sale.return.create") && <LinkButton href={`/sales/${sale.id}/return`}>Return items</LinkButton>}
-    {sale.status === "final" && !owner && can(session, "sale.update") && finalEditable(sale, session.business!.transactionEditDays ?? 30) && <LinkButton href={`/sales/${sale.id}/edit`}>Edit invoice</LinkButton>}
+    {sale.status === "final" && !owner && !signed && can(session, "sale.update") && finalEditable(sale, session.business!.transactionEditDays ?? 30) && <LinkButton href={`/sales/${sale.id}/edit`}>Edit invoice</LinkButton>}
     {owner && <OtherPcBill id={sale.id} owner={owner} canAsk={can(session, "sale.update")} canTakeOver={can(session, "sale.take_over")} />}
     {sale.status === "draft" && (
       <>
@@ -76,7 +94,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
       </>
     )}
     {sale.status === "final" && can(session, "sale.merge") && !sale.customer?.isDefault && <MergeInvoicesButton id={sale.id} sym={sym} />}
-    {sale.status !== "cancelled" && can(session, "sale.cancel") && <CancelSaleButton id={sale.id} sym={sym} owner={owner} />}
+    {sale.status !== "cancelled" && !signed && can(session, "sale.cancel") && <CancelSaleButton id={sale.id} sym={sym} owner={owner} />}
   </>);
   const status = sale.status === "cancelled" ? <Badge tone="red">{merge?.mergedInto ? "cancelled — merged" : "cancelled"}</Badge> : sale.status === "draft" ? <Badge>draft</Badge> : <Badge tone={payTone}>{sale.paymentStatus}</Badge>;
   const phone = sale.customer?.mobile && sale.customer.mobile !== "0000000000" ? sale.customer.mobile : null;
@@ -140,7 +158,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
                   <td className="text-ink-soft">{Number(r.l.taxRate) ? `${Number(r.l.taxRate)}%` : "—"}</td><td className="num font-semibold">{fmt(r.l.lineTotal, sym)}</td><td className="font-mono text-[12px]">{r.l.lotNumber ?? "—"}</td></tr>))}</tbody>
             </table>
           </div>
-          {sale.returns.length > 0 && <Card><h2>Returns</h2><ul className="text-[12.5px]">{sale.returns.map((r) => <li key={r.id} className="flex gap-3 py-1"><span className="font-mono font-semibold">{r.docNo}</span><span className="tabular-nums text-ink-soft">{fmtDate(r.docDate)}</span><span className="flex-1">{returnSummary(r)}</span><span className="font-semibold tabular-nums">{fmt(r.grandTotal, sym)}</span>{can(session, "sale.return.delete") && <CancelReturnButton id={r.id} docNo={r.docNo} kind="sale_return" />}</li>)}</ul></Card>}
+          {sale.returns.length > 0 && <Card><h2>Returns</h2><ul className="text-[12.5px]">{sale.returns.map((r) => <li key={r.id} className="flex gap-3 py-1"><span className="font-mono font-semibold">{r.docNo}</span><span className="tabular-nums text-ink-soft">{fmtDate(r.docDate)}</span><span className="flex-1">{returnSummary(r)}</span><span className="font-semibold tabular-nums">{fmt(r.grandTotal, sym)}</span>{can(session, "sale.return.delete") && !zatca.some((z) => z.id === r.id) && einvoiceMetaOf(r.meta)?.status !== "generated" && <CancelReturnButton id={r.id} docNo={r.docNo} kind="sale_return" />}</li>)}</ul></Card>}
           {sale.status !== "cancelled" && !!merge?.mergedFrom?.length && <Card><h2>Merged invoices</h2><ul className="text-[12.5px]">{merge.mergedFrom.map((m) => <li key={m.id} className="flex gap-3 py-1"><Link href={`/sales/${m.id}`} className="font-mono font-semibold text-brand hover:underline">{m.docNo}</Link><span className="tabular-nums text-ink-soft">{fmtDateTime(m.docDate)}</span><span className="flex-1" /><span className="font-semibold tabular-nums">{fmt(m.grandTotal, sym)}</span></li>)}</ul></Card>}
           {sale.notes && <Card><h2>Notes</h2><p className="whitespace-pre-wrap text-[13px]">{sale.notes}</p></Card>}
         </div>
@@ -182,6 +200,20 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
             )}
           </div>
           {sale.payments.length > 0 && <Card><h2>Payments</h2><ul className="divide-y divide-line-soft text-[12.5px]">{sale.payments.map((x) => <li key={x.p.id} className="flex items-center gap-2 py-1.5"><span className="tabular-nums text-ink-soft">{fmtDateTime(x.p.paidAt)}</span><span className="flex-1">{x.method}{x.account ? ` · ${x.account}` : ""}{x.p.referenceNo ? ` · ${x.p.referenceNo}` : ""}</span><span className="font-semibold tabular-nums">{fmt(x.amount, sym)}</span></li>)}</ul></Card>}
+          {zatca.length > 0 && <Card><h2>ZATCA</h2><ul className="divide-y divide-line-soft text-[12.5px]">{zatca.map((z) => (
+            <li key={z.id} className="flex flex-wrap items-center gap-2 py-1.5">
+              <span className="font-mono font-semibold">{z.docNo}</span>
+              <span className="text-ink-soft">{z.kind === "standard" ? "B2B · cleared" : "B2C · reported"} · #{z.icv}</span>
+              <Badge tone={z.status === "reported" || z.status === "cleared" ? "green" : z.status === "warning" ? "amber" : z.status === "pending" ? "neutral" : "red"}>{z.status}</Badge>
+              <a href={`/api/zatca/${z.id}`} className="ml-auto text-brand hover:underline">XML</a>
+              {!!(z.errors?.length || z.warnings?.length) && <div className="w-full text-[11.5px] text-ink-soft">{[...(z.errors ?? []), ...(z.warnings ?? [])].join(" · ")}</div>}
+            </li>))}</ul></Card>}
+          {showEinv && <EinvoiceCard einvoice={einvoiceOn(session.business) && einvB2b} ewb={ewbOn(session.business)} inLimit={Number(sale.grandTotal) >= einvSet.ewbLimit}
+            defaults={{ mode: einvSet.ewbDefaultMode, transporterId: einvSet.ewbTransporterId, transporterName: einvSet.ewbTransporterName }}
+            rows={[{ id: sale.id, docNo: sale.docNo, kind: "invoice" as const, meta: einvMeta }, ...sale.returns.map((r) => ({ id: r.id, docNo: r.docNo, kind: "credit" as const, meta: einvoiceMetaOf(r.meta) }))]} />}
+          {pintAe && <Card><h2>UAE e-invoice</h2><ul className="divide-y divide-line-soft text-[12.5px]">
+            {[{ id: sale.id, docNo: sale.docNo }, ...sale.returns.map((r) => ({ id: r.id, docNo: r.docNo }))].map((x) => <li key={x.id} className="flex items-center gap-2 py-1.5"><span className="font-mono font-semibold">{x.docNo}</span><span className="text-ink-soft">{x.id === sale.id ? "Tax invoice" : "Credit note"} · PINT AE</span><a href={`/api/pint-ae/${x.id}`} className="ml-auto text-brand hover:underline">XML</a></li>)}
+          </ul><p className="mt-1 text-[11.5px] text-ink-soft">For your Accredited Service Provider. UAE e-invoicing starts 1 Jan 2027 (revenue AED 50M+) and 1 Jul 2027 for others.</p></Card>}
           <Card><h2>Details</h2><dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]"><dt className="text-ink-soft">Channel / Type</dt><dd className="flex items-center gap-1.5 font-medium"><span>{sale.subType === "pos" ? "🖥️ Counter sale" : "📄 Detailed bill"}</span>{sale.source && sale.source !== sale.subType && <span className="text-[11px] text-ink-soft font-normal">(created via {sale.source === "pos" ? "the counter" : "the detailed bill screen"})</span>}</dd><dt className="text-ink-soft">Customer</dt><dd><Link href={`/contacts/${sale.contactId}`} className="text-brand hover:underline">{sale.customer?.displayName}</Link>{sale.customer?.mobile && sale.customer.mobile !== "0000000000" && ` · ${showPhone(sale.customer.mobile, businessCountry(session.business))}`}</dd><dt className="text-ink-soft">Billed by</dt><dd>{sale.createdByName}</dd><dt className="text-ink-soft">Created</dt><dd>{fmtDateTime(sale.createdAt)}</dd></dl></Card>
         </div>
       </div>

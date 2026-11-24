@@ -1,0 +1,27 @@
+import { notFound } from "next/navigation";
+import { and, eq, isNull } from "drizzle-orm";
+import { requirePermission } from "@/lib/auth/session";
+import { getDb } from "@/lib/db/client";
+import * as s from "@/lib/db/schema";
+import { PageHeader } from "@/components/ui";
+import { taxWords } from "@/lib/tax-system";
+import { uaeSettings } from "@/lib/uae/settings";
+import { validTrn } from "@/lib/uae/pint-ae";
+import { emirateOf } from "@/lib/services/reports/vat";
+import { UaeSettingsForm } from "./UaeSettingsForm";
+
+/** Settings › UAE VAT & e-invoicing — UAE only (docs/modules/tax-and-invoice-templates.md §UAE). */
+export default async function UaeSettingsPage() {
+  const session = await requirePermission("settings.business");
+  const b = session.business!;
+  if (!taxWords(b).uae) notFound();
+  const locs = await (await getDb()).select({ id: s.locations.id, name: s.locations.name, state: s.locations.state }).from(s.locations)
+    .where(and(eq(s.locations.businessId, b.id), isNull(s.locations.deletedAt))).orderBy(s.locations.id);
+  return (
+    <div>
+      <PageHeader title="UAE VAT & e-invoicing" subtitle="VAT 201 by emirate, reverse charge, and PINT AE e-invoices for your service provider." />
+      <UaeSettingsForm settings={uaeSettings(b.settings)} trn={b.taxNumber1 ?? ""} trnOk={validTrn(b.taxNumber1)}
+        locations={locs.map((l) => ({ id: l.id, name: l.name, state: l.state, emirate: emirateOf(l.state)?.name ?? null }))} />
+    </div>
+  );
+}

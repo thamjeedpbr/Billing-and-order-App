@@ -14,7 +14,7 @@ export const INDIA: CountryRow = { id: 22, name: "India", code: "IN", dialCode: 
 
 const Ctx = createContext<CountryRow>(INDIA);
 const TzCtx = createContext<string>(DEFAULT_TIME_ZONE);
-const GST_WORDS: TaxWords = { system: "gst", tax: "GST", number: "GSTIN", india: true, invoiceTitle: "Tax Invoice", returnName: "GSTR-3B", zatca: false };
+const GST_WORDS: TaxWords = { system: "gst", tax: "GST", number: "GSTIN", india: true, invoiceTitle: "Tax Invoice", returnName: "GSTR-3B", zatca: false, country: "IN", uae: false };
 const TaxCtx = createContext<TaxWords>(GST_WORDS);
 
 /** `timeZone` is the business's own (businesses.time_zone: its country's by default, editable in Settings › Business). */

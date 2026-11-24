@@ -351,6 +351,13 @@
       "when": 1795421095371,
       "tag": "0049_keen_forge",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1795497068171,
+      "tag": "0050_loud_sister_grimm",
+      "breakpoints": true
     }
   ]
 }

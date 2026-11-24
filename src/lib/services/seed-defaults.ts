@@ -140,7 +140,7 @@ export async function seedBusinessDefaults(db: Db, businessId: number) {
  * systems never touches the rates old bills were made with.
  *   • GST: components CGST / SGST / IGST / CESS, categories 0/5/12/18/28 + Exempt, rules intra / inter / export.
  *   • VAT: one component named after the country's tax (VAT, GST, MwSt…), the standard and reduced rates (each with a
- *     zero-rated export rule), "0% (zero-rated)" and Exempt.
+ *     zero-rated export rule), "0% (zero-rated)" and Exempt; in the UAE also the two reverse-charge purchase categories.
  *   • No tax: nothing.
  */
 export async function seedTaxPreset(db: Db, businessId: number, system?: TaxSystem) {
@@ -196,4 +196,12 @@ async function seedVat(db: Db, businessId: number, p: VatPreset) {
   }
   await category(`${p.tax} 0% (zero-rated)`, 0, [{ name: `${p.tax} 0% (zero-rated)`, supplyType: null, components: [] }]);
   await category("Exempt", 0, [{ name: "Exempt", supplyType: null, components: [] }]);
+  // Reverse charge (UAE): the foreign supplier charges no VAT, the buyer accounts for it at the standard rate — the
+  // category carries the rate, its rule none; the VAT 201 report puts it in box 3 / 6 (due) and box 10 (recoverable).
+  if (p.reverseCharge && p.standard > 0) {
+    for (const what of ["imported services", "imported goods"]) {
+      const name = `${p.tax} ${p.standard}% reverse charge (${what})`;
+      await category(name, p.standard, [{ name, supplyType: null, components: [] }]);
+    }
+  }
 }

@@ -37,7 +37,8 @@ export async function saleReceiptText(tx: Tx, businessId: number, saleId: number
   const breakup = (used?.hasMargin ? used.otherTax : (d.taxBreakup as Array<{ component: string; rate: number; amount: string }> | null) ?? [])
     .filter((c) => new Decimal(c.amount).abs().gt(0.004));
   const tw = taxWords(b);
-  const zatca = tw.zatca && b?.taxNumber1 ? zatcaTlv({ seller: b.name, vatNumber: b.taxNumber1, time: d.docDate, total: d.grandTotal, vat: d.taxAmount }) : null;
+  const signed = tw.zatca ? (await tx.select({ qr: s.zatcaDocuments.qr }).from(s.zatcaDocuments).where(eq(s.zatcaDocuments.documentId, d.id)))[0]?.qr : null;
+  const zatca = signed ?? (tw.zatca && b?.taxNumber1 ? zatcaTlv({ seller: b.name, vatNumber: b.taxNumber1, time: d.docDate, total: d.grandTotal, vat: d.taxAmount }) : null);
   const footer = ((b?.settings as Record<string, unknown> | null)?.receipt as Record<string, unknown> | undefined)?.footer;
   return renderBill({
     businessName: b?.name ?? "", locationName: loc ? [loc.name, loc.city].filter(Boolean).join(", ") : "", address: loc?.mobile ?? "",

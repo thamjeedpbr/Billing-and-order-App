@@ -73,6 +73,8 @@ export type ReportDef = {
   module?: string;
   /** Only for businesses on these tax systems (lib/tax-system.ts): the GST reports for GST, the VAT return for VAT. */
   taxSystems?: TaxSystem[];
+  /** Only for businesses in these countries (ISO code): the UAE's VAT 201, say. */
+  countries?: string[];
   /** false = no date range (a snapshot such as current stock). */
   dated?: boolean;
   defaultRange?: RangeKey;

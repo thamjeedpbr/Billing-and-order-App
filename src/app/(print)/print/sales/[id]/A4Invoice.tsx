@@ -21,7 +21,7 @@ const q = (v: Decimal.Value) => new Decimal(v).toNumber().toLocaleString("en-IN"
  * A4 tax invoice for sales made in the table view (the POS keeps its 80 mm receipt). Rates are shown before tax and
  * before discount, so Rate × Qty − Disc = Taxable value, + Tax = Amount — the way a GST invoice reads.
  */
-export function A4Invoice({ sale, business: b, shop, billingAddress, used = null, repairNote = null, zatcaQr = null }: { zatcaQr?: string | null; sale: Sale; business: Business; shop: PublicShop | null; billingAddress: string | null; used?: UsedInvoiceInfo | null; /** a repair bill: "Repair job R-12 · Repair warranty till …" */ repairNote?: string | null }) {
+export function A4Invoice({ sale, business: b, shop, billingAddress, used = null, repairNote = null, zatcaQr = null, irn = null }: { zatcaQr?: string | null; /** India: the IRP's registration of this e-invoice */ irn?: { irn: string; ackNo: string | null; ackDate: string | null; ewbNo: string | null; ewbValidTill: string | null } | null; sale: Sale; business: Business; shop: PublicShop | null; billingAddress: string | null; used?: UsedInvoiceInfo | null; /** a repair bill: "Repair job R-12 · Repair warranty till …" */ repairNote?: string | null }) {
   const sym = b.currencySymbol;
   const tw = taxWords(b);
   const tz = b.timeZone ?? "Asia/Kolkata";
@@ -101,10 +101,14 @@ export function A4Invoice({ sale, business: b, shop, billingAddress, used = null
             <tr><td className="muted pr-3">Date</td><td className="r">{day.format(new Date(sale.docDate))}</td></tr>
             {sale.dueDate && <tr><td className="muted pr-3">Due date</td><td className="r">{day.format(new Date(`${sale.dueDate}T12:00:00Z`))}</td></tr>}
             {sale.referenceNo && <tr><td className="muted pr-3">Reference</td><td className="r">{sale.referenceNo}</td></tr>}
+            {irn?.ackNo && <tr><td className="muted pr-3">Ack no.</td><td className="r font-mono">{irn.ackNo}</td></tr>}
+            {irn?.ackDate && <tr><td className="muted pr-3">Ack date</td><td className="r">{irn.ackDate}</td></tr>}
+            {irn?.ewbNo && <tr><td className="muted pr-3">E-way bill</td><td className="r font-mono">{irn.ewbNo}{irn.ewbValidTill ? ` · till ${irn.ewbValidTill}` : ""}</td></tr>}
           </tbody></table>
         </div>
       </header>
 
+      {irn && <div className="border-b border-black/20 pb-1 text-[10.5px]"><span className="muted">IRN: </span><span className="break-all font-mono">{irn.irn}</span></div>}
       {/* parties */}
       <section className="grid grid-cols-2 gap-6 py-4">
         <div>

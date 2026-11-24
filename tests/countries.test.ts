@@ -44,7 +44,7 @@ run("country master", () => {
       expect(b!.tax_label_1).toBe("TRN");
       // …and starts on the UAE VAT preset (tax-system.ts), not India's GST rates
       const cats = await sql`select name from tax_categories where business_id = 7001 order by name`;
-      expect(cats.map((c) => c.name)).toEqual(["Exempt", "VAT 0% (zero-rated)", "VAT 5%"]);
+      expect(cats.map((c) => c.name)).toEqual(["Exempt", "VAT 0% (zero-rated)", "VAT 5%", "VAT 5% reverse charge (imported goods)", "VAT 5% reverse charge (imported services)"]);
       const [loc] = await sql`select country, state, state_code from locations where business_id = 7001`;
       expect(loc).toMatchObject({ country: "AE", state: null, state_code: null });
 

@@ -17,6 +17,7 @@ import { serialNote } from "@/lib/serials";
 import QRCode from "qrcode";
 import { taxWords } from "@/lib/tax-system";
 import { zatcaTlv } from "@/lib/zatca";
+import { einvoiceMetaOf } from "@/lib/services/einvoice";
 
 /**
  * Printable sale. POS bills (and kitchen / token orders billed at the counter) print as the 80 mm thermal receipt;
@@ -78,8 +79,16 @@ export default async function Receipt({ params, searchParams }: { params: Promis
   const used = await usedInvoiceInfo(await getDb(), b.id, sale.id);
   const repairNote = sale.subType === "repair" ? await repairBillNote(await getDb(), b.id, sale.id) : null;
   const tw = taxWords(b);
-  // Saudi Arabia: the ZATCA Phase 1 QR (lib/zatca.ts) on every invoice — the SVG comes from our own qrcode library
-  const zatcaQr = tw.zatca && b.taxNumber1 ? await QRCode.toString(zatcaTlv({ seller: b.name, vatNumber: b.taxNumber1, time: new Date(sale.docDate), total: sale.grandTotal, vat: sale.taxAmount }), { type: "svg", margin: 1, errorCorrectionLevel: "M" }) : null;
+  // Saudi Arabia: the ZATCA QR on every invoice — Phase 2 (hash, signature, key) once the bill is signed
+  // (services/zatca.ts), else Phase 1 (lib/zatca/qr.ts). The SVG comes from our own qrcode library.
+  const signedQr = tw.zatca ? (await (await getDb()).select({ qr: s.zatcaDocuments.qr }).from(s.zatcaDocuments).where(eq(s.zatcaDocuments.documentId, sale.id)))[0]?.qr : null;
+  const qrText = signedQr ?? (tw.zatca && b.taxNumber1 ? zatcaTlv({ seller: b.name, vatNumber: b.taxNumber1, time: new Date(sale.docDate), total: sale.grandTotal, vat: sale.taxAmount }) : null);
+  // India: a bill registered on the IRP prints its IRN, acknowledgement and the IRP's signed QR (an IRN that was
+  // cancelled no longer does)
+  const einv = tw.india ? einvoiceMetaOf(sale.meta) : null;
+  const irn = einv?.status === "generated" && einv.irn ? { irn: einv.irn, ackNo: einv.ackNo ?? null, ackDate: einv.ackDate ?? null, ewbNo: einv.ewbNo ?? null, ewbValidTill: einv.ewbValidTill ?? null } : null;
+  const taxQrText = qrText ?? (irn ? einv!.signedQr ?? null : null);
+  const zatcaQr = taxQrText ? await QRCode.toString(taxQrText, { type: "svg", margin: 1, errorCorrectionLevel: taxQrText.length > 600 ? "L" : "M" }) : null;
   if (format === "a4" || (format !== "receipt" && !isPosBill)) {
     const db = await getDb();
     const [shop, addr] = await Promise.all([
@@ -88,7 +97,7 @@ export default async function Receipt({ params, searchParams }: { params: Promis
     ]);
     const a = addr[0];
     const billingAddress = a ? [a.line1, a.line2, a.landmark, [a.city, a.state].filter(Boolean).join(", "), a.zipCode].filter(Boolean).join(", ") || null : null;
-    return <A4Invoice sale={sale} business={b} shop={shop} billingAddress={billingAddress} used={used} repairNote={repairNote} zatcaQr={zatcaQr} />;
+    return <A4Invoice sale={sale} business={b} shop={shop} billingAddress={billingAddress} used={used} repairNote={repairNote} zatcaQr={zatcaQr} irn={irn} />;
   }
   return (
     <div className="receipt mx-auto bg-white p-3 font-mono text-[12px] leading-tight text-black" style={{ width: "72mm" }}>

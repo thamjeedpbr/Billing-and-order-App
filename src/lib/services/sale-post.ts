@@ -19,6 +19,7 @@ import { marginBreakup } from "./tax";
 import { usedDeviceSettings } from "./used-devices-config";
 import { syncDocumentCommissions } from "./commissions";
 import { agentModeOf } from "@/lib/commission-rules";
+import { assertNotWithZatca, zatcaPhase2On, zatcaSignTx } from "./zatca";
 import { logEvent } from "@/lib/db/log";
 
 /**
@@ -487,6 +488,8 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
     }
     if (isKitchenOrder && !input.fromOrder && !input.deliverNow) await sendToKitchen(tx, docId, bid, input.locationId, session.user.id);
     await syncDocumentCommissions(tx, session, docId);
+    // Saudi Arabia, ZATCA Phase 2: signed into the EGS chain now (the bill prints the Phase 2 QR); a job reports / clears it
+    if (zatcaPhase2On(session.business) && !opts.unnumbered) await zatcaSignTx(tx, bid, docId, session.user.id);
   }
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sale", entityId: docId, action: input.status === "final" ? "finalised" : input.id ? "draft_updated" : "draft_created", changes: { docNo, grandTotal: totals.grandTotal } });
   return { id: docId, docNo, grandTotal: totals.grandTotal, change, due: dueOut, status: input.status, tokenNo, registerId, contactId: header.contactId, wallet: wallet.toFixed(2) };
@@ -576,6 +579,7 @@ export async function cancelSaleTx(tx: Tx, session: Session, id: number, reason:
   const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale"))).for("update");
   if (!d || d.status === "cancelled") throw new AppError("Not found or already cancelled");
   if (d.status === "final") await assertOpenPeriod(tx, bid, d.docDate);
+  if (d.status === "final") await assertNotWithZatca(tx, d.id);
   const ret = await tx.select({ n: sql<number>`count(*)` }).from(s.documents).where(and(eq(s.documents.parentId, id), eq(s.documents.type, "sale_return"), sql`status <> 'cancelled'`));
   if (Number(ret[0]?.n) > 0) throw new AppError("This invoice has returns — cancel those first");
   if (d.status === "final") await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
@@ -673,6 +677,7 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
   if (!can(session, "sale.update")) throw new AppError("You need permission: sale.update (edit a billed invoice)");
   const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, input.id!), eq(s.documents.businessId, bid), eq(s.documents.type, "sale"))).for("update");
   if (!d || d.status !== "final") throw new AppError("Only billed invoices can be edited here");
+  await assertNotWithZatca(tx, d.id);
   if (!can(session, "sale.view_all") && d.createdBy !== session.user.id) throw new AppError("Invoice not found");
   const days = session.business!.transactionEditDays ?? 30;
   const age = (Date.now() - new Date(d.finalisedAt ?? d.docDate).getTime()) / 86400000;

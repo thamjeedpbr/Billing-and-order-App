@@ -11,7 +11,7 @@ import { SHOP_TYPE_KEYS } from "@/lib/modules/shop-types";
 import type { ActionResult } from "@/lib/validation/common";
 import { offlineHostsSchema } from "@/lib/offline-hosts";
 import { countryById } from "@/lib/countries";
-import { defaultTaxLabel, taxSystemOf } from "@/lib/tax-system";
+import { allowedTaxSystems, defaultTaxLabel, taxSystemOf } from "@/lib/tax-system";
 
 /** Default discount type: fixed amount, percentage, or none ("" = no type picked). */
 const DISC = z.enum(["", "fixed", "percentage"]);
@@ -65,6 +65,7 @@ export const saveBusiness = action({
     const settings = { ...cur, pos: { ...((cur.pos as Record<string, unknown>) ?? {}), ...pos }, manufacturing: { ...((cur.manufacturing as Record<string, unknown>) ?? {}), ...manufacturing }, payments: { ...((cur.payments as Record<string, unknown>) ?? {}), ...payments }, purchases: { ...((cur.purchases as Record<string, unknown>) ?? {}), ...purchases }, sales: { ...((cur.sales as Record<string, unknown>) ?? {}), ...sales }, tax: { ...((cur.tax as Record<string, unknown>) ?? {}), system: taxSystem } };
     const wasSystem = taxSystemOf(session.business);
     const country = countryById(rest.countryId)!;
+    if (!allowedTaxSystems(country).includes(taxSystem)) throw new AppError(country.code === "IN" ? "A business in India uses GST (or No tax) — VAT is for other countries." : "GST is India's tax — pick VAT or No tax for this country.", "taxSystem");
     // a new tax system (or a new country under VAT) brings its starting rates; a label still on the old default follows it
     const oldLabel = defaultTaxLabel(countryById(session.business!.countryId) ?? country, wasSystem);
     if (!rest.taxLabel1 || (rest.taxLabel1 === oldLabel && (taxSystem !== wasSystem || rest.countryId !== session.business!.countryId))) rest.taxLabel1 = defaultTaxLabel(country, taxSystem);
