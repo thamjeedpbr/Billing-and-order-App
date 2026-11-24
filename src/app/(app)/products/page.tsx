@@ -21,7 +21,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: SP 
         {can(session, "product.import") && can(session, "product.create") && <LinkButton href="/products/import" variant="secondary">Import</LinkButton>}
         {can(session, "product.create") && <LinkButton href="/products/new" variant="primary" hotkey="F2" data-hotkey="new">New product</LinkButton>}</>} />
       <Toolbar>
-        <form className="flex gap-1.5"><SearchBox defaultValue={q} placeholder="Search name, SKU, HSN…" className="w-80" hidden={{ status: status !== "active" ? status : undefined, flag: flag || undefined }} /><Button type="submit" variant="secondary">Find</Button>{q && <LinkButton href={link({ q: "" })} variant="ghost">Clear</LinkButton>}</form>
+        <form className="flex gap-1.5"><SearchBox defaultValue={q} placeholder="Search name, SKU, HS code…" className="w-80" hidden={{ status: status !== "active" ? status : undefined, flag: flag || undefined }} /><Button type="submit" variant="secondary">Find</Button>{q && <LinkButton href={link({ q: "" })} variant="ghost">Clear</LinkButton>}</form>
         <span className="ml-auto" />
         <Segmented value={flag} href={(v) => link({ flag: v })} options={[{ value: "", label: "All items" }, { value: "kitchen", label: "✂ Kitchen", tone: "amber" }, { value: "weight", label: "⚖ Weighed", tone: "blue" }]} />
         <Segmented value={status} href={(v) => link({ status: v })} options={[{ value: "active", label: "Active", tone: "green" }, { value: "inactive", label: "Inactive", tone: "red" }, { value: "all", label: "All" }]} />

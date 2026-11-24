@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
+import { useTaxWords } from "@/components/phone/CountryContext";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui";
 import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTable";
@@ -24,6 +25,7 @@ type Can = { update: boolean; deactivate: boolean; purchase: boolean; pay: boole
  * split, part payment, date). `payment` = methods + accounts; without it the pay action falls back to the contact page.
  */
 export function ContactTable({ initial, loadMore, sort, sortLink, empty, kind, can, sym, businessName, payment }: { initial: Page<Row>; loadMore: (page: number) => Promise<{ rows: Row[]; total: number }>; sort: string; sortLink: string; empty: React.ReactNode; kind: "customer" | "supplier"; can: Can; sym: string; businessName: string; payment?: { methods: PaymentMethodOption[]; accounts: PaymentAccountOption[] } }) {
+  const tw = useTaxWords();
   const tz = useTimeZone();
   const side = kind === "supplier" ? "supplier" : "customer";
   const [payRow, setPayRow] = useState<Row | null>(null);
@@ -46,7 +48,7 @@ export function ContactTable({ initial, loadMore, sort, sortLink, empty, kind, c
         </div>
       </div>);
     } },
-    { key: "info", label: kind === "customer" ? "Group / GSTIN" : "GSTIN", render: (r) => (<>
+    { key: "info", label: kind === "customer" ? `Group / ${tw.number}` : tw.number, render: (r) => (<>
       {kind === "customer" && <div className="text-[12.5px]">{r.group ?? <span className="text-ink-soft">—</span>}</div>}
       {r.taxNumber ? <div className="font-mono text-[11.5px] text-ink-soft">{r.taxNumber}</div> : kind === "supplier" ? <span className="text-ink-soft">—</span> : null}
     </>) },

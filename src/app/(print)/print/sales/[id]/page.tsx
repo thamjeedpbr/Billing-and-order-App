@@ -14,6 +14,9 @@ import { MARGIN_SCHEME_NOTE, usedInvoiceInfo } from "@/lib/services/used-devices
 import { businessCountry } from "@/lib/countries";
 import { showPhone } from "@/lib/phone-core";
 import { serialNote } from "@/lib/serials";
+import QRCode from "qrcode";
+import { taxWords } from "@/lib/tax-system";
+import { zatcaTlv } from "@/lib/zatca";
 
 /**
  * Printable sale. POS bills (and kitchen / token orders billed at the counter) print as the 80 mm thermal receipt;
@@ -74,6 +77,9 @@ export default async function Receipt({ params, searchParams }: { params: Promis
   // used phones on the bill: IMEI / grade under the line; margin-scheme tax is not shown to the buyer (modules/used-devices.md §Tax)
   const used = await usedInvoiceInfo(await getDb(), b.id, sale.id);
   const repairNote = sale.subType === "repair" ? await repairBillNote(await getDb(), b.id, sale.id) : null;
+  const tw = taxWords(b);
+  // Saudi Arabia: the ZATCA Phase 1 QR (lib/zatca.ts) on every invoice — the SVG comes from our own qrcode library
+  const zatcaQr = tw.zatca && b.taxNumber1 ? await QRCode.toString(zatcaTlv({ seller: b.name, vatNumber: b.taxNumber1, time: new Date(sale.docDate), total: sale.grandTotal, vat: sale.taxAmount }), { type: "svg", margin: 1, errorCorrectionLevel: "M" }) : null;
   if (format === "a4" || (format !== "receipt" && !isPosBill)) {
     const db = await getDb();
     const [shop, addr] = await Promise.all([
@@ -82,14 +88,15 @@ export default async function Receipt({ params, searchParams }: { params: Promis
     ]);
     const a = addr[0];
     const billingAddress = a ? [a.line1, a.line2, a.landmark, [a.city, a.state].filter(Boolean).join(", "), a.zipCode].filter(Boolean).join(", ") || null : null;
-    return <A4Invoice sale={sale} business={b} shop={shop} billingAddress={billingAddress} used={used} repairNote={repairNote} />;
+    return <A4Invoice sale={sale} business={b} shop={shop} billingAddress={billingAddress} used={used} repairNote={repairNote} zatcaQr={zatcaQr} />;
   }
   return (
     <div className="receipt mx-auto bg-white p-3 font-mono text-[12px] leading-tight text-black" style={{ width: "72mm" }}>
       <style>{`@media print { @page { size: 80mm auto; margin: 3mm; } body { background: #fff; } .no-print { display: none } } .receipt table { width: 100%; border-collapse: collapse } .receipt td { padding: 1px 0; vertical-align: top } .r { text-align: right } .c { text-align: center } .b { font-weight: 700 } hr { border: 0; border-top: 1px dashed #000; margin: 4px 0 }`}</style>
       <div className="c b" style={{ fontSize: 15 }}>{b.name}</div>
       {sale.location && <div className="c">{[sale.location.name, sale.location.city, showPhone(sale.location.mobile, businessCountry(session.business))].filter(Boolean).join(" · ")}</div>}
-      {b.taxNumber1 && <div className="c">{b.taxLabel1 ?? "GSTIN"}: {b.taxNumber1}</div>}
+      {b.taxNumber1 && <div className="c">{b.taxLabel1 ?? tw.number}: {b.taxNumber1}</div>}
+      {tw.zatca && <div className="c b">Simplified Tax Invoice · فاتورة ضريبية مبسطة</div>}
       {sale.tokenNo && (
         <>
           <hr />
@@ -124,6 +131,7 @@ export default async function Receipt({ params, searchParams }: { params: Promis
       </tbody></table>
       <hr />
       {repairNote && <><div className="c b">{repairNote}</div><hr /></>}
+      {zatcaQr && <div className="c" style={{ margin: "4px auto", width: "32mm" }} dangerouslySetInnerHTML={{ __html: zatcaQr }} />}
       <div className="c">{settings.footer ?? "Thank you! Visit again."}</div>
       <ReceiptAutoPrint autoClose={auto === "1"} />
     </div>

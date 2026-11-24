@@ -1,5 +1,6 @@
 import "server-only";
 import { can, ForbiddenError, type Session } from "@/lib/auth/session";
+import { taxSystemOf } from "@/lib/tax-system";
 import { str, num, type SPRec } from "@/lib/list-params";
 import { resolveRange } from "./range";
 import type { ReportDef, ReportFilters, ReportResult, ParamDef } from "./types";
@@ -9,6 +10,7 @@ export { sortRows };
 /** May this user open the report at all (permission + module)? */
 export function canSee(session: Session, r: ReportDef) {
   if (r.module && !session.business?.enabledModules?.[r.module]) return false;
+  if (r.taxSystems && !r.taxSystems.includes(taxSystemOf(session.business))) return false;
   return can(session, r.perm);
 }
 

@@ -2,6 +2,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 import type { CountryRow } from "@/lib/countries";
 import { DEFAULT_TIME_ZONE, setDisplayTimeZone } from "@/lib/format";
+import type { TaxWords } from "@/lib/tax-system";
 
 /**
  * The signed-in business's country for client components (docs/03 §2a): the +code every phone field starts with, how
@@ -13,13 +14,16 @@ export const INDIA: CountryRow = { id: 22, name: "India", code: "IN", dialCode: 
 
 const Ctx = createContext<CountryRow>(INDIA);
 const TzCtx = createContext<string>(DEFAULT_TIME_ZONE);
+const GST_WORDS: TaxWords = { system: "gst", tax: "GST", number: "GSTIN", india: true, invoiceTitle: "Tax Invoice", returnName: "GSTR-3B", zatca: false };
+const TaxCtx = createContext<TaxWords>(GST_WORDS);
 
 /** `timeZone` is the business's own (businesses.time_zone: its country's by default, editable in Settings › Business). */
-export function CountryProvider({ country, timeZone, children }: { country: CountryRow; timeZone?: string | null; children: ReactNode }) {
+/** `tax`: the business's tax system words (lib/tax-system.ts taxWords) — GSTIN or TRN, and whether India-only fields show. */
+export function CountryProvider({ country, timeZone, tax, children }: { country: CountryRow; timeZone?: string | null; tax?: TaxWords; children: ReactNode }) {
   const tz = timeZone || country.timeZone || DEFAULT_TIME_ZONE;
   // the browser's default for fmtDate & co. (set during render, so it is in place before any child prints a date)
   if (typeof window !== "undefined") setDisplayTimeZone(tz);
-  return <Ctx.Provider value={country}><TzCtx.Provider value={tz}>{children}</TzCtx.Provider></Ctx.Provider>;
+  return <Ctx.Provider value={country}><TzCtx.Provider value={tz}><TaxCtx.Provider value={tax ?? GST_WORDS}>{children}</TaxCtx.Provider></TzCtx.Provider></Ctx.Provider>;
 }
 
 export const useBusinessCountry = () => useContext(Ctx);
@@ -28,3 +32,6 @@ export const useBusinessCountry = () => useContext(Ctx);
  * server they render outside the request's own store, so without it the server and browser would print different text.
  */
 export const useTimeZone = () => useContext(TzCtx);
+
+/** The business's tax words: `tax` ("GST" / "VAT"), `number` ("GSTIN" / "TRN"), `india` (show HSN, GST state code, GST type). */
+export const useTaxWords = () => useContext(TaxCtx);

@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { taxWords } from "@/lib/tax-system";
 import { requirePermission, can } from "@/lib/auth/session";
 import { getProduct, productFormOptions } from "@/lib/services/products";
 import { Badge, Card, LinkButton, RecordHeader } from "@/components/ui";
@@ -74,7 +75,7 @@ export default async function ProductDetail({ params }: { params: Promise<{ id: 
             <dt className="text-ink-soft">Category</dt><dd>{opts.categories.find((c) => c.id === p.categoryId)?.name ?? "—"}</dd>
             <dt className="text-ink-soft">Brand</dt><dd>{opts.brands.find((c) => c.id === p.brandId)?.name ?? "—"}</dd>
             <dt className="text-ink-soft">Tax</dt><dd>{opts.taxCats.find((c) => c.id === p.taxCategoryId)?.name ?? "No tax"} · {p.taxMode}</dd>
-            <dt className="text-ink-soft">HSN</dt><dd>{p.hsnCode ?? "—"}</dd>
+            <dt className="text-ink-soft">{taxWords(session.business).india ? "HSN" : "HS code"}</dt><dd>{p.hsnCode ?? "—"}</dd>
             <dt className="text-ink-soft">Stock</dt><dd>{p.manageStock ? `tracked${p.alertQuantity ? `, alert at ${p.alertQuantity}` : ""}` : "not tracked"}</dd>
             <dt className="text-ink-soft">Batches / expiry</dt><dd>{[p.trackBatches && "batches", p.trackExpiry && "expiry"].filter(Boolean).join(", ") || "—"}</dd>
             <dt className="text-ink-soft">Flags</dt><dd className="space-x-1">{p.requiresProcessing && <Badge tone="amber">✂ {p.processingType}</Badge>}{p.soldByWeight && <Badge tone="blue">weight</Badge>}{p.notForSelling && <Badge>raw material</Badge>}{!p.isActive && <Badge tone="red">inactive</Badge>}</dd>

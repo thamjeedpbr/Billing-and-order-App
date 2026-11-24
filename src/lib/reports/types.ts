@@ -1,4 +1,5 @@
 import type { Session } from "@/lib/auth/session";
+import type { TaxSystem } from "@/lib/tax-system";
 
 /**
  * modules/reports.md — one engine, many reports. A report is a definition (`ReportDef`) whose `run` returns a
@@ -70,6 +71,8 @@ export type ReportDef = {
   perm: string;
   /** Optional module that must be enabled in `businesses.enabled_modules`. */
   module?: string;
+  /** Only for businesses on these tax systems (lib/tax-system.ts): the GST reports for GST, the VAT return for VAT. */
+  taxSystems?: TaxSystem[];
   /** false = no date range (a snapshot such as current stock). */
   dated?: boolean;
   defaultRange?: RangeKey;
@@ -84,6 +87,10 @@ export type ReportDef = {
   /** External page instead of the generic runner (the lane report keeps its own tabs). */
   href?: string;
   run?: (session: Session, f: ReportFilters) => Promise<ReportResult>;
+  /** Page subtitle instead of the date window (an undated report that picks its own period, e.g. a GST return). */
+  subtitle?: (f: ReportFilters) => string;
+  /** A file other than the CSV, built from the same filters: a button on the page, served by `/reports/<slug>/download`. Needs `report.export`. */
+  download?: { label: string; run: (session: Session, f: ReportFilters) => Promise<{ filename: string; type: string; body: string } | { error: string }> };
 };
 
 export const GROUP_LABELS: Record<ReportGroup, string> = {

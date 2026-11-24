@@ -87,6 +87,25 @@ GST sales/purchase by rate and HSN, GSTR-1 sheets (B2B, B2CL, B2CS, CDNR, HSN), 
 ### Admin screens (Settings → Taxes)
 Components · Tax categories · Rules (table with condition columns, "test a scenario" box: pick category + state + customer type + date → shows resulting breakup) · Rate change wizard ("GST 12 % → 18 % from 1 Oct": closes old rule with `effective_to`, creates new one).
 
+### Tax systems (2026-11-24) — `lib/tax-system.ts`
+One engine (components → categories → rules, above) runs every country. **Settings › Business › Tax system** picks what sits on top of it; it is stored in `businesses.settings.tax.system` and, when unset, follows the country (India → `gst`, a country with a VAT preset → `vat`, anywhere else → `none`).
+
+| System | Starts with (`seed-defaults.ts seedTaxPreset`) | Screens and prints | Reports |
+|---|---|---|---|
+| `gst` — India GST | CGST / SGST / IGST / Cess; GST 0 / 5 / 12 / 18 / 28 % by place of supply; Exempt | GSTIN, HSN, GST state codes, GST registration type | GST sales / purchases, GSTR-1, GSTR-3B (`ReportDef.taxSystems: ["gst"]`) |
+| `vat` — VAT (generic) | one component named after the preset's tax (VAT, MwSt, TVA, IVA, BTW, GST…); a category per standard and reduced rate (each with an export rule that charges nothing); `… 0% (zero-rated)`; Exempt | the preset's number label (TRN, VAT no., ABN…), "HS code", "State / emirate / region", invoice title | VAT return (`/reports/vat-return`: standard-rated per rate, zero-rated incl. exports, exempt, purchases, expenses with VAT, net payable / refundable; By region = location State, UAE emirates) |
+| `none` | nothing | "Tax", the business's own label | — |
+
+**Presets** (`VAT_PRESETS`, data only, rates as at 2026-11 — the business edits them in Settings › Taxes): AE 5 % (TRN, VAT 201), SA 15 % (ZATCA), BH 10 %, OM 5 %, GB 20/5 %, IE 23/13.5/9 %, DE 19/7 %, FR 20/10/5.5 %, ES 21/10/4 %, IT 22/10/5/4 %, NL 21/9 %, ZA 15 %, KE 16 %, EG 14 %, AU / NZ / SG GST 10 / 15 / 9 %. Any other country gets `GENERIC_VAT` (0 % and Exempt; add the standard rate yourself). Adding a country = one line in `VAT_PRESETS`.
+
+**Changing the system** (Settings › Business) seeds the new system's categories next to the old ones — additive and idempotent, nothing is deleted, past bills keep their stored breakup. The tax label moves to the new default only if it was empty or still the old default. Words reach client screens through `CountryProvider tax={taxWords(business)}` → `useTaxWords()`.
+
+**Country add-ons**
+- **Saudi Arabia — ZATCA Phase 1** (`lib/zatca.ts`): every sale print (A4 tax invoice, browser receipt, ESC/POS thermal receipt as a native QR via `qrLine`) carries the TLV QR — seller name, VAT number, time stamp (UTC ISO 8601), total with VAT, VAT total — when the business has a VAT number. The receipt is titled "Simplified Tax Invoice". **Phase 2 (integration: UBL 2.1 XML, cryptographic stamp, CSID onboarding, reporting / clearance through ZATCA's API) is not built** — a taxpayer in a Phase 2 wave needs it.
+- **UAE**: emirate split on the VAT return comes from each location's State. Reverse charge on imports and designated-zone rules are not recorded — add them on the VAT 201 yourself.
+
+Tests: `tests/tax-system.test.ts` (defaults, words, report gating, ZATCA sample QR, ESC/POS QR bytes, VAT boxes), `tests/vat-db.test.ts` (Saudi business end to end), `tests/countries.test.ts` (a new UAE business starts on VAT 5 % / TRN).
+
 ### Migration from the current docs
 - `products.tax_id` → `tax_category_id`; `document_lines.tax_id` → `tax_category_id`; `documents.tax_id` (order-level tax) → `tax_category_id` applied to (subtotal − discount) through the same engine.
 - `tax_rates`/`tax_group_members` removed. UltimatePOS `tax_rates` with `is_tax_group` map to categories + rules (group members → components).

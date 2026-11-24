@@ -19,7 +19,7 @@ export default async function PrintReport({ params, searchParams }: { params: Pr
   const f = readFilters(session, report, sp, paramDefs);
   const res = await runReport(session, report, f);
   const b = session.business!;
-  const window = report.dated === false ? `As of ${fmtDateTime(new Date())}` : `${f.from ? fmtDate(f.from) : "Start"} – ${f.to ? fmtDate(f.to) : "Today"}`;
+  const window = report.subtitle ? report.subtitle(f) : report.dated === false ? `As of ${fmtDateTime(new Date())}` : `${f.from ? fmtDate(f.from) : "Start"} – ${f.to ? fmtDate(f.to) : "Today"}`;
   const viewLabel = report.views && report.views.length > 1 ? report.views.find((v) => v.value === f.view)?.label : undefined;
   const chosen = [viewLabel, f.q ? `Search: “${f.q}”` : "", paramDefs.filter((p) => f.params[p.key]).map((p) => `${p.label}: ${p.options.find((o) => o.value === f.params[p.key])?.label ?? f.params[p.key]}`).join(" · ")].filter(Boolean).join(" · ");
   return (

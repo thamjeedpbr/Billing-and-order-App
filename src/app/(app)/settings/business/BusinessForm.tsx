@@ -7,6 +7,7 @@ import { supplierBillRule } from "@/lib/supplier-bill";
 import { MODULE_REGISTRY, type ModuleDef } from "@/lib/modules/registry";
 import { SHOP_TYPES, SHOP_TYPE_KEYS } from "@/lib/modules/shop-types";
 import { activeCountries, countryById, countryDefaults, countryLabel, DEFAULT_COUNTRY } from "@/lib/countries";
+import { defaultTaxLabel, defaultTaxSystem, TAX_SYSTEMS, taxSystemOf, VAT_PRESETS } from "@/lib/tax-system";
 
 /**
  * docs/03 §2a: picking a country fills currency and time zone below as defaults (still editable before Save).
@@ -16,10 +17,17 @@ function fillFromCountry(e: ChangeEvent<HTMLSelectElement>) {
   const c = countryById(Number(e.target.value)); const f = e.target.form;
   if (!c || !f) return;
   const d = countryDefaults(c);
-  for (const [k, val] of Object.entries({ currencyCode: d.currencyCode, currencySymbol: d.currencySymbol, currencyPlacement: d.currencyPlacement, currencyPrecision: d.currencyPrecision, timeZone: d.timeZone })) {
+  const sys = defaultTaxSystem(c);
+  for (const [k, val] of Object.entries({ currencyCode: d.currencyCode, currencySymbol: d.currencySymbol, currencyPlacement: d.currencyPlacement, currencyPrecision: d.currencyPrecision, timeZone: d.timeZone, taxSystem: sys, taxLabel1: defaultTaxLabel(c, sys) })) {
     const el = f.elements.namedItem(k) as HTMLInputElement | HTMLSelectElement | null;
     if (el) el.value = String(val);
   }
+}
+
+/** "VAT (UAE 5%)" when the country has a preset; switching to it adds those rates in Settings › Taxes. */
+function vatLabel(countryId: number) {
+  const c = countryById(countryId); const p = c && VAT_PRESETS[c.code];
+  return p ? `${p.tax === "VAT" ? "VAT" : `VAT-type (${p.tax})`} — ${c!.name} ${p.standard}%` : "VAT (generic — add your rates)";
 }
 
 const MODULES: readonly ModuleDef[] = MODULE_REGISTRY;
@@ -47,8 +55,13 @@ export function BusinessForm({ b, planModules = null, planName = null }: { b: Re
             {activeCountries(Number(b.countryId) || null).map((c) => <option key={c.id} value={c.id}>{countryLabel(c)}</option>)}
           </Select>
         </Field>
+        <Field label="Tax system" hint={TAX_SYSTEMS.map((t) => `${t.label}: ${t.hint}`).join(" · ")}>
+          <Select name="taxSystem" defaultValue={taxSystemOf(b as never)}>
+            {TAX_SYSTEMS.map((t) => <option key={t.value} value={t.value}>{t.value === "vat" ? vatLabel(Number(b.countryId)) : t.label}</option>)}
+          </Select>
+        </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Tax label" hint="e.g. GSTIN"><Input name="taxLabel1" defaultValue={v("taxLabel1")} /></Field>
+          <Field label="Tax label" hint="GSTIN, TRN, VAT no. — printed before the number"><Input name="taxLabel1" defaultValue={v("taxLabel1")} /></Field>
           <Field label="Tax number"><Input name="taxNumber1" defaultValue={v("taxNumber1")} /></Field>
         </div>
         <div className="grid grid-cols-3 gap-3">

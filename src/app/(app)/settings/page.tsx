@@ -5,7 +5,7 @@ import { isDesktop } from "@/lib/runtime";
 
 const GROUPS: Array<{ title: string; items: Array<{ href: string; label: string; perm: string; desc: string; desktop?: true }> }> = [
   { title: "Business", items: [
-    { href: "/settings/business", label: "Business profile", perm: "settings.business", desc: "Name, currency, GSTIN, financial year, costing" },
+    { href: "/settings/business", label: "Business profile", perm: "settings.business", desc: "Name, currency, tax system and number, financial year, costing" },
     { href: "/settings/locations", label: "Locations", perm: "settings.locations", desc: "Shops, godowns, counters" },
     { href: "/settings/kitchen-stations", label: "Kitchen stations", perm: "kitchen.stations.manage", desc: "Cutting stations, KDS displays, prep counters" },
     { href: "/settings/printers", label: "Printers", perm: "printer.manage", desc: "Receipt, kitchen and label printers (network, USB)" },
@@ -22,7 +22,7 @@ const GROUPS: Array<{ title: string; items: Array<{ href: string; label: string;
     { href: "/store", label: "Online store", perm: "ecommerce.view", desc: "Shop front settings, API keys for your website or app" },
   ]},
   { title: "Tax", items: [
-    { href: "/settings/taxes", label: "Tax categories & rules", perm: "settings.taxes", desc: "GST 5/12/18/28, intra/inter-state rules" },
+    { href: "/settings/taxes", label: "Tax categories & rules", perm: "settings.taxes", desc: "Rates (GST, VAT…) and the rules that pick them" },
     { href: "/settings/taxes/components", label: "Tax components", perm: "settings.taxes", desc: "CGST, SGST, IGST, CESS" },
   ]},
   { title: "Money", items: [

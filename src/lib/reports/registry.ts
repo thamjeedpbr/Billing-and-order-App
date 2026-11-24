@@ -5,6 +5,8 @@ import { STOCK_REPORTS } from "@/lib/services/reports/stock";
 import { CONTACT_REPORTS } from "@/lib/services/reports/contacts";
 import { PAYMENT_REPORTS } from "@/lib/services/reports/payments";
 import { TAX_REPORTS } from "@/lib/services/reports/tax";
+import { GSTR_REPORTS } from "@/lib/services/reports/gstr";
+import { VAT_REPORTS } from "@/lib/services/reports/vat";
 import { PROFIT_REPORTS } from "@/lib/services/reports/profit";
 import { EXPENSE_REPORTS } from "@/lib/services/reports/expenses";
 import { MANUFACTURING_REPORTS } from "@/lib/services/reports/manufacturing";
@@ -15,7 +17,7 @@ import { PERFORMANCE_REPORTS as PERF } from "@/lib/services/reports/performance"
 
 /** Every report, in menu order. The lane report keeps its own page and is listed by `href`. */
 export const REPORTS: ReportDef[] = [
-  ...SALES_REPORTS, ...PERF.sales, ...PURCHASE_REPORTS, ...PERF.purchases, ...STOCK_REPORTS, ...CONTACT_REPORTS, ...PERF.contacts, ...PAYMENT_REPORTS, ...TAX_REPORTS, ...PROFIT_REPORTS,
+  ...SALES_REPORTS, ...PERF.sales, ...PURCHASE_REPORTS, ...PERF.purchases, ...STOCK_REPORTS, ...CONTACT_REPORTS, ...PERF.contacts, ...PAYMENT_REPORTS, ...TAX_REPORTS, ...GSTR_REPORTS, ...VAT_REPORTS, ...PROFIT_REPORTS,
   ...EXPENSE_REPORTS, ...PERF.expenses, ...COMMISSION_REPORTS, ...MANUFACTURING_REPORTS, ...KITCHEN_REPORTS,
   { slug: "lanes", title: "Lane / rep collection report", group: "lanes", description: "Sales, collections, accounts and stops per lane, rep and customer.", perm: "lanes.reports.own", module: "lanes", href: "/reports/lanes" },
   // shop-type modules (docs/25): each keeps its own reports page

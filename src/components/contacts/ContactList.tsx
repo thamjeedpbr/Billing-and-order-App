@@ -35,7 +35,7 @@ export async function ContactList({ kind, searchParams }: { kind: "customer" | "
       <Suspense fallback={<StatsSkeleton n={4} />}><Kpis session={session} kind={kind} link={link} /></Suspense>
       <Toolbar>
         <form className="flex flex-wrap gap-1.5">
-          <SearchBox defaultValue={q} placeholder="Search name, mobile, code, GSTIN…" className="w-72" hidden={{ status: status !== "active" ? status : undefined, due: due !== "any" ? due : undefined, group: groupId ? String(groupId) : undefined }} />
+          <SearchBox defaultValue={q} placeholder="Search name, mobile, code, tax no.…" className="w-72" hidden={{ status: status !== "active" ? status : undefined, due: due !== "any" ? due : undefined, group: groupId ? String(groupId) : undefined }} />
           {groups.length > 0 && <Select name="group" defaultValue={groupId ?? ""} className="!w-40"><option value="">All groups</option>{groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Select>}
           <Button type="submit" variant="secondary">Find</Button>
           {(q || groupId) && <LinkButton href={link({ q: "", group: "" })} variant="ghost">Clear</LinkButton>}
