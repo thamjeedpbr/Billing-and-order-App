@@ -19,6 +19,7 @@
     "db:seed": "tsx scripts/seed.ts",
     "db:superadmin": "tsx scripts/make-super-admin.ts",
     "db:seed:users": "tsx scripts/seed-users.ts",
+    "platform:setup": "tsx --tsconfig tsconfig.probe.json scripts/setup-platform.ts",
     "report:probe": "tsx --tsconfig tsconfig.probe.json scripts/report-probe.ts",
     "gl:probe": "tsx --tsconfig tsconfig.probe.json scripts/gl-probe.ts",
     "cf:build": "opennextjs-cloudflare build",

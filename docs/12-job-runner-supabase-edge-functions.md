@@ -123,6 +123,17 @@ project pauses `pg_cron` with it), and Vercel Hobby crons cannot run more than o
 Deploy: `pnpm cron:deploy` · logs: `pnpm cron:tail` · secret:
 `wrangler secret put JOB_RUNNER_SECRET --config workers/cron/wrangler.jsonc` (must match the Vercel value).
 
+**Current shape (VPS, deploy/vps).** The Worker's `crons` are empty; the VPS keeps the clock with two systemd timers,
+both calling the app on 127.0.0.1 with `Authorization: Bearer $JOB_RUNNER_SECRET`:
+
+| Timer | Schedule | Calls | Purpose |
+| --- | --- | --- | --- |
+| `billing-cron.timer` | every 5 min | `POST /api/cron` | drain light jobs in the control DB and every business DB, move waiting log lines, add log partitions |
+| `billing-keepalive.timer` | 02:30 Asia/Kolkata nightly | `POST /api/cron/keepalive` | `select 1` on the control DB, every cloud business DB and every log DB (`services/keepalive.ts`), whatever their status, so no Supabase project pauses; 503 + a failed unit when one doesn't answer |
+
+Logs: `journalctl -u billing-cron -n 20` · `journalctl -u billing-keepalive -n 40`. Every job is `light` today: nothing
+uses the Supabase Edge Function or pg_cron below.
+
 ## 5. Runner B — Supabase Edge Function `job-runner` (heavy jobs)
 
 `supabase/functions/job-runner/index.ts` (Deno):

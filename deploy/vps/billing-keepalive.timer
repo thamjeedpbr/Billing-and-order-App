@@ -1,0 +1,12 @@
+# /etc/systemd/system/billing-keepalive.timer — every night at 02:30 India time: one `select 1` on every database.
+# Status: systemctl list-timers billing-keepalive.timer · Log: journalctl -u billing-keepalive -n 40
+[Unit]
+Description=Ping every Billing & Order App database once a night
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 Asia/Kolkata
+AccuracySec=1min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

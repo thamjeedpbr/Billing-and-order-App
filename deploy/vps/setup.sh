@@ -46,11 +46,16 @@ install -m 0644 "$HERE/billing@.service" /etc/systemd/system/billing@.service
 install -m 0644 "$HERE/billing-cron.service" /etc/systemd/system/billing-cron.service
 install -m 0644 "$HERE/billing-cron.timer" /etc/systemd/system/billing-cron.timer
 install -D -m 0755 "$HERE/run-cron.sh" /usr/local/lib/billing/run-cron.sh
+install -m 0644 "$HERE/billing-keepalive.service" /etc/systemd/system/billing-keepalive.service
+install -m 0644 "$HERE/billing-keepalive.timer" /etc/systemd/system/billing-keepalive.timer
+install -D -m 0755 "$HERE/run-keepalive.sh" /usr/local/lib/billing/run-keepalive.sh
 systemctl daemon-reload
 # started by the first deploy (there is no release to run yet); enabled so they come back after a reboot
 systemctl enable billing@3101 billing@3102 >/dev/null
 # light jobs every 5 minutes, from this machine (replaces the Cloudflare billing-cron Worker's schedule)
 systemctl enable --now billing-cron.timer >/dev/null
+# every night: `select 1` on every database (control, each business, each log database) — docs/12 §4
+systemctl enable --now billing-keepalive.timer >/dev/null
 
 echo "==> self-update (Super admin › Updates, \`billing-update\`; deploy/vps/UPDATES.md)"
 command -v git >/dev/null || { echo "    installing git"; apt-get install -y git >/dev/null; }
