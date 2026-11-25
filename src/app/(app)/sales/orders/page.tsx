@@ -28,6 +28,7 @@ import { liveTopic } from "@/lib/live";
 import { linker, str, PAGE_SIZE } from "@/lib/list-params";
 import { getDb, schema } from "@/lib/db/client";
 import { and, eq, isNull } from "drizzle-orm";
+import { enabledModules } from "@/lib/auth/modules";
 
 export default async function SalesOrdersPage({ searchParams }: { searchParams: SP }) {
   const session = await requirePermission("sales_order.view_all");
@@ -35,11 +36,14 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
   const q = str(sp, "q");
   const status = str(sp, "status", "active");
   const orderType = str(sp, "type", "all");
+  const from = str(sp, "from", "all");
   const when = str(sp, "when", "all");
   const date = str(sp, "date");
+  // docs/27 — online orders (the shop front): a filter and a tile, only with the Online store module
+  const online = enabledModules(session).includes("ecommerce");
 
-  const params = { search: q, status, orderType, when, date };
-  const link = linker("/sales/orders", { q, status, type: orderType, when, date }, { status: "active", type: "all", when: "all" });
+  const params = { search: q, status, orderType, from: online ? from : "all", when, date };
+  const link = linker("/sales/orders", { q, status, type: orderType, from, when, date }, { status: "active", type: "all", from: "all", when: "all" });
 
   // Fetch locations for queue display links
   const db = await getDb();
@@ -75,7 +79,7 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
       />
 
       <Suspense fallback={<StatsSkeleton n={4} />}>
-        <Kpis session={session} link={link} status={status} />
+        <Kpis session={session} link={link} status={status} online={online} />
       </Suspense>
 
       <Toolbar>
@@ -84,7 +88,7 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
             defaultValue={q}
             placeholder="Token #, order no., customer…"
             className="w-72"
-            hidden={{ status: status !== "all" ? status : undefined, type: orderType !== "all" ? orderType : undefined, when: when !== "all" ? when : undefined }}
+            hidden={{ status: status !== "all" ? status : undefined, type: orderType !== "all" ? orderType : undefined, from: from !== "all" ? from : undefined, when: when !== "all" ? when : undefined }}
           />
           <Input type="date" name="date" defaultValue={date} className="!w-36 max-sm:!hidden" aria-label="Delivery date" title="Orders to deliver on this date" />
           <Button type="submit" variant="secondary">
@@ -108,6 +112,15 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
             { value: "overdue", label: "Overdue", tone: "red" },
           ]}
         />
+        {online && <div className="max-sm:hidden"><Segmented
+          value={from}
+          href={(v) => link({ from: v })}
+          options={[
+            { value: "all", label: "All" },
+            { value: "online", label: "Online", tone: "blue" },
+            { value: "shop", label: "In shop" },
+          ]}
+        /></div>}
         <div className="max-sm:hidden"><Segmented
           value={orderType}
           href={(v) => link({ type: v })}
@@ -144,7 +157,7 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
   );
 }
 
-async function Kpis({ session, link, status }: { session: Session; link: (p: Record<string, string>) => string; status: string }) {
+async function Kpis({ session, link, status, online }: { session: Session; link: (p: Record<string, string>) => string; status: string; online: boolean }) {
   const k = await salesOrdersKpis(session);
   const sym = session.business!.currencySymbol;
   const tabs = [
@@ -155,7 +168,9 @@ async function Kpis({ session, link, status }: { session: Session; link: (p: Rec
   ].map((t) => ({ ...t, href: link({ status: t.value }) }));
   return (<>
     <BoardTabs status={status} tabs={tabs} />
-    <div className={`mb-3 grid grid-cols-2 gap-3 max-sm:!hidden lg:grid-cols-4 ${STAT_STRIP}`}>
+    <div className={`mb-3 grid grid-cols-2 gap-3 max-sm:!hidden ${online ? "lg:grid-cols-5" : "lg:grid-cols-4"} ${STAT_STRIP}`}>
+      {online && <Stat label="Online — to confirm" value={k.onlineToConfirm} tone="blue" href={link({ status: "draft", from: "online" })}
+        hint={k.onlineToConfirm ? [k.onlineOldest ? `Oldest ${waited(k.onlineOldest)}` : "", k.onlinePaid ? `${k.onlinePaid} paid online` : ""].filter(Boolean).join(" · ") : "None waiting"} />}
       <Stat label="Open orders" value={k.open} hint="In preparation" href={link({ status: "open" })} tone="blue" />
       <Stat label="Ready to invoice" value={k.ready} hint="Kitchen finished" href={link({ status: "ready" })} tone="green" />
       <Stat label="To deliver" value={k.toDeliver} hint="Billed & ready — hand over" href={link({ status: "to_deliver" })} tone="amber" />
@@ -174,4 +189,12 @@ async function OrdersGrid({ session, params }: { session: Session; params: Param
     />
   );
   return <SalesOrdersTable initial={list} loadMore={salesOrdersPage.bind(null, params)} sym={session.business!.currencySymbol} canDeliver={can(session, "kitchen.orders.mark_served")} canInvoice={can(session, "sales_order.create_invoice") && can(session, "sale.create")} empty={empty} />;
+}
+
+/** "14 min ago", "2 h ago", "3 days ago" — how long the oldest online order has waited. */
+function waited(at: Date) {
+  const min = Math.max(0, Math.round((Date.now() - at.getTime()) / 60_000));
+  if (min < 60) return `${min} min ago`;
+  if (min < 60 * 24) return `${Math.round(min / 60)} h ago`;
+  return `${Math.round(min / 1440)} days ago`;
 }

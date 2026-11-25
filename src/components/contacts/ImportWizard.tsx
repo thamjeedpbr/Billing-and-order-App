@@ -12,7 +12,7 @@ const FIELDS: Array<{ key: keyof ImportRow; label: string; hint?: string; aliase
   { key: "businessName", label: "Business name", aliases: ["business", "company", "firm", "shop"] },
   { key: "mobile", label: "Mobile *", aliases: ["mobile", "phone", "number", "contact no", "whatsapp"] },
   { key: "email", label: "Email", aliases: ["email", "mail"] },
-  { key: "taxNumber", label: "GSTIN", aliases: ["gst", "gstin", "tax"] },
+  { key: "taxNumber", label: "Tax number (GSTIN / TRN / VAT)", aliases: ["gst", "gstin", "tax", "trn", "vat"] },
   { key: "code", label: "Code", hint: "blank = auto", aliases: ["code", "id", "ref"] },
   { key: "group", label: "Customer group (name)", aliases: ["group"] },
   { key: "creditLimit", label: "Credit limit", aliases: ["credit limit", "limit"] },
@@ -22,8 +22,8 @@ const FIELDS: Array<{ key: keyof ImportRow; label: string; hint?: string; aliase
   { key: "line1", label: "Address", aliases: ["address", "line1", "street"] },
   { key: "city", label: "City", aliases: ["city", "town", "place"] },
   { key: "state", label: "State", aliases: ["state"] },
-  { key: "stateCode", label: "GST state code", aliases: ["state code"] },
-  { key: "zipCode", label: "PIN code", aliases: ["pin", "zip", "postal"] },
+  { key: "stateCode", label: "GST state code (India)", aliases: ["state code"] },
+  { key: "zipCode", label: "PIN / postcode", aliases: ["pin", "zip", "postal", "postcode"] },
   { key: "notes", label: "Notes", aliases: ["note", "remark", "comment"] },
 ];
 
@@ -98,7 +98,7 @@ export function ImportWizard({ kind }: { kind: "customer" | "supplier" }) {
         {ready && <Card className="mb-3">
           <h2>3. Preview <span className="text-ink-soft">({rows.length} row{rows.length === 1 ? "" : "s"}{problems.filter(Boolean).length ? `, ${problems.filter(Boolean).length} with problems` : ""})</span></h2>
           <div className="mt-2 max-h-80 overflow-auto rounded-md border border-line">
-            <table className="dt"><thead><tr><th>#</th><th>Name</th><th>Business</th><th>Mobile</th><th>GSTIN</th><th>Group</th><th className="num">Limit</th><th className="num">Opening</th><th>City</th><th>Check</th></tr></thead>
+            <table className="dt"><thead><tr><th>#</th><th>Name</th><th>Business</th><th>Mobile</th><th>Tax no.</th><th>Group</th><th className="num">Limit</th><th className="num">Opening</th><th>City</th><th>Check</th></tr></thead>
               <tbody>{rows.slice(0, 200).map((r, i) => <tr key={i} className={problems[i] ? "bg-red-50" : ""}><td className="text-ink-soft">{i + 1}</td><td>{r.name}</td><td>{r.businessName}</td><td className="tabular-nums">{r.mobile}</td><td className="font-mono text-[11px]">{r.taxNumber}</td><td>{r.group}</td><td className="num">{r.creditLimit}</td><td className="num">{r.openingBalance}</td><td>{r.city}</td><td>{problems[i] ? <Badge tone="red">{problems[i]}</Badge> : <Badge tone="green">ok</Badge>}</td></tr>)}</tbody></table>
             {rows.length > 200 && <p className="px-3 py-2 text-[11.5px] text-ink-soft">Showing the first 200 of {rows.length}; all rows are imported.</p>}
           </div>

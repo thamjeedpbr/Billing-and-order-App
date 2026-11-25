@@ -28,24 +28,49 @@ itself: one code base. Only the small shell in `android/` is Android code.
 ## What it does
 - **The website, full-screen.** `MainActivity` is one WebView on `BuildConfig.APP_URL` (`-PappUrl`, default
   `https://erp.quikpair.com`). The screen stays on. Links to other sites (WhatsApp, maps…) open outside the app.
-  Android's Back goes back in the page.
+  Android's Back goes back in the page (Android 16 only calls `onBackPressed` for an app targeting it when the
+  activity sets `android:enableOnBackInvokedCallback="false"`; the manifest does).
 - **Shop PC fallback** (`Fallback.kt`, `Net.kt`). It follows the desktop rules exactly:
   - Every 5 s it asks the website for `/favicon.ico`. After two misses, or a page that fails to load, it opens the first
     saved shop PC that answers `/api/health` with this business's id, on the same page.
   - If none of the saved addresses answers, it searches the tablet's Wi-Fi (the /24 around it) on ports 3017–3019, at
     most once every 30 s.
-  - It goes back to the website once the website answers twice in a row and nobody has touched the screen for 15 s.
+  - It goes back to the website once the website answers twice in a row and nobody has used the tablet for 15 s: a
+    touch, a key of a hardware keyboard or scanner (`dispatchKeyEvent`), or typing on the on-screen keyboard (the shop
+    PC's page reports it through `BillingAndroid.active()`).
+  - A tablet Android restarted while on a shop PC page opens the chosen connection again (the new `Fallback` no longer
+    knows that PC, so its page would have had no bridge and no way back).
   - A blue note on the shop PC's pages, plus a toast on each switch.
 - **The bridge** (`window.BillingAndroid`). `src/lib/desktop.ts` adapts it to the `window.desktop` shape, so the web
   app needs no Android-specific code:
   - `rememberHosts`: the company's shop PC list, taken from the website only, stored in SharedPreferences.
   - `checkHost` / `findHosts`: the **Check** and **Find shop PC on this Wi-Fi** buttons on Settings › Business.
-  - `print`: Android's print screen (`PrintManager` + the WebView's print adapter).
+  - `print`: Android's print screen (`PrintManager` + the WebView's print adapter). A WebView has no `window.print`,
+    so every Print button calls `printPage()` (`src/lib/desktop.ts`).
+  - `saveFile`: a file the page made (CSV export, statement or invoice PDF, e-invoice JSON, label commands) is written
+    to the tablet's **Downloads** folder (`src/lib/download.ts` → `saveBlob`); a WebView can't download a `blob:` link.
+    Before Android 10 it goes to the app's own Download folder. At most about 30 MB.
   - Calls answer the website or the shop PC in use only.
+- **Downloads** of the site's own files (`/reports/…/download`) go through Android's download manager with the
+  sign-in cookie; a link to another site still opens outside the app.
+- **Take photo** (an image input with `capture`: repair job photos, attachments, used phones) opens the camera app.
+  The picture is written to the app's cache through `CaptureProvider` (not exported, deleted after a day), so it never
+  lands in the gallery. Without the camera permission, or with no camera app, the file picker opens instead.
+- **Location** ("my position" on van-sales stops): the page may ask, on the website / shop PC in use only, after
+  Android's location permission. The manifest now names `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` — say so on
+  Play's Data safety form at the next upload. It needs https, so not on a shop PC page.
+- **No backup of the app's data** (`allowBackup="false"`, `res/xml/data_extraction_rules.xml`): the sign-in cookie
+  doesn't go into a cloud backup or onto a new tablet; a new tablet chooses its connection and signs in again.
 - **Plain http to the shop PC** is allowed by `res/xml/network_security_config.xml`, because the shop PC's address is
   per company and can't be listed in advance.
 
 ## Limits
+- **Not tried on a tablet yet (2026-11-25):** downloads, Take photo, location, the Back fix and the idle check were
+  compiled (`gradle :app:compileDirectDebugKotlin`) but not run on a device — try them before the next release.
+- **Camera scan on a shop PC page** can't work: `http://192.168.x.x` is not a secure context, so the WebView gives the
+  page no camera. Scan with a hardware scanner there.
+- **The shop PC is trusted by its answer on the Wi-Fi** (`/api/health` with the business's id, plain http): someone on
+  the shop's Wi-Fi could answer in its place while the website is down. Keep the shop Wi-Fi closed to customers.
 - **Scale:** no Web Serial in Android's WebView, so the weighing scale's cable doesn't work. Type the weight instead.
 - **Printing:** receipts go through Android's print screen, not silently. Kitchen tickets print to network printers
   (from the server, a shop PC, or "This tablet" itself) and to **Bluetooth printers** paired with the tablet: set the

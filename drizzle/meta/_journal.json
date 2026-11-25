@@ -274,6 +274,104 @@
       "when": 1794545504679,
       "tag": "0038_rapid_thunderball",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1795166967639,
+      "tag": "0039_remarkable_marvex",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1795171081382,
+      "tag": "0040_large_lockheed",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1795173951555,
+      "tag": "0041_kind_epoch",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1795175759909,
+      "tag": "0042_sweet_silver_sable",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1795224144050,
+      "tag": "0043_pink_leo",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1795228359573,
+      "tag": "0044_thick_jamie_braddock",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1795236387265,
+      "tag": "0045_sudden_puma",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1795408544698,
+      "tag": "0046_burly_scourge",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1795409480634,
+      "tag": "0047_skinny_garia",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1795412444740,
+      "tag": "0048_demonic_nuke",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1795421095371,
+      "tag": "0049_keen_forge",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1795436441995,
+      "tag": "0050_user_signed_out_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1795514824582,
+      "tag": "0051_abandoned_chamber",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1795578191572,
+      "tag": "0052_far_warhawk",
+      "breakpoints": true
     }
   ]
 }

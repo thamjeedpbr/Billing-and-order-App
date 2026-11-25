@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { taxWords } from "@/lib/tax-system";
 import { notFound } from "next/navigation";
 import { requirePermission, requireSession, can } from "@/lib/auth/session";
 import { getContact } from "@/lib/services/contacts";
@@ -155,7 +156,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]">
               <dt className="text-ink-soft">Mobile</dt><dd className="tabular-nums">{formatPhone(c.mobile, home)}{c.alternateNumber ? ` · ${formatPhone(c.alternateNumber, home)}` : ""}{c.landline ? ` · ${c.landline}` : ""}</dd>
               <dt className="text-ink-soft">Email</dt><dd>{c.email ?? "—"}</dd>
-              <dt className="text-ink-soft">GSTIN</dt><dd className="font-mono">{c.taxNumber ?? "—"}</dd>
+              <dt className="text-ink-soft">{taxWords(session.business).number}</dt><dd className="font-mono">{c.taxNumber ?? "—"}</dd>
               <dt className="text-ink-soft">Pay terms</dt><dd>{c.payTermNumber ? `${c.payTermNumber} ${c.payTermUnit}` : "—"}</dd>
               <dt className="text-ink-soft">Credit limit</dt><dd>{c.creditLimit ? fmt(c.creditLimit, sym) : "—"}</dd>
               <dt className="text-ink-soft">Opening</dt><dd>{money(c.openingBalance)} {Number(c.openingBalance) ? (c.openingBalanceType === "payable" ? "(we owe)" : "(they owe)") : ""}{c.openingDate ? ` · ${fmtDate(c.openingDate)}` : ""}</dd>

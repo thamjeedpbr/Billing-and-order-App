@@ -10,6 +10,7 @@ import { nextUniqueNumber } from "./numbering";
 import { docDateOf } from "./expense-post";
 import type { Tx } from "./stock";
 import { assertOpenPeriod } from "./period-lock";
+import { logEvent } from "@/lib/db/log";
 
 /** Journal voucher (modules/accounting.md §Journal): rows of debit ledger · credit ledger · amount, all in one transaction. */
 export const journalSchema = z.object({
@@ -87,7 +88,7 @@ export async function createJournalTx(tx: Tx, session: Session, input: JournalIn
     async (n) => (await tx.select({ id: s.journals.id }).from(s.journals).where(and(eq(s.journals.businessId, bid), eq(s.journals.docNo, n))).limit(1)).length > 0);
   const [j] = await tx.insert(s.journals).values({ businessId: bid, locationId: input.locationId, docNo, journalDate: at, narration: input.narration, total: total.toFixed(4), createdBy: session.user.id }).returning({ id: s.journals.id });
   await tx.insert(s.journalLines).values(input.rows.map((r, i) => ({ journalId: j!.id, lineNo: i + 1, drKey: r.drKey, crKey: r.crKey, amount: new Decimal(r.amount).toFixed(4), narration: r.narration })));
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "journal", entityId: j!.id, action: "created", changes: { docNo, rows: input.rows.length, total: total.toFixed(2) } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "journal", entityId: j!.id, action: "created", changes: { docNo, rows: input.rows.length, total: total.toFixed(2) } });
   return { id: j!.id, docNo, total: total.toFixed(2) };
 }
 
@@ -104,7 +105,7 @@ export async function cancelJournalTx(tx: Tx, session: Session, id: number, opts
   }
   await assertOpenPeriod(tx, bid, j.journalDate);
   await tx.update(s.journals).set({ cancelledAt: new Date(), updatedAt: new Date() }).where(eq(s.journals.id, id));
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "journal", entityId: id, action: "cancelled", changes: { docNo: j.docNo } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "journal", entityId: id, action: "cancelled", changes: { docNo: j.docNo } });
   return { id, docNo: j.docNo };
 }
 

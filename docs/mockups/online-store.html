@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Online store — mock-ups (docs/27 E1)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  /* Same tokens as the app (src/app/globals.css): deep blue band, bright blue for money / confirm, red only for warnings. */
+  :root {
+    --brand: #0B3D91; --brand-2: #124AA6; --brand-soft: #E8F0FD;
+    --accent: #1A5FE0; --stop: #C62828; --stop-soft: #FBEAEA;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #fff; --line: #D5DEEA; --line-soft: #E6ECF5; --well: #F4F7FC;
+    --r: 8px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 14px; line-height: 1.4; font-feature-settings: "tnum"; -webkit-font-smoothing: antialiased; }
+  h1, h2, h3, p { margin: 0; }
+  .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12.5px; }
+  .caption { max-width: 1440px; margin: 40px auto 12px; font-weight: 600; color: #22304a; font-size: 16px; }
+  .caption small { display: block; font-weight: 400; color: #4b5872; margin-top: 3px; font-size: 14px; }
+  .screen { width: 1440px; height: 900px; overflow: hidden; position: relative; background: var(--floor); margin: 0 auto 56px; display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(11,61,145,.18); }
+
+  /* top band */
+  .top { height: 52px; flex: none; background: var(--brand); color: #fff; display: flex; align-items: stretch; padding: 0 20px; gap: 2px; }
+  .top .who { display: flex; align-items: center; gap: 10px; padding-right: 18px; margin-right: 10px; border-right: 1px solid rgba(255,255,255,.15); }
+  .top .mark { width: 32px; height: 32px; border-radius: 8px; background: #fff; color: var(--brand); display: grid; place-items: center; font-weight: 700; }
+  .top .who b { display: block; font-size: 14.5px; line-height: 1.1; }
+  .top .who span { font-size: 12px; color: rgba(255,255,255,.7); }
+  .tab { display: flex; align-items: center; gap: 6px; padding: 0 13px; font-size: 14.5px; font-weight: 500; color: rgba(255,255,255,.82); }
+  .tab.on { color: #fff; box-shadow: inset 0 -3px 0 #fff; }
+  .tab .n { min-width: 20px; height: 19px; padding: 0 6px; border-radius: 10px; background: rgba(255,255,255,.18); font-size: 12px; font-weight: 600; display: grid; place-items: center; }
+  .tab .n.red { background: var(--stop); }
+  .tools { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .search { height: 36px; width: 250px; border-radius: var(--r); background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.2); display: flex; align-items: center; gap: 8px; padding: 0 12px; color: rgba(255,255,255,.72); font-size: 13.5px; white-space: nowrap; }
+  .kbd { margin-left: auto; padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; font-size: 11px; line-height: 16px; opacity: .7; }
+  .tbtn { height: 36px; padding: 0 14px; border-radius: var(--r); background: #fff; color: var(--brand); font-weight: 600; display: flex; align-items: center; font-size: 13.5px; }
+  .av { width: 32px; height: 32px; border-radius: 50%; background: #fff; color: var(--brand); font-weight: 700; font-size: 12px; display: grid; place-items: center; }
+
+  main { flex: 1; padding: 18px 20px; overflow: hidden; display: flex; flex-direction: column; gap: 14px; }
+  .ph { display: flex; align-items: flex-end; gap: 12px; }
+  .ph h1 { font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
+  .ph p { color: var(--ink-2); font-size: 13.5px; margin-top: 2px; }
+  .ph .acts { margin-left: auto; display: flex; gap: 8px; }
+  .btn { height: 36px; padding: 0 14px; border-radius: var(--r); border: 1px solid var(--line); background: #fff; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; white-space: nowrap; }
+  .btn.pri { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .btn.money { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--accent); }
+  .btn.red { color: var(--stop); }
+  .btn.sm { height: 28px; padding: 0 10px; font-size: 12.5px; }
+  .box { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; }
+  .box > h2 { font-size: 14.5px; font-weight: 600; padding: 12px 14px 0; display: flex; align-items: center; gap: 8px; }
+  .box > h2 a { margin-left: auto; font-size: 13px; font-weight: 500; color: var(--accent); }
+  .pad { padding: 12px 14px; }
+
+  .kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+  .kpi { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .kpi span { font-size: 13px; color: var(--ink-2); }
+  .kpi b { display: block; font-size: 26px; font-weight: 600; margin-top: 2px; letter-spacing: -.01em; }
+  .kpi small { font-size: 12px; color: var(--ink-3); }
+  .kpi.red b { color: var(--stop); }
+  .kpi.blue b { color: var(--accent); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 12.5px; padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--well); white-space: nowrap; }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  .num { text-align: right; }
+  .sub { display: block; font-size: 12px; color: var(--ink-3); }
+  .lnk { color: var(--brand); font-weight: 600; }
+  .pill { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 11px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .pill.blue { background: var(--accent); color: #fff; }
+  .pill.soft { background: var(--brand-soft); color: var(--brand-2); }
+  .pill.red { background: var(--stop); color: #fff; }
+  .pill.redsoft { background: var(--stop-soft); color: var(--stop); }
+  .pill.grey { background: #E3E8F0; color: var(--ink-2); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+
+  .toolbar { display: flex; align-items: center; gap: 8px; }
+  .inp { height: 36px; border: 1px solid var(--line); border-radius: var(--r); background: #fff; display: flex; align-items: center; padding: 0 12px; color: var(--ink-3); font-size: 13.5px; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: var(--r); background: #fff; overflow: hidden; }
+  .seg a { padding: 0 12px; height: 34px; display: flex; align-items: center; gap: 6px; font-size: 13.5px; border-right: 1px solid var(--line-soft); color: var(--ink-2); }
+  .seg a:last-child { border-right: 0; }
+  .seg a.on { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+  .seg a i { font-style: normal; font-size: 12px; color: var(--ink-3); }
+  .seg a.on i { color: var(--brand); }
+
+  .rec { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 0; }
+  .rec .back { font-size: 13px; color: var(--accent); }
+  .rec .row1 { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+  .rec h1 { font-size: 22px; font-weight: 600; }
+  .rec .meta { color: var(--ink-2); font-size: 13px; margin-top: 3px; }
+  .rec .acts { margin-left: auto; display: flex; gap: 8px; }
+  .rtabs { display: flex; gap: 2px; margin-top: 12px; }
+  .rtabs a { padding: 9px 13px; font-size: 14px; color: var(--ink-2); font-weight: 500; display: flex; gap: 6px; align-items: center; }
+  .rtabs a.on { color: var(--brand); box-shadow: inset 0 -3px 0 var(--brand); font-weight: 600; }
+  .rtabs a i { font-style: normal; font-size: 12px; background: var(--well); border-radius: 9px; padding: 0 6px; color: var(--ink-3); }
+
+  .facts { display: grid; grid-template-columns: repeat(6, 1fr); }
+  .facts div { padding: 12px 14px; border-right: 1px solid var(--line-soft); }
+  .facts div:last-child { border-right: 0; }
+  .facts span { font-size: 12.5px; color: var(--ink-2); }
+  .facts b { display: block; font-size: 16px; font-weight: 600; margin-top: 2px; }
+  .facts small { font-size: 12px; color: var(--ink-3); }
+  .bar { height: 5px; background: var(--line-soft); border-radius: 3px; margin-top: 6px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+
+  .list { display: flex; flex-direction: column; }
+  .li { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-top: 1px solid var(--line-soft); font-size: 13.5px; }
+  .li:first-child { border-top: 0; }
+  .li .r { margin-left: auto; text-align: right; }
+  .act { font-size: 13px; color: var(--ink-2); }
+  .act b { color: var(--ink); font-weight: 600; }
+
+  .fld { display: flex; flex-direction: column; gap: 4px; }
+  .fld label { font-size: 13px; font-weight: 500; color: var(--ink-2); }
+  .fld .inp { color: var(--ink); }
+  .fld .inp.ph { color: var(--ink-3); }
+  .fld .help { font-size: 12px; color: var(--ink-3); }
+  .choice { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: #fff; }
+  .choice b { display: block; font-size: 14px; }
+  .choice span { font-size: 12.5px; color: var(--ink-2); }
+  .choice.on { border: 2px solid var(--brand); background: var(--brand-soft); padding: 11px; }
+
+  .side { position: absolute; top: 52px; right: 0; bottom: 0; width: 470px; background: #fff; border-left: 1px solid var(--line); box-shadow: -18px 0 40px rgba(11,61,145,.14); display: flex; flex-direction: column; }
+  .side header { display: flex; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--line-soft); }
+  .side header b { font-size: 16px; }
+  .side header span { margin-left: auto; color: var(--ink-3); font-size: 18px; }
+  .side .body { padding: 14px 18px; overflow: hidden; display: flex; flex-direction: column; gap: 12px; font-size: 13.5px; }
+  .step { display: flex; gap: 10px; }
+  .step > i { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--brand); color: #fff; font-style: normal; font-size: 12px; font-weight: 700; display: grid; place-items: center; margin-top: 1px; }
+  .code { background: var(--well); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; font-family: "IBM Plex Mono", monospace; font-size: 11.5px; word-break: break-all; color: var(--ink); }
+  .code em { font-style: normal; color: var(--accent); font-weight: 500; }
+
+  .plans { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .plan { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+  .plan.pop { border: 2px solid var(--brand); padding: 15px; }
+  .plan h3 { font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .plan .price { font-size: 28px; font-weight: 600; letter-spacing: -.01em; }
+  .plan .price small { font-size: 13px; font-weight: 400; color: var(--ink-2); }
+  .plan ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--ink-2); }
+  .plan ul li::before { content: "✓"; color: var(--accent); font-weight: 700; margin-right: 7px; }
+  .plan ul li.no { color: var(--ink-3); }
+  .plan ul li.no::before { content: "–"; color: var(--ink-3); }
+  .plan .foot { margin-top: auto; display: flex; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line-soft); font-size: 13px; color: var(--ink-2); }
+
+  .steps-nav { width: 230px; flex: none; display: flex; flex-direction: column; gap: 2px; }
+  .steps-nav a { display: flex; gap: 10px; align-items: center; padding: 9px 10px; border-radius: 8px; font-size: 14px; color: var(--ink-2); }
+  .steps-nav a i { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--line); font-style: normal; font-size: 12px; font-weight: 600; display: grid; place-items: center; }
+  .steps-nav a.done i { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .steps-nav a.on { background: #fff; color: var(--brand); font-weight: 600; border: 1px solid var(--line); }
+  .steps-nav a.on i { border-color: var(--brand); color: var(--brand); }
+  .foot-bar { flex: none; height: 60px; background: #fff; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 10px; padding: 0 20px; }
+
+  /* AI assistants mock-up additions */
+  .menu { display:flex; align-items:center; padding:0 10px; color:#fff; font-size:20px; }
+  .addr { display:flex; align-items:center; gap:8px; margin-top:10px; }
+  .addr .val { flex:1; max-width:520px; height:38px; display:flex; align-items:center; padding:0 12px; border:1px solid var(--line); border-radius:var(--r); background:var(--well); font-family:"IBM Plex Mono",monospace; font-size:13.5px; }
+  .apps { display:flex; gap:6px; margin-top:14px; flex-wrap:wrap; }
+  .app { height:34px; padding:0 14px; border:1px solid var(--line); border-radius:17px; display:flex; align-items:center; gap:8px; font-weight:500; background:#fff; font-size:13.5px; }
+  .app.on { background:var(--brand); border-color:var(--brand); color:#fff; }
+  .howto { display:grid; grid-template-columns: 1fr 300px; gap:18px; margin-top:12px; padding:14px; background:var(--well); border:1px solid var(--line-soft); border-radius:var(--r); }
+  .howto ol { margin:0; padding-left:20px; display:flex; flex-direction:column; gap:8px; font-size:14px; }
+  .howto ol b { font-weight:600; }
+  .howto .note { font-size:13px; color:var(--ink-2); border-left:3px solid var(--accent); padding:4px 0 4px 12px; align-self:start; display:flex; flex-direction:column; gap:6px; }
+  .cmd { display:flex; align-items:center; gap:8px; margin-top:6px; }
+  .cmd code { flex:1; background:#fff; border:1px solid var(--line); border-radius:6px; padding:7px 10px; font-family:"IBM Plex Mono",monospace; font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .rowact { display:flex; gap:12px; justify-content:flex-end; font-size:13px; white-space:nowrap; }
+  .rowact a { color:var(--accent); font-weight:500; }
+  .rowact a.stop { color:var(--stop); }
+  .fold { display:flex; align-items:center; justify-content:space-between; padding:12px 16px; border:1px dashed var(--line); border-radius:var(--r); background:#fff; font-size:13.5px; color:var(--ink-2); }
+  .shade { position:absolute; inset:52px 0 0 0; background:rgba(18,28,46,.28); }
+  .panel { position:absolute; top:52px; right:0; bottom:0; width:560px; background:#fff; box-shadow:-12px 0 32px rgba(11,61,145,.18); display:flex; flex-direction:column; }
+  .panel .hd { padding:16px 20px 12px; border-bottom:1px solid var(--line-soft); }
+  .panel .hd h2 { font-size:18px; display:flex; align-items:center; gap:10px; }
+  .panel .hd .x { margin-left:auto; font-size:20px; color:var(--ink-3); font-weight:400; }
+  .panel .bd { flex:1; overflow:hidden; padding:12px 20px; display:flex; flex-direction:column; gap:12px; }
+  .panel .ft { padding:12px 20px; border-top:1px solid var(--line-soft); display:flex; gap:8px; justify-content:flex-end; }
+  .kv { display:grid; grid-template-columns:120px 1fr; gap:6px 12px; font-size:13.5px; }
+  .kv span { color:var(--ink-2); }
+  .ev { display:grid; grid-template-columns:62px 1fr auto; gap:10px; padding:8px 0; border-bottom:1px solid var(--line-soft); font-size:13.5px; align-items:baseline; }
+  .ev .t { color:var(--ink-3); font-size:12.5px; }
+  .ev .sub { display:block; }
+  /* Online store mock-up additions */
+  .tog { width:34px; height:20px; border-radius:10px; background:#C9D3E2; position:relative; display:inline-block; vertical-align:middle; flex:none; }
+  .tog::after { content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.2); }
+  .tog.on { background:var(--accent); }
+  .tog.on::after { left:16px; }
+  .pic { width:38px; height:38px; border-radius:6px; background:linear-gradient(135deg,#dfe7f3,#c7d4e8); display:inline-grid; place-items:center; color:var(--ink-3); font-size:11px; flex:none; border:1px solid var(--line-soft); }
+  .pic.none { background:var(--well); border:1px dashed var(--line); }
+  .pn { display:flex; align-items:center; gap:10px; }
+  .chk { width:16px; height:16px; border:1.5px solid var(--line); border-radius:4px; display:inline-block; vertical-align:middle; background:#fff; flex:none; }
+  .chk.on { background:var(--accent); border-color:var(--accent); position:relative; }
+  .chk.on::after { content:"✓"; position:absolute; inset:-3px 0 0 1px; color:#fff; font-size:12px; font-weight:700; }
+  .chk.dis { background:var(--well); }
+  .strike { text-decoration:line-through; color:var(--ink-3); font-size:12.5px; margin-right:4px; }
+  .offer { color:var(--accent); font-weight:600; }
+  .star { color:var(--accent); font-size:15px; }
+  .star.off { color:#C9D3E2; }
+  .bulk { display:flex; align-items:center; gap:10px; padding:8px 12px; background:var(--brand-soft); border:1px solid #c9daf8; border-radius:var(--r); font-size:13.5px; color:var(--brand); font-weight:500; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px 12px; }
+  .grid3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px 12px; }
+  .pics { display:flex; gap:8px; flex-wrap:wrap; }
+  .pics .p { width:78px; height:78px; border-radius:8px; background:linear-gradient(135deg,#dfe7f3,#c2d0e6); position:relative; border:1px solid var(--line-soft); }
+  .pics .p.main { outline:2px solid var(--brand); outline-offset:1px; }
+  .pics .p b { position:absolute; left:4px; bottom:4px; font-size:10.5px; background:var(--brand); color:#fff; padding:1px 6px; border-radius:8px; font-weight:600; }
+  .pics .p i { position:absolute; right:4px; top:3px; font-style:normal; color:var(--ink-2); font-size:13px; }
+  .pics .add { width:78px; height:78px; border-radius:8px; border:1.5px dashed var(--line); display:grid; place-items:center; text-align:center; color:var(--accent); font-size:12.5px; font-weight:500; background:#fff; }
+  .sec { font-size:13px; font-weight:600; color:var(--ink); margin-top:4px; padding-top:10px; border-top:1px solid var(--line-soft); }
+  .radio { display:flex; gap:6px; }
+  .radio a { height:34px; padding:0 12px; border:1px solid var(--line); border-radius:var(--r); display:flex; align-items:center; font-size:13.5px; background:#fff; color:var(--ink-2); }
+  .radio a.on { border:2px solid var(--brand); background:var(--brand-soft); color:var(--brand); font-weight:600; padding:0 11px; }
+  .note2 { font-size:12.5px; color:var(--ink-2); background:var(--well); border-radius:6px; padding:8px 10px; }
+  .modal { position:absolute; left:50%; top:90px; transform:translateX(-50%); width:760px; background:#fff; border-radius:12px; box-shadow:0 24px 60px rgba(11,61,145,.28); display:flex; flex-direction:column; overflow:hidden; }
+  .modal .hd { padding:16px 20px 12px; border-bottom:1px solid var(--line-soft); }
+  .modal .hd h2 { font-size:18px; display:flex; align-items:center; gap:10px; }
+  .modal .hd .x { margin-left:auto; font-size:20px; color:var(--ink-3); font-weight:400; }
+  .modal .bd { padding:12px 20px; display:flex; flex-direction:column; gap:10px; }
+  .modal .ft { padding:12px 20px; border-top:1px solid var(--line-soft); display:flex; gap:8px; align-items:center; }
+  .ready { display:flex; flex-direction:column; }
+  .ready .li { gap:12px; }
+  .ready .ok { width:20px; height:20px; border-radius:50%; background:var(--accent); color:#fff; display:grid; place-items:center; font-size:12px; font-weight:700; flex:none; }
+  .ready .todo { width:20px; height:20px; border-radius:50%; border:1.5px solid var(--line); flex:none; }
+  .banners { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+  .ban { background:#fff; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .ban .img { height:120px; background:linear-gradient(120deg,#0B3D91,#1A5FE0); color:#fff; padding:16px; display:flex; flex-direction:column; justify-content:flex-end; }
+  .ban .img b { font-size:18px; }
+  .ban .img span { font-size:13px; opacity:.85; }
+  .ban .img.b2 { background:linear-gradient(120deg,#124AA6,#5b8de8); }
+  .ban .img.b3 { background:linear-gradient(120deg,#25406b,#7a92b8); }
+  .ban .img.b4 { background:linear-gradient(120deg,#8a9ab3,#c7d2e3); }
+  .ban .meta2 { padding:10px 12px; display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--ink-2); }
+  .ban .meta2 .r1 { display:flex; align-items:center; gap:8px; color:var(--ink); }
+  .ban .meta2 .r1 .rowact { margin-left:auto; }
+  .ed { display:grid; grid-template-columns:220px 1fr; gap:16px; flex:1; min-height:0; }
+  .ed nav { display:flex; flex-direction:column; gap:2px; }
+  .ed nav a { padding:8px 10px; border-radius:8px; font-size:14px; color:var(--ink-2); }
+  .ed nav a.on { background:#fff; border:1px solid var(--line); color:var(--brand); font-weight:600; }
+  .ed .form { display:flex; flex-direction:column; gap:12px; overflow:hidden; }
+  .hours { display:grid; grid-template-columns:60px 70px 1fr 1fr; gap:6px 10px; align-items:center; font-size:13.5px; }
+  .hours .inp { height:32px; }
+  .keybox { display:flex; align-items:center; gap:8px; padding:10px 12px; border:2px solid var(--brand); border-radius:var(--r); background:var(--brand-soft); font-family:"IBM Plex Mono",monospace; font-size:13.5px; }
+  .keybox span { flex:1; word-break:break-all; }
+  .warn { font-size:13px; color:var(--stop); background:var(--stop-soft); border-radius:6px; padding:8px 10px; }
+  .origins .inp { font-family:"IBM Plex Mono",monospace; font-size:13px; color:var(--ink); height:auto; min-height:76px; align-items:flex-start; padding:8px 12px; flex-direction:column; gap:2px; }
+</style>
+</head>
+<body>
+
+<div class="caption" style="margin-top:28px;font-size:20px">Online store — screens for docs/27 E1 (mock-up, not built yet)<small>Everything here only decides what the shop front shows through the Store API. Your own website or app (separate repo, your domain) does the selling. The screens run on the website; on a PC they show "Open on the website".</small></div>
+
+<!-- ============ 1 · Overview ============ -->
+<div class="caption">1 · Online store (overview)<small>One look at whether the shop front is ready. On the left, the "Get ready" list: every item opens its screen. On the right, what the shop shows today. The store stays Off until you switch it on. While it's Off, test keys still work, so your developer can build against real data. Online orders (counts, to confirm) come with phase E3 and will show in this space.</small></div>
+<section class="screen">
+  <div class="top">
+    <div class="menu">☰</div>
+    <div class="who"><div class="mark">Q</div><div><b>Demo Chicken Stall</b><span>Kakkanad stall</span></div></div>
+    <a class="tab">Home</a><a class="tab">Sales</a><a class="tab">Purchases</a><a class="tab">Stock</a><a class="tab">Contacts</a><a class="tab on">Online store</a><a class="tab">Reports</a><a class="tab">Settings</a>
+    <div class="tools"><div class="search">Search… <span class="kbd">F3</span></div><a class="tbtn">Actions</a><div class="av">FA</div></div>
+  </div>
+  <main>
+    <div class="ph"><div><h1>Online store <span class="pill grey" style="vertical-align:middle;margin-left:6px">Off</span></h1><p>Your website or app shows these products, prices and banners. Staff confirm online orders here.</p></div>
+      <div class="acts"><a class="btn">Store settings</a><a class="btn pri">Switch the store on</a></div></div>
+    <div class="kpis">
+      <div class="kpi blue"><span>Products online</span><b>128</b><small>4 hidden · of 212 products</small></div>
+      <div class="kpi blue"><span>On offer today</span><b>12</b><small>3 end this week</small></div>
+      <div class="kpi red"><span>Out of stock online</span><b>9</b><small>at Kakkanad stall</small></div>
+      <div class="kpi"><span>Categories shown</span><b>8</b><small>of 11</small></div>
+      <div class="kpi"><span>Banners live</span><b>3</b><small>1 starts on 1 Dec</small></div>
+      <div class="kpi"><span>API calls today</span><b>1,846</b><small>2 refused</small></div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;flex:1;min-height:0">
+      <div class="box">
+        <h2>Get ready <span class="sub" style="display:inline;font-weight:400;margin-left:4px">4 of 6 done</span></h2>
+        <div class="ready" style="margin-top:6px">
+          <div class="li"><span class="ok">✓</span><div><b>Products added</b><span class="sub">128 shown on the shop front</span></div><a class="r lnk">Online products</a></div>
+          <div class="li"><span class="ok">✓</span><div><b>Stock from</b> Kakkanad stall<span class="sub">"In stock" on the shop front counts this location's free stock</span></div><a class="r lnk">Change</a></div>
+          <div class="li"><span class="ok">✓</span><div><b>Delivery or pickup</b><span class="sub">Delivery ₹40, free above ₹499 · Pickup on</span></div><a class="r lnk">Change</a></div>
+          <div class="li"><span class="ok">✓</span><div><b>How customers pay</b><span class="sub">Cash on delivery · Pay at pickup</span></div><a class="r lnk">Change</a></div>
+          <div class="li"><span class="todo"></span><div><b>A live key for your website</b><span class="sub">Only a test key so far, used from localhost</span></div><a class="r lnk">API keys</a></div>
+          <div class="li"><span class="todo"></span><div><b>Switch the store on</b><span class="sub">Live keys answer only when the store is on</span></div><a class="r btn sm pri">Switch on</a></div>
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:14px;min-height:0">
+        <div class="box">
+          <h2>Ends soon <a>All offers</a></h2>
+          <table style="margin-top:8px">
+            <thead><tr><th>Product</th><th class="num">Price</th><th class="num">Online</th><th>Until</th></tr></thead>
+            <tbody>
+              <tr><td>Chicken curry cut</td><td class="num">₹240</td><td class="num offer">₹219</td><td>23 Nov</td></tr>
+              <tr><td>Boneless breast</td><td class="num">₹380</td><td class="num offer">10% off · ₹342</td><td>24 Nov</td></tr>
+              <tr><td>Country eggs (6)</td><td class="num">₹72</td><td class="num offer">₹65</td><td>25 Nov</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="box" style="flex:1">
+          <h2>For your developer</h2>
+          <div class="pad" style="display:flex;flex-direction:column;gap:8px">
+            <div class="addr" style="margin-top:0"><span style="font-weight:600;width:110px">API address</span><div class="val">https://erp.quikpair.com/api/store/v1</div><a class="btn">Copy</a></div>
+            <div style="font-size:13.5px;color:var(--ink-2)">The full description (OpenAPI) is at <span class="mono lnk">/api/store/v1/openapi.json</span>. The guide is in the backend repo: <span class="mono">docs/api/store-v1.md</span>.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</section>
+
+<!-- ============ 2 · Online products + side panel ============ -->
+<div class="caption">2 · Online products, with one product open<small>Only the products you put online, with what the shop front will show: online price (the offer price, struck-through normal price), stock status at the store location, Shown, Featured (★ = on the home page). Tick rows to Show / Hide / Remove from online in one go. Clicking a row opens the side panel: online title and description (they default to the product's own), up to 8 pictures (first = main), the offer (% off or a fixed price, between two dates, both days included), max per order, "Always available" (made to order, so no stock check). Normal selling prices are not changed here; they come from the product.</small></div>
+<section class="screen">
+  <div class="top">
+    <div class="menu">☰</div>
+    <div class="who"><div class="mark">Q</div><div><b>Demo Chicken Stall</b><span>Kakkanad stall</span></div></div>
+    <a class="tab">Home</a><a class="tab">Sales</a><a class="tab">Purchases</a><a class="tab">Stock</a><a class="tab">Contacts</a><a class="tab on">Online store</a><a class="tab">Reports</a><a class="tab">Settings</a>
+    <div class="tools"><div class="search">Search… <span class="kbd">F3</span></div><a class="tbtn">Actions</a><div class="av">FA</div></div>
+  </div>
+  <main style="padding-right:510px">
+    <div class="ph"><div><h1>Online products</h1><p>128 shown · 4 hidden</p></div><div class="acts"><a class="btn pri">+ Add products <span class="kbd" style="opacity:.8">F2</span></a></div></div>
+    <div class="toolbar"><div class="inp" style="width:260px">Search online products… <span class="kbd">F3</span></div><div class="inp">All categories ▾</div>
+      <div class="seg"><a class="on">All <i>132</i></a><a>Shown <i>128</i></a><a>Hidden <i>4</i></a><a>On offer <i>12</i></a><a>Out of stock <i>9</i></a></div></div>
+    <div class="bulk"><span class="chk on"></span>3 ticked <a class="btn sm">Show</a><a class="btn sm">Hide</a><a class="btn sm red">Remove from online</a></div>
+    <div class="box" style="flex:1;overflow:hidden">
+      <table>
+        <thead><tr><th style="width:28px"><span class="chk"></span></th><th>Product</th><th>Category</th><th class="num">Price</th><th class="num">Online</th><th>Stock</th><th>★</th><th>Shown</th></tr></thead>
+        <tbody>
+          <tr style="background:var(--brand-soft)"><td><span class="chk"></span></td><td><div class="pn"><span class="pic">img</span><div><span class="lnk">Chicken curry cut</span><span class="sub">per kg · 3 pictures</span></div></div></td><td>Chicken</td><td class="num">₹240</td><td class="num"><span class="strike">₹240</span><span class="offer">₹219</span><span class="sub">until 23 Nov</span></td><td><span class="pill soft">In stock</span></td><td><span class="star">★</span></td><td><span class="tog on"></span></td></tr>
+          <tr><td><span class="chk on"></span></td><td><div class="pn"><span class="pic">img</span><div><span class="lnk">Boneless breast</span><span class="sub">per kg</span></div></div></td><td>Chicken</td><td class="num">₹380</td><td class="num"><span class="offer">10% off</span><span class="sub">₹342 · until 24 Nov</span></td><td><span class="pill soft">In stock</span></td><td><span class="star">★</span></td><td><span class="tog on"></span></td></tr>
+          <tr><td><span class="chk on"></span></td><td><div class="pn"><span class="pic">img</span><div><span class="lnk">Chicken drumsticks</span><span class="sub">per kg</span></div></div></td><td>Chicken</td><td class="num">₹290</td><td class="num">₹290</td><td><span class="pill redsoft">Out of stock</span></td><td><span class="star off">★</span></td><td><span class="tog on"></span></td></tr>
+          <tr><td><span class="chk on"></span></td><td><div class="pn"><span class="pic">img</span><div><span class="lnk">Mutton curry cut</span><span class="sub">per kg</span></div></div></td><td>Mutton</td><td class="num">₹780</td><td class="num">₹780</td><td><span class="pill soft">In stock</span></td><td><span class="star off">★</span></td><td><span class="tog on"></span></td></tr>
+          <tr><td><span class="chk"></span></td><td><div class="pn"><span class="pic">img</span><div><span class="lnk">Country eggs</span><span class="sub">3 sizes: 6 · 12 · 30</span></div></div></td><td>Eggs</td><td class="num">₹72–₹340</td><td class="num"><span class="offer">₹65</span><span class="sub">from · until 25 Nov</span></td><td><span class="pill soft">In stock</span></td><td><span class="star">★</span></td><td><span class="tog on"></span></td></tr>
+          <tr><td><span class="chk"></span></td><td><div class="pn"><span class="pic none">+</span><div><span class="lnk">Chicken biriyani (made to order)</span><span class="sub">no picture yet</span></div></div></td><td>Ready to cook</td><td class="num">₹180</td><td class="num">₹180</td><td><span class="pill grey">Always available</span></td><td><span class="star off">★</span></td><td><span class="tog on"></span></td></tr>
+          <tr style="opacity:.55"><td><span class="chk"></span></td><td><div class="pn"><span class="pic">img</span><div><span class="lnk">Duck whole</span><span class="sub">per kg</span></div></div></td><td>Duck</td><td class="num">₹420</td><td class="num">₹420</td><td><span class="pill soft">In stock</span></td><td><span class="star off">★</span></td><td><span class="tog"></span></td></tr>
+          <tr><td><span class="chk"></span></td><td><div class="pn"><span class="pic">img</span><div><span class="lnk">Seer fish slices</span><span class="sub">per kg</span></div></div></td><td>Fish</td><td class="num">₹960</td><td class="num">₹960</td><td><span class="pill soft">In stock</span></td><td><span class="star off">★</span></td><td><span class="tog on"></span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+  <div class="panel" style="width:500px;box-shadow:-12px 0 32px rgba(11,61,145,.12)">
+    <div class="hd"><h2>Chicken curry cut <span class="pill soft">Shown</span><span class="x">×</span></h2><div class="sub" style="margin-top:4px">Chicken · per kg · price ₹240 (from the product)</div></div>
+    <div class="bd">
+      <div class="fld"><label>Pictures <span class="sub" style="display:inline">· up to 8 · JPG, PNG or WebP, 3 MB each</span></label>
+        <div class="pics"><div class="p main"><b>Main</b><i>×</i></div><div class="p"><i>×</i></div><div class="p"><i>×</i></div><div class="add">+ Add<br>picture</div></div>
+        <span class="help">Click a picture to make it the main one.</span></div>
+      <div class="fld"><label>Online title</label><div class="inp ph">Chicken curry cut (the product's name)</div></div>
+      <div class="fld"><label>Description</label><div class="inp" style="height:50px;align-items:flex-start;padding-top:6px">Fresh farm chicken, cleaned and cut into curry pieces with skin. Cut on the day of delivery.</div></div>
+      <div class="sec">Offer</div>
+      <div class="radio"><a>No offer</a><a>% off</a><a class="on">Fixed price</a></div>
+      <div class="grid3"><div class="fld"><label>Offer price</label><div class="inp">₹219</div></div><div class="fld"><label>From</label><div class="inp">20 Nov 2026</div></div><div class="fld"><label>Until</label><div class="inp">23 Nov 2026</div></div></div>
+      <div class="note2">Shows <span class="strike">₹240</span><b class="offer">₹219</b> on the shop front from 20 Nov to 23 Nov (both days). An offer is only shown when it's lower than the price. A product with sizes takes % off only.</div>
+      <div class="sec">On the shop front</div>
+      <div class="grid2"><div class="fld"><label>Max per order</label><div class="inp ph">No limit</div></div><div class="fld"><label>&nbsp;</label><div style="display:flex;gap:8px;align-items:center;height:36px"><span class="tog on"></span>Featured on the home page</div></div></div>
+      <div style="display:flex;gap:8px;align-items:center"><span class="tog"></span><div>Always available<span class="sub">Made to order: shown in stock without counting stock</span></div></div>
+    </div>
+    <div class="ft"><a class="btn red" style="margin-right:auto">Remove from online</a><a class="btn">Cancel</a><a class="btn pri">Save <span class="kbd" style="opacity:.8">Ctrl S</span></a></div>
+  </div>
+</section>
+
+<!-- ============ 3 · Add products ============ -->
+<div class="caption">3 · Add products (picker)<small>Pick from your existing products. Search, or narrow by category; products already online are ticked and greyed. "Whole category" adds every product in it. New products are added Shown, with no offer. Nothing about the product itself changes: price, stock and name stay as they are in Products.</small></div>
+<section class="screen">
+  <div class="top">
+    <div class="menu">☰</div>
+    <div class="who"><div class="mark">Q</div><div><b>Demo Chicken Stall</b><span>Kakkanad stall</span></div></div>
+    <a class="tab">Home</a><a class="tab">Sales</a><a class="tab">Purchases</a><a class="tab">Stock</a><a class="tab">Contacts</a><a class="tab on">Online store</a><a class="tab">Reports</a><a class="tab">Settings</a>
+    <div class="tools"><div class="search">Search… <span class="kbd">F3</span></div><a class="tbtn">Actions</a><div class="av">FA</div></div>
+  </div>
+  <main style="filter:saturate(.6)"><div class="ph"><div><h1>Online products</h1><p>128 shown · 4 hidden</p></div></div><div class="box" style="flex:1"></div></main>
+  <div class="shade"></div>
+  <div class="modal">
+    <div class="hd"><h2>Add products to the online store <span class="x">×</span></h2></div>
+    <div class="bd">
+      <div class="toolbar"><div class="inp" style="flex:1;color:var(--ink)">chick</div><div class="inp">Chicken ▾</div><a class="btn">Whole category (24)</a></div>
+      <table>
+        <thead><tr><th style="width:28px"></th><th>Product</th><th>Category</th><th class="num">Price</th><th class="num">Stock</th><th></th></tr></thead>
+        <tbody>
+          <tr style="opacity:.5"><td><span class="chk on"></span></td><td>Chicken curry cut</td><td>Chicken</td><td class="num">₹240</td><td class="num">38.5 kg</td><td><span class="pill soft">Already online</span></td></tr>
+          <tr><td><span class="chk on"></span></td><td>Chicken wings</td><td>Chicken</td><td class="num">₹260</td><td class="num">12 kg</td><td></td></tr>
+          <tr><td><span class="chk on"></span></td><td>Chicken liver</td><td>Chicken</td><td class="num">₹160</td><td class="num">4.2 kg</td><td></td></tr>
+          <tr><td><span class="chk"></span></td><td>Chicken whole (with skin)</td><td>Chicken</td><td class="num">₹210</td><td class="num">0 kg</td><td></td></tr>
+          <tr><td><span class="chk on"></span></td><td>Chicken mince</td><td>Chicken</td><td class="num">₹320</td><td class="num">6 kg</td><td></td></tr>
+          <tr><td><span class="chk"></span></td><td>Chicken lollipop (frozen)</td><td>Chicken</td><td class="num">₹199</td><td class="num">22 pcs</td><td></td></tr>
+          <tr style="opacity:.5"><td><span class="chk on"></span></td><td>Chicken drumsticks</td><td>Chicken</td><td class="num">₹290</td><td class="num">0 kg</td><td><span class="pill soft">Already online</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="ft"><span style="color:var(--ink-2);font-size:13.5px">3 ticked</span><a class="btn" style="margin-left:auto">Cancel</a><a class="btn pri">Add 3 products</a></div>
+  </div>
+</section>
+
+<!-- ============ 4 · Categories ============ -->
+<div class="caption">4 · Online categories<small>Your existing categories (the same ones as in Products). Switch on the ones the shop front lists, give each a picture and drag to set the order. Sub-categories sit under their parent; a sub-category whose parent is off shows at the top level. "+ New category" makes a normal category (it shows in Products too) and switches it on here. The count is products online in it.</small></div>
+<section class="screen">
+  <div class="top">
+    <div class="menu">☰</div>
+    <div class="who"><div class="mark">Q</div><div><b>Demo Chicken Stall</b><span>Kakkanad stall</span></div></div>
+    <a class="tab">Home</a><a class="tab">Sales</a><a class="tab">Purchases</a><a class="tab">Stock</a><a class="tab">Contacts</a><a class="tab on">Online store</a><a class="tab">Reports</a><a class="tab">Settings</a>
+    <div class="tools"><div class="search">Search… <span class="kbd">F3</span></div><a class="tbtn">Actions</a><div class="av">FA</div></div>
+  </div>
+  <main>
+    <div class="ph"><div><h1>Online categories</h1><p>8 of 11 shown on the shop front</p></div><div class="acts"><a class="btn pri">+ New category <span class="kbd" style="opacity:.8">F2</span></a></div></div>
+    <div style="display:grid;grid-template-columns:1fr 420px;gap:14px;flex:1;min-height:0">
+      <div class="box" style="overflow:hidden">
+        <table>
+          <thead><tr><th style="width:26px"></th><th>Category</th><th>Picture</th><th class="num">Products online</th><th>Shown</th><th></th></tr></thead>
+          <tbody>
+            <tr><td style="color:var(--ink-3)">⋮⋮</td><td><b>Chicken</b></td><td><span class="pic">img</span></td><td class="num">24</td><td><span class="tog on"></span></td><td><div class="rowact"><a>Change picture</a></div></td></tr>
+            <tr><td style="color:var(--ink-3)">⋮⋮</td><td style="padding-left:28px">└ Country chicken</td><td><span class="pic">img</span></td><td class="num">6</td><td><span class="tog on"></span></td><td><div class="rowact"><a>Change picture</a></div></td></tr>
+            <tr><td style="color:var(--ink-3)">⋮⋮</td><td><b>Mutton</b></td><td><span class="pic">img</span></td><td class="num">14</td><td><span class="tog on"></span></td><td><div class="rowact"><a>Change picture</a></div></td></tr>
+            <tr><td style="color:var(--ink-3)">⋮⋮</td><td><b>Fish</b></td><td><span class="pic">img</span></td><td class="num">31</td><td><span class="tog on"></span></td><td><div class="rowact"><a>Change picture</a></div></td></tr>
+            <tr><td style="color:var(--ink-3)">⋮⋮</td><td><b>Eggs</b></td><td><span class="pic">img</span></td><td class="num">5</td><td><span class="tog on"></span></td><td><div class="rowact"><a>Change picture</a></div></td></tr>
+            <tr><td style="color:var(--ink-3)">⋮⋮</td><td><b>Ready to cook</b></td><td><span class="pic none">+</span></td><td class="num">9</td><td><span class="tog on"></span></td><td><div class="rowact"><a>Add picture</a></div></td></tr>
+            <tr><td style="color:var(--ink-3)">⋮⋮</td><td><b>Masala &amp; spices</b></td><td><span class="pic">img</span></td><td class="num">18</td><td><span class="tog on"></span></td><td><div class="rowact"><a>Change picture</a></div></td></tr>
+            <tr><td style="color:var(--ink-3)">⋮⋮</td><td><b>Frozen</b></td><td><span class="pic">img</span></td><td class="num">21</td><td><span class="tog on"></span></td><td><div class="rowact"><a>Change picture</a></div></td></tr>
+            <tr style="opacity:.55"><td style="color:var(--ink-3)">⋮⋮</td><td><b>Duck</b></td><td><span class="pic none">+</span></td><td class="num">4</td><td><span class="tog"></span></td><td><div class="rowact"><a>Add picture</a></div></td></tr>
+            <tr style="opacity:.55"><td style="color:var(--ink-3)">⋮⋮</td><td><b>Packaging</b></td><td><span class="pic none">+</span></td><td class="num">0</td><td><span class="tog"></span></td><td></td></tr>
+            <tr style="opacity:.55"><td style="color:var(--ink-3)">⋮⋮</td><td><b>Waste &amp; skin</b></td><td><span class="pic none">+</span></td><td class="num">0</td><td><span class="tog"></span></td><td></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="box" style="align-self:start">
+        <h2>New category</h2>
+        <div class="pad" style="display:flex;flex-direction:column;gap:10px">
+          <div class="fld"><label>Name</label><div class="inp">Combo packs</div></div>
+          <div class="fld"><label>Under</label><div class="inp ph">Top level ▾</div></div>
+          <div class="fld"><label>Picture</label><div class="pics"><div class="add">+ Add<br>picture</div></div></div>
+          <div class="note2">Also appears in Products › Categories, so staff can put products in it.</div>
+          <div style="display:flex;gap:8px;justify-content:flex-end"><a class="btn">Cancel</a><a class="btn pri">Create and show online</a></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</section>
+
+<!-- ============ 5 · Banners ============ -->
+<div class="caption">5 · Banners (the slider at the top of the shop front)<small>Cards in slider order (drag to reorder). Each banner: a wide picture, optional title and line, where a tap goes (nothing, a category, a product, or a web address), and the dates it shows. Live / Starts 1 Dec / Ended / Off tell you what the shop shows today. The side panel is the editor.</small></div>
+<section class="screen">
+  <div class="top">
+    <div class="menu">☰</div>
+    <div class="who"><div class="mark">Q</div><div><b>Demo Chicken Stall</b><span>Kakkanad stall</span></div></div>
+    <a class="tab">Home</a><a class="tab">Sales</a><a class="tab">Purchases</a><a class="tab">Stock</a><a class="tab">Contacts</a><a class="tab on">Online store</a><a class="tab">Reports</a><a class="tab">Settings</a>
+    <div class="tools"><div class="search">Search… <span class="kbd">F3</span></div><a class="tbtn">Actions</a><div class="av">FA</div></div>
+  </div>
+  <main style="padding-right:490px">
+    <div class="ph"><div><h1>Banners</h1><p>3 live today · up to 20 shown</p></div><div class="acts"><a class="btn pri">+ New banner <span class="kbd" style="opacity:.8">F2</span></a></div></div>
+    <div class="banners" style="grid-template-columns:repeat(2,1fr)">
+      <div class="ban"><div class="img"><b>Weekend chicken fest</b><span>Curry cut at ₹219/kg</span></div><div class="meta2"><div class="r1"><span class="pill blue">Live</span>1 · Opens product <b>Chicken curry cut</b></div>20 Nov – 23 Nov</div></div>
+      <div class="ban"><div class="img b2"><b>Fresh seer fish</b><span>Cut the way you like</span></div><div class="meta2"><div class="r1"><span class="pill blue">Live</span>2 · Opens category <b>Fish</b></div>Always</div></div>
+      <div class="ban"><div class="img b3"><b>Free delivery above ₹499</b><span>Kakkanad, Edappally, Vyttila</span></div><div class="meta2"><div class="r1"><span class="pill blue">Live</span>3 · No link</div>Always</div></div>
+      <div class="ban"><div class="img b2"><b>Christmas pre-orders</b><span>Duck, mutton, cake</span></div><div class="meta2"><div class="r1"><span class="pill soft">Starts 1 Dec</span>4 · Opens <span class="mono">https://shop.example.com/xmas</span></div>1 Dec – 25 Dec</div></div>
+      <div class="ban" style="opacity:.6"><div class="img b4"><b>Onam specials</b><span></span></div><div class="meta2"><div class="r1"><span class="pill grey">Ended</span>5 · Opens category <b>Ready to cook</b></div>1 Sep – 15 Sep</div></div>
+      <div class="ban" style="opacity:.6"><div class="img b4"><b>New: country eggs</b><span></span></div><div class="meta2"><div class="r1"><span class="pill grey">Off</span>6 · Opens product <b>Country eggs</b></div>Always</div></div>
+    </div>
+  </main>
+  <div class="panel" style="width:480px;box-shadow:-12px 0 32px rgba(11,61,145,.12)">
+    <div class="hd"><h2>Weekend chicken fest <span class="pill blue">Live</span><span class="x">×</span></h2></div>
+    <div class="bd">
+      <div class="fld"><label>Picture <span class="sub" style="display:inline">· wide, e.g. 1600 × 600 · JPG, PNG or WebP, 3 MB</span></label>
+        <div class="ban" style="border:0"><div class="img" style="border-radius:8px;height:140px"><b>Weekend chicken fest</b><span>Curry cut at ₹219/kg</span></div></div>
+        <span class="help"><a class="lnk">Change picture</a></span></div>
+      <div class="fld"><label>Title</label><div class="inp">Weekend chicken fest</div></div>
+      <div class="fld"><label>Line under it</label><div class="inp">Curry cut at ₹219/kg</div></div>
+      <div class="fld"><label>A tap opens</label><div class="radio"><a>Nothing</a><a>A category</a><a class="on">A product</a><a>A web address</a></div></div>
+      <div class="fld"><div class="inp">Chicken curry cut ▾</div></div>
+      <div class="grid2"><div class="fld"><label>Show from</label><div class="inp">20 Nov 2026</div></div><div class="fld"><label>Until</label><div class="inp">23 Nov 2026</div></div></div>
+      <div style="display:flex;gap:8px;align-items:center"><span class="tog on"></span>Shown</div>
+      <div class="note2">Your website decides how the title and line sit on the picture. A web address must start with https://.</div>
+    </div>
+    <div class="ft"><a class="btn red" style="margin-right:auto">Delete</a><a class="btn">Cancel</a><a class="btn pri">Save</a></div>
+  </div>
+</section>
+
+<!-- ============ 6 · Store settings ============ -->
+<div class="caption">6 · Store settings<small>The usual editor: sections on the left, Save at the bottom. Store on/off; shop name, line and colour (the shop front may use them); contact (phone, WhatsApp, email, address); which location's stock counts; opening hours (a night shift past midnight is fine); delivery (charge, free above, minimum order); pickup; how customers pay; whether stock shows as In stock / Out of stock or isn't shown; a notice line ("Closed on 25 Dec"). At least one of delivery or pickup, and one way to pay, must be on.</small></div>
+<section class="screen">
+  <div class="top">
+    <div class="menu">☰</div>
+    <div class="who"><div class="mark">Q</div><div><b>Demo Chicken Stall</b><span>Kakkanad stall</span></div></div>
+    <a class="tab">Home</a><a class="tab">Sales</a><a class="tab">Purchases</a><a class="tab">Stock</a><a class="tab">Contacts</a><a class="tab on">Online store</a><a class="tab">Reports</a><a class="tab">Settings</a>
+    <div class="tools"><div class="search">Search… <span class="kbd">F3</span></div><a class="tbtn">Actions</a><div class="av">FA</div></div>
+  </div>
+  <main>
+    <div class="ph"><div><h1>Store settings</h1><p>What the shop front shows about your shop, and how it takes orders</p></div></div>
+    <div class="ed">
+      <nav><a class="on">Store</a><a>Contact</a><a>Opening hours</a><a>Delivery &amp; pickup</a><a>Payments</a><a>Stock</a></nav>
+      <div class="form">
+        <div class="box"><div class="pad" style="display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;gap:10px;align-items:center"><span class="tog"></span><div><b>Store is off</b><span class="sub">Live keys get "store switched off". Test keys keep working, so your developer can keep building.</span></div></div>
+          <div class="grid3"><div class="fld"><label>Shop name</label><div class="inp">Demo Chicken Stall</div><span class="help">Defaults to the business name</span></div><div class="fld"><label>Line under the name</label><div class="inp">Fresh cuts, delivered in Kakkanad</div></div><div class="fld"><label>Main colour</label><div class="inp"><span style="width:18px;height:18px;border-radius:4px;background:#2563eb;margin-right:8px"></span>#2563eb</div></div></div>
+          <div class="fld"><label>Notice <span class="sub" style="display:inline">· one line at the top of the shop front, empty for none</span></label><div class="inp">Closed on 25 Dec. Pre-order your Christmas duck by 22 Dec.</div></div>
+        </div></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <div class="box"><h2>Opening hours</h2><div class="pad">
+            <div class="hours">
+              <b>Mon</b><span class="tog on"></span><div class="inp">07:00</div><div class="inp">21:00</div>
+              <b>Tue</b><span class="tog on"></span><div class="inp">07:00</div><div class="inp">21:00</div>
+              <b>Wed</b><span class="tog on"></span><div class="inp">07:00</div><div class="inp">21:00</div>
+              <b>Thu</b><span class="tog on"></span><div class="inp">07:00</div><div class="inp">21:00</div>
+              <b>Fri</b><span class="tog on"></span><div class="inp">07:00</div><div class="inp">12:30</div>
+              <b>Sat</b><span class="tog on"></span><div class="inp">07:00</div><div class="inp">22:00</div>
+              <b>Sun</b><span class="tog"></span><span class="sub" style="grid-column:span 2">Closed</span>
+            </div>
+            <div class="help" style="margin-top:8px;font-size:12px;color:var(--ink-3)">In the business's time zone (Asia/Kolkata). The API tells the shop front "open now".</div>
+          </div></div>
+          <div style="display:flex;flex-direction:column;gap:12px">
+            <div class="box"><h2>Delivery &amp; pickup</h2><div class="pad" style="display:flex;flex-direction:column;gap:10px">
+              <div style="display:flex;gap:8px;align-items:center"><span class="tog on"></span><b>Delivery</b></div>
+              <div class="grid3"><div class="fld"><label>Charge</label><div class="inp">₹40</div></div><div class="fld"><label>Free above</label><div class="inp">₹499</div></div><div class="fld"><label>Minimum order</label><div class="inp">₹200</div></div></div>
+              <div style="display:flex;gap:8px;align-items:center"><span class="tog on"></span><b>Pickup from the shop</b></div>
+            </div></div>
+            <div class="box"><h2>Payments &amp; stock</h2><div class="pad" style="display:flex;flex-direction:column;gap:10px">
+              <div style="display:flex;gap:18px"><span style="display:flex;gap:8px;align-items:center"><span class="chk on"></span>Cash on delivery</span><span style="display:flex;gap:8px;align-items:center"><span class="chk on"></span>Pay at pickup</span><span style="display:flex;gap:8px;align-items:center;color:var(--ink-3)"><span class="chk dis"></span>Online payment (later phase)</span></div>
+              <div class="grid2"><div class="fld"><label>Stock from</label><div class="inp">Kakkanad stall ▾</div></div><div class="fld"><label>On the shop front</label><div class="radio"><a class="on">In stock / Out of stock</a><a>Don't show</a></div></div></div>
+            </div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+  <div class="foot-bar"><span style="color:var(--ink-2);font-size:13.5px">Changes reach the shop front on its next call</span><a class="btn" style="margin-left:auto">Cancel <span class="kbd">Esc</span></a><a class="btn pri">Save <span class="kbd" style="opacity:.8">Ctrl S</span></a></div>
+</section>
+
+<!-- ============ 7 · API keys ============ -->
+<div class="caption">7 · Store API keys<small>Only an owner or admin (ecommerce.keys). One key per shop front: a website, an app. Test keys (bo_pk_test_…) work while the store is off and also from any localhost port. Live keys (bo_pk_live_…) work only from the web addresses listed and only while the store is on. A key is shown once when it is made; here you see its first letters. Refused calls opens the last 50 refusals (when, what, from which address, why) so a developer can fix theirs without asking you. Revoke is immediate.</small></div>
+<section class="screen">
+  <div class="top">
+    <div class="menu">☰</div>
+    <div class="who"><div class="mark">Q</div><div><b>Demo Chicken Stall</b><span>Kakkanad stall</span></div></div>
+    <a class="tab">Home</a><a class="tab">Sales</a><a class="tab">Purchases</a><a class="tab">Stock</a><a class="tab">Contacts</a><a class="tab on">Online store</a><a class="tab">Reports</a><a class="tab">Settings</a>
+    <div class="tools"><div class="search">Search… <span class="kbd">F3</span></div><a class="tbtn">Actions</a><div class="av">FA</div></div>
+  </div>
+  <main style="padding-right:530px">
+    <div class="ph"><div><h1>Store API keys</h1><p>Your website or app sends one in the <span class="mono">X-Store-Key</span> header</p></div><div class="acts"><a class="btn pri">+ Make a key</a></div></div>
+    <div class="box" style="overflow:hidden">
+      <table>
+        <thead><tr><th>Key</th><th>Mode</th><th>Allowed web addresses</th><th>Last used</th><th class="num">Calls</th><th></th></tr></thead>
+        <tbody>
+          <tr style="background:var(--brand-soft)"><td><span class="lnk">Main website</span><span class="sub mono">bo_pk_live_9fQa…</span></td><td><span class="pill blue">Live</span></td><td><span class="mono">https://shop.example.com</span><span class="sub mono">https://www.shop.example.com</span></td><td>today 10:41</td><td class="num">48,210</td><td><div class="rowact"><a>Edit</a><a>Refused calls</a><a class="stop">Revoke</a></div></td></tr>
+          <tr><td><span class="lnk">Developer (testing)</span><span class="sub mono">bo_pk_test_x2Lm…</span></td><td><span class="pill soft">Test</span></td><td><span class="sub" style="display:inline">any localhost port</span><span class="sub mono">https://staging.shop.example.com</span></td><td>today 09:12</td><td class="num">3,904</td><td><div class="rowact"><a>Edit</a><a>Refused calls</a><a class="stop">Revoke</a></div></td></tr>
+          <tr><td><span class="lnk">Android app</span><span class="sub mono">bo_pk_live_Tt4c…</span></td><td><span class="pill blue">Live</span></td><td><span class="sub" style="display:inline">none, apps don't send one</span></td><td>yesterday</td><td class="num">12,077</td><td><div class="rowact"><a>Edit</a><a>Refused calls</a><a class="stop">Revoke</a></div></td></tr>
+          <tr style="opacity:.5"><td><span class="lnk">Old site</span><span class="sub mono">bo_pk_live_aa01…</span></td><td><span class="pill blue">Live</span></td><td><span class="mono">https://oldshop.example.com</span></td><td>2 Oct</td><td class="num">8,322</td><td><span class="pill soft">Revoked 3 Oct · FA</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="note2" style="font-size:13px">A key in a website is visible to anyone who opens the page. That's expected: it only reads what the shop front shows. It can't see bills, customers or costs. The allowed web addresses stop other websites from using it in a browser.</div>
+  </main>
+  <div class="panel" style="width:520px;box-shadow:-12px 0 32px rgba(11,61,145,.12)">
+    <div class="hd"><h2>Refused calls · Main website <span class="x">×</span></h2><div class="sub" style="margin-top:4px">The last 50 · never what was sent, only what was refused and why</div></div>
+    <div class="bd">
+      <div class="ev"><span class="t">10:38</span><div><b>Web address not allowed</b><span class="sub mono">GET /products · from https://shop-example.netlify.app</span></div><span class="pill redsoft">403</span></div>
+      <div class="ev"><span class="t">10:37</span><div><b>Web address not allowed</b><span class="sub mono">GET /store · from https://shop-example.netlify.app</span></div><span class="pill redsoft">403</span></div>
+      <div class="ev"><span class="t">09:02</span><div><b>Wrong parameter</b>: pageSize must be 1 to 50<span class="sub mono">GET /products?pageSize=100</span></div><span class="pill redsoft">400</span></div>
+      <div class="ev"><span class="t">Yesterday</span><div><b>Not found</b>: product 4410<span class="sub mono">GET /products/4410</span></div><span class="pill redsoft">404</span></div>
+      <div class="ev"><span class="t">19 Nov</span><div><b>Store switched off</b><span class="sub mono">GET /banners</span></div><span class="pill redsoft">403</span></div>
+      <div class="note2" style="margin-top:6px">The first two came from a preview address. If that's your developer's, add it to a <b>test</b> key, not this live one.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 8 · Make a key ============ -->
+<div class="caption">8 · Make a key, then shown once<small>Left: name, Test or Live, the web addresses it may be used from (one per line; https only for live; written like https://shop.example.com, no paths). Right: after Make, the key is shown once in full with Copy. After you close this you can't see it again, only revoke it and make another.</small></div>
+<section class="screen">
+  <div class="top">
+    <div class="menu">☰</div>
+    <div class="who"><div class="mark">Q</div><div><b>Demo Chicken Stall</b><span>Kakkanad stall</span></div></div>
+    <a class="tab">Home</a><a class="tab">Sales</a><a class="tab">Purchases</a><a class="tab">Stock</a><a class="tab">Contacts</a><a class="tab on">Online store</a><a class="tab">Reports</a><a class="tab">Settings</a>
+    <div class="tools"><div class="search">Search… <span class="kbd">F3</span></div><a class="tbtn">Actions</a><div class="av">FA</div></div>
+  </div>
+  <main style="filter:saturate(.6)"><div class="ph"><div><h1>Store API keys</h1><p>Your website or app sends one…</p></div></div><div class="box" style="height:260px"></div></main>
+  <div class="shade"></div>
+  <div class="modal" style="width:1120px;flex-direction:row;top:110px">
+    <div style="flex:1;border-right:1px solid var(--line-soft);display:flex;flex-direction:column">
+      <div class="hd"><h2>Make a store key</h2></div>
+      <div class="bd" style="gap:12px">
+        <div class="fld"><label>Name</label><div class="inp">Main website</div><span class="help">So you know which shop front uses it</span></div>
+        <div class="fld"><label>Mode</label><div class="radio"><a>Test</a><a class="on">Live</a></div><span class="help">Test: works while the store is off and from localhost. Live: the real shop.</span></div>
+        <div class="fld origins"><label>Allowed web addresses <span class="sub" style="display:inline">· one per line, up to 10</span></label><div class="inp"><span>https://shop.example.com</span><span>https://www.shop.example.com</span></div><span class="help">Calls from a browser on any other address are refused. Apps and servers don't send an address, so they work with the key alone.</span></div>
+      </div>
+      <div class="ft"><a class="btn" style="margin-left:auto">Cancel</a><a class="btn pri">Make key</a></div>
+    </div>
+    <div style="flex:1;display:flex;flex-direction:column">
+      <div class="hd"><h2>Main website <span class="pill blue">Live</span><span class="x">×</span></h2></div>
+      <div class="bd" style="gap:12px">
+        <div style="font-size:14px"><b>Copy this key now.</b> It's shown only this once.</div>
+        <div class="keybox"><span>bo_pk_live_9fQaW3nE0rT7yUi1oP5aSdFgHjK8lZxC4vBnM2qR6tY</span><a class="btn sm pri">Copy</a></div>
+        <div class="warn">Lost it? Revoke it and make a new one. Nobody can show it again, not even support.</div>
+        <div class="fld"><label>Give your developer</label>
+          <div class="code">X-Store-Key: <em>bo_pk_live_9fQa…</em><br>API: https://erp.quikpair.com/api/store/v1<br>Guide: docs/api/store-v1.md · OpenAPI: /api/store/v1/openapi.json</div></div>
+      </div>
+      <div class="ft"><a class="btn pri" style="margin-left:auto">I've copied it</a></div>
+    </div>
+  </div>
+</section>
+
+</body>
+</html>

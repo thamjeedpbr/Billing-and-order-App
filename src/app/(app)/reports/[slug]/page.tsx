@@ -26,11 +26,11 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   const current: Record<string, string | number | null> = { range: f.range === "custom" ? null : f.range, from: f.range === "custom" ? f.from : null, to: f.range === "custom" ? f.to : null, locationId: f.locationId, sort: f.sort || null, view: f.view || null, q: f.q || null, ...f.params };
   const href = linker(`/reports/${slug}`, current, { range: report.defaultRange ?? "month", view: report.views?.[0]?.value ?? "" });
   const qs = href({}).split("?")[1] ?? "";
-  const subtitle = report.dated === false ? "As of now" : f.range === "custom" ? `${f.from ? fmtDate(f.from) : "…"} – ${f.to ? fmtDate(f.to) : "…"}` : f.range === "all" ? "All time" : f.from === f.to ? fmtDate(f.from) : `${RANGE_LABELS[f.range]} · ${fmtDate(f.from)} – ${fmtDate(f.to)}`;
+  const subtitle = report.subtitle ? report.subtitle(f) : report.dated === false ? "As of now" : f.range === "custom" ? `${f.from ? fmtDate(f.from) : "…"} – ${f.to ? fmtDate(f.to) : "…"}` : f.range === "all" ? "All time" : f.from === f.to ? fmtDate(f.from) : `${RANGE_LABELS[f.range]} · ${fmtDate(f.from)} – ${fmtDate(f.to)}`;
 
   return (
     <div>
-      <PageHeader title={report.title} subtitle={subtitle} actions={<>{report.links?.map((l) => <LinkButton key={l.href} href={l.href}>{l.label}</LinkButton>)}<LinkButton href="/reports">All reports</LinkButton></>} />
+      <PageHeader title={report.title} subtitle={subtitle} actions={<>{report.download && can(session, "report.export") && <LinkButton href={`/reports/${slug}/download${qs ? `?${qs}` : ""}`} prefetch={false}>{report.download.label}</LinkButton>}{report.links?.map((l) => <LinkButton key={l.href} href={l.href}>{l.label}</LinkButton>)}<LinkButton href="/reports">All reports</LinkButton></>} />
       {report.views && <ReportViewTabs views={report.views} value={f.view} href={href} />}
       <ReportToolbar report={report} f={f} locations={locations} params={paramDefs} href={href} canExport={can(session, "report.export")} printHref={`/print/reports/${slug}${qs ? `?${qs}` : ""}`} exportHref={`/reports/${slug}/export${qs ? `?${qs}` : ""}`} />
       <p className="mb-2 text-[11.5px] text-ink-soft max-sm:hidden">{report.description}</p>

@@ -2,10 +2,12 @@ import Link from "next/link";
 import { requireSession, can } from "@/lib/auth/session";
 import { Card, PageHeader } from "@/components/ui";
 import { isDesktop } from "@/lib/runtime";
+import { taxWords } from "@/lib/tax-system";
 
-const GROUPS: Array<{ title: string; items: Array<{ href: string; label: string; perm: string; desc: string; desktop?: true }> }> = [
+type Item = { href: string; label: string; perm: string; desc: string; desktop?: true; /** only for a business in this country (ISO code, tax-system.ts) */ country?: string };
+const GROUPS: Array<{ title: string; items: Item[] }> = [
   { title: "Business", items: [
-    { href: "/settings/business", label: "Business profile", perm: "settings.business", desc: "Name, currency, GSTIN, financial year, costing" },
+    { href: "/settings/business", label: "Business profile", perm: "settings.business", desc: "Name, currency, tax system and number, financial year, costing" },
     { href: "/settings/locations", label: "Locations", perm: "settings.locations", desc: "Shops, godowns, counters" },
     { href: "/settings/kitchen-stations", label: "Kitchen stations", perm: "kitchen.stations.manage", desc: "Cutting stations, KDS displays, prep counters" },
     { href: "/settings/printers", label: "Printers", perm: "printer.manage", desc: "Receipt, kitchen and label printers (network, USB)" },
@@ -18,10 +20,15 @@ const GROUPS: Array<{ title: string; items: Array<{ href: string; label: string;
     { href: "/settings/subscription", label: "Subscription", perm: "dashboard.view", desc: "Your plan, paid until, payments" },
     { href: "/settings/conflicts", label: "Conflicts", perm: "settings.conflicts", desc: "Duplicates made on two PCs while apart, SKUs used twice, stock sold below zero" },
     { href: "/settings/devices", label: "Devices", perm: "settings.business", desc: "Activated desktop PCs — remove a lost or replaced one" },
+    { href: "/settings/ai", label: "AI assistants", perm: "ai.connect", desc: "Connect Claude, ChatGPT and other AI apps to work as you" },
+    { href: "/store", label: "Online store", perm: "ecommerce.view", desc: "Shop front settings, API keys for your website or app" },
   ]},
   { title: "Tax", items: [
-    { href: "/settings/taxes", label: "Tax categories & rules", perm: "settings.taxes", desc: "GST 5/12/18/28, intra/inter-state rules" },
+    { href: "/settings/taxes", label: "Tax categories & rules", perm: "settings.taxes", desc: "Rates (GST, VAT…) and the rules that pick them" },
     { href: "/settings/taxes/components", label: "Tax components", perm: "settings.taxes", desc: "CGST, SGST, IGST, CESS" },
+    { href: "/settings/zatca", label: "ZATCA e-invoicing", perm: "settings.business", desc: "Saudi Arabia: Phase 2 onboarding, reporting and clearance", country: "SA" },
+    { href: "/settings/einvoice", label: "GST e-invoice & e-way bill", perm: "settings.business", desc: "India: IRN / QR from the IRP, e-way bill limit and transport", country: "IN" },
+    { href: "/settings/uae", label: "UAE VAT & e-invoicing", perm: "settings.business", desc: "UAE: emirates, free zone, e-invoicing dates and your ASP", country: "AE" },
   ]},
   { title: "Money", items: [
     { href: "/settings/payment-methods", label: "Payment methods", perm: "account.methods.manage", desc: "Cash, UPI, card, cheque…" },
@@ -46,6 +53,7 @@ const GROUPS: Array<{ title: string; items: Array<{ href: string; label: string;
 
 export default async function SettingsHome() {
   const s = await requireSession();
+  const country = taxWords(s.business).country;
   return (
     <div>
       <PageHeader title="Settings" />
@@ -54,7 +62,7 @@ export default async function SettingsHome() {
           <Card key={g.title}>
             <h2>{g.title}</h2>
             <ul className="divide-y divide-line-soft">
-              {g.items.filter((i) => can(s, i.perm) && (!i.desktop || isDesktop())).map((i) => (
+              {g.items.filter((i) => can(s, i.perm) && (!i.desktop || isDesktop()) && (!i.country || i.country === country)).map((i) => (
                 <li key={i.href}><Link href={i.href} className="-mx-2 block rounded-md px-2 py-1.5 hover:bg-sel"><div className="font-medium text-brand">{i.label}</div>{i.desc && <div className="text-[11.5px] text-ink-soft">{i.desc}</div>}</Link></li>
               ))}
             </ul>

@@ -3,7 +3,10 @@ package com.quikpair.billing
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.DownloadManager
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.content.Context
 import android.content.Intent
@@ -11,15 +14,22 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.print.PrintAttributes
 import android.print.PrintManager
+import android.provider.MediaStore
+import android.util.Base64
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -30,6 +40,8 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.IOException
 import java.util.concurrent.Executors
 
 /**
@@ -99,13 +111,22 @@ class MainActivity : Activity() {
         web.addJavascriptInterface(Connect(), "BillingConnect")
         web.webChromeClient = Chrome()
         web.webViewClient = Client()
-        // a tablet in use never jumps back to the website mid-bill
+        web.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ -> download(url, userAgent, contentDisposition, mimeType) }
+        // a tablet in use never jumps back to the website mid-bill (typing counts too: dispatchKeyEvent, Bridge.active)
         web.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_DOWN) fallback?.input(); false }
+        io.execute { CaptureProvider.clean(this) }
 
-        val restored = savedInstanceState != null && web.restoreState(savedInstanceState) != null
+        val back = savedInstanceState?.let { web.restoreState(it) }?.currentItem?.url
         if (mode() == "online") startFallback()
+        // A restored page must still be one this tablet may show. After Android killed the app on a shop PC fallback
+        // page, the new Fallback doesn't know that PC: the bridge would stay shut and every link would open in the
+        // browser, with nothing ever going back to the website. Start again from the chosen connection instead.
+        val restored = back != null && (back.startsWith(ASSETS) || allowed(Fallback.originOf(back)))
         if (!restored) open()
     }
+
+    /** A hardware keyboard or a barcode scanner is use too (the idle check before going back to the website). */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean { fallback?.input(); return super.dispatchKeyEvent(event) }
 
     override fun onResume() {
         super.onResume()
@@ -129,6 +150,8 @@ class MainActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); web.saveState(outState) }
     override fun onDestroy() { ui.removeCallbacksAndMessages(null); fallback?.stop(); offline?.stop(); io.shutdownNow(); web.destroy(); super.onDestroy() }
 
+    // Android 16 no longer calls this for an app targeting it unless the activity opts out of predictive back:
+    // android:enableOnBackInvokedCallback="false" in the manifest keeps Back going back in the page.
     @Deprecated("Back goes back in the page history first")
     override fun onBackPressed() { if (web.canGoBack()) web.goBack() else @Suppress("DEPRECATION") super.onBackPressed() }
 
@@ -291,11 +314,35 @@ class MainActivity : Activity() {
     /** A page's camera request waiting for Android's camera permission; a file picker waiting for its result. */
     private var cameraAsk: PermissionRequest? = null
     private var filePick: ValueCallback<Array<Uri>>? = null
+    /** "Take photo": the picker to fall back to while Android's camera permission is asked; the photo being taken. */
+    private var photoAsk: WebChromeClient.FileChooserParams? = null
+    private var photoFile: File? = null
+    /** A page's "where am I" request waiting for Android's location permission. */
+    private var locationAsk: Pair<String, GeolocationPermissions.Callback>? = null
+
+    private fun has(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    /** The system file picker (gallery, files). */
+    private fun openPicker(params: WebChromeClient.FileChooserParams): Boolean =
+        try { startActivityForResult(params.createIntent(), REQ_FILE); true }
+        catch (_: ActivityNotFoundException) { val cb = filePick; filePick = null; cb?.onReceiveValue(null); false }
+
+    /** The camera app, saving into the app's own cache (CaptureProvider) — the photo never lands in the gallery. */
+    private fun openCamera(): Boolean {
+        val file = CaptureProvider.newFile(this)
+        val uri = CaptureProvider.uriFor(this, file)
+        val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, uri)
+            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        intent.clipData = ClipData.newRawUri("photo", uri)
+        return try { startActivityForResult(intent, REQ_PHOTO); photoFile = file; true }
+        catch (_: Exception) { file.delete(); false } // no camera app
+    }
 
     /**
      * The page may use the camera (barcode / IMEI scan) — only the website or the shop PC in use, only the camera (never
-     * the microphone), and only after Android's camera permission (asked once). Photo / ID-proof upload buttons get the
-     * system file picker (gallery, files, or the camera app where the picker offers it).
+     * the microphone), and only after Android's camera permission (asked once). A "Take photo" button (an image input
+     * with `capture`) opens the camera app; other upload buttons get the system file picker (gallery, files). The page
+     * may ask where the tablet is (van-sales stops) — same origins, after Android's location permission.
      */
     private inner class Chrome : WebChromeClient() {
         override fun onPermissionRequest(request: PermissionRequest) {
@@ -317,9 +364,34 @@ class MainActivity : Activity() {
         override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
             filePick?.onReceiveValue(null)
             filePick = callback
-            return try { startActivityForResult(params.createIntent(), REQ_FILE); true }
-            catch (_: ActivityNotFoundException) { filePick = null; callback.onReceiveValue(null); false }
+            photoAsk = null
+            photoFile?.delete(); photoFile = null
+            if (params.isCaptureEnabled && params.acceptTypes.any { it.startsWith("image/") }) {
+                if (!has(android.Manifest.permission.CAMERA)) {
+                    // the manifest names CAMERA, so the camera app can only be opened once it is allowed
+                    photoAsk = params
+                    requestPermissions(arrayOf(android.Manifest.permission.CAMERA), REQ_CAMERA_PHOTO)
+                    return true
+                }
+                if (openCamera()) return true
+            }
+            return openPicker(params)
         }
+
+        override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
+            runOnUiThread {
+                if (!allowed(Fallback.originOf(origin))) { callback.invoke(origin, false, false); return@runOnUiThread }
+                if (has(android.Manifest.permission.ACCESS_FINE_LOCATION) || has(android.Manifest.permission.ACCESS_COARSE_LOCATION)) {
+                    callback.invoke(origin, true, false)
+                } else {
+                    locationAsk?.let { (o, cb) -> cb.invoke(o, false, false) }
+                    locationAsk = origin to callback
+                    requestPermissions(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION), REQ_LOCATION)
+                }
+            }
+        }
+
+        override fun onGeolocationPermissionsHidePrompt() { locationAsk = null }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -329,20 +401,94 @@ class MainActivity : Activity() {
             for (id in ids) btWork.execute { bridgeAnswer(id, printers.list().toString()) }
             return
         }
-        if (requestCode != REQ_CAMERA) return
-        val ask = cameraAsk ?: return
-        cameraAsk = null
-        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) ask.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
-        else { ask.deny(); Toast.makeText(this, "Camera not allowed — turn it on in Android Settings › Apps › Billing & Orders", Toast.LENGTH_LONG).show() }
+        val granted = grantResults.any { it == PackageManager.PERMISSION_GRANTED }
+        val appName = getString(R.string.app_name)
+        when (requestCode) {
+            REQ_CAMERA -> {
+                val ask = cameraAsk ?: return
+                cameraAsk = null
+                if (granted) ask.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+                else { ask.deny(); Toast.makeText(this, "Camera not allowed — turn it on in Android Settings › Apps › $appName", Toast.LENGTH_LONG).show() }
+            }
+            REQ_CAMERA_PHOTO -> {
+                val params = photoAsk ?: return
+                photoAsk = null
+                if (filePick == null) return
+                // not allowed, or no camera app: the picker, so a photo already on the tablet can still be chosen
+                if (!(granted && openCamera())) openPicker(params)
+            }
+            REQ_LOCATION -> {
+                val (origin, callback) = locationAsk ?: return
+                locationAsk = null
+                callback.invoke(origin, granted, false)
+                if (!granted) Toast.makeText(this, "Location not allowed — turn it on in Android Settings › Apps › $appName", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     @Deprecated("Activity result of the file picker")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQ_FILE) return
-        val cb = filePick ?: return
+        if (requestCode != REQ_FILE && requestCode != REQ_PHOTO) return
+        val photo = photoFile
+        photoFile = null
+        val cb = filePick ?: run { photo?.delete(); return }
         filePick = null
-        cb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
+        if (requestCode == REQ_FILE) { cb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data)); return }
+        if (resultCode == RESULT_OK && photo != null && photo.length() > 0) cb.onReceiveValue(arrayOf(CaptureProvider.uriFor(this, photo)))
+        else { photo?.delete(); cb.onReceiveValue(null) } // backed out of the camera
+    }
+
+    /**
+     * A link the page asks to download. A file of the website / shop PC in use goes to Android's downloads, with the
+     * sign-in cookie; a file the page built itself (blob: / data:) is read in the page and handed to Bridge.saveFile.
+     */
+    private fun download(url: String, userAgent: String?, contentDisposition: String?, mimeType: String?) {
+        if (url.startsWith("blob:") || url.startsWith("data:")) {
+            if (!allowed(pageOrigin)) return
+            val name = JSONObject.quote(URLUtil.guessFileName(url, contentDisposition, mimeType))
+            web.evaluateJavascript("""(async () => { try { const b = await (await fetch(${JSONObject.quote(url)})).blob(); const r = new FileReader();
+                r.onload = () => { const s = String(r.result); BillingAndroid.saveFile($name, b.type || "", s.slice(s.indexOf(",") + 1)); };
+                r.readAsDataURL(b); } catch (e) { BillingAndroid.saveFile($name, "", ""); } })()""", null)
+            return
+        }
+        if (!allowed(Fallback.originOf(url))) { try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) {}; return }
+        val name = safeName(URLUtil.guessFileName(url, contentDisposition, mimeType))
+        try {
+            val request = DownloadManager.Request(Uri.parse(url)).setTitle(name)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            if (!mimeType.isNullOrBlank()) request.setMimeType(mimeType)
+            CookieManager.getInstance().getCookie(url)?.let { request.addRequestHeader("Cookie", it) }
+            if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
+            // Android 10+: the shared Downloads folder needs no permission; before that, the app's own downloads folder
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+            else request.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, name)
+            (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
+            Toast.makeText(this, "Downloading $name — it will be in Downloads", Toast.LENGTH_LONG).show()
+        } catch (_: Exception) {
+            Toast.makeText(this, "Couldn't download $name on this tablet", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun safeName(name: String) = name.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), "_").trim().take(120).ifEmpty { "download" }
+
+    /** Background thread: write a file into Downloads (Android 10+), or the app's own downloads folder before that. */
+    private fun saveToDownloads(name: String, mime: String, bytes: ByteArray) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, name)
+                put(MediaStore.Downloads.MIME_TYPE, mime.substringBefore(';').trim().ifEmpty { "application/octet-stream" })
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IOException("no Downloads folder")
+            try {
+                (contentResolver.openOutputStream(uri) ?: throw IOException("can't write")).use { it.write(bytes) }
+                contentResolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+            } catch (e: Exception) { contentResolver.delete(uri, null, null); throw e }
+        } else {
+            val dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: throw IOException("no storage")
+            File(dir, name).writeBytes(bytes)
+        }
     }
 
     private inner class Client : WebViewClient() {
@@ -367,7 +513,11 @@ class MainActivity : Activity() {
             if (!url.startsWith(host.origin)) return
             // a small note so staff know where their bills go; not clickable, never covers a button
             val text = JSONObject.quote("No internet — working on the shop PC ${host.label}. Bills are saved there and reach the website later.")
-            view.evaluateJavascript("""(() => { if (document.getElementById("__shop_pc_note")) return; const n = document.createElement("div"); n.id = "__shop_pc_note";
+            // typing on the on-screen keyboard is use too (no touch on the page, no key event): tell the idle check
+            view.evaluateJavascript("""(() => { if (!window.__shopPcActive) { window.__shopPcActive = true; let last = 0;
+                const used = () => { const now = Date.now(); if (now - last > 2000) { last = now; try { BillingAndroid.active(); } catch (e) {} } };
+                ["input", "keydown"].forEach((e) => document.addEventListener(e, used, true)); }
+                if (document.getElementById("__shop_pc_note")) return; const n = document.createElement("div"); n.id = "__shop_pc_note";
                 n.textContent = $text; n.style.cssText = "position:fixed;left:8px;bottom:8px;z-index:2147483647;pointer-events:none;background:#0B3D91;color:#fff;font:600 12px/1.3 system-ui,sans-serif;padding:6px 10px;border-radius:8px;max-width:60vw;opacity:.92";
                 document.body.appendChild(n); })()""", null)
         }
@@ -424,6 +574,23 @@ class MainActivity : Activity() {
             return true
         }
 
+        /** The page is being typed in (shop PC fallback): don't go back to the website mid-entry. */
+        @JavascriptInterface fun active() { fallback?.input() }
+
+        /**
+         * A file the page made (src/lib/download.ts: a CSV export, a PDF, printer commands): written to the tablet's
+         * Downloads folder, since a WebView can't download a blob: link. Called on a background thread.
+         */
+        @JavascriptInterface fun saveFile(name: String, mime: String, base64: String): Boolean {
+            if (!allowed(pageOrigin)) return false
+            val file = safeName(name)
+            val ok = base64.isNotEmpty() && base64.length <= MAX_SAVE_BASE64 &&
+                try { saveToDownloads(file, mime, Base64.decode(base64, Base64.DEFAULT)); true } catch (_: Exception) { false }
+            val where = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "Downloads" else "this app's Download folder"
+            runOnUiThread { Toast.makeText(this@MainActivity, if (ok) "Saved in $where: $file" else "Couldn't save $file on this tablet", Toast.LENGTH_LONG).show() }
+            return ok
+        }
+
         /** Slow calls: answered through window.__billingAndroid.done(id, json). */
         @JavascriptInterface fun request(id: Int, op: String, json: String) {
             if (!allowed(pageOrigin)) return
@@ -431,7 +598,8 @@ class MainActivity : Activity() {
             when (op) {
                 "print" -> runOnUiThread {
                     val pm = getSystemService(Context.PRINT_SERVICE) as PrintManager
-                    pm.print("Billing & Orders", web.createPrintDocumentAdapter("Billing & Orders"), PrintAttributes.Builder().build())
+                    val job = getString(R.string.app_name)
+                    pm.print(job, web.createPrintDocumentAdapter(job), PrintAttributes.Builder().build())
                     answer(id, JSONObject().put("ok", true).toString())
                 }
                 "checkHost" -> io.execute {
@@ -569,6 +737,11 @@ class MainActivity : Activity() {
         const val UPDATE_EVERY_MS = 4 * 3600_000L
         const val REQ_CAMERA = 41
         const val REQ_FILE = 42
-        const val REQ_BLUETOOTH = 43
+        const val REQ_CAMERA_PHOTO = 43
+        const val REQ_PHOTO = 44
+        const val REQ_LOCATION = 45
+        /** The largest file a page may hand to saveFile: about 30 MB once decoded. */
+        const val MAX_SAVE_BASE64 = 40_000_000
+        const val REQ_BLUETOOTH = 46
     }
 }

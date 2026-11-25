@@ -25,7 +25,7 @@ export const PERMISSIONS: PermissionDef[] = [
   ...def("serial", [["edit", { label: "Rename a mistyped serial / IMEI" }]]),
   ...def("pricing", ["price_groups.manage", "price_groups.edit_prices", "price_groups.bulk_update", "price_groups.import_export", "access_default_price", "discounts.manage"]),
   ...def("purchase", ["view_all", "view_own", "create", "update", ["delete", { dangerous: true }], ["cancel", { dangerous: true }], "update_status", "receive", "receive_partial", ["revert_receipt", { dangerous: true }], "add_payment", "edit_payment", ["delete_payment", { dangerous: true }], "view_attachments", "import_lines", "return.view", "return.create", "return.update", ["return.delete", { dangerous: true }]]),
-  ...def("sale", ["view_all", "view_own", "create", "update", ["delete", { dangerous: true }], ["cancel", { dangerous: true }], "merge", "duplicate", "edit_invoice_number", "edit_date", "edit_price", "edit_discount", "choose_batch", "sell_below_cost", "credit_sale", "credit_limit_override", "finalise_without_kitchen_confirmation", "add_payment", "edit_payment", ["delete_payment", { dangerous: true }], ["take_over", { dangerous: true, label: "sale take over a bill from another PC" }], "print", "download_pdf", "share", "view_profit_on_sale", "draft.view_all", "draft.view_own", "draft.create", "draft.update", "draft.delete", "quotation.view_all", "quotation.view_own", "quotation.create", "quotation.update", "quotation.delete", "quotation.convert", "return.view", "return.create", "return.update", ["return.delete", { dangerous: true }], "return.refund_cash", "import", "export"]),
+  ...def("sale", ["view_all", "view_own", "create", "update", ["delete", { dangerous: true }], ["cancel", { dangerous: true }], "merge", "duplicate", "edit_invoice_number", "edit_date", "edit_price", "edit_discount", "choose_batch", "sell_below_cost", "credit_sale", "credit_limit_override", "finalise_without_kitchen_confirmation", "add_payment", "edit_payment", ["delete_payment", { dangerous: true }], ["take_over", { dangerous: true, label: "sale take over a bill from another PC" }], "print", "download_pdf", "share", "view_profit_on_sale", "draft.view_all", "draft.view_own", "draft.create", "draft.update", "draft.delete", "quotation.view_all", "quotation.view_own", "quotation.create", "quotation.update", "quotation.delete", "quotation.convert", "return.view", "return.create", "return.update", ["return.delete", { dangerous: true }], "return.refund_cash", "import", "export", ["einvoice", { label: "sale e-invoice and e-way bill (India)" }]]),
   ...def("sales_order", ["view_all", "view_own", "create", "confirm", "update", ["cancel", { dangerous: true }], "edit_promised_time", "change_station", "reserve_override", "produce", "create_invoice"]),
   ...def("pos", ["access", "express_checkout", "card", "multi_pay", "credit", "draft", "suspend", "recall", "discount", "edit_price", "change_price_group", "change_customer", "void_line", "reprint", "recent_sales", "open_drawer", "customer_display"]),
   ...def("cash_register", ["open", "close", "view_own", "view_all", "edit_closing", "report"]),
@@ -44,25 +44,51 @@ export const PERMISSIONS: PermissionDef[] = [
   ...def("rental", ["view_all", "view_own", "create", "update", "confirm", "handover", "take_back", "extend", "swap", "edit_price", "waive_late_fee", "charge_damage", "deposit_collect", "deposit_refund", "deposit_apply", "refund", "bill", ["cancel", { dangerous: true }], ["delete", { dangerous: true }], "rates.manage", "addons.manage", "holds.manage", "calendar", "settings", "report.own", "report.all", "discount", "backdate"]),
   // modules/commissions.md — prefix = the optional module key, so enabled_modules.commissions gates them
   ...def("commissions", ["view_own", "view_all", "rules.manage", "payout", "report", "recalculate"]),
+  // docs/26 — AI connector (MCP). Prefix = the optional module key, so enabled_modules.ai gates them.
+  ...def("ai", [["connect", { label: "Connect an AI assistant to my account" }], ["manage", { label: "See and disconnect everyone's AI assistants" }]]),
+  // docs/27 — Online store + Store API. Prefix = the optional module key, so enabled_modules.ecommerce gates them.
+  // One key per option (docs/27 §7f); `ecommerce.manage` was split into these (PERMISSION_SPLITS below).
+  ...def("ecommerce", [["view", { label: "See the online store (read only)" }],
+    ["settings", { label: "Store settings: shop, hours, delivery, pickup, look & pages" }],
+    ["catalog", { label: "Products online: which products and categories show, titles, pictures, offers" }],
+    ["banners", { label: "Banners: add, change and order them" }],
+    ["checkout", { label: "Checkout and customer account settings; unblock numbers" }],
+    ["block_number", { label: "Block the number an online order came from" }],
+    ["payments", { dangerous: true, label: "Online payments: connect or change Razorpay and the payment switches" }],
+    ["refund", { dangerous: true, label: "Refund online payments through Razorpay" }],
+    ["keys", { dangerous: true, label: "Create and revoke Store API keys for shop fronts" }]]),
   ...def("delivery", ["assign_rider", "update_status", "view_own", "view_all", "zones.manage", "collect_cod", "cancel_in_transit"]),
   ...def("printer", ["manage", "agents.manage", "test_print", "view_queue", "retry_jobs", "scales.manage", "scales.test"]),
   ...def("report", ["sales", "sales_items", "purchases", "stock", "stock_value", "contacts", "ledger", "ageing_receivable", "ageing_payable", "payments", "day_book", "cash_book", "bank_book", "cash_flow", "register", "tax", "gst_sales", "gst_purchase", "profit_loss", "trial_balance", "balance_sheet", "expenses", "production", "kitchen", "activity_log", "export", "view_all_locations"]),
   ...def("settings", ["business", "locations", "taxes", "numbering", "templates", "messages", "custom_fields", "modules", "labels", "payment_methods", "notifications", "whatsapp_api", "backup", "import_export", "jobs.view", "jobs.retry", "audit_log.view", "approval_rules", "devices", "conflicts"]),
-  ...def("user", ["view", "create", "update", ["delete", { dangerous: true }], "deactivate", "reset_password", "assign_roles", "assign_locations", "assign_price_groups", "set_overrides", "set_commission", ["impersonate", { dangerous: true }]]),
+  ...def("user", ["view", "create", "update", ["delete", { dangerous: true }], "deactivate", ["sign_out", { label: "Sign users out of every device" }], "reset_password", "assign_roles", "assign_locations", "assign_price_groups", "set_overrides", "set_commission", ["impersonate", { dangerous: true }]]),
   ...def("role", ["view", "create", "update", ["delete", { dangerous: true }], "clone"]),
 ];
 
 export const PERMISSION_KEYS = new Set(PERMISSIONS.map((p) => p.key));
+
+/**
+ * Retired keys and what replaced them. On every registry seed (provision.ts seedPermissionRegistry) each role and user
+ * override holding the old key gets the new ones, then the old key is removed — so nobody loses access. The
+ * dangerous keys (payments, refund) are deliberately not in a split: they stay owner/admin until someone ticks them.
+ */
+export const PERMISSION_SPLITS: Record<string, string[]> = {
+  "ecommerce.manage": ["ecommerce.settings", "ecommerce.catalog", "ecommerce.banners", "ecommerce.checkout", "ecommerce.block_number"],
+};
 
 /** Module gate: a permission is effective only when its module is enabled for the business. Core modules are always on. */
 export const CORE_MODULES = new Set(["dashboard", "location", "contact", "product", "serial", "pricing", "purchase", "sale", "sales_order", "pos", "cash_register", "payment", "account", "stock", "expense", "report", "settings", "user", "role"]);
 /** The optional modules live in one registry (lib/modules/registry.ts); re-exported here for existing imports. */
 export { OPTIONAL_MODULES } from "@/lib/modules/registry";
 
-/** Default roles (modules/permissions-roles.md). Admin gets everything (handled in code). */
-export const DEFAULT_ROLES: Record<string, (k: string) => boolean> = {
+/**
+ * Default roles (modules/permissions-roles.md). Admin gets everything (handled in code).
+ * docs/26: every role may connect an AI assistant to its own login (`ai.connect`) — the assistant can only do what the
+ * person can, and they see and disconnect only their own. Seeing and disconnecting everyone's (`ai.manage`) stays Admin.
+ */
+const BASE_ROLES: Record<string, (k: string) => boolean> = {
   Admin: () => true,
-  Manager: (k) => !k.startsWith("user.") && !k.startsWith("role.") && k !== "settings.business" && k !== "lanes.view_assigned_only" && k !== "repair.view_assigned_only" && !/\.(delete|cancel)$/.test(k),
+  Manager: (k) => !k.startsWith("user.") && !k.startsWith("role.") && k !== "settings.business" && k !== "lanes.view_assigned_only" && k !== "repair.view_assigned_only" && !["ecommerce.keys", "ecommerce.payments", "ecommerce.refund", "ai.manage"].includes(k) && !/\.(delete|cancel)$/.test(k),
   Cashier: (k) =>
     k.startsWith("pos.") || k.startsWith("sales_order.") || k.startsWith("cash_register.") ||
     // A counter hand who also runs a round: their own lanes, their own trips, their own figures.
@@ -82,3 +108,6 @@ export const DEFAULT_ROLES: Record<string, (k: string) => boolean> = {
   Accountant: (k) => k.startsWith("payment.") || k.startsWith("account.") || k.startsWith("expense.") || k.startsWith("report.") || ["contact.view_ledger", "contact.share_statement", "contact.export_statement", "dashboard.view"].includes(k),
   Viewer: (k) => /\.view(_all|_own)?$/.test(k) || k.startsWith("report."),
 };
+export const DEFAULT_ROLES: Record<string, (k: string) => boolean> = Object.fromEntries(
+  Object.entries(BASE_ROLES).map(([name, pick]) => [name, (k: string) => k === "ai.connect" || pick(k)]),
+);

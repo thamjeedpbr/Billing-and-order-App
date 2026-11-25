@@ -74,6 +74,8 @@ jobs:
         if: steps.gate.outputs.run == 'true'
       - run: pnpm db:custom
         if: steps.gate.outputs.run == 'true'
+      - run: pnpm db:permissions
+        if: steps.gate.outputs.run == 'true'
       - run: pnpm db:migrate:tenants
         if: steps.gate.outputs.run == 'true'
 

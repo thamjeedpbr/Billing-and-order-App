@@ -124,7 +124,7 @@ run("sync reviews", () => {
 
       // 3. the PC is "lost": the website takes the bill over; the PC, still offline, edits it meanwhile
       const peerBefore = peer;
-      expect(await takeOverBill(web, bid, Number(wBill!.id), "Owner")).toEqual({ taken: true });
+      expect(await takeOverBill(web, bid, Number(wBill!.id), "Owner")).toMatchObject({ taken: true });
       expect(await billOwner(web, bid, Number(wBill!.id))).toBeNull();
       expect((await openReviews(web, bid)).find((r) => r.kind === "cancel")).toBeUndefined(); // closed as taken over
       await web`update documents set notes = 'checked' where id = ${wBill!.id}`; // its own now

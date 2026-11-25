@@ -4,6 +4,7 @@ import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { hashSecret, issueSessionToken, SESSION_COOKIE, SESSION_HOURS, verifySecret } from "./local-auth";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * Desktop sign-in (docs/18 §8): email or username + password, or username + PIN — checked against the local `users`
@@ -26,9 +27,11 @@ export async function desktopSignIn(login: string, secret: string, method: "pass
   const ip = h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip") || "local";
   const verdict = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${LOCK_NS}, hashtext(${who}))`);
+    // counted in security_attempts (docs/29 §3); older tries are cleared as we go
+    await tx.execute(sql`delete from security_attempts where business_id = 0 and entity = 'desktop_login' and entity_id = 0 and created_at < now() - interval '1 day'`);
     const [f] = await tx.execute<{ mine: number; ipn: number }>(sql`select
-      count(*) filter (where changes->>'login' = ${who})::int as mine, count(*) filter (where changes->>'ip' = ${ip})::int as ipn
-      from audit_logs where business_id = 0 and entity = 'desktop_login' and action = 'failed' and created_at > now() - make_interval(mins => ${WINDOW_MIN})`);
+      count(*) filter (where subject = ${who})::int as mine, count(*) filter (where ip = ${ip})::int as ipn
+      from security_attempts where business_id = 0 and entity = 'desktop_login' and entity_id = 0 and created_at > now() - make_interval(mins => ${WINDOW_MIN})`);
     if (Number(f?.mine ?? 0) >= MAX_FAILS_LOGIN || Number(f?.ipn ?? 0) >= MAX_FAILS_IP) return { r: "locked" as const };
     const rows = await tx.select({ id: s.users.id, authUserId: s.users.authUserId, passwordHash: s.users.passwordHash, pinHash: s.users.servicePinHash })
       .from(s.users)
@@ -41,7 +44,8 @@ export async function desktopSignIn(login: string, secret: string, method: "pass
       const u = rows.find((x) => x.authUserId === online);
       if (u) { await tx.update(s.users).set({ passwordHash: await hashSecret(secret) }).where(eq(s.users.id, u.id)); return { r: "ok" as const, u }; }
     }
-    await tx.insert(s.auditLogs).values({ businessId: 0, userId: null, entity: "desktop_login", entityId: 0, action: "failed", changes: { login: who, ip, method } });
+    await tx.insert(s.securityAttempts).values({ businessId: 0, entity: "desktop_login", entityId: 0, subject: who, ip });
+    await logEvent(tx, { businessId: 0, userId: null, entity: "desktop_login", entityId: 0, action: "failed", changes: { login: who, ip, method } });
     return { r: "wrong" as const };
   });
   if (verdict.r !== "ok") return verdict.r;

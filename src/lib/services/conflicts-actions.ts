@@ -2,6 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getDb } from "@/lib/db/client";
+import { logEvent } from "@/lib/db/log";
 import { action } from "@/lib/actions";
 import type { Session } from "@/lib/auth/session";
 import { sql } from "drizzle-orm";
@@ -88,5 +89,10 @@ export const rejectReview = action({
 /** The bill's PC is lost or switched off: take the bill over to this node, then change / cancel it here. */
 export const takeOverSale = action({
   schema: z.object({ docId: z.coerce.number().int().positive() }), permission: "sale.take_over",
-  run: async (i, session) => { const r = await takeOverBill(await client(), session.business!.id, i.docId, who(session)); revalidatePath(`/sales/${i.docId}`); return done(r); },
+  run: async (i, session) => {
+    const r = await takeOverBill(await client(), session.business!.id, i.docId, who(session));
+    if (r.taken) await logEvent(await getDb(), { businessId: session.business!.id, userId: session.user.id, entity: "sale", entityId: i.docId, action: "taken_over", changes: { from: r.from, to: r.to, by: r.by } });
+    revalidatePath(`/sales/${i.docId}`);
+    return done({ taken: r.taken });
+  },
 });

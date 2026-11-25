@@ -12,6 +12,7 @@ import { DesktopHosts } from "@/components/shell/DesktopHosts";
 import { offlineHosts } from "@/lib/offline-hosts";
 import { canOpen, homeLabel, landingPath } from "@/lib/auth/landing";
 import { CountryProvider } from "@/components/phone/CountryContext";
+import { taxWords } from "@/lib/tax-system";
 import { fmtTime } from "@/lib/format";
 import { businessCountry } from "@/lib/countries";
 
@@ -72,7 +73,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const hosts = isDesktop() ? null : offlineHosts(s.business.settings);
   const [bu] = hosts?.enabled ? await db.$client<{ uid: string }[]>`select uid::text as uid from businesses where id = ${s.business.id}` : [];
   return (
-    <CountryProvider country={businessCountry(s.business)} timeZone={s.business?.timeZone}>
+    <CountryProvider country={businessCountry(s.business)} timeZone={s.business?.timeZone} tax={taxWords(s.business)}>
     <AppShell nav={nav} quickNew={quickNew} business={s.business?.name ?? "Billing App"} location={loc?.name ?? "No location"} user={`${s.user.firstName} ${s.user.lastName ?? ""}`.trim()} roles={roleRows.map((r) => r.name).join(", ") || "—"} signOut={signOut} notice={planNotice(s.sub)} home={home}>
       {s.impersonatedBy && (
         <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[#c9d9f8] bg-brand-soft px-3 py-2 text-[13px] text-accent-2">

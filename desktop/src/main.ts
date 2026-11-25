@@ -5,7 +5,7 @@ import { autoUpdater } from "electron-updater";
 import { loadConfig, saveConfig, type DesktopConfig, type ShopPc } from "./config";
 import { loadSecrets, type Secrets } from "./secrets";
 import { killPostgres, startPostgres, stopPostgres } from "./postgres";
-import { bootDatabase, bootDirectDatabase, freePort, startServer, stopServer, killServer } from "./server";
+import { bootDatabase, bootDirectDatabase, freePort, startServer, stopServer, killServer, onServerCrash } from "./server";
 import { backupNow, defaultBackupDir, restoreFrom } from "./backup";
 import { listen, type Live } from "./realtime";
 import { agentStatus, clearAgentKey, collectOnce, KEY_FORMAT, readAgentKey, runLocalPrinting, saveAgentKey, startAgent } from "./print-agent";
@@ -498,6 +498,21 @@ async function forceQuit() {
   app.exit(0);
 }
 
+/**
+ * The app server stopped by itself (out of memory, an error nothing caught): this PC, its counters and tablets would
+ * only see failed pages until someone quit and reopened the app. Start it again once; a second stop within two minutes
+ * is shown instead of looping.
+ */
+let lastCrashAt = 0;
+onServerCrash((code) => {
+  if (quitting) return;
+  const again = Date.now() - lastCrashAt < 120_000;
+  lastCrashAt = Date.now();
+  if (again) { dialog.showErrorBox("The app keeps stopping", `The app server stopped again (code ${code ?? "?"}). Quit and open the app again; if it keeps happening, the reason is in server.log (Help › Open logs folder).`); return; }
+  void main?.loadFile(STATIC("starting.html"), { query: { step: "The app stopped — starting it again…" } });
+  void restartLocal().catch((err) => dialog.showErrorBox("Could not start the app again", err instanceof Error ? err.message : String(err)));
+});
+
 /** Restart the local database and server (after turning Wi-Fi sharing on / off). */
 async function restartLocal() {
   await shutdown();
@@ -513,7 +528,7 @@ async function restoreFlow() {
   const ok = await dialog.showMessageBox({ type: "warning", buttons: ["Restore", "Cancel"], cancelId: 1, defaultId: 1, message: `Replace all data on this PC with ${path.basename(file)}?`, detail: "Everything entered after that backup is replaced. A backup of the current data is saved first." });
   if (ok.response !== 0) return;
   try {
-    const safety = await backupNow(config.backupDir ?? defaultBackupDir(), databaseUrl);
+    const safety = await backupNow(config.backupDir ?? defaultBackupDir(), databaseUrl, file);
     config.lastBackupAt = Date.now(); saveConfig(config);
     stopTimers(); // no scheduled backup or job may run while the tables are being replaced
     await stopServer();
@@ -623,8 +638,11 @@ if (!app.isPackaged && process.env.DESKTOP_PROFILE && /^[a-z0-9-]{1,20}$/.test(p
 // the shop PCs a counter may fall back to are plain http on the Wi-Fi: treat them as secure so the scale (Web Serial)
 // works there too. Read at start, before Electron is ready — an address added later takes effect on the next start.
 {
-  const h = loadConfig().offlineHosts;
-  if (h?.enabled && h.hosts.length) app.commandLine.appendSwitch("unsafely-treat-insecure-origin-as-secure", h.hosts.map(hostOrigin).join(","));
+  const c = loadConfig();
+  const h = c.offlineHosts;
+  // …and the shop PC this PC is a counter of ("client" mode): without it the counter has no scale, camera scan or copy buttons
+  const origins = new Set([...(h?.enabled ? h.hosts.map(hostOrigin) : []), ...(c.mode === "client" && c.shopPc ? [hostOrigin(c.shopPc)] : [])]);
+  if (origins.size) app.commandLine.appendSwitch("unsafely-treat-insecure-origin-as-secure", [...origins].join(","));
 }
 if (!app.requestSingleInstanceLock()) app.quit();
 else {

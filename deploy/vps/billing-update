@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# /usr/local/bin/billing-update — update the billing app on this server from GitHub, from the command line. The same
+# thing as Super admin › Updates: it leaves a request for billing-update.service and follows its log.
+#   sudo billing-update                 update to the latest main
+#   sudo billing-update v1.4.0          update to a branch, tag or commit
+#   sudo billing-update check           what's new on GitHub since the running version
+#   sudo billing-update rollback [rel]  the release before the current one (or a folder under releases/)
+#   billing-update status               the last run;   billing-update log   its log
+set -euo pipefail
+SPOOL=/var/lib/billing-update
+NODE=/opt/billing-node/bin/node
+field() { "$NODE" -e 'try{const s=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(String(s[process.argv[2]]??""))}catch{}' "$SPOOL/status.json" "$1"; }
+
+case "${1:-update}" in
+  status)
+    [ -f "$SPOOL/status.json" ] && cat "$SPOOL/status.json" || echo "no update has run yet"
+    exit 0 ;;
+  log)
+    L=$(field log); [ -n "$L" ] && cat "$SPOOL/$L" || echo "no log yet"
+    exit 0 ;;
+  check) ACTION=check; ARG= ;;
+  rollback) ACTION=rollback; ARG=${2:-} ;;
+  update) ACTION=update; ARG=${2:-} ;;
+  -h|--help|help) sed -n '2,9p' "$0"; exit 0 ;;
+  *) ACTION=update; ARG=$1 ;;
+esac
+[ "$(id -u)" -eq 0 ] || { echo "run with sudo"; exit 1; }
+if [ "$(field state)" = "running" ]; then echo "an update is already running ($(field action), started $(field startedAt)) — billing-update log"; exit 1; fi
+
+ID=$(date -u +%Y%m%d-%H%M%S)-cli
+KEY=ref; [ "$ACTION" = rollback ] && KEY=release
+"$NODE" -e 'const [a,k,v,id,by]=process.argv.slice(1);process.stdout.write(JSON.stringify({action:a,[k]:v||null,id,by}))' \
+  "$ACTION" "$KEY" "$ARG" "$ID" "VPS command line (${SUDO_USER:-root})" > "$SPOOL/inbox/.request.tmp"
+mv -f "$SPOOL/inbox/.request.tmp" "$SPOOL/inbox/request.json"
+
+echo "requested $ACTION${ARG:+ $ARG} — waiting for billing-update.service"
+for _ in $(seq 1 30); do [ "$(field id)" = "$ID" ] && break; sleep 1; done
+[ "$(field id)" = "$ID" ] || { echo "billing-update.service didn't pick it up — is billing-update.path enabled? (systemctl status billing-update.path)"; exit 1; }
+LOG="$SPOOL/$(field log)"
+tail -n +1 -F "$LOG" 2>/dev/null &
+TAIL=$!
+trap 'kill $TAIL 2>/dev/null || true' EXIT
+while [ "$(field state)" = "running" ]; do sleep 2; done
+sleep 1
+echo
+if [ "$(field state)" = "ok" ]; then echo "✓ done"; else echo "✗ $(field error)"; exit 1; fi

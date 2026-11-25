@@ -61,9 +61,12 @@ export type ServerEnv = { databaseUrl: string; appSecret: string; jobSecret: str
   /** the licence the app server enforces (docs/19 §6); absent only in development with DESKTOP_NO_LICENCE */
   licence?: { file: string; publicKey: string; machine: string } };
 let child: ChildProcess | null = null;
+let crashed: ((code: number | null) => void) | null = null;
+/** Called when the running app server exits without stopServer() / killServer() having asked it to. */
+export function onServerCrash(fn: (code: number | null) => void) { crashed = fn; }
 
 export async function startServer(e: ServerEnv): Promise<string> {
-  child = node(path.join(serverDir(), "app", "server.js"), [], {
+  const started = child = node(path.join(serverDir(), "app", "server.js"), [], {
     NODE_ENV: "production", APP_RUNTIME: "desktop", PORT: String(e.port), HOSTNAME: e.host,
     DATABASE_URL: e.databaseUrl, APP_SECRET: e.appSecret, JOB_RUNNER_SECRET: e.jobSecret,
     DESKTOP_DATA_DIR: app.getPath("userData"), NEXT_TELEMETRY_DISABLED: "1",
@@ -76,7 +79,13 @@ export async function startServer(e: ServerEnv): Promise<string> {
   const url = `http://127.0.0.1:${e.port}`;
   for (let i = 0; i < 120; i++) {
     if (child.exitCode != null) throw new Error("the app server stopped — see logs/server.log");
-    try { if ((await fetch(`${url}/api/health`)).ok) return url; } catch { /* not up yet */ }
+    try {
+      if ((await fetch(`${url}/api/health`)).ok) {
+        // from here on an exit is a crash, unless stopServer / killServer cleared `child` first
+        started.once("exit", (code) => { if (child === started) { child = null; crashed?.(code); } });
+        return url;
+      }
+    } catch { /* not up yet */ }
     await new Promise((r) => setTimeout(r, 500));
   }
   throw new Error("the app server did not start within 60 s — see logs/server.log");

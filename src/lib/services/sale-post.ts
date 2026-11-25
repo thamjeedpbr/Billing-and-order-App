@@ -19,6 +19,9 @@ import { marginBreakup } from "./tax";
 import { usedDeviceSettings } from "./used-devices-config";
 import { syncDocumentCommissions } from "./commissions";
 import { agentModeOf } from "@/lib/commission-rules";
+import { assertNotWithZatca, zatcaPhase2On, zatcaSignTx } from "./zatca";
+import { queueAspTx } from "./asp";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * Sale posting (modules/sales.md): build lines/totals, issue stock, record payments, send to kitchen — all on the caller's
@@ -486,8 +489,12 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
     }
     if (isKitchenOrder && !input.fromOrder && !input.deliverNow) await sendToKitchen(tx, docId, bid, input.locationId, session.user.id);
     await syncDocumentCommissions(tx, session, docId);
+    // Saudi Arabia, ZATCA Phase 2: signed into the EGS chain now (the bill prints the Phase 2 QR); a job reports / clears it
+    if (zatcaPhase2On(session.business) && !opts.unnumbered) await zatcaSignTx(tx, bid, docId, session.user.id);
+    // UAE: a B2B bill goes to the business's ASP as PINT AE (a job; nothing waits on the network here)
+    if (!opts.unnumbered) await queueAspTx(tx, session.business, docId);
   }
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: docId, action: input.status === "final" ? "finalised" : input.id ? "draft_updated" : "draft_created", changes: { docNo, grandTotal: totals.grandTotal } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sale", entityId: docId, action: input.status === "final" ? "finalised" : input.id ? "draft_updated" : "draft_created", changes: { docNo, grandTotal: totals.grandTotal } });
   return { id: docId, docNo, grandTotal: totals.grandTotal, change, due: dueOut, status: input.status, tokenNo, registerId, contactId: header.contactId, wallet: wallet.toFixed(2) };
 }
 
@@ -575,13 +582,14 @@ export async function cancelSaleTx(tx: Tx, session: Session, id: number, reason:
   const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale"))).for("update");
   if (!d || d.status === "cancelled") throw new AppError("Not found or already cancelled");
   if (d.status === "final") await assertOpenPeriod(tx, bid, d.docDate);
+  if (d.status === "final") await assertNotWithZatca(tx, d.id);
   const ret = await tx.select({ n: sql<number>`count(*)` }).from(s.documents).where(and(eq(s.documents.parentId, id), eq(s.documents.type, "sale_return"), sql`status <> 'cancelled'`));
   if (Number(ret[0]?.n) > 0) throw new AppError("This invoice has returns — cancel those first");
   if (d.status === "final") await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
   const walkIn = d.contactId ? (await tx.select({ isDefault: s.contacts.isDefault }).from(s.contacts).where(eq(s.contacts.id, d.contactId)))[0]?.isDefault ?? true : true;
   const { refunded, applied, kept } = await releaseDocumentPayments(tx, { id, contactId: d.contactId }, money, walkIn);
   await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date(), cancelledReason: reason, paidTotal: "0", paymentStatus: "due" }).where(eq(s.documents.id, id));
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: id, action: "cancelled", changes: { reason, money, refunded, applied, kept } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sale", entityId: id, action: "cancelled", changes: { reason, money, refunded, applied, kept } });
   // Bill raised from an order: the order goes with it — off the board, the queue and the station screens (its tickets hang off the order).
   // A merged invoice (sale-merge.ts) also carries the orders of the invoices merged into it: they point at it by parent_id.
   const orders = await tx.select({ id: s.documents.id }).from(s.documents).where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "sales_order"), sql`${s.documents.status} <> 'cancelled'`,
@@ -589,7 +597,7 @@ export async function cancelSaleTx(tx: Tx, session: Session, id: number, reason:
   for (const order of orders) {
     await voidOrderTickets(tx, order.id, reason ?? "Bill cancelled", session.user.id);
     await tx.update(s.documents).set({ status: "cancelled", kitchenStatus: "voided", paidTotal: "0", paymentStatus: "due", cancelledAt: new Date(), cancelledReason: reason ?? "Bill cancelled" }).where(eq(s.documents.id, order.id));
-    await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sales_order", entityId: order.id, action: "cancelled", changes: { reason, viaInvoice: id } });
+    await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sales_order", entityId: order.id, action: "cancelled", changes: { reason, viaInvoice: id } });
   }
   await syncDocumentCommissions(tx, session, id); // commission earned on it is reversed
   return d;
@@ -672,6 +680,7 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
   if (!can(session, "sale.update")) throw new AppError("You need permission: sale.update (edit a billed invoice)");
   const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, input.id!), eq(s.documents.businessId, bid), eq(s.documents.type, "sale"))).for("update");
   if (!d || d.status !== "final") throw new AppError("Only billed invoices can be edited here");
+  await assertNotWithZatca(tx, d.id);
   if (!can(session, "sale.view_all") && d.createdBy !== session.user.id) throw new AppError("Invoice not found");
   const days = session.business!.transactionEditDays ?? 30;
   const age = (Date.now() - new Date(d.finalisedAt ?? d.docDate).getTime()) / 86400000;
@@ -759,7 +768,7 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
     const r = await postPayments(tx, session, d.id, { locationId: d.locationId!, contactId: header.contactId!, laneId: d.laneId, tripId: d.tripId }, input.payments, methodRows, totals.grandTotal, new Date(), reg?.id ?? null, Number(now?.paidTotal ?? 0));
     change = r.change;
   }
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: d.id, action: "edited", changes: { docNo: d.docNo, revisionId: rev!.id, before: { grandTotal: d.grandTotal, contactId: d.contactId }, after: { grandTotal: totals.grandTotal, contactId: header.contactId }, collected: collect.toFixed(2), [contact.isDefault ? "refunded" : "keptAsAdvance"]: advance.toFixed(2) } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sale", entityId: d.id, action: "edited", changes: { docNo: d.docNo, revisionId: rev!.id, before: { grandTotal: d.grandTotal, contactId: d.contactId }, after: { grandTotal: totals.grandTotal, contactId: header.contactId }, collected: collect.toFixed(2), [contact.isDefault ? "refunded" : "keptAsAdvance"]: advance.toFixed(2) } });
   await syncDocumentCommissions(tx, session, d.id);
   const [after] = await tx.select({ paidTotal: s.documents.paidTotal }).from(s.documents).where(eq(s.documents.id, d.id));
   return { id: d.id, docNo: d.docNo, grandTotal: totals.grandTotal, change, due: Decimal.max(total.minus(after?.paidTotal ?? 0), 0).toFixed(2), status: "final" as const, tokenNo: d.tokenNo, registerId: null as number | null, contactId: header.contactId, keptAsAdvance: contact.isDefault ? "0.00" : advance.toFixed(2), refunded: contact.isDefault ? advance.toFixed(2) : "0.00", wallet: "0.00" };

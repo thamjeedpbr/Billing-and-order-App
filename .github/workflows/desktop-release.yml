@@ -168,17 +168,21 @@ jobs:
       - name: Microsoft C runtime for PostgreSQL (Windows)
         if: matrix.target == 'win'
         working-directory: desktop
-        # postgres.exe, initdb.exe, pg_ctl.exe and the SSL DLLs need VCRUNTIME140.dll, which a fresh Windows may not have
-        # (no Visual C++ Redistributable) — then the database can't start. Ship it beside them (app-local, allowed by
-        # Microsoft's redistribution terms); the runner has it in System32.
+        # postgres.exe, initdb.exe, pg_ctl.exe and the SSL DLLs need VCRUNTIME140.dll, and PostgreSQL's ICU library
+        # (icuuc) needs MSVCP140.dll; a fresh Windows may have neither (no Visual C++ Redistributable) — then the
+        # database can't start. Ship them beside the binaries (app-local, allowed by Microsoft's redistribution terms);
+        # the runner has them in System32. vcruntime140_1.dll goes along when the runner has it.
         run: |
           node -e '
             const fs = require("fs"), path = require("path");
             const bin = path.join(path.dirname(require.resolve("@embedded-postgres/windows-x64")), "..", "native", "bin");
-            const src = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "vcruntime140.dll");
-            if (!fs.existsSync(src)) { console.error("::error::vcruntime140.dll not found on the runner"); process.exit(1); }
-            fs.copyFileSync(src, path.join(bin, "vcruntime140.dll"));
-            console.log("copied", src, "->", bin);
+            const sys = path.join(process.env.SystemRoot || "C:\\Windows", "System32");
+            for (const [dll, needed] of [["vcruntime140.dll", true], ["msvcp140.dll", true], ["vcruntime140_1.dll", false]]) {
+              const src = path.join(sys, dll);
+              if (!fs.existsSync(src)) { if (needed) { console.error("::error::" + dll + " not found on the runner"); process.exit(1); } continue; }
+              fs.copyFileSync(src, path.join(bin, dll));
+              console.log("copied", src, "->", bin);
+            }
           '
 
       - name: Package (${{ matrix.target }})

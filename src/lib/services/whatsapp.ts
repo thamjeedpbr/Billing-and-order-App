@@ -11,6 +11,7 @@ import { jobAdvance } from "./repair-money";
 import { businessCountry } from "@/lib/countries";
 import { repairSettings, statusLabels } from "./repair-settings";
 import { WA_EVENTS, WA_EVENT_LABEL, waEventOn, waRecipient, whatsappSettings, type WaEvent, type WhatsappSettings } from "./whatsapp-settings";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * WhatsApp Cloud API auto-messages (docs/25, docs/12). An event (job received, ready, …) enqueues one `whatsapp_send`
@@ -32,13 +33,12 @@ export type WaPayload = { entity: "repair_job" | "rental"; entityId: number; eve
 export type SendResult = { ok: true; messageId: string | null } | { ok: false; status: number; error: string; retry: boolean };
 
 /** One template message. Never throws: network errors and Graph errors come back with `retry` set when worth retrying. */
-export async function sendTemplate(o: { phoneNumberId: string; token: string; to: string; template: string; language: string; params: string[] }): Promise<SendResult> {
+export async function sendTemplate(o: { phoneNumberId: string; token: string; to: string; template: string; language: string; params: string[]; components?: unknown[] }): Promise<SendResult> {
+  // `components` replaces the body parameters for templates with buttons (the sign-in code's copy button, lib/store/otp.ts)
+  const components = o.components ?? (o.params.length ? [{ type: "body", parameters: o.params.map((t) => ({ type: "text", text: clip(t) })) }] : null);
   const body = {
     messaging_product: "whatsapp", recipient_type: "individual", to: o.to, type: "template",
-    template: {
-      name: o.template, language: { code: o.language },
-      ...(o.params.length ? { components: [{ type: "body", parameters: o.params.map((t) => ({ type: "text", text: clip(t) })) }] } : {}),
-    },
+    template: { name: o.template, language: { code: o.language }, ...(components ? { components } : {}) },
   };
   let res: Response;
   try {
@@ -268,7 +268,7 @@ export async function saveWhatsappSettings(tx: Tx, session: Session, input: WaSe
   if (value.enabled && !value.accessToken) throw new AppError("Enter the access token", "accessToken");
   if (value.enabled && !linkBase(value) && WA_EVENTS.some((e) => value.events[e].on && e !== "repair_delivered" && e !== "repair_cancelled")) throw new AppError("Enter the app's public address — the messages carry a link", "linkBase");
   await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{whatsapp}', ${JSON.stringify(value)}::jsonb), updated_at = now() where id = ${bid}`);
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "business", entityId: bid, action: "whatsapp_settings",
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "business", entityId: bid, action: "whatsapp_settings",
     changes: { enabled: value.enabled, events: WA_EVENTS.filter((e) => value.events[e].on), tokenChanged: token !== cur.accessToken } });
   return whatsappSettingsView({ whatsapp: value });
 }
@@ -285,7 +285,7 @@ export async function sendTestMessage(session: Session, input: { to: string; tem
   let token: string;
   try { token = await open(w.accessToken); } catch { throw new AppError("The saved token can't be read on this install — enter it again and save", "accessToken"); }
   const r = await sendTemplate({ phoneNumberId: w.phoneNumberId, token, to, template: input.template || "hello_world", language: input.language || "en_US", params: [] });
-  await db.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "business", entityId: bid, action: "whatsapp_test", changes: { to, template: input.template, ok: r.ok, error: r.ok ? null : r.error } });
+  await logEvent(db, { businessId: bid, userId: session.user.id, entity: "business", entityId: bid, action: "whatsapp_test", changes: { to, template: input.template, ok: r.ok, error: r.ok ? null : r.error } });
   if (!r.ok) throw new AppError(`WhatsApp said: ${r.error}`);
   return { to, messageId: r.messageId };
 }

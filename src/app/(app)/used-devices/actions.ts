@@ -15,6 +15,7 @@ import { businessCountry } from "@/lib/countries";
 import { normalizePhone } from "@/lib/phone";
 import { copySellerIdProof, reverseReturnSchema, reverseUsedReturnTx, sellerIdProofs, setSellerIdVerifiedTx } from "@/lib/services/used-devices-money";
 import { shareTemplatesOf } from "@/lib/share-templates";
+import { logEvent } from "@/lib/db/log";
 
 /** Used devices (modules/used-devices.md): thin `action()` wrappers — Zod → `used_devices.*` permission → service in one transaction. */
 const touch = (serialId?: number) => { revalidatePath("/used-devices"); if (serialId) revalidatePath(`/used-devices/${serialId}`); revalidatePath("/inventory", "layout"); };
@@ -157,7 +158,7 @@ export const saveUsedDeviceSettings = action({
     const value: UsedDeviceSettings = usedDeviceSettings({ used_devices: input });
     await db.transaction(async (tx) => {
       await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{used_devices}', ${JSON.stringify(value)}::jsonb), updated_at = now() where id = ${bid}`);
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "business", entityId: bid, action: "used_devices_settings" });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "business", entityId: bid, action: "used_devices_settings" });
     });
     revalidatePath("/settings/used-devices"); revalidatePath("/used-devices", "layout");
     return { ok: true };

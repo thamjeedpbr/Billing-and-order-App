@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db/client";
 import { stockDrift } from "@/lib/services/stock";
+import { logEvent } from "@/lib/db/log";
 
 // docs/12 — producer API. Detects a Cloudflare Queue binding when present (paid tier); otherwise inserts into `jobs`.
 export type JobClass = "light" | "heavy";
@@ -11,8 +12,20 @@ export const JOB_REGISTRY: Record<string, { class: JobClass; handler: (job: type
   stock_drift_check: { class: "light", handler: async () => ({ done: true, result: await stockDriftCheck() }) },
   rental_daily: { class: "light", handler: async () => ({ done: true, result: await rentalDaily() }) },
   repair_daily: { class: "light", handler: async () => ({ done: true, result: await repairDaily() }) },
+  // docs/26: old AI tool-call rows, used sign-in codes, AI apps that never signed in — control database only
+  ai_prune: { class: "light", handler: async () => ({ done: true, result: await (await import("@/lib/mcp/prune")).pruneAi() }) },
+  // docs/27 §6: old shop-front sign-in codes and signed-out customer sessions — the control database and each own database
+  // docs/29 §5a: every database's size against its limit; log databases (and log lines in main databases) trimmed — control only
+  db_size_check: { class: "light", handler: async () => ({ done: true, result: await (await import("@/lib/services/db-size")).checkDatabaseSizes() }) },
+  store_prune: { class: "light", handler: async () => ({ done: true, result: await (await import("@/lib/store/prune")).pruneStore() }) },
   // WhatsApp Cloud API auto-messages (services/whatsapp.ts): queued inside the record's transaction, retried with back-off
   whatsapp_send: { class: "light", handler: async (job) => (await import("@/lib/services/whatsapp")).whatsappSendJob(job) },
+  // docs/27 §7d: ask Razorpay to refund an online payment (the refund row is already in the books), retried with back-off
+  razorpay_refund: { class: "light", handler: async (job) => (await import("@/lib/services/online-pay")).razorpayRefundJob(job) },
+  // Saudi Arabia, ZATCA Phase 2 (services/zatca.ts): report a signed simplified bill / clear a standard one, retried with back-off
+  zatca_submit: { class: "light", handler: async (job) => (await import("@/lib/services/zatca")).zatcaSubmitJob(job) },
+  // UAE (services/asp.ts): a B2B bill's PINT AE XML to the business's Accredited Service Provider, retried with back-off
+  asp_send: { class: "light", handler: async (job) => (await import("@/lib/services/asp")).aspSendJob(job) },
 };
 
 /**
@@ -59,7 +72,7 @@ async function stockDriftCheck() {
     const rows = await stockDrift(db, b.id);
     if (!rows.length) continue;
     drift[b.id] = rows.length;
-    await db.insert(schema.auditLogs).values({ businessId: b.id, entity: "stock_levels", entityId: b.id, action: "drift_detected", changes: { rows: rows.slice(0, 200) } });
+    await logEvent(db, { businessId: b.id, entity: "stock_levels", entityId: b.id, action: "drift_detected", changes: { rows: rows.slice(0, 200) } });
     console.error("stock drift", { businessId: b.id, rows: rows.length });
   }
   return drift;
@@ -77,6 +90,11 @@ export async function enqueue(kind: keyof typeof JOB_REGISTRY | string, payload:
 /** Claim + run up to N light jobs (called from the Worker cron every minute). */
 export async function runLightJobs(worker = "cf-cron", limit = 5) {
   const db = await getDb();
+  // a job whose run was cut off (an instance restarted during a deploy, a timeout) stays 'running' with its lock: after
+  // 10 minutes it goes back to the queue (or to 'failed' once out of attempts) instead of waiting forever
+  // (so a job runs at least once, not exactly once: the refund, ZATCA and ASP jobs check what was already sent before
+  // sending; a WhatsApp message cut off between Meta's yes and our 'done' goes out a second time)
+  await db.execute(sql`select release_stuck_jobs()`).catch((e) => console.error("release_stuck_jobs", e instanceof Error ? e.message : e));
   const claimed = await db.execute<typeof schema.jobs.$inferSelect>(sql`select * from claim_jobs('light', ${worker}, ${limit}, 120)`);
   for (const job of claimed) {
     const def = JOB_REGISTRY[job.kind];

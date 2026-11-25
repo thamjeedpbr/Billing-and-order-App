@@ -11,6 +11,7 @@ import { can, type Session } from "@/lib/auth/session";
 import { localDay } from "@/lib/dates";
 import { createExpenseTx } from "./expense-post";
 import type { Tx } from "./stock";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * Staff commissions (modules/commissions.md). Not a "use server" file: the posting services call
@@ -265,7 +266,7 @@ export async function recalculateCommissions(tx: Tx, session: Session, input: z.
   const biz = bizOf(session);
   let changed = 0, touched = 0;
   for (const d of docs) { const r = await syncCore(tx, biz, Number(d.id), true); changed += r.changed; if (r.changed) touched++; }
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "commission_recalc", entityId: bid, action: "recalculated", changes: { ...input, bills: docs.length, changed, touched } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "commission_recalc", entityId: bid, action: "recalculated", changes: { ...input, bills: docs.length, changed, touched } });
   return { bills: docs.length, bills_changed: touched, entries: changed };
 }
 
@@ -300,7 +301,7 @@ export async function saveRule(tx: Tx, session: Session, input: z.infer<typeof r
     .returning({ id: s.commissionRules.id });
   const [r] = await tx.insert(s.commissionRules).values({ businessId: bid, userId: input.userId, module: input.module, basis: input.basis, rateType: input.rateType, rate: new Decimal(input.rate).toFixed(4), usedOnly: input.usedOnly, createdBy: session.user.id, createdAt: now })
     .returning({ id: s.commissionRules.id });
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "commission_rule", entityId: r!.id, action: "created", changes: { ...input, replaced: closed.map((c) => c.id) } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "commission_rule", entityId: r!.id, action: "created", changes: { ...input, replaced: closed.map((c) => c.id) } });
   return { id: r!.id };
 }
 
@@ -309,7 +310,7 @@ export async function stopRule(tx: Tx, session: Session, id: number) {
   const [r] = await tx.update(s.commissionRules).set({ isActive: false, deactivatedAt: new Date() })
     .where(and(eq(s.commissionRules.id, id), eq(s.commissionRules.businessId, bid), eq(s.commissionRules.isActive, true))).returning({ id: s.commissionRules.id });
   if (!r) throw new AppError("That rule is not active", undefined, "CONFLICT");
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "commission_rule", entityId: id, action: "stopped", changes: {} });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "commission_rule", entityId: id, action: "stopped", changes: {} });
   return { id };
 }
 
@@ -351,7 +352,7 @@ export const agentModeSchema = z.object({ agentMode: z.enum(AGENT_MODES) });
 export async function saveAgentMode(tx: Tx, session: Session, input: z.infer<typeof agentModeSchema>) {
   const bid = session.business!.id;
   await tx.execute(sql`update businesses set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{commissions}', coalesce(settings->'commissions', '{}'::jsonb) || ${JSON.stringify({ agentMode: input.agentMode })}::jsonb), updated_at = now() where id = ${bid}`);
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "commission_settings", entityId: bid, action: "updated", changes: input });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "commission_settings", entityId: bid, action: "updated", changes: input });
   return input;
 }
 
@@ -466,7 +467,7 @@ export async function payCommission(tx: Tx, session: Session, input: z.infer<typ
   });
   const [p] = await tx.insert(s.commissionPayouts).values({ businessId: bid, userId: input.userId, amount: new Decimal(input.amount).toFixed(4), paidOn: input.paidOn, expenseDocumentId: exp.id, paymentId: exp.paymentId,
     periodFrom: input.periodFrom, periodTo: input.periodTo, note: input.note, createdBy: session.user.id }).returning({ id: s.commissionPayouts.id });
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "commission_payout", entityId: p!.id, action: "created", changes: { userId: input.userId, amount: input.amount, expense: exp.docNo } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "commission_payout", entityId: p!.id, action: "created", changes: { userId: input.userId, amount: input.amount, expense: exp.docNo } });
   return { id: p!.id, expenseId: exp.id, docNo: exp.docNo };
 }
 

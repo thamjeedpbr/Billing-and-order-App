@@ -8,6 +8,7 @@ import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { useMinimisable } from "@/components/ui/useMinimisable";
 import { Icon } from "@/components/shell/icons";
 import { LabelBarcodeField } from "./LabelBarcodeField";
+import { useTaxWords } from "@/components/phone/CountryContext";
 
 type Opts = Awaited<ReturnType<typeof import("@/lib/services/products").productFormOptions>>;
 type Initial = (Record<string, unknown> & { variations?: Array<Record<string, unknown>> }) | null;
@@ -109,6 +110,7 @@ function Editor({ id, initial, opts, onAddAnother }: { id: number | null; initia
     ownPrice: x.ownPrice !== false, ownStock: x.ownStock !== false, isFeatured: x.isFeatured === true,
   })) : [blankVar()]);
   // More options opens by itself when an existing product uses any of what it hides (SKU is auto, so it does not count).
+  const tw = useTaxWords();
   const [more, setMore] = useState(() => Boolean(initial && (v("hsnCode") || v("description") || v("orderUnit") || v("reorderLevel") || v("reorderQuantity") || v("stockFromVariationId") || v("taxMode") === "exclusive"
     || b("trackBatches") || b("trackExpiry") || b("requiresProcessing") || b("notForSelling") || !b("manageStock")
     || (v("type") !== "variable" && (vars.length > 1 || vars[0]?.barcode || vars[0]?.isFeatured || Object.values(vars[0]?.groupPrices ?? {}).some(Boolean))))));
@@ -222,7 +224,7 @@ function Editor({ id, initial, opts, onAddAnother }: { id: number | null; initia
               {single && <Field label="Selling price" required error={fe("variations.0.sellPriceInc")}>
                 <Suffix text={`per ${unitName}`}><Input type="number" step="any" min="0" inputMode="decimal" required name="variations[0].sellPriceInc" value={core.sellPriceInc} onChange={(e) => setVar(0, { sellPriceInc: e.target.value })} placeholder="0.00" className="pr-20" /></Suffix>
               </Field>}
-              <Field label="GST" error={fe("taxCategoryId")}><Select name="taxCategoryId" defaultValue={v("taxCategoryId")}><option value="">None</option>{opts.taxCats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
+              <Field label={tw.system === "none" ? "Tax" : tw.tax} error={fe("taxCategoryId")}><Select name="taxCategoryId" defaultValue={v("taxCategoryId")}><option value="">None</option>{opts.taxCats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
               {single && <Field label="Purchase cost" hint="What you pay, before tax" error={fe("variations.0.purchasePriceExc")}>
                 <Suffix text={`per ${unitName}`}><Input type="number" step="any" min="0" inputMode="decimal" name="variations[0].purchasePriceExc" value={core.purchasePriceExc} onChange={(e) => setVar(0, { purchasePriceExc: e.target.value })} placeholder="0.00" className="pr-20" /></Suffix>
               </Field>}
@@ -237,14 +239,14 @@ function Editor({ id, initial, opts, onAddAnother }: { id: number | null; initia
           <div className="rounded-[10px] border border-dashed border-line">
             <button type="button" onClick={() => setMore(!open)} aria-expanded={open} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-white/60">
               <Icon name="chevron" className={`h-4 w-4 shrink-0 text-ink-soft transition ${open ? "" : "-rotate-90"}`} />
-              <span><b className="block text-[15px] font-semibold text-ink">More options</b><span className="block text-[13px] text-ink-soft">Barcode, SKU, HSN code, price groups, reorder levels, batches, where stock comes from, cutting station</span></span>
+              <span><b className="block text-[15px] font-semibold text-ink">More options</b><span className="block text-[13px] text-ink-soft">Barcode, SKU, {tw.india ? "HSN" : "HS"} code, price groups, reorder levels, batches, where stock comes from, cutting station</span></span>
             </button>
             <div className={open ? "flex flex-col gap-4 border-t border-dashed border-line bg-white px-4 py-3" : "hidden"}>
               <Group title="Codes and tax">
                 <div className="grid grid-cols-4 gap-3">
                   <Field label="SKU" hint="Auto if blank" error={fe("sku")}><Input name="sku" defaultValue={v("sku")} /></Field>
                   {single && <Field label="Barcode"><LabelBarcodeField name="variations[0].barcode" value={core.barcode} onChange={(b) => setVar(0, { barcode: b })} /></Field>}
-                  <Field label="HSN code"><Input name="hsnCode" defaultValue={v("hsnCode")} /></Field>
+                  <Field label={tw.india ? "HSN code" : "HS code"} hint={tw.india ? undefined : "Optional — customs / commodity code"}><Input name="hsnCode" defaultValue={v("hsnCode")} /></Field>
                   <Field label="Entered prices are"><Select buttons name="taxMode" defaultValue={v("taxMode") || "inclusive"}><option value="inclusive" data-short="With tax">Inclusive of tax</option><option value="exclusive" data-short="Before tax">Exclusive of tax</option></Select></Field>
                   <Field label="Ordered in" hint="For weighed items ordered by count"><Select buttons name="orderUnit" defaultValue={v("orderUnit")}><option value="" data-short="Same">Same as unit</option><option value="pcs">Pieces</option><option value="half">Half</option><option value="quarter">Quarter</option></Select></Field>
                 </div>

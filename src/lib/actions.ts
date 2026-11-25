@@ -9,15 +9,27 @@ export { AppError };
  * docs/05 — wrapper for every server action: parse (Zod) → permission → service → typed result. Never throws to the client.
  */
 export function action<I, O>(opts: { schema: ZodType<I>; permission: string; run: (input: I, session: Session) => Promise<O> }) {
-  return guarded(opts.schema, () => requirePermission(opts.permission), opts.run);
+  const fn = guarded(opts.schema, () => requirePermission(opts.permission), opts.run);
+  META.set(fn, { schema: opts.schema, permission: opts.permission });
+  return fn;
 }
+
+/**
+ * docs/26 — what an action checks, so the AI connector's catalog can offer an action with its own schema and
+ * permission instead of a copy. Read-only bookkeeping (a WeakMap keyed by the function; no I/O, nothing per request).
+ */
+export type ActionMeta = { schema: ZodType; permission: string | null };
+const META = new WeakMap<object, ActionMeta>();
+export const actionMeta = (fn: unknown): ActionMeta | null => (typeof fn === "function" ? META.get(fn) ?? null : null);
 
 /**
  * For actions whose permission depends on the input (e.g. an attachment on a repair job vs a rental): signed-in check here,
  * the run must call `can()` and throw `ForbiddenError` itself.
  */
 export function sessionAction<I, O>(opts: { schema: ZodType<I>; run: (input: I, session: Session) => Promise<O> }) {
-  return guarded(opts.schema, requireSession, opts.run);
+  const fn = guarded(opts.schema, requireSession, opts.run);
+  META.set(fn, { schema: opts.schema, permission: null });
+  return fn;
 }
 
 /** The super admin area's actions (docs/19 §9): same contract, guarded by `users.is_super_admin` instead of a permission. */

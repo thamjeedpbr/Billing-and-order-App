@@ -17,6 +17,7 @@ import { parseSerialList } from "@/lib/serials";
 import { variationPickQuery } from "./variation-pick";
 import { resolveLineScan, type LineScan } from "./line-scan";
 import { assertSupplierBill, buildPurchase, createPurchaseTx, headerSchema, inMyLocations, payPurchaseTx, receivePurchaseTx, receiveSchema, type SavedPurchase } from "./purchase-post";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * modules/purchases.md — ONE purchase document: ordered → (partially_received) → received; cancelled.
@@ -71,7 +72,7 @@ export const updatePurchase = action({
       await tx.delete(s.documentLines).where(eq(s.documentLines.documentId, id));
       await insertLines(tx, session.business!.id, id, lines);
       await refreshPaid(tx, id);
-      await tx.insert(s.auditLogs).values({ businessId: session.business!.id, userId: session.user.id, entity: "purchase", entityId: id, action: "updated", changes: { grandTotal: totals.grandTotal } });
+      await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: "purchase", entityId: id, action: "updated", changes: { grandTotal: totals.grandTotal } });
       return { id, docNo: doc.docNo };
     });
   },
@@ -125,7 +126,7 @@ export const changePurchaseStatus = action({
       }
       if (to === "cancelled" && new Decimal(doc.paidTotal).gt(0)) throw new AppError("Remove the payments before cancelling");
       await tx.update(s.documents).set({ status: to, finalisedAt: null, cancelledAt: to === "cancelled" ? new Date() : null, cancelledReason: reason, meta: { ...doc.meta, receipts: [] }, updatedAt: new Date() }).where(eq(s.documents.id, id));
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "purchase", entityId: id, action: to === "cancelled" ? "cancelled" : "reverted_to_ordered", changes: { reason } });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "purchase", entityId: id, action: to === "cancelled" ? "cancelled" : "reverted_to_ordered", changes: { reason } });
       revalidatePath("/purchases"); revalidatePath(`/purchases/${id}`); revalidatePath("/inventory/stock");
       return { id, status: to };
     });
@@ -164,7 +165,7 @@ export const addPurchasePayments = action({
         if (!can(session, "location.access_all") && doc.locationId && !session.locationIds.includes(doc.locationId)) throw new AppError("Purchase not found");
         wallet = await spendWallet(tx, doc.contactId, id, walletAmount, "supplier");
         await refreshPaid(tx, id);
-        await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "purchase", entityId: id, action: "paid_from_wallet", changes: { amount: wallet.toFixed(2) } });
+        await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "purchase", entityId: id, action: "paid_from_wallet", changes: { amount: wallet.toFixed(2) } });
       }
       const out: number[] = []; for (const l of lines) out.push(await payPurchaseTx(tx, session, id, { ...l, paidAt, note: null }));
       return { ids: out, wallet };
@@ -193,7 +194,7 @@ export const payOpenPurchasesFromWallet = action({
         total = total.plus(used); bills.push(d.docNo ?? `#${d.id}`);
       }
       if (total.lte(0.004)) throw new AppError("Nothing to settle — the wallet is empty or there are no unpaid purchases");
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "contact", entityId: contactId, action: "paid_from_wallet", changes: { amount: total.toFixed(2), bills } });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "contact", entityId: contactId, action: "paid_from_wallet", changes: { amount: total.toFixed(2), bills } });
       return { total: total.toFixed(2), bills };
     });
     revalidatePath(`/contacts/${contactId}`); revalidatePath("/purchases");
@@ -237,13 +238,13 @@ export const deletePayment = action({
         await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.paymentId, paymentId));
         for (const d of fromWallet) await tx.execute(sql`update documents set meta = jsonb_set(meta, '{walletPaid}', coalesce((select jsonb_agg(e) from jsonb_array_elements(meta->'walletPaid') e where (e->>'paymentId')::bigint <> ${paymentId}), '[]'::jsonb)) where id = ${d}`);
         for (const a of allocs) { await refreshPaid(tx, a.documentId); revalidatePath(`/purchases/${a.documentId}`); }
-        await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "payment", entityId: paymentId, action: "back_to_wallet", changes: { purchases: allocs.map((a) => a.documentId) } });
+        await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: paymentId, action: "back_to_wallet", changes: { purchases: allocs.map((a) => a.documentId) } });
         return { ok: true, backToWallet: true };
       }
       await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.paymentId, paymentId));
       await tx.update(s.payments).set({ deletedAt: new Date() }).where(eq(s.payments.id, paymentId));
       for (const a of allocs) { await refreshPaid(tx, a.documentId); revalidatePath(`/purchases/${a.documentId}`); }
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "payment", entityId: paymentId, action: "deleted" });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: paymentId, action: "deleted" });
       return { ok: true, backToWallet: false };
     });
   },

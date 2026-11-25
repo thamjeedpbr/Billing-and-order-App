@@ -9,6 +9,7 @@ import { signedUrl, uploadFile } from "@/lib/files/storage";
 import { cancelReturnTx } from "./return-post";
 import { syncSerials, type Tx } from "./stock";
 import { lockDevice, payState, type PayState } from "./used-devices";
+import { logEvent } from "@/lib/db/log";
 
 /**
  * Used devices, the money side of one phone (modules/used-devices.md §3): every payment to the seller and from the
@@ -147,7 +148,7 @@ export async function reverseUsedReturnTx(tx: Tx, session: Session, input: z.inf
   await tx.execute(sql`update used_device_details set listed = false, updated_at = now() where serial_id = ${d.serial_id}`);
   await tx.insert(s.productSerialEvents).values({ businessId: bid, serialId: d.serial_id, event: "return_reversed", documentId: r.id, fromStatus: d.status, toStatus: now?.status ?? d.status, locationId: now?.location_id ?? d.location_id, userId: session.user.id,
     note: [buyer ? "Buyer return reversed" : "Return to seller reversed", input.reason].filter(Boolean).join(" · ") });
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "used_device", entityId: d.serial_id, action: "return_reversed", changes: { returnId: r.id, kind: buyer ? "buyer" : "seller", walletBack: walletBack.toFixed(2), reason: input.reason } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "used_device", entityId: d.serial_id, action: "return_reversed", changes: { returnId: r.id, kind: buyer ? "buyer" : "seller", walletBack: walletBack.toFixed(2), reason: input.reason } });
   return { serialId: d.serial_id, returnId: r.id, docNo: r.doc_no, kind: buyer ? ("buyer" as const) : ("seller" as const), status: now?.status ?? d.status, walletBack: walletBack.toFixed(2) };
 }
 
@@ -166,7 +167,7 @@ export async function setSellerIdVerifiedTx(tx: Tx, session: Session, serialId: 
     if (!c.id_number && !u?.id_proof_number) throw new AppError("Enter the seller's ID proof number first");
   }
   await tx.execute(sql`update contacts set id_verified_at = ${verified ? sql`now()` : sql`null`}, id_verified_by = ${verified ? session.user.id : null}, updated_at = now() where id = ${c.id}`);
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "contact", entityId: c.id, action: verified ? "id_verified" : "id_unverified", changes: { from: "used_device", serialId: d.serial_id } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "contact", entityId: c.id, action: verified ? "id_verified" : "id_unverified", changes: { from: "used_device", serialId: d.serial_id } });
   return { serialId: d.serial_id, contactId: c.id, verified };
 }
 

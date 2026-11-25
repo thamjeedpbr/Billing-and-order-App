@@ -9,6 +9,7 @@ import { useBusinessCountry } from "@/components/phone/CountryContext";
 import { firstNumber, openWhatsApp, RecipientField } from "@/components/phone/WhatsAppSend";
 import { SHARE_DEFAULTS, fillTemplate, type ShareKind, type ShareTemplates } from "@/lib/share-templates";
 import { shareTemplatesAction } from "@/app/(app)/settings/share-messages/actions";
+import { saveBlob } from "@/lib/download";
 
 /** Templates read once per page load (they change rarely; a reload picks up an edit). */
 let cachedTemplates: ShareTemplates | null = null;
@@ -59,8 +60,7 @@ export function ShareInvoiceModal({ inv, sym, businessName, onClose }: { inv: Sh
       if (navigator.canShare?.({ files: [file] })) {
         try { await navigator.share({ files: [file], title: `Invoice ${inv.docNo ?? ""}`, text }); } catch { /* closed the sheet */ }
       } else {
-        const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+        saveBlob(file, file.name);
         toast("PDF downloaded — attach it in WhatsApp");
       }
     } catch { toast("Could not create the PDF", "error"); } finally { setMaking(false); }

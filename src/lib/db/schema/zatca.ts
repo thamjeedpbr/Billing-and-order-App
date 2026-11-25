@@ -1,0 +1,61 @@
+import { pgTable, text, integer, jsonb, uuid, timestamp, bigint, uniqueIndex, index } from "drizzle-orm/pg-core";
+import { id, fk, timestamps } from "./_shared";
+import { businesses } from "./tenant";
+import { documents } from "./documents";
+
+/**
+ * Saudi Arabia — ZATCA e-invoicing Phase 2 (docs/modules/tax-and-invoice-templates.md §ZATCA). Both tables are local
+ * to each database (not synced, like number_sequences): an EGS unit's invoice counter and hash chain belong to the
+ * machine that signs, so a PC working offline is its own EGS unit.
+ */
+
+/** The EGS unit (e-invoice generation solution) ZATCA knows this install by: its key, its CSIDs, and its chain. */
+export const zatcaUnits = pgTable("zatca_units", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  env: text("env").notNull().default("sandbox"),              // sandbox | simulation | production
+  commonName: text("common_name").notNull(),
+  serialNumber: text("serial_number").notNull(),              // 1-<solution>|2-<model>|3-<serial>
+  orgUnit: text("org_unit").notNull(),
+  invoiceTypes: text("invoice_types").notNull().default("1100"),
+  privateKey: text("private_key").notNull(),                  // sealed (secret-box), hex secp256k1 key
+  csr: text("csr"),
+  complianceRequestId: text("compliance_request_id"),
+  complianceToken: text("compliance_token"),
+  complianceSecret: text("compliance_secret"),                // sealed
+  productionToken: text("production_token"),
+  productionSecret: text("production_secret"),                // sealed
+  certificate: text("certificate"),                           // the production CSID certificate, base64 DER
+  certExpiresAt: timestamp("cert_expires_at", { withTimezone: true }),
+  status: text("status").notNull().default("new"),            // new | compliance | active | failed | retired
+  icv: bigint("icv", { mode: "number" }).notNull().default(0), // last invoice counter value used
+  lastHash: text("last_hash"),                                // the last signed invoice's hash (next PIH)
+  lastError: text("last_error"),
+  ...timestamps,
+}, (t) => [index("zatca_units_business_idx").on(t.businessId, t.status)]);
+
+/** One signed invoice / credit note and what ZATCA said about it. */
+export const zatcaDocuments = pgTable("zatca_documents", {
+  documentId: fk("document_id").primaryKey().references(() => documents.id),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  unitId: fk("unit_id").notNull().references(() => zatcaUnits.id),
+  kind: text("kind").notNull(),                               // standard (cleared) | simplified (reported)
+  docType: text("doc_type").notNull(),                        // invoice | credit | debit
+  uuid: uuid("uuid").notNull(),
+  icv: bigint("icv", { mode: "number" }).notNull(),
+  pih: text("pih").notNull(),
+  hash: text("hash").notNull(),
+  qr: text("qr").notNull(),
+  xml: text("xml").notNull(),
+  status: text("status").notNull().default("pending"),        // pending | reported | cleared | warning | rejected | error
+  attempts: integer("attempts").notNull().default(0),
+  http: integer("http"),
+  warnings: jsonb("warnings").$type<string[]>(),
+  errors: jsonb("errors").$type<string[]>(),
+  clearedXml: text("cleared_xml"),
+  submittedAt: timestamp("submitted_at", { withTimezone: true }),
+  ...timestamps,
+}, (t) => [
+  uniqueIndex("zatca_documents_unit_icv_uq").on(t.unitId, t.icv),
+  index("zatca_documents_status_idx").on(t.businessId, t.status),
+]);

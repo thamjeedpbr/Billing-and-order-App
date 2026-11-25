@@ -53,6 +53,9 @@ Reference: `ReportController` (routes `/reports/*`).
 | **Tax** | Tax report (input vs output) | `tax-report`, `tax-details` | output tax (sales), input tax (purchases), expense tax, net |
 | | GST sales (by rate / HSN) | `gst-sales-report` | taxable value, CGST, SGST, IGST per invoice/line; HSN summary |
 | | GST purchase | `gst-purchase-report` | |
+| | **GSTR-1** (tables + portal JSON) | new | B2B, B2CL, B2CS, exports, CDNR / CDNUR, nil, HSN (B2B / B2C tabs), documents issued, check list — §GST returns |
+| | **GSTR-3B** (books' side) | new | 3.1, 3.2 by state, 4(A)(5), 5, 6.1 balance — §GST returns |
+| | **VAT return** (`vat-return`, VAT businesses only) | new | standard-rated sales / purchases per rate, zero-rated (exports), exempt, expenses with VAT, net payable / refundable; By region (UAE emirates) — tax-and-invoice-templates.md §Tax systems |
 | **Profit** | Profit / Loss | `profit-loss` | opening stock, closing stock, purchases, sales, returns, expenses, gross profit, net profit, by location |
 | | Profit by product / category / brand / customer / invoice / date / location / agent | `get-profit/{by}` | tabs |
 | **Manufacturing** | Production report | `manufacturing/report` | product, batches, produced qty, cost, avg unit cost, sold qty/value, remaining, profit |
@@ -96,6 +99,29 @@ Reference: `ReportController` (routes `/reports/*`).
 - Activity: `activity-log`.
 
 **Rules every report follows**: business_id first; final documents only (purchases: received or partially received); credit notes netted where the report says so; COGS and stock value read the frozen ledger cost, never the latest purchase price (docs/06 §4); collections are credited to who took the money by `paid_at`, sales to who raised the invoice by `doc_date`; list reports cap at 2,000 rows and say so; every report carries a one-line note on what its figures mean.
+
+GST reports (GST sales / purchases, GSTR-1, GSTR-3B) list only for a business on India GST and the VAT return only for one on VAT (`ReportDef.taxSystems`, checked in `canSee`).
+
+## GST returns (2026-11-24) — `lib/gst/*`, `lib/services/reports/gstr.ts`
+
+Two reports in the Tax group, picked by **return period** (a month, or a GST quarter Jan / Apr / Jul / Oct for QRMP filers; default last month) instead of the date window. Same line figures as GST sales: stored `tax_breakup`, the bill-discount factor, margin-scheme taxable value; final invoices and credit notes only.
+
+**GSTR-1** (`/reports/gstr-1`, `report.gst_sales`) — tabs Summary · B2B · B2C large · B2C others · Exports · Credit notes (reg. / unreg.) · Nil / exempt · HSN · Documents · Check, each with CSV, plus **Download JSON for the portal** (`/reports/gstr-1/download`, `report.export`; GSTR-1 → Prepare offline → Upload). How a bill is placed (`lib/gst/returns.ts`, pure, `tests/gstr.test.ts`):
+- **Registered** = the customer has a GSTIN (export customers never are). B2B invoice type R; SEZ customers SEWP / SEWOP by whether IGST was charged.
+- **Place of supply**: inter-state when the line has IGST (or, untaxed, when the buyer's state differs from ours) → the buyer's state (address state code or name, else the GSTIN's first two digits); otherwise our state = the location's GST state code, else the business GSTIN's. Exports: 96.
+- **B2CL** = no GSTIN, inter-state, invoice value over ₹1,00,000 (`B2CL_LIMIT`, since 1 Aug 2024). Everything else without a GSTIN is **B2CS** per (intra / inter, place, rate), type OE, net of its credit notes.
+- **Credit notes**: GSTIN → CDNR (note type C); on a B2CL invoice or to an export customer → CDNUR (B2CL / EXPWP / EXPWOP); on a small B2C bill → netted in B2CS.
+- **Exports** (contact GST type *export*): WPAY when IGST was charged, else WOPAY; rate = the tax category's rate (the export rule charges none). Shipping bill no. / date / port are not recorded.
+- **Table 8**: 0 % lines of domestic bills (not invoice items). Category named "Exempt…" = exempted, "Non-GST…" = non-GST, any other 0 % = nil rated; inter / intra × registered / not.
+- **Table 12 HSN**: every line, nil rated included, per HSN + UQC + rate, credit notes netted; **B2B tab** for buyers with a GSTIN, **B2C tab** for the rest (the 2025 split). UQC from the line's unit, else the product's (`uqcOf`: pcs → PCS, kg → KGS, L → LTR …, unknown → OTH); SAC (99…) → NA with qty 0.
+- **Table 13**: numbered invoices and credit notes per series (number without its running digits), first / last, count, cancelled. Gaps are not counted.
+- **Check** tab: business GSTIN missing / invalid (mod-36 check digit), customer GSTIN invalid, customer marked regular / composition / SEZ without a GSTIN (reported as B2C), inter-state with no buyer state, 0-tax line on a taxed category, HSN missing or under 4 digits, negative B2CS rows.
+- Small B2C bills (no GSTIN, ≤ the B2CL limit, also through their invoice for a credit note) are summed in SQL per customer, kind and location — they only reach B2CS, Table 8 and the B2C HSN tab — so a busy month stays small enough for a Worker.
+- The JSON's `version` label (`GSTR1_JSON_VERSION`) and the exact field set follow the GSTN offline-tool schema as of 2025; **upload one real month to the portal before relying on it**, and fix the builder if the portal reports a schema error.
+
+**GSTR-3B** (`/reports/gstr-3b`, `report.tax`) — the books' figures to type into the portal: 3.1(a) taxable outward, (b) exports + SEZ, (c) nil / exempt, (d) 0 (reverse charge not recorded), (e) non-GST; **3.2 by state** tab (inter-state taxable supplies to unregistered and composition buyers); 4(A)(5) ITC = tax on received purchases less debit notes (compare with GSTR-2B — the portal decides what may be claimed), with expense tax shown apart because expenses store no CGST / SGST / IGST split; 5 = 0 % and composition-supplier purchases, inter / intra; 6.1 = payable − ITC per head before the portal's set-off. No JSON (the 3B figures are entered on the portal).
+
+Not yet: e-commerce operator supplies (TCS, Table 14/15), advances (Table 11), amendments (9A / 10), UIN holders, reverse charge, GSTR-2B reconciliation, shipping-bill details for exports.
 
 **Not built**: dashboard widgets, Excel export via a job for >20k rows, the `daily_sales_summary` materialised view, quotation/draft conversion (no quotation editor yet), share log & reminder effectiveness, delivery report, customer visit history, staff commission report (module not built).
 

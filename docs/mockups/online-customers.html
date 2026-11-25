@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Online customers — mock-ups (docs/27 E3)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  /* Same tokens as the app (src/app/globals.css): deep blue band, bright blue for money / confirm, red only for warnings. */
+  :root {
+    --brand: #0B3D91; --brand-2: #124AA6; --brand-soft: #E8F0FD;
+    --accent: #1A5FE0; --stop: #C62828; --stop-soft: #FBEAEA;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #fff; --line: #D5DEEA; --line-soft: #E6ECF5; --well: #F4F7FC;
+    --r: 8px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 14px; line-height: 1.4; font-feature-settings: "tnum"; -webkit-font-smoothing: antialiased; }
+  h1, h2, h3, p { margin: 0; }
+  .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12.5px; }
+  .caption { max-width: 1440px; margin: 40px auto 12px; font-weight: 600; color: #22304a; font-size: 16px; }
+  .caption small { display: block; font-weight: 400; color: #4b5872; margin-top: 3px; font-size: 14px; }
+  .screen { width: 1440px; height: 900px; overflow: hidden; position: relative; background: var(--floor); margin: 0 auto 56px; display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(11,61,145,.18); }
+
+  /* top band */
+  .top { height: 52px; flex: none; background: var(--brand); color: #fff; display: flex; align-items: stretch; padding: 0 20px; gap: 2px; }
+  .top .who { display: flex; align-items: center; gap: 10px; padding-right: 18px; margin-right: 10px; border-right: 1px solid rgba(255,255,255,.15); }
+  .top .mark { width: 32px; height: 32px; border-radius: 8px; background: #fff; color: var(--brand); display: grid; place-items: center; font-weight: 700; }
+  .top .who b { display: block; font-size: 14.5px; line-height: 1.1; }
+  .top .who span { font-size: 12px; color: rgba(255,255,255,.7); }
+  .tab { display: flex; align-items: center; gap: 6px; padding: 0 13px; font-size: 14.5px; font-weight: 500; color: rgba(255,255,255,.82); }
+  .tab.on { color: #fff; box-shadow: inset 0 -3px 0 #fff; }
+  .tab .n { min-width: 20px; height: 19px; padding: 0 6px; border-radius: 10px; background: rgba(255,255,255,.18); font-size: 12px; font-weight: 600; display: grid; place-items: center; }
+  .tab .n.red { background: var(--stop); }
+  .tools { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .search { height: 36px; width: 250px; border-radius: var(--r); background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.2); display: flex; align-items: center; gap: 8px; padding: 0 12px; color: rgba(255,255,255,.72); font-size: 13.5px; white-space: nowrap; }
+  .kbd { margin-left: auto; padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; font-size: 11px; line-height: 16px; opacity: .7; }
+  .tbtn { height: 36px; padding: 0 14px; border-radius: var(--r); background: #fff; color: var(--brand); font-weight: 600; display: flex; align-items: center; font-size: 13.5px; }
+  .av { width: 32px; height: 32px; border-radius: 50%; background: #fff; color: var(--brand); font-weight: 700; font-size: 12px; display: grid; place-items: center; }
+
+  main { flex: 1; padding: 18px 20px; overflow: hidden; display: flex; flex-direction: column; gap: 14px; }
+  .ph { display: flex; align-items: flex-end; gap: 12px; }
+  .ph h1 { font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
+  .ph p { color: var(--ink-2); font-size: 13.5px; margin-top: 2px; }
+  .ph .acts { margin-left: auto; display: flex; gap: 8px; }
+  .btn { height: 36px; padding: 0 14px; border-radius: var(--r); border: 1px solid var(--line); background: #fff; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; white-space: nowrap; }
+  .btn.pri { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .btn.money { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--accent); }
+  .btn.red { color: var(--stop); }
+  .btn.sm { height: 28px; padding: 0 10px; font-size: 12.5px; }
+  .box { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; }
+  .box > h2 { font-size: 14.5px; font-weight: 600; padding: 12px 14px 0; display: flex; align-items: center; gap: 8px; }
+  .box > h2 a { margin-left: auto; font-size: 13px; font-weight: 500; color: var(--accent); }
+  .pad { padding: 12px 14px; }
+
+  .kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+  .kpi { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .kpi span { font-size: 13px; color: var(--ink-2); }
+  .kpi b { display: block; font-size: 26px; font-weight: 600; margin-top: 2px; letter-spacing: -.01em; }
+  .kpi small { font-size: 12px; color: var(--ink-3); }
+  .kpi.red b { color: var(--stop); }
+  .kpi.blue b { color: var(--accent); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 12.5px; padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--well); white-space: nowrap; }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  .num { text-align: right; }
+  .sub { display: block; font-size: 12px; color: var(--ink-3); }
+  .lnk { color: var(--brand); font-weight: 600; }
+  .pill { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 11px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .pill.blue { background: var(--accent); color: #fff; }
+  .pill.soft { background: var(--brand-soft); color: var(--brand-2); }
+  .pill.red { background: var(--stop); color: #fff; }
+  .pill.redsoft { background: var(--stop-soft); color: var(--stop); }
+  .pill.grey { background: #E3E8F0; color: var(--ink-2); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+
+  .toolbar { display: flex; align-items: center; gap: 8px; }
+  .inp { height: 36px; border: 1px solid var(--line); border-radius: var(--r); background: #fff; display: flex; align-items: center; padding: 0 12px; color: var(--ink-3); font-size: 13.5px; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: var(--r); background: #fff; overflow: hidden; }
+  .seg a { padding: 0 12px; height: 34px; display: flex; align-items: center; gap: 6px; font-size: 13.5px; border-right: 1px solid var(--line-soft); color: var(--ink-2); }
+  .seg a:last-child { border-right: 0; }
+  .seg a.on { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+  .seg a i { font-style: normal; font-size: 12px; color: var(--ink-3); }
+  .seg a.on i { color: var(--brand); }
+
+  .rec { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 0; }
+  .rec .back { font-size: 13px; color: var(--accent); }
+  .rec .row1 { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+  .rec h1 { font-size: 22px; font-weight: 600; }
+  .rec .meta { color: var(--ink-2); font-size: 13px; margin-top: 3px; }
+  .rec .acts { margin-left: auto; display: flex; gap: 8px; }
+  .rtabs { display: flex; gap: 2px; margin-top: 12px; }
+  .rtabs a { padding: 9px 13px; font-size: 14px; color: var(--ink-2); font-weight: 500; display: flex; gap: 6px; align-items: center; }
+  .rtabs a.on { color: var(--brand); box-shadow: inset 0 -3px 0 var(--brand); font-weight: 600; }
+  .rtabs a i { font-style: normal; font-size: 12px; background: var(--well); border-radius: 9px; padding: 0 6px; color: var(--ink-3); }
+
+  .facts { display: grid; grid-template-columns: repeat(6, 1fr); }
+  .facts div { padding: 12px 14px; border-right: 1px solid var(--line-soft); }
+  .facts div:last-child { border-right: 0; }
+  .facts span { font-size: 12.5px; color: var(--ink-2); }
+  .facts b { display: block; font-size: 16px; font-weight: 600; margin-top: 2px; }
+  .facts small { font-size: 12px; color: var(--ink-3); }
+  .bar { height: 5px; background: var(--line-soft); border-radius: 3px; margin-top: 6px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+
+  .list { display: flex; flex-direction: column; }
+  .li { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-top: 1px solid var(--line-soft); font-size: 13.5px; }
+  .li:first-child { border-top: 0; }
+  .li .r { margin-left: auto; text-align: right; }
+  .act { font-size: 13px; color: var(--ink-2); }
+  .act b { color: var(--ink); font-weight: 600; }
+
+  .fld { display: flex; flex-direction: column; gap: 4px; }
+  .fld label { font-size: 13px; font-weight: 500; color: var(--ink-2); }
+  .fld .inp { color: var(--ink); }
+  .fld .inp.ph { color: var(--ink-3); }
+  .fld .help { font-size: 12px; color: var(--ink-3); }
+  .choice { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: #fff; }
+  .choice b { display: block; font-size: 14px; }
+  .choice span { font-size: 12.5px; color: var(--ink-2); }
+  .choice.on { border: 2px solid var(--brand); background: var(--brand-soft); padding: 11px; }
+
+  .side { position: absolute; top: 52px; right: 0; bottom: 0; width: 470px; background: #fff; border-left: 1px solid var(--line); box-shadow: -18px 0 40px rgba(11,61,145,.14); display: flex; flex-direction: column; }
+  .side header { display: flex; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--line-soft); }
+  .side header b { font-size: 16px; }
+  .side header span { margin-left: auto; color: var(--ink-3); font-size: 18px; }
+  .side .body { padding: 14px 18px; overflow: hidden; display: flex; flex-direction: column; gap: 12px; font-size: 13.5px; }
+  .step { display: flex; gap: 10px; }
+  .step > i { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--brand); color: #fff; font-style: normal; font-size: 12px; font-weight: 700; display: grid; place-items: center; margin-top: 1px; }
+  .code { background: var(--well); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; font-family: "IBM Plex Mono", monospace; font-size: 11.5px; word-break: break-all; color: var(--ink); }
+  .code em { font-style: normal; color: var(--accent); font-weight: 500; }
+
+  .plans { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .plan { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+  .plan.pop { border: 2px solid var(--brand); padding: 15px; }
+  .plan h3 { font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .plan .price { font-size: 28px; font-weight: 600; letter-spacing: -.01em; }
+  .plan .price small { font-size: 13px; font-weight: 400; color: var(--ink-2); }
+  .plan ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--ink-2); }
+  .plan ul li::before { content: "✓"; color: var(--accent); font-weight: 700; margin-right: 7px; }
+  .plan ul li.no { color: var(--ink-3); }
+  .plan ul li.no::before { content: "–"; color: var(--ink-3); }
+  .plan .foot { margin-top: auto; display: flex; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line-soft); font-size: 13px; color: var(--ink-2); }
+
+  .steps-nav { width: 230px; flex: none; display: flex; flex-direction: column; gap: 2px; }
+  .steps-nav a { display: flex; gap: 10px; align-items: center; padding: 9px 10px; border-radius: 8px; font-size: 14px; color: var(--ink-2); }
+  .steps-nav a i { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--line); font-style: normal; font-size: 12px; font-weight: 600; display: grid; place-items: center; }
+  .steps-nav a.done i { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .steps-nav a.on { background: #fff; color: var(--brand); font-weight: 600; border: 1px solid var(--line); }
+  .steps-nav a.on i { border-color: var(--brand); color: var(--brand); }
+  .foot-bar { flex: none; height: 60px; background: #fff; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 10px; padding: 0 20px; }
+
+  /* AI assistants mock-up additions */
+  .menu { display:flex; align-items:center; padding:0 10px; color:#fff; font-size:20px; }
+  .addr { display:flex; align-items:center; gap:8px; margin-top:10px; }
+  .addr .val { flex:1; max-width:520px; height:38px; display:flex; align-items:center; padding:0 12px; border:1px solid var(--line); border-radius:var(--r); background:var(--well); font-family:"IBM Plex Mono",monospace; font-size:13.5px; }
+  .apps { display:flex; gap:6px; margin-top:14px; flex-wrap:wrap; }
+  .app { height:34px; padding:0 14px; border:1px solid var(--line); border-radius:17px; display:flex; align-items:center; gap:8px; font-weight:500; background:#fff; font-size:13.5px; }
+  .app.on { background:var(--brand); border-color:var(--brand); color:#fff; }
+  .howto { display:grid; grid-template-columns: 1fr 300px; gap:18px; margin-top:12px; padding:14px; background:var(--well); border:1px solid var(--line-soft); border-radius:var(--r); }
+  .howto ol { margin:0; padding-left:20px; display:flex; flex-direction:column; gap:8px; font-size:14px; }
+  .howto ol b { font-weight:600; }
+  .howto .note { font-size:13px; color:var(--ink-2); border-left:3px solid var(--accent); padding:4px 0 4px 12px; align-self:start; display:flex; flex-direction:column; gap:6px; }
+  .cmd { display:flex; align-items:center; gap:8px; margin-top:6px; }
+  .cmd code { flex:1; background:#fff; border:1px solid var(--line); border-radius:6px; padding:7px 10px; font-family:"IBM Plex Mono",monospace; font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .rowact { display:flex; gap:12px; justify-content:flex-end; font-size:13px; white-space:nowrap; }
+  .rowact a { color:var(--accent); font-weight:500; }
+  .rowact a.stop { color:var(--stop); }
+  .fold { display:flex; align-items:center; justify-content:space-between; padding:12px 16px; border:1px dashed var(--line); border-radius:var(--r); background:#fff; font-size:13.5px; color:var(--ink-2); }
+  .shade { position:absolute; inset:52px 0 0 0; background:rgba(18,28,46,.28); }
+  .panel { position:absolute; top:52px; right:0; bottom:0; width:560px; background:#fff; box-shadow:-12px 0 32px rgba(11,61,145,.18); display:flex; flex-direction:column; }
+  .panel .hd { padding:16px 20px 12px; border-bottom:1px solid var(--line-soft); }
+  .panel .hd h2 { font-size:18px; display:flex; align-items:center; gap:10px; }
+  .panel .hd .x { margin-left:auto; font-size:20px; color:var(--ink-3); font-weight:400; }
+  .panel .bd { flex:1; overflow:hidden; padding:12px 20px; display:flex; flex-direction:column; gap:12px; }
+  .panel .ft { padding:12px 20px; border-top:1px solid var(--line-soft); display:flex; gap:8px; justify-content:flex-end; }
+  .kv { display:grid; grid-template-columns:120px 1fr; gap:6px 12px; font-size:13.5px; }
+  .kv span { color:var(--ink-2); }
+  .ev { display:grid; grid-template-columns:62px 1fr auto; gap:10px; padding:8px 0; border-bottom:1px solid var(--line-soft); font-size:13.5px; align-items:baseline; }
+  .ev .t { color:var(--ink-3); font-size:12.5px; }
+  .ev .sub { display:block; }
+  /* Online store mock-up additions */
+  .tog { width:34px; height:20px; border-radius:10px; background:#C9D3E2; position:relative; display:inline-block; vertical-align:middle; flex:none; }
+  .tog::after { content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.2); }
+  .tog.on { background:var(--accent); }
+  .tog.on::after { left:16px; }
+  .pic { width:38px; height:38px; border-radius:6px; background:linear-gradient(135deg,#dfe7f3,#c7d4e8); display:inline-grid; place-items:center; color:var(--ink-3); font-size:11px; flex:none; border:1px solid var(--line-soft); }
+  .pic.none { background:var(--well); border:1px dashed var(--line); }
+  .pn { display:flex; align-items:center; gap:10px; }
+  .chk { width:16px; height:16px; border:1.5px solid var(--line); border-radius:4px; display:inline-block; vertical-align:middle; background:#fff; flex:none; }
+  .chk.on { background:var(--accent); border-color:var(--accent); position:relative; }
+  .chk.on::after { content:"✓"; position:absolute; inset:-3px 0 0 1px; color:#fff; font-size:12px; font-weight:700; }
+  .chk.dis { background:var(--well); }
+  .strike { text-decoration:line-through; color:var(--ink-3); font-size:12.5px; margin-right:4px; }
+  .offer { color:var(--accent); font-weight:600; }
+  .star { color:var(--accent); font-size:15px; }
+  .star.off { color:#C9D3E2; }
+  .bulk { display:flex; align-items:center; gap:10px; padding:8px 12px; background:var(--brand-soft); border:1px solid #c9daf8; border-radius:var(--r); font-size:13.5px; color:var(--brand); font-weight:500; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px 12px; }
+  .grid3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px 12px; }
+  .pics { display:flex; gap:8px; flex-wrap:wrap; }
+  .pics .p { width:78px; height:78px; border-radius:8px; background:linear-gradient(135deg,#dfe7f3,#c2d0e6); position:relative; border:1px solid var(--line-soft); }
+  .pics .p.main { outline:2px solid var(--brand); outline-offset:1px; }
+  .pics .p b { position:absolute; left:4px; bottom:4px; font-size:10.5px; background:var(--brand); color:#fff; padding:1px 6px; border-radius:8px; font-weight:600; }
+  .pics .p i { position:absolute; right:4px; top:3px; font-style:normal; color:var(--ink-2); font-size:13px; }
+  .pics .add { width:78px; height:78px; border-radius:8px; border:1.5px dashed var(--line); display:grid; place-items:center; text-align:center; color:var(--accent); font-size:12.5px; font-weight:500; background:#fff; }
+  .sec { font-size:13px; font-weight:600; color:var(--ink); margin-top:4px; padding-top:10px; border-top:1px solid var(--line-soft); }
+  .radio { display:flex; gap:6px; }
+  .radio a { height:34px; padding:0 12px; border:1px solid var(--line); border-radius:var(--r); display:flex; align-items:center; font-size:13.5px; background:#fff; color:var(--ink-2); }
+  .radio a.on { border:2px solid var(--brand); background:var(--brand-soft); color:var(--brand); font-weight:600; padding:0 11px; }
+  .note2 { font-size:12.5px; color:var(--ink-2); background:var(--well); border-radius:6px; padding:8px 10px; }
+  .modal { position:absolute; left:50%; top:90px; transform:translateX(-50%); width:760px; background:#fff; border-radius:12px; box-shadow:0 24px 60px rgba(11,61,145,.28); display:flex; flex-direction:column; overflow:hidden; }
+  .modal .hd { padding:16px 20px 12px; border-bottom:1px solid var(--line-soft); }
+  .modal .hd h2 { font-size:18px; display:flex; align-items:center; gap:10px; }
+  .modal .hd .x { margin-left:auto; font-size:20px; color:var(--ink-3); font-weight:400; }
+  .modal .bd { padding:12px 20px; display:flex; flex-direction:column; gap:10px; }
+  .modal .ft { padding:12px 20px; border-top:1px solid var(--line-soft); display:flex; gap:8px; align-items:center; }
+  .ready { display:flex; flex-direction:column; }
+  .ready .li { gap:12px; }
+  .ready .ok { width:20px; height:20px; border-radius:50%; background:var(--accent); color:#fff; display:grid; place-items:center; font-size:12px; font-weight:700; flex:none; }
+  .ready .todo { width:20px; height:20px; border-radius:50%; border:1.5px solid var(--line); flex:none; }
+  .banners { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+  .ban { background:#fff; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .ban .img { height:120px; background:linear-gradient(120deg,#0B3D91,#1A5FE0); color:#fff; padding:16px; display:flex; flex-direction:column; justify-content:flex-end; }
+  .ban .img b { font-size:18px; }
+  .ban .img span { font-size:13px; opacity:.85; }
+  .ban .img.b2 { background:linear-gradient(120deg,#124AA6,#5b8de8); }
+  .ban .img.b3 { background:linear-gradient(120deg,#25406b,#7a92b8); }
+  .ban .img.b4 { background:linear-gradient(120deg,#8a9ab3,#c7d2e3); }
+  .ban .meta2 { padding:10px 12px; display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--ink-2); }
+  .ban .meta2 .r1 { display:flex; align-items:center; gap:8px; color:var(--ink); }
+  .ban .meta2 .r1 .rowact { margin-left:auto; }
+  .ed { display:grid; grid-template-columns:220px 1fr; gap:16px; flex:1; min-height:0; }
+  .ed nav { display:flex; flex-direction:column; gap:2px; }
+  .ed nav a { padding:8px 10px; border-radius:8px; font-size:14px; color:var(--ink-2); }
+  .ed nav a.on { background:#fff; border:1px solid var(--line); color:var(--brand); font-weight:600; }
+  .ed .form { display:flex; flex-direction:column; gap:12px; overflow:hidden; }
+  .hours { display:grid; grid-template-columns:60px 70px 1fr 1fr; gap:6px 10px; align-items:center; font-size:13.5px; }
+  .hours .inp { height:32px; }
+  .keybox { display:flex; align-items:center; gap:8px; padding:10px 12px; border:2px solid var(--brand); border-radius:var(--r); background:var(--brand-soft); font-family:"IBM Plex Mono",monospace; font-size:13.5px; }
+  .keybox span { flex:1; word-break:break-all; }
+  .warn { font-size:13px; color:var(--stop); background:var(--stop-soft); border-radius:6px; padding:8px 10px; }
+  .origins .inp { font-family:"IBM Plex Mono",monospace; font-size:13px; color:var(--ink); height:auto; min-height:76px; align-items:flex-start; padding:8px 12px; flex-direction:column; gap:2px; }
+
+  .wa { color: var(--ink-3); font-size: 12px; }
+  .note { font-size: 12.5px; color: var(--ink-2); background: var(--well); border: 1px solid var(--line-soft); border-radius: 8px; padding: 8px 10px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 380px; gap: 14px; }
+  .kv { display: grid; grid-template-columns: 150px 1fr; gap: 7px 10px; font-size: 13.5px; padding: 12px 14px; }
+  .kv span { color: var(--ink-2); }
+  .new { outline: 2px dashed var(--accent); outline-offset: 3px; border-radius: 6px; }
+  .legend { max-width: 1440px; margin: 0 auto; color: #22304a; font-size: 13.5px; }
+  .legend .new { display: inline-block; padding: 0 6px; }
+</style>
+</head>
+<body>
+<p class="caption">Online customers — E3 screens (docs/27 §6.5)
+<small>Everything new is inside a <span class="new">dashed blue line</span>. No new screen: the same customers list and customer page get the online bits.</small></p>
+
+<!-- 1. customers list -->
+<p class="caption">1 · Customers list: an "Online" tab and badge, the last online order<small>Online = signed in to the shop front at least once. Test = made by a developer's test key (hidden unless the filter is on).</small></p>
+<div class="screen"><div class="top"><div class="who"><div class="mark">B</div><div><b>Demo Chicken Stall</b><span>Kakkanad stall</span></div></div>
+  <a class="tab">Home</a><a class="tab">Sell</a><a class="tab">Orders <span class="n red">3</span></a><a class="tab on">Customers</a><a class="tab">Stock</a><a class="tab">Online store</a><a class="tab">Reports</a>
+  <div class="tools"><div class="search">Search customers, bills… <span class="kbd">F3</span></div><span class="tbtn">Actions</span><span class="av">TL</span></div></div>
+<main>
+  <div class="ph"><div><h1>Customers</h1><p>People and businesses you sell to</p></div><div class="acts"><span class="btn">Import</span><span class="btn pri">+ New customer <span class="kbd">F2</span></span></div></div>
+  <div class="toolbar">
+    <div class="inp" style="width:300px">Search name, mobile, code… <span class="kbd">F3</span></div>
+    <div class="seg"><a>All <i>1,284</i></a><a>Owe you <i>212</i></a><a class="on new">Online <i>46</i></a><a>Inactive <i>18</i></a></div>
+    <span class="btn">More filters</span>
+    <label class="act new" style="margin-left:auto;display:flex;align-items:center;gap:6px;padding:2px 6px"><input type="checkbox"> Show test customers</label>
+  </div>
+  <div class="box" style="flex:1;overflow:hidden">
+    <table>
+      <thead><tr><th style="width:34%">Customer</th><th>Mobile</th><th class="new">Online since</th><th class="new">Last online order</th><th class="num new">Online orders</th><th class="num">Balance</th></tr></thead>
+      <tbody>
+        <tr><td><span class="lnk">Asha Menon</span> <span class="pill soft new">Online</span><span class="sub">CU0001</span></td><td>+91 98765 43210</td><td>21 Nov 2026</td><td>Today, 10:42 · <span class="lnk">SO-0142</span></td><td class="num">3</td><td class="num">₹0.00</td></tr>
+        <tr><td><span class="lnk">Ravi Kumar</span> <span class="pill soft">Online</span><span class="sub">CU1284 · joined online</span></td><td>+91 98470 99999</td><td>21 Nov 2026</td><td>Today, 09:15 · <span class="lnk">SO-0139</span></td><td class="num">1</td><td class="num">₹0.00</td></tr>
+        <tr><td><span class="lnk">Hotel Seagull</span> <span class="pill soft">Online</span><span class="sub">CU0310</span></td><td>+91 94470 11223</td><td>12 Nov 2026</td><td>19 Nov · <span class="lnk">SO-0121</span></td><td class="num">6</td><td class="num" style="color:var(--stop)">₹4,820.00</td></tr>
+        <tr><td><span class="lnk">Fathima Noor</span> <span class="pill soft">Online</span><span class="sub">CU0877</span></td><td>+971 50 123 4567</td><td>8 Nov 2026</td><td><span class="wa">signed in, no order yet</span></td><td class="num">0</td><td class="num">₹0.00</td></tr>
+        <tr><td><span class="lnk">Dev Tester</span> <span class="pill grey new">Test</span><span class="sub">CU1290 · made by test key "Dev"</span></td><td>+91 98470 12345</td><td>21 Nov 2026</td><td><span class="wa">—</span></td><td class="num">0</td><td class="num">₹0.00</td></tr>
+      </tbody>
+    </table>
+  </div>
+</main>
+</div>
+
+<!-- 2. customer page -->
+<p class="caption">2 · Customer page: an "Online" badge in the header and an "Online store" box<small>Sign out of the shop front = every phone the customer signed in on is signed out (lost phone, or the shop asks).</small></p>
+<div class="screen"><div class="top"><div class="who"><div class="mark">B</div><div><b>Demo Chicken Stall</b><span>Kakkanad stall</span></div></div>
+  <a class="tab">Home</a><a class="tab">Sell</a><a class="tab">Orders <span class="n red">3</span></a><a class="tab on">Customers</a><a class="tab">Stock</a><a class="tab">Online store</a><a class="tab">Reports</a>
+  <div class="tools"><div class="search">Search customers, bills… <span class="kbd">F3</span></div><span class="tbtn">Actions</span><span class="av">TL</span></div></div>
+<main>
+  <div class="rec">
+    <a class="back">‹ Customers</a>
+    <div class="row1"><h1>Asha Menon</h1><span class="pill soft new">Online</span><span class="pill grey">CU0001</span>
+      <div class="acts"><span class="btn">WhatsApp</span><span class="btn">Edit</span><span class="btn pri">New sale</span></div></div>
+    <p class="meta">+91 98765 43210 · asha@example.com · Kochi</p>
+    <div class="rtabs"><a class="on">Overview</a><a>Bills <i>14</i></a><a>Orders <i>5</i></a><a>Payments <i>9</i></a><a>Addresses <i>3</i></a></div>
+  </div>
+  <div class="grid2">
+    <div class="box"><h2>Recent bills</h2>
+      <table><thead><tr><th>Bill</th><th>Date</th><th>From</th><th class="num">Amount</th><th>Status</th></tr></thead><tbody>
+        <tr><td class="lnk">SO-0142</td><td>Today, 10:42</td><td><span class="pill soft new">Online</span></td><td class="num">₹860.00</td><td><span class="pill redsoft">To confirm</span></td></tr>
+        <tr><td class="lnk">INV-2291</td><td>18 Nov</td><td>Counter</td><td class="num">₹1,240.00</td><td><span class="pill blue">Paid</span></td></tr>
+        <tr><td class="lnk">INV-2240</td><td>11 Nov</td><td><span class="pill soft">Online</span></td><td class="num">₹540.00</td><td><span class="pill blue">Paid</span></td></tr>
+        <tr><td class="lnk">INV-2102</td><td>2 Nov</td><td>Counter</td><td class="num">₹320.00</td><td><span class="pill blue">Paid</span></td></tr>
+      </tbody></table>
+    </div>
+    <div class="box new" style="align-self:start"><h2>Online store</h2>
+      <div class="kv">
+        <span>Online since</span><b>21 Nov 2026</b>
+        <span>Last signed in</span><b>Today, 10:38</b>
+        <span>Online orders</span><b>3 · ₹2,180.00</b>
+        <span>Last online order</span><b><span class="lnk">SO-0142</span> · today</b>
+        <span>Signed in on</span><b>2 phones</b>
+      </div>
+      <div style="border-top:1px solid var(--line-soft)">
+        <p style="padding:10px 14px 4px;font-size:13px;font-weight:600">Addresses she saved</p>
+        <div class="list">
+          <div class="li"><div><b>Home</b> <span class="pill soft">Default</span><span class="sub">Flat 4B, Sea View, Kochi 682001</span></div><span class="r act">📍 pin</span></div>
+          <div class="li"><div><b>Work</b><span class="sub">Infopark Phase 1, Kakkanad</span></div><span class="r act" style="color:var(--stop)">No pin</span></div>
+        </div>
+      </div>
+      <div class="pad" style="border-top:1px solid var(--line-soft);display:flex;gap:8px;align-items:center">
+        <span class="btn sm red">Sign out of the shop front</span><span class="wa">She signs in again with a WhatsApp code.</span>
+      </div>
+    </div>
+  </div>
+  <p class="note">The customer form (Edit) keeps changing only the billing / shipping address it shows; addresses the customer saved stay as they are.</p>
+</main>
+</div>
+
+<!-- 3. overview tile -->
+<p class="caption">3 · Online store overview: online customers and sign-in codes today<small>Each WhatsApp code costs a little; the daily limit stops a bot from running up the bill.</small></p>
+<div class="screen" style="height:340px"><div class="top"><div class="who"><div class="mark">B</div><div><b>Demo Chicken Stall</b><span>Kakkanad stall</span></div></div>
+  <a class="tab">Home</a><a class="tab">Sell</a><a class="tab">Orders <span class="n red">3</span></a><a class="tab">Customers</a><a class="tab">Stock</a><a class="tab on">Online store</a><a class="tab">Reports</a>
+  <div class="tools"><div class="search">Search customers, bills… <span class="kbd">F3</span></div><span class="tbtn">Actions</span><span class="av">TL</span></div></div>
+<main>
+  <div class="ph"><div><h1>Online store</h1><p>Your shop front, from this app</p></div><div class="acts"><span class="btn">Store settings</span><span class="btn pri">Store is on</span></div></div>
+  <div class="kpis">
+    <div class="kpi blue"><span>Online now</span><b>128</b><small>products shown</small></div>
+    <div class="kpi"><span>On offer</span><b>12</b><small>3 end this week</small></div>
+    <div class="kpi red"><span>Out of stock</span><b>4</b><small>shown as out</small></div>
+    <div class="kpi"><span>Banners live</span><b>3</b><small>of 5</small></div>
+    <div class="kpi new"><span>Online customers</span><b>46</b><small>2 new today</small></div>
+    <div class="kpi new"><span>Sign-in codes today</span><b>14</b><small>of 300 a day · 1 not on WhatsApp</small><div class="bar"><i style="width:5%"></i></div></div>
+  </div>
+</main>
+</div>
+<p class="legend" style="margin-bottom:60px">Not in these screens: anything for test customers beyond the badge and the filter — they can be deleted like any customer.</p>
+</body>
+</html>

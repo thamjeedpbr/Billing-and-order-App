@@ -12,6 +12,11 @@ const standalone = desktop || process.env.BUILD_TARGET === "node";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // the VPS self-update (deploy/vps/update-runner.mjs) builds on a small shared server: the type check needs ~12 GB, so it
+  // runs before pushing (and in CI's check job), not there
+  ...(process.env.SKIP_TYPECHECK === "1" ? { typescript: { ignoreBuildErrors: true } } : {}),
+  // a second `next dev` beside the usual one (e.g. against a local database, port 3001) needs its own build folder
+  ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   ...(standalone ? { output: "standalone" as const } : {}),
   async headers() {
     const base = [
@@ -44,6 +49,12 @@ const nextConfig: NextConfig = {
       "./node_modules/next/dist/compiled/@vercel/og/**",
       "./node_modules/next/dist/compiled/next-server/*experimental*",
       "./node_modules/next/dist/compiled/next-server/pages*",
+      // A runtime file path the build can't see through (services/app-updates.ts read the update logs that way) makes
+      // the tracer copy the WHOLE project into every server bundle: 2.7 GB locally (desktop/, android/, spikes/
+      // builds), the source, docs and tests in every VPS release. Nothing in these folders is read at runtime.
+      ...["android", "desktop", "spikes", "docs", "tests", "src", "scripts", "drizzle", "tablet", "chatgpt-plugin", "workers", "supabase", "deploy", ".claude"]
+        .map((d) => `./${d}/**`),
+      "./*.tsbuildinfo",
     ],
   },
 };

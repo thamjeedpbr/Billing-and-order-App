@@ -8,18 +8,21 @@ import type { Tx } from "./stock";
 import { enqueueJob, renderBill } from "./print";
 import { MARGIN_SCHEME_NOTE, usedInvoiceInfo } from "./used-devices";
 import { serialNote } from "@/lib/serials";
+import { taxWords } from "@/lib/tax-system";
+import { zatcaTlv } from "@/lib/zatca";
 
 /**
  * A sale's receipt for a network thermal printer (ESC/POS, modules/kitchen-orders.md §3 print queue): the same words
  * as the browser receipt (print/sales/[id]) — used phones carry "Used · IMEI · Grade · Margin scheme" under the line,
  * the GST breakup leaves the margin-scheme lines out (their tax is on the margin and not shown to the buyer), and the
  * margin-scheme declaration (MARGIN_SCHEME_NOTE, rule 32(5)) prints above the footer. Plain text; escpos.ts turns it
- * into printer bytes when the job is printed.
+ * into printer bytes when the job is printed. A Saudi VAT business's receipt is titled "Simplified Tax Invoice" and
+ * carries the ZATCA QR (lib/zatca.ts), printed as a native QR code on ESC/POS printers.
  */
 export async function saleReceiptText(tx: Tx, businessId: number, saleId: number): Promise<string | null> {
   const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, saleId), eq(s.documents.businessId, businessId), eq(s.documents.type, "sale")));
   if (!d) return null;
-  const [b] = await tx.select({ name: s.businesses.name, timeZone: s.businesses.timeZone, settings: s.businesses.settings }).from(s.businesses).where(eq(s.businesses.id, businessId));
+  const [b] = await tx.select({ name: s.businesses.name, timeZone: s.businesses.timeZone, settings: s.businesses.settings, countryId: s.businesses.countryId, taxLabel1: s.businesses.taxLabel1, taxNumber1: s.businesses.taxNumber1 }).from(s.businesses).where(eq(s.businesses.id, businessId));
   const [loc] = d.locationId ? await tx.select({ name: s.locations.name, city: s.locations.city, mobile: s.locations.mobile }).from(s.locations).where(eq(s.locations.id, d.locationId)) : [];
   const [cust] = d.contactId ? await tx.select({ name: s.contacts.displayName, isDefault: s.contacts.isDefault }).from(s.contacts).where(eq(s.contacts.id, d.contactId)) : [];
   const lines = await tx.execute<{ id: number; name: string; quantity: string; unit_price_inc: string; line_total: string; note: string | null; serial_numbers: string[] | null }>(sql`
@@ -33,6 +36,9 @@ export async function saleReceiptText(tx: Tx, businessId: number, saleId: number
   const used = await usedInvoiceInfo(tx, businessId, d.id);
   const breakup = (used?.hasMargin ? used.otherTax : (d.taxBreakup as Array<{ component: string; rate: number; amount: string }> | null) ?? [])
     .filter((c) => new Decimal(c.amount).abs().gt(0.004));
+  const tw = taxWords(b);
+  const signed = tw.zatca ? (await tx.select({ qr: s.zatcaDocuments.qr }).from(s.zatcaDocuments).where(eq(s.zatcaDocuments.documentId, d.id)))[0]?.qr : null;
+  const zatca = signed ?? (tw.zatca && b?.taxNumber1 ? zatcaTlv({ seller: b.name, vatNumber: b.taxNumber1, time: d.docDate, total: d.grandTotal, vat: d.taxAmount }) : null);
   const footer = ((b?.settings as Record<string, unknown> | null)?.receipt as Record<string, unknown> | undefined)?.footer;
   return renderBill({
     businessName: b?.name ?? "", locationName: loc ? [loc.name, loc.city].filter(Boolean).join(", ") : "", address: loc?.mobile ?? "",
@@ -50,6 +56,8 @@ export async function saleReceiptText(tx: Tx, businessId: number, saleId: number
     payments: pays.map((p) => ({ method: p.method ?? "Paid", amount: p.amount })),
     change: "0", balanceDue: Decimal.max(new Decimal(d.grandTotal).minus(d.paidTotal), 0).toFixed(2),
     footerText: typeof footer === "string" ? footer : "",
+    taxNo: b?.taxNumber1 ? `${b.taxLabel1 || tw.number}: ${b.taxNumber1}` : null,
+    title: tw.zatca ? "Simplified Tax Invoice" : null, qr: zatca,
   });
 }
 

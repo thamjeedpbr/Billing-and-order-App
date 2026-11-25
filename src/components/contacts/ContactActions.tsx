@@ -11,6 +11,7 @@ import { fmtDate } from "@/lib/format";
 import { useTimeZone } from "@/components/phone/CountryContext";
 import { printPage } from "@/lib/desktop";
 import { WhatsAppSendModal } from "@/components/phone/WhatsAppSend";
+import { saveBlob } from "@/lib/download";
 
 
 /**
@@ -57,8 +58,7 @@ export function StatementExport({ contactId, from, to, items, rows, opening, clo
       const r = await statementForPdf({ contactId, side: kind, from, to, items });
       if (!r.ok) { toast(r.error.message, "error"); return; }
       const { statementPdf } = await import("@/lib/pdf/statement-pdf");
-      const a = document.createElement("a"); a.href = URL.createObjectURL(await statementPdf(r.data)); a.download = `${file}.pdf`; a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+      saveBlob(await statementPdf(r.data), `${file}.pdf`);
       toast("Statement PDF downloaded");
     } catch { toast("Could not create the PDF", "error"); } finally { setMaking(false); }
   };

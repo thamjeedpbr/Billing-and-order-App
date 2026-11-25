@@ -1,0 +1,17 @@
+import "server-only";
+import { sql } from "drizzle-orm";
+import { getDb } from "@/lib/db/client";
+
+/**
+ * docs/27 §6 — the daily `store_prune` job, run in the control database and in every business database of its own
+ * (/api/cron): sign-in codes older than 7 days (they live 5 minutes; the week keeps the per-number and daily counts
+ * honest) and customer sign-ins signed out or expired more than 30 days ago.
+ */
+export async function pruneStore(now = new Date()): Promise<{ codes: number; sessions: number }> {
+  const db = await getDb();
+  const week = new Date(now.getTime() - 7 * 86_400_000).toISOString();
+  const month = new Date(now.getTime() - 30 * 86_400_000).toISOString();
+  const codes = await db.execute(sql`delete from ecom_otp_requests where created_at < ${week}`);
+  const sessions = await db.execute(sql`delete from ecom_customer_sessions where revoked_at < ${month} or expires_at < ${month}`);
+  return { codes: Number((codes as { count?: number }).count ?? 0), sessions: Number((sessions as { count?: number }).count ?? 0) };
+}

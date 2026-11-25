@@ -18,6 +18,7 @@ import { creditJournalOf } from "./expense-credit";
 import { cancelJournalTx } from "./journal-post";
 import { atLocalDate, localDay } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
+import { logEvent } from "@/lib/db/log";
 
 /** Own-only / branch-restricted staff see and act on their own expenses only (same rule as the list). */
 const canSeeExpense = (session: Session, d: { createdBy: number; locationId: number | null }) =>
@@ -89,7 +90,7 @@ export const updateExpense = action({
       const before = { total: new Decimal(d.grandTotal).toFixed(2), contactId: d.contactId, expenseForUserId: d.expenseForUserId, expenseCategoryId: d.expenseCategoryId, locationId: d.locationId, docDate: d.docDate.toISOString().slice(0, 10), referenceNo: d.referenceNo, notes: d.notes };
       const after = { total: total.toFixed(2), contactId: input.contactId, expenseForUserId: input.expenseForUserId, expenseCategoryId: input.expenseCategoryId, locationId: input.locationId, docDate: at.toISOString().slice(0, 10), referenceNo: input.referenceNo, notes: input.notes };
       for (const k of Object.keys(after) as Array<keyof typeof after>) if (before[k] !== after[k]) changes[k] = { from: before[k], to: after[k] };
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "expense", entityId: id, action: "updated", changes });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "expense", entityId: id, action: "updated", changes });
       return { id, docNo: d.docNo ?? "" };
     });
   },
@@ -161,7 +162,7 @@ export const cancelExpense = action({
         if (j && !j.cancelledAt) await cancelJournalTx(tx, session, creditJournalId, { byExpense: true });
       }
       await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date(), paidTotal: "0", paymentStatus: "due" }).where(eq(s.documents.id, id));
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "expense", entityId: id, action: "cancelled" });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "expense", entityId: id, action: "cancelled" });
       revalidatePath("/expenses"); revalidatePath(`/expenses/${id}`);
       return { ok: true };
     });

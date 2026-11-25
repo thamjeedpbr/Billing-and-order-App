@@ -49,11 +49,14 @@ function pgCtl(args: string[], waitSeconds: number): Promise<void> {
   });
 }
 
-/** Windows: PostgreSQL needs VCRUNTIME140.dll — shipped beside it by the release build (desktop-release.yml), else from the Visual C++ Redistributable. */
+/**
+ * Windows: PostgreSQL needs VCRUNTIME140.dll, and its ICU library (icuuc) needs MSVCP140.dll — both shipped beside it by
+ * the release build (desktop-release.yml), else from the Visual C++ Redistributable.
+ */
 function checkWindowsRuntime() {
   if (!win) return;
-  const sys = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "vcruntime140.dll");
-  if (existsSync(path.join(binDir(), "vcruntime140.dll")) || existsSync(sys)) return;
+  const sys = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+  if (["vcruntime140.dll", "msvcp140.dll"].every((dll) => existsSync(path.join(binDir(), dll)) || existsSync(path.join(sys, dll)))) return;
   throw new Error("this PC is missing the Microsoft Visual C++ runtime the database needs — install \"Microsoft Visual C++ Redistributable (x64)\" from microsoft.com (aka.ms/vs/17/release/vc_redist.x64.exe), then open the app again");
 }
 

@@ -1,0 +1,25 @@
+# /etc/systemd/system/billing-update.service — one update request (deploy/vps/update-runner.mjs): check GitHub, update
+# (fetch → install → build → databases → release.sh) or roll back. Started by billing-update.path, one at a time.
+# The build runs here, on the shared VPS, so it is held back: lowest CPU/disk priority, at most one core, and its own
+# memory cap (outside billing.slice, so the running app keeps its budget). To change the cap:
+#   systemctl edit billing-update   →   [Service] MemoryMax=5G
+[Unit]
+Description=Billing & Order App — update from GitHub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/billing-node/bin/node /usr/local/lib/billing/update-runner.mjs
+# a build takes ~10 minutes on 1 core; anything past 45 is stuck
+TimeoutStartSec=45min
+Nice=19
+IOSchedulingClass=idle
+CPUAccounting=yes
+CPUQuota=100%
+CPUWeight=20
+IOWeight=20
+MemoryAccounting=yes
+MemoryHigh=3500M
+MemoryMax=4G
+PrivateTmp=yes

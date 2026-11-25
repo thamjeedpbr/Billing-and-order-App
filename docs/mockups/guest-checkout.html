@@ -1,0 +1,157 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Checkout: guest and signed in — mock-ups (docs/27 §7b)</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Sans:wght@400;500;600&display=swap"><style>
+:root { --shop:#B3261E; --shop-soft:#FBEAE8; --ink:#1B1B1F; --ink-2:#55565E; --ink-3:#8A8B93; --line:#E4E4EA; --well:#F6F6F9; --ok:#1E7B34; }
+* { box-sizing:border-box; } h1,h2,h3,p { margin:0; }
+body { margin:0; background:#dfe3ea; font-family:"Inter",system-ui,-apple-system,sans-serif; color:var(--ink); font-size:14px; line-height:1.4; -webkit-font-smoothing:antialiased; }
+.caption { max-width:1440px; margin:36px auto 12px; font-weight:600; color:#22304a; font-size:16px; }
+.caption small { display:block; font-weight:400; color:#4b5872; margin-top:3px; font-size:14px; }
+.row { max-width:1440px; margin:0 auto 20px; display:flex; gap:28px; flex-wrap:wrap; }
+.ph { width:390px; height:844px; background:#fff; border-radius:36px; overflow:hidden; position:relative; box-shadow:0 12px 40px rgba(20,30,60,.18); border:10px solid #111; display:flex; flex-direction:column; }
+.ph .lbl { position:absolute; top:-34px; left:0; font-weight:600; color:#22304a; }
+.wrap { position:relative; padding-top:34px; }
+.status { height:30px; flex:none; display:flex; justify-content:space-between; padding:6px 22px 0; font-size:12px; font-weight:600; }
+.hd { flex:none; display:flex; align-items:center; gap:10px; padding:8px 14px; }
+.logo { width:36px; height:36px; border-radius:10px; background:var(--shop); color:#fff; display:grid; place-items:center; font-weight:800; font-size:15px; }
+.hd b { font-size:15.5px; display:block; line-height:1.1; } .hd span { font-size:12px; color:var(--ink-2); }
+.ico { margin-left:auto; display:flex; gap:12px; font-size:19px; } .ico i { font-style:normal; position:relative; }
+.ico i em { position:absolute; top:-6px; right:-8px; background:var(--shop); color:#fff; font-style:normal; font-size:10px; font-weight:700; border-radius:8px; padding:0 5px; }
+.search { margin:4px 14px 8px; height:40px; border-radius:12px; background:var(--well); display:flex; align-items:center; padding:0 12px; color:var(--ink-3); gap:8px; }
+.notice { background:var(--shop-soft); color:var(--shop); font-size:12.5px; font-weight:600; padding:7px 14px; }
+.body { flex:1; overflow:hidden; padding:0 14px; display:flex; flex-direction:column; gap:14px; } .body > * { flex:none; }
+.ban { height:150px; border-radius:16px; background:linear-gradient(120deg,var(--shop),#E8743B); color:#fff; padding:16px; display:flex; flex-direction:column; justify-content:flex-end; position:relative; }
+.ban b { font-size:20px; } .ban span { font-size:13px; opacity:.9; }
+.dots { position:absolute; bottom:10px; right:14px; display:flex; gap:4px; } .dots i { width:6px; height:6px; border-radius:3px; background:rgba(255,255,255,.5); } .dots i.on { width:16px; background:#fff; }
+.chip-row { display:flex; gap:8px; overflow:hidden; }
+.chip { flex:none; height:32px; padding:0 12px; border-radius:16px; border:1px solid var(--line); display:flex; align-items:center; font-size:13px; font-weight:500; white-space:nowrap; }
+.chip.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+.cats { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; text-align:center; font-size:12px; font-weight:500; }
+.cats div i { display:block; width:64px; height:64px; margin:0 auto 5px; border-radius:50%; background:var(--well); font-style:normal; font-size:28px; line-height:64px; }
+.sec { display:flex; align-items:baseline; } .sec h3 { font-size:16px; } .sec a { margin-left:auto; color:var(--shop); font-size:13px; font-weight:600; }
+.cards { display:flex; gap:10px; overflow:hidden; }
+.card { flex:none; width:150px; border:1px solid var(--line); border-radius:14px; overflow:hidden; }
+.grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.grid .card { width:auto; }
+.img { height:110px; background:linear-gradient(135deg,#f1e4dc,#e9d3c5); display:grid; place-items:center; font-size:40px; position:relative; }
+.off { position:absolute; top:8px; left:8px; background:var(--shop); color:#fff; font-size:11px; font-weight:700; padding:2px 7px; border-radius:6px; }
+.out { position:absolute; inset:0; background:rgba(255,255,255,.6); display:grid; place-items:center; font-size:12px; font-weight:700; color:var(--ink-2); }
+.cb { padding:8px 10px 10px; } .cb b { font-size:13.5px; display:block; font-weight:600; line-height:1.25; } .cb small { color:var(--ink-3); font-size:12px; }
+.pr { display:flex; align-items:center; gap:6px; margin-top:5px; } .pr b { font-size:14.5px; } .pr s { color:var(--ink-3); font-size:12px; }
+.add { margin-left:auto; height:30px; padding:0 12px; border-radius:9px; border:1.5px solid var(--shop); color:var(--shop); font-weight:700; font-size:12.5px; display:flex; align-items:center; }
+.nav { flex:none; height:64px; border-top:1px solid var(--line); display:grid; grid-template-columns:repeat(4,1fr); text-align:center; font-size:11.5px; color:var(--ink-3); padding-top:8px; }
+.nav div i { display:block; font-style:normal; font-size:20px; } .nav .on { color:var(--shop); font-weight:600; }
+.btn { height:50px; border-radius:14px; background:var(--shop); color:#fff; font-weight:700; font-size:15.5px; display:flex; align-items:center; justify-content:center; gap:8px; }
+.btn.ghost { background:#fff; color:var(--ink); border:1px solid var(--line); }
+.fld { display:flex; flex-direction:column; gap:6px; } .fld label { font-size:13px; font-weight:600; color:var(--ink-2); }
+.inp { height:50px; border:1.5px solid var(--line); border-radius:12px; display:flex; align-items:center; padding:0 14px; font-size:16px; gap:8px; }
+.inp.focus { border-color:var(--shop); }
+.otp { display:grid; grid-template-columns:repeat(6,1fr); gap:8px; } .otp i { height:56px; border:1.5px solid var(--line); border-radius:12px; display:grid; place-items:center; font-style:normal; font-size:22px; font-weight:700; } .otp i.f { border-color:var(--shop); }
+.muted { color:var(--ink-2); font-size:13px; }
+.line { display:flex; gap:10px; align-items:center; padding:10px 0; border-bottom:1px solid var(--line); }
+.line .th { width:56px; height:56px; border-radius:10px; background:linear-gradient(135deg,#f1e4dc,#e9d3c5); display:grid; place-items:center; font-size:26px; flex:none; }
+.step { display:flex; align-items:center; border:1px solid var(--line); border-radius:10px; height:32px; } .step span { width:30px; text-align:center; font-weight:700; color:var(--shop); } .step b { min-width:52px; text-align:center; font-size:13px; }
+.tot { display:flex; justify-content:space-between; font-size:14px; padding:3px 0; } .tot.big { font-size:17px; font-weight:700; padding-top:8px; border-top:1px solid var(--line); margin-top:4px; }
+.box { border:1px solid var(--line); border-radius:14px; padding:12px; }
+.pill { display:inline-flex; height:20px; padding:0 8px; border-radius:10px; font-size:11px; font-weight:700; align-items:center; background:var(--shop-soft); color:var(--shop); }
+.map { height:150px; border-radius:14px; background:repeating-linear-gradient(0deg,#eef1f4 0 22px,#e3e8ee 22px 23px),repeating-linear-gradient(90deg,#eef1f4 0 22px,#e3e8ee 22px 23px); background-blend-mode:multiply; position:relative; }
+.map .pin { position:absolute; left:50%; top:45%; transform:translate(-50%,-100%); font-size:32px; }
+.map .me { position:absolute; right:10px; bottom:10px; background:#fff; border:1px solid var(--line); border-radius:10px; padding:6px 10px; font-size:12.5px; font-weight:600; }
+.desk { width:1440px; height:860px; margin:0 auto 20px; background:#fff; overflow:hidden; box-shadow:0 12px 40px rgba(20,30,60,.18); display:flex; flex-direction:column; }
+.dh { display:flex; align-items:center; gap:14px; padding:14px 48px; border-bottom:1px solid var(--line); }
+.dh .search { width:460px; margin:0 0 0 30px; }
+.dh nav { display:flex; gap:22px; font-weight:500; margin-left:auto; } .dh nav a { color:var(--ink-2); }
+.dmain { padding:20px 48px; display:flex; flex-direction:column; gap:22px; overflow:hidden; }
+.dban { height:300px; border-radius:20px; background:linear-gradient(120deg,var(--shop),#E8743B); color:#fff; padding:36px; display:flex; flex-direction:column; justify-content:flex-end; gap:6px; }
+.dban b { font-size:38px; } .dban span { font-size:17px; opacity:.9; } .dban .btn { width:180px; background:#fff; color:var(--shop); margin-top:8px; }
+.dgrid { display:grid; grid-template-columns:repeat(6,1fr); gap:16px; } .dgrid .card { width:auto; } .dgrid .img { height:150px; }
+.note { max-width:1440px; margin:0 auto; font-size:13.5px; color:#22304a; } .note li { margin:3px 0; }
+.erp { width:1440px; margin:0 auto 20px; background:#EEF3FA; padding:20px; font-family:"IBM Plex Sans",system-ui,sans-serif; box-shadow:0 12px 40px rgba(20,30,60,.18); }
+.erp .gbox { background:#fff; border:1px solid #D5DEEA; border-radius:10px; padding:14px 16px; max-width:900px; }
+.erp h2 { font-size:15px; margin-bottom:10px; } .erp .g3 { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; } .erp .fld label { color:#4B5872; font-weight:500; }
+.erp .inp { height:38px; border-radius:8px; border:1px solid #D5DEEA; font-size:14px; } .erp .up { height:84px; border:1px dashed #D5DEEA; border-radius:8px; display:grid; place-items:center; color:#1A5FE0; font-weight:500; font-size:13px; }
+.erp .new { outline:2px dashed #1A5FE0; outline-offset:4px; border-radius:8px; }
+.erp .seg { display:flex; border:1px solid #D5DEEA; border-radius:8px; overflow:hidden; } .erp .seg a { flex:1; text-align:center; padding:8px; font-size:13px; border-right:1px solid #E6ECF5; } .erp .seg a.on { background:#E8F0FD; color:#0B3D91; font-weight:600; }
+.sw { display:flex; gap:6px; } .sw i { width:28px; height:28px; border-radius:8px; display:block; } 
+
+.opt { border:1.5px solid var(--line); border-radius:14px; padding:12px; display:flex; gap:10px; align-items:flex-start; }
+.opt.on { border-color:var(--shop); background:#fff; box-shadow:0 0 0 3px var(--shop-soft); }
+.opt .rd { width:20px; height:20px; border-radius:50%; border:2px solid var(--line); flex:none; margin-top:1px; }
+.opt.on .rd { border:6px solid var(--shop); }
+.opt b { display:block; font-size:14px; } .opt small { color:var(--ink-2); font-size:12.5px; display:block; margin-top:2px; }
+.tag { display:inline-flex; height:19px; padding:0 7px; border-radius:6px; font-size:10.5px; font-weight:700; align-items:center; background:var(--well); color:var(--ink-2); margin-left:6px; vertical-align:1px; }
+.tag.def { background:var(--shop-soft); color:var(--shop); }
+.or { display:flex; align-items:center; gap:10px; color:var(--ink-3); font-size:12px; } .or:before,.or:after { content:""; flex:1; height:1px; background:var(--line); }
+.two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.inp.sm { height:44px; font-size:14.5px; } .ph-t { color:var(--ink-3); }
+.chk { display:flex; gap:8px; align-items:center; font-size:13px; } .chk i { width:18px; height:18px; border-radius:5px; background:var(--shop); color:#fff; font-style:normal; font-size:12px; display:grid; place-items:center; }
+.foot { flex:none; padding:10px 14px 18px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:8px; }
+.back { flex:none; display:flex; align-items:center; gap:10px; padding:8px 14px 10px; font-weight:700; font-size:16px; } .back i { font-style:normal; font-size:20px; color:var(--ink-2); }
+.erp .badge { display:inline-flex; height:22px; padding:0 9px; border-radius:11px; font-size:12px; font-weight:600; align-items:center; }
+.erp .b-warn { background:#FFF4DB; color:#8A5A00; } .erp .b-blue { background:#E8F0FD; color:#0B3D91; }
+.erp .lnk { color:#1A5FE0; font-weight:500; font-size:13px; } .erp .lnk.red { color:#B42318; }
+.erp .kv { display:grid; grid-template-columns:150px 1fr; gap:6px 12px; font-size:13.5px; } .erp .kv span { color:#4B5872; }
+.erp .hint { font-size:12.5px; color:#4B5872; margin-top:6px; }
+</style></head><body>
+<p class="caption">Checkout: guest and signed in — mock-ups<small>docs/27 §7b · saved details only after a WhatsApp code; without a code the order links to the customer quietly · the shop's own default address is never changed online · red = the demo shop's colour</small></p>
+<div class="row" style="margin-top:44px"><div class="wrap"><div class="ph"><span class="lbl">1 · Cart › Checkout (setting: Both)</span><div class="status"><span>9:41</span><span>●●● 5G ▮</span></div><div class="back"><i>←</i>Checkout</div>
+<div class="body">
+ <div class="box"><div class="tot"><span>3 items</span><b>₹ 642.00</b></div><div class="muted">Curry cut chicken 1.5 kg · Seer fish 500 g · Eggs 12</div></div>
+ <div class="fld"><label>Your mobile number</label><div class="inp focus">🇮🇳 +91 <b style="font-weight:500">98765 43210</b></div><span class="muted">We'll send order updates on WhatsApp.</span></div>
+ <div class="opt on"><div class="rd"></div><div><b>Send me a code to use my saved details</b><small>A 6-digit code on WhatsApp. Then your addresses and past orders appear.</small></div></div>
+ <div class="opt"><div class="rd"></div><div><b>Continue without a code</b><small>Type your name and address for this order.</small></div></div>
+ <div class="muted" style="font-size:12px">Every number sees these same two choices: we never show whose number it is.</div>
+</div>
+<div class="foot"><div class="btn">Send code on WhatsApp</div></div></div></div><div class="wrap"><div class="ph"><span class="lbl">2 · Without a code: your details</span><div class="status"><span>9:41</span><span>●●● 5G ▮</span></div><div class="back"><i>←</i>Your details</div>
+<div class="body" style="gap:10px">
+ <div class="fld"><label>Name</label><div class="inp sm">Asha</div></div>
+ <div class="fld"><label>Email <span style="font-weight:400">(optional)</span></label><div class="inp sm ph-t">for the bill</div></div>
+ <div class="fld"><label>Where should we deliver?</label><div class="map"><span class="pin">📍</span><span class="me">◎ I'm here now</span></div><span class="muted" style="font-size:12px">Drag the map so the pin is on your door.</span></div>
+ <div class="fld"><label>House / flat, building, street</label><div class="inp sm">12 Rose Villa, Seaport Rd</div></div>
+ <div class="two"><div class="fld"><label>Area</label><div class="inp sm">Kakkanad</div></div><div class="fld"><label>PIN</label><div class="inp sm">682030</div></div></div>
+ <div class="fld"><label>Landmark <span style="font-weight:400">(optional)</span></label><div class="inp sm">Opp. Infopark gate 2</div></div>
+</div>
+<div class="foot"><div class="btn">Continue</div></div></div></div><div class="wrap"><div class="ph"><span class="lbl">3 · Without a code: check and place</span><div class="status"><span>9:41</span><span>●●● 5G ▮</span></div><div class="back"><i>←</i>Check your order</div>
+<div class="body">
+ <div class="box"><div style="display:flex"><b>Deliver to</b><a style="margin-left:auto;color:var(--shop);font-weight:600;font-size:13px">Change</a></div>
+  <div style="margin-top:6px">Asha · +91 98765 43210</div><div class="muted">12 Rose Villa, Seaport Rd, Kakkanad 682030 · Opp. Infopark gate 2</div>
+  <div class="map" style="height:96px;margin-top:8px"><span class="pin" style="font-size:26px">📍</span></div></div>
+ <div class="chk"><i>✓</i>Remember these details on this phone</div>
+ <div class="box"><b>When</b><div class="chip-row" style="margin-top:8px"><span class="chip on">Express · 45 min</span><span class="chip">Today 6–8 pm</span></div></div>
+ <div class="box"><div class="tot"><span>Items</span><span>₹ 642.00</span></div><div class="tot"><span>Delivery</span><span>Free</span></div><div class="tot big"><span>To pay</span><span>₹ 642.00</span></div><div class="muted" style="margin-top:4px">Cash or UPI on delivery · the shop calls to confirm</div></div>
+</div>
+<div class="foot"><div class="btn">Place order · ₹ 642.00</div></div></div></div></div>
+<div class="row" style="margin-top:44px"><div class="wrap"><div class="ph"><span class="lbl">4 · With a code: pick where it goes</span><div class="status"><span>9:41</span><span>●●● 5G ▮</span></div><div class="back"><i>←</i>Deliver to</div>
+<div class="body" style="gap:10px">
+ <div class="muted">Hi Asha — pick an address for this order.</div>
+ <div class="opt on"><div class="rd"></div><div><b>Shop's address <span class="tag def">Default</span><span class="tag">Saved by the shop</span></b><small>12 Rose Villa, Seaport Rd, Kakkanad 682030</small><small style="color:var(--ink-3)">Only the shop can change this one.</small></div></div>
+ <div class="opt"><div class="rd"></div><div><b>Office</b><small>4th floor, Phase 1, Infopark, Kakkanad</small><small><a style="color:var(--shop);font-weight:600">Edit</a> · <a style="color:var(--ink-2)">Remove</a></small></div></div>
+ <div class="opt"><div class="rd"></div><div><b>Mum's</b><small>Kurishupally Rd, Edappally 682024</small><small><a style="color:var(--shop);font-weight:600">Edit</a> · <a style="color:var(--ink-2)">Remove</a></small></div></div>
+ <div class="opt" style="border-style:dashed"><div style="font-size:18px;color:var(--shop);line-height:20px">＋</div><div><b style="color:var(--shop)">Add an address</b><small>With a pin on the map · saved to your account</small></div></div>
+ <div class="muted" style="font-size:12px">Picking another address is for this order only; the default stays.</div>
+</div>
+<div class="foot"><div class="btn">Deliver here</div></div></div></div><div class="wrap"><div class="ph"><span class="lbl">5 · Placed</span><div class="status"><span>9:41</span><span>●●● 5G ▮</span></div><div class="body" style="justify-content:center;text-align:center;gap:12px">
+ <div style="font-size:52px">✅</div><h2 style="font-size:21px">Order sent</h2>
+ <div class="muted">SO-WEB-0042 · ₹ 642.00<br>The shop will call to confirm it in a few minutes.</div>
+ <div class="box" style="text-align:left"><b>Follow your order</b><div class="muted" style="margin-top:4px">demochicken.shop/o/k7Qm…</div><div class="muted" style="font-size:12px;margin-top:4px">We'll send this link on WhatsApp too. It shows the status and items only, not your address.</div></div>
+ <div class="btn ghost">Keep shopping</div>
+ <div class="muted" style="font-size:12.5px">Next time, get a code to see your past orders and saved addresses.</div>
+</div></div></div></div>
+<p class="caption">ERP · Online store › Store settings › Checkout (new) and an online order from a guest<small>Blue and white as the rest of the app · dashed outline = new</small></p>
+<div class="erp"><div style="display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap">
+<div class="gbox new" style="flex:1;min-width:420px"><h2>Checkout</h2>
+ <div class="fld"><label>How customers order</label><div class="seg"><a>Sign-in only</a><a>Guest only</a><a class="on">Both</a></div>
+ <div class="hint">Sign-in only: a WhatsApp code before every order. Guest only: no codes; they type their details. Both: the customer chooses.</div></div>
+ <div class="g3" style="margin-top:12px"><div class="fld"><label>Guest orders a day (whole store)</label><div class="inp">50</div></div><div class="fld"><label>Per phone, an hour</label><div class="inp">3</div></div><div class="fld"><label>Pin on the map</label><div class="inp">Required for delivery ▾</div></div></div>
+ <div class="hint">A guest order on a number you already have goes on that customer. Their name and saved addresses don't change.</div>
+</div>
+<div class="gbox" style="flex:1;min-width:420px"><h2 style="display:flex;gap:8px;align-items:center">SO-WEB-0042 <span class="badge b-blue">Online — to confirm</span><span class="badge b-warn">Guest · not verified by a code</span></h2>
+ <div class="kv"><span>Customer</span><b>Asha Kumar · +91 98765 43210</b><span>Name given</span><div>Asha</div>
+ <span>Deliver to</span><div>12 Rose Villa, Seaport Rd, Kakkanad 682030 · Opp. Infopark gate 2 · 📍 pin<br><span class="hint" style="margin:0">From this order · not on the customer</span> &nbsp;<a class="lnk">Save to customer</a></div>
+ <span>When</span><div>Express · 45 min</div><span>Total</span><b>₹ 642.00 · cash / UPI on delivery</b></div>
+ <div style="display:flex;gap:16px;margin-top:12px"><a class="lnk" style="font-weight:600">Confirm order</a><a class="lnk">Call customer</a><a class="lnk red" style="margin-left:auto">Block this number</a></div>
+</div></div></div>
+<ul class="note">
+<li><b>Same screen for every number</b> (1): no "welcome back", no name. Saved details only after the code.</li>
+<li><b>Without a code</b> (2–3): the guest types everything and confirms the pin. "Remember on this phone" keeps it in this browser only.</li>
+<li><b>With a code</b> (4): the shop's address comes first and stays the default; the customer adds, edits and removes only their own, and picks one on every order.</li>
+<li><b>Staff</b>: Guest badge, the typed name next to the customer's, the address "from this order" with Save to customer, Block this number.</li>
+</ul><div style="height:40px"></div></body></html>

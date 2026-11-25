@@ -3,12 +3,28 @@
  * ESC/POS for almost every 58/80 mm printer (Epson, TVS-E, Xprinter, Retsol…); Star line mode for Star printers;
  * "text" sends the words only. Lines starting with "***" (NEW / ADDED / CANCEL header) and "Token:" print bold and
  * double height so they are seen across a kitchen. Characters outside plain ASCII print as "?" (the printer's code page
- * can't show them).
+ * can't show them). A line made by `qrLine(data)` prints as a QR code on ESC/POS printers (GS ( k, model 2, centred) —
+ * the ZATCA QR on Saudi receipts (sale-receipt.ts); Star and "text" printers leave it out.
  */
 export type PrinterProfile = { profile?: string | null; cut?: boolean | null; buzzer?: boolean | null };
 
 const ESC = 0x1b, GS = 0x1d;
 const ascii = (s: string) => Array.from(s, (c) => { const n = c.charCodeAt(0); return n >= 0x20 && n <= 0x7e ? n : 0x3f; });
+const QR_PREFIX = "@@QR:";
+/** A ticket line that prints as a QR code (ASCII data, up to 700 bytes). */
+export const qrLine = (data: string) => QR_PREFIX + data;
+
+/** GS ( k: select model 2, module size 6, error correction M, store the data, print it — centred. */
+function qrBytes(data: string): number[] {
+  const d = ascii(data).slice(0, 700), n = d.length + 3;
+  return [ESC, 0x61, 0x01,
+    GS, 0x28, 0x6b, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00,
+    GS, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x43, 0x06,
+    GS, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x45, 0x31,
+    GS, 0x28, 0x6b, n & 0xff, n >> 8, 0x31, 0x50, 0x30, ...d,
+    GS, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x51, 0x30,
+    0x0a, ESC, 0x61, 0x00];
+}
 const loud = (line: string) => line.startsWith("***") || line.startsWith("Token:");
 
 export function toPrinterBytes(text: string, p: PrinterProfile): Uint8Array {
@@ -16,6 +32,7 @@ export function toPrinterBytes(text: string, p: PrinterProfile): Uint8Array {
   const profile = p.profile === "star" || p.profile === "text" ? p.profile : "escpos";
   if (profile !== "text") out.push(ESC, 0x40); // initialise
   for (const line of text.split("\n")) {
+    if (line.startsWith(QR_PREFIX)) { if (profile === "escpos") out.push(...qrBytes(line.slice(QR_PREFIX.length))); continue; }
     const big = profile !== "text" && loud(line);
     if (big) out.push(...(profile === "star" ? [ESC, 0x45, ESC, 0x68, 0x01] : [ESC, 0x45, 0x01, GS, 0x21, 0x01]));
     out.push(...ascii(line), 0x0a);

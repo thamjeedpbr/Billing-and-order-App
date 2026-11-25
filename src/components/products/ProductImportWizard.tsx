@@ -6,6 +6,7 @@ import { toast } from "@/components/ui/toast";
 import { parseCsv, toCsv } from "@/lib/csv";
 import { IMPORT_COLUMNS, IMPORT_COLUMN_LABEL, SAMPLE_ROWS, type ImportColumn, type ProductImportRow } from "@/lib/product-import-shape";
 import { importProductsAction, previewProductImportAction } from "@/app/(app)/products/import/actions";
+import { saveBlob } from "@/lib/download";
 
 type Preview = { rows: Array<{ row: number; name: string; sku: string; action: "create" | "update" | "error"; errors: string[]; warnings: string[] }>; create: number; update: number; errors: number };
 type Done = Preview & { imported: Array<{ row: number; id: number; name: string; action: "create" | "update" }>; openingDoc: { id: number; docNo: string } | null };
@@ -19,9 +20,7 @@ const ALIASES: Record<ImportColumn, string[]> = {
 };
 
 function download(name: string, rows: unknown[][]) {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([toCsv(rows)], { type: "text/csv" })); a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+  saveBlob(new Blob([toCsv(rows)], { type: "text/csv" }), name);
 }
 
 /** Products › Import: CSV → match columns → server check per row → import the valid rows in one go. */

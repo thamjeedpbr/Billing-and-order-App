@@ -16,6 +16,7 @@ import { allocateBatchCost, saleValueShares } from "./manufacturing-cost";
 import { atLocalDate } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
 import { createExpenseTx } from "./expense-post";
+import { logEvent } from "@/lib/db/log";
 
 const D = (v: string | number | Decimal | null | undefined) => new Decimal(v ?? 0);
 const s4 = (v: Decimal) => v.toDecimalPlaces(4).toString();
@@ -776,7 +777,7 @@ export const saveProduction = action({
         }
       }
 
-      await tx.insert(s.auditLogs).values({
+      await logEvent(tx, {
         businessId: bid,
         userId: session.user.id,
         entity: "production",
@@ -832,13 +833,13 @@ export const cancelProduction = action({
           if (D(e.paidTotal).gt(0)) costExpense = { docNo: e.docNo, state: "paid" };
           else {
             await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date(), updatedAt: new Date() }).where(eq(s.documents.id, e.id));
-            await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "expense", entityId: e.id, action: "cancelled", changes: { byProduction: id } });
+            await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "expense", entityId: e.id, action: "cancelled", changes: { byProduction: id } });
             costExpense = { docNo: e.docNo, state: "cancelled" };
           }
         }
       }
 
-      await tx.insert(s.auditLogs).values({
+      await logEvent(tx, {
         businessId: bid,
         userId: session.user.id,
         entity: "production",

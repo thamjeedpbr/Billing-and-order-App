@@ -11,6 +11,7 @@ import { CUSTOM_GROUPS, SYS, contactKey, groupOf } from "@/lib/accounts/chart";
 import { cancelJournalTx, createJournalTx, journalSchema, ledgerInUse } from "./journal-post";
 import { postSalariesTx, salaryPostSchema } from "./money-post";
 import { describeLedgers, ledgerStatement, type StatementLine } from "./gl";
+import { logEvent } from "@/lib/db/log";
 
 /** Accounting actions (modules/accounting.md): ledger picker, journal vouchers, chart ledgers, ledger statements. */
 
@@ -222,7 +223,7 @@ export const setBooksLock = action({
     await db.transaction(async (tx) => {
       const [b] = await tx.select({ was: s.businesses.booksLockedUntil }).from(s.businesses).where(eq(s.businesses.id, bid)).for("update");
       await tx.update(s.businesses).set({ booksLockedUntil: until, updatedAt: new Date() }).where(eq(s.businesses.id, bid));
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "business", entityId: bid, action: until ? "books_locked" : "books_unlocked", changes: { from: b?.was ?? null, to: until } });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "business", entityId: bid, action: until ? "books_locked" : "books_unlocked", changes: { from: b?.was ?? null, to: until } });
     });
     revalidatePath("/accounts", "layout");
     return { until };

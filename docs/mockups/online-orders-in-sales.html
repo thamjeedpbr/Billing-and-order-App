@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Online orders in Sales orders — mock-up (docs/27)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  /* Same tokens as the app (src/app/globals.css): deep blue band, bright blue for money / confirm, red only for warnings. */
+  :root {
+    --brand: #0B3D91; --brand-2: #124AA6; --brand-soft: #E8F0FD;
+    --accent: #1A5FE0; --stop: #C62828; --stop-soft: #FBEAEA; --amber: #8A5A00; --amber-soft: #FFF4DC;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #fff; --line: #D5DEEA; --line-soft: #E6ECF5; --well: #F4F7FC;
+    --r: 8px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 14px; line-height: 1.4; font-feature-settings: "tnum"; -webkit-font-smoothing: antialiased; }
+  h1, h2, h3, p { margin: 0; }
+  .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; }
+  .caption { max-width: 1440px; margin: 40px auto 12px; font-weight: 600; color: #22304a; font-size: 16px; }
+  .caption small { display: block; font-weight: 400; color: #4b5872; margin-top: 3px; font-size: 14px; }
+  .screen { width: 1440px; overflow: hidden; position: relative; background: var(--floor); margin: 0 auto 56px; display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(11,61,145,.18); }
+  .top { height: 52px; flex: none; background: var(--brand); color: #fff; display: flex; align-items: center; padding: 0 20px; gap: 18px; font-size: 14.5px; }
+  .top .mark { width: 32px; height: 32px; border-radius: 8px; background: #fff; color: var(--brand); display: grid; place-items: center; font-weight: 700; }
+  .top .tab { color: rgba(255,255,255,.82); }
+  .top .tab.on { color: #fff; font-weight: 600; }
+  main { padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+  .ph h1 { font-size: 22px; font-weight: 600; }
+  .ph p { color: var(--ink-2); font-size: 13.5px; margin-top: 2px; }
+  .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .kpi { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+  .kpi span { font-size: 13px; color: var(--ink-2); }
+  .kpi b { display: block; font-size: 24px; font-weight: 600; margin-top: 2px; }
+  .kpi small { font-size: 12px; color: var(--ink-3); }
+  .kpi.new { border: 1.5px solid var(--accent); box-shadow: 0 0 0 3px var(--brand-soft); }
+  .kpi.new b { color: var(--accent); }
+  .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .inp { height: 34px; border: 1px solid var(--line); border-radius: var(--r); background: #fff; padding: 0 10px; display: flex; align-items: center; color: var(--ink-3); font-size: 13.5px; }
+  .btn { height: 34px; padding: 0 12px; border-radius: var(--r); border: 1px solid var(--line); background: #fff; font-weight: 500; display: inline-flex; align-items: center; font-size: 13.5px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: #fff; font-size: 13px; }
+  .seg span { padding: 6px 11px; border-left: 1px solid var(--line); }
+  .seg span:first-child { border-left: 0; }
+  .seg span.on { background: var(--brand); color: #fff; font-weight: 600; }
+  .seg.new { box-shadow: 0 0 0 3px var(--brand-soft); border-color: var(--accent); }
+  .grow { flex: 1; }
+  .box { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 12.5px; padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--well); white-space: nowrap; }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  tr.online td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+  .num { text-align: right; }
+  .sub { display: block; font-size: 11.5px; color: var(--ink-3); }
+  .tok { font-family: "IBM Plex Mono"; font-size: 15px; font-weight: 700; color: var(--brand); }
+  .no { font-family: "IBM Plex Mono"; font-weight: 600; color: var(--brand); }
+  .ch { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 5px; font-size: 11px; vertical-align: -4px; margin-left: 5px; background: var(--brand-soft); color: var(--brand-2); }
+  .web { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 5px; margin-left: 6px; font-size: 11.5px; font-weight: 700; background: var(--accent); color: #fff; vertical-align: 1px; }
+  .pill { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 11px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .pill.amber { background: var(--amber-soft); color: var(--amber); }
+  .pill.blue { background: var(--brand-soft); color: var(--brand-2); }
+  .pill.grey { background: #E3E8F0; color: var(--ink-2); }
+  .pill.green { background: #E4F4EA; color: #1C6B3A; }
+  .pay b { font-weight: 600; }
+  .pay .ok { color: var(--accent); font-weight: 600; }
+  .pay .bad { color: var(--stop); font-weight: 600; }
+  .act { display: inline-flex; height: 28px; padding: 0 10px; border-radius: var(--r); align-items: center; font-size: 12.5px; font-weight: 600; border: 1px solid var(--line); background: #fff; }
+  .act.pri { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .note { position: absolute; background: #FFFBEA; border: 1px solid #E8D58A; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; color: #5A4A10; width: 250px; box-shadow: 0 4px 14px rgba(0,0,0,.08); }
+  .note b { display: block; margin-bottom: 2px; }
+  .toast { display: inline-flex; gap: 10px; align-items: center; background: var(--ink); color: #fff; border-radius: 10px; padding: 10px 14px; font-size: 13.5px; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
+  .toast i { font-style: normal; color: #9DC1FF; }
+  .small-screen { width: 760px; margin: 0 auto 56px; background: var(--floor); padding: 20px; box-shadow: 0 10px 40px rgba(11,61,145,.18); display: flex; flex-direction: column; gap: 10px; }
+</style>
+</head>
+<body>
+
+<div class="caption">A · Sales orders: online orders marked, a filter, and a tile for what waits to be confirmed
+  <small>An <b>Online</b> tag after the order number (blue edge on the row) · <b>From: All / Online / In shop</b> beside the order types (outlined), kept in the address like the other filters · under the date: delivery / pickup and Guest or Signed in · the first tile (outlined) counts online orders waiting to be confirmed and opens them; it shows only when the Online store module is on · the payment column says <b>Paid online</b> or <b>Online · not paid</b>. Nothing else on the screen changes. The same tag shows on the POS pending-orders list.</small></div>
+<div class="screen">
+  <div class="top"><span class="mark">DC</span><b>Demo Chicken Stall</b><span class="tab">POS</span><span class="tab on">Sales</span><span class="tab">Stock</span><span class="tab">Customers</span><span class="tab">Online store</span></div>
+  <main>
+    <div class="ph"><h1>Sales orders</h1><p>Orders taken at the counter, on the phone and from the online store</p></div>
+    <div class="kpis">
+      <div class="kpi new"><span>Online — to confirm</span><b>3</b><small>Oldest 14 min ago · 1 paid online</small></div>
+      <div class="kpi"><span>Open orders</span><b>7</b><small>In preparation</small></div>
+      <div class="kpi"><span>Ready to invoice</span><b>2</b><small>Kitchen finished</small></div>
+      <div class="kpi"><span>To deliver</span><b>4</b><small>Billed &amp; ready — hand over</small></div>
+      <div class="kpi"><span>Invoiced today</span><b>18</b><small>Open value ₹4,210.00</small></div>
+    </div>
+    <div class="toolbar">
+      <div class="inp" style="width:280px">Token #, order no., customer…</div>
+      <span class="btn">Find</span>
+      <span class="grow"></span>
+      <div class="seg"><span class="on">Any day</span><span>Today</span><span>Tomorrow</span><span>Upcoming</span><span>Overdue</span></div>
+      <div class="seg new"><span>All</span><span class="on">Online</span><span>In shop</span></div>
+      <div class="seg"><span class="on">All types</span><span>Takeaway</span><span>Dine-in</span><span>Delivery</span></div>
+      <div class="seg"><span class="on">Active</span><span>In kitchen</span><span>Ready</span><span>To deliver</span><span>Delivered</span><span>Cancelled</span><span>All</span></div>
+    </div>
+    <div class="box">
+      <table>
+        <thead><tr><th>Token</th><th>Order</th><th>Deliver on</th><th>Customer</th><th>Items</th><th>Status</th><th class="num">Total</th><th class="num">Payment</th><th class="num">Action</th></tr></thead>
+        <tbody>
+          <tr class="online">
+            <td><span class="tok">#14</span></td>
+            <td><span class="no">SO-26-0014</span><span class="web">🌐 Online</span><span class="sub">21 Nov, 10:42 am · Delivery · Signed in</span></td>
+            <td>Today 6–7 pm</td>
+            <td>Asha Menon<span class="sub">+91 98765 43210</span></td>
+            <td class="sub" style="font-size:12.5px;color:var(--ink-2)">Curry cut 1 kg, Boneless 500 g, +2</td>
+            <td><span class="pill amber">Online — to confirm</span></td>
+            <td class="num"><b>₹642.00</b></td>
+            <td class="num pay"><span class="ok">Paid online</span><span class="sub">₹642.00 · UPI</span></td>
+            <td class="num"><span class="act pri">Confirm</span></td>
+          </tr>
+          <tr class="online">
+            <td><span class="tok">#15</span></td>
+            <td><span class="no">SO-26-0015</span><span class="web">🌐 Online</span><span class="sub">21 Nov, 10:47 am · Pickup · Guest</span></td>
+            <td>Today</td>
+            <td>Ravi<span class="sub">+91 98470 22222</span></td>
+            <td class="sub" style="font-size:12.5px;color:var(--ink-2)">Eggs (tray of 12) × 1</td>
+            <td><span class="pill amber">Online — to confirm</span></td>
+            <td class="num"><b>₹84.00</b></td>
+            <td class="num pay"><span class="bad">Online · not paid</span><span class="sub">customer can try again</span></td>
+            <td class="num"><span class="act pri">Confirm</span></td>
+          </tr>
+          <tr class="online">
+            <td><span class="tok">#16</span></td>
+            <td><span class="no">SO-26-0016</span><span class="web">🌐 Online</span><span class="sub">21 Nov, 10:55 am · Delivery · Guest</span></td>
+            <td>Today 7–8 pm</td>
+            <td>Fathima K<span class="sub">+91 90480 55511</span></td>
+            <td class="sub" style="font-size:12.5px;color:var(--ink-2)">Seer fish 1 kg</td>
+            <td><span class="pill amber">Online — to confirm</span></td>
+            <td class="num"><b>₹780.00</b></td>
+            <td class="num pay"><b>Cash on delivery</b><span class="sub">₹780.00 due</span></td>
+            <td class="num"><span class="act pri">Confirm</span></td>
+          </tr>
+          <tr class="online">
+            <td><span class="tok">#11</span></td>
+            <td><span class="no">SO-26-0011</span><span class="web">🌐 Online</span><span class="sub">21 Nov, 9:20 am · Delivery · Signed in</span></td>
+            <td>Today 11–12</td>
+            <td>Joseph P<span class="sub">+91 94470 12345</span></td>
+            <td class="sub" style="font-size:12.5px;color:var(--ink-2)">Curry cut 2 kg</td>
+            <td><span class="pill blue">In kitchen</span></td>
+            <td class="num"><b>₹520.00</b></td>
+            <td class="num pay"><span class="ok">Paid online</span><span class="sub">₹520.00 · Card</span></td>
+            <td class="num"><span class="act">Bill</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+</div>
+
+<div class="caption">B · Online products › Add products: the categories come online too
+  <small>Already built (needs no screen change, only the message): adding products switches their categories (and the parent category) on in Online categories, so the shop's menu shows them. A category you switched off yourself stays off, and the message says so.</small></div>
+<div class="small-screen">
+  <div class="toast">✓ 6 added to the online store · <i>categories now online: Chicken, Curry cuts</i></div>
+  <div class="toast">✓ 2 added to the online store · <i>still hidden: Fish (Online categories)</i></div>
+</div>
+
+</body>
+</html>

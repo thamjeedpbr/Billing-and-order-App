@@ -44,7 +44,9 @@ export function subscriptionState(
 const READ_KEYS = /(^|\.)(view|view_all|view_own|view_ledger|view_attachments|view_profit_on_sale|journal\.view|print|download_pdf|export|export_statement|share|share_statement|reports|access)$/;
 // the POS and the cutting stations exist to enter data — they close too; seeing every shop's records stays
 const CLOSED = new Set(["pos.access", "kitchen.kds.access"]);
-export const keepWhenReadOnly = (key: string) => !CLOSED.has(key) && (key.startsWith("dashboard.") || key === "location.access_all" || key.startsWith("report.") || READ_KEYS.test(key));
+// ai.connect stays: a connected assistant goes view-only like the browser (docs/26 §3) instead of being refused with
+// "your role may no longer connect"; every write it could make is closed by its own key
+export const keepWhenReadOnly = (key: string) => !CLOSED.has(key) && (key.startsWith("dashboard.") || key === "location.access_all" || key === "ai.connect" || key.startsWith("report.") || READ_KEYS.test(key));
 
 /**
  * Optional modules a plan doesn't include are switched off whatever the business's own toggles say, and a module whose

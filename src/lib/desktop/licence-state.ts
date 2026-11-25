@@ -15,17 +15,20 @@ const READ_ONLY = (state: SubInfo["state"], planName: string | null): SubInfo =>
 export async function desktopLicenceSub(): Promise<SubInfo | null> {
   const file = process.env.DESKTOP_LICENCE_FILE;
   if (!file) return null;
-  if (await clockTurnedBack()) return clockBack();
   let mtime = 0;
-  try { mtime = (await stat(file)).mtimeMs; } catch { return READ_ONLY("expired", null); }
-  if (cache && cache.mtime === mtime) return cache.issuedAt > Date.now() + DAY ? clockBack() : refresh(cache.info);
-  const p = await verifyLicence(await readFile(file, "utf8").catch(() => null), process.env.LICENCE_PUBLIC_KEY);
-  const info: SubInfo = !p || p.machine !== process.env.DESKTOP_MACHINE_HASH
-    ? READ_ONLY("expired", null)
-    : { state: "active", readOnly: false, planName: p.plan, periodEnd: p.renewBy, graceUntil: p.graceUntil, daysLeft: null, features: p.features ?? {}, source: "licence", licenceStatus: p.status };
-  cache = { mtime, info, issuedAt: p ? new Date(p.issuedAt).getTime() : 0 };
+  try { mtime = (await stat(file)).mtimeMs; } catch { return (await clockTurnedBack()) ? clockBack() : READ_ONLY("expired", null); }
+  if (!cache || cache.mtime !== mtime) {
+    const p = await verifyLicence(await readFile(file, "utf8").catch(() => null), process.env.LICENCE_PUBLIC_KEY);
+    const ours = !!p && p.machine === process.env.DESKTOP_MACHINE_HASH;
+    const info: SubInfo = !p || !ours
+      ? READ_ONLY("expired", null)
+      : { state: "active", readOnly: false, planName: p.plan, periodEnd: p.renewBy, graceUntil: p.graceUntil, daysLeft: null, features: p.features ?? {}, source: "licence", licenceStatus: p.status };
+    cache = { mtime, info, issuedAt: p ? new Date(p.issuedAt).getTime() : 0 };
+    if (ours) await licenceSeen(cache.issuedAt);
+  }
+  if (await clockTurnedBack()) return clockBack();
   // a licence issued "tomorrow" means this PC's clock is behind
-  return cache.issuedAt > Date.now() + DAY ? clockBack() : refresh(info);
+  return cache.issuedAt > Date.now() + DAY ? clockBack() : refresh(cache.info);
 }
 
 const clockBack = (): SubInfo => ({ ...READ_ONLY("suspended", null), licenceStatus: "clock" });
@@ -45,14 +48,37 @@ function refresh(info: SubInfo): SubInfo {
  */
 const DAY = 86400_000;
 let latest: number | null = null;
+/** when the newest licence this PC has seen was issued (the website's clock) */
+let issued = 0;
 let savedAt = 0;
+const clockFile = () => path.join(process.env.DESKTOP_DATA_DIR ?? path.dirname(process.env.DESKTOP_LICENCE_FILE!), "clock.json");
+async function loadClock() {
+  if (latest != null) return;
+  const saved = await readFile(clockFile(), "utf8").then((t) => JSON.parse(t) as { latest?: number; issued?: number }).catch(() => ({} as { latest?: number; issued?: number }));
+  latest = Number(saved.latest) || 0; issued = Number(saved.issued) || 0;
+}
+const saveClock = (now: number) => { savedAt = now; return writeFile(clockFile(), JSON.stringify({ latest, issued })).catch(() => {}); };
+
 async function clockTurnedBack(now = Date.now()): Promise<boolean> {
-  const f = path.join(process.env.DESKTOP_DATA_DIR ?? path.dirname(process.env.DESKTOP_LICENCE_FILE!), "clock.json");
-  if (latest == null) latest = await readFile(f, "utf8").then((t) => Number(JSON.parse(t).latest) || 0).catch(() => 0);
-  if (now < latest - DAY) return true;
-  if (now > latest) {
+  await loadClock();
+  if (now < latest! - DAY) return true;
+  if (now > latest!) {
     latest = now;
-    if (now - savedAt > 10 * 60_000) { savedAt = now; await writeFile(f, JSON.stringify({ latest: now })).catch(() => {}); }
+    if (now - savedAt > 10 * 60_000) await saveClock(now);
   }
   return false;
+}
+
+/**
+ * A licence newer than any seen before (a renewal) carries the website's own time. If the "latest time seen" lies
+ * after this PC's clock, the clock had been set ahead and is right again: without this the PC stayed read-only
+ * ("date and time are behind") until clock.json was deleted by hand. Only a newer licence does it, once — nobody can
+ * make one, and the old licence can't be shown again to move the mark back.
+ */
+async function licenceSeen(issuedAt: number, now = Date.now()) {
+  await loadClock();
+  if (!issuedAt || issuedAt <= issued) return;
+  issued = issuedAt;
+  if (latest! > now) latest = Math.max(issuedAt, now);
+  await saveClock(now);
 }

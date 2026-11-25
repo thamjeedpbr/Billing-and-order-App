@@ -22,6 +22,7 @@ import { customerBalanceSql, spendWallet, walletBalance } from "./customer-balan
 import { atLocalDate } from "@/lib/dates";
 import { createSaleReturnTx, saleReturnSchema } from "./return-post";
 import { assertOpenPeriod } from "./period-lock";
+import { logEvent } from "@/lib/db/log";
 
 const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
 
@@ -112,7 +113,7 @@ export const addSalePayments = action({
         if (!c || c.isDefault) throw new AppError("A walk-in bill has no wallet");
         used = await spendWallet(tx, sale.contactId!, id, walletAmount);
         await refreshPaid(tx, id);
-        await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: id, action: "paid_from_wallet", changes: { amount: used.toFixed(2) } });
+        await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sale", entityId: id, action: "paid_from_wallet", changes: { amount: used.toFixed(2) } });
       }
       for (const l of lines) await paySaleTx(tx, session, id, { ...l, paidAt });
       return used;
@@ -140,7 +141,7 @@ export const payOpenBillsFromWallet = action({
         total = total.plus(used); bills.push(d.docNo ?? `#${d.id}`);
       }
       if (total.lte(0.004)) throw new AppError("Nothing to settle — the wallet is empty or there are no unpaid bills");
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "contact", entityId: contactId, action: "paid_from_wallet", changes: { amount: total.toFixed(2), bills } });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "contact", entityId: contactId, action: "paid_from_wallet", changes: { amount: total.toFixed(2), bills } });
       return { total: total.toFixed(2), bills };
     });
     revalidatePath(`/contacts/${contactId}`); revalidatePath("/sales");
@@ -536,7 +537,7 @@ export async function deleteDraftAction(id: number) {
     const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, Number(id)), eq(s.documents.businessId, bid), eq(s.documents.type, "sale"), eq(s.documents.status, "draft"))).for("update");
     if (!d || !canSeeSale(session, d) || d.subType === "repair" || d.subType === "rental") return;
     await tx.delete(s.documents).where(eq(s.documents.id, d.id));
-    await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale", entityId: d.id, action: "draft_deleted", changes: { grandTotal: d.grandTotal } });
+    await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sale", entityId: d.id, action: "draft_deleted", changes: { grandTotal: d.grandTotal } });
   });
   revalidatePath("/pos"); revalidatePath("/sales"); return { ok: true };
 }

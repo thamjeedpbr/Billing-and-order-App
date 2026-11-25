@@ -75,17 +75,19 @@ Naming: `module.action`; `*_own` = only records the user created / is assigned t
 | **commission** | `rules.manage`, `view_own`, `view_all`, `payout`, `recalculate` |
 | **report** | one key per report: `sales`, `sales_items`, `sales_grouped`, `trending`, `customer_groups`, `sales_rep`, `purchases`, `purchase_items`, `purchase_sale`, `stock`, `stock_details`, `stock_value`, `stock_adjustment`, `stock_expiry`, `lots`, `stock_history`, `stock_ageing`, `low_stock`, `contacts`, `ledger`, `ageing_receivable`, `ageing_payable`, `sell_payments`, `purchase_payments`, `payment_account`, `day_book`, `cash_book`, `bank_book`, `cash_flow`, `balance_sheet`, `trial_balance`, `register`, `tax`, `gst_sales`, `gst_purchase`, `gstr1`, `gstr3b`, `profit_loss`, `profit_by`, `expenses`, `production`, `ingredient_consumption`, `yield`, `kitchen`, `lanes`, `commission`, `activity_log`, `export` (Excel/PDF buttons), `view_all_locations` |
 | **settings** | `approval_rules`, `business`, `locations`, `taxes`, `numbering`, `templates`, `messages`, `custom_fields`, `modules`, `labels`, `payment_methods`, `notifications`, `whatsapp_api`, `backup`, `import_export`, `jobs.view`, `jobs.retry`, `audit_log.view` |
-| **user** | `view`, `create`, `update`, `delete`, `deactivate`, `reset_password`, `assign_roles`, `assign_locations`, `assign_price_groups`, `set_overrides`, `set_commission`, `impersonate` (admin support, logged) |
+| **user** | `view`, `create`, `update`, `delete`, `deactivate`, `sign_out` (Sign out everywhere — one user or everyone but you), `reset_password`, `assign_roles`, `assign_locations`, `assign_price_groups`, `set_overrides`, `set_commission`, `impersonate` (admin support, logged) |
 | **role** | `view`, `create`, `update`, `delete`, `clone` |
 | **tax** | `manage_components`, `manage_categories`, `manage_rules`, `rate_change` |
 
 Dynamic keys (`price_group.access.{id}`) are generated when the entity is created and removed when it is deleted (aipos pattern), shown under their module.
 
 ## Default roles (seeded per business, editable)
+Every default role also gets **`ai.connect`** (docs/26): anyone may connect an AI assistant to their own login, and it can only do what they can. Migration 0050 gave it once to the roles businesses already had (not re-added if an owner unticks it). Seeing and disconnecting everyone's assistants (`ai.manage`) and signing people out (`user.sign_out`) are Admin's unless granted.
+
 | Role | Gets |
 |---|---|
 | **Admin** (system) | everything |
-| **Manager** | everything except user/role management, settings.business, delete/cancel finalised docs |
+| **Manager** | everything except user/role management, settings.business, delete/cancel finalised docs, `ai.manage` |
 | **Cashier** | pos.*, sale.create/view_own/print/share/draft/suspend, sales_order.*, kitchen.send/cancel_sent/**cancel_after_prep**/confirm_from_counter, payment.create (own), payment.refund (≤ limit), cash_register.open/close/view_own, contact.customer.view_all/create, product.view (no purchase price), dashboard.view |
 | **Sales rep** | sale.* (own), quotation.*, contact.customer.view_own/create/update, share_statement, lane.trip.*, lane.reports.own, commission.view_own, report.ledger (own contacts) |
 | **Purchase / Store keeper** | purchase.*, stock.*, product.* (incl. purchase price), contact.supplier.*, report.stock*, report.purchases |
@@ -109,7 +111,7 @@ Shop-type modules (doc 25) add their catalogues under their own prefixes so the 
 
 ## In-app screens (feature level)
 - **Roles**: list; create/edit with the permission matrix grouped by module → group, "select all" per module/group, dangerous permissions highlighted, search; **clone role**; show users in role; delete blocked if users assigned.
-- **Users**: create (name, username, email, mobile, password/invite link, roles, locations, default location, price groups, limits, commission flag, PIN), activate/deactivate, reset password, **per-user overrides** tab (allow/deny single keys with reason), login history (`auth_audit`), sessions.
+- **Users**: create (name, username, email, mobile, password/invite link, roles, locations, default location, price groups, limits, commission flag, PIN), activate/deactivate, **Sign out** (`user.sign_out`: the user's website sign-ins on every device end on their next click — `users.signed_out_at` against the sign-in time in the token, `lib/auth/signin-time.ts`; **Sign out all users** does everyone but you; only an Admin signs out an Admin; AI assistants stay connected), reset password, **per-user overrides** tab (allow/deny single keys with reason), login history (`auth_audit`), sessions.
 - **Permission audit**: "who can do X" search; changes to roles/overrides written to `audit_logs`.
 - **Module toggles** hide whole modules (and their permissions) from the matrix.
 

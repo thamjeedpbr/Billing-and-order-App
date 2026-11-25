@@ -1,4 +1,5 @@
 import { COUNTRIES } from "./countries-data";
+import { defaultTaxLabel } from "./tax-system";
 
 /**
  * Country master (docs/03 §2a). One row per country drives a business's default currency and time zone, the dialling
@@ -82,7 +83,7 @@ export function countryDefaults(c: CountryRow) {
   };
 }
 
-/** A new business's country-derived columns: the defaults above plus the tax number's label (GSTIN only in India). */
+/** A new business's country-derived columns: the defaults above plus its tax system's number label (GSTIN, TRN, VAT no.…). */
 export function newBusinessFields(c: CountryRow) {
-  return { ...countryDefaults(c), taxLabel1: c.code === "IN" ? "GSTIN" : "Tax no." };
+  return { ...countryDefaults(c), taxLabel1: defaultTaxLabel(c) };
 }

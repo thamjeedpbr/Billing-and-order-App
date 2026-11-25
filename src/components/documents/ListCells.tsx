@@ -22,18 +22,24 @@ const CHANNEL: Record<Channel, { icon: string; title: string; tone: string }> = 
   purchase: { icon: "box", title: "Purchase", tone: "bg-[#f1f3f6] text-ink-soft" },
 };
 
+/** An order placed on the shop front (docs/27): beside the number in order lists. */
+export function OnlineTag() {
+  return <span title="Placed on the online store" className="inline-flex h-5 shrink-0 items-center rounded bg-accent px-1.5 text-[11px] font-bold text-white">Online</span>;
+}
+
 export function ChannelIcon({ channel }: { channel: Channel }) {
   const c = CHANNEL[channel];
   return <span title={c.title} className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded ${c.tone}`}><Icon name={c.icon} className="h-3.5 w-3.5" /><span className="sr-only">{c.title}</span></span>;
 }
 
 /** Number (link) + channel icon on top, date (and time) underneath, anything extra after the date. */
-export function DocCell({ no, href, date, withTime = true, channel, extra }: { no: ReactNode; href?: string | null; date: Date | string | null; withTime?: boolean; channel?: Channel; extra?: ReactNode }) {
+export function DocCell({ no, href, date, withTime = true, channel, extra, tag }: { no: ReactNode; href?: string | null; date: Date | string | null; withTime?: boolean; channel?: Channel; extra?: ReactNode; tag?: ReactNode }) {
   return (
     <div className="min-w-0">
       <div className="flex items-center gap-1.5">
         {href ? <Link prefetch={false} href={href} className="font-mono font-semibold text-brand hover:underline">{no}</Link> : <span className="font-mono font-semibold">{no}</span>}
         {channel && <ChannelIcon channel={channel} />}
+        {tag}
       </div>
       <div className="whitespace-nowrap text-[11.5px] tabular-nums text-ink-soft">{withTime ? fmtDateTime(date) : fmtDateShort(date)}{extra ? <> · {extra}</> : null}</div>
     </div>

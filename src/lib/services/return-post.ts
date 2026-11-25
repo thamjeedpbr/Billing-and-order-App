@@ -13,6 +13,9 @@ import { duplicateSerials, normaliseSerial, serialsField } from "@/lib/serials";
 import { paymentMethodsFor, voidDocumentPayments } from "./sale-post";
 import { openRegisterFor } from "./register";
 import { assertOpenPeriod } from "./period-lock";
+import { logEvent } from "@/lib/db/log";
+import { assertNotWithZatca, zatcaPhase2On, zatcaSignTx } from "./zatca";
+import { queueAspTx } from "./asp";
 
 /**
  * Credit notes (sale_return) and debit notes (purchase_return) against their invoice / purchase: create and cancel.
@@ -129,8 +132,11 @@ export async function createSaleReturnTx(tx: Tx, session: Session, input: z.infe
   }
   // The credit note clears what is still owed on the invoice; the rest is the customer's open credit.
   await applyReturnCredit(tx, ret.id, sale.id);
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "sale_return", entityId: ret.id, action: "created", changes: { sale: sale.id, total: totals.grandTotal } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sale_return", entityId: ret.id, action: "created", changes: { sale: sale.id, total: totals.grandTotal } });
   await syncDocumentCommissions(tx, session, sale.id); // a return lowers the commission on the bill
+  // Saudi Arabia, ZATCA Phase 2: the credit note is signed into the chain now and reported / cleared by a job
+  if (zatcaPhase2On(session.business)) await zatcaSignTx(tx, bid, ret.id, session.user.id);
+  await queueAspTx(tx, session.business, ret.id); // UAE: the credit note to the ASP too
   return { id: ret.id, docNo: ret.docNo };
 }
 
@@ -189,7 +195,7 @@ export async function createPurchaseReturnTx(tx: Tx, session: Session, input: z.
   }
   // The debit note clears what we still owe on the bill; the rest is our open credit with the supplier.
   await applyReturnCredit(tx, ret.id, doc.id);
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: "purchase_return", entityId: ret.id, action: "created", changes: { purchase: doc.id, total: totals.grandTotal } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "purchase_return", entityId: ret.id, action: "created", changes: { purchase: doc.id, total: totals.grandTotal } });
   return { id: ret.id, docNo: ret.docNo };
 }
 
@@ -205,6 +211,7 @@ export async function cancelReturnTx(tx: Tx, session: Session, id: number, type:
   if (!r || (r.locationId != null && !can(session, "location.access_all") && !session.locationIds.includes(r.locationId))) throw new AppError("Return not found");
   if (r.status !== "final") throw new AppError("Already cancelled");
   await assertOpenPeriod(tx, bid, r.docDate);
+  if (type === "sale_return") await assertNotWithZatca(tx, r.id);
   if (r.parentId) await tx.select({ id: s.documents.id }).from(s.documents).where(eq(s.documents.id, r.parentId)).for("update");
 
   await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
@@ -221,7 +228,7 @@ export async function cancelReturnTx(tx: Tx, session: Session, id: number, type:
   const refundVoided = await voidDocumentPayments(tx, id);
   await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date(), cancelledReason: reason, paidTotal: "0", paymentStatus: "due", meta: sql`${s.documents.meta} - 'creditApplied'`, updatedAt: new Date() }).where(eq(s.documents.id, id));
   if (r.parentId) await refreshPaid(tx, r.parentId);
-  await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: type, entityId: id, action: "cancelled", changes: { reason, total: r.grandTotal, refundVoided, parent: r.parentId } });
+  await logEvent(tx, { businessId: bid, userId: session.user.id, entity: type, entityId: id, action: "cancelled", changes: { reason, total: r.grandTotal, refundVoided, parent: r.parentId } });
   if (type === "sale_return" && r.parentId) await syncDocumentCommissions(tx, session, r.parentId);
   return r;
 }

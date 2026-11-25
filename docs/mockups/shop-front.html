@@ -1,0 +1,155 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Shop front — mock-ups (docs/27 §5b)</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Sans:wght@400;500;600&display=swap"><style>
+:root { --shop:#B3261E; --shop-soft:#FBEAE8; --ink:#1B1B1F; --ink-2:#55565E; --ink-3:#8A8B93; --line:#E4E4EA; --well:#F6F6F9; --ok:#1E7B34; }
+* { box-sizing:border-box; } h1,h2,h3,p { margin:0; }
+body { margin:0; background:#dfe3ea; font-family:"Inter",system-ui,-apple-system,sans-serif; color:var(--ink); font-size:14px; line-height:1.4; -webkit-font-smoothing:antialiased; }
+.caption { max-width:1440px; margin:36px auto 12px; font-weight:600; color:#22304a; font-size:16px; }
+.caption small { display:block; font-weight:400; color:#4b5872; margin-top:3px; font-size:14px; }
+.row { max-width:1440px; margin:0 auto 20px; display:flex; gap:28px; flex-wrap:wrap; }
+.ph { width:390px; height:844px; background:#fff; border-radius:36px; overflow:hidden; position:relative; box-shadow:0 12px 40px rgba(20,30,60,.18); border:10px solid #111; display:flex; flex-direction:column; }
+.ph .lbl { position:absolute; top:-34px; left:0; font-weight:600; color:#22304a; }
+.wrap { position:relative; padding-top:34px; }
+.status { height:30px; flex:none; display:flex; justify-content:space-between; padding:6px 22px 0; font-size:12px; font-weight:600; }
+.hd { flex:none; display:flex; align-items:center; gap:10px; padding:8px 14px; }
+.logo { width:36px; height:36px; border-radius:10px; background:var(--shop); color:#fff; display:grid; place-items:center; font-weight:800; font-size:15px; }
+.hd b { font-size:15.5px; display:block; line-height:1.1; } .hd span { font-size:12px; color:var(--ink-2); }
+.ico { margin-left:auto; display:flex; gap:12px; font-size:19px; } .ico i { font-style:normal; position:relative; }
+.ico i em { position:absolute; top:-6px; right:-8px; background:var(--shop); color:#fff; font-style:normal; font-size:10px; font-weight:700; border-radius:8px; padding:0 5px; }
+.search { margin:4px 14px 8px; height:40px; border-radius:12px; background:var(--well); display:flex; align-items:center; padding:0 12px; color:var(--ink-3); gap:8px; }
+.notice { background:var(--shop-soft); color:var(--shop); font-size:12.5px; font-weight:600; padding:7px 14px; }
+.body { flex:1; overflow:hidden; padding:0 14px; display:flex; flex-direction:column; gap:14px; } .body > * { flex:none; }
+.ban { height:150px; border-radius:16px; background:linear-gradient(120deg,var(--shop),#E8743B); color:#fff; padding:16px; display:flex; flex-direction:column; justify-content:flex-end; position:relative; }
+.ban b { font-size:20px; } .ban span { font-size:13px; opacity:.9; }
+.dots { position:absolute; bottom:10px; right:14px; display:flex; gap:4px; } .dots i { width:6px; height:6px; border-radius:3px; background:rgba(255,255,255,.5); } .dots i.on { width:16px; background:#fff; }
+.chip-row { display:flex; gap:8px; overflow:hidden; }
+.chip { flex:none; height:32px; padding:0 12px; border-radius:16px; border:1px solid var(--line); display:flex; align-items:center; font-size:13px; font-weight:500; white-space:nowrap; }
+.chip.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+.cats { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; text-align:center; font-size:12px; font-weight:500; }
+.cats div i { display:block; width:64px; height:64px; margin:0 auto 5px; border-radius:50%; background:var(--well); font-style:normal; font-size:28px; line-height:64px; }
+.sec { display:flex; align-items:baseline; } .sec h3 { font-size:16px; } .sec a { margin-left:auto; color:var(--shop); font-size:13px; font-weight:600; }
+.cards { display:flex; gap:10px; overflow:hidden; }
+.card { flex:none; width:150px; border:1px solid var(--line); border-radius:14px; overflow:hidden; }
+.grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.grid .card { width:auto; }
+.img { height:110px; background:linear-gradient(135deg,#f1e4dc,#e9d3c5); display:grid; place-items:center; font-size:40px; position:relative; }
+.off { position:absolute; top:8px; left:8px; background:var(--shop); color:#fff; font-size:11px; font-weight:700; padding:2px 7px; border-radius:6px; }
+.out { position:absolute; inset:0; background:rgba(255,255,255,.6); display:grid; place-items:center; font-size:12px; font-weight:700; color:var(--ink-2); }
+.cb { padding:8px 10px 10px; } .cb b { font-size:13.5px; display:block; font-weight:600; line-height:1.25; } .cb small { color:var(--ink-3); font-size:12px; }
+.pr { display:flex; align-items:center; gap:6px; margin-top:5px; } .pr b { font-size:14.5px; } .pr s { color:var(--ink-3); font-size:12px; }
+.add { margin-left:auto; height:30px; padding:0 12px; border-radius:9px; border:1.5px solid var(--shop); color:var(--shop); font-weight:700; font-size:12.5px; display:flex; align-items:center; }
+.nav { flex:none; height:64px; border-top:1px solid var(--line); display:grid; grid-template-columns:repeat(4,1fr); text-align:center; font-size:11.5px; color:var(--ink-3); padding-top:8px; }
+.nav div i { display:block; font-style:normal; font-size:20px; } .nav .on { color:var(--shop); font-weight:600; }
+.btn { height:50px; border-radius:14px; background:var(--shop); color:#fff; font-weight:700; font-size:15.5px; display:flex; align-items:center; justify-content:center; gap:8px; }
+.btn.ghost { background:#fff; color:var(--ink); border:1px solid var(--line); }
+.fld { display:flex; flex-direction:column; gap:6px; } .fld label { font-size:13px; font-weight:600; color:var(--ink-2); }
+.inp { height:50px; border:1.5px solid var(--line); border-radius:12px; display:flex; align-items:center; padding:0 14px; font-size:16px; gap:8px; }
+.inp.focus { border-color:var(--shop); }
+.otp { display:grid; grid-template-columns:repeat(6,1fr); gap:8px; } .otp i { height:56px; border:1.5px solid var(--line); border-radius:12px; display:grid; place-items:center; font-style:normal; font-size:22px; font-weight:700; } .otp i.f { border-color:var(--shop); }
+.muted { color:var(--ink-2); font-size:13px; }
+.line { display:flex; gap:10px; align-items:center; padding:10px 0; border-bottom:1px solid var(--line); }
+.line .th { width:56px; height:56px; border-radius:10px; background:linear-gradient(135deg,#f1e4dc,#e9d3c5); display:grid; place-items:center; font-size:26px; flex:none; }
+.step { display:flex; align-items:center; border:1px solid var(--line); border-radius:10px; height:32px; } .step span { width:30px; text-align:center; font-weight:700; color:var(--shop); } .step b { min-width:52px; text-align:center; font-size:13px; }
+.tot { display:flex; justify-content:space-between; font-size:14px; padding:3px 0; } .tot.big { font-size:17px; font-weight:700; padding-top:8px; border-top:1px solid var(--line); margin-top:4px; }
+.box { border:1px solid var(--line); border-radius:14px; padding:12px; }
+.pill { display:inline-flex; height:20px; padding:0 8px; border-radius:10px; font-size:11px; font-weight:700; align-items:center; background:var(--shop-soft); color:var(--shop); }
+.map { height:150px; border-radius:14px; background:repeating-linear-gradient(0deg,#eef1f4 0 22px,#e3e8ee 22px 23px),repeating-linear-gradient(90deg,#eef1f4 0 22px,#e3e8ee 22px 23px); background-blend-mode:multiply; position:relative; }
+.map .pin { position:absolute; left:50%; top:45%; transform:translate(-50%,-100%); font-size:32px; }
+.map .me { position:absolute; right:10px; bottom:10px; background:#fff; border:1px solid var(--line); border-radius:10px; padding:6px 10px; font-size:12.5px; font-weight:600; }
+.desk { width:1440px; height:860px; margin:0 auto 20px; background:#fff; overflow:hidden; box-shadow:0 12px 40px rgba(20,30,60,.18); display:flex; flex-direction:column; }
+.dh { display:flex; align-items:center; gap:14px; padding:14px 48px; border-bottom:1px solid var(--line); }
+.dh .search { width:460px; margin:0 0 0 30px; }
+.dh nav { display:flex; gap:22px; font-weight:500; margin-left:auto; } .dh nav a { color:var(--ink-2); }
+.dmain { padding:20px 48px; display:flex; flex-direction:column; gap:22px; overflow:hidden; }
+.dban { height:300px; border-radius:20px; background:linear-gradient(120deg,var(--shop),#E8743B); color:#fff; padding:36px; display:flex; flex-direction:column; justify-content:flex-end; gap:6px; }
+.dban b { font-size:38px; } .dban span { font-size:17px; opacity:.9; } .dban .btn { width:180px; background:#fff; color:var(--shop); margin-top:8px; }
+.dgrid { display:grid; grid-template-columns:repeat(6,1fr); gap:16px; } .dgrid .card { width:auto; } .dgrid .img { height:150px; }
+.note { max-width:1440px; margin:0 auto; font-size:13.5px; color:#22304a; } .note li { margin:3px 0; }
+.erp { width:1440px; margin:0 auto 20px; background:#EEF3FA; padding:20px; font-family:"IBM Plex Sans",system-ui,sans-serif; box-shadow:0 12px 40px rgba(20,30,60,.18); }
+.erp .gbox { background:#fff; border:1px solid #D5DEEA; border-radius:10px; padding:14px 16px; max-width:900px; }
+.erp h2 { font-size:15px; margin-bottom:10px; } .erp .g3 { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; } .erp .fld label { color:#4B5872; font-weight:500; }
+.erp .inp { height:38px; border-radius:8px; border:1px solid #D5DEEA; font-size:14px; } .erp .up { height:84px; border:1px dashed #D5DEEA; border-radius:8px; display:grid; place-items:center; color:#1A5FE0; font-weight:500; font-size:13px; }
+.erp .new { outline:2px dashed #1A5FE0; outline-offset:4px; border-radius:8px; }
+.erp .seg { display:flex; border:1px solid #D5DEEA; border-radius:8px; overflow:hidden; } .erp .seg a { flex:1; text-align:center; padding:8px; font-size:13px; border-right:1px solid #E6ECF5; } .erp .seg a.on { background:#E8F0FD; color:#0B3D91; font-weight:600; }
+.sw { display:flex; gap:6px; } .sw i { width:28px; height:28px; border-radius:8px; display:block; } 
+</style></head><body>
+<p class="caption">Shop front (customer website + installable app) — mock-ups<small>Separate repo quikpair-erp-customer · SvelteKit on Cloudflare · every colour, the logo, the name, banners, categories and products come from Online store in the ERP. Red here = the demo shop's own colour; the ERP keeps its blue and white.</small></p>
+<div class="row" style="margin-top:44px"><div class="wrap"><div class="ph"><div class="status"><span>9:41</span><span>●●● 5G ▮</span></div><div class="hd"><div class="logo">DC</div><div><b>Demo Chicken Stall</b><span>Fresh cuts, delivered</span></div><div class="ico"><i>🔍</i><i>🛒<em>3</em></i></div></div><div class="notice">Open till 9:00 pm · Free delivery above ₹500</div>
+<div class="body" style="padding-top:12px">
+ <div class="ban"><b>Sunday special</b><span>Curry cut chicken 10% off</span><div class="dots"><i class="on"></i><i></i><i></i></div></div>
+ <div class="cats"><div><i>🍗</i>Chicken</div><div><i>🐟</i>Fish</div><div><i>🥩</i>Mutton</div><div><i>🥚</i>Eggs</div></div>
+ <div class="sec"><h3>Today's offers</h3><a>See all</a></div>
+ <div class="cards"><div class="card"><div class="img">🍗<span class="off">10% off</span></div><div class="cb"><b>Curry cut chicken</b><small>per kg</small><div class="pr"><b>₹243</b><s>₹270</s><span class="add">Add</span></div></div></div><div class="card"><div class="img">🍖<span class="off">10% off</span></div><div class="cb"><b>Boneless breast</b><small>per kg</small><div class="pr"><b>₹360</b><s>₹400</s><span class="add">Add</span></div></div></div><div class="card"><div class="img">🥚<span class="off">₹6 off</span></div><div class="cb"><b>Country eggs</b><small>6 pcs</small><div class="pr"><b>₹66</b><s>₹72</s><span class="add">Add</span></div></div></div></div>
+ <div class="sec"><h3>Popular</h3><a>See all</a></div>
+ <div class="grid"><div class="card"><div class="img">🐟</div><div class="cb"><b>Seer fish slices</b><small>per kg</small><div class="pr"><b>₹980</b><span class="add">Add</span></div></div></div><div class="card"><div class="img">🥩<span class="out">Out of stock</span></div><div class="cb"><b>Mutton curry cut</b><small>per kg</small><div class="pr"><b>₹880</b><span class="add">Notify</span></div></div></div></div>
+</div><div class="nav"><div class="on"><i>🏠</i>Home</div><div class=""><i>▦</i>Categories</div><div class=""><i>🛒</i>Cart</div><div class=""><i>👤</i>Account</div></div></div><div class="lbl" style="position:absolute;top:4px;left:4px">1 · Home</div></div><div class="wrap"><div class="ph"><div class="status"><span>9:41</span><span>●●● 5G ▮</span></div><div class="hd"><span style="font-size:20px">‹</span><div><b>Chicken</b><span>18 products</span></div><div class="ico"><i>🔍</i><i>🛒<em>3</em></i></div></div>
+<div class="body" style="padding-top:6px">
+ <div class="chip-row"><span class="chip on">All</span><span class="chip">Curry cut</span><span class="chip">Boneless</span><span class="chip">Wings</span><span class="chip">Whole</span></div>
+ <div class="chip-row"><span class="chip">✓ In stock</span><span class="chip">On offer</span><span class="chip">Sort: Popular ▾</span></div>
+ <div class="grid"><div class="card"><div class="img">🍗<span class="off">10% off</span></div><div class="cb"><b>Curry cut chicken</b><small>per kg</small><div class="pr"><b>₹243</b><s>₹270</s><span class="add">Add</span></div></div></div><div class="card"><div class="img">🍖<span class="off">10% off</span></div><div class="cb"><b>Boneless breast</b><small>per kg</small><div class="pr"><b>₹360</b><s>₹400</s><span class="add">Add</span></div></div></div><div class="card"><div class="img">🍗</div><div class="cb"><b>Chicken wings</b><small>per kg</small><div class="pr"><b>₹220</b><span class="add">Add</span></div></div></div><div class="card"><div class="img">🐔</div><div class="cb"><b>Whole chicken (skinless)</b><small>from ₹230 · 3 sizes</small><div class="pr"><b>from ₹230</b><span class="add">Add</span></div></div></div><div class="card"><div class="img">🍗<span class="out">Out of stock</span></div><div class="cb"><b>Drumsticks</b><small>per kg</small><div class="pr"><b>₹300</b><span class="add">Notify</span></div></div></div><div class="card"><div class="img">🍢</div><div class="cb"><b>Chicken mince</b><small>500 g</small><div class="pr"><b>₹170</b><span class="add">Add</span></div></div></div></div>
+</div><div class="nav"><div class=""><i>🏠</i>Home</div><div class="on"><i>▦</i>Categories</div><div class=""><i>🛒</i>Cart</div><div class=""><i>👤</i>Account</div></div></div><div class="lbl" style="position:absolute;top:4px;left:4px">2 · Category</div></div><div class="wrap"><div class="ph"><div class="status"><span>9:41</span><span>●●● 5G ▮</span></div><div class="hd"><span style="font-size:20px">‹</span><div class="ico"><i>↗</i><i>🛒<em>3</em></i></div></div>
+<div class="img" style="height:290px;font-size:110px">🍗<span class="off" style="top:14px;left:14px;font-size:12.5px">10% off · till Sun</span></div>
+<div class="body" style="padding-top:14px">
+ <div><h2 style="font-size:21px">Curry cut chicken</h2><p class="muted">Chicken · cut fresh when you order</p></div>
+ <div class="pr" style="margin:0"><b style="font-size:24px">₹243</b><s style="font-size:15px">₹270</s><span class="muted" style="margin-left:4px">per kg</span><span class="pill" style="margin-left:auto">In stock</span></div>
+ <div class="fld"><label>Size</label><div class="chip-row"><span class="chip on">Small pieces</span><span class="chip">Medium</span><span class="chip">Large</span></div></div>
+ <div class="fld"><label>How much</label><div class="chip-row"><span class="chip">500 g</span><span class="chip on">1 kg</span><span class="chip">1.5 kg</span><span class="chip">2 kg</span><span class="chip">Other</span></div><span class="muted" style="font-size:12px">Weighed at the shop: the bill shows the actual weight.</span></div>
+ <p class="muted">Farm chicken, cleaned and cut into curry pieces with skin. Up to 5 kg per order.</p>
+</div>
+<div style="padding:12px 14px 20px;border-top:1px solid var(--line);display:flex;gap:10px;align-items:center"><div><b style="font-size:18px">₹243</b><div class="muted" style="font-size:12px">1 kg</div></div><div class="btn" style="flex:1">Add to cart</div></div></div><div class="lbl" style="position:absolute;top:4px;left:4px">3 · Product</div></div></div>
+<div class="row" style="margin-top:44px"><div class="wrap"><div class="ph"><div class="status"><span>9:41</span><span>●●● 5G ▮</span></div><div class="hd"><span style="font-size:20px">‹</span><div><b>Your cart</b><span>3 items</span></div></div>
+<div class="body">
+ <div class="line"><div class="th">🍗</div><div style="flex:1"><b>Curry cut chicken</b><div class="muted">Small pieces · ₹243/kg</div><b>₹243</b></div><div class="step"><span>−</span><b>1 kg</b><span>+</span></div></div>
+ <div class="line"><div class="th">🐟</div><div style="flex:1"><b>Seer fish slices</b><div class="muted">₹980/kg</div><b>₹490</b></div><div class="step"><span>−</span><b>500 g</b><span>+</span></div></div>
+ <div class="line"><div class="th">🥚</div><div style="flex:1"><b>Country eggs</b><div class="muted">6 pcs</div><b>₹132</b></div><div class="step"><span>−</span><b>2</b><span>+</span></div></div>
+ <div class="box" style="display:flex;gap:10px;align-items:center"><span style="font-size:20px">🏠</span><div style="flex:1"><b>Deliver to Home</b><div class="muted">Flat 4B, Sea View, Kochi</div></div><a style="color:var(--shop);font-weight:600">Change</a></div>
+ <div class="box"><div class="fld"><label>When</label><div class="chip-row"><span class="chip on">⚡ Express · 20–30 min</span><span class="chip">Today 5–8 pm</span><span class="chip">Pickup</span></div></div></div>
+ <div><div class="tot"><span>Items</span><span>₹865</span></div><div class="tot"><span>Delivery</span><span style="color:var(--ok);font-weight:600">Free</span></div><div class="tot big"><span>About</span><span>₹865</span></div>
+ <p class="muted" style="font-size:12px;margin-top:4px">Weighed items are billed on their actual weight. Pay cash on delivery.</p></div>
+</div>
+<div style="padding:12px 14px 20px"><div class="btn">Place order · ₹865</div></div></div><div class="lbl" style="position:absolute;top:4px;left:4px">4 · Cart</div></div><div class="wrap"><div class="ph"><div class="status"><span>9:41</span><span>●●● 5G ▮</span></div><div class="hd"><span style="font-size:20px">✕</span></div>
+<div class="body" style="gap:18px;padding-top:10px">
+ <div><h2 style="font-size:24px">Sign in to order</h2><p class="muted" style="margin-top:4px">We send a code on WhatsApp. No password.</p></div>
+ <div class="fld"><label>Mobile number</label><div class="inp"><b>+91</b><span style="color:var(--line)">|</span>98765 43210</div></div>
+ <div class="btn">Send code on WhatsApp</div>
+ <div style="height:1px;background:var(--line);margin:6px 0"></div>
+ <div><h3 style="font-size:17px">Enter the code</h3><p class="muted">Sent on WhatsApp to +91 ••••••3210 · <a style="color:var(--shop);font-weight:600">Change</a></p></div>
+ <div class="otp"><i>4</i><i>8</i><i>2</i><i class="f">9</i><i></i><i></i></div>
+ <p class="muted">Send again in 0:24</p>
+ <div class="box" style="background:var(--well);border:0"><b>New here?</b><p class="muted">After the code we ask your name, once. Bought at the shop before? You'll see your name straight away.</p></div>
+</div></div><div class="lbl" style="position:absolute;top:4px;left:4px">5 · Sign in (WhatsApp code)</div></div><div class="wrap"><div class="ph"><div class="status"><span>9:41</span><span>●●● 5G ▮</span></div><div class="hd"><div><b style="font-size:19px">Hi, Asha</b><span>+91 98765 43210</span></div><div class="ico"><i>⚙</i></div></div>
+<div class="body">
+ <div class="chip-row"><span class="chip on">Addresses</span><span class="chip">Orders</span><span class="chip">Profile</span></div>
+ <div class="box"><div style="display:flex;gap:8px;align-items:center"><b>Home</b><span class="pill">Default</span><a style="margin-left:auto;color:var(--shop);font-weight:600">Edit</a></div><p class="muted">Flat 4B, Sea View, Kochi 682001 · 📍 pinned</p></div>
+ <div class="box"><div style="display:flex;gap:8px;align-items:center"><b>Billing</b><span class="muted" style="font-size:12px">saved by the shop</span></div><p class="muted">12 MG Road, Kochi</p></div>
+ <h3 style="font-size:16px;margin-top:4px">Add an address</h3>
+ <div class="map"><span class="pin">📍</span><span class="me">◎ Use my location</span></div>
+ <p class="muted" style="font-size:12px">Drag the map so the pin sits on your door: the rider drives to the pin.</p>
+ <div class="inp" style="height:44px;font-size:14px">House / flat, building, street</div>
+ <div class="inp" style="height:44px;font-size:14px;color:var(--ink-3)">Landmark (optional)</div>
+ <div class="chip-row"><span class="chip on">Home</span><span class="chip">Work</span><span class="chip">Other</span></div>
+</div><div class="nav"><div class=""><i>🏠</i>Home</div><div class=""><i>▦</i>Categories</div><div class=""><i>🛒</i>Cart</div><div class="on"><i>👤</i>Account</div></div></div><div class="lbl" style="position:absolute;top:4px;left:4px">6 · Account & addresses</div></div></div>
+<p class="caption">7 · Desktop (same pages, wider)<small>Server-rendered: Google sees every product, price and offer; each product has its own address /p/123-curry-cut-chicken.</small></p>
+<div class="desk"><div class="dh"><div class="logo" style="width:44px;height:44px">DC</div><div><b style="font-size:18px">Demo Chicken Stall</b><div class="muted">Fresh cuts, delivered · Kakkanad</div></div><div class="search">🔍 Search chicken, fish, mutton…</div><nav><a>Categories</a><a>Offers</a><a>Account</a><a style="color:var(--shop);font-weight:700">🛒 Cart (3)</a></nav></div>
+<div class="notice" style="padding:8px 48px">Open till 9:00 pm · Free delivery above ₹500 · Express in 20–30 min around Kakkanad</div>
+<div class="dmain"><div class="dban"><b>Sunday special</b><span>Curry cut chicken 10% off, cut fresh when you order</span><div class="btn">Shop chicken</div></div>
+<div class="sec"><h3 style="font-size:20px">Today's offers</h3><a>See all</a></div>
+<div class="dgrid"><div class="card"><div class="img">🍗<span class="off">10% off</span></div><div class="cb"><b>Curry cut chicken</b><small>per kg</small><div class="pr"><b>₹243</b><s>₹270</s><span class="add">Add</span></div></div></div><div class="card"><div class="img">🍖<span class="off">10% off</span></div><div class="cb"><b>Boneless breast</b><small>per kg</small><div class="pr"><b>₹360</b><s>₹400</s><span class="add">Add</span></div></div></div><div class="card"><div class="img">🥚<span class="off">₹6 off</span></div><div class="cb"><b>Country eggs</b><small>6 pcs</small><div class="pr"><b>₹66</b><s>₹72</s><span class="add">Add</span></div></div></div><div class="card"><div class="img">🐟</div><div class="cb"><b>Seer fish slices</b><small>per kg</small><div class="pr"><b>₹980</b><span class="add">Add</span></div></div></div><div class="card"><div class="img">🦐</div><div class="cb"><b>Prawns (medium)</b><small>per kg</small><div class="pr"><b>₹640</b><span class="add">Add</span></div></div></div><div class="card"><div class="img">🥩<span class="out">Out of stock</span></div><div class="cb"><b>Mutton curry cut</b><small>per kg</small><div class="pr"><b>₹880</b><span class="add">Notify</span></div></div></div></div></div></div>
+<p class="caption">8 · Theming proof: the same code, another shop<small>One code base serves any business; only its store key and domain change.</small></p>
+<div class="row"><div style="--shop:#1A5FE0;--shop-soft:#E8F0FD"><div class="wrap"><div class="ph"><div class="status"><span>9:41</span><span>●●● 5G ▮</span></div><div class="hd"><div class="logo">FF</div><div><b>Fresh Fish Hub</b><span>Catch of the day</span></div><div class="ico"><i>🔍</i><i>🛒<em>3</em></i></div></div><div class="notice">Closed on Monday</div><div class="body" style="padding-top:12px"><div class="ban" style="background:linear-gradient(120deg,var(--shop),#38BDF8)"><b>Fresh today</b><span>Seer, pomfret, prawns</span><div class="dots"><i class="on"></i><i></i></div></div><div class="grid"><div class="card"><div class="img">🐟</div><div class="cb"><b>Seer fish slices</b><small>per kg</small><div class="pr"><b>₹980</b><span class="add">Add</span></div></div></div><div class="card"><div class="img">🦐<span class="off">₹60 off</span></div><div class="cb"><b>Prawns</b><small>per kg</small><div class="pr"><b>₹640</b><s>₹700</s><span class="add">Add</span></div></div></div></div></div><div class="nav"><div class="on"><i>🏠</i>Home</div><div class=""><i>▦</i>Categories</div><div class=""><i>🛒</i>Cart</div><div class=""><i>👤</i>Account</div></div></div><div class="lbl" style="position:absolute;top:4px;left:4px">Same shop front, another shop's colour</div></div></div></div>
+<p class="caption">9 · ERP side: what the shop front needs from Store settings<small>The <span style="outline:2px dashed #1A5FE0;padding:0 4px">dashed</span> part is new. Today the API sends only the name, tagline, one colour and the business logo.</small></p>
+<div class="erp"><div class="gbox"><h2>Look &amp; pages <span style="font-weight:400;color:#7A869C;font-size:13px">· Online store › Store settings (new card)</span></h2>
+<div class="g3 new" style="padding:2px">
+ <div class="fld"><label>Store logo</label><div class="up">+ Pick the logo (wide or square)</div></div>
+ <div class="fld"><label>App icon (square, 512 × 512)</label><div class="up">+ Pick the icon</div><span class="muted" style="font-size:12px">Home-screen icon of the installed app; the logo when empty</span></div>
+ <div class="fld"><label>Colours</label><div class="sw"><i style="background:#B3261E"></i><i style="background:#E8743B"></i></div><span class="muted" style="font-size:12px">Main colour (exists) + second colour for banners</span></div>
+ <div class="fld"><label>Look</label><div class="seg"><a class="on">Rounded</a><a>Square</a></div></div>
+ <div class="fld"><label>Font</label><div class="seg"><a class="on">Inter</a><a>Poppins</a><a>Serif</a></div></div>
+ <div class="fld"><label>Product cards</label><div class="seg"><a class="on">2 a row</a><a>List</a></div></div>
+ <div class="fld" style="grid-column:span 2"><label>Search title &amp; description (Google, WhatsApp previews)</label><div class="inp">Demo Chicken Stall — fresh chicken, fish &amp; mutton delivered in Kakkanad</div></div>
+ <div class="fld"><label>Social links</label><div class="inp">instagram.com/demochicken</div></div>
+ <div class="fld" style="grid-column:span 3"><label>Pages (shown in the footer)</label><div class="seg"><a class="on">About us</a><a>Delivery &amp; returns</a><a>Privacy</a><a>Terms</a></div><div class="inp" style="height:70px;align-items:flex-start;padding-top:10px;color:#7A869C">Short text, with headings and links…</div></div>
+</div></div></div>
+<ul class="note" style="margin-bottom:60px">
+<li>Cart and "Place order" need E4 (cart quote + orders + delivery options); until then the cart is kept on the phone and the button says "Ordering opens soon".</li>
+<li>Installable: "Add to home screen" on Android / iPhone with the shop's icon and colour; pages already seen open without network.</li>
+</ul></body></html>

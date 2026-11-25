@@ -15,6 +15,8 @@ import { nextToken, sendToKitchen, voidOrderTickets, forceCompleteKitchen, rollU
 import { openRegisterFor } from "./register";
 import { mergeSalesTx } from "./sale-merge-post";
 import { assertPricing, cancelSaleTx, getOrCreateCustomProduct, paymentMethodsFor, paymentSchema, postPayments, roundToWholeFor, saleSchema, saveSaleTx, voidDocumentPayments } from "./sale-post";
+import { keepExcessOf, onlinePaidOnOrder, onlineRefundsMadeTx, refundOrderOnlineTx } from "./online-pay";
+import { logEvent } from "@/lib/db/log";
 
 const num = z.preprocess((v) => (v === "" || v == null ? "0" : v), z.coerce.number());
 const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
@@ -197,6 +199,12 @@ export const cancelOrder = action({
       if (!can(session, 'sales_order.cancel') && !can(session, 'kitchen.cancel_sent')) throw new AppError("You need permission: sales_order.cancel");
       if (d.status === 'invoiced' || d.status === 'partially_invoiced') throw new AppError("This order is already billed — cancel the bill instead");
 
+      // paid online (docs/27 §7d): cancelling gives the money back through Razorpay — that needs ecommerce.refund
+      if ((await onlinePaidOnOrder(tx, bid, id)).gt(0.004)) {
+        if (!can(session, "ecommerce.refund")) throw new AppError("This order was paid online: cancelling it refunds the customer, which needs the permission \"Refund online payments\" (Settings › Roles › Online store).");
+        await refundOrderOnlineTx(tx, bid, session.user.id, id, `Order cancelled: ${reason}`);
+      }
+
       await voidOrderTickets(tx, id, reason, session.user.id);
 
       // Void the advance payments taken on this order
@@ -210,7 +218,7 @@ export const cancelOrder = action({
         cancelledAt: new Date(),
         cancelledReason: reason,
       }).where(eq(s.documents.id, id));
-      await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: 'sales_order', entityId: id, action: 'cancelled', changes: { reason, refunded } });
+      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: 'sales_order', entityId: id, action: 'cancelled', changes: { reason, refunded } });
       return d.locationId;
     });
     await notifyLocation(locationId);
@@ -318,6 +326,8 @@ async function internalInvoiceFromOrder(input: { orderId: number; contactId?: nu
     const total = new Decimal(inv.grandTotal);
     let room = total.minus(Decimal.max(total.minus(advance), 0).minus(inv.due));
     let excess = new Decimal(0);
+    // paid online (docs/27 §7d): the shop's "When the bill is less" — refund through Razorpay, or keep as an advance
+    const keep = await keepExcessOf(tx, bid, advRows.map((r) => r.paymentId));
     await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, orderId));
     const moved: Array<typeof s.paymentAllocations.$inferInsert> = [];
     const refunds: Array<typeof s.payments.$inferInsert> = [];
@@ -326,7 +336,7 @@ async function internalInvoiceFromOrder(input: { orderId: number; contactId?: nu
       if (take.gt(0)) moved.push({ paymentId: r.paymentId, documentId: inv.id, amount: take.toString() });
       room = room.minus(take);
       const left = new Decimal(r.amount).minus(take);
-      if (left.gt(0.004)) {
+      if (left.gt(0.004) && !keep.has(r.paymentId)) {
         excess = excess.plus(left);
         refunds.push({
           businessId: bid, locationId: d.locationId, contactId: inv.contactId, direction: 'out', paymentMethodId: r.methodId, accountId: r.accountId,
@@ -336,7 +346,10 @@ async function internalInvoiceFromOrder(input: { orderId: number; contactId?: nu
       }
     }
     if (moved.length) await tx.insert(s.paymentAllocations).values(moved);
-    if (refunds.length) await tx.insert(s.payments).values(refunds);
+    if (refunds.length) {
+      const made = await tx.insert(s.payments).values(refunds).returning({ id: s.payments.id, refundOfPaymentId: s.payments.refundOfPaymentId, amount: s.payments.amount });
+      await onlineRefundsMadeTx(tx, bid, made);
+    }
     await refreshPaid(tx, inv.id);
 
     // The order mirrors its invoice (a credit bill stays "due" on the board). Delivered only when requested —
@@ -443,7 +456,7 @@ async function setDelivered(session: Session, id: number, forceKitchen = false) 
         .where(and(eq(s.documents.type, "sales_order"), eq(s.documents.parentId, d.parentId), sql`${s.documents.id} <> ${id}`, sql`${s.documents.status} <> 'cancelled'`, sql`coalesce(${s.documents.deliveryStatus}, '') <> 'delivered'`));
       if (!Number(left?.n)) await tx.update(s.documents).set({ deliveryStatus: "delivered", deliveredAt: now, ...(kitchenStatus ? { kitchenStatus } : {}) }).where(eq(s.documents.id, d.parentId));
     }
-    await tx.insert(s.auditLogs).values({ businessId: bid, userId: session.user.id, entity: d.type, entityId: id, action: "delivered" });
+    await logEvent(tx, { businessId: bid, userId: session.user.id, entity: d.type, entityId: id, action: "delivered" });
     return d;
   });
 }
@@ -492,6 +505,7 @@ export async function pendingOrders(session: Session, locationId: number) {
     mobile: s.contacts.mobile,
     createdAt: s.documents.createdAt,
     items: ITEMS,
+    online: sql<boolean>`${ONLINE}`, // placed on the shop front (docs/27)
     // An open item at a station that has no screen (printer only): the counter must type the weight from the slip.
     noScreen: sql<boolean>`exists (select 1 from kitchen_tickets kt join kitchen_stations ks on ks.id = kt.station_id
       where kt.document_id = ${s.documents.id} and kt.status in ('sent', 'preparing') and not ks.has_display)`,
@@ -588,6 +602,11 @@ const BOARD_TAB = {
 /** Orders board scope: sales orders, plus POS sales that were sent to the kitchen (paid first, cut after). */
 const KITCHEN_OR_ORDER = sql`(${s.documents.type} = 'sales_order' or (${s.documents.type} = 'sale' and ${s.documents.isKitchenOrder} and ${s.documents.status} <> 'draft' and ${s.documents.parentId} is null))`;
 
+/** An order placed on the shop front (Store API, docs/27 §7b). */
+const ONLINE = sql`(${s.documents.type} = 'sales_order' and ${s.documents.source} = 'web')`;
+/** What the orders list shows of an online order: guest or signed in, how it is paid, what came in online. */
+export type OnlineListInfo = { guest: boolean; payment: "cod" | "pay_at_pickup" | "online" | null; paid: string | null; method: string | null; failed: boolean };
+
 export async function salesOrdersKpis(session: Session) {
   assertServerSession(session);
   const db = await getDb();
@@ -602,6 +621,10 @@ export async function salesOrdersKpis(session: Session) {
     waiting: sql<number>`count(*) filter (where ${BOARD_TAB.waiting})`,
     cutting: sql<number>`count(*) filter (where ${BOARD_TAB.cutting})`,
     handover: sql<number>`count(*) filter (where ${BOARD_TAB.handover})`,
+    // docs/27 — online orders still waiting for staff to confirm them, the oldest, and how many are already paid online
+    onlineToConfirm: sql<number>`count(*) filter (where ${ONLINE} and status = 'draft')`,
+    onlineOldest: sql<string | null>`min(created_at) filter (where ${ONLINE} and status = 'draft')`,
+    onlinePaid: sql<number>`count(*) filter (where ${ONLINE} and status = 'draft' and exists (select 1 from ecom_online_payments op where op.business_id = documents.business_id and op.document_id = documents.id and op.status = 'paid'))`,
   })
   .from(s.documents)
   .where(and(eq(s.documents.businessId, bid), KITCHEN_OR_ORDER, locationFilter(session)));
@@ -615,6 +638,9 @@ export async function salesOrdersKpis(session: Session) {
     waiting: Number(r[0]?.waiting ?? 0),
     cutting: Number(r[0]?.cutting ?? 0),
     handover: Number(r[0]?.handover ?? 0),
+    onlineToConfirm: Number(r[0]?.onlineToConfirm ?? 0),
+    onlineOldest: r[0]?.onlineOldest ? new Date(r[0].onlineOldest) : null,
+    onlinePaid: Number(r[0]?.onlinePaid ?? 0),
   };
 }
 
@@ -636,7 +662,7 @@ export const markDelivered = action({
 /** Delivery-date buckets for the orders board, on the promised time in the business's time zone. */
 export type OrderWhen = "all" | "today" | "tomorrow" | "upcoming" | "overdue";
 
-export async function listSalesOrders(session: Session, q: { search?: string; status?: string; orderType?: string; when?: string; date?: string; page?: number; pageSize?: number }) {
+export async function listSalesOrders(session: Session, q: { search?: string; status?: string; orderType?: string; from?: string; when?: string; date?: string; page?: number; pageSize?: number }) {
   assertServerSession(session);
   const db = await getDb();
   const bid = session.business!.id;
@@ -667,6 +693,9 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
   if (q.orderType && q.orderType !== "all") {
     conds.push(eq(s.documents.orderType, q.orderType));
   }
+  // docs/27 — From: Online (the shop front) / In shop (everything else)
+  if (q.from === "online") conds.push(ONLINE);
+  else if (q.from === "shop") conds.push(sql`not (${ONLINE})`);
   const tz = session.business!.timeZone ?? "Asia/Kolkata";
   const day = sql`(coalesce(${s.documents.promisedAt}, ${s.documents.docDate}) at time zone ${tz})::date`;
   const today = sql`(now() at time zone ${tz})::date`;
@@ -702,6 +731,13 @@ export async function listSalesOrders(session: Session, q: { search?: string; st
     customerMobile: s.contacts.mobile,
     location: s.locations.name,
     items: ITEMS,
+    online: sql<OnlineListInfo | null>`case when ${ONLINE} then jsonb_build_object(
+      'guest', coalesce((${s.documents.meta}->'online'->>'guest')::boolean, false),
+      'payment', ${s.documents.meta}->'online'->>'payment',
+      'paid', (select sum(op.amount)::text from ecom_online_payments op where op.business_id = ${s.documents.businessId} and op.document_id = ${s.documents.id} and op.status = 'paid'),
+      'method', (select op.method from ecom_online_payments op where op.business_id = ${s.documents.businessId} and op.document_id = ${s.documents.id} and op.status = 'paid' order by op.paid_at desc nulls last limit 1),
+      'failed', exists (select 1 from ecom_online_payments op where op.business_id = ${s.documents.businessId} and op.document_id = ${s.documents.id} and op.status = 'failed')
+    ) end`,
   })
   .from(s.documents)
   .leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId))
@@ -734,7 +770,8 @@ export async function getSalesOrder(session: Session, id: number) {
   const d = await db.query.documents.findFirst({
     where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "sales_order")),
   });
-  if (!d) return null;
+  // same locations as the orders list (locationFilter): an order elsewhere is "not found", not shown by its id
+  if (!d || (d.locationId != null && !can(session, "location.access_all") && !session.locationIds.includes(d.locationId))) return null;
 
   const [lines, customer, location, user, tickets] = await Promise.all([
     db.select({

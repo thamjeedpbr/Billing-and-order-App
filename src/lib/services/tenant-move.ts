@@ -8,7 +8,9 @@ import { migrateDatabase } from "@/lib/db/migrate";
 import { AppError } from "@/lib/errors";
 import { VIA_PARENT } from "@/lib/db/scope";
 import { seedPermissionRegistry } from "./provision";
-import { addToDirectory, checkDatabase, markTenant, recordTenant, tlsFor } from "./tenants";
+import { addToDirectory, changeTenantAddress, checkDatabase, markTenant, recordTenant, tlsFor } from "./tenants";
+import { open } from "@/lib/db/secret-box";
+import { logPlatform } from "@/lib/db/log";
 
 /**
  * D2 (docs/20 §6): one business's rows, out of the control database. Used to move a business into its own database
@@ -24,7 +26,18 @@ const CONTROL_ONLY = new Set(["permissions", "plans", "subscriptions", "subscrip
   // sync bookkeeping is per database: the new database starts its own change log
   "sync_meta", "sync_changes", "sync_inbox", "sync_conflicts", "sync_aliases", "sync_peers",
   // the country master: every database gets the same rows (same ids) from its migrations
-  "countries"]);
+  "countries",
+  // the AI connector (docs/26): tokens are looked up here before any business database is chosen — never moved,
+  // never deleted with the moved rows, never in an export file (token hashes)
+  "ai_connections", "ai_tool_calls", "ai_write_claims", "oauth_clients", "oauth_codes",
+  // the Store API's keys (docs/27): looked up here, by hash, before any business database is chosen
+  "store_api_keys", "store_api_errors",
+  // sign-in codes (docs/27 §6): found by WhatsApp's message id before any business database is chosen
+  "ecom_otp_requests",
+  // the platform's own integration settings (docs/27 §7e): control database only
+  "platform_settings",
+  // the log database addresses (docs/29): control database only
+  "log_databases", "database_sizes"]);
 
 export type TablePlan = { table: string; columns: string[]; where: string };
 
@@ -98,11 +111,75 @@ export async function moveBusiness(bid: number, url: string, directUrl: string |
     // every login of the business now opens the new database
     const logins = await control.select({ authUserId: s.users.authUserId }).from(s.users).where(eq(s.users.businessId, bid));
     for (const l of logins) await addToDirectory(l.authUserId, bid);
-    await control.insert(s.auditLogs).values({ businessId: bid, userId: null, entity: "tenant_database", entityId: bid, action: "moved", changes: { host: new URL(url).host, tables: Object.keys(counts).length, rows: Object.values(counts).reduce((a, n) => a + n, 0) } });
+    await logPlatform(control, { businessId: bid, userId: null, entity: "tenant_database", entityId: bid, action: "moved", changes: { host: new URL(url).host, tables: Object.keys(counts).length, rows: Object.values(counts).reduce((a, n) => a + n, 0) } });
     return { tables: Object.keys(counts).length, rows: Object.values(counts).reduce((a, n) => a + n, 0) };
   } catch (e) {
     // back to the control database, as it was — the business is usable again at once
     await control.delete(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, bid)).catch(() => {});
+    throw e instanceof AppError ? e : new AppError(`Move failed — the business stays where it was: ${e instanceof Error ? e.message : String(e)}`);
+  } finally {
+    await src.end({ timeout: 5 }).catch(() => {});
+    await dst.end({ timeout: 5 }).catch(() => {});
+  }
+}
+
+/**
+ * docs/29 §5a — a business that already has its own database, into a new (bigger) empty one: the business is paused,
+ * every table is copied whole in one transaction, counts are checked table by table, and only then does the business
+ * open the new address. The old database is left as it was (remove it at the provider once you are happy).
+ * Not while PCs work straight on the database (setup D): their login points at the old one.
+ */
+export async function moveToNewDatabase(bid: number, url: string, directUrl: string | null) {
+  const control = await getControlDb();
+  const [t] = await control.select().from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, bid));
+  if (t?.kind !== "cloud" || !t.urlSealed) throw new AppError("Only a business with its own cloud database — use Move to its own database first");
+  if (t.status !== "ready") throw new AppError("Its database must be ready (up to date) first");
+  if (t.deviceUrlSealed) throw new AppError("PCs work straight on this database (setup D). Remove their database login first, move, then give them a new one.");
+  const check = await checkDatabase(directUrl ?? url);
+  if (!check.ok) throw new AppError(check.error, "databaseUrl");
+  if (!check.fresh) throw new AppError("Use an empty database for the move", "databaseUrl");
+  const fromUrl = await open(t.directUrlSealed ?? t.urlSealed);
+  if (new URL(fromUrl).host === new URL(directUrl ?? url).host && new URL(fromUrl).pathname === new URL(directUrl ?? url).pathname) throw new AppError("That is the database it is in now", "databaseUrl");
+
+  // paused: its screens show "being set up" until the move ends either way
+  await control.update(s.tenantDatabases).set({ status: "provisioning", updatedAt: new Date() }).where(eq(s.tenantDatabases.businessId, bid));
+  const src = connect(fromUrl);
+  const dst = connect(directUrl ?? url);
+  try {
+    await migrateDatabase(dst);
+    const tables = await src<{ t: string; c: string[] }[]>`select c.table_name as t, array_agg(c.column_name::text order by c.ordinal_position) as c from information_schema.columns c
+      join information_schema.tables tb on tb.table_schema = c.table_schema and tb.table_name = c.table_name and tb.table_type = 'BASE TABLE'
+      where c.table_schema = 'public' group by 1 order by 1`;
+    const dstCols = new Map((await dst<{ t: string; c: string[] }[]>`select table_name as t, array_agg(column_name::text) as c from information_schema.columns where table_schema = 'public' group by 1`).map((r) => [r.t, new Set(r.c)]));
+    const counts: Record<string, number> = {};
+    await dst.begin(async (tx) => {
+      await tx.unsafe("set local session_replication_role = replica");
+      for (const { t: table, c } of tables) {
+        if (!dstCols.has(table)) throw new AppError(`Table "${table}" is missing in the new database`);
+        const list = c.filter((x) => dstCols.get(table)!.has(x)).map(q).join(", ");
+        await tx.unsafe(`delete from ${q(table)}`); // what the migrations seeded (countries, …) comes across from the old one
+        const [{ n }] = await src.unsafe<{ n: number }[]>(`select count(*)::int as n from ${q(table)}`) as unknown as [{ n: number }];
+        counts[table] = n;
+        if (!n) continue;
+        const out = await src.unsafe(`copy (select ${list} from ${q(table)}) to stdout`).readable();
+        const into = await tx.unsafe(`copy ${q(table)} (${list}) from stdin`).writable();
+        await new Promise<void>((resolve, reject) => { out.on("error", reject); into.on("error", reject); into.on("finish", () => resolve()); out.pipe(into); });
+      }
+      const ids = await tx<{ t: string; c: string }[]>`select table_name as t, column_name as c from information_schema.columns where table_schema = 'public' and is_identity = 'YES'`;
+      for (const { t: table, c } of ids) await tx.unsafe(`select setval(pg_get_serial_sequence('${q(table)}', '${c}'), coalesce((select max(${q(c)}) from ${q(table)}), 0) + 1, false)`);
+      for (const { t: table } of tables) {
+        const [{ n }] = await tx.unsafe<{ n: number }[]>(`select count(*)::int as n from ${q(table)}`) as unknown as [{ n: number }];
+        if (n !== counts[table]) throw new AppError(`Copy check failed for ${table}: ${counts[table]} rows in, ${n} in the new database`);
+      }
+    });
+    const [{ v }] = await dst<{ v: number }[]>`select count(*)::int as v from drizzle.__drizzle_migrations` as unknown as [{ v: number }];
+    await changeTenantAddress(bid, url, directUrl);
+    await markTenant(bid, "ready", v, null);
+    const rows = Object.values(counts).reduce((a, n) => a + n, 0);
+    await logPlatform(control, { businessId: bid, userId: null, entity: "tenant_database", entityId: bid, action: "moved_to_new_database", changes: { from: t.host, to: new URL(url).host, tables: tables.length, rows } });
+    return { tables: tables.length, rows, host: new URL(url).host };
+  } catch (e) {
+    await markTenant(bid, "ready", null, null).catch(() => {}); // back on the old database, as it was
     throw e instanceof AppError ? e : new AppError(`Move failed — the business stays where it was: ${e instanceof Error ? e.message : String(e)}`);
   } finally {
     await src.end({ timeout: 5 }).catch(() => {});

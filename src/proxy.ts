@@ -26,4 +26,6 @@ export async function proxy(request: NextRequest) {
   await sb.auth.getUser();
   return response;
 }
-export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg|apple-icon.png|api/health|s/|i/|t/|r/).*)"] };
+// /mcp, /.well-known/*, /oauth/*: the AI connector (docs/26) signs in with a bearer token, never the Supabase cookie
+// /api/store/*: the Store API (docs/27) — shop fronts on other domains, identified by their store key, never a cookie
+export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg|apple-icon.png|api/health|api/store/|s/|i/|t/|r/|mcp/?$|\\.well-known/|oauth/).*)"] };

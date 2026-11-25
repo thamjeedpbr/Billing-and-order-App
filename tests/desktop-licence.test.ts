@@ -42,6 +42,20 @@ describe("desktop licence standing", () => {
       expect(await desktopLicenceSub()).toMatchObject({ readOnly: true, licenceStatus: "clock" });
       vi.useRealTimers();
       expect((await desktopLicenceSub())?.readOnly).toBe(false);
+      // a clock that was set days ahead and is right again: stuck read-only, until a renewed licence (the website's
+      // own time) shows where "now" really is — and the old licence can't be shown again to undo that
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.now() + 5 * day);
+      expect((await desktopLicenceSub())?.readOnly).toBe(false);
+      vi.useRealTimers();
+      expect(await desktopLicenceSub()).toMatchObject({ readOnly: true, licenceStatus: "clock" });
+      await write({ ...base, lid: 2, issuedAt: new Date().toISOString() }); // renewed just now
+      expect((await desktopLicenceSub())?.readOnly).toBe(false);
+      await write(base); // the earlier licence, with the clock set back again
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.now() - 3 * day);
+      expect(await desktopLicenceSub()).toMatchObject({ readOnly: true, licenceStatus: "clock" });
+      vi.useRealTimers();
       await write({ ...base, issuedAt: new Date(Date.now() + 3 * day).toISOString() }); // a licence "from the future"
       expect(await desktopLicenceSub()).toMatchObject({ readOnly: true, licenceStatus: "clock" });
       rmSync(file);
