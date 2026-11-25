@@ -175,6 +175,21 @@ Chunking keeps each invocation well inside Edge Function limits (wall-clock ~150
 
 Edge Function secrets: `supabase secrets set JOB_RUNNER_SECRET=... R2_ACCESS_KEY=... R2_SECRET=... WHATSAPP_TOKEN=... RESEND_API_KEY=...`.
 
+## 6a. Platform email (welcome, plan reminders, password reset)
+
+Set up in **Super admin › Integrations › Email** (`platform_settings`, the API key sealed; else the server's `MAIL_*`
+variables): provider (`brevo` today — another is one entry in `PROVIDERS`, `lib/mail/send.ts`, over HTTP), API key,
+from email (a verified sender), from name, reply-to; **Send a test email** checks it. Templates: `lib/mail/templates.ts`.
+
+| When | What | How |
+| --- | --- | --- |
+| Super admin › New business succeeds | welcome to the owner: business name, sign-in link, plan / trial end (never the password) | `queueWelcome` → `mail_send` job, key `welcome:<business>:<email>` |
+| daily (`/api/cron`, control database, key = UTC date) | `subscription_reminders`: every `trial`/`active` subscription with an end date 0–30 days away (in the business's time zone) gets the step at or above its days left — **30, 15, 7, 5, 3, 2, 1, 0** — once per step and end date, to each Admin with an email (fallback: its logins) | `services/mail-notices.ts` → `mail_send`, key `expiry:<sub>:<end day>:<step>:<email>`; a missed day catches up with the next step, a renewal moves the end date so the steps start over |
+| `/forgot-password` (website only) | a one-time recovery link (Supabase `generateLink`, sent by our mail, not Supabase's mailer), 60 min, one a minute per login, same answer whether or not the email has a login | `services/password-reset.ts` → `/reset-password?token_hash=…` → `verifyOtp` + `updateUser` |
+
+`mail_send` is light: a failure retries with back-off (`attempts` / `max_attempts`); "not set up" fails the same way, so
+queued mails go out once the settings are saved — until they run out of attempts.
+
 ## 6. Job kinds (initial registry)
 
 | kind | class | handler summary | result |

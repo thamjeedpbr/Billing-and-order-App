@@ -10,6 +10,8 @@ import { seal } from "@/lib/db/secret-box";
 import { PLATFORM_SETTINGS, PLATFORM_SETTING_KEYS, storedPlatformSettings } from "@/lib/platform-settings";
 import { sendOtpOnWhatsapp } from "@/lib/store/otp-sender";
 import { logPlatform } from "@/lib/db/log";
+import { isMailProvider, MAIL_PROVIDERS, sendMail } from "@/lib/mail/send";
+import { testMail } from "@/lib/mail/templates";
 
 /**
  * Super admin › Integrations (docs/27 §7e): what each platform setting is and where it comes from — set here, from the
@@ -51,7 +53,9 @@ export const savePlatformSettings = superAction({
       const d = PLATFORM_SETTINGS.find((x) => x.key === k)!;
       const v = values[k]!.trim();
       if (!v) { clear.push(k); continue; }
-      if (/\s/.test(v) && d.key !== "whatsapp_otp.template") throw new AppError(`${d.label}: no spaces`, `values.${k}`);
+      if (/\s/.test(v) && d.key !== "whatsapp_otp.template" && d.key !== "mail.from_name") throw new AppError(`${d.label}: no spaces`, `values.${k}`);
+      if (d.key === "mail.provider" && !isMailProvider(v)) throw new AppError(`Pick one of: ${MAIL_PROVIDERS.map((p) => p.key).join(", ")}`, `values.${k}`);
+      if ((d.key === "mail.from_email" || d.key === "mail.reply_to") && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) throw new AppError("An email address, like no-reply@quikpair.com", `values.${k}`);
       if (d.key === "whatsapp_otp.phone_number_id" && !/^\d{6,30}$/.test(v)) throw new AppError("The phone number ID is the long number Meta shows (digits only), not the phone number", `values.${k}`);
       if (d.key === "whatsapp_otp.language" && !/^[a-z]{2,3}(_[A-Z]{2})?$/.test(v)) throw new AppError("A language code like en or en_US", `values.${k}`);
       set.push({ key: k, value: d.secret ? `${await seal(v)}|${tailOf(v) ?? ""}` : v, isSecret: d.secret });
@@ -85,5 +89,16 @@ export const sendTestOtp = superAction({
     if (r.reason === "not_configured") throw new AppError("Fill in the phone number ID and access token first, and save.");
     if (r.reason === "not_on_whatsapp") throw new AppError("That number isn't on WhatsApp.", "phone");
     throw new AppError(`WhatsApp said: ${(r.error ?? "error").slice(0, 200)}`);
+  },
+});
+
+/** Send a test email with the saved mail settings (Super admin › Integrations › Email). */
+export const sendTestEmail = superAction({
+  schema: z.object({ to: z.string().trim().toLowerCase().email("Type an email address") }),
+  run: async ({ to }) => {
+    const r = await sendMail(testMail(to));
+    if (r.ok) return { sent: true, messageId: r.messageId };
+    if (r.reason === "not_configured") throw new AppError("Fill in the API key and from email first, and save.");
+    throw new AppError(`The mail service said: ${(r.error ?? r.reason).slice(0, 240)}`);
   },
 });

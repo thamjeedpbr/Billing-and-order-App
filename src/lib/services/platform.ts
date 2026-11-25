@@ -264,6 +264,10 @@ export const createBusinessAdmin = superAction({
         await markTenant(id, "ready", version, null);
       }
       await addToDirectory(data.user.id, id);
+      // the owner's welcome email (docs/12 §6a): queued, so a mail problem never undoes the new business
+      await (await import("./mail-notices")).queueWelcome({ businessId: id, ownerEmail: input.ownerEmail, ownerName: input.ownerName, businessName: input.businessName, planName: plan?.name ?? null,
+        trialEnds: plan && input.trial && plan.trialDays > 0 ? new Date(Date.now() + plan.trialDays * 86400_000) : null, timeZone: newBusinessFields(country).timeZone ?? "Asia/Kolkata" })
+        .catch((e) => console.error("[welcome mail]", e instanceof Error ? e.message : e));
       revalidatePath("/admin", "layout");
       return { id };
     } catch (e) {

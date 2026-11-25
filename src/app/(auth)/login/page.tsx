@@ -36,14 +36,14 @@ async function signIn(formData: FormData) {
 
 const POINTS = ["Counter billing with kitchen & cutting stations", "Stock, batches and FIFO costing", "GST invoices, statements on WhatsApp", "Works on tablet, desktop and phone"];
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; next?: string; method?: string }> }) {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; next?: string; method?: string; reset?: string }> }) {
   const desktop = isDesktop();
   if (desktop && (await (await import("@/lib/desktop/login")).desktopNeedsSetup())) redirect("/setup");
   const existing = await getSession().catch(() => null); // an unavailable business still gets the sign-in page
   if (existing) redirect(await landingPath(existing));
   // <subdomain>.quikpair.com: the business's own sign-in page (docs/20 §3)
   const hostBusiness = desktop ? null : await (await import("@/lib/db/tenant")).businessForHost();
-  const { error, next, method } = await searchParams;
+  const { error, next, method, reset } = await searchParams;
   const pin = desktop && method === "pin";
   return (
     <main className="grid min-h-screen lg:grid-cols-[1.1fr_1fr]">
@@ -63,6 +63,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <p className="mb-5 text-[12.5px] text-ink-soft">{pin ? "Use your username and the PIN your admin set for you." : desktop ? "Use your email or username and password." : "Use the email and password your admin gave you."}</p>
           <form action={signIn} className="flex flex-col gap-3">{next && <input type="hidden" name="next" value={next} />}<input type="hidden" name="method" value={pin ? "pin" : "password"} />
             {error && <Alert>{error}</Alert>}
+            {reset && !error && <Alert tone="success">Password changed — sign in with the new one.</Alert>}
             <Field label={pin ? "Username" : desktop ? "Email or username" : "Email"} required><Input name="email" type={desktop ? "text" : "email"} required autoFocus autoComplete="username" className="!h-9" /></Field>
             {pin
               ? <Field label="PIN" required><Input name="pin" type="password" inputMode="numeric" pattern="[0-9]{4,8}" required autoComplete="off" className="!h-9" /></Field>
@@ -70,7 +71,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <Button type="submit" className="mt-1 !h-9 w-full">Sign in <span className="kbd !border-white/40 !bg-white/15 !text-white">↵</span></Button>
           </form>
           {desktop && <p className="mt-4 text-[12px]"><a className="text-brand hover:underline" href={pin ? "/login" : "/login?method=pin"}>{pin ? "Sign in with password instead" : "Sign in with PIN instead"}</a></p>}
-          <p className="mt-6 text-[11.5px] text-ink-soft">Forgot your password? Ask your admin to reset it under Settings → Users.</p>
+          {desktop
+            ? <p className="mt-6 text-[11.5px] text-ink-soft">Forgot your password? Ask your admin to reset it under Settings → Users.</p>
+            : <p className="mt-4 text-[12px]"><a className="text-brand hover:underline" href="/forgot-password">Forgot password?</a></p>}
           <p className="mt-2 text-[11.5px]"><a href="/privacy" className="text-ink-soft underline-offset-2 hover:text-brand hover:underline">Privacy policy</a></p>
           <ConnectionSwitch variant="login" />
         </div>

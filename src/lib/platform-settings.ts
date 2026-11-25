@@ -17,6 +17,12 @@ export const PLATFORM_SETTINGS = [
   { key: "whatsapp_otp.language", env: "WHATSAPP_OTP_LANGUAGE", group: "otp", label: "Language", secret: false, placeholder: "en", fallback: "en" },
   { key: "whatsapp_webhook.app_secret", env: "WHATSAPP_APP_SECRET", group: "webhook", label: "App secret", secret: true, placeholder: "Meta app › Settings › Basic › App secret" },
   { key: "whatsapp_webhook.verify_token", env: "WHATSAPP_VERIFY_TOKEN", group: "webhook", label: "Verify token", secret: true, placeholder: "Any long random text; the same in Meta's webhook setup" },
+  // docs/12 §6a — outgoing email (welcome, plan reminders, password reset): lib/mail/send.ts
+  { key: "mail.provider", env: "MAIL_PROVIDER", group: "mail", label: "Provider", secret: false, placeholder: "brevo", fallback: "brevo" },
+  { key: "mail.api_key", env: "MAIL_API_KEY", group: "mail", label: "API key", secret: true, placeholder: "Brevo › SMTP & API › API keys (xkeysib-…)" },
+  { key: "mail.from_email", env: "MAIL_FROM_EMAIL", group: "mail", label: "From email", secret: false, placeholder: "no-reply@quikpair.com (a verified sender)" },
+  { key: "mail.from_name", env: "MAIL_FROM_NAME", group: "mail", label: "From name", secret: false, placeholder: "Quikpair", fallback: "Quikpair" },
+  { key: "mail.reply_to", env: "MAIL_REPLY_TO", group: "mail", label: "Reply-to email", secret: false, placeholder: "support@quikpair.com (optional)" },
 ] as const satisfies ReadonlyArray<{ key: string; env: string; group: string; label: string; secret: boolean; placeholder: string; fallback?: string }>;
 
 export type PlatformSettingKey = (typeof PLATFORM_SETTINGS)[number]["key"];
