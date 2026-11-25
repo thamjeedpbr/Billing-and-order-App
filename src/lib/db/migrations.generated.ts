@@ -1053,6 +1053,24 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE TABLE \"ai_write_claims\" (\n\t\"connection_id\" bigint NOT NULL,\n\t\"input_hash\" text NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\tCONSTRAINT \"ai_write_claims_connection_id_input_hash_pk\" PRIMARY KEY(\"connection_id\",\"input_hash\")\n);",
    "ALTER TABLE \"ai_write_claims\" ADD CONSTRAINT \"ai_write_claims_connection_id_ai_connections_id_fk\" FOREIGN KEY (\"connection_id\") REFERENCES \"public\".\"ai_connections\"(\"id\") ON DELETE cascade ON UPDATE no action;"
   ]
+ },
+ {
+  "tag": "0053_overconfident_whiplash",
+  "when": 1795599336303,
+  "hash": "b2295c09a7189afab0ce983cc5771910393888553f49458712f9a5193d2bf5d6",
+  "statements": [
+   "CREATE TABLE \"storage_configs\" (\n\t\"business_id\" bigint PRIMARY KEY NOT NULL,\n\t\"provider\" text NOT NULL,\n\t\"preset\" text,\n\t\"endpoint\" text,\n\t\"region\" text,\n\t\"bucket\" text,\n\t\"access_key_id\" text,\n\t\"secret_sealed\" text,\n\t\"path_style\" boolean DEFAULT true NOT NULL,\n\t\"previous_sealed\" text,\n\t\"copy_status\" text DEFAULT 'idle' NOT NULL,\n\t\"copy_copied\" integer DEFAULT 0 NOT NULL,\n\t\"copy_error\" text,\n\t\"last_checked_at\" timestamp with time zone,\n\t\"last_error\" text,\n\t\"updated_by\" integer,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);"
+  ]
+ },
+ {
+  "tag": "0054_overconfident_galactus",
+  "when": 1795600195602,
+  "hash": "83b4c062a3839a6a6eace6aab2378b3eeb1529a8c18ae89127719573af1a9a39",
+  "statements": [
+   "CREATE TABLE \"backup_runs\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"backup_runs_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"key\" text,\n\t\"bytes\" bigint,\n\t\"status\" text NOT NULL,\n\t\"error\" text,\n\t\"manual\" boolean DEFAULT false NOT NULL,\n\t\"created_by\" integer,\n\t\"started_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"finished_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"backup_settings\" (\n\t\"business_id\" bigint PRIMARY KEY NOT NULL,\n\t\"enabled\" boolean DEFAULT true NOT NULL,\n\t\"keep_days\" integer,\n\t\"updated_by\" integer,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "CREATE INDEX \"backup_runs_business_idx\" ON \"backup_runs\" USING btree (\"business_id\",\"started_at\");"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

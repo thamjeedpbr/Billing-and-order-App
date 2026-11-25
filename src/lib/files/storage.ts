@@ -1,47 +1,51 @@
 import "server-only";
-import { createClient } from "@supabase/supabase-js";
+import { resolveStorage, ownerOfKey } from "./config";
 
 /**
- * File storage = Supabase Storage (decided 2026-09-14; 1 GB free tier is enough for Phase 1–3).
- * Buckets (private): products, attachments, exports, statements. Create once: see supabase/config.md.
- * Access pattern: server uploads with the service role; clients get short-lived signed URLs.
- * Swap to R2 later by re-implementing these three functions only.
+ * File storage (docs/12 §6b). Buckets: products, attachments, exports, statements. The store is picked per file from its
+ * key's owner (`<business_id>/…`): the business's own store (Settings › Storage), else the platform default (Super admin ›
+ * Storage), else the server's own Supabase Storage. The server uploads; clients get short-lived signed links.
+ * While a change of store is being copied, files not yet across are read from the store before it.
  */
 export type Bucket = "products" | "attachments" | "exports" | "statements";
-
-function admin() {
-  return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
-}
 
 /** Desktop app: files live in the install's data folder and are served by /api/files with a signed, expiring link. */
 const desktop = () => process.env.APP_RUNTIME === "desktop";
 const local = () => import("@/lib/desktop/files");
 
-/** Key convention: <business_id>/<entity>/<id>/<filename> so per-tenant policies and cleanup are trivial. */
+/** Key convention: <business_id>/<entity>/<id>/<filename> so per-tenant stores, policies and cleanup are trivial. */
 export async function uploadFile(bucket: Bucket, key: string, body: Blob | ArrayBuffer | Uint8Array, contentType: string) {
   if (desktop()) return (await local()).saveLocal(bucket, key, body);
-  const { error } = await admin().storage.from(bucket).upload(key, body, { contentType, upsert: true });
-  if (error) throw new Error(`upload failed: ${error.message}`);
+  await (await resolveStorage(ownerOfKey(key))).store.put(bucket, key, body, contentType);
   return key;
 }
 
 export async function signedUrl(bucket: Bucket, key: string, expiresInSeconds = 3600) {
   if (desktop()) return (await local()).localUrl(bucket, key, expiresInSeconds);
-  const { data, error } = await admin().storage.from(bucket).createSignedUrl(key, expiresInSeconds);
-  if (error || !data) throw new Error(`sign failed: ${error?.message}`);
-  return data.signedUrl;
+  const r = await resolveStorage(ownerOfKey(key));
+  // mid-move: a file not yet copied is still in the store before (one existence check, only while a copy is pending)
+  if (r.fallbacks.length && !(await r.store.has(bucket, key).catch(() => true))) {
+    for (const f of r.fallbacks) if (await f.has(bucket, key).catch(() => false)) { const u = await f.sign(bucket, key, expiresInSeconds); if (u) return u; }
+  }
+  const url = await r.store.sign(bucket, key, expiresInSeconds);
+  if (!url) throw new Error("sign failed: file not found");
+  return url;
 }
 
 export async function deleteFile(bucket: Bucket, key: string) {
   if (desktop()) return (await local()).deleteLocal(bucket, key);
-  const { error } = await admin().storage.from(bucket).remove([key]);
-  if (error) throw new Error(`delete failed: ${error.message}`);
+  const r = await resolveStorage(ownerOfKey(key));
+  await r.store.del(bucket, key);
+  // so a pending copy can't bring it back
+  for (const f of r.fallbacks) await f.del(bucket, key).catch(() => {});
 }
 
 /** The file's bytes and type (the Store API serves the online store's pictures this way, docs/27); null = not there. */
 export async function readFile(bucket: Bucket, key: string): Promise<{ body: ArrayBuffer; contentType: string } | null> {
   if (desktop()) return null;
-  const { data, error } = await admin().storage.from(bucket).download(key);
-  if (error || !data) return null;
-  return { body: await data.arrayBuffer(), contentType: data.type || "application/octet-stream" };
+  const r = await resolveStorage(ownerOfKey(key));
+  const got = await r.store.get(bucket, key).catch(() => null);
+  if (got) return got;
+  for (const f of r.fallbacks) { const g = await f.get(bucket, key).catch(() => null); if (g) return g; }
+  return null;
 }

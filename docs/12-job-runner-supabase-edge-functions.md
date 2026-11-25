@@ -123,6 +123,17 @@ project pauses `pg_cron` with it), and Vercel Hobby crons cannot run more than o
 Deploy: `pnpm cron:deploy` · logs: `pnpm cron:tail` · secret:
 `wrangler secret put JOB_RUNNER_SECRET --config workers/cron/wrangler.jsonc` (must match the Vercel value).
 
+**Current shape (VPS, deploy/vps).** The Worker's `crons` are empty; the VPS keeps the clock with two systemd timers,
+both calling the app on 127.0.0.1 with `Authorization: Bearer $JOB_RUNNER_SECRET`:
+
+| Timer | Schedule | Calls | Purpose |
+| --- | --- | --- | --- |
+| `billing-cron.timer` | every 5 min | `POST /api/cron` | drain light jobs in the control DB and every business DB, move waiting log lines, add log partitions |
+| `billing-keepalive.timer` | 02:30 Asia/Kolkata nightly | `POST /api/cron/keepalive` | `select 1` on the control DB, every cloud business DB and every log DB (`services/keepalive.ts`), whatever their status, so no Supabase project pauses; 503 + a failed unit when one doesn't answer |
+
+Logs: `journalctl -u billing-cron -n 20` · `journalctl -u billing-keepalive -n 40`. Every job is `light` today: nothing
+uses the Supabase Edge Function or pg_cron below.
+
 ## 5. Runner B — Supabase Edge Function `job-runner` (heavy jobs)
 
 `supabase/functions/job-runner/index.ts` (Deno):
@@ -163,6 +174,39 @@ Chunking keeps each invocation well inside Edge Function limits (wall-clock ~150
 3. Manual/ops: `supabase functions invoke job-runner` or a "Run now" button in the app that POSTs with the secret.
 
 Edge Function secrets: `supabase secrets set JOB_RUNNER_SECRET=... R2_ACCESS_KEY=... R2_SECRET=... WHATSAPP_TOKEN=... RESEND_API_KEY=...`.
+
+## 6a. Platform email (welcome, plan reminders, password reset)
+
+Set up in **Super admin › Integrations › Email** (`platform_settings`, the API key sealed; else the server's `MAIL_*`
+variables): provider (`brevo` today — another is one entry in `PROVIDERS`, `lib/mail/send.ts`, over HTTP), API key,
+from email (a verified sender), from name, reply-to; **Send a test email** checks it. Templates: `lib/mail/templates.ts`.
+
+| When | What | How |
+| --- | --- | --- |
+| Super admin › New business succeeds | welcome to the owner: business name, sign-in link, plan / trial end (never the password) | `queueWelcome` → `mail_send` job, key `welcome:<business>:<email>` |
+| daily (`/api/cron`, control database, key = UTC date) | `subscription_reminders`: every `trial`/`active` subscription with an end date 0–30 days away (in the business's time zone) gets the step at or above its days left — **30, 15, 7, 5, 3, 2, 1, 0** — once per step and end date, to each Admin with an email (fallback: its logins) | `services/mail-notices.ts` → `mail_send`, key `expiry:<sub>:<end day>:<step>:<email>`; a missed day catches up with the next step, a renewal moves the end date so the steps start over |
+| `/forgot-password` (website only) | a one-time recovery link (Supabase `generateLink`, sent by our mail, not Supabase's mailer), 60 min, one a minute per login, same answer whether or not the email has a login | `services/password-reset.ts` → `/reset-password?token_hash=…` → `verifyOtp` + `updateUser` |
+
+`mail_send` is light: a failure retries with back-off (`attempts` / `max_attempts`); "not set up" fails the same way, so
+queued mails go out once the settings are saved — until they run out of attempts.
+
+## 6b. File storage (platform default + a business's own store)
+
+Files (buckets `products`, `attachments`, `exports`, `statements`) go through `lib/files/storage.ts` (`uploadFile`, `signedUrl`, `readFile`, `deleteFile`). Keys start with the owner: `<business_id>/…`, or anything else (`log-trim/…`) for the platform (0).
+
+- **Where a file goes** (`lib/files/config.ts` `resolveStorage`): the business's own store (Settings › Storage, permission `settings.storage`, not on Manager) → else the platform default (Super admin › Storage) → else the server's own Supabase Storage. Config lives in the control table `storage_configs` (business_id 0 = platform); the secret is sealed with `DB_CRED_KEY`.
+- **Kinds** (`lib/files/drivers.ts`): `supabase` (one bucket per logical bucket) or `s3`, any S3-compatible store — Cloudflare R2, Amazon S3, Supabase S3, Backblaze B2, Wasabi, DigitalOcean Spaces, MinIO — signed with `aws4fetch`. In S3 the logical buckets are folders in one bucket: `<bucket>/<bucket name>/<key>`. Links are presigned GETs.
+- **Save = test first**: a small file is written, read back, listed and deleted under the owner's `.storage-check/` folder. A business's address must be public https (no localhost/private/link-local); the super admin may use http/private (own MinIO).
+- **Changing store**: the store before is kept sealed in `previous_sealed`; reads fall back to it (one existence check per link, only while a copy is pending) and the `storage_copy` job copies the owner's files across (the platform's copy skips businesses with their own store), a slice per run. When done, `previous_sealed` is cleared; nothing is deleted from the old store. On failure the screen offers Try again / Stop copying.
+- Desktop: unchanged — files stay in the install's data folder.
+
+## 6c. Nightly backups
+
+- **What**: each business's complete data, the same restorable `.backup.gz` as Super admin › Export data (docs/20 §6; restores with the desktop app's Restore or `boot.cjs restore`), saved with `uploadFile("exports", "<bid>/backups/business-<bid>-<yyyymmdd-hhmm>.backup.gz")` — so it lands in the business's own store when it has one (§6b), else the platform default.
+- **When**: the control cron tick queues `backup_daily` once per UTC day with `run_after` 20:30 UTC (02:00 IST). The job goes business by business (id order, ~2 minutes per run, then continues with `progress`); a business backed up in the last 20 hours is skipped; offline (desktop-only) businesses are skipped — their PCs back themselves up.
+- **Keeping**: `backup_settings` (control; 0 = platform: on/off + default keep days, Super admin › Storage › Daily backups; a business's row: its own keep days, Settings › Backups, permission `settings.backup`, not on Manager). After each backup, copies older than the keep time are deleted — never the newest good one. `backup_runs` records every run (ok / failed / deleted / running).
+- **By hand**: Settings › Backups › Back up now queues `backup_now` (once per 30 minutes); Download hands out a 10-minute signed link (logged).
+- Limits: the file is built in memory; Supabase's free plan refuses files over 50 MB (use R2/S3 or Supabase Pro for big businesses). The control database's own platform tables (plans, subscriptions, logins) are not in these files — that's Supabase's own backups.
 
 ## 6. Job kinds (initial registry)
 

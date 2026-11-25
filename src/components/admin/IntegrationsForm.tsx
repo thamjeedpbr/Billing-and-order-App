@@ -4,11 +4,12 @@ import { useRouter } from "next/navigation";
 import { Button, Field, Input } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { Box } from "@/components/admin/ui";
-import { savePlatformSettings, sendTestOtp, type PlatformSettingView } from "@/lib/services/platform-settings-admin";
+import { savePlatformSettings, sendTestEmail, sendTestOtp, type PlatformSettingView } from "@/lib/services/platform-settings-admin";
 
 const GROUPS: Array<{ key: string; title: string; hint: string }> = [
   { key: "otp", title: "WhatsApp sign-in codes", hint: "The platform's WhatsApp Business number that sends shop-front customers their sign-in code (every shop shares it). The template must be an approved Authentication template." },
   { key: "webhook", title: "WhatsApp delivery updates", hint: "Meta calls this address when a code could not be delivered, so the customer is told at once." },
+  { key: "mail", title: "Email", hint: "Sends the welcome email to a new company's owner, plan-ending reminders (30, 15, 7, 5, 3, 2, 1 and 0 days before) and password-reset links. Provider: brevo. The from email must be a verified sender in the provider's account." },
 ];
 
 function Source({ r }: { r: PlatformSettingView }) {
@@ -25,6 +26,8 @@ export function IntegrationsForm({ rows, webhookUrl }: { rows: PlatformSettingVi
   const [busy, setBusy] = useState(false);
   const [phone, setPhone] = useState("");
   const [testing, setTesting] = useState(false);
+  const [mailTo, setMailTo] = useState("");
+  const [mailing, setMailing] = useState(false);
   const dirty = Object.keys(vals).length > 0;
 
   const save = async (e: React.FormEvent) => {
@@ -46,6 +49,13 @@ export function IntegrationsForm({ rows, webhookUrl }: { rows: PlatformSettingVi
     const r = await sendTestOtp({ phone });
     setTesting(false);
     if (r.ok) toast("Test code sent: 123456"); else toast(r.error.fieldErrors?.phone?.[0] ?? r.error.message, "error");
+  };
+
+  const testEmail = async () => {
+    setMailing(true);
+    const r = await sendTestEmail({ to: mailTo });
+    setMailing(false);
+    if (r.ok) toast(`Test email sent to ${mailTo}`); else toast(r.error.fieldErrors?.to?.[0] ?? r.error.message, "error");
   };
 
   return (
@@ -73,6 +83,12 @@ export function IntegrationsForm({ rows, webhookUrl }: { rows: PlatformSettingVi
                 <div className="mt-1 flex items-end gap-2 border-t border-line-soft pt-2.5">
                   <Field label="Send a test code to"><Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91 98470 12345" /></Field>
                   <Button type="button" variant="secondary" disabled={testing || !phone.trim() || dirty} title={dirty ? "Save first" : undefined} onClick={test}>{testing ? "Sending…" : "Send"}</Button>
+                </div>
+              )}
+              {g.key === "mail" && (
+                <div className="mt-1 flex items-end gap-2 border-t border-line-soft pt-2.5">
+                  <Field label="Send a test email to"><Input type="email" value={mailTo} onChange={(e) => setMailTo(e.target.value)} placeholder="you@example.com" /></Field>
+                  <Button type="button" variant="secondary" disabled={mailing || !mailTo.trim() || dirty} title={dirty ? "Save first" : undefined} onClick={testEmail}>{mailing ? "Sending…" : "Send"}</Button>
                 </div>
               )}
               {g.key === "webhook" && (

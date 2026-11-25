@@ -197,3 +197,53 @@ export const platformSettings = pgTable("platform_settings", {
   updatedBy: integer("updated_by"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// docs/12 §6b — where files (pictures, attachments, exports) are kept. business_id 0 = the platform's default, set in
+// Super admin › Storage; a business's own row (Settings › Storage) wins for its files. No row at all = the built-in
+// Supabase Storage of the server's project. Control database only.
+export const storageConfigs = pgTable("storage_configs", {
+  businessId: fk("business_id").primaryKey(),       // no FK: 0 is the platform
+  // supabase = the server's own Supabase project · s3 = any S3-compatible store (R2, AWS S3, Supabase S3, B2, Wasabi…)
+  provider: text("provider").notNull(),
+  preset: text("preset"),                           // r2 | aws | supabase | b2 | wasabi | spaces | other — for the screen
+  endpoint: text("endpoint"),                       // https://<account>.r2.cloudflarestorage.com
+  region: text("region"),
+  bucket: text("bucket"),
+  accessKeyId: text("access_key_id"),
+  secretSealed: text("secret_sealed"),              // lib/db/secret-box.ts — never stored or shown in clear
+  pathStyle: boolean("path_style").notNull().default(true),
+  // the store files were in before the last change (sealed JSON): read from it until the copy is done, then cleared
+  previousSealed: text("previous_sealed"),
+  // idle | copying | failed (the copy of files from the previous store)
+  copyStatus: text("copy_status").notNull().default("idle"),
+  copyCopied: integer("copy_copied").notNull().default(0),
+  copyError: text("copy_error"),
+  lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+  lastError: text("last_error"),
+  updatedBy: integer("updated_by"),
+  ...timestamps,
+});
+
+// docs/12 §6c — daily backups of each business's data. business_id 0 = the platform's defaults (Super admin › Storage ›
+// Daily backups); a business's own row (Settings › Backups) sets how long its copies are kept. Control database only.
+export const backupSettings = pgTable("backup_settings", {
+  businessId: fk("business_id").primaryKey(),       // no FK: 0 is the platform
+  enabled: boolean("enabled").notNull().default(true), // the platform's row: daily backups on for everyone
+  keepDays: integer("keep_days"),                   // null = the platform's default
+  updatedBy: integer("updated_by"),
+  ...timestamps,
+});
+
+// Each backup made: the file is in the business's store (lib/files), bucket exports, key <business>/backups/…
+export const backupRuns = pgTable("backup_runs", {
+  id: id(),
+  businessId: fk("business_id").notNull(),
+  key: text("key"),
+  bytes: bigint("bytes", { mode: "number" }),
+  status: text("status").notNull(),                 // ok | failed | deleted
+  error: text("error"),
+  manual: boolean("manual").notNull().default(false),
+  createdBy: integer("created_by"),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+}, (t) => [index("backup_runs_business_idx").on(t.businessId, t.startedAt)]);

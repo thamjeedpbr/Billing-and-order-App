@@ -1,0 +1,17 @@
+# /etc/systemd/system/billing-keepalive.service — the nightly database keep-alive (docs/12 §4), started by billing-keepalive.timer.
+[Unit]
+Description=Billing & Order App database keep-alive (/api/cron/keepalive)
+After=billing@3101.service billing@3102.service
+
+[Service]
+Type=oneshot
+Slice=billing.slice
+User=billing
+Group=billing
+EnvironmentFile=/etc/billing/billing.env
+ExecStart=/usr/local/lib/billing/run-keepalive.sh
+TimeoutStartSec=300
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
