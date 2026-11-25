@@ -200,6 +200,14 @@ Files (buckets `products`, `attachments`, `exports`, `statements`) go through `l
 - **Changing store**: the store before is kept sealed in `previous_sealed`; reads fall back to it (one existence check per link, only while a copy is pending) and the `storage_copy` job copies the owner's files across (the platform's copy skips businesses with their own store), a slice per run. When done, `previous_sealed` is cleared; nothing is deleted from the old store. On failure the screen offers Try again / Stop copying.
 - Desktop: unchanged — files stay in the install's data folder.
 
+## 6c. Nightly backups
+
+- **What**: each business's complete data, the same restorable `.backup.gz` as Super admin › Export data (docs/20 §6; restores with the desktop app's Restore or `boot.cjs restore`), saved with `uploadFile("exports", "<bid>/backups/business-<bid>-<yyyymmdd-hhmm>.backup.gz")` — so it lands in the business's own store when it has one (§6b), else the platform default.
+- **When**: the control cron tick queues `backup_daily` once per UTC day with `run_after` 20:30 UTC (02:00 IST). The job goes business by business (id order, ~2 minutes per run, then continues with `progress`); a business backed up in the last 20 hours is skipped; offline (desktop-only) businesses are skipped — their PCs back themselves up.
+- **Keeping**: `backup_settings` (control; 0 = platform: on/off + default keep days, Super admin › Storage › Daily backups; a business's row: its own keep days, Settings › Backups, permission `settings.backup`, not on Manager). After each backup, copies older than the keep time are deleted — never the newest good one. `backup_runs` records every run (ok / failed / deleted / running).
+- **By hand**: Settings › Backups › Back up now queues `backup_now` (once per 30 minutes); Download hands out a 10-minute signed link (logged).
+- Limits: the file is built in memory; Supabase's free plan refuses files over 50 MB (use R2/S3 or Supabase Pro for big businesses). The control database's own platform tables (plans, subscriptions, logins) are not in these files — that's Supabase's own backups.
+
 ## 6. Job kinds (initial registry)
 
 | kind | class | handler summary | result |

@@ -56,7 +56,7 @@ describe("file storage (docs/12 §6b)", () => {
         }
         const f = files.get(key);
         if (req.method === "HEAD") return new Response(null, { status: f ? 200 : 404 });
-        if (req.method === "GET") return f ? new Response(f.body, { status: 200, headers: { "content-type": f.type } }) : new Response("<Error><Code>NoSuchKey</Code></Error>", { status: 404 });
+        if (req.method === "GET") return f ? new Response(f.body as BodyInit, { status: 200, headers: { "content-type": f.type } }) : new Response("<Error><Code>NoSuchKey</Code></Error>", { status: 404 });
         if (req.method === "DELETE") { files.delete(key); return new Response(null, { status: 204 }); }
         return new Response(null, { status: 400 });
       });
@@ -96,4 +96,14 @@ describe("file storage (docs/12 §6b)", () => {
       await expect(makeStore({ kind: "s3", ...c }).put("exports", "0/a", new Uint8Array([1]), "text/plain")).rejects.toThrow("upload failed: 403 AccessDenied — Access Denied");
     });
   });
+});
+
+describe("nightly backups (docs/12 §6c)", async () => {
+  const { nextBackupAt, KEEP_CHOICES, DEFAULT_KEEP_DAYS } = await import("@/lib/services/backups");
+  it("runs at 02:00 India time, once per UTC day", () => {
+    const r = nextBackupAt(new Date("2026-11-25T09:00:00Z"));
+    expect(r.key).toBe("2026-11-25");
+    expect(r.at.toISOString()).toBe("2026-11-25T20:30:00.000Z");
+  });
+  it("the default keep time is one of the choices", () => { expect(KEEP_CHOICES).toContain(DEFAULT_KEEP_DAYS); });
 });

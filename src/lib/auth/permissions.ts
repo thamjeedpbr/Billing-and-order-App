@@ -60,7 +60,7 @@ export const PERMISSIONS: PermissionDef[] = [
   ...def("delivery", ["assign_rider", "update_status", "view_own", "view_all", "zones.manage", "collect_cod", "cancel_in_transit"]),
   ...def("printer", ["manage", "agents.manage", "test_print", "view_queue", "retry_jobs", "scales.manage", "scales.test"]),
   ...def("report", ["sales", "sales_items", "purchases", "stock", "stock_value", "contacts", "ledger", "ageing_receivable", "ageing_payable", "payments", "day_book", "cash_book", "bank_book", "cash_flow", "register", "tax", "gst_sales", "gst_purchase", "profit_loss", "trial_balance", "balance_sheet", "expenses", "production", "kitchen", "activity_log", "export", "view_all_locations"]),
-  ...def("settings", ["business", "locations", "taxes", "numbering", "templates", "messages", "custom_fields", "modules", "labels", "payment_methods", "notifications", "whatsapp_api", "backup", "import_export", "jobs.view", "jobs.retry", "audit_log.view", "approval_rules", "devices", "conflicts", ["storage", { dangerous: true, label: "Connect the business's own file storage (S3, R2…)" }]]),
+  ...def("settings", ["business", "locations", "taxes", "numbering", "templates", "messages", "custom_fields", "modules", "labels", "payment_methods", "notifications", "whatsapp_api", ["backup", { dangerous: true, label: "Backups: download a copy of all the business's data; how long copies are kept" }], "import_export", "jobs.view", "jobs.retry", "audit_log.view", "approval_rules", "devices", "conflicts", ["storage", { dangerous: true, label: "Connect the business's own file storage (S3, R2…)" }]]),
   ...def("user", ["view", "create", "update", ["delete", { dangerous: true }], "deactivate", ["sign_out", { label: "Sign users out of every device" }], "reset_password", "assign_roles", "assign_locations", "assign_price_groups", "set_overrides", "set_commission", ["impersonate", { dangerous: true }]]),
   ...def("role", ["view", "create", "update", ["delete", { dangerous: true }], "clone"]),
 ];
@@ -88,7 +88,7 @@ export { OPTIONAL_MODULES } from "@/lib/modules/registry";
  */
 const BASE_ROLES: Record<string, (k: string) => boolean> = {
   Admin: () => true,
-  Manager: (k) => !k.startsWith("user.") && !k.startsWith("role.") && k !== "settings.business" && k !== "settings.storage" && k !== "lanes.view_assigned_only" && k !== "repair.view_assigned_only" && !["ecommerce.keys", "ecommerce.payments", "ecommerce.refund", "ai.manage"].includes(k) && !/\.(delete|cancel)$/.test(k),
+  Manager: (k) => !k.startsWith("user.") && !k.startsWith("role.") && k !== "settings.business" && k !== "settings.storage" && k !== "settings.backup" && k !== "lanes.view_assigned_only" && k !== "repair.view_assigned_only" && !["ecommerce.keys", "ecommerce.payments", "ecommerce.refund", "ai.manage"].includes(k) && !/\.(delete|cancel)$/.test(k),
   Cashier: (k) =>
     k.startsWith("pos.") || k.startsWith("sales_order.") || k.startsWith("cash_register.") ||
     // A counter hand who also runs a round: their own lanes, their own trips, their own figures.

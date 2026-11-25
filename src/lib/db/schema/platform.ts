@@ -223,3 +223,27 @@ export const storageConfigs = pgTable("storage_configs", {
   updatedBy: integer("updated_by"),
   ...timestamps,
 });
+
+// docs/12 §6c — daily backups of each business's data. business_id 0 = the platform's defaults (Super admin › Storage ›
+// Daily backups); a business's own row (Settings › Backups) sets how long its copies are kept. Control database only.
+export const backupSettings = pgTable("backup_settings", {
+  businessId: fk("business_id").primaryKey(),       // no FK: 0 is the platform
+  enabled: boolean("enabled").notNull().default(true), // the platform's row: daily backups on for everyone
+  keepDays: integer("keep_days"),                   // null = the platform's default
+  updatedBy: integer("updated_by"),
+  ...timestamps,
+});
+
+// Each backup made: the file is in the business's store (lib/files), bucket exports, key <business>/backups/…
+export const backupRuns = pgTable("backup_runs", {
+  id: id(),
+  businessId: fk("business_id").notNull(),
+  key: text("key"),
+  bytes: bigint("bytes", { mode: "number" }),
+  status: text("status").notNull(),                 // ok | failed | deleted
+  error: text("error"),
+  manual: boolean("manual").notNull().default(false),
+  createdBy: integer("created_by"),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+}, (t) => [index("backup_runs_business_idx").on(t.businessId, t.startedAt)]);

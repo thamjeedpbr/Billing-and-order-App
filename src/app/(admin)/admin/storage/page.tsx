@@ -3,19 +3,25 @@ import { AdminHeader, Box } from "@/components/admin/ui";
 import { StorageForm } from "@/components/files/StorageForm";
 import { STORAGE_PRESETS } from "@/lib/files/presets";
 import { platformStorageView } from "@/lib/services/storage-admin";
+import { platformBackupView } from "@/lib/services/backup-admin";
+import { PlatformBackupForm } from "@/components/files/BackupPanels";
 
 export const dynamic = "force-dynamic";
 
 /** Super admin › Storage (docs/12 §6b): where every business's files go unless it has a store of its own. */
 export default async function StoragePage() {
-  const { view, own } = await platformStorageView();
+  const [{ view, own }, backup] = await Promise.all([platformStorageView(), platformBackupView()]);
   const label = (k: string | null) => STORAGE_PRESETS.find((p) => p.key === k)?.label ?? "S3-compatible";
   return (
     <div className="flex flex-col gap-3.5">
-      <AdminHeader title="Storage" subtitle="Product pictures, attachments, exports and statements. A business can connect a store of its own in Settings › Storage; the rest use this one." />
+      <AdminHeader title="Storage" subtitle="Product pictures, attachments, exports, statements and nightly backups. A business can connect a store of its own in Settings › Storage; the rest use this one." />
       <div className="grid gap-3.5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Box title="Default store" pad>
           <StorageForm mode="platform" view={view} defaultLabel="" />
+        </Box>
+        <div className="flex flex-col gap-3.5">
+        <Box title="Daily backups" pad>
+          <PlatformBackupForm policy={backup.policy} summary={backup.summary} />
         </Box>
         <Box title={`Businesses with their own store (${own.length})`} pad>
           {own.length === 0 ? <p className="text-[12.5px] text-ink-soft">None — every business uses the default store.</p> : (
@@ -30,6 +36,7 @@ export default async function StoragePage() {
             </ul>
           )}
         </Box>
+        </div>
       </div>
     </div>
   );
