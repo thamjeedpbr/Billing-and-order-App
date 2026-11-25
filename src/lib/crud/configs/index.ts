@@ -243,7 +243,7 @@ export const printers = simple({
   fields: [
     { name: "name", label: "Printer name", type: "text", required: true, placeholder: "Kitchen printer 1" },
     { name: "locationId", label: "Location", type: "select", options: opts(s.locations) },
-    { name: "connection", label: "Connection type", type: "select", options: [{ value: "network", label: "Network (Ethernet / WiFi)" }, { value: "agent_usb", label: "USB via Print Agent" }, { value: "browser", label: "Browser dialog" }, { value: "usb_local", label: "USB on this computer (label printers — Chrome / Edge)" }] },
+    { name: "connection", label: "Connection type", type: "select", options: [{ value: "network", label: "Network (Ethernet / WiFi)" }, { value: "bluetooth", label: "Bluetooth (paired with a tablet or PC — that device prints)" }, { value: "agent_usb", label: "USB via Print Agent" }, { value: "browser", label: "Browser dialog" }, { value: "usb_local", label: "USB on this computer (label printers — Chrome / Edge)" }] },
     { name: "ipAddress", label: "IP address", type: "text", placeholder: "192.168.1.100", hint: "For network printers (port 9100 default)" },
     { name: "port", label: "Port", type: "number", placeholder: "9100" },
     { name: "paperWidthMm", label: "Paper width (mm)", type: "number", placeholder: "80" },
@@ -262,7 +262,7 @@ export const printers = simple({
   schema: z.object({
     name: z.string().trim().min(1),
     locationId: nullableInt,
-    connection: z.enum(["network", "agent_usb", "browser", "usb_local"]).default("network"),
+    connection: z.enum(["network", "bluetooth", "agent_usb", "browser", "usb_local"]).default("network"),
     ipAddress: z.string().trim().nullable().default(null),
     port: z.preprocess((v) => (v === "" ? 9100 : v), z.coerce.number().int()),
     paperWidthMm: z.preprocess((v) => (v === "" ? 80 : v), z.coerce.number().int()),

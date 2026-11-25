@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+  <title>Activate this tablet</title>
+  <style>
+    :root { --bg: #f4f7fc; --card: #fff; --ink: #0f172a; --soft: #64748b; --line: #dbe4f3; --brand: #0b3d91; --brand2: #2563eb; --ok: #15803d; --bad: #b91c1c; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body { background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    header { background: var(--brand); color: #fff; padding: 18px 20px; }
+    header h1 { margin: 0; font-size: 20px; }
+    header p { margin: 4px 0 0; opacity: .85; font-size: 13px; }
+    main { padding: 16px; max-width: 520px; margin: 0 auto; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+    .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+    .tabs button { flex: 1; background: #fff; color: var(--ink); border: 1px solid var(--line); font-weight: 600; }
+    .tabs button[aria-selected="true"] { border-color: var(--brand2); background: #eff5ff; color: var(--brand2); }
+    label { display: block; font-size: 13px; font-weight: 600; margin: 10px 0 4px; }
+    input { width: 100%; font: inherit; font-size: 16px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 8px; }
+    input.key { font-family: ui-monospace, monospace; text-transform: uppercase; letter-spacing: .04em; }
+    button { font: inherit; font-weight: 600; border-radius: 8px; padding: 11px 16px; border: 1px solid var(--brand2); background: var(--brand2); color: #fff; }
+    button.go { width: 100%; margin-top: 16px; }
+    button:disabled { opacity: .55; }
+    .msg { font-size: 14px; margin: 12px 0 0; min-height: 1.3em; }
+    .err { color: var(--bad); } .good { color: var(--ok); }
+    .soft { color: var(--soft); font-size: 13px; }
+    .links { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+    a { color: var(--brand2); font-weight: 600; text-decoration: none; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Activate this tablet</h1>
+    <p>Once, with internet. Then it bills on its own — and keeps in step with your business online when it can.</p>
+  </header>
+  <main>
+    <div class="card">
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="login" aria-selected="true">Sign in</button>
+        <button role="tab" data-tab="key" aria-selected="false">Activation key</button>
+      </div>
+      <form id="login">
+        <label for="email">Business admin's email</label><input id="email" type="email" autocomplete="username" required />
+        <label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required />
+        <button class="go" type="submit">Activate</button>
+      </form>
+      <form id="key" hidden>
+        <label for="k">Activation key</label><input id="k" class="key" placeholder="BOAPP-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" required />
+        <button class="go" type="submit">Activate</button>
+      </form>
+      <p class="msg" id="msg" role="status"></p>
+      <p class="soft" id="site"></p>
+    </div>
+    <div class="links">
+      <a href="#" id="back">‹ Change connection</a>
+      <a href="#" id="trial" hidden>Try it without activating</a>
+    </div>
+  </main>
+  <script>
+    // MainActivity: window.BillingConnect.activate / skipActivation / open (only on the app's own pages)
+    const C = window.BillingConnect;
+    const $ = (id) => document.getElementById(id);
+    const pending = {};
+    let seq = 0;
+    window.__connect = { done: (id, json) => { const f = pending[id]; delete pending[id]; if (f) f(JSON.parse(json)); } };
+    const call = (fn, ...args) => new Promise((res) => { const id = ++seq; pending[id] = res; C[fn](id, ...args); });
+
+    let st = {};
+    try { st = JSON.parse(C.state() || "{}"); } catch (e) {}
+    $("site").textContent = st.website ? `Your business on ${new URL(st.website).host}` : "";
+    $("trial").hidden = !st.trial;
+
+    for (const b of document.querySelectorAll(".tabs button")) b.onclick = () => {
+      for (const x of document.querySelectorAll(".tabs button")) x.setAttribute("aria-selected", String(x === b));
+      for (const f of ["login", "key"]) $(f).hidden = f !== b.dataset.tab;
+      $("msg").textContent = "";
+    };
+    const say = (text, cls) => { $("msg").textContent = text; $("msg").className = "msg " + (cls || ""); };
+    const submit = async (form, input) => {
+      const btn = form.querySelector("button"); btn.disabled = true;
+      say("Activating…");
+      const r = await call("activate", JSON.stringify(input));
+      if (!r.ok) { btn.disabled = false; say(r.error || "Activation failed", "err"); return; }
+      say(`Activated for ${r.business}. This tablet's bills are numbered ${r.node}.` + (r.syncs ? " Getting your business…" : ""), "good");
+      setTimeout(() => C.useTablet(), 1200);
+    };
+    $("login").onsubmit = (e) => { e.preventDefault(); submit($("login"), { method: "login", email: $("email").value, password: $("password").value }); };
+    $("key").onsubmit = (e) => { e.preventDefault(); submit($("key"), { method: "key", key: $("k").value }); };
+    $("back").onclick = (e) => { e.preventDefault(); C.open(); };
+    $("trial").onclick = (e) => { e.preventDefault(); C.skipActivation(); };
+  </script>
+</body>
+</html>

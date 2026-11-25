@@ -339,13 +339,13 @@ export async function reprintOrderKots(tx: Tx, businessId: number, documentId: n
 
 /** A test page for one printer (Settings › Printers › Test print). */
 export async function queueTestPrint(tx: Tx, businessId: number, printerId: number): Promise<number> {
-  const [p] = await tx.execute<{ id: number; name: string; location_id: number | null; ip: string | null; port: number; chars: number }>(sql`
-    select p.id, p.name, coalesce(p.location_id, (select id from locations where business_id = ${businessId} order by id limit 1)) as location_id,
+  const [p] = await tx.execute<{ id: number; name: string; location_id: number | null; ip: string | null; port: number; chars: number; connection: string }>(sql`
+    select p.id, p.name, p.connection, coalesce(p.location_id, (select id from locations where business_id = ${businessId} order by id limit 1)) as location_id,
       p.ip_address as ip, p.port, p.chars_per_line as chars from printers p where p.id = ${printerId} and p.business_id = ${businessId}`);
   if (!p) throw new AppError("Printer not found");
   if (!p.location_id) throw new AppError("Give the printer a location first");
   const w = Math.max(24, Math.min(64, p.chars ?? 48));
-  const text = [center("*** TEST PRINT ***", w), center(p.name, w), "-".repeat(w), `Address: ${p.ip ?? "-"}:${p.port}`, `Width:   ${w} characters`,
+  const text = [center("*** TEST PRINT ***", w), center(p.name, w), "-".repeat(w), p.connection === "bluetooth" ? "Connection: Bluetooth" : `Address: ${p.ip ?? "-"}:${p.port}`, `Width:   ${w} characters`,
     "1234567890".repeat(Math.ceil(w / 10)).slice(0, w), "If this line is complete, the width is right.", "-".repeat(w), new Date().toISOString()].join("\n");
   return enqueueJob(tx, { businessId, locationId: Number(p.location_id), printerId, kind: "test", payload: text, previewText: text, refTable: "printers", refId: printerId });
 }
@@ -383,14 +383,28 @@ export type ClaimedJob = { id: number; kind: string; payload: string; printer: {
  */
 export async function claimNetworkJobs(tx: Tx, who: { agentId: number; businessId: number; locationId: number | null; /** only jobs of these printers (lib/print/run.ts) */ printerIds?: number[] }): Promise<ClaimedJob[]> {
   if (who.printerIds && !who.printerIds.length) return [];
+  return claimWhere(tx, who.businessId, sql`p.connection = 'network' and coalesce(p.ip_address, '') <> '' ${who.locationId == null ? sql`` : sql`and j.location_id = ${who.locationId}`}
+    ${who.printerIds ? sql`and p.id in (${sql.join(who.printerIds.map((n) => sql`${n}`), sql`, `)})` : sql``}`);
+}
+
+/**
+ * Jobs of Bluetooth printers (kitchen-orders.md §3, "Bluetooth"): printed by the tablet or PC the printer is paired
+ * with — the app on that device names the printers it holds and sends the bytes itself. Same rules as the others;
+ * `locationId` limits a station screen unlocked with its PIN to its own location.
+ */
+export async function claimBluetoothJobs(tx: Tx, who: { businessId: number; locationId?: number | null }, printerIds: number[]): Promise<ClaimedJob[]> {
+  const ids = [...new Set(printerIds.filter((n) => Number.isInteger(n) && n > 0))].slice(0, 20);
+  if (!ids.length) return [];
+  return claimWhere(tx, who.businessId, sql`p.connection = 'bluetooth' and p.id in ${ids} ${who.locationId == null ? sql`` : sql`and j.location_id = ${who.locationId}`}`);
+}
+
+async function claimWhere(tx: Tx, businessId: number, which: ReturnType<typeof sql>): Promise<ClaimedJob[]> {
   const rows = await tx.execute<{ id: number; kind: string; payload: string; printer_id: number; name: string; ip: string | null; port: number; profile: string; cut: boolean; buzzer: boolean }>(sql`
     with c as (
       update print_jobs set status = 'sent', claimed_at = now(), attempts = attempts + 1
       where id in (
         select j.id from print_jobs j join printers p on p.id = j.printer_id
-        where j.business_id = ${who.businessId} and p.business_id = ${who.businessId} and p.connection = 'network' and p.is_active
-          and coalesce(p.ip_address, '') <> '' ${who.locationId == null ? sql`` : sql`and j.location_id = ${who.locationId}`}
-          ${who.printerIds ? sql`and p.id in (${sql.join(who.printerIds.map((n) => sql`${n}`), sql`, `)})` : sql``}
+        where j.business_id = ${businessId} and p.business_id = ${businessId} and p.is_active and ${which}
           and j.attempts < ${MAX_PRINT_ATTEMPTS}
           and (j.status in ('queued', 'failed') or (j.status = 'sent' and j.claimed_at < now() - interval '2 minutes'))
         order by j.id asc limit 20

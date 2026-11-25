@@ -22,7 +22,8 @@ function displayName(c: Pick<ContactInput, "entityType" | "businessName" | "pref
   return (c.entityType === "business" ? c.businessName || person : person || c.businessName || "") || "Unnamed";
 }
 
-const nextCode = async (businessId: number, kind: string) => nextContactCode(await getDb(), businessId, kind);
+/** Runs on the caller's transaction: a query on another connection would wait for ever on a one-session database (docs/24 §3.3b). */
+const nextCode = (db: Tx, businessId: number, kind: string) => nextContactCode(db, businessId, kind);
 
 async function saveAddresses(db: Tx, contactId: number, input: ContactInput) {
   // only the form's own rows: addresses a customer saved in the shop front (source = online) stay as they are
@@ -66,7 +67,7 @@ const createContactAs = (permission: string) => action({
     await assertGroups(db, bid, input);
     const id = await db.transaction(async (tx) => {
       const [row] = await tx.insert(s.contacts).values({
-        ...toRow(input), businessId: bid, code: input.code || (await nextCode(bid, input.kind)), displayName: displayName(input), publicToken: ulid().toLowerCase(), createdBy: session.user.id,
+        ...toRow(input), businessId: bid, code: input.code || (await nextCode(tx, bid, input.kind)), displayName: displayName(input), publicToken: ulid().toLowerCase(), createdBy: session.user.id,
       }).returning({ id: s.contacts.id });
       await saveAddresses(tx, row!.id, input);
       await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "contact", entityId: row!.id, action: "created" });
@@ -281,7 +282,7 @@ export async function importContacts(kind: "customer" | "supplier", rows: Import
     try {
       const input = parsed.data;
       const id = await db.transaction(async (tx) => {
-        const [row] = await tx.insert(s.contacts).values({ ...toRow(input), businessId: bid, code: input.code || (await nextCode(bid, input.kind)), displayName: displayName(input), publicToken: ulid().toLowerCase(), createdBy: session.user.id }).returning({ id: s.contacts.id });
+        const [row] = await tx.insert(s.contacts).values({ ...toRow(input), businessId: bid, code: input.code || (await nextCode(tx, bid, input.kind)), displayName: displayName(input), publicToken: ulid().toLowerCase(), createdBy: session.user.id }).returning({ id: s.contacts.id });
         await saveAddresses(tx, row!.id, input);
         await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "contact", entityId: row!.id, action: "imported" });
         return row!.id;

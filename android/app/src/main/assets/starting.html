@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+  <title>Starting</title>
+  <style>
+    :root { --bg: #f4f7fc; --card: #fff; --ink: #0f172a; --soft: #64748b; --line: #dbe4f3; --brand: #0b3d91; --brand2: #2563eb; --bad: #b91c1c; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body { background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; display: grid; place-items: center; padding: 16px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 24px; width: 100%; max-width: 440px; text-align: center; }
+    h1 { margin: 12px 0 4px; font-size: 20px; color: var(--brand); }
+    p { margin: 0; color: var(--soft); }
+    #text.err { color: var(--bad); }
+    .spin { display: inline-block; width: 34px; height: 34px; border: 4px solid var(--line); border-top-color: var(--brand2); border-radius: 50%; animation: s 0.8s linear infinite; }
+    @keyframes s { to { transform: rotate(360deg); } }
+    .row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 18px; }
+    button { font: inherit; font-weight: 600; border-radius: 8px; padding: 10px 16px; border: 1px solid var(--brand2); background: var(--brand2); color: #fff; }
+    button.ghost { background: #fff; color: var(--brand2); }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="spin" id="spin"></div>
+    <h1 id="title">Starting</h1>
+    <p id="text">Starting…</p>
+    <div class="row">
+      <button id="again" hidden>Try again</button>
+      <button id="clear" hidden>Start empty and download</button>
+      <button id="change" class="ghost" hidden>Change connection</button>
+    </div>
+  </div>
+  <script>
+    // The app's own server on this tablet is starting (MainActivity.startTablet); the page opens by itself when it is ready.
+    const C = window.BillingConnect;
+    const $ = (id) => document.getElementById(id);
+    window.__starting = (text, failed, ownData) => {
+      $("text").textContent = text;
+      $("text").className = failed ? "err" : "";
+      $("title").textContent = failed ? "Could not start" : ownData ? "This tablet has its own business" : "Starting";
+      $("spin").hidden = failed || !!ownData; $("again").hidden = !failed; $("change").hidden = !failed && !ownData;
+      $("clear").hidden = !ownData;
+    };
+    // an activated tablet that was set up on its own first: its own business must go before the website's comes down
+    $("clear").onclick = () => {
+      if (!confirm("Delete everything this tablet saved on its own — its bills, products and customers — and download your business from the website instead?\n\nThis can't be undone.")) return;
+      window.__starting("Clearing this tablet's own data…", false, false);
+      C.clearTabletData();
+    };
+    $("again").onclick = () => { window.__starting("Starting…", false); C.retryTablet(); };
+    $("change").onclick = () => C.open();
+    try { const s = JSON.parse(C.tabletState() || "{}"); if (s.text) window.__starting(s.text, !!s.failed, !!s.ownData); } catch (e) {}
+    // a way out if it takes too long
+    setTimeout(() => { $("change").hidden = false; }, 20000);
+  </script>
+</body>
+</html>

@@ -40,7 +40,7 @@ export async function desktopSignIn(login: string, secret: string, method: "pass
       .limit(5);
     for (const u of rows) if (await verifySecret(secret, method === "pin" ? u.pinHash : u.passwordHash)) return { r: "ok" as const, u };
     if (method === "password") {
-      const online = await checkOnWebsite(who, secret, rows.filter((u) => !u.passwordHash).map((u) => u.authUserId));
+      const online = await checkOnWebsite(tx, who, secret, rows.filter((u) => !u.passwordHash).map((u) => u.authUserId));
       const u = rows.find((x) => x.authUserId === online);
       if (u) { await tx.update(s.users).set({ passwordHash: await hashSecret(secret) }).where(eq(s.users.id, u.id)); return { r: "ok" as const, u }; }
     }
@@ -70,15 +70,15 @@ export async function desktopNeedsSetup(): Promise<boolean> {
  * The website's answer for a login this PC has no password for (only for an email, only once the business was
  * downloaded from the website, only users with no hash here). Null when offline, wrong, or not one of `candidates`.
  */
-async function checkOnWebsite(email: string, password: string, candidates: string[]): Promise<string | null> {
+async function checkOnWebsite(db: Pick<Awaited<ReturnType<typeof getDb>>, "execute">, email: string, password: string, candidates: string[]): Promise<string | null> {
   const site = process.env.DESKTOP_APP_URL;
   // the website answers only a registered PC: the shell hands this server the device token (never stored here)
   const token = (await import("@/lib/sync/client")).currentDeviceToken();
   if (!site || !token || !candidates.length || !email.includes("@")) return null;
   // setup D: the database is the business's own, shared with the website — its users are the website's users.
   // Otherwise only once this PC has downloaded the business from the website.
+  // read on the caller's transaction: a second connection would wait for ever on a one-session database (docs/24 §3.3b)
   if (process.env.DESKTOP_SETUP !== "direct") {
-    const db = await getDb();
     const [synced] = await db.execute<{ v: string }>(sql`select value as v from sync_meta where key = 'sync.state'`);
     if (!synced || !(JSON.parse(synced.v) as { pull?: unknown }).pull) return null;
   }

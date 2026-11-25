@@ -1,4 +1,5 @@
 "use server";
+import { z } from "zod";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -234,4 +235,44 @@ export async function recallLastBumpedAction(stationId: number) {
   } catch (e) {
     return { ok: false, error: e instanceof AppError ? e.message : "Something went wrong" };
   }
+}
+
+// ---- Bluetooth printers (kitchen-orders.md §3): the tablet or PC a printer is paired with prints its tickets ----
+
+const btClaim = z.object({ printerIds: z.array(z.coerce.number().int().positive()).max(20), stationId: z.coerce.number().int().positive().nullable().default(null) });
+const btAck = z.object({ jobId: z.coerce.number().int().positive(), ok: z.boolean(), error: z.string().max(500).nullable().default(null), stationId: z.coerce.number().int().positive().nullable().default(null) });
+
+/**
+ * Who is printing: anyone signed in to the business on this device (printing is what a counter or kitchen device
+ * does — still allowed when read-only), or a station screen unlocked with its PIN — then only its own location's jobs.
+ */
+async function printingDevice(stationId: number | null): Promise<{ businessId: number; locationId: number | null }> {
+  const session = await getSession();
+  if (session?.business) return { businessId: session.business.id, locationId: null };
+  if (stationId) { const g = await kdsGuard(stationId); return { businessId: g.businessId, locationId: g.locationId }; }
+  throw new AppError("Sign in to print");
+}
+
+/** The queued tickets of the Bluetooth printers this device holds, as printer-ready bytes (base64). */
+export async function claimBluetoothPrintsAction(input: { printerIds: number[]; stationId?: number | null }) {
+  return safely(async () => {
+    const v = btClaim.parse(input);
+    if (!v.printerIds.length) return [];
+    const who = await printingDevice(v.stationId);
+    const { claimBluetoothJobs } = await import("./print");
+    const { jobBytes } = await import("@/lib/print/bytes");
+    const jobs = await claimBluetoothJobs((await getDb()) as never, who, v.printerIds);
+    return jobs.map((j) => ({ id: j.id, printerId: j.printer.id, printer: j.printer.name, data: Buffer.from(jobBytes(j)).toString("base64") }));
+  });
+}
+
+/** What happened to a ticket this device sent to its Bluetooth printer. A failure is tried again (5 tries in all). */
+export async function ackBluetoothPrintAction(input: { jobId: number; ok: boolean; error?: string | null; stationId?: number | null }) {
+  return safely(async () => {
+    const v = btAck.parse(input);
+    const who = await printingDevice(v.stationId);
+    const { ackJob } = await import("./print");
+    if (!(await ackJob((await getDb()) as never, who, v.jobId, v.ok, v.error ?? undefined))) throw new AppError("That ticket isn't waiting for this device");
+    return undefined;
+  });
 }

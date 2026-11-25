@@ -2,6 +2,7 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "./schema";
+import { localSocket, oneSession } from "./local-socket";
 import { withLogFrames } from "./log-frame";
 
 const isWorkers = typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers";
@@ -65,7 +66,8 @@ export async function getControlDb(): Promise<Db> {
   if (!_shared) {
     const url = process.env.DATABASE_URL ?? (await connectionString());
     // desktop on setup D (docs/24 §2): the business's own database over the internet — TLS, unless it says otherwise
-    _shared = isDirectDesktop() && !/[?&]sslmode=/.test(url) && !/@(localhost|127\.0\.0\.1)[:/]/.test(url) ? make(url, { ...poolOpts, ssl: "require" }) : make(url);
+    // a tablet (docs/24 §3): PGlite behind a Unix socket — one session, so one connection, kept open
+    _shared = isDirectDesktop() && !/[?&]sslmode=/.test(url) && !/@(localhost|127\.0\.0\.1)[:/]/.test(url) ? make(url, { ...poolOpts, ssl: "require" }) : make(url, { ...poolOpts, ...localSocket(), ...oneSession() });
   }
   return _shared;
 }

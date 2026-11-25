@@ -6,6 +6,7 @@ import { createPrintAgentKey, printJobStatus, revokePrintAgentKey, testPrinter }
 import { displayTimeZone } from "@/lib/format";
 import { labelPrinterToolAction } from "@/app/(app)/products/labels/actions";
 import { LocalDeviceControls, saveCommandsFile, sendToLocalPrinter, useLocalDevice } from "./LabelPrinterBox";
+import { BluetoothPrinterPicker } from "./BluetoothPrinting";
 
 type PrinterRow = { id: number; name: string; connection: string; ip: string | null; port: number; profile?: string };
 type AgentRow = { id: number; name: string; location: string; lastSeenAt: string | null; version: string | null; isActive: boolean };
@@ -30,7 +31,9 @@ export function PrinterTools({ printers, agents, locations, canTest, canAgents }
       if (s.data.status === "printed") { setTest((t) => ({ ...t, [p.id]: "✓ Printed" })); return; }
       if (s.data.status === "failed" && s.data.error) setTest((t) => ({ ...t, [p.id]: `Not printed yet: ${s.data.error}` }));
     }
-    setTest((t) => ({ ...t, [p.id]: t[p.id]?.startsWith("Not printed") ? t[p.id]! : "Waiting — no PC has collected it. Is the desktop app running at the shop (and, for website orders, a print agent set up below)?" }));
+    setTest((t) => ({ ...t, [p.id]: t[p.id]?.startsWith("Not printed") ? t[p.id]! : p.connection === "bluetooth"
+      ? "Waiting — no device has collected it. Open the app on the tablet or PC the printer is paired with, and choose it there (Use on this device)."
+      : "Waiting — no PC has collected it. Is the desktop app running at the shop (and, for website orders, a print agent set up below)?" }));
   }
 
   /** Label printers (TSPL / ZPL): a test label or "find the gap", queued — or saved as a .prn file for a USB printer. */
@@ -54,16 +57,16 @@ export function PrinterTools({ printers, agents, locations, canTest, canAgents }
       {canTest && printers.length > 0 && (
         <Card>
           <h2 className="mb-1 font-bold">Test print</h2>
-          <p className="mb-2 text-[12px] text-ink-soft">Prints a short test page. Network printers are printed by the desktop app on the shop&apos;s network.</p>
+          <p className="mb-2 text-[12px] text-ink-soft">Prints a short test page. Network printers are printed by the desktop app on the shop&apos;s network; Bluetooth printers by the tablet or PC they are paired with.</p>
           <table className="dt"><tbody>{printers.map((p) => (
             <tr key={p.id}>
-              <td className="font-medium">{p.name}<div className="text-[11.5px] text-ink-soft">{p.connection === "network" ? `${p.ip ?? "no IP"}:${p.port}` : p.connection === "agent_usb" ? "USB — not supported yet, use a network printer" : p.connection === "usb_local" ? "USB on this computer — printed by Chrome / Edge here" : "browser"}</div></td>
+              <td className="font-medium">{p.name}<div className="text-[11.5px] text-ink-soft">{p.connection === "bluetooth" ? <span className="mt-1 block"><BluetoothPrinterPicker printerId={p.id} printerName={p.name} /></span> : p.connection === "network" ? `${p.ip ?? "no IP"}:${p.port}` : p.connection === "agent_usb" ? "USB — not supported yet, use a network printer" : p.connection === "usb_local" ? "USB on this computer — printed by Chrome / Edge here" : "browser"}</div></td>
               <td className="text-[12.5px]">{test[p.id] ?? ""}</td>
               <td className="whitespace-nowrap text-right">{(p.profile === "tspl" || p.profile === "zpl") && p.connection === "usb_local" ? <LocalLabelTools p={p} onMessage={(m) => setTest((x) => ({ ...x, [p.id]: m }))} /> : p.profile === "tspl" || p.profile === "zpl" ? <span className="inline-flex gap-1">
                 <Button variant="secondary" disabled={p.connection !== "network" || !p.ip} onClick={() => void labelTool(p, "test", false)}>Test label</Button>
                 <Button variant="secondary" disabled={p.connection !== "network" || !p.ip} onClick={() => void labelTool(p, "calibrate", false)} title="The printer feeds a few labels and learns where each starts — do it after loading a new roll">Calibrate</Button>
                 <Button variant="ghost" onClick={() => void labelTool(p, "test", true)} title="The test label as a file, for a USB printer's own tool">Download .prn</Button>
-              </span> : <Button variant="secondary" disabled={p.connection !== "network" || !p.ip} onClick={() => void runTest(p)}>Test print</Button>}</td>
+              </span> : <Button variant="secondary" disabled={p.connection === "bluetooth" ? false : p.connection !== "network" || !p.ip} onClick={() => void runTest(p)}>Test print</Button>}</td>
             </tr>
           ))}</tbody></table>
         </Card>

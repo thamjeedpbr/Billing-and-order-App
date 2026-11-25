@@ -1,0 +1,9 @@
+{
+  "name": "android-offline-spike",
+  "private": true,
+  "description": "A0 spike (docs/24 §3.3): can the app's server and database run on an Android tablet?",
+  "dependencies": {
+    "@electric-sql/pglite": "0.5.16",
+    "@electric-sql/pglite-socket": "0.2.19"
+  }
+}

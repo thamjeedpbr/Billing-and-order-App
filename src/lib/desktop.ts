@@ -15,10 +15,20 @@ type DesktopBridge = {
   /** Android only: how this tablet is connected (Online / a shop PC), and the screen to change it (docs/23). */
   connection?: () => { mode: "online" | "host"; label: string } | null;
   changeConnection?: () => void;
+  /**
+   * Bluetooth printers paired with this device (kitchen-orders.md §3, "Bluetooth"): Android — the tablet's paired
+   * devices; Windows — the Bluetooth COM ports. `write` sends printer-ready bytes (base64). Newer apps only.
+   */
+  bluetooth?: BluetoothBridge;
+};
+export type BluetoothDevice = { id: string; name: string };
+export type BluetoothBridge = {
+  list: () => Promise<{ ok: true; devices: BluetoothDevice[] } | { ok: false; error: string }>;
+  write: (device: string, base64: string) => Promise<{ ok: boolean; error?: string }>;
 };
 /** What the Android app puts on the page (MainActivity.Bridge): plain strings; slow calls answer through __billingAndroid.done. */
 type AndroidBridge = { rememberHosts: (json: string) => boolean; request: (id: number, op: string, json: string) => void; version: () => string;
-  /** Newer apps only. */ connection?: () => string; changeConnection?: () => void;
+  /** Newer apps only. */ connection?: () => string; changeConnection?: () => void; hasBluetooth?: () => boolean;
   /** Newer apps only: write a file the page made to the tablet's Downloads folder (lib/download.ts). False when it couldn't. */
   saveFile?: (name: string, mime: string, base64: string) => boolean };
 declare global { interface Window { desktop?: DesktopBridge; BillingAndroid?: AndroidBridge; __billingAndroid?: { done: (id: number, json: string) => void } } }
@@ -39,6 +49,10 @@ function fromAndroid(a: AndroidBridge): DesktopBridge {
       connection: () => { try { const c = JSON.parse(a.connection!()) as { mode?: string; label?: string }; return c.mode ? { mode: c.mode === "host" ? "host" : "online", label: c.label ?? "" } : null; } catch { return null; } },
       changeConnection: () => a.changeConnection!(),
     } : {}),
+    ...(a.hasBluetooth?.() ? { bluetooth: {
+      list: () => ask("btList", {}),
+      write: (device: string, data: string) => ask("btWrite", { device, data }),
+    } satisfies BluetoothBridge } : {}),
   };
 }
 

@@ -15,6 +15,9 @@ export async function getStationInfo(stationId: number) {
   });
   if (!station) return null;
   const [b] = await db.select({ tz: s.businesses.timeZone }).from(s.businesses).where(eq(s.businesses.id, station.businessId));
+  // a Bluetooth kitchen printer is printed by the device it is paired with — often this station's own tablet
+  const [pr] = station.printerId ? await db.select({ id: s.printers.id, name: s.printers.name, connection: s.printers.connection }).from(s.printers)
+    .where(and(eq(s.printers.id, station.printerId), eq(s.printers.businessId, station.businessId), eq(s.printers.isActive, true))) : [];
   return {
     id: station.id,
     businessId: station.businessId,
@@ -27,5 +30,6 @@ export async function getStationInfo(stationId: number) {
     escalationMinutes: station.escalationMinutes ?? [10, 20],
     /** the business's time zone: order times on the screen are shown in it */
     timeZone: b?.tz ?? null,
+    bluetoothPrinter: pr?.connection === "bluetooth" ? { id: pr.id, name: pr.name } : null,
   };
 }

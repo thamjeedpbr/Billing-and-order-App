@@ -9,6 +9,9 @@ itself: one code base. Only the small shell in `android/` is Android code.
   app's own pages). On opening it looks for shop PCs on the Wi-Fi by itself; with one found it asks "Found the shop PC
   X — connect this tablet to it?"; several → a list; none → what to turn on, and **Type its address** (IP + port 3017).
   The second choice is **Online** (it also says whether the website answers from this tablet).
+- **This tablet** (2026-11-19, offline builds only — `-Poffline=true`, debug until activation exists): the tablet
+  runs the app's own server and database itself (`OfflineHost.kt` starts `tablet/host.ts`), so it bills with no PC
+  and no internet; `assets/starting.html` shows while it starts. It is activated first (`assets/activate.html`: the admin's sign-in or an activation key, as a PC) and, on a plan with cloud sync, downloads the business and keeps in step with the website. Design and status: docs/24 §3.3d, §3.3f.
 - **Online** = the website with the shop PC fallback (below). **Shop PC** = the shop PC's own pages
   (`http://<ip>:<port>`) — for a company that runs offline only (the website turns its users away), or one that wants
   its tablets on the PC. Staff sign in with the logins on that PC.
@@ -69,8 +72,12 @@ itself: one code base. Only the small shell in `android/` is Android code.
 - **The shop PC is trusted by its answer on the Wi-Fi** (`/api/health` with the business's id, plain http): someone on
   the shop's Wi-Fi could answer in its place while the website is down. Keep the shop Wi-Fi closed to customers.
 - **Scale:** no Web Serial in Android's WebView, so the weighing scale's cable doesn't work. Type the weight instead.
-- **Printing:** receipts go through Android's print screen, not silently. Kitchen tickets already print from the server
-  or the desktop print agent to network printers.
+- **Printing:** receipts go through Android's print screen, not silently. Kitchen tickets print to network printers
+  (from the server, a shop PC, or "This tablet" itself) and to **Bluetooth printers** paired with the tablet: set the
+  printer to Bluetooth in Settings › Printers, then on the tablet "Use on this device" picks it from the paired devices
+  (or 🖨 on the station screen). The app then prints that printer's tickets while it is open — Bluetooth Classic serial
+  (SPP), which nearly every 58/80 mm thermal printer speaks; Android 12+ asks once for "Nearby devices". BLE-only
+  printers are not supported yet. The Windows app does the same through the printer's outgoing Bluetooth COM port.
 - **Updates:** no silent auto-update outside the Play Store — see **Updates** below. Install the new APK over the old
   one: data is on the website or the shop PC, so nothing is lost. This only works if every version is signed with the
   same key (below).

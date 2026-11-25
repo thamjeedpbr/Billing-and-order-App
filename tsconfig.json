@@ -46,6 +46,8 @@
   "exclude": [
     "node_modules",
     "desktop",
-    "tests/desktop-fallback.test.ts"
+    "tests/desktop-fallback.test.ts",
+    "tablet",
+    "tests/tablet-database.test.ts"
   ]
 }

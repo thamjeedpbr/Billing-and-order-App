@@ -9,6 +9,7 @@ import { ToastHost } from "@/components/ui/toast";
 import { NavigationProgress } from "./NavigationProgress";
 import { NewPanel } from "./NewPanel";
 import { Dock } from "./Dock";
+import { BluetoothPrinting } from "@/components/print/BluetoothPrinting";
 
 type Quick = (typeof QUICK_NEW)[number];
 type Props = { nav: NavGroup[]; quickNew: Quick[]; business: string; location: string; user: string; roles: string; signOut: () => Promise<void>; children: React.ReactNode;
@@ -69,6 +70,7 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
       </div>
       {!bare && <BottomTabs nav={nav} path={path} home={home?.href ?? "/dashboard"} menuOpen={sidebar} onMenu={toggleSidebar} />}
       <Dock />
+      <BluetoothPrinting />
       <Hotkeys />
       <ToastHost />
       <Suspense fallback={null}><NavigationProgress /></Suspense>
