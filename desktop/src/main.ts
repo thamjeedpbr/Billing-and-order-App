@@ -241,6 +241,17 @@ async function hubPort(): Promise<number> {
   throw new Error(`Ports ${tries.join(", ")} are all used by other programs on this PC — close them, or turn off This PC › Share on shop Wi-Fi`);
 }
 
+/**
+ * A window load the startup waits for. One that another navigation cut short (ERR_ABORTED: the old app page reloading
+ * itself as its server went away, or the next progress step) is no failure — without this, a restart after a crash
+ * could stop at "Could not start the app again" with the database already shut down.
+ */
+const load = (p: Promise<void>) => p.catch((err: unknown) => {
+  const e = err as { code?: string; errno?: number };
+  if (e?.code === "ERR_ABORTED" || e?.errno === -3) return;
+  throw err;
+});
+
 async function startLocal() {
   secrets ??= loadSecrets();
   directHost = null;
@@ -249,13 +260,13 @@ async function startLocal() {
   const lic = noLicence() ? null : await currentLicence(config.licencePublicKey);
   if (!direct && lic?.setups?.includes("direct")) {
     // activated by code, or the login was set after activation: the renewal brings it
-    await main!.loadFile(STATIC("starting.html"), { query: { step: "Getting your business's database login…" } });
+    await load(main!.loadFile(STATIC("starting.html"), { query: { step: "Getting your business's database login…" } }));
     await renewLicence(config.appUrl).catch(() => false);
     direct = readDirect();
     if (!direct && !lic.setups.some((x) => x === "offline_hub" || x === "hub_sync" || x === "per_pc")) throw new Error("this PC hasn't got your business's database login yet — connect it to the internet and press Try again (or ask us to finish setting up the database)");
   }
   if (direct) return startDirect(direct);
-  await main!.loadFile(STATIC("starting.html"), { query: { step: "Starting the database…" } });
+  await load(main!.loadFile(STATIC("starting.html"), { query: { step: "Starting the database…" } }));
   pgPort = await freePort();
   databaseUrl = await startPostgres(pgPort, secrets.dbPassword);
   void main!.loadFile(STATIC("starting.html"), { query: { step: "Updating the database…" } });
@@ -275,7 +286,7 @@ async function startLocal() {
   await startSync(url);
   // kitchen tickets of this PC's orders → its network printers (kitchen-orders.md §3)
   timers.push(runLocalPrinting(url, secrets.jobSecret));
-  await main!.loadURL(url);
+  await load(main!.loadURL(url));
   // the light job runner (stock drift check …) — what the cloud's cron worker does online
   const cron = () => void fetch(`${url}/api/cron`, { method: "POST", headers: { Authorization: `Bearer ${secrets!.jobSecret}` } }).catch(() => {});
   timers.push(setInterval(cron, 5 * 60_000));
@@ -303,7 +314,7 @@ async function startLocal() {
  */
 async function startDirect(url: string) {
   directHost = new URL(url).host;
-  await main!.loadFile(STATIC("starting.html"), { query: { step: "Connecting to your business's database…" } });
+  await load(main!.loadFile(STATIC("starting.html"), { query: { step: "Connecting to your business's database…" } }));
   await bootDirectDatabase(url);
   databaseUrl = url;
   void main!.loadFile(STATIC("starting.html"), { query: { step: "Starting the app…" } });
@@ -313,7 +324,7 @@ async function startDirect(url: string) {
   origin = new URL(u).origin;
   if (config.shareOnLan) stopDiscovery = answerDiscovery(() => (config.shareOnLan && appPort ? { port: appPort } : null));
   timers.push(runLocalPrinting(u, secrets!.jobSecret));
-  await main!.loadURL(u);
+  await load(main!.loadURL(u));
   // licence renewal also brings a changed database login: then the app server restarts on the new one
   const renewNow = () => void renewLicence(config.appUrl).then(() => {
     const now = readDirect();
@@ -342,7 +353,7 @@ async function startSync(url: string) {
     got += r?.pulled ?? 0;
     if (r?.ok && r.phase === "download") { void main!.loadFile(STATIC("starting.html"), { query: { step: `Downloading your business… ${got.toLocaleString()} records` } }); continue; }
     if (r && !r.ok && r.phase === "download") {
-      await main!.loadFile(STATIC("starting.html"), { query: { error: `Can't download your business yet: ${r.error ?? "no answer"}. Retrying in 30 seconds…` } });
+      await load(main!.loadFile(STATIC("starting.html"), { query: { error: `Can't download your business yet: ${r.error ?? "no answer"}. Retrying in 30 seconds…` } }));
       await new Promise((ok) => setTimeout(ok, 30_000));
       continue;
     }
@@ -502,7 +513,7 @@ onServerCrash((code) => {
   lastCrashAt = Date.now();
   if (again) { dialog.showErrorBox("The app keeps stopping", `The app server stopped again (code ${code ?? "?"}). Quit and open the app again; if it keeps happening, the reason is in server.log (Help › Open logs folder).`); return; }
   void main?.loadFile(STATIC("starting.html"), { query: { step: "The app stopped — starting it again…" } });
-  void restartLocal().catch((err) => dialog.showErrorBox("Could not start the app again", err instanceof Error ? err.message : String(err)));
+  void restartLocal().catch((err) => { console.error("restart after crash failed", err); dialog.showErrorBox("Could not start the app again", err instanceof Error ? err.message : String(err)); });
 });
 
 /** Restart the local database and server (after turning Wi-Fi sharing on / off). */
