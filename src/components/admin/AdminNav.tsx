@@ -22,6 +22,7 @@ const MENU: Entry[] = [
   { label: "Databases", items: [
     { href: "/admin/databases", label: "Databases", hint: "Every business's main and log database", exact: true },
     { href: "/admin/databases/platform-log", label: "Platform log database", hint: "Where super admin actions are logged" },
+    { href: "/admin/storage", label: "Storage", hint: "Where files and pictures are kept" },
     { href: "/admin/updates", label: "Updates", hint: "New versions of the app" },
     { href: "/admin/server", label: "Server", hint: "CPU, memory, disks, the app's copies and the job queue" },
   ] },

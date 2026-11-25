@@ -22,6 +22,8 @@ export const JOB_REGISTRY: Record<string, { class: JobClass; handler: (job: type
   whatsapp_send: { class: "light", handler: async (job) => (await import("@/lib/services/whatsapp")).whatsappSendJob(job) },
   // docs/12 §6a — platform email (welcome, plan reminders); a failure retries with back-off
   mail_send: { class: "light", handler: async (job) => (await import("@/lib/mail/send")).mailSendJob(job) },
+  // docs/12 §6b — after a change of file store: copy the owner's files from the store before, a slice per run
+  storage_copy: { class: "light", handler: async (job) => (await import("@/lib/files/manage")).storageCopyJob(job) },
   subscription_reminders: { class: "light", handler: async () => ({ done: true, result: await (await import("@/lib/services/mail-notices")).subscriptionReminders() }) },
   // docs/27 §7d: ask Razorpay to refund an online payment (the refund row is already in the books), retried with back-off
   razorpay_refund: { class: "light", handler: async (job) => (await import("@/lib/services/online-pay")).razorpayRefundJob(job) },

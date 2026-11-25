@@ -4,7 +4,7 @@ import { Card, PageHeader } from "@/components/ui";
 import { isDesktop } from "@/lib/runtime";
 import { taxWords } from "@/lib/tax-system";
 
-type Item = { href: string; label: string; perm: string; desc: string; desktop?: true; /** only for a business in this country (ISO code, tax-system.ts) */ country?: string };
+type Item = { href: string; label: string; perm: string; desc: string; desktop?: true; /** website only */ cloud?: true; /** only for a business in this country (ISO code, tax-system.ts) */ country?: string };
 const GROUPS: Array<{ title: string; items: Item[] }> = [
   { title: "Business", items: [
     { href: "/settings/business", label: "Business profile", perm: "settings.business", desc: "Name, currency, tax system and number, financial year, costing" },
@@ -19,6 +19,7 @@ const GROUPS: Array<{ title: string; items: Item[] }> = [
     { href: "/settings/desktop", label: "Desktop app", perm: "settings.business", desc: "Download for Windows / Mac — works offline" },
     { href: "/settings/subscription", label: "Subscription", perm: "dashboard.view", desc: "Your plan, paid until, payments" },
     { href: "/settings/conflicts", label: "Conflicts", perm: "settings.conflicts", desc: "Duplicates made on two PCs while apart, SKUs used twice, stock sold below zero" },
+    { href: "/settings/storage", label: "Storage", perm: "settings.storage", desc: "Keep pictures and attachments in your own S3, R2 or Supabase bucket", cloud: true },
     { href: "/settings/devices", label: "Devices", perm: "settings.business", desc: "Activated desktop PCs — remove a lost or replaced one" },
     { href: "/settings/ai", label: "AI assistants", perm: "ai.connect", desc: "Connect Claude, ChatGPT and other AI apps to work as you" },
     { href: "/store", label: "Online store", perm: "ecommerce.view", desc: "Shop front settings, API keys for your website or app" },
@@ -62,7 +63,7 @@ export default async function SettingsHome() {
           <Card key={g.title}>
             <h2>{g.title}</h2>
             <ul className="divide-y divide-line-soft">
-              {g.items.filter((i) => can(s, i.perm) && (!i.desktop || isDesktop()) && (!i.country || i.country === country)).map((i) => (
+              {g.items.filter((i) => can(s, i.perm) && (!i.desktop || isDesktop()) && (!i.cloud || !isDesktop()) && (!i.country || i.country === country)).map((i) => (
                 <li key={i.href}><Link href={i.href} className="-mx-2 block rounded-md px-2 py-1.5 hover:bg-sel"><div className="font-medium text-brand">{i.label}</div>{i.desc && <div className="text-[11.5px] text-ink-soft">{i.desc}</div>}</Link></li>
               ))}
             </ul>

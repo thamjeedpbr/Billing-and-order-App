@@ -190,6 +190,16 @@ from email (a verified sender), from name, reply-to; **Send a test email** check
 `mail_send` is light: a failure retries with back-off (`attempts` / `max_attempts`); "not set up" fails the same way, so
 queued mails go out once the settings are saved — until they run out of attempts.
 
+## 6b. File storage (platform default + a business's own store)
+
+Files (buckets `products`, `attachments`, `exports`, `statements`) go through `lib/files/storage.ts` (`uploadFile`, `signedUrl`, `readFile`, `deleteFile`). Keys start with the owner: `<business_id>/…`, or anything else (`log-trim/…`) for the platform (0).
+
+- **Where a file goes** (`lib/files/config.ts` `resolveStorage`): the business's own store (Settings › Storage, permission `settings.storage`, not on Manager) → else the platform default (Super admin › Storage) → else the server's own Supabase Storage. Config lives in the control table `storage_configs` (business_id 0 = platform); the secret is sealed with `DB_CRED_KEY`.
+- **Kinds** (`lib/files/drivers.ts`): `supabase` (one bucket per logical bucket) or `s3`, any S3-compatible store — Cloudflare R2, Amazon S3, Supabase S3, Backblaze B2, Wasabi, DigitalOcean Spaces, MinIO — signed with `aws4fetch`. In S3 the logical buckets are folders in one bucket: `<bucket>/<bucket name>/<key>`. Links are presigned GETs.
+- **Save = test first**: a small file is written, read back, listed and deleted under the owner's `.storage-check/` folder. A business's address must be public https (no localhost/private/link-local); the super admin may use http/private (own MinIO).
+- **Changing store**: the store before is kept sealed in `previous_sealed`; reads fall back to it (one existence check per link, only while a copy is pending) and the `storage_copy` job copies the owner's files across (the platform's copy skips businesses with their own store), a slice per run. When done, `previous_sealed` is cleared; nothing is deleted from the old store. On failure the screen offers Try again / Stop copying.
+- Desktop: unchanged — files stay in the install's data folder.
+
 ## 6. Job kinds (initial registry)
 
 | kind | class | handler summary | result |

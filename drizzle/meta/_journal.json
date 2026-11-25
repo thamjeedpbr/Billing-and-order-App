@@ -372,6 +372,13 @@
       "when": 1795578191572,
       "tag": "0052_far_warhawk",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1795599336303,
+      "tag": "0053_overconfident_whiplash",
+      "breakpoints": true
     }
   ]
 }

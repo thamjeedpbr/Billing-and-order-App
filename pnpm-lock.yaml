@@ -32,6 +32,9 @@ importers:
       '@zxing/library':
         specifier: 0.23.0
         version: 0.23.0
+      aws4fetch:
+        specifier: ^1.0.20
+        version: 1.0.20
       decimal.js:
         specifier: ^10.6.0
         version: 10.6.0

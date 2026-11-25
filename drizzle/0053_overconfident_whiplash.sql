@@ -1,0 +1,20 @@
+CREATE TABLE "storage_configs" (
+	"business_id" bigint PRIMARY KEY NOT NULL,
+	"provider" text NOT NULL,
+	"preset" text,
+	"endpoint" text,
+	"region" text,
+	"bucket" text,
+	"access_key_id" text,
+	"secret_sealed" text,
+	"path_style" boolean DEFAULT true NOT NULL,
+	"previous_sealed" text,
+	"copy_status" text DEFAULT 'idle' NOT NULL,
+	"copy_copied" integer DEFAULT 0 NOT NULL,
+	"copy_error" text,
+	"last_checked_at" timestamp with time zone,
+	"last_error" text,
+	"updated_by" integer,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone
+);
