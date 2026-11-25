@@ -18,8 +18,26 @@ Both do the same thing. The app never runs a command itself. It only writes a re
 | Restart | `release.sh`: restarts copy 1, then copy 2, each health-checked, and rolls back on a failure | root |
 
 The service runs at the lowest CPU and disk priority, on at most one core, with `MemoryMax=4G`, so Quikpair keeps
-working while it builds. Only one update runs at a time. Status, logs (the last 30) and history are kept in
-`/var/lib/billing-update/`.
+working while it builds. Only one update runs at a time. **Super admin › Server** shows the machine (CPU, load, memory,
+disks), both copies of the app, whether an update build is running and how much memory it uses.
+
+## What is kept on the server
+
+After every **successful** release, older things are deleted automatically:
+
+| What | Where | Kept |
+|---|---|---|
+| Releases | `/var/www/billing/releases/<time>-<sha>` | **Two**: the live one and the one that was live before it (what Roll back goes to). Chosen by name, not by date, so a release after a rollback keeps the good one. |
+| Build files nginx serves | `/var/www/billing/shared/static` | The files of those two releases, plus anything else for one day (a browser tab still open on an older version). |
+| The bundle | `/var/lib/billing-build/src/dist` (`billing.tgz` and its unpacked copy) | Nothing: deleted once `release.sh` unpacked it. |
+| Next's build output | `/var/lib/billing-build/src/.next` | Only `.next/cache`, which makes the next build faster. Deleted when it is bigger than `BUILD_CACHE_MAX_MB` (update.env, default 2048). |
+| Installed packages | `/var/lib/billing-build/src/node_modules`, pnpm's store in `/var/lib/billing-build` | `node_modules` stays (the next install is quick); `pnpm store prune` drops packages nothing uses any more. |
+| Logs | `/var/lib/billing-update/logs` | The last 30 runs. |
+| History | `/var/lib/billing-update/history.jsonl` | The last 200 runs. |
+
+A failed update keeps its build output for the log; the next update starts by clearing it (`git clean`). A folder
+that was set aside by hand (`current.manual-*`) is never deleted. If a rollback goes to a release whose build files
+were cleaned, `rollback.sh` copies them back first.
 
 **The server build skips the type check** (it needs about 12 GB of memory). Run `pnpm typecheck` and `pnpm test` before
 you push.
@@ -49,7 +67,7 @@ you push.
 sudo billing-update                 latest main
 sudo billing-update web-v0.2.22     a branch, tag or commit
 sudo billing-update check           what's new on GitHub since the running version
-sudo billing-update rollback [rel]  the release before (or a folder under /var/www/billing/releases)
+sudo billing-update rollback [rel]  the release before (the other of the two kept under /var/www/billing/releases)
 billing-update status | log         the last run
 journalctl -u billing-update -n 100
 ```
@@ -63,5 +81,7 @@ journalctl -u billing-update -n 100
 - **Stopped at Update databases:** the live app is unchanged, but some migrations may already have run. Migrations are
   written so the old code keeps working with them. Fix the problem, push and update again.
 - **Stopped at Restart:** `release.sh` put the previous version back on its own.
+- **The disk is filling up:** look at Super admin › Server. The usual causes are a large build cache (lower
+  `BUILD_CACHE_MAX_MB`) or old logs elsewhere on the machine; the update itself keeps only what the table above lists.
 - The runner (`update-runner.mjs`) and the `billing-update` command update themselves after each successful update.
   Changes to the `.service` / `.path` units only take effect after you re-run `setup.sh`.

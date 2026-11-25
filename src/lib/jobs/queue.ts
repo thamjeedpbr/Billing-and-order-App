@@ -90,6 +90,11 @@ export async function enqueue(kind: keyof typeof JOB_REGISTRY | string, payload:
 /** Claim + run up to N light jobs (called from the Worker cron every minute). */
 export async function runLightJobs(worker = "cf-cron", limit = 5) {
   const db = await getDb();
+  // a job whose run was cut off (an instance restarted during a deploy, a timeout) stays 'running' with its lock: after
+  // 10 minutes it goes back to the queue (or to 'failed' once out of attempts) instead of waiting forever
+  // (so a job runs at least once, not exactly once: the refund, ZATCA and ASP jobs check what was already sent before
+  // sending; a WhatsApp message cut off between Meta's yes and our 'done' goes out a second time)
+  await db.execute(sql`select release_stuck_jobs()`).catch((e) => console.error("release_stuck_jobs", e instanceof Error ? e.message : e));
   const claimed = await db.execute<typeof schema.jobs.$inferSelect>(sql`select * from claim_jobs('light', ${worker}, ${limit}, 120)`);
   for (const job of claimed) {
     const def = JOB_REGISTRY[job.kind];

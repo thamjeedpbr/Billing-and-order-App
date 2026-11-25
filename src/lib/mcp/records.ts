@@ -72,7 +72,12 @@ export const RECORD_TYPES: Record<string, RecordType> = {
     label: "Purchase", permission: ["purchase.view_all"], search: [{ entry: "purchases.list" }],
     title: (r) => join(pick(r, "docNo", "doc_no", "refNo"), pick(r, "supplier", "contact", "customer")), text: (r) => join(day(pick(r, "docDate", "doc_date")), pick(r, "status"), `total ${pick(r, "grandTotal", "grand_total")}`),
     path: (n) => `/purchases/${n}`,
-    get: (s, n) => getPurchase(s, n),
+    get: async (s, n) => {
+      const p = await getPurchase(s, n);
+      // a used phone bought from a walk-in: the seller's name, mobile, address and ID proof only with used_devices.view_seller
+      const usedBuy = !!p && !!(p as { meta?: Record<string, unknown> | null }).meta?.usedDevice;
+      return usedBuy ? redactFor(s, "used_buy_purchase", p) : p;
+    },
   },
   expense: {
     label: "Expense", permission: ["expense.view_own"], search: [{ entry: "expenses.list" }],

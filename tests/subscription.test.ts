@@ -31,6 +31,9 @@ describe("read-only permissions", () => {
   it("keeps looking, printing, exporting and reports", () => {
     for (const k of ["dashboard.view", "sale.view_all", "sale.print", "sale.download_pdf", "report.profit_loss", "contact.view_ledger", "account.view", "location.access_all"]) expect(keepWhenReadOnly(k), k).toBe(true);
   });
+  it("keeps a connected AI assistant, view-only like the browser (docs/26 §3)", () => {
+    expect(keepWhenReadOnly("ai.connect")).toBe(true);
+  });
   it("drops every write and the data-entry screens", () => {
     for (const k of ["sale.create", "sale.cancel", "sale.add_payment", "purchase.create", "purchase.receive", "stock.adjust.create", "expense.create", "payment.pay_contact_due", "account.journal.create", "user.create", "settings.business", "pos.access", "kitchen.kds.access", "sale.return.create"]) expect(keepWhenReadOnly(k), k).toBe(false);
     // nothing that creates, edits, deletes, cancels, pays or receives survives

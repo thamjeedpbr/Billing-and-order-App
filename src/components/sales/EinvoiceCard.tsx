@@ -8,13 +8,11 @@ import { fmtDateTime } from "@/lib/format";
 import { useTimeZone } from "@/components/phone/CountryContext";
 import type { EinvoiceMeta } from "@/lib/services/einvoice";
 import { cancelEwbAction, cancelIrnAction, einvoiceFileAction, ewbFileAction, saveEwbAction, saveIrnAction, saveTransportAction } from "@/app/(app)/sales/[id]/einvoice-actions";
+import { saveBlob } from "@/lib/download";
 
 export type EinvRow = { id: number; docNo: string | null; kind: "invoice" | "credit"; meta: EinvoiceMeta | null };
 
-const download = (filename: string, json: string) => {
-  const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
-  const a = document.createElement("a"); a.href = url; a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-};
+const download = (filename: string, json: string) => saveBlob(new Blob([json], { type: "application/json" }), filename);
 type R = { ok: true; data?: unknown } | { ok: false; error: { message: string; fieldErrors?: Record<string, string[]> } };
 
 /**

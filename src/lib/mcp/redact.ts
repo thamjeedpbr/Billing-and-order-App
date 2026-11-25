@@ -11,9 +11,12 @@ const RULES: Record<string, Rule[]> = {
   stock: [{ perm: "product.view_purchase_price", keys: /cost|purchase|landed/i }, { perm: "product.view_stock_value", keys: /value/i }],
   sale: [{ perm: "sale.view_profit_on_sale", keys: /cost|profit|margin/i }],
   used_device: [
-    { perm: "used_devices.view_buy_price", keys: /buy|cost|purchase|profit|margin|refurb/i },
+    // not the buyer (buyer_id, buyer_name …) nor the link to the purchase bill (purchase_id, purchase_status)
+    { perm: "used_devices.view_buy_price", keys: /buy(?!er)|cost|purchase(?!_?(id|status)$)|profit|margin|refurb/i },
     { perm: "used_devices.view_seller", keys: /seller|id_proof|idProof|kyc/i },
   ],
+  // a used phone's purchase bill carries who sold it (meta.usedDevice) and that person as its supplier
+  used_buy_purchase: [{ perm: "used_devices.view_seller", keys: /seller|id_proof|idProof|kyc|^supplier$|^contact$/i }],
 };
 
 function strip(v: unknown, keys: RegExp, depth = 0): unknown {
@@ -33,8 +36,12 @@ export function redactFor<T>(session: Session, kind: keyof typeof RULES, value: 
   return v as T;
 }
 
-/** Secrets no assistant needs, whatever the role: lock codes, tokens, hashes. Applied to every fetched record. */
-const ALWAYS = /lock_?secret|lock_?code|pattern_?lock|token(?!_?no$)|hash|password|pin$/i; // tokenNo = the kitchen token printed on an order, not a secret
+/**
+ * What no assistant needs, whatever the role: lock codes, tokens (a contact's or rental's share-link token opens a
+ * public page), hashes, and the number on a person's ID proof (Aadhaar, PAN, passport — docs/26 "never offered").
+ * Applied to every fetched record and every list / ledger a read tool returns.
+ */
+const ALWAYS = /lock_?secret|lock_?code|pattern_?lock|token(?!_?no$)|hash|password|pin$|id_?(proof_?)?number/i; // tokenNo = the kitchen token printed on an order, not a secret
 export const dropSecrets = <T>(value: T): T => strip(value, ALWAYS) as T;
 
 /**

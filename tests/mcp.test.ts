@@ -219,6 +219,47 @@ describe("redaction keeps dates", () => {
 });
 
 
+describe("what an assistant never gets, on lists as on fetch (docs/26 review, 2026-11-25)", () => {
+  it("drops share-link tokens and ID numbers, keeps the kitchen token and the ID type", async () => {
+    const { dropSecrets } = await import("../src/lib/mcp/redact");
+    const out = dropSecrets({ rows: [{ id: 1, displayName: "Asha", publicToken: "abc", idType: "aadhaar", idNumber: "1234 5678 9012", tokenNo: "A12" }, { id: 2, token: "share-me", seller: { idProofNumber: "P1", idProofType: "pan" } }] }) as { rows: Array<Record<string, unknown>> };
+    expect(out.rows[0]).toEqual({ id: 1, displayName: "Asha", idType: "aadhaar", tokenNo: "A12" });
+    expect(out.rows[1]).toEqual({ id: 2, seller: { idProofType: "pan" } });
+  });
+
+  it("hiding a used phone's buy price keeps its buyer and the link to its purchase bill", async () => {
+    const { redactFor } = await import("../src/lib/mcp/redact");
+    const row = { id: 5, buy_price: "9000", purchase_cost: "9000", buyer_id: 3, buyer_name: "Ravi", buyer_mobile: "+919000000001", purchase_id: 44, purchase_status: "received", purchaseId: 44, seller_name: "Meera" };
+    const out = redactFor(fakeSession(["used_devices.view"]), "used_device", row) as Record<string, unknown>;
+    expect(out).toEqual({ id: 5, buyer_id: 3, buyer_name: "Ravi", buyer_mobile: "+919000000001", purchase_id: 44, purchase_status: "received", purchaseId: 44 });
+  });
+
+  it("a used phone's purchase bill hides the seller without used_devices.view_seller", async () => {
+    const { redactFor } = await import("../src/lib/mcp/redact");
+    const bill = { id: 9, docNo: "PUR-9", grandTotal: "9000", meta: { usedDevice: { imei: "356", sellerName: "Meera", sellerMobile: "+919", idProofType: "aadhaar", idProofNumber: "1234" } }, supplier: { id: 7, displayName: "Meera" }, lines: [{ productName: "iPhone 12" }] };
+    expect(redactFor(fakeSession(["purchase.view_all"]), "used_buy_purchase", bill)).toEqual({ id: 9, docNo: "PUR-9", grandTotal: "9000", meta: { usedDevice: { imei: "356" } }, lines: [{ productName: "iPhone 12" }] });
+    expect(redactFor(fakeSession(["purchase.view_all", "used_devices.view_seller"], { used_devices: true }), "used_buy_purchase", bill)).toEqual(bill);
+  });
+});
+
+describe("timestamps go out in the business's time", () => {
+  it("writes the wall clock with its offset, so the day is the business's day", async () => {
+    const { localIso } = await import("../src/lib/mcp/protocol");
+    const at = new Date("2026-11-24T19:40:05.250Z"); // 01:10 on the 25th in India
+    expect(localIso(at, "Asia/Kolkata")).toBe("2026-11-25T01:10:05+05:30");
+    expect(localIso(at, "America/New_York")).toBe("2026-11-24T14:40:05-05:00");
+    expect(localIso(at, "Asia/Riyadh")).toBe("2026-11-24T22:40:05+03:00");
+    expect(localIso(at, "Not/AZone")).toBe(at.toISOString());
+  });
+
+  it("a tool result's dates follow the zone it is given; without one they stay as they were", () => {
+    const value = { docDate: new Date("2026-11-24T19:40:00Z"), lines: [{ createdAt: new Date("2026-11-24T19:41:00Z"), day: "2026-11-25" }] };
+    const local = JSON.parse(textResult(value, false, "Asia/Kolkata").content[0]!.text);
+    expect(local).toEqual({ docDate: "2026-11-25T01:10:00+05:30", lines: [{ createdAt: "2026-11-25T01:11:00+05:30", day: "2026-11-25" }] });
+    expect(JSON.parse(textResult(value).content[0]!.text).docDate).toBe("2026-11-24T19:40:00.000Z");
+  });
+});
+
 describe("report redaction and the kitchen token", () => {
   const res = () => ({
     columns: [{ key: "product" }, { key: "qty" }, { key: "cost" }, { key: "profit" }, { key: "sale_value" }],

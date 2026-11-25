@@ -11,6 +11,7 @@ import {
   BAUD_RATES, NO_LOCAL_PRINT, chooseDevice, forgetDevice, localPrintSupported, savedDevice, serialSupported, usbSupported, writeToDevice, type SavedDevice,
 } from "@/lib/print/local-device";
 import { labelJobStatusAction } from "@/app/(app)/products/labels/actions";
+import { saveBlob } from "@/lib/download";
 
 /**
  * "Print to label printer" (modules/products.md §Labels › Label printers) — used by Products › Print labels, the
@@ -24,9 +25,7 @@ export type LabelSendResult = { jobId: number | null; commands: string | null; f
 export type LabelSend = (a: { printerId: number; glyphs: GlyphWire[]; download: boolean }) => Promise<ActionResult<LabelSendResult>>;
 
 export function saveCommandsFile(name: string, commands: string) {
-  const url = URL.createObjectURL(new Blob([labelPayloadBytes(commands) as BlobPart], { type: "application/octet-stream" }));
-  const a = document.createElement("a"); a.href = url; a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  saveBlob(new Blob([labelPayloadBytes(commands) as BlobPart], { type: "application/octet-stream" }), name);
 }
 
 /** The device remembered for a "USB on this computer" printer, and whether this browser can reach one at all. */

@@ -62,7 +62,9 @@ function releasedAt(name: string | null) {
 async function logTail(run: UpdateRun | null, lines = 60): Promise<string[]> {
   if (!run || !/^logs\/[\w-]+\.log$/.test(run.log)) return [];
   try {
-    const f = await open(path.join(SPOOL(), run.log), "r");
+    // a runtime path (the VPS spool): without the comment the build copies the whole project into the server bundle
+    const file = path.join(/*turbopackIgnore: true*/ SPOOL(), run.log);
+    const f = await open(/*turbopackIgnore: true*/ file, "r");
     try {
       const { size } = await f.stat();
       const len = Math.min(size, 64 * 1024);

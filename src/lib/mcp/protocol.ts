@@ -49,9 +49,29 @@ function isClientResponse(m: unknown): boolean {
   return r.jsonrpc === "2.0" && !("method" in r) && ("result" in r || "error" in r) && "id" in r;
 }
 
-/** A tool's text, cut at MAX_RESULT_CHARS with a hint to narrow it. */
-export function textResult(value: unknown, isError = false): ToolResult {
-  let text = typeof value === "string" ? value : JSON.stringify(value, null, 1);
+/** A moment as the business's wall clock with its offset ("2026-11-25T01:10:00+05:30"), so its day is the business's day. */
+export function localIso(at: Date, timeZone: string): string {
+  if (Number.isNaN(at.getTime())) return "";
+  try {
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+      .formatToParts(at).map((x) => [x.type, x.value]));
+    const wall = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second));
+    const off = Math.round((wall - Math.floor(at.getTime() / 1000) * 1000) / 60_000);
+    const two = (n: number) => String(Math.abs(n)).padStart(2, "0");
+    return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}${off < 0 ? "-" : "+"}${two(Math.trunc(off / 60))}:${two(off % 60)}`;
+  } catch { return at.toISOString(); } // an unknown zone name
+}
+
+/**
+ * A tool's text, cut at MAX_RESULT_CHARS with a hint to narrow it. With `timeZone`, timestamps are written in the
+ * business's time (the instructions promise its dates; a UTC "…Z" puts a bill made before 05:30 in India on the day before).
+ */
+export function textResult(value: unknown, isError = false, timeZone?: string | null): ToolResult {
+  const inZone = timeZone ? function (this: unknown, key: string, v: unknown) {
+    const raw = (this as Record<string, unknown>)[key]; // `v` is already the Date's toJSON() text
+    return raw instanceof Date ? localIso(raw, timeZone) : v;
+  } : undefined;
+  let text = typeof value === "string" ? value : JSON.stringify(value, inZone, 1);
   if (text.length > MAX_RESULT_CHARS) {
     text = `${text.slice(0, MAX_RESULT_CHARS)}\n…[cut: the result was ${text.length.toLocaleString("en")} characters. Narrow it — a shorter period, a search term, a filter or the next page.]`;
   }

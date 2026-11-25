@@ -27,6 +27,7 @@ const SRC = `${HOME}/src`;
 const NODE_BIN = T ? path.dirname(process.execPath) : "/opt/billing-node/bin";
 const ETC = `${T}/etc/billing`;
 const KEEP_LOGS = 30;
+const KEEP_HISTORY = 200;
 
 const STEPS = {
   update: [["fetch", "Get the code"], ["install", "Install"], ["build", "Build"], ["migrate", "Update databases"], ["restart", "Restart"]],
@@ -49,11 +50,12 @@ function readEnvFile(file) {
 const conf = { BILLING_REPO: "", BILLING_BRANCH: "main", BUILD_HEAP_MB: "3072", ...readEnvFile(`${ETC}/update.env`) };
 const appEnv = readEnvFile(`${ETC}/billing.env`);
 
-function writeJson(file, value) {
+function writeText(file, text) {
   const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(value, null, 2), { mode: 0o644 });
+  fs.writeFileSync(tmp, text, { mode: 0o644 });
   fs.renameSync(tmp, file);
 }
+const writeJson = (file, value) => writeText(file, JSON.stringify(value, null, 2));
 function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; }
 }
@@ -167,6 +169,9 @@ function finish(state, error = null) {
   status.state = state; status.error = error; status.endedAt = now(); status.step = null;
   save();
   fs.appendFileSync(HISTORY, `${JSON.stringify(status)}\n`, { mode: 0o644 });
+  // the screen shows the last 40 runs: keep KEEP_HISTORY lines, not every run since setup
+  const lines = fs.readFileSync(HISTORY, "utf8").split("\n").filter(Boolean);
+  if (lines.length > KEEP_HISTORY) writeText(HISTORY, `${lines.slice(-KEEP_HISTORY).join("\n")}\n`);
   // keep the last KEEP_LOGS logs
   const old = fs.readdirSync(LOGS).filter((f) => f.endsWith(".log")).sort().slice(0, -KEEP_LOGS);
   for (const f of old) fs.rmSync(`${LOGS}/${f}`, { force: true });
@@ -262,6 +267,7 @@ async function doUpdate(req) {
   await step("restart", async () => {
     await run("bash", [`${SRC}/deploy/vps/release.sh`, `${SRC}/dist/billing.tgz`, sha], { as: "root", cwd: "/" });
   });
+  await cleanBuild().catch((e) => say(`    clean-up skipped: ${e?.message ?? e?.tail ?? e}`));
   // the next run uses this version's runner and command (units change only with setup.sh)
   for (const [from, to] of [["deploy/vps/update-runner.mjs", "/usr/local/lib/billing/update-runner.mjs"], ["deploy/vps/billing-update", "/usr/local/bin/billing-update"]]) {
     const src = `${SRC}/${from}`;
@@ -271,6 +277,41 @@ async function doUpdate(req) {
     }
   }
   await writeRemote().catch(() => {});
+}
+
+/** Free space this machine reports on the build folder's disk, in MB. */
+function freeMb(dir) {
+  try { const s = fs.statfsSync(dir); return Math.round((s.bavail * s.bsize) / 1048576); } catch { return null; }
+}
+/** Size of a folder in MB (du), or 0 when it isn't there. */
+async function sizeMb(dir) {
+  if (!fs.existsSync(dir)) return 0;
+  const out = await run("du", ["-sm", dir], { as: "root", cwd: "/", capture: true, quiet: true }).catch(() => "0");
+  return Number(out.split(/\s/)[0]) || 0;
+}
+
+/**
+ * After a successful release (release.sh already keeps only the live release and the one before it): the build
+ * folder's leftovers go too. The bundle and its unpacked copy (dist/), Next's build output (.next/ except its cache,
+ * which makes the next build several minutes faster on one core) — release.sh unpacked all of it into releases/.
+ * The build cache is dropped once it passes BUILD_CACHE_MAX_MB, and pnpm's store loses packages nothing uses now.
+ */
+async function cleanBuild() {
+  say("==> Clean up the build folder");
+  const before = freeMb(HOME);
+  fs.rmSync(`${SRC}/dist`, { recursive: true, force: true });
+  if (fs.existsSync(`${SRC}/.next`)) {
+    for (const f of fs.readdirSync(`${SRC}/.next`)) if (f !== "cache") fs.rmSync(`${SRC}/.next/${f}`, { recursive: true, force: true });
+  }
+  const cacheMb = await sizeMb(`${SRC}/.next/cache`);
+  const maxMb = Number(conf.BUILD_CACHE_MAX_MB) || 2048;
+  if (cacheMb > maxMb) {
+    say(`    build cache ${cacheMb} MB is over ${maxMb} MB — removed (the next build is slower once)`);
+    fs.rmSync(`${SRC}/.next/cache`, { recursive: true, force: true });
+  }
+  await pnpm(["store", "prune"]).catch(() => say("    pnpm store prune failed — skipped"));
+  const after = freeMb(HOME);
+  if (before != null && after != null) say(`    ${after - before >= 0 ? `freed ${after - before} MB` : "done"}; ${after} MB free on this disk`);
 }
 
 async function doRollback(req) {

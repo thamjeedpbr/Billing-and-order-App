@@ -11,6 +11,7 @@ import { fetchRecord, RECORD_TYPES, searchRecords, visibleTypes } from "./record
 import { PERIODS } from "./periods";
 import { runMcpReport, visibleReports } from "./reports";
 import { serverInstructions } from "./instructions";
+import { dropSecrets } from "./redact";
 import { sha256Hex } from "./tokens";
 
 /**
@@ -154,7 +155,8 @@ export function buildServer(ctx: ToolContext, audit: (row: AuditRow) => void): M
     if (!parsed.success) return { value: `The input doesn't fit ${toolName(e.name)}. Fix these and call again (the tool's schema lists every field):\n${issues(parsed.error)}`, target: e.name, isError: true };
     const input = e.raw ? sent : parsed.data; // a write's action parses its input itself, once
     if (e.kind !== "write") {
-      const out = await e.run(session, input);
+      // lists and ledgers return whole rows too (a contact's share-link token, a rental's): the same always-hidden keys as fetch
+      const out = dropSecrets(await e.run(session, input));
       return { value: out, target: e.name, isError: !!out && typeof out === "object" && "error" in out };
     }
 
@@ -194,7 +196,7 @@ export function buildServer(ctx: ToolContext, audit: (row: AuditRow) => void): M
         const r = await t.run(parsed.data);
         target = r.target ?? null; isError = !!r.isError; inputHash = r.inputHash ?? null; result = r.result ?? null;
         if (isError) error = shortError(r.value);
-        return textResult(r.value, isError);
+        return textResult(r.value, isError, session.business?.timeZone);
       } catch (e) {
         isError = true;
         const text = errorText(e);

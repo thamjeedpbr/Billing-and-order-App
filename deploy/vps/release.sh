@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
-# Runs ON the VPS, called by CI (.github/workflows/ci.yml → deploy-vps) with a bundle built on the GitHub runner —
-# nothing is built here, so a deploy costs Quikpair a few seconds of disk work, not minutes of CPU/RAM.
+# Runs ON the VPS, called by the self-update (update-runner.mjs, after it built the bundle) or by CI
+# (.github/workflows/ci.yml → deploy-vps, with a bundle built on the GitHub runner).
 #   release.sh <bundle.tgz> <git sha>
 # Unpacks into releases/<time>-<sha>, points `current` at it, restarts billing@3101 then billing@3102 (each must pass
-# /api/health before the next one goes), and puts everything back if one fails. Keeps the live release and the one
-# before it (for rollback.sh) — nothing older.
+# /api/health before the next one goes), and puts everything back if one fails. After a successful release it keeps
+# the live release and the one that was live before it (for rollback.sh) — nothing older — and deletes the bundle.
 set -euo pipefail
 TGZ=${1:?bundle}; REV=${2:?sha}
-APP=/var/www/billing
+APP=${BILLING_APP_DIR:-/var/www/billing}
 PORTS=(3101 3102)
-KEEP=2
 SUDO=; [ "$(id -u)" -eq 0 ] || SUDO="sudo -n"
 low() { nice -n 19 ionice -c3 "$@"; }   # disk work at idle priority so Quikpair doesn't feel it
 
@@ -48,6 +47,11 @@ for p in "${PORTS[@]}"; do
     $SUDO journalctl -u "billing@$p" -n 40 --no-pager || true
     if [ -n "$PREV" ] && [ -d "$PREV" ]; then
       echo "==> Rolling back to $(basename "$PREV")"
+      # its build files are kept by the clean-up below, but make sure (a release from before that rule)
+      # Never let this copy stop the rollback (set -e): a full disk is a likely reason the release failed at all.
+      if [ -d "$PREV/.next/static" ]; then
+        low $SUDO cp -r "$PREV/.next/static/." "$APP/shared/static/" || echo "!! couldn't copy $(basename "$PREV")'s build files — rolling back anyway"
+      fi
       switch "$PREV"
       for q in "${restarted[@]}"; do $SUDO systemctl restart "billing@$q"; done
       $SUDO rm -rf "$REL"
@@ -60,12 +64,26 @@ for p in "${PORTS[@]}"; do
 done
 
 echo "==> Clean up"
-# shellcheck disable=SC2012
-ls -1dt "$APP"/releases/*/ | tail -n +$((KEEP + 1)) | while read -r old; do
-  [ "$(readlink -f "$old")" = "$(readlink -f "$APP/current")" ] || $SUDO rm -rf "$old"
+# Keep exactly two releases: this one and the one that was live before it (what rollback.sh goes back to). Chosen by
+# name, not by folder date: after a rollback the newest folder is the release that was rolled back FROM, and keeping
+# it by date would delete the good one.
+LIVE=$(readlink -f "$APP/current")
+for old in "$APP"/releases/*/; do
+  [ -d "$old" ] || continue
+  old=$(readlink -f "$old")
+  [ "$old" = "$LIVE" ] || [ "$old" = "$PREV" ] || { echo "    removing $(basename "$old")"; $SUDO rm -rf "$old"; }
 done
-# chunks no release has written in 7 days (the cp above refreshes the live ones' dates)
-low $SUDO find "$APP/shared/static" -type f -mtime +7 -delete
+# Build files: keep what the two kept releases use (a rollback finds its pages' files), and for a day anything else,
+# so a browser tab still open on an older build can load its chunks. Everything else goes.
+KEEPLIST=$(mktemp)
+for r in "$LIVE" "$PREV"; do
+  [ -n "$r" ] && [ -d "$r/.next/static" ] && (cd "$r/.next/static" && find . -type f) >> "$KEEPLIST"
+done
+LC_ALL=C sort -u -o "$KEEPLIST" "$KEEPLIST"
+(cd "$APP/shared/static" && low $SUDO find . -type f -mmin +1440) | LC_ALL=C sort | LC_ALL=C comm -23 - "$KEEPLIST" | while read -r f; do
+  $SUDO rm -f "$APP/shared/static/$f"
+done
+rm -f "$KEEPLIST"
 low $SUDO find "$APP/shared/static" -mindepth 1 -type d -empty -delete
 rm -f "$TGZ"
 echo "==> Live: ${REV:0:7}"

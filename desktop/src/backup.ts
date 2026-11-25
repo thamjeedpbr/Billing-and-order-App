@@ -11,14 +11,16 @@ import { runBoot } from "./server";
 export const defaultBackupDir = () => path.join(app.getPath("userData"), "backups");
 const KEEP = 14;
 
-export async function backupNow(dir: string, databaseUrl: string): Promise<string> {
+/** `keep`: a backup that must survive the clean-up — the one about to be restored (it may be the oldest of the 14). */
+export async function backupNow(dir: string, databaseUrl: string, keep?: string): Promise<string> {
   mkdirSync(dir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 16);
   const file = path.join(dir, `billing-${stamp}.backup.gz`);
   try { await runBoot(databaseUrl, ["backup", file]); }
   catch (e) { rmSync(`${file}.part`, { force: true }); throw e; } // a failed backup leaves nothing behind
+  const kept = keep ? path.resolve(keep) : null;
   const old = readdirSync(dir).filter((f) => /^billing-.*\.backup\.gz$/.test(f)).sort().reverse().slice(KEEP);
-  for (const f of old) rmSync(path.join(dir, f), { force: true });
+  for (const f of old) if (path.resolve(dir, f) !== kept) rmSync(path.join(dir, f), { force: true });
   return file;
 }
 

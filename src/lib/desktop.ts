@@ -18,7 +18,9 @@ type DesktopBridge = {
 };
 /** What the Android app puts on the page (MainActivity.Bridge): plain strings; slow calls answer through __billingAndroid.done. */
 type AndroidBridge = { rememberHosts: (json: string) => boolean; request: (id: number, op: string, json: string) => void; version: () => string;
-  /** Newer apps only. */ connection?: () => string; changeConnection?: () => void };
+  /** Newer apps only. */ connection?: () => string; changeConnection?: () => void;
+  /** Newer apps only: write a file the page made to the tablet's Downloads folder (lib/download.ts). False when it couldn't. */
+  saveFile?: (name: string, mime: string, base64: string) => boolean };
 declare global { interface Window { desktop?: DesktopBridge; BillingAndroid?: AndroidBridge; __billingAndroid?: { done: (id: number, json: string) => void } } }
 
 let android: DesktopBridge | undefined;

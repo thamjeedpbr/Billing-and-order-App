@@ -5,6 +5,7 @@ import type { Session } from "@/lib/auth/session";
 import { actionMeta, AppError } from "@/lib/actions";
 import type { ActionResult } from "@/lib/validation/common";
 import { getDb } from "@/lib/db/client";
+import { localDay } from "@/lib/dates";
 import { contactSchema } from "@/lib/validation/contacts";
 import { productSchema, variationInputSchema } from "@/lib/validation/products";
 import { createContact, getContact, updateContact } from "@/lib/services/contacts";
@@ -182,7 +183,9 @@ async function expenseInput(s: Session, id: number) {
   const e = await getExpense(s, id);
   if (!e || e.status === "cancelled") return null;
   return {
-    expenseCategoryId: e.expenseCategoryId, locationId: e.locationId, docDate: e.docDate.toISOString().slice(0, 10),
+    // the business's own day, as updateExpense compares it: the UTC day differs for anything entered before 05:30 in
+    // India, and the patch would then move the expense (and its journal) to the day before
+    expenseCategoryId: e.expenseCategoryId, locationId: e.locationId, docDate: localDay(e.docDate, s.business!.timeZone),
     // decimal.js, never float maths on money
     amount: new Decimal(e.grandTotal).minus(e.taxAmount).toNumber(), taxAmount: new Decimal(e.taxAmount).toNumber(),
     contactId: e.contactId, expenseForUserId: e.expenseForUserId,

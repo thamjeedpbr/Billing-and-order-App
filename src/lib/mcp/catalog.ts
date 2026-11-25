@@ -94,12 +94,12 @@ export const CATALOG: CatalogEntry[] = [
   }),
   entry({
     name: "contacts.ledger", kind: "read", permission: ["contact.view_ledger"],
-    description: "One customer's or supplier's account: every bill, payment and return with the running balance.",
-    input: z.object({ contact_id: id, from: DAY.optional(), to: DAY.optional() }),
+    description: "One customer's or supplier's account: every bill, payment and return with the running balance. A contact that is both a customer and a supplier has two accounts: `side` picks one (default customer).",
+    input: z.object({ contact_id: id, side: z.enum(["customer", "supplier"]).optional().describe("Only for a contact that is both"), from: DAY.optional(), to: DAY.optional() }),
     run: async (s, q) => {
       const c = await getContact(s, q.contact_id); // business-scoped: another business's id is simply not found
       if (!c) return { error: "No such customer or supplier. Find it with search first." };
-      const kind = c.kind === "supplier" ? "supplier" : "customer";
+      const kind = c.kind === "supplier" ? "supplier" : c.kind === "customer" ? "customer" : q.side ?? "customer";
       if (!can(s, `contact.${kind}.view_all`)) return { error: `Your role lacks contact.${kind}.view_all; an admin can grant it in Settings › Roles.` };
       return contactLedger(await getDb(), c.id, kind, { from: q.from, to: q.to });
     },

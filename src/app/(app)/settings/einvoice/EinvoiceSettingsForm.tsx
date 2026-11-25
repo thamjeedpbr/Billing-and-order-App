@@ -6,6 +6,7 @@ import { toast } from "@/components/ui/toast";
 import type { EinvoiceSettings } from "@/lib/services/einvoice";
 import { saveEinvoiceSettingsAction } from "./actions";
 import { einvoiceBulkAction } from "@/app/(app)/sales/[id]/einvoice-actions";
+import { saveBlob } from "@/lib/download";
 
 type Loc = { id: number; name: string; state: string | null; problems: string[] };
 type Overview = { due: number; done: number; failed: number; ewb: number };
@@ -37,8 +38,7 @@ export function EinvoiceSettingsForm({ settings, hasSecret, hasPassword, gstin, 
     if (!r.ok) { toast(r.error.message, "error"); return; }
     setSkipped(r.data.skipped);
     if (!r.data.count) { toast(r.data.skipped.length ? "Every bill that needs an IRN has a problem — see the list" : "No bills need an IRN"); return; }
-    const url = URL.createObjectURL(new Blob([r.data.json], { type: "application/json" }));
-    const a = document.createElement("a"); a.href = url; a.download = `einvoice-bulk-${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    saveBlob(new Blob([r.data.json], { type: "application/json" }), `einvoice-bulk-${new Date().toISOString().slice(0, 10)}.json`);
     toast(`${r.data.count} bills in the file — upload it under e-Invoice › Bulk Upload`);
   });
 

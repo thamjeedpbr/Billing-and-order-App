@@ -1,4 +1,4 @@
-import { cache } from "react";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "./schema";
@@ -10,7 +10,6 @@ const isWorkers = typeof navigator !== "undefined" && navigator.userAgent === "C
 // Locally / in scripts it comes from DATABASE_URL.
 async function connectionString(): Promise<string> {
   if (isWorkers) {
-    const { getCloudflareContext } = await import("@opennextjs/cloudflare");
     const { env } = await getCloudflareContext({ async: true });
     if (env.HYPERDRIVE) return env.HYPERDRIVE.connectionString;   // pooled at the edge (docs/10 §1)
     if (env.DATABASE_URL) return env.DATABASE_URL;
@@ -37,8 +36,25 @@ const make = (url: string, opts: postgres.Options<Record<string, never>> = poolO
 export type Db = ReturnType<typeof make>;
 
 let _shared: Db | undefined;
-/** Per-request on Workers (React cache() memoises within one render/request); process-wide singleton elsewhere. */
-const perRequest = cache(async () => make(await connectionString()));
+
+// Workers: a request's clients hang off OpenNext's per-request context ({ env, ctx, cf }: a new object for every
+// fetch, kept in its AsyncLocalStorage), so pages, route handlers and server actions all reuse one client per database.
+// Not React cache(): it memoises only inside an RSC render, so route handlers and server actions opened a new client
+// (and connection) on every getDb() — 5 calls → 5 clients, one /api/cron tick → 31 (measured 2026-11-24,
+// deploy/vps/PERFORMANCE.md finding 6). The WeakMap holds nothing past the request: its key is the request's context.
+type RequestDbs = { control?: Promise<Db>; tenants: Map<string, Db> };
+const requestDbs = new WeakMap<object, RequestDbs>();
+function requestStore(): RequestDbs {
+  const ctx = getCloudflareContext();
+  let r = requestDbs.get(ctx);
+  if (!r) requestDbs.set(ctx, (r = { tenants: new Map() }));
+  return r;
+}
+/** Per-request on Workers; a failed connect isn't kept, so the next call in the request tries again. */
+function perRequest(): Promise<Db> {
+  const r = requestStore();
+  return (r.control ??= connectionString().then((url) => make(url)).catch((e) => { r.control = undefined; throw e; }));
+}
 
 /**
  * The control database (docs/20): logins, the business directory, plans, subscriptions, licences — and the data of
@@ -59,9 +75,8 @@ export const isDirectDesktop = () => process.env.APP_RUNTIME === "desktop" && pr
 // Businesses' own databases and log databases (docs/20, docs/29): one client per address — per request on Workers,
 // per process elsewhere.
 const tenantClients = new Map<string, Db>();
-const tenantClientsPerRequest = cache(() => new Map<string, Db>());
 export function dbAt(url: string): Db {
-  const m = isWorkers ? tenantClientsPerRequest() : tenantClients;
+  const m = isWorkers ? requestStore().tenants : tenantClients;
   let db = m.get(url);
   if (!db) {
     // TLS to a business's database unless it is on this machine or the address says (?sslmode=…)

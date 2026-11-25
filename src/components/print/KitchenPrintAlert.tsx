@@ -20,10 +20,13 @@ export function KitchenPrintAlert({ channel, locationId }: { channel: LiveChanne
     // first look on mount (the state is set after the server answers, not synchronously)
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
-    // a stuck ticket only becomes a problem after 90 s, when nothing may ping — look again now and then
+    // a stuck ticket only becomes a problem after 90 s, when nothing may ping — look again now and then. With a live
+    // channel, useLiveUpdates' safety poll already does that (30 s, 8 s while the channel is down): a second timer here
+    // only doubled every tablet's requests.
+    if (channel?.topic && channel.url && channel.key) return;
     const t = setInterval(() => { if (document.visibilityState === "visible") void load(); }, 30_000);
     return () => clearInterval(t);
-  }, [load]);
+  }, [load, channel?.topic, channel?.url, channel?.key]);
   useLiveUpdates(channel, () => void load());
   if (!rows.length) return null;
   const act = async (id: number, how: "retry" | "dismiss") => { await settleKitchenPrint({ jobId: id, how }); void load(); };

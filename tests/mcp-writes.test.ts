@@ -209,6 +209,17 @@ run("AI connector changes over /mcp", () => {
     expect(d).toMatchObject({ notes: "Tea and snacks", expense_category_id: cat.id });
     expect(Number(d!.grand_total)).toBe(300);
 
+    // an expense entered just after midnight in the business's zone (still the day before in UTC) keeps its day and
+    // its moment when only the notes change
+    const early = await act("expenses.create", { expenseCategoryId: cat.id, locationId: locId, docDate: "2026-11-04", amount: 50, paymentMethodId: cashId, notes: "Milk" });
+    const [zone] = await sql`select b.time_zone from documents d join businesses b on b.id = d.business_id where d.id = ${early.v.id}`;
+    await sql`update documents set doc_date = (timestamp '2026-11-04 00:20:00' at time zone ${zone!.time_zone ?? "Asia/Kolkata"}) where id = ${early.v.id}`;
+    const [was] = await sql`select doc_date from documents where id = ${early.v.id}`;
+    expect((await act("expenses.update", { id: early.v.id, notes: "Milk and sugar" })).v).toMatchObject({ done: true });
+    const [now] = await sql`select doc_date, notes from documents where id = ${early.v.id}`;
+    expect(now!.notes).toBe("Milk and sugar");
+    expect(new Date(now!.doc_date).toISOString()).toBe(new Date(was!.doc_date).toISOString());
+
     // the payee and "spent for" stay as they were when only the notes change (paid now, and owed on credit)
     const paidTo = await act("expenses.create", { expenseCategoryId: cat.id, locationId: locId, docDate: "2026-11-02", amount: 120, paymentMethodId: cashId, contactId, notes: "Courier" });
     const owed = await act("expenses.create", { expenseCategoryId: cat.id, locationId: locId, docDate: "2026-11-02", amount: 80, payNow: false, contactId, notes: "Repairs" });

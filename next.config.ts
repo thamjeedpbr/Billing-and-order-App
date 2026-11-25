@@ -49,6 +49,12 @@ const nextConfig: NextConfig = {
       "./node_modules/next/dist/compiled/@vercel/og/**",
       "./node_modules/next/dist/compiled/next-server/*experimental*",
       "./node_modules/next/dist/compiled/next-server/pages*",
+      // A runtime file path the build can't see through (services/app-updates.ts read the update logs that way) makes
+      // the tracer copy the WHOLE project into every server bundle: 2.7 GB locally (desktop/, android/, spikes/
+      // builds), the source, docs and tests in every VPS release. Nothing in these folders is read at runtime.
+      ...["android", "desktop", "spikes", "docs", "tests", "src", "scripts", "drizzle", "tablet", "chatgpt-plugin", "workers", "supabase", "deploy", ".claude"]
+        .map((d) => `./${d}/**`),
+      "./*.tsbuildinfo",
     ],
   },
 };

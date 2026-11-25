@@ -8,6 +8,7 @@ import { REPAIR_REPORTS } from "@/lib/services/reports/repair";
 import { rentalReport } from "@/lib/services/rental-reports";
 import { boughtSold, byBrand, marginSchemeSales, profitPerDevice, usedStock } from "@/lib/services/used-devices-reports";
 import { localDate } from "@/lib/reports/range";
+import { taxSystemOf, taxWords } from "@/lib/tax-system";
 import { gate, type Access } from "./catalog";
 import { periodFromArgs } from "./periods";
 import { redactFor, redactReport } from "./redact";
@@ -56,7 +57,11 @@ export const MCP_REPORTS: McpReport[] = [
     custom: async (s, f) => (gate(s, "read", { kind: "read", permission: ["used_devices.view_buy_price"] }) ? { error: "Needs the permission used_devices.view_buy_price." } : marginSchemeSales(await getDb(), s, f.from, f.to)) },
 ];
 
-export const visibleReports = (session: Session, access: Access) => MCP_REPORTS.filter((r) => !gate(session, access, { kind: "read", module: r.module, permission: r.permission }));
+/** A report made for another tax system or country (GSTR-1 for a VAT business) — hidden on the Reports screen, so here too. */
+const fits = (session: Session, r: McpReport) =>
+  (!r.def?.taxSystems || r.def.taxSystems.includes(taxSystemOf(session.business))) && (!r.def?.countries || r.def.countries.includes(taxWords(session.business).country));
+
+export const visibleReports = (session: Session, access: Access) => MCP_REPORTS.filter((r) => fits(session, r) && !gate(session, access, { kind: "read", module: r.module, permission: r.permission }));
 
 export type ReportArgs = { report: string; period?: string; start_date?: string; end_date?: string; location_id?: number; view?: string; filters?: Record<string, string> };
 
@@ -68,6 +73,7 @@ export async function runMcpReport(session: Session, access: Access, a: ReportAr
   if (!r) return { error: `Unknown report "${a.report}". Pick one of the keys listed in run_report.` };
   const why = gate(session, access, { kind: "read", module: r.module, permission: r.permission });
   if (why) return { error: why };
+  if (!fits(session, r)) return { error: `The report "${r.key}" is not for this business's tax system or country. Pick one of the keys listed in run_report.` };
   const b = session.business!;
   const tz = b.timeZone ?? "Asia/Kolkata";
   const period = r.dated ? periodFromArgs(a, localDate(tz), b.fyStartMonth ?? 4) : { from: "", to: "", label: "now (this report has no dates)" };
@@ -76,7 +82,12 @@ export async function runMcpReport(session: Session, access: Access, a: ReportAr
   if (r.custom) {
     const data = await r.custom(session, { from: period.from, to: period.to });
     // used phones: buy price and the seller only for roles that see them, as on the screens
-    return { report: r.key, title: r.title, period: period.label, currency: b.currencyCode, data: r.module === "used_devices" ? redactFor(session, "used_device", data) : data };
+    const ignored = [a.location_id ? "location_id" : "", a.view ? "view" : "", a.filters && Object.keys(a.filters).length ? "filters" : ""].filter(Boolean);
+    return {
+      report: r.key, title: r.title, period: period.label, currency: b.currencyCode,
+      ...(ignored.length ? { note: `This report takes only dates: ${ignored.join(", ")} ${ignored.length > 1 ? "were" : "was"} ignored.` } : {}),
+      data: r.module === "used_devices" ? redactFor(session, "used_device", data) : data,
+    };
   }
 
   const def = r.def!;
