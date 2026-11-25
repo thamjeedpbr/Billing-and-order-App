@@ -23,6 +23,8 @@ export async function pruneAi(now = new Date()): Promise<{ calls: number; codes:
     calls += n;
     if (n < CHUNK) break;
   }
+  // claims of changes (tools.ts claimWrite): they matter for ten minutes
+  await db.execute(sql`delete from ai_write_claims where created_at < ${new Date(now.getTime() - 86_400_000).toISOString()}`).catch(() => {});
   const codes = await db.execute(sql`delete from oauth_codes where expires_at < ${new Date(now.getTime() - 86_400_000).toISOString()}`);
   const clients = await db.execute(sql`
     delete from oauth_clients c where c.created_at < ${new Date(now.getTime() - 7 * 86_400_000).toISOString()} and c.blocked_at is null

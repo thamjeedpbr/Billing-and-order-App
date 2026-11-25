@@ -10,7 +10,7 @@ const NO_STORE = { "cache-control": "no-store", pragma: "no-cache" };
 export async function POST(req: Request) {
   if (isDesktop()) return new Response("Not found", { status: 404 });
   const ip = req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
-  if (!allow(`oauth-token:${ip}`, 60, 60_000)) return withCors(Response.json({ error: "slow_down", error_description: "Too many requests" }, { status: 429, headers: NO_STORE }));
+  if (!allow(`oauth-token:${ip}`, 300, 60_000)) return withCors(Response.json({ error: "slow_down", error_description: "Too many requests" }, { status: 429, headers: NO_STORE }));
   const form = await readForm(req);
   const client = await authenticateClient(form, req.headers.get("authorization"));
   if ("error" in client) return withCors(Response.json({ error: client.error, error_description: client.error_description }, { status: client.status ?? 401, headers: NO_STORE }));

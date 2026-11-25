@@ -237,6 +237,26 @@ run("AI connector changes over /mcp", () => {
     expect(await sql`select 1 from contacts where first_name = 'X'`).toHaveLength(0);
   });
 
+  it("the same change sent twice at the same moment is made once", async () => {
+    // a client's time-out and its retry arrive together: before the claim (ai_write_claims) both passed the repeat check,
+    // because the audit row it reads is only written after the reply
+    const input = { kind: "supplier", entityType: "business", businessName: "Twin Traders", mobile: "9000054321", billing: {}, shipping: { sameAsBilling: true } };
+    const both = await Promise.all([act("contacts.create", input), act("contacts.create", input)]);
+    expect(both.filter((r) => !r.isError)).toHaveLength(1);
+    expect(both.find((r) => r.isError)!.v).toMatch(/Not run again/);
+    expect(await sql`select 1 from contacts where business_name = 'Twin Traders'`).toHaveLength(1);
+    // `repeat` still makes a second one on purpose
+    expect((await act("contacts.create", input, { confirmed: true, repeat: true })).isError).toBe(false);
+    expect(await sql`select 1 from contacts where business_name = 'Twin Traders'`).toHaveLength(2);
+
+    // a change that failed holds no claim: the same call may be sent again once its cause is fixed
+    const bad = { expenseCategoryId: 99999999, locationId: locId, docDate: "2026-11-05", amount: 10, paymentMethodId: cashId, notes: "No such category" };
+    const first = await act("expenses.create", bad), second = await act("expenses.create", bad);
+    expect(first.isError).toBe(true); expect(second.isError).toBe(true);
+    expect(JSON.stringify(second.v)).not.toMatch(/Not run again/);
+    expect(await sql`select 1 from ai_write_claims c join ai_connections a on a.id = c.connection_id where a.access = 'write' and c.created_at > now() - interval '1 minute'`.then((r) => r.length)).toBeGreaterThan(0);
+  });
+
   it("audits each change with what it made", async () => {
     const rows = await sql`select target, is_error, result, input_hash from ai_tool_calls where tool = 'call_action' and target = 'contacts.create' order by id`;
     const ok = rows.filter((r) => !r.is_error && r.input_hash);

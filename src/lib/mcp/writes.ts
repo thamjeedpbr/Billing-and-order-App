@@ -143,7 +143,8 @@ async function contactInput(s: Session, id: number) {
   const c = await getContact(s, id);
   if (!c || c.deletedAt || c.isDefault) return null;
   type Addr = Record<string, unknown> & { label: string | null; isDefaultBilling: boolean };
-  const addrs = c.addresses as unknown as Addr[];
+  // as the contact form does: addresses the customer saved in the shop front (source "online") are not ours to rewrite
+  const addrs = (c.addresses as unknown as Array<Addr & { source?: string | null }>).filter((a) => a.source !== "online");
   const billing = addrs.find((a) => a.isDefaultBilling), shipping = addrs.find((a) => a.label === "Shipping");
   return {
     ...pick(c as unknown as Record<string, unknown>, keysOf(contactSchema).filter((k) => k !== "billing" && k !== "shipping")),

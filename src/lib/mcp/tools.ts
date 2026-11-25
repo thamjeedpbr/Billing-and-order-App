@@ -1,6 +1,6 @@
 import "server-only";
 import { z, type ZodType } from "zod";
-import { and, desc, eq, gt, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, sql } from "drizzle-orm";
 import { can, ForbiddenError, ReadOnlyError, READ_ONLY_MESSAGE, UnauthenticatedError, type Session } from "@/lib/auth/session";
 import { getControlDb, getDb, schema as s } from "@/lib/db/client";
 import { AppError } from "@/lib/errors";
@@ -166,8 +166,16 @@ export function buildServer(ctx: ToolContext, audit: (row: AuditRow) => void): M
       const prev = made.find((r) => r.inputHash === inputHash) ?? await priorWrite(ctx.connectionId, inputHash);
       if (prev) return { value: `Not run again: exactly this ${toolName(e.name)} already succeeded${prev.result ? ` (${prev.result})` : ""} a few minutes ago. Don't repeat a change; check it with fetch. If the user really wants a second one, call again with repeat: true.`, target: e.name, isError: true };
     }
-    const out = await e.run(session, input) as { error?: unknown; ref?: string };
-    if (out && typeof out === "object" && "error" in out) return { value: out, target: e.name, isError: true };
+    // Claim this exact change before running it: the audit row priorWrite reads is only written after the reply, so
+    // the same call sent twice at once (a time-out and its retry) would otherwise run twice.
+    if (!(await claimWrite(ctx.connectionId, inputHash, repeat === true))) {
+      return { value: `Not run again: exactly this ${toolName(e.name)} is being made right now, or was a moment ago. Wait a few seconds and check it with fetch or the list; don't send it again.`, target: e.name, isError: true };
+    }
+    let out: { error?: unknown; ref?: string };
+    try { out = await e.run(session, input) as { error?: unknown; ref?: string }; }
+    catch (err) { await releaseWrite(ctx.connectionId, inputHash); throw err; }
+    // nothing was changed: the corrected call (or the same one, once the cause is fixed) may run
+    if (out && typeof out === "object" && "error" in out) { await releaseWrite(ctx.connectionId, inputHash); return { value: out, target: e.name, isError: true }; }
     const row = { inputHash, result: out?.ref ?? null };
     made.push({ tool: "call_action", target: e.name, isError: false, error: null, durationMs: 0, ...row });
     return { value: out, target: e.name, ...row };
@@ -231,6 +239,30 @@ async function priorWrite(connectionId: number, inputHash: string) {
     eq(s.aiToolCalls.isError, false), gt(s.aiToolCalls.createdAt, new Date(Date.now() - REPEAT_WINDOW_MIN * 60_000)),
   )).orderBy(desc(s.aiToolCalls.createdAt)).limit(1);
   return r ?? null;
+}
+
+/**
+ * One caller wins a change: a row per (connection, input) that only one insert can make. A claim older than the repeat
+ * window is taken over; `again` (the user asked for a second identical change) always takes it. False = someone else
+ * holds it. A database that doesn't have the table yet (the code went out before its migration) doesn't block changes.
+ */
+async function claimWrite(connectionId: number, inputHash: string, again: boolean): Promise<boolean> {
+  try {
+    const db = await getControlDb();
+    const got = await db.execute(sql`
+      insert into ai_write_claims (connection_id, input_hash) values (${connectionId}, ${inputHash})
+      on conflict (connection_id, input_hash) do update set created_at = now()
+        where ${again} or ai_write_claims.created_at < now() - make_interval(mins => ${REPEAT_WINDOW_MIN})
+      returning 1 as ok`);
+    return got.length > 0;
+  } catch (e) {
+    console.error("[mcp] write claim", e instanceof Error ? e.message : e);
+    return true;
+  }
+}
+async function releaseWrite(connectionId: number, inputHash: string) {
+  try { await (await getControlDb()).execute(sql`delete from ai_write_claims where connection_id = ${connectionId} and input_hash = ${inputHash}`); }
+  catch (e) { console.error("[mcp] write claim", e instanceof Error ? e.message : e); }
 }
 
 const shortError = (v: unknown) => (typeof v === "string" ? v : v && typeof v === "object" && "error" in v ? String((v as { error: unknown }).error) : "error").slice(0, 200);

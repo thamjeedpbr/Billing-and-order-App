@@ -29,7 +29,7 @@ function unauthorized(req: Request, r: Refusal) {
 }
 
 const rpcError = (status: number, code: number, message: string) =>
-  Response.json({ jsonrpc: "2.0", id: null, error: { code, message } }, { status, headers: { "cache-control": "no-store" } });
+  Response.json({ jsonrpc: "2.0", id: null, error: { code, message } }, { status, headers: { "cache-control": "no-store", ...(status === 429 ? { "retry-after": "60" } : {}) } });
 
 export async function POST(req: Request) {
   return withCors(await handle(req));
@@ -38,10 +38,15 @@ export async function POST(req: Request) {
 async function handle(req: Request): Promise<Response> {
   if (isDesktop()) return new Response("Not found", { status: 404 });
   const ip = req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
-  if (!allow(`mcp:${ip}`, 240, 60_000)) return rpcError(429, ERR.invalidRequest, "Too many requests — slow down and try again in a minute.");
+  // Claude, ChatGPT … call for all their users from a few shared addresses, so the per-address limit is only a flood
+  // guard; each assistant has its own limit below, and calls with a bad token get a tight one.
+  if (!allow(`mcp:${ip}`, 1200, 60_000)) return rpcError(429, ERR.invalidRequest, "Too many requests — slow down and try again in a minute.");
 
   const found = await findConnection(bearer(req));
-  if (!found.ok) return unauthorized(req, found);
+  if (!found.ok) {
+    if (!allow(`mcp-bad:${ip}`, 60, 60_000)) return rpcError(429, ERR.invalidRequest, "Too many requests — slow down and try again in a minute.");
+    return unauthorized(req, found);
+  }
   const conn = found.conn;
   if (!allow(`mcp-conn:${conn.id}`, 120, 60_000)) return rpcError(429, ERR.invalidRequest, "Too many requests from this assistant — wait a minute.");
 

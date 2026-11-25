@@ -381,7 +381,8 @@ export type ClaimedJob = { id: number; kind: string; payload: string; printer: {
  * app's own runner (agentId 0, every network printer in this database). Same rules as claimJobs (one statement, skip
  * locked, 5 tries, a lost claim re-issued after 2 minutes).
  */
-export async function claimNetworkJobs(tx: Tx, who: { agentId: number; businessId: number; locationId: number | null }): Promise<ClaimedJob[]> {
+export async function claimNetworkJobs(tx: Tx, who: { agentId: number; businessId: number; locationId: number | null; /** only jobs of these printers (lib/print/run.ts) */ printerIds?: number[] }): Promise<ClaimedJob[]> {
+  if (who.printerIds && !who.printerIds.length) return [];
   const rows = await tx.execute<{ id: number; kind: string; payload: string; printer_id: number; name: string; ip: string | null; port: number; profile: string; cut: boolean; buzzer: boolean }>(sql`
     with c as (
       update print_jobs set status = 'sent', claimed_at = now(), attempts = attempts + 1
@@ -389,6 +390,7 @@ export async function claimNetworkJobs(tx: Tx, who: { agentId: number; businessI
         select j.id from print_jobs j join printers p on p.id = j.printer_id
         where j.business_id = ${who.businessId} and p.business_id = ${who.businessId} and p.connection = 'network' and p.is_active
           and coalesce(p.ip_address, '') <> '' ${who.locationId == null ? sql`` : sql`and j.location_id = ${who.locationId}`}
+          ${who.printerIds ? sql`and p.id in (${sql.join(who.printerIds.map((n) => sql`${n}`), sql`, `)})` : sql``}
           and j.attempts < ${MAX_PRINT_ATTEMPTS}
           and (j.status in ('queued', 'failed') or (j.status = 'sent' and j.claimed_at < now() - interval '2 minutes'))
         order by j.id asc limit 20

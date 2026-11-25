@@ -1,4 +1,4 @@
-import { pgTable, text, integer, timestamp, index, uniqueIndex, uuid, boolean, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, timestamp, index, uniqueIndex, uuid, boolean, jsonb, primaryKey } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { id, fk, timestamps } from "./_shared";
 import { businesses } from "./tenant";
@@ -107,3 +107,15 @@ export const oauthCodes = pgTable("oauth_codes", {
   connectionId: fk("connection_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex("oauth_codes_hash_uq").on(t.codeHash), index("oauth_codes_expires_idx").on(t.expiresAt)]);
+
+/**
+ * A change an assistant is making or has just made: claimed (one insert, so only one caller wins) BEFORE the action
+ * runs. The audit row in ai_tool_calls is written after the reply, so two identical confirmed changes sent at the same
+ * moment (a client's time-out and its retry) both passed the repeat check and made two bills. A claim is given up when
+ * the action fails, lapses after the repeat window, and old ones are swept by the daily ai_prune job.
+ */
+export const aiWriteClaims = pgTable("ai_write_claims", {
+  connectionId: fk("connection_id").notNull().references(() => aiConnections.id, { onDelete: "cascade" }),
+  inputHash: text("input_hash").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.connectionId, t.inputHash] })]);

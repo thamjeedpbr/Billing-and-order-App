@@ -365,6 +365,13 @@
       "when": 1795514824582,
       "tag": "0051_abandoned_chamber",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1795578191572,
+      "tag": "0052_far_warhawk",
+      "breakpoints": true
     }
   ]
 }
