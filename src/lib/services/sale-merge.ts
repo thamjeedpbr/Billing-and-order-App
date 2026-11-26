@@ -26,8 +26,8 @@ export async function saleMergeCandidates(id: number) {
   if (target.walkIn || !t.d.contactId) return { target, rows: [] as MergeCandidate[] };
   const rows = await db.select({
     d: s.documents, day: sql<string>`to_char(${s.documents.docDate} at time zone ${tz}, 'YYYY-MM-DD')`,
-    lineCount: sql<number>`(select count(*) from document_lines dl where dl.document_id = ${s.documents.id})`,
-    items: sql<string | null>`(select string_agg(coalesce(nullif(dl.description, ''), p.name || case when v.name <> 'DEFAULT' then ' - ' || v.name else '' end) || ' ' || trim(to_char(dl.quantity, 'FM999999990.###')), ', ' order by dl.line_no) from document_lines dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id where dl.document_id = ${s.documents.id})`,
+    lineCount: sql<number>`(select count(*) from document_lines dl where dl.document_id = documents.id)`,
+    items: sql<string | null>`(select string_agg(coalesce(nullif(dl.description, ''), p.name || case when v.name <> 'DEFAULT' then ' - ' || v.name else '' end) || ' ' || trim(to_char(dl.quantity, 'FM999999990.###')), ', ' order by dl.line_no) from document_lines dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id where dl.document_id = documents.id)`,
   }).from(s.documents)
     .where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "sale"), eq(s.documents.status, "final"), eq(s.documents.contactId, t.d.contactId), eq(s.documents.locationId, t.d.locationId!),
       sql`${s.documents.id} <> ${id}`, sql`${s.documents.docDate} > ${t.d.docDate.toISOString()}::timestamptz - interval '60 days'`, sql`${s.documents.docDate} < ${t.d.docDate.toISOString()}::timestamptz + interval '60 days'`))

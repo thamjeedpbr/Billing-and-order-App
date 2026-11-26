@@ -71,7 +71,7 @@ export const savePlan = superAction({
 export async function listPlans() {
   await requireSuperAdmin();
   const db = await getControlDb();
-  return db.select({ p: s.plans, businesses: sql<number>`(select count(*)::int from subscriptions x where x.plan_id = ${s.plans.id})` }).from(s.plans).orderBy(asc(s.plans.sortOrder), asc(s.plans.id));
+  return db.select({ p: s.plans, businesses: sql<number>`(select count(*)::int from subscriptions x where x.plan_id = plans.id)` }).from(s.plans).orderBy(asc(s.plans.sortOrder), asc(s.plans.id));
 }
 
 export async function getPlan(id: number) {
