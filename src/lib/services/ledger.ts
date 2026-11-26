@@ -14,6 +14,7 @@ import { publicShop } from "./public-docs";
 import { stampVoucherTx } from "./money-post";
 import { localDay } from "@/lib/dates";
 import { publicToken } from "@/lib/db/tenant";
+import { paymentOnSideSql } from "./contact-side";
 
 /**
  * modules/contacts.md §Statement & sharing + modules/payments.md — one ledger per contact:
@@ -40,6 +41,8 @@ export async function contactLedger(tx: Tx, contactId: number, kind: "customer" 
       where p.contact_id = ${contactId} and p.deleted_at is null
         -- paying an expense (rent, a repair, a customer's delivery charge…) is not trade with the contact
         and not exists (select 1 from payment_allocations ea join documents ed on ed.id = ea.document_id where ea.payment_id = p.id and ed.type = 'expense')
+        -- a contact that is both customer and supplier: each payment shows on its own side only
+        ${c.kind === "both" ? sql`and ${paymentOnSideSql("p", kind)}` : sql``}
     union all
     -- journal vouchers on this side (modules/accounting.md §Journal)
     select 1, j.journal_date, 'journal', j.doc_no, null::bigint, null::bigint, coalesce(l.narration, j.narration), l.amount,
@@ -51,7 +54,8 @@ export async function contactLedger(tx: Tx, contactId: number, kind: "customer" 
     -- made against it doesn't show the customer in credit for a line
     order by date_trunc('minute', x.at), x.ord, x.at, x.doc_id nulls last`);
   const openingSign = (c.openingBalanceType === "receivable") === (kind === "customer") ? 1 : -1;
-  let bal = new Decimal(c.openingBalance).mul(openingSign);
+  // both customer and supplier: the opening balance is one figure, on the side its type says (receivable / payable)
+  let bal = c.kind === "both" && openingSign < 0 ? new Decimal(0) : new Decimal(c.openingBalance).mul(openingSign);
   const out: LedgerRow[] = [];
   // the window is local calendar days on the business clock — the same days the ledger (gl.ts) and reports use
   const from = range?.from ?? null, to = range?.to ?? null;
