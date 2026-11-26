@@ -37,8 +37,9 @@ export function DoneSheet({
     return () => window.removeEventListener("keydown", k, true);
   }, [onNew, done.isOrder]);
 
+  const due = Number(done.due ?? 0) > 0.005 ? Number(done.due) : 0;
   return (
-    <Sheet title={done.tokenNo ? `Token #${done.tokenNo}` : "Paid"} onClose={onNew} width="w-[420px]" zIndex="z-[210]">
+    <Sheet title={done.tokenNo ? `Token #${done.tokenNo}` : due > 0 ? (due >= Number(done.total) - 0.005 ? "On credit" : "Part paid") : "Paid"} onClose={onNew} width="w-[420px]" zIndex="z-[210]">
       <div className="text-center">
         <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-brand-soft text-2xl text-accent">✓</div>
         {done.tokenNo ? (
@@ -50,6 +51,7 @@ export function DoneSheet({
           <div className="text-[15px] font-semibold tabular-nums text-ink-soft">{done.docNo}</div>
         )}
         <div className="mt-1 text-[30px] font-semibold tabular-nums tracking-tight">{fmt(done.total, sym)}</div>
+        {due > 0 && !done.isOrder && <div className="mt-1 text-[15px] font-semibold text-accent-2">Still to pay: <span className="tabular-nums">{fmt(due, sym)}</span></div>}
         {Number(done.change) > 0 && (
           <div className="mt-1 text-[15px] text-accent">
             Change to return: <b className="tabular-nums">{fmt(done.change, sym)}</b>

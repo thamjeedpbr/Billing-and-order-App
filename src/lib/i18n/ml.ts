@@ -69,6 +69,9 @@ export const ml: Record<string, string> = {
   "Cash": "പണം",
   // done screen
   "Paid": "പണം കിട്ടി",
+  "On credit": "കടമായി",
+  "Part paid": "കുറച്ച് പണം കിട്ടി",
+  "Still to pay {amount}": "ബാക്കി {amount}",
   "Sent to cutting": "കട്ടിംഗിന് അയച്ചു",
   "Done — handed over": "കഴിഞ്ഞു — കൊടുത്തു",
   "Token": "ടോക്കൺ",

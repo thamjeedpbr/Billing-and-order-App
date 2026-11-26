@@ -6,6 +6,12 @@ import { purchaseFormOptions } from "@/lib/services/purchase-options";
 import { SaleReturnForm } from "@/components/sales/SaleReturnForm";
 import { returnableUnits } from "@/lib/services/serials";
 
+/** What the customer paid in money: the bill's paid total less credit notes already set against it. */
+function moneyPaid(sale: { paidTotal: string; returns: Array<{ meta: unknown }> }) {
+  const credited = sale.returns.reduce((a, r) => a + Number((r.meta as { creditApplied?: string } | null)?.creditApplied ?? 0), 0);
+  return Math.max(Number(sale.paidTotal) - credited, 0);
+}
+
 export default async function SaleReturnPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requirePermission("sale.return.create");
@@ -13,6 +19,6 @@ export default async function SaleReturnPage({ params }: { params: Promise<{ id:
   if (!sale) notFound();
   if (sale.status !== "final") redirect(`/sales/${sale.id}`);
   const units = await returnableUnits(session, "sale", sale.lines.map((r) => r.l.id));
-  return <SaleReturnForm saleId={sale.id} docNo={sale.docNo ?? ""} customer={sale.customer?.displayName ?? ""} methods={o.methods} accounts={o.accounts} sym={o.sym} canRefund={can(session, "sale.return.refund_cash")}
+  return <SaleReturnForm saleId={sale.id} docNo={sale.docNo ?? ""} customer={sale.customer?.displayName ?? ""} methods={o.methods} accounts={o.accounts} sym={o.sym} canRefund={can(session, "sale.return.refund_cash")} paid={moneyPaid(sale)}
     lines={sale.lines.map((r) => ({ lineId: r.l.id, lineNo: r.l.lineNo, name: itemName(r.productName, r.variationName), sku: r.sku, unit: r.unit ?? "", lot: r.l.lotNumber, sold: r.l.quantity, returned: r.l.quantityReturned, unitPriceInc: r.l.unitPriceInc, units: units[r.l.id] ?? [] }))} />;
 }

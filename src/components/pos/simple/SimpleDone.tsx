@@ -35,6 +35,9 @@ export function SimpleDone({ done, sym, onNew, onCompleteOrder, onDeliver }: { d
     return () => window.removeEventListener("keydown", k, true);
   }, [onNew, working]);
   const change = Number(done.change) > 0.005;
+  // a bill left on the customer's account is not "Paid": say how much is still to come
+  const due = Number(done.due ?? 0) > 0.005 ? Number(done.due) : 0;
+  const headline = done.isOrder ? t("Sent to cutting") : done.delivered ? t("Done — handed over") : due ? (due >= Number(done.total) - 0.005 ? t("On credit") : t("Part paid")) : t("Paid");
   // say the change (or the total) once, in the screen's language — only when "Speak the total" is on
   useEffect(() => {
     speak(change ? t("Change {amount} rupees", { amount: Number(done.change) }) : t("Total {amount} rupees", { amount: Number(done.total) }));
@@ -46,7 +49,7 @@ export function SimpleDone({ done, sym, onNew, onCompleteOrder, onDeliver }: { d
       {done.practice && <div className="shrink-0 bg-brand py-1.5 text-center text-[16px] font-black text-white">🎓 {t("PRACTICE — nothing is saved")}</div>}
       <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
         <div className="flex h-28 w-28 items-center justify-center rounded-full bg-white text-[64px] text-accent">✓</div>
-        <div className="text-[28px] font-bold">{done.isOrder ? t("Sent to cutting") : done.delivered ? t("Done — handed over") : t("Paid")}</div>
+        <div className="text-[28px] font-bold">{headline}</div>
         {done.tokenNo && (
           <div className="mt-2">
             <div className="text-[18px] font-semibold uppercase tracking-widest text-white/80">{t("Token")}</div>
@@ -63,6 +66,7 @@ export function SimpleDone({ done, sym, onNew, onCompleteOrder, onDeliver }: { d
         )}
         {change && <div className="text-[18px] text-white/80">{t("Bill {amount}", { amount: fmt(done.total, sym) })}{done.docNo ? ` · ${done.docNo}` : ""}</div>}
         {!change && done.docNo && <div className="text-[16px] text-white/80">{done.docNo}</div>}
+        {due > 0 && !done.isOrder && <div className="rounded-xl bg-white/15 px-4 py-1.5 text-[20px] font-bold tabular-nums">{t("Still to pay {amount}", { amount: fmt(due, sym) })}</div>}
       </div>
       <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4" onClick={(e) => e.stopPropagation()}>
         {!done.practice && <button type="button" onClick={() => window.open(`/print/sales/${done.id}`, "_blank", "width=420,height=700")} className="h-16 rounded-2xl bg-brand text-[18px] font-bold text-white ring-2 ring-white/40 active:scale-95">{printed ? t("🖨 Print again") : t("🖨 Print")}</button>}

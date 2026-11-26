@@ -1,4 +1,5 @@
 "use client";
+import { keepFields } from "@/lib/keep-form";
 import { useActionState, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { userFormAction } from "@/lib/services/users";
@@ -40,7 +41,7 @@ export function UserForm({ id, initial, roles, locations, stations = [], rolePer
   const overrideInit = Object.fromEntries((initial?.overrides ?? []).map((o) => [o.key, o.effect as "allow" | "deny"]));
 
   return (
-    <form action={formAction} data-hotkey-form className="contents">
+    <form onSubmit={keepFields(formAction)} data-hotkey-form className="contents">
       <EditorLayout backHref="/settings/users" title={id ? "Edit user" : "New user"} subtitle={id ? `${v("firstName")} ${v("lastName")}`.trim() : "Staff login, roles and locations"} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
         side={<>
           <SideSection title="Roles">

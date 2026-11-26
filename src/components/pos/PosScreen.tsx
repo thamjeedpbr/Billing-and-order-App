@@ -352,13 +352,14 @@ export function PosScreen({
       id: r.data.id,
       docNo: r.data.docNo,
       change: r.data.change,
-      total: r.data.grandTotal,
+      total: r.data.grandTotal, due: "due" in r.data ? String(r.data.due) : undefined,
       tokenNo: r.data.tokenNo ?? null,
       isOrder: false,
       delivered: deliverNow,
       ...saleHandOver(r.data, !hasKitchenItems),
     });
     if (deliverNow) toast("Order completed and delivered");
+    for (const w of "warnings" in r.data ? r.data.warnings : []) toast(w, "info");
     autoPrint(r.data.id);
     clear();
     router.refresh();
@@ -512,7 +513,7 @@ export function PosScreen({
       id: r.data.id,
       docNo: r.data.docNo,
       change: "0.00",
-      total: r.data.grandTotal,
+      total: r.data.grandTotal, due: "due" in r.data ? String(r.data.due) : undefined,
       tokenNo: r.data.tokenNo ?? null,
       ...saleHandOver(r.data, false),
     });
@@ -552,7 +553,7 @@ export function PosScreen({
       id: r.data.id,
       docNo: r.data.docNo,
       change: "0.00",
-      total: r.data.grandTotal,
+      total: r.data.grandTotal, due: "due" in r.data ? String(r.data.due) : undefined,
       tokenNo: r.data.tokenNo ?? null,
       ...saleHandOver(r.data, false),
     });
@@ -625,7 +626,7 @@ export function PosScreen({
       id: r.data.id,
       docNo: r.data.docNo,
       change: "0.00",
-      total: r.data.grandTotal,
+      total: r.data.grandTotal, due: "due" in r.data ? String(r.data.due) : undefined,
       tokenNo: o.tokenNo,
       ...handOver(o),
     });
@@ -650,7 +651,7 @@ export function PosScreen({
       id: r.data.id,
       docNo: r.data.docNo,
       change: "0.00",
-      total: r.data.grandTotal,
+      total: r.data.grandTotal, due: "due" in r.data ? String(r.data.due) : undefined,
       tokenNo: o.tokenNo,
       isOrder: false,
     });
@@ -702,7 +703,7 @@ export function PosScreen({
       id: r.data.id,
       docNo: r.data.docNo,
       change: "0.00",
-      total: r.data.grandTotal,
+      total: r.data.grandTotal, due: "due" in r.data ? String(r.data.due) : undefined,
       tokenNo: done?.tokenNo,
       isOrder: false,
       delivered: true,
@@ -731,7 +732,7 @@ export function PosScreen({
       id: r.data.id,
       docNo: r.data.docNo,
       change: "0.00",
-      total: r.data.grandTotal,
+      total: r.data.grandTotal, due: "due" in r.data ? String(r.data.due) : undefined,
       tokenNo: o.tokenNo,
       ...handOver(o),
       delivered: deliver,
@@ -1310,7 +1311,7 @@ export function PosScreen({
               id: r.data.id,
               docNo: r.data.docNo,
               change: r.data.change ?? "0.00",
-              total: r.data.grandTotal,
+              total: r.data.grandTotal, due: "due" in r.data ? String(r.data.due) : undefined,
               tokenNo: settleOrder.tokenNo,
               ...handOver(settleOrder),
               delivered: settle!.deliver,
@@ -1400,7 +1401,7 @@ export function PosScreen({
               id: r.data.id,
               docNo: r.data.docNo,
               change: r.data.change ?? "0.00",
-              total: r.data.grandTotal,
+              total: r.data.grandTotal, due: "due" in r.data ? String(r.data.due) : undefined,
               tokenNo: r.data.tokenNo ?? null,
               ...saleHandOver(r.data, false),
             });

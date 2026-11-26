@@ -1,4 +1,5 @@
 "use client";
+import { keepFields } from "@/lib/keep-form";
 import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { roleFormAction } from "@/lib/services/roles";
@@ -19,7 +20,7 @@ export function RoleForm({ id, initial, defs, modules }: { id: number | null; in
   const screens = HOME_SCREENS.filter((h) => { const m = HOME_SCREEN_LABELS[h].perm?.split(".")[0]; return !m || CORE_MODULES.has(m) || modules.includes(m) || h === home; });
   useEffect(() => { if (err && err.code !== "VALIDATION") toast(err.message, "error"); }, [err]);
   return (
-    <form action={formAction} data-hotkey-form className="contents">
+    <form onSubmit={keepFields(formAction)} data-hotkey-form className="contents">
       <EditorLayout backHref="/settings/roles" title={id ? "Edit role" : "New role"} subtitle={id ? initial?.name : "Tick what people with this role may do"} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
         side={<>
           <SideSection title="Role">

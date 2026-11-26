@@ -309,6 +309,7 @@ async function trackedProducts(tx: Tx, businessId: number, productIds: number[])
 async function postStock(tx: Tx, session: Session, docId: number, lineIds: number[], lines: Awaited<ReturnType<typeof buildSale>>["lines"], input: SaleInput, at: Date) {
   const bid = session.business!.id;
   const allowNegative = posSetting(session, "allow_overselling") !== false; // default on (Settings → Business → POS & billing)
+  const belowZero = new Set<string>();
   // Cut / prepared items take their stock from the raw product (× factor); non-stock lines move nothing.
   const targets = await stockTargetsFor(tx, bid, lines.map((l) => l.variationId));
   // Settings › Business › "Require serial when selling tracked products" (opt-in; off keeps FIFO picking for shops that
@@ -324,7 +325,16 @@ async function postStock(tx: Tx, session: Session, docId: number, lineIds: numbe
       serials: own && target.factor.eq(1) ? input.lines[i]?.serials : undefined });
     const serials = own && target.factor.eq(1) && input.lines[i]?.serials?.length ? input.lines[i]!.serials!.map(normaliseSerial) : null;
     await tx.update(s.documentLines).set({ ...(await lotsForLine(tx, lineIds[i]!)), note: l.note ?? null, ...(serials ? { serialNumbers: serials } : {}) }).where(eq(s.documentLines.id, lineIds[i]!));
+    if (allowNegative) belowZero.add(`${target.variationId}:${target.name}`);
   }
+  // overselling is allowed, but the person billing should hear that stock is now short (shown after the save)
+  const warnings: string[] = [];
+  for (const key of belowZero) {
+    const [vid, ...rest] = key.split(":");
+    const [lv] = await tx.select({ q: s.stockLevels.qtyOnHand }).from(s.stockLevels).where(and(eq(s.stockLevels.variationId, Number(vid)), eq(s.stockLevels.locationId, input.locationId)));
+    if (lv && new Decimal(lv.q).lt(0)) warnings.push(`${rest.join(":")}: stock is now ${new Decimal(lv.q).toDecimalPlaces(4).toString()}`);
+  }
+  return warnings;
 }
 
 /** Payment methods / accounts must belong to this business (ids come from the client). */
@@ -373,7 +383,7 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
   // The same cart already went through (double tap / retry after a lost response): hand back that bill. A parked copy
   // being billed now is the one case that must continue — it is the same document, addressed by id.
   if (dup && !(input.id === dup.id && dup.status === "draft")) {
-    return { id: dup.id, docNo: dup.docNo, grandTotal: dup.grandTotal, change: "0.00", due: Decimal.max(new Decimal(dup.grandTotal).minus(dup.paidTotal), 0).toFixed(2), status: dup.status as "draft" | "final", tokenNo: dup.tokenNo, registerId: null as number | null, contactId: dup.contactId!, wallet: "0.00" };
+    return { id: dup.id, docNo: dup.docNo, grandTotal: dup.grandTotal, change: "0.00", due: Decimal.max(new Decimal(dup.grandTotal).minus(dup.paidTotal), 0).toFixed(2), status: dup.status as "draft" | "final", tokenNo: dup.tokenNo, registerId: null as number | null, contactId: dup.contactId!, wallet: "0.00", warnings: [] as string[] };
   }
   const keyMeta = input.clientKey ? { clientKey: input.clientKey } : {};
   // The counter bills a parked back-office draft: the POS cart has no shipping / other charges / reference / notes /
@@ -402,12 +412,17 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
     return m?.kind === "credit" ? a : a.plus(p.amount);
   }, prepaid);
   const due = Decimal.max(new Decimal(totals.grandTotal).minus(paying), 0);
+  let creditWarning: string | null = null;
   if (input.status === "final" && due.gt(0.005)) {
     if (contact.isDefault) throw new AppError("Walk-in customers must pay in full", "payments");
     if (!can(session, "sale.credit_sale")) throw new AppError("You need permission: sale.credit_sale (credit sale)");
-    if (contact.creditLimit != null && !can(session, "sale.credit_limit_override")) {
+    if (contact.creditLimit != null) {
       const outstanding = await customerOutstanding(tx, contact.id);
-      if (outstanding.plus(due).gt(contact.creditLimit)) throw new AppError(`Credit limit exceeded: outstanding ${outstanding.toFixed(2)} + this ${due.toFixed(2)} > limit ${Number(contact.creditLimit).toFixed(2)}`, undefined, "CREDIT_LIMIT");
+      if (outstanding.plus(due).gt(contact.creditLimit)) {
+        if (!can(session, "sale.credit_limit_override")) throw new AppError(`Credit limit exceeded: outstanding ${outstanding.toFixed(2)} + this ${due.toFixed(2)} > limit ${Number(contact.creditLimit).toFixed(2)}`, undefined, "CREDIT_LIMIT");
+        // allowed by the override, but said out loud after the save
+        creditWarning = `${contact.displayName} is over the credit limit: owes ${outstanding.plus(due).toFixed(2)}, limit ${Number(contact.creditLimit).toFixed(2)}`;
+      }
     }
   }
   assertDiscountLimit(session, lines, totals);
@@ -477,8 +492,9 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
   }
   await saveMarginLines(tx, bid, docId, lineIds, margins);
   let change = "0.00", dueOut = totals.grandTotal;
+  const warnings: string[] = creditWarning ? [creditWarning] : [];
   if (final) {
-    await postStock(tx, session, docId, lineIds, lines, input, at);
+    warnings.push(...(await postStock(tx, session, docId, lineIds, lines, input, at)));
     const pr = await postPayments(tx, session, docId, { locationId: input.locationId, contactId: header.contactId, laneId: header.laneId, tripId: header.tripId }, input.payments, methodRows, totals.grandTotal, at, registerId, prepaid.toNumber());
     change = pr.change; dueOut = pr.due;
     if (wallet.gt(0)) {
@@ -495,7 +511,9 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
     if (!opts.unnumbered) await queueAspTx(tx, session.business, docId);
   }
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sale", entityId: docId, action: input.status === "final" ? "finalised" : input.id ? "draft_updated" : "draft_created", changes: { docNo, grandTotal: totals.grandTotal } });
-  return { id: docId, docNo, grandTotal: totals.grandTotal, change, due: dueOut, status: input.status, tokenNo, registerId, contactId: header.contactId, wallet: wallet.toFixed(2) };
+  return { id: docId, docNo, grandTotal: totals.grandTotal, change, due: dueOut, status: input.status, tokenNo, registerId, contactId: header.contactId, wallet: wallet.toFixed(2),
+    /** Allowed but worth saying: over the credit limit (with the override), items now below zero stock. */
+    warnings };
 }
 
 /**
