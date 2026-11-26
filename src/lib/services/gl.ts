@@ -91,10 +91,18 @@ export function glSql(bid: number): SQL {
               when exists (select 1 from payment_allocations ea join documents ed on ed.id = ea.document_id where ea.payment_id = p.id and ed.type = 'expense')
                 then coalesce((select 'staff:' || ed.expense_for_user_id from payment_allocations ea join documents ed on ed.id = ea.document_id
                                 where ea.payment_id = p.id and ed.type = 'expense' and ed.expense_for_user_id is not null limit 1), 'sys:expenses_payable')
+              -- a refundable deposit (and its refund) is held for the customer, not paid against their bills
+              when p.purpose = 'deposit' then 'sys:deposits_held'
               when p.contact_id is not null then 'contact:' || p.contact_id
               else 'sys:suspense' end,
          case when p.direction = 'in' then -p.amount else p.amount end, 'pay', p.id, p.reference_no, p.note
     from payments p where p.business_id = ${bid} and p.deleted_at is null
+  union all
+  -- a held deposit set against a bill (rental settle / cancel): it stops being held and pays the customer's bill
+  select d.at, k.key, k.amt, 'pay', p.id, p.reference_no, 'Deposit used for ' || coalesce(d.doc_no, 'the bill')
+    from payments p join payment_allocations a on a.payment_id = p.id join d on d.id = a.document_id
+    cross join lateral (values ('sys:deposits_held', a.amount), ('contact:' || p.contact_id, -a.amount)) as k(key, amt)
+   where p.business_id = ${bid} and p.deleted_at is null and p.purpose = 'deposit' and p.direction = 'in' and not p.is_refund and p.contact_id is not null
   union all
   -- journals (a contact's side suffix only matters for its trade balance)
   select j.journal_date, regexp_replace(l.dr_key, '^(contact:[0-9]+):[cs]$', '\\1'), l.amount, 'jv', j.id, j.doc_no, coalesce(l.narration, j.narration)

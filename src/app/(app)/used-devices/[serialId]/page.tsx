@@ -69,7 +69,7 @@ export default async function DevicePage({ params, searchParams }: { params: Pro
             purchaseCancelled: d.purchaseStatus === "cancelled", title, imei: d.imei, needsIdProof,
             sale: d.sale ? { docNo: d.sale.docNo, price: d.sale.price, walkIn: d.sale.walkIn } : null }}
           settings={settings} sym={sym}
-          methods={pay.methods.filter((m) => m.kind !== "credit").map((m) => ({ id: m.id, name: m.name }))}
+          methods={pay.methods.filter((m) => m.kind !== "credit")} accounts={pay.accounts}
           can={{ edit: can(session, "used_devices.edit"), refurbish: can(session, "used_devices.refurbish"), returnToSeller: can(session, "used_devices.return_to_seller"), cancel: can(session, "used_devices.cancel_buy"), editPrice: can(session, "used_devices.edit_buy_price"), repair: !!session.business!.enabledModules?.repair, sell: can(session, "pos.access"), paySeller: can(session, "used_devices.buy"),
             buyerReturn: can(session, "sale.return.create"), refundCash: can(session, "sale.return.refund_cash") }}
           initial={doOpen}

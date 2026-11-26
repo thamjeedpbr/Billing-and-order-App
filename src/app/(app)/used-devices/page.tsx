@@ -77,7 +77,7 @@ async function Grid({ session, f, filtered }: { session: Session; f: DeviceFilte
     <UsedDeviceTable initial={list} loadMore={usedDevicesPage.bind(null, { ...f })} sym={session.business!.currencySymbol}
       can={{ seller: can(session, "used_devices.view_seller"), cost: can(session, "used_devices.view_buy_price"), paySeller: can(session, "used_devices.buy"), collect: canCollect, edit: can(session, "used_devices.edit"), slip: can(session, "used_devices.view_seller") || can(session, "used_devices.buy") }}
       showBuyer={tab === "sold" || !!f.buyerPay}
-      sellerMethods={(pay?.methods ?? []).filter((m) => m.kind !== "credit" && m.allowedInPurchase !== false).map((m) => ({ id: m.id, name: m.name }))}
+      sellerMethods={(pay?.methods ?? []).filter((m) => m.kind !== "credit" && m.allowedInPurchase !== false)} sellerAccounts={pay?.accounts ?? []}
       payment={canCollect && pay ? pay : undefined}
       empty={<EmptyState title={q ? "Nothing matches" : tab === "in_stock" ? "No used phones in stock" : `Nothing in “${LABEL[tab]}”`} hint={q ? "Check the IMEI or clear the search and filters." : "Press F2 to buy a phone from a customer."} />} />
   );

@@ -11,6 +11,7 @@ import { useTimeZone } from "@/components/phone/CountryContext";
 import { PhoneText } from "@/components/phone/PhoneText";
 import { SalePaySheet } from "@/components/sales/SaleActions";
 import type { PaymentAccountOption, PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
+import type { MethodLite } from "@/components/payments/AccountPick";
 import type { DeviceListRow, PayState } from "@/lib/services/used-devices";
 import { STATUS_PILL } from "./status";
 import { PaySellerModal } from "./PaySellerModal";
@@ -23,9 +24,9 @@ const open = (href: string) => window.open(href, "_blank", "noopener");
  * Used phones list (modules/used-devices.md §2): the phone, the seller and how far they are paid, the buyer and what
  * they still owe (sold phones), grade, days, cost, asking price, status, and the row's "···" actions.
  */
-export function UsedDeviceTable({ initial, loadMore, sym, can, showBuyer, sellerMethods, payment, empty }: {
+export function UsedDeviceTable({ initial, loadMore, sym, can, showBuyer, sellerMethods, sellerAccounts = [], payment, empty }: {
   initial: Page<DeviceListRow>; loadMore: (page: number) => Promise<{ rows: DeviceListRow[]; total: number }>; sym: string; can: ListCan; showBuyer: boolean;
-  sellerMethods: Array<{ id: number; name: string }>; payment?: { methods: PaymentMethodOption[]; accounts: PaymentAccountOption[] }; empty: ReactNode;
+  sellerMethods: MethodLite[]; sellerAccounts?: PaymentAccountOption[]; payment?: { methods: PaymentMethodOption[]; accounts: PaymentAccountOption[] }; empty: ReactNode;
 }) {
   const tz = useTimeZone();
   const router = useRouter();
@@ -70,7 +71,7 @@ export function UsedDeviceTable({ initial, loadMore, sym, can, showBuyer, seller
   return (
     <>
       <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.serialId} rowHref={(r) => `/used-devices/${r.serialId}`} empty={empty} />
-      {payRow && <PaySellerModal serialId={payRow.serialId} due={sellerDue(payRow)} total={payRow.buy?.total} sym={sym} methods={sellerMethods} onClose={() => setPayRow(null)} />}
+      {payRow && <PaySellerModal serialId={payRow.serialId} due={sellerDue(payRow)} total={payRow.buy?.total} sym={sym} methods={sellerMethods} accounts={sellerAccounts} onClose={() => setPayRow(null)} />}
       {collectRow?.sale && payment && (
         <SalePaySheet id={collectRow.sale.docId} docNo={collectRow.sale.docNo} due={buyerDue(collectRow)} methods={payment.methods} accounts={payment.accounts} sym={sym}
           customer={collectRow.sale.walkIn || !collectRow.sale.contactId ? null : { id: collectRow.sale.contactId, name: collectRow.sale.name ?? "", mobile: collectRow.sale.mobile }}

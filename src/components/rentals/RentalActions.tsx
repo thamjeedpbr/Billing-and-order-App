@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
 import { addRentalItem, adjustRental, cancelOptions, cancelRental, collectRentalMoney, confirmPreview, confirmRental, deleteDraftRental, extendRental, handOverRental, interimRentalBill, previewExtend, previewTakeBack, refundRental, searchRentable, setRentalDetails, settleRental, swapCandidates, swapImpact, swapRentalUnit, takeBackRental } from "@/app/(app)/rentals/actions";
@@ -11,8 +11,12 @@ import { fmtDateTime } from "@/lib/format";
 import { useTimeZone } from "@/components/phone/CountryContext";
 import { fromLocalInput, toLocalInput } from "./util";
 import { SignaturePad, saveSignature, type PadHandle } from "@/components/shared/Signature";
+import { AccountPick, type MethodLite } from "@/components/payments/AccountPick";
+import type { PaymentAccountOption } from "@/components/payments/CollectPaymentModal";
 
-type Method = { id: number; name: string };
+type Method = MethodLite;
+/** the business's money accounts, for "Into account" under every money row (AccountPick) */
+const Accounts = createContext<PaymentAccountOption[]>([]);
 export type ActionRental = {
   id: number; rentNo: string; status: string; endAt: string; depositRequired: string; cancellationFee: number;
   money: { total: string; held: string; advanceLeft: string; due: string | null; billStatus: string | null };
@@ -45,7 +49,7 @@ const D = (v: string | number | null | undefined) => { try { return new Decimal(
 
 type Open = null | "handover" | "money" | "extend" | "takeback" | "settle" | "cancel" | "swap" | "additem" | "interim" | "adjust" | "confirm" | "refund" | "details";
 /** `initial`: a modal to open straight away (the rentals list's row actions link here with ?do=money / cancel / refund). */
-export function RentalActions({ r, can, methods, sym, initial = null }: { r: ActionRental; can: ActionPerms; methods: Method[]; sym: string; initial?: string | null }) {
+export function RentalActions({ r, can, methods, accounts = [], sym, initial = null }: { r: ActionRental; can: ActionPerms; methods: Method[]; accounts?: PaymentAccountOption[]; sym: string; initial?: string | null }) {
   const router = useRouter();
   const s0 = r.status;
   const allowed: Record<string, boolean> = {
@@ -61,7 +65,7 @@ export function RentalActions({ r, can, methods, sym, initial = null }: { r: Act
     if (res.ok) done(typeof msg === "function" ? msg(res.data) : msg); else toast(res.error.message, "error");
   });
   const s = r.status;
-  return (<>
+  return (<Accounts.Provider value={accounts}>
     {s === "draft" && can.confirm && <Button variant="money" disabled={pending} onClick={() => (r.unpinned > 0 ? setOpen("confirm") : run(confirmRental({ id: r.id, units: [] }), `${r.rentNo} booked`))}>Confirm</Button>}
     {allowed.refund && <Button variant="secondary" onClick={() => setOpen("refund")}>Refund</Button>}
     {s === "confirmed" && can.handover && <Button variant="money" onClick={() => setOpen("handover")} hotkey="F2" data-hotkey="new">Hand over</Button>}
@@ -93,28 +97,32 @@ export function RentalActions({ r, can, methods, sym, initial = null }: { r: Act
     {open === "interim" && <Interim r={r} methods={methods} sym={sym} pending={pending} onClose={close} onSubmit={(v) => run(interimRentalBill(v), (d) => `Bill ${d.docNo ?? ""} for ${fmt(d.total, sym)}`)} />}
     {open === "settle" && <Settle r={r} can={can} methods={methods} sym={sym} pending={pending} onClose={close} onDiscount={can.update && r.money.billStatus !== "final" ? () => setOpen("adjust") : undefined} onSubmit={(v) => run(settleRental(v), (d) => (d.closed ? `Settled — bill ${d.docNo ?? ""}` : `Bill ${d.docNo ?? ""} done; deposit still held`))} />}
     {open === "cancel" && <Cancel r={r} sym={sym} pending={pending} onClose={close} onSubmit={(v) => run(cancelRental(v), "Rental cancelled")} />}
-  </>);
+  </Accounts.Provider>);
 }
 
-function MoneyRow({ label, amount, method, onAmount, onMethod, methods, hint }: { label: string; amount: string; method: number; onAmount: (v: string) => void; onMethod: (v: number) => void; methods: Method[]; hint?: ReactNode }) {
-  return (
+function MoneyRow({ label, amount, method, onAmount, onMethod, methods, account, onAccount, hint }: { label: string; amount: string; method: number; onAmount: (v: string) => void; onMethod: (v: number) => void; methods: Method[]; account: number | null; onAccount: (v: number | null) => void; hint?: ReactNode }) {
+  return (<>
     <Field label={label} hint={typeof hint === "string" ? hint : undefined}>
       <div className="grid grid-cols-[1fr_150px] gap-2">
         <Input inputMode="decimal" value={amount} onChange={(e) => onAmount(e.target.value)} placeholder="0" />
         <Select value={method} onChange={(e) => onMethod(Number(e.target.value))} aria-label={`${label} method`}>{methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select>
       </div>
     </Field>
-  );
+    <AccountRow methods={methods} methodId={method} value={account} onChange={onAccount} />
+  </>);
 }
-const money = (amount: string, method: number) => (D(amount).gt(0) ? { paymentMethodId: method, accountId: null, amount: Number(D(amount).toFixed(2)), referenceNo: null } : null);
+function AccountRow({ methods, methodId, value, onChange, label }: { methods: Method[]; methodId: number; value: number | null; onChange: (v: number | null) => void; label?: string }) {
+  return <AccountPick methods={methods} accounts={useContext(Accounts)} methodId={methodId} value={value} onChange={onChange} label={label} />;
+}
+const money = (amount: string, method: number, account: number | null) => (D(amount).gt(0) ? { paymentMethodId: method, accountId: account, amount: Number(D(amount).toFixed(2)), referenceNo: null } : null);
 const Footer = ({ onClose, pending, label, disabled, variant = "money" }: { onClose: () => void; pending: boolean; label: string; disabled?: boolean; variant?: "money" | "danger" | "primary" }) => (
   <div className="mt-3 flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose}>Back</Button><Button type="submit" variant={variant} disabled={pending || disabled}>{pending ? "Saving…" : label}</Button></div>
 );
 
 function HandOver({ r, can, methods, sym, pending, onClose, onSubmit }: { r: ActionRental; can: ActionPerms; methods: Method[]; sym: string; pending: boolean; onClose: () => void; onSubmit: (v: { id: number; deposit: ReturnType<typeof money>; advance: ReturnType<typeof money>; note: string | null }) => void }) {
   const owed = Decimal.max(D(r.depositRequired).minus(r.money.held), 0);
-  const [dep, setDep] = useState(owed.gt(0) ? owed.toFixed(2) : ""); const [depM, setDepM] = useState(methods[0]?.id ?? 0);
-  const [adv, setAdv] = useState(""); const [advM, setAdvM] = useState(methods[0]?.id ?? 0);
+  const [dep, setDep] = useState(owed.gt(0) ? owed.toFixed(2) : ""); const [depM, setDepM] = useState(methods[0]?.id ?? 0); const [depA, setDepA] = useState<number | null>(null);
+  const [adv, setAdv] = useState(""); const [advM, setAdvM] = useState(methods[0]?.id ?? 0); const [advA, setAdvA] = useState<number | null>(null);
   const [note, setNote] = useState("");
   // the customer's signature (optional unless Settings › Rental asks for it) is saved first, then the hand over runs
   const pad = useRef<PadHandle>(null); const [signing, setSigning] = useState(false);
@@ -124,15 +132,15 @@ function HandOver({ r, can, methods, sym, pending, onClose, onSubmit }: { r: Act
       setSigning(true); const up = await saveSignature("rental", r.id, sig); setSigning(false);
       if (!up.ok) { toast(up.error.message, "error"); return; }
     }
-    onSubmit({ id: r.id, deposit: can.depositCollect ? money(dep, depM) : null, advance: money(adv, advM), note: note || null });
+    onSubmit({ id: r.id, deposit: can.depositCollect ? money(dep, depM, depA) : null, advance: money(adv, advM, advA), note: note || null });
   };
   return (
     <Modal title={`Hand over ${r.rentNo}`} onClose={onClose} width="w-[620px]">
       <form onSubmit={(e) => { e.preventDefault(); void submit(); }} className="flex flex-col gap-3">
         <p className="text-[13px] text-ink-soft">Every booked item goes out now. Units are marked rented. Print the agreement for the customer to sign. Add hand-over photos under ID proof &amp; photos (kind “Before”).</p>
         {r.idProofMissing && <Alert>The customer&apos;s ID proof is required before hand over — add it under ID proof &amp; photos first.</Alert>}
-        {can.depositCollect && <MoneyRow label={`Deposit (asked ${fmt(r.depositRequired, sym)}, held ${fmt(r.money.held, sym)})`} amount={dep} method={depM} onAmount={setDep} onMethod={setDepM} methods={methods} />}
-        <MoneyRow label="Advance (goes to the customer's wallet, used at settle)" amount={adv} method={advM} onAmount={setAdv} onMethod={setAdvM} methods={methods} />
+        {can.depositCollect && <MoneyRow label={`Deposit (asked ${fmt(r.depositRequired, sym)}, held ${fmt(r.money.held, sym)})`} amount={dep} method={depM} onAmount={setDep} onMethod={setDepM} methods={methods} account={depA} onAccount={setDepA} />}
+        <MoneyRow label="Advance (goes to the customer's wallet, used at settle)" amount={adv} method={advM} onAmount={setAdv} onMethod={setAdvM} methods={methods} account={advA} onAccount={setAdvA} />
         <Field label="Handover note"><Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Condition, accessories given…" /></Field>
         <div className="flex flex-col gap-1"><span className="text-[13.5px] font-medium text-ink-soft">Customer signature</span><SignaturePad ref={pad} height={140} /></div>
         <Footer onClose={onClose} pending={pending || signing} label="Hand over" />
@@ -143,12 +151,12 @@ function HandOver({ r, can, methods, sym, pending, onClose, onSubmit }: { r: Act
 
 function TakeMoney({ r, can, methods, sym, pending, onClose, onSubmit }: { r: ActionRental; can: ActionPerms; methods: Method[]; sym: string; pending: boolean; onClose: () => void; onSubmit: (v: { id: number; kind: "deposit" | "advance"; money: NonNullable<ReturnType<typeof money>> }) => void }) {
   const [kind, setKind] = useState<"deposit" | "advance">(can.depositCollect ? "deposit" : "advance");
-  const [amt, setAmt] = useState(""); const [m, setM] = useState(methods[0]?.id ?? 0);
+  const [amt, setAmt] = useState(""); const [m, setM] = useState(methods[0]?.id ?? 0); const [a, setA] = useState<number | null>(null);
   return (
     <Modal title={`Take money — ${r.rentNo}`} onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); const x = money(amt, m); if (x) onSubmit({ id: r.id, kind, money: x }); }} className="flex flex-col gap-3">
+      <form onSubmit={(e) => { e.preventDefault(); const x = money(amt, m, a); if (x) onSubmit({ id: r.id, kind, money: x }); }} className="flex flex-col gap-3">
         <Field label="What is it"><Select value={kind} onChange={(e) => setKind(e.target.value as "deposit" | "advance")}>{can.depositCollect && <option value="deposit">Deposit — held, refundable (held now {fmt(r.money.held, sym)})</option>}<option value="advance">Advance — towards the bill</option></Select></Field>
-        <MoneyRow label="Amount" amount={amt} method={m} onAmount={setAmt} onMethod={setM} methods={methods} />
+        <MoneyRow label="Amount" amount={amt} method={m} onAmount={setAmt} onMethod={setM} methods={methods} account={a} onAccount={setA} />
         <Footer onClose={onClose} pending={pending} label="Record" disabled={!D(amt).gt(0)} />
       </form>
     </Modal>
@@ -299,7 +307,7 @@ function TakeBack({ r, can, sym, pending, onClose, onSubmit }: { r: ActionRental
   );
 }
 
-function Settle({ r, can, methods, sym, pending, onClose, onDiscount, onSubmit }: { r: ActionRental; can: ActionPerms; methods: Method[]; sym: string; pending: boolean; onClose: () => void; onDiscount?: () => void; onSubmit: (v: { id: number; useDeposit: boolean; payments: Array<{ paymentMethodId: number; accountId: null; amount: number; referenceNo: null; tendered: null }>; refund: { paymentMethodId: number; accountId: null } | null }) => void }) {
+function Settle({ r, can, methods, sym, pending, onClose, onDiscount, onSubmit }: { r: ActionRental; can: ActionPerms; methods: Method[]; sym: string; pending: boolean; onClose: () => void; onDiscount?: () => void; onSubmit: (v: { id: number; useDeposit: boolean; payments: Array<{ paymentMethodId: number; accountId: number | null; amount: number; referenceNo: null; tendered: null }>; refund: { paymentMethodId: number; accountId: number | null } | null }) => void }) {
   const final = r.money.billStatus === "final";
   const total = D(r.money.total), held = D(r.money.held);
   const fromWallet = final ? new Decimal(0) : Decimal.min(D(r.money.advanceLeft), total);
@@ -307,16 +315,16 @@ function Settle({ r, can, methods, sym, pending, onClose, onDiscount, onSubmit }
   const [useDep, setUseDep] = useState(can.depositApply && held.gt(0));
   const depositUse = useDep ? Decimal.min(held, dueBefore) : new Decimal(0);
   const rest = dueBefore.minus(depositUse);
-  const [amt, setAmt] = useState(rest.gt(0) ? rest.toFixed(2) : ""); const [m, setM] = useState(methods[0]?.id ?? 0);
+  const [amt, setAmt] = useState(rest.gt(0) ? rest.toFixed(2) : ""); const [m, setM] = useState(methods[0]?.id ?? 0); const [a, setA] = useState<number | null>(null);
   // the amount follows what is left to pay when the deposit switch changes it (state adjusted during render, no effect)
   const restKey = rest.toFixed(2);
   const [restSeen, setRestSeen] = useState(restKey);
   if (restSeen !== restKey) { setRestSeen(restKey); setAmt(rest.gt(0) ? restKey : ""); }
   const left = held.minus(depositUse);
-  const [refund, setRefund] = useState(can.depositRefund && left.gt(0)); const [rm, setRm] = useState(methods[0]?.id ?? 0);
+  const [refund, setRefund] = useState(can.depositRefund && left.gt(0)); const [rm, setRm] = useState(methods[0]?.id ?? 0); const [ra, setRa] = useState<number | null>(null);
   return (
     <Modal title={`Bill & settle ${r.rentNo}`} onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); onSubmit({ id: r.id, useDeposit: useDep, payments: D(amt).gt(0) ? [{ paymentMethodId: m, accountId: null, amount: Number(D(amt).toFixed(2)), referenceNo: null, tendered: null }] : [], refund: refund && left.gt(0) ? { paymentMethodId: rm, accountId: null } : null }); }} className="flex flex-col gap-3">
+      <form onSubmit={(e) => { e.preventDefault(); onSubmit({ id: r.id, useDeposit: useDep, payments: D(amt).gt(0) ? [{ paymentMethodId: m, accountId: a, amount: Number(D(amt).toFixed(2)), referenceNo: null, tendered: null }] : [], refund: refund && left.gt(0) ? { paymentMethodId: rm, accountId: ra } : null }); }} className="flex flex-col gap-3">
         <dl className="grid grid-cols-[1fr_auto] gap-y-1 rounded-md bg-zebra px-3 py-2 text-[13px]">
           <dt>Bill total{onDiscount && <button type="button" className="ml-2 text-[12px] font-normal text-accent hover:underline" onClick={onDiscount}>change discount</button>}</dt><dd className="text-right tabular-nums font-semibold">{fmt(total, sym)}</dd>
           {final ? <><dt className="text-ink-soft">Still due on the bill</dt><dd className="text-right tabular-nums">{fmt(dueBefore, sym)}</dd></>
@@ -324,9 +332,10 @@ function Settle({ r, can, methods, sym, pending, onClose, onDiscount, onSubmit }
           <dt className="text-ink-soft">Deposit held</dt><dd className="text-right tabular-nums">{fmt(held, sym)}</dd>
         </dl>
         {held.gt(0) && can.depositApply && <Checkbox label={`Use the deposit for the balance (${fmt(depositUse, sym)})`} checked={useDep} onChange={(e) => setUseDep(e.target.checked)} />}
-        <MoneyRow label={`Collect now (balance ${fmt(rest, sym)})`} amount={amt} method={m} onAmount={setAmt} onMethod={setM} methods={methods} />
+        <MoneyRow label={`Collect now (balance ${fmt(rest, sym)})`} amount={amt} method={m} onAmount={setAmt} onMethod={setM} methods={methods} account={a} onAccount={setA} />
         {left.gt(0) && can.depositRefund && <div className="flex flex-col gap-2"><Checkbox label={`Refund the rest of the deposit (${fmt(left, sym)})`} checked={refund} onChange={(e) => setRefund(e.target.checked)} />
-          {refund && <Field label="Refund by"><Select value={rm} onChange={(e) => setRm(Number(e.target.value))}>{methods.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select></Field>}</div>}
+          {refund && <Field label="Refund by"><Select value={rm} onChange={(e) => setRm(Number(e.target.value))}>{methods.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select></Field>}
+          {refund && <AccountRow methods={methods} methodId={rm} value={ra} onChange={setRa} label="From account" />}</div>}
         <p className="text-[12px] text-ink-soft">{final ? "The bill is already final." : "The bill is finalised now (it gets its bill number)."} Anything not collected stays due on the customer&apos;s account.</p>
         <Footer onClose={onClose} pending={pending} label={final ? "Settle" : "Bill & settle"} />
       </form>
@@ -386,7 +395,7 @@ function Cancel({ r, sym, pending, onClose, onSubmit }: { r: ActionRental; sym: 
           {row("none", "Nothing", "No bill — the booking is simply dropped", "0")}
         </div>}
         {(charge === "used" || charge === "full") && <p className="text-[12px] text-ink-soft">The bill is made now. The advance pays it first, then the deposit; anything left of the deposit is owed to the customer — give it back with Refund.</p>}
-        {(charge === "none" || charge === "fee") && D(r.money.held).gt(0) && <Alert tone="info">A deposit of {fmt(r.money.held, sym)} is held — refund it first (Refund), or pick a charge that uses it.</Alert>}
+        {(charge === "none" || charge === "fee") && D(r.money.held).gt(0) && <Alert tone="info">A deposit of {fmt(r.money.held, sym)} is held.{charge === "fee" ? " It pays the fee (after any advance);" : ""} What is left of it is owed to the customer — give it back with Refund, now or after cancelling.</Alert>}
         <Footer onClose={onClose} pending={pending} label="Cancel rental" variant="danger" disabled={!reason.trim() || feeBad} />
       </form>
     </Modal>
@@ -430,15 +439,15 @@ function ConfirmUnits({ r, pending, onClose, onSubmit }: { r: ActionRental; pend
 }
 
 /** Give back what the customer is owed (unused advance, or the deposit of a finished rental): cash or to their wallet. */
-function Refund({ r, can, methods, sym, pending, onClose, onSubmit }: { r: ActionRental; can: ActionPerms; methods: Method[]; sym: string; pending: boolean; onClose: () => void; onSubmit: (v: { id: number; to: "cash" | "wallet"; amount: number; paymentMethodId: number | null; accountId: null; referenceNo: string | null; note: string | null }) => void }) {
+function Refund({ r, can, methods, sym, pending, onClose, onSubmit }: { r: ActionRental; can: ActionPerms; methods: Method[]; sym: string; pending: boolean; onClose: () => void; onSubmit: (v: { id: number; to: "cash" | "wallet"; amount: number; paymentMethodId: number | null; accountId: number | null; referenceNo: string | null; note: string | null }) => void }) {
   const max = can.depositRefund ? D(r.owed.total) : D(r.owed.advance);
   const [to, setTo] = useState<"cash" | "wallet">("cash");
-  const [amt, setAmt] = useState(max.toFixed(2)); const [m, setM] = useState(methods[0]?.id ?? 0);
+  const [amt, setAmt] = useState(max.toFixed(2)); const [m, setM] = useState(methods[0]?.id ?? 0); const [a, setA] = useState<number | null>(null);
   const [ref, setRef] = useState(""); const [note, setNote] = useState("");
   const bad = !D(amt).gt(0) || D(amt).gt(max.plus(0.005));
   return (
     <Modal title={`Refund — ${r.rentNo}`} onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); if (!bad) onSubmit({ id: r.id, to, amount: Number(D(amt).toFixed(2)), paymentMethodId: to === "cash" ? m : null, accountId: null, referenceNo: ref || null, note: note || null }); }} className="flex flex-col gap-3">
+      <form onSubmit={(e) => { e.preventDefault(); if (!bad) onSubmit({ id: r.id, to, amount: Number(D(amt).toFixed(2)), paymentMethodId: to === "cash" ? m : null, accountId: to === "cash" ? a : null, referenceNo: ref || null, note: note || null }); }} className="flex flex-col gap-3">
         <dl className="grid grid-cols-[1fr_auto] gap-y-1 rounded-md bg-zebra px-3 py-2 text-[13px]">
           {D(r.owed.deposit).gt(0) && <><dt className="text-ink-soft">Deposit still held</dt><dd className="text-right tabular-nums">{fmt(r.owed.deposit, sym)}</dd></>}
           {D(r.owed.advance).gt(0) && <><dt className="text-ink-soft">Advance not used</dt><dd className="text-right tabular-nums">{fmt(r.owed.advance, sym)}</dd></>}
@@ -446,7 +455,7 @@ function Refund({ r, can, methods, sym, pending, onClose, onSubmit }: { r: Actio
         </dl>
         {!can.depositRefund && D(r.owed.deposit).gt(0) && <p className="text-[12px] text-ink-soft">Refunding the deposit needs permission (rental.deposit_refund).</p>}
         <Field label="Give it back as"><Select value={to} onChange={(e) => setTo(e.target.value as "cash" | "wallet")}><option value="cash">Money back now (cash, UPI, bank…)</option><option value="wallet">Keep it in the customer&apos;s wallet</option></Select></Field>
-        {to === "cash" ? <MoneyRow label="Amount" amount={amt} method={m} onAmount={setAmt} onMethod={setM} methods={methods} />
+        {to === "cash" ? <MoneyRow label="Amount" amount={amt} method={m} onAmount={setAmt} onMethod={setM} methods={methods} account={a} onAccount={setA} />
           : <Field label="Amount"><Input inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)} /></Field>}
         {to === "cash" && <Field label="Reference"><Input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="UPI / cheque no. (optional)" /></Field>}
         <Field label="Note"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" /></Field>
@@ -548,18 +557,18 @@ function AddItem({ r, sym, pending, onClose, onSubmit }: { r: ActionRental; sym:
   );
 }
 
-function Interim({ r, methods, sym, pending, onClose, onSubmit }: { r: ActionRental; methods: Method[]; sym: string; pending: boolean; onClose: () => void; onSubmit: (v: { id: number; upTo: string | null; useAdvance: boolean; payments: Array<{ paymentMethodId: number; accountId: null; amount: number; referenceNo: null; tendered: null }> }) => void }) {
+function Interim({ r, methods, sym, pending, onClose, onSubmit }: { r: ActionRental; methods: Method[]; sym: string; pending: boolean; onClose: () => void; onSubmit: (v: { id: number; upTo: string | null; useAdvance: boolean; payments: Array<{ paymentMethodId: number; accountId: number | null; amount: number; referenceNo: null; tendered: null }> }) => void }) {
   const tz = useTimeZone();
   const [upTo, setUpTo] = useState(toLocalInput(new Date()));
   const [useAdv, setUseAdv] = useState(true);
-  const [amt, setAmt] = useState(""); const [m, setM] = useState(methods[0]?.id ?? 0);
+  const [amt, setAmt] = useState(""); const [m, setM] = useState(methods[0]?.id ?? 0); const [a, setA] = useState<number | null>(null);
   return (
     <Modal title={`Bill so far — ${r.rentNo}`} onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); onSubmit({ id: r.id, upTo: fromLocalInput(upTo) || null, useAdvance: useAdv, payments: D(amt).gt(0) ? [{ paymentMethodId: m, accountId: null, amount: Number(D(amt).toFixed(2)), referenceNo: null, tendered: null }] : [] }); }} className="flex flex-col gap-3">
+      <form onSubmit={(e) => { e.preventDefault(); onSubmit({ id: r.id, upTo: fromLocalInput(upTo) || null, useAdvance: useAdv, payments: D(amt).gt(0) ? [{ paymentMethodId: m, accountId: a, amount: Number(D(amt).toFixed(2)), referenceNo: null, tendered: null }] : [] }); }} className="flex flex-col gap-3">
         <p className="text-[13px] text-ink-soft">A final bill for the rent from {fmtDateTime(r.billedUntil ?? r.startAt, tz)} to the time below. The rental carries on; the last bill at return has only the rest.</p>
         <Field label="Bill up to"><Input type="datetime-local" value={upTo} onChange={(e) => setUpTo(e.target.value)} /></Field>
         {D(r.money.advanceLeft).gt(0) && <Checkbox label={`Use the advance (${fmt(r.money.advanceLeft, sym)} unused)`} checked={useAdv} onChange={(e) => setUseAdv(e.target.checked)} />}
-        <MoneyRow label="Collect now (optional)" amount={amt} method={m} onAmount={setAmt} onMethod={setM} methods={methods} />
+        <MoneyRow label="Collect now (optional)" amount={amt} method={m} onAmount={setAmt} onMethod={setM} methods={methods} account={a} onAccount={setA} />
         <Footer onClose={onClose} pending={pending} label="Make the bill" />
       </form>
     </Modal>

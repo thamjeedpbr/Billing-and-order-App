@@ -8,7 +8,7 @@ import { AppError } from "@/lib/errors";
 import { can, type Session } from "@/lib/auth/session";
 import { nextNumber } from "./numbering";
 import { issueStock, lotsForLine, type Tx } from "./stock";
-import { saleSchema, saveSaleTx, paymentMethodsFor, postPayments, paymentSchema } from "./sale-post";
+import { saleSchema, saveSaleTx, paymentMethodsFor, postPayments, paymentSchema, requireAccounts } from "./sale-post";
 import { refreshPaid } from "./documents";
 import { openRegisterFor } from "./register";
 import { advancesFor, applyDeposits, depositsHeld, newPublicToken, refundDeposits, serviceProduct, takeMoney } from "./shop-common";
@@ -1022,6 +1022,7 @@ export async function moneyOf(tx: Tx, bid: number, r: Pick<Rental, "id" | "saleD
  * Closed once the bill is final and no deposit is held.
  */
 export async function settleTx(tx: Tx, session: Session, input: z.infer<typeof settleSchema>) {
+  await requireAccounts(tx, session.business!.id, [...input.payments, ...(input.refund ? [input.refund] : [])]);
   const bid = session.business!.id;
   const r = await lockRental(tx, session, input.id);
   if (r.status !== "returned") throw new AppError(r.status === "out" ? "Take everything back first" : `This rental is ${r.status}`);
@@ -1122,8 +1123,8 @@ async function usedLines(tx: Tx, session: Session, r: Rental, lines: Awaited<Ret
 /**
  * Cancel a quote, a booking, or a rental already handed over once everything is back (status out / returned, bill not
  * final). What the customer pays is a choice (`charge`): nothing, a fixed cancellation fee, only the time used, or the
- * whole booked charge. "used" and "full" finalise the rental bill (the advance pays first, then the deposit; what is
- * left of the deposit stays held and shows as owed to the customer — give it back with Refund).
+ * whole booked charge. "fee", "used" and "full" finalise the rental bill (the advance pays first, then the deposit);
+ * what is left of the deposit stays held and shows as owed to the customer — give it back with Refund.
  */
 export async function cancelRentalTx(tx: Tx, session: Session, input: z.infer<typeof cancelSchema>) {
   const bid = session.business!.id;
@@ -1142,11 +1143,17 @@ export async function cancelRentalTx(tx: Tx, session: Session, input: z.infer<ty
   if (r.status === "returned" && doc?.status === "final") throw new AppError("This rental is already billed — it can't be cancelled now");
   const heldOf = async () => (await depositsHeld(tx, bid, "rental", r.id)).reduce((a, d) => a.plus(d.held), new Decimal(0));
   const keepsBill = charge === "used" || charge === "full";
-  if (!keepsBill && (await heldOf()).gt(0.005)) throw new AppError("A deposit is still held — refund it first");
   await tx.update(s.rentalBookings).set({ status: "cancelled" }).where(and(eq(s.rentalBookings.rentalId, r.id), eq(s.rentalBookings.status, "held")));
   const fee = charge === "fee" ? new Decimal(input.fee) : new Decimal(0);
   if (charge === "fee" && fee.lte(0)) throw new AppError("Give the cancellation fee", "fee");
   const advLeft = async () => Decimal.max(new Decimal((await advancesFor(tx, bid, "rental", r.id)).left), 0);
+  // a cancellation fee: the advance pays it first, then the deposit (the rest of the deposit stays held → owed → Refund)
+  const feeMoney = async () => {
+    const wallet = Decimal.min(await advLeft(), fee);
+    const depositUse = Decimal.min(await heldOf(), Decimal.max(fee.minus(wallet), 0));
+    if (depositUse.gt(0) && !can(session, "rental.deposit_apply")) throw new AppError("Using the deposit for the fee needs permission: rental.deposit_apply");
+    return { walletAmount: Number(wallet.toFixed(2)), advancePaid: Number(depositUse.toFixed(2)), depositUse };
+  };
   let billed = new Decimal(0);
   if (keepsBill) {
     if (!doc || doc.status !== "draft") throw new AppError("This rental has no open bill to charge");
@@ -1173,7 +1180,9 @@ export async function cancelRentalTx(tx: Tx, session: Session, input: z.infer<ty
   } else if (doc?.status === "draft") {
     if (fee.gt(0)) {
       const { lines } = await billLines(tx, session, r, [{ description: `Cancellation fee — ${r.rentNo}`, amount: fee.toFixed(2) }]);
-      await saveSaleTx(tx, session, saleSchema.parse({ id: doc.id, status: "final", subType: "rental", contactId: r.contactId, locationId: r.locationId, referenceNo: r.rentNo, notes: `Rental ${r.rentNo} cancelled`, lines, walletAmount: Number(Decimal.min(await advLeft(), fee).toFixed(2)), walletPrefer: { refType: "rental", refIds: [r.id] } }));
+      const fm = await feeMoney();
+      await saveSaleTx(tx, session, saleSchema.parse({ id: doc.id, status: "final", subType: "rental", contactId: r.contactId, locationId: r.locationId, referenceNo: r.rentNo, notes: `Rental ${r.rentNo} cancelled`, lines, walletAmount: fm.walletAmount, advancePaid: fm.advancePaid, walletPrefer: { refType: "rental", refIds: [r.id] } }));
+      if (fm.depositUse.gt(0)) await applyDeposits(tx, bid, "rental", r.id, doc.id, fm.depositUse);
       await stampAgent(tx, r, doc.id);
     } else {
       await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date(), cancelledReason: `Rental ${r.rentNo} cancelled: ${input.reason}` }).where(and(eq(s.documents.id, doc.id), eq(s.documents.status, "draft")));
@@ -1181,7 +1190,9 @@ export async function cancelRentalTx(tx: Tx, session: Session, input: z.infer<ty
     billed = fee;
   } else if (!doc && fee.gt(0)) {
     const { lines } = await billLines(tx, session, r, [{ description: `Cancellation fee — ${r.rentNo}`, amount: fee.toFixed(2) }]);
-    const res = await saveSaleTx(tx, session, saleSchema.parse({ status: "final", subType: "rental", contactId: r.contactId, locationId: r.locationId, referenceNo: r.rentNo, notes: `Rental ${r.rentNo} cancelled`, lines, walletAmount: Number(Decimal.min(await advLeft(), fee).toFixed(2)), walletPrefer: { refType: "rental", refIds: [r.id] } }));
+    const fm = await feeMoney();
+    const res = await saveSaleTx(tx, session, saleSchema.parse({ status: "final", subType: "rental", contactId: r.contactId, locationId: r.locationId, referenceNo: r.rentNo, notes: `Rental ${r.rentNo} cancelled`, lines, walletAmount: fm.walletAmount, advancePaid: fm.advancePaid, walletPrefer: { refType: "rental", refIds: [r.id] } }));
+    if (fm.depositUse.gt(0)) await applyDeposits(tx, bid, "rental", r.id, res.id, fm.depositUse);
     await tx.update(s.rentalOrders).set({ saleDocumentId: res.id }).where(eq(s.rentalOrders.id, r.id));
     await stampAgent(tx, r, res.id);
     billed = fee;

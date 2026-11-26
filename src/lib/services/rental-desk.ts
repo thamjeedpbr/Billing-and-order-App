@@ -128,7 +128,8 @@ export function ledgerTotals(rows: LedgerRow[]) {
  * What the shop owes the customer on this rental right now:
  * - advance money not needed by the bill — all of what is left once the bill is final or the rental is cancelled /
  *   closed, else what is left beyond the (draft) bill's total, e.g. after an early return re-priced the rental;
- * - the deposit still held once the rental is over (back and billed, closed, or cancelled), less what the bill still owes.
+ * - the deposit still held before handover (quote / booked) or once the rental is over (back and billed, closed, or
+ *   cancelled), less what the bill still owes.
  * Money already "left in the wallet" (refund to wallet) is no longer owed here.
  */
 export async function owedTx(tx: Tx, bid: number, r: Pick<Rental, "id" | "saleDocumentId" | "status" | "contactId">) {
@@ -142,7 +143,9 @@ export async function owedTx(tx: Tx, bid: number, r: Pick<Rental, "id" | "saleDo
   // an advance is wallet money: never more than the wallet still holds
   advance = Decimal.min(advance, await walletBalance(tx, r.contactId, "customer"));
   const due = new Decimal(m.due ?? 0);
-  const deposit = over || (r.status === "returned" && billFinal) ? Decimal.max(new Decimal(m.held).minus(due), 0) : new Decimal(0);
+  // before handover (quote / booked) nothing can be charged against the deposit yet, so all of it may go back
+  const notStarted = r.status === "draft" || r.status === "confirmed";
+  const deposit = over || notStarted || (r.status === "returned" && billFinal) ? Decimal.max(new Decimal(m.held).minus(due), 0) : new Decimal(0);
   return { advance: advance.toFixed(2), deposit: deposit.toFixed(2), total: advance.plus(deposit).toFixed(2), money: m };
 }
 
@@ -178,7 +181,7 @@ export async function refundRentalTx(tx: Tx, session: Session, input: z.infer<ty
   const [c] = await tx.select({ name: s.contacts.displayName }).from(s.contacts).where(eq(s.contacts.id, r.contactId));
   if (input.to === "cash") {
     if (!input.paymentMethodId) throw new AppError("Pick how the money is given back", "paymentMethodId");
-    const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: want.toNumber(), referenceNo: null, tendered: null }]);
+    const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: want.toNumber(), referenceNo: null, tendered: null }], { needAccount: true });
     if (m?.kind === "credit") throw new AppError("'Credit' is not money — pick cash, bank, UPI…", "paymentMethodId");
     if (fromDeposit.gt(0)) await refundDeposits(tx, session, "rental", r.id, { amount: fromDeposit, paymentMethodId: input.paymentMethodId, accountId: input.accountId, contactId: r.contactId, locationId: r.locationId });
     if (fromAdvance.gt(0)) {
