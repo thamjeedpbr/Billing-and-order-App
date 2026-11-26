@@ -14,6 +14,12 @@ contextBridge.exposeInMainWorld("desktop", {
     list: () => ipcRenderer.invoke("desktop:bt-list") as Promise<{ ok: true; devices: Array<{ id: string; name: string }> } | { ok: false; error: string }>,
     write: (device: string, data: string) => ipcRenderer.invoke("desktop:bt-write", { device, data }) as Promise<{ ok: boolean; error?: string }>,
   },
+  /** The app's pages only: the AI chat website in a panel beside the page, laid over `bounds` (docs/26 › AI button). */
+  aiPanel: {
+    show: (v: { key: string; url: string; bounds: { x: number; y: number; width: number; height: number } | null; reset?: boolean }) => ipcRenderer.invoke("desktop:ai-panel", { op: "show", ...v }) as Promise<boolean>,
+    hide: () => ipcRenderer.invoke("desktop:ai-panel", { op: "hide" }) as Promise<boolean>,
+    external: (url: string) => ipcRenderer.invoke("desktop:ai-panel", { op: "external", url }) as Promise<boolean>,
+  },
   /** The website only: the company's shop PC list, kept so this counter can switch to it offline (docs/18 §7d). */
   rememberHosts: (v: unknown) => ipcRenderer.invoke("desktop:remember-hosts", v) as Promise<boolean>,
   /** Can this PC reach that shop PC now, and does it hold this business? (Settings › Business) */

@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI button and side panel — mock-ups (docs/26)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+  /* Same tokens as the app (src/app/globals.css): deep blue band, bright blue for confirm, red only for warnings. */
+  :root {
+    --brand: #0B3D91; --brand-2: #124AA6; --brand-soft: #E8F0FD; --accent: #1A5FE0; --stop: #C62828;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C; --floor: #EEF3FA; --paper: #fff; --line: #D5DEEA; --well: #F4F7FC; --r: 8px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 14px; line-height: 1.4; -webkit-font-smoothing: antialiased; }
+  h1, h2, h3, p { margin: 0; }
+  .caption { max-width: 1440px; margin: 40px auto 12px; font-weight: 600; color: #22304a; font-size: 16px; }
+  .caption small { display: block; font-weight: 400; color: #4b5872; margin-top: 3px; font-size: 14px; max-width: 1100px; }
+  .screen { width: 1440px; height: 760px; overflow: hidden; position: relative; background: var(--floor); margin: 0 auto 56px; display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(11,61,145,.18); }
+
+  .top { height: 52px; flex: none; background: var(--brand); color: #fff; display: flex; align-items: stretch; padding: 0 20px; gap: 2px; position: relative; z-index: 3; }
+  .who { display: flex; align-items: center; gap: 10px; padding-right: 18px; margin-right: 10px; border-right: 1px solid rgba(255,255,255,.15); }
+  .mark { width: 32px; height: 32px; border-radius: 8px; background: #fff; color: var(--brand); display: grid; place-items: center; font-weight: 700; }
+  .who b { display: block; font-size: 14.5px; line-height: 1.1; } .who span { font-size: 12px; color: rgba(255,255,255,.7); }
+  .tab { display: flex; align-items: center; padding: 0 13px; font-size: 14.5px; font-weight: 500; color: rgba(255,255,255,.82); }
+  .tab.on { color: #fff; box-shadow: inset 0 -3px 0 #fff; }
+  .tools { margin-left: auto; display: flex; align-items: center; gap: 8px; position: relative; }
+  .search { height: 36px; width: 230px; border-radius: var(--r); background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.2); display: flex; align-items: center; padding: 0 12px; color: rgba(255,255,255,.7); font-size: 13.5px; }
+  .tbtn { height: 36px; padding: 0 14px; border-radius: var(--r); background: #fff; color: var(--brand); font-weight: 600; display: flex; align-items: center; font-size: 13.5px; }
+  .av { width: 32px; height: 32px; border-radius: 50%; background: #fff; color: var(--brand); font-weight: 700; font-size: 12px; display: grid; place-items: center; }
+
+  /* the AI button: a sparkle that glints every few seconds, with a soft light sweeping across */
+  .ai { position: relative; overflow: hidden; height: 36px; padding: 0 12px 0 10px; border-radius: 18px; border: 1px solid rgba(255,255,255,.45); background: rgba(255,255,255,.12); color: #fff; display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13.5px; cursor: pointer; }
+  .ai.open { background: #fff; color: var(--brand); border-color: #fff; }
+  .ai svg { width: 18px; height: 18px; animation: glint 3.2s ease-in-out infinite; transform-origin: 50% 50%; }
+  .ai::after { content: ""; position: absolute; top: 0; bottom: 0; width: 40%; left: -60%; background: linear-gradient(100deg, transparent, rgba(255,255,255,.55), transparent); animation: sweep 3.2s ease-in-out infinite; }
+  @keyframes glint { 0%, 70%, 100% { transform: scale(1) rotate(0); opacity: .9 } 80% { transform: scale(1.25) rotate(20deg); opacity: 1 } 90% { transform: scale(.95) rotate(0) } }
+  @keyframes sweep { 0%, 62% { left: -60% } 85%, 100% { left: 130% } }
+  @media (prefers-reduced-motion: reduce) { .ai svg, .ai::after { animation: none } }
+
+  .menu { position: absolute; top: 44px; right: 120px; width: 300px; background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px rgba(11,61,145,.2); padding: 6px; z-index: 5; }
+  .menu h3 { font-size: 12.5px; font-weight: 600; color: var(--ink-2); padding: 6px 8px 4px; }
+  .item { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 7px; }
+  .item.hot { background: var(--brand-soft); }
+  .logo { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; font-weight: 700; font-size: 13px; color: #fff; flex: none; }
+  .item b { display: block; font-size: 13.5px; font-weight: 600; } .item span { font-size: 12px; color: var(--ink-3); }
+  .item .k { margin-left: auto; font-size: 11.5px; color: var(--ink-3); }
+  .sep { height: 1px; background: var(--line); margin: 6px 4px; }
+  .link { padding: 6px 8px; font-size: 13px; color: var(--accent); font-weight: 500; }
+
+  .body { flex: 1; display: flex; min-height: 0; }
+  main { flex: 1; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .ph { display: flex; align-items: flex-end; } .ph h1 { font-size: 22px; font-weight: 600; } .ph p { color: var(--ink-2); font-size: 13.5px; margin-top: 2px; }
+  .ph .acts { margin-left: auto; display: flex; gap: 8px; }
+  .btn { height: 34px; padding: 0 13px; border-radius: var(--r); border: 1px solid var(--line); background: #fff; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; white-space: nowrap; }
+  .btn.pri { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .grid { background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .row { display: grid; grid-template-columns: 1.1fr 1.3fr .8fr .8fr; padding: 9px 14px; border-top: 1px solid var(--line); font-size: 13.5px; }
+  .row.h { border-top: 0; background: var(--well); font-size: 12.5px; color: var(--ink-2); font-weight: 600; }
+  .row .amt { text-align: right; font-variant-numeric: tabular-nums; }
+  .pill { justify-self: start; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: var(--accent); color: #fff; }
+  .pill.due { background: var(--stop); }
+
+  /* the side panel (desktop app): the real ChatGPT / Claude site, beside the page; drag the edge, Hide, switch */
+  .side { width: 50%; flex: none; display: flex; flex-direction: column; background: #fff; border-left: 1px solid var(--line); position: relative; }
+  .grip { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; cursor: col-resize; }
+  .grip::after { content: ""; position: absolute; left: 3px; top: 50%; width: 2px; height: 36px; margin-top: -18px; border-radius: 2px; background: var(--ink-3); }
+  .sbar { height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 12px; border-bottom: 1px solid var(--line); background: var(--well); }
+  .sbar .sel { height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; background: #fff; display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; }
+  .sbar .sel .logo { width: 20px; height: 20px; border-radius: 5px; font-size: 10px; }
+  .sbar .tag { font-size: 12px; color: var(--ink-2); }
+  .sbar .r { margin-left: auto; display: flex; gap: 4px; }
+  .ib { height: 30px; padding: 0 10px; border-radius: 7px; display: flex; align-items: center; font-size: 13px; color: var(--ink-2); font-weight: 500; }
+  .ib.b { color: var(--brand); font-weight: 600; }
+  .site { flex: 1; position: relative; background: #fff; display: flex; flex-direction: column; }
+  .site .chrome { padding: 8px 14px; font-size: 12px; color: var(--ink-3); border-bottom: 1px dashed var(--line); }
+  .chat { flex: 1; padding: 18px 26px; display: flex; flex-direction: column; gap: 14px; font-family: system-ui, sans-serif; }
+  .msg { max-width: 78%; padding: 10px 14px; border-radius: 16px; font-size: 14px; }
+  .msg.me { align-self: flex-end; background: #f0f0f0; }
+  .msg.bot { align-self: flex-start; }
+  .usedtool { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: #555; border: 1px solid #e3e3e3; border-radius: 12px; padding: 2px 8px; margin-bottom: 6px; }
+  .compose { margin: 0 22px 16px; border: 1px solid #ddd; border-radius: 22px; padding: 12px 16px; color: #888; font-family: system-ui, sans-serif; display: flex; gap: 8px; align-items: center; }
+  .chip { font-size: 12px; padding: 2px 8px; border-radius: 10px; background: #eef; color: #335; }
+  .note { position: absolute; left: 14px; right: 14px; bottom: 74px; background: var(--brand-soft); border: 1px solid #c9d8f5; color: var(--brand); border-radius: 8px; padding: 8px 12px; font-size: 12.5px; }
+
+  .tabbtn { position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 30px; height: 96px; background: var(--brand); color: #fff; border-radius: 8px 0 0 8px; display: grid; place-items: center; writing-mode: vertical-rl; font-size: 12.5px; font-weight: 600; letter-spacing: .02em; }
+
+  /* website: two windows side by side */
+  .desk { flex: 1; background: linear-gradient(#2c3e5c, #1d2b44); padding: 18px; display: flex; gap: 12px; }
+  .win { background: #fff; border-radius: 9px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+  .win .bar { height: 30px; background: #e9edf3; display: flex; align-items: center; gap: 6px; padding: 0 10px; font-size: 12px; color: #556; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #c8ced8; }
+  .url { margin-left: 8px; flex: 1; height: 20px; border-radius: 10px; background: #fff; padding: 0 10px; display: flex; align-items: center; }
+  .mini .top { height: 40px; padding: 0 12px; } .mini .who b { font-size: 13px; } .mini .tab { font-size: 13px; padding: 0 9px; }
+  .mini .ai { height: 30px; font-size: 12.5px; }
+  .legend { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; max-width: 1440px; margin: 0 auto 60px; }
+  .legend div { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 13.5px; color: var(--ink-2); }
+  .legend b { display: block; color: var(--ink); margin-bottom: 4px; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute"><symbol id="spark" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2l1.9 5.6L19.5 9.5l-5.6 1.9L12 17l-1.9-5.6L4.5 9.5l5.6-1.9L12 2zm7 11l.9 2.6 2.6.9-2.6.9L19 20l-.9-2.6-2.6-.9 2.6-.9L19 13zM5 14l.7 1.8 1.8.7-1.8.7L5 19l-.7-1.8-1.8-.7 1.8-.7L5 14z"/></symbol></svg>
+
+<p class="caption">1 · The AI button in the top band — it glints every few seconds; with two assistants connected, a click asks which one
+  <small>Nothing connected → the button opens Settings › AI assistants (the start page). One connected → it opens that one straight away. Several → this small menu; the last one used is on top and Enter opens it.</small></p>
+<div class="screen" style="height:420px">
+  <div class="top">
+    <div class="who"><div class="mark">Q</div><div><b>Corner Mobiles</b><span>Main shop</span></div></div>
+    <div class="tab">Home</div><div class="tab on">Sales</div><div class="tab">Repairs</div><div class="tab">Stock</div><div class="tab">Contacts</div><div class="tab">Reports</div>
+    <div class="tools">
+      <div class="search">Search…</div>
+      <div class="ai open"><svg><use href="#spark"/></svg>AI</div>
+      <div class="tbtn">Actions</div>
+      <div class="av">TL</div>
+    </div>
+  </div>
+  <div class="menu">
+    <h3>Open an AI assistant</h3>
+    <div class="item hot"><div class="logo" style="background:#10a37f">G</div><div><b>ChatGPT</b><span>Read &amp; write · used 2 hours ago</span></div><span class="k">Enter</span></div>
+    <div class="item"><div class="logo" style="background:#c96442">C</div><div><b>Claude</b><span>Read only · used yesterday</span></div></div>
+    <div class="sep"></div>
+    <div class="link">Connect another or manage → Settings › AI assistants</div>
+  </div>
+  <div class="body"><main><div class="ph"><div><h1>Sales</h1><p>Today · Main shop</p></div></div></main></div>
+</div>
+
+<p class="caption">2 · Desktop app: the real ChatGPT (or Claude) in a panel on the right — up to half the screen, drag the edge, Hide, show again
+  <small>The page keeps working on the left. The panel is the assistant's own website, signed in once inside the app (it stays signed in). Hide folds it to the blue tab on the right edge; the AI button or the tab brings it back as it was. The switcher at the top changes between connected assistants.</small></p>
+<div class="screen">
+  <div class="top">
+    <div class="who"><div class="mark">Q</div><div><b>Corner Mobiles</b><span>Main shop</span></div></div>
+    <div class="tab">Home</div><div class="tab on">Sales</div><div class="tab">Repairs</div><div class="tab">Stock</div>
+    <div class="tools"><div class="search" style="width:180px">Search…</div><div class="ai open"><svg><use href="#spark"/></svg>AI</div><div class="tbtn">Actions</div><div class="av">TL</div></div>
+  </div>
+  <div class="body">
+    <main>
+      <div class="ph"><div><h1>Sales</h1><p>Today · Main shop</p></div><div class="acts"><span class="btn pri">New sale</span></div></div>
+      <div class="grid">
+        <div class="row h"><span>Bill</span><span>Customer</span><span>Status</span><span class="amt">Amount</span></div>
+        <div class="row"><span>INV-26-0412</span><span>Fatima Rahman</span><span class="pill">Paid</span><span class="amt">₹ 18,450</span></div>
+        <div class="row"><span>INV-26-0411</span><span>Walk-in</span><span class="pill">Paid</span><span class="amt">₹ 1,200</span></div>
+        <div class="row"><span>INV-26-0410</span><span>Arjun Traders</span><span class="pill due">Not paid</span><span class="amt">₹ 32,000</span></div>
+        <div class="row"><span>INV-26-0409</span><span>Walk-in</span><span class="pill">Paid</span><span class="amt">₹ 650</span></div>
+      </div>
+    </main>
+    <aside class="side">
+      <div class="grip"></div>
+      <div class="sbar">
+        <div class="sel"><div class="logo" style="background:#10a37f">G</div>ChatGPT ▾</div>
+        <span class="tag">with Quikpair ERP · Read &amp; write</span>
+        <div class="r"><span class="ib">New chat</span><span class="ib">Open in browser</span><span class="ib b">Hide ›</span></div>
+      </div>
+      <div class="site">
+        <div class="chrome">chatgpt.com — the real site, shown inside the app</div>
+        <div class="chat">
+          <div class="msg me">Who hasn't paid this week?</div>
+          <div class="msg bot"><span class="usedtool">Used Quikpair ERP · contacts_list</span><br>One bill is open: <b>Arjun Traders</b>, INV-26-0410, ₹32,000, due since Monday. Want me to send them a reminder?</div>
+        </div>
+        <div class="note">The first time, a short line here: “Start your message with @Quikpair ERP, or turn it on under + › Apps — ChatGPT keeps it on after that.”</div>
+        <div class="compose"><span class="chip">@Quikpair ERP</span> Ask anything</div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<p class="caption">2b · Hidden: the panel folds away to a tab on the right edge
+  <small>Hiding keeps the chat where it was; nothing reloads. The AI button glints a little brighter while a panel is hidden, so it's easy to find again.</small></p>
+<div class="screen" style="height:380px">
+  <div class="top">
+    <div class="who"><div class="mark">Q</div><div><b>Corner Mobiles</b><span>Main shop</span></div></div>
+    <div class="tab">Home</div><div class="tab on">Sales</div><div class="tab">Repairs</div><div class="tab">Stock</div>
+    <div class="tools"><div class="search">Search…</div><div class="ai"><svg><use href="#spark"/></svg>AI</div><div class="tbtn">Actions</div><div class="av">TL</div></div>
+  </div>
+  <div class="body"><main><div class="ph"><div><h1>Sales</h1><p>Today · Main shop</p></div><div class="acts"><span class="btn pri">New sale</span></div></div>
+    <div class="grid"><div class="row h"><span>Bill</span><span>Customer</span><span>Status</span><span class="amt">Amount</span></div><div class="row"><span>INV-26-0412</span><span>Fatima Rahman</span><span class="pill">Paid</span><span class="amt">₹ 18,450</span></div></div></main></div>
+  <div class="tabbtn">ChatGPT ‹</div>
+</div>
+
+<p class="caption">3 · In a web browser: the assistant opens in its own window, placed on the right half next to the app
+  <small>ChatGPT, Claude and Gemini don't allow their sites to be shown inside another website (their pages refuse it), so in a browser the panel can't be inside our page. Instead the AI button opens it as a separate window sized to the right half of the screen; clicking AI again brings that same window to the front. Closing the window is "Hide".</small></p>
+<div class="screen" style="height:520px">
+  <div class="desk">
+    <div class="win mini" style="flex:1">
+      <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">erp.quikpair.com/sales</span></div>
+      <div class="top"><div class="who"><div class="mark" style="width:26px;height:26px">Q</div><div><b>Corner Mobiles</b></div></div><div class="tab on">Sales</div><div class="tab">Repairs</div>
+        <div class="tools"><div class="ai open"><svg><use href="#spark"/></svg>AI</div><div class="av" style="width:26px;height:26px">TL</div></div></div>
+      <div style="padding:14px"><div class="grid"><div class="row h" style="grid-template-columns:1fr 1fr .8fr"><span>Bill</span><span>Customer</span><span class="amt">Amount</span></div><div class="row" style="grid-template-columns:1fr 1fr .8fr"><span>INV-26-0412</span><span>Fatima Rahman</span><span class="amt">₹ 18,450</span></div><div class="row" style="grid-template-columns:1fr 1fr .8fr"><span>INV-26-0410</span><span>Arjun Traders</span><span class="amt">₹ 32,000</span></div></div></div>
+    </div>
+    <div class="win" style="flex:1">
+      <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">chatgpt.com</span></div>
+      <div class="chat"><div class="msg me">Who hasn't paid this week?</div><div class="msg bot"><span class="usedtool">Used Quikpair ERP · contacts_list</span><br>One bill is open: <b>Arjun Traders</b>, ₹32,000.</div></div>
+      <div class="compose"><span class="chip">@Quikpair ERP</span> Ask anything</div>
+    </div>
+  </div>
+</div>
+
+<div class="legend">
+  <div><b>Who sees the button</b>Anyone with AI connect and the AI module on. Without it, no button.</div>
+  <div><b>“Plugin pre-selected”</b>ChatGPT and Claude have no link that switches an app on for you. The panel opens a new chat with “@Quikpair ERP” ready in the box (where the site takes it) and the one-line hint the first time; once turned on, they keep it on.</div>
+  <div><b>Which assistants count as connected</b>Your own connections in Settings › AI assistants that are still active — ChatGPT, Claude, Gemini … by where they signed in from.</div>
+</div>
+</body>
+</html>

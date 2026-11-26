@@ -117,6 +117,17 @@ Mock-up: `docs/mockups/ai-assistants.html`.
 - The consent page always says where it sends you back to, and has "Not you? Use another account" (`/logout?next=` → sign-in → back to the same consent).
 - Tests: `tests/mcp-activity.test.ts`.
 
+## AI button (top band)
+
+Mock-up: `docs/mockups/ai-side-panel.html`. Code: `components/shell/AiAssistant.tsx`, `myWebChats` (`services/ai-connections.ts`), `WEB_CHATS` / `webChatFor` (`lib/mcp/oauth-rules.ts`), `desktop/src/ai-panel.ts`.
+
+- A glinting **AI** button left of Actions, for users with `ai.connect` (module on), not while a super admin uses "Log in as", and not on the desktop app's own local server (its assistants connect to the website). Reduced-motion turns the glint off.
+- A click lists the chat apps **this user** connected to **this business** (OAuth, not disconnected, not expired, app not blocked), one per app — only a verified app (its sign-in address is on the chat site's own domain) counts; a personal token or Claude Code / Cursor doesn't open a chat site. **None** → Settings › AI assistants. **One** → opens it. **Several** → a small menu, the one used last on this device on top (Enter opens it).
+- **Desktop app (website mode):** the chat site's real page in a panel on the right — 340 px up to half the window, drag the edge; bar with the app switcher, New chat, Open in browser, **Hide ›** (folds it to an edge tab; the tab or the AI button brings it back as it was, nothing reloads). The page draws the bar and an empty box; the app lays a browser view over the box (`window.desktop.aiPanel`, IPC `desktop:ai-panel`, main window and the app's own pages only). The view lives in its own saved session `persist:ai-chat` (signed in once, kept; the app's cookies are never shared), with no preload, a Chrome user agent (Google sign-in refuses embedded browsers), only copy-to-clipboard granted, and only the chat sites and their sign-in pages inside it — other links open in the user's browser. The page asks only for the five start addresses in `WEB_CHATS` (checked again in the app). While one of our dialogs or menus overlaps the panel the view steps aside (a native view would cover it); it hides while the page changes and on the POS. Needs a desktop release; older apps fall back to the browser behaviour.
+- **Web browser:** ChatGPT, Claude and Gemini refuse to be shown inside another site (frame-ancestors / X-Frame-Options), and their opener policy cuts the link to the window that opened them, so the chat opens in **its own window on the right half of the screen**; another click opens another window.
+- **Plugin pre-selected:** no chat site takes that from a link, so the panel and a toast say to start the message with *@Quikpair ERP* (or turn it on under + › Apps / Connectors). No `?q=` prefill — ChatGPT may send it at once.
+- Tests: `tests/mcp.test.ts` (`webChatFor`), `tests/mcp-oauth.test.ts` (the list: one per app, gone once revoked, refused without `ai.connect`).
+
 ## Slice 5 — prune job and hardening
 
 - **`ai_prune`** (daily, `/api/cron`, the control database only — `lib/mcp/prune.ts`): deletes tool-call rows older than 90 days (`AUDIT_DAYS`) in chunks, sign-in codes that expired over a day ago, and AI apps registered over a week ago that never got a connection or a code. Blocked apps are kept so the block stays on record.

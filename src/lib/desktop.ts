@@ -20,6 +20,16 @@ type DesktopBridge = {
    * devices; Windows — the Bluetooth COM ports. `write` sends printer-ready bytes (base64). Newer apps only.
    */
   bluetooth?: BluetoothBridge;
+  /** Windows / Mac app, newer versions: the AI chat panel beside the page (docs/26 › AI button, desktop/src/ai-panel.ts). */
+  aiPanel?: AiPanelBridge;
+};
+export type AiRect = { x: number; y: number; width: number; height: number };
+export type AiPanelBridge = {
+  /** Show that chat website laid over `bounds` (CSS pixels of the page; null = where it was). `reset` = start a new chat. */
+  show: (v: { key: string; url: string; bounds: AiRect | null; reset?: boolean }) => Promise<boolean>;
+  hide: () => Promise<boolean>;
+  /** Open the chat's own website in the system browser. */
+  external: (url: string) => Promise<boolean>;
 };
 export type BluetoothDevice = { id: string; name: string };
 export type BluetoothBridge = {

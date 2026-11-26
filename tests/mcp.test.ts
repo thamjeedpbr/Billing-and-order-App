@@ -165,7 +165,7 @@ describe("search / fetch types and reports", () => {
   });
 });
 
-import { clientDisplay, maxAccessFor, pkceMatches, redirectMatches, redirectUriProblem } from "../src/lib/mcp/oauth-rules";
+import { clientDisplay, maxAccessFor, pkceMatches, redirectMatches, redirectUriProblem, webChatFor } from "../src/lib/mcp/oauth-rules";
 
 describe("OAuth rules (docs/26 slice 2)", () => {
   it("accepts https, loopback http and app schemes as redirect addresses — nothing else", () => {
@@ -205,6 +205,13 @@ describe("OAuth rules (docs/26 slice 2)", () => {
     expect(clientDisplay("Claude", ["https://claude.ai.evil.example/cb"])).toMatchObject({ title: "Unverified app (claude.ai.evil.example)", claimed: "Claude", verified: false });
     expect(clientDisplay("Claude Code", ["http://localhost:4000/callback"])).toMatchObject({ title: "Unverified app (this computer)", local: true });
     expect(clientDisplay("My shop helper", ["https://helper.example/cb"])).toMatchObject({ title: "My shop helper", verified: false });
+  });
+  it("the AI button opens only a chat site the app proved it belongs to", () => {
+    expect(webChatFor("Claude", ["https://claude.ai/api/mcp/auth_callback"])).toBe("claude");
+    expect(webChatFor("ChatGPT", ["https://chatgpt.com/connector_platform_oauth_redirect"])).toBe("chatgpt");
+    expect(webChatFor("Claude", ["https://claude.ai.evil.example/cb"])).toBeNull();
+    expect(webChatFor("Claude Code", ["http://localhost:4000/callback"])).toBeNull();
+    expect(webChatFor("My shop helper", ["https://helper.example/cb"])).toBeNull();
   });
 });
 

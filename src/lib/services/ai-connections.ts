@@ -7,7 +7,7 @@ import { assertServerSession, can, ForbiddenError, type Session } from "@/lib/au
 import { getControlDb, getDb, schema as s } from "@/lib/db/client";
 import { isDesktop } from "@/lib/runtime";
 import { displayPrefix, newToken, sha256Hex, TOKEN_PREFIX } from "@/lib/mcp/tokens";
-import { clientDisplay } from "@/lib/mcp/oauth-rules";
+import { clientDisplay, WEB_CHATS, webChatFor, type WebChatKey } from "@/lib/mcp/oauth-rules";
 import { CHANGE_ACTIONS, describeCall, refLink, type Kind } from "@/lib/mcp/activity";
 import { REPORTS } from "@/lib/reports/registry";
 
@@ -106,6 +106,38 @@ export const makeAiReadOnly = sessionAction({
     await (await getControlDb()).update(s.aiConnections).set({ access: "read", updatedAt: new Date() }).where(eq(s.aiConnections.id, id));
     revalidatePath("/settings/ai");
     return { ok: true };
+  },
+});
+
+export type WebChat = { key: WebChatKey; label: string; url: string; access: "read" | "write"; lastUsedAt: Date | null };
+
+/**
+ * The top band's AI button (docs/26): the chat websites this user has connected to their own login and can still use —
+ * ChatGPT, Claude, Gemini … — newest use first, one per app. None → the button opens Settings › AI assistants.
+ */
+export const myWebChats = action({
+  schema: z.object({}),
+  permission: "ai.connect",
+  run: async (_input, session): Promise<WebChat[]> => {
+    const db = await getControlDb();
+    const rows = await db.select({ clientId: s.aiConnections.clientId, access: s.aiConnections.access, lastUsedAt: s.aiConnections.lastUsedAt, createdAt: s.aiConnections.createdAt, until: s.aiConnections.refreshExpiresAt })
+      .from(s.aiConnections)
+      .where(and(eq(s.aiConnections.businessId, session.business!.id), eq(s.aiConnections.userId, session.user.id), eq(s.aiConnections.type, "oauth"), isNull(s.aiConnections.revokedAt)));
+    const live = rows.filter((r) => r.clientId && (!r.until || r.until.getTime() > Date.now()));
+    const ids = [...new Set(live.map((r) => r.clientId!))];
+    if (!ids.length) return [];
+    const clients = await db.select({ clientId: s.oauthClients.clientId, name: s.oauthClients.name, uris: s.oauthClients.redirectUris, blockedAt: s.oauthClients.blockedAt }).from(s.oauthClients).where(inArray(s.oauthClients.clientId, ids));
+    const best = new Map<WebChatKey, WebChat>();
+    const when = (r: { lastUsedAt: Date | null; createdAt: Date }) => (r.lastUsedAt ?? r.createdAt).getTime();
+    for (const r of live) {
+      const cl = clients.find((c) => c.clientId === r.clientId);
+      const key = cl && !cl.blockedAt ? webChatFor(cl.name, cl.uris) : null;
+      if (!key) continue;
+      const have = best.get(key);
+      if (have && (have.lastUsedAt?.getTime() ?? 0) >= when(r)) continue;
+      best.set(key, { key, label: WEB_CHATS[key].label, url: WEB_CHATS[key].url, access: r.access, lastUsedAt: r.lastUsedAt ?? r.createdAt });
+    }
+    return [...best.values()].sort((a, b) => (b.lastUsedAt?.getTime() ?? 0) - (a.lastUsedAt?.getTime() ?? 0));
   },
 });
 
