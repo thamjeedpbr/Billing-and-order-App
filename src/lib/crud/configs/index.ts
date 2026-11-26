@@ -140,7 +140,7 @@ export const paymentAccounts = simple({
   columns: [{ key: "name", label: "Account", render: accountCell }, { key: "typeName", label: "Type", render: typeCell }, { key: "balance", label: "Balance", align: "right", render: balanceCell }, { key: "isClosed", label: "Status", render: statusCell }],
   // Current balance = opening + money in − money out on this account (the same sum the account statement runs).
   extraColumns: {
-    balance: sql`${s.paymentAccounts.openingBalance} + coalesce((select sum(case when p.direction = 'in' then p.amount else -p.amount end) from payments p where p.account_id = ${s.paymentAccounts.id} and p.deleted_at is null), 0)`,
+    balance: sql`${s.paymentAccounts.openingBalance} + coalesce((select sum(case when p.direction = 'in' then p.amount else -p.amount end) from payments p where p.account_id = payment_accounts.id and p.deleted_at is null), 0)`,
     typeName: sql`(select name from account_types t where t.id = ${s.paymentAccounts.accountTypeId})`,
     locationName: sql`(select name from locations l where l.id = ${s.paymentAccounts.locationId})`,
     currencySymbol: sql`(select currency_symbol from businesses b where b.id = ${s.paymentAccounts.businessId})`,

@@ -189,8 +189,8 @@ async function searchLaneCustomers(session: Session, search: string, exclude: nu
   return db.select({
     id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile,
     due: sql<string>`(${b.balance})::text`,
-    latitude: sql<string | null>`(select ca.latitude::text from contact_addresses ca where ca.contact_id = ${s.contacts.id} and ca.latitude is not null limit 1)`,
-    longitude: sql<string | null>`(select ca.longitude::text from contact_addresses ca where ca.contact_id = ${s.contacts.id} and ca.longitude is not null limit 1)`,
+    latitude: sql<string | null>`(select ca.latitude::text from contact_addresses ca where ca.contact_id = contacts.id and ca.latitude is not null limit 1)`,
+    longitude: sql<string | null>`(select ca.longitude::text from contact_addresses ca where ca.contact_id = contacts.id and ca.longitude is not null limit 1)`,
   })
     .from(s.contacts)
     .where(and(

@@ -402,5 +402,5 @@ export async function purchaseReturnFormAction(purchaseId: number, _prev: Action
 export async function purchaseReturns(session: Session, purchaseId: number) {
   assertServerSession(session);
   const db = await getDb();
-  return db.select({ d: s.documents, lines: sql<number>`(select count(*) from document_lines dl where dl.document_id = ${s.documents.id})` }).from(s.documents).where(and(eq(s.documents.businessId, session.business!.id), eq(s.documents.type, "purchase_return"), eq(s.documents.parentId, purchaseId), sql`${s.documents.status} <> 'cancelled'`)).orderBy(desc(s.documents.id));
+  return db.select({ d: s.documents, lines: sql<number>`(select count(*) from document_lines dl where dl.document_id = documents.id)` }).from(s.documents).where(and(eq(s.documents.businessId, session.business!.id), eq(s.documents.type, "purchase_return"), eq(s.documents.parentId, purchaseId), sql`${s.documents.status} <> 'cancelled'`)).orderBy(desc(s.documents.id));
 }

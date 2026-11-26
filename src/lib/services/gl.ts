@@ -53,7 +53,7 @@ export function glSql(bid: number): SQL {
   dtax_all as (
     select id, comp, amt from dtax
     union all
-    select d.id, 'Tax', d.tx - coalesce((select sum(t.amt) from dtax t where t.id = d.id), 0) from d
+    select d.id, 'Tax', d.tx - coalesce(x.s, 0) from d left join (select id, sum(amt) s from dtax group by id) x on x.id = d.id
   ),
   sign as (select d.*, case when d.type in ('sale', 'purchase_return') then 1 else -1 end as party_sign from d)
   -- party side of each document

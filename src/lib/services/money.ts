@@ -19,6 +19,23 @@ import { SYS, groupOf } from "@/lib/accounts/chart";
 export type PartyOption = { kind: PartyKind; id: number; name: string; sub: string | null; contactKind?: string | null; modes: RowMode[] };
 export type PartyGroup = { label: string; options: PartyOption[] };
 
+/**
+ * Current balance of these payment accounts (opening + money in − money out, the account statement's sum), for the Pay
+ * tab's "this takes the account below zero" check before saving. Only accounts of this business are returned.
+ */
+export async function accountBalances(ids: number[]): Promise<Record<number, string>> {
+  const session = await requireSession();
+  if (!can(session, "payment.create") && !can(session, "expense.create")) return {};
+  const clean = [...new Set(ids.filter((x) => Number.isInteger(x) && x > 0))].slice(0, 50);
+  if (!clean.length) return {};
+  const db = await getDb();
+  const rows = await db.execute<{ id: number; balance: string }>(sql`
+    select a.id, a.opening_balance + coalesce((select sum(case when p.direction = 'in' then p.amount else -p.amount end) from payments p
+                                                where p.account_id = a.id and p.deleted_at is null), 0) as balance
+      from payment_accounts a where a.business_id = ${session.business!.id} and a.id in (${sql.join(clean.map((x) => sql`${x}`), sql`, `)})`);
+  return Object.fromEntries(rows.map((r) => [Number(r.id), new Decimal(r.balance).toFixed(2)]));
+}
+
 /** Everything a row's "who" cell can be, grouped, filtered by what this user may post on this tab. */
 export async function searchMoneyParties(q: string, direction: "in" | "out"): Promise<PartyGroup[]> {
   const session = await requireSession();
@@ -182,6 +199,8 @@ export async function voucherEntries(direction: "in" | "out", date: string): Pro
            when p.is_refund then 'Refund'
            when p.opening_amount > 0 then 'Opening balance'
            when exists (select 1 from payment_allocations pa where pa.payment_id = p.id) then 'Against bills'
+           -- cancelling drops the bill links, so what it paid can't be told any more — don't call it an advance
+           when v.cancelled_at is not null then 'Cancelled'
            else 'Advance' end as what,
       pm.name as method, acc.name as account, p.amount, p.reference_no as ref, coalesce(ed.notes, p.note) as note
     from money_vouchers v

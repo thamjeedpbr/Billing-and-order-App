@@ -13,7 +13,7 @@ import { TypeAheadCell } from "@/components/grid/TypeAheadCell";
 import { gridCell, useGridNav } from "@/components/grid/useGridNav";
 import { StatementButton } from "@/components/money/StatementModal";
 import { MoneyTabs } from "@/components/money/JournalWindow";
-import { cancelMoneyVoucher, createExpenseHead, partySnapshot, postMoneyVoucher, searchMoneyParties, voucherEntries, type PartyOption, type PartySnapshot, type VoucherEntry } from "@/lib/services/money";
+import { accountBalances, cancelMoneyVoucher, createExpenseHead, partySnapshot, postMoneyVoucher, searchMoneyParties, voucherEntries, type PartyOption, type PartySnapshot, type VoucherEntry } from "@/lib/services/money";
 import type { RowMode } from "@/lib/services/money-post";
 
 type Dir = "in" | "out";
@@ -153,6 +153,17 @@ export function MoneyWindow({ initialTab, initialParty = null, methods, accounts
     if (Object.keys(errs).length) { setRowErr(errs); toast("Check the highlighted rows", "error"); return; }
     if (!live.length) { toast("Add at least one row", "error"); grid.focusCell(0, 0); return; }
     const idx = rows.map((r, i) => (filled(r) ? i : -1)).filter((i) => i >= 0);
+    // paying out more than an account holds is allowed (money can come in later the same day) but never silently
+    if (tab === "out") {
+      const outOf = new Map<number, number>();
+      for (const r of live) { const a = Number(r.via.split(":")[1]); if (a) outOf.set(a, (outOf.get(a) ?? 0) + (Number(r.amount) || 0)); }
+      const bal = outOf.size ? await accountBalances([...outOf.keys()]).catch(() => ({} as Record<number, string>)) : {};
+      const short = [...outOf].map(([a, amt]) => ({ a, after: Number(bal[a] ?? NaN) - amt })).filter((x) => x.after < -0.005);
+      if (short.length) {
+        const names = short.map((x) => `${accounts.find((ac) => ac.id === x.a)?.name ?? "The account"} goes to ${fmt((x.after).toFixed(2), sym)}`).join("; ");
+        if (!(await ask({ title: "Pay more than the account holds?", message: `${names}. Save anyway, or check the account and amounts first.`, confirmLabel: "Save anyway" }))) return;
+      }
+    }
     setSaving(true);
     const res = await postMoneyVoucher({
       direction: tab, date, locationId, note: note || null,

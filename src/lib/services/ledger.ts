@@ -28,12 +28,13 @@ export async function contactLedger(tx: Tx, contactId: number, kind: "customer" 
   const c = (await tx.select().from(s.contacts).where(eq(s.contacts.id, contactId)))[0];
   if (!c) throw new AppError("Contact not found");
   const rows = await tx.execute<{ at: string; kind: string; ref: string | null; doc_id: number | null; payment_id: number | null; note: string | null; amount: string; dir: number; method: string | null; account: string | null }>(sql`
-    select d.doc_date as at, d.type as kind, d.doc_no as ref, d.id as doc_id, null::bigint as payment_id, d.notes as note, d.grand_total as amount,
+    select at, kind, ref, doc_id, payment_id, note, amount, dir, method, account from (
+    select 0 as ord, d.doc_date as at, d.type as kind, d.doc_no as ref, d.id as doc_id, null::bigint as payment_id, d.notes as note, d.grand_total as amount,
            case when d.type in ('sale','purchase') then 1 else -1 end as dir, null::text as method, null::text as account
       from documents d where d.contact_id = ${contactId} and d.type in ${kind === "customer" ? sql`('sale','sale_return')` : sql`('purchase','purchase_return')`}
         and (d.status = 'final' or (d.type = 'purchase' and d.status in ('received', 'partially_received')))
     union all
-    select p.paid_at, case when p.is_refund then 'refund' else 'payment' end, p.reference_no, (select pa.document_id from payment_allocations pa where pa.payment_id = p.id limit 1), p.id, p.note, p.amount,
+    select 1, p.paid_at, case when p.is_refund then 'refund' else 'payment' end, p.reference_no, (select pa.document_id from payment_allocations pa where pa.payment_id = p.id limit 1), p.id, p.note, p.amount,
            case when p.direction = ${kind === "customer" ? "in" : "out"} then -1 else 1 end, pm.name, acc.name
       from payments p join payment_methods pm on pm.id = p.payment_method_id left join payment_accounts acc on acc.id = p.account_id
       where p.contact_id = ${contactId} and p.deleted_at is null
@@ -41,11 +42,14 @@ export async function contactLedger(tx: Tx, contactId: number, kind: "customer" 
         and not exists (select 1 from payment_allocations ea join documents ed on ed.id = ea.document_id where ea.payment_id = p.id and ed.type = 'expense')
     union all
     -- journal vouchers on this side (modules/accounting.md §Journal)
-    select j.journal_date, 'journal', j.doc_no, null::bigint, null::bigint, coalesce(l.narration, j.narration), l.amount,
+    select 1, j.journal_date, 'journal', j.doc_no, null::bigint, null::bigint, coalesce(l.narration, j.narration), l.amount,
            case when l.dr_key = ${`contact:${contactId}:${kind === "customer" ? "c" : "s"}`} then ${sql.raw(kind === "customer" ? "1" : "-1")} else ${sql.raw(kind === "customer" ? "-1" : "1")} end, null::text, null::text
       from journal_lines l join journals j on j.id = l.journal_id
      where j.cancelled_at is null and ${`contact:${contactId}:${kind === "customer" ? "c" : "s"}`} in (l.dr_key, l.cr_key)
-    order by 1, 4 nulls last`);
+    ) x
+    -- payments are entered to the minute, bills carry seconds: within one minute the bill comes first, so a payment
+    -- made against it doesn't show the customer in credit for a line
+    order by date_trunc('minute', x.at), x.ord, x.at, x.doc_id nulls last`);
   const openingSign = (c.openingBalanceType === "receivable") === (kind === "customer") ? 1 : -1;
   let bal = new Decimal(c.openingBalance).mul(openingSign);
   const out: LedgerRow[] = [];
