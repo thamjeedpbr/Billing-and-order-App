@@ -1,4 +1,5 @@
 "use client";
+import { keepFields } from "@/lib/keep-form";
 import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { adjustmentFormAction } from "@/lib/services/inventory";
@@ -31,7 +32,7 @@ export function AdjustmentForm({ locations, reasons, defaultLocationId, preset }
   const both = reason?.direction === "both";
   const num = "h-[28px] !px-1.5 text-right tabular-nums";
   return (
-    <form action={formAction} data-hotkey-form className="contents">
+    <form onSubmit={keepFields(formAction)} data-hotkey-form className="contents">
       <EditorLayout backHref="/inventory/adjustments" title="Stock adjustment" subtitle="Posts immediately — stock and cost layers move on save" hints={[["F3", "Find product"], ["Ctrl+S", "Post"], ["Esc", "Cancel"]]}
         side={<>
           <SideSection title="Reason">

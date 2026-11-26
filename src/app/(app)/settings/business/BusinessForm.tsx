@@ -1,4 +1,5 @@
 "use client";
+import { keepFields } from "@/lib/keep-form";
 import { useActionState, useState, type ChangeEvent } from "react";
 import { saveBusinessForm } from "@/lib/services/business";
 import { Alert, Button, Card, Checkbox, Field, Input, Select } from "@/components/ui";
@@ -48,7 +49,7 @@ export function BusinessForm({ b, planModules = null, planName = null }: { b: Re
   const billRule = supplierBillRule(b.settings);
   const payments = ((b.settings as Record<string, unknown> | undefined)?.payments as Record<string, unknown> | undefined) ?? {};
   return (
-    <form action={formAction} data-hotkey-form className="grid items-start gap-3 lg:grid-cols-2">
+    <form onSubmit={keepFields(formAction)} data-hotkey-form className="grid items-start gap-3 lg:grid-cols-2">
       <Card className="flex flex-col gap-3">
         <h2 className="font-bold">Identity</h2>
         {state?.ok && <Alert tone="success">Saved.</Alert>}

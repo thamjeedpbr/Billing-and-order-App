@@ -1,4 +1,5 @@
 "use client";
+import { keepFields } from "@/lib/keep-form";
 import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { receiveFormAction } from "@/lib/services/purchases";
@@ -25,7 +26,7 @@ export function ReceiveForm({ id, docNo, supplier, location, lines: initial, sym
   const value = lines.reduce((a, l) => a + Number(l.qtyNow || 0) * Number(l.unitCost || 0), 0);
   const num = "h-[28px] !px-1.5 text-right tabular-nums";
   return (
-    <form action={formAction} data-hotkey-form className="contents">
+    <form onSubmit={keepFields(formAction)} data-hotkey-form className="contents">
       <EditorLayout backHref={`/purchases/${id}`} title={`Receive ${docNo}`} subtitle={`${supplier} → ${location}`} hints={[["Ctrl+S", "Confirm"], ["Esc", "Cancel"]]}
         side={<>
           <SideSection title="Receipt">

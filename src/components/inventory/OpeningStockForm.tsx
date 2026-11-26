@@ -1,4 +1,5 @@
 "use client";
+import { keepFields } from "@/lib/keep-form";
 import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { openingStockFormAction } from "@/lib/services/inventory";
@@ -24,7 +25,7 @@ export function OpeningStockForm({ locations, defaultLocationId, sym }: { locati
   const value = lines.reduce((a, l) => a + Number(l.quantity || 0) * Number(l.unitCost || 0), 0);
   const num = "h-[28px] !px-1.5 text-right tabular-nums";
   return (
-    <form action={formAction} data-hotkey-form className="contents">
+    <form onSubmit={keepFields(formAction)} data-hotkey-form className="contents">
       <EditorLayout backHref="/inventory/stock" title="Opening stock" subtitle="Stock you already hold when going live — one row per location and batch" hints={[["F3", "Find product"], ["Ctrl+S", "Post"], ["Esc", "Cancel"]]}
         side={<>
           <SideSection title="Opening">

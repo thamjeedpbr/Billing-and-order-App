@@ -46,6 +46,8 @@ export function lineMath(l: Line) {
 
 export type Done = {
   id: number; docNo: string | null; change: string; total: string; tokenNo?: string | null; isOrder?: boolean;
+  /** Left to pay on the bill (on account / part paid); absent or 0 = paid in full. */
+  due?: string;
   /** Billed order that can be handed over from the receipt popup. */
   /** Practice mode: nothing was posted, no bill number, no print. */
   practice?: boolean;

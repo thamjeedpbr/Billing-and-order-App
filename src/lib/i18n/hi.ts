@@ -69,6 +69,9 @@ export const hi: Record<string, string> = {
   "Cash": "नकद",
   // done screen
   "Paid": "पैसे मिल गए",
+  "On credit": "उधार पर",
+  "Part paid": "कुछ पैसे मिले",
+  "Still to pay {amount}": "बाकी {amount}",
   "Sent to cutting": "कटिंग में भेजा",
   "Done — handed over": "हो गया — दे दिया",
   "Token": "टोकन",

@@ -1,4 +1,5 @@
 "use client";
+import { keepFields } from "@/lib/keep-form";
 import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { purchaseReturnFormAction } from "@/lib/services/purchases";
@@ -21,7 +22,7 @@ export function PurchaseReturnForm({ purchaseId, docNo, supplier, lines: init, m
   const set = (i: number, p: Partial<(typeof lines)[number]>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...p } : l)));
   const total = lines.reduce((a, l) => a + Number(l.qty || 0) * Number(l.unitPriceInc), 0);
   return (
-    <form action={formAction} data-hotkey-form className="contents">
+    <form onSubmit={keepFields(formAction)} data-hotkey-form className="contents">
       <EditorLayout backHref={`/purchases/${purchaseId}`} title={`Return to supplier — ${docNo}`} subtitle={supplier} hints={[["Ctrl+S", "Post"], ["Esc", "Cancel"]]}
         side={<>
           <SideSection title="Debit note"><div className="grid grid-cols-2 gap-2"><Field label="Date" required><Input type="date" name="docDate" defaultValue={new Date().toISOString().slice(0, 10)} required /></Field><Field label="Supplier's credit note no."><Input name="referenceNo" /></Field></div><Field label="Reason / notes"><Textarea name="notes" rows={3} /></Field></SideSection>

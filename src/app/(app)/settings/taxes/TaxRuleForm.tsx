@@ -1,4 +1,5 @@
 "use client";
+import { keepFields } from "@/lib/keep-form";
 import { useActionState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { saveTaxRuleForm, deleteTaxRule } from "@/lib/services/tax-rules";
@@ -15,7 +16,7 @@ export function TaxRuleForm({ categories, initial, categoryId }: { categories: A
   const err = state && !state.ok ? state.error : null;
   const comps = initial ? initial.components.map((c) => `${c.component}:${c.rate}`).join(", ") : "";
   return (<>
-    <form action={formAction} data-hotkey-form className="flex flex-col gap-3">
+    <form onSubmit={keepFields(formAction)} data-hotkey-form className="flex flex-col gap-3">
       {err && err.code !== "VALIDATION" && <Alert>{err.message}</Alert>}
       <input type="hidden" name="id" value={initial?.id ?? ""} />
       <Field label="Tax category" required error={err?.fieldErrors?.taxCategoryId}>

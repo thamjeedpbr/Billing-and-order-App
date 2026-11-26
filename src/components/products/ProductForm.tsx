@@ -1,4 +1,5 @@
 "use client";
+import { keepFields } from "@/lib/keep-form";
 import { useActionState, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/components/ui/toast";
@@ -151,7 +152,7 @@ function Editor({ id, initial, opts, onAddAnother }: { id: number | null; initia
   const backHref = id ? `/products/${id}` : "/products";
 
   return (
-    <form ref={formRef} action={formAction} data-hotkey-form className="contents" onSubmit={(e) => { addAnother.current = ((e.nativeEvent as SubmitEvent).submitter as HTMLElement | null)?.dataset.then === "another"; }}>
+    <form ref={formRef} data-hotkey-form className="contents" onSubmit={keepFields(formAction, (e) => { addAnother.current = ((e.nativeEvent as SubmitEvent).submitter as HTMLElement | null)?.dataset.then === "another"; })}>
       {/* The sale choice writes the same two fields the form always had. */}
       <input type="hidden" name="type" value={type} />
       <input type="hidden" name="soldByWeight" value={weight ? "on" : "off"} />

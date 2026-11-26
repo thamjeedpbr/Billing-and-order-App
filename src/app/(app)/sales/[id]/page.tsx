@@ -58,7 +58,10 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
     }
     notFound();
   }
-  const sym = o.sym; const returned = sale.returns.reduce((a, r) => a + Number(r.grandTotal), 0); const due = Number(sale.grandTotal) - Number(sale.paidTotal);
+  const sym = o.sym; const returned = sale.returns.reduce((a, r) => a + Number(r.grandTotal), 0);
+  // paidTotal counts credit notes set against the bill as well as money; show them apart so "Paid" is only money
+  const credited = sale.returns.reduce((a, r) => a + Number((r.meta as { creditApplied?: string } | null)?.creditApplied ?? 0), 0);
+  const moneyPaid = Math.max(Number(sale.paidTotal) - credited, 0); const due = Number(sale.grandTotal) - Number(sale.paidTotal);
   const payTone = sale.paymentStatus === "paid" ? "green" : sale.paymentStatus === "partial" ? "amber" : "red";
   // made on another PC (docs/18 §7g): only that PC changes it — ask it, or take the bill over
   const owner = sale.status === "final" ? await billOwner((await getDb()).$client, session.business!.id, sale.id) : null;
@@ -175,8 +178,9 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
               {sale.taxBreakup.map((c) => <Fragment key={c.component + c.rate}><dt className="pl-3 text-[11.5px] text-ink-soft">{c.component} {c.rate}%</dt><dd className="text-right text-[11.5px] tabular-nums text-ink-soft">{fmt(c.amount, sym)}</dd></Fragment>)}
               {Math.abs(Number(sale.roundOff)) >= 0.005 && <><dt className="text-ink-soft">Round off</dt><dd className="text-right tabular-nums">{fmt(sale.roundOff, sym)}</dd></>}
               <dt className="border-t border-line-soft pt-1 font-semibold">Grand total</dt><dd className="border-t border-line-soft pt-1 text-right font-semibold tabular-nums">{fmt(sale.grandTotal, sym)}</dd>
-              {returned > 0 && <><dt className="text-ink-soft">Returned</dt><dd className="text-right tabular-nums text-accent">−{fmt(returned, sym)}</dd></>}
-              <dt className="text-ink-soft">Paid</dt><dd className="text-right tabular-nums">{fmt(sale.paidTotal, sym)}</dd>
+              {credited > 0.005 && <><dt className="text-ink-soft">Return credited</dt><dd className="text-right tabular-nums text-accent">−{fmt(credited, sym)}</dd></>}
+              {returned - credited > 0.005 && <><dt className="pl-3 text-[11.5px] text-ink-soft">Returned, refunded or kept as credit</dt><dd className="text-right text-[11.5px] tabular-nums text-ink-soft">{fmt(returned - credited, sym)}</dd></>}
+              <dt className="text-ink-soft">Paid</dt><dd className="text-right tabular-nums">{fmt(moneyPaid, sym)}</dd>
             </dl>
             <div className="flex items-end justify-between border-t border-line bg-zebra px-3 py-2"><span className="text-[12.5px] font-semibold text-ink-soft">{due > 0.005 ? "Balance due" : "Settled"}</span><span className={`text-[22px] font-semibold leading-none tabular-nums ${due > 0.005 ? "text-accent-2" : "text-accent"}`}>{fmt(Math.max(due, 0), sym)}</span></div>
             {sale.status === "final" && can(session, "sale.add_payment") && (

@@ -1,4 +1,5 @@
 "use client";
+import { keepFields } from "@/lib/keep-form";
 import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { receiveTransferFormAction } from "@/lib/services/inventory";
@@ -19,7 +20,7 @@ export function ReceiveTransferForm({ id, docNo, from, to, lines: init }: { id: 
   const [lines, setLines] = useState(init.map((l) => ({ ...l, qty: String(Number(l.sent)), reason: "" })));
   const set = (i: number, p: Partial<(typeof lines)[number]>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...p } : l)));
   return (
-    <form action={formAction} data-hotkey-form className="contents">
+    <form onSubmit={keepFields(formAction)} data-hotkey-form className="contents">
       <EditorLayout backHref={`/inventory/transfers/${id}`} title={`Receive ${docNo}`} subtitle={`${from} → ${to}`} hints={[["Ctrl+S", "Confirm"], ["Esc", "Cancel"]]}
         side={<SideSection title="Receiving"><p className="text-[12px] text-ink-soft">Enter the quantity actually received per line. Shortages are recorded as discrepancies; the missing units stay out of stock. Batches and costs carry over from the source.</p><Button type="button" variant="secondary" onClick={() => setLines((ls) => ls.map((l) => ({ ...l, qty: String(Number(l.sent)) })))}>All as sent</Button></SideSection>}
         footer={<div className="grid grid-cols-5 gap-2"><LinkButton href={`/inventory/transfers/${id}`} variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton><Button type="submit" variant="money" disabled={pending} hotkey="Ctrl+S" className="col-span-3">{pending ? "Receiving…" : "Confirm receipt"}</Button></div>}>

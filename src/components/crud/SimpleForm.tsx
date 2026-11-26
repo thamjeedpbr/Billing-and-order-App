@@ -1,4 +1,5 @@
 "use client";
+import { keepFields } from "@/lib/keep-form";
 import { useActionState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/components/ui/toast";
@@ -19,7 +20,7 @@ export function SimpleForm({ action, fields, initial, path }: {
   useEffect(() => { if (err && err.code !== "VALIDATION") toast(err.message, "error"); }, [err]);
   const val = (n: string) => { const v = initial?.[n]; return v === null || v === undefined ? "" : String(v); };
   return (
-    <form action={formAction} data-hotkey-form className="flex flex-col gap-2.5" autoFocus>
+    <form onSubmit={keepFields(formAction)} data-hotkey-form className="flex flex-col gap-2.5" autoFocus>
       {err && err.code !== "VALIDATION" && <Alert>{err.message}</Alert>}
       {fields.map((f, i) => (
         f.type === "checkbox" ? (

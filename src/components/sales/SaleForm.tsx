@@ -1,4 +1,5 @@
 "use client";
+import { keepFields } from "@/lib/keep-form";
 import { useActionState, useCallback, useEffect, useMemo, useState } from "react";
 import { itemName } from "@/lib/format";
 import type { SaleUiSettings } from "@/lib/sale-settings";
@@ -235,6 +236,8 @@ export function SaleForm({
         return;
       }
       toast(id ? "Bill updated" : `Bill ${state.data.docNo ?? ""} saved`);
+      // allowed, but worth knowing: over the credit limit, stock now below zero
+      for (const w of "warnings" in state.data && Array.isArray(state.data.warnings) ? state.data.warnings : []) toast(w, "info");
       // "Save and print": the A4 invoice opens in its own window, then the invoice page shows as usual
       if (printAfter && submitStatus === "final") openSalePrint(state.data.id, "a4");
       router.push(`/sales/${state.data.id}`);
@@ -370,7 +373,7 @@ export function SaleForm({
   );
 
   return (
-    <form action={formAction} data-hotkey-form className="contents">
+    <form onSubmit={keepFields(formAction)} data-hotkey-form className="contents">
       <input type="hidden" name="status" value={submitStatus} />
       {/* The round this sale belongs to. The server re-checks both against the session before stamping them. */}
       {lane && <>

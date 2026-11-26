@@ -1,4 +1,5 @@
 "use client";
+import { keepFields } from "@/lib/keep-form";
 import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { transferFormAction } from "@/lib/services/inventory";
@@ -26,7 +27,7 @@ export function TransferForm({ locations, allLocations, defaultLocationId, canSe
   const set = (k: string, p: Partial<L>) => setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...p } : l)));
   const add = (v: PickedVariation, q?: string) => setLines((ls) => [...ls, { key: `${v.variationId}-${Date.now()}`, variationId: v.variationId, name: v.name + (v.variation !== "DEFAULT" ? ` - ${v.variation}` : ""), sku: v.sku, unit: v.unit ?? "", quantity: q ?? "1", layerId: "", note: "", serialised: !!v.serialised, serials: [] }]);
   return (
-    <form action={formAction} data-hotkey-form className="contents">
+    <form onSubmit={keepFields(formAction)} data-hotkey-form className="contents">
       <EditorLayout backHref="/inventory/transfers" title="Stock transfer" subtitle="Send = stock leaves the source now; the destination receives it later" hints={[["F3", "Find product"], ["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
         side={<>
           <SideSection title="Route">
