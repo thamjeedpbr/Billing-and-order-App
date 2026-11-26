@@ -586,7 +586,7 @@ run("rental — monthly bills, new-rental add-ons, partial return", () => {
     await inRollback(async (tx) => {
       const f = await fixture(tx);
       const [upi] = await tx.execute<{ id: number }>(sql`insert into payment_methods (business_id, name, kind, code) values (${f.bid}, 'T-UPI', 'upi', ${"tupi" + Math.floor(Math.random() * 1e6)}) returning id::int`);
-      const [acc] = await tx.execute<{ id: number }>(sql`insert into payment_accounts (business_id, name) values (${f.bid}, 'T-UPI account') returning id::int`);
+      const [acc] = await tx.execute<{ id: number }>(sql`insert into payment_accounts (business_id, name) values (${f.bid}, 'T-Savings') returning id::int`);
       const UPI = Number(upi!.id), ACC = Number(acc!.id);
       const gl = async (k: string) => Number((await tx.execute<{ v: string }>(sql`select coalesce(sum(g.amt), 0)::text v from ${glSql(f.bid)} g where g.key = ${k}`))[0]!.v);
       const rental = async (id: number) => (await tx.query.rentalOrders.findFirst({ where: (r, { eq }) => eq(r.id, id) }))!;

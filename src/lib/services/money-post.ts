@@ -88,7 +88,7 @@ export async function transferFundsTx(tx: Tx, session: Session, p: { fromAccount
     .where(and(eq(s.paymentAccounts.businessId, bid), inArray(s.paymentAccounts.id, [p.fromAccountId, p.toAccountId]), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false)));
   const from = accs.find((a) => a.id === p.fromAccountId), to = accs.find((a) => a.id === p.toAccountId);
   if (!from || !to) throw new AppError("Pick an open account");
-  await paymentMethodsFor(tx, bid, [{ paymentMethodId: p.paymentMethodId, accountId: null, amount: p.amount, referenceNo: null, tendered: null }]);
+  await paymentMethodsFor(tx, bid, [{ paymentMethodId: p.paymentMethodId, accountId: null, amount: p.amount, referenceNo: null, tendered: null }], { looseAccount: true }); // both accounts are named
   const transferId = ulid();
   const base = { businessId: bid, locationId: p.locationId, contactId: null, paymentMethodId: p.paymentMethodId, amount: String(p.amount), paidAt: p.at, referenceNo: p.referenceNo, transferId, createdBy: session.user.id };
   const [o] = await tx.insert(s.payments).values({ ...base, direction: "out", accountId: from.id, note: p.note ?? `Transfer to ${to.name}` }).returning({ id: s.payments.id });

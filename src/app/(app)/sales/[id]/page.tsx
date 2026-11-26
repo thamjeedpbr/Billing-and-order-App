@@ -182,7 +182,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
               {returned - credited > 0.005 && <><dt className="pl-3 text-[11.5px] text-ink-soft">Returned, refunded or kept as credit</dt><dd className="text-right text-[11.5px] tabular-nums text-ink-soft">{fmt(returned - credited, sym)}</dd></>}
               <dt className="text-ink-soft">Paid</dt><dd className="text-right tabular-nums">{fmt(moneyPaid, sym)}</dd>
             </dl>
-            <div className="flex items-end justify-between border-t border-line bg-zebra px-3 py-2"><span className="text-[12.5px] font-semibold text-ink-soft">{due > 0.005 ? "Balance due" : "Settled"}</span><span className={`text-[22px] font-semibold leading-none tabular-nums ${due > 0.005 ? "text-accent-2" : "text-accent"}`}>{fmt(Math.max(due, 0), sym)}</span></div>
+            <div className="flex items-end justify-between border-t border-line bg-zebra px-3 py-2"><span className="text-[12.5px] font-semibold text-ink-soft">{sale.status === "cancelled" ? "Cancelled · nothing to pay" : due > 0.005 ? "Balance due" : "Settled"}</span><span className={`text-[22px] font-semibold leading-none tabular-nums ${sale.status !== "cancelled" && due > 0.005 ? "text-accent-2" : "text-ink-soft"}`}>{fmt(sale.status === "cancelled" ? 0 : Math.max(due, 0), sym)}</span></div>
             {sale.status === "final" && can(session, "sale.add_payment") && (
               <div className="p-3 max-sm:hidden">
                 <SalePayForm
