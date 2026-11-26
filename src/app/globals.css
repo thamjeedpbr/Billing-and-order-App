@@ -100,6 +100,13 @@ main :is(.overflow-auto, .overflow-x-auto, .overflow-y-auto, .overflow-scroll, .
 @keyframes slide-out { from { transform: none; } to { transform: translateX(100%); } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
+/* the top band's AI button (AiAssistant.tsx): the sparkle glints every few seconds, a soft light sweeps across; brighter while the desktop panel is hidden */
+.ai-glint-icon { animation: ai-glint 3.2s ease-in-out infinite; transform-origin: 50% 50%; }
+.ai-glint::after { content: ""; position: absolute; inset-block: 0; width: 40%; left: -60%; pointer-events: none; background: linear-gradient(100deg, transparent, rgba(255,255,255,.55), transparent); animation: ai-sweep 3.2s ease-in-out infinite; }
+.ai-glint-strong::after { background: linear-gradient(100deg, transparent, rgba(255,255,255,.85), transparent); animation-duration: 2.2s; }
+@keyframes ai-glint { 0%, 70%, 100% { transform: scale(1) rotate(0); opacity: .9; } 80% { transform: scale(1.25) rotate(20deg); opacity: 1; } 90% { transform: scale(.95) rotate(0); } }
+@keyframes ai-sweep { 0%, 62% { left: -60%; } 85%, 100% { left: 130%; } }
+@media (prefers-reduced-motion: reduce) { .ai-glint-icon, .ai-glint::after { animation: none; } .ai-glint::after { display: none; } }
 @media (prefers-reduced-motion: reduce) { [class*="animate-[slide-"], [class*="animate-[fade-"] { animation-duration: 1ms !important; } }
 /* Customer-facing displays (queue / kitchen): a token that just turned ready flashes, the call-out pops in. */
 @keyframes ready-flash { 0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(52,211,153,0); } 50% { transform: scale(1.06); box-shadow: 0 0 0 1.2vh rgba(52,211,153,.55); } }

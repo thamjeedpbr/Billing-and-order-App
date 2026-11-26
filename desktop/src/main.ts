@@ -13,6 +13,7 @@ import { checkHost, cleanHosts, findHosts, hostOrigin, startFallback, type Fallb
 import { listBluetooth, writeBluetooth } from "./bluetooth";
 import { answerDiscovery, HUB_PORTS, lanAddresses, portFree } from "./lan-scan";
 import { checkNow, startUpdates, updateState } from "./updates";
+import { aiPanel, hideAll as hideAiPanel, watchWindow as watchAiPanel, type AiOp } from "./ai-panel";
 import { activate as activateLicence, activateWithCode, currentLicence, licenceFile, machineHash, pcCode, readDirect, readToken, renew as renewLicence } from "./licence";
 
 /**
@@ -96,6 +97,7 @@ function createWindow() {
   // the shop PC fallback: a counter in use never jumps back to the website mid-bill; a note on the shop PC's pages
   main.webContents.on("before-input-event", () => fallback?.input());
   main.webContents.on("did-finish-load", () => fallback?.pageLoaded());
+  watchAiPanel(main);
 }
 
 /** Web Serial for the scale (useScale.ts) on the app's own pages only; nothing else is granted. */
@@ -131,6 +133,12 @@ function openPrintAgent() {
 }
 
 function ipc() {
+  // window.desktop.aiPanel (docs/26 › AI button): the chat website beside the app's own page, main window only
+  ipcMain.handle("desktop:ai-panel", async (e, op: AiOp) => {
+    if (!main || e.sender !== main.webContents || !isAppUrl(e.sender.getURL()) || !op || typeof op !== "object") return false;
+    if (op.op === "show" && op.bounds && !["x", "y", "width", "height"].every((k) => Number.isFinite((op.bounds as Record<string, unknown>)[k]))) return false;
+    try { return aiPanel(main, op); } catch { hideAiPanel(); return false; }
+  });
   // window.desktop.print(kind): silently to the chosen printer, or the system dialog when none is set for that kind
   ipcMain.handle("desktop:print", async (e, kind: "receipt" | "document") => {
     if (!isAppUrl(e.sender.getURL())) return { ok: false, error: "Not allowed" };

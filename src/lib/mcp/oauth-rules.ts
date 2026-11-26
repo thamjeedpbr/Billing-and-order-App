@@ -102,3 +102,22 @@ export function clientDisplay(name: string, redirectUris: readonly string[]): { 
   if (brand && !verified) return { title: `Unverified app (${host})`, claimed: clean, host, verified: false, local };
   return { title: clean, claimed: clean, host, verified, local };
 }
+
+/** The AI apps that have a chat website the top band's AI button can open (docs/26 › AI button). */
+export const WEB_CHATS = {
+  chatgpt: { label: "ChatGPT", url: "https://chatgpt.com/", domains: ["chatgpt.com", "openai.com"] },
+  claude: { label: "Claude", url: "https://claude.ai/new", domains: ["claude.ai", "claude.com", "anthropic.com"] },
+  gemini: { label: "Gemini", url: "https://gemini.google.com/app", domains: ["gemini.google.com", "google.com"] },
+  perplexity: { label: "Perplexity", url: "https://www.perplexity.ai/", domains: ["perplexity.ai"] },
+  mistral: { label: "Le Chat", url: "https://chat.mistral.ai/chat", domains: ["mistral.ai"] },
+} as const;
+export type WebChatKey = keyof typeof WEB_CHATS;
+
+/** Which chat website a signed-in client is — only a verified one (its name and its own domain agree), else null. */
+export function webChatFor(name: string, redirectUris: readonly string[]): WebChatKey | null {
+  const shown = clientDisplay(name, redirectUris);
+  if (!shown.verified) return null;
+  const host = shown.host;
+  for (const [key, c] of Object.entries(WEB_CHATS) as Array<[WebChatKey, (typeof WEB_CHATS)[WebChatKey]]>) if (c.domains.some((d) => under(host, d))) return key;
+  return null;
+}

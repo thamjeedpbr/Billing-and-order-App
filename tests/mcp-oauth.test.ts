@@ -298,4 +298,17 @@ run("AI connector sign-in (OAuth 2.1)", () => {
     }
     expect((await token({ grant_type: "refresh_token", refresh_token: t.json.refresh_token })).status).toBe(200); // back on: works again
   });
+
+  it("the AI button lists the chat apps this user connected — one per app, none once revoked, nothing without ai.connect", async () => {
+    const { myWebChats } = await import("../src/lib/services/ai-connections");
+    signedIn = OWNER;
+    const mine = await myWebChats({});
+    expect(mine).toMatchObject({ ok: true, data: [{ key: "claude", label: "Claude", url: "https://claude.ai/new" }] });
+    signedIn = CLERK; // role has no ai.connect
+    expect((await myWebChats({})).ok).toBe(false);
+    const { eq } = await import("drizzle-orm");
+    await db.update(s.aiConnections).set({ revokedAt: new Date() }).where(eq(s.aiConnections.type, "oauth"));
+    signedIn = OWNER;
+    expect(await myWebChats({})).toMatchObject({ ok: true, data: [] });
+  });
 });

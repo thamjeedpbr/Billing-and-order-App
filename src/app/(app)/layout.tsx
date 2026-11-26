@@ -74,7 +74,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const [bu] = hosts?.enabled ? await db.$client<{ uid: string }[]>`select uid::text as uid from businesses where id = ${s.business.id}` : [];
   return (
     <CountryProvider country={businessCountry(s.business)} timeZone={s.business?.timeZone} tax={taxWords(s.business)}>
-    <AppShell nav={nav} quickNew={quickNew} business={s.business?.name ?? "Billing App"} location={loc?.name ?? "No location"} user={`${s.user.firstName} ${s.user.lastName ?? ""}`.trim()} roles={roleRows.map((r) => r.name).join(", ") || "—"} signOut={signOut} notice={planNotice(s.sub)} home={home}>
+    <AppShell nav={nav} quickNew={quickNew} business={s.business?.name ?? "Billing App"} location={loc?.name ?? "No location"} user={`${s.user.firstName} ${s.user.lastName ?? ""}`.trim()} roles={roleRows.map((r) => r.name).join(", ") || "—"} signOut={signOut} notice={planNotice(s.sub)} home={home}
+      ai={can(s, "ai.connect") && !s.impersonatedBy && !isDesktop()}>
       {s.impersonatedBy && (
         <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[#c9d9f8] bg-brand-soft px-3 py-2 text-[13px] text-accent-2">
           <span><b>Super admin view</b> — you are signed in as {`${s.user.firstName} ${s.user.lastName ?? ""}`.trim()} ({s.user.username}) of {s.business.name}. Everything you do is done as this user.</span>
