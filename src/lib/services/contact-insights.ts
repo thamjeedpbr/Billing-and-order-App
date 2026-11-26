@@ -40,7 +40,9 @@ export function balanceSql(side: Side) {
       -- both customer and supplier: the one opening figure sits on the side its type says
       (case when ${s.contacts.openingBalanceType} = ${side === "customer" ? "receivable" : "payable"} then ${s.contacts.openingBalance} when ${s.contacts.kind} = 'both' then 0 else -${s.contacts.openingBalance} end)
       + coalesce((select sum(case when ${billed} then d.grand_total when ${credited} then -d.grand_total else 0 end) from documents d where d.contact_id = ${cid} and d.type in ${docs}), 0)
-      - coalesce((select sum(case when p.direction = ${payIn} then p.amount else -p.amount end) from payments p where p.contact_id = ${cid} and p.deleted_at is null
+      -- a refundable deposit only counts for the part set against a bill (held money is not paid towards dues)
+      - coalesce((select sum(case when p.purpose = 'deposit' then case when p.direction = ${payIn} and not p.is_refund then coalesce((select sum(da.amount) from payment_allocations da where da.payment_id = p.id), 0) else 0 end
+                                  when p.direction = ${payIn} then p.amount else -p.amount end) from payments p where p.contact_id = ${cid} and p.deleted_at is null
           and not exists (select 1 from payment_allocations ea join documents ed on ed.id = ea.document_id where ea.payment_id = p.id and ed.type = 'expense')
           and (${ckind} <> 'both' or ${paymentOnSideSql("p", side)})), 0)
       + ${journalSideSql(sql`${cid}`, side)}

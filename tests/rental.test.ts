@@ -9,8 +9,11 @@ import type { Session } from "../src/lib/auth/session";
 import { receiveStock, type Tx } from "../src/lib/services/stock";
 import { walletBalance } from "../src/lib/services/customer-balance";
 import {
-  cancelRentalTx, cancelSchema, confirmRentalTx, extendSchema, extendTx, handOverSchema, handOverTx, saveRentalSchema, saveRentalTx, settleSchema, settleTx, takeBackSchema, takeBackTx, moneyOf,
+  cancelRentalTx, cancelSchema, collectSchema, collectTx, confirmRentalTx, extendSchema, extendTx, handOverSchema, handOverTx, saveRentalSchema, saveRentalTx, settleSchema, settleTx, takeBackSchema, takeBackTx, moneyOf,
 } from "../src/lib/services/rental";
+import { owedTx, refundRentalTx, refundSchema } from "../src/lib/services/rental-desk";
+import { glSql } from "../src/lib/services/gl";
+import { contactLedger } from "../src/lib/services/ledger";
 
 /**
  * Rental (modules/rental.md, docs/25 M3): bookings under locks, late fees, deposits, cancel rules, price authority,
@@ -576,6 +579,49 @@ run("rental — monthly bills, new-rental add-ons, partial return", () => {
       const done = await takeBackTx(tx, f.session, takeBackSchema.parse({ id: r.id, items: [{ bookingId: rest!.id }] }));
       expect(done.allBack).toBe(true);
       expect(await onHand()).toBe(9);
+    });
+  });
+
+  it("a booked rental's deposit: UPI needs an account; refundable before handover; held money is not paid on the customer's dues", { timeout: 60000 }, async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx);
+      const [upi] = await tx.execute<{ id: number }>(sql`insert into payment_methods (business_id, name, kind, code) values (${f.bid}, 'T-UPI', 'upi', ${"tupi" + Math.floor(Math.random() * 1e6)}) returning id::int`);
+      const [acc] = await tx.execute<{ id: number }>(sql`insert into payment_accounts (business_id, name) values (${f.bid}, 'T-UPI account') returning id::int`);
+      const UPI = Number(upi!.id), ACC = Number(acc!.id);
+      const gl = async (k: string) => Number((await tx.execute<{ v: string }>(sql`select coalesce(sum(g.amt), 0)::text v from ${glSql(f.bid)} g where g.key = ${k}`))[0]!.v);
+      const rental = async (id: number) => (await tx.query.rentalOrders.findFirst({ where: (r, { eq }) => eq(r.id, id) }))!;
+      const custBefore = await gl(`contact:${f.C}`), heldBefore = await gl("sys:deposits_held");
+
+      // 1. UPI with no default account and none picked is refused; picked, it lands in that account
+      const a = await f.book({ startAt: hoursFromNow(48), endAt: hoursFromNow(72), lines: [{ productId: f.cam.productId, qty: 1, serialId: f.serialIds[0] }] });
+      await expect(collectTx(tx, f.session, collectSchema.parse({ id: a.id, kind: "deposit", money: { paymentMethodId: UPI, amount: 500 } }))).rejects.toThrow(/Pick the account/);
+      await collectTx(tx, f.session, collectSchema.parse({ id: a.id, kind: "deposit", money: { paymentMethodId: UPI, accountId: ACC, amount: 500 } }));
+      expect(await gl(`account:${ACC}`)).toBe(500);
+      // 3. a held deposit is the shop's liability, not money paid on the customer's account
+      expect(await gl("sys:deposits_held")).toBe(heldBefore - 500);
+      expect(await gl(`contact:${f.C}`)).toBe(custBefore);
+
+      // 2. before handover the whole deposit is owed back and Refund works; cancel then goes through
+      expect((await owedTx(tx, f.bid, await rental(a.id))).deposit).toBe("500.00");
+      await refundRentalTx(tx, f.session, refundSchema.parse({ id: a.id, to: "cash", paymentMethodId: UPI, accountId: ACC }));
+      expect((await moneyOf(tx, f.bid, await rental(a.id))).held).toBe("0.00");
+      expect(await gl("sys:deposits_held")).toBe(heldBefore);
+      expect(await gl(`account:${ACC}`)).toBe(0);
+      await cancelRentalTx(tx, f.session, cancelSchema.parse({ id: a.id, reason: "not needed" }));
+
+      // a held deposit no longer blocks cancel: with a fee it pays the fee, the rest stays owed back
+      const b = await f.book({ startAt: hoursFromNow(100), endAt: hoursFromNow(120), lines: [{ productId: f.cam.productId, qty: 1, serialId: f.serialIds[1] }] });
+      await collectTx(tx, f.session, collectSchema.parse({ id: b.id, kind: "deposit", money: { paymentMethodId: f.CASH, amount: 500 } }));
+      await cancelRentalTx(tx, f.session, cancelSchema.parse({ id: b.id, reason: "changed plans", charge: "fee", fee: 200 }));
+      const rb = await rental(b.id);
+      const [bill] = await tx.execute<{ grand_total: string; paid_total: string }>(sql`select grand_total, paid_total from documents where id = ${rb.saleDocumentId}`);
+      expect(Number(bill!.grand_total)).toBe(200);
+      expect(Number(bill!.paid_total)).toBe(200);
+      expect((await owedTx(tx, f.bid, rb)).deposit).toBe("300.00");
+      // books: 200 of the deposit paid the fee bill (customer square), 300 still held for them; the statement agrees
+      expect(await gl(`contact:${f.C}`)).toBe(custBefore);
+      expect(await gl("sys:deposits_held")).toBe(heldBefore - 300);
+      expect(Number((await contactLedger(tx, f.C, "customer")).closing)).toBe(custBefore);
     });
   });
 });

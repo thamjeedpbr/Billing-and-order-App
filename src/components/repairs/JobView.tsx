@@ -12,6 +12,7 @@ import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { CollectPaymentModal, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
+import { AccountPick } from "@/components/payments/AccountPick";
 import { MessageModal, type MessageCtx } from "./JobMessages";
 import { SignatureModal } from "@/components/shared/Signature";
 import { displayTimeZone } from "@/lib/format";
@@ -78,7 +79,7 @@ export function JobActions({ v, perms, sym, methods, accounts, inspectionCharge,
     {canDelete && <Button variant="ghost" className="!text-red-700" onClick={() => setModal("delete")}>Delete</Button>}
     {modal === "deliver" && signDelivery && !signed && <SignatureModal entity="repair_job" entityId={job.id} moment="delivery" title={`Customer signs — ${job.jobNo}`} note="The customer signs to take the device back." onClose={() => setModal(null)} onSaved={() => setSigned(true)} />}
     {modal === "deliver" && (!signDelivery || signed) && <DeliverModal v={v} perms={perms} sym={sym} methods={methods} accounts={accounts} warranty={warranty} onClose={() => setModal(null)} onDone={() => offer("delivered")} />}
-    {modal === "cancel" && <CancelModal v={v} sym={sym} methods={methods} inspectionCharge={inspectionCharge} onClose={() => setModal(null)} onDone={() => offer("cancelled")} />}
+    {modal === "cancel" && <CancelModal v={v} sym={sym} methods={methods} accounts={accounts} inspectionCharge={inspectionCharge} onClose={() => setModal(null)} onDone={() => offer("cancelled")} />}
     {modal === "reopen" && <ReopenModal v={v} problems={problems} canAssign={perms.assign} onClose={() => setModal(null)} />}
     {modal === "delete" && <DeleteModal v={v} onClose={() => setModal(null)} />}
     {moving && <StatusModal v={v} to={moving} label={(moving === "ready" ? L.ready : L[moving]) ?? moving} canBackdate={perms.backdate} canPhoto={perms.photo} onClose={() => setMoving(null)} onDone={() => { if (moving === "ready") offer("ready"); }} />}
@@ -158,18 +159,18 @@ export function JobDiscountModal({ v, sym, title, confirmLabel = "Save", onClose
   );
 }
 
-function CancelModal({ v, sym, methods, inspectionCharge, onClose, onDone }: { v: RepairJobView; sym: string; methods: PaymentMethodOption[]; inspectionCharge: number; onClose: () => void; onDone: () => void }) {
+function CancelModal({ v, sym, methods, accounts, inspectionCharge, onClose, onDone }: { v: RepairJobView; sym: string; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; inspectionCharge: number; onClose: () => void; onDone: () => void }) {
   const { job, money } = v; const router = useRouter(); const [pending, start] = useTransition();
   const [as, setAs] = useState<"cancelled" | "returned_unrepaired">("returned_unrepaired");
   const [reason, setReason] = useState("");
   const [resolved, setResolved] = useState(false);
   const [charge, setCharge] = useState(job.isInternal ? "" : inspectionCharge ? String(inspectionCharge) : "");
   const cash = methods.filter((m) => m.kind !== "credit" && m.code !== "credit");
-  const [methodId, setMethodId] = useState(String(cash[0]?.id ?? ""));
+  const [methodId, setMethodId] = useState(String(cash[0]?.id ?? "")); const [accountId, setAccountId] = useState<number | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const collect = Math.max(Number(charge || 0) - Number(money.advanceLeft), 0);
   const save = () => start(async () => {
-    const r = await cancelJobAction({ jobId: job.id, as, reason, resolved, inspectionCharge: charge || null, payments: collect > 0 && methodId ? [{ paymentMethodId: Number(methodId), accountId: null, amount: collect, referenceNo: null, tendered: null }] : [] });
+    const r = await cancelJobAction({ jobId: job.id, as, reason, resolved, inspectionCharge: charge || null, payments: collect > 0 && methodId ? [{ paymentMethodId: Number(methodId), accountId, amount: collect, referenceNo: null, tendered: null }] : [] });
     if (!r.ok) { setErr(r.error.message); return; }
     toast(r.data.bill ? `Closed — inspection billed ${r.data.bill.docNo}` : "Job closed");
     onClose(); onDone(); router.refresh();
@@ -184,6 +185,7 @@ function CancelModal({ v, sym, methods, inspectionCharge, onClose, onDone }: { v
         {collect > 0 && <Field label={`Collect ${fmt(collect, sym)}${Number(money.advanceLeft) > 0 ? ` (after the advance ${fmt(money.advanceLeft, sym)})` : ""}`}>
           <div className="flex flex-wrap gap-1.5">{cash.map((m) => <Choice key={m.id} on={String(m.id) === methodId} onClick={() => setMethodId(String(m.id))}>{m.name}</Choice>)}</div>
         </Field>}
+        {collect > 0 && <AccountPick methods={cash} accounts={accounts} methodId={Number(methodId) || null} value={accountId} onChange={setAccountId} />}
         {Number(money.advanceLeft) > 0 && <p className="text-[12.5px] text-ink-soft">Advance left stays in the customer&apos;s wallet — refund it from the customer&apos;s page if they want it back.</p>}
         {Number(money.total) > 0 && <p className="text-[12.5px] text-ink-soft">The parts and labour on this job ({fmt(money.total, sym)}) are dropped.</p>}
         {err && <Alert>{err}</Alert>}
@@ -404,7 +406,7 @@ export function MoneyPanel({ v, perms, sym, methods, accounts }: { v: RepairJobV
       {open && !job.isInternal && perms.discount && <Button variant="ghost" onClick={() => setDiscounting(true)}>{Number(job.discountValue) > 0 ? "Change discount" : "Discount"}</Button>}
       {!job.isInternal && perms.refund && Number(money.refundable) > 0.005 && <Button variant="ghost" className="!text-red-700" onClick={() => setRefunding(true)}>Refund…</Button>}
       <PaymentHistory v={v} sym={sym} />
-      {refunding && <RefundModal v={v} sym={sym} methods={methods} onClose={() => setRefunding(false)} />}
+      {refunding && <RefundModal v={v} sym={sym} methods={methods} accounts={accounts} onClose={() => setRefunding(false)} />}
       {discounting && <JobDiscountModal v={v} sym={sym} onClose={() => setDiscounting(false)} onSaved={() => { setDiscounting(false); router.refresh(); }} />}
       {taking && <CollectPaymentModal title={`Advance — ${job.jobNo}`} subtitle={v.customer?.name} total="0.00" openAmount="Advance" sym={sym} methods={methods} accounts={accounts} canCredit={false} allowPartial allowAdvance busy={pending} confirmLabel="Take advance"
         onClose={() => setTaking(false)}

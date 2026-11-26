@@ -11,7 +11,7 @@ import { computeLine, computeTotals, insertDocument, refreshPaid, taxContextFor,
 import { addCostToLayer, adjustLayerCost, reverseDocumentStock, type Tx } from "./stock";
 import { inMyLocations, payPurchaseTx, receivePurchaseTx } from "./purchase-post";
 import { createPurchaseReturnTx, createSaleReturnTx, saleReturnSchema } from "./return-post";
-import { paymentMethodsFor, voidDocumentPayments } from "./sale-post";
+import { paymentMethodsFor, voidDocumentPayments, requireAccounts } from "./sale-post";
 import { createExpenseTx } from "./expense-post";
 import { countAttachments } from "./attachments";
 import { openRegisterFor } from "./register";
@@ -220,6 +220,7 @@ export type BuyResult = { serialId: number; purchaseId: number; docNo: string | 
  * paid), the details row, and the payment to the seller allocated to the purchase. Anything fails → nothing is saved.
  */
 export async function buyDeviceTx(tx: Tx, session: Session, input: BuyInput): Promise<BuyResult> {
+  if (input.pay && input.pay.amount > 0) await requireAccounts(tx, session.business!.id, [input.pay]);
   const bid = session.business!.id;
   const settings = settingsOf(session);
   if (!session.locationIds.includes(input.locationId) && !can(session, "location.access_all")) throw new AppError("No access to this shop", "locationId");
@@ -331,6 +332,7 @@ export async function setListedTx(tx: Tx, session: Session, serialId: number, li
 
 /** Refurbish without Repair (§4): the amount goes onto this phone's stock layer and its refurbish total. */
 export async function addRefurbishCostTx(tx: Tx, session: Session, input: z.infer<typeof refurbishSchema>) {
+  if (input.paidNow) await requireAccounts(tx, session.business!.id, [input]);
   const d = await lockDevice(tx, session, input.serialId);
   if (d.status !== "in_stock" && d.status !== "in_repair") throw new AppError("This phone is no longer with us — its cost can't change");
   if (!d.layer_id) throw new AppError("This phone has no stock batch");
@@ -372,6 +374,7 @@ async function refurbishCategory(tx: Tx, session: Session) {
  * shows in purchases net).
  */
 export async function returnToSellerTx(tx: Tx, session: Session, input: z.infer<typeof returnSchema>) {
+  if (input.refundAmount > 0) await requireAccounts(tx, session.business!.id, [input]);
   const bid = session.business!.id;
   const d = await lockDevice(tx, session, input.serialId);
   if (d.status !== "in_stock") throw new AppError(d.status === "in_repair" ? "The phone is in repair — finish the job first" : "Only a phone in stock can go back to the seller");
@@ -414,6 +417,7 @@ export async function returnToSellerTx(tx: Tx, session: Session, input: z.infer<
 
 /** Pay the seller what is still due on the buy (bought "pay later"). */
 export async function paySellerTx(tx: Tx, session: Session, input: z.infer<typeof paySellerSchema>) {
+  await requireAccounts(tx, session.business!.id, [input]);
   const bid = session.business!.id;
   const d = await lockDevice(tx, session, input.serialId);
   const [doc] = await tx.select({ grandTotal: s.documents.grandTotal, paidTotal: s.documents.paidTotal, status: s.documents.status }).from(s.documents).where(and(eq(s.documents.id, d.purchase_document_id), eq(s.documents.businessId, bid)));
@@ -828,6 +832,7 @@ export type BuyerReturnResult = { returnId: number; docNo: string | null; total:
  * - the condition and note go on the credit note and the phone's history (photos are uploaded by the screen after).
  */
 export async function buyerReturnTx(tx: Tx, session: Session, input: z.infer<typeof buyerReturnSchema>): Promise<BuyerReturnResult> {
+  if (input.refundTo !== "credit") await requireAccounts(tx, session.business!.id, [input]);
   const bid = session.business!.id;
   const d = await lockDevice(tx, session, input.serialId);
   if (d.status !== "sold") throw new AppError("Only a sold phone can come back from its buyer");

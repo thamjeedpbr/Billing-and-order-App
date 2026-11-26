@@ -11,7 +11,7 @@ import { normaliseSerial } from "@/lib/serials";
 import { atLocalDate, localDay } from "@/lib/dates";
 import { seal, open } from "@/lib/db/secret-box";
 import { issueStock, addCostToLayer, stockTargetsFor, type Tx } from "./stock";
-import { saveSaleTx, saleSchema, paymentSchema, cancelSaleTx, type SaleInput } from "./sale-post";
+import { saveSaleTx, saleSchema, paymentSchema, cancelSaleTx, type SaleInput, requireAccounts } from "./sale-post";
 import { storedPriceMode } from "./documents";
 import { nextNumber } from "./numbering";
 import { newPublicToken, serviceProduct, ownShopContact, takeMoney } from "./shop-common";
@@ -821,6 +821,7 @@ export async function removeLine(tx: Tx, session: Session, input: z.infer<typeof
 
 // ───────────────────────────── money ─────────────────────────────
 export async function takeAdvance(tx: Tx, session: Session, input: { jobId: number; payments: z.infer<typeof moneyLinesSchema> }) {
+  await requireAccounts(tx, session.business!.id, input.payments);
   const job = await loadJob(tx, session, input.jobId);
   assertOpen(job);
   if (job.isInternal) throw new AppError("An internal job takes no money", undefined, "CONFLICT");
@@ -961,6 +962,7 @@ export async function editWarranty(tx: Tx, session: Session, input: z.infer<type
  * Either way the refund payment is tagged to the job, so the job shows what was refunded.
  */
 export async function refundJob(tx: Tx, session: Session, input: z.infer<typeof refundSchema>) {
+  await requireAccounts(tx, session.business!.id, [input]);
   const job = await loadJob(tx, session, input.jobId);
   if (job.isInternal) throw new AppError("An internal job takes no money", undefined, "CONFLICT");
   const amount = new Decimal(input.amount).toDecimalPlaces(2);
@@ -1041,6 +1043,7 @@ async function deliverInternal(tx: Tx, session: Session, job: Job) {
 
 /** Cancel / return unrepaired: the draft bill goes; an optional inspection charge is a small sale. Advance stays in the wallet. */
 export async function cancelJob(tx: Tx, session: Session, input: z.infer<typeof cancelSchema>) {
+  await requireAccounts(tx, session.business!.id, input.payments ?? []);
   const job = await loadJob(tx, session, input.jobId);
   assertOpen(job);
   assertMove(job.status, input.as);

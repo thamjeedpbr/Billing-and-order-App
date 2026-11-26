@@ -38,11 +38,17 @@ export async function contactLedger(tx: Tx, contactId: number, kind: "customer" 
     select 1, p.paid_at, case when p.is_refund then 'refund' else 'payment' end, p.reference_no, (select pa.document_id from payment_allocations pa where pa.payment_id = p.id limit 1), p.id, p.note, p.amount,
            case when p.direction = ${kind === "customer" ? "in" : "out"} then -1 else 1 end, pm.name, acc.name
       from payments p join payment_methods pm on pm.id = p.payment_method_id left join payment_accounts acc on acc.id = p.account_id
-      where p.contact_id = ${contactId} and p.deleted_at is null
+      where p.contact_id = ${contactId} and p.deleted_at is null and p.purpose <> 'deposit'
         -- paying an expense (rent, a repair, a customer's delivery charge…) is not trade with the contact
         and not exists (select 1 from payment_allocations ea join documents ed on ed.id = ea.document_id where ea.payment_id = p.id and ed.type = 'expense')
         -- a contact that is both customer and supplier: each payment shows on its own side only
         ${c.kind === "both" ? sql`and ${paymentOnSideSql("p", kind)}` : sql``}
+    ${kind === "customer" ? sql`union all
+    -- a refundable deposit shows only once set against a bill: on the bill's date, as paying it (held money is not)
+    select 1, d.doc_date, 'payment', p.reference_no, d.id, p.id, 'Deposit used for ' || coalesce(d.doc_no, 'the bill'), a.amount, -1, pm.name, acc.name
+      from payments p join payment_allocations a on a.payment_id = p.id join documents d on d.id = a.document_id and d.status = 'final'
+      join payment_methods pm on pm.id = p.payment_method_id left join payment_accounts acc on acc.id = p.account_id
+     where p.contact_id = ${contactId} and p.deleted_at is null and p.purpose = 'deposit' and p.direction = 'in' and not p.is_refund` : sql``}
     union all
     -- journal vouchers on this side (modules/accounting.md §Journal)
     select 1, j.journal_date, 'journal', j.doc_no, null::bigint, null::bigint, coalesce(l.narration, j.narration), l.amount,

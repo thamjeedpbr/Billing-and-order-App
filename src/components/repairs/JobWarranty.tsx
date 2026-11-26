@@ -9,7 +9,8 @@ import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { Attachments } from "@/components/shared/Attachments";
-import type { PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
+import type { PaymentAccountOption, PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
+import { AccountPick } from "@/components/payments/AccountPick";
 import { displayTimeZone, fmtDate, fmtDateTime } from "@/lib/format";
 
 /** Repair round 2 (modules/repair.md §Warranty): the warranty step at Deliver, Change warranty, the status dialog, refunds and the payment list. */
@@ -170,15 +171,15 @@ export function StatusModal({ v, to, label, canBackdate, canPhoto, onClose, onDo
 }
 
 /** Give money back: capped at what may go back (the advance before delivery, the bill after). */
-export function RefundModal({ v, sym, methods, onClose }: { v: RepairJobView; sym: string; methods: PaymentMethodOption[]; onClose: () => void }) {
+export function RefundModal({ v, sym, methods, accounts = [], onClose }: { v: RepairJobView; sym: string; methods: PaymentMethodOption[]; accounts?: PaymentAccountOption[]; onClose: () => void }) {
   const { job, money } = v; const router = useRouter(); const [pending, start] = useTransition(); const [err, setErr] = useState<string | null>(null);
   const max = Number(money.refundable);
   const cash = methods.filter((m) => m.kind !== "credit" && m.code !== "credit");
-  const [amount, setAmount] = useState(max > 0 ? max.toFixed(2) : ""); const [methodId, setMethodId] = useState(String(cash[0]?.id ?? "")); const [note, setNote] = useState("");
+  const [amount, setAmount] = useState(max > 0 ? max.toFixed(2) : ""); const [methodId, setMethodId] = useState(String(cash[0]?.id ?? "")); const [accountId, setAccountId] = useState<number | null>(null); const [note, setNote] = useState("");
   const final = v.bill?.status === "final";
   const save = () => start(async () => {
     setErr(null);
-    const r = await refundJobAction({ jobId: job.id, amount, paymentMethodId: methodId, accountId: null, note: note || null });
+    const r = await refundJobAction({ jobId: job.id, amount, paymentMethodId: methodId, accountId, note: note || null });
     if (!r.ok) { setErr(r.error.message); return; }
     toast(r.data.creditNote ? `Refunded — credit note ${r.data.creditNote.docNo}` : "Refunded"); onClose(); router.refresh();
   });
@@ -188,6 +189,7 @@ export function RefundModal({ v, sym, methods, onClose }: { v: RepairJobView; sy
         <p className="text-[13px] text-ink-soft">{final ? "Comes off the bill as a credit note and is paid out now." : "Given back from the advance."} Up to <b className="text-ink">{fmt(max, sym)}</b>.</p>
         <Field label="Amount" required><Input type="number" min="0" max={max} step="any" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus /></Field>
         <Field label="Paid back by"><div className="flex flex-wrap gap-1.5">{cash.map((m) => <Choice key={m.id} on={String(m.id) === methodId} onClick={() => setMethodId(String(m.id))}>{m.name}</Choice>)}</div></Field>
+        <AccountPick methods={cash} accounts={accounts} methodId={Number(methodId) || null} value={accountId} onChange={setAccountId} label="From account" />
         <Field label="Note"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why" /></Field>
         {err && <Alert>{err}</Alert>}
         <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose}>Back</Button><Button type="submit" variant="danger" disabled={pending || !(Number(amount) > 0) || Number(amount) > max + 0.005 || !methodId}>{pending ? "Saving…" : `Refund ${fmt(Number(amount || 0), sym)}`}</Button></div>

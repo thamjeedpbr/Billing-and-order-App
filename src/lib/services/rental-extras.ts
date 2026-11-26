@@ -6,7 +6,7 @@ import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
 import { type Session } from "@/lib/auth/session";
 import type { Tx } from "./stock";
-import { saleSchema, saveSaleTx, paymentSchema } from "./sale-post";
+import { saleSchema, saveSaleTx, paymentSchema, requireAccounts } from "./sale-post";
 import { syncDocumentCommissions } from "./commissions";
 import { advancesFor } from "./shop-common";
 import { assertBulkFree, assertUnitFree, overlapping, pickFreeUnit } from "./rental-availability";
@@ -324,6 +324,7 @@ export const interimSchema = z.object({
  * only the rest, so the rental's total never changes.
  */
 export async function interimBillTx(tx: Tx, session: Session, input: z.infer<typeof interimSchema>, opts: { auto?: boolean } = {}) {
+  await requireAccounts(tx, session.business!.id, input.payments ?? []);
   const bid = session.business!.id;
   const r = await lockRental(tx, session, input.id);
   if (r.status !== "out") throw new AppError(r.status === "confirmed" ? "Hand it over first" : `A rental that is ${r.status} can't get an interim bill`);

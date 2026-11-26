@@ -338,17 +338,27 @@ async function postStock(tx: Tx, session: Session, docId: number, lineIds: numbe
 }
 
 /** Payment methods / accounts must belong to this business (ids come from the client). */
-export async function paymentMethodsFor(tx: Tx, bid: number, payments: SaleInput["payments"]) {
+export async function paymentMethodsFor(tx: Tx, bid: number, payments: SaleInput["payments"], opts: { needAccount?: boolean } = {}) {
   if (!payments.length) return [];
-  const rows = await tx.select({ id: s.paymentMethods.id, kind: s.paymentMethods.kind, defaultAccountId: s.paymentMethods.defaultAccountId }).from(s.paymentMethods)
+  const rows = await tx.select({ id: s.paymentMethods.id, name: s.paymentMethods.name, kind: s.paymentMethods.kind, defaultAccountId: s.paymentMethods.defaultAccountId }).from(s.paymentMethods)
     .where(and(eq(s.paymentMethods.businessId, bid), inArray(s.paymentMethods.id, payments.map((p) => p.paymentMethodId))));
   if (payments.some((p) => !rows.find((m) => m.id === p.paymentMethodId))) throw new AppError("Unknown payment method", "payments");
+  // money must land in an account: a method with no default account (UPI, Card, …) needs one picked, or it would sit
+  // in "Cash / bank (no account picked)" in the books. Opt-in (`needAccount`): the module dialogs (repair, rental, used
+  // phones) pick one now; POS and tablet sync keep their own rules and must never refuse a bill made offline.
+  const loose = !opts.needAccount ? undefined : payments.map((p) => ({ p, m: rows.find((m) => m.id === p.paymentMethodId)! })).find(({ p, m }) => m.kind !== "credit" && p.accountId == null && m.defaultAccountId == null);
+  if (loose) throw new AppError(`Pick the account the ${loose.m.name} money goes into (or set a default account for ${loose.m.name} in Settings › Payment methods)`, "accountId");
   const accountIds = [...new Set(payments.map((p) => p.accountId).filter((v): v is number => v != null))];
   if (accountIds.length) {
     const ok = await tx.select({ id: s.paymentAccounts.id }).from(s.paymentAccounts).where(and(eq(s.paymentAccounts.businessId, bid), inArray(s.paymentAccounts.id, accountIds)));
     if (ok.length !== accountIds.length) throw new AppError("Unknown payment account", "payments");
   }
   return rows;
+}
+/** A module's money (repair, rental, used phones): every non-credit line must end in an account (paymentMethodsFor). */
+export async function requireAccounts(tx: Tx, bid: number, lines: Array<{ paymentMethodId: number | null | undefined; accountId?: number | null }>) {
+  const ps = lines.filter((l): l is { paymentMethodId: number; accountId?: number | null } => !!l.paymentMethodId);
+  if (ps.length) await paymentMethodsFor(tx, bid, ps.map((l) => ({ paymentMethodId: l.paymentMethodId, accountId: l.accountId ?? null, amount: 1, referenceNo: null, tendered: null })), { needAccount: true });
 }
 /**
  * Record money received against a document: 'credit' methods are skipped, each payment is capped at what is still due
