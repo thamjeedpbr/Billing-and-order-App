@@ -51,6 +51,8 @@ export default async function RentalView({ params, searchParams }: { params: Pro
   const money = (v: string) => fmt(v, sym);
   const unpinned = r.lines.filter((l) => l.tracking === "unit" && !l.serial_id).length;
   const deletable = r.status === "draft" && !r.saleDocumentId && ledger.length === 0;
+  // cancelled with no charge: the bill was dropped, so nothing is to pay
+  const noBill = r.money.bill?.status === "cancelled" || (r.status === "cancelled" && !r.money.bill);
   const canId = can(session, "contact.customer.update") || can(session, "rental.update") || can(session, "rental.confirm") || can(session, "rental.handover");
   const COMMISSION_STATE = { earned: "earned", no_rule: "no rule for this person", waiting: "on the final bill", none: "nothing earned" } as const;
   return (
@@ -121,7 +123,7 @@ export default async function RentalView({ params, searchParams }: { params: Pro
         </div>
         <div className="flex flex-col gap-3">
           <div className="rounded-md border border-line bg-white shadow-[var(--shadow)]">
-            <div className="flex h-9 items-center justify-between border-b border-line-soft px-3"><span className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Money</span>{r.money.bill && <Link href={`/sales/${r.money.bill.id}`} className="text-[12px] text-brand hover:underline">{r.money.bill.status === "final" ? `Bill ${r.money.bill.docNo}` : "Draft bill"}</Link>}</div>
+            <div className="flex h-9 items-center justify-between border-b border-line-soft px-3"><span className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Money</span>{r.money.bill && <Link href={`/sales/${r.money.bill.id}`} className="text-[12px] text-brand hover:underline">{r.money.bill.status === "final" ? `Bill ${r.money.bill.docNo}` : r.money.bill.status === "cancelled" ? "Bill cancelled" : "Draft bill"}</Link>}</div>
             <dl className="grid grid-cols-[1fr_auto] gap-y-1 px-3 py-2 text-[13px]">
               {Number(r.money.discount) > 0 && <><dt className="text-ink-soft">Discount</dt><dd className="text-right tabular-nums text-accent">−{fmt(r.money.discount, sym)}</dd></>}
               {r.delivery?.required && <><dt className="text-ink-soft">Delivery & pickup</dt><dd className="text-right tabular-nums">{fmt(Number(r.delivery.charge ?? 0) + Number(r.delivery.pickupCharge ?? 0), sym)}</dd></>}
@@ -134,8 +136,8 @@ export default async function RentalView({ params, searchParams }: { params: Pro
               <dt className="text-ink-soft">Deposit held</dt><dd className="text-right tabular-nums">{fmt(r.money.held, sym)}</dd>
             </dl>
             <div className="flex items-end justify-between border-t border-line bg-zebra px-3 py-2">
-              <span className="text-[12.5px] font-semibold text-ink-soft">{r.money.due != null ? (Number(r.money.due) > 0 ? "Due on the bill" : "Bill paid") : "To pay (after advance)"}</span>
-              <span className="text-[22px] font-semibold leading-none tabular-nums text-accent-2">{fmt(r.money.due != null ? r.money.due : Math.max(total - Number(r.money.advanceLeft), 0), sym)}</span>
+              <span className="text-[12.5px] font-semibold text-ink-soft">{noBill ? "Nothing to pay" : r.money.due != null ? (Number(r.money.due) > 0 ? "Due on the bill" : "Bill paid") : "To pay (after advance)"}</span>
+              <span className="text-[22px] font-semibold leading-none tabular-nums text-accent-2">{fmt(noBill ? 0 : r.money.due != null ? r.money.due : Math.max(total - Number(r.money.advanceLeft), 0), sym)}</span>
             </div>
           </div>
           {Number(owed.total) > 0.005 && <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[12.5px]"><b>We owe the customer {money(owed.total)}</b>

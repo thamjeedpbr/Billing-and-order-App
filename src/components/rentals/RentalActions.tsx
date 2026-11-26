@@ -100,7 +100,7 @@ export function RentalActions({ r, can, methods, accounts = [], sym, initial = n
   </Accounts.Provider>);
 }
 
-function MoneyRow({ label, amount, method, onAmount, onMethod, methods, account, onAccount, hint }: { label: string; amount: string; method: number; onAmount: (v: string) => void; onMethod: (v: number) => void; methods: Method[]; account: number | null; onAccount: (v: number | null) => void; hint?: ReactNode }) {
+function MoneyRow({ label, amount, method, onAmount, onMethod, methods, account, onAccount, out = false, hint }: { label: string; amount: string; method: number; onAmount: (v: string) => void; onMethod: (v: number) => void; methods: Method[]; account: number | null; onAccount: (v: number | null) => void; /** money going out (a refund): "From account" */ out?: boolean; hint?: ReactNode }) {
   return (<>
     <Field label={label} hint={typeof hint === "string" ? hint : undefined}>
       <div className="grid grid-cols-[1fr_150px] gap-2">
@@ -108,7 +108,7 @@ function MoneyRow({ label, amount, method, onAmount, onMethod, methods, account,
         <Select value={method} onChange={(e) => onMethod(Number(e.target.value))} aria-label={`${label} method`}>{methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select>
       </div>
     </Field>
-    <AccountRow methods={methods} methodId={method} value={account} onChange={onAccount} />
+    <AccountRow methods={methods} methodId={method} value={account} onChange={onAccount} label={out ? "From account" : undefined} />
   </>);
 }
 function AccountRow({ methods, methodId, value, onChange, label }: { methods: Method[]; methodId: number; value: number | null; onChange: (v: number | null) => void; label?: string }) {
@@ -455,7 +455,7 @@ function Refund({ r, can, methods, sym, pending, onClose, onSubmit }: { r: Actio
         </dl>
         {!can.depositRefund && D(r.owed.deposit).gt(0) && <p className="text-[12px] text-ink-soft">Refunding the deposit needs permission (rental.deposit_refund).</p>}
         <Field label="Give it back as"><Select value={to} onChange={(e) => setTo(e.target.value as "cash" | "wallet")}><option value="cash">Money back now (cash, UPI, bank…)</option><option value="wallet">Keep it in the customer&apos;s wallet</option></Select></Field>
-        {to === "cash" ? <MoneyRow label="Amount" amount={amt} method={m} onAmount={setAmt} onMethod={setM} methods={methods} account={a} onAccount={setA} />
+        {to === "cash" ? <MoneyRow label="Amount" amount={amt} method={m} onAmount={setAmt} onMethod={setM} methods={methods} account={a} onAccount={setA} out />
           : <Field label="Amount"><Input inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)} /></Field>}
         {to === "cash" && <Field label="Reference"><Input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="UPI / cheque no. (optional)" /></Field>}
         <Field label="Note"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" /></Field>
