@@ -131,7 +131,7 @@ export const createSalesOrder = action({
 
       let change = "0.00";
       if (input.status === 'confirmed' && input.payments.length > 0) {
-        const methodRows = await paymentMethodsFor(tx, bid, input.payments);
+        const methodRows = await paymentMethodsFor(tx, bid, input.payments, { looseAccount: true });
         // Advance taken at the counter goes into the cashier's open register.
         const reg = await openRegisterFor(tx, session.user.id);
         change = (await postPayments(tx, session, d.id, { locationId: input.locationId, contactId }, input.payments, methodRows, totals.grandTotal, at, reg?.id ?? null)).change;

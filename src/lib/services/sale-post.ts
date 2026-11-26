@@ -18,6 +18,7 @@ import { assertOpenPeriod } from "./period-lock";
 import { marginBreakup } from "./tax";
 import { usedDeviceSettings } from "./used-devices-config";
 import { syncDocumentCommissions } from "./commissions";
+import { getAccountsForMethod } from "@/lib/payments/account-fit";
 import { agentModeOf } from "@/lib/commission-rules";
 import { assertNotWithZatca, zatcaPhase2On, zatcaSignTx } from "./zatca";
 import { queueAspTx } from "./asp";
@@ -338,16 +339,30 @@ async function postStock(tx: Tx, session: Session, docId: number, lineIds: numbe
 }
 
 /** Payment methods / accounts must belong to this business (ids come from the client). */
-export async function paymentMethodsFor(tx: Tx, bid: number, payments: SaleInput["payments"], opts: { needAccount?: boolean } = {}) {
+export async function paymentMethodsFor(tx: Tx, bid: number, payments: SaleInput["payments"], opts: { looseAccount?: boolean; strict?: boolean } = {}) {
   if (!payments.length) return [];
-  const rows = await tx.select({ id: s.paymentMethods.id, name: s.paymentMethods.name, kind: s.paymentMethods.kind, defaultAccountId: s.paymentMethods.defaultAccountId }).from(s.paymentMethods)
+  const rows = await tx.select({ id: s.paymentMethods.id, name: s.paymentMethods.name, kind: s.paymentMethods.kind, code: s.paymentMethods.code, defaultAccountId: s.paymentMethods.defaultAccountId, accountTypeId: s.paymentMethods.accountTypeId }).from(s.paymentMethods)
     .where(and(eq(s.paymentMethods.businessId, bid), inArray(s.paymentMethods.id, payments.map((p) => p.paymentMethodId))));
   if (payments.some((p) => !rows.find((m) => m.id === p.paymentMethodId))) throw new AppError("Unknown payment method", "payments");
-  // money must land in an account: a method with no default account (UPI, Card, …) needs one picked, or it would sit
-  // in "Cash / bank (no account picked)" in the books. Opt-in (`needAccount`): the module dialogs (repair, rental, used
-  // phones) pick one now; POS and tablet sync keep their own rules and must never refuse a bill made offline.
-  const loose = !opts.needAccount ? undefined : payments.map((p) => ({ p, m: rows.find((m) => m.id === p.paymentMethodId)! })).find(({ p, m }) => m.kind !== "credit" && p.accountId == null && m.defaultAccountId == null);
-  if (loose) throw new AppError(`Pick the account the ${loose.m.name} money goes into (or set a default account for ${loose.m.name} in Settings › Payment methods)`, "accountId");
+  // money must land in an account: a method with no default account (UPI, Card, …) and none picked would sit in
+  // "Cash / bank (no account picked)" in the books. Nothing picked ("Usual account") means the business's only account
+  // that fits the method — callers fall back to the returned row's defaultAccountId, so it is filled in here; with none
+  // or several that fit, the money is refused until one is picked. Only bills (POS, tablet, kitchen orders — they must
+  // never refuse a sale) and money that names its own accounts pass `looseAccount`. No field on the error: forms toast a
+  // CONFLICT message, and not every money form shows an accountId field error.
+  if (!opts.looseAccount) {
+    const loose = rows.filter((m) => m.kind !== "credit" && m.defaultAccountId == null && payments.some((p) => p.paymentMethodId === m.id && p.accountId == null));
+    if (loose.length) {
+      const accounts = await tx.select({ id: s.paymentAccounts.id, name: s.paymentAccounts.name, accountTypeId: s.paymentAccounts.accountTypeId, accountTypeName: s.accountTypes.name })
+        .from(s.paymentAccounts).leftJoin(s.accountTypes, eq(s.accountTypes.id, s.paymentAccounts.accountTypeId))
+        .where(and(eq(s.paymentAccounts.businessId, bid), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false)));
+      for (const m of loose) {
+        const fit = getAccountsForMethod(m, accounts);
+        if (opts.strict || fit.length !== 1) throw new AppError(`Pick the account the ${m.name} money goes into (or set a default account for ${m.name} in Settings › Payment methods)`);
+        m.defaultAccountId = fit[0]!.id;
+      }
+    }
+  }
   const accountIds = [...new Set(payments.map((p) => p.accountId).filter((v): v is number => v != null))];
   if (accountIds.length) {
     const ok = await tx.select({ id: s.paymentAccounts.id }).from(s.paymentAccounts).where(and(eq(s.paymentAccounts.businessId, bid), inArray(s.paymentAccounts.id, accountIds)));
@@ -358,7 +373,8 @@ export async function paymentMethodsFor(tx: Tx, bid: number, payments: SaleInput
 /** A module's money (repair, rental, used phones): every non-credit line must end in an account (paymentMethodsFor). */
 export async function requireAccounts(tx: Tx, bid: number, lines: Array<{ paymentMethodId: number | null | undefined; accountId?: number | null }>) {
   const ps = lines.filter((l): l is { paymentMethodId: number; accountId?: number | null } => !!l.paymentMethodId);
-  if (ps.length) await paymentMethodsFor(tx, bid, ps.map((l) => ({ paymentMethodId: l.paymentMethodId, accountId: l.accountId ?? null, amount: 1, referenceNo: null, tendered: null })), { needAccount: true });
+  // strict: these callers post with their own method lookup, so an account filled in here would not reach the payment
+  if (ps.length) await paymentMethodsFor(tx, bid, ps.map((l) => ({ paymentMethodId: l.paymentMethodId, accountId: l.accountId ?? null, amount: 1, referenceNo: null, tendered: null })), { strict: true });
 }
 /**
  * Record money received against a document: 'credit' methods are skipped, each payment is capped at what is still due
@@ -411,7 +427,7 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
   if (input.status === "final") await assertOpenPeriod(tx, bid, at);
   if (input.status === "final") await assertUsedMinPrice(tx, session, input.lines, lines);
   if (input.status === "final") await assertUsedIdProof(tx, session, input.lines);
-  const methodRows = await paymentMethodsFor(tx, bid, input.payments);
+  const methodRows = await paymentMethodsFor(tx, bid, input.payments, { looseAccount: true });
   // Wallet: counts as already paid (like an order's advance) — capped at what the customer holds and what the bill needs.
   const wallet = input.status === "final" && input.walletAmount > 0 && !contact.isDefault
     ? Decimal.min(new Decimal(input.walletAmount), await walletBalance(tx, contact.id), Decimal.max(new Decimal(totals.grandTotal).minus(input.advancePaid || 0), 0))
@@ -731,7 +747,7 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
   assertDiscountLimit(session, lines, totals);
   const paid = new Decimal(d.paidTotal), total = new Decimal(totals.grandTotal);
   // money taken while editing (the difference when the total went up)
-  const methodRows = await paymentMethodsFor(tx, bid, input.payments);
+  const methodRows = await paymentMethodsFor(tx, bid, input.payments, { looseAccount: true });
   const collect = input.payments.filter((p) => methodRows.find((m) => m.id === p.paymentMethodId)?.kind !== "credit").reduce((a, p) => a.plus(p.amount), new Decimal(0));
   if (collect.gt(0) && !can(session, "sale.add_payment")) throw new AppError("You need permission: sale.add_payment", "payments");
   if (collect.gt(Decimal.max(total.minus(paid), 0).plus(0.005))) throw new AppError(`Only ${Decimal.max(total.minus(paid), 0).toFixed(2)} is left to collect on this invoice`, "payments");
