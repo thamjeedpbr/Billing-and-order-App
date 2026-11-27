@@ -7,6 +7,8 @@ import { AdminDevices } from "@/components/admin/AdminDevices";
 import { OfflineActivation } from "@/components/admin/OfflineActivation";
 import { SubscriptionActions } from "@/components/admin/SubscriptionActions";
 import { CompanyModules } from "@/components/admin/CompanyModules";
+import { CompanyPrice } from "@/components/admin/CompanyPrice";
+import { companyPrice } from "@/lib/platform/subscription";
 import { TenantActions } from "@/components/admin/TenantActions";
 import { MoveBusiness } from "@/components/admin/MoveBusiness";
 import { BusinessUsers } from "@/components/admin/BusinessUsers";
@@ -47,6 +49,9 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
   const of = (n: number, max: number | null | undefined) => (max ? `${n} of ${max}` : `${n}`);
   const link = (t: Tab) => `/admin/businesses/${b.id}${t === "overview" ? "" : `?tab=${t}`}`;
   const graceRed = state.state === "past_due" || state.readOnly;
+  // what this company pays: its own price / period, else the plan's
+  const pays = plan ? companyPrice(plan, sub) : null;
+  const paysLabel = pays ? `${priceLabel(pays.price, pays.period)}${pays.custom ? " (own price)" : ""}` : null;
 
   const activityList = (
     activity.length === 0 ? <Empty>Nothing recorded yet.</Empty> : (
@@ -86,7 +91,7 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
 
       {tab === "overview" && <>
         <Facts items={[
-          { label: "Plan", value: plan?.name ?? "No plan", hint: plan ? priceLabel(plan.price, plan.period) : "Works without limits until one is set" },
+          { label: "Plan", value: plan?.name ?? "No plan", hint: paysLabel ?? "Works without limits until one is set" },
           { label: "Paid until", value: sub?.periodEnd ? fmtDateShort(sub.periodEnd) : plan ? "No end" : "—", tone: graceRed ? "red" : undefined,
             hint: state.state === "past_due" ? `Read-only after ${fmtDateShort(state.graceUntil)}` : state.state === "trial" ? "Free trial" : state.readOnly ? "Read-only now" : state.daysLeft != null ? `${state.daysLeft} days left` : undefined },
           { label: "Users", value: offline ? "On its PCs" : of(d.usage.users, plan?.features.maxUsers), bar: !offline && plan?.features.maxUsers ? d.usage.users / plan.features.maxUsers : null },
@@ -131,7 +136,7 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
             <Box title={<>Subscription <StatusPill state={state.state} active={b.isActive} /></>} pad>
               {!sub || !plan ? <p className="text-[13px] text-ink-soft">No plan yet: the business works without limits until one is assigned.</p> : (
                 <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-[13.5px] sm:grid-cols-4">
-                  <div><dt className="text-[12px] text-ink-soft">Plan</dt><dd className="font-semibold">{plan.name}</dd><Sub>{priceLabel(plan.price, plan.period)}</Sub></div>
+                  <div><dt className="text-[12px] text-ink-soft">Plan</dt><dd className="font-semibold">{plan.name}</dd><Sub>{paysLabel}</Sub>{pays?.custom && <Sub>Plan: {priceLabel(plan.price, plan.period)}{sub.priceNote ? ` · ${sub.priceNote}` : ""}</Sub>}</div>
                   <div><dt className="text-[12px] text-ink-soft">Paid until</dt><dd className={`font-semibold ${graceRed ? "text-stop" : ""}`}>{sub.periodEnd ? fmtDateShort(sub.periodEnd) : "No end"}</dd></div>
                   <div><dt className="text-[12px] text-ink-soft">Read-only after</dt><dd className="font-semibold">{state.graceUntil ? fmtDateShort(state.graceUntil) : "—"}</dd></div>
                   <div><dt className="text-[12px] text-ink-soft">PCs allowed</dt><dd className="font-semibold">{sub.devicesAllowed}</dd></div>
@@ -142,6 +147,7 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
                 </dl>
               )}
             </Box>
+            {sub && plan && <CompanyPrice subscriptionId={sub.id} plan={{ name: plan.name, price: plan.price, period: plan.period }} custom={{ price: sub.customPrice, period: sub.customPeriod, note: sub.priceNote }} />}
             <CompanyModules businessId={b.id} planName={sub && plan ? plan.name : null} planModules={plan?.features.modules ?? null} overrides={sub?.moduleOverrides ?? {}} />
             <Box title="Payments">
               {d.payments.length === 0 ? <Empty>No payments recorded.</Empty> : (
@@ -153,7 +159,7 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
             </Box>
           </div>
           <div id="payment">
-            <SubscriptionActions businessId={b.id} subscription={sub ? { id: sub.id, status: sub.status, devicesAllowed: sub.devicesAllowed } : null} currentPlanId={plan?.id ?? null}
+            <SubscriptionActions businessId={b.id} subscription={sub ? { id: sub.id, status: sub.status, devicesAllowed: sub.devicesAllowed } : null} pays={pays} currentPlanId={plan?.id ?? null}
               plans={plans.filter(({ p }) => p.isActive || p.id === plan?.id).map(({ p }) => ({ id: p.id, name: p.name, trialDays: p.trialDays, price: p.price, period: p.period, devicesIncluded: p.devicesIncluded }))} />
           </div>
         </div>

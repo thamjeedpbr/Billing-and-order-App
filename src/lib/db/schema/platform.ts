@@ -56,6 +56,10 @@ export const subscriptions = pgTable("subscriptions", {
   devicesAllowed: integer("devices_allowed").notNull().default(1),
   updatesUntil: timestamp("updates_until", { withTimezone: true }),
   // this company's own changes to its plan's modules (lib/modules/registry.ts allowedModules, docs/19 §13)
+  // this company's own price and billing period (null = the plan's), e.g. a yearly discount (companyPrice, docs/19 §3)
+  customPrice: numeric("custom_price", money),
+  customPeriod: text("custom_period"),          // monthly | quarterly | yearly — subscription plans only
+  priceNote: text("price_note"),                // why: "10% off yearly", "launch offer"
   moduleOverrides: jsonb("module_overrides").notNull().default(sql`'{}'::jsonb`).$type<ModuleOverrides>(),
   notes: text("notes"),
   ...timestamps,

@@ -6,6 +6,8 @@ import { Alert, Card, PageHeader } from "@/components/ui";
 import { SubBadge } from "@/components/admin/SubBadge";
 import { fmt } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
+import { companyPrice } from "@/lib/platform/subscription";
+import { priceLabel } from "@/lib/platform/admin-format";
 
 /**
  * Settings › Subscription: this business's plan, how long it is paid for and its payments (docs/19 §3). Open to every
@@ -40,6 +42,7 @@ export default async function SubscriptionPage() {
             <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-[12.5px]">
               <div><dt className="text-ink-soft">{st.state === "trial" ? "Trial ends" : "Paid until"}</dt><dd className="font-medium">{row.sub.periodEnd ? fmtDate(row.sub.periodEnd) : "no end"}</dd></div>
               <div><dt className="text-ink-soft">Read-only after</dt><dd className="font-medium">{st.graceUntil ? fmtDate(st.graceUntil) : "—"}</dd></div>
+              <div><dt className="text-ink-soft">Your price</dt><dd className="font-medium">{priceLabel(companyPrice(row.plan, row.sub).price, companyPrice(row.plan, row.sub).period)}</dd></div>
               <div><dt className="text-ink-soft">PCs allowed</dt><dd className="font-medium">{row.sub.devicesAllowed}</dd></div>
               <div><dt className="text-ink-soft">Users / shops</dt><dd className="font-medium">{row.plan.features.maxUsers ?? "∞"} / {row.plan.features.maxLocations ?? "∞"}</dd></div>
             </dl>

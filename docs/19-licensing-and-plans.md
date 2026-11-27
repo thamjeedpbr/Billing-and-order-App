@@ -43,6 +43,8 @@ Plans can be changed at any time. A change applies to subscriptions at their nex
 - Status changes reach the PCs at their next licence renewal.
 - The **hosted website** uses the same subscription: limits (users, shops, modules) and expiry also apply to Cloud businesses.
 
+- **A company's own price (2026-11-27).** Super admin › business › *Plan & payments* › **Price for this company**: a price and/or billing period (month, quarter, year) for that company only, plus a note (why — "15% off yearly"). Blank = the plan's. Stored on the subscription (`custom_price`, `custom_period`, `price_note`); `companyPrice()` gives what it pays. Record a payment suggests that amount and extends by that period; the businesses list, dashboard monthly figure and the company's Settings › Subscription show it. Moving the company to a different plan clears it. A one-time plan keeps no period; only its price can change.
+
 ## 4. Activating a PC (first start, before anything else)
 1. **Sign in with the business account** (erp.quikpair.com admin email + password). The server checks the subscription and that a PC slot is free, registers the device and returns its licence. This is the normal path for setups B / C, and also for A when the shop has internet once.
 2. **Activation key.** The super admin creates keys per business: single-use or N uses, with an optional expiry. The customer types the key and the server returns the licence. This suits shops where the owner has no online account yet.

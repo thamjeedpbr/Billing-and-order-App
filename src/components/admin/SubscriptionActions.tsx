@@ -9,7 +9,9 @@ import { PERIOD_LABELS } from "@/lib/platform/constants";
 type PlanOpt = { id: number; name: string; trialDays: number; price: string; period: string; devicesIncluded: number };
 
 /** Super admin › business: put it on a plan, record a payment, suspend / cancel / reactivate (docs/19 §3). */
-export function SubscriptionActions({ businessId, subscription, currentPlanId, plans }: {
+export function SubscriptionActions({ businessId, subscription, currentPlanId, plans, pays = null }: {
+  /** what the company pays on its current plan (its own price / period, else the plan's) */
+  pays?: { price: string; period: string } | null;
   businessId: number; subscription: { id: number; status: string; devicesAllowed: number } | null; currentPlanId: number | null; plans: PlanOpt[];
 }) {
   const { ask, confirmDialog } = useConfirm();
@@ -17,6 +19,9 @@ export function SubscriptionActions({ businessId, subscription, currentPlanId, p
   const [planId, setPlanId] = useState<number>(currentPlanId ?? plans[0]?.id ?? 0);
   const [start, setStart] = useState<"trial" | "until">("trial");
   const plan = plans.find((p) => p.id === planId);
+  // a payment is for the current plan: its amount and period are what this company pays
+  const current = plans.find((p) => p.id === currentPlanId);
+  const due = pays ?? (current ? { price: current.price, period: current.period } : null);
   // India's date (en-CA prints YYYY-MM-DD): the same on the server and in the browser, also just after midnight
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 
@@ -69,10 +74,10 @@ export function SubscriptionActions({ businessId, subscription, currentPlanId, p
           <h2 className="font-bold">Record a payment</h2>
           <form action={pay} className="flex flex-col gap-2">
             <div className="grid grid-cols-2 gap-2">
-              <Field label="Amount (₹)" required><Input name="amount" inputMode="decimal" required defaultValue={plan ? String(Number(plan.price)) : ""} /></Field>
+              <Field label="Amount (₹)" required><Input name="amount" inputMode="decimal" required defaultValue={due ? String(Number(due.price)) : ""} /></Field>
               <Field label="Method"><Select name="method" defaultValue="upi"><option value="upi">UPI</option><option value="bank">Bank transfer</option><option value="cash">Cash</option><option value="card">Card</option><option value="other">Other</option></Select></Field>
               <Field label="Paid on"><Input type="date" name="paidAt" defaultValue={today} /></Field>
-              <Field label={`Adds (${PERIOD_LABELS[plan?.period as keyof typeof PERIOD_LABELS] ?? "period"}s)`}><Input name="periods" inputMode="numeric" defaultValue="1" /></Field>
+              <Field label={`Adds (${PERIOD_LABELS[due?.period as keyof typeof PERIOD_LABELS] ?? "period"}s)`}><Input name="periods" inputMode="numeric" defaultValue="1" /></Field>
             </div>
             <Field label="Reference" hint="UTR / cheque no."><Input name="reference" /></Field>
             <Field label="Note"><Input name="note" /></Field>

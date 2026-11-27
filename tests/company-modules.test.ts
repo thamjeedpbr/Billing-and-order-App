@@ -33,3 +33,16 @@ describe("lane reports are a module of their own", () => {
     expect(effectiveModules({ lane_reports: true, lanes: true }, null).lane_reports).toBe(true);
   });
 });
+
+describe("a company's own price (docs/19 §3)", () => {
+  it("falls back to the plan's price and period", async () => {
+    const { companyPrice } = await import("../src/lib/platform/subscription");
+    expect(companyPrice({ price: "1000.0000", period: "monthly" }, null)).toEqual({ price: "1000.0000", period: "monthly", custom: false });
+    expect(companyPrice({ price: "1000", period: "monthly" }, { customPrice: "10200.0000", customPeriod: "yearly" })).toEqual({ price: "10200.0000", period: "yearly", custom: true });
+    expect(companyPrice({ price: "1000", period: "monthly" }, { customPrice: null, customPeriod: "monthly" }).custom).toBe(false);
+  });
+  it("a one-time plan stays one-time", async () => {
+    const { companyPrice } = await import("../src/lib/platform/subscription");
+    expect(companyPrice({ price: "5000", period: "none" }, { customPrice: "4000", customPeriod: "yearly" })).toEqual({ price: "4000", period: "none", custom: true });
+  });
+});
