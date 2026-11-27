@@ -393,3 +393,66 @@ export async function payFinder(q: string, scope: PayScope = "all"): Promise<Pay
     heads: hd,
   };
 }
+
+// ---------- Make payment / Receive payment on a desktop: the side panel (docs/mockups/money-desktop-two-panel.html) ----------
+
+export type MoneyToday = {
+  /** money out (Pay) / in (Receive) today at this shop; moving money between accounts is not counted */
+  total: string; count: number;
+  recent: Array<{ id: number; label: string; amount: string; method: string | null; at: Date; voucher: string | null }>;
+  /** what is waiting: owed to suppliers + unpaid expenses (Pay) / owed by customers (Receive); null without the permission */
+  outstanding: string | null;
+};
+
+/**
+ * Today's money at this shop for the desktop side panel, and the total still waiting. Payments follow the user's
+ * payment.view_all / view_own; the waiting total needs what the matching list needs (payment.pay_contact_due, expense.pay).
+ */
+export async function moneyToday(direction: "in" | "out", locationId: number): Promise<MoneyToday> {
+  const session = await requireSession();
+  const empty: MoneyToday = { total: "0.00", count: 0, recent: [], outstanding: null };
+  if (!can(session, "payment.create")) return empty;
+  if (!can(session, "location.access_all") && !session.locationIds.includes(locationId)) return empty;
+  const db = await getDb(); const bid = session.business!.id;
+  const tz = session.business!.timeZone ?? "Asia/Kolkata";
+  const today = localDate(tz);
+  const all = can(session, "payment.view_all"), own = can(session, "payment.view_own");
+  const where = sql`p.business_id = ${bid} and p.deleted_at is null and p.direction = ${direction} and p.location_id = ${locationId}
+    and p.transfer_id is null and (p.paid_at at time zone ${tz})::date = ${today}::date ${all ? sql`` : sql`and p.created_by = ${session.user.id}`}`;
+  const seen = all || own;
+  const [recent, [sum]] = seen ? await Promise.all([
+    db.execute<{ id: number; label: string; amount: string; method: string | null; at: Date; voucher: string | null }>(sql`
+      select p.id, p.amount::numeric(18,2)::text as amount, p.paid_at as at, m.name as method, v.doc_no as voucher,
+             coalesce(c.display_name,
+               (select ec.name from payment_allocations a join documents d on d.id = a.document_id join expense_categories ec on ec.id = d.expense_category_id where a.payment_id = p.id limit 1),
+               (select trim(u.first_name || ' ' || coalesce(u.last_name, '')) from users u where p.ledger_key = 'staff:' || u.id),
+               nullif(p.note, ''), 'Payment') as label
+        from payments p left join contacts c on c.id = p.contact_id left join payment_methods m on m.id = p.payment_method_id left join money_vouchers v on v.id = p.voucher_id
+       where ${where} order by p.paid_at desc, p.id desc limit 6`),
+    db.execute<{ total: string; n: number }>(sql`select coalesce(sum(p.amount), 0)::numeric(18,2)::text as total, count(*)::int as n from payments p where ${where}`),
+  ]) : [[], [{ total: "0", n: 0 }]];
+
+  let outstanding: Decimal | null = null;
+  if (can(session, "payment.pay_contact_due")) {
+    const b = balanceSql(direction === "in" ? "customer" : "supplier");
+    // the join makes drizzle qualify every column, which balanceSql's sub-queries need (see duesParties)
+    const [r] = await db.select({ v: sql<string>`coalesce(sum(greatest(${b.balance}, 0)), 0)::text` }).from(s.contacts)
+      .leftJoin(s.customerGroups, eq(s.customerGroups.id, s.contacts.customerGroupId))
+      .where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isDefault, false),
+        inArray(s.contacts.kind, direction === "in" ? ["customer", "both"] : ["supplier", "both"])));
+    outstanding = new Decimal(r?.v ?? 0);
+  }
+  if (direction === "out" && can(session, "expense.pay")) {
+    const [r] = await db.select({ v: sql<string>`coalesce(sum(${s.documents.grandTotal} - ${s.documents.paidTotal}), 0)::text` }).from(s.documents)
+      .where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "expense"), eq(s.documents.status, "final"),
+        sql`${s.documents.grandTotal} - ${s.documents.paidTotal} > 0.005`, sql`${s.documents.meta}->>'onCredit' is null`,
+        can(session, "expense.view_all") ? undefined : eq(s.documents.createdBy, session.user.id),
+        can(session, "location.access_all") ? undefined : inArray(s.documents.locationId, session.locationIds.length ? session.locationIds : [-1])));
+    outstanding = (outstanding ?? new Decimal(0)).plus(r?.v ?? 0);
+  }
+  return {
+    total: new Decimal(sum?.total ?? 0).toFixed(2), count: Number(sum?.n ?? 0),
+    recent: recent.map((p) => ({ ...p, id: Number(p.id), amount: new Decimal(p.amount).toFixed(2) })),
+    outstanding: outstanding ? outstanding.toFixed(2) : null,
+  };
+}

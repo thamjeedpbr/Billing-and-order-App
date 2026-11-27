@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Make payment and Receive payment on a desktop</title>
+<style>
+  /* Same tokens as ui-refresh.html / make-payment-one-screen.html: blue and white only, red for warnings. */
+  :root { --chrome: #0B3D91; --money: #1A5FE0; --money-2: #124AA6; --money-soft: #E8F0FD; --stop: #C62828;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C; --paper: #FFF; --rule: #D5DEEA; --rule-soft: #E6ECF5; --well: #F4F7FC; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px 20px 80px; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 14.5px; line-height: 1.4; font-feature-settings: "tnum"; }
+  h1, p { margin: 0; }
+  .wrap { max-width: 1320px; margin: 0 auto; }
+  .intro h1 { font-size: 28px; font-weight: 600; }
+  .intro p { max-width: 90ch; color: var(--ink-2); margin-top: 6px; font-size: 16px; }
+  .caption { margin: 36px 0 10px; font-weight: 600; color: #22304a; font-size: 19px; }
+  .caption small { display: block; font-weight: 400; color: var(--ink-2); font-size: 14.5px; max-width: 100ch; }
+  .notes { color: var(--ink-2); font-size: 14.5px; margin-top: 10px; max-width: 110ch; }
+  .notes li { margin-bottom: 3px; }
+
+  .win { background: #EEF3FA; border-radius: 10px; overflow: hidden; box-shadow: 0 10px 30px rgba(18,28,46,.18); }
+  .band { height: 46px; background: var(--chrome); display: flex; align-items: center; gap: 18px; padding: 0 16px; color: #fff; font-size: 13.5px; }
+  .band b { font-size: 14.5px; } .band span { opacity: .85; }
+  .page { padding: 16px 20px 22px; }
+  .head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .head h3 { margin: 0; font-size: 22px; font-weight: 600; } .head .sp { flex: 1; } .head a { color: var(--money); font-weight: 600; font-size: 13.5px; }
+  .cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  .card { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+  .card:last-child { margin-bottom: 0; }
+  .sticky { position: relative; }
+  .ask { font-size: 15.5px; font-weight: 600; margin: 12px 0 8px; display: block; } .ask:first-child { margin-top: 0; }
+  .ask small { font-weight: 400; color: var(--ink-3); font-size: 13px; margin-left: 6px; }
+  .inp { height: 38px; border: 1px solid var(--rule); border-radius: 8px; background: #fff; padding: 0 12px; display: flex; align-items: center; gap: 10px; }
+  .inp.ph { color: var(--ink-3); } .inp.focus { border-color: var(--money); box-shadow: 0 0 0 3px rgba(26,95,224,.18); }
+  .inp.amt { height: 50px; font-size: 24px; font-weight: 600; } .inp.amt i { font-style: normal; color: var(--ink-3); font-weight: 500; }
+  .kbd { margin-left: auto; font-size: 11px; border: 1px solid var(--rule); border-radius: 5px; padding: 0 6px; color: var(--ink-3); }
+  .tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 10px; }
+  .ch { min-height: 40px; border: 1px solid var(--rule); border-radius: 8px; background: #fff; display: flex; align-items: center; justify-content: center; font-weight: 500; font-size: 14px; padding: 6px; text-align: center; }
+  .ch.tall { min-height: 50px; flex-direction: column; line-height: 1.15; } .ch.tall b { font-weight: 600; } .ch.tall span { font-size: 12px; color: var(--ink-3); }
+  .ch.on { border-color: var(--money); background: var(--money-soft); color: var(--money-2); box-shadow: inset 0 0 0 1px var(--money); font-weight: 600; } .ch.on span { color: var(--money-2); }
+  .c4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .tabs { display: flex; gap: 4px; margin: 10px 0 0; border-bottom: 1px solid var(--rule-soft); }
+  .tab { padding: 6px 12px; font-size: 13.5px; font-weight: 500; color: var(--ink-2); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tab.on { color: var(--money-2); border-color: var(--money); font-weight: 600; }
+  .tab i { font-style: normal; background: var(--well); border-radius: 999px; padding: 0 7px; margin-left: 4px; font-size: 12px; }
+  .list { border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; margin-top: 10px; }
+  .lh { display: grid; grid-template-columns: 1fr 130px 90px; gap: 10px; background: var(--well); font-size: 12.5px; font-weight: 600; color: var(--ink-2); padding: 6px 10px; border-bottom: 1px solid var(--rule-soft); }
+  .lh span:not(:first-child) { text-align: right; }
+  .it { display: grid; grid-template-columns: 30px 1fr 130px 90px; gap: 10px; align-items: center; padding: 7px 10px; border-bottom: 1px solid var(--rule-soft); }
+  .it:last-child { border-bottom: 0; } .it.sel { background: var(--money-soft); box-shadow: inset 3px 0 0 var(--money); } .it.hl { background: var(--well); }
+  .av { width: 30px; height: 30px; border-radius: 50%; background: var(--money-soft); color: var(--chrome); display: grid; place-items: center; font-size: 12px; font-weight: 600; }
+  .av.sq { border-radius: 7px; }
+  .nm b { display: block; font-weight: 500; } .nm span { font-size: 12.5px; color: var(--ink-3); }
+  .amt { text-align: right; font-weight: 600; color: var(--money); } .amt.red { color: var(--stop); } .amt.mute { color: var(--ink-3); font-weight: 400; }
+  .age { text-align: right; font-size: 12.5px; color: var(--ink-3); }
+  .grp { background: var(--well); font-size: 12.5px; font-weight: 600; color: var(--ink-2); padding: 5px 10px; border-bottom: 1px solid var(--rule-soft); }
+  .foot { display: flex; justify-content: space-between; font-size: 13px; color: var(--ink-2); padding: 8px 2px 0; }
+  .foot b { color: var(--ink); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { height: 30px; border-radius: 999px; border: 1px solid var(--rule-soft); background: var(--well); padding: 0 12px; display: inline-flex; align-items: center; font-size: 13.5px; font-weight: 500; }
+  .chip.on { background: var(--chrome); border-color: var(--chrome); color: #fff; }
+  .chip.add { color: var(--money); border: 1px dashed var(--rule); background: #fff; font-weight: 600; }
+  .who { display: flex; align-items: center; gap: 10px; border: 1px solid var(--rule); border-radius: 8px; padding: 8px 10px; }
+  .who .nm { flex: 1; } .who .r { text-align: right; line-height: 1.2; } .who .r span { font-size: 12.5px; color: var(--ink-3); display: block; } .who .r b { font-size: 16px; }
+  .chg { border: 1px solid var(--rule); border-radius: 7px; padding: 4px 10px; font-size: 13px; font-weight: 600; background: #fff; }
+  .bills { font-size: 13.5px; color: var(--ink-2); margin-top: 6px; } .bills div { display: flex; justify-content: space-between; padding: 2px 0; } .bills b { color: var(--ink); font-weight: 500; }
+  .soft { background: var(--well); border-radius: 8px; padding: 8px 12px; font-size: 14px; color: var(--ink-2); margin-top: 10px; display: flex; justify-content: space-between; } .soft b { color: var(--ink); }
+  .btn { display: flex; align-items: center; justify-content: center; height: 52px; border-radius: 10px; background: var(--money); color: #fff; font-weight: 600; font-size: 17px; margin-top: 12px; }
+  .more { display: flex; justify-content: space-between; border-top: 1px solid var(--rule-soft); margin-top: 12px; padding-top: 8px; font-weight: 600; font-size: 14px; }
+  .muted { font-size: 12.5px; color: var(--ink-3); }
+  .empty { text-align: center; padding: 26px 10px 18px; color: var(--ink-2); }
+  .empty .ic { width: 44px; height: 44px; border-radius: 50%; background: var(--money-soft); color: var(--money); margin: 0 auto 10px; display: grid; place-items: center; font-size: 22px; font-weight: 600; }
+  .today { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+  .stat { background: var(--well); border-radius: 8px; padding: 8px 10px; } .stat span { font-size: 12.5px; color: var(--ink-3); display: block; } .stat b { font-size: 18px; }
+  .rec { display: flex; justify-content: space-between; font-size: 13.5px; padding: 5px 0; border-bottom: 1px solid var(--rule-soft); } .rec:last-child { border-bottom: 0; } .rec span { color: var(--ink-3); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="intro">
+    <h1>Make payment and Receive payment on a desktop</h1>
+    <p>On a wide screen today both pages are a 520px column with empty space on each side. Here they fill the screen:
+      on the left, who you can pay (or who owes you), as a full list with columns; on the right, the payment itself, always in view.
+      Picking a row on the left fills the right side; the next one is one click away. Phones and tablets keep the one-column screen they have now.</p>
+  </div>
+
+  <!-- 1 -->
+  <div class="caption">1. Make payment, nothing picked yet
+    <small>Left: search, the five tiles in one row, and "Waiting to be paid" as a list with what is owed and for how long. Right: today's money out, so the cashier sees what has already been paid.</small></div>
+  <div class="win">
+    <div class="band"><b>Test Company</b><span>Home</span><span>Sales</span><span>Purchases</span><span>Money</span><span>Reports</span></div>
+    <div class="page">
+      <div class="head"><h3>Make payment</h3><span class="sp"></span><a>Many payments at once</a></div>
+      <div class="cols">
+        <div>
+          <div class="card">
+            <div class="inp focus ph">🔍&nbsp; Search a supplier, staff member, customer or unpaid expense <span class="kbd">F3</span></div>
+            <div class="tiles">
+              <div class="ch tall"><b>Supplier</b><span>for stock you bought</span></div>
+              <div class="ch tall"><b>Expense</b><span>rent, fuel, tea</span></div>
+              <div class="ch tall"><b>Salary</b><span>or an advance to staff</span></div>
+              <div class="ch tall"><b>Customer</b><span>give their advance back</span></div>
+              <div class="ch tall"><b>Move money</b><span>cash to bank</span></div>
+            </div>
+          </div>
+          <div class="card">
+            <span class="ask">Waiting to be paid <small>tap one to pay it · ↑ ↓ Enter</small></span>
+            <div class="list">
+              <div class="lh"><span>Who / what</span><span>To pay</span><span>Since</span></div>
+              <div class="it hl"><div class="av">QS</div><div class="nm"><b>QA Supplier One</b><span>Supplier · +91 99999 00002</span></div><div class="amt">₹9,000.00</div><div class="age">1 day</div></div>
+              <div class="it"><div class="av">RA</div><div class="nm"><b>Raja Agencies</b><span>Supplier · 3 purchases</span></div><div class="amt">₹6,250.00</div><div class="age">12 days</div></div>
+              <div class="it"><div class="av sq">₹</div><div class="nm"><b>Rent, November</b><span>Unpaid expense · EXP-0142</span></div><div class="amt red">₹15,000.00</div><div class="age">1 Nov</div></div>
+              <div class="it"><div class="av sq">₹</div><div class="nm"><b>Electricity, October</b><span>Unpaid expense · EXP-0131</span></div><div class="amt red">₹3,420.00</div><div class="age">28 Oct</div></div>
+            </div>
+            <div class="foot"><span>4 waiting</span><span>Total to pay <b>₹33,670.00</b></span></div>
+          </div>
+        </div>
+        <div class="sticky">
+          <div class="card">
+            <div class="today">
+              <div class="stat"><span>Paid out today</span><b>₹2,180.00</b></div>
+              <div class="stat"><span>Cash drawer now</span><b>₹18,420.00</b></div>
+            </div>
+            <span class="ask">Paid today</span>
+            <div class="rec"><b>Tea &amp; snacks</b><span>₹180.00 · Cash · 10:12</span></div>
+            <div class="rec"><b>Kiran Mobiles</b><span>₹2,000.00 · UPI · 09:40</span></div>
+            <div class="empty"><div class="ic">₹</div>Pick who you are paying on the left,<br>or search for them.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <ul class="notes">
+    <li>The right side shows what was paid out today (this shop) and the cash drawer, with the last few payments; each opens its voucher.</li>
+    <li>Waiting to be paid has a total at the bottom, so the owner sees at a glance what is due.</li>
+  </ul>
+
+  <!-- 2 -->
+  <div class="caption">2. Make payment › Expense
+    <small>Left: unpaid expenses, then every expense head as chips (no "More…" needed on a wide screen) and + New head. Right: how much, paid from, Record expense.</small></div>
+  <div class="win">
+    <div class="band"><b>Test Company</b><span>Home</span><span>Sales</span><span>Purchases</span><span>Money</span><span>Reports</span></div>
+    <div class="page">
+      <div class="head"><h3>Make payment</h3><span class="sp"></span><a>Many payments at once</a></div>
+      <div class="cols">
+        <div>
+          <div class="card">
+            <div class="inp ph">🔍&nbsp; Search unpaid expenses or what it was for <span class="kbd">F3</span></div>
+            <div class="tiles">
+              <div class="ch tall"><b>Supplier</b><span>for stock you bought</span></div>
+              <div class="ch tall on"><b>Expense</b><span>rent, fuel, tea</span></div>
+              <div class="ch tall"><b>Salary</b><span>or an advance to staff</span></div>
+              <div class="ch tall"><b>Customer</b><span>give their advance back</span></div>
+              <div class="ch tall"><b>Move money</b><span>cash to bank</span></div>
+            </div>
+          </div>
+          <div class="card">
+            <span class="ask">Not paid yet <small>2 expenses</small></span>
+            <div class="list" style="margin-top:0">
+              <div class="it"><div class="av sq">₹</div><div class="nm"><b>Rent, November</b><span>EXP-0142</span></div><div class="amt red">₹15,000.00</div><div class="age">1 Nov</div></div>
+              <div class="it"><div class="av sq">₹</div><div class="nm"><b>Electricity, October</b><span>EXP-0131 · to KSEB</span></div><div class="amt red">₹3,420.00</div><div class="age">28 Oct</div></div>
+            </div>
+            <span class="ask" style="margin-top:16px">New expense: what was it for?</span>
+            <div class="chips">
+              <span class="chip on">Transport &amp; fuel</span><span class="chip">Bank charges</span><span class="chip">Electricity</span><span class="chip">Marketing</span><span class="chip">Miscellaneous</span><span class="chip">Packing material</span><span class="chip">Refurbish (phone cost)</span><span class="chip">Rent</span><span class="chip">Repairs</span><span class="chip">Salaries &amp; wages</span><span class="chip">Tea &amp; snacks</span><span class="chip">Telephone</span><span class="chip add">+ New head</span>
+            </div>
+          </div>
+        </div>
+        <div>
+          <div class="card">
+            <div class="who"><div class="av sq">₹</div><div class="nm"><b>Transport &amp; fuel</b><span>New expense, paid now</span></div><span class="chg">Change</span></div>
+            <span class="ask">How much?</span>
+            <div class="inp amt"><i>₹</i>&nbsp;180</div>
+            <span class="ask">Paid from</span>
+            <div class="c4"><div class="ch on">Cash</div><div class="ch">UPI</div><div class="ch">Bank</div><div class="ch">Card</div></div>
+            <div class="more"><span>More options</span><span>⌄</span></div>
+            <div class="muted">Today, Test Shop, from Cash drawer · paid to · reference number · note</div>
+            <div class="btn">Record expense, ₹180.00</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3 -->
+  <div class="caption">3. Receive payment, a customer picked
+    <small>Left: who owes you, most first, with tabs (Owe you / All customers), a total, and Add a new customer. Right: the customer's unpaid bills, the amount, how they paid, Record payment.</small></div>
+  <div class="win">
+    <div class="band"><b>Test Company</b><span>Home</span><span>Sales</span><span>Purchases</span><span>Money</span><span>Reports</span></div>
+    <div class="page">
+      <div class="head"><h3>Receive payment</h3><span class="sp"></span><a>Many payments at once</a></div>
+      <div class="cols">
+        <div>
+          <div class="card">
+            <div class="inp ph">🔍&nbsp; Customer name or mobile number <span class="kbd">F3</span></div>
+            <div class="tabs"><span class="tab on">Owe you <i>3</i></span><span class="tab">All customers</span></div>
+            <div class="list">
+              <div class="lh"><span>Customer</span><span>Owes you</span><span>For</span></div>
+              <div class="it sel"><div class="av">RM</div><div class="nm"><b>Ravi Menon</b><span>+91 90480 55621 · 2 bills</span></div><div class="amt red">₹4,250.00</div><div class="age">18 days</div></div>
+              <div class="it"><div class="av">AK</div><div class="nm"><b>Anil Kumar</b><span>+91 98470 11223 · 1 bill</span></div><div class="amt red">₹1,800.00</div><div class="age">6 days</div></div>
+              <div class="it"><div class="av">SN</div><div class="nm"><b>Sneha N</b><span>+91 99460 77881 · 1 bill</span></div><div class="amt red">₹650.00</div><div class="age">2 days</div></div>
+            </div>
+            <div class="foot"><span style="color:var(--money);font-weight:600">+ Add a new customer</span><span>Total owed <b>₹6,700.00</b></span></div>
+          </div>
+        </div>
+        <div>
+          <div class="card">
+            <div class="who"><div class="av">RM</div><div class="nm"><b>Ravi Menon</b><span>+91 90480 55621</span></div><div class="r"><span>Owes you</span><b style="color:var(--stop)">₹4,250.00</b></div><span class="chg">Change</span></div>
+            <div class="bills">
+              <div><span><b>INV-0451</b>, 9 Nov</span><span>₹3,000.00 not paid</span></div>
+              <div><span><b>INV-0488</b>, 21 Nov</span><span>₹1,250.00 not paid</span></div>
+            </div>
+            <span class="ask">How much did they pay?</span>
+            <div class="inp amt"><i>₹</i>&nbsp;3,000.00</div>
+            <div class="chips" style="margin-top:8px"><span class="chip">All ₹4,250</span><span class="chip">₹1,000</span><span class="chip">₹2,000</span></div>
+            <span class="ask">How did they pay?</span>
+            <div class="c4"><div class="ch">Cash</div><div class="ch on">UPI</div><div class="ch">Card</div><div class="ch">Bank</div></div>
+            <div class="soft"><span>Clears INV-0451.</span><b>Still owes ₹1,250.00</b></div>
+            <div class="more"><span>More options</span><span>⌄</span></div>
+            <div class="muted">Today, Test Shop, into UPI account, reference number, note</div>
+            <div class="btn">Record payment, ₹3,000.00</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <ul class="notes">
+    <li><b>Owe you</b> lists only customers with something unpaid (most first); <b>All customers</b> lists everyone, for money taken ahead as an advance.</li>
+    <li>With nothing picked, the right side shows today's money in and the last few receipts, like Make payment.</li>
+    <li>After saving, the right side shows the done card (amount, RV number, Open their account / Print) and the list on the left refreshes, so the next customer is one click.</li>
+  </ul>
+</div>
+</body>
+</html>

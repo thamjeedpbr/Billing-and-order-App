@@ -3,15 +3,15 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
-import { counterAddExpenseHead, counterBalance, counterCreditParties, counterPayment, counterTransfer, duesParties, openBillsOf, payFinder,
-  type CounterCreditParty, type DuesParty, type OpenBill, type PayFinder, type PayScope } from "@/lib/services/counter-money";
+import { counterAddExpenseHead, counterBalance, counterCreditParties, counterPayment, counterTransfer, duesParties, moneyToday, openBillsOf, payFinder,
+  type CounterCreditParty, type DuesParty, type MoneyToday, type OpenBill, type PayFinder, type PayScope } from "@/lib/services/counter-money";
 import { payExpense } from "@/lib/services/expenses";
 import { quickAddCustomerAction } from "@/lib/services/sales";
 import { Alert, Button, Card, Choice, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
-import { fmtDate } from "@/lib/format";
+import { fmtDate, fmtTime } from "@/lib/format";
 import { useTimeZone } from "@/components/phone/CountryContext";
 import { getAccountsForMethod, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import { initials } from "@/components/sales/CustomerPicker";
@@ -64,20 +64,32 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
   const [q, setQ] = useState("");
   const [people, setPeople] = useState<DuesParty[] | null>(null);
   const [found, setFound] = useState<PayFinder | null>(null);
+  /** The search `found` answers: until the next answer arrives the old rows stay, dimmed, under their own headings. */
+  const [foundFor, setFoundFor] = useState<{ q: string; scope: PayScope } | null>(null);
   const scope: PayScope = purpose && purpose !== "move" ? purpose : "all";
   // the result row the arrow keys are on; back to none whenever new results arrive
   const [hi, setHi] = useState(-1);
+  // bumped after every save: the lists and today's figures load again (the person just paid moves down the list)
+  const [tick, setTick] = useState(0);
+  // Receive: customers who owe you, or everyone (an advance can be taken from anyone)
+  const [who, setWho] = useState<"owe" | "all">("owe");
+  // the desktop side panel: today's money and the total still waiting
+  const [day, setDay] = useState<MoneyToday | null>(null);
+  useEffect(() => {
+    let live = true;
+    moneyToday(direction, locationId).then((r) => { if (live) setDay(r); }).catch(() => {});
+    return () => { live = false; };
+  }, [direction, locationId, tick]);
   // Receive: the customer list; Make payment: the finder (not while moving money or once someone is picked)
   useEffect(() => {
-    if (party) return;
     if (!receive && purpose === "move") return;
     let live = true;
     const h = setTimeout(() => {
       if (receive) duesParties(q, direction).then((r) => { if (live) setPeople(r); }).catch(() => { if (live) setPeople([]); });
-      else payFinder(q, scope).then((r) => { if (live) { setFound(r); setHi(-1); } }).catch(() => { if (live) setFound({ suppliers: [], staff: [], unpaid: [], advances: [], heads: [] }); });
+      else payFinder(q, scope).then((r) => { if (live) { setFound(r); setFoundFor({ q, scope }); setHi(-1); } }).catch(() => { if (live) { setFound({ suppliers: [], staff: [], unpaid: [], advances: [], heads: [] }); setFoundFor({ q, scope }); } });
     }, q ? 200 : 0);
     return () => { live = false; clearTimeout(h); };
-  }, [q, direction, receive, party, purpose, scope]);
+  }, [q, direction, receive, purpose, scope, tick]);
 
   // what the picked person owes (or is owed) and their unpaid bills; for a customer's refund, the advance held
   const [owedOf, setOwedOf] = useState<{ key: string; balance: string; bills: OpenBill[]; more: number } | null>(null);
@@ -164,9 +176,9 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
   const clearMoney = () => { setText(""); setTouched(false); setNote(""); setReferenceNo(""); setError(null); setStaffMode("salary"); setPayee(null); setPayeeQ(""); setMore(false); };
   /** Back to the start of the chosen tile (the tiles stay, so the next payment is one tap). */
   const reset = () => { setDone(null); setParty(null); setHead(null); setQ(""); setFromId(""); setToId(""); setNewHead(null); clearMoney(); };
-  const choose = (p: Purpose) => { setPurpose(purpose === p ? null : p); setParty(null); setHead(null); setQ(""); setNewHead(null); setAllHeads(false); clearMoney(); };
-  const pick = (p: Picked) => { setParty(p); setHead(null); clearMoney(); };
-  const pickHead = (h: Head) => { setPurpose("expense"); setParty(null); setHead(h); setQ(""); clearMoney(); };
+  const choose = (p: Purpose) => { setDone(null); setPurpose(purpose === p ? null : p); setParty(null); setHead(null); setQ(""); setNewHead(null); setAllHeads(false); clearMoney(); };
+  const pick = (p: Picked) => { setDone(null); setParty(p); setHead(null); clearMoney(); };
+  const pickHead = (h: Head) => { setDone(null); setPurpose("expense"); setParty(null); setHead(h); setQ(""); clearMoney(); };
 
   const save = () => {
     setError(null);
@@ -198,11 +210,16 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
           if (!r.ok) return setError(r.error.message);
           setDone({ docNo: r.data.docNo, amount: r.data.total, line: receive ? `Received from ${party.name}` : party.kind === "refund" ? `Given back to ${party.name}` : `Paid to ${party.name}`, contactId: party.kind === "staff" ? null : party.id });
         }
+        setTick((n) => n + 1);
         router.refresh();
       } catch { setError(OFFLINE); }
     });
   };
 
+  // more than is held for a customer, or more than is left on an unpaid expense: said before saving, and Save is off
+  const tooMuch = !!owed && (party?.kind === "refund" || party?.kind === "unpaid") && amount.gt(Decimal.max(owed, 0).plus(0.005))
+    ? party?.kind === "refund" ? (owed.gt(0.005) ? `Only ${fmt(owed, sym)} is held for them. You can't give back more.` : "No advance is held for them.") : `Only ${fmt(owed, sym)} is left to pay on this expense.`
+    : null;
   // ---- what the money does, in plain words ----
   const after = owed ? owed.minus(amount) : null;
   const effect = (() => {
@@ -234,7 +251,7 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
   const quick = owed && owed.gt(0.005) ? [500, 1000, 2000, 5000, 10000].filter((n) => owed.gt(n)).slice(-3) : [];
   // a plain function, not a component: a component declared here would be a new one on every render and remount the form
   const frame = (children: React.ReactNode) => (
-    <div className={`mx-auto w-full ${receive ? "max-w-[520px]" : "max-w-[600px]"}`}>
+    <div className={`mx-auto w-full ${receive ? "max-w-[520px]" : "max-w-[600px]"} lg:max-w-[1180px]`}>
       <div className="mb-3 flex items-center gap-2">
         <Link href="/dashboard" data-hotkey="cancel" className="-ml-1 rounded-md p-1 text-ink-soft hover:bg-sel hover:text-ink" title="Back (Esc)" aria-label="Back"><Icon name="back" className="h-[18px] w-[18px]" /></Link>
         <h1 className="text-[22px] font-semibold tracking-tight">{title}</h1>
@@ -249,8 +266,7 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
   const avatar = (text: string, square = false) => <span className={`flex h-8 w-8 shrink-0 items-center justify-center bg-brand-soft text-[12px] font-semibold text-brand ${square ? "rounded-md" : "rounded-full"}`}>{text}</span>;
   const nameCell = (name: string, sub: string | null) => <span className="min-w-0 flex-1 leading-tight"><span className="block truncate text-[14.5px] font-medium">{name}</span>{sub && <span className="block truncate text-[12.5px] text-ink-soft">{sub}</span>}</span>;
 
-  if (done) {
-    return frame(
+  const doneCard = done && (
         <Card className="text-center">
           <div className="mx-auto mb-3 mt-2 flex h-12 w-12 items-center justify-center rounded-full bg-brand-soft text-accent"><Icon name="check" className="h-6 w-6" /></div>
           <div className="text-[26px] font-semibold tabular-nums tracking-tight">{fmt(done.amount, sym)}</div>
@@ -261,8 +277,7 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
             {done.contactId ? <LinkButton href={`/contacts/${done.contactId}`} variant="primary">Open their account</LinkButton> : <LinkButton href="/dashboard" variant="primary">Done</LinkButton>}
           </div>
         </Card>
-    );
-  }
+  );
 
   // ---- Make payment: the search results, as groups of rows; the arrow keys walk them all ----
   type Hit = { key: string; pick: () => void; node: React.ReactNode };
@@ -277,28 +292,35 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
     );
   };
   const groups: Array<{ title: string | null; hits: Hit[] }> = [];
-  if (!receive && found && !party) {
+  // results for another tile are not shown at all; for an older search they are, dimmed
+  const view = found && foundFor?.scope === scope ? found : null;
+  const fq = foundFor?.q ?? q;
+  const stale = !!view && fq !== q;
+  if (!receive && view) {
     const g = (title: string | null, hits: Hit[]) => { if (hits.length) groups.push({ title, hits }); };
     const titled = scope === "all";
-    const suppliers: Hit[] = found.suppliers.map((p) => ({ key: `s${p.id}`, pick: () => { setPurpose("supplier"); pick({ kind: "contact", id: p.id, name: p.name, sub: p.mobile }); },
+    const suppliers: Hit[] = view.suppliers.map((p) => ({ key: `s${p.id}`, pick: () => { setPurpose("supplier"); pick({ kind: "contact", id: p.id, name: p.name, sub: p.mobile }); },
       node: <>{avatar(initials(p.name))}{nameCell(p.name, ["Supplier", p.mobile].filter(Boolean).join(" · "))}{owesCell(p.balance, p.days)}</> }));
-    const unpaid: Hit[] = found.unpaid.map((e) => {
+    const unpaid: Hit[] = view.unpaid.map((e) => {
       const name = [e.head ?? "Expense", e.note].filter(Boolean).join(", ");
       return { key: `u${e.id}`, pick: () => { setPurpose("expense"); pick({ kind: "unpaid", id: e.id, name, sub: [e.docNo, e.to ? `to ${e.to}` : null, fmtDate(e.date, tz)].filter(Boolean).join(" · "), due: e.due, docNo: e.docNo }); },
         node: <>{avatar(sym, true)}{nameCell(name, [titled ? "Unpaid expense" : null, e.docNo, e.to ? `to ${e.to}` : null].filter(Boolean).join(" · "))}<span className="shrink-0 text-right leading-tight"><span className="block text-[14px] font-semibold tabular-nums text-stop">{fmt(e.due, sym)} not paid</span><span className="block text-[12px] text-ink-soft">{fmtDate(e.date, tz)}</span></span></> };
     });
-    if (scope === "all" && !q.trim()) g(null, [...suppliers, ...unpaid]);
+    if (scope === "all" && !fq.trim()) g(null, [...suppliers, ...unpaid]);
     else {
       g(titled ? "Suppliers" : null, suppliers);
-      g(titled ? "Staff" : null, found.staff.map((p) => ({ key: `t${p.id}`, pick: () => { setPurpose("staff"); pick({ kind: "staff", id: p.id, name: p.name, sub: p.sub }); },
+      g(titled ? "Staff" : null, view.staff.map((p) => ({ key: `t${p.id}`, pick: () => { setPurpose("staff"); pick({ kind: "staff", id: p.id, name: p.name, sub: p.sub }); },
         node: <>{avatar(initials(p.name))}{nameCell(p.name, titled ? "Staff · salary, wage or advance" : p.sub)}</> })));
       if (scope !== "expense") g(titled ? "Unpaid expenses" : null, unpaid);
-      g(titled ? "Customers with an advance" : null, found.advances.map((c) => ({ key: `c${c.id}`, pick: () => { setPurpose("refund"); pick({ kind: "refund", id: c.id, name: c.name, sub: c.mobile }); },
+      g(titled ? "Customers with an advance" : null, view.advances.map((c) => ({ key: `c${c.id}`, pick: () => { setPurpose("refund"); pick({ kind: "refund", id: c.id, name: c.name, sub: c.mobile }); },
         node: <>{avatar(initials(c.name))}{nameCell(c.name, [titled ? "Customer" : null, c.mobile].filter(Boolean).join(" · ") || null)}<span className="shrink-0 text-right leading-tight"><span className="block text-[14px] font-semibold tabular-nums text-accent">advance {fmt(c.held, sym)}</span><span className="block text-[12px] text-ink-soft">can be given back</span></span></> })));
-      if (titled) g("New expense", found.heads.map((h) => ({ key: `h${h.id}`, pick: () => pickHead(h), node: <>{avatar("+", true)}{nameCell(h.name, `Record a new ${h.name} expense`)}</> })));
+      if (titled) g("New expense", view.heads.map((h) => ({ key: `h${h.id}`, pick: () => pickHead(h), node: <>{avatar("+", true)}{nameCell(h.name, `Record a new ${h.name} expense`)}</> })));
     }
   }
   const flat = groups.flatMap((g) => g.hits);
+  const selKey = party ? `${{ contact: "s", staff: "t", unpaid: "u", refund: "c" }[party.kind]}${party.id}` : null;
+  const owing = (people ?? []).filter((p) => Number(p.balance) > 0.005);
+  const shownPeople = q.trim() || who === "all" ? people ?? [] : owing;
   const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown" && flat.length) { e.preventDefault(); setHi((i) => Math.min(flat.length - 1, i + 1)); }
     else if (e.key === "ArrowUp" && flat.length) { e.preventDefault(); setHi((i) => Math.max(0, i - 1)); }
@@ -306,7 +328,7 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
     else if (e.key === "Escape" && q) { e.preventDefault(); e.stopPropagation(); setQ(""); } // the page's Esc (back) only when the search is empty
   };
   const placeholder = { all: "Search a supplier, staff member, customer or unpaid expense", supplier: "Supplier name or mobile number", staff: "Staff name", refund: "Customer name or mobile number", expense: "Search unpaid expenses or what it was for" }[scope];
-  const emptyText = q.trim() ? "Nothing matches that." : { all: "", supplier: "No suppliers yet. Add one under Suppliers.", staff: "No staff member yet. Add staff under Settings, Users.", refund: "No customer has an advance held.", expense: "" }[scope];
+  const emptyText = fq.trim() ? "Nothing matches that." : { all: "", supplier: "No suppliers yet. Add one under Suppliers.", staff: "No staff member yet. Add staff under Settings, Users.", refund: "No customer has an advance held.", expense: "" }[scope];
 
   const tiles = [
     can.contacts && { p: "supplier" as const, label: "Supplier", sub: "for stock you bought" },
@@ -387,31 +409,74 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
         )}
       </div>
 
-      {error && <Alert>{error}</Alert>}
-      <Button type="button" variant="money" disabled={pending || amount.lte(0.005) || !method} onClick={save} className="!h-[52px] w-full !text-[17px]">
+      {tooMuch && <Alert>{tooMuch}</Alert>}
+      {error && !tooMuch && <Alert>{error}</Alert>}
+      <Button type="button" variant="money" disabled={pending || amount.lte(0.005) || !method || !!tooMuch} onClick={save} className="!h-[52px] w-full !text-[17px]">
         {pending ? "Saving" : amount.gt(0.005) ? `${o.button}, ${fmt(amount, sym)}` : o.button}
       </Button>
     </>
   );
 
-  const shownHeads = found ? (allHeads || q.trim() ? found.heads : found.heads.slice(0, 8)) : [];
+  const shownHeads = view ? (allHeads || fq.trim() ? view.heads : view.heads.slice(0, 8)) : [];
 
-  return frame(<>
+  // Phones and tablets: one column, as before (the list goes once someone is picked). A desktop: the list stays on the
+  // left and the payment is on the right (docs/mockups/money-desktop-two-panel.html).
+  const headForm = !receive && !party && purpose === "expense" && head && can.payExpense ? (
+    <Card className="flex flex-col gap-3" key={`head${head.id}`}>
+      <div className="flex items-center gap-2.5 rounded-lg border border-line px-2.5 py-2">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-brand-soft text-[13px] font-semibold text-brand">{sym}</span>
+        <span className="min-w-0 flex-1 leading-tight"><span className="block truncate text-[15px] font-semibold">{head.name}</span><span className="block truncate text-[13px] text-ink-soft">New expense, paid now</span></span>
+      </div>
+      {payForm({ amountLabel: "How much?", button: "Record expense", autoFocus: true, payeePicker: true })}
+    </Card>
+  ) : null;
+  const moving = !receive && purpose === "move" && !party;
+  // the right side on a phone: only when there is something to do there (on a desktop it always shows)
+  const rightOnPhone = !!done || !!party || !!headForm || moving;
+  const sidePanel = !done && !party && !headForm && !moving && (
+    <Card className="max-lg:hidden">
+      <div className="mb-3 grid grid-cols-2 gap-2">
+        <div className="rounded-lg bg-zebra px-3 py-2"><span className="block text-[12.5px] text-ink-soft">{receive ? "Received today" : "Paid out today"}</span><b className="text-[18px] font-semibold tabular-nums">{day ? fmt(day.total, sym) : "…"}</b></div>
+        <div className="rounded-lg bg-zebra px-3 py-2"><span className="block truncate text-[12.5px] text-ink-soft">{receive ? "Receipts" : "Payments"} today{locationName ? `, ${locationName}` : ""}</span><b className="text-[18px] font-semibold tabular-nums">{day ? day.count : "…"}</b></div>
+      </div>
+      {day && day.recent.length > 0 && (
+        <>
+          <span className={ask}>{receive ? "Received today" : "Paid today"}</span>
+          <div className="text-[13.5px]">
+            {day.recent.map((r) => (
+              <div key={r.id} className="flex items-baseline justify-between gap-3 border-b border-line-soft py-1.5 last:border-b-0">
+                <span className="min-w-0 truncate font-medium">{r.label}</span>
+                <span className="shrink-0 text-ink-soft"><b className="font-semibold tabular-nums text-ink">{fmt(r.amount, sym)}</b>{r.method ? ` · ${r.method}` : ""} · {fmtTime(r.at, tz)}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      <div className="px-2 pb-2 pt-6 text-center text-[14px] text-ink-soft">
+        <div className="mx-auto mb-2.5 flex h-11 w-11 items-center justify-center rounded-full bg-brand-soft text-[20px] font-semibold text-accent">{sym}</div>
+        {receive ? <>Pick who paid on the left,<br />or search for them.</> : purpose === "expense" ? <>Pick what it was for on the left,<br />or pay an expense saved as not paid.</> : <>Pick who you are paying on the left,<br />or search for them.</>}
+      </div>
+    </Card>
+  );
+
+  return frame(
+    <div className="lg:grid lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-start lg:gap-4">
+      <div className={done ? "max-lg:hidden" : ""}>
       {/* Make payment: one search, and the tiles that narrow it */}
       {!receive && (
         <Card className="mb-3">
-          {!party && (
-            <label className="mb-2.5 flex h-[38px] items-center gap-2 rounded-lg border border-line bg-white px-2.5 focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/15 max-sm:h-12">
+          {(
+            <div className={party ? "max-lg:hidden" : ""}><label className="mb-2.5 flex h-[38px] items-center gap-2 rounded-lg border border-line bg-white px-2.5 focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/15 max-sm:h-12">
               <Icon name="search" className="h-4 w-4 shrink-0 text-ink-soft" />
               <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onSearchKey} autoFocus={!head} placeholder={purpose === "move" ? "Search a supplier, staff member, customer or unpaid expense" : placeholder} aria-label="Search" data-hotkey="search"
                 onFocus={() => { if (purpose === "move") choose("move"); }}
                 className="h-full min-w-0 flex-1 bg-transparent text-[14px] !outline-none placeholder:text-ink-soft/70 max-sm:text-[16px]" />
               {q && <button type="button" onClick={() => setQ("")} className="rounded p-0.5 text-ink-soft hover:bg-sel hover:text-ink" aria-label="Clear the search"><Icon name="x" className="h-4 w-4" /></button>}
-            </label>
+            </label></div>
           )}
-          {!party && scope === "all" && purpose !== "move" && !q.trim() && <span className={ask}>Or pick what you are paying for</span>}
+          {!party && scope === "all" && purpose !== "move" && !q.trim() && <span className={`${ask} lg:hidden`}>Or pick what you are paying for</span>}
           {(party || purpose || !q.trim()) && (
-            <div className={`grid grid-cols-2 gap-2 ${GRID[tiles.length] ?? "sm:grid-cols-5"}`}>
+            <div className={`grid grid-cols-2 gap-2 ${GRID[tiles.length] ?? "sm:grid-cols-5"} ${tiles.length >= 4 ? "lg:grid-cols-5" : ""}`}>
               {tiles.map((t) => <Choice key={t.p} tall on={purpose === t.p} onClick={() => choose(t.p)}><b className="font-semibold">{t.label}</b><span className="text-[12.5px] text-ink-soft">{t.sub}</span></Choice>)}
             </div>
           )}
@@ -419,22 +484,25 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
       )}
 
       {/* Make payment: what the search found (or, with nothing typed, who is waiting to be paid) */}
-      {!receive && !party && purpose !== "move" && purpose !== "expense" && (
+      {!receive && purpose !== "move" && purpose !== "expense" && (
         groups.length > 0 ? (
-          <Card>
-            {scope === "all" && !q.trim() && <span className={ask}>Waiting to be paid <small className="ml-1.5 text-[13px] font-normal text-ink-soft">tap one to pay it</small></span>}
-            <ResultList groups={groups} flat={flat} hi={hi} row={row} />
+          <Card className={party ? "max-lg:hidden" : ""}>
+            {scope === "all" && !fq.trim() && <span className={ask}>Waiting to be paid <small className="ml-1.5 text-[13px] font-normal text-ink-soft">tap one to pay it</small></span>}
+            <ResultList groups={groups} flat={flat} hi={hi} row={row} stale={stale} sel={selKey} />
+            {scope === "all" && !fq.trim() && day?.outstanding != null && Number(day.outstanding) > 0.005 && (
+              <div className="flex justify-between px-0.5 pt-2 text-[13px] text-ink-soft"><span>{flat.length} waiting</span><span>Total to pay <b className="font-semibold tabular-nums text-ink">{fmt(day.outstanding, sym)}</b></span></div>
+            )}
           </Card>
-        ) : found && emptyText ? <Card><p className="py-3 text-center text-[13.5px] text-ink-soft">{emptyText}</p></Card> : !found ? <Card><p className="py-3 text-center text-[13.5px] text-ink-soft">Loading</p></Card> : null
+        ) : view && emptyText ? <Card className={party ? "max-lg:hidden" : ""}><p className="py-3 text-center text-[13.5px] text-ink-soft">{emptyText}</p></Card> : !view ? <Card className={party ? "max-lg:hidden" : ""}><p className="py-3 text-center text-[13.5px] text-ink-soft">Loading</p></Card> : null
       )}
 
       {/* Expense: anything saved as not paid, then a new one in three steps */}
-      {!receive && !party && purpose === "expense" && (
-        <>
+      {!receive && purpose === "expense" && (
+        <div className={party ? "max-lg:hidden" : ""}>
           {groups.length > 0 && (
             <Card className="mb-3">
-              <span className={ask}>Not paid yet <small className="ml-1.5 text-[13px] font-normal text-ink-soft">{found!.unpaid.length} {found!.unpaid.length === 1 ? "expense" : "expenses"}</small></span>
-              <ResultList groups={groups} flat={flat} hi={hi} row={row} />
+              <span className={ask}>Not paid yet <small className="ml-1.5 text-[13px] font-normal text-ink-soft">{view!.unpaid.length} {view!.unpaid.length === 1 ? "expense" : "expenses"}</small></span>
+              <ResultList groups={groups} flat={flat} hi={hi} row={row} stale={stale} sel={selKey} />
             </Card>
           )}
           <Card className="flex flex-col gap-3">
@@ -443,12 +511,12 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
             ) : (
               <>
                 <div>
-                  <span className={ask}>{q.trim() ? "New expense: matching" : "New expense: what was it for?"}</span>
-                  {!found ? <p className="text-[13.5px] text-ink-soft">Loading</p> : (
+                  <span className={ask}>{fq.trim() ? "New expense: matching" : "New expense: what was it for?"}</span>
+                  {!view ? <p className="text-[13.5px] text-ink-soft">Loading</p> : (
                     <div className="flex flex-wrap gap-1.5">
-                      {shownHeads.map((h) => <Chip key={h.id} on={head?.id === h.id} onClick={() => { setHead(head?.id === h.id ? null : h); setError(null); }}>{h.name}</Chip>)}
-                      {!q.trim() && !allHeads && found.heads.length > 8 && <Chip on={false} onClick={() => setAllHeads(true)}>More…</Chip>}
-                      {found.heads.length === 0 && !can.addHead && <span className="text-[13.5px] text-ink-soft">{q.trim() ? "Nothing matches that." : "No expense heads yet. Ask the owner to add them under Settings."}</span>}
+                      {shownHeads.map((h) => <Chip key={h.id} on={!party && head?.id === h.id} onClick={() => { if (head?.id === h.id && !party) setHead(null); else pickHead(h); setError(null); }}>{h.name}</Chip>)}
+                      {!fq.trim() && !allHeads && view.heads.length > 8 && <Chip on={false} onClick={() => setAllHeads(true)}>More…</Chip>}
+                      {view.heads.length === 0 && !can.addHead && <span className="text-[13.5px] text-ink-soft">{fq.trim() ? "Nothing matches that." : "No expense heads yet. Ask the owner to add them under Settings."}</span>}
                       {can.addHead && newHead === null && <button type="button" onClick={() => setNewHead(q.trim())} className="h-[30px] rounded-full border border-dashed border-line bg-white px-3 text-[13.5px] font-semibold text-accent hover:border-accent max-sm:h-9">+ New head</button>}
                     </div>
                   )}
@@ -460,17 +528,16 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
                     </div>
                   )}
                 </div>
-                {head ? payForm({ amountLabel: "How much?", button: "Record expense", autoFocus: true, payeePicker: true })
-                  : <p className="text-[12.5px] text-ink-soft">Pick what it was for, then type the amount. For another date, tax or paying later, use <Link href="/expenses/new" className="font-semibold text-accent hover:underline">the full expense form</Link>.</p>}
+                {!head && <p className="text-[12.5px] text-ink-soft">Pick what it was for, then type the amount. For another date, tax or paying later, use <Link href="/expenses/new" className="font-semibold text-accent hover:underline">the full expense form</Link>.</p>}
               </>
             )}
           </Card>
-        </>
+        </div>
       )}
 
       {/* Receive: who paid */}
-      {receive && !party && (
-        <Card>
+      {receive && (
+        <Card className={party ? "max-lg:hidden" : ""}>
           {adding ? (
             <>
               <span className={ask}>New customer</span>
@@ -489,15 +556,25 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
               <span className={ask}>Who paid?</span>
               <label className="flex h-[38px] items-center gap-2 rounded-lg border border-line bg-white px-2.5 focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/15 max-sm:h-12">
                 <Icon name="search" className="h-4 w-4 shrink-0 text-ink-soft" />
-                <input value={q} onChange={(e) => setQ(e.target.value)} autoFocus placeholder="Name or mobile number" aria-label="Search" className="h-full min-w-0 flex-1 bg-transparent text-[14px] !outline-none placeholder:text-ink-soft/70 max-sm:text-[16px]" />
+                <input value={q} onChange={(e) => setQ(e.target.value)} autoFocus={!party} placeholder="Name or mobile number" aria-label="Search" data-hotkey="search" className="h-full min-w-0 flex-1 bg-transparent text-[14px] !outline-none placeholder:text-ink-soft/70 max-sm:text-[16px]" />
               </label>
+              {!q.trim() && (
+                <div className="mt-2 flex gap-1 border-b border-line-soft" role="tablist">
+                  {([["owe", "Owe you"], ["all", "All customers"]] as const).map(([k, label]) => (
+                    <button key={k} type="button" role="tab" aria-selected={who === k} onClick={() => setWho(k)}
+                      className={`-mb-px border-b-2 px-3 py-1.5 text-[13.5px] ${who === k ? "border-accent font-semibold text-accent-2" : "border-transparent font-medium text-ink-soft hover:text-ink"}`}>
+                      {label}{k === "owe" && people && <span className="ml-1.5 rounded-full bg-zebra px-1.5 text-[12px] tabular-nums">{owing.length}</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="mt-2 overflow-hidden rounded-lg border border-line">
                 {people === null && <p className="px-3 py-5 text-center text-[13.5px] text-ink-soft">Loading</p>}
-                {people?.length === 0 && <p className="px-3 py-5 text-center text-[13.5px] text-ink-soft">{q ? "Nobody matches that name or number." : "No customers yet."}</p>}
-                {people?.map((p) => {
+                {people && shownPeople.length === 0 && <p className="px-3 py-5 text-center text-[13.5px] text-ink-soft">{q ? "Nobody matches that name or number." : who === "owe" && people.length ? "Nobody owes you anything." : "No customers yet."}</p>}
+                {people && shownPeople.map((p) => {
                   const b = Number(p.balance);
                   return (
-                    <button key={p.id} type="button" onClick={() => setParty({ kind: "contact", id: p.id, name: p.name, sub: p.mobile })} className={row}>
+                    <button key={p.id} type="button" onClick={() => pick({ kind: "contact", id: p.id, name: p.name, sub: p.mobile })} className={`${row} ${party?.kind === "contact" && party.id === p.id ? "bg-brand-soft shadow-[inset_3px_0_0_var(--accent)]" : ""}`}>
                       {avatar(initials(p.name))}
                       {nameCell(p.name, p.mobile || "No mobile number")}
                       <span className="shrink-0 text-right leading-tight">
@@ -509,16 +586,21 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
                   );
                 })}
               </div>
-              {can.addCustomer && (
-                <button type="button" onClick={() => { const d = q.replace(/\D/g, ""); setAdding(d.length >= 6 && d.length === q.replace(/[\s+-]/g, "").length ? { name: "", mobile: d } : { name: q.trim(), mobile: "" }); }} className="mt-2 text-[14px] font-semibold text-accent hover:underline">Add a new customer</button>
-              )}
+              <div className="mt-2 flex items-center justify-between gap-3">
+                {can.addCustomer ? <button type="button" onClick={() => { const d = q.replace(/\D/g, ""); setAdding(d.length >= 6 && d.length === q.replace(/[\s+-]/g, "").length ? { name: "", mobile: d } : { name: q.trim(), mobile: "" }); }} className="text-[14px] font-semibold text-accent hover:underline">Add a new customer</button> : <span />}
+                {day?.outstanding != null && Number(day.outstanding) > 0.005 && <span className="text-[13px] text-ink-soft">Total owed <b className="font-semibold tabular-nums text-ink">{fmt(day.outstanding, sym)}</b></span>}
+              </div>
             </>
           )}
         </Card>
       )}
 
+      </div>
+      <div className={`lg:sticky lg:top-4 ${rightOnPhone ? "max-lg:mt-3" : "max-lg:hidden"}`}>
+        {doneCard}
+        {!done && headForm}
       {/* move money */}
-      {purpose === "move" && !party && (
+        {!done && !receive && purpose === "move" && !party && (
         <Card className="flex flex-col gap-3">
           <div className="grid grid-cols-2 gap-2">
             <Field label="Take it from"><Select value={fromId} onChange={(e) => setFromId(e.target.value)}><option value="">Pick an account</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
@@ -529,11 +611,11 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
           {error && <Alert>{error}</Alert>}
           <Button type="button" variant="money" disabled={pending || !fromId || !toId || amount.lte(0.005)} onClick={save} className="!h-[52px] w-full !text-[17px]">{pending ? "Saving" : amount.gt(0.005) ? `Move ${fmt(amount, sym)}` : "Move money"}</Button>
         </Card>
-      )}
+        )}
 
       {/* the amount and how it was paid */}
-      {party && (
-        <Card className="flex flex-col gap-3">
+        {!done && party && (
+        <Card className="flex flex-col gap-3" key={`${party.kind}${party.id}`}>
           <div className="flex items-center gap-2.5 rounded-lg border border-line px-2.5 py-2">
             <span className={`flex h-9 w-9 shrink-0 items-center justify-center bg-brand-soft text-[13px] font-semibold text-brand ${party.kind === "unpaid" ? "rounded-md" : "rounded-full"}`}>{party.kind === "unpaid" ? sym : initials(party.name)}</span>
             <span className="min-w-0 flex-1 leading-tight"><span className="block truncate text-[15px] font-semibold">{party.name}</span><span className="block truncate text-[13px] text-ink-soft">{party.sub || (party.kind === "staff" ? "Staff" : "No mobile number")}</span></span>
@@ -570,18 +652,21 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
           })}
         </Card>
       )}
-  </>);
+        {sidePanel}
+      </div>
+    </div>
+  );
 }
 
 /** Grouped search rows; `hi` is the row the arrow keys are on (an index into `flat`). */
-function ResultList({ groups, flat, hi, row }: { groups: Array<{ title: string | null; hits: Array<{ key: string; pick: () => void; node: React.ReactNode }> }>; flat: Array<{ key: string }>; hi: number; row: string }) {
+function ResultList({ groups, flat, hi, row, stale, sel }: { groups: Array<{ title: string | null; hits: Array<{ key: string; pick: () => void; node: React.ReactNode }> }>; flat: Array<{ key: string }>; hi: number; row: string; stale?: boolean; sel?: string | null }) {
   const at = hi >= 0 ? flat[hi]?.key : null;
   return (
-    <div className="overflow-hidden rounded-lg border border-line">
+    <div className={`overflow-hidden rounded-lg border border-line transition-opacity ${stale ? "opacity-50" : ""}`} aria-busy={stale}>
       {groups.map((g) => (
         <div key={g.title ?? "_"}>
           {g.title && <div className="border-b border-line-soft bg-zebra px-2.5 py-1 text-[12.5px] font-semibold text-ink-soft">{g.title}</div>}
-          {g.hits.map((h) => <button key={h.key} type="button" onClick={h.pick} className={`${row} ${at === h.key ? "bg-sel" : ""}`}>{h.node}</button>)}
+          {g.hits.map((h) => <button key={h.key} type="button" onClick={h.pick} className={`${row} ${sel === h.key ? "bg-brand-soft shadow-[inset_3px_0_0_var(--accent)]" : at === h.key ? "bg-sel" : ""}`}>{h.node}</button>)}
         </div>
       ))}
     </div>
