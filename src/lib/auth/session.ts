@@ -7,6 +7,7 @@ import { createServerClient } from "@supabase/ssr";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { getControlDb, getDb, schema } from "@/lib/db/client";
 import { CORE_MODULES, PERMISSION_KEYS } from "./permissions";
+import { moduleOfPermission, type ModuleOverrides } from "@/lib/modules/registry";
 import { sign, verify } from "./signing";
 import { isDesktop } from "@/lib/runtime";
 import { setDisplayTimeZone } from "@/lib/format";
@@ -154,14 +155,14 @@ export const getSession = cache(async (): Promise<Session | null> => {
   const authUser = { id: authUserId };
   const db = await getDb();
   const rows = await db.execute<{ user: Session["user"]; business: Session["business"]; roles: Array<{ roleId: number; isSystem: boolean; homeScreen: string | null; posUiMode: string | null }>; perms: string[]; overrides: Array<{ key: string; effect: string }>; locs: number[];
-    sub: { status: string; period_end: string | null } | null; plan: { name: string; grace_days: number; features: SubInfo["features"] } | null }>(sql`
+    sub: { status: string; period_end: string | null; module_overrides: ModuleOverrides | null } | null; plan: { name: string; grace_days: number; features: SubInfo["features"] } | null }>(sql`
     select row_to_json(u.*) as "user",
            (select row_to_json(b.*) from businesses b where b.id = u.business_id) as business,
            coalesce((select json_agg(json_build_object('roleId', r.id, 'isSystem', r.is_system, 'homeScreen', r.home_screen, 'posUiMode', r.pos_ui_mode) order by r.id) from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = u.id), '[]') as roles,
            coalesce((select json_agg(distinct rp.permission_key) from user_roles ur join role_permissions rp on rp.role_id = ur.role_id where ur.user_id = u.id), '[]') as perms,
            coalesce((select json_agg(json_build_object('key', o.permission_key, 'effect', o.effect)) from user_permission_overrides o where o.user_id = u.id), '[]') as overrides,
            coalesce((select json_agg(ul.location_id) from user_locations ul where ul.user_id = u.id), '[]') as locs,
-           (select json_build_object('status', s.status, 'period_end', s.period_end) from subscriptions s where s.business_id = u.business_id) as sub,
+           (select json_build_object('status', s.status, 'period_end', s.period_end, 'module_overrides', s.module_overrides) from subscriptions s where s.business_id = u.business_id) as sub,
            (select json_build_object('name', p.name, 'grace_days', p.grace_days, 'features', p.features) from subscriptions s join plans p on p.id = s.plan_id where s.business_id = u.business_id) as plan
     from users u where u.auth_user_id = ${authUser.id} and u.deleted_at is null limit 1`);
   const r = rows[0];
@@ -190,7 +191,7 @@ export const getSession = cache(async (): Promise<Session | null> => {
   let subRow = r.sub, planRow = r.plan, businessOn = business?.isActive ?? true;
   if (!isDesktop() && business && (await (await import("@/lib/db/tenant")).currentTenant())) {
     const [x] = await (await getControlDb()).execute<{ sub: typeof r.sub; plan: typeof r.plan; on: boolean | null }>(sql`
-      select (select json_build_object('status', s.status, 'period_end', s.period_end) from subscriptions s where s.business_id = ${business.id}) as sub,
+      select (select json_build_object('status', s.status, 'period_end', s.period_end, 'module_overrides', s.module_overrides) from subscriptions s where s.business_id = ${business.id}) as sub,
              (select json_build_object('name', p.name, 'grace_days', p.grace_days, 'features', p.features) from subscriptions s join plans p on p.id = s.plan_id where s.business_id = ${business.id}) as plan,
              (select b.is_active from businesses b where b.id = ${business.id}) as "on"`);
     subRow = x?.sub ?? null; planRow = x?.plan ?? null; businessOn = x?.on ?? true;
@@ -202,7 +203,7 @@ export const getSession = cache(async (): Promise<Session | null> => {
   }
   // the desktop app: its licence decides (docs/19 §6); the website: the subscription
   const sub = (isDesktop() ? await (await import("@/lib/desktop/licence-state")).desktopLicenceSub() : null)
-    ?? subscriptionState(subRow ? { status: subRow.status, periodEnd: subRow.period_end } : null, planRow ? { name: planRow.name, graceDays: planRow.grace_days, features: planRow.features ?? {} } : null);
+    ?? subscriptionState(subRow ? { status: subRow.status, periodEnd: subRow.period_end, moduleOverrides: subRow.module_overrides } : null, planRow ? { name: planRow.name, graceDays: planRow.grace_days, features: planRow.features ?? {} } : null);
   if (business) business.enabledModules = planModules(business.enabledModules ?? {}, sub.features);
   if (sub.readOnly) perms = new Set([...perms].filter(keepWhenReadOnly));
   const session: Session = { user, business, permissions: perms, denied, locationIds: r.locs.map(Number), start: resolveStart(user, r.roles), sub,
@@ -222,7 +223,7 @@ function camel(row: Record<string, unknown>) {
 
 export function can(session: Session, key: string, ctx?: { locationId?: number }): boolean {
   if (session.denied.has(key)) return false;
-  const mod = key.split(".")[0]!;
+  const mod = moduleOfPermission(key);
   if (!CORE_MODULES.has(mod) && !session.business?.enabledModules?.[mod]) return false;
   if (ctx?.locationId !== undefined && !session.permissions.has("location.access_all") && !session.locationIds.includes(ctx.locationId)) return false;
   return session.permissions.has(key);

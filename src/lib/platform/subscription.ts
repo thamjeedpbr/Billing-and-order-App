@@ -1,4 +1,4 @@
-import { effectiveModules } from "@/lib/modules/registry";
+import { allowedModules, effectiveModules, type ModuleOverrides } from "@/lib/modules/registry";
 
 /**
  * A business's standing on its plan (docs/19 §6), worked out from the subscription's dates — nothing to keep in sync
@@ -22,15 +22,22 @@ export type SubInfo = {
 
 const DAY = 86400_000;
 
+/** The plan's features with the company's own module changes applied (Super admin › business › Plan, docs/19 §13). */
+export function companyFeatures(features: SubInfo["features"], overrides?: ModuleOverrides | null): SubInfo["features"] {
+  const modules = allowedModules(features.modules ?? null, overrides);
+  const { modules: _, ...rest } = features;
+  return modules ? { ...rest, modules } : rest;
+}
+
 export function subscriptionState(
-  sub: { status: string; periodEnd: string | Date | null } | null,
+  sub: { status: string; periodEnd: string | Date | null; moduleOverrides?: ModuleOverrides | null } | null,
   plan: { name: string; graceDays: number; features: SubInfo["features"] } | null,
   now = new Date(),
 ): SubInfo {
   if (!sub || !plan) return { state: "unmanaged", readOnly: false, planName: null, periodEnd: null, graceUntil: null, daysLeft: null, features: {} };
   const end = sub.periodEnd ? new Date(sub.periodEnd) : null;
   const grace = end ? new Date(end.getTime() + plan.graceDays * DAY) : null;
-  const base = { planName: plan.name, periodEnd: end?.toISOString() ?? null, graceUntil: grace?.toISOString() ?? null, features: plan.features ?? {} };
+  const base = { planName: plan.name, periodEnd: end?.toISOString() ?? null, graceUntil: grace?.toISOString() ?? null, features: companyFeatures(plan.features ?? {}, sub.moduleOverrides) };
   if (sub.status === "suspended" || sub.status === "cancelled") return { ...base, state: sub.status, readOnly: true, daysLeft: 0 };
   if (!end || now <= end) return { ...base, state: sub.status === "trial" ? "trial" : "active", readOnly: false, daysLeft: end ? Math.ceil((end.getTime() - now.getTime()) / DAY) : null };
   if (grace && now <= grace) return { ...base, state: "past_due", readOnly: false, daysLeft: Math.ceil((grace.getTime() - now.getTime()) / DAY) };

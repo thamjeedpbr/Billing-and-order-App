@@ -14,6 +14,7 @@ import { extendPeriod, subscriptionState } from "@/lib/platform/subscription";
 import { addToDirectory, changeTenantAddress, checkDatabase, checkDeviceLogin, checkSameBusiness, createBusinessInDatabase, markTenant, migrateTenant, recordTenant, seedCompany, setDeviceAddress } from "./tenants";
 import { OPTIONAL_MODULES, SETUPS } from "@/lib/platform/constants";
 import { SHOP_TYPE_KEYS } from "@/lib/modules/shop-types";
+import { allowedModules, isModuleKey, normaliseEnabled, withRequired, type ModuleOverrides } from "@/lib/modules/registry";
 import { companyLimit } from "@/lib/platform/deployment";
 import { cookies, headers } from "next/headers";
 import { countryById, DEFAULT_COUNTRY, newBusinessFields } from "@/lib/countries";
@@ -127,7 +128,7 @@ export async function getBusinessAdmin(id: number) {
   const data = await withBusiness(tenant ? id : null, fromData).catch(() => ({ usage: NO_USAGE, users: [] as AdminUser[], unreadable: true }));
   return {
     business: b, subscription: sub?.sub ?? null, plan: sub?.plan ?? null, payments, usage: data.usage, users: data.users, usersUnreadable: "unreadable" in data, tenant: tenant ?? null,
-    state: subscriptionState(sub ? { status: sub.sub.status, periodEnd: sub.sub.periodEnd } : null, sub ? { name: sub.plan.name, graceDays: sub.plan.graceDays, features: sub.plan.features } : null),
+    state: subscriptionState(sub ? { status: sub.sub.status, periodEnd: sub.sub.periodEnd, moduleOverrides: sub.sub.moduleOverrides } : null, sub ? { name: sub.plan.name, graceDays: sub.plan.graceDays, features: sub.plan.features } : null),
   };
 }
 
@@ -153,6 +154,41 @@ export const assignPlan = superAction({
     });
     revalidatePath("/admin", "layout");
     return { id: row.id };
+  },
+});
+
+/**
+ * docs/19 §13: give one company a module its plan doesn't include, or take away one it does. `modules` is the full list
+ * the company may use; what is stored is the difference from the plan, so a later change to the plan still reaches it.
+ * A module given to it here is switched on in its own settings too, so it shows straight away.
+ */
+export const setCompanyModules = superAction({
+  schema: z.object({ businessId: z.coerce.number().int(), modules: z.array(z.enum(OPTIONAL_MODULES)) }),
+  run: async ({ businessId, modules }, session) => {
+    const db = await getControlDb();
+    const [row] = await db.select({ sub: s.subscriptions, plan: s.plans }).from(s.subscriptions).innerJoin(s.plans, eq(s.plans.id, s.subscriptions.planId)).where(eq(s.subscriptions.businessId, businessId));
+    if (!row) throw new AppError("Put the company on a plan first — without one it has every module");
+    const chosen = new Set(modules.flatMap((m) => withRequired(m)));
+    const inPlan: readonly string[] = row.plan.features.modules ?? OPTIONAL_MODULES;
+    const overrides: ModuleOverrides = { add: [...chosen].filter((m) => !inPlan.includes(m)), remove: inPlan.filter((m) => isModuleKey(m) && !chosen.has(m)) };
+    const before = new Set(allowedModules(row.plan.features.modules ?? null, row.sub.moduleOverrides) ?? OPTIONAL_MODULES);
+    await db.transaction(async (tx) => {
+      await tx.update(s.subscriptions).set({ moduleOverrides: overrides, updatedAt: new Date() }).where(eq(s.subscriptions.id, row.sub.id));
+      await logPlatform(tx, { businessId, userId: session.user.id, entity: "subscription", entityId: row.sub.id, action: "modules_changed", changes: { ...overrides } });
+    });
+    const given = [...chosen].filter((m) => !before.has(m));
+    if (given.length) {
+      const [tenant] = await db.select({ kind: s.tenantDatabases.kind }).from(s.tenantDatabases).where(eq(s.tenantDatabases.businessId, businessId));
+      // an offline-only company keeps its switches on its PCs; it switches the module on there
+      if (tenant?.kind !== "offline") await withBusiness(tenant ? businessId : null, async () => {
+        const data = await getDb();
+        const [b] = await data.select({ m: s.businesses.enabledModules }).from(s.businesses).where(eq(s.businesses.id, businessId));
+        const on = { ...((b?.m ?? {}) as Record<string, boolean>), ...Object.fromEntries(given.map((m) => [m, true])) };
+        await data.update(s.businesses).set({ enabledModules: normaliseEnabled(on), updatedAt: new Date() }).where(eq(s.businesses.id, businessId));
+      });
+    }
+    revalidatePath("/admin", "layout");
+    return { added: overrides.add!.length, removed: overrides.remove!.length };
   },
 });
 

@@ -5,8 +5,6 @@ import { saveBusinessForm } from "@/lib/services/business";
 import { Alert, Button, Card, Checkbox, Field, Input, Select } from "@/components/ui";
 import { SALE_COLUMNS, saleUiSettings, type DiscountKind } from "@/lib/sale-settings";
 import { supplierBillRule } from "@/lib/supplier-bill";
-import { MODULE_REGISTRY, type ModuleDef } from "@/lib/modules/registry";
-import { SHOP_TYPES, SHOP_TYPE_KEYS } from "@/lib/modules/shop-types";
 import { activeCountries, countryById, countryDefaults, countryLabel, DEFAULT_COUNTRY } from "@/lib/countries";
 import { allowedTaxSystems, defaultTaxLabel, defaultTaxSystem, TAX_SYSTEMS, taxSystemOf, VAT_PRESETS } from "@/lib/tax-system";
 
@@ -31,10 +29,7 @@ function vatLabel(countryId: number) {
   return p ? `${p.tax === "VAT" ? "VAT" : `VAT-type (${p.tax})`} — ${c!.name} ${p.standard}%` : "VAT (generic — add your rates)";
 }
 
-const MODULES: readonly ModuleDef[] = MODULE_REGISTRY;
-const LABEL = Object.fromEntries(MODULE_REGISTRY.map((m) => [m.key, m.label])) as Record<string, string>;
-
-export function BusinessForm({ b, planModules = null, planName = null }: { b: Record<string, unknown> & { enabledModules: Record<string, boolean>; shopType?: string }; planModules?: string[] | null; planName?: string | null }) {
+export function BusinessForm({ b }: { b: Record<string, unknown> }) {
   const [state, formAction, pending] = useActionState(saveBusinessForm, null);
   // the tax systems on offer follow the country picked: GST only for India, VAT for every other country
   const [countryId, setCountryId] = useState(Number(b.countryId) || DEFAULT_COUNTRY.id);
@@ -137,21 +132,7 @@ export function BusinessForm({ b, planModules = null, planName = null }: { b: Re
         <h2 className="mt-2 font-bold">Purchases</h2>
         <Checkbox name="pur_bill_required" label="Supplier bill no. is required on every purchase" defaultChecked={billRule.required} />
         <Checkbox name="pur_bill_unique" label="Supplier bill no. must be unique per supplier in a financial year — blocks entering the same bill twice" defaultChecked={billRule.unique} />
-        <h2 className="mt-2 font-bold">Modules</h2>
-        <Field label="Kind of shop" hint="Changing it switches that kind's modules on and adds its starter categories — it never switches anything off">
-          <Select name="shopType" defaultValue={b.shopType ?? "general"}>
-            {SHOP_TYPE_KEYS.map((k) => <option key={k} value={k}>{SHOP_TYPES[k].label} — {SHOP_TYPES[k].desc}</option>)}
-          </Select>
-        </Field>
-        <p className="text-[12px] text-ink-soft">{planName ? `Plan: ${planName}. ` : ""}Switching a module off hides its menus and permissions; its records are kept and come back when you switch it on again.</p>
-        <div className="overflow-hidden rounded border border-line">
-          {MODULES.map((m) => {
-            const outOfPlan = !!planModules && !planModules.includes(m.key);
-            const needs = (m.requires ?? []).map((r) => LABEL[r] ?? r);
-            return <ColRow key={m.key} name={outOfPlan ? undefined : `module_${m.key}`} label={m.label} hint={needs.length ? `${m.desc} · also switches on ${needs.join(", ")}` : m.desc}
-              defaultChecked={!outOfPlan && Boolean(b.enabledModules?.[m.key])} disabled={outOfPlan} tag={outOfPlan ? "Not in your plan" : undefined} />;
-          })}
-        </div>
+        <p className="text-[12px] text-ink-soft">Kitchen, Lanes, Repair and the other modules are switched on or off in <a href="/settings/modules" className="text-brand hover:underline">Settings › Modules</a>.</p>
         <div className="pt-2"><Button type="submit" disabled={pending} hotkey="Ctrl+S">{pending ? "Saving…" : "Save settings"}</Button></div>
       </Card>
     </form>
@@ -159,7 +140,7 @@ export function BusinessForm({ b, planModules = null, planName = null }: { b: Re
 }
 
 /** One row of the column list: a switch-like checkbox, or a locked "always shown" row. */
-function ColRow({ name, label, hint, defaultChecked, locked, disabled, tag }: { name?: string; label: string; hint?: string; defaultChecked?: boolean; locked?: boolean; disabled?: boolean; tag?: string }) {
+export function ColRow({ name, label, hint, defaultChecked, locked, disabled, tag }: { name?: string; label: string; hint?: string; defaultChecked?: boolean; locked?: boolean; disabled?: boolean; tag?: string }) {
   const off = locked || disabled;
   return (
     // `relative` keeps the visually-hidden checkbox inside this row: otherwise focusing it on click scrolls the page

@@ -6,8 +6,13 @@ import { paymentOptions } from "@/lib/services/purchase-options";
 import { SimpleMoney } from "@/components/money/SimpleMoney";
 import { EmptyState, LinkButton } from "@/components/ui";
 import type { SPRec } from "@/lib/list-params";
+import { localDate } from "@/lib/reports/range";
 
-/** Make payment: one person, one amount, one button (docs/mockups/simple-everyday.html). `?contact=<id>` opens it for that person. */
+/**
+ * Make payment: one person, one amount, one button (docs/mockups/simple-everyday.html), with one search over everything
+ * that can be paid and a new expense / a customer's advance given back on the same screen (docs/mockups/make-payment-one-screen.html).
+ * `?contact=<id>` opens it for that person.
+ */
 export default async function MakePayment({ searchParams }: { searchParams: Promise<SPRec> }) {
   const session = await requirePermission("payment.create");
   const sp = await searchParams;
@@ -23,7 +28,8 @@ export default async function MakePayment({ searchParams }: { searchParams: Prom
       : Promise.resolve([]),
   ]);
   return (
-    <SimpleMoney direction="out" sym={session.business!.currencySymbol} locationId={locationId} locationName={loc[0]?.name ?? null} methods={methods} accounts={accounts} initialContact={contact[0] ?? null}
-      can={{ contacts: can(session, "payment.pay_contact_due"), addCustomer: can(session, "contact.customer.create"), expense: can(session, "expense.create"), transfer: can(session, "account.transfer") }} />
+    <SimpleMoney direction="out" sym={session.business!.currencySymbol} locationId={locationId} locationName={loc[0]?.name ?? null} methods={methods} accounts={accounts} initialContact={contact[0] ?? null} today={localDate(session.business!.timeZone ?? "Asia/Kolkata")}
+      can={{ contacts: can(session, "payment.pay_contact_due"), addCustomer: can(session, "contact.customer.create"), expense: can(session, "expense.create"), transfer: can(session, "account.transfer"),
+        refund: can(session, "payment.refund"), payExpense: can(session, "expense.pay"), addHead: can(session, "expense.categories.manage") }} />
   );
 }

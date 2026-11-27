@@ -233,7 +233,7 @@ installation carries a **signed** limit on how many companies it may hold (`src/
 | Shop | printer | 3 users, 1 shop |
 | Restaurant | kitchen, printer, delivery | 5 users, 1 shop |
 | **Mobile shop** | repair, used_devices, printer, commissions | 5 users, 1 shop |
-| **Mobile shop Pro** | repair, used_devices, rental, printer, commissions, lanes | 15 users, 3 shops |
+| **Mobile shop Pro** | repair, used_devices, rental, printer, commissions, lanes, lane_reports | 15 users, 3 shops |
 | **Repair centre** | repair, printer, commissions | 5 users, 1 shop |
 | **Rental shop** | rental, printer, delivery | 5 users, 1 shop |
 | **Used-phone dealer** | used_devices, repair, printer | 3 users, 1 shop |
@@ -241,4 +241,7 @@ installation carries a **signed** limit on how many companies it may hold (`src/
 
 - **Shop type** (`businesses.shop_type`: general, restaurant, mobile_shop, repair_centre, rental, used_phones) is a step on Super admin › New business and in first-run setup. It presets modules and seed data (doc 25 §3.1). The super admin is warned when the chosen shop type needs a module that the chosen plan lacks.
 - **Gate:** a module is on when it is core, or when it is in the plan (or the plan lists no modules), switched on in `businesses.enabled_modules`, and its required modules are on. **The plan is a ceiling.** Changing plans never rewrites `enabled_modules`; modules outside the new plan simply stop working (data kept) and come back if the plan allows them again.
+- **A company's own modules (2026-11-27).** Super admin › Businesses › a business › *Plan & payments* › **Modules** lists every module, ticked from the plan. Ticking one the plan lacks adds it for that company only; unticking one removes it. Stored as the difference (`subscriptions.module_overrides` = `{ add, remove }`), so a later change to the plan still reaches the company. The ceiling becomes plan + add − remove (`allowedModules`, `companyFeatures` in `subscriptionState`); the desktop licence carries the same list. A module added this way is also switched on in the company's `enabled_modules`.
+- **Lane reports** are a module of their own (`lane_reports`, needs `lanes`); their permission keys stay `lanes.reports.*` and `moduleOfPermission()` maps them to it. Migration 0055 switched it on for every business and plan that had lanes.
+- **Companies switch modules** in Settings › **Modules** (moved out of Business profile), within that ceiling.
 - **Existing plans** keep their `features.modules`. Plans with no list mean "all", so they include the new modules; the release note asks the super admin to review them.

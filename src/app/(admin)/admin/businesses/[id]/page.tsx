@@ -6,6 +6,7 @@ import { describeActivity, listActivity } from "@/lib/services/platform-overview
 import { AdminDevices } from "@/components/admin/AdminDevices";
 import { OfflineActivation } from "@/components/admin/OfflineActivation";
 import { SubscriptionActions } from "@/components/admin/SubscriptionActions";
+import { CompanyModules } from "@/components/admin/CompanyModules";
 import { TenantActions } from "@/components/admin/TenantActions";
 import { MoveBusiness } from "@/components/admin/MoveBusiness";
 import { BusinessUsers } from "@/components/admin/BusinessUsers";
@@ -141,6 +142,7 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
                 </dl>
               )}
             </Box>
+            <CompanyModules businessId={b.id} planName={sub && plan ? plan.name : null} planModules={plan?.features.modules ?? null} overrides={sub?.moduleOverrides ?? {}} />
             <Box title="Payments">
               {d.payments.length === 0 ? <Empty>No payments recorded.</Empty> : (
                 <div className="max-lg:overflow-x-auto">

@@ -36,8 +36,6 @@ const schema = z.object({
   skuPrefix: z.string().trim().nullable(),
   enableProductExpiry: z.preprocess((v) => v === "on" || v === true, z.boolean()),
   transactionEditDays: z.coerce.number().int().min(0),
-  enabledModules: z.record(z.string(), z.boolean()),
-  shopType: z.enum(SHOP_TYPE_KEYS).optional(),
   pos: z.object({ allow_overselling: z.boolean(), require_register: z.boolean(), require_serial: z.boolean().default(false), round_to_whole: z.boolean(), ui_mode: z.enum(["classic", "simple"]), language: z.enum(["en", "ml", "hi"]) }),
   manufacturing: z.object({ allow_negative: z.boolean() }),
   payments: z.object({ opening_first: z.boolean() }),
@@ -52,15 +50,7 @@ export const saveBusiness = action({
   schema, permission: "settings.business",
   run: async (input, session) => {
     const db = await getDb();
-    const { enabledModules: asked, shopType, pos, manufacturing, payments, purchases, sales, taxSystem, ...rest } = input;
-    // the plan decides which optional modules can be switched on (docs/19 §2); a module outside the plan keeps the
-    // business's own stored switch (greyed on the form), so a later upgrade brings it back as it was
-    const allowed = session.sub?.features.modules;
-    const [stored] = await db.select({ m: s.businesses.enabledModules, t: s.businesses.shopType }).from(s.businesses).where(eq(s.businesses.id, session.business!.id));
-    const raw = (stored?.m ?? {}) as Record<string, boolean>;
-    const notInPlan = allowed ? Object.entries(asked ?? {}).filter(([k, on]) => on && !allowed.includes(k) && !raw[k]).map(([k]) => k) : [];
-    if (notInPlan.length) throw new AppError(`Your plan doesn't include: ${notInPlan.join(", ")}. Ask us to upgrade the plan.`);
-    const enabledModules = normaliseEnabled(Object.fromEntries(OPTIONAL_MODULES.map((k) => [k, allowed && !allowed.includes(k) ? Boolean(raw[k]) : Boolean(asked?.[k])])));
+    const { pos, manufacturing, payments, purchases, sales, taxSystem, ...rest } = input;
     const cur = (session.business!.settings as Record<string, unknown>) ?? {};
     const settings = { ...cur, pos: { ...((cur.pos as Record<string, unknown>) ?? {}), ...pos }, manufacturing: { ...((cur.manufacturing as Record<string, unknown>) ?? {}), ...manufacturing }, payments: { ...((cur.payments as Record<string, unknown>) ?? {}), ...payments }, purchases: { ...((cur.purchases as Record<string, unknown>) ?? {}), ...purchases }, sales: { ...((cur.sales as Record<string, unknown>) ?? {}), ...sales }, tax: { ...((cur.tax as Record<string, unknown>) ?? {}), system: taxSystem } };
     const wasSystem = taxSystemOf(session.business);
@@ -69,9 +59,7 @@ export const saveBusiness = action({
     // a new tax system (or a new country under VAT) brings its starting rates; a label still on the old default follows it
     const oldLabel = defaultTaxLabel(countryById(session.business!.countryId) ?? country, wasSystem);
     if (!rest.taxLabel1 || (rest.taxLabel1 === oldLabel && (taxSystem !== wasSystem || rest.countryId !== session.business!.countryId))) rest.taxLabel1 = defaultTaxLabel(country, taxSystem);
-    await db.update(s.businesses).set({ ...rest, defaultProfitPercent: String(rest.defaultProfitPercent), enabledModules, settings, updatedAt: new Date() }).where(eq(s.businesses.id, session.business!.id));
-    // a new kind of shop: switch its modules on (never off) and add its starter categories
-    if (shopType && shopType !== stored?.t) await (await import("./provision")).applyShopType(db, session.business!.id, shopType, { keep: enabledModules });
+    await db.update(s.businesses).set({ ...rest, defaultProfitPercent: String(rest.defaultProfitPercent), settings, updatedAt: new Date() }).where(eq(s.businesses.id, session.business!.id));
     if (taxSystem !== wasSystem || (taxSystem === "vat" && rest.countryId !== session.business!.countryId)) await (await import("./seed-defaults")).seedTaxPreset(db, session.business!.id, taxSystem);
     // a business with its own database: the control database's record keeps its name (sign-in page, admin)
     if (await (await import("@/lib/db/tenant")).currentTenant()) {
@@ -84,8 +72,6 @@ export const saveBusiness = action({
 
 export async function saveBusinessForm(_prev: ActionResult<{ ok: boolean }> | null, fd: FormData) {
   const o = Object.fromEntries(fd.entries()) as Record<string, unknown>;
-  o.enabledModules = Object.fromEntries(OPTIONAL_MODULES.map((m) => [m, fd.get(`module_${m}`) === "on"]));
-  if (!fd.get("shopType")) delete o.shopType;
   o.taxSystem = fd.get("taxSystem") || "gst";
   o.pos = { allow_overselling: fd.get("pos_allow_overselling") === "on", require_register: fd.get("pos_require_register") === "on", require_serial: fd.get("pos_require_serial") === "on", round_to_whole: fd.get("pos_round_to_whole") === "on", ui_mode: fd.get("pos_ui_mode") === "simple" ? "simple" : "classic", language: (["ml", "hi"].includes(String(fd.get("pos_language"))) ? String(fd.get("pos_language")) : "en") as "en" | "ml" | "hi" };
   o.manufacturing = { allow_negative: fd.get("mfg_allow_negative") === "on" };
@@ -96,6 +82,34 @@ export async function saveBusinessForm(_prev: ActionResult<{ ok: boolean }> | nu
     discount_defaults: { line: fd.get("disc_line") ?? "fixed", bill: fd.get("disc_bill") ?? "fixed", pos_bill: fd.get("disc_pos_bill") ?? "fixed" },
   };
   return saveBusiness(o);
+}
+
+/**
+ * Settings › Modules: the optional modules switched on, and the kind of shop. The plan decides which can be switched on
+ * (docs/19 §2); a module outside the plan keeps the business's own stored switch (greyed on the form), so a later
+ * upgrade brings it back as it was.
+ */
+export const saveModules = action({
+  schema: z.object({ enabledModules: z.record(z.string(), z.boolean()), shopType: z.enum(SHOP_TYPE_KEYS).optional() }),
+  permission: "settings.business",
+  run: async ({ enabledModules: asked, shopType }, session) => {
+    const db = await getDb();
+    const allowed = session.sub?.features.modules;
+    const [stored] = await db.select({ m: s.businesses.enabledModules, t: s.businesses.shopType }).from(s.businesses).where(eq(s.businesses.id, session.business!.id));
+    const raw = (stored?.m ?? {}) as Record<string, boolean>;
+    const notInPlan = allowed ? Object.entries(asked).filter(([k, on]) => on && !allowed.includes(k) && !raw[k]).map(([k]) => k) : [];
+    if (notInPlan.length) throw new AppError(`Your plan doesn't include: ${notInPlan.join(", ")}. Ask us to upgrade the plan.`);
+    const enabledModules = normaliseEnabled(Object.fromEntries(OPTIONAL_MODULES.map((k) => [k, allowed && !allowed.includes(k) ? Boolean(raw[k]) : Boolean(asked[k])])));
+    await db.update(s.businesses).set({ enabledModules, updatedAt: new Date() }).where(eq(s.businesses.id, session.business!.id));
+    // a new kind of shop: switch its modules on (never off) and add its starter categories
+    if (shopType && shopType !== stored?.t) await (await import("./provision")).applyShopType(db, session.business!.id, shopType, { keep: enabledModules });
+    revalidatePath("/", "layout");
+    return { ok: true };
+  },
+});
+
+export async function saveModulesForm(_prev: ActionResult<{ ok: boolean }> | null, fd: FormData) {
+  return saveModules({ enabledModules: Object.fromEntries(OPTIONAL_MODULES.map((m) => [m, fd.get(`module_${m}`) === "on"])), ...(fd.get("shopType") ? { shopType: fd.get("shopType") } : {}) });
 }
 
 /**

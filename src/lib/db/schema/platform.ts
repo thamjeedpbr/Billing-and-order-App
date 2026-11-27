@@ -4,6 +4,7 @@ import { id, fk, money, timestamps } from "./_shared";
 import { businesses } from "./tenant";
 import { users } from "./auth";
 import { countries } from "./countries";
+import type { ModuleOverrides } from "../../modules/registry";
 
 // docs/19 — platform (SaaS) tables, managed by the super admin. Plans are global; a subscription belongs to one business.
 
@@ -54,6 +55,8 @@ export const subscriptions = pgTable("subscriptions", {
   periodEnd: timestamp("period_end", { withTimezone: true }),          // null = no end (one-time plans)
   devicesAllowed: integer("devices_allowed").notNull().default(1),
   updatesUntil: timestamp("updates_until", { withTimezone: true }),
+  // this company's own changes to its plan's modules (lib/modules/registry.ts allowedModules, docs/19 §13)
+  moduleOverrides: jsonb("module_overrides").notNull().default(sql`'{}'::jsonb`).$type<ModuleOverrides>(),
   notes: text("notes"),
   ...timestamps,
 }, (t) => [uniqueIndex("subscriptions_business_uq").on(t.businessId)]);

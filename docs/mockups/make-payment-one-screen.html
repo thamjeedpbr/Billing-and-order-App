@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Make payment — everything on one screen</title>
+<style>
+  /* Same tokens as ui-refresh.html / simple-everyday.html: blue and white only, red for warnings. */
+  :root {
+    --chrome: #0B3D91; --money: #1A5FE0; --money-2: #124AA6; --money-soft: #E8F0FD;
+    --stop: #C62828; --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --paper: #FFFFFF; --rule: #D5DEEA; --rule-soft: #E6ECF5; --well: #F4F7FC;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 36px 20px 80px; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 15px; line-height: 1.4; font-feature-settings: "tnum"; }
+  h1, h2, p, ul { margin: 0; }
+  .wrap { max-width: 1240px; margin: 0 auto; }
+  .intro h1 { font-size: 28px; font-weight: 600; }
+  .intro p { max-width: 80ch; color: var(--ink-2); margin-top: 6px; font-size: 16px; }
+  .caption { margin: 40px 0 12px; font-weight: 600; color: #22304a; font-size: 19px; }
+  .caption small { display: block; font-weight: 400; color: var(--ink-2); margin-top: 2px; font-size: 14.5px; max-width: 90ch; }
+  .row { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+  .stage { flex: 1 1 560px; background: rgba(18,28,46,.35); border-radius: 12px; padding: 28px 20px; display: flex; justify-content: center; }
+  .notes { flex: 1 1 280px; font-size: 14.5px; color: var(--ink-2); max-width: 46ch; }
+  .notes h2 { font-size: 15px; color: var(--ink); margin-bottom: 6px; }
+  .notes ul { padding-left: 18px; margin-bottom: 14px; }
+  .notes li { margin-bottom: 4px; }
+
+  .screen { width: 560px; background: #EEF3FA; border-radius: 10px; padding: 18px; }
+  .top { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .top h3 { margin: 0; font-size: 22px; font-weight: 600; flex: 1; }
+  .top a { color: var(--money); font-weight: 600; font-size: 13.5px; }
+  .card { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 14px; margin-bottom: 10px; }
+  .ask { font-size: 15.5px; font-weight: 600; margin: 12px 0 8px; display: block; }
+  .ask:first-child { margin-top: 0; }
+  .ask small { font-weight: 400; color: var(--ink-3); font-size: 13px; margin-left: 6px; }
+  .inp { height: 38px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); padding: 0 12px; display: flex; align-items: center; gap: 10px; font-size: 14.5px; }
+  .inp.ph { color: var(--ink-3); }
+  .inp.focus { border-color: var(--money); box-shadow: 0 0 0 3px rgba(26,95,224,.18); }
+  .inp.amt { height: 50px; font-size: 24px; font-weight: 600; }
+  .inp.amt i { font-style: normal; color: var(--ink-3); font-weight: 500; }
+  .choices { display: grid; gap: 8px; }
+  .c2 { grid-template-columns: repeat(2, 1fr); } .c3 { grid-template-columns: repeat(3, 1fr); } .c4 { grid-template-columns: repeat(4, 1fr); } .c5 { grid-template-columns: repeat(5, 1fr); }
+  .ch { min-height: 40px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); display: flex; align-items: center; justify-content: center; font-weight: 500; font-size: 14px; padding: 6px; text-align: center; }
+  .ch.tall { min-height: 54px; flex-direction: column; gap: 1px; line-height: 1.15; }
+  .ch.tall b { font-weight: 600; } .ch.tall span { font-size: 12px; color: var(--ink-3); }
+  .ch.on { border-color: var(--money); background: var(--money-soft); color: var(--money-2); box-shadow: inset 0 0 0 1px var(--money); font-weight: 600; }
+  .ch.on span { color: var(--money-2); }
+  .list { border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; margin-top: 8px; }
+  .grp { background: var(--well); font-size: 12.5px; font-weight: 600; color: var(--ink-2); padding: 5px 10px; border-bottom: 1px solid var(--rule-soft); }
+  .it { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-bottom: 1px solid var(--rule-soft); }
+  .it:last-child { border-bottom: 0; }
+  .it.hl { background: var(--well); }
+  .av { width: 30px; height: 30px; border-radius: 50%; background: var(--money-soft); color: var(--chrome); display: grid; place-items: center; font-size: 12px; font-weight: 600; flex: none; }
+  .av.sq { border-radius: 7px; }
+  .nm { flex: 1; min-width: 0; line-height: 1.2; } .nm b { display: block; font-weight: 500; font-size: 14.5px; } .nm span { font-size: 12.5px; color: var(--ink-3); }
+  .rt { text-align: right; font-size: 13.5px; line-height: 1.2; } .rt b { display: block; color: var(--money); font-weight: 600; } .rt span { color: var(--ink-3); font-size: 12px; }
+  .rt.red b { color: var(--stop); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { height: 30px; border-radius: 999px; border: 1px solid var(--rule-soft); background: var(--well); padding: 0 12px; display: inline-flex; align-items: center; font-size: 13.5px; font-weight: 500; }
+  .chip.on { background: var(--chrome); border-color: var(--chrome); color: #fff; }
+  .chip.add { color: var(--money); border-style: dashed; border-color: var(--rule); background: #fff; font-weight: 600; }
+  .btn { display: flex; align-items: center; justify-content: center; height: 52px; width: 100%; border-radius: 10px; background: var(--money); color: #fff; font-weight: 600; font-size: 17px; margin-top: 12px; }
+  .soft { background: var(--well); border-radius: 8px; padding: 8px 12px; font-size: 14px; color: var(--ink-2); margin-top: 10px; }
+  .who { display: flex; align-items: center; gap: 10px; border: 1px solid var(--rule); border-radius: 8px; padding: 8px 10px; }
+  .chg { border: 1px solid var(--rule); border-radius: 7px; padding: 4px 10px; font-size: 13px; font-weight: 600; }
+  .more { display: flex; justify-content: space-between; border-top: 1px solid var(--rule-soft); margin-top: 12px; padding-top: 8px; font-weight: 600; font-size: 14px; }
+  .muted { font-size: 12.5px; color: var(--ink-3); }
+  .tag { font-size: 11.5px; font-weight: 600; color: var(--stop); background: #FBEAEA; border-radius: 4px; padding: 1px 6px; margin-left: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="intro">
+    <h1>Make payment, everything on one screen</h1>
+    <p>Today, Expense opens another page. Here nothing leaves the screen: one search finds anyone or anything you can pay,
+      the tiles stay at the top, and whatever you pick opens right under them. Adding a new expense and giving a customer's
+      advance back happen here too, in three steps.</p>
+  </div>
+
+  <!-- 1 -->
+  <div class="caption">1. Opening the screen: search first, tiles under it
+    <small>The search is the first thing and has the cursor. Under it are the five tiles; the space below them is where the chosen one opens.</small></div>
+  <div class="row">
+    <div class="stage"><div class="screen">
+      <div class="top"><h3>Make payment</h3><a>Many payments at once</a></div>
+      <div class="card">
+        <div class="inp focus ph">🔍&nbsp; Search a supplier, staff member, customer or unpaid expense</div>
+        <span class="ask">Or pick what you are paying for</span>
+        <div class="choices c5">
+          <div class="ch tall"><b>Supplier</b><span>stock bought</span></div>
+          <div class="ch tall"><b>Expense</b><span>rent, fuel, tea</span></div>
+          <div class="ch tall"><b>Salary</b><span>or advance</span></div>
+          <div class="ch tall"><b>Customer</b><span>give advance back</span></div>
+          <div class="ch tall"><b>Move money</b><span>cash ⇄ bank</span></div>
+        </div>
+      </div>
+      <div class="card">
+        <span class="ask">Waiting to be paid <small>tap one to pay it</small></span>
+        <div class="list">
+          <div class="it"><div class="av">AT</div><div class="nm"><b>Asha Traders</b><span>Supplier · 98470 12345</span></div><div class="rt"><b>you owe ₹18,400</b><span>for 12 days</span></div></div>
+          <div class="it"><div class="av sq">₹</div><div class="nm"><b>Shop rent, November</b><span>Unpaid expense · EXP-0142</span></div><div class="rt red"><b>₹15,000 not paid</b><span>since 1 Nov</span></div></div>
+          <div class="it"><div class="av">KM</div><div class="nm"><b>Kiran Mobiles</b><span>Supplier</span></div><div class="rt"><b>you owe ₹6,250</b><span>for 4 days</span></div></div>
+        </div>
+      </div>
+    </div></div>
+    <div class="notes">
+      <h2>What changes</h2>
+      <ul>
+        <li>A search box on top, before any tile. You can type straight away.</li>
+        <li>A fifth tile, <b>Customer</b>, to give a customer's advance (wallet) back.</li>
+        <li>Under the tiles, a short "Waiting to be paid" list: the suppliers you owe most and any unpaid expense, so the usual payment is one tap.</li>
+      </ul>
+      <h2>Who sees what</h2>
+      <ul><li>Each tile and each kind of result shows only if the user's role allows it (supplier dues, expenses, refunds, moving money), as today.</li></ul>
+    </div>
+  </div>
+
+  <!-- 2 -->
+  <div class="caption">2. Typing in the search: everything, grouped
+    <small>One list, in groups. Picking a row opens the payment for it under the tiles, the same way as now.</small></div>
+  <div class="row">
+    <div class="stage"><div class="screen">
+      <div class="top"><h3>Make payment</h3><a>Many payments at once</a></div>
+      <div class="card">
+        <div class="inp focus">🔍&nbsp; ra</div>
+        <div class="list">
+          <div class="grp">Suppliers</div>
+          <div class="it hl"><div class="av">RA</div><div class="nm"><b>Raja Agencies</b><span>Supplier · 99460 22110</span></div><div class="rt"><b>you owe ₹9,800</b><span>for 20 days</span></div></div>
+          <div class="grp">Staff</div>
+          <div class="it"><div class="av">RK</div><div class="nm"><b>Rahul K</b><span>Staff · salary or advance</span></div></div>
+          <div class="grp">Unpaid expenses</div>
+          <div class="it"><div class="av sq">₹</div><div class="nm"><b>Electricity, Oct</b><span>EXP-0131 · paid to Raju Electricals</span></div><div class="rt red"><b>₹3,420 not paid</b></div></div>
+          <div class="grp">Customers with an advance</div>
+          <div class="it"><div class="av">RM</div><div class="nm"><b>Ravi Menon</b><span>Customer · 90480 55621</span></div><div class="rt"><b>advance ₹2,000</b><span>can be given back</span></div></div>
+          <div class="grp">New expense</div>
+          <div class="it"><div class="av sq">+</div><div class="nm"><b>Rent</b><span>Record a new Rent expense</span></div></div>
+          <div class="it"><div class="av sq">+</div><div class="nm"><b>Repairs</b><span>Record a new Repairs expense</span></div></div>
+        </div>
+      </div>
+    </div></div>
+    <div class="notes">
+      <h2>Groups</h2>
+      <ul>
+        <li><b>Suppliers</b> with what you owe them, owed most first.</li>
+        <li><b>Staff</b>: salary, daily wage or advance, as today.</li>
+        <li><b>Unpaid expenses</b>: expenses saved as "not paid yet". Paying one marks it paid.</li>
+        <li><b>Customers with an advance</b>: money held for them that can be handed back.</li>
+        <li><b>New expense</b>: the expense heads that match, to record a new one.</li>
+      </ul>
+      <h2>Keys</h2>
+      <ul><li>↑ ↓ to move, Enter to pick, Esc to clear the search.</li></ul>
+    </div>
+  </div>
+
+  <!-- 3 -->
+  <div class="caption">3. Expense tile: a new expense right here, in three steps
+    <small>No other page. What for, how much, paid from, one button. Anything unpaid is listed first so it isn't recorded twice.</small></div>
+  <div class="row">
+    <div class="stage"><div class="screen">
+      <div class="top"><h3>Make payment</h3><a>Many payments at once</a></div>
+      <div class="card">
+        <div class="inp ph">🔍&nbsp; Search a supplier, staff member, customer or unpaid expense</div>
+        <div class="choices c5" style="margin-top:10px">
+          <div class="ch tall"><b>Supplier</b><span>stock bought</span></div>
+          <div class="ch tall on"><b>Expense</b><span>rent, fuel, tea</span></div>
+          <div class="ch tall"><b>Salary</b><span>or advance</span></div>
+          <div class="ch tall"><b>Customer</b><span>give advance back</span></div>
+          <div class="ch tall"><b>Move money</b><span>cash ⇄ bank</span></div>
+        </div>
+      </div>
+      <div class="card">
+        <span class="ask">Not paid yet <small>2 expenses</small></span>
+        <div class="list" style="margin-top:0">
+          <div class="it"><div class="av sq">₹</div><div class="nm"><b>Shop rent, November</b><span>EXP-0142 · 1 Nov</span></div><div class="rt red"><b>₹15,000</b></div></div>
+          <div class="it"><div class="av sq">₹</div><div class="nm"><b>Electricity, Oct</b><span>EXP-0131 · 28 Oct</span></div><div class="rt red"><b>₹3,420</b></div></div>
+        </div>
+
+        <span class="ask" style="margin-top:16px">New expense: what was it for?</span>
+        <div class="chips">
+          <span class="chip on">Tea &amp; snacks</span><span class="chip">Fuel</span><span class="chip">Rent</span><span class="chip">Electricity</span><span class="chip">Courier</span><span class="chip">Repairs</span><span class="chip">More…</span><span class="chip add">+ New head</span>
+        </div>
+        <span class="ask">How much?</span>
+        <div class="inp amt"><i>₹</i>&nbsp;180</div>
+        <span class="ask">Paid from</span>
+        <div class="choices c4"><div class="ch on">Cash</div><div class="ch">UPI</div><div class="ch">Bank</div><div class="ch">Card</div></div>
+        <div class="more"><span>More options</span><span>⌄</span></div>
+        <div class="muted">Today, Main shop, from Cash drawer · paid to (optional) · note</div>
+        <div class="btn">Record expense, ₹180</div>
+      </div>
+    </div></div>
+    <div class="notes">
+      <h2>The three steps</h2>
+      <ul>
+        <li><b>What for</b>: the expense heads used most come first; "More…" shows the rest; "+ New head" adds one by name (for users allowed to manage heads).</li>
+        <li><b>How much</b>.</li>
+        <li><b>Paid from</b>: cash, UPI, bank, card, same as a supplier payment.</li>
+      </ul>
+      <h2>More options</h2>
+      <ul>
+        <li>Which account, who it was paid to (any contact or staff member), reference number, note.</li>
+        <li>It is dated today. The full expense form (another date, tax, pay later, attach a bill) stays under Expenses › New, linked from here.</li>
+      </ul>
+      <h2>After saving</h2>
+      <ul><li>"Saved as EXP-0143" with <b>Add another</b>; the tiles stay, so the next expense is one tap.</li></ul>
+    </div>
+  </div>
+
+  <!-- 4 -->
+  <div class="caption">4. Customer tile: give a customer's advance back
+    <small>Pick the customer (only those with money held show by default), see the advance, give some or all of it back.</small></div>
+  <div class="row">
+    <div class="stage"><div class="screen">
+      <div class="top"><h3>Make payment</h3><a>Many payments at once</a></div>
+      <div class="card">
+        <div class="choices c5">
+          <div class="ch tall"><b>Supplier</b><span>stock bought</span></div>
+          <div class="ch tall"><b>Expense</b><span>rent, fuel, tea</span></div>
+          <div class="ch tall"><b>Salary</b><span>or advance</span></div>
+          <div class="ch tall on"><b>Customer</b><span>give advance back</span></div>
+          <div class="ch tall"><b>Move money</b><span>cash ⇄ bank</span></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="who"><div class="av">RM</div><div class="nm"><b>Ravi Menon</b><span>90480 55621</span></div><div class="rt"><span>Advance held</span><b style="color:var(--ink)">₹2,000</b></div><span class="chg">Change</span></div>
+        <span class="ask">How much are you giving back?</span>
+        <div class="inp amt"><i>₹</i>&nbsp;2,000.00</div>
+        <div class="chips" style="margin-top:8px"><span class="chip on">All ₹2,000</span><span class="chip">₹500</span><span class="chip">₹1,000</span></div>
+        <span class="ask">Paid from</span>
+        <div class="choices c4"><div class="ch on">Cash</div><div class="ch">UPI</div><div class="ch">Bank</div><div class="ch">Card</div></div>
+        <div class="soft">Their advance becomes ₹0.</div>
+        <div class="btn">Give back ₹2,000</div>
+      </div>
+    </div></div>
+    <div class="notes">
+      <h2>Rules</h2>
+      <ul>
+        <li>Only users allowed to make refunds see this tile.</li>
+        <li>You can't give back more than the advance held; the screen says so before saving.</li>
+        <li>It posts the same refund the Money window does, so it shows on the customer's statement and in the cash register.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+</body>
+</html>

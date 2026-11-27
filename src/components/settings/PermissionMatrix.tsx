@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import type { PermissionDef } from "@/lib/auth/permissions";
+import { moduleOfPermission } from "@/lib/modules/registry";
 
 type Mode = "checkbox" | "override";
 /**
@@ -12,7 +13,7 @@ export function PermissionMatrix({ defs, initial, mode = "checkbox", inherited, 
 }) {
   const groups = useMemo(() => {
     const m = new Map<string, PermissionDef[]>();
-    defs.forEach((d) => { const g = d.key.split(".")[0]!; if (modules && !modules.has(g)) return; m.set(g, [...(m.get(g) ?? []), d]); });
+    defs.forEach((d) => { const g = d.key.split(".")[0]!; if (modules && !modules.has(moduleOfPermission(d.key))) return; m.set(g, [...(m.get(g) ?? []), d]); });
     return [...m.entries()];
   }, [defs, modules]);
   const [checked, setChecked] = useState<Set<string>>(() => new Set(Array.isArray(initial) ? initial : []));
