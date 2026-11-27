@@ -1081,6 +1081,16 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "-- Lane reports became a module of their own (lib/modules/registry.ts): whoever had lanes keeps the lane report\nUPDATE \"businesses\" SET \"enabled_modules\" = \"enabled_modules\" || '{\"lane_reports\": true}'::jsonb WHERE (\"enabled_modules\"->>'lanes') = 'true';",
    "UPDATE \"plans\" SET \"features\" = jsonb_set(\"features\", '{modules}', (\"features\"->'modules') || '[\"lane_reports\"]'::jsonb) WHERE jsonb_typeof(\"features\"->'modules') = 'array' AND (\"features\"->'modules') @> '[\"lanes\"]'::jsonb AND NOT (\"features\"->'modules') @> '[\"lane_reports\"]'::jsonb;"
   ]
+ },
+ {
+  "tag": "0056_company_price",
+  "when": 1795755537610,
+  "hash": "35df78977228bc3066b418b9c848a534e166b50a14856eabec5e9737d6e3df71",
+  "statements": [
+   "ALTER TABLE \"subscriptions\" ADD COLUMN \"custom_price\" numeric(18, 4);",
+   "ALTER TABLE \"subscriptions\" ADD COLUMN \"custom_period\" text;",
+   "ALTER TABLE \"subscriptions\" ADD COLUMN \"price_note\" text;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

@@ -22,7 +22,7 @@ export function monthlyValue(price: string | number | null, period: string | nul
 
 export type AdminBusinessRow = {
   id: number; name: string; created_at: string; is_active: boolean; subdomain: string | null;
-  plan_id: number | null; plan: string | null; price: string | null; period: string | null; grace_days: number | null;
+  plan_id: number | null; plan: string | null; price: string | null; period: string | null; custom_price: boolean | null; grace_days: number | null;
   status: string | null; period_end: string | null; updates_until: string | null;
   data_kind: string | null; data_status: string | null; data_host: string | null;
   users: number; locations: number | null; pcs: number; owner: string | null; last_sale: string | null;
@@ -34,7 +34,9 @@ export async function listBusinessesAdmin(): Promise<AdminBusinessRow[]> {
   const db = await getControlDb();
   const rows = await db.execute<Omit<AdminBusinessRow, "sub">>(sql`
     select b.id, b.name, b.created_at, b.is_active, b.subdomain,
-      p.id as plan_id, p.name as plan, p.price::text as price, p.period, p.grace_days, sub.status, sub.period_end, sub.updates_until,
+      p.id as plan_id, p.name as plan, coalesce(sub.custom_price, p.price)::text as price,
+      case when p.period = 'none' then p.period else coalesce(sub.custom_period, p.period) end as period,
+      (sub.custom_price is not null or (p.period <> 'none' and sub.custom_period is not null)) as custom_price, p.grace_days, sub.status, sub.period_end, sub.updates_until,
       td.kind as data_kind, td.status as data_status, td.host as data_host,
       -- its own database: count its logins here; in this database: its users
       case when td.kind = 'cloud' then (select count(*)::int from login_directory ld where ld.business_id = b.id)

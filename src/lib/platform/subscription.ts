@@ -63,6 +63,19 @@ export function planModules(enabled: Record<string, boolean>, features: SubInfo[
   return effectiveModules(enabled, features.modules ?? null);
 }
 
+/**
+ * What this company pays: its own price and period when the super admin set them (Super admin › business › Plan),
+ * otherwise the plan's. A one-time plan stays one-time; only its price can change.
+ */
+export function companyPrice(
+  plan: { price: string | number; period: string },
+  sub: { customPrice?: string | number | null; customPeriod?: string | null } | null | undefined,
+): { price: string; period: string; custom: boolean } {
+  const price = sub?.customPrice != null ? String(sub.customPrice) : String(plan.price);
+  const period = plan.period === "none" ? "none" : sub?.customPeriod || plan.period;
+  return { price, period, custom: sub?.customPrice != null || (plan.period !== "none" && !!sub?.customPeriod && sub.customPeriod !== plan.period) };
+}
+
 /** "add 1 month" etc. for a payment: from the later of now and the current end, so paying early never loses days. */
 export function extendPeriod(currentEnd: Date | null, period: string, periods: number, now = new Date()): Date | null {
   if (period === "none") return null;

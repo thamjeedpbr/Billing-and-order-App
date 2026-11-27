@@ -62,7 +62,7 @@ export default async function BusinessesPage({ searchParams }: { searchParams: P
                   <tr key={r.id} className={r.is_active ? "" : "opacity-60"}>
                     <td><Link className="font-semibold text-brand hover:underline" href={`/admin/businesses/${r.id}`}>{r.name}</Link><Sub>#{r.id}{r.subdomain ? ` · ${r.subdomain}` : ""} · since {fmtDateShort(r.created_at)}</Sub></td>
                     <td className="max-w-[200px] truncate text-[13px]">{r.owner ?? "—"}</td>
-                    <td>{r.plan ?? "—"}{r.plan && <Sub>{priceLabel(r.price, r.period)}</Sub>}</td>
+                    <td>{r.plan ?? "—"}{r.plan && <Sub>{priceLabel(r.price, r.period)}{r.custom_price ? " · own price" : ""}</Sub>}</td>
                     <td><StatusPill state={r.sub.state} active={r.is_active} /></td>
                     <td className="whitespace-nowrap">{end ? fmtDateShort(end) : r.plan ? "No end" : "—"}{ending}</td>
                     <td className="max-w-[180px] text-[13px]"><DataLabel kind={r.data_kind} status={r.data_status} host={r.data_host} /></td>

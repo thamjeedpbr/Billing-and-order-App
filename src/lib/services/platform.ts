@@ -10,7 +10,7 @@ import * as s from "@/lib/db/schema";
 import { AppError, superAction } from "@/lib/actions";
 import { IMPERSONATE_COOKIE, impersonationToken, realAuthUserId, requireSuperAdmin } from "@/lib/auth/session";
 import { isDesktop } from "@/lib/runtime";
-import { extendPeriod, subscriptionState } from "@/lib/platform/subscription";
+import { companyPrice, extendPeriod, subscriptionState } from "@/lib/platform/subscription";
 import { addToDirectory, changeTenantAddress, checkDatabase, checkDeviceLogin, checkSameBusiness, createBusinessInDatabase, markTenant, migrateTenant, recordTenant, seedCompany, setDeviceAddress } from "./tenants";
 import { OPTIONAL_MODULES, SETUPS } from "@/lib/platform/constants";
 import { SHOP_TYPE_KEYS } from "@/lib/modules/shop-types";
@@ -146,7 +146,10 @@ export const assignPlan = superAction({
     const row = await db.transaction(async (tx) => {
       // a suspended or cancelled business stays so: changing its plan is not reactivating it (that is its own action)
       const [cur] = await tx.select({ status: s.subscriptions.status }).from(s.subscriptions).where(eq(s.subscriptions.businessId, businessId)).for("update");
-      const set = cur && (cur.status === "suspended" || cur.status === "cancelled") ? { ...values, status: cur.status } : values;
+      // a custom price was agreed for the old plan: a different plan starts from its own price again
+      const [was] = await tx.select({ planId: s.subscriptions.planId }).from(s.subscriptions).where(eq(s.subscriptions.businessId, businessId));
+      const fresh = was && was.planId !== planId ? { customPrice: null, customPeriod: null, priceNote: null } : {};
+      const set = { ...(cur && (cur.status === "suspended" || cur.status === "cancelled") ? { ...values, status: cur.status } : values), ...fresh };
       const [r] = await tx.insert(s.subscriptions).values({ businessId, ...values })
         .onConflictDoUpdate({ target: s.subscriptions.businessId, set }).returning({ id: s.subscriptions.id });
       await logPlatform(tx, { businessId, userId: session.user.id, entity: "subscription", entityId: r!.id, action: "plan_assigned", changes: { plan: plan.name, start, periodEnd } });
@@ -154,6 +157,32 @@ export const assignPlan = superAction({
     });
     revalidatePath("/admin", "layout");
     return { id: row.id };
+  },
+});
+
+/**
+ * docs/19 §3: what one company pays, when it differs from its plan — a discount, a yearly deal. Blank price = the plan's
+ * price; blank period = the plan's period. Payments then extend by this period, and the amount suggested is this price.
+ */
+export const setCompanyPrice = superAction({
+  schema: z.object({
+    subscriptionId: z.coerce.number().int(),
+    price: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().min(0, "Price can't be below zero").nullable()),
+    period: z.preprocess((v) => (v === "" || v == null ? null : v), z.enum(["monthly", "quarterly", "yearly"]).nullable()),
+    note: z.string().trim().max(200).nullable().default(null),
+  }),
+  run: async ({ subscriptionId, price, period, note }, session) => {
+    const db = await getControlDb();
+    const [row] = await db.select({ sub: s.subscriptions, plan: s.plans }).from(s.subscriptions).innerJoin(s.plans, eq(s.plans.id, s.subscriptions.planId)).where(eq(s.subscriptions.id, subscriptionId));
+    if (!row) throw new AppError("Subscription not found");
+    if (period && row.plan.period === "none") throw new AppError("A one-time plan has no period — only its price can change", "period");
+    const values = { customPrice: price == null ? null : new Decimal(price).toFixed(4), customPeriod: period === row.plan.period ? null : period, priceNote: note || null };
+    await db.transaction(async (tx) => {
+      await tx.update(s.subscriptions).set({ ...values, updatedAt: new Date() }).where(eq(s.subscriptions.id, subscriptionId));
+      await logPlatform(tx, { businessId: row.sub.businessId, userId: session.user.id, entity: "subscription", entityId: subscriptionId, action: "price_changed", changes: { price: values.customPrice ?? "plan", period: values.customPeriod ?? "plan", note: values.priceNote } });
+    });
+    revalidatePath("/admin", "layout");
+    return companyPrice(row.plan, values);
   },
 });
 
@@ -204,7 +233,7 @@ export const recordPayment = superAction({
       const [row] = await tx.select({ sub: s.subscriptions, plan: s.plans }).from(s.subscriptions).innerJoin(s.plans, eq(s.plans.id, s.subscriptions.planId)).where(eq(s.subscriptions.id, input.subscriptionId)).for("update", { of: s.subscriptions });
       if (!row) throw new AppError("Subscription not found");
       const before = row.sub.periodEnd;
-      const after = input.periods > 0 ? extendPeriod(before, row.plan.period, input.periods) : before;
+      const after = input.periods > 0 ? extendPeriod(before, companyPrice(row.plan, row.sub).period, input.periods) : before;
       // a one-time plan's payment buys updates for its months
       const updatesUntil = row.plan.period === "none" && row.plan.updatesMonths ? extendPeriod(row.sub.updatesUntil, "monthly", row.plan.updatesMonths * Math.max(1, input.periods)) : row.sub.updatesUntil;
       // a payment ends a trial; it never lifts a suspension or a cancellation — Reactivate does that, on purpose

@@ -393,6 +393,13 @@
       "when": 1795754659496,
       "tag": "0055_company_module_overrides",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1795755537610,
+      "tag": "0056_company_price",
+      "breakpoints": true
     }
   ]
 }
