@@ -7,7 +7,7 @@ import * as schema from "../src/lib/db/schema";
 import { PERMISSIONS } from "../src/lib/auth/permissions";
 import type { Session } from "../src/lib/auth/session";
 import { receiveStock, type Tx } from "../src/lib/services/stock";
-import { walletBalance } from "../src/lib/services/customer-balance";
+import { customerBalanceSql, walletBalance } from "../src/lib/services/customer-balance";
 import {
   cancelRentalTx, cancelSchema, collectSchema, collectTx, confirmRentalTx, extendSchema, extendTx, handOverSchema, handOverTx, saveRentalSchema, saveRentalTx, settleSchema, settleTx, takeBackSchema, takeBackTx, moneyOf,
 } from "../src/lib/services/rental";
@@ -600,6 +600,10 @@ run("rental — monthly bills, new-rental add-ons, partial return", () => {
       // 3. a held deposit is the shop's liability, not money paid on the customer's account
       expect(await gl("sys:deposits_held")).toBe(heldBefore - 500);
       expect(await gl(`contact:${f.C}`)).toBe(custBefore);
+      // …and the account balance (sale screen / POS / credit limit) agrees with the statement while it is held
+      const bal = async () => Number((await tx.execute<{ v: string }>(sql`select ${customerBalanceSql(f.C)}::text v`))[0]!.v);
+      expect(await bal()).toBe(Number((await contactLedger(tx, f.C, "customer")).closing));
+      expect(await bal()).toBe(custBefore);
 
       // 2. before handover the whole deposit is owed back and Refund works; cancel then goes through
       expect((await owedTx(tx, f.bid, await rental(a.id))).deposit).toBe("500.00");
@@ -622,6 +626,7 @@ run("rental — monthly bills, new-rental add-ons, partial return", () => {
       expect(await gl(`contact:${f.C}`)).toBe(custBefore);
       expect(await gl("sys:deposits_held")).toBe(heldBefore - 300);
       expect(Number((await contactLedger(tx, f.C, "customer")).closing)).toBe(custBefore);
+      expect(await bal()).toBe(custBefore);
     });
   });
 });

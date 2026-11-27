@@ -7,7 +7,7 @@ import type { Tx } from "./stock";
  * A customer's account balance — the same figure as the closing balance of their statement (ledger.ts contactLedger):
  * opening balance + billed invoices − credit notes − money received + money paid back (refunds). Positive = they owe
  * us; negative = we hold their money (an advance, or an order paid ahead). Payments that settled an expense are not
- * trade with the customer, as on the statement.
+ * trade with the customer, and a held refundable deposit counts only once set against a bill, as on the statement.
  *
  * Used for "Outstanding due" on the sale screen / POS and for the credit-limit check, so an advance or a payment
  * against the opening balance counts (summing only unpaid invoices missed both).
@@ -17,8 +17,11 @@ export const customerBalanceSql = (contactId: SQLWrapper | number) => sql`(
   + coalesce((select sum(case when d.type = 'sale' then d.grand_total else -d.grand_total end) from documents d
       where d.contact_id = ${contactId} and d.type in ('sale', 'sale_return') and d.status = 'final'), 0)
   - coalesce((select sum(case when p.direction = 'in' then p.amount else -p.amount end) from payments p
-      where p.contact_id = ${contactId} and p.deleted_at is null
+      where p.contact_id = ${contactId} and p.deleted_at is null and p.purpose <> 'deposit'
         and not exists (select 1 from payment_allocations ea join documents ed on ed.id = ea.document_id where ea.payment_id = p.id and ed.type = 'expense')), 0)
+  -- a refundable deposit counts only the part set against a final bill (held money and its refund are not trade), as on the statement
+  - coalesce((select sum(a.amount) from payments p join payment_allocations a on a.payment_id = p.id join documents d on d.id = a.document_id and d.status = 'final'
+      where p.contact_id = ${contactId} and p.deleted_at is null and p.purpose = 'deposit' and p.direction = 'in' and not p.is_refund), 0)
   + coalesce((select sum(case when l.dr_key = 'contact:' || ${contactId} || ':c' then l.amount else -l.amount end)
       from journal_lines l join journals j on j.id = l.journal_id
       where j.cancelled_at is null and (l.dr_key = 'contact:' || ${contactId} || ':c' or l.cr_key = 'contact:' || ${contactId} || ':c')), 0)
