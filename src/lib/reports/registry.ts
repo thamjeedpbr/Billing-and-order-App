@@ -19,7 +19,7 @@ import { PERFORMANCE_REPORTS as PERF } from "@/lib/services/reports/performance"
 export const REPORTS: ReportDef[] = [
   ...SALES_REPORTS, ...PERF.sales, ...PURCHASE_REPORTS, ...PERF.purchases, ...STOCK_REPORTS, ...CONTACT_REPORTS, ...PERF.contacts, ...PAYMENT_REPORTS, ...TAX_REPORTS, ...GSTR_REPORTS, ...VAT_REPORTS, ...PROFIT_REPORTS,
   ...EXPENSE_REPORTS, ...PERF.expenses, ...COMMISSION_REPORTS, ...MANUFACTURING_REPORTS, ...KITCHEN_REPORTS,
-  { slug: "lanes", title: "Lane / rep collection report", group: "lanes", description: "Sales, collections, accounts and stops per lane, rep and customer.", perm: "lanes.reports.own", module: "lanes", href: "/reports/lanes" },
+  { slug: "lanes", title: "Lane / rep collection report", group: "lanes", description: "Sales, collections, accounts and stops per lane, rep and customer.", perm: "lanes.reports.own", module: "lane_reports", href: "/reports/lanes" },
   // shop-type modules (docs/25): each keeps its own reports page
   { slug: "repairs", title: "Repair reports", group: "shop", description: "Jobs, repair profit, parts used, open jobs, advances held, technicians, re-entries.", perm: "repair.report.own", module: "repair", href: "/repairs/reports" },
   { slug: "used-devices", title: "Used phone reports", group: "shop", description: "Used stock and its age, profit per phone, bought and sold, by brand, margin-scheme sales.", perm: "used_devices.report", module: "used_devices", href: "/used-devices/reports" },

@@ -21,6 +21,8 @@ export const MODULE_REGISTRY = [
   { key: "delivery", label: "Delivery", desc: "Delivery orders, zones, riders, COD" },
   { key: "manufacturing", label: "Manufacturing", desc: "Recipes / BOM, production orders" },
   { key: "lanes", label: "Lanes (van sales)", desc: "Routes, trips, field collection" },
+  // split off lanes: its permission keys stay `lanes.reports.*` (PERMISSION_SUBMODULES below maps them here)
+  { key: "lane_reports", label: "Lane reports", desc: "Sales, collections and stops per lane and rep", requires: ["lanes"] },
   { key: "commissions", label: "Staff commissions", desc: "Rules, ledger, payouts" },
   // docs/25 — shop-type modules
   { key: "repair", label: "Repair", desc: "Repair jobs, technicians, parts and a tracking link" },
@@ -35,6 +37,33 @@ export const MODULE_REGISTRY = [
 export type ModuleKey = (typeof MODULE_REGISTRY)[number]["key"];
 export const OPTIONAL_MODULES = MODULE_REGISTRY.map((m) => m.key) as [ModuleKey, ...ModuleKey[]];
 export const MODULE_LABELS = Object.fromEntries(MODULE_REGISTRY.map((m) => [m.key, m.label])) as Record<ModuleKey, string>;
+
+/**
+ * Permission keys that belong to a module other than the one their first segment names: a part split off into a module
+ * of its own keeps its keys (roles keep working) and is switched by its own module.
+ */
+const PERMISSION_SUBMODULES: ReadonlyArray<readonly [prefix: string, module: ModuleKey]> = [["lanes.reports.", "lane_reports"]];
+
+/** The module that switches a permission key on and off (`lanes.view` → lanes, `lanes.reports.own` → lane_reports). */
+export function moduleOfPermission(key: string): string {
+  for (const [prefix, m] of PERMISSION_SUBMODULES) if (key.startsWith(prefix)) return m;
+  return key.split(".")[0]!;
+}
+
+/**
+ * docs/19 §13: a company's own changes to its plan's modules (Super admin › business › Plan). `add` lets in a module the
+ * plan doesn't include, `remove` keeps out one it does. Stored as the difference, so a later change to the plan still
+ * reaches the company.
+ */
+export type ModuleOverrides = { add?: string[]; remove?: string[] };
+
+/** The modules a company may use: its plan's list (none = every module), plus its additions, minus its removals. */
+export function allowedModules(planModules: readonly string[] | null | undefined, overrides?: ModuleOverrides | null): string[] | null {
+  const add = overrides?.add ?? [], remove = new Set(overrides?.remove ?? []);
+  if (!planModules && !remove.size) return null;
+  const base = planModules ?? OPTIONAL_MODULES;
+  return [...new Set([...base, ...add])].filter((m) => !remove.has(m));
+}
 
 export function isModuleKey(k: string): k is ModuleKey {
   return (OPTIONAL_MODULES as readonly string[]).includes(k);

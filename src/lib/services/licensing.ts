@@ -35,7 +35,7 @@ async function standing(businessId: number) {
   const [row] = await db.select({ sub: s.subscriptions, plan: s.plans }).from(s.subscriptions).innerJoin(s.plans, eq(s.plans.id, s.subscriptions.planId)).where(eq(s.subscriptions.businessId, businessId));
   if (!row) throw new AppError("No plan is set for this business yet — ask us to set one up for the desktop app");
   if (!row.plan.setups.some((x) => DESKTOP_SETUPS.includes(x))) throw new AppError(`The ${row.plan.name} plan doesn't include the desktop app`);
-  const st = subscriptionState({ status: row.sub.status, periodEnd: row.sub.periodEnd }, { name: row.plan.name, graceDays: row.plan.graceDays, features: row.plan.features });
+  const st = subscriptionState({ status: row.sub.status, periodEnd: row.sub.periodEnd, moduleOverrides: row.sub.moduleOverrides }, { name: row.plan.name, graceDays: row.plan.graceDays, features: row.plan.features });
   return { business: b, sub: row.sub, plan: row.plan, st };
 }
 
@@ -58,7 +58,7 @@ async function issue(device: typeof s.devices.$inferSelect, forced?: LicenceStat
   const [lic] = await db.insert(s.licences).values({ deviceId: device.id, payload: {}, renewBy: new Date(renewBy), graceUntil: new Date(graceUntil) }).returning({ id: s.licences.id });
   const payload: LicencePayload = {
     v: 1, lid: lic!.id, bid: business.id, business: business.name, did: device.id, machine: device.machineHash, node: device.nodeCode,
-    plan: plan.name, setups: plan.setups, features: plan.features, status,
+    plan: plan.name, setups: plan.setups, features: st.features, status,
     issuedAt: new Date(now).toISOString(), renewBy: new Date(renewBy).toISOString(), graceUntil: new Date(graceUntil).toISOString(),
     updatesUntil: sub.updatesUntil?.toISOString() ?? null,
   };

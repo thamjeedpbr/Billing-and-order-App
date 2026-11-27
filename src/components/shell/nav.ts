@@ -95,6 +95,7 @@ export const NAV_GROUPS: NavGroup[] = [
   { title: "Settings", items: [
     { href: "/settings", label: "All settings", perm: "settings.business", icon: "cog" },
     { href: "/settings/business", label: "Business profile", perm: "settings.business", icon: "building" },
+    { href: "/settings/modules", label: "Modules", perm: "settings.business", icon: "apps" },
     { href: "/settings/locations", label: "Locations", perm: "settings.locations", icon: "pin" },
     { href: "/settings/taxes", label: "Taxes", perm: "settings.taxes", icon: "percent" },
     { href: "/settings/users", label: "Users", perm: "user.view", icon: "user" },

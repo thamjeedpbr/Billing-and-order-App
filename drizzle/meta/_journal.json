@@ -386,6 +386,13 @@
       "when": 1795600195602,
       "tag": "0054_overconfident_galactus",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1795754659496,
+      "tag": "0055_company_module_overrides",
+      "breakpoints": true
     }
   ]
 }

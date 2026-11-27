@@ -313,3 +313,83 @@ export const counterTransfer = action({
     return res;
   },
 });
+
+// ---------- Make payment: one search over everything that can be paid (docs/mockups/make-payment-one-screen.html) ----------
+
+export type PayScope = "all" | "supplier" | "staff" | "refund" | "expense";
+export type UnpaidExpense = { id: number; docNo: string | null; head: string | null; to: string | null; date: Date; due: string; note: string | null };
+export type AdvanceParty = { id: number; name: string; mobile: string | null; /** advance held for them: the most that can be given back */ held: string };
+export type PayFinder = { suppliers: DuesParty[]; staff: CounterParty[]; unpaid: UnpaidExpense[]; advances: AdvanceParty[]; heads: Array<{ id: number; name: string }> };
+
+/**
+ * What the Make payment search finds, by group: suppliers (with what is owed), staff, expenses saved as not paid,
+ * customers with an advance held, and expense heads (to record a new expense). `scope` is the tile picked (all = none).
+ * Each group needs the permission its payment needs. An empty search on "all" is the "Waiting to be paid" list:
+ * the suppliers owed most and the unpaid expenses.
+ */
+export async function payFinder(q: string, scope: PayScope = "all"): Promise<PayFinder> {
+  const session = await requireSession();
+  const none: PayFinder = { suppliers: [], staff: [], unpaid: [], advances: [], heads: [] };
+  if (!can(session, "payment.create")) return none;
+  const db = await getDb(); const bid = session.business!.id;
+  const term = `%${q.trim()}%`; const has = q.trim().length > 0;
+  const want = (g: PayScope) => scope === "all" || scope === g;
+  const waiting = scope === "all" && !has;
+  const n = has ? 20 : scope === "all" ? 5 : 12;
+
+  const suppliers = want("supplier") && can(session, "payment.pay_contact_due")
+    ? duesParties(q, "out").then((r) => (waiting ? r.filter((p) => Number(p.balance) > 0.005) : r).slice(0, n)) : Promise.resolve([]);
+
+  const staff = want("staff") && !waiting && can(session, "expense.create")
+    ? db.select({ id: s.users.id, first: s.users.firstName, last: s.users.lastName, username: s.users.username }).from(s.users)
+      .where(and(eq(s.users.businessId, bid), isNull(s.users.deletedAt), eq(s.users.isActive, true), has ? or(ilike(s.users.firstName, term), ilike(s.users.lastName, term), ilike(s.users.username, term)) : undefined))
+      .orderBy(s.users.firstName).limit(n) : Promise.resolve([]);
+
+  // saved as "not paid yet" (an expense put on someone's account is settled through that account, so it is left out);
+  // own-only / branch-restricted staff see their own, as on the Expenses list
+  const unpaid = (want("expense") || scope === "all") && can(session, "expense.pay")
+    ? db.select({ id: s.documents.id, docNo: s.documents.docNo, head: s.expenseCategories.name, date: s.documents.docDate, note: s.documents.notes,
+        due: sql<string>`(${s.documents.grandTotal} - ${s.documents.paidTotal})::numeric(18,2)::text`,
+        to: sql<string | null>`coalesce(${s.contacts.displayName}, (select trim(u.first_name || ' ' || coalesce(u.last_name, '')) from users u where u.id = ${s.documents.expenseForUserId}))` })
+      .from(s.documents).leftJoin(s.expenseCategories, eq(s.expenseCategories.id, s.documents.expenseCategoryId)).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId))
+      .where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "expense"), eq(s.documents.status, "final"),
+        sql`${s.documents.grandTotal} - ${s.documents.paidTotal} > 0.005`, sql`${s.documents.meta}->>'onCredit' is null`,
+        can(session, "expense.view_all") ? undefined : eq(s.documents.createdBy, session.user.id),
+        can(session, "location.access_all") ? undefined : inArray(s.documents.locationId, session.locationIds.length ? session.locationIds : [-1]),
+        has ? or(ilike(s.documents.docNo, term), ilike(s.documents.notes, term), ilike(s.documents.referenceNo, term), ilike(s.expenseCategories.name, term), ilike(s.contacts.displayName, term)) : undefined))
+      .orderBy(s.documents.docDate, s.documents.id).limit(n) : Promise.resolve([]);
+
+  // the advance held for a customer: what heldForContact (settle-post.ts) gives back on a refund, for every customer at once
+  const held = sql<string>`(
+      coalesce((select sum(p.amount - p.opening_amount - coalesce((select sum(amount) from payment_allocations where payment_id = p.id), 0)) from payments p
+        where p.business_id = ${bid} and p.contact_id = ${s.contacts.id} and p.deleted_at is null and p.purpose <> 'deposit' and p.direction = 'in' and not p.is_refund), 0)
+    - coalesce((select sum(p.amount - coalesce((select sum(amount) from payment_allocations where payment_id = p.id), 0)) from payments p
+        where p.business_id = ${bid} and p.contact_id = ${s.contacts.id} and p.deleted_at is null and p.purpose <> 'deposit' and p.direction = 'out' and p.is_refund), 0)
+    + coalesce((select sum(grand_total - paid_total) from documents
+        where business_id = ${bid} and contact_id = ${s.contacts.id} and type = 'sale_return' and status = 'final'), 0))`;
+  const advances = want("refund") && !waiting && can(session, "payment.refund")
+    ? db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, held }).from(s.contacts)
+      // the join makes drizzle qualify every column, which the sub-queries need (see duesParties)
+      .leftJoin(s.customerGroups, eq(s.customerGroups.id, s.contacts.customerGroupId))
+      .where(and(eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isActive, true), eq(s.contacts.isDefault, false), eq(s.contacts.kind, "customer"),
+        sql`${held} > 0.005`,
+        has ? or(ilike(s.contacts.displayName, term), ilike(s.contacts.mobile, term), ilike(s.contacts.code, term)) : undefined))
+      .orderBy(sql`${held} desc`, s.contacts.displayName).limit(n) : Promise.resolve([]);
+
+  // expense heads, the ones used most in the last 90 days first (as on Simple POS › Add expense)
+  const used = sql<number>`(select count(*)::int from documents d where d.business_id = ${bid} and d.type = 'expense' and d.status <> 'cancelled'
+    and d.expense_category_id = ${s.expenseCategories.id} and d.doc_date > now() - interval '90 days')`;
+  const heads = (scope === "expense" || (scope === "all" && has)) && can(session, "expense.create") && can(session, "expense.pay")
+    ? db.select({ id: s.expenseCategories.id, name: s.expenseCategories.name }).from(s.expenseCategories)
+      .where(and(eq(s.expenseCategories.businessId, bid), isNull(s.expenseCategories.deletedAt), eq(s.expenseCategories.isActive, true), has ? ilike(s.expenseCategories.name, term) : undefined))
+      .orderBy(sql`${used} desc`, s.expenseCategories.name).limit(scope === "expense" ? 60 : 6) : Promise.resolve([]);
+
+  const [sup, st, un, adv, hd] = await Promise.all([suppliers, staff, unpaid, advances, heads]);
+  return {
+    suppliers: sup,
+    staff: st.map((u) => ({ kind: "staff" as const, id: u.id, name: [u.first, u.last].filter(Boolean).join(" "), sub: u.username })),
+    unpaid: un.map((e) => ({ ...e, due: new Decimal(e.due).toFixed(2) })),
+    advances: adv.map((c) => ({ id: c.id, name: c.name, mobile: c.mobile, held: new Decimal(c.held ?? 0).toFixed(2) })),
+    heads: hd,
+  };
+}

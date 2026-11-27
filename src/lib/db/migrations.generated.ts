@@ -1071,6 +1071,16 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE TABLE \"backup_settings\" (\n\t\"business_id\" bigint PRIMARY KEY NOT NULL,\n\t\"enabled\" boolean DEFAULT true NOT NULL,\n\t\"keep_days\" integer,\n\t\"updated_by\" integer,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
    "CREATE INDEX \"backup_runs_business_idx\" ON \"backup_runs\" USING btree (\"business_id\",\"started_at\");"
   ]
+ },
+ {
+  "tag": "0055_company_module_overrides",
+  "when": 1795754659496,
+  "hash": "ac8edad820eb87b1537cd93dae7fa4127cdfcf33d39491684457b409a496c519",
+  "statements": [
+   "ALTER TABLE \"subscriptions\" ADD COLUMN \"module_overrides\" jsonb DEFAULT '{}'::jsonb NOT NULL;",
+   "-- Lane reports became a module of their own (lib/modules/registry.ts): whoever had lanes keeps the lane report\nUPDATE \"businesses\" SET \"enabled_modules\" = \"enabled_modules\" || '{\"lane_reports\": true}'::jsonb WHERE (\"enabled_modules\"->>'lanes') = 'true';",
+   "UPDATE \"plans\" SET \"features\" = jsonb_set(\"features\", '{modules}', (\"features\"->'modules') || '[\"lane_reports\"]'::jsonb) WHERE jsonb_typeof(\"features\"->'modules') = 'array' AND (\"features\"->'modules') @> '[\"lanes\"]'::jsonb AND NOT (\"features\"->'modules') @> '[\"lane_reports\"]'::jsonb;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [
