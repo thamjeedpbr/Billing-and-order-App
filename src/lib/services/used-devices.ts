@@ -17,7 +17,7 @@ import { countAttachments } from "./attachments";
 import { openRegisterFor } from "./register";
 import { WALLET_TOP_UP } from "./customer-balance";
 import { assertOpenPeriod } from "./period-lock";
-import { conditionScore, defaultPrices, GRADES, INCLUDED_ITEMS, suggestGrade, usedDeviceSettings, usedProductName, type UsedDeviceSettings } from "./used-devices-config";
+import { conditionScore, deviceTypeOf, GRADES, questionsFor, suggestGrade, typePrices, usedDeviceSettings, usedProductName, CORE_SPECS, type DeviceType, type UsedDeviceSettings } from "./used-devices-config";
 import { businessCountry } from "@/lib/countries";
 import { normalizePhone } from "@/lib/phone";
 import { displayTimeZone } from "@/lib/format";
@@ -41,7 +41,9 @@ const grade = z.preprocess((v) => (v === "" || v == null ? null : v), z.enum(GRA
 export const specFields = {
   model: optStr, storage: optStr, ram: optStr, colour: optStr,
   batteryHealth: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().min(0).max(100, "0–100").nullable()),
-  included: z.array(z.enum(INCLUDED_ITEMS)).default([]),
+  included: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
+  /** the type's other spec boxes; checked against the type on save */
+  specs: z.record(z.string().max(40), z.union([z.string().max(80), z.number()])).default({}),
   condition, grade,
   remarks: z.preprocess((v) => (typeof v === "string" ? (v.trim() || null) : v ?? null), z.string().max(2000).nullable()),
   askingPrice: optMoney, minPrice: optMoney,
@@ -53,6 +55,11 @@ export const buySchema = z.object({
   imei: z.string().trim().min(1, "Scan or type the IMEI"),
   imei2: optStr,
   notAPhone: z.boolean().default(false),
+  /** Settings › Used devices › Device types; missing = phone (older screens and the AI connector) */
+  deviceType: z.string().trim().max(40).optional(),
+  /** "Data wiped and the seller's accounts removed" / "Checked it isn't reported stolen" */
+  wiped: z.boolean().default(false),
+  stolenChecked: z.boolean().default(false),
   brand: z.string().trim().min(1, "Enter the brand").max(60),
   ...specFields,
   seller: z.object({
@@ -163,9 +170,9 @@ async function resolveSeller(tx: Tx, session: Session, seller: BuyInput["seller"
   return c;
 }
 
-/** The used product for this phone (made on first buy): "Used mobile – Apple" (generic) or "Apple iPhone 13 128GB – Used". */
-export async function usedProductFor(tx: Tx, businessId: number, settings: UsedDeviceSettings, brand: string, model: string | null, storage: string | null) {
-  const name = usedProductName(settings.productStyle, brand, model, storage);
+/** The used product for this device (made on first buy): "Used mobile – Apple" / "Used laptop – Dell" (generic) or "Apple iPhone 13 128GB – Used". */
+export async function usedProductFor(tx: Tx, businessId: number, settings: UsedDeviceSettings, brand: string, model: string | null, storage: string | null, word = "mobile") {
+  const name = usedProductName(settings.productStyle, brand, model, storage, word);
   const [hit] = await tx.select({ productId: s.products.id, variationId: s.variations.id, serial: s.products.enableSerialNumbers }).from(s.products)
     .innerJoin(s.variations, and(eq(s.variations.productId, s.products.id), isNull(s.variations.deletedAt)))
     .where(and(eq(s.products.businessId, businessId), eq(s.products.isUsed, true), sql`lower(${s.products.name}) = lower(${name})`, isNull(s.products.deletedAt))).orderBy(s.variations.id).limit(1);
@@ -194,7 +201,7 @@ export async function usedProductFor(tx: Tx, businessId: number, settings: UsedD
 type DeviceRow = {
   serial_id: number; serial_number: string; serial_2: string | null; status: string; layer_id: number | null; location_id: number | null; unit_cost: string | null;
   margin_scheme: boolean; product_id: number; variation_id: number; purchase_document_id: number; seller_contact_id: number;
-  buy_price: string; refurbish_cost: string; asking_price: string | null; min_price: string | null; listed: boolean;
+  buy_price: string; refurbish_cost: string; asking_price: string | null; min_price: string | null; listed: boolean; device_type: string;
 };
 /** One used phone of this business, row-locked (details + its serial). */
 export async function lockDevice(tx: Tx, session: Session, serialId: number): Promise<DeviceRow> {
@@ -202,11 +209,11 @@ export async function lockDevice(tx: Tx, session: Session, serialId: number): Pr
     select ps.id::int as serial_id, ps.serial_number, ps.serial_2, ps.status, ps.layer_id::int as layer_id, ps.location_id::int as location_id, ps.unit_cost::text as unit_cost,
            ps.margin_scheme, ps.product_id::int as product_id, ps.variation_id::int as variation_id,
            u.purchase_document_id::int as purchase_document_id, u.seller_contact_id::int as seller_contact_id,
-           u.buy_price::text as buy_price, u.refurbish_cost::text as refurbish_cost, u.asking_price::text as asking_price, u.min_price::text as min_price, u.listed
+           u.buy_price::text as buy_price, u.refurbish_cost::text as refurbish_cost, u.asking_price::text as asking_price, u.min_price::text as min_price, u.listed, u.device_type
       from used_device_details u join product_serials ps on ps.id = u.serial_id
      where u.serial_id = ${serialId} and u.business_id = ${session.business!.id} and ps.business_id = ${session.business!.id}
      for update of u, ps`);
-  if (!r || !inMyLocations(session, r.location_id)) throw new AppError("Phone not found");
+  if (!r || !inMyLocations(session, r.location_id)) throw new AppError("Device not found");
   return r;
 }
 
@@ -219,40 +226,69 @@ export type BuyResult = { serialId: number; purchaseId: number; docNo: string | 
  * `used_buy` purchase with one line (qty 1, the price, the IMEI), received at once (serial + qty-1 layer at the price
  * paid), the details row, and the payment to the seller allocated to the purchase. Anything fails → nothing is saved.
  */
+/** The type a buy is for: the one picked, else Phone (or Other when "not a phone" was ticked — older callers). */
+export function buyTypeOf(settings: UsedDeviceSettings, input: { deviceType?: string | null; notAPhone?: boolean }): DeviceType {
+  if (input.deviceType) {
+    const t = settings.deviceTypes.find((x) => x.key === input.deviceType);
+    if (!t) throw new AppError("Pick what kind of device it is", "deviceType");
+    return t;
+  }
+  return deviceTypeOf(settings, input.notAPhone ? "other" : "phone");
+}
+/** Only the type's own non-core spec boxes are kept; number boxes must be numbers. */
+export function cleanSpecs(t: DeviceType, raw: Record<string, string | number>): Record<string, string | number> {
+  const out: Record<string, string | number> = {};
+  for (const f of t.specs) {
+    if ((CORE_SPECS as readonly string[]).includes(f.key)) continue;
+    const v = raw[f.key];
+    if (v == null || v === "") continue;
+    if (f.kind === "number") {
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 0) throw new AppError(`${f.label}: enter a number`, `specs.${f.key}`);
+      out[f.key] = n;
+    } else out[f.key] = String(v).trim().slice(0, 80);
+  }
+  return out;
+}
+
 export async function buyDeviceTx(tx: Tx, session: Session, input: BuyInput): Promise<BuyResult> {
   if (input.pay && input.pay.amount > 0) await requireAccounts(tx, session.business!.id, [input.pay]);
   const bid = session.business!.id;
   const settings = settingsOf(session);
   if (!session.locationIds.includes(input.locationId) && !can(session, "location.access_all")) throw new AppError("No access to this shop", "locationId");
+  const dt = buyTypeOf(settings, input);
+  const isImei = dt.idKind === "imei";
+  const specs = cleanSpecs(dt, input.specs);
+  if (dt.requireWipe && !input.wiped) throw new AppError("Wipe the data and remove the seller's accounts first, then tick it", "wiped");
 
   // IMEI: Luhn for phones, never twice in stock; sold before = allowed with a note
-  const chk = await checkImeiTx(tx, bid, input.imei, input.notAPhone);
-  if (!input.notAPhone && !chk.valid) throw new AppError("Not a valid IMEI — 15 digits with a correct check digit. Tick “Not a phone” for a tablet / laptop serial.", "imei");
-  if (!chk.valid) throw new AppError("Enter the serial number", "imei");
+  const chk = await checkImeiTx(tx, bid, input.imei, !isImei);
+  if (isImei && !chk.valid) throw new AppError("Not a valid IMEI — 15 digits with a correct check digit. Pick another device type for a serial number.", "imei");
+  if (!chk.valid) throw new AppError(`Enter the ${dt.idLabel.toLowerCase()}`, "imei");
   if (chk.blocked) throw new AppError(chk.blocked, "imei");
   const imei2 = input.imei2 ? normaliseSerial(input.imei2) : null;
   if (imei2) {
-    if (imei2 === chk.number) throw new AppError("IMEI 2 is the same as IMEI 1", "imei2");
-    if (!input.notAPhone && !isValidImei(imei2)) throw new AppError("Not a valid IMEI", "imei2");
+    if (imei2 === chk.number) throw new AppError(`${dt.extraIdLabel ?? "The second number"} is the same as the ${dt.idLabel}`, "imei2");
+    if (isImei && !isValidImei(imei2)) throw new AppError("Not a valid IMEI", "imei2");
     const c2 = await checkImeiTx(tx, bid, imei2, true);
-    if (c2.blocked) throw new AppError(c2.blocked.replace("This IMEI", "IMEI 2"), "imei2");
+    if (c2.blocked) throw new AppError(c2.blocked.replace("This IMEI", dt.extraIdLabel ?? "This number"), "imei2");
   }
   if (settings.idRequired && (!input.idProofType || !input.idProofNumber)) throw new AppError("Enter the seller's ID proof type and number", "idProofNumber");
   if (!input.declaration) throw new AppError("The seller must accept the declaration", "declaration");
   if (input.minPrice != null && input.askingPrice != null && input.minPrice > input.askingPrice) throw new AppError("Minimum price is above the asking price", "minPrice");
 
   const seller = await resolveSeller(tx, session, input.seller);
-  const product = await usedProductFor(tx, bid, settings, input.brand, input.model, input.storage);
+  const product = await usedProductFor(tx, bid, settings, input.brand, input.model, input.storage, dt.productWord);
 
   // the purchase — built like purchase-post.ts buildPurchase, without the supplier's-bill-no. rule (a walk-in seller has none)
   const docDate = input.docDate || localDay(new Date(), session.business!.timeZone);
   const ctx = await taxContextFor(tx, bid, input.locationId, seller.id, docDate);
   const line = await computeLine(tx, ctx, { variationId: product.variationId, quantity: 1, unitPrice: input.price, priceMode: "inclusive", taxCategoryId: null, description: null } as LineInput, 1);
   const totals = computeTotals([line], { discountType: null, discountValue: 0, shippingCharges: 0, otherCharges: [] });
-  const score = conditionScore(settings.questions, input.condition);
+  const score = conditionScore(questionsFor(settings, dt), input.condition);
   const g = input.grade ?? suggestGrade(settings.grades, score);
   const snapshot = {
-    imei: chk.number, imei2, brand: input.brand.trim(), model: input.model, storage: input.storage, colour: input.colour,
+    deviceType: dt.key, imei: chk.number, imei2, brand: input.brand.trim(), model: input.model, storage: input.storage, colour: input.colour,
     sellerName: seller.displayName, sellerMobile: seller.mobile, sellerAddress: input.seller.address,
     idProofType: input.idProofType, idProofNumber: input.idProofNumber, grade: g, declaration: settings.declarationText,
   };
@@ -267,9 +303,14 @@ export async function buyDeviceTx(tx: Tx, session: Session, input: BuyInput): Pr
   if (!serial) throw new Error("used_buy: serial not created");
   await tx.update(s.productSerials).set({ serial2: imei2, marginScheme: input.marginScheme, updatedAt: new Date() }).where(eq(s.productSerials.id, serial.id));
 
-  const prices = defaultPrices(input.price, settings);
+  const prices = typePrices(input.price, settings, dt);
+  const now = new Date().toISOString();
+  const checks = {
+    ...(input.wiped ? { wiped: { by: session.user.id, at: now } } : {}),
+    ...(input.stolenChecked ? { stolenChecked: { by: session.user.id, at: now } } : {}),
+  };
   const details = {
-    businessId: bid, purchaseDocumentId: doc.id, sellerContactId: seller.id,
+    businessId: bid, purchaseDocumentId: doc.id, sellerContactId: seller.id, deviceType: dt.key, specs, checks,
     model: input.model, storage: input.storage, ram: input.ram, colour: input.colour, batteryHealth: input.batteryHealth,
     included: input.included, condition: input.condition, conditionScore: score, grade: g, remarks: input.remarks,
     buyPrice: s4(D(input.price)), refurbishCost: "0", askingPrice: s4(D(input.askingPrice ?? prices.asking)), minPrice: s4(D(input.minPrice ?? prices.min)),
@@ -287,14 +328,14 @@ export async function buyDeviceTx(tx: Tx, session: Session, input: BuyInput): Pr
     const [pm] = await tx.select({ ok: s.paymentMethods.allowedInPurchase }).from(s.paymentMethods).where(and(eq(s.paymentMethods.id, input.pay.paymentMethodId), eq(s.paymentMethods.businessId, bid)));
     if (pm && !pm.ok) throw new AppError("This payment method isn't used for paying suppliers — pick another", "pay.paymentMethodId");
     const reg = await openRegisterFor(tx, session.user.id);
-    await payPurchaseTx(tx, session, doc.id, { amount: amount.toNumber(), paymentMethodId: input.pay.paymentMethodId, accountId: input.pay.accountId, referenceNo: input.pay.referenceNo ?? null, paidAt: docDate, note: [`Used phone ${chk.number}`, input.pay.note].filter(Boolean).join(" — "), registerId: reg?.id ?? null });
+    await payPurchaseTx(tx, session, doc.id, { amount: amount.toNumber(), paymentMethodId: input.pay.paymentMethodId, accountId: input.pay.accountId, referenceNo: input.pay.referenceNo ?? null, paidAt: docDate, note: [`Used ${dt.label.toLowerCase()} ${chk.number}`, input.pay.note].filter(Boolean).join(" — "), registerId: reg?.id ?? null });
   }
   // the seller's ID on their contact too (rentals and later buys read it there) — only when the contact has none yet
   if (input.idProofNumber) await tx.execute(sql`update contacts set id_type = ${ID_TYPE_CODE[input.idProofType ?? ""] ?? "other"}, id_number = ${input.idProofNumber}, updated_at = now() where id = ${seller.id} and business_id = ${bid} and coalesce(id_number, '') = ''`);
   if (input.idVerified && input.idProofNumber) await tx.execute(sql`update contacts set id_verified_at = now(), id_verified_by = ${session.user.id}, updated_at = now() where id = ${seller.id} and business_id = ${bid}`);
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "used_device", entityId: serial.id, action: "bought", changes: { purchase: doc.id, price: input.price } });
   const sold = chk.soldBefore;
-  const warning = sold ? `We sold this phone before${sold.at ? ` on ${new Date(sold.at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: displayTimeZone() })}` : ""}${sold.docNo ? ` (${sold.docNo})` : ""}${sold.customer ? ` to ${sold.customer}` : ""}` : null;
+  const warning = sold ? `We sold this ${dt.key === "phone" ? "phone" : "device"} before${sold.at ? ` on ${new Date(sold.at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: displayTimeZone() })}` : ""}${sold.docNo ? ` (${sold.docNo})` : ""}${sold.customer ? ` to ${sold.customer}` : ""}` : null;
   return { serialId: serial.id, purchaseId: doc.id, docNo: doc.docNo, warning, listPending: input.listed && settings.idRequired };
 }
 
@@ -309,8 +350,10 @@ export async function updateDetailsTx(tx: Tx, session: Session, input: z.infer<t
     const c2 = await checkImeiTx(tx, session.business!.id, imei2, true);
     if (c2.blocked || c2.soldBefore) throw new AppError("This IMEI belongs to another unit", "imei2");
   }
-  const score = conditionScore(settings.questions, input.condition);
+  const dt = deviceTypeOf(settings, d.device_type);
+  const score = conditionScore(questionsFor(settings, dt), input.condition);
   await tx.update(s.usedDeviceDetails).set({
+    specs: cleanSpecs(dt, input.specs),
     model: input.model, storage: input.storage, ram: input.ram, colour: input.colour, batteryHealth: input.batteryHealth, included: input.included,
     condition: input.condition, conditionScore: score, grade: input.grade ?? suggestGrade(settings.grades, score), remarks: input.remarks,
     askingPrice: input.askingPrice != null ? s4(D(input.askingPrice)) : null, minPrice: input.minPrice != null ? s4(D(input.minPrice)) : null, updatedAt: new Date(),
@@ -322,7 +365,7 @@ export async function updateDetailsTx(tx: Tx, session: Session, input: z.infer<t
 
 export async function setListedTx(tx: Tx, session: Session, serialId: number, listed: boolean) {
   const d = await lockDevice(tx, session, serialId);
-  if (listed && d.status !== "in_stock") throw new AppError("Only a phone in stock can be listed for sale");
+  if (listed && d.status !== "in_stock") throw new AppError("Only a device in stock can be listed for sale");
   if (listed && settingsOf(session).idRequired && !(await countAttachments(tx, session.business!.id, "used_device", d.serial_id, "id_proof")))
     throw new AppError("Save a photo of the seller's ID proof first (Photos › ID proof) — Settings › Used devices requires it");
   await tx.update(s.usedDeviceDetails).set({ listed, updatedAt: new Date() }).where(eq(s.usedDeviceDetails.serialId, d.serial_id));
@@ -377,7 +420,7 @@ export async function returnToSellerTx(tx: Tx, session: Session, input: z.infer<
   if (input.refundAmount > 0) await requireAccounts(tx, session.business!.id, [input]);
   const bid = session.business!.id;
   const d = await lockDevice(tx, session, input.serialId);
-  if (d.status !== "in_stock") throw new AppError(d.status === "in_repair" ? "The phone is in repair — finish the job first" : "Only a phone in stock can go back to the seller");
+  if (d.status !== "in_stock") throw new AppError(d.status === "in_repair" ? "The device is in repair — finish the job first" : "Only a device in stock can go back to the seller");
   const [doc] = await tx.select({ paidTotal: s.documents.paidTotal, locationId: s.documents.locationId, contactId: s.documents.contactId }).from(s.documents).where(and(eq(s.documents.id, d.purchase_document_id), eq(s.documents.businessId, bid))).for("update");
   if (!doc) throw new AppError("The buy was not found");
   const paid = D(doc.paidTotal);
@@ -406,7 +449,7 @@ export async function returnToSellerTx(tx: Tx, session: Session, input: z.infer<
   await tx.execute(sql`update documents set meta = meta || ${JSON.stringify({ ...(writeOff.gt(0.004) ? { writtenOff: writeOff.toFixed(2) } : {}), ...(fee.gt(0.004) ? { restockingFee: fee.toFixed(2) } : {}), usedReturn: { serialId: d.serial_id, condition: input.condition, to: "seller" } })}::jsonb where id = ${ret.id}`);
   if (refund.gt(0)) {
     const reg = await openRegisterFor(tx, session.user.id);
-    const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: doc.locationId, contactId: doc.contactId, direction: "in", paymentMethodId: input.paymentMethodId!, accountId: input.accountId ?? method?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: s4(refund), paidAt: new Date(), isRefund: true, note: `Refund for ${ret.docNo ?? "return"} (used phone ${d.serial_number})`, createdBy: session.user.id }).returning({ id: s.payments.id });
+    const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: doc.locationId, contactId: doc.contactId, direction: "in", paymentMethodId: input.paymentMethodId!, accountId: input.accountId ?? method?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: s4(refund), paidAt: new Date(), isRefund: true, note: `Refund for ${ret.docNo ?? "return"} (used device ${d.serial_number})`, createdBy: session.user.id }).returning({ id: s.payments.id });
     await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: ret.id, amount: s4(refund) });
   }
   await refreshPaid(tx, ret.id);
@@ -429,7 +472,7 @@ export async function paySellerTx(tx: Tx, session: Session, input: z.infer<typeo
   if (!pm || pm.kind === "credit") throw new AppError("Pick how the seller was paid", "paymentMethodId");
   if (!pm.ok) throw new AppError("This payment method isn't used for paying suppliers — pick another", "paymentMethodId");
   const reg = await openRegisterFor(tx, session.user.id);
-  await payPurchaseTx(tx, session, d.purchase_document_id, { amount: amount.toNumber(), paymentMethodId: input.paymentMethodId, accountId: input.accountId, referenceNo: input.referenceNo, paidAt: localDay(new Date(), session.business!.timeZone), note: `Used phone ${d.serial_number}`, registerId: reg?.id ?? null });
+  await payPurchaseTx(tx, session, d.purchase_document_id, { amount: amount.toNumber(), paymentMethodId: input.paymentMethodId, accountId: input.accountId, referenceNo: input.referenceNo, paidAt: localDay(new Date(), session.business!.timeZone), note: `Used device ${d.serial_number}`, registerId: reg?.id ?? null });
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "used_device", entityId: d.serial_id, action: "seller_paid", changes: { amount: amount.toFixed(2) } });
   return { serialId: d.serial_id, paid: amount.toFixed(2), due: due.minus(amount).toFixed(2) };
 }
@@ -442,7 +485,7 @@ export async function paySellerTx(tx: Tx, session: Session, input: z.infer<typeo
 export async function cancelBuyTx(tx: Tx, session: Session, serialId: number, reason: string | null) {
   const bid = session.business!.id;
   const d = await lockDevice(tx, session, serialId);
-  if (d.status !== "in_stock") throw new AppError("Only a phone still in stock can be cancelled — use Return to seller");
+  if (d.status !== "in_stock") throw new AppError("Only a device still in stock can be cancelled — use Return to seller");
   if (D(d.refurbish_cost).gt(0)) throw new AppError("Refurbish cost was added to this phone — use Return to seller instead of cancelling");
   const [doc] = await tx.select().from(s.documents).where(and(eq(s.documents.id, d.purchase_document_id), eq(s.documents.businessId, bid), eq(s.documents.type, "purchase"))).for("update");
   if (!doc || doc.status === "cancelled") throw new AppError("Already cancelled");
@@ -515,6 +558,7 @@ const tabWhere = (t: Tab) => ({
 export type PayState = "paid" | "part" | "unpaid";
 export type DeviceListRow = {
   serialId: number; docNo: string | null; boughtAt: string; brand: string | null; model: string | null; storage: string | null; colour: string | null;
+  deviceType: string; ram: string | null; batteryHealth: number | null; specs: Record<string, string | number>;
   imei: string; grade: string | null; days: number; cost: string | null; askingPrice: string | null; status: string; listed: boolean; location: string | null;
   purchaseId: number; buyCancelled: boolean;
   /** the seller and how much of the price they have been paid — null without `used_devices.view_seller` */
@@ -537,14 +581,15 @@ export const PAGE_SIZE = 50;
  * how far the seller is paid (`unpaid` nothing yet · `part` · `paid` · `due` = anything still due, the old `due=1` link)
  * and how far the buyer has paid the bill (`owes` nothing yet · `part` · `paid`; sold phones only).
  */
-export type DeviceFilter = { tab: Tab; q?: string; brand?: number | null; grade?: string | null; days?: number | null; priceMin?: number | null; priceMax?: number | null; loc?: number | null;
+export type DeviceFilter = { tab: Tab; q?: string; type?: string | null; brand?: number | null; grade?: string | null; days?: number | null; priceMin?: number | null; priceMax?: number | null; loc?: number | null;
   sellerPay?: (typeof SELLER_PAY)[number] | null; buyerPay?: (typeof BUYER_PAY)[number] | null };
 const posNum = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : null; };
 /** Untrusted input (URL / the next-page action) → a clean filter. */
 export function cleanDeviceFilter(raw: Record<string, unknown>): DeviceFilter {
   const tab = (TABS as readonly string[]).includes(String(raw.tab)) ? (raw.tab as Tab) : "in_stock";
   const grade = typeof raw.grade === "string" && /^[A-Za-z0-9+]{1,4}$/.test(raw.grade) ? raw.grade : null;
-  return { tab, q: typeof raw.q === "string" ? raw.q.slice(0, 80) : "", brand: posNum(raw.brand), grade, days: posNum(raw.days), priceMin: posNum(raw.priceMin), priceMax: posNum(raw.priceMax), loc: posNum(raw.loc),
+  const type = typeof raw.type === "string" && /^[a-z0-9_]{1,40}$/.test(raw.type) ? raw.type : null;
+  return { tab, q: typeof raw.q === "string" ? raw.q.slice(0, 80) : "", type, brand: posNum(raw.brand), grade, days: posNum(raw.days), priceMin: posNum(raw.priceMin), priceMax: posNum(raw.priceMax), loc: posNum(raw.loc),
     sellerPay: (SELLER_PAY as readonly string[]).includes(String(raw.sellerPay)) ? (raw.sellerPay as DeviceFilter["sellerPay"]) : raw.due === true || raw.due === "1" ? "due" : null,
     buyerPay: (BUYER_PAY as readonly string[]).includes(String(raw.buyerPay)) ? (raw.buyerPay as DeviceFilter["buyerPay"]) : null };
 }
@@ -566,6 +611,7 @@ export async function listDevices(db: Tx, session: Session, f: DeviceFilter, pag
   const locs = can(session, "location.access_all") ? sql`` : sql`and (ps.location_id is null or ps.location_id in ${session.locationIds.length ? session.locationIds : [0]})`;
   const daysExpr = sql`greatest(0, extract(day from (coalesce(ps.sold_at, now()) - coalesce(ps.received_at, d.doc_date))))`;
   const extra = [
+    f.type ? sql`and u.device_type = ${f.type}` : sql``,
     f.brand ? sql`and p.brand_id = ${f.brand}` : sql``,
     f.grade ? sql`and u.grade = ${f.grade}` : sql``,
     f.days ? sql`and ${daysExpr} >= ${f.days}` : sql``,
@@ -586,6 +632,7 @@ export async function listDevices(db: Tx, session: Session, f: DeviceFilter, pag
     where u.business_id = ${bid} and ${tabWhere(f.tab)} ${locs} ${search} ${sql.join(extra, sql` `)}`;
   const [rows, [cnt]] = await Promise.all([
     db.execute<ListSqlRow>(sql`select u.serial_id::int as "serialId", d.doc_no as "docNo", d.doc_date::text as "boughtAt", b.name as brand, u.model, u.storage, u.colour,
+        u.device_type as "deviceType", u.ram, u.battery_health as "batteryHealth", u.specs,
         ps.serial_number as imei, u.grade, greatest(0, extract(day from (coalesce(ps.sold_at, now()) - coalesce(ps.received_at, d.doc_date))))::int as days,
         ps.unit_cost::text as cost, u.asking_price::text as "askingPrice", ps.status, u.listed, l.name as location,
         d.id::int as purchase_id, d.status as purchase_status, d.grand_total::text as buy_total, d.paid_total::text as buy_paid,
@@ -600,7 +647,8 @@ export async function listDevices(db: Tx, session: Session, f: DeviceFilter, pag
     const cancelled = r.purchase_status === "cancelled";
     const due = cancelled ? new Decimal(0) : Decimal.max(D(r.buy_total).minus(r.buy_paid), 0);
     return {
-      serialId: Number(r.serialId), docNo: r.docNo, boughtAt: r.boughtAt, brand: r.brand, model: r.model, storage: r.storage, colour: r.colour, imei: r.imei, grade: r.grade, days: Number(r.days),
+      serialId: Number(r.serialId), docNo: r.docNo, boughtAt: r.boughtAt, brand: r.brand, model: r.model, storage: r.storage, colour: r.colour, imei: r.imei,
+      deviceType: r.deviceType ?? "phone", ram: r.ram, batteryHealth: r.batteryHealth == null ? null : Number(r.batteryHealth), specs: r.specs ?? {}, grade: r.grade, days: Number(r.days),
       cost: showCost ? r.cost : null, askingPrice: r.askingPrice, status: r.status, listed: r.listed, location: r.location,
       purchaseId: Number(r.purchase_id), buyCancelled: cancelled,
       seller: showSeller && r.seller_id ? { contactId: Number(r.seller_id), name: r.seller_name ?? "", mobile: r.seller_mobile, pay: cancelled ? null : payState(r.buy_total, r.buy_paid) } : null,
@@ -627,8 +675,17 @@ export async function tabCounts(db: Tx, session: Session): Promise<Record<Tab, n
   return { in_stock: r?.in_stock ?? 0, not_listed: r?.not_listed ?? 0, in_repair: r?.in_repair ?? 0, sold: r?.sold ?? 0, returned: r?.returned ?? 0 };
 }
 
+/** In-stock-or-not counts per device type for the type tabs (every status, so the tab row never jumps). */
+export async function typeCounts(db: Tx, session: Session): Promise<Record<string, number>> {
+  const locs = can(session, "location.access_all") ? sql`` : sql`and (ps.location_id is null or ps.location_id in ${session.locationIds.length ? session.locationIds : [0]})`;
+  const rows = await db.execute<{ t: string; n: number }>(sql`select u.device_type as t, count(*)::int as n
+    from used_device_details u join product_serials ps on ps.id = u.serial_id where u.business_id = ${session.business!.id} ${locs} group by 1`);
+  return Object.fromEntries(rows.map((r) => [r.t, Number(r.n)]));
+}
+
 export type Device = {
   serialId: number; imei: string; imei2: string | null; status: string; marginScheme: boolean; listed: boolean;
+  deviceType: string; specs: Record<string, string | number>; checks: s.DeviceChecks;
   productId: number; productName: string; brand: string | null; model: string | null; storage: string | null; ram: string | null; colour: string | null;
   batteryHealth: number | null; included: string[]; condition: Record<string, boolean | null>; conditionScore: number | null; grade: string | null; remarks: string | null;
   askingPrice: string | null; minPrice: string | null; location: string | null; locationId: number | null; receivedAt: string | null; days: number;
@@ -687,6 +744,7 @@ export async function getDevice(db: Tx, session: Session, serialId: number): Pro
   } : null;
   return {
     serialId: Number(r.serial_id), imei: String(r.serial_number), imei2: (r.serial_2 as string | null) ?? null, status: String(r.status), marginScheme: !!r.margin_scheme, listed: !!r.listed,
+    deviceType: String(r.device_type ?? "phone"), specs: (r.specs as Record<string, string | number>) ?? {}, checks: (r.checks as s.DeviceChecks) ?? {},
     productId: Number(r.product_id), productName: String(r.product_name), brand: (r.brand_name as string | null) ?? null,
     model: r.model as string | null, storage: r.storage as string | null, ram: r.ram as string | null, colour: r.colour as string | null,
     batteryHealth: (r.battery_health as number | null) ?? null, included: (r.included as string[]) ?? [], condition: (r.condition as Record<string, boolean | null>) ?? {},
@@ -761,6 +819,60 @@ export async function priceHint(db: Tx, session: Session, brand: string, model: 
   const m = (v: string | null) => (v == null ? null : D(v).toFixed(2));
   const money = can(session, "used_devices.view_buy_price");
   return { sold: r.sold, inStock: r.in_stock, avgSell: m(r.avg_sell), minSell: m(r.min_sell), maxSell: m(r.max_sell), avgDays: r.avg_days == null ? null : Math.round(Number(r.avg_days)), lastSoldAt: r.last_sold, avgBuy: money ? m(r.avg_buy) : null, avgProfit: money ? m(r.avg_profit) : null };
+}
+
+/**
+ * Model memory on Buy (docs/30 §1.3): the last device of this brand + model fills the specs, and the recent buys / sales
+ * of that model with their grade and days to sell, plus how each grade sold. Buy prices only with `view_buy_price`.
+ */
+export type ModelMemory = {
+  last: { deviceType: string; storage: string | null; ram: string | null; colour: string | null; specs: Record<string, string | number>; at: string } | null;
+  recent: Array<{ kind: "bought" | "sold"; at: string; grade: string | null; price: string | null; days: number | null }>;
+  grades: Array<{ grade: string; sold: number; avgSell: string; avgDays: number | null }>;
+};
+export async function modelMemory(db: Tx, session: Session, brand: string, model: string): Promise<ModelMemory | null> {
+  const bid = session.business!.id;
+  if (!brand.trim() || !model.trim()) return null;
+  const rows = await db.execute<{ device_type: string; storage: string | null; ram: string | null; colour: string | null; specs: Record<string, string | number> | null; grade: string | null;
+    buy_price: string; bought_at: string; status: string; sold_at: string | null; sell: string | null; days: number | null }>(sql`
+    select u.device_type, u.storage, u.ram, u.colour, u.specs, u.grade, u.buy_price::text as buy_price, d.doc_date::text as bought_at, ps.status, ps.sold_at::text as sold_at,
+           case when ps.status = 'sold' then sl.unit_price_inc::text end as sell,
+           case when ps.status = 'sold' then round(extract(epoch from (ps.sold_at - coalesce(ps.received_at, d.doc_date))) / 86400)::int end as days
+      from used_device_details u join product_serials ps on ps.id = u.serial_id join documents d on d.id = u.purchase_document_id
+      join products p on p.id = ps.product_id left join brands b on b.id = p.brand_id
+      left join document_lines sl on sl.id = ps.sale_line_id
+     where u.business_id = ${bid} and lower(b.name) = lower(${brand.trim()}) and lower(coalesce(u.model, '')) = lower(${model.trim()}) and d.status <> 'cancelled'
+     order by d.doc_date desc, u.serial_id desc limit 60`);
+  if (!rows.length) return null;
+  const money = can(session, "used_devices.view_buy_price");
+  const f = rows[0]!;
+  const events: ModelMemory["recent"] = [];
+  for (const r of rows) {
+    if (r.sold_at && r.sell != null) events.push({ kind: "sold", at: r.sold_at, grade: r.grade, price: D(r.sell).toFixed(2), days: r.days });
+    events.push({ kind: "bought", at: r.bought_at, grade: r.grade, price: money ? D(r.buy_price).toFixed(2) : null, days: null });
+  }
+  events.sort((a, b) => b.at.localeCompare(a.at));
+  const byGrade = new Map<string, { n: number; sum: Decimal; days: number; dn: number }>();
+  for (const r of rows) if (r.sell != null && r.grade) {
+    const g = byGrade.get(r.grade) ?? { n: 0, sum: new Decimal(0), days: 0, dn: 0 };
+    g.n++; g.sum = g.sum.plus(D(r.sell)); if (r.days != null) { g.days += Number(r.days); g.dn++; }
+    byGrade.set(r.grade, g);
+  }
+  return {
+    last: { deviceType: f.device_type, storage: f.storage, ram: f.ram, colour: f.colour, specs: f.specs ?? {}, at: f.bought_at },
+    recent: events.slice(0, 4),
+    grades: [...byGrade.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([grade, g]) => ({ grade, sold: g.n, avgSell: g.sum.div(g.n).toDecimalPlaces(0).toFixed(2), avgDays: g.dn ? Math.round(g.days / g.dn) : null })),
+  };
+}
+
+/** Brand → model suggestions for Buy, learned from what was bought (newest first). */
+export async function modelOptions(db: Tx, session: Session): Promise<Array<{ type: string; brand: string; model: string }>> {
+  const rows = await db.execute<{ type: string; brand: string; model: string }>(sql`
+    select u.device_type as type, b.name as brand, u.model, max(u.created_at) as at
+      from used_device_details u join product_serials ps on ps.id = u.serial_id join products p on p.id = ps.product_id join brands b on b.id = p.brand_id
+     where u.business_id = ${session.business!.id} and coalesce(u.model, '') <> ''
+     group by 1, 2, 3 order by at desc limit 400`);
+  return rows.map((r) => ({ type: r.type, brand: r.brand, model: r.model }));
 }
 
 export type UsedInvoiceInfo = {
@@ -845,7 +957,7 @@ export async function buyerReturnTx(tx: Tx, session: Session, input: z.infer<typ
   if (input.refundTo === "wallet" && (!sl.contact_id || sl.is_default)) throw new AppError("A walk-in sale has no wallet — hand the money back or pick the customer on the bill first", "refundTo");
   const tz = session.business!.timeZone;
   const day = input.docDate || localDay(new Date(), tz);
-  const notes = [`Used phone returned by the buyer: ${d.serial_number}`, input.condition ? `Condition: ${CONDITION_WORD[input.condition]}` : null, input.note].filter(Boolean).join(" · ");
+  const notes = [`Used device returned by the buyer: ${d.serial_number}`, input.condition ? `Condition: ${CONDITION_WORD[input.condition]}` : null, input.note].filter(Boolean).join(" · ");
   const ret = await createSaleReturnTx(tx, session, saleReturnSchema.parse({
     saleId: sl.sale_id, docDate: day, notes, refundNow: input.refundTo === "cash", paymentMethodId: input.paymentMethodId, accountId: input.accountId, restockingFee: input.restockingFee,
     lines: [{ lineId: sl.line_id, quantity: 1, resalable: true, note: input.condition ? CONDITION_WORD[input.condition] : null, serials: [d.serial_number] }],

@@ -41,7 +41,21 @@ export type RepairSettings = {
   stickerSize: string;
   /** the customer must sign on screen before the device is handed back */
   signatureAtDelivery: boolean;
+  // ── docs/30 §2 (round 4) ──
+  /** "Not handed in" chips: what the customer kept (printed on the job card) */
+  missingItems: string[];
+  /** per device type (used-devices device type keys): its own problem / accessory chips; missing = the lists above */
+  typeChips: Record<string, { problems?: string[]; accessories?: string[] }>;
+  /** promised time for each priority, in hours from intake (0 = staff pick it); express adds a charge line suggestion */
+  priority: { normalHours: number; urgentHours: number; expressHours: number; expressCharge: number };
+  /** QC checklist before Ready: the technician ticks it; `secondUser` = someone else must sign it off */
+  qc: { on: boolean; required: boolean; secondUser: boolean; items: string[] };
 };
+export const PRIORITIES = ["normal", "urgent", "express"] as const;
+export type RepairPriority = (typeof PRIORITIES)[number];
+export const PRIORITY_LABEL: Record<RepairPriority, string> = { normal: "Normal", urgent: "Urgent", express: "Express" };
+import type { RepairQc } from "@/lib/db/schema/shop-modules";
+export type { RepairQc };
 
 export const REPAIR_MESSAGE_EVENTS = ["received", "estimate", "waiting_approval", "in_progress", "waiting_parts", "ready", "delivered", "cancelled", "general"] as const;
 export type RepairMessageEvent = (typeof REPAIR_MESSAGE_EVENTS)[number];
@@ -83,6 +97,15 @@ export const REPAIR_DEFAULTS: RepairSettings = {
   messages: { ...REPAIR_MESSAGE_DEFAULTS },
   stickerSize: "50x25",
   signatureAtDelivery: false,
+  missingItems: ["Back cover", "SIM tray", "Battery", "Stylus", "Memory card", "Charger", "Remote"],
+  typeChips: {
+    laptop: { problems: ["Not powering on", "Display", "Keyboard", "Battery", "Charging", "Slow / OS", "Hinge", "Overheating", "Water damage", "Other"], accessories: ["Charger", "Bag", "Mouse", "Box"] },
+    tablet: { problems: ["Display", "Battery", "Charging port", "Software", "Camera", "Other"], accessories: ["Charger", "Cover", "Pen", "Box"] },
+    watch: { problems: ["Display", "Battery", "Strap", "Not pairing", "Water damage", "Other"], accessories: ["Charger", "Strap", "Box"] },
+    tv: { problems: ["No picture", "No sound", "Lines on screen", "Remote", "Board", "Other"], accessories: ["Remote", "Stand", "Power cable"] },
+  },
+  priority: { normalHours: 0, urgentHours: 24, expressHours: 4, expressCharge: 0 },
+  qc: { on: false, required: false, secondUser: false, items: ["Powers on", "Display and touch", "Charging", "Calls and mic", "Speaker", "Cameras", "Wi-Fi / Bluetooth", "Buttons", "Face / fingerprint"] },
 };
 
 const list = (v: unknown, d: string[]) => (Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean).slice(0, 40) : d);
@@ -118,7 +141,42 @@ export function repairSettings(settings: Record<string, unknown> | null | undefi
     })) as Record<RepairMessageEvent, string>,
     stickerSize: (STICKER_SIZES as readonly string[]).includes(String(r.stickerSize)) ? String(r.stickerSize) : d.stickerSize,
     signatureAtDelivery: r.signatureAtDelivery === true,
+    missingItems: list(r.missingItems, d.missingItems),
+    typeChips: typeChips(r.typeChips, d.typeChips),
+    priority: (() => { const p = (r.priority ?? {}) as Record<string, unknown>; return {
+      normalHours: Math.round(num(p.normalHours, d.priority.normalHours, 2400)), urgentHours: Math.round(num(p.urgentHours, d.priority.urgentHours, 2400)),
+      expressHours: Math.round(num(p.expressHours, d.priority.expressHours, 2400)), expressCharge: num(p.expressCharge, d.priority.expressCharge, 1e7) }; })(),
+    qc: (() => { const q = (r.qc ?? {}) as Record<string, unknown>; return { on: q.on === true, required: q.on === true && q.required === true, secondUser: q.on === true && q.secondUser === true, items: list(q.items, d.qc.items) }; })(),
   };
+}
+
+function typeChips(v: unknown, d: RepairSettings["typeChips"]): RepairSettings["typeChips"] {
+  if (!v || typeof v !== "object") return d;
+  const out: RepairSettings["typeChips"] = {};
+  for (const [k, c] of Object.entries(v as Record<string, unknown>).slice(0, 40)) {
+    if (!/^[a-z0-9_]{1,40}$/.test(k) || !c || typeof c !== "object") continue;
+    const x = c as Record<string, unknown>;
+    out[k] = { ...(Array.isArray(x.problems) ? { problems: list(x.problems, []) } : {}), ...(Array.isArray(x.accessories) ? { accessories: list(x.accessories, []) } : {}) };
+  }
+  return out;
+}
+
+/** The problem / accessory chips for a device type: its own when set, else the shop's main lists. */
+export function chipsFor(s: RepairSettings, deviceType: string | null | undefined) {
+  const t = (deviceType && s.typeChips[deviceType]) || {};
+  return { problems: t.problems?.length ? t.problems : s.problems, accessories: t.accessories?.length ? t.accessories : s.accessories };
+}
+
+/** The promised time a priority gives (null = staff pick it). */
+export function promisedFor(s: RepairSettings, p: RepairPriority, from = new Date()): Date | null {
+  const h = p === "express" ? s.priority.expressHours : p === "urgent" ? s.priority.urgentHours : s.priority.normalHours;
+  return h > 0 ? new Date(from.getTime() + h * 3600_000) : null;
+}
+
+/** Is the QC done (and signed off when a second user is needed)? */
+export function qcDone(s: RepairSettings, qc: RepairQc | null | undefined) {
+  if (!qc?.at) return false;
+  return !s.qc.secondUser || !!qc.signedAt;
 }
 
 /** Only known status keys, short trimmed labels; blank = the default label. */

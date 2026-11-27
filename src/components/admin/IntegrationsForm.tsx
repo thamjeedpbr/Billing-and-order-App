@@ -10,6 +10,7 @@ const GROUPS: Array<{ key: string; title: string; hint: string }> = [
   { key: "otp", title: "WhatsApp sign-in codes", hint: "The platform's WhatsApp Business number that sends shop-front customers their sign-in code (every shop shares it). The template must be an approved Authentication template." },
   { key: "webhook", title: "WhatsApp delivery updates", hint: "Meta calls this address when a code could not be delivered, so the customer is told at once." },
   { key: "mail", title: "Email", hint: "Sends the welcome email to a new company's owner, plan-ending reminders (30, 15, 7, 5, 3, 2, 1 and 0 days before) and password-reset links. Provider: brevo. The from email must be a verified sender in the provider's account." },
+  { key: "youtube", title: "Video evidence — YouTube", hint: "The Google OAuth client (YouTube Data API v3 on) that shops connect their own channel through, and the platform channel shops use when they don't connect one. Redirect URI: <app address>/api/video/google/callback. Videos are uploaded unlisted. Connect the platform channel: open /api/video/google/start?for=platform after saving the client." },
 ];
 
 function Source({ r }: { r: PlatformSettingView }) {

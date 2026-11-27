@@ -141,7 +141,7 @@ export async function reverseUsedReturnTx(tx: Tx, session: Session, input: z.inf
   const [sale] = buyer ? await tx.execute<{ line_id: number; sale_id: number }>(sql`
     select sl.id::int as line_id, sl.document_id::int as sale_id from documents cn join document_lines cl on cl.document_id = cn.id join document_lines sl on sl.id = cl.source_line_id
      where cn.id = ${r.id} and cl.serial_numbers @> array[${d.serial_number}]::text[] limit 1`) : [];
-  await cancelReturnTx(tx, session, r.id, r.type, input.reason ?? "Reversed from the used phone");
+  await cancelReturnTx(tx, session, r.id, r.type, input.reason ?? "Reversed from the used device");
   // cancelling the credit note takes the unit out of its batch again; the serial follows its batch (sold, on the bill's line)
   if (buyer && d.layer_id) await syncSerials(tx, { businessId: bid, layerIds: [d.layer_id], outStatus: "sold", event: "sold", documentId: sale?.sale_id ?? null, lineId: sale?.line_id ?? null, userId: session.user.id, at: new Date() });
   const [now] = await tx.execute<{ status: string; location_id: number | null }>(sql`select status, location_id::int as location_id from product_serials where id = ${d.serial_id}`);

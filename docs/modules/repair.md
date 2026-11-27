@@ -306,6 +306,18 @@ create table repair_settings_lists (               -- chips and checklist, per b
 - **Public lookup** `/t`: job number + last 4 digits of the mobile → that job's tracking page; never a list, never by mobile alone; rate-limited per address; one generic "No job found". On a shop's subdomain only that shop's jobs.
 - Tests: `tests/repair-warranty.test.ts`.
 
+## Round 4 and extras (docs/30 §2, 2026-11-27)
+
+- **Device type** (`repair_jobs.device_type`, the used-devices types): the intake chips (problems / accessories) follow the type (Settings › Repair › chips per type, else the shop's lists); the job shows the type's icon.
+- **Not handed in** (`missing_items`): chips at intake / edit, printed bold on the job card.
+- **Priority** (`priority`: normal / urgent / express, `repair.set_priority`): each has hours in Settings › Repair › Priority that set the promised time at intake; express may carry a charge note. Board and lists sort urgent first; overdue shows red.
+- **Brought in by** (`commission_agent_id`, commissions module on, agent mode not "logged-in user"): copied to the bill's commission agent at Deliver.
+- **QC check** (`qc` jsonb; Settings › Repair › QC: on, required before Ready, second user, the items): `repair.qc` ticks and saves; with second user on someone else with `repair.qc_sign_off` signs off. Required → Ready is refused until done.
+- **Work time** (`repair_time_logs`, `repair.time_log`): Start work / Stop my clock on the job; one running clock per person (starting on another job stops the first); total and per-person time; every start / stop is on the timeline.
+- **Parts to order** (`repair_part_requests`, `repair.add_parts`): name, qty, supplier; "Job waits for it" moves an open job to Waiting for parts; Ordered / Arrived / Not needed; when the last open request arrives (or is dropped) a job in Waiting for parts goes back to In progress. Shop-wide list with a shopping list: **Repair › Parts to order** (`/repairs/parts`).
+- **Pickup & drop** (`pickup` jsonb, `repair.pickup_drop` or `repair.update`): pickup / drop address and time, done ticks, rider (a staff member), charge (shown only — add it as labour), note; addresses print on the job card.
+- Services: `services/repair-extras.ts` (time log, parts, pickup) on top of `lockJob / assertJobOpen / logJobEvent` from `services/repair.ts`; job-page cards `components/repairs/QcCard.tsx`, `JobExtrasCards.tsx`. Tests: `tests/devices-feedback-video.test.ts` (settings helpers).
+
 ## Tests (`tests/repair.test.ts`)
 
 - Create a batch of two devices: two jobs, one batch_no, two draft bills.

@@ -22,7 +22,7 @@ export const REPORTS: ReportDef[] = [
   { slug: "lanes", title: "Lane / rep collection report", group: "lanes", description: "Sales, collections, accounts and stops per lane, rep and customer.", perm: "lanes.reports.own", module: "lane_reports", href: "/reports/lanes" },
   // shop-type modules (docs/25): each keeps its own reports page
   { slug: "repairs", title: "Repair reports", group: "shop", description: "Jobs, repair profit, parts used, open jobs, advances held, technicians, re-entries.", perm: "repair.report.own", module: "repair", href: "/repairs/reports" },
-  { slug: "used-devices", title: "Used phone reports", group: "shop", description: "Used stock and its age, profit per phone, bought and sold, by brand, margin-scheme sales.", perm: "used_devices.report", module: "used_devices", href: "/used-devices/reports" },
+  { slug: "used-devices", title: "Used device reports", group: "shop", description: "Used stock and its age, profit per device, bought and sold, by brand, margin-scheme sales.", perm: "used_devices.report", module: "used_devices", href: "/used-devices/reports" },
   { slug: "rentals", title: "Rental reports", group: "shop", description: "Utilisation per item, rental revenue, deposits held, overdue, late fees and damage.", perm: "rental.report.own", module: "rental", href: "/rentals/reports" },
   ...ACTIVITY_REPORTS,
 ];

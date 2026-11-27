@@ -103,7 +103,7 @@ function RuleModal({ staff, modules, sym, onClose }: { staff: Array<{ id: number
           </div></Field>
         </div>
         {module === "sale" && <div><Checkbox label="Only used / second-hand items" checked={usedOnly} onChange={(e) => setUsedOnly(e.target.checked)} />
-          <p className="mt-0.5 text-[12px] text-ink-soft">Earns only on the used phones / second-hand items on the bill (their share of any bill discount comes off). Kept apart from their normal sales rule.</p></div>}
+          <p className="mt-0.5 text-[12px] text-ink-soft">Earns only on the used devices / second-hand items on the bill (their share of any bill discount comes off). Kept apart from their normal sales rule.</p></div>}
         <p className="text-[12.5px] text-ink-soft">A person has one rule per module (plus one &ldquo;used items only&rdquo; sales rule): saving replaces their current one from now on. Bills already made keep the rule they were made under.</p>
         {err && <Alert>{err}</Alert>}
         <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Back</Button><Button disabled={busy || !userId || rate === ""} onClick={save}>{busy ? "Saving…" : "Save rule"}</Button></div>

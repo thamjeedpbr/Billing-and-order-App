@@ -2,12 +2,13 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getDb } from "@/lib/db/client";
-import { action } from "@/lib/actions";
+import { action, sessionAction } from "@/lib/actions";
 import { REPAIR_STATUSES } from "@/lib/db/schema";
 import { requirePermission, type Session } from "@/lib/auth/session";
 import { pingRepairJobs } from "@/lib/services/repair-live";
 import { repairSettings, REPAIR_MESSAGE_EVENTS, STICKER_SIZES } from "@/lib/services/repair-settings";
 import * as R from "@/lib/services/repair";
+import * as X from "@/lib/services/repair-extras";
 import type { Tx } from "@/lib/services/stock";
 
 /** Repair job actions (modules/repair.md): Zod → permission → one transaction in services/repair.ts. */
@@ -122,6 +123,11 @@ export const batchCandidatesAction = action({
   run: async (input, session) => R.batchCandidates(session, input.jobId),
 });
 
+/** QC ticks need repair.qc, a sign-off repair.qc_sign_off — checked in the service (sessionAction). */
+export const saveQcAction = sessionAction({
+  schema: R.qcSchema,
+  run: async (input, session) => { const r = await tx((t) => R.saveQc(t, session, input)); await touched(session, input.jobId); return r; },
+});
 export const startInternalJobAction = action({
   schema: R.internalJobSchema, permission: "repair.create",
   run: async (input, session) => { const r = await tx((t) => R.startInternalJob(t, session, input)); await touched(session, r.id); return r; },
@@ -139,6 +145,11 @@ export const saveRepairSettingsAction = action({
     messages: z.record(z.string(), z.string().max(1000)).default({}),
     stickerSize: z.enum(STICKER_SIZES).default("50x25"),
     signatureAtDelivery: z.boolean().default(false),
+    // docs/30 §2
+    missingItems: z.array(z.string()).max(40).optional(),
+    typeChips: z.record(z.string(), z.object({ problems: z.array(z.string()).max(40).optional(), accessories: z.array(z.string()).max(40).optional() })).optional(),
+    priority: z.object({ normalHours: z.coerce.number().min(0).max(2400), urgentHours: z.coerce.number().min(0).max(2400), expressHours: z.coerce.number().min(0).max(2400), expressCharge: z.coerce.number().min(0) }).optional(),
+    qc: z.object({ on: z.boolean(), required: z.boolean(), secondUser: z.boolean(), items: z.array(z.string().max(80)).max(40) }).optional(),
   }),
   permission: "repair.settings",
   run: async (input, session) => {
@@ -171,4 +182,26 @@ export const boardCardsAction = action({
 export const jobMovesAction = action({
   schema: jobId, permission: "repair.change_status",
   run: async (input, session) => { const v = await R.getJob(session, input.jobId); return v ? { status: v.job.status, next: v.next } : { status: null, next: [] }; },
+});
+
+// ── docs/30 §2 slice E: time log, parts to order, pickup & drop (services/repair-extras.ts) ──
+export const startTimerAction = action({
+  schema: X.timerSchema, permission: "repair.time_log",
+  run: async (input, session) => { const r = await tx((t) => X.startTimer(t, session, input)); await touched(session, input.jobId, r.stoppedJobId ?? undefined); return r; },
+});
+export const stopTimerAction = action({
+  schema: X.timerSchema, permission: "repair.time_log",
+  run: async (input, session) => { const r = await tx((t) => X.stopTimer(t, session, input)); await touched(session, input.jobId); return r; },
+});
+export const requestPartAction = action({
+  schema: X.partRequestSchema, permission: "repair.add_parts",
+  run: async (input, session) => { const r = await tx((t) => X.requestPart(t, session, input)); await touched(session, input.jobId); revalidatePath("/repairs/parts"); return r; },
+});
+export const setPartStatusAction = action({
+  schema: X.partStatusSchema, permission: "repair.add_parts",
+  run: async (input, session) => { const r = await tx((t) => X.setPartStatus(t, session, input)); await touched(session, input.jobId); revalidatePath("/repairs/parts"); return r; },
+});
+export const savePickupAction = sessionAction({
+  schema: X.pickupSchema,
+  run: async (input, session) => { const r = await tx((t) => X.savePickup(t, session, input)); await touched(session, input.jobId); return r; },
 });

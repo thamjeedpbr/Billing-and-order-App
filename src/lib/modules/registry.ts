@@ -26,8 +26,11 @@ export const MODULE_REGISTRY = [
   { key: "commissions", label: "Staff commissions", desc: "Rules, ledger, payouts" },
   // docs/25 — shop-type modules
   { key: "repair", label: "Repair", desc: "Repair jobs, technicians, parts and a tracking link" },
-  { key: "used_devices", label: "Used phones", desc: "Buy, refurbish and resell second-hand phones by IMEI" },
+  { key: "used_devices", label: "Used devices", desc: "Buy, refurbish and resell second-hand phones, laptops and more by IMEI or serial" },
   { key: "rental", label: "Rental", desc: "Rent items by the hour, day or month with deposits" },
+  // docs/30 — customer feedback on repairs, rentals, used devices and bills; video evidence on repairs, used devices, rentals
+  { key: "feedback", label: "Customer feedback", desc: "Customers rate repairs, rentals, used devices and bills; staff call back low ratings" },
+  { key: "video_evidence", label: "Video evidence", desc: "Record the device on video at drop-off, buy or hand-over and keep it on YouTube" },
   // docs/26 — AI connector: Claude, ChatGPT and other assistants work inside the app as one signed-in user (MCP)
   { key: "ai", label: "AI assistants", desc: "Connect Claude, ChatGPT and other AI apps to work as a signed-in user" },
   // docs/27 — Online store: categories, products, offers and banners for a shop front (website / app) built on the Store API

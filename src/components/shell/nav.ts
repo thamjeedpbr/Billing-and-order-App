@@ -38,13 +38,14 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/repairs", label: "Repair jobs", perm: "repair.*", icon: "adjust" },
     { href: "/repairs/new", label: "New repair job", perm: "repair.create", icon: "adjust" },
     { href: "/repairs/board", label: "Technician board", perm: "repair.board", icon: "adjust" },
+    { href: "/repairs/parts", label: "Parts to order", perm: "repair.*", icon: "box" },
     { href: "/repairs/reports", label: "Repair reports", perm: "repair.report.*", icon: "book" },
   ]},
-  { title: "Used phones", items: [
-    { href: "/used-devices", label: "Used phones", perm: "used_devices.view", icon: "box" },
-    { href: "/used-devices/buy", label: "Buy a phone", perm: "used_devices.buy", icon: "cash" },
+  { title: "Used devices", items: [
+    { href: "/used-devices", label: "Used devices", perm: "used_devices.view", icon: "box" },
+    { href: "/used-devices/buy", label: "Buy a device", perm: "used_devices.buy", icon: "cash" },
     { href: "/used-devices/register", label: "Buy register (KYC)", perm: "used_devices.kyc_register", icon: "book" },
-    { href: "/used-devices/reports", label: "Used phone reports", perm: "used_devices.report", icon: "chart" },
+    { href: "/used-devices/reports", label: "Used device reports", perm: "used_devices.report", icon: "chart" },
   ]},
   { title: "Rental", items: [
     { href: "/rentals", label: "Rentals", perm: "rental.*", icon: "orders" },
@@ -56,6 +57,12 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/rentals/holds", label: "Maintenance holds", perm: "rental.holds.manage", icon: "adjust" },
     { href: "/rentals/reminders", label: "Rental reminders", perm: "rental.*", icon: "calendar" },
     { href: "/rentals/reports", label: "Rental reports", perm: "rental.report.own", icon: "chart" },
+  ]},
+  // docs/30 — customer feedback and video evidence
+  { title: "Feedback", items: [
+    { href: "/feedback", label: "Feedback", perm: "feedback.view", icon: "chart" },
+    { href: "/feedback?tab=follow_up", label: "Feedback to call back", perm: "feedback.follow_up", icon: "users" },
+    { href: "/videos", label: "Video evidence", perm: "video_evidence.view", icon: "box" },
   ]},
   // docs/27 — Online store (module ecommerce): what a shop front built on the Store API shows (mock-up docs/mockups/online-store.html)
   { title: "Online store", items: [

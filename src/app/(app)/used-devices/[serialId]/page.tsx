@@ -9,7 +9,7 @@ import { fmtDate, fmtDateTime } from "@/lib/format";
 import { getDevice } from "@/lib/services/used-devices";
 import { serialHistory } from "@/lib/services/serials";
 import { paymentOptions } from "@/lib/services/purchase-options";
-import { CATEGORY_LABEL, gradeLabel, usedDeviceSettings, type QuestionCategory } from "@/lib/services/used-devices-config";
+import { CATEGORY_LABEL, CORE_SPECS, deviceTypeOf, gradeLabel, questionsFor, usedDeviceSettings, type QuestionCategory } from "@/lib/services/used-devices-config";
 import { CONDITION_WORD } from "@/lib/services/used-devices";
 import { devicePayments, deviceReturns, type MoneySide } from "@/lib/services/used-devices-money";
 import { IdVerifiedToggle, PrintMenu, ReverseReturnButton, SendMenu } from "@/components/used-devices/DeviceExtras";
@@ -18,6 +18,8 @@ import { DeviceActions } from "@/components/used-devices/DeviceActions";
 import { Attachments } from "@/components/shared/Attachments";
 import { listAttachments } from "@/lib/services/attachments";
 import { businessCountry } from "@/lib/countries";
+import { FeedbackSlot } from "@/components/feedback/FeedbackSlot";
+import { VideoSlot } from "@/components/video/VideoSlot";
 import { showPhone } from "@/lib/phone-core";
 
 /**
@@ -45,7 +47,11 @@ export default async function DevicePage({ params, searchParams }: { params: Pro
   const st = STATUS_PILL[d.status] ?? { label: d.status, tone: "neutral" as const };
   const title = [d.brand, d.model, d.storage].filter(Boolean).join(" ") || d.productName;
   // every answer, grouped: a question is a problem, so "Yes" = found, "No" = checked and fine, no answer = not checked
-  const answered = { yes: settings.questions.filter((q) => d.condition[q.key] === true), no: settings.questions.filter((q) => d.condition[q.key] === false), none: settings.questions.filter((q) => d.condition[q.key] == null) };
+  const dt = deviceTypeOf(settings, d.deviceType);
+  const qs = questionsFor(settings, dt);
+  const answered = { yes: qs.filter((q) => d.condition[q.key] === true), no: qs.filter((q) => d.condition[q.key] === false), none: qs.filter((q) => d.condition[q.key] == null) };
+  const extraSpecs = dt.specs.filter((f) => !(CORE_SPECS as readonly string[]).includes(f.key));
+  const hasSpec = (k: string) => dt.specs.some((f) => f.key === k) || dt.key === "phone";
   const canSlip = can(session, "used_devices.view_seller") || can(session, "used_devices.buy");
   const doOpen = sp.do === "edit" ? ("edit" as const) : sp.do === "pay" ? ("pay" as const) : null;
   // the seller's ID image is seller data: shown with used_devices.view_seller (or to whoever is buying, on the buy's own page)
@@ -63,9 +69,10 @@ export default async function DevicePage({ params, searchParams }: { params: Pro
           <Badge tone={st.tone}>{st.label}</Badge>
           {d.status === "in_stock" && !d.listed && <Badge tone="amber">Not listed</Badge>}
           {d.marginScheme && <Badge>Margin scheme</Badge>}
+          {d.status === "sold" && d.sale && <FeedbackSlot session={session} source="used_device" sourceId={d.serialId} mobile={d.sale.mobile} customer={d.sale.customer} walkIn={d.sale.walkIn} />}
         </>}
         actions={<DeviceActions
-          device={{ serialId: d.serialId, status: d.status, listed: d.listed, imei2: d.imei2, model: d.model, storage: d.storage, ram: d.ram, colour: d.colour, batteryHealth: d.batteryHealth, included: d.included, condition: d.condition, grade: d.grade, remarks: d.remarks, askingPrice: d.askingPrice, minPrice: d.minPrice, marginScheme: d.marginScheme, buyPrice: d.money?.buyPrice ?? null, refurbishCost: d.money?.refurbishCost ?? null, paidTotal: d.paidTotal, grandTotal: d.grandTotal,
+          device={{ serialId: d.serialId, deviceType: d.deviceType, specs: d.specs, status: d.status, listed: d.listed, imei2: d.imei2, model: d.model, storage: d.storage, ram: d.ram, colour: d.colour, batteryHealth: d.batteryHealth, included: d.included, condition: d.condition, grade: d.grade, remarks: d.remarks, askingPrice: d.askingPrice, minPrice: d.minPrice, marginScheme: d.marginScheme, buyPrice: d.money?.buyPrice ?? null, refurbishCost: d.money?.refurbishCost ?? null, paidTotal: d.paidTotal, grandTotal: d.grandTotal,
             purchaseCancelled: d.purchaseStatus === "cancelled", title, imei: d.imei, needsIdProof,
             sale: d.sale ? { docNo: d.sale.docNo, price: d.sale.price, walkIn: d.sale.walkIn } : null }}
           settings={settings} sym={sym}
@@ -85,17 +92,22 @@ export default async function DevicePage({ params, searchParams }: { params: Pro
         <Alert tone="success">Bought and saved{d.docNo ? ` as ${d.docNo}` : ""}. <Link href={`/used-devices/print/slip/${d.serialId}`} target="_blank" className="font-semibold underline">Print buy slip</Link> for the seller to sign.</Alert>
       )}
       {needsIdProof && ["in_stock", "in_repair"].includes(d.status) && (
-        <Alert tone="info">Save a photo of the seller&apos;s ID proof below (kind “ID proof”) — until then this phone can&apos;t be listed or sold.</Alert>
+        <Alert tone="info">Save a photo of the seller&apos;s ID proof below (kind “ID proof”) — until then this device can&apos;t be listed or sold.</Alert>
       )}
       <div className="grid gap-3 lg:grid-cols-3">
         <Card className="flex flex-col gap-2 lg:col-span-2">
           <h2 className="font-semibold">Details</h2>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Fact k="IMEI 1" v={d.imei} mono /><Fact k="IMEI 2" v={d.imei2 ?? "—"} mono />
+            <Fact k="Type" v={`${dt.icon} ${dt.label}`} />
+            <Fact k={dt.idLabel} v={d.imei} mono />{(dt.extraIdLabel || d.imei2) && <Fact k={dt.extraIdLabel ?? "Second number"} v={d.imei2 ?? "—"} mono />}
             <Fact k="Product" v={d.productName} /><Fact k="Shop" v={d.location ?? "—"} />
-            <Fact k="RAM" v={d.ram ?? "—"} /><Fact k="Colour" v={d.colour ?? "—"} />
-            <Fact k="Battery health" v={d.batteryHealth != null ? `${d.batteryHealth}%` : "—"} /><Fact k="Days in stock" v={String(d.days)} />
+            {hasSpec("ram") && <Fact k="RAM" v={d.ram ?? "—"} />}{hasSpec("colour") && <Fact k="Colour" v={d.colour ?? "—"} />}
+            {hasSpec("battery") && <Fact k="Battery health" v={d.batteryHealth != null ? `${d.batteryHealth}%` : "—"} />}
+            {extraSpecs.map((f) => <Fact key={f.key} k={f.label} v={d.specs[f.key] != null && d.specs[f.key] !== "" ? `${d.specs[f.key]}${f.unit ? ` ${f.unit}` : ""}` : "—"} />)}
+            <Fact k="Days in stock" v={String(d.days)} />
             <Fact k="Came with" v={d.included.length ? d.included.join(", ") : "Nothing"} /><Fact k="Condition score" v={d.conditionScore != null ? String(d.conditionScore) : "—"} />
+            <Fact k="Data wiped" v={d.checks.wiped ? `Yes · ${fmtDate(d.checks.wiped.at)}` : "Not ticked"} />
+            {(dt.stolenCheck || d.checks.stolenChecked) && <Fact k="Stolen check" v={d.checks.stolenChecked ? `Checked · ${fmtDate(d.checks.stolenChecked.at)}` : "Not ticked"} />}
           </div>
           <div className="flex flex-col gap-1.5">
             <div className="text-[12px] text-ink-soft">Condition check</div>
@@ -178,6 +190,7 @@ export default async function DevicePage({ params, searchParams }: { params: Pro
           </div>
         </Card>
       )}
+      <VideoSlot session={session} entity="used_device" entityId={d.serialId} subject={`${title} · ${d.imei}`} defaultStage={d.status === "sold" ? "sell" : "buy"} />
       <Attachments entity="used_device" entityId={d.serialId} initial={shown} kinds={seeId || canUpload ? ["photo", "id_proof", "return_photo"] : ["photo", "return_photo"]} canEdit={canUpload} title="Photos & ID proof" />
       <div className="overflow-hidden rounded-[10px] border border-line bg-white">
         <table className="dt">

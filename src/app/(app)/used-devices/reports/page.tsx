@@ -38,10 +38,10 @@ export default async function UsedDeviceReportsPage({ searchParams }: { searchPa
   const winFrom = from ?? "2000-01-01", winTo = to ?? "2999-12-31";
   return (
     <div>
-      <PageHeader title="Used phone reports" subtitle="Stock and its age, profit per phone, buying and selling, brands, margin-scheme GST"
+      <PageHeader title="Used device reports" subtitle="Stock and its age, profit per device, buying and selling, brands, margin-scheme GST"
         actions={<>
           {can(session, "used_devices.kyc_register") && <LinkButton href={from && to ? `/used-devices/register?from=${from}&to=${to}` : "/used-devices/register"}>Buy register (KYC)</LinkButton>}
-          <LinkButton href="/used-devices">Used phones</LinkButton>
+          <LinkButton href="/used-devices">Used devices</LinkButton>
         </>} />
       <Toolbar>
         <LinkTabs label="Report" value={view} href={(v) => link({ view: v, q: v === "phones" || v === "dues" ? q : "", status: v === "phones" ? status : "" })} tabs={(Object.keys(VIEWS) as View[]).map((v) => ({ value: v, label: VIEWS[v] }))} />
@@ -92,8 +92,8 @@ async function PhonesView({ session, from, to, q, status }: { session: Session; 
         <Stat label="Phones sold" value={String(r.totals.soldCount)} hint={`Sold for ${fmt(r.totals.sales, sym)}`} />
         <Stat label="Collected from buyers" value={fmt(r.totals.collectedFromBuyers, sym)} hint={Number(r.totals.buyerDue) > 0 ? `${fmt(r.totals.buyerDue, sym)} still owed` : undefined} tone="green" />
       </div>
-      {r.truncated && <p className="text-[12.5px] text-ink-soft">Showing the latest 2,000 phones — narrow the dates or search.</p>}
-      {r.rows.length === 0 ? <EmptyState title="No phones match" hint="Widen the period or clear the search and status." /> : (
+      {r.truncated && <p className="text-[12.5px] text-ink-soft">Showing the latest 2,000 devices — narrow the dates or search.</p>}
+      {r.rows.length === 0 ? <EmptyState title="No devices match" hint="Widen the period or clear the search and status." /> : (
         <Grid>
           <thead><tr><th>Bought</th><th>Phone</th><th className="w-28">Status</th>{seeSeller && <th>Seller</th>}<th className="text-right">Paid</th><th className="text-right">Seller due</th><th>Buyer</th><th className="text-right">Sold for</th><th className="text-right">Collected</th><th className="text-right">Buyer due</th><th className="text-right">Profit</th></tr></thead>
           <tbody>
@@ -143,7 +143,7 @@ async function DuesView({ session, q }: { session: Session; q: string }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-        {r.canSeeSellers && <Stat label="We owe sellers" value={<Money v={r.totals.sellerDue} sym={sym} />} hint={`${r.totals.sellerCount} phone${r.totals.sellerCount === 1 ? "" : "s"}`} tone="amber" />}
+        {r.canSeeSellers && <Stat label="We owe sellers" value={<Money v={r.totals.sellerDue} sym={sym} />} hint={`${r.totals.sellerCount} device${r.totals.sellerCount === 1 ? "" : "s"}`} tone="amber" />}
         <Stat label="Buyers owe us" value={fmt(r.totals.buyerDue, sym)} hint={`${r.totals.buyerCount} bill${r.totals.buyerCount === 1 ? "" : "s"}`} tone="red" />
       </div>
       {r.canSeeSellers && <><h2 className="font-semibold">Seller dues</h2>{table(r.sellers, true)}</>}
@@ -171,7 +171,7 @@ async function StockView({ session }: { session: Session }) {
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {r.buckets.map((b) => <Stat key={b.label} label={b.label} value={String(b.count)} hint={b.value != null ? fmt(b.value, sym) : undefined} tone={b.label.startsWith("Over") && b.count ? "red" : "neutral"} />)}
       </div>
-      {r.rows.length === 0 ? <EmptyState title="No used phones in stock" /> : (
+      {r.rows.length === 0 ? <EmptyState title="No used devices in stock" /> : (
         <Grid>
           <thead><tr><th>Phone</th><th>IMEI</th><th className="w-16">Grade</th><th className="w-28">Status</th><th className="w-20 text-right">Days</th><th className="text-right">Cost</th><th className="text-right">Asking</th><th className="text-right">Expected profit</th><th>Shop</th></tr></thead>
           <tbody>
@@ -206,7 +206,7 @@ async function ProfitView({ session, from, to }: { session: Session; from: strin
         <Stat label="Cost (paid + refurbish)" value={<Money v={r.totals.cost} sym={sym} />} />
         <Stat label="Profit" value={<Money v={r.totals.profit} sym={sym} />} tone={Number(r.totals.profit ?? 0) >= 0 ? "green" : "red"} />
       </div>
-      {r.rows.length === 0 ? <EmptyState title="No used phones sold in these dates" /> : (
+      {r.rows.length === 0 ? <EmptyState title="No used devices sold in these dates" /> : (
         <Grid>
           <thead><tr><th>Sold</th><th>Phone</th><th>Bill</th><th className="text-right">Paid</th><th className="text-right">Refurbish</th><th className="text-right">Sold for</th><th className="text-right">Profit</th><th className="w-20 text-right">Margin</th><th className="w-16 text-right">Days</th></tr></thead>
           <tbody>
@@ -257,7 +257,7 @@ async function PeriodView({ session, from, to }: { session: Session; from: strin
 async function BrandView({ session, from, to }: { session: Session; from: string; to: string }) {
   const sym = session.business!.currencySymbol;
   const rows = await byBrand(await getDb(), session, from, to);
-  if (!rows.length) return <EmptyState title="No used phones in these dates" />;
+  if (!rows.length) return <EmptyState title="No used devices in these dates" />;
   return (
     <Grid>
       <thead><tr><th>Brand</th><th>Model</th><th className="text-right">Bought</th><th className="text-right">Sold</th><th className="text-right">In stock</th><th className="text-right">Avg paid</th><th className="text-right">Avg sold for</th><th className="text-right">Avg profit</th><th className="text-right">Avg days to sell</th></tr></thead>
@@ -281,7 +281,7 @@ async function MarginView({ session, from, to }: { session: Session; from: strin
   const r = await marginSchemeSales(await getDb(), session, from, to);
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-[13px] text-ink-soft">Second-hand phones sold under the GST margin scheme (CGST rule 32(5)): tax is charged only on the margin (sale − price paid to the seller); no tax when it is negative. Credit notes are negative. Confirm the treatment with your CA.</p>
+      <p className="text-[13px] text-ink-soft">Second-hand devices sold under the GST margin scheme (CGST rule 32(5)): tax is charged only on the margin (sale − price paid to the seller); no tax when it is negative. Credit notes are negative. Confirm the treatment with your CA.</p>
       {r.totals && (
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
           <Stat label="Sale value" value={fmt(r.totals.saleValue, sym)} /><Stat label="Purchase value" value={fmt(r.totals.purchaseValue, sym)} />

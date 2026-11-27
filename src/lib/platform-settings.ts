@@ -23,6 +23,13 @@ export const PLATFORM_SETTINGS = [
   { key: "mail.from_email", env: "MAIL_FROM_EMAIL", group: "mail", label: "From email", secret: false, placeholder: "no-reply@quikpair.com (a verified sender)" },
   { key: "mail.from_name", env: "MAIL_FROM_NAME", group: "mail", label: "From name", secret: false, placeholder: "Quikpair", fallback: "Quikpair" },
   { key: "mail.reply_to", env: "MAIL_REPLY_TO", group: "mail", label: "Reply-to email", secret: false, placeholder: "support@quikpair.com (optional)" },
+  // docs/30 §4 — video evidence: the Google OAuth client and the platform's own YouTube channel (shops may use their own)
+  { key: "youtube.client_id", env: "YOUTUBE_CLIENT_ID", group: "youtube", label: "Google OAuth client ID", secret: false, placeholder: "…apps.googleusercontent.com" },
+  { key: "youtube.client_secret", env: "YOUTUBE_CLIENT_SECRET", group: "youtube", label: "Google OAuth client secret", secret: true, placeholder: "GOCSPX-…" },
+  { key: "youtube.refresh_token", env: "YOUTUBE_REFRESH_TOKEN", group: "youtube", label: "Platform channel (refresh token)", secret: true, placeholder: "Filled in by “Connect the platform channel” below" },
+  { key: "youtube.channel_id", env: "YOUTUBE_CHANNEL_ID", group: "youtube", label: "Platform channel ID", secret: false, placeholder: "UC… (filled in when connected)" },
+  { key: "video.max_minutes", env: "VIDEO_MAX_MINUTES", group: "youtube", label: "Longest video (minutes)", secret: false, placeholder: "5", fallback: "5" },
+  { key: "video.uploads_per_day", env: "VIDEO_UPLOADS_PER_DAY", group: "youtube", label: "Uploads a day per company (platform channel)", secret: false, placeholder: "20", fallback: "20" },
 ] as const satisfies ReadonlyArray<{ key: string; env: string; group: string; label: string; secret: boolean; placeholder: string; fallback?: string }>;
 
 export type PlatformSettingKey = (typeof PLATFORM_SETTINGS)[number]["key"];

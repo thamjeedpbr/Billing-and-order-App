@@ -39,9 +39,15 @@ export const PERMISSIONS: PermissionDef[] = [
   // trips too. `view_assigned_only` narrows the lane list and every lane page to the rounds the user is a rep on.
   ...def("lanes", ["view", "view_assigned_only", "create", "edit", ["delete", { dangerous: true }], "assign_reps", "set_stop_location", "reports.own", "reports.all", "dashboard_widget", "trip.start", "trip.end", "trip.view_own", "trip.view_all", ["trip.cancel", { dangerous: true }]]),
   // docs/25 shop-type modules (modules/repair.md, used-devices.md, rental.md). Prefixes = module keys, so the gate covers them.
-  ...def("repair", ["view_all", "view_own", "view_assigned_only", "create", "update", ["delete", { dangerous: true }], "change_status", "assign_technician", "add_parts", "remove_parts", "edit_price", "view_part_cost", "view_lock", "approve_estimate", "deliver", ["cancel", { dangerous: true }], "reopen", "print", "share", "board", "settings", "report.own", "report.all", "discount", "backdate", "edit_warranty"]),
+  ...def("repair", ["view_all", "view_own", "view_assigned_only", "create", "update", ["delete", { dangerous: true }], "change_status", "assign_technician", "add_parts", "remove_parts", "edit_price", "view_part_cost", "view_lock", "approve_estimate", "deliver", ["cancel", { dangerous: true }], "reopen", "print", "share", "board", "settings", "report.own", "report.all", "discount", "backdate", "edit_warranty", "set_priority", "qc", "qc_sign_off", "time_log", "pickup_drop"]),
   ...def("used_devices", ["view", "buy", "view_buy_price", "view_seller", "edit", "edit_buy_price", ["cancel_buy", { dangerous: true }], "refurbish", "sell_below_min", "return_to_seller", "settings", "report", "kyc_register"]),
   ...def("rental", ["view_all", "view_own", "create", "update", "confirm", "handover", "take_back", "extend", "swap", "edit_price", "waive_late_fee", "charge_damage", "deposit_collect", "deposit_refund", "deposit_apply", "refund", "bill", ["cancel", { dangerous: true }], ["delete", { dangerous: true }], "rates.manage", "addons.manage", "holds.manage", "calendar", "settings", "report.own", "report.all", "discount", "backdate"]),
+  // docs/30 §3 — Feedback. `view` = ratings of the user's own work; `view_all_staff` = everyone's.
+  ...def("feedback", [["view", { label: "See feedback on my own work" }], ["view_all_staff", { label: "See everyone's feedback and staff ratings" }],
+    ["ask", { label: "Ask a customer for feedback (send the link)" }], ["follow_up", { label: "Call back and close low ratings" }], "report", "settings"]),
+  // docs/30 §4 — Video evidence on repairs, used devices and rentals.
+  ...def("video_evidence", [["view", { label: "Watch video evidence" }], ["record", { label: "Record and upload video evidence" }],
+    ["share", { label: "Show a video to the customer (tracking page)" }], ["delete", { dangerous: true, label: "Delete a video" }], "settings"]),
   // modules/commissions.md — prefix = the optional module key, so enabled_modules.commissions gates them
   ...def("commissions", ["view_own", "view_all", "rules.manage", "payout", "report", "recalculate"]),
   // docs/26 — AI connector (MCP). Prefix = the optional module key, so enabled_modules.ai gates them.
@@ -99,10 +105,11 @@ const BASE_ROLES: Record<string, (k: string) => boolean> = {
      // docs/25: counter staff take repair jobs in and hand them back, buy used phones, and run rentals
      "repair.create", "repair.view_own", "repair.deliver", "repair.print", "repair.share",
      "used_devices.view", "used_devices.buy", "used_devices.edit",
+     "feedback.ask", "video_evidence.view", "video_evidence.record", "repair.pickup_drop",
      "rental.view_own", "rental.create", "rental.confirm", "rental.handover", "rental.take_back", "rental.extend", "rental.deposit_collect", "rental.bill", "rental.calendar",
      "commissions.view_own"].includes(k),
   // modules/repair.md: sees only the jobs assigned to them
-  Technician: (k) => ["repair.view_assigned_only", "repair.change_status", "repair.add_parts", "repair.remove_parts", "repair.view_lock", "repair.print", "repair.board", "repair.report.own", "commissions.view_own", "product.view", "dashboard.view"].includes(k),
+  Technician: (k) => ["repair.view_assigned_only", "repair.change_status", "repair.add_parts", "repair.remove_parts", "repair.view_lock", "repair.print", "repair.board", "repair.report.own", "repair.qc", "repair.time_log", "feedback.view", "video_evidence.view", "video_evidence.record", "commissions.view_own", "product.view", "dashboard.view"].includes(k),
   Cutter: (k) => ["kitchen.kds.access", "kitchen.kds.void", "kitchen.edit_quantity", "kitchen.use_scale", "kitchen.manual_weight", "kitchen.call_token", "kitchen.orders.view"].includes(k),
   "Store keeper": (k) => k.startsWith("purchase.") || k.startsWith("stock.") || k.startsWith("product.") || k.startsWith("contact.supplier.") || ["report.stock", "report.purchases", "dashboard.view"].includes(k),
   Accountant: (k) => k.startsWith("payment.") || k.startsWith("account.") || k.startsWith("expense.") || k.startsWith("report.") || ["contact.view_ledger", "contact.share_statement", "contact.export_statement", "dashboard.view"].includes(k),

@@ -18,7 +18,15 @@ import { JobActions, JobLines, MoneyPanel, JobExtras } from "@/components/repair
 import { BatchPanel } from "@/components/repairs/BatchPanel";
 import { WarrantyBox } from "@/components/repairs/JobWarranty";
 import { PhoneText } from "@/components/phone/PhoneText";
+import { FeedbackSlot } from "@/components/feedback/FeedbackSlot";
+import { QcCard } from "@/components/repairs/QcCard";
+import { PRIORITY_LABEL, qcDone } from "@/lib/services/repair-settings";
+import { usedDeviceSettings } from "@/lib/services/used-devices-config";
+import { VideoSlot } from "@/components/video/VideoSlot";
 import { displayTimeZone } from "@/lib/format";
+import { jobTimes, jobPartRequests } from "@/lib/services/repair-extras";
+import { repairUsers } from "@/lib/services/repair";
+import { TimeLogCard, PartsToOrderCard, PickupCard } from "@/components/repairs/JobExtrasCards";
 
 /** One repair job (modules/repair.md §2): header, next moves, parts & labour, money, timeline. */
 const when = (v: string | Date | null) => (v ? new Date(v).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: displayTimeZone() }) : "—");
@@ -30,10 +38,14 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
   const v = await getJob(session, Number(id));
   if (!v) notFound();
   const { job } = v;
-  const [pay, photos, shop] = await Promise.all([
+  const db = await getDb();
+  const [pay, photos, shop, times, parts, staff] = await Promise.all([
     repairPayOptions(session),
     getDb().then((db) => listAttachments(db, session.business!.id, "repair_job", job.id)),
     publicShop(session.business!.id, { locationId: job.locationId }),
+    jobTimes(db, session, job.id),
+    jobPartRequests(db, session, job.id),
+    repairUsers(session),
   ]);
   const settings = repairSettings(session.business!.settings);
   const L = statusLabels(settings);
@@ -41,6 +53,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
     batchDevices: v.batch.length ? [job, ...v.batch].map((b) => `${deviceName(b)} (${b.jobNo})`) : undefined };
   const sym = session.business!.currencySymbol;
   const open = isOpenStatus(job.status);
+  const dtype = usedDeviceSettings(session.business!.settings).deviceTypes.find((t) => t.key === job.deviceType);
   const overdue = open && job.status !== "ready" && job.promisedAt && new Date(job.promisedAt) < new Date();
   const productWarranty = v.serial?.status === "sold" && v.serial.warrantyUntil ? v.serial.warrantyUntil : null;
   const perms = {
@@ -59,6 +72,10 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
         meta={v.locationName}
         pills={<>
           <RepairStatusPill status={job.status} labels={L} />
+          {job.status === "delivered" && !job.isInternal && <FeedbackSlot session={session} source="repair" sourceId={job.id} mobile={v.customer?.mobile} customer={v.customer?.name} />}
+          {job.priority !== "normal" && <Badge tone={job.priority === "express" ? "red" : "amber"}>{PRIORITY_LABEL[job.priority]}</Badge>}
+          {overdue && <Badge tone="red">Past promised time</Badge>}
+          {settings.qc.on && qcDone(settings, job.qc) && <Badge tone="blue">QC passed</Badge>}
           {job.isInternal && <Badge tone="neutral">Refurbish</Badge>}
           {job.isWarranty && <Badge tone="blue">Warranty job</Badge>}
           {job.intakeWarranty && <Badge tone="blue">Under warranty{job.intakeWarrantyUntil ? ` till ${job.intakeWarrantyUntil}` : ""}</Badge>}
@@ -77,7 +94,7 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
               {v.customer.address && <div className="line-clamp-2">{v.customer.address}</div>}
               {can(session, "contact.customer.update") && <Link href={`/contacts/${v.customer.id}/edit`} className="text-accent hover:underline">Edit customer</Link>}
             </div>}</> : "—"} />
-            <Fact k="Device" v={<>{deviceName(job)}{v.productName && v.productName !== job.model ? <div className="text-[12.5px] font-normal text-ink-soft">{v.productName}</div> : null}</>} />
+            <Fact k="Device" v={<>{dtype && dtype.key !== "phone" ? <span className="mr-1" title={dtype.label}>{dtype.icon}</span> : null}{deviceName(job)}{v.productName && v.productName !== job.model ? <div className="text-[12.5px] font-normal text-ink-soft">{v.productName}</div> : null}</>} />
             <Fact k="IMEI" v={<span className="font-mono">{job.imei ?? "—"}{job.imei2 ? <div className="text-[12.5px] font-normal text-ink-soft">{job.imei2}</div> : null}</span>} />
             <Fact k="Promised" v={<span className={overdue ? "text-stop" : ""}>{when(job.promisedAt)}{overdue ? " · overdue" : ""}</span>} />
             <Fact k="Technician" v={v.technicianName ?? "Nobody yet"} />
@@ -86,12 +103,14 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
             {job.warrantyUntil && <Fact k="Repair warranty till" v={job.warrantyUntil} />}
             {job.isResolved != null && <Fact k="Issue" v={job.isResolved ? "Resolved" : <span className="text-stop">Not resolved — follow up</span>} />}
             {job.cancelReason && <Fact k="Reason" v={job.cancelReason} />}
+            {v.agentName && <Fact k="Brought in by" v={v.agentName} />}
             {job.intakeWarranty && <Fact k="Customer's warranty" v={<>{job.intakeWarrantyUntil ? `Till ${job.intakeWarrantyUntil}` : "Yes"}{job.intakeWarrantyNote ? <div className="text-[12.5px] font-normal text-ink-soft">{job.intakeWarrantyNote}</div> : null}</>} />}
             {!job.isInternal && <Fact k="WhatsApp updates" v={job.waUpdates ? "Yes" : <span className="text-ink-soft">No — the customer opted out</span>} />}
           </Card>
           <Card className="flex flex-col gap-2 text-[14px]">
             <div><span className="text-ink-soft">Problem: </span>{job.problems.join(", ") || "—"}{job.description ? <span> — {job.description}</span> : null}</div>
             {job.accessoriesIn.length > 0 && <div><span className="text-ink-soft">Handed in with: </span>{job.accessoriesIn.join(", ")}</div>}
+            {job.missingItems.length > 0 && <div><span className="text-ink-soft">Not handed in: </span><b>{job.missingItems.join(", ")}</b></div>}
             {job.risks.length > 0 && <div><span className="text-ink-soft">Customer accepts: </span>{job.risks.join(", ")}</div>}
             {Object.keys(job.condition ?? {}).length > 0 && <div><span className="text-ink-soft">Condition: </span>{Object.entries(job.condition).filter(([, a]) => a != null).map(([q, a]) => `${q}: ${a ? "yes" : "no"}`).join(" · ")}</div>}
             {job.notes && <div><span className="text-ink-soft">Staff note: </span>{job.notes}</div>}
@@ -103,6 +122,12 @@ export default async function RepairJobPage({ params }: { params: Promise<{ id: 
             )}
           </Card>
           <JobLines v={v} perms={perms} sym={sym} />
+          {!job.isInternal && <VideoSlot session={session} entity="repair_job" entityId={job.id} subject={`${job.jobNo} · ${deviceName(job)}`} defaultStage={job.status === "received" ? "intake" : job.status === "ready" ? "delivery" : "work"} />}
+          {settings.qc.on && !job.isInternal && <QcCard jobId={job.id} items={settings.qc.items} qc={job.qc ?? {}} open={open} secondUser={settings.qc.secondUser} required={settings.qc.required}
+            names={v.qcNames} me={session.user.id} canTick={can(session, "repair.qc") || can(session, "repair.change_status")} canSign={can(session, "repair.qc_sign_off")} />}
+          <PartsToOrderCard jobId={job.id} open={open} canAsk={perms.addParts} parts={parts} />
+          <TimeLogCard jobId={job.id} open={open} canLog={can(session, "repair.time_log")} times={times} />
+          {!job.isInternal && <PickupCard jobId={job.id} canEdit={can(session, "repair.pickup_drop") || perms.update} pickup={job.pickup ?? {}} staff={staff} sym={sym} />}
           <Attachments entity="repair_job" entityId={job.id} initial={photos.filter((a) => a.kind !== "signature")} kinds={open ? ["before", "after", "photo"] : ["after", "photo"]} canEdit={canPhoto} title="Photos — before / after" />
           <Card>
             <h2 className="mb-2 text-[15px] font-semibold">Timeline</h2>

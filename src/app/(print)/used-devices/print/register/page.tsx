@@ -19,7 +19,7 @@ export default async function BuyRegisterPrint({ searchParams }: { searchParams:
       <div className="reg">
         <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
           <div><div style={{ fontSize: 16, fontWeight: 700 }}>{b.name}</div></div>
-          <div style={{ textAlign: "right" }}><div style={{ fontSize: 14, fontWeight: 700 }}>Second-hand phones bought — register</div><div>{fmtDate(from)} to {fmtDate(to)}</div></div>
+          <div style={{ textAlign: "right" }}><div style={{ fontSize: 14, fontWeight: 700 }}>Second-hand devices bought — register</div><div>{fmtDate(from)} to {fmtDate(to)}</div></div>
         </div>
         <table>
           <thead><tr><th>#</th><th>Date</th><th>UD no.</th><th>Seller name</th><th>Address</th><th>Mobile</th><th>ID type</th><th>ID number</th><th>IMEI 1</th><th>IMEI 2</th><th>Phone</th><th>Price</th><th>Sold to / date</th></tr></thead>
@@ -31,7 +31,7 @@ export default async function BuyRegisterPrint({ searchParams }: { searchParams:
                 <td>{fmt(r.price, b.currencySymbol)}</td><td>{r.soldTo ? `${r.soldTo} · ${fmtDate(r.soldAt)}` : ""}</td>
               </tr>
             ))}
-            {!rows.length && <tr><td colSpan={13}>No phones bought in these dates.</td></tr>}
+            {!rows.length && <tr><td colSpan={13}>No devices bought in these dates.</td></tr>}
           </tbody>
         </table>
       </div>

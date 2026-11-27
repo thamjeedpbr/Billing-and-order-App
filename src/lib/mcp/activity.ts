@@ -20,12 +20,12 @@ const DID: Record<string, string> = {
   "repairs.create": "Booked in a repair job", "repairs.update": "Changed a repair job", "repairs.set_status": "Moved a repair job on", "repairs.assign": "Gave a repair job to a technician",
   "repairs.add_part": "Added a part or labour to a repair job", "repairs.take_advance": "Took an advance on a repair job", "repairs.approve_estimate": "Recorded an approved estimate", "repairs.deliver": "Delivered and billed a repair job",
   "rentals.create": "Booked a rental", "rentals.confirm": "Confirmed a rental", "rentals.hand_over": "Handed over a rental", "rentals.extend": "Extended a rental", "rentals.take_back": "Took a rental back", "rentals.settle": "Settled a rental",
-  "used_devices.buy": "Bought a used phone", "used_devices.update": "Changed a used phone's details", "used_devices.pay_seller": "Paid a phone's seller",
+  "used_devices.buy": "Bought a used device", "used_devices.update": "Changed a used device's details", "used_devices.pay_seller": "Paid a used device's seller",
 };
 /** "sales.list" → "sales"; "used_devices.list" → "used phones". */
-const AREA: Record<string, string> = { sales_orders: "orders", used_devices: "used phones", stock: "stock", contacts: "customers and suppliers", registers: "cash registers", options: "pick lists" };
+const AREA: Record<string, string> = { sales_orders: "orders", used_devices: "used devices", stock: "stock", contacts: "customers and suppliers", registers: "cash registers", options: "pick lists" };
 const area = (name: string) => { const a = name.split(".")[0]!; return AREA[a] ?? a.replace(/_/g, " "); };
-const TYPE: Record<string, string> = { customer: "customer", supplier: "supplier", product: "product", sale: "bill", purchase: "purchase", expense: "expense", sales_order: "order", repair: "repair job", rental: "rental", used_device: "used phone" };
+const TYPE: Record<string, string> = { customer: "customer", supplier: "supplier", product: "product", sale: "bill", purchase: "purchase", expense: "expense", sales_order: "order", repair: "repair job", rental: "rental", used_device: "used device" };
 
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 

@@ -12,17 +12,18 @@ const lines = (v: string) => v.split("\n").map((x) => x.trim()).filter(Boolean);
 
 export function RepairSettingsForm({ initial, sym }: { initial: RepairSettings; sym: string }) {
   const router = useRouter(); const [pending, start] = useTransition();
-  const [v, setV] = useState({ ...initial, problems: initial.problems.join("\n"), accessories: initial.accessories.join("\n"), risks: initial.risks.join("\n"), conditions: initial.conditions.join("\n"), warrantyTerms: initial.warrantyTerms.join("\n") });
+  const [v, setV] = useState({ ...initial, problems: initial.problems.join("\n"), accessories: initial.accessories.join("\n"), risks: initial.risks.join("\n"), conditions: initial.conditions.join("\n"), warrantyTerms: initial.warrantyTerms.join("\n"), missingItems: initial.missingItems.join("\n"), qcItems: initial.qc.items.join("\n") });
   const [err, setErr] = useState<string | null>(null);
   const submit = (e: FormEvent) => {
     e.preventDefault(); setErr(null);
     start(async () => {
-      const r = await saveRepairSettingsAction({ ...v, problems: lines(v.problems), accessories: lines(v.accessories), risks: lines(v.risks), conditions: lines(v.conditions), warrantyTerms: lines(v.warrantyTerms) });
+      const { qcItems, ...rest } = v;
+      const r = await saveRepairSettingsAction({ ...rest, problems: lines(v.problems), accessories: lines(v.accessories), risks: lines(v.risks), conditions: lines(v.conditions), warrantyTerms: lines(v.warrantyTerms), missingItems: lines(v.missingItems), qc: { ...v.qc, items: lines(qcItems) } });
       if (!r.ok) { setErr(r.error.message); return; }
       toast("Repair settings saved"); router.refresh();
     });
   };
-  const reset = () => setV({ ...REPAIR_DEFAULTS, problems: REPAIR_DEFAULTS.problems.join("\n"), accessories: REPAIR_DEFAULTS.accessories.join("\n"), risks: REPAIR_DEFAULTS.risks.join("\n"), conditions: REPAIR_DEFAULTS.conditions.join("\n"), warrantyTerms: REPAIR_DEFAULTS.warrantyTerms.join("\n") });
+  const reset = () => setV({ ...REPAIR_DEFAULTS, problems: REPAIR_DEFAULTS.problems.join("\n"), accessories: REPAIR_DEFAULTS.accessories.join("\n"), risks: REPAIR_DEFAULTS.risks.join("\n"), conditions: REPAIR_DEFAULTS.conditions.join("\n"), warrantyTerms: REPAIR_DEFAULTS.warrantyTerms.join("\n"), missingItems: REPAIR_DEFAULTS.missingItems.join("\n"), qcItems: REPAIR_DEFAULTS.qc.items.join("\n") });
   return (
     <form onSubmit={submit} data-hotkey-form className="contents">
       <EditorLayout backHref="/repairs" title="Repair settings" subtitle="What New job offers, warranty and approval rules, job card terms" hints={[["Ctrl+S", "Save"], ["Esc", "Back"]]}
@@ -44,6 +45,22 @@ export function RepairSettingsForm({ initial, sym }: { initial: RepairSettings; 
             <Checkbox label="Show parts (with serials) on the receipt" checked={v.receiptShowParts} onChange={(e) => setV({ ...v, receiptShowParts: e.target.checked })} />
             <Field label="Warranty ending reminder — days before" hint="Sent only when switched on in Settings › Messaging, to customers who chose WhatsApp updates"><Input type="number" min="1" max="90" value={v.warrantyNudgeDays} onChange={(e) => setV({ ...v, warrantyNudgeDays: Number(e.target.value) })} /></Field>
           </SideSection>
+          <SideSection title="Priority" hint="Promised time from intake, in hours (0 = staff pick it)">
+            <div className="grid grid-cols-3 gap-2">
+              <Field label="Normal"><Input type="number" min="0" value={v.priority.normalHours} onChange={(e) => setV({ ...v, priority: { ...v.priority, normalHours: Number(e.target.value) } })} /></Field>
+              <Field label="Urgent"><Input type="number" min="0" value={v.priority.urgentHours} onChange={(e) => setV({ ...v, priority: { ...v.priority, urgentHours: Number(e.target.value) } })} /></Field>
+              <Field label="Express"><Input type="number" min="0" value={v.priority.expressHours} onChange={(e) => setV({ ...v, priority: { ...v.priority, expressHours: Number(e.target.value) } })} /></Field>
+            </div>
+            <Field label={`Express charge (${sym})`} hint="Shown at intake as a reminder to add it"><Input type="number" min="0" step="any" value={v.priority.expressCharge} onChange={(e) => setV({ ...v, priority: { ...v.priority, expressCharge: Number(e.target.value) } })} /></Field>
+          </SideSection>
+          <SideSection title="QC check before Ready">
+            <Checkbox label="Use a QC checklist" checked={v.qc.on} onChange={(e) => setV({ ...v, qc: { ...v.qc, on: e.target.checked } })} />
+            {v.qc.on && <>
+              <Checkbox label="Must pass before the job can be Ready" checked={v.qc.required} onChange={(e) => setV({ ...v, qc: { ...v.qc, required: e.target.checked } })} />
+              <Checkbox label="Someone else must sign it off" checked={v.qc.secondUser} onChange={(e) => setV({ ...v, qc: { ...v.qc, secondUser: e.target.checked } })} />
+              <Field label="Checks (one per line)"><Textarea rows={6} value={v.qcItems} onChange={(e) => setV({ ...v, qcItems: e.target.value })} /></Field>
+            </>}
+          </SideSection>
           <SideSection title="Signature">
             <Checkbox label="Customer must sign at delivery" checked={v.signatureAtDelivery} onChange={(e) => setV({ ...v, signatureAtDelivery: e.target.checked })} />
           </SideSection>
@@ -59,6 +76,7 @@ export function RepairSettingsForm({ initial, sym }: { initial: RepairSettings; 
         <div className="grid gap-3 md:grid-cols-2">
           <Field label="Problem chips (one per line)"><Textarea rows={9} value={v.problems} onChange={(e) => setV({ ...v, problems: e.target.value })} /></Field>
           <Field label="Accessory chips (one per line)"><Textarea rows={9} value={v.accessories} onChange={(e) => setV({ ...v, accessories: e.target.value })} /></Field>
+          <Field label="Not handed in — chips (one per line)" hint="What the customer kept; printed on the job card"><Textarea rows={5} value={v.missingItems} onChange={(e) => setV({ ...v, missingItems: e.target.value })} /></Field>
           <Field label="Risks the customer accepts (one per line)"><Textarea rows={5} value={v.risks} onChange={(e) => setV({ ...v, risks: e.target.value })} /></Field>
           <Field label="Condition questions — yes / no (one per line)"><Textarea rows={5} value={v.conditions} onChange={(e) => setV({ ...v, conditions: e.target.value })} /></Field>
           <Field label="Job card terms"><Textarea rows={5} value={v.cardTerms} onChange={(e) => setV({ ...v, cardTerms: e.target.value })} /></Field>

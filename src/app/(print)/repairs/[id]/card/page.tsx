@@ -71,6 +71,10 @@ export default async function JobCard({ params, searchParams }: { params: Promis
             {j.job.imei && <tr><td className="w-28">IMEI</td><td className="font-mono">{j.job.imei}{j.job.imei2 ? ` / ${j.job.imei2}` : ""}</td></tr>}
             <tr><td>Problem</td><td>{j.job.problems.join(", ") || "—"}{j.job.description ? ` — ${j.job.description}` : ""}</td></tr>
             {j.job.accessoriesIn.length > 0 && <tr><td>Handed in with</td><td>{j.job.accessoriesIn.join(", ")}</td></tr>}
+            {j.job.missingItems?.length > 0 && <tr><td>Not handed in</td><td><b>{j.job.missingItems.join(", ")}</b></td></tr>}
+            {j.job.pickup?.pickup?.address && <tr><td>Pickup from</td><td>{j.job.pickup.pickup.address}</td></tr>}
+            {j.job.pickup?.drop?.address && <tr><td>Drop at</td><td>{j.job.pickup.drop.address}</td></tr>}
+            {j.job.priority && j.job.priority !== "normal" && <tr><td>Priority</td><td><b>{j.job.priority === "express" ? "Express" : "Urgent"}</b></td></tr>}
             {Object.keys(j.job.condition ?? {}).length > 0 && <tr><td>Condition</td><td>{Object.entries(j.job.condition).filter(([, a]) => a != null).map(([q, a]) => `${q}: ${a ? "yes" : "no"}`).join(" · ")}</td></tr>}
             {j.job.risks.length > 0 && <tr><td>Customer accepts</td><td>{j.job.risks.join(", ")}</td></tr>}
             {j.job.hasLock && <tr><td>Lock</td><td>Given ({j.job.lockType}) — kept by the shop</td></tr>}

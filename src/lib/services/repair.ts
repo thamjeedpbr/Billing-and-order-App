@@ -17,11 +17,13 @@ import { nextNumber } from "./numbering";
 import { newPublicToken, serviceProduct, ownShopContact, takeMoney } from "./shop-common";
 import { jobAdvance, JOB_REFUNDS_SQL } from "./repair-money";
 import { refundContactTx, moneyReturnTx } from "./settle-post";
-import { repairSettings, statusLabels, isOpenStatus, REPAIR_OPEN, LOCK_TYPES, warrantyDaysOf, type RepairSettings } from "./repair-settings";
+import { repairSettings, statusLabels, isOpenStatus, REPAIR_OPEN, LOCK_TYPES, warrantyDaysOf, PRIORITIES, promisedFor, qcDone, type RepairSettings } from "./repair-settings";
 import { waRepairStatus, waRepairEvent } from "./whatsapp";
 import { syncDocumentCommissions } from "./commissions";
 import { hasSignature } from "./attachments";
 import { logEvent as auditLog } from "@/lib/db/log";
+import { autoFeedbackTx } from "./feedback";
+import { agentModeOf } from "@/lib/commission-rules";
 
 /**
  * Repair jobs (modules/repair.md, docs/25 M1). Not a "use server" file: every write takes the caller's transaction and
@@ -80,6 +82,10 @@ export const deviceSchema = z.object({
   warrantyClaim: z.boolean().default(true),
   /** the device came back from this earlier (closed) job; `keepLock` copies that job's lock when none is typed */
   cameBackFromJobId: optInt.default(null), keepLock: z.boolean().default(false),
+  // docs/30 §2 (round 4)
+  deviceType: z.string().regex(/^[a-z0-9_]{1,40}$/).default("phone"),
+  missingItems: chips,
+  priority: z.enum(PRIORITIES).default("normal"),
 });
 export type DeviceInput = z.infer<typeof deviceSchema>;
 
@@ -94,6 +100,8 @@ export const createJobsSchema = z.object({
   advance: moneyLinesSchema,
   /** backdated intake (repair.backdate): when the device really came in */
   receivedAt: optText(40),
+  /** the staff member who brought the job in (commission, docs/30 §2) */
+  commissionAgentId: optInt.default(null),
 });
 export type CreateJobsInput = z.infer<typeof createJobsSchema>;
 
@@ -118,6 +126,16 @@ export const updateJobSchema = z.object({
   waUpdates: z.boolean().optional(),
   intakeWarranty: z.boolean().optional(), intakeWarrantyNote: maybeText(300),
   intakeWarrantyUntil: z.preprocess((v) => (v === "" ? null : v), z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable()).optional(),
+  deviceType: z.string().regex(/^[a-z0-9_]{1,40}$/).optional(), missingItems: maybeChips, priority: z.enum(PRIORITIES).optional(),
+  commissionAgentId: z.preprocess((v) => (v === "" ? null : v), z.coerce.number().int().nullable()).optional(),
+});
+
+/** QC checklist before Ready (docs/30 §2): the technician's ticks, or a second user's sign-off. */
+export const qcSchema = z.object({
+  jobId: z.coerce.number().int(),
+  checks: z.record(z.string().max(80), z.boolean()).default({}),
+  note: optText(500),
+  signOff: z.boolean().default(false),
 });
 
 export const lineInSchema = z.object({
@@ -441,6 +459,15 @@ async function assertTechnician(tx: Tx, session: Session, technicianId: number |
   const [u] = await tx.select({ id: s.users.id }).from(s.users).where(and(eq(s.users.id, technicianId), eq(s.users.businessId, session.business!.id), eq(s.users.isActive, true)));
   if (!u) throw new AppError("Unknown technician", "technicianId");
 }
+/** The staff member picked as the job's commission agent: an active user of this business (commissions module on). */
+async function repairAgentFor(tx: Tx, session: Session, id: number | null | undefined) {
+  if (!id || !session.business!.enabledModules?.commissions) return null;
+  const mode = agentModeOf(session.business!.settings);
+  if (mode === "logged_in_user") return null; // the one who bills earns
+  const [u] = await tx.select({ id: s.users.id, agent: s.users.isCommissionAgent }).from(s.users).where(and(eq(s.users.id, id), eq(s.users.businessId, session.business!.id), isNull(s.users.deletedAt), eq(s.users.isActive, true)));
+  if (!u || (mode === "dedicated_agents" && !u.agent)) throw new AppError("Pick a sales agent from the list", "commissionAgentId");
+  return u.id;
+}
 async function assertCustomer(tx: Tx, session: Session, contactId: number) {
   const [c] = await tx.select({ id: s.contacts.id, kind: s.contacts.kind, isDefault: s.contacts.isDefault }).from(s.contacts)
     .where(and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, session.business!.id), isNull(s.contacts.deletedAt)));
@@ -483,8 +510,12 @@ export async function createJobs(tx: Tx, session: Session, input: CreateJobsInpu
   const technicianId = input.technicianId ?? (can(session, "repair.view_assigned_only") ? session.user.id : null);
   if (input.technicianId != null && input.technicianId !== session.user.id && !can(session, "repair.assign_technician")) throw new AppError("You need permission: repair.assign_technician", "technicianId");
   await assertTechnician(tx, session, technicianId);
-  const promisedAt = input.promisedAt ? atLocalDate(input.promisedAt, session.business!.timeZone) : null;
   const createdAt = receivedAt(session, input.receivedAt);
+  const rs = repairSettings(session.business!.settings);
+  // typed promised time wins; else the priority's (Settings › Repair › Priority) — the most urgent device of the batch
+  const top = input.devices.some((d) => d.priority === "express") ? "express" : input.devices.some((d) => d.priority === "urgent") ? "urgent" : "normal";
+  const promisedAt = input.promisedAt ? atLocalDate(input.promisedAt, session.business!.timeZone) : promisedFor(rs, top, createdAt ?? new Date());
+  const commissionAgentId = await repairAgentFor(tx, session, input.commissionAgentId);
   const jobs: Job[] = [];
   let batchNo: string | null = null;
   for (const [i, d] of input.devices.entries()) {
@@ -506,6 +537,7 @@ export async function createJobs(tx: Tx, session: Session, input: CreateJobsInpu
       estimate: money4(d.estimate), promisedAt, technicianId, notes: d.notes, status: "received",
       waUpdates: d.waUpdates, ...intakeWarranty(d),
       isWarranty: !!wc, warrantyKind: wc?.kind ?? null, reopenedFromJobId: backFrom,
+      deviceType: d.deviceType, missingItems: d.missingItems, priority: d.priority, commissionAgentId,
       ...(createdAt ? { createdAt, updatedAt: createdAt } : {}),
     }, jobNo);
     if (wc) await tx.insert(s.repairStatusEvents).values({ businessId: bid, jobId: job.id, fromStatus: "received", toStatus: "received", note: `Warranty job — ${warrantyCaseText(wc)}`, userId: session.user.id, at: createdAt ?? new Date() });
@@ -592,20 +624,25 @@ async function setSerialStatus(tx: Tx, session: Session, serialId: number, to: "
 const FIELD_LABEL: Record<string, string> = {
   brand: "brand", model: "model", colour: "colour", productId: "product", problems: "problem", description: "description", accessoriesIn: "accessories", risks: "risks", condition: "condition",
   notes: "staff note", imei: "IMEI", imei2: "IMEI 2", estimate: "estimate", promisedAt: "promised date", lockType: "lock", contactId: "customer", technicianId: "technician",
-  waUpdates: "WhatsApp updates", intakeWarranty: "warranty", intakeWarrantyNote: "warranty note", intakeWarrantyUntil: "warranty expiry",
+  waUpdates: "WhatsApp updates", deviceType: "device type", missingItems: "not handed in", priority: "priority", commissionAgentId: "commission agent", intakeWarranty: "warranty", intakeWarrantyNote: "warranty note", intakeWarrantyUntil: "warranty expiry",
 };
 export async function updateJob(tx: Tx, session: Session, input: z.infer<typeof updateJobSchema>) {
   const job = await loadJob(tx, session, input.jobId);
   assertOpen(job);
   await assertProduct(tx, session, input.productId);
   const set: Partial<typeof s.repairJobs.$inferInsert> = { updatedAt: new Date() };
-  const keys = ["brand", "model", "colour", "productId", "problems", "description", "accessoriesIn", "risks", "condition", "notes"] as const;
+  const keys = ["brand", "model", "colour", "productId", "problems", "description", "accessoriesIn", "risks", "condition", "notes", "deviceType", "missingItems"] as const;
   for (const k of keys) if (input[k] !== undefined) (set as Record<string, unknown>)[k] = input[k];
   if (input.imei !== undefined) set.imei = input.imei ? normaliseSerial(input.imei) : null;
   if (input.imei2 !== undefined) set.imei2 = input.imei2 ? normaliseSerial(input.imei2) : null;
   if (input.estimate !== undefined) set.estimate = money4(input.estimate);
   if (input.promisedAt !== undefined) set.promisedAt = input.promisedAt ? atLocalDate(input.promisedAt, session.business!.timeZone) : null;
   if (input.waUpdates !== undefined) set.waUpdates = input.waUpdates;
+  if (input.priority !== undefined && input.priority !== job.priority) {
+    if (!can(session, "repair.set_priority") && !can(session, "repair.update")) throw new AppError("You need permission: repair.set_priority", "priority");
+    set.priority = input.priority;
+  }
+  if (input.commissionAgentId !== undefined && input.commissionAgentId !== job.commissionAgentId) set.commissionAgentId = await repairAgentFor(tx, session, input.commissionAgentId);
   if (input.intakeWarranty !== undefined) Object.assign(set, intakeWarranty({ intakeWarranty: input.intakeWarranty, intakeWarrantyNote: input.intakeWarrantyNote !== undefined ? input.intakeWarrantyNote : job.intakeWarrantyNote, intakeWarrantyUntil: input.intakeWarrantyUntil !== undefined ? input.intakeWarrantyUntil : job.intakeWarrantyUntil }));
   let recustomer = false;
   if (input.contactId !== undefined && input.contactId !== job.contactId) {
@@ -655,11 +692,43 @@ export async function changeStatus(tx: Tx, session: Session, input: { jobId: num
   if (input.to === job.status) return { status: job.status };
   assertMove(job.status, input.to);
   // Ready: when it was really ready (repair.backdate) and whether the fault is fixed; moving back from Ready clears both
+  if (input.to === "ready" && !job.isInternal) {
+    const rs = repairSettings(session.business!.settings);
+    if (rs.qc.on && rs.qc.required && !qcDone(rs, job.qc)) throw new AppError(rs.qc.secondUser && job.qc?.at ? "The QC check needs a sign-off by someone else before Ready" : "Do the QC check before marking it Ready", undefined, "CONFLICT");
+  }
   const at = input.to === "ready" ? backdated(session, input.at, "at", job) : null;
   const resolved = input.to === "ready" ? input.resolved ?? true : null;
   await logEvent(tx, session, job, input.to, [input.note, resolved === false ? "Not resolved" : null].filter(Boolean).join(" · ") || null, at);
   await tx.update(s.repairJobs).set({ status: input.to, updatedAt: new Date(), ...(input.to === "ready" ? { readyAt: at ?? new Date(), isResolved: resolved } : job.status === "ready" ? { readyAt: null, isResolved: null } : {}) }).where(eq(s.repairJobs.id, job.id));
   return { status: input.to };
+}
+
+/**
+ * QC checklist (docs/30 §2): the technician saves the ticks (repair.qc); with "second user" on, a different user with
+ * repair.qc_sign_off signs it off. Every listed check must be ticked to save it as done.
+ */
+export async function saveQc(tx: Tx, session: Session, input: z.infer<typeof qcSchema>) {
+  const job = await loadJob(tx, session, input.jobId);
+  assertOpen(job);
+  const rs = repairSettings(session.business!.settings);
+  if (!rs.qc.on) throw new AppError("The QC checklist is off (Settings › Repair)");
+  const qc = { ...(job.qc ?? {}) };
+  if (input.signOff) {
+    if (!can(session, "repair.qc_sign_off")) throw new AppError("You need permission: repair.qc_sign_off");
+    if (!qc.at) throw new AppError("The QC check isn't done yet");
+    if (rs.qc.secondUser && qc.by === session.user.id) throw new AppError("Someone other than the one who did the check must sign it off", undefined, "CONFLICT");
+    Object.assign(qc, { signedBy: session.user.id, signedAt: new Date().toISOString() });
+    await logEvent(tx, session, job, null, "QC signed off");
+  } else {
+    if (!can(session, "repair.qc") && !can(session, "repair.change_status")) throw new AppError("You need permission: repair.qc");
+    const missing = rs.qc.items.filter((i) => !input.checks[i]);
+    const checks = Object.fromEntries(rs.qc.items.map((i) => [i, !!input.checks[i]]));
+    Object.assign(qc, { checks, note: input.note, by: session.user.id, at: missing.length ? undefined : new Date().toISOString(), signedBy: undefined, signedAt: undefined });
+    await logEvent(tx, session, job, null, missing.length ? `QC: ${missing.length} not passed — ${missing.join(", ")}${input.note ? ` · ${input.note}` : ""}` : `QC passed${input.note ? ` · ${input.note}` : ""}`);
+  }
+  const clean = JSON.parse(JSON.stringify(qc));
+  await tx.update(s.repairJobs).set({ qc: clean, updatedAt: new Date() }).where(eq(s.repairJobs.id, job.id));
+  return { done: qcDone(rs, clean) };
 }
 
 export async function assignTechnician(tx: Tx, session: Session, input: { jobId: number; technicianId: number | null }) {
@@ -896,7 +965,7 @@ export async function deliver(tx: Tx, session: Session, input: z.infer<typeof de
   if (job.saleDocumentId) {
     const lines = (await currentLines(tx, job)).map((l) => l.input);
     const walletAmount = (await batchAdvanceLeft(tx, job)).toNumber();
-    const r = await saveSaleTx(tx, session, saleSchema.parse({ id: job.saleDocumentId, status: "final", subType: "repair", contactId: job.contactId, locationId: job.locationId, notes: `Repair job ${job.jobNo}`, lines, ...headerDiscount(job), payments: input.payments, walletAmount, walletPrefer: { refType: "repair_job", refIds: await sameBatchIds(tx, job) } }));
+    const r = await saveSaleTx(tx, session, saleSchema.parse({ id: job.saleDocumentId, status: "final", subType: "repair", ...(job.commissionAgentId && agentModeOf(session.business!.settings) !== "logged_in_user" ? { commissionAgentId: job.commissionAgentId } : {}), contactId: job.contactId, locationId: job.locationId, notes: `Repair job ${job.jobNo}`, lines, ...headerDiscount(job), payments: input.payments, walletAmount, walletPrefer: { refType: "repair_job", refIds: await sameBatchIds(tx, job) } }));
     await stampCosts(tx, job, r.id, lines, fromDay); // part warranties start on the delivery day
     bill = { id: r.id, docNo: r.docNo, due: r.due, wallet: r.wallet };
   } else if (input.payments.length) throw new AppError("This job has no bill — nothing to collect", "payments");
@@ -906,6 +975,7 @@ export async function deliver(tx: Tx, session: Session, input: z.infer<typeof de
   await tx.update(s.repairJobs).set({ status: "delivered", deliveredAt: at ?? new Date(), deliveredBy: session.user.id, warrantyUntil, warrantyNote, isResolved: resolved, updatedAt: new Date() }).where(eq(s.repairJobs.id, job.id));
   await logEvent(tx, session, job, "delivered", [bill ? `Billed ${bill.docNo}` : "Delivered — no charge", warrantyUntil ? `warranty till ${warrantyUntil}` : "no warranty", resolved ? null : "not resolved"].filter(Boolean).join(" · "), at);
   if (bill) await syncDocumentCommissions(tx, session, bill.id); // the technician's commission (modules/commissions.md)
+  await autoFeedbackTx(tx, session.business!, "repair", job.id, session.user.id); // docs/30 §3 (module and setting decide)
   return { status: "delivered" as const, bill, warrantyUntil, warrantyNote };
 }
 
@@ -1515,6 +1585,7 @@ export async function getJob(session: Session, id: number) {
   return {
     job: { ...safe, hasLock: job.lockType !== "none" && !!lockSecret },
     customer: contact ? { ...contact, address } : null, locationName: loc?.name ?? "", technicianName: userName(job.technicianId), createdByName: userName(job.createdBy), deliveredByName: userName(job.deliveredBy),
+    agentName: userName(job.commissionAgentId), qcNames: { by: userName(job.qc?.by ?? null), signedBy: userName(job.qc?.signedBy ?? null) },
     serial: serial ?? null, productName: product?.name ?? serial?.productName ?? null,
     bill: doc ? { id: doc.id, docNo: doc.docNo, status: doc.status, publicId: doc.publicId } : null,
     lines,
@@ -1590,7 +1661,9 @@ export type TrackView = { jobNo: string; device: string; status: RepairStatus; p
   /** the warranty card after delivery: what the warranty covers, the parts with their own warranty, the shop's after-repair terms */
   warrantyCover: string | null; partWarranties: Array<{ name: string; until: string }>; afterTerms: string; isResolved: boolean | null;
   /** the shop's day now (for "N days left") */
-  today: string };
+  today: string;
+  /** for the customer's videos (docs/30 §4) */
+  jobId: number; modules: Record<string, unknown> | null };
 
 /**
  * What the customer's tracking link shows. Selected column by column on purpose: never the lock, notes, costs, the
@@ -1599,12 +1672,12 @@ export type TrackView = { jobNo: string; device: string; status: RepairStatus; p
 export async function trackJobTx(db: Tx, token: string): Promise<TrackView | null> {
   if (!TRACK_TOKEN_RE.test(token)) return null;
   const [r] = await db.execute<{ id: number; business_id: number; location_id: number; job_no: string; brand: string | null; model: string | null; colour: string | null; status: RepairStatus; promised_at: string | null; ready_at: string | null; delivered_at: string | null;
-    created_at: string; warranty_until: string | null; warranty_note: string | null; is_resolved: boolean | null; estimate: string | null; total: string | null; discount: string | null; line_discount: string | null; paid: string | null; doc_status: string | null; business_name: string; currency_symbol: string | null; time_zone: string | null; country_id: number | null; adv_left: string; settings: Record<string, unknown> | null }>(sql`
+    created_at: string; warranty_until: string | null; warranty_note: string | null; is_resolved: boolean | null; estimate: string | null; total: string | null; discount: string | null; line_discount: string | null; paid: string | null; doc_status: string | null; business_name: string; currency_symbol: string | null; time_zone: string | null; country_id: number | null; adv_left: string; settings: Record<string, unknown> | null; mods: Record<string, unknown> | null }>(sql`
     select j.id::int as id, j.business_id::int as business_id, j.location_id::int as location_id, j.job_no, j.brand, j.model, j.colour, j.status,
            j.promised_at::text as promised_at, j.ready_at::text as ready_at, j.delivered_at::text as delivered_at, j.created_at::text as created_at, j.warranty_until::text as warranty_until, j.warranty_note, j.is_resolved, j.estimate::text as estimate,
            d.grand_total::text as total, d.discount_amount::text as discount,
            (select sum(dl.quantity * dl.unit_price_before_discount) - sum(dl.line_total) from document_lines dl where dl.document_id = d.id)::text as line_discount, -- repair lines are always entered inc tax
-           d.paid_total::text as paid, d.status as doc_status, b.name as business_name, b.currency_symbol, b.time_zone, b.country_id::int as country_id, b.settings, (${ADV_LEFT})::text as adv_left
+           d.paid_total::text as paid, d.status as doc_status, b.name as business_name, b.currency_symbol, b.time_zone, b.country_id::int as country_id, b.settings, b.enabled_modules as mods, (${ADV_LEFT})::text as adv_left
       from repair_jobs j join businesses b on b.id = j.business_id
       left join documents d on d.id = j.sale_document_id
      where j.public_token = ${token} and j.deleted_at is null and not j.is_internal`);
@@ -1627,6 +1700,7 @@ export async function trackJobTx(db: Tx, token: string): Promise<TrackView | nul
     gross: total.plus(Decimal.max(new Decimal(r.discount ?? 0).plus(Decimal.max(new Decimal(r.line_discount ?? 0), 0)), 0)).toFixed(2),
     estimate: r.estimate != null ? new Decimal(r.estimate).toFixed(2) : null,
     statusLabel: statusLabels(repairSettings(r.settings))[r.status] ?? r.status,
+    jobId: Number(r.id), modules: r.mods,
     businessId: Number(r.business_id), locationId: Number(r.location_id), businessName: r.business_name, currencySymbol: r.currency_symbol ?? "₹", timeZone: r.time_zone ?? "Asia/Kolkata", countryId: r.country_id ?? null,
   };
 }
@@ -1695,7 +1769,8 @@ export async function saveRepairSettings(tx: Tx, session: Session, value: Return
 
 // ───────────────────────────── technician board ─────────────────────────────
 export type BoardCard = { id: number; jobNo: string; status: RepairStatus; brand: string | null; model: string | null; colour: string | null; problems: string[]; promisedAt: string | null; createdAt: string;
-  technicianId: number | null; technician: string | null; customer: string; isWarranty: boolean; isInternal: boolean; overdue: boolean; total: string };
+  technicianId: number | null; technician: string | null; customer: string; isWarranty: boolean; isInternal: boolean; overdue: boolean; total: string;
+  priority: "normal" | "urgent" | "express"; deviceType: string };
 
 /** Open jobs for the board (one column per open status), oldest first; `tech` filters like the list. */
 export async function boardJobs(session: Session, q: { tech?: string; locationId?: number | null } = {}) {
@@ -1704,12 +1779,12 @@ export async function boardJobs(session: Session, q: { tech?: string; locationId
     select j.id::int as id, j.job_no as "jobNo", j.status, j.brand, j.model, j.colour, j.problems, to_json(j.promised_at)#>>'{}' as "promisedAt", to_json(j.created_at)#>>'{}' as "createdAt",
            j.technician_id::int as "technicianId", nullif(trim(coalesce(u.first_name, '') || ' ' || coalesce(u.last_name, '')), '') as technician,
            c.display_name as customer, j.is_warranty as "isWarranty", j.is_internal as "isInternal",
-           (j.status <> 'ready' and j.promised_at < now()) as overdue, coalesce(d.grand_total, 0)::text as total
+           (j.status <> 'ready' and j.promised_at < now()) as overdue, coalesce(d.grand_total, 0)::text as total, j.priority, j.device_type as "deviceType"
       from repair_jobs j join contacts c on c.id = j.contact_id
       left join users u on u.id = j.technician_id
       left join documents d on d.id = j.sale_document_id
      where ${scopeSql(session)} and j.status in ${OPEN_SQL} ${techSql(session, q.tech)} ${locSql(q.locationId)}
-     order by j.promised_at nulls last, j.id
+     order by case j.priority when 'express' then 0 when 'urgent' then 1 else 2 end, j.promised_at nulls last, j.id
      limit 500`);
   return [...rows];
 }
@@ -1761,3 +1836,6 @@ export async function approveByToken(tx: Tx, token: string, seenTotal: string) {
   await auditLog(tx, { businessId: job.businessId, userId: null, entity: "repair_job", entityId: job.id, action: "customer_approved", changes: { amount: total.toFixed(2), via: "tracking_link" } });
   return { status: back, total: total.toFixed(2) };
 }
+
+/** For services/repair-extras.ts (time log, parts to order, pickup & drop): the same lock / open check / timeline. */
+export { loadJob as lockJob, assertOpen as assertJobOpen, logEvent as logJobEvent };

@@ -5,9 +5,10 @@ import { Alert, Button, Card, Checkbox, Choice, Field, Input, Select, Textarea }
 import { toast } from "@/components/ui/toast";
 import { CATEGORY_LABEL, DEFAULT_QUESTIONS, type QuestionCategory, type UsedDeviceSettings } from "@/lib/services/used-devices-config";
 import { saveUsedDeviceSettings } from "@/app/(app)/used-devices/actions";
+import { DeviceTypesEditor } from "./DeviceTypesEditor";
 
 /** Settings › Used devices: product style, checklist and weights, grade bands, ID rule, pricing, warranty, margin scheme, declaration. */
-export function UsedDeviceSettingsForm({ initial }: { initial: UsedDeviceSettings }) {
+export function UsedDeviceSettingsForm({ initial, typeCounts = {} }: { initial: UsedDeviceSettings; typeCounts?: Record<string, number> }) {
   const router = useRouter();
   const [v, setV] = useState(initial);
   const [pending, start] = useTransition();
@@ -26,9 +27,14 @@ export function UsedDeviceSettingsForm({ initial }: { initial: UsedDeviceSetting
     <form className="flex flex-col gap-3 pb-10" data-hotkey-form onSubmit={(e) => { e.preventDefault(); save(); }}>
       {msg && <Alert>{msg}{errList.length ? <ul className="mt-1 list-disc pl-5 text-[12.5px]">{errList.map((x) => <li key={x}>{x}</li>)}</ul> : null}</Alert>}
       <Card className="flex flex-col gap-3">
+        <div><h2 className="font-semibold">Device types</h2>
+          <p className="text-[12.5px] text-ink-soft">What you buy — each type has its own numbers, spec boxes and checklist. Hide the ones you don&apos;t deal in.</p></div>
+        <DeviceTypesEditor types={v.deviceTypes} onChange={(t) => set("deviceTypes", t)} mainQuestions={v.questions} counts={typeCounts} />
+      </Card>
+      <Card className="flex flex-col gap-3">
         <h2 className="font-semibold">Products</h2>
         <div className="grid gap-2 sm:grid-cols-2">
-          <Choice tall on={v.productStyle === "generic"} onClick={() => set("productStyle", "generic")}>One product per brand<span className="text-[12px] font-normal text-ink-soft">“Used mobile – Apple”; model on the phone</span></Choice>
+          <Choice tall on={v.productStyle === "generic"} onClick={() => set("productStyle", "generic")}>One product per brand<span className="text-[12px] font-normal text-ink-soft">“Used mobile – Apple”, “Used laptop – Dell”; model on the device</span></Choice>
           <Choice tall on={v.productStyle === "per_model"} onClick={() => set("productStyle", "per_model")}>One product per model<span className="text-[12px] font-normal text-ink-soft">“Apple iPhone 13 128GB – Used”: stock per model</span></Choice>
         </div>
       </Card>
@@ -48,7 +54,7 @@ export function UsedDeviceSettingsForm({ initial }: { initial: UsedDeviceSetting
       </Card>
       <Card className="flex flex-col gap-3">
         <h2 className="font-semibold">Grades</h2>
-        <p className="text-[12.5px] text-ink-soft">The score starts at 100; each problem ticked “Yes” takes its weight off. A phone gets the first grade whose minimum score it reaches.</p>
+        <p className="text-[12.5px] text-ink-soft">The score starts at 100; each problem ticked “Yes” takes its weight off. A device gets the first grade whose minimum score it reaches.</p>
         <div className="grid gap-2 sm:grid-cols-4">
           {v.grades.map((g, i) => (
             <div key={g.grade} className="flex flex-col gap-1 rounded-lg border border-line-soft p-2">
@@ -61,7 +67,7 @@ export function UsedDeviceSettingsForm({ initial }: { initial: UsedDeviceSetting
       </Card>
       <Card className="flex flex-col gap-2">
         <div className="flex items-center gap-2">
-          <h2 className="flex-1 font-semibold">Condition checklist</h2>
+          <h2 className="flex-1 font-semibold">Main condition checklist <span className="text-[12.5px] font-normal text-ink-soft">phones, and any type without its own list</span></h2>
           <Button type="button" variant="ghost" onClick={() => set("questions", DEFAULT_QUESTIONS)}>Reset to default list</Button>
           <Button type="button" variant="secondary" onClick={() => set("questions", [...v.questions, { key: `q_${v.questions.length + 1}`, label: "", category: "functional", weight: 5 }])}>Add question</Button>
         </div>
@@ -81,7 +87,7 @@ export function UsedDeviceSettingsForm({ initial }: { initial: UsedDeviceSetting
             </tbody>
           </table>
         </div>
-        <p className="text-[12px] text-ink-soft">Changing a key stops old phones&apos; answers to that question from showing; change labels and weights freely.</p>
+        <p className="text-[12px] text-ink-soft">Changing a key stops old devices&apos; answers to that question from showing; change labels and weights freely.</p>
       </Card>
       <div className="sticky bottom-0 flex justify-end gap-2 border-t border-line bg-app py-2">
         <Button type="submit" disabled={pending} hotkey="Ctrl+S" data-hotkey="save">{pending ? "Saving…" : "Save settings"}</Button>

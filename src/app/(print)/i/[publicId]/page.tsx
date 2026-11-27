@@ -171,7 +171,7 @@ async function UsedBuySlip(publicId: string) {
       <article className="-mt-4 overflow-hidden bg-white shadow-[var(--shadow)] sm:mt-0 sm:rounded-2xl sm:border sm:border-line print:rounded-none print:border-0 print:shadow-none">
         <ShopHeader business={b} shop={shop} waText={`Hello ${b.name}, about buy slip ${docNo}`} />
         <section className="bg-gradient-to-br from-[#1d4ed8] to-[#1e3a8a] px-4 pb-5 pt-4 text-white sm:px-6 print:bg-none print:text-ink">
-          <div className="text-[11px] font-semibold uppercase tracking-[.12em] text-white/75 print:text-ink-soft">Used phone buy slip</div>
+          <div className="text-[11px] font-semibold uppercase tracking-[.12em] text-white/75 print:text-ink-soft">Used device buy slip</div>
           <div className="font-mono text-[15px] font-semibold">{docNo}</div>
           <div className="text-[12px] text-white/75 print:text-ink-soft">{day.format(new Date(d.docDate))}{cancelled ? " · cancelled" : ""}</div>
           <div className="mt-4 text-[12px] text-white/80 print:text-ink-soft">Price paid for your phone</div>

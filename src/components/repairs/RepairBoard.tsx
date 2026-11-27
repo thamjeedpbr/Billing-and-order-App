@@ -72,6 +72,7 @@ export function RepairBoard({ cards: initial, columns, canMove, canAssign, users
                   className={`rounded-lg border bg-white p-2 text-[13px] shadow-sm ${c.overdue ? "border-red-300" : "border-line"} ${canMove ? "cursor-grab" : ""}`}>
                   <div className="flex items-center gap-1.5">
                     <Link href={`/repairs/${c.id}`} className="font-semibold text-accent hover:underline">{c.jobNo}</Link>
+                    {c.priority && c.priority !== "normal" && <Badge tone={c.priority === "express" ? "red" : "amber"}>{c.priority === "express" ? "Express" : "Urgent"}</Badge>}
                     {c.isWarranty && <Badge tone="blue">Warranty</Badge>}
                     {c.isInternal && <Badge tone="neutral">Refurbish</Badge>}
                     <span className="ml-auto text-[11.5px] text-ink-soft" title="In the shop for">{age(c.createdAt)}</span>

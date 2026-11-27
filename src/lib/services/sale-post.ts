@@ -17,6 +17,7 @@ import { atLocalDate } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
 import { marginBreakup } from "./tax";
 import { usedDeviceSettings } from "./used-devices-config";
+import { saleFeedbackTx } from "./feedback";
 import { syncDocumentCommissions } from "./commissions";
 import { getAccountsForMethod } from "@/lib/payments/account-fit";
 import { agentModeOf } from "@/lib/commission-rules";
@@ -535,6 +536,9 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
     if (zatcaPhase2On(session.business) && !opts.unnumbered) await zatcaSignTx(tx, bid, docId, session.user.id);
     // UAE: a B2B bill goes to the business's ASP as PINT AE (a job; nothing waits on the network here)
     if (!opts.unnumbered) await queueAspTx(tx, session.business, docId);
+    // docs/30 §3: ask for feedback — a used device sold gets its own request, an ordinary bill the "Any bill" one
+    // (repair and rental bills are asked by their own services when the job is delivered / the rental comes back)
+    if (input.subType !== "repair" && input.subType !== "rental" && session.business!.enabledModules?.feedback) await saleFeedbackTx(tx, session, docId);
   }
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "sale", entityId: docId, action: input.status === "final" ? "finalised" : input.id ? "draft_updated" : "draft_created", changes: { docNo, grandTotal: totals.grandTotal } });
   return { id: docId, docNo, grandTotal: totals.grandTotal, change, due: dueOut, status: input.status, tokenNo, registerId, contactId: header.contactId, wallet: wallet.toFixed(2),
@@ -616,7 +620,7 @@ async function assertUsedMinPrice(tx: Tx, session: Session, input: SaleInput["li
   for (const w of wanted) {
     const r = rows.find((x) => x.n === w.n || x.n2 === w.n);
     if (r && new Decimal(computed[w.i]!.unitPriceInc).lt(new Decimal(r.min).minus(0.005)))
-      throw new AppError(`IMEI ${w.n}: the lowest price for this used phone is ${new Decimal(r.min).toFixed(2)} — selling below it needs permission (used_devices.sell_below_min)`, "lines");
+      throw new AppError(`IMEI ${w.n}: the lowest price for this used device is ${new Decimal(r.min).toFixed(2)} — selling below it needs permission (used_devices.sell_below_min)`, "lines");
   }
 }
 

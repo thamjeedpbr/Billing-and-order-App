@@ -25,9 +25,9 @@ export default async function BuyRegisterPage({ searchParams }: { searchParams: 
           <Input type="date" name="to" defaultValue={to} aria-label="To date" className="!w-40" />
           <Button type="submit" variant="secondary">Show</Button>
         </form>
-        <span className="ml-auto text-[13px] text-ink-soft">{rows.length} phone{rows.length === 1 ? "" : "s"}</span>
+        <span className="ml-auto text-[13px] text-ink-soft">{rows.length} device{rows.length === 1 ? "" : "s"}</span>
       </Toolbar>
-      {rows.length === 0 ? <EmptyState title="No phones bought in these dates" /> : (
+      {rows.length === 0 ? <EmptyState title="No devices bought in these dates" /> : (
         <div className="overflow-x-auto rounded-[10px] border border-line bg-white">
           <table className="dt">
             <thead><tr><th>Date</th><th>UD no.</th><th>Seller</th><th>ID proof</th><th>IMEI</th><th>Phone</th><th className="text-right">Price</th><th>Sold to</th></tr></thead>

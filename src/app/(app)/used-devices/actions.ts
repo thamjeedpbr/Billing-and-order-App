@@ -8,7 +8,7 @@ import { action, AppError } from "@/lib/actions";
 import { can, requirePermission } from "@/lib/auth/session";
 import {
   addRefurbishCostTx, buyDeviceTx, buyRegister, buySchema, cancelBuyTx, checkImeiTx, editBuyPriceTx, editPriceSchema, listDevices, markInRepairTx,
-  refurbishSchema, returnSchema, buyerReturnSchema, buyerReturnTx, cleanDeviceFilter, returnToSellerTx, setListedTx, updateDetailsSchema, updateDetailsTx, getDevice, paySellerSchema, paySellerTx, priceHint, ID_TYPE_CODE,
+  refurbishSchema, returnSchema, buyerReturnSchema, buyerReturnTx, cleanDeviceFilter, returnToSellerTx, setListedTx, updateDetailsSchema, updateDetailsTx, getDevice, paySellerSchema, paySellerTx, priceHint, modelMemory, ID_TYPE_CODE,
 } from "@/lib/services/used-devices";
 import { usedDeviceSettings, type UsedDeviceSettings } from "@/lib/services/used-devices-config";
 import { businessCountry } from "@/lib/countries";
@@ -81,6 +81,11 @@ export const paySeller = action({
 });
 
 /** Buy screen: how phones of this brand / model sold before (price suggestion). */
+export const modelMemoryAction = action({
+  schema: z.object({ brand: z.string().trim().max(60), model: z.string().trim().max(120) }), permission: "used_devices.buy",
+  run: async ({ brand, model }, session) => modelMemory(await getDb(), session, brand, model),
+});
+
 export const priceHintAction = action({
   schema: z.object({ brand: z.string().trim().max(60), model: z.string().trim().max(120), storage: z.string().trim().max(40).nullable().default(null) }), permission: "used_devices.buy",
   run: async ({ brand, model, storage }, session) => priceHint(await getDb(), session, brand, model, storage),
@@ -91,13 +96,13 @@ export const sendToRepair = action({
   schema: z.object({ serialId: z.coerce.number().int(), problems: z.array(z.string().trim().min(1)).default([]), description: z.string().trim().max(1000).nullable().default(null) }),
   permission: "used_devices.refurbish",
   run: async ({ serialId, problems, description }, session) => {
-    if (!session.business!.enabledModules?.repair) throw new AppError("Switch on the Repair module to send phones for repair");
+    if (!session.business!.enabledModules?.repair) throw new AppError("Switch on the Repair module to send devices for repair");
     // services/repair.ts belongs to the Repair module: loaded only when that module is on
     const { startInternalJob } = await import("@/lib/services/repair");
     const db = await getDb();
     const job = await db.transaction(async (tx) => {
       const d = await markInRepairTx(tx, session, serialId);
-      if (d.status !== "in_stock") throw new AppError("Only a phone in stock can be sent to repair");
+      if (d.status !== "in_stock") throw new AppError("Only a device in stock can be sent to repair");
       return startInternalJob(tx, session, { serialId, problems, description });
     });
     touch(serialId); revalidatePath("/repairs");
@@ -138,10 +143,25 @@ export const buyRegisterAction = action({
 });
 
 // ───────────────────────────── settings ─────────────────────────────
+const keyRe = z.string().trim().regex(/^[a-z0-9_]{1,40}$/, "Use a–z, 0–9 and _");
+const questionList = z.array(z.object({ key: keyRe, label: z.string().trim().min(1).max(120), category: z.enum(["health", "functional", "screen_body", "accessories"]), weight: z.coerce.number().int().min(0).max(100) })).min(1).max(60)
+  .refine((q) => new Set(q.map((x) => x.key)).size === q.length, { message: "Two questions have the same key" });
+const deviceTypeSchema = z.object({
+  key: keyRe, label: z.string().trim().min(1, "Name the device type").max(40), icon: z.string().trim().max(8).default("📦"), hidden: z.boolean().default(false),
+  idKind: z.enum(["imei", "serial"]), idLabel: z.string().trim().min(1).max(40), extraIdLabel: z.string().trim().max(40).nullable().default(null),
+  specs: z.array(z.object({ key: keyRe, label: z.string().trim().min(1, "Name the spec box").max(40), kind: z.enum(["text", "pick", "number"]), choices: z.array(z.string().trim().min(1).max(40)).max(30).optional(), unit: z.string().trim().max(10).optional() })).max(20)
+    .refine((f) => new Set(f.map((x) => x.key)).size === f.length, { message: "Two spec boxes have the same key" }),
+  questions: questionList.nullable(),
+  included: z.array(z.string().trim().min(1).max(40)).max(20),
+  productWord: z.string().trim().min(1).max(30),
+  marginPercent: z.coerce.number().min(0).max(500).nullable().default(null),
+  requireWipe: z.boolean().default(false), stolenCheck: z.boolean().default(false),
+});
 const settingsSchema = z.object({
   productStyle: z.enum(["generic", "per_model"]),
-  questions: z.array(z.object({ key: z.string().trim().regex(/^[a-z0-9_]{1,40}$/, "Use a–z, 0–9 and _"), label: z.string().trim().min(1).max(120), category: z.enum(["health", "functional", "screen_body", "accessories"]), weight: z.coerce.number().int().min(0).max(100) })).min(1).max(60)
-    .refine((q) => new Set(q.map((x) => x.key)).size === q.length, { message: "Two questions have the same key" }),
+  questions: questionList,
+  deviceTypes: z.array(deviceTypeSchema).min(1).max(30).refine((t) => new Set(t.map((x) => x.key)).size === t.length, { message: "Two device types have the same key" })
+    .refine((t) => t.some((x) => !x.hidden), { message: "Show at least one device type" }),
   grades: z.array(z.object({ grade: z.enum(["A", "B", "C", "D"]), label: z.string().trim().min(1).max(30), minScore: z.coerce.number().int().min(0).max(100) })).length(4),
   idRequired: z.boolean(),
   marginPercent: z.coerce.number().min(0).max(500),
