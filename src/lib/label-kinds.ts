@@ -10,7 +10,7 @@ import type { LabelContent, LabelTemplate, SavedLabelTemplate } from "@/lib/labe
  */
 export const LABEL_USES = ["usedTag", "repairSticker"] as const;
 export type LabelUse = (typeof LABEL_USES)[number];
-export const LABEL_USE_NAME: Record<LabelUse, string> = { usedTag: "Used phone price tag", repairSticker: "Repair job sticker" };
+export const LABEL_USE_NAME: Record<LabelUse, string> = { usedTag: "Used device price tag", repairSticker: "Repair job sticker" };
 
 /** null = automatic (the default template, a roll one first); "builtin" = the fixed layout from before templates; a number = that template. */
 export type LabelUseChoice = number | "builtin" | null;

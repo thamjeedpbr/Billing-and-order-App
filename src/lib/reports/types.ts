@@ -97,5 +97,5 @@ export type ReportDef = {
 
 export const GROUP_LABELS: Record<ReportGroup, string> = {
   sales: "Sales", purchases: "Purchases", stock: "Stock", contacts: "Contacts", payments: "Payments & accounts",
-  tax: "Tax", profit: "Profit", expenses: "Expenses", manufacturing: "Manufacturing", kitchen: "Kitchen & orders", lanes: "Lanes", shop: "Repair, used phones & rental", activity: "Activity",
+  tax: "Tax", profit: "Profit", expenses: "Expenses", manufacturing: "Manufacturing", kitchen: "Kitchen & orders", lanes: "Lanes", shop: "Repair, used devices & rental", activity: "Activity",
 };

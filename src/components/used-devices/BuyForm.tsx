@@ -7,9 +7,9 @@ import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { isValidImei, normaliseSerial } from "@/lib/serials";
-import { defaultPrices, ID_TYPES, type UsedDeviceSettings } from "@/lib/services/used-devices-config";
-import type { ImeiCheck, PriceHint } from "@/lib/services/used-devices";
-import { buyDevice, checkImei, findSeller, priceHintAction, sellerIdProofsAction, setListed as listPhone, copyStoredIdProof } from "@/app/(app)/used-devices/actions";
+import { conditionScore, ID_TYPES, questionsFor, suggestGrade, typePrices, type DeviceType, type UsedDeviceSettings } from "@/lib/services/used-devices-config";
+import type { ImeiCheck, ModelMemory, PriceHint } from "@/lib/services/used-devices";
+import { buyDevice, checkImei, findSeller, modelMemoryAction, priceHintAction, sellerIdProofsAction, setListed as listPhone, copyStoredIdProof } from "@/app/(app)/used-devices/actions";
 import type { StoredIdProof } from "@/lib/services/used-devices-money";
 import { CameraScan } from "@/components/shared/CameraScan";
 import { uploadAttachmentAction } from "@/lib/attachment-actions";
@@ -22,9 +22,19 @@ import { displayTimeZone } from "@/lib/format";
 type Opt = { id: number; name: string };
 type Errors = Record<string, string[]>;
 
-/** Buy a phone (modules/used-devices.md §1). Ctrl+S saves; Esc goes back. One save, one transaction on the server. */
-export function BuyForm({ settings, locations, defaultLocationId, sym, methods, accounts, brands, canSeeSeller }: {
-  settings: UsedDeviceSettings; locations: Opt[]; defaultLocationId: number | null; sym: string; methods: Opt[]; accounts: Opt[]; brands: string[]; canSeeSeller: boolean;
+const PHONE_BRANDS = ["Apple", "Samsung", "OnePlus", "Xiaomi", "Redmi", "Vivo", "Oppo", "Realme", "Motorola", "Google", "Nothing", "iQOO", "Poco"];
+const PC_BRANDS = ["Dell", "HP", "Lenovo", "Asus", "Acer", "Apple", "MSI", "Microsoft"];
+const BRAND_HINTS: Record<string, string[]> = {
+  phone: PHONE_BRANDS, tablet: ["Apple", "Samsung", "Lenovo", "Xiaomi", "OnePlus", "Realme"], laptop: PC_BRANDS, desktop: PC_BRANDS,
+  watch: ["Apple", "Samsung", "Garmin", "Amazfit", "Noise", "boAt", "Fitbit"], camera: ["Canon", "Nikon", "Sony", "Fujifilm", "GoPro", "Panasonic"],
+  console: ["Sony", "Microsoft", "Nintendo", "Valve"], tv: ["Samsung", "LG", "Sony", "Mi", "TCL", "OnePlus"], audio: ["Sony", "JBL", "Bose", "Apple", "boAt", "Sennheiser"],
+};
+type ModelOpt = { type: string; brand: string; model: string };
+
+/** Buy a device of any type (modules/used-devices.md §1, docs/30 §1). Ctrl+S saves; Esc goes back. One save, one transaction on the server. */
+export function BuyForm({ settings, locations, defaultLocationId, sym, methods, accounts, brands, models = [], canSeeSeller, initialMobile = "", back = null }: {
+  settings: UsedDeviceSettings; locations: Opt[]; defaultLocationId: number | null; sym: string; methods: Opt[]; accounts: Opt[]; brands: string[]; models?: ModelOpt[]; canSeeSeller: boolean;
+  /** trade-in from the POS (docs/30 §5): the seller is the bill's customer, and Save goes back to the counter */ initialMobile?: string; back?: "pos" | null;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -32,12 +42,21 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
   const [formError, setFormError] = useState<string | null>(null);
 
   const [locationId, setLocationId] = useState<number | null>(defaultLocationId);
-  const [imei, setImei] = useState(""); const [imei2, setImei2] = useState(""); const [notAPhone, setNotAPhone] = useState(false);
+  const shown = settings.deviceTypes.filter((t) => !t.hidden);
+  const [typeKey, setTypeKey] = useState(shown[0]?.key ?? "phone");
+  const dt: DeviceType = settings.deviceTypes.find((t) => t.key === typeKey) ?? shown[0]!;
+  const notAPhone = dt.idKind !== "imei";
+  const questions = questionsFor(settings, dt);
+  const [specs, setSpecs] = useState<Record<string, string>>({});
+  const has = (k: string) => dt.specs.some((f) => f.key === k);
+  const [wiped, setWiped] = useState(false); const [stolenChecked, setStolenChecked] = useState(false);
+  const [memoryRes, setMemory] = useState<ModelMemory | null>(null);
+  const [imei, setImei] = useState(""); const [imei2, setImei2] = useState("");
   const [lastCheck, setCheck] = useState<ImeiCheck | null>(null);
   const [brand, setBrand] = useState(""); const [model, setModel] = useState(""); const [storage, setStorage] = useState(""); const [ram, setRam] = useState(""); const [colour, setColour] = useState("");
   const [battery, setBattery] = useState(""); const [included, setIncluded] = useState<string[]>([]);
   const [answers, setAnswers] = useState<Answers>({}); const [grade, setGrade] = useState<string | null>(null); const [remarks, setRemarks] = useState("");
-  const [mobile, setMobile] = useState(""); const [name, setName] = useState(""); const [address, setAddress] = useState(""); const [sellerId, setSellerId] = useState<number | null>(null);
+  const [mobile, setMobile] = useState(initialMobile); const [name, setName] = useState(""); const [address, setAddress] = useState(""); const [sellerId, setSellerId] = useState<number | null>(null);
   const [idType, setIdType] = useState<string>(ID_TYPES[0]); const [idNumber, setIdNumber] = useState(""); const [declaration, setDeclaration] = useState(false);
   const [price, setPrice] = useState(""); const [asking, setAsking] = useState(""); const [minPrice, setMinPrice] = useState(""); const [pricesTouched, setPricesTouched] = useState(false);
   const [listed, setListed] = useState(true); const [marginScheme, setMarginScheme] = useState(settings.marginSchemeDefault);
@@ -62,7 +81,36 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
     return () => clearTimeout(t);
   }, [n, notAPhone]);
 
-  // price suggestion: how phones of this brand + model (+ storage) sold before
+  // model memory: the last one of this brand + model fills the empty spec boxes; recent buys / sales by grade
+  const memSeq = useRef(0);
+  const filledFor = useRef("");
+  useEffect(() => {
+    const my = ++memSeq.current;
+    if (!brand.trim() || !model.trim()) return;
+    const t = setTimeout(async () => {
+      const r = await modelMemoryAction({ brand, model });
+      if (my !== memSeq.current) return;
+      const m = r.ok ? r.data : null;
+      setMemory(m);
+      const id = `${brand.trim().toLowerCase()}|${model.trim().toLowerCase()}`;
+      if (m?.last && filledFor.current !== id) {
+        filledFor.current = id;
+        const l = m.last;
+        if (l.deviceType === typeKey) {
+          setStorage((v) => v || l.storage || ""); setRam((v) => v || l.ram || ""); setColour((v) => v || l.colour || "");
+          setSpecs((v) => { const o = { ...v }; for (const [k, x] of Object.entries(l.specs)) if (!o[k]) o[k] = String(x); return o; });
+        }
+      }
+    }, 450);
+    return () => clearTimeout(t);
+  }, [brand, model, typeKey]);
+  const memory = brand.trim() && model.trim() ? memoryRes : null;
+  const pickType = (k: string) => {
+    if (k === typeKey) return;
+    setTypeKey(k); setAnswers({}); setGrade(null); setIncluded([]); setSpecs({}); setImei2(""); setCheck(null); filledFor.current = "";
+  };
+
+  // price suggestion: how devices of this brand + model (+ storage) sold before
   const hintSeq = useRef(0);
   useEffect(() => {
     const my = ++hintSeq.current;
@@ -73,8 +121,9 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
   // no brand + model: no suggestion (derived, not reset from the effect)
   const hint = brand.trim() && model.trim() ? hintRes : null;
 
+  const suggestedGrade = suggestGrade(settings.grades, conditionScore(questions, answers));
   // default asking / minimum price follow the price paid until the user changes them
-  const defaults = useMemo(() => defaultPrices(Number(price) || 0, settings), [price, settings]);
+  const defaults = useMemo(() => typePrices(Number(price) || 0, settings, dt), [price, settings, dt]);
   const askingShown = pricesTouched ? asking : Number(price) > 0 ? defaults.asking : "";
   const minShown = pricesTouched ? minPrice : Number(price) > 0 ? defaults.min : "";
 
@@ -89,13 +138,20 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
       if (r.data.idProofNumber && !idNumber) { setIdNumber(r.data.idProofNumber); if (r.data.idProofType) setIdType(r.data.idProofType); }
     } else { setSellerId(null); setStored([]); }
   };
+  // trade-in: look the customer up once
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (initialMobile) void lookupSeller(initialMobile); }, []);
+
 
   const err = (k: string) => errors[k];
   const save = () => start(async () => {
     setErrors({}); setFormError(null);
+    if (dt.requireWipe && !wiped) { setErrors({ wiped: ["Tick it once the data is wiped"] }); setFormError("Wipe the data and remove the seller's accounts first, then tick it"); return; }
     if (settings.idRequired && !idPhotos.length && !reuseId) { setErrors({ idPhoto: ["Take a photo of the seller's ID proof"] }); setFormError("Take a photo of the seller's ID proof (Settings › Used devices requires it)"); return; }
     const r = await buyDevice({
-      locationId, imei: n, imei2: imei2 || null, notAPhone, brand, model, storage, ram, colour, batteryHealth: battery, included, condition: answers, grade, remarks,
+      locationId, imei: n, imei2: (dt.extraIdLabel && imei2) || null, notAPhone, deviceType: dt.key, specs, wiped, stolenChecked: dt.stolenCheck && stolenChecked,
+      brand, model, storage: has("storage") ? storage : null, ram: has("ram") ? ram : null, colour: has("colour") ? colour : null, batteryHealth: has("battery") ? battery : null,
+      included, condition: answers, grade, remarks,
       seller: { contactId: sellerId, name, mobile, address: address || null }, idProofType: idType, idProofNumber: idNumber, declaration, idVerified,
       price, askingPrice: askingShown, minPrice: minShown, listed, marginScheme,
       pay: payNow ? { amount: payAmount === "" ? Number(price) || 0 : Number(payAmount), paymentMethodId: methodId, accountId, referenceNo: payRef || null, note: payNote || null } : null,
@@ -112,20 +168,20 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
         if (u.ok) { if (kind === "id_proof") idSaved++; } else failed++;
       }
     }
-    if (reuseId) { const c = await copyStoredIdProof({ serialId }); if (c.ok && c.data.copied) idSaved += c.data.copied; else toast("The stored ID proof could not be copied — add it on the phone's page", "error"); }
-    if (failed) toast(`${failed} photo${failed === 1 ? "" : "s"} could not be saved — add them on the phone's page`, "error");
+    if (reuseId) { const c = await copyStoredIdProof({ serialId }); if (c.ok && c.data.copied) idSaved += c.data.copied; else toast("The stored ID proof could not be copied — add it on the device's page", "error"); }
+    if (failed) toast(`${failed} photo${failed === 1 ? "" : "s"} could not be saved — add them on the device's page`, "error");
     if (r.data.listPending && idSaved) {
       const l = await listPhone({ serialId, listed: true });
       if (!l.ok) toast(l.error.message, "error");
     }
-    router.push(`/used-devices/${serialId}?new=1`);
+    router.push(back === "pos" ? "/pos" : `/used-devices/${serialId}?new=1`);
   });
 
   const blocked = !!check?.blocked || luhnBad;
   return (
     <form className="contents" onSubmit={(e) => { e.preventDefault(); if (!pending) save(); }}>
       <EditorLayout
-        backHref="/used-devices" title="Buy a phone" subtitle="Scan the IMEI (*#06#), check the phone, pay the seller"
+        backHref="/used-devices" title={dt.key === "phone" ? "Buy a phone" : `Buy a ${dt.label.toLowerCase()}`} subtitle={dt.idKind === "imei" ? "Scan the IMEI (*#06#), check the device, pay the seller" : `Scan the ${dt.idLabel.toLowerCase()}, check the device, pay the seller`}
         hints={[["Ctrl+S", "Save"], ["Esc", "Back"]]}
         footer={<div className="flex items-center gap-2">
           <div className="flex-1 text-[13px] text-ink-soft">{Number(price) > 0 ? <>Paying <b className="text-ink">{fmt(payNow ? (payAmount === "" ? price : payAmount) : 0, sym)}</b> of {fmt(price, sym)}</> : "Enter the price paid"}</div>
@@ -150,7 +206,7 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
                 {stored.some((x) => x.url) && <div className="mt-1 flex flex-wrap gap-1.5">{stored.filter((x) => x.url).map((x) => (
                   // eslint-disable-next-line @next/next/no-img-element -- a signed storage link
                   <a key={x.id} href={x.url!} target="_blank" rel="noreferrer"><img src={x.url!} alt={x.fileName} className="h-14 w-14 rounded border border-line object-cover" /></a>))}</div>}
-                {!updateId && <p className="mt-1 text-ink-soft">The newest one is saved with this phone. Take a new photo if the seller shows a different ID.</p>}
+                {!updateId && <p className="mt-1 text-ink-soft">The newest one is saved with this device. Take a new photo if the seller shows a different ID.</p>}
               </div>
             )}
             {(!sellerId || !stored.length || updateId) && <PhotoPicker label={updateId ? "New photo of the ID proof" : "Photo of the ID proof"} required={settings.idRequired && !reuseId} files={idPhotos} onChange={setIdPhotos} error={err("idPhoto")} />}
@@ -169,12 +225,24 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
             </div>
             {hint && (
               <div className="rounded-lg border border-line-soft bg-zebra p-2 text-[12.5px]">
-                <div className="font-semibold text-ink">Like this phone</div>
+                <div className="font-semibold text-ink">Like this {dt.key === "phone" ? "phone" : dt.label.toLowerCase()}</div>
                 {hint.sold > 0
                   ? <div>Sold {hint.sold}: avg {fmt(hint.avgSell ?? 0, sym)}{hint.minSell !== hint.maxSell ? ` (${fmt(hint.minSell ?? 0, sym)} – ${fmt(hint.maxSell ?? 0, sym)})` : ""}{hint.avgDays != null ? ` · ~${hint.avgDays} days to sell` : ""}</div>
                   : <div>None sold yet</div>}
                 {hint.avgBuy && <div className="text-ink-soft">Avg paid {fmt(hint.avgBuy, sym)}{hint.avgProfit ? ` · avg profit ${fmt(hint.avgProfit, sym)}` : ""}</div>}
                 {hint.inStock > 0 && <div className="text-ink-soft">{hint.inStock} in stock now</div>}
+              </div>
+            )}
+            {memory && memory.recent.length > 0 && (
+              <div className="rounded-lg border border-line-soft p-2 text-[12.5px]">
+                <div className="font-semibold text-ink">{brand} {model} at this shop</div>
+                {memory.recent.map((e, k) => (
+                  <div key={k} className="flex justify-between border-b border-line-soft py-0.5 last:border-0">
+                    <span className="text-ink-soft">{e.kind === "sold" ? "Sold" : "Bought"} {new Date(e.at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", timeZone: displayTimeZone() })}{e.grade ? ` · grade ${e.grade}` : ""}{e.days != null ? ` · ${e.days} days` : ""}</span>
+                    <b>{e.price != null ? fmt(e.price, sym) : "—"}</b>
+                  </div>
+                ))}
+                {(() => { const g = memory.grades.find((x) => x.grade === (grade ?? suggestedGrade)); return g ? <div className="mt-1 text-accent-2">Grade {g.grade} ones sold for {fmt(g.avgSell, sym)} on average{g.avgDays != null ? `, in ${g.avgDays} days` : ""}.</div> : null; })()}
               </div>
             )}
             <Checkbox label="List for sale now (POS can sell it)" checked={listed} onChange={(e) => setListed(e.target.checked)} />
@@ -201,49 +269,81 @@ export function BuyForm({ settings, locations, defaultLocationId, sym, methods, 
       >
         <div className="mx-auto flex max-w-4xl flex-col gap-4">
           {formError && <Alert>{formError}</Alert>}
+          <section className="gbox flex flex-col gap-2">
+            <h2 className="font-semibold">What is it?</h2>
+            <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
+              {shown.map((t) => (
+                <button key={t.key} type="button" aria-pressed={t.key === dt.key} onClick={() => pickType(t.key)}
+                  className={`flex h-14 flex-col items-center justify-center gap-0.5 rounded-lg border text-[13px] ${t.key === dt.key ? "border-accent bg-brand-soft font-semibold text-accent-2 shadow-[inset_0_0_0_1px_var(--color-accent)]" : "border-line bg-white hover:border-[#b9c6d8]"}`}>
+                  <span className="text-[19px] leading-none" aria-hidden>{t.icon}</span>{t.label}
+                </button>
+              ))}
+            </div>
+            {err("deviceType") && <p className="text-[12.5px] text-stop">{err("deviceType")!.join(", ")}</p>}
+          </section>
           <section className="gbox flex flex-col gap-3">
-            <h2 className="font-semibold">Phone</h2>
+            <h2 className="font-semibold">{dt.label}</h2>
             <div className="grid gap-3 md:grid-cols-3">
-              <div className="md:col-span-2">
-                <Field label={notAPhone ? "Serial number" : "IMEI 1"} required error={err("imei")}>
+              <div className={dt.extraIdLabel ? "md:col-span-2" : "md:col-span-3"}>
+                <Field label={dt.idLabel} required error={err("imei")}>
                   <div className="flex gap-1">
-                    <Input value={imei} onChange={(e) => setImei(e.target.value)} autoFocus placeholder={notAPhone ? "Serial no." : "15 digits — scan the box or dial *#06#"} className="font-mono" autoComplete="off" />
-                    <CameraScan label="" title="Scan the IMEI barcode" digits={!notAPhone} onScan={setImei} />
+                    <Input value={imei} onChange={(e) => setImei(e.target.value)} autoFocus placeholder={notAPhone ? dt.idLabel : "15 digits — scan the box or dial *#06#"} className="font-mono" autoComplete="off" />
+                    <CameraScan label="" title={`Scan the ${dt.idLabel}`} digits={!notAPhone} onScan={setImei} />
                   </div>
                 </Field>
                 <div className="mt-1 min-h-5 text-[12.5px]">
                   {luhnBad && <span className="text-stop">Not a valid IMEI (check digit wrong) — check the number</span>}
                   {!luhnBad && check?.blocked && <span className="font-semibold text-stop">{check.blocked} — can&apos;t buy it again</span>}
-                  {!luhnBad && !check?.blocked && check?.soldBefore && <span className="text-accent-2">We sold this phone {check.soldBefore.at ? `on ${new Date(check.soldBefore.at).toLocaleDateString("en-IN", { timeZone: displayTimeZone() })}` : "before"}{check.soldBefore.customer ? ` to ${check.soldBefore.customer}` : ""}{check.soldBefore.docId ? <> (<Link href={`/sales/${check.soldBefore.docId}`} className="underline" target="_blank">{check.soldBefore.docNo}</Link>)</> : null} — you can still buy it</span>}
-                  {!luhnBad && check && !check.blocked && !check.soldBefore && check.valid && <span className="text-accent-2">✓ New IMEI</span>}
+                  {!luhnBad && !check?.blocked && check?.soldBefore && <span className="text-accent-2">We sold this device {check.soldBefore.at ? `on ${new Date(check.soldBefore.at).toLocaleDateString("en-IN", { timeZone: displayTimeZone() })}` : "before"}{check.soldBefore.customer ? ` to ${check.soldBefore.customer}` : ""}{check.soldBefore.docId ? <> (<Link href={`/sales/${check.soldBefore.docId}`} className="underline" target="_blank">{check.soldBefore.docNo}</Link>)</> : null} — you can still buy it</span>}
+                  {!luhnBad && check && !check.blocked && !check.soldBefore && check.valid && <span className="text-accent-2">✓ New {notAPhone ? "number" : "IMEI"}</span>}
                 </div>
               </div>
-              <Field label="IMEI 2" error={err("imei2")}><Input value={imei2} onChange={(e) => setImei2(e.target.value)} className="font-mono" autoComplete="off" /></Field>
+              {dt.extraIdLabel && <Field label={dt.extraIdLabel} error={err("imei2")}><Input value={imei2} onChange={(e) => setImei2(e.target.value)} className="font-mono" autoComplete="off" /></Field>}
             </div>
-            <Checkbox label="Not a phone (tablet / laptop without IMEI — no IMEI check)" checked={notAPhone} onChange={(e) => setNotAPhone(e.target.checked)} />
             <div className="grid gap-3 md:grid-cols-3">
-              <Field label="Brand" required error={err("brand")}><Input value={brand} onChange={(e) => setBrand(e.target.value)} list="ud-brands" placeholder="Apple, Samsung…" /></Field>
-              <Field label="Model" error={err("model")}><Input value={model} onChange={(e) => setModel(e.target.value)} placeholder="iPhone 13" /></Field>
-              <Field label="Storage"><Input value={storage} onChange={(e) => setStorage(e.target.value)} placeholder="128GB" /></Field>
-              <Field label="RAM"><Input value={ram} onChange={(e) => setRam(e.target.value)} placeholder="6GB" /></Field>
-              <Field label="Colour"><Input value={colour} onChange={(e) => setColour(e.target.value)} /></Field>
-              <Field label="Battery health %" error={err("batteryHealth")}><Input type="number" min={0} max={100} value={battery} onChange={(e) => setBattery(e.target.value)} /></Field>
+              <Field label="Brand" required error={err("brand")}><Input value={brand} onChange={(e) => setBrand(e.target.value)} list="ud-brands" placeholder={(BRAND_HINTS[dt.key] ?? PHONE_BRANDS).slice(0, 2).join(", ") + "…"} /></Field>
+              <Field label="Model" error={err("model")}><Input value={model} onChange={(e) => setModel(e.target.value)} list="ud-models" placeholder={dt.key === "phone" ? "iPhone 13" : "Model"} /></Field>
+              {dt.specs.map((f) => {
+                const core = f.key === "storage" ? [storage, setStorage] as const : f.key === "ram" ? [ram, setRam] as const : f.key === "colour" ? [colour, setColour] as const : f.key === "battery" ? [battery, setBattery] as const : null;
+                const val = core ? core[0] : specs[f.key] ?? "";
+                const set = (x: string) => (core ? core[1](x) : setSpecs((o) => ({ ...o, [f.key]: x })));
+                const label = f.key === "battery" && dt.key !== "phone" ? f.label : f.key === "battery" ? "Battery health %" : f.label;
+                return (
+                  <Field key={f.key} label={f.unit && f.key !== "battery" ? `${label} (${f.unit})` : label} error={err(f.key === "battery" ? "batteryHealth" : core ? f.key : `specs.${f.key}`)}>
+                    <Input value={val} onChange={(e) => set(e.target.value)} type={f.kind === "number" ? "number" : "text"} min={f.kind === "number" ? 0 : undefined} step="any"
+                      list={f.kind === "pick" ? `ud-spec-${f.key}` : undefined} max={f.key === "battery" ? 100 : undefined} />
+                    {f.kind === "pick" && <datalist id={`ud-spec-${f.key}`}>{(f.choices ?? []).map((c) => <option key={c} value={c} />)}</datalist>}
+                  </Field>
+                );
+              })}
             </div>
-            <datalist id="ud-brands">{[...new Set([...brands, "Apple", "Samsung", "OnePlus", "Xiaomi", "Redmi", "Vivo", "Oppo", "Realme", "Motorola", "Google", "Nothing", "iQOO", "Poco"])].map((b) => <option key={b} value={b} />)}</datalist>
-            <div className="flex flex-col gap-1"><span className="text-[13.5px] font-medium text-ink-soft">Came with</span><IncludedChips value={included} onChange={setIncluded} /></div>
+            <datalist id="ud-brands">{[...new Set([...brands, ...(BRAND_HINTS[dt.key] ?? [])])].map((b) => <option key={b} value={b} />)}</datalist>
+            <datalist id="ud-models">{[...new Set(models.filter((m) => m.type === dt.key && (!brand.trim() || m.brand.toLowerCase() === brand.trim().toLowerCase())).map((m) => m.model))].slice(0, 80).map((m) => <option key={m} value={m} />)}</datalist>
+            {memory?.last && memory.last.deviceType === dt.key && (
+              <div className="rounded-lg bg-brand-soft px-3 py-2 text-[13px] text-accent-2">
+                Filled from your last {brand} {model} (bought {new Date(memory.last.at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", timeZone: displayTimeZone() })}). Change anything that&apos;s different.
+              </div>
+            )}
+            {dt.included.length > 0 && <div className="flex flex-col gap-1"><span className="text-[13.5px] font-medium text-ink-soft">Came with</span><IncludedChips items={dt.included} value={included} onChange={setIncluded} /></div>}
             {locations.length > 1 && (
               <Field label="Shop" error={err("locationId")}><Select value={locationId ?? ""} onChange={(e) => setLocationId(e.target.value ? Number(e.target.value) : null)} className="!w-60">{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
             )}
           </section>
           <section className="gbox flex flex-col gap-3">
             <h2 className="font-semibold">Condition</h2>
-            <ConditionChecklist questions={settings.questions} grades={settings.grades} answers={answers} onAnswers={setAnswers} grade={grade} onGrade={setGrade} />
-            <Field label="Remarks"><Textarea rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Anything else about the phone" /></Field>
+            <ConditionChecklist questions={questions} grades={settings.grades} answers={answers} onAnswers={setAnswers} grade={grade} onGrade={setGrade} />
+            <Field label="Remarks"><Textarea rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Anything else about the device" /></Field>
+          </section>
+          <section className="gbox flex flex-col gap-2">
+            <h2 className="font-semibold">Before you pay</h2>
+            <Checkbox label={`Data wiped and the seller's accounts removed${dt.requireWipe ? " (required)" : ""}`} checked={wiped} onChange={(e) => setWiped(e.target.checked)} />
+            {err("wiped") && <p className="text-[12.5px] text-stop">{err("wiped")!.join(", ")}</p>}
+            {dt.stolenCheck && <Checkbox label="Checked it isn't reported stolen (CEIR / police)" checked={stolenChecked} onChange={(e) => setStolenChecked(e.target.checked)} />}
           </section>
           <section className="gbox flex flex-col gap-2">
             <h2 className="font-semibold">Photos</h2>
-            <PhotoPicker label="Front, back and sides of the phone" files={photos} onChange={setPhotos} multiple />
-            <p className="text-[12px] text-ink-soft">Saved with the phone after you save the buy. More can be added on the phone&apos;s page.</p>
+            <PhotoPicker label="Front, back and sides of the device" files={photos} onChange={setPhotos} multiple />
+            <p className="text-[12px] text-ink-soft">Saved with the device after you save the buy. More can be added on the device&apos;s page.</p>
           </section>
         </div>
       </EditorLayout>

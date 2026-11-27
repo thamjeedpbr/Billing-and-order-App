@@ -13,7 +13,7 @@ export async function GET(req: Request) {
   const { view, f } = usedReportArgs(sp, session.business.timeZone);
   const res = await usedReportTable(await getDb(), session, view, f);
   const totals = res.totals === null ? null : res.totals ?? sumRows(res.columns, res.rows);
-  const name = `used-phones-${view}${f.from ? `-${f.from}` : ""}${f.to && f.to !== f.from ? `-to-${f.to}` : ""}.csv`;
+  const name = `used-devices-${view}${f.from ? `-${f.from}` : ""}${f.to && f.to !== f.from ? `-to-${f.to}` : ""}.csv`;
   return new NextResponse(toCsv(res.columns, res.rows, totals, session.business.timeZone), {
     headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store" },
   });

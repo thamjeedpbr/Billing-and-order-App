@@ -13,6 +13,7 @@ import { SalePaySheet } from "@/components/sales/SaleActions";
 import type { PaymentAccountOption, PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import type { MethodLite } from "@/components/payments/AccountPick";
 import type { DeviceListRow, PayState } from "@/lib/services/used-devices";
+import { deviceTypeOf, specLine, type DeviceType } from "@/lib/services/used-devices-config";
 import { STATUS_PILL } from "./status";
 import { PaySellerModal } from "./PaySellerModal";
 
@@ -21,11 +22,11 @@ const PAY: Record<PayState, { label: string; tone: "green" | "amber" | "red" }> 
 const open = (href: string) => window.open(href, "_blank", "noopener");
 
 /**
- * Used phones list (modules/used-devices.md §2): the phone, the seller and how far they are paid, the buyer and what
+ * Used devices list (modules/used-devices.md §2): the device, the seller and how far they are paid, the buyer and what
  * they still owe (sold phones), grade, days, cost, asking price, status, and the row's "···" actions.
  */
-export function UsedDeviceTable({ initial, loadMore, sym, can, showBuyer, sellerMethods, sellerAccounts = [], payment, empty }: {
-  initial: Page<DeviceListRow>; loadMore: (page: number) => Promise<{ rows: DeviceListRow[]; total: number }>; sym: string; can: ListCan; showBuyer: boolean;
+export function UsedDeviceTable({ initial, types = [], loadMore, sym, can, showBuyer, sellerMethods, sellerAccounts = [], payment, empty }: {
+  initial: Page<DeviceListRow>; types?: DeviceType[]; loadMore: (page: number) => Promise<{ rows: DeviceListRow[]; total: number }>; sym: string; can: ListCan; showBuyer: boolean;
   sellerMethods: MethodLite[]; sellerAccounts?: PaymentAccountOption[]; payment?: { methods: PaymentMethodOption[]; accounts: PaymentAccountOption[] }; empty: ReactNode;
 }) {
   const tz = useTimeZone();
@@ -44,8 +45,13 @@ export function UsedDeviceTable({ initial, loadMore, sym, can, showBuyer, seller
   ];
   const stop = (e: React.MouseEvent) => e.stopPropagation();
   const cols: Col<DeviceListRow>[] = [
-    { key: "phone", label: "Phone", mobile: "title", render: (r) => <span className="font-semibold">{[r.brand, r.model, r.storage].filter(Boolean).join(" ") || "—"}{r.colour ? <span className="font-normal text-ink-soft"> · {r.colour}</span> : null}</span> },
-    { key: "imei", label: "IMEI", mobile: "sub", render: (r) => <span className="font-mono text-[13px]">{r.imei}</span> },
+    { key: "phone", label: "Device", mobile: "title", render: (r) => {
+      const t = deviceTypeOf({ deviceTypes: types }, r.deviceType);
+      const line = types.length ? specLine(t, r, r.specs) : r.colour ?? "";
+      return <div className="min-w-0 leading-tight"><span className="font-semibold">{types.length > 1 && <span aria-label={t.label} className="mr-1">{t.icon}</span>}{[r.brand, r.model].filter(Boolean).join(" ") || "—"}</span>
+        {line && <div className="text-[12px] text-ink-soft">{line}</div>}</div>;
+    } },
+    { key: "imei", label: "IMEI / serial", mobile: "sub", render: (r) => <span className="font-mono text-[13px]">{r.imei}</span> },
     { key: "doc", label: "UD no.", mobile: "hide", render: (r) => <span className="whitespace-nowrap text-ink-soft">{r.docNo ?? "—"} · {fmtDate(r.boughtAt, tz)}</span> },
     ...(can.seller ? [{ key: "seller", label: "Seller", mobile: "hide" as const, render: (r: DeviceListRow) => r.seller ? (
       <div className="min-w-0 leading-tight">

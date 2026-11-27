@@ -24,7 +24,7 @@ export async function UsedDevicesWidget({ session }: { session: Session }) {
   return (
     <Card>
       <div className="gbox-title flex items-center justify-between gap-2">
-        <span>Used phones</span>
+        <span>Used devices</span>
         <Link href={reports ? "/used-devices/reports" : "/used-devices"} className="text-[13px] font-semibold normal-case tracking-normal text-accent hover:underline">{reports ? "Reports" : "Open"}</Link>
       </div>
       <div className="grid grid-cols-2 gap-2">

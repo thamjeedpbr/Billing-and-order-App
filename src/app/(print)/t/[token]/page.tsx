@@ -7,6 +7,9 @@ import { allow, clientIp } from "@/lib/rate-limit";
 import { ApproveBox } from "./ApproveBox";
 import { fmt } from "@/components/documents/money";
 import { showPhone, waNumber } from "@/lib/phone-core";
+import { getDb } from "@/lib/db/client";
+import { customerVideos } from "@/lib/services/video";
+import { CustomerVideos } from "@/components/video/CustomerVideos";
 import { businessCountry } from "@/lib/countries";
 
 /**
@@ -26,6 +29,7 @@ async function TrackPage({ token }: { token: string }) {
   const t = await trackJob(token);
   if (!t) notFound();
   const shop = await publicShop(t.businessId, { locationId: t.locationId });
+  const videos = await customerVideos(await getDb(), t.businessId, "repair_job", t.jobId, t.modules);
   const sym = t.currencySymbol;
   const dt = new Intl.DateTimeFormat("en-IN", { timeZone: t.timeZone, day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" });
   const closed = t.status === "cancelled" || t.status === "returned_unrepaired";
@@ -77,6 +81,7 @@ async function TrackPage({ token }: { token: string }) {
               {phone && (live || partLive) && <a href={`https://wa.me/${phone}?text=${encodeURIComponent(`Hello, I want to claim the repair warranty for job ${t.jobNo} (${t.device}).`)}`} className="mt-2 inline-block rounded-lg bg-[#1f45d1] px-3 py-1.5 font-semibold text-white">Claim warranty</a>}
             </div>
           )}
+          {videos.length > 0 && <CustomerVideos videos={videos} />}
           {Number(t.total) > 0 && (
             <div className="rounded-xl border border-[#e5e7eb] p-3">
               {Number(t.discount) > 0.005 && <>

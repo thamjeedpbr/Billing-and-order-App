@@ -27,8 +27,8 @@ export function ReverseReturnButton({ serialId, returnId, docNo, kind }: { seria
       <Modal title={`Reverse ${docNo ?? "the return"}`} onClose={() => setOpen(false)} width="w-[440px]">
         <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); go(); }}>
           <p className="text-[13px] text-ink-soft">{kind === "buyer"
-            ? "The phone goes back to the buyer as sold on the bill, the money handed back is undone and the bill is as it was. Money put in their wallet is taken back."
-            : "The phone comes back into stock (not listed), the money the seller gave back is undone and the buy is owed as before."}</p>
+            ? "The device goes back to the buyer as sold on the bill, the money handed back is undone and the bill is as it was. Money put in their wallet is taken back."
+            : "The device comes back into stock (not listed), the money the seller gave back is undone and the buy is owed as before."}</p>
           <Field label="Reason"><Input value={reason} onChange={(e) => setReason(e.target.value)} autoFocus placeholder="Entered by mistake" /></Field>
           <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setOpen(false)}>Keep it</Button><Button type="submit" variant="danger" disabled={pending}>{pending ? "Reversing…" : "Reverse"}</Button></div>
         </form>
@@ -124,7 +124,7 @@ export function SendMenu({ info, sym }: { info: ShareInfo; sym: string }) {
         </div>
       )}
       {who && (
-        <WhatsAppSendModal key={who} title={who === "buyer" ? "Send the bill to the buyer" : who === "seller" ? "Send the buy slip to the seller" : "Send the phone's details"}
+        <WhatsAppSendModal key={who} title={who === "buyer" ? "Send the bill to the buyer" : who === "seller" ? "Send the buy slip to the seller" : "Send the device's details"}
           to={who === "buyer" ? info.buyer!.to : who === "seller" ? info.seller!.to : []} message={message(who)} onClose={() => setWho(null)} />
       )}
     </span>

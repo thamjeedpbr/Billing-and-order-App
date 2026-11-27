@@ -19,6 +19,8 @@ export const JOB_REGISTRY: Record<string, { class: JobClass; handler: (job: type
   db_size_check: { class: "light", handler: async () => ({ done: true, result: await (await import("@/lib/services/db-size")).checkDatabaseSizes() }) },
   store_prune: { class: "light", handler: async () => ({ done: true, result: await (await import("@/lib/store/prune")).pruneStore() }) },
   // WhatsApp Cloud API auto-messages (services/whatsapp.ts): queued inside the record's transaction, retried with back-off
+  // docs/30 §4: video uploads that never finished are marked failed (daily)
+  video_housekeep: { class: "light", handler: async () => ({ done: true, result: await (await import("@/lib/services/video")).videoHousekeep(await getDb()) }) },
   whatsapp_send: { class: "light", handler: async (job) => (await import("@/lib/services/whatsapp")).whatsappSendJob(job) },
   // docs/12 §6a — platform email (welcome, plan reminders); a failure retries with back-off
   mail_send: { class: "light", handler: async (job) => (await import("@/lib/mail/send")).mailSendJob(job) },

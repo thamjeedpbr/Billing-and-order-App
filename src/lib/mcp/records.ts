@@ -104,7 +104,7 @@ export const RECORD_TYPES: Record<string, RecordType> = {
     get: (s, n) => getRental(s, n),
   },
   used_device: {
-    label: "Used phone", module: "used_devices", permission: ["used_devices.view"],
+    label: "Used device", module: "used_devices", permission: ["used_devices.view"],
     search: [{ entry: "used_devices.list", args: { tab: "in_stock" } }, { entry: "used_devices.list", args: { tab: "sold" } }, { entry: "used_devices.list", args: { tab: "in_repair" } }],
     title: (r) => join(pick(r, "brand"), pick(r, "model", "productName", "name")), text: (r) => join(pick(r, "serial", "serialNumber", "imei"), pick(r, "grade"), pick(r, "status")),
     path: (n) => `/used-devices/${n}`,

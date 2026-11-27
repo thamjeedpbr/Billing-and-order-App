@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { createJobsAction, imeiInfoAction } from "@/app/(app)/repairs/actions";
 import { uploadAttachmentAction } from "@/lib/attachment-actions";
 import type { CustomerOption } from "@/lib/services/sale-options";
-import type { RepairSettings } from "@/lib/services/repair-settings";
+import { chipsFor, PRIORITIES, PRIORITY_LABEL, type RepairPriority, type RepairSettings } from "@/lib/services/repair-settings";
 import { Alert, Badge, Button, Checkbox, Choice, Field, Input, LinkButton, Select, Textarea } from "@/components/ui";
 import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { CustomerPicker } from "@/components/sales/CustomerPicker";
@@ -25,6 +25,8 @@ type Device = {
   intakeWarranty: boolean; intakeWarrantyNote: string; intakeWarrantyUntil: string;
   /** the one warranty check: treat as a warranty job when it applies; "came back" from an earlier closed job (lock kept) */
   warrantyClaim: boolean; cameBackFromJobId: number | null; cameBackFromJobNo: string; keepLock: boolean;
+  /** docs/30 §2 */
+  deviceType: string; missingItems: string[]; priority: RepairPriority;
 };
 
 /** Phone photos are 3–12 MB: shrink to 1600 px JPEG before upload (same as the shared Attachments box). */
@@ -41,7 +43,7 @@ async function shrink(file: File): Promise<File> {
   } catch { return file; }
 }
 let seq = 1;
-const blank = (): Device => ({ key: seq++, imei: "", imei2: "", brand: "", model: "", colour: "", productId: null, problems: [], description: "", accessoriesIn: [], risks: [], condition: {}, lockType: "none", lockSecret: "", estimate: "", notes: "", info: null, photos: [], intakeWarranty: false, intakeWarrantyNote: "", intakeWarrantyUntil: "", warrantyClaim: true, cameBackFromJobId: null, cameBackFromJobNo: "", keepLock: false });
+const blank = (): Device => ({ key: seq++, imei: "", imei2: "", brand: "", model: "", colour: "", productId: null, problems: [], description: "", accessoriesIn: [], risks: [], condition: {}, lockType: "none", lockSecret: "", estimate: "", notes: "", info: null, photos: [], intakeWarranty: false, intakeWarrantyNote: "", intakeWarrantyUntil: "", warrantyClaim: true, cameBackFromJobId: null, cameBackFromJobNo: "", keepLock: false, deviceType: "phone", missingItems: [], priority: "normal" });
 const LOCKS = [["none", "None"], ["pin", "PIN"], ["password", "Password"], ["pattern", "Pattern"]] as const;
 
 /**
@@ -49,13 +51,15 @@ const LOCKS = [["none", "None"], ["pin", "PIN"], ["password", "Password"], ["pat
  * accessories, risks, condition checklist, lock, estimate), promised time, technician and an advance.
  * Ctrl+S saves, Esc goes back. "+ Another device" puts several devices in one batch.
  */
-export function NewJobForm({ customers: initialCustomers, locations, users, methods, accounts, defaultLocationId, settings, sym, canAssign, defaultTechnicianId, canPrint, canBackdate = false, canLearnChips = false, suggestions }: {
+export function NewJobForm({ customers: initialCustomers, locations, users, methods, accounts, defaultLocationId, settings, sym, canAssign, defaultTechnicianId, canPrint, canBackdate = false, canLearnChips = false, suggestions, deviceTypes = [], agents = [] }: {
   customers: CustomerOption[]; locations: Array<{ id: number; name: string }>; users: Array<{ id: number; name: string }>;
   methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; defaultLocationId: number | null; settings: RepairSettings; sym: string;
   canAssign: boolean; defaultTechnicianId: number | null; canPrint: boolean;
   /** repair.backdate: the intake date can be set in the past */ canBackdate?: boolean;
   /** repair.settings: typed chips join the settings lists */ canLearnChips?: boolean;
   /** brands and models typed on earlier jobs (datalist) */ suggestions?: { brands: string[]; models: Array<{ brand: string; model: string }> };
+  /** used-devices device types (key, label, icon) — the chips change with the type */ deviceTypes?: Array<{ key: string; label: string; icon: string }>;
+  /** staff who can earn commission on the job (commissions module on, agent mode not "logged in user") */ agents?: Array<{ id: number; name: string }>;
 }) {
   const router = useRouter();
   const [customers, setCustomers] = useState(initialCustomers);
@@ -65,6 +69,7 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
   const [promisedAt, setPromisedAt] = useState("");
   const [receivedAt, setReceivedAt] = useState("");
   const [waUpdates, setWaUpdates] = useState(true);
+  const [agentId, setAgentId] = useState("");
   const [devices, setDevices] = useState<Device[]>([blank()]);
   const money = methods.filter((m) => m.kind !== "credit" && m.code !== "credit");
   const [adv, setAdv] = useState({ amount: "", methodId: String(money[0]?.id ?? ""), accountId: "", ref: "" });
@@ -89,11 +94,11 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
     const amount = Number(adv.amount || 0);
     start(async () => {
       const r = await createJobsAction({
-        contactId: Number(contactId), locationId: locationId || null, technicianId: technicianId || null, promisedAt: promisedAt || null, receivedAt: receivedAt || null,
+        contactId: Number(contactId), locationId: locationId || null, technicianId: technicianId || null, promisedAt: promisedAt || null, receivedAt: receivedAt || null, commissionAgentId: agentId || null,
         devices: devices.map((d) => ({ imei: d.imei, imei2: d.imei2, brand: d.brand, model: d.model, colour: d.colour, productId: d.productId, problems: d.problems, description: d.description, accessoriesIn: d.accessoriesIn, risks: d.risks, condition: d.condition,
           lockType: d.lockType, lockSecret: d.lockType === "none" ? null : d.lockSecret, estimate: d.estimate || null, notes: d.notes, waUpdates,
           intakeWarranty: d.intakeWarranty, intakeWarrantyNote: d.intakeWarranty ? d.intakeWarrantyNote : null, intakeWarrantyUntil: d.intakeWarranty ? d.intakeWarrantyUntil : null,
-          warrantyClaim: d.warrantyClaim, cameBackFromJobId: d.cameBackFromJobId, keepLock: d.keepLock })),
+          warrantyClaim: d.warrantyClaim, cameBackFromJobId: d.cameBackFromJobId, keepLock: d.keepLock, deviceType: d.deviceType, missingItems: d.missingItems, priority: d.priority })),
         advance: amount > 0 ? [{ paymentMethodId: Number(adv.methodId), accountId: adv.accountId ? Number(adv.accountId) : null, amount, referenceNo: adv.ref || null, tendered: null }] : [],
       });
       if (!r.ok) { setError(r.error.message + (r.error.fieldErrors ? ` (${Object.keys(r.error.fieldErrors).join(", ")})` : "")); return; }
@@ -127,7 +132,7 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
           </SideSection>
           <SideSection title="When and who">
             {locations.length > 1 && <Field label="Shop"><Select value={locationId} onChange={(e) => setLocationId(e.target.value)}>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>}
-            <Field label="Promised date and time"><Input type="datetime-local" value={promisedAt} onChange={(e) => setPromisedAt(e.target.value)} /></Field>
+            <Field label="Promised date and time" hint={!promisedAt && devices.some((d) => d.priority !== "normal") ? "Empty = from the priority (Settings › Repair)" : undefined}><Input type="datetime-local" value={promisedAt} onChange={(e) => setPromisedAt(e.target.value)} /></Field>
             {canBackdate && <Field label="Received on" hint="Leave empty for now — set it only for a device that came in earlier"><Input type="datetime-local" value={receivedAt} onChange={(e) => setReceivedAt(e.target.value)} /></Field>}
             <Field label="Technician">
               <Select value={technicianId} onChange={(e) => setTechnicianId(e.target.value)} disabled={!canAssign}>
@@ -136,6 +141,9 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
               </Select>
             </Field>
           </SideSection>
+          {agents.length > 0 && <SideSection title="Commission">
+            <Field label="Brought in by" hint="Earns the commission on this job"><Select value={agentId} onChange={(e) => setAgentId(e.target.value)}><option value="">— nobody —</option>{agents.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select></Field>
+          </SideSection>}
           <SideSection title="Updates">
             <Checkbox label="Send updates on WhatsApp" checked={waUpdates} onChange={(e) => setWaUpdates(e.target.checked)} />
             <p className="text-[12px] text-ink-soft">The customer gets automatic status messages (when switched on in Settings › Messaging).</p>
@@ -170,6 +178,13 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
                 <span className="flex-1" />
                 {devices.length > 1 && <Button type="button" variant="ghost" onClick={() => setDevices((ds) => ds.filter((x) => x.key !== d.key))}>Remove</Button>}
               </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {deviceTypes.length > 1 && deviceTypes.map((t) => <Choice key={t.key} on={d.deviceType === t.key} onClick={() => set(d.key, { deviceType: t.key })}>{t.icon} {t.label}</Choice>)}
+                <span className="flex-1" />
+                <span className="text-[12.5px] text-ink-soft">Priority</span>
+                {PRIORITIES.map((p) => <Choice key={p} on={d.priority === p} onClick={() => set(d.key, { priority: p })}>{PRIORITY_LABEL[p]}</Choice>)}
+              </div>
+              {d.priority === "express" && settings.priority.expressCharge > 0 && <p className="text-[12.5px] text-ink-soft">Express charge {fmt(settings.priority.expressCharge, sym)} — add it as a labour line on the job.</p>}
               <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                 <Field label="IMEI / serial"><div className="flex gap-1"><Input value={d.imei} onChange={(e) => set(d.key, { imei: e.target.value })} onBlur={() => void lookup(d)} placeholder="Scan or *#06#" className="font-mono" autoFocus={i === 0} /><CameraScan label="" onScan={(v) => { set(d.key, { imei: v }); void lookup({ ...d, imei: v }); }} /></div></Field>
                 <Field label="Brand"><Input value={d.brand} onChange={(e) => set(d.key, { brand: e.target.value })} placeholder="Samsung" list="repair-brands" autoComplete="off" /></Field>
@@ -199,9 +214,10 @@ export function NewJobForm({ customers: initialCustomers, locations, users, meth
                   {d.cameBackFromJobId && <span className="text-ink">Linked to {d.cameBackFromJobNo} — device, problems{d.keepLock ? " and lock" : ""} copied.</span>}
                 </div>
               )}
-              <ChipPicker label="What's wrong" options={settings.problems} value={d.problems} onChange={(v) => set(d.key, { problems: v })} canLearn={canLearnChips} />
+              <ChipPicker label="What's wrong" options={chipsFor(settings, d.deviceType).problems} value={d.problems} onChange={(v) => set(d.key, { problems: v })} canLearn={canLearnChips} />
               <Field label="Description"><Textarea rows={2} value={d.description} onChange={(e) => set(d.key, { description: e.target.value })} placeholder="What the customer says" /></Field>
-              <ChipPicker label="Handed in with" options={settings.accessories} value={d.accessoriesIn} onChange={(v) => set(d.key, { accessoriesIn: v })} canLearn={canLearnChips} />
+              <ChipPicker label="Handed in with" options={chipsFor(settings, d.deviceType).accessories} value={d.accessoriesIn} onChange={(v) => set(d.key, { accessoriesIn: v })} canLearn={canLearnChips} />
+              <ChipPicker label="Not handed in (customer kept)" options={settings.missingItems} value={d.missingItems} onChange={(v) => set(d.key, { missingItems: v })} canLearn={false} />
               <ChipPicker label="Customer accepts" options={settings.risks} value={d.risks} onChange={(v) => set(d.key, { risks: v })} canLearn={canLearnChips} />
               {settings.conditions.length > 0 && (
                 <div className="flex flex-col gap-1.5">

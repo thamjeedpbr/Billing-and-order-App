@@ -26,6 +26,7 @@ import { validTrn } from "@/lib/uae/pint-ae";
 import { einvoiceMetaOf, einvoiceOn, einvoiceSettings, ewbOn, supplyTypeOf } from "@/lib/services/einvoice";
 import { EinvoiceCard } from "@/components/sales/EinvoiceCard";
 import { AspButtons } from "@/components/sales/AspButtons";
+import { FeedbackSlot } from "@/components/feedback/FeedbackSlot";
 import { aspMetaOf, aspOn } from "@/lib/services/asp";
 
 /** What happened to a credit note's value: money handed back, set against this invoice, or left as the customer's credit. */
@@ -126,7 +127,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
       </div>
       <div className="max-sm:hidden">
       <RecordHeader backHref="/sales" title={sale.docNo ?? `Draft #${sale.id}`} meta={<>{sale.customer?.displayName} · {sale.location?.name} · {fmtDateTime(sale.docDate)}</>}
-        pills={<>{status}<Badge tone={sale.subType === "pos" ? "blue" : "neutral"}>{sale.subType === "pos" ? "🖥️ Counter sale" : "📄 Detailed bill"}</Badge></>}
+        pills={<>{status}<Badge tone={sale.subType === "pos" ? "blue" : "neutral"}>{sale.subType === "pos" ? "🖥️ Counter sale" : "📄 Detailed bill"}</Badge>{sale.status === "final" && (sale.subType === "pos" || sale.subType === "invoice") && <FeedbackSlot session={session} source="sale" sourceId={sale.id} mobile={sale.customer?.mobile} customer={sale.customer?.displayName} walkIn={!sale.customer || sale.customer.isDefault} />}</>}
         actions={<>
           {share && <PrintButton id={sale.id} format={defaultPrintFormat(sale)} />}
           {share && <NetworkPrintButton id={sale.id} printers={printers.map((p) => ({ id: Number(p.id), name: p.name }))} />}

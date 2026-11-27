@@ -19,6 +19,8 @@ import { showPhone } from "@/lib/phone-core";
 import { contactIdOf, LEDGER_LABEL, ledgerTotals, owedTx, rentalCommissionTx, rentalLedgerTx } from "@/lib/services/rental-desk";
 import { agentOptions } from "@/lib/services/commissions";
 import { breakdownText, durationText } from "@/lib/services/rental-pricing";
+import { FeedbackSlot } from "@/components/feedback/FeedbackSlot";
+import { VideoSlot } from "@/components/video/VideoSlot";
 import { ContactIdCard } from "@/components/rentals/ContactIdCard";
 
 const EVENT_LABEL: Record<string, string> = { adjusted: "Discount / insurance changed", swapped: "Unit swapped", addon_added: "Add-on added", addon_removed: "Add-on removed", addon_returned: "Add-on back", item_added: "Item added", interim_billed: "Interim bill", quote_accepted: "Quote accepted by the customer", created: "Created", updated: "Changed", confirmed: "Confirmed — items booked", handed_over: "Handed over", deposit_taken: "Deposit taken", advance_taken: "Advance taken", extended: "Extended", returned: "Taken back", settled: "Billed & settled", closed: "Closed", cancelled: "Cancelled", link_changed: "Quote link changed", whatsapp: "WhatsApp" };
@@ -59,7 +61,7 @@ export default async function RentalView({ params, searchParams }: { params: Pro
     <div>
       <RecordHeader backHref="/rentals" title={r.rentNo}
         meta={<><Link href={`/contacts/${r.contact?.id}`} className="text-brand hover:underline">{r.contact?.name}</Link> · {showPhone(r.contact?.mobile, businessCountry(session.business))}{r.contact?.mobile && <> <a href={`tel:${r.contact.mobile}`} className="text-brand hover:underline">Call</a></>} · <span className={r.overdue ? "font-semibold text-red-700" : ""}>{fmtDateTime(r.startAt)} → {fmtDateTime(r.endAt)}</span> · {r.location?.name}</>}
-        pills={<><Badge tone={STATUS_TONE[r.status] ?? "neutral"}>{STATUS_LABEL[r.status] ?? r.status}</Badge>{r.quoteAcceptedAt && r.status === "draft" && <Badge tone="green">accepted by {r.quoteAcceptedName}</Badge>}{idProofMissing && ["draft", "confirmed"].includes(r.status) && <Badge tone="amber">ID proof needed</Badge>}{r.settings.idVerifiedRequired && !idv.verifiedAt && ["draft"].includes(r.status) && <Badge tone="amber">ID not verified</Badge>}{Number(owed.total) > 0.005 && <Badge tone="amber">we owe {money(owed.total)}</Badge>}{r.overdue && <Badge tone="red">overdue</Badge>}{r.status === "out" && back > 0 && <Badge tone="amber">{back} of {out.length + back} back</Badge>}</>}
+        pills={<><Badge tone={STATUS_TONE[r.status] ?? "neutral"}>{STATUS_LABEL[r.status] ?? r.status}</Badge>{r.quoteAcceptedAt && r.status === "draft" && <Badge tone="green">accepted by {r.quoteAcceptedName}</Badge>}{idProofMissing && ["draft", "confirmed"].includes(r.status) && <Badge tone="amber">ID proof needed</Badge>}{r.settings.idVerifiedRequired && !idv.verifiedAt && ["draft"].includes(r.status) && <Badge tone="amber">ID not verified</Badge>}{Number(owed.total) > 0.005 && <Badge tone="amber">we owe {money(owed.total)}</Badge>}{r.overdue && <Badge tone="red">overdue</Badge>}{r.status === "out" && back > 0 && <Badge tone="amber">{back} of {out.length + back} back</Badge>}{["returned", "closed"].includes(r.status) && <FeedbackSlot session={session} source="rental" sourceId={r.id} mobile={r.contact?.mobile} customer={r.contact?.name} />}</>}
         actions={<RentalActions sym={sym} methods={o.methods} accounts={o.accounts} initial={initial}
           r={{ id: r.id, rentNo: r.rentNo, status: r.status, endAt: r.endAt.toISOString(), depositRequired: r.depositRequired, cancellationFee: r.settings.cancellationFee,
             money: { total: r.money.total, held: r.money.held, advanceLeft: r.money.advanceLeft, due: r.money.due, billStatus: r.money.bill?.status ?? null },
@@ -109,6 +111,7 @@ export default async function RentalView({ params, searchParams }: { params: Pro
                   <td><UnitPhotos bookingId={Number(b.id)} label={`${b.name}${b.serial ? ` · ${b.serial}` : ""}`} initial={unitFiles.get(Number(b.id)) ?? []} canEdit={canUnitPhotos && b.status !== "cancelled"} /></td>
                 </tr>))}</tbody></table>
           </Card>}
+          <VideoSlot session={session} entity="rental" entityId={r.id} subject={`${r.rentNo} · ${r.contact?.name ?? ""}`} defaultStage={r.status === "out" ? "return" : "handover"} />
           <Card><Attachments entity="rental" entityId={r.id} initial={files.filter((f) => f.kind !== "signature")} kinds={["id_proof", "photo", "before", "after"]} title="ID proof & photos"
             canEdit={can(session, "rental.create") || can(session, "rental.update") || can(session, "rental.handover") || can(session, "rental.take_back")} />
             {contactFiles.some((f) => f.kind === "id_proof") && <p className="mt-1 text-[12px] text-ink-soft">The customer also has ID proof on their <Link href={`/contacts/${r.contactId}`} className="text-brand hover:underline">contact</Link>.</p>}

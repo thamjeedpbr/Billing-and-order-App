@@ -17,6 +17,7 @@ import { countAttachments, hasSignature } from "./attachments";
 import { addonUnitPrice, coverLabel, extraTimeOptions, insuranceFor, lateFee, mergeBreakdown, quoteLine, quoteRental, rentalHours, sameTierExtension, type Rate } from "./rental-pricing";
 import { computeLine, computeTotals, taxContextFor } from "./documents";
 import { agentModeOf } from "@/lib/commission-rules";
+import { autoFeedbackTx } from "./feedback";
 import { logEvent } from "@/lib/db/log";
 
 /**
@@ -945,6 +946,7 @@ export async function takeBackTx(tx: Tx, session: Session, input: z.infer<typeof
   let [up] = await tx.update(s.rentalOrders).set(allBack ? { status: "returned", returnedAt: now, updatedAt: now } : { updatedAt: now }).where(eq(s.rentalOrders.id, r.id)).returning() as [Rental];
   if (input.discount) up = await applyDiscount(tx, session, up, input.discount);
   const bill = await syncBill(tx, session, up);
+  if (allBack) await autoFeedbackTx(tx, session.business!, "rental", r.id, session.user.id); // docs/30 §3
   return { id: r.id, allBack, charges: fees.toFixed(2), items: details, billTotal: new Decimal(bill.grandTotal ?? 0).toFixed(2) };
 }
 

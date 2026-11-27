@@ -7,14 +7,14 @@ import { z } from "zod";
  */
 export const SHARE_KINDS = ["bill", "quote", "receipt", "usedBought", "usedSold"] as const;
 export type ShareKind = (typeof SHARE_KINDS)[number];
-export const SHARE_KIND_LABEL: Record<ShareKind, string> = { bill: "Bill / invoice", quote: "Quotation", receipt: "Payment receipt", usedBought: "Used phone: bought from the seller", usedSold: "Used phone: sold to the buyer" };
+export const SHARE_KIND_LABEL: Record<ShareKind, string> = { bill: "Bill / invoice", quote: "Quotation", receipt: "Payment receipt", usedBought: "Used device: bought from the seller", usedSold: "Used device: sold to the buyer" };
 
 export const SHARE_PLACEHOLDERS = ["customer", "docNo", "amount", "due", "paid", "link", "shop", "date", "device", "imei"] as const;
 export type SharePlaceholder = (typeof SHARE_PLACEHOLDERS)[number];
 export const SHARE_PLACEHOLDER_HINT: Record<SharePlaceholder, string> = {
   customer: "customer's name (\"Customer\" for walk-in)", docNo: "bill / quote number", amount: "bill total (receipt: amount received)", due: "balance still due",
   paid: "amount paid so far", link: "link to view the bill online", shop: "your shop's name", date: "bill date",
-  device: "used phone: brand, model and storage", imei: "used phone: its IMEI",
+  device: "used device: brand, model and storage", imei: "used device: its IMEI / serial",
 };
 
 export const SHARE_DEFAULTS: Record<ShareKind, string> = {

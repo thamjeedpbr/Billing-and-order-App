@@ -27,7 +27,7 @@ export const WA_JOB_KIND = "whatsapp_send";
 const MAX_ATTEMPTS = 5;
 
 type Biz = { id: number; settings: unknown; currencySymbol?: string | null; timeZone?: string | null; countryId?: number | null };
-export type WaPayload = { entity: "repair_job" | "rental"; entityId: number; event: WaEvent; to: string; template: string; language: string; params: string[] };
+export type WaPayload = { entity: "repair_job" | "rental" | "feedback"; entityId: number; event: WaEvent; to: string; template: string; language: string; params: string[] };
 
 // ───────────────────────────── Graph API ─────────────────────────────
 export type SendResult = { ok: true; messageId: string | null } | { ok: false; status: number; error: string; retry: boolean };
@@ -205,6 +205,8 @@ async function onTimeline(db: Tx, businessId: number, p: WaPayload, note: string
   if (p.entity === "repair_job") {
     const [j] = await db.select({ status: s.repairJobs.status }).from(s.repairJobs).where(and(eq(s.repairJobs.id, p.entityId), eq(s.repairJobs.businessId, businessId)));
     if (j) await db.insert(s.repairStatusEvents).values({ businessId, jobId: p.entityId, fromStatus: j.status, toStatus: j.status, note, userId: null });
+  } else if (p.entity === "feedback") {
+    await db.insert(s.feedbackFollowUps).values({ businessId, feedbackId: p.entityId, kind: "whatsapp", note, userId: null });
   } else {
     await db.insert(s.rentalEvents).values({ businessId, rentalId: p.entityId, event: "whatsapp", note, userId: null });
   }

@@ -54,10 +54,12 @@ export function ConditionChecklist({ questions, grades, answers, onAnswers, grad
   );
 }
 
-export function IncludedChips({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+/** "Came with" chips: the device type's items, plus any saved earlier that the type no longer lists. */
+export function IncludedChips({ items = INCLUDED_ITEMS, value, onChange }: { items?: readonly string[]; value: string[]; onChange: (v: string[]) => void }) {
+  const all = [...items, ...value.filter((v) => !items.includes(v))];
   return (
     <div className="flex flex-wrap gap-1.5">
-      {INCLUDED_ITEMS.map((i) => {
+      {all.map((i) => {
         const on = value.includes(i);
         return <button key={i} type="button" aria-pressed={on} onClick={() => onChange(on ? value.filter((x) => x !== i) : [...value, i])}
           className={cx("h-8 rounded-full border px-3 text-[13px] capitalize", on ? "border-accent bg-brand-soft font-semibold text-accent-2" : "border-line bg-white text-ink-soft hover:border-[#b9c6d8]")}>{on ? "✓ " : ""}{i}</button>;

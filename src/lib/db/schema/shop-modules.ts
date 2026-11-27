@@ -15,6 +15,15 @@ import { documents, documentLines, productSerials } from "./documents";
 export const REPAIR_STATUSES = ["received", "diagnosing", "waiting_approval", "waiting_parts", "in_progress", "ready", "delivered", "cancelled", "returned_unrepaired"] as const;
 export type RepairStatus = (typeof REPAIR_STATUSES)[number];
 
+/** The QC record kept on a repair job (docs/30 §2). */
+export type RepairQc = { checks?: Record<string, boolean>; note?: string | null; by?: number; at?: string; signedBy?: number; signedAt?: string };
+/** Pickup & drop for a repair job (docs/30 §2): where and when the device is collected / returned, and who rides. */
+export type RepairPickup = {
+  pickup?: { address?: string | null; at?: string | null; done?: string | null } | null;
+  drop?: { address?: string | null; at?: string | null; done?: string | null } | null;
+  riderId?: number | null; charge?: string | null; note?: string | null;
+};
+
 export const repairJobs = pgTable("repair_jobs", {
   id: id(),
   businessId: fk("business_id").notNull().references(() => businesses.id),
@@ -64,6 +73,18 @@ export const repairJobs = pgTable("repair_jobs", {
   warrantyKind: text("warranty_kind").$type<"repair" | "product" | null>(),
   /** was the fault fixed? null until the job is ready / closed; false = needs follow-up */
   isResolved: boolean("is_resolved"),
+  // ── docs/30 §2 (round 4) ──
+  /** used-devices device type key (phone, laptop, tv…): picks the chips and the QC list */
+  deviceType: text("device_type").notNull().default("phone"),
+  /** what the customer did not hand in (back cover, SIM tray…) — printed on the job card */
+  missingItems: text("missing_items").array().notNull().default(sql`'{}'::text[]`),
+  priority: text("priority").notNull().default("normal").$type<"normal" | "urgent" | "express">(),
+  /** the staff member who brought the job in and earns commission on it — copied to its bill (documents.commission_agent_id) */
+  commissionAgentId: fk("commission_agent_id").references(() => users.id),
+  /** QC checklist before Ready: { checks, note, by, at, signedBy, signedAt } */
+  qc: jsonb("qc").$type<RepairQc>().notNull().default(sql`'{}'::jsonb`),
+  /** pickup & drop: { pickup, drop, riderId, charge, note } — empty when the customer walks in */
+  pickup: jsonb("pickup").$type<RepairPickup>().notNull().default(sql`'{}'::jsonb`),
   createdBy: fk("created_by").notNull().references(() => users.id),
   ...timestamps,
   ...softDelete,
@@ -77,6 +98,7 @@ export const repairJobs = pgTable("repair_jobs", {
   check("repair_lock_chk", sql`lock_type in ('none','pin','password','pattern')`),
   check("repair_discount_chk", sql`discount_type is null or discount_type in ('fixed','percentage')`),
   check("repair_warranty_kind_chk", sql`warranty_kind is null or warranty_kind in ('repair','product')`),
+  check("repair_priority_chk", sql`priority in ('normal','urgent','express')`),
   index("repair_jobs_warranty_idx").on(t.businessId, t.warrantyUntil).where(sql`deleted_at is null and warranty_until is not null`),
 ]);
 
@@ -115,13 +137,58 @@ export const repairLineWarranties = pgTable("repair_line_warranties", {
   warrantyUntil: date("warranty_until", { mode: "string" }),
 }, (t) => [index("repair_line_warranties_job_idx").on(t.businessId, t.jobId)]);
 
+/** Technician time on a job (docs/30 §2): one row per start → stop; `ended_at` null while the clock runs. */
+export const repairTimeLogs = pgTable("repair_time_logs", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  jobId: fk("job_id").notNull().references(() => repairJobs.id, { onDelete: "cascade" }),
+  userId: fk("user_id").notNull().references(() => users.id),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  endedAt: timestamp("ended_at", { withTimezone: true }),
+  note: text("note"),
+}, (t) => [
+  index("repair_time_logs_job_idx").on(t.businessId, t.jobId),
+  uniqueIndex("repair_time_logs_running_uq").on(t.businessId, t.userId).where(sql`ended_at is null`),
+]);
+
+export const PART_REQUEST_STATUSES = ["requested", "ordered", "arrived", "cancelled"] as const;
+export type PartRequestStatus = (typeof PART_REQUEST_STATUSES)[number];
+/** Parts to order for a job (docs/30 §2): asking puts the job in Waiting for parts; the last one arriving sends it back to work. */
+export const repairPartRequests = pgTable("repair_part_requests", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  jobId: fk("job_id").notNull().references(() => repairJobs.id, { onDelete: "cascade" }),
+  productId: fk("product_id").references(() => products.id),
+  name: text("name").notNull(),
+  quantity: integer("quantity").notNull().default(1),
+  supplier: text("supplier"),
+  note: text("note"),
+  status: text("status").notNull().default("requested").$type<PartRequestStatus>(),
+  requestedBy: fk("requested_by").notNull().references(() => users.id),
+  orderedAt: timestamp("ordered_at", { withTimezone: true }),
+  arrivedAt: timestamp("arrived_at", { withTimezone: true }),
+  ...timestamps,
+}, (t) => [
+  index("repair_part_requests_job_idx").on(t.businessId, t.jobId),
+  index("repair_part_requests_open_idx").on(t.businessId, t.status),
+  check("repair_part_request_status_chk", sql`status in ('requested','ordered','arrived','cancelled')`),
+  check("repair_part_request_qty_chk", sql`quantity > 0`),
+]);
+
 // ───────────────────────────── Used devices ─────────────────────────────
+export type DeviceChecks = { wiped?: { by: number; at: string }; stolenChecked?: { by: number; at: string; note?: string | null } };
 export const usedDeviceDetails = pgTable("used_device_details", {
   serialId: fk("serial_id").primaryKey().references(() => productSerials.id),
   businessId: fk("business_id").notNull().references(() => businesses.id),
   purchaseDocumentId: fk("purchase_document_id").notNull().references(() => documents.id),
   sellerContactId: fk("seller_contact_id").notNull().references(() => contacts.id),
+  /** Settings › Used devices › Device types key (phone, laptop, camera…) */
+  deviceType: text("device_type").notNull().default("phone"),
   model: text("model"), storage: text("storage"), ram: text("ram"), colour: text("colour"),
+  /** the type's other spec boxes (processor, screen size, shutter count…) */
+  specs: jsonb("specs").$type<Record<string, string | number>>().notNull().default(sql`'{}'::jsonb`),
+  /** checks before paying: { wiped: { by, at }, stolenChecked: { by, at, note } } */
+  checks: jsonb("checks").$type<DeviceChecks>().notNull().default(sql`'{}'::jsonb`),
   batteryHealth: integer("battery_health"),
   included: text("included").array().notNull().default(sql`'{}'::text[]`),
   condition: jsonb("condition").$type<Record<string, boolean | null>>().notNull().default(sql`'{}'::jsonb`),
@@ -137,7 +204,7 @@ export const usedDeviceDetails = pgTable("used_device_details", {
   declarationAccepted: boolean("declaration_accepted").notNull().default(false),
   createdBy: fk("created_by").notNull().references(() => users.id),
   ...timestamps,
-}, (t) => [index("used_device_details_listed_idx").on(t.businessId, t.listed)]);
+}, (t) => [index("used_device_details_listed_idx").on(t.businessId, t.listed), index("used_device_details_type_idx").on(t.businessId, t.deviceType)]);
 
 // ───────────────────────────── Rental ─────────────────────────────
 export const RENTAL_TIERS = { hour: 1, half_day: 12, day: 24, week: 168, fortnight: 360, month: 720 } as const;

@@ -49,8 +49,10 @@ const GROUPS: Array<{ title: string; icon: string; items: Item[] }> = [
     { href: "/settings/kitchen-stations", label: "Kitchen stations", perm: "kitchen.stations.manage", desc: "Cutting stations, KDS displays, prep counters" },
     { href: "/kitchen/screens", label: "Kitchen display screens", perm: "kitchen.stations.manage", desc: "TVs and tablets that show the kitchen's orders" },
     { href: "/settings/repair", label: "Repair", perm: "repair.settings", desc: "Job options, condition checklist, warranty, approval, job card terms" },
-    { href: "/settings/used-devices", label: "Used phones", perm: "used_devices.settings", desc: "How phones are bought, graded and priced" },
+    { href: "/settings/used-devices", label: "Used devices", perm: "used_devices.settings", desc: "Device types, and how they are bought, graded and priced" },
     { href: "/settings/rental", label: "Rental", perm: "rental.settings", desc: "Fleet location, grace time, agreement terms, fees" },
+    { href: "/settings/feedback", label: "Feedback", perm: "feedback.settings", desc: "When customers are asked to rate you, the questions, call backs, Google reviews" },
+    { href: "/settings/video-evidence", label: "Video evidence", perm: "video_evidence.settings", desc: "YouTube channel, where videos are recorded, how long they are kept" },
     { href: "/store/settings", label: "Online store", perm: "ecommerce.view", desc: "Shop front settings, API keys for your website or app" },
   ]},
   { title: "People & access", icon: "users", items: [

@@ -1136,9 +1136,15 @@ export function PosScreen({
         {screens.filter((x) => x.href === "/repairs/new" || x.href === "/used-devices/buy" || x.href === "/rentals/new").map((x) => (
           <Link key={x.href} href={x.href} className={`${chip} hidden xl:inline-flex`} title={x.label}>
             <Icon name={x.icon} className="h-4 w-4" />
-            {x.href === "/repairs/new" ? "New job" : x.href === "/used-devices/buy" ? "Buy phone" : "New rental"}
+            {x.href === "/repairs/new" ? "New job" : x.href === "/used-devices/buy" ? "Buy device" : "New rental"}
           </Link>
         ))}
+        {/* docs/30 §5 trade-in: buy the customer's old device from this counter (the seller is the bill's customer) */}
+        {customer && !customer.isDefault && customer.mobile && screens.some((x) => x.href === "/used-devices/buy") && (
+          <Link href={`/used-devices/buy?mobile=${encodeURIComponent(customer.mobile)}&back=pos`} className={`${chip} hidden xl:inline-flex`} title={`Buy ${customer.name ?? "the customer"}'s old device (trade-in)`}>
+            <Icon name="cash" className="h-4 w-4" />Trade-in
+          </Link>
+        )}
         <div className="flex shrink-0 items-center gap-2">
           <a href="/register" className={chip} title={register ? `Register #${register.id} · ${register.sales} bills · drawer ${fmt(register.cash, sym)}` : "Cash register"}>
             <span className={`h-2 w-2 rounded-full ${register ? "bg-[#8FB8FF]" : "bg-stop"}`} />

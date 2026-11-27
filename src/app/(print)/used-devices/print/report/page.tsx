@@ -18,7 +18,7 @@ export default async function PrintUsedReport({ searchParams }: { searchParams: 
     <div className="mx-auto max-w-[1100px] bg-white p-6 text-[12px] text-black print:max-w-none print:p-0">
       <style>{`@media print { @page { size: A4 landscape; margin: 10mm; } body { background: #fff; } .no-print { display: none } .dt tbody tr:hover td { background: transparent } }`}</style>
       <div className="mb-3 flex items-end justify-between border-b border-black pb-2">
-        <div><div className="text-[16px] font-bold">{b.name}</div><div className="text-[13px] font-semibold">Used phones — {USED_REPORT_VIEWS[view]}</div></div>
+        <div><div className="text-[16px] font-bold">{b.name}</div><div className="text-[13px] font-semibold">Used devices — {USED_REPORT_VIEWS[view]}</div></div>
         <div className="text-right text-[11px]"><div>{window}</div>{res.note && <div>{res.note}</div>}<div>Printed {fmtDateTime(new Date())}</div></div>
       </div>
       <KpiRow kpis={res.kpis} sym={b.currencySymbol} />

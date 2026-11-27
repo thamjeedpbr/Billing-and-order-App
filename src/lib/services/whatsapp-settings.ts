@@ -7,7 +7,7 @@ import { waNumber } from "@/lib/phone-core";
  *
  * The access token is stored sealed (lib/db/secret-box.ts, DB_CRED_KEY) and never sent to the browser.
  */
-export const WA_EVENTS = ["repair_received", "repair_approval", "repair_ready", "repair_delivered", "repair_estimate", "repair_in_progress", "repair_waiting_parts", "repair_cancelled", "repair_status", "repair_warranty_ending", "rental_quote", "rental_due", "rental_overdue"] as const;
+export const WA_EVENTS = ["repair_received", "repair_approval", "repair_ready", "repair_delivered", "repair_estimate", "repair_in_progress", "repair_waiting_parts", "repair_cancelled", "repair_status", "repair_warranty_ending", "rental_quote", "rental_due", "rental_overdue", "feedback_request"] as const;
 export type WaEvent = (typeof WA_EVENTS)[number];
 
 export const WA_EVENT_LABEL: Record<WaEvent, string> = {
@@ -24,6 +24,7 @@ export const WA_EVENT_LABEL: Record<WaEvent, string> = {
   rental_quote: "Rental — quote made",
   rental_due: "Rental — due back reminder (within 24 h)",
   rental_overdue: "Rental — overdue",
+  feedback_request: "Feedback — ask the customer to rate us",
 };
 
 /**
@@ -44,12 +45,13 @@ export const WA_EVENT_PARAMS: Record<WaEvent, string[]> = {
   rental_quote: ["customer", "rental no", "from", "to", "total", "quote link"],
   rental_due: ["customer", "rental no", "due back", "rental link"],
   rental_overdue: ["customer", "rental no", "was due back", "rental link"],
+  feedback_request: ["customer", "what it was for", "feedback link"],
 };
 
 export const WA_DEFAULT_TEMPLATE: Record<WaEvent, string> = {
   repair_received: "repair_received", repair_approval: "repair_approval", repair_ready: "repair_ready", repair_delivered: "repair_delivered",
   repair_estimate: "repair_estimate", repair_in_progress: "repair_in_progress", repair_waiting_parts: "repair_waiting_parts", repair_cancelled: "repair_cancelled", repair_status: "repair_status_update", repair_warranty_ending: "repair_warranty_ending",
-  rental_quote: "rental_quote", rental_due: "rental_due_back", rental_overdue: "rental_overdue",
+  rental_quote: "rental_quote", rental_due: "rental_due_back", rental_overdue: "rental_overdue", feedback_request: "feedback_request",
 };
 
 /** Which click-to-chat prompt on the job page an auto event replaces (repair-settings.ts message keys). */

@@ -16,6 +16,7 @@ export type EditJob = {
   problems: string[]; description: string; accessoriesIn: string[]; risks: string[]; condition: Record<string, boolean | null>;
   lockType: LockType; hasLock: boolean; estimate: string; promisedAt: string; technicianId: number | null; notes: string; advanceTaken: boolean;
   waUpdates: boolean; intakeWarranty: boolean; intakeWarrantyNote: string; intakeWarrantyUntil: string;
+  /** docs/30 §2 */ missingItems: string[]; priority: "normal" | "urgent" | "express";
 };
 const LOCKS = [["none", "None"], ["pin", "PIN"], ["password", "Password"], ["pattern", "Pattern"]] as const;
 const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
@@ -41,6 +42,7 @@ export function EditJobForm({ job, customers: initialCustomers, users, settings,
         jobId: job.id, imei: d.imei, imei2: d.imei2, brand: d.brand, model: d.model, colour: d.colour, problems: d.problems, description: d.description,
         accessoriesIn: d.accessoriesIn, risks: d.risks, condition: d.condition, estimate: d.estimate, promisedAt: d.promisedAt, notes: d.notes,
         lockType: d.lockType, lockSecret: d.lockType === "none" ? null : d.lockSecret, keepLock: true,
+        missingItems: d.missingItems, priority: d.priority,
         waUpdates: d.waUpdates, intakeWarranty: d.intakeWarranty, intakeWarrantyNote: d.intakeWarrantyNote, intakeWarrantyUntil: d.intakeWarrantyUntil,
         ...(Number(d.contactId) !== job.contactId ? { contactId: Number(d.contactId) } : {}),
         ...(canAssign ? { technicianId: d.technicianId || null } : {}),
@@ -90,6 +92,8 @@ export function EditJobForm({ job, customers: initialCustomers, users, settings,
           <Chips label="What's wrong" options={[...new Set([...settings.problems, ...d.problems])]} value={d.problems} onToggle={(v) => set({ problems: toggle(d.problems, v) })} />
           <Field label="Description"><Textarea rows={2} value={d.description} onChange={(e) => set({ description: e.target.value })} /></Field>
           <Chips label="Handed in with" options={[...new Set([...settings.accessories, ...d.accessoriesIn])]} value={d.accessoriesIn} onToggle={(v) => set({ accessoriesIn: toggle(d.accessoriesIn, v) })} />
+          <Chips label="Not handed in" options={[...new Set([...settings.missingItems, ...d.missingItems])]} value={d.missingItems} onToggle={(v) => set({ missingItems: toggle(d.missingItems, v) })} />
+          <Chips label="Priority" options={["Normal", "Urgent", "Express"]} value={[d.priority[0]!.toUpperCase() + d.priority.slice(1)]} onToggle={(v) => set({ priority: v.toLowerCase() as typeof d.priority })} />
           <Chips label="Customer accepts" options={[...new Set([...settings.risks, ...d.risks])]} value={d.risks} onToggle={(v) => set({ risks: toggle(d.risks, v) })} />
           {settings.conditions.length > 0 && (
             <div className="flex flex-col gap-1.5">

@@ -5,6 +5,8 @@ import * as s from "@/lib/db/schema";
 import type { Session } from "@/lib/auth/session";
 import { customerBalanceSql } from "./customer-balance";
 import { repairUsers } from "./repair";
+import { usedDeviceSettings } from "./used-devices-config";
+import { agentModeOf } from "@/lib/commission-rules";
 
 /** Read-only lists the repair screens need: payment methods and accounts, customers, locations, users. */
 export async function repairPayOptions(session: Session) {
@@ -40,3 +42,17 @@ export async function repairLocations(session: Session) {
   const locs = await db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(and(eq(s.locations.businessId, session.business!.id), isNull(s.locations.deletedAt))).orderBy(s.locations.id);
   return session.permissions.has("location.access_all") ? locs : locs.filter((l) => session.locationIds.includes(l.id));
 }
+
+/** Staff who may be a job's commission agent (docs/30 §2): none when commissions are off or the biller always earns. */
+export async function repairAgents(session: Session) {
+  if (!session.business!.enabledModules?.commissions) return [];
+  const mode = agentModeOf(session.business!.settings);
+  if (mode === "logged_in_user") return [];
+  const rows = await (await getDb()).select({ id: s.users.id, first: s.users.firstName, last: s.users.lastName, agent: s.users.isCommissionAgent }).from(s.users)
+    .where(and(eq(s.users.businessId, session.business!.id), isNull(s.users.deletedAt), eq(s.users.isActive, true))).orderBy(s.users.firstName);
+  return rows.filter((u) => mode !== "dedicated_agents" || u.agent).map((u) => ({ id: u.id, name: `${u.first} ${u.last ?? ""}`.trim() }));
+}
+
+/** Device types for a repair job: the used-devices types that are shown (docs/30 §1–2). */
+export const repairDeviceTypes = (session: Session) => usedDeviceSettings(session.business!.settings).deviceTypes.filter((t) => !t.hidden).map((t) => ({ key: t.key, label: t.label, icon: t.icon }));
+
