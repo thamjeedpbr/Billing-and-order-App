@@ -12,7 +12,9 @@ const TONE: Record<string, "neutral" | "green" | "amber" | "red" | "blue"> = { f
 export async function StockDocView({ id, kind }: { id: number; kind: "adjustment" | "transfer" }) {
   const session = await requirePermission(kind === "adjustment" ? "stock.adjust.view" : "stock.transfer.view");
   const d = await getStockDoc(session, id);
-  if (!d) notFound();
+  // the URL says which kind: an adjustment id under /transfers (or opening stock without its key) doesn't open
+  if (!d || (kind === "transfer") !== (d.type === "stock_transfer") || (d.type === "opening_stock" && !can(session, "stock.opening.create") && !can(session, "stock.opening.edit"))) notFound();
+  const history = can(session, "stock.history");
   const sym = session.business!.currencySymbol; const isTr = d.type === "stock_transfer"; const base = isTr ? "/inventory/transfers" : "/inventory/adjustments";
   const disc = (d.meta.discrepancies as Array<{ lineId: number; sent: string; received: number; reason: string | null }> | undefined) ?? [];
   const title = d.type === "opening_stock" ? `Opening stock ${d.docNo}` : isTr ? `Transfer ${d.docNo}` : `Adjustment ${d.docNo}`;
@@ -28,21 +30,21 @@ export async function StockDocView({ id, kind }: { id: number; kind: "adjustment
       <div className="grid gap-3 lg:grid-cols-[1fr_320px]">
         <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
           <table className="dt">
-            <thead><tr><th className="w-8 num">#</th><th>Item</th><th className="num">Qty</th>{isTr && <th className="num">Received</th>}<th className="num">Unit cost</th><th className="num">Value</th><th>Batch</th><th>Expiry</th><th>Note</th></tr></thead>
+            <thead><tr><th className="w-8 num">#</th><th>Item</th><th className="num">Qty</th>{isTr && <th className="num">Received</th>}{d.showValue && <><th className="num">Unit cost</th><th className="num">Value</th></>}<th>Batch</th><th>Expiry</th><th>Note</th></tr></thead>
             <tbody>{d.lines.map((r) => { const q = Number(r.l.quantity); return (
               <tr key={r.l.id}>
                 <td className="num text-ink-soft">{r.l.lineNo}</td>
-                <td><Link href={`/inventory/history?variation=${r.l.variationId}&loc=${d.locationId}`} className="font-medium text-brand hover:underline">{r.name}</Link>{r.variation !== "DEFAULT" && ` - ${r.variation}`}<div className="font-mono text-[11px] text-ink-soft">{r.sku}</div></td>
+                <td>{history ? <Link href={`/inventory/history?variation=${r.l.variationId}&loc=${d.locationId}`} className="font-medium text-brand hover:underline">{r.name}</Link> : <span className="font-medium">{r.name}</span>}{r.variation !== "DEFAULT" && ` - ${r.variation}`}<div className="font-mono text-[11px] text-ink-soft">{r.sku}</div></td>
                 <td className={`num font-semibold ${q < 0 ? "text-red-700" : "text-accent"}`}>{q > 0 && !isTr ? "+" : ""}{qty(q)} {r.unit}</td>
                 {isTr && <td className={`num ${r.l.quantityReceived != null && Number(r.l.quantityReceived) < q ? "text-accent-2" : ""}`}>{r.l.quantityReceived != null ? Number(r.l.quantityReceived) : "—"}</td>}
-                <td className="num">{fmt(r.l.unitPriceExc, sym)}</td><td className="num">{fmt(r.l.lineTotal, sym)}</td>
+                {d.showValue && <><td className="num">{fmt(r.l.unitPriceExc, sym)}</td><td className="num">{fmt(r.l.lineTotal, sym)}</td></>}
                 <td className="font-mono text-[12px]">{r.l.lotNumber ?? "—"}</td><td className="tabular-nums">{r.l.expiryDate ? fmtDate(r.l.expiryDate) : "—"}</td><td className="text-ink-soft">{r.l.note ?? ""}</td>
               </tr>); })}</tbody>
           </table>
         </div>
         <div className="flex flex-col gap-3">
           <Card><h2>Summary</h2><dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]">
-            <dt className="text-ink-soft">Value</dt><dd className="font-semibold tabular-nums">{fmt(d.grandTotal, sym)}</dd>
+            {d.showValue && <><dt className="text-ink-soft">Value</dt><dd className="font-semibold tabular-nums">{fmt(d.grandTotal, sym)}</dd></>}
             {d.meta.amountRecovered != null && Number(d.meta.amountRecovered) > 0 && <><dt className="text-ink-soft">Recovered</dt><dd className="tabular-nums">{fmt(String(d.meta.amountRecovered), sym)}</dd></>}
             {isTr && Number(d.shippingCharges) > 0 && <><dt className="text-ink-soft">Transport</dt><dd className="tabular-nums">{fmt(d.shippingCharges, sym)}</dd></>}
             <dt className="text-ink-soft">Reference</dt><dd>{d.referenceNo ?? "—"}</dd><dt className="text-ink-soft">By</dt><dd>{d.createdByName}</dd><dt className="text-ink-soft">Created</dt><dd>{fmtDateTime(d.createdAt)}</dd>

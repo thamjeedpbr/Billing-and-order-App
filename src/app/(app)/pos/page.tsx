@@ -64,5 +64,7 @@ export default async function PosPage({ searchParams }: { searchParams: SP }) {
       addSupplier: can(session, "contact.supplier.create"),
       // More › Make stock (counter-production.ts)
       makeStock,
-      confirmWeight: can(session, "kitchen.confirm_from_counter") }} />;
+      confirmWeight: can(session, "kitchen.confirm_from_counter"),
+      sendOrder: can(session, "sales_order.create"), deliver: can(session, "sales_order.confirm"),
+      cancelOrder: can(session, "sales_order.cancel") || can(session, "kitchen.cancel_sent"), cancelSale: can(session, "sale.cancel"), print: can(session, "sale.print") || can(session, "pos.reprint") }} />;
 }

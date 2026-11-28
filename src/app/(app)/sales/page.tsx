@@ -37,7 +37,7 @@ export default async function SalesPage({ searchParams }: { searchParams: SP }) 
         tabs={<ViewSwitch view={view} link={link} />}
         actions={
           <>
-            <LinkButton href="/sales?status=draft">Drafts</LinkButton>
+            {(can(session, "sale.draft.view_own") || can(session, "sale.draft.view_all")) && <LinkButton href="/sales?status=draft">Drafts</LinkButton>}
             {can(session, "sale.return.view") && <LinkButton href="/sales/returns">Returns</LinkButton>}
             {can(session, "sale.create") && (
               <LinkButton href="/sales/new" variant="primary" hotkey="F2" data-hotkey="new">
@@ -113,6 +113,6 @@ async function Kpis({ session, link }: { session: Session; link: (p: Record<stri
 async function Grid({ session, params, sort, sortLink, q }: { session: Session; params: Parameters<typeof listSales>[1]; sort: string; sortLink: string; q: string }) {
   const [list, payment] = await Promise.all([listSales(session, { ...params, page: 1, pageSize: PAGE_SIZE }), can(session, "sale.add_payment") ? paymentOptions(session) : undefined]);
   return <SaleTable initial={list} loadMore={salesPage.bind(null, params)} sort={sort} sortLink={sortLink} sym={session.business!.currencySymbol} businessName={session.business!.name} payment={payment}
-    can={{ pay: can(session, "sale.add_payment"), edit: can(session, "sale.update") || can(session, "sale.create"), editFinal: can(session, "sale.update"), ret: can(session, "sale.return.create"), deleteDraft: can(session, "sale.create"), cancel: can(session, "sale.cancel"), merge: can(session, "sale.merge") }}
+    can={{ print: can(session, "sale.print"), share: can(session, "sale.share"), pay: can(session, "sale.add_payment"), edit: can(session, "sale.update") || can(session, "sale.create"), editFinal: can(session, "sale.update"), ret: can(session, "sale.return.create"), deleteDraft: can(session, "sale.create"), cancel: can(session, "sale.cancel"), merge: can(session, "sale.merge") }}
     empty={<EmptyState title={q ? "No matches" : "No bills yet"} hint="Make one with New bill, or sell at the counter." action={can(session, "pos.access") ? <LinkButton href="/pos" variant="money">Sell at counter</LinkButton> : undefined} />} />;
 }

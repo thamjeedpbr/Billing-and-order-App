@@ -171,13 +171,13 @@ const basisParam = { key: "basis", label: "Age from", options: [{ value: "due", 
 
 export const CONTACT_REPORTS: ReportDef[] = [
   { slug: "customer-supplier", title: "Customer & supplier summary", group: "contacts", description: "Per contact: sales, purchases, returns and money in the window, opening balance and what is due now.", perm: "report.contacts", defaultRange: "month",
-    links: [{ label: "Customers", href: "/contacts/customers" }, { label: "Suppliers", href: "/contacts/suppliers" }],
+    links: [{ label: "Customers", href: "/contacts/customers", perm: "contact.customer.view_all" }, { label: "Suppliers", href: "/contacts/suppliers", perm: "contact.supplier.view_all" }],
     params: async () => [{ key: "kind", label: "Kind", options: [{ value: "all", label: "Customers & suppliers" }, { value: "customer", label: "Customers" }, { value: "supplier", label: "Suppliers" }], default: "all" }],
     run: customerSupplier },
   { slug: "receivables-ageing", title: "Receivables ageing", group: "contacts", description: "What customers owe on open invoices, bucketed by how old it is: not yet due, 0–30, 31–60, 61–90 and over 90 days.", perm: "report.ageing_receivable", dated: false,
-    links: [{ label: "Customers with dues", href: "/contacts/customers?due=due" }],
+    links: [{ label: "Customers with dues", href: "/contacts/customers?due=due", perm: "contact.customer.view_all" }],
     params: async () => [basisParam], run: ageing("customer") },
   { slug: "payables-ageing", title: "Payables ageing", group: "contacts", description: "What we owe suppliers on received bills, bucketed by age: not yet due, 0–30, 31–60, 61–90 and over 90 days.", perm: "report.ageing_payable", dated: false,
-    links: [{ label: "Suppliers with dues", href: "/contacts/suppliers?due=due" }],
+    links: [{ label: "Suppliers with dues", href: "/contacts/suppliers?due=due", perm: "contact.supplier.view_all" }],
     params: async () => [{ ...basisParam, options: [{ value: "due", label: "Due date" }, { value: "invoice", label: "Bill date" }] }], run: ageing("supplier") },
 ];

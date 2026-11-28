@@ -13,6 +13,7 @@ import type { Tx } from "./stock";
 import { atLocalDate } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
+import { assertAccountsMine } from "@/lib/auth/locations";
 
 /** Expense posting, kept out of the "use server" file so the Money window can post it inside its own voucher transaction. */
 export type ExpenseInput = {
@@ -59,6 +60,7 @@ export async function createExpenseTx(tx: Tx, session: Session, input: ExpenseIn
     subtotal: total.toString(), taxAmount: String(input.taxAmount), grandTotal: total.toString(), createdBy: session.user.id, finalisedAt: at, meta: input.meta ?? {} }).returning({ id: s.documents.id });
   let paymentId: number | null = null;
   if (input.payNow) {
+    await assertAccountsMine(tx, session, [input.accountId]);
     const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: input.locationId, contactId: input.contactId, direction: "out", paymentMethodId: input.paymentMethodId!, accountId: input.accountId ?? method?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: total.toString(), paidAt: at, referenceNo: input.paymentRef, createdBy: session.user.id }).returning({ id: s.payments.id });
     await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: d!.id, amount: total.toString() });
     await refreshPaid(tx, d!.id);

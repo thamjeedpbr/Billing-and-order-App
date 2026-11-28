@@ -16,7 +16,7 @@ type Opt = { id: number; name: string };
 type Reason = { id: number; name: string; direction: string; category: string; requiresNote: boolean };
 type L = { key: string; variationId: number; name: string; sku: string; unit: string; direction: "out" | "in"; quantity: string; layerId: string; unitCost: string; lotNumber: string; expiryDate: string; note: string; purchasePrice: string; serialised: boolean; serials: string[] };
 
-export function AdjustmentForm({ locations, reasons, defaultLocationId, preset }: { locations: Opt[]; reasons: Reason[]; defaultLocationId: number | null; preset?: PickedVariation | null }) {
+export function AdjustmentForm({ locations, reasons, defaultLocationId, preset, canEditCost = true }: { canEditCost?: boolean; locations: Opt[]; reasons: Reason[]; defaultLocationId: number | null; preset?: PickedVariation | null }) {
   const [state, formAction, pending] = useActionState(adjustmentFormAction, null);
   const router = useRouter();
   useEffect(() => { if (state?.ok) { toast(`Adjustment ${state.data.docNo} posted`); router.push(`/inventory/adjustments/${state.data.id}`); } }, [state, router]);
@@ -63,7 +63,7 @@ export function AdjustmentForm({ locations, reasons, defaultLocationId, preset }
                       ? (locationId ? <ReturnUnits name={`lines[${i}].serials`} label="Which units?" value={l.serials} qty={Number(l.quantity) || 0} exclude={lines.filter((x) => x.key !== l.key).flatMap((x) => x.serials)} load={(q) => stockUnitsAction(l.variationId, locationId, "adjust", q)} onChange={(v) => set(l.key, { serials: v, quantity: String(v.length || l.quantity) })} /> : null)
                       : <SerialEntry name={`lines[${i}].serials`} value={l.serials} need={Number(l.quantity) || 0} onChange={(v) => set(l.key, { serials: v, quantity: String(v.length || l.quantity) })} />)
                     : l.direction === "out" ? <BatchPicker variationId={l.variationId} locationId={locationId} name={`lines[${i}].layerId`} value={l.layerId} onChange={(v) => set(l.key, { layerId: v })} /> : <Input name={`lines[${i}].lotNumber`} value={l.lotNumber} onChange={(e) => set(l.key, { lotNumber: e.target.value })} placeholder="batch no. (optional)" className="!h-[28px] font-mono" />}</td>
-                  <td>{l.direction === "in" ? <Input name={`lines[${i}].unitCost`} value={l.unitCost} onChange={(e) => set(l.key, { unitCost: e.target.value })} className={num} inputMode="decimal" /> : <span className="block text-right text-[11.5px] text-ink-soft">FIFO cost</span>}</td>
+                  <td>{l.direction === "in" ? (canEditCost ? <Input name={`lines[${i}].unitCost`} value={l.unitCost} onChange={(e) => set(l.key, { unitCost: e.target.value })} className={num} inputMode="decimal" /> : <span className="block text-right text-[11.5px] text-ink-soft">Last cost</span>) : <span className="block text-right text-[11.5px] text-ink-soft">FIFO cost</span>}</td>
                   <td>{l.direction === "in" ? <Input type="date" name={`lines[${i}].expiryDate`} value={l.expiryDate} onChange={(e) => set(l.key, { expiryDate: e.target.value })} className="!h-[28px]" /> : null}</td>
                   <td><Input name={`lines[${i}].note`} value={l.note} onChange={(e) => set(l.key, { note: e.target.value })} className="!h-[28px]" /></td>
                   <td className="!px-1 text-center"><button type="button" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} className="rounded px-1.5 text-ink-soft hover:bg-red-50 hover:text-red-700">✕</button></td>

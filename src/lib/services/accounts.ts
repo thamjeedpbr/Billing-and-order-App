@@ -12,6 +12,7 @@ import { cancelJournalTx, createJournalTx, journalSchema, ledgerInUse } from "./
 import { postSalariesTx, salaryPostSchema } from "./money-post";
 import { describeLedgers, ledgerStatement, type StatementLine } from "./gl";
 import { logEvent } from "@/lib/db/log";
+import { myLocationsSql } from "@/lib/auth/locations";
 
 /** Accounting actions (modules/accounting.md): ledger picker, journal vouchers, chart ledgers, ledger statements. */
 
@@ -84,7 +85,7 @@ export async function journalEntries(date: string): Promise<JournalEntry[]> {
   const rows = await db.execute<{ id: number; doc_no: string; cancelled: boolean; line_no: number; dr_key: string; cr_key: string; amount: string; narration: string | null }>(sql`
     select j.id, j.doc_no, j.cancelled_at is not null as cancelled, l.line_no, l.dr_key, l.cr_key, l.amount, coalesce(l.narration, j.narration) as narration
       from journals j join journal_lines l on l.journal_id = j.id
-     where j.business_id = ${bid} and (j.journal_date at time zone ${tz})::date = ${date}::date
+     where j.business_id = ${bid} and (j.journal_date at time zone ${tz})::date = ${date}::date and ${myLocationsSql(session, "j.location_id")}
      order by j.id desc, l.line_no`);
   const keys = [...new Set(rows.flatMap((r) => [r.dr_key.replace(/:[cs]$/, ""), r.cr_key.replace(/:[cs]$/, "")]))];
   const info = await describeLedgers(session, keys);

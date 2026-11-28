@@ -131,7 +131,7 @@ export default async function DevicePage({ params, searchParams }: { params: Pro
           </div>
           <div className="mt-1 border-t border-line-soft pt-2 text-[13px]">
             Buy <Link href={`/purchases/${d.purchaseId}`} className="font-semibold text-accent hover:underline">{d.docNo ?? `#${d.purchaseId}`}</Link>
-            {d.purchaseStatus === "cancelled" ? " · cancelled" : <> · paid {fmt(d.paidTotal, sym)} of {fmt(d.grandTotal, sym)}</>}
+            {d.purchaseStatus === "cancelled" ? " · cancelled" : !d.money ? null : <> · paid {fmt(d.paidTotal, sym)} of {fmt(d.grandTotal, sym)}</>}
           </div>
           {d.money?.marginSale && <div className="text-[12.5px] text-ink-soft">Margin scheme: margin {fmt(d.money.marginSale.margin, sym)} · taxable {fmt(d.money.marginSale.taxable, sym)} · tax {fmt(d.money.marginSale.tax, sym)}</div>}
           {d.sellerReturn && <div className="text-[13px]">Returned on <Link href={`/purchases/${d.sellerReturn.docId}`} className="font-semibold text-accent hover:underline">{d.sellerReturn.docNo ?? `#${d.sellerReturn.docId}`}</Link>{d.money ? <> · money back {fmt(d.sellerReturn.refunded, sym)}{d.sellerReturn.writtenOff ? ` · written off ${fmt(d.sellerReturn.writtenOff, sym)}` : ""}</> : null}</div>}

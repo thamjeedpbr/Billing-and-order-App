@@ -28,13 +28,14 @@ async function ScreenShortcuts({ session }: { session: Session }) {
   if (!locations.length) return null;
   const many = locations.length > 1;
   const canKds = can(session, "kitchen.kds.access");
+  const canQueue = can(session, "kitchen.queue_screen.access") || can(session, "kitchen.stations.manage");
   return (
     <>
       {locations.map((l) => (
         <Fragment key={l.id}>
-          <a href={l.queuePath} target="_blank" rel="noopener" className={CHIP} title="Customer order status screen — opens in a new tab">
+          {canQueue && <a href={l.queuePath} target="_blank" rel="noopener" className={CHIP} title="Customer order status screen — opens in a new tab">
             <span className={`${CHIP_ICON} bg-slate-800 text-white group-hover:text-slate-800`}><Icon name="tv" className="h-4 w-4" /></span>Order status{many && ` · ${l.name}`}
-          </a>
+          </a>}
           {canKds && l.stations.map((st) => (
             <a key={st.id} href={`/kds/${st.id}`} target="_blank" rel="noopener" className={CHIP} title={`${st.name} kitchen display${many ? ` · ${l.name}` : ""} — opens in a new tab`}>
               <span className={`${CHIP_ICON} text-[10px] font-bold uppercase text-white`} style={{ backgroundColor: st.color ?? "#e11d48" }}>{st.code ?? st.name.slice(0, 2)}</span>{st.name} display

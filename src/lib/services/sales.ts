@@ -23,6 +23,7 @@ import { atLocalDate } from "@/lib/dates";
 import { createSaleReturnTx, saleReturnSchema } from "./return-post";
 import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
+import { myLocationsWhere, assertAccountsMine, myAccountsWhere } from "@/lib/auth/locations";
 
 const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
 
@@ -57,6 +58,9 @@ export const cancelSale = action({
   run: async ({ id, reason, money }, session) => {
     const db = await getDb();
     const d = await db.transaction(async (tx) => {
+      // the same visibility as opening the bill: someone else's billed sale needs sale.view_all
+      const [cur] = await tx.select({ locationId: s.documents.locationId, createdBy: s.documents.createdBy, status: s.documents.status }).from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, session.business!.id)));
+      if (cur && !canSeeSale(session, cur)) throw new AppError("Not found or already cancelled");
       const d = await cancelSaleTx(tx, session, id, reason, money);
       // A cancelled kitchen sale must also leave the station screens.
       if (d.isKitchenOrder) await voidOrderTickets(tx, id, reason ?? "Sale cancelled", session.user.id);
@@ -80,6 +84,7 @@ async function paySaleTx(tx: Tx, session: Session, id: number, line: SalePayLine
   const reg = await openRegisterFor(tx, session.user.id);
   const due = new Decimal(d.grandTotal).minus(d.paidTotal); if (new Decimal(line.amount).gt(due.plus(0.005))) throw new AppError(`Amount exceeds due (${due.toFixed(2)})`, "amount");
   await assertOpenPeriod(tx, bid, atLocalDate(line.paidAt, session.business!.timeZone));
+  await assertAccountsMine(tx, session, [line.accountId]);
   const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: d.locationId, contactId: d.contactId, direction: "in", paymentMethodId: line.paymentMethodId, accountId: line.accountId ?? m?.defaultAccountId ?? null, amount: String(line.amount), paidAt: atLocalDate(line.paidAt, session.business!.timeZone), referenceNo: line.referenceNo, cashRegisterId: reg?.id ?? null, createdBy: session.user.id }).returning({ id: s.payments.id });
   await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: d.id, amount: String(line.amount) });
   await refreshPaid(tx, d.id);
@@ -325,7 +330,10 @@ export async function salesKpis(session: Session) {
     month: sql<string>`coalesce(sum(grand_total) filter (where status = 'final' and doc_date >= date_trunc('month', now() at time zone ${tz}) at time zone ${tz}), 0)`,
     due: sql<string>`coalesce(sum(grand_total - paid_total) filter (where status = 'final'), 0)`,
     drafts: sql<number>`count(*) filter (where status = 'draft' and coalesce(sub_type, '') not in ('repair', 'rental'))`,
-  }).from(s.documents).where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "sale")));
+  }).from(s.documents).where(and(eq(s.documents.businessId, bid), eq(s.documents.type, "sale"),
+    // the same rows as the list: own shop(s); billed sales of others only with sale.view_all (parked bills are shared)
+    myLocationsWhere(session, s.documents.locationId),
+    can(session, "sale.view_all") ? undefined : sql`(${s.documents.status} = 'draft' or ${s.documents.createdBy} = ${session.user.id})`));
   return { today: r[0]!.today, todayCount: Number(r[0]!.todayCount), month: r[0]!.month, due: r[0]!.due, drafts: Number(r[0]!.drafts) };
 }
 type SaleListQuery = { search?: string; status?: string; payment?: string; page?: number; pageSize?: number; sort?: string; contactId?: number; from?: string; to?: string };
@@ -440,7 +448,7 @@ export async function posCatalog(session: Session, locationId: number) {
     db.select({ id: s.categories.id, name: s.categories.name, parentId: s.categories.parentId }).from(s.categories).where(and(eq(s.categories.businessId, bid), isNull(s.categories.deletedAt))).orderBy(s.categories.name),
     // Settings › Payment methods › "Available at POS" — a method switched off there is back office only
     db.select({ id: s.paymentMethods.id, name: s.paymentMethods.name, kind: s.paymentMethods.kind, defaultAccountId: s.paymentMethods.defaultAccountId, accountTypeId: s.paymentMethods.accountTypeId, allowedInPurchase: s.paymentMethods.allowedInPurchase }).from(s.paymentMethods).where(and(eq(s.paymentMethods.businessId, bid), isNull(s.paymentMethods.deletedAt), eq(s.paymentMethods.isActive, true), eq(s.paymentMethods.allowedInPos, true))).orderBy(s.paymentMethods.sortOrder),
-    db.select({ id: s.paymentAccounts.id, name: s.paymentAccounts.name, accountTypeId: s.paymentAccounts.accountTypeId, accountTypeName: s.accountTypes.name }).from(s.paymentAccounts).leftJoin(s.accountTypes, eq(s.accountTypes.id, s.paymentAccounts.accountTypeId)).where(and(eq(s.paymentAccounts.businessId, bid), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false))).orderBy(s.paymentAccounts.name),
+    db.select({ id: s.paymentAccounts.id, name: s.paymentAccounts.name, accountTypeId: s.paymentAccounts.accountTypeId, accountTypeName: s.accountTypes.name }).from(s.paymentAccounts).leftJoin(s.accountTypes, eq(s.accountTypes.id, s.paymentAccounts.accountTypeId)).where(and(eq(s.paymentAccounts.businessId, bid), myAccountsWhere(session), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false))).orderBy(s.paymentAccounts.name),
     db.select({ id: s.priceGroups.id, name: s.priceGroups.name }).from(s.priceGroups).where(and(eq(s.priceGroups.businessId, bid), isNull(s.priceGroups.deletedAt))).orderBy(s.priceGroups.id),
   ]);
   return { items: items.map((i) => ({ ...i, groupPrices: i.groupPrices ?? {}, taxRate: Number(i.taxRate ?? 0), stock: Math.round(Number(i.stock) * 1000) / 1000 })), categories, methods, accounts, priceGroups,

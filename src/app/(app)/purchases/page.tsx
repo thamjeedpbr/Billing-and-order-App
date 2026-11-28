@@ -36,7 +36,7 @@ export default async function PurchasesPage({ searchParams }: { searchParams: SP
         subtitle="Everything you bought. Open one to receive the stock, pay the supplier or send items back."
         tabs={<Segmented value={view} href={(v) => link({ view: v })} options={[{ value: "orders", label: "Order wise" }, { value: "items", label: "Item wise" }]} />}
         actions={<>
-          <LinkButton href="/contacts/suppliers">Suppliers</LinkButton>
+          {can(session, "contact.supplier.view_all") && <LinkButton href="/contacts/suppliers">Suppliers</LinkButton>}
           {can(session, "purchase.return.view") && <LinkButton href="/purchases/returns">Returns</LinkButton>}
           {can(session, "purchase.create") && <LinkButton href="/purchases/new" variant="primary" hotkey="F2" data-hotkey="new"><Icon name="plus" className="h-4 w-4" />Buy stock</LinkButton>}
         </>}

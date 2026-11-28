@@ -29,7 +29,9 @@ import { serialNote } from "@/lib/serials";
 export type LineGridCols = { unitPrice: boolean; taxMode: boolean; discount: boolean; tax: boolean; sellInc?: boolean };
 type Col = "item" | "qty" | "rate" | "mode" | "dtype" | "dval" | "tax" | "sell";
 
-export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId, priceGroups = [], makeLine, makeCustom, autoFocus, error, locationId = null, priceGroupId = null }: {
+export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId, priceGroups = [], makeLine, makeCustom, autoFocus, error, locationId = null, priceGroupId = null, lockPrice = false }: {
+  /** the rate shows but can't be typed over (no edit-price permission) */
+  lockPrice?: boolean;
   kind: "sale" | "purchase";
   lines: EditLine[]; setLines: Dispatch<SetStateAction<EditLine[]>>;
   cols: LineGridCols; taxCats: Array<{ id: number; name: string; rate: number }>; sym: string;
@@ -191,12 +193,12 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
                   </td>
                   {cols.unitPrice && (
                     <td>
-                      <RateCell
+                      {lockPrice ? <input {...gridCell(i, c("rate"))} value={l.unitPrice} readOnly className={num} aria-label={`Line ${i + 1} rate`} title="You can't change the price" /> : <RateCell
                         line={l} kind={kind} sym={sym} priceGroups={priceGroups} cell={num} cellProps={gridCell(i, c("rate"))} label={`Line ${i + 1} rate`}
                         rates={rk ? rates[rk] : undefined} hasContact={!!contactId}
                         onOpen={() => loadRates(l.variationId)}
                         onChange={(v) => set(l.key, { unitPrice: v })}
-                      />
+                      />}
                     </td>
                   )}
                   {cols.taxMode && (

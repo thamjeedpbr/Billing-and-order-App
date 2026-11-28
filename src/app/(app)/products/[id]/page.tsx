@@ -9,6 +9,7 @@ import { num2, fmtDateTime } from "@/lib/format";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { eq, sql } from "drizzle-orm";
+import { myLocationsSql } from "@/lib/auth/locations";
 
 export default async function ProductDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -28,7 +29,7 @@ export default async function ProductDetail({ params }: { params: Promise<{ id: 
            (select moved_at::text from stock_movements m where m.variation_id = v.id and m.location_id = l.id order by moved_at desc, id desc limit 1) as last_at,
            (select type from stock_movements m where m.variation_id = v.id and m.location_id = l.id order by moved_at desc, id desc limit 1) as last_type
     from variations v cross join locations l left join stock_levels sl on sl.variation_id = v.id and sl.location_id = l.id
-    where v.product_id = ${p.id} and v.deleted_at is null and (v.base_variation_id is null or v.own_stock) and l.business_id = ${session.business!.id} and l.deleted_at is null
+    where v.product_id = ${p.id} and v.deleted_at is null and (v.base_variation_id is null or v.own_stock) and l.business_id = ${session.business!.id} and l.deleted_at is null and ${myLocationsSql(session, "l.id")}
       and (sl.variation_id is not null or exists (select 1 from stock_movements m where m.variation_id = v.id and m.location_id = l.id))
     order by v.id, l.name`) : [];
   const stockVar = p.stockFromVariationId ?? p.variations[0]?.id ?? null;

@@ -18,6 +18,7 @@ import { quoteLine } from "./rental-pricing";
 import { event, linesOf, lockRental, moneyOf, products, ratesFor, rentalAgentFor, rentalSettings, stampAgent, type Rental } from "./rental";
 import { availabilityTx, type AvailRow } from "./rental-queries";
 import { logEvent } from "@/lib/db/log";
+import { assertAccountsMine } from "@/lib/auth/locations";
 
 /**
  * Rental, round 2 (modules/rental.md §Booking desk, §Payment ledger, §Customer ID): the availability desk's prices,
@@ -181,6 +182,7 @@ export async function refundRentalTx(tx: Tx, session: Session, input: z.infer<ty
   const [c] = await tx.select({ name: s.contacts.displayName }).from(s.contacts).where(eq(s.contacts.id, r.contactId));
   if (input.to === "cash") {
     if (!input.paymentMethodId) throw new AppError("Pick how the money is given back", "paymentMethodId");
+    await assertAccountsMine(tx, session, [input.accountId]);
     const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: want.toNumber(), referenceNo: null, tendered: null }]);
     if (m?.kind === "credit") throw new AppError("'Credit' is not money — pick cash, bank, UPI…", "paymentMethodId");
     if (fromDeposit.gt(0)) await refundDeposits(tx, session, "rental", r.id, { amount: fromDeposit, paymentMethodId: input.paymentMethodId, accountId: input.accountId, contactId: r.contactId, locationId: r.locationId });

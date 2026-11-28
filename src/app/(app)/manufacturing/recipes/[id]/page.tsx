@@ -8,5 +8,5 @@ export default async function EditRecipe({ params }: { params: Promise<{ id: str
   const { id } = await params;
   const recipe = await getRecipe(Number(id), session);
   if (!recipe) notFound();
-  return <RecipeForm initial={recipe} sym={session.business!.currencySymbol} canSeeCost={can(session, "manufacturing.recipe.view_cost")} />;
+  return <RecipeForm initial={recipe} sym={session.business!.currencySymbol} canSeeCost={can(session, "manufacturing.recipe.view_cost")} canSave={can(session, "manufacturing.recipe.update")} />;
 }

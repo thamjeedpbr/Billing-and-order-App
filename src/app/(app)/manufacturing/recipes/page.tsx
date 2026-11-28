@@ -17,7 +17,7 @@ export default async function RecipesPage({ searchParams }: { searchParams: SP }
   const perms = { update: can(session, "manufacturing.recipe.update"), create: can(session, "manufacturing.recipe.create"), produce: can(session, "manufacturing.production.create"), del: can(session, "manufacturing.recipe.delete") };
   return (
     <div>
-      <PageHeader title="Recipes (BOM)" subtitle="What goes into a batch and what comes out" actions={<><LinkButton href="/manufacturing/productions">Productions</LinkButton>{perms.create && <LinkButton href="/manufacturing/recipes/new" variant="primary" hotkey="F2" data-hotkey="new">New recipe</LinkButton>}</>} />
+      <PageHeader title="Recipes (BOM)" subtitle="What goes into a batch and what comes out" actions={<>{(can(session, "manufacturing.production.view_all") || can(session, "manufacturing.production.view_own")) && <LinkButton href="/manufacturing/productions">Productions</LinkButton>}{perms.create && <LinkButton href="/manufacturing/recipes/new" variant="primary" hotkey="F2" data-hotkey="new">New recipe</LinkButton>}</>} />
       <Toolbar><form className="flex gap-1.5"><SearchBox defaultValue={q} placeholder="Search recipe…" className="w-72" /><Button type="submit" variant="secondary">Find</Button></form></Toolbar>
       {rows.length === 0 ? <EmptyState title="No recipes yet" hint="A recipe lists the raw materials for one batch and the products it yields." action={perms.create && <LinkButton href="/manufacturing/recipes/new" variant="primary">New recipe</LinkButton>} /> : (
         <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">

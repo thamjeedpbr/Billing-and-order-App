@@ -15,7 +15,7 @@ const daysUntil = (d: string) => Math.ceil((new Date(d).getTime() - new Date().g
  * Same shape as the other lists: product (image, name; SKU · category underneath), where, on hand with its state in
  * one cell (reserved / alert level underneath), value (cost with average and sale value underneath), nearest expiry.
  */
-export function StockTable({ initial, loadMore, sym, showValue, canAdjust, empty }: { initial: Page<Row>; loadMore: (page: number) => Promise<{ rows: Row[]; total: number }>; sym: string; showValue: boolean; canAdjust: boolean; empty: React.ReactNode }) {
+export function StockTable({ initial, loadMore, sym, showValue, canAdjust, canHistory = true, empty }: { canHistory?: boolean; initial: Page<Row>; loadMore: (page: number) => Promise<{ rows: Row[]; total: number }>; sym: string; showValue: boolean; canAdjust: boolean; empty: React.ReactNode }) {
   const tz = useTimeZone();
   const history = (r: Row) => `/inventory/history?variation=${r.variationId}&loc=${r.locationId}`;
   const cols: Col<Row>[] = [
@@ -63,9 +63,9 @@ export function StockTable({ initial, loadMore, sym, showValue, canAdjust, empty
       </>);
     } },
     { key: "act", label: "Actions", className: "act w-24 !py-0.5 text-right", render: (r) => <RowActions items={[
-      { kind: "link", icon: "doc", title: "Stock history", href: history(r) },
+      ...(canHistory ? [{ kind: "link", icon: "doc", title: "Stock history", href: history(r) } as const] : []),
       ...(canAdjust ? [{ kind: "link", icon: "adjust", title: "Adjust stock", href: `/inventory/adjustments/new?variation=${r.variationId}&loc=${r.locationId}` } as const] : []),
     ]} /> },
   ];
-  return <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => `${r.variationId}-${r.locationId}`} rowHref={history} empty={empty} />;
+  return <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => `${r.variationId}-${r.locationId}`} rowHref={canHistory ? history : undefined} empty={empty} />;
 }

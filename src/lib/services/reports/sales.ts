@@ -350,7 +350,7 @@ const groupParam = (keys: readonly GroupKey[], d: GroupKey) => ({ key: "groupBy"
 
 export const SALES_REPORTS: ReportDef[] = [
   { slug: "sales", title: "Sales report", group: "sales", description: "Invoice-wise or item-wise: customer, location, totals, paid, due and payment methods — or every item sold on those invoices.", perm: "report.sales", defaultRange: "month",
-    links: [{ label: "Sales list", href: "/sales" }],
+    links: [{ label: "Sales list", href: "/sales", perm: "sale.view_own" }],
     views: [
       { value: "docs", label: "Invoice-wise", hint: "One row per invoice" },
       { value: "items", label: "Item-wise", hint: "Every item on those invoices", search: "Search item or SKU" },

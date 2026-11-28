@@ -7,6 +7,7 @@ import { customerBalanceSql } from "./customer-balance";
 import { repairUsers } from "./repair";
 import { usedDeviceSettings } from "./used-devices-config";
 import { agentModeOf } from "@/lib/commission-rules";
+import { myAccountsWhere } from "@/lib/auth/locations";
 
 /** Read-only lists the repair screens need: payment methods and accounts, customers, locations, users. */
 export async function repairPayOptions(session: Session) {
@@ -16,7 +17,7 @@ export async function repairPayOptions(session: Session) {
       .from(s.paymentMethods).where(and(eq(s.paymentMethods.businessId, bid), isNull(s.paymentMethods.deletedAt), eq(s.paymentMethods.isActive, true))).orderBy(s.paymentMethods.sortOrder),
     db.select({ id: s.paymentAccounts.id, name: s.paymentAccounts.name, accountTypeId: s.paymentAccounts.accountTypeId, accountTypeName: s.accountTypes.name })
       .from(s.paymentAccounts).leftJoin(s.accountTypes, eq(s.accountTypes.id, s.paymentAccounts.accountTypeId))
-      .where(and(eq(s.paymentAccounts.businessId, bid), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false))).orderBy(s.paymentAccounts.name),
+      .where(and(eq(s.paymentAccounts.businessId, bid), myAccountsWhere(session), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false))).orderBy(s.paymentAccounts.name),
   ]);
   return { methods, accounts };
 }

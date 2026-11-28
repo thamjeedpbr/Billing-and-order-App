@@ -14,7 +14,7 @@ const LABEL: Record<string, string> = { final: "finalised" };
  * Productions in the list style: number over the date (who underneath), what was made (recipe underneath), where,
  * yield (produced, with expected / wasted underneath and the yield % as the badge), batch cost (unit cost underneath).
  */
-export function ProductionTable({ initial, loadMore, sym, empty }: { initial: Page<Row>; loadMore: (page: number) => Promise<{ rows: Row[]; total: number }>; sym: string; empty: React.ReactNode }) {
+export function ProductionTable({ initial, loadMore, sym, empty, showCost = true }: { showCost?: boolean; initial: Page<Row>; loadMore: (page: number) => Promise<{ rows: Row[]; total: number }>; sym: string; empty: React.ReactNode }) {
   const cols: Col<Row>[] = [
     { key: "no", label: "Production", render: (r) => <DocCell no={r.docNo ?? `Draft #${r.id}`} href={`/manufacturing/productions/${r.id}`} date={r.docDate} withTime={false} extra={r.createdBy} /> },
     { key: "out", label: "Output & recipe", render: (r) => {
@@ -45,5 +45,5 @@ export function ProductionTable({ initial, loadMore, sym, empty }: { initial: Pa
       : <span className="text-ink-soft">—</span> },
     { key: "status", label: "Status", render: (r) => <Badge tone={TONE[r.status] ?? "neutral"}>{LABEL[r.status] ?? r.status}</Badge> },
   ];
-  return <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/manufacturing/productions/${r.id}`} empty={empty} />;
+  return <InfiniteTable columns={showCost ? cols : cols.filter((c) => c.key !== "cost")} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/manufacturing/productions/${r.id}`} empty={empty} />;
 }

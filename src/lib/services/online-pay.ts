@@ -49,7 +49,8 @@ async function actorOf(tx: Tx, businessId: number): Promise<Session> {
   const [u] = await tx.select({ id: s.users.id }).from(s.users).where(and(eq(s.users.businessId, businessId), eq(s.users.isActive, true))).orderBy(asc(s.users.id)).limit(1);
   const [b] = await tx.select().from(s.businesses).where(eq(s.businesses.id, businessId));
   if (!u || !b) throw new AppError("This store can't take payments yet.");
-  return { user: { id: u.id, defaultLocationId: null }, business: b } as unknown as Session;
+  // a system posting: not tied to one shop, no staff permissions (the money goes to the account the admin set up)
+  return { user: { id: u.id, defaultLocationId: null }, business: b, permissions: new Set(["location.access_all"]), denied: new Set<string>(), locationIds: [] } as unknown as Session;
 }
 
 /**

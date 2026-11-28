@@ -4,9 +4,10 @@ import { getDb } from "@/lib/db/client";
 import { sql } from "drizzle-orm";
 import { NAV_GROUPS, type NavItem } from "@/components/shell/nav";
 
-/** May this user open a menu item: its permission (`x.*` = any key of that module) and its `also` permission. */
+/** May this user open a menu item: its permission (`a|b` = any of them; `x.*` = any key of that module) and its `also` permission. */
 export function canOpen(s: Session, i: Pick<NavItem, "perm" | "also">): boolean {
-  const ok = i.perm.endsWith(".*") ? [...s.permissions].some((k) => k.startsWith(i.perm.slice(0, -1)) && can(s, k)) : can(s, i.perm);
+  const one = (p: string) => p.endsWith(".*") ? [...s.permissions].some((k) => k.startsWith(p.slice(0, -1)) && can(s, k)) : can(s, p);
+  const ok = i.perm.split("|").some(one);
   return ok && (!i.also || can(s, i.also));
 }
 

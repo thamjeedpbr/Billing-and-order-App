@@ -26,7 +26,8 @@ export default async function RentalCalendarPage({ searchParams }: { searchParam
   const sp = await searchParams;
   const tz = session.business!.timeZone;
   const o = await rentalOptions(session);
-  const loc = Number(str(sp, "loc")) || o.fleets[0]?.id;
+  // only a fleet of my own shops (the list is already scoped; the URL is not)
+  const loc = o.fleets.find((f) => f.id === Number(str(sp, "loc")))?.id ?? o.fleets[0]?.id;
   const fromDay = /^\d{4}-\d{2}-\d{2}$/.test(str(sp, "from")) ? str(sp, "from") : localDay(new Date(), tz);
   const start = atLocalDate(`${fromDay}T00:00`, tz); // midnight on the shop's clock
   const shift = (days: number) => localDay(new Date(start.getTime() + days * 86400000 + 12 * 3600000), tz);

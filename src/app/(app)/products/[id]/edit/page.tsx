@@ -9,5 +9,7 @@ export default async function EditProduct({ params }: { params: Promise<{ id: st
   const p = await getProduct(session, Number(id));
   if (!p) notFound();
   const opts = await productFormOptions(session);
-  return <ProductForm id={p.id} initial={p as never} opts={opts} />;
+  // the cost never reaches the browser of someone who may not see it
+  const initial = opts.showCost ? p : { ...p, variations: p.variations.map((v) => ({ ...v, purchasePriceExc: "", purchasePriceInc: "" })) };
+  return <ProductForm id={p.id} initial={initial as never} opts={opts} />;
 }

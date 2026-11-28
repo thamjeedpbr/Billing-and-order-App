@@ -95,7 +95,14 @@ async function assertMayWrite(db: Awaited<ReturnType<typeof getDb>>, session: Se
     if (!can(session, "user.set_overrides")) throw new AppError("You need permission: user.set_overrides");
     if (self) throw new AppError("You cannot change your own permission overrides");
   }
-  if (!sameSet(curLocs.map((l) => l.id), [...new Set(input.locationIds)]) && !can(session, "user.assign_locations")) throw new AppError("You need permission: user.assign_locations", "locationIds");
+  if (!sameSet(curLocs.map((l) => l.id), [...new Set(input.locationIds)])) {
+    if (!can(session, "user.assign_locations")) throw new AppError("You need permission: user.assign_locations", "locationIds");
+    if (self && !actorIsAdmin) throw new AppError("You cannot change your own shops — ask an Admin", "locationIds");
+    // a branch manager hands out (or takes away) only the shops they work in themselves
+    const before = new Set(curLocs.map((l) => Number(l.id))), after = new Set(input.locationIds.map(Number));
+    const changed = [...after].filter((l) => !before.has(l)).concat([...before].filter((l) => !after.has(l)));
+    if (!can(session, "location.access_all") && changed.some((l) => !session.locationIds.includes(l))) throw new AppError("You can only give or take away shops you work in yourself", "locationIds");
+  }
   if (id && !self && (input.password || input.pin || cur!.email !== input.email) && !can(session, "user.reset_password")) throw new AppError("You need permission: user.reset_password (changing someone's password, PIN or login email)", "password");
   // last Admin standing
   if (id && targetIsAdmin && (!input.roleIds.some((r) => sys.includes(r)) || !input.isActive || !input.allowLogin) && (await otherActiveAdmins(db, bid, id)) === 0) throw new AppError("This is the only active Admin — give another user the Admin role first");

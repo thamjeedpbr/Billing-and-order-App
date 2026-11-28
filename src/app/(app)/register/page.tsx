@@ -14,7 +14,7 @@ export default async function RegisterPage() {
   return (
     <div>
       <PageHeader title="Cash register" subtitle={reg ? "Your register is open" : "No open register"} />
-      <div className="mb-4">{reg ? <RegisterSummary reg={reg} sym={sym} /> : can(session, "cash_register.open") ? <OpenRegisterCard locations={o.locations} defaultLocationId={o.defaultLocationId} sym={sym} /> : <p className="text-[13px] text-ink-soft">You cannot open a register.</p>}</div>
+      <div className="mb-4">{reg ? <RegisterSummary reg={reg} sym={sym} canClose={can(session, "cash_register.close")} /> : can(session, "cash_register.open") ? <OpenRegisterCard locations={o.locations} defaultLocationId={o.defaultLocationId} sym={sym} /> : <p className="text-[13px] text-ink-soft">You cannot open a register.</p>}</div>
       <h2 className="mb-2 text-[13px] font-semibold uppercase tracking-wider text-ink-soft">History</h2>
       <RegisterHistoryTable initial={history} loadMore={registerHistoryPage} sym={sym} />
     </div>

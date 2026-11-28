@@ -24,6 +24,7 @@ import { agentModeOf } from "@/lib/commission-rules";
 import { assertNotWithZatca, zatcaPhase2On, zatcaSignTx } from "./zatca";
 import { queueAspTx } from "./asp";
 import { logEvent } from "@/lib/db/log";
+import { assertMyLocation, assertAccountsMine } from "@/lib/auth/locations";
 
 /**
  * Sale posting (modules/sales.md): build lines/totals, issue stock, record payments, send to kitchen — all on the caller's
@@ -199,14 +200,15 @@ export async function assertPricing(tx: Tx, session: Session, lines: Array<{ var
   }
 }
 
-async function buildSale(tx: Tx, session: Session, input: SaleInput) {
+async function buildSale(tx: Tx, session: Session, input: SaleInput, keepDate: Date | null = null) {
   const bid = session.business!.id;
   if (!can(session, "location.access_all") && !session.locationIds.includes(input.locationId)) throw new AppError("No access to this location", "locationId");
   if (!(await tx.select({ id: s.locations.id }).from(s.locations).where(and(eq(s.locations.id, input.locationId), eq(s.locations.businessId, bid))))[0]) throw new AppError("Unknown location", "locationId");
   const contactId = input.contactId ?? (await walkInId(tx, bid));
   const contact = (await tx.select().from(s.contacts).where(and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt))))[0];
   if (!contact || contact.kind === "supplier") throw new AppError("Pick a customer", "contactId");
-  const at = input.docDate ? atLocalDate(input.docDate, session.business!.timeZone) : new Date();
+  // without sale.edit_date the bill is dated now (an edited invoice keeps its own date)
+  const at = !can(session, "sale.edit_date") ? (keepDate ?? new Date()) : input.docDate ? atLocalDate(input.docDate, session.business!.timeZone) : new Date();
   const ctx = await taxContextFor(tx, bid, input.locationId, contactId, at.toISOString().slice(0, 10));
   // Bills raised from an order were priced (and checked) when the order was taken.
   // Repair and rental bills are priced by their own services (repair.edit_price / rental.edit_price, server quotes) and
@@ -383,6 +385,7 @@ export async function requireAccounts(tx: Tx, bid: number, lines: Array<{ paymen
  */
 export async function postPayments(tx: Tx, session: Session, docId: number, header: { locationId: number; contactId: number; laneId?: number | null; tripId?: number | null }, payments: SaleInput["payments"], methodRows: Awaited<ReturnType<typeof paymentMethodsFor>>, grandTotal: string, at: Date, registerId: number | null, advancePaid = 0) {
   const bid = session.business!.id; let change = new Decimal(0);
+  await assertAccountsMine(tx, session, payments.map((p) => p.accountId));
   let remaining = Decimal.max(new Decimal(grandTotal).minus(advancePaid), 0);
   for (const p of payments) {
     const m = methodRows.find((k) => k.id === p.paymentMethodId);
@@ -481,6 +484,8 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
     // Row lock: two "Bill" taps on the same parked sale must not both post stock and payments.
     const [existing] = await tx.select().from(s.documents).where(and(eq(s.documents.id, input.id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale"))).for("update");
     if (!existing || existing.status !== "draft") throw new AppError("Only drafts can be changed — this sale was already billed or removed");
+    // a parked bill of another shop stays there: only someone of that shop can bill or move it
+    assertMyLocation(session, existing.locationId, "This parked bill belongs to another shop");
     await tx.delete(s.documentLines).where(eq(s.documentLines.documentId, input.id));
     docId = input.id;
     docNo = input.status === "final" ? await nextNumber(tx as never, { businessId: bid, locationId: input.locationId, docType: "sale", fyStartMonth: session.business!.fyStartMonth ?? 4 }) : existing.docNo;
@@ -629,6 +634,8 @@ export async function cancelSaleTx(tx: Tx, session: Session, id: number, reason:
   const bid = session.business!.id;
   const [d] = await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "sale"))).for("update");
   if (!d || d.status === "cancelled") throw new AppError("Not found or already cancelled");
+  // a bill of another shop can't be cancelled from here (ids come from the client)
+  assertMyLocation(session, d.locationId, "Not found or already cancelled");
   if (d.status === "final") await assertOpenPeriod(tx, bid, d.docDate);
   if (d.status === "final") await assertNotWithZatca(tx, d.id);
   const ret = await tx.select({ n: sql<number>`count(*)` }).from(s.documents).where(and(eq(s.documents.parentId, id), eq(s.documents.type, "sale_return"), sql`status <> 'cancelled'`));
@@ -740,7 +747,7 @@ export async function editFinalSaleTx(tx: Tx, session: Session, input: SaleInput
   await assertOpenPeriod(tx, bid, d.docDate);
 
   // The round, register and source stay the invoice's own; the browser can't restamp them.
-  const { lines, totals, header, contact, at, margins } = await buildSale(tx, session, { ...input, subType: (d.subType ?? "invoice") as SaleInput["subType"], laneId: d.laneId, tripId: d.tripId, orderType: null, fromOrder: null });
+  const { lines, totals, header, contact, at, margins } = await buildSale(tx, session, { ...input, subType: (d.subType ?? "invoice") as SaleInput["subType"], laneId: d.laneId, tripId: d.tripId, orderType: null, fromOrder: null }, new Date(d.docDate));
   await assertOpenPeriod(tx, bid, at); // the new date too: an invoice can't be moved into a closed period
   // A named customer's bill keeps its customer (the payments are theirs). A walk-in bill may be moved onto a customer's
   // account — its payments go with it — which is how a walk-in bill can take a higher total without collecting now.

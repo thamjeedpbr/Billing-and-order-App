@@ -6,6 +6,7 @@ import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import { limitReached, schemaFromFields, type SimpleCrudConfig, type FieldDef } from "../simple";
 import { AppError } from "@/lib/errors";
+import { myAccountsWhere } from "@/lib/auth/locations";
 import { normalizePhone } from "@/lib/phone";
 import { businessCountry } from "@/lib/countries";
 import { accountCell, balanceCell, statusCell, typeCell } from "./payment-account-cells";
@@ -127,6 +128,8 @@ export const accountTypes = simple({
 export const paymentAccounts = simple({
   key: "payment-accounts", title: "Payment accounts", singular: "account", table: s.paymentAccounts,
   permissions: { view: "account.view", create: "account.create", update: "account.update", delete: "account.close" },
+  // a branch user sees and changes shared accounts and their own shops' (another branch's cash drawer isn't theirs)
+  scope: (session) => myAccountsWhere(session),
   fields: [
     { name: "name", label: "Name", type: "text", required: true, placeholder: "SBI current account" },
     { name: "accountTypeId", label: "Type", type: "select", options: opts(s.accountTypes) },
@@ -174,6 +177,21 @@ export const locations = simple({
     const db = await getDb();
     const [c] = await db.select({ n: sql<number>`count(*)::int` }).from(s.locations).where(and(eq(s.locations.businessId, session.business!.id), isNull(s.locations.deletedAt)));
     if (Number(c?.n ?? 0) >= max) throw limitReached(`Your plan allows ${max} shop${max === 1 ? "" : "s"} — ask us to upgrade the plan`);
+  },
+  // a shop still in use can't be deleted: its stock, open bills / transfers and staff would be stranded (and the plan
+  // slot freed). Close it with "Active" off instead once it is empty.
+  beforeDelete: async (id, session) => {
+    const db = await getDb(); const bid = session.business!.id;
+    const [r] = await db.execute<{ others: number; stock: number; open: number; staff: number }>(sql`
+      select (select count(*)::int from locations where business_id = ${bid} and deleted_at is null and id <> ${id}) as others,
+             (select count(*)::int from stock_levels where location_id = ${id} and qty_on_hand <> 0) as stock,
+             (select count(*)::int from documents where business_id = ${bid} and status in ('draft', 'ordered', 'in_transit', 'partially_received')
+                 and (location_id = ${id} or (type = 'stock_transfer' and (meta->>'toLocationId')::bigint = ${id}))) as open,
+             (select count(*)::int from user_locations where location_id = ${id}) as staff`);
+    if (!r || Number(r.others) === 0) throw limitReached("This is the only shop — add another before deleting it");
+    if (Number(r.stock) > 0) throw limitReached(`This shop still holds stock of ${r.stock} item${Number(r.stock) === 1 ? "" : "s"} — transfer or adjust it to zero first`);
+    if (Number(r.open) > 0) throw limitReached(`This shop has ${r.open} open bill${Number(r.open) === 1 ? "" : "s"}, order${Number(r.open) === 1 ? "" : "s"} or transfer${Number(r.open) === 1 ? "" : "s"} — finish or cancel them first`);
+    if (Number(r.staff) > 0) throw limitReached(`${r.staff} user${Number(r.staff) === 1 ? " is" : "s are"} assigned to this shop — move them in Settings › Users first`);
   },
   permissions: { view: "settings.locations", create: "settings.locations", update: "settings.locations", delete: "settings.locations" },
   // the shop's mobile is stored like every other number: with its country code (docs/06 §17)

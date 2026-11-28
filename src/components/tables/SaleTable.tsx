@@ -21,7 +21,7 @@ import { useTimeZone } from "@/components/phone/CountryContext";
 import type { salesPage } from "@/lib/services/list-actions";
 
 type Row = Awaited<ReturnType<typeof salesPage>>["rows"][number];
-type Can = { pay: boolean; edit: boolean; editFinal: boolean; ret: boolean; deleteDraft: boolean; cancel: boolean; merge?: boolean };
+type Can = { print?: boolean; share?: boolean; pay: boolean; edit: boolean; editFinal: boolean; ret: boolean; deleteDraft: boolean; cancel: boolean; merge?: boolean };
 
 const SM = "!h-9 !px-3 !text-[13.5px]";
 const due = (r: Row) => Number(r.grandTotal) - Number(r.paidTotal);
@@ -82,8 +82,8 @@ export function SaleTable({ initial, loadMore, sort, sortLink, sym, businessName
       const final = r.status === "final", draft = r.status === "draft";
       return (
         <span className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
-          {final && <Button type="button" variant="secondary" className={SM} onClick={() => openSalePrint(r.id, r.subType === "pos" ? "receipt" : "a4")}><Icon name="print" className="h-4 w-4" />Print</Button>}
-          {final && <Button type="button" variant="secondary" className={SM} onClick={() => setShareRow(r)}><Icon name="whatsapp" className="h-4 w-4" />WhatsApp</Button>}
+          {final && can.print !== false && <Button type="button" variant="secondary" className={SM} onClick={() => openSalePrint(r.id, r.subType === "pos" ? "receipt" : "a4")}><Icon name="print" className="h-4 w-4" />Print</Button>}
+          {final && can.share !== false && <Button type="button" variant="secondary" className={SM} onClick={() => setShareRow(r)}><Icon name="whatsapp" className="h-4 w-4" />WhatsApp</Button>}
           {final && due(r) > 0.005 && can.pay && payment && <Button type="button" variant="money" className={SM} onClick={() => setPayRow(r)}><Icon name="coins" className="h-4 w-4" />Take payment</Button>}
           {draft && can.edit && <LinkButton href={`/sales/${r.id}/edit`} variant="secondary" className={SM}><Icon name="pencil" className="h-4 w-4" />Continue</LinkButton>}
           <MoreMenu items={menu(r)} />

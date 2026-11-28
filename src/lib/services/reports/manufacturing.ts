@@ -166,7 +166,7 @@ async function productionVariance(session: Session, f: ReportFilters): Promise<R
 
 export const MANUFACTURING_REPORTS: ReportDef[] = [
   { slug: "production", title: "Production report", group: "manufacturing", description: "Batches, produced and wasted qty, allocated cost and avg unit cost per output product, production or day — with what was sold and what is left.", perm: "report.production", module: "manufacturing", defaultRange: "month",
-    links: [{ label: "Productions", href: "/manufacturing/productions" }],
+    links: [{ label: "Productions", href: "/manufacturing/productions", perm: "manufacturing.production.view_all" }],
     params: async () => [groupParam], run: production },
   { slug: "ingredient-consumption", title: "Ingredient consumption", group: "manufacturing", description: "Raw materials used by finalised productions: qty, FIFO cost and avg unit cost per ingredient, production or day.", perm: "report.production", module: "manufacturing", defaultRange: "month",
     params: async () => [groupParam], run: ingredientConsumption },

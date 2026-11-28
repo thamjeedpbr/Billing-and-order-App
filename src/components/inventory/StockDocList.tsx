@@ -28,5 +28,5 @@ export async function StockDocList({ type, searchParams }: { type: "stock_adjust
 }
 async function Grid({ session, type, params, isAdj, base }: { session: Session; type: "stock_adjustment" | "stock_transfer"; params: { status: string; search: string }; isAdj: boolean; base: string }) {
   const list = await listStockDocs(session, type, { ...params, page: 1 });
-  return <StockDocTable initial={list} loadMore={stockDocsPage.bind(null, type, params)} isAdj={isAdj} base={base} sym={session.business!.currencySymbol} empty={<EmptyState title={isAdj ? "No adjustments yet" : "No transfers yet"} />} />;
+  return <StockDocTable initial={list} loadMore={stockDocsPage.bind(null, type, params)} isAdj={isAdj} base={base} sym={session.business!.currencySymbol} showValue={can(session, "product.view_purchase_price") || can(session, "stock.opening.view_value")} empty={<EmptyState title={isAdj ? "No adjustments yet" : "No transfers yet"} />} />;
 }

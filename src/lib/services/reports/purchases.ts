@@ -251,12 +251,12 @@ async function purchaseSale(session: Session, f: ReportFilters): Promise<ReportR
   const netPurchases = v("purchases") - v("purchase_returns"), netSales = v("sales") - v("sales_returns");
   const diff = netSales - netPurchases;
   const rows: Row[] = [
-    { item: `Purchases (${v("purchase_count")})`, amount: n2(v("purchases")), _href: "/purchases" },
+    { item: `Purchases (${v("purchase_count")})`, amount: n2(v("purchases")), _href: "/purchases", perm: "purchase.view_all" },
     { item: "  of which tax", amount: n2(v("purchase_tax")) },
     { item: "Purchase returns", amount: n2(v("purchase_returns")) },
     { item: "Purchase due", amount: n2(v("purchase_due")) },
     { item: "Net purchases", amount: n2(netPurchases) },
-    { item: `Sales (${v("sale_count")})`, amount: n2(v("sales")), _href: "/sales" },
+    { item: `Sales (${v("sale_count")})`, amount: n2(v("sales")), _href: "/sales", perm: "sale.view_own" },
     { item: "  of which tax", amount: n2(v("sales_tax")) },
     { item: "Sales returns", amount: n2(v("sales_returns")) },
     { item: "Sales due", amount: n2(v("sales_due")) },
@@ -279,7 +279,7 @@ const groupParam = (keys: readonly GroupKey[], d: GroupKey) => ({ key: "groupBy"
 
 export const PURCHASE_REPORTS: ReportDef[] = [
   { slug: "purchases", title: "Purchase report", group: "purchases", description: "Order-wise or item-wise: supplier, location, status, totals, paid, due and payment methods — or every item on those purchases.", perm: "report.purchases", defaultRange: "month",
-    links: [{ label: "Purchases list", href: "/purchases" }],
+    links: [{ label: "Purchases list", href: "/purchases", perm: "purchase.view_all" }],
     views: [
       { value: "docs", label: "Order-wise", hint: "One row per purchase" },
       { value: "items", label: "Item-wise", hint: "Every item on those purchases", search: "Search item, SKU or lot" },

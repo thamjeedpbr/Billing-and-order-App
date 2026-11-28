@@ -9,6 +9,7 @@ import { action, AppError } from "@/lib/actions";
 import { can, type Session, assertServerSession, requireSession } from "@/lib/auth/session";
 import type { Tx } from "./stock";
 import { logEvent } from "@/lib/db/log";
+import { myLocationsWhere } from "@/lib/auth/locations";
 
 /** modules/payments.md §4 — one open register per cashier; POS payments carry cash_register_id; totals derived from payments. */
 export async function openRegisterFor(tx: Tx, userId: number) {
@@ -89,6 +90,7 @@ export async function registerHistory(session: Session, q: { page?: number; page
   const db = await getDb(); const bid = session.business!.id;
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 30;
   const conds = [eq(s.cashRegisters.businessId, bid)]; if (!can(session, "cash_register.view_all")) conds.push(eq(s.cashRegisters.userId, session.user.id));
+  else { const mine = myLocationsWhere(session, s.cashRegisters.locationId); if (mine) conds.push(mine); } // someone else's register: only of my shops
   const [rows, cnt] = await Promise.all([
     db.select({ r: s.cashRegisters, user: s.users.firstName, location: s.locations.name }).from(s.cashRegisters).innerJoin(s.users, eq(s.users.id, s.cashRegisters.userId)).innerJoin(s.locations, eq(s.locations.id, s.cashRegisters.locationId)).where(and(...conds)).orderBy(desc(s.cashRegisters.id)).limit(pageSize).offset((page - 1) * pageSize),
     db.select({ n: sql<number>`count(*)` }).from(s.cashRegisters).where(and(...conds)),

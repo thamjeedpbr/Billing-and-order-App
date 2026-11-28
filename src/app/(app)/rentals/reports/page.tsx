@@ -28,7 +28,7 @@ export default async function RentalReportsPage({ searchParams }: { searchParams
   const lastMonthEnd = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 0)).toISOString().slice(0, 10);
   return (
     <div>
-      <PageHeader title="Rental reports" subtitle="Rental income, late fees and damage, deposits held, overdue items and how busy each item is." actions={<><a href={`/rentals/reports/export?from=${from}&to=${to}`} className="inline-flex h-8 items-center rounded-md border border-line bg-white px-3 text-[13px] hover:border-accent print:hidden" download>Export CSV</a><PrintPageButton /><LinkButton href="/rentals">Rentals</LinkButton></>} />
+      <PageHeader title="Rental reports" subtitle="Rental income, late fees and damage, deposits held, overdue items and how busy each item is." actions={<>{can(session, "report.export") && <a href={`/rentals/reports/export?from=${from}&to=${to}`} className="inline-flex h-8 items-center rounded-md border border-line bg-white px-3 text-[13px] hover:border-accent print:hidden" download>Export CSV</a>}<PrintPageButton /><LinkButton href="/rentals">Rentals</LinkButton></>} />
       <Toolbar>
         <form className="flex items-center gap-2">
           <Input type="date" name="from" defaultValue={from} className="!w-36" aria-label="From" />

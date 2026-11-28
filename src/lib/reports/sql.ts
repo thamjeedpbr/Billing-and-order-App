@@ -44,6 +44,16 @@ export function locScope(session: Session, f: ReportFilters, col: string): SQL {
   return sql`${c} in ${inList(session.locationIds)}`;
 }
 
+/**
+ * Payment accounts a user's reports cover: shared accounts (no location) and their own shops' accounts, unless they
+ * see every location. `col` is a payment_accounts.location_id column like `pa.location_id`.
+ */
+export function accountScope(session: Session, col: string): SQL {
+  if (can(session, "location.access_all") || can(session, "report.view_all_locations")) return sql`true`;
+  const c = sql.raw(col);
+  return sql`(${c} is null or ${c} in ${inList(session.locationIds)})`;
+}
+
 export function inList(ids: number[]): SQL {
   return ids.length ? sql`(${sql.join(ids.map((i) => sql`${i}`), sql`, `)})` : sql`(-1)`;
 }
@@ -73,6 +83,8 @@ export async function optionRows(session: Session, table: "categories" | "brands
     ? sql`select id, ${userName("u")} as name from users u where u.business_id = ${bid} and u.deleted_at is null and u.is_active order by 2`
     : table === "kitchen_stations"
     ? sql`select id, name from kitchen_stations where business_id = ${bid} order by name`
+    : table === "payment_accounts"
+    ? sql`select id, name from payment_accounts pa where business_id = ${bid} and deleted_at is null and ${accountScope(session, "pa.location_id")} order by name`
     : sql`select id, name from ${sql.raw(table)} where business_id = ${bid} and deleted_at is null order by name`;
   const rows = await db.execute<{ id: number; name: string }>(q);
   return rows.map((r) => ({ value: String(r.id), label: r.name }));
