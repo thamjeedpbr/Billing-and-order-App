@@ -290,6 +290,11 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - encrypted files in the desktop Restore;
 - a real restore into a throw-away database (the Worker can't create one).
 
+## ZATCA per shop, 2026-11-28 — modules/tax-and-invoice-templates.md › ZATCA Phase 2 › Per shop
+- Each shop can have its own ZATCA unit (certificate, invoice counter, hash chain) and its own national address; a shop without a unit signs on the business-wide one. Migration `0061_zatca_per_branch` (`zatca_units.location_id`, `locations.zatca_address`).
+- Settings › ZATCA: set up for the whole business or a shop, one row per unit with certificate expiry, shop addresses, the shop on each submitted bill. Certificate warning 30 days ahead there and on the dashboard. The A4 bill prints the address the signed invoice carries.
+- Tests: `tests/zatca-branches.test.ts`; `pnpm zatca:sandbox` now also sets up a second branch unit and reports a bill on it — accepted by ZATCA's developer sandbox. Not yet tried in a browser or on the simulation portal.
+
 ## WhatsApp module W1, 2026-11-28 — docs/31 §B9
 
 - **Module:** `whatsapp`, switched on by Super admin only (`adminOnly`).

@@ -1200,6 +1200,17 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "-- Saudi riyal: the ﷼ sign (U+FDFC) instead of the letters ر.س, in the country master (src/lib/countries-data.ts —\n-- keep the two in step) and for Saudi businesses still on the old default.\nUPDATE \"countries\" SET \"currency_symbol\" = '﷼' WHERE \"id\" = 51 AND \"currency_code\" = 'SAR';",
    "UPDATE \"businesses\" SET \"currency_symbol\" = '﷼' WHERE \"currency_code\" = 'SAR' AND \"currency_symbol\" = 'ر.س';"
   ]
+ },
+ {
+  "tag": "0061_zatca_per_branch",
+  "when": 1795847664211,
+  "hash": "84ea9b29b097309cc2ba4f9ea2188c810aa91252cabefaa3ff8ea126c133c339",
+  "statements": [
+   "ALTER TABLE \"locations\" ADD COLUMN \"zatca_address\" jsonb DEFAULT '{}'::jsonb NOT NULL;",
+   "ALTER TABLE \"zatca_units\" ADD COLUMN \"location_id\" bigint;",
+   "ALTER TABLE \"zatca_units\" ADD CONSTRAINT \"zatca_units_location_id_locations_id_fk\" FOREIGN KEY (\"location_id\") REFERENCES \"public\".\"locations\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE INDEX \"zatca_units_location_idx\" ON \"zatca_units\" USING btree (\"location_id\",\"status\");"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [
