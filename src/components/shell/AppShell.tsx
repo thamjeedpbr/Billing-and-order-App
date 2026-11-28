@@ -397,8 +397,8 @@ function Hotkeys() {
         // screens without a form (Make payment): their Save button
         if (!f) { const b = scope().querySelector<HTMLButtonElement>('[data-hotkey="save"]'); if (b) { e.preventDefault(); if (!b.disabled) b.click(); } return; }
         if (f) { e.preventDefault(); /* Save greyed out = nothing to save yet: Ctrl+S does what a click would */ if (f.querySelector("[type=submit]") && !f.querySelector("[type=submit]:not(:disabled)")) return; (f as HTMLFormElement).requestSubmit(); } }
-      // a record page's own letter keys (P print, S share, R return…): a button marked data-key="p", only when nothing else has the keyboard
-      else if (/^[a-z]$/i.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !inField && !(e.target as HTMLElement).isContentEditable && scope() === document
+      // a page's own letter keys (P print, S share, R return…; 1–6 the Home start keys): a button marked data-key="p", only when nothing else has the keyboard
+      else if (/^[a-z0-9]$/i.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !inField && !(e.target as HTMLElement).isContentEditable && scope() === document
         && !document.querySelector("[aria-modal='true'], [role='menu']")) {
         for (const w of document.querySelectorAll<HTMLElement>(`[data-key="${e.key.toLowerCase()}"]`)) {
           const b = w.matches("a,button") ? w : w.querySelector<HTMLElement>("a[href],button:not(:disabled)");

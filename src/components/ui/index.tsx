@@ -68,8 +68,8 @@ export function Choice({ on, onClick, children, title, tall, disabled, className
 /** Group box (fieldset look). Put an <h2> as the first child for a captioned header. */
 export function Card({ children, className }: { children: ReactNode; className?: string }) { return <div className={cx("gbox", className)}>{children}</div>; }
 /** Row of large "start something" keys (Home). The first one can be `go` (filled blue). */
-export function Key({ href, icon, label, hint, go }: { href: string; icon: ReactNode; label: string; hint?: string; go?: boolean }) {
-  return <Link href={href} className={cx("flex h-[52px] items-center gap-3 rounded-[10px] border px-4", go ? "border-accent bg-accent text-white" : "border-line bg-white text-ink hover:border-accent")}><span className={cx("shrink-0 [&>svg]:h-5 [&>svg]:w-5", go ? "text-white" : "text-brand")}>{icon}</span><span className="min-w-0 leading-tight"><b className="block truncate text-[15px] font-semibold">{label}</b>{hint && <span className={cx("block truncate text-[13px]", go ? "text-white/80" : "text-ink-soft")}>{hint}</span>}</span></Link>;
+export function Key({ href, icon, label, hint, go, n }: { href: string; icon: ReactNode; label: string; hint?: string; go?: boolean; /** its number key (Home), shown on desktop */ n?: number }) {
+  return <Link href={href} title={n ? `${label} (${n})` : undefined} className={cx("flex h-[52px] items-center gap-3 rounded-[10px] border px-4", go ? "border-accent bg-accent text-white" : "border-line bg-white text-ink hover:border-accent")}><span className={cx("shrink-0 [&>svg]:h-5 [&>svg]:w-5", go ? "text-white" : "text-brand")}>{icon}</span><span className="min-w-0 flex-1 leading-tight"><b className="block truncate text-[15px] font-semibold">{label}</b>{hint && <span className={cx("block truncate text-[13px]", go ? "text-white/80" : "text-ink-soft")}>{hint}</span>}</span>{n != null && <span className="kbd shrink-0 max-lg:hidden">{n}</span>}</Link>;
 }
 
 /**
@@ -227,7 +227,7 @@ export function Stat({ label, value, hint, href, tone = "neutral", slim }: { lab
   const t = { neutral: "text-ink", green: "text-ink", amber: "text-accent", red: "text-stop", blue: "text-accent" }[tone];
   if (slim) {
     // lists: one line (label · figure · note), so the grid starts higher (docs/mockups/ui-polish.html)
-    const sb = <><span className="truncate text-[13px] text-ink-soft max-sm:text-[12px]">{label}</span><span className={cx("ml-auto text-[17px] font-semibold tabular-nums tracking-tight max-sm:ml-0 max-sm:text-[16px]", t)}>{value}</span>{hint && <span className="min-w-0 truncate text-[12.5px] text-ink-soft max-xl:hidden" title={hint}>{hint}</span>}</>;
+    const sb = <><span className="max-w-[60%] shrink-0 truncate text-[13px] text-ink-soft max-sm:max-w-full max-sm:text-[12px]" title={label}>{label}</span><span className={cx("ml-auto text-[17px] font-semibold tabular-nums tracking-tight max-sm:ml-0 max-sm:text-[16px]", t)}>{value}</span>{hint && <span className="min-w-0 truncate text-[12.5px] text-ink-soft max-xl:hidden" title={hint}>{hint}</span>}</>;
     const sc = "flex min-w-0 items-baseline gap-2 rounded-[10px] border border-line bg-white px-3 py-1.5 max-sm:flex-col max-sm:gap-0";
     return href ? <Link href={href} className={cx(sc, "hover:border-accent")}>{sb}</Link> : <div className={sc}>{sb}</div>;
   }

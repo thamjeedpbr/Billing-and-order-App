@@ -6,8 +6,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireSession, can, type Session } from "@/lib/auth/session";
 import { landingPath } from "@/lib/auth/landing";
-import { Button, Key, PageHeader, Segmented, Select, StatsSkeleton, Toolbar } from "@/components/ui";
-import { fmtDate } from "@/lib/format";
+import { Button, Key, Keyed, KeyLine, PageHeader, Segmented, Select, StatsSkeleton, Toolbar } from "@/components/ui";
+import { displayTimeZone, fmtDate } from "@/lib/format";
 import { Icon } from "@/components/shell/icons";
 import { QUICK_NEW } from "@/components/shell/nav";
 import { StatementButton } from "@/components/money/StatementModal";
@@ -20,7 +20,8 @@ import { KpiTiles, RevenueWidget, CreditWidget, DuesWidget, StockWidget, RecentW
 
 const CHIP = "group inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-line bg-white pl-1.5 pr-3 text-[13.5px] font-medium hover:border-accent";
 const CHIP_ICON = "flex h-6 w-6 items-center justify-center rounded";
-const greeting = () => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; };
+/** In the shop's time zone: the Worker's clock is UTC. */
+const greeting = (tz?: string | null) => { const h = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: tz || displayTimeZone() }).format(new Date())); return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; };
 
 /** Display-screen shortcuts: each location's customer order-status screen and each kitchen station's display (open in a new tab for the TV / tablet). */
 async function ScreenShortcuts({ session }: { session: Session }) {
@@ -68,12 +69,13 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
   return (
     <div>
-      <PageHeader title={`${greeting()}, ${first}`} subtitle={`${fmtDate(new Date())}, ${location ?? s.business?.name}`} />
+      <PageHeader title={`${greeting(s.business?.timeZone)}, ${first}`} subtitle={`${fmtDate(new Date())}, ${location ?? s.business?.name}`} />
       {keys.length > 0 && (
         <nav aria-label="Start" className={`mb-3 grid gap-2 grid-cols-2 sm:grid-cols-3 ${keys.length >= 6 ? "xl:grid-cols-6" : "xl:grid-cols-4"}`}>
-          {keys.map((x, i) => <Key key={x.href} href={x.href} icon={<Icon name={x.icon} />} label={x.label} hint={x.desc} go={i === 0} />)}
+          {keys.map((x, i) => <Keyed key={x.href} k={String(i + 1)} label={x.label.toLowerCase()}><Key href={x.href} icon={<Icon name={x.icon} />} label={x.label} hint={x.desc} go={i === 0} n={i + 1} /></Keyed>)}
         </nav>
       )}
+      {keys.length > 0 && <KeyLine keys={[[`1–${keys.length}`, "the start keys above"]]} />}
       {(screens || ["contact.view_ledger", "account.view", "expense.view_all"].some((k) => can(s, k))) && (
         <nav aria-label="Screens and statements" className="-mx-1 mb-3 flex gap-2 overflow-x-auto px-1 pb-1 sm:flex-wrap sm:overflow-visible">
           {["contact.view_ledger", "account.view", "expense.view_all"].some((k) => can(s, k)) && (
