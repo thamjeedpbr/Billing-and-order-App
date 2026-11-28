@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { requirePermission, can, type Session } from "@/lib/auth/session";
-import { listPurchaseLines, listPurchases, purchaseKpis } from "@/lib/services/purchases";
+import { listPurchaseLines, listPurchases, purchaseKpis, purchasePaymentCounts } from "@/lib/services/purchases";
 import { purchasesPage, purchaseLinesPage } from "@/lib/services/list-actions";
 import { Button, EmptyState, Input, LinkButton, LinkTabs, PageHeader, SearchBox, Segmented, Stat, STAT_STRIP, StatsSkeleton, TableSkeleton, Toolbar } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
@@ -41,7 +41,7 @@ export default async function PurchasesPage({ searchParams }: { searchParams: SP
           {can(session, "purchase.create") && <LinkButton href="/purchases/new" variant="primary" hotkey="F2" data-hotkey="new"><Icon name="plus" className="h-4 w-4" />Buy stock</LinkButton>}
         </>}
       />
-      <Suspense fallback={<StatsSkeleton />}><Kpis session={session} link={link} /></Suspense>
+      <Suspense fallback={<StatsSkeleton slim />}><Kpis session={session} link={link} /></Suspense>
       <Toolbar>
         <form className="flex flex-wrap items-center gap-2">
           <SearchBox defaultValue={q} placeholder={view === "items" ? "Purchase number, supplier or item" : "Purchase number or supplier"} className="w-80"
@@ -62,7 +62,10 @@ export default async function PurchasesPage({ searchParams }: { searchParams: SP
         {filtered && <LinkButton href={link({ q: "", from: "", to: "", range: "", status: "" })} variant="ghost">Clear</LinkButton>}
         <span className="ml-auto" />
         <Segmented value={status} href={(v) => link({ status: v })} options={[{ value: "all", label: "All" }, { value: "open", label: "Not here yet" }, { value: "received", label: "Received" }, { value: "cancelled", label: "Cancelled", tone: "red" }]} />
-        <LinkTabs label="Payment status" value={payment} href={(v) => link({ payment: v })} tabs={[{ value: "all", label: "All" }, { value: "paid", label: "Paid" }, { value: "due", label: "Not paid" }, { value: "partial", label: "Part paid" }]} />
+        {/* the tabs draw at once; their counts follow (order-wise view only: item-wise rows are lines) */}
+        <Suspense key={JSON.stringify(params)} fallback={<LinkTabs label="Payment status" value={payment} href={(v) => link({ payment: v })} tabs={PAY_TABS} />}>
+          {view === "items" ? <LinkTabs label="Payment status" value={payment} href={(v) => link({ payment: v })} tabs={PAY_TABS} /> : <PayTabs session={session} params={params} payment={payment} link={link} />}
+        </Suspense>
       </Toolbar>
       <Suspense key={JSON.stringify({ ...params, view })} fallback={<TableSkeleton cols={view === "items" ? 8 : 7} />}>
         {view === "items" ? <ItemGrid session={session} params={params} sort={sort} sortLink={link({ sort: "__SORT__" })} filtered={filtered} />
@@ -78,13 +81,18 @@ async function ItemGrid({ session, params, sort, sortLink, filtered }: { session
   return <DocLinesTable kind="purchase" initial={list} loadMore={purchaseLinesPage.bind(null, params)} sort={sort} sortLink={sortLink} sym={session.business!.currencySymbol}
     empty={<EmptyState title={filtered ? "Nothing matches" : "No purchases yet"} hint={filtered ? "Try another date or clear the search." : "Every item of every purchase shows here."} />} />;
 }
+const PAY_TABS = [{ value: "all", label: "All" }, { value: "paid", label: "Paid" }, { value: "due", label: "Not paid" }, { value: "partial", label: "Part paid" }];
+async function PayTabs({ session, params, payment, link }: { session: Session; params: Parameters<typeof listPurchases>[1]; payment: string; link: (p: Record<string, string>) => string }) {
+  const n = await purchasePaymentCounts(session, params);
+  return <LinkTabs label="Payment status" value={payment} href={(v) => link({ payment: v })} tabs={PAY_TABS.map((t) => ({ ...t, count: n[t.value] }))} />;
+}
 async function Kpis({ session, link }: { session: Session; link: (p: Record<string, string>) => string }) {
   const kpi = await purchaseKpis(session); const sym = session.business!.currencySymbol;
   return (
     <div className={`mb-2 grid grid-cols-3 gap-2 ${STAT_STRIP}`}>
-      <Stat label="Still to come" value={kpi.openCount} hint={kpi.openCount === 1 ? "purchase not fully received" : "purchases not fully received"} href={link({ status: "open" })} tone="blue" />
-      <Stat label="Worth" value={fmt(kpi.open, sym)} hint="of stock still to come" />
-      <Stat label="You owe suppliers" value={fmt(kpi.due, sym)} hint="not paid on purchases" href={link({ payment: "due" })} tone="amber" />
+      <Stat slim label="Still to come" value={kpi.openCount} hint={kpi.openCount === 1 ? "purchase not fully received" : "purchases not fully received"} href={link({ status: "open" })} tone="blue" />
+      <Stat slim label="Worth" value={fmt(kpi.open, sym)} hint="of stock still to come" />
+      <Stat slim label="You owe suppliers" value={fmt(kpi.due, sym)} hint="not paid on purchases" href={link({ payment: "due" })} tone="amber" />
     </div>
   );
 }

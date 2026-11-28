@@ -6,7 +6,7 @@ type Row = [key: string, what: string];
 
 /** What the global hotkeys (AppShell) do with each data-hotkey button a page draws. */
 const HOTKEY: Record<string, Row> = {
-  new: ["F2", "new"], search: ["F3", "search"], save: ["Ctrl+S", "save"], minimise: ["Alt+M", "minimise to the dock"], cancel: ["Esc", "close / back"],
+  new: ["F2", "new"], pay: ["F8", "pay"], search: ["F3", "search"], save: ["Ctrl+S", "save"], minimise: ["Alt+M", "minimise to the dock"], cancel: ["Esc", "close / back"],
 };
 
 /** Read the open page: its own keys (data-keyhelp="P|print", data-hotkey buttons) and the app-wide ones that apply here. */

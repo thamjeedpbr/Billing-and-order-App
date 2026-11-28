@@ -157,7 +157,7 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
         onMinimise={min.minimise} restored={min.restored}
         actions={isNew ? <Steps steps={steps} /> : undefined}
         side={<>
-          <SideSection title="Supplier">
+          <SideSection title="Supplier" step={1}>
             <CustomerPicker party="supplier" customers={supList} value={supplierId} sym={sym} autoOpen={isNew}
               onAdded={(c) => setSupList((prev) => [c, ...prev])}
               onChange={(v) => { setSupplierId(v); checkBill(v); }} />
@@ -216,7 +216,7 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
           )}
 
           {offerPay && (
-            <SideSection title="How are you paying?">
+            <SideSection title="How are you paying?" step={3}>
               <div className="grid grid-cols-3 gap-2">
                 <Choice on={payMode === "full"} onClick={() => setPayMode("full")}>Paid now</Choice>
                 <Choice on={payMode === "credit"} onClick={() => setPayMode("credit")}>Pay later</Choice>
@@ -271,9 +271,11 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
           {!supplierId && lines.length > 0 && <p className="text-center text-[12.5px] text-ink-soft">Pick the supplier to save.</p>}
         </div>}>
         {err && <div className="mb-2"><Alert>{err.message}{fe.lines && `: ${fe.lines.join(", ")}`}</Alert></div>}
+        <div data-step="2" className="contents">
         <LineGrid kind="purchase" lines={lines} setLines={setLines} sym={sym} taxCats={taxCats}
           cols={{ unitPrice: true, taxMode: moreCols, discount: moreCols, tax: taxCats.length > 0, sellInc: moreCols }}
           contactId={supplierId ? Number(supplierId) : null} makeLine={makeLine} makeCustom={makeCustom} autoFocus={!!id} />
+        </div>
       </EditorLayout>
     </form>
   );
