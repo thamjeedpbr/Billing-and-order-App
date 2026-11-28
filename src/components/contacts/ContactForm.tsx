@@ -9,9 +9,10 @@ import { Alert, Button, Card, Checkbox, Choice, Field, Input, LinkButton, Select
 import { EditorLayout, SideMore } from "@/components/ui/EditorLayout";
 import { PhoneInput } from "@/components/phone/PhoneInput";
 import { useTaxWords } from "@/components/phone/CountryContext";
+import { LocationField } from "@/components/lanes/LocationPicker";
 
 type Opt = { value: string; label: string };
-type Addr = { label: string; line1?: string | null; line2?: string | null; landmark?: string | null; city?: string | null; state?: string | null; stateCode?: string | null; country?: string | null; zipCode?: string | null } | null;
+type Addr = { label: string; line1?: string | null; line2?: string | null; landmark?: string | null; city?: string | null; state?: string | null; stateCode?: string | null; country?: string | null; zipCode?: string | null; latitude?: string | null; longitude?: string | null } | null;
 export type ContactInitial = Record<string, unknown> & { addresses?: Array<Addr & { isDefaultBilling: boolean; isDefaultShipping: boolean; source?: string }> };
 type Kind = "customer" | "supplier" | "both";
 
@@ -59,6 +60,9 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
   const billing = own?.find((a) => a.isDefaultBilling) ?? null;
   const shipping = own?.find((a) => a.label === "Shipping") ?? null;
   const [sameAsBilling, setSame] = useState(!shipping);
+  // The pin a rep set on a round lives on one of these rows; the form shows it and saves it back on billing.
+  const pinned = own?.find((a) => a.latitude != null && a.longitude != null);
+  const pin = pinned ? { lat: Number(pinned.latitude), lng: Number(pinned.longitude) } : null;
   const isCustomer = kind !== "supplier";
   // old balance: a customer usually owes us, a supplier is usually owed — follows the choice until the user picks one
   const [owedSide, setOwedSide] = useState(v("openingBalanceType"));
@@ -69,8 +73,10 @@ function ContactFormInner({ id, initial, defaultKind, customerGroups, priceGroup
     <input type="hidden" name="kind" value={kind} />
     <EditorLayout backHref={backTo} title={id ? `Edit ${noun}` : `Add ${noun}`} subtitle={id ? v("displayName") || undefined : "Name and mobile number are enough. The rest can be added later."} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
       side={<>
-        <SideMore title="Address" summary="Street, city, PIN code, delivery address" defaultOpen={!!(billing?.line1 || billing?.city)} forceOpen={bad("billing", "shipping")}>
+        <SideMore title="Address" summary="Street, city, PIN code, map pin, delivery address" defaultOpen={!!(billing?.line1 || billing?.city || pin)} forceOpen={bad("billing", "shipping")}>
           <AddressFields prefix="billing" addr={billing} />
+          <LocationField prefix="billing" initial={pin} />
+          {fe["billing.latitude"] && <p className="text-[12.5px] text-red-700">{fe["billing.latitude"]}</p>}
           <Checkbox name="shipping.sameAsBilling" label="Deliver to the same address" checked={sameAsBilling} onChange={(e) => setSame(e.target.checked)} />
           {!sameAsBilling && <><span className="text-[13.5px] font-semibold">Delivery address</span><AddressFields prefix="shipping" addr={shipping} /></>}
         </SideMore>

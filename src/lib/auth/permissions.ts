@@ -50,6 +50,13 @@ export const PERMISSIONS: PermissionDef[] = [
     ["share", { label: "Show a video to the customer (tracking page)" }], ["delete", { dangerous: true, label: "Delete a video" }], "settings"]),
   // modules/commissions.md — prefix = the optional module key, so enabled_modules.commissions gates them
   ...def("commissions", ["view_own", "view_all", "rules.manage", "payout", "report", "recalculate"]),
+  // docs/32 — Staff & HR. Prefix = the optional module key, so enabled_modules.hrm gates them. Adding a person (with or
+  // without a sign-in) stays `user.create`; these cover their HR side.
+  ...def("hrm", [["view", { label: "See staff profiles, papers and reminders (without pay or bank details)" }],
+    ["manage", { label: "Add and edit staff profiles, papers, photos and reminders" }],
+    ["pay_details", { label: "See and edit bank details (and pay, later)" }],
+    ["settings", { label: "HR lists: designations, departments, paper types" }],
+    ["reminders.notify", { label: "Gets the daily message about papers and dates coming up" }]]),
   // docs/26 — AI connector (MCP). Prefix = the optional module key, so enabled_modules.ai gates them.
   ...def("ai", [["connect", { label: "Connect an AI assistant to my account" }], ["manage", { label: "See and disconnect everyone's AI assistants" }]]),
   // docs/27 — Online store + Store API. Prefix = the optional module key, so enabled_modules.ecommerce gates them.
@@ -113,11 +120,11 @@ export { OPTIONAL_MODULES } from "@/lib/modules/registry";
  */
 const BASE_ROLES: Record<string, (k: string) => boolean> = {
   Admin: () => true,
-  Manager: (k) => !k.startsWith("user.") && !k.startsWith("role.") && k !== "settings.business" && k !== "settings.storage" && k !== "settings.backup" && k !== "lanes.view_assigned_only" && k !== "repair.view_assigned_only" && !["ecommerce.keys", "ecommerce.payments", "ecommerce.refund", "ai.manage"].includes(k) && !/\.(delete|cancel)$/.test(k),
+  Manager: (k) => !k.startsWith("user.") && !k.startsWith("role.") && k !== "settings.business" && k !== "settings.storage" && k !== "settings.backup" && k !== "lanes.view_assigned_only" && k !== "repair.view_assigned_only" && !["ecommerce.keys", "ecommerce.payments", "ecommerce.refund", "ai.manage", "hrm.pay_details"].includes(k) && !/\.(delete|cancel)$/.test(k),
   Cashier: (k) =>
     k.startsWith("pos.") || k.startsWith("sales_order.") || k.startsWith("cash_register.") ||
     // A counter hand who also runs a round: their own lanes, their own trips, their own figures.
-    ["lanes.view", "lanes.view_assigned_only", "lanes.set_stop_location", "lanes.reports.own", "lanes.trip.start", "lanes.trip.end", "lanes.trip.view_own"].includes(k) ||
+    ["lanes.view", "lanes.view_assigned_only", "lanes.set_stop_location", "lanes.reports.own", "lanes.dashboard_widget", "lanes.trip.start", "lanes.trip.end", "lanes.trip.view_own"].includes(k) ||
     ["sale.create", "sale.view_own", "sale.print", "sale.share", "sale.draft.create", "sale.draft.view_own", "sale.add_payment",
      "kitchen.send", "kitchen.cancel_sent", "kitchen.cancel_after_prep", "kitchen.confirm_from_counter", "kitchen.choose_station", "kitchen.edit_promised_time",
      "payment.create", "payment.view_own", "payment.refund", "payment.pay_contact_due", "contact.customer.view_all", "contact.customer.create", "product.view", "dashboard.view",
@@ -131,7 +138,7 @@ const BASE_ROLES: Record<string, (k: string) => boolean> = {
   Technician: (k) => ["repair.view_assigned_only", "repair.change_status", "repair.add_parts", "repair.remove_parts", "repair.view_lock", "repair.print", "repair.board", "repair.report.own", "repair.qc", "repair.time_log", "feedback.view", "video_evidence.view", "video_evidence.record", "commissions.view_own", "product.view", "dashboard.view"].includes(k),
   Cutter: (k) => ["kitchen.kds.access", "kitchen.kds.void", "kitchen.edit_quantity", "kitchen.use_scale", "kitchen.manual_weight", "kitchen.call_token", "kitchen.orders.view"].includes(k),
   "Store keeper": (k) => k.startsWith("purchase.") || k.startsWith("stock.") || k.startsWith("product.") || k.startsWith("contact.supplier.") || ["report.stock", "report.purchases", "dashboard.view"].includes(k),
-  Accountant: (k) => k.startsWith("payment.") || k.startsWith("account.") || k.startsWith("expense.") || k.startsWith("report.") || ["contact.view_ledger", "contact.share_statement", "contact.export_statement", "dashboard.view"].includes(k),
+  Accountant: (k) => k.startsWith("payment.") || k.startsWith("account.") || k.startsWith("expense.") || k.startsWith("report.") || ["hrm.view", "hrm.pay_details", "contact.view_ledger", "contact.share_statement", "contact.export_statement", "dashboard.view"].includes(k),
   Viewer: (k) => /\.view(_all|_own)?$/.test(k) || k.startsWith("report."),
 };
 export const DEFAULT_ROLES: Record<string, (k: string) => boolean> = Object.fromEntries(

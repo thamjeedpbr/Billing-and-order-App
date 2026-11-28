@@ -14,6 +14,9 @@ const MAY_EDIT: Record<AttachmentEntity, string[]> = {
   rental: ["rental.create", "rental.update", "rental.handover", "rental.take_back"],
   contact: ["contact.customer.create", "contact.customer.update"],
   rental_booking: ["rental.update", "rental.handover", "rental.take_back"],
+  // docs/32: a staff member's photo and the scans of their papers
+  staff: ["hrm.manage"],
+  staff_document: ["hrm.manage"],
 };
 const MAY_VIEW: Record<AttachmentEntity, string[]> = {
   repair_job: ["repair.view_all", "repair.view_own", "repair.view_assigned_only", ...MAY_EDIT.repair_job],
@@ -21,6 +24,8 @@ const MAY_VIEW: Record<AttachmentEntity, string[]> = {
   rental: ["rental.view_all", "rental.view_own", ...MAY_EDIT.rental],
   contact: ["contact.customer.view_all", "contact.customer.view_own", ...MAY_EDIT.contact],
   rental_booking: ["rental.view_all", "rental.view_own", ...MAY_EDIT.rental_booking],
+  staff: ["hrm.view", ...MAY_EDIT.staff],
+  staff_document: ["hrm.view", ...MAY_EDIT.staff_document],
 };
 function gate(session: Session, entity: AttachmentEntity, map: Record<AttachmentEntity, string[]>) {
   const keys = map[entity];
@@ -28,10 +33,12 @@ function gate(session: Session, entity: AttachmentEntity, map: Record<Attachment
 }
 /** The page that shows the record, so a new photo appears after upload (a unit's photos sit on its rental's page). */
 function refresh(entity: AttachmentEntity, id: number) {
-  if (entity === "rental_booking") revalidatePath("/rentals/[id]", "page"); else revalidatePath(pageOf(entity, id));
+  if (entity === "rental_booking") revalidatePath("/rentals/[id]", "page");
+  else if (entity === "staff_document") revalidatePath("/staff/[id]", "page"); // a paper's scans sit on its person's page
+  else revalidatePath(pageOf(entity, id));
 }
 const pageOf = (entity: AttachmentEntity, id: number) =>
-  entity === "repair_job" ? `/repairs/${id}` : entity === "used_device" ? `/used-devices/${id}` : entity === "rental" ? `/rentals/${id}` : `/contacts/${id}`;
+  entity === "repair_job" ? `/repairs/${id}` : entity === "used_device" ? `/used-devices/${id}` : entity === "rental" ? `/rentals/${id}` : entity === "staff" ? `/staff/${id}` : `/contacts/${id}`;
 
 const ref = { entity: z.enum(ATTACHMENT_ENTITIES), entityId: z.coerce.number().int().positive() };
 

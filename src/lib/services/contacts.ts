@@ -8,6 +8,7 @@ import { action, AppError } from "@/lib/actions";
 import { can, ForbiddenError, requirePermission, requireSession, UnauthenticatedError, type Session, assertServerSession } from "@/lib/auth/session";
 import type { Tx } from "./stock";
 import { contactSchema, type ContactInput } from "@/lib/validation/contacts";
+import { saveAddresses } from "./contact-addresses";
 import type { ActionResult } from "@/lib/validation/common";
 import { ulid } from "ulid";
 import { businessCountry } from "@/lib/countries";
@@ -24,16 +25,6 @@ function displayName(c: Pick<ContactInput, "entityType" | "businessName" | "pref
 
 /** Runs on the caller's transaction: a query on another connection would wait for ever on a one-session database (docs/24 §3.3b). */
 const nextCode = (db: Tx, businessId: number, kind: string) => nextContactCode(db, businessId, kind);
-
-async function saveAddresses(db: Tx, contactId: number, input: ContactInput) {
-  // only the form's own rows: addresses a customer saved in the shop front (source = online) stay as they are
-  await db.delete(s.contactAddresses).where(and(eq(s.contactAddresses.contactId, contactId), eq(s.contactAddresses.source, "staff")));
-  const b = input.billing;
-  const hasB = Object.values(b).some((v) => v && v !== "Billing");
-  if (hasB) await db.insert(s.contactAddresses).values({ contactId, ...b, label: "Billing", isDefaultBilling: true, isDefaultShipping: input.shipping.sameAsBilling });
-  const { sameAsBilling, ...sh } = input.shipping;
-  if (!sameAsBilling && Object.values(sh).some((v) => v && v !== "Shipping")) await db.insert(s.contactAddresses).values({ contactId, ...sh, label: "Shipping", isDefaultShipping: true });
-}
 
 /**
  * Mobile + alternate number checked against the business's country and stored the one way (docs/06 §Phone numbers):

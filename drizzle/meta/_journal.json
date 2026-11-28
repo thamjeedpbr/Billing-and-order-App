@@ -435,6 +435,13 @@
       "when": 1795847664211,
       "tag": "0061_zatca_per_branch",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1795863927328,
+      "tag": "0062_staff_hr",
+      "breakpoints": true
     }
   ]
 }

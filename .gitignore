@@ -52,6 +52,7 @@ drizzle/meta/_journal.json.bak
 /.next-local/
 /.next-prices/
 /.next-reports/
+/.next-hrm/
 
 # Android "This tablet" trial builds (feat/android-offline, PR #21): generated payloads and native libraries, ~600 MB
 /android/offline/

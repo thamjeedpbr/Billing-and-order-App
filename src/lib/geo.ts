@@ -59,3 +59,56 @@ export async function openMapsLeg(stops: Point[]) {
   window.open(`https://www.google.com/maps/dir/${full.join("/")}`, "_blank", "noopener");
   return me != null;
 }
+
+const inRange = (lat: number, lng: number) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+
+/**
+ * A pin from whatever the user pasted: "10.0159, 76.3419", or a Google Maps / OpenStreetMap link (`@lat,lng,17z`,
+ * `?q=lat,lng`, `!3dlat!4dlng`, `ll=`, `mlat=…&mlon=…`). Short `maps.app.goo.gl` links hide the point behind a redirect
+ * the browser cannot follow, so they return null — the picker says to open the link and copy the full one.
+ */
+export function parseLatLng(text: string): { lat: number; lng: number } | null {
+  const t = decodeURIComponent(text.trim());
+  if (!t) return null;
+  const pair = (a: string | undefined, b: string | undefined) => {
+    const lat = Number(a), lng = Number(b);
+    return a != null && b != null && inRange(lat, lng) ? { lat, lng } : null;
+  };
+  const N = "(-?\\d{1,3}(?:\\.\\d+)?)";
+  // The place's own point beats the camera position (`@`), which is only where the map was looking.
+  const patterns = [
+    new RegExp(`!3d${N}!4d${N}`),
+    new RegExp(`[?&](?:q|query|destination|ll|daddr)=(?:loc:)?${N}\\s*,\\s*${N}`),
+    new RegExp(`mlat=${N}&mlon=${N}`),
+    new RegExp(`@${N},${N}`),
+    new RegExp(`^${N}\\s*[,\\s]\\s*${N}$`),
+  ];
+  for (const re of patterns) {
+    const m = t.match(re);
+    const p = m && pair(m[1], m[2]);
+    if (p) return p;
+  }
+  return null;
+}
+
+/** "Look on the map": the point itself in Google Maps (the app on a phone), not a route to it. */
+export const mapsViewUrl = (p: Point) => `https://www.google.com/maps/search/?api=1&query=${Number(p.latitude)},${Number(p.longitude)}`;
+
+/** Turn-by-turn to one point, from wherever the phone is. */
+export const mapsNavigateUrl = (p: Point) => `https://www.google.com/maps/dir/?api=1&destination=${Number(p.latitude)},${Number(p.longitude)}&travelmode=driving`;
+
+/** The closest of `stops` to `me` (any distance), or null when nothing is located. */
+export function nearestOf<T extends Point>(me: { lat: number; lng: number } | null, stops: T[]): { stop: T; index: number; d: number } | null {
+  let best: { stop: T; index: number; d: number } | null = null;
+  stops.forEach((s, index) => {
+    const d = distanceTo(me, s);
+    if (d != null && (!best || d < best.d)) best = { stop: s, index, d };
+  });
+  return best;
+}
+
+/** The first located point of a list, as a plain pair — where a map opens for a shop that has no pin yet. */
+export function firstPinned(points: Point[]): { lat: number; lng: number } | null {
+  const p = points.find(hasCoords);
+  return p ? { lat: Number(p.latitude), lng: Number(p.longitude) } : null;
+}

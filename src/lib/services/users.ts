@@ -29,8 +29,9 @@ const bool = z.preprocess((v) => v === "on" || v === true, z.boolean());
 const base = z.object({
   firstName: z.string().trim().min(1, "Required"),
   lastName: z.string().trim().nullable(),
-  username: z.string().trim().min(2, "Min 2 chars").regex(/^[a-z0-9._-]+$/i, "Letters, numbers, . _ - only"),
-  email: z.string().trim().email("Invalid email"),
+  /** blank for someone who never signs in: made from their name (docs/32 §1) */
+  username: z.string().trim().refine((v) => v === "" || (v.length >= 2 && /^[a-z0-9._-]+$/i.test(v)), "Min 2 chars: letters, numbers, . _ - only"),
+  email: z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? null : v), z.string().trim().email("Invalid email").nullable()),
   mobile: z.string().trim().nullable(),
   language: z.string().trim().default("en"),
   isActive: bool, allowLogin: bool, isCommissionAgent: bool,
@@ -47,8 +48,17 @@ const base = z.object({
   /** Desktop app: offline sign-in PIN (docs/18 §8); blank = unchanged. */
   pin: z.string().regex(/^\d{4,8}$/, "4 to 8 digits").nullable().default(null),
 });
-const createSchema = base.refine((d) => d.password, { path: ["password"], message: "Password is required for a new login" });
-const updateSchema = base.extend({ id: z.coerce.number().int() });
+/** A sign-in needs a username and an email; someone who never signs in needs only a name (docs/32 §1). */
+const loginFields = <T extends z.infer<typeof base>>(d: T, ctx: z.RefinementCtx) => {
+  if (!d.allowLogin) return;
+  if (!d.username) ctx.addIssue({ code: "custom", path: ["username"], message: "Required to sign in" });
+  if (!d.email) ctx.addIssue({ code: "custom", path: ["email"], message: "Required to sign in" });
+};
+const createSchema = base.superRefine((d, ctx) => {
+  loginFields(d, ctx);
+  if (d.allowLogin && !d.password) ctx.addIssue({ code: "custom", path: ["password"], message: "Password is required for a new login" });
+});
+const updateSchema = base.extend({ id: z.coerce.number().int() }).superRefine(loginFields);
 
 async function assertOwned(db: Awaited<ReturnType<typeof getDb>>, session: Session, ids: number[], table: typeof s.roles | typeof s.locations) {
   if (!ids.length) return;
@@ -108,11 +118,14 @@ async function assertMayWrite(db: Awaited<ReturnType<typeof getDb>>, session: Se
   if (id && targetIsAdmin && (!input.roleIds.some((r) => sys.includes(r)) || !input.isActive || !input.allowLogin) && (await otherActiveAdmins(db, bid, id)) === 0) throw new AppError("This is the only active Admin — give another user the Admin role first");
 }
 
-/** The plan's user limit (docs/19 §2): counts active users; checked whenever one more becomes active. */
+/**
+ * The plan's user limit (docs/19 §2): counts active users who can sign in — staff who never sign in (docs/32 §1) take no
+ * seat. Checked whenever one more becomes an active sign-in.
+ */
 async function assertUserSeat(db: Awaited<ReturnType<typeof getDb>>, session: Session) {
   const maxUsers = session.sub?.features.maxUsers;
   if (!maxUsers) return;
-  const [c] = await db.select({ n: sql<number>`count(*)::int` }).from(s.users).where(and(eq(s.users.businessId, session.business!.id), isNull(s.users.deletedAt), eq(s.users.isActive, true)));
+  const [c] = await db.select({ n: sql<number>`count(*)::int` }).from(s.users).where(and(eq(s.users.businessId, session.business!.id), isNull(s.users.deletedAt), eq(s.users.isActive, true), eq(s.users.allowLogin, true)));
   if (Number(c?.n ?? 0) >= maxUsers) throw new AppError(`Your plan allows ${maxUsers} active users — deactivate one, or ask us to upgrade the plan`);
 }
 
@@ -122,12 +135,13 @@ async function writeUser(session: Session, id: number | null, input: z.infer<typ
   const phone = normalizePhone(input.mobile, businessCountry(session.business));
   if (!phone.ok) throw new AppError(phone.message, "mobile");
   input = { ...input, mobile: phone.value };
+  if (!input.username) input.username = await freeUsername(db, bid, input.firstName, input.lastName, id);
   const dupU = await db.query.users.findFirst({ where: and(eq(s.users.businessId, bid), eq(s.users.username, input.username), isNull(s.users.deletedAt), id ? sql`id <> ${id}` : undefined) });
   if (dupU) throw new AppError("Username already taken", "username");
-  // a new active user, or an inactive one switched back on, takes a plan seat
-  if (input.isActive) {
-    const wasActive = id ? (await db.select({ a: s.users.isActive }).from(s.users).where(and(eq(s.users.id, id), eq(s.users.businessId, bid))))[0]?.a : false;
-    if (!wasActive) await assertUserSeat(db, session);
+  // a new active sign-in — or an inactive one switched back on, or a no-sign-in staff member given one — takes a plan seat
+  if (input.isActive && input.allowLogin) {
+    const was = id ? (await db.select({ a: s.users.isActive, l: s.users.allowLogin }).from(s.users).where(and(eq(s.users.id, id), eq(s.users.businessId, bid))))[0] : null;
+    if (!was?.a || !was.l) await assertUserSeat(db, session);
   }
   await assertOwned(db, session, input.roleIds, s.roles); await assertOwned(db, session, input.locationIds, s.locations);
   if (input.defaultLocationId && !input.locationIds.includes(input.defaultLocationId)) input.locationIds.push(input.defaultLocationId);
@@ -147,26 +161,29 @@ async function writeUser(session: Session, id: number | null, input: z.infer<typ
   else if (input.password) hashes.passwordHash = null;
   if (local && input.pin) hashes.servicePinHash = await local.hashSecret(input.pin);
   if (input.pin && !desktop) throw new AppError("PINs are set in the desktop app", "pin");
-  let authUserId: string;
+  // docs/32 §1: no Auth account until they get a sign-in; switching sign-in off keeps the account (it simply can't be used)
+  let authUserId: string | null;
+  const cur = id ? await db.query.users.findFirst({ where: and(eq(s.users.id, id), eq(s.users.businessId, bid), isNull(s.users.deletedAt)) }) : null;
+  if (id && !cur) throw new AppError("User not found");
   if (desktop) {
-    const u = id ? await db.query.users.findFirst({ where: and(eq(s.users.id, id), eq(s.users.businessId, bid), isNull(s.users.deletedAt)) }) : null;
-    if (id && !u) throw new AppError("User not found");
-    authUserId = u?.authUserId ?? crypto.randomUUID();
-  } else if (id) {
+    authUserId = cur?.authUserId ?? (input.allowLogin ? crypto.randomUUID() : null);
+    if (input.allowLogin && !cur?.authUserId && !input.password && !input.pin) throw new AppError("Set a password or PIN so they can sign in", "password");
+  } else if (cur?.authUserId) {
     const sb = authAdmin();
-    const u = await db.query.users.findFirst({ where: and(eq(s.users.id, id), eq(s.users.businessId, bid), isNull(s.users.deletedAt)) });
-    if (!u) throw new AppError("User not found");
-    authUserId = u.authUserId;
+    authUserId = cur.authUserId;
     const patch: { email?: string; password?: string } = {};
-    if (u.email !== input.email) patch.email = input.email;
+    if (input.email && cur.email !== input.email) patch.email = input.email;
     if (input.password) patch.password = input.password;
     if (Object.keys(patch).length) {
       const { error } = await sb.auth.admin.updateUserById(authUserId, { ...patch, email_confirm: true });
       if (error) throw new AppError(`Login update failed: ${error.message}`, patch.email ? "email" : "password");
     }
+  } else if (!input.allowLogin) {
+    authUserId = null;
   } else {
+    if (!input.password) throw new AppError("Set a password so they can sign in", "password");
     const sb = authAdmin();
-    const { data, error } = await sb.auth.admin.createUser({ email: input.email, password: input.password!, email_confirm: true, user_metadata: { username: input.username, business_id: bid }, app_metadata: { business_id: bid } });
+    const { data, error } = await sb.auth.admin.createUser({ email: input.email!, password: input.password, email_confirm: true, user_metadata: { username: input.username, business_id: bid }, app_metadata: { business_id: bid } });
     if (error) throw new AppError(`Could not create login: ${error.message}`, "email");
     authUserId = data.user.id;
     // a business with its own database: the control database's directory says where this login's data is (docs/20)
@@ -185,7 +202,7 @@ async function writeUser(session: Session, id: number | null, input: z.infer<typ
   };
   return db.transaction(async (tx) => {
     let userId = id;
-    if (userId) await tx.update(s.users).set({ ...fields, updatedAt: new Date() }).where(eq(s.users.id, userId));
+    if (userId) await tx.update(s.users).set({ ...fields, authUserId, updatedAt: new Date() }).where(eq(s.users.id, userId));
     else { const ins = await tx.insert(s.users).values({ ...fields, authUserId, businessId: bid }).returning({ id: s.users.id }); userId = ins[0]!.id; }
     await tx.delete(s.userRoles).where(eq(s.userRoles.userId, userId));
     if (input.roleIds.length) await tx.insert(s.userRoles).values(input.roleIds.map((roleId) => ({ userId: userId!, roleId })));
@@ -224,8 +241,8 @@ export const setUserActive = action({
     const db = await getDb();
     if (id === session.user.id && !active) throw new AppError("You cannot deactivate yourself");
     if (active) {
-      const [u] = await db.select({ a: s.users.isActive }).from(s.users).where(and(eq(s.users.id, id), eq(s.users.businessId, session.business!.id)));
-      if (u && !u.a) await assertUserSeat(db, session);
+      const [u] = await db.select({ a: s.users.isActive, l: s.users.allowLogin }).from(s.users).where(and(eq(s.users.id, id), eq(s.users.businessId, session.business!.id)));
+      if (u && !u.a && u.l) await assertUserSeat(db, session);
     }
     const bid = session.business!.id;
     const sys = await systemRoleIds(db, bid);
@@ -288,13 +305,23 @@ const adminIds = async (db: Awaited<ReturnType<typeof getDb>>, bid: number) => {
   return new Set(rows.map((r) => Number(r.userId)));
 };
 
+/** A username for someone who never signs in: "ravi.kumar", then "ravi.kumar2"… (unique per business, never shown at sign-in). */
+async function freeUsername(db: Awaited<ReturnType<typeof getDb>>, bid: number, first: string, last: string | null, exceptId: number | null) {
+  const stem = `${first} ${last ?? ""}`.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, ".").replace(/^\.+|\.+$/g, "").slice(0, 30) || "staff";
+  const taken = new Set((await db.select({ u: s.users.username }).from(s.users)
+    .where(and(eq(s.users.businessId, bid), isNull(s.users.deletedAt), ilike(s.users.username, `${stem}%`), exceptId ? sql`${s.users.id} <> ${exceptId}` : undefined))).map((r) => r.u.toLowerCase()));
+  const base = stem.length >= 2 ? stem : `${stem}.staff`;
+  for (let i = 1; ; i++) { const c = i === 1 ? base : `${base}${i}`; if (!taken.has(c)) return c; }
+}
+
 // ---------- queries ----------
-export async function listUsers(session: Session, q: { search?: string; status?: "active" | "inactive" | "all"; page?: number; pageSize?: number; sort?: string }) {
+export async function listUsers(session: Session, q: { search?: string; status?: "active" | "inactive" | "all"; login?: "yes" | "no" | "all"; page?: number; pageSize?: number; sort?: string }) {
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 25;
   const conds = [eq(s.users.businessId, bid), isNull(s.users.deletedAt)];
   if (q.status && q.status !== "all") conds.push(eq(s.users.isActive, q.status === "active"));
+  if (q.login && q.login !== "all") conds.push(eq(s.users.allowLogin, q.login === "yes"));
   if (q.search) conds.push(or(ilike(s.users.firstName, `%${q.search}%`), ilike(s.users.lastName, `%${q.search}%`), ilike(s.users.username, `%${q.search}%`), ilike(s.users.email, `%${q.search}%`), ilike(s.users.mobile, `%${q.search}%`))!);
   const where = and(...conds);
   const rows = await db.select({

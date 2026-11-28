@@ -37,6 +37,7 @@ async function run() {
     await enqueue("stock_drift_check", {}, { idempotencyKey: `stock_drift_check:${new Date().toISOString().slice(0, 10)}` });
     await enqueue("rental_daily", {}, { idempotencyKey: `rental_daily:${new Date().toISOString().slice(0, 13)}` }); // hourly
     await enqueue("repair_daily", {}, { idempotencyKey: `repair_daily:${new Date().toISOString().slice(0, 10)}` }); // daily: warranty-ending reminders
+    await enqueue("hrm_daily", {}, { idempotencyKey: `hrm_daily:${new Date().toISOString().slice(0, 10)}` }); // daily: staff papers and dates (docs/32 §6)
     await enqueue("video_housekeep", {}, { idempotencyKey: `video_housekeep:${new Date().toISOString().slice(0, 10)}` }); // daily: stalled video uploads (docs/30 §4)
     const jobs = await runLightJobs();
     // log lines that waited for an unreachable log database (docs/29 §3)

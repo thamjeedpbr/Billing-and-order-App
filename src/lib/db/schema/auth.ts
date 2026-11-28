@@ -6,7 +6,9 @@ import { businesses, locations } from "./tenant";
 // modules/permissions-roles.md — RBAC
 export const users = pgTable("users", {
   id: id(),
-  authUserId: uuid("auth_user_id").notNull().unique(), // = auth.users.id (Supabase Auth owns credentials)
+  // = auth.users.id (Supabase Auth owns credentials). null = a staff member who never signs in (docs/32 §1): no Auth
+  // account, no password, no PIN; still payable, on the staff ledger, and named on expenses / commissions / HR.
+  authUserId: uuid("auth_user_id").unique(),
   businessId: fk("business_id").references(() => businesses.id), // null = super admin
   username: text("username").notNull(),
   email: text("email"),

@@ -307,3 +307,36 @@ export const printers = simple({
 
 // keep FieldDef type referenced for consumers
 export type { FieldDef };
+
+// ---- docs/32 — Staff & HR lists (Staff › HR settings). Deleting hides an entry; people keep the one they had. ----
+const sortOrder = z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().int());
+const hrList = (key: string, title: string, singular: string, table: typeof s.hrDesignations | typeof s.hrDepartments, placeholder: string) => simple({
+  key, title, singular, table,
+  permissions: { view: "hrm.view", create: "hrm.settings", update: "hrm.settings", delete: "hrm.settings" },
+  fields: [{ name: "name", label: "Name", type: "text", required: true, placeholder }, { name: "sortOrder", label: "Sort order", type: "number" }],
+  schema: z.object({ name: z.string().trim().min(1).max(60), sortOrder }),
+  columns: [{ key: "name", label: singular[0]!.toUpperCase() + singular.slice(1) }, { key: "sortOrder", label: "Order", align: "right" }],
+  searchColumns: [table.name], orderBy: { column: table.sortOrder },
+});
+export const hrDesignations = hrList("hr-designations", "Designations", "designation", s.hrDesignations, "Cashier");
+export const hrDepartments = hrList("hr-departments", "Departments", "department", s.hrDepartments, "Kitchen");
+
+export const hrDocumentTypes = simple({
+  key: "hr-document-types", title: "Paper types", singular: "paper type", table: s.hrDocumentTypes,
+  permissions: { view: "hrm.view", create: "hrm.settings", update: "hrm.settings", delete: "hrm.settings" },
+  fields: [
+    { name: "name", label: "Name", type: "text", required: true, placeholder: "Iqama" },
+    { name: "hasExpiry", label: "Has an expiry date", type: "checkbox" },
+    { name: "remindDays", label: "Remind days before expiry", type: "number", hint: "The alert shows this many days before it expires (0–365)" },
+    { name: "isRequired", label: "Every staff member must have one (shows as Missing)", type: "checkbox" },
+    { name: "sortOrder", label: "Sort order", type: "number" },
+  ],
+  schema: z.object({ name: z.string().trim().min(1).max(60), hasExpiry: z.boolean(), remindDays: z.preprocess((v) => (v === "" || v == null ? 30 : v), z.coerce.number().int().min(0).max(365)), isRequired: z.boolean(), sortOrder }),
+  columns: [
+    { key: "name", label: "Paper" },
+    { key: "hasExpiry", label: "Expiry", badge: { yes: "has expiry", no: "no expiry", noTone: "neutral" } },
+    { key: "remindDays", label: "Remind", align: "right", render: (r) => (r.hasExpiry ? `${r.remindDays} days before` : "—") },
+    { key: "isRequired", label: "Required", badge: { yes: "required", yesTone: "amber" } },
+  ],
+  searchColumns: [s.hrDocumentTypes.name], orderBy: { column: s.hrDocumentTypes.sortOrder },
+});

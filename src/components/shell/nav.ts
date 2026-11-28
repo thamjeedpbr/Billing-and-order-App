@@ -87,6 +87,12 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/commissions", label: "Staff commissions", perm: "commissions.view_own|commissions.view_all", icon: "cash" },
     { href: "/commissions/rules", label: "Commission rules", perm: "commissions.rules.manage", icon: "cog" },
   ]},
+  // docs/32 — Staff & HR (module hrm)
+  { title: "Staff & HR", items: [
+    { href: "/staff", label: "Staff", perm: "hrm.view", icon: "users" },
+    { href: "/staff/reminders", label: "Papers & reminders", perm: "hrm.view", icon: "clock" },
+    { href: "/staff/settings", label: "HR settings", perm: "hrm.settings", icon: "cog" },
+  ]},
   { title: "Manufacturing", items: [
     { href: "/manufacturing/productions", label: "Productions", perm: "manufacturing.production.view_all", icon: "adjust" },
     { href: "/manufacturing/recipes", label: "Recipes (BOM)", perm: "manufacturing.recipe.view", icon: "box" },
@@ -109,7 +115,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/settings/modules", label: "Modules", perm: "settings.modules", icon: "apps" },
     { href: "/settings/locations", label: "Locations", perm: "settings.locations", icon: "pin" },
     { href: "/settings/taxes", label: "Taxes", perm: "settings.taxes", icon: "percent" },
-    { href: "/settings/users", label: "Users", perm: "user.view", icon: "user" },
+    { href: "/settings/users", label: "Staff", perm: "user.view", icon: "user" },
     { href: "/settings/roles", label: "Roles", perm: "role.view", icon: "shield" },
     { href: "/settings/ai", label: "AI assistants", perm: "ai.connect", icon: "sparkles" },
   ]},

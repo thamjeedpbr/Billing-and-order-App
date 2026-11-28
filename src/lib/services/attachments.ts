@@ -17,6 +17,13 @@ const OK_TYPES = /^(image\/(jpeg|png|webp|heic|heif)|application\/pdf)$/;
 
 /** The record must exist in this business (an attachment can't be hung on another shop's job). */
 async function assertOwned(tx: Tx, businessId: number, entity: AttachmentEntity, entityId: number) {
+  // docs/32: a staff member is a row of users; a paper is one of theirs
+  if (entity === "staff" || entity === "staff_document") {
+    const st = entity === "staff" ? s.users : s.staffDocuments;
+    const [hit] = await tx.select({ id: st.id }).from(st).where(and(eq(st.id, entityId), eq(st.businessId, businessId))).limit(1);
+    if (!hit) throw new AppError("That record was not found");
+    return;
+  }
   const t = entity === "repair_job" ? s.repairJobs : entity === "used_device" ? s.productSerials : entity === "rental" ? s.rentalOrders : entity === "rental_booking" ? s.rentalBookings : s.contacts;
   const [hit] = await tx.select({ id: t.id }).from(t).where(and(eq(t.id, entityId), eq(t.businessId, businessId))).limit(1);
   if (!hit) throw new AppError("That record was not found");

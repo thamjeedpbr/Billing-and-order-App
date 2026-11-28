@@ -1,6 +1,6 @@
 import "server-only";
 import { cookies, headers } from "next/headers";
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { hashSecret, issueSessionToken, SESSION_COOKIE, SESSION_HOURS, verifySecret } from "./local-auth";
@@ -35,12 +35,12 @@ export async function desktopSignIn(login: string, secret: string, method: "pass
     if (Number(f?.mine ?? 0) >= MAX_FAILS_LOGIN || Number(f?.ipn ?? 0) >= MAX_FAILS_IP) return { r: "locked" as const };
     const rows = await tx.select({ id: s.users.id, authUserId: s.users.authUserId, passwordHash: s.users.passwordHash, pinHash: s.users.servicePinHash })
       .from(s.users)
-      .where(and(isNull(s.users.deletedAt), eq(s.users.isActive, true), eq(s.users.allowLogin, true),
+      .where(and(isNull(s.users.deletedAt), eq(s.users.isActive, true), eq(s.users.allowLogin, true), isNotNull(s.users.authUserId),
         method === "pin" ? eq(sql`lower(${s.users.username})`, who) : or(eq(sql`lower(${s.users.email})`, who), eq(sql`lower(${s.users.username})`, who))))
       .limit(5);
     for (const u of rows) if (await verifySecret(secret, method === "pin" ? u.pinHash : u.passwordHash)) return { r: "ok" as const, u };
     if (method === "password") {
-      const online = await checkOnWebsite(tx, who, secret, rows.filter((u) => !u.passwordHash).map((u) => u.authUserId));
+      const online = await checkOnWebsite(tx, who, secret, rows.filter((u) => !u.passwordHash).flatMap((u) => (u.authUserId ? [u.authUserId] : [])));
       const u = rows.find((x) => x.authUserId === online);
       if (u) { await tx.update(s.users).set({ passwordHash: await hashSecret(secret) }).where(eq(s.users.id, u.id)); return { r: "ok" as const, u }; }
     }
@@ -49,7 +49,7 @@ export async function desktopSignIn(login: string, secret: string, method: "pass
     return { r: "wrong" as const };
   });
   if (verdict.r !== "ok") return verdict.r;
-  (await cookies()).set(SESSION_COOKIE, await issueSessionToken(verdict.u.authUserId), { httpOnly: true, sameSite: "lax", path: "/", maxAge: SESSION_HOURS * 3600 });
+  (await cookies()).set(SESSION_COOKIE, await issueSessionToken(verdict.u.authUserId!), { httpOnly: true, sameSite: "lax", path: "/", maxAge: SESSION_HOURS * 3600 });
   await db.update(s.users).set({ lastLoginAt: new Date() }).where(eq(s.users.id, verdict.u.id));
   return "ok";
 }

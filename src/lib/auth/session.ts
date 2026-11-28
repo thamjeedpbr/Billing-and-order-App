@@ -25,7 +25,8 @@ export class ReadOnlyError extends ForbiddenError {}
 export const READ_ONLY_MESSAGE = "Your plan has ended — the account is read-only (view, print, export). Renew to enter new records.";
 
 export type Session = {
-  user: typeof schema.users.$inferSelect;
+  /** found by its sign-in, so `authUserId` is always set here (people without a sign-in never get a session, docs/32 §1) */
+  user: typeof schema.users.$inferSelect & { authUserId: string };
   business: typeof schema.businesses.$inferSelect | null;
   permissions: Set<string>;
   denied: Set<string>;
