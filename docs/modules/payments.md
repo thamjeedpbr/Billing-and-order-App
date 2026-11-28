@@ -97,6 +97,14 @@ All rows of a save are **one voucher** (`money_vouchers`, numbers `RV-{fy}-{seq}
 
 **Statement button** (dashboard chip + Money header) opens one modal for every statement: customer / supplier (bill-wise, PDF/CSV via the contact statement export), expense head (all entries with running total), staff (salary, advances, other money given), cash / bank account (`paymentAccountStatement`; transfers labelled "Transfer in/out"). `partyStatement()` returns one shape (opening → rows → closing).
 
+## 3b. Quick windows — Receive payment, Make payment, Add expense (built 2026-11-28)
+
+- Any in-app link to `/money/receive`, `/money/pay` or `/expenses/new` (Home keys, Actions panel, menus, contact pages, the simple POS) opens that screen as a pop-up over the current page instead of a page of its own (`components/shell/QuickWindows.tsx`, store `lib/quick-windows.ts`). `?contact=<id>` picks that person. Save closes it and the page underneath refreshes; "Many payments at once" / "Full expense page" in its header still open the full pages. Reload, a new tab or a bookmark open the full page as before.
+- Data comes from the same loader the pages use (`services/money-setup.ts` → `moneySetupFor`; `services/quick-windows.ts` checks the permission).
+- **Minimise** (button or **Alt+M**) parks it in the dock with everything typed; one window of each kind at a time; opening another kind minimises the one showing. Quick windows live as long as the page — a reload closes them. The Money window ("Many payments at once") minimises to the dock the usual way (rows kept for the browser tab).
+- **Esc / ✕** closes; when something is typed it asks first ("Close without saving"; Minimise keeps it). Clicking outside minimises when something is typed, else closes.
+- **Keys:** Alt+R Receive payment · Alt+P Make payment · Alt+X Add expense (from any page, when the user may use them) · Alt+M minimise · Ctrl+S save · F3 search · in Make/Receive payment: type to search, ↓/Enter to pick, type the amount, Enter saves. While a window is open the global keys (and the POS's F-keys and Esc) act inside it, Tab stays inside it. Alt, not Ctrl+M: the desktop app's Window menu minimises the whole program with Ctrl+M on Windows.
+
 ## 4. Cash register
 Open (opening cash) → all POS payments by `is_cash` methods tagged to the register → close: expected per method vs counted (denominations), variance, note; expenses paid from drawer subtract; **register report** per user/date (totals by method, refunds, expenses, opening/closing) — reference `register-report`, `cash_register_transactions` (we derive from `payments.cash_register_id` instead of a separate table).
 

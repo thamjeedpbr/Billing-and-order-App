@@ -1,4 +1,5 @@
 "use client";
+import { openQuickHref } from "@/lib/quick-windows";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -30,7 +31,7 @@ export function NewPanel({ items, onClose }: { items: Quick[]; onClose: () => vo
   const flat = groups.flatMap((x) => x.rows); // display order = keyboard order
 
   const close = () => { setClosing(true); setTimeout(onClose, 140); };
-  const go = (i: Quick) => { onClose(); router.push(i.href); };
+  const go = (i: Quick) => { onClose(); if (!openQuickHref(i.href)) router.push(i.href); };
 
   useEffect(() => { input.current?.focus(); }, []);
   useEffect(() => {

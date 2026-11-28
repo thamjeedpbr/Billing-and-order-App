@@ -358,6 +358,18 @@ function saleListWhere(session: Session, q: SaleListQuery, items = false) {
 }
 const SALE_SORT = { id: s.documents.id, date: s.documents.docDate, total: s.documents.grandTotal, customer: s.contacts.displayName };
 
+/** How many bills each payment tab of the list holds, under the list's other filters (search, dates, status). */
+export async function salePaymentCounts(session: Session, q: SaleListQuery) {
+  assertServerSession(session);
+  const db = await getDb();
+  const rows = await db.select({ p: s.documents.paymentStatus, final: sql<boolean>`${s.documents.status} = 'final'`, n: sql<number>`count(*)` })
+    .from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).where(saleListWhere(session, { ...q, payment: "all" }))
+    .groupBy(s.documents.paymentStatus, sql`${s.documents.status} = 'final'`);
+  const out = { all: 0, paid: 0, due: 0, partial: 0 } as Record<string, number> & { all: number };
+  for (const r of rows) { out.all += Number(r.n); if (r.final && r.p && r.p in out) out[r.p] = (out[r.p] ?? 0) + Number(r.n); }
+  return out;
+}
+
 export async function listSales(session: Session, q: SaleListQuery) {
   assertServerSession(session);
   const db = await getDb(); const page = Math.max(1, q.page ?? 1), pageSize = q.pageSize ?? 30;

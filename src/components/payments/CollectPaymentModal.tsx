@@ -379,7 +379,7 @@ export function CollectPaymentModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div data-pay-sheet className="w-[560px] max-w-[95vw] max-h-[92vh] overflow-auto rounded-[10px] bg-white shadow-[0_16px_48px_rgba(16,24,40,.3)] max-sm:flex max-sm:max-h-[94dvh] max-sm:w-full max-sm:max-w-none max-sm:animate-[sheet-up_.18s_ease-out] max-sm:flex-col max-sm:rounded-t-2xl max-sm:rounded-b-none">
+      <div data-pay-sheet role="dialog" aria-modal="true" className="w-[560px] max-w-[95vw] max-h-[92vh] overflow-auto rounded-[10px] bg-white shadow-[0_16px_48px_rgba(16,24,40,.3)] max-sm:flex max-sm:max-h-[94dvh] max-sm:w-full max-sm:max-w-none max-sm:animate-[sheet-up_.18s_ease-out] max-sm:flex-col max-sm:rounded-t-2xl max-sm:rounded-b-none">
         <div className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-line sm:hidden" aria-hidden />
         <header className="flex h-12 items-center justify-between border-b border-line-soft px-4 text-[15px] font-semibold max-sm:sticky max-sm:top-0 max-sm:z-10 max-sm:shrink-0 max-sm:bg-white max-sm:text-[17px]">
           <span className="min-w-0 truncate">{title}</span>

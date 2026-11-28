@@ -276,6 +276,18 @@ function purchaseListWhere(session: Session, q: PurchaseListQuery, items = false
 const PURCHASE_SORT = { id: s.documents.id, date: s.documents.docDate, total: s.documents.grandTotal, supplier: s.contacts.displayName };
 const purchaseSortCol = (sort?: string) => PURCHASE_SORT[(sort ?? "-id").replace(/^-/, "") as keyof typeof PURCHASE_SORT] ?? s.documents.id;
 
+/** How many purchases each payment tab of the list holds, under the list's other filters (search, dates, stock). */
+export async function purchasePaymentCounts(session: Session, q: PurchaseListQuery) {
+  assertServerSession(session);
+  const db = await getDb();
+  const rows = await db.select({ p: s.documents.paymentStatus, n: sql<number>`count(*)` })
+    .from(s.documents).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).where(purchaseListWhere(session, { ...q, payment: "all" }))
+    .groupBy(s.documents.paymentStatus);
+  const out = { all: 0, paid: 0, due: 0, partial: 0 } as Record<string, number> & { all: number };
+  for (const r of rows) { out.all += Number(r.n); if (r.p && r.p in out) out[r.p] = (out[r.p] ?? 0) + Number(r.n); }
+  return out;
+}
+
 export async function listPurchases(session: Session, q: PurchaseListQuery) {
   assertServerSession(session);
   const db = await getDb();

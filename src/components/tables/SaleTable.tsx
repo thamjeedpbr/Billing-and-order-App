@@ -23,7 +23,9 @@ import type { salesPage } from "@/lib/services/list-actions";
 type Row = Awaited<ReturnType<typeof salesPage>>["rows"][number];
 type Can = { print?: boolean; share?: boolean; pay: boolean; edit: boolean; editFinal: boolean; ret: boolean; deleteDraft: boolean; cancel: boolean; merge?: boolean };
 
-const SM = "!h-9 !px-3 !text-[13.5px]";
+const SM = "!h-8 !px-2.5 !text-[13px]";
+/** The row key shown on the button of the row the cursor is on (InfiniteTable keys). */
+const K = ({ k }: { k: string }) => <span className="row-kbd kbd ml-0.5">{k}</span>;
 const due = (r: Row) => Number(r.grandTotal) - Number(r.paidTotal);
 
 /**
@@ -77,22 +79,23 @@ export function SaleTable({ initial, loadMore, sort, sortLink, sym, businessName
     { key: "cust", label: "Customer", sort: "customer", mobile: "title", card: (r) => <>{r.walkIn || !r.customer ? "Walk-in customer" : r.customer}</>, render: (r) => <CustomerCell r={r} /> },
     { key: "items", label: "Items", mobile: "hide", render: (r) => <span className="whitespace-nowrap text-ink-soft">{r.lineCount != null ? `${Number(r.lineCount)} item${Number(r.lineCount) === 1 ? "" : "s"}` : "—"}</span> },
     { key: "pay", label: "Payment", mobile: "badge", card: (r) => <PaymentStatus r={r} sym={sym} short />, render: (r) => <PaymentStatus r={r} sym={sym} /> },
-    { key: "total", label: "Amount", sort: "total", align: "right", mobile: "value", render: (r) => <span className="amt">{fmt(r.grandTotal, sym)}</span> },
+    { key: "total", label: "Amount", sort: "total", align: "right", mobile: "value", render: (r) => <span className={r.status === "cancelled" ? "tabular-nums text-ink-soft line-through" : "amt"} title={r.status === "cancelled" ? "Cancelled: not money taken" : undefined}>{fmt(r.grandTotal, sym)}</span> },
     { key: "act", label: "Actions", className: "w-px !py-1 text-right", render: (r) => {
       const final = r.status === "final", draft = r.status === "draft";
       return (
-        <span className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
-          {final && can.print !== false && <Button type="button" variant="secondary" className={SM} onClick={() => openSalePrint(r.id, r.subType === "pos" ? "receipt" : "a4")}><Icon name="print" className="h-4 w-4" />Print</Button>}
-          {final && can.share !== false && <Button type="button" variant="secondary" className={SM} onClick={() => setShareRow(r)}><Icon name="whatsapp" className="h-4 w-4" />WhatsApp</Button>}
-          {final && due(r) > 0.005 && can.pay && payment && <Button type="button" variant="money" className={SM} onClick={() => setPayRow(r)}><Icon name="coins" className="h-4 w-4" />Take payment</Button>}
-          {draft && can.edit && <LinkButton href={`/sales/${r.id}/edit`} variant="secondary" className={SM}><Icon name="pencil" className="h-4 w-4" />Continue</LinkButton>}
+        <span className="row-acts inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
+          {final && can.print !== false && <Button type="button" variant="secondary" className={SM} data-row-key="p" onClick={() => openSalePrint(r.id, r.subType === "pos" ? "receipt" : "a4")}><Icon name="print" className="h-4 w-4" />Print<K k="P" /></Button>}
+          {final && can.share !== false && <Button type="button" variant="secondary" className={SM} data-row-key="w" onClick={() => setShareRow(r)}><Icon name="whatsapp" className="h-4 w-4" />WhatsApp<K k="W" /></Button>}
+          {final && due(r) > 0.005 && can.pay && payment && <Button type="button" variant="money" className={SM} data-row-key="t" onClick={() => setPayRow(r)}><Icon name="coins" className="h-4 w-4" />Take payment<K k="T" /></Button>}
+          {draft && can.edit && <LinkButton href={`/sales/${r.id}/edit`} variant="secondary" className={SM} data-row-key="e"><Icon name="pencil" className="h-4 w-4" />Continue<K k="E" /></LinkButton>}
           <MoreMenu items={menu(r)} />
         </span>
       );
     } },
   ];
   return (<>
-    <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/sales/${r.id}`} sort={sort} sortLink={sortLink} empty={empty} selected={(r) => picked.has(r.id)} />
+    <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/sales/${r.id}`} sort={sort} sortLink={sortLink} empty={empty} selected={(r) => picked.has(r.id)}
+      keys={{ hints: [...(can.print !== false ? [["P", "print"] as [string, string]] : []), ...(can.share !== false ? [["W", "WhatsApp"] as [string, string]] : []), ...(can.pay && payment ? [["T", "take payment"] as [string, string]] : []), ...(can.merge ? [["Space", "tick"] as [string, string]] : [])] }} />
     {picked.size > 0 && (
       <div className="fixed bottom-9 left-1/2 z-40 flex -translate-x-1/2 animate-[pop_.12s_ease-out] items-center gap-3 rounded-xl border border-line bg-white py-2 pr-2 pl-4 shadow-[0_12px_32px_rgba(16,24,40,.22)]">
         <span className="text-[13px]"><b>{picked.size}</b> bill{picked.size > 1 ? "s" : ""} of <span className="font-medium">{first?.customer}</span>, <span className="tabular-nums">{fmt([...picked.values()].reduce((a, r) => a + Number(r.grandTotal), 0), sym)}</span></span>
@@ -118,18 +121,15 @@ export function SaleTable({ initial, loadMore, sort, sortLink, sym, businessName
   </>);
 }
 
-/** Number (bold) with the channel icon; when it was made and by whom underneath. */
+/** One line: number (bold), the channel icon, when it was made; who made it and where on hover. */
 function BillCell({ r }: { r: Row }) {
   const tz = useTimeZone();
   const who = [r.by && `by ${r.by}`, r.location].filter(Boolean).join(", ");
   return (
-    <div className="min-w-0 leading-tight">
-      <div className="flex items-center gap-1.5">
-        <Link prefetch={false} href={`/sales/${r.id}`} className="whitespace-nowrap font-semibold text-ink hover:text-brand">{r.docNo ?? `Draft #${r.id}`}</Link>
-        <ChannelIcon channel={r.laneId ? "lanes" : r.subType === "pos" ? "pos" : "invoice"} />
-      </div>
-      <div className="mt-0.5 whitespace-nowrap text-[12px] tabular-nums text-ink-soft">{fmtDateTime(r.docDate, tz)}</div>
-      {who && <div className="whitespace-nowrap text-[11.5px] text-ink-soft">{who}</div>}
+    <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap" title={who || undefined}>
+      <Link prefetch={false} href={`/sales/${r.id}`} className="font-semibold text-ink hover:text-brand">{r.docNo ?? `Draft #${r.id}`}</Link>
+      <ChannelIcon channel={r.laneId ? "lanes" : r.subType === "pos" ? "pos" : "invoice"} />
+      <span className="ml-1 text-[12.5px] tabular-nums text-ink-soft">{fmtDateTime(r.docDate, tz)}</span>
     </div>
   );
 }
@@ -140,14 +140,12 @@ function CustomerCell({ r }: { r: Row }) {
   const phone = r.mobile && r.mobile !== "0000000000" ? r.mobile : null;
   const initials = (r.customer ?? "").split(/\s+/).filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
   return (
-    <div className="flex min-w-0 items-center gap-2.5">
-      <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[12px] font-bold ${walkIn ? "bg-zebra text-ink-soft" : "bg-brand-soft text-brand"}`} aria-hidden>
-        {walkIn ? <Icon name="user" className="h-4 w-4" /> : initials}
+    <div className="flex min-w-0 items-center gap-2 whitespace-nowrap">
+      <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10.5px] font-bold ${walkIn ? "bg-zebra text-ink-soft" : "bg-brand-soft text-brand"}`} aria-hidden>
+        {walkIn ? <Icon name="user" className="h-3.5 w-3.5" /> : initials}
       </span>
-      <div className="min-w-0 leading-tight">
-        <div className="truncate font-medium">{walkIn ? "Walk-in customer" : r.customer}</div>
-        {phone ? <a href={`tel:${phone}`} className="text-[12px] tabular-nums text-ink-soft hover:text-brand">{phone}</a> : <span className="text-[12px] text-ink-soft">No phone</span>}
-      </div>
+      <span className={`truncate font-medium ${walkIn ? "text-ink-soft" : ""}`}>{walkIn ? "Walk-in customer" : r.customer}</span>
+      {phone && <a href={`tel:${phone}`} className="text-[12.5px] tabular-nums text-ink-soft hover:text-brand">{phone}</a>}
     </div>
   );
 }
@@ -163,9 +161,9 @@ function PaymentStatus({ r, sym, short = false }: { r: Row; sym: string; /** the
   else if (p <= 0.005) { badge = <Badge tone="red">Not paid</Badge>; under = `${fmt(left, sym)} due`; }
   else { badge = <Badge tone="amber">Part paid</Badge>; under = `${fmt(p, sym)} paid, ${fmt(left, sym)} due`; }
   return (
-    <div className="leading-tight">
+    <div className="flex items-center gap-1.5 whitespace-nowrap leading-tight">
       {badge}
-      {under && !short && <div className="mt-1 whitespace-nowrap text-[12px] tabular-nums text-ink-soft">{under}</div>}
+      {under && !short && <span className="text-[12.5px] tabular-nums text-ink-soft">{under}</span>}
     </div>
   );
 }

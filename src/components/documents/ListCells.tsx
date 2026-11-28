@@ -33,7 +33,16 @@ export function ChannelIcon({ channel }: { channel: Channel }) {
 }
 
 /** Number (link) + channel icon on top, date (and time) underneath, anything extra after the date. */
-export function DocCell({ no, href, date, withTime = true, channel, extra, tag }: { no: ReactNode; href?: string | null; date: Date | string | null; withTime?: boolean; channel?: Channel; extra?: ReactNode; tag?: ReactNode }) {
+export function DocCell({ no, href, date, withTime = true, channel, extra, tag, inline }: { no: ReactNode; href?: string | null; date: Date | string | null; withTime?: boolean; channel?: Channel; extra?: ReactNode; tag?: ReactNode;
+  /** one line: number, icon, date; `extra` goes into the hover title (docs/mockups/ui-polish.html) */ inline?: boolean }) {
+  if (inline) return (
+    <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap" title={typeof extra === "string" ? extra : undefined}>
+      {href ? <Link prefetch={false} href={href} className="font-semibold text-ink hover:text-brand">{no}</Link> : <span className="font-semibold">{no}</span>}
+      {channel && <ChannelIcon channel={channel} />}
+      {tag}
+      <span className="ml-1 text-[12.5px] tabular-nums text-ink-soft">{withTime ? fmtDateTime(date) : fmtDateShort(date)}</span>
+    </div>
+  );
   return (
     <div className="min-w-0">
       <div className="flex items-center gap-1.5">
@@ -47,8 +56,14 @@ export function DocCell({ no, href, date, withTime = true, channel, extra, tag }
 }
 
 /** Customer / supplier: name, and the mobile underneath when there is a real one. */
-export function PartyCell({ name, mobile, fallback = "Walk-in" }: { name: string | null | undefined; mobile?: string | null; fallback?: string }) {
+export function PartyCell({ name, mobile, fallback = "Walk-in", inline }: { name: string | null | undefined; mobile?: string | null; fallback?: string; /** name and mobile on one line */ inline?: boolean }) {
   const phone = mobile && mobile !== "0000000000" ? mobile : null;
+  if (inline) return (
+    <div className="flex min-w-0 items-center gap-2 whitespace-nowrap">
+      <span className={`truncate font-medium ${name ? "" : "text-ink-soft"}`}>{name || fallback}</span>
+      {phone && <a href={`tel:${phone}`} className="text-[12.5px] tabular-nums text-ink-soft hover:text-brand">{phone}</a>}
+    </div>
+  );
   return (
     <div className="min-w-0">
       <div className="truncate font-medium">{name || fallback}</div>

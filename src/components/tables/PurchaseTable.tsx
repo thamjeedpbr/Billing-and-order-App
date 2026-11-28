@@ -19,7 +19,9 @@ import { useTimeZone } from "@/components/phone/CountryContext";
 type Row = Awaited<ReturnType<typeof purchasesPage>>["rows"][number];
 type Can = { edit: boolean; pay: boolean; receive: boolean; ret: boolean; cancel: boolean };
 
-const SM = "!h-9 !px-3 !text-[13.5px]";
+const SM = "!h-8 !px-2.5 !text-[13px]";
+/** The row key shown on the button of the row the cursor is on (InfiniteTable keys). */
+const K = ({ k }: { k: string }) => <span className="row-kbd kbd ml-0.5">{k}</span>;
 const dueOf = (r: Row) => Number(r.grandTotal) - Number(r.paidTotal);
 /** Where the stock is, in the shop's words (the saved status stays ordered / partially_received / received / cancelled). */
 const STOCK: Record<string, { label: string; tone: "neutral" | "green" | "amber" | "red" }> = {
@@ -59,33 +61,34 @@ export function PurchaseTable({ initial, loadMore, sort, sortLink, sym, can, pay
   };
   const cols: Col<Row>[] = [
     { key: "no", label: "Purchase", sort: "date", mobile: "sub", card: (r) => <span className="tabular-nums">{r.docNo ?? `#${r.id}`}, {fmtDate(r.docDate, tz)}</span>,
-      render: (r) => <DocCell no={r.docNo ?? `#${r.id}`} href={`/purchases/${r.id}`} date={r.docDate} withTime={false} extra={r.referenceNo ? `Their bill ${r.referenceNo}` : null} /> },
-    { key: "supplier", label: "Supplier", sort: "supplier", mobile: "title", card: (r) => <>{r.supplier ?? "No supplier"}</>, render: (r) => <PartyCell name={r.supplier} mobile={r.supplierMobile} fallback="No supplier" /> },
+      render: (r) => <DocCell inline no={r.docNo ?? `#${r.id}`} href={`/purchases/${r.id}`} date={r.docDate} withTime={false} extra={r.referenceNo ? `Their bill ${r.referenceNo}` : null} /> },
+    { key: "supplier", label: "Supplier", sort: "supplier", mobile: "title", card: (r) => <>{r.supplier ?? "No supplier"}</>, render: (r) => <PartyCell inline name={r.supplier} mobile={r.supplierMobile} fallback="No supplier" /> },
     { key: "items", label: "Items", mobile: "hide", render: (r) => <span className="whitespace-nowrap text-ink-soft">{Number(r.lineCount)} item{Number(r.lineCount) === 1 ? "" : "s"}</span> },
     { key: "stock", label: "Stock", mobile: "sub", card: (r) => <>{STOCK[r.status]?.label ?? r.status}</>, render: (r) => {
       const st = STOCK[r.status] ?? { label: r.status, tone: "neutral" as const };
       return (
-        <div className="leading-tight">
+        <div className="flex items-center gap-1.5 whitespace-nowrap leading-tight">
           <Badge tone={st.tone}>{st.label}</Badge>
-          {r.expectedAt && (r.status === "ordered" || r.status === "partially_received") && <div className="mt-1 whitespace-nowrap text-[12px] text-ink-soft">expected {fmtDate(r.expectedAt, tz)}</div>}
+          {r.expectedAt && (r.status === "ordered" || r.status === "partially_received") && <span className="text-[12.5px] text-ink-soft">expected {fmtDate(r.expectedAt, tz)}</span>}
         </div>
       );
     } },
     { key: "pay", label: "Payment", mobile: "badge", card: (r) => <PaymentStatus r={r} sym={sym} short />, render: (r) => <PaymentStatus r={r} sym={sym} /> },
-    { key: "total", label: "Amount", sort: "total", align: "right", mobile: "value", render: (r) => <span className="amt">{fmt(r.grandTotal, sym)}</span> },
+    { key: "total", label: "Amount", sort: "total", align: "right", mobile: "value", render: (r) => <span className={r.status === "cancelled" ? "tabular-nums text-ink-soft line-through" : "amt"} title={r.status === "cancelled" ? "Cancelled: nothing owed" : undefined}>{fmt(r.grandTotal, sym)}</span> },
     { key: "act", label: "Actions", className: "w-px !py-1 text-right", render: (r) => {
       const open = r.status === "ordered" || r.status === "partially_received";
       return (
-        <span className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
-          {open && can.receive && <LinkButton href={`/purchases/${r.id}/receive`} variant="money" className={SM}><Icon name="check" className="h-4 w-4" />Receive stock</LinkButton>}
-          {r.status !== "cancelled" && dueOf(r) > 0.005 && can.pay && payment && <Button type="button" variant={open && can.receive ? "secondary" : "money"} className={SM} onClick={() => setPayRow(r)}><Icon name="coins" className="h-4 w-4" />Pay</Button>}
+        <span className="row-acts inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
+          {open && can.receive && <LinkButton href={`/purchases/${r.id}/receive`} variant="money" className={SM} data-row-key="r"><Icon name="check" className="h-4 w-4" />Receive stock<K k="R" /></LinkButton>}
+          {r.status !== "cancelled" && dueOf(r) > 0.005 && can.pay && payment && <Button type="button" variant={open && can.receive ? "secondary" : "money"} className={SM} data-row-key="p" onClick={() => setPayRow(r)}><Icon name="coins" className="h-4 w-4" />Pay<K k="P" /></Button>}
           <MoreMenu items={menu(r)} />
         </span>
       );
     } },
   ];
   return (<>
-    <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/purchases/${r.id}`} sort={sort} sortLink={sortLink} empty={empty} />
+    <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/purchases/${r.id}`} sort={sort} sortLink={sortLink} empty={empty}
+      keys={{ hints: [...(can.receive ? [["R", "receive stock"] as [string, string]] : []), ...(can.pay && payment ? [["P", "pay"] as [string, string]] : [])] }} />
     {/* outside the table: a click inside a row opens the purchase */}
     {payRow && payment && (
       <PurchasePaySheet id={payRow.id} docNo={payRow.docNo} supplier={payRow.supplier} supplierId={payRow.contactId} due={dueOf(payRow)} methods={payment.methods} accounts={payment.accounts} sym={sym}
@@ -106,9 +109,9 @@ function PaymentStatus({ r, sym, short = false }: { r: Row; sym: string; /** the
   else if (p <= 0.005) { badge = <Badge tone="red">Not paid</Badge>; under = `${fmt(left, sym)} to pay`; }
   else { badge = <Badge tone="amber">Part paid</Badge>; under = `${fmt(p, sym)} paid, ${fmt(left, sym)} to pay`; }
   return (
-    <div className="leading-tight">
+    <div className="flex items-center gap-1.5 whitespace-nowrap leading-tight">
       {badge}
-      {under && !short && <div className="mt-1 whitespace-nowrap text-[12px] tabular-nums text-ink-soft">{under}</div>}
+      {under && !short && <span className="text-[12.5px] tabular-nums text-ink-soft">{under}</span>}
     </div>
   );
 }

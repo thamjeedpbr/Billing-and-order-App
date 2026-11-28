@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
@@ -40,7 +40,7 @@ const GRID: Record<number, string> = { 1: "sm:grid-cols-1", 2: "sm:grid-cols-2",
  * staff, unpaid expenses, customers with an advance and expense heads; the tiles under it narrow that search, and what
  * is picked opens below them — a new expense and a customer's advance given back included.
  */
-export function SimpleMoney({ direction, sym, locationId, locationName, methods, accounts, can, today, initialContact = null }: {
+export function SimpleMoney({ direction, sym, locationId, locationName, methods, accounts, can, today, initialContact = null, win }: {
   direction: "in" | "out"; sym: string; locationId: number; locationName: string | null;
   methods: PaymentMethodOption[]; accounts: PaymentAccountOption[];
   can: { contacts: boolean; addCustomer: boolean; expense: boolean; transfer: boolean; refund?: boolean; payExpense?: boolean; addHead?: boolean };
@@ -48,6 +48,8 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
   today?: string;
   /** Opened for one person (?contact=): that person is already picked. */
   initialContact?: { id: number; name: string; mobile: string | null } | null;
+  /** Drawn inside a quick window (shell/QuickWindows.tsx): no page header; Done closes the window; it is told when something unsaved is on screen. */
+  win?: { onDone: () => void; onState: (s: { dirty: boolean; subtitle?: string }) => void };
 }) {
   const tz = useTimeZone();
   const router = useRouter();
@@ -180,6 +182,12 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
   const pick = (p: Picked) => { setDone(null); setParty(p); setHead(null); clearMoney(); };
   const pickHead = (h: Head) => { setDone(null); setPurpose("expense"); setParty(null); setHead(h); setQ(""); clearMoney(); };
 
+  // the quick window's dock line and its "close without saving?" question
+  const dirty = !done && (!!party && party.id !== initialContact?.id || !!head || !!adding || newHead !== null || touched && !!text || purpose === "move" && (!!fromId || !!toId || !!text) || !!note || !!referenceNo);
+  const winState = win?.onState;
+  const subtitle = done ? undefined : [party?.name ?? head?.name ?? (purpose === "move" ? "Move money" : null), amount.gt(0.005) ? fmt(amount, sym) : null].filter(Boolean).join(", ") || undefined;
+  useEffect(() => { winState?.({ dirty, subtitle }); }, [winState, dirty, subtitle]);
+
   const save = () => {
     setError(null);
     if (amount.lte(0.005)) return setError("Type the amount.");
@@ -250,7 +258,7 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
 
   const quick = owed && owed.gt(0.005) ? [500, 1000, 2000, 5000, 10000].filter((n) => owed.gt(n)).slice(-3) : [];
   // a plain function, not a component: a component declared here would be a new one on every render and remount the form
-  const frame = (children: React.ReactNode) => (
+  const frame = (children: React.ReactNode) => win ? <div className="w-full">{children}</div> : (
     <div className={`mx-auto w-full ${receive ? "max-w-[520px]" : "max-w-[600px]"} lg:max-w-[1180px]`}>
       <div className="mb-3 flex items-center gap-2">
         <Link href="/dashboard" data-hotkey="cancel" className="-ml-1 rounded-md p-1 text-ink-soft hover:bg-sel hover:text-ink" title="Back (Esc)" aria-label="Back"><Icon name="back" className="h-[18px] w-[18px]" /></Link>
@@ -274,7 +282,7 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
           <div className="mt-0.5 text-[13px] text-ink-soft">Saved as {done.docNo}</div>
           <div className="mt-4 grid grid-cols-2 gap-2">
             <Button type="button" variant="secondary" onClick={reset} autoFocus>{receive ? "Receive another" : purpose === "expense" ? "Add another expense" : "Make another"}</Button>
-            {done.contactId ? <LinkButton href={`/contacts/${done.contactId}`} variant="primary">Open their account</LinkButton> : <LinkButton href="/dashboard" variant="primary">Done</LinkButton>}
+            {done.contactId ? <LinkButton href={`/contacts/${done.contactId}`} variant="primary">Open their account</LinkButton> : win ? <Button type="button" variant="primary" onClick={win.onDone}>Done</Button> : <LinkButton href="/dashboard" variant="primary">Done</LinkButton>}
           </div>
         </Card>
   );
@@ -342,7 +350,7 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
   const payForm = (o: { amountLabel: string; button: string; autoFocus?: boolean; payeePicker?: boolean }) => (
     <>
       <div>
-        <AmountField sym={sym} value={amountText} onChange={setAmount} label={o.amountLabel} autoFocus={o.autoFocus} />
+        <AmountField sym={sym} value={amountText} onChange={setAmount} label={o.amountLabel} autoFocus={o.autoFocus} onEnter={() => { if (!pending && amount.gt(0.005) && method && !tooMuch) save(); }} />
         {owed && owed.gt(0.005) && (
           <div className="mt-2 flex flex-wrap gap-1.5">
             <Chip on={amount.minus(owed).abs().lte(0.005)} onClick={() => setAmount(owed.toFixed(2))}>All {fmt(owed, sym)}</Chip>
@@ -411,7 +419,7 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
 
       {tooMuch && <Alert>{tooMuch}</Alert>}
       {error && !tooMuch && <Alert>{error}</Alert>}
-      <Button type="button" variant="money" disabled={pending || amount.lte(0.005) || !method || !!tooMuch} onClick={save} className="!h-[52px] w-full !text-[17px]">
+      <Button type="button" variant="money" data-hotkey="save" disabled={pending || amount.lte(0.005) || !method || !!tooMuch} onClick={save} className="!h-[52px] w-full !text-[17px]">
         {pending ? "Saving" : amount.gt(0.005) ? `${o.button}, ${fmt(amount, sym)}` : o.button}
       </Button>
     </>
@@ -606,10 +614,10 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
             <Field label="Take it from"><Select value={fromId} onChange={(e) => setFromId(e.target.value)}><option value="">Pick an account</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
             <Field label="Put it into"><Select value={toId} onChange={(e) => setToId(e.target.value)}><option value="">Pick an account</option>{accounts.filter((a) => String(a.id) !== fromId).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
           </div>
-          <AmountField sym={sym} value={amountText} onChange={setAmount} label="How much?" />
+          <AmountField sym={sym} value={amountText} onChange={setAmount} label="How much?" onEnter={() => { if (!pending && fromId && toId && amount.gt(0.005)) save(); }} />
           <Field label="Note"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="For example, cash deposited at the bank" /></Field>
           {error && <Alert>{error}</Alert>}
-          <Button type="button" variant="money" disabled={pending || !fromId || !toId || amount.lte(0.005)} onClick={save} className="!h-[52px] w-full !text-[17px]">{pending ? "Saving" : amount.gt(0.005) ? `Move ${fmt(amount, sym)}` : "Move money"}</Button>
+          <Button type="button" variant="money" data-hotkey="save" disabled={pending || !fromId || !toId || amount.lte(0.005)} onClick={save} className="!h-[52px] w-full !text-[17px]">{pending ? "Saving" : amount.gt(0.005) ? `Move ${fmt(amount, sym)}` : "Move money"}</Button>
         </Card>
         )}
 
@@ -673,13 +681,22 @@ function ResultList({ groups, flat, hi, row, stale, sel }: { groups: Array<{ tit
   );
 }
 
-function AmountField({ sym, value, onChange, label, autoFocus }: { sym: string; value: string; onChange: (v: string) => void; label: string; autoFocus?: boolean }) {
+/** Enter saves (when the button would): the keyboard path is search, ↓/Enter to pick, type the amount, Enter. */
+function AmountField({ sym, value, onChange, label, autoFocus, onEnter }: { sym: string; value: string; onChange: (v: string) => void; label: string; autoFocus?: boolean; onEnter?: () => void }) {
+  // The amount starts as everything owed, which arrives a moment after the field has focus: select it then, so the
+  // first key typed replaces it instead of being added to the end (₹9,000 + "250" must not become 9000.00250).
+  const ref = useRef<HTMLInputElement>(null);
+  const typed = useRef<string | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (el && value !== typed.current && document.activeElement === el) el.select();
+  }, [value]);
   return (
     <label className="block">
       <span className="mb-2 block text-[15.5px] font-semibold">{label}</span>
       <span className="relative block">
         <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[20px] font-medium text-ink-soft">{sym}</span>
-        <Input value={value} onChange={(e) => onChange(e.target.value)} onFocus={(e) => e.currentTarget.select()} inputMode="decimal" placeholder="0.00" autoFocus={autoFocus} className="!h-[50px] !pl-9 !text-[24px] font-semibold tabular-nums" />
+        <Input ref={ref} value={value} onChange={(e) => { typed.current = e.target.value.replace(/[^0-9.]/g, ""); onChange(e.target.value); }} onFocus={(e) => e.currentTarget.select()} onKeyDown={(e) => { if (e.key === "Enter" && onEnter) { e.preventDefault(); onEnter(); } }} inputMode="decimal" placeholder="0.00" autoFocus={autoFocus} className="!h-[50px] !pl-9 !text-[24px] font-semibold tabular-nums" />
       </span>
     </label>
   );

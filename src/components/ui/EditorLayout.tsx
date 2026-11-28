@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/shell/icons";
 
 /**
@@ -67,10 +67,21 @@ export function SideMore({ title = "More options", summary, forceOpen = false, d
 export function Steps({ steps }: { steps: Array<{ label: string; done: boolean }> }) {
   const open = steps.findIndex((s) => !s.done);
   const cur = open === -1 ? steps.length - 1 : open;
+  // Alt+1, Alt+2…: jump to that step's part of the form (marked data-step="1"… by the screen)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || !/^Digit[1-9]$/.test(e.code) || document.querySelector("dialog[open], [aria-modal='true']")) return;
+      const box = document.querySelector(`[data-step="${e.code.slice(5)}"]`);
+      const f = box?.querySelector<HTMLElement>("input:not([type=hidden]):not(:disabled),button:not(:disabled),select:not(:disabled),textarea:not(:disabled)");
+      if (f) { e.preventDefault(); f.focus(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   return (
     <ol className="hidden items-center gap-2 lg:flex" aria-label="Progress">
       {steps.map((s, i) => (
-        <li key={s.label} className="flex items-center gap-2">
+        <li key={s.label} className="flex items-center gap-2" title={`Alt+${i + 1}`}>
           {i > 0 && <span className="h-px w-4 bg-line" aria-hidden />}
           <span className={`flex items-center gap-1.5 text-[13px] ${i === cur ? "font-semibold text-ink" : "text-ink-soft"}`}>
             <i className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-semibold not-italic ${s.done ? "bg-accent text-white" : i === cur ? "border-[1.5px] border-accent text-accent" : "border border-line text-ink-soft"}`}>
@@ -84,9 +95,10 @@ export function Steps({ steps }: { steps: Array<{ label: string; done: boolean }
   );
 }
 
-export function SideSection({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+export function SideSection({ title, hint, step, children }: { title: string; hint?: string; /** Alt+<step> jumps here (see Steps) */ step?: number; children: ReactNode }) {
+  hint ??= step ? `Alt+${step}` : undefined;
   return (
-    <section className="flex flex-col gap-2 border-b border-line-soft p-3">
+    <section data-step={step} className="flex flex-col gap-2 border-b border-line-soft p-3">
       <div className="flex items-center justify-between"><span className="text-[14px] font-semibold text-ink">{title}</span>{hint && <span className="kbd text-ink-soft">{hint}</span>}</div>
       {children}
     </section>

@@ -357,7 +357,7 @@ export function SaleForm({
 
   // Customer: in the side panel, like every other choice on the bill (search, balance, add on the spot)
   const customerSection = (
-    <SideSection title="Customer">
+    <SideSection title="Customer" step={1}>
       {editFinal?.walkIn && <p className="text-[13px] text-ink-soft">Walk-in bill. Pick a customer to move it, with its payments, onto their account.</p>}
       <CustomerPicker
         customers={custList} value={contactId} sym={sym} priceGroupName={priceGroupName}
@@ -500,7 +500,7 @@ export function SaleForm({
             </SideSection>
 
             {!editFinal && (
-              <SideSection title={asOrder ? "Any advance now?" : "How is the customer paying?"}>
+              <SideSection title={asOrder ? "Any advance now?" : "How is the customer paying?"} step={3}>
                 {walletAvail > 0.005 && !asOrder && (
                   <label className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 ${useWallet ? "border-accent bg-brand-soft" : "border-line"}`}>
                     <input type="checkbox" checked={useWallet} onChange={(e) => setUseWallet(e.target.checked)} className="h-4 w-4 accent-accent" />
@@ -772,6 +772,7 @@ export function SaleForm({
           </div>
         )}
 
+        <div data-step="2" className="contents">
         <LineGrid
           kind="sale" lines={lines} setLines={setLines} sym={sym} taxCats={taxCats}
           cols={{ unitPrice: col.unit_price, taxMode: col.tax_mode, discount: col.discount && perms.discount, tax: col.tax }} lockPrice={!perms.price}
@@ -779,6 +780,7 @@ export function SaleForm({
           priceGroups={priceGroups} makeLine={makeLine} makeCustom={makeCustom} autoFocus={!id}
           locationId={locationId ? Number(locationId) : null} priceGroupId={priceGroup ? Number(priceGroup) : null}
         />
+        </div>
       </EditorLayout>
       {payModalOpen && (
         <CollectPaymentModal

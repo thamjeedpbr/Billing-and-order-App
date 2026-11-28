@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { requirePermission, can } from "@/lib/auth/session";
 import { getPurchase, purchaseReturns } from "@/lib/services/purchases";
 import { purchaseFormOptions } from "@/lib/services/purchase-options";
-import { Badge, Card, LinkButton, RecordHeader } from "@/components/ui";
+import { Badge, Card, Keyed, KeyLine, LinkButton, RecordHeader } from "@/components/ui";
 import { PurchasePaymentForm, DeletePaymentButton } from "@/components/purchases/PaymentForm";
 import { PurchaseStatusActions } from "@/components/purchases/StatusActions";
 import { fmt } from "@/components/documents/money";
@@ -12,6 +12,9 @@ import { fmtDateTime, fmtDate } from "@/lib/format";
 import { CancelReturnButton } from "@/components/returns/CancelReturnButton";
 
 const STATUS_TONE: Record<string, "neutral" | "green" | "amber" | "red" | "blue"> = { ordered: "blue", partially_received: "amber", received: "green", cancelled: "red" };
+/** The stock and payment states in the shop's words, as on the Purchases list. */
+const STATUS_WORD: Record<string, string> = { ordered: "Not here yet", partially_received: "Part received", received: "Received", cancelled: "Cancelled" };
+const PAY_WORD: Record<string, string> = { paid: "Paid", partial: "Part paid", due: "Not paid" };
 
 export default async function PurchaseView({ params, searchParams }: { params: Promise<{ id: string }>; searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   const { id } = await params;
@@ -22,19 +25,26 @@ export default async function PurchaseView({ params, searchParams }: { params: P
   const returned = returns.reduce((a, r) => a + Number(r.d.grandTotal), 0);
   const sym = o.sym; const due = Number(p.grandTotal) - Number(p.paidTotal) - returned;
   const open = p.status === "ordered" || p.status === "partially_received";
+  const canReceive = open && can(session, "purchase.receive"), canEdit = p.status === "ordered" && can(session, "purchase.update");
+  const canReturn = (p.status === "received" || p.status === "partially_received") && can(session, "purchase.return.create");
+  const canLabels = (p.status === "received" || p.status === "partially_received") && can(session, "product.print_labels");
+  // columns no line uses stay off the grid
+  const hasDisc = p.lines.some((r) => Number(r.l.lineDiscountValue)), hasTax = p.lines.some((r) => r.taxCategory), hasBatch = p.lines.some((r) => r.l.lotNumber), hasExpiry = p.lines.some((r) => r.l.expiryDate);
+  const payTone = p.paymentStatus === "paid" ? "green" : p.paymentStatus === "partial" ? "amber" : "red";
   const receipts = (p.meta.receipts as Array<{ at: string; lines: Array<{ lineId: number; quantity: number; lotNumber: string | null }> }> | undefined) ?? [];
   return (
     <div>
-      <RecordHeader backHref="/purchases" title={p.docNo ?? `Purchase #${p.id}`} meta={<>{p.supplier?.displayName} · {p.location?.name} · {fmtDate(p.docDate)}{p.referenceNo && ` · ref ${p.referenceNo}`}</>}
-        pills={<><Badge tone={STATUS_TONE[p.status] ?? "neutral"}>{p.status.replace("_", " ")}</Badge>{p.status !== "cancelled" && <Badge tone={p.paymentStatus === "paid" ? "green" : p.paymentStatus === "partial" ? "amber" : "red"}>{p.paymentStatus}</Badge>}</>}
+      <RecordHeader backHref="/purchases" title={p.docNo ?? `Purchase #${p.id}`} meta={<>{p.supplier ? <Link href={`/contacts/${p.contactId}`} className="text-brand hover:underline">{p.supplier.displayName}</Link> : "No supplier"} · {p.location?.name} · {fmtDate(p.docDate)}{p.referenceNo && ` · ref ${p.referenceNo}`}</>}
+        pills={<><Badge tone={STATUS_TONE[p.status] ?? "neutral"}>{STATUS_WORD[p.status] ?? p.status.replace("_", " ")}</Badge>{p.status !== "cancelled" && <Badge tone={payTone}>{PAY_WORD[p.paymentStatus] ?? p.paymentStatus}</Badge>}</>}
         actions={<>
-          {open && can(session, "purchase.receive") && <LinkButton href={`/purchases/${p.id}/receive`} variant="money" hotkey="F2" data-hotkey="new">Receive goods</LinkButton>}
-          {p.status === "ordered" && can(session, "purchase.update") && <LinkButton href={`/purchases/${p.id}/edit`}>Edit</LinkButton>}
-          {(p.status === "received" || p.status === "partially_received") && can(session, "purchase.return.create") && <LinkButton href={`/purchases/${p.id}/return`}>Return to supplier</LinkButton>}
-          <LinkButton variant="ghost" href={`/print/purchases/${p.id}`} target="_blank">{p.status === "ordered" ? "Print PO" : "Print"}</LinkButton>
-          {(p.status === "received" || p.status === "partially_received") && can(session, "product.print_labels") && <LinkButton variant="ghost" href={`/products/labels?doc=${p.id}`} title="Barcode labels for what was received, with this purchase's batches">Print labels</LinkButton>}
+          {canReceive && <Keyed k="R" label="receive goods"><LinkButton href={`/purchases/${p.id}/receive`} variant="money" hotkey="F2" data-hotkey="new">Receive goods</LinkButton></Keyed>}
+          {canEdit && <Keyed k="E" label="edit"><LinkButton href={`/purchases/${p.id}/edit`}>Edit</LinkButton></Keyed>}
+          {canReturn && <Keyed k="B" label="send back to the supplier"><LinkButton href={`/purchases/${p.id}/return`}>Return to supplier</LinkButton></Keyed>}
+          <Keyed k="P" label="print"><LinkButton variant="ghost" href={`/print/purchases/${p.id}`} target="_blank">{p.status === "ordered" ? "Print PO" : "Print"}</LinkButton></Keyed>
+          {canLabels && <Keyed k="L" label="print labels"><LinkButton variant="ghost" href={`/products/labels?doc=${p.id}`} title="Barcode labels for what was received, with this purchase's batches">Print labels</LinkButton></Keyed>}
           {can(session, "purchase.update_status") && <PurchaseStatusActions id={p.id} status={p.status} canCancel={can(session, "purchase.delete")} />}
         </>} />
+      <KeyLine keys={[canReceive && ["R", "receive"], canEdit && ["E", "edit"], p.status !== "cancelled" && due > 0.005 && can(session, "purchase.add_payment") && ["F8", "pay"], canReturn && ["B", "send back"], ["P", "print"], canLabels && ["L", "labels"], ["Esc", "back to the list"]]} />
       {justReceived && (p.status === "received" || p.status === "partially_received") && can(session, "product.print_labels") && (
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-line bg-sel px-3 py-2 text-[13px]">
           <span>Stock is in. Print barcode labels for what came in? One label per piece received, with this purchase&apos;s batch and expiry.</span>
@@ -45,7 +55,7 @@ export default async function PurchaseView({ params, searchParams }: { params: P
         <div className="flex flex-col gap-3">
           <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
             <table className="dt">
-              <thead><tr><th className="w-8 num">#</th><th>Item</th><th className="num">Ordered</th><th className="num">Received</th><th className="num">Unit cost</th><th className="num">Disc.</th><th>Tax</th><th className="num">Line total</th><th>Batch</th><th>Expiry</th></tr></thead>
+              <thead><tr><th className="w-8 num">#</th><th>Item</th><th className="num">Ordered</th><th className="num">Received</th><th className="num">Unit cost</th>{hasDisc && <th className="num">Discount</th>}{hasTax && <th>Tax</th>}<th className="num">Line total</th>{hasBatch && <th>Batch</th>}{hasExpiry && <th>Expiry</th>}</tr></thead>
               <tbody>{p.lines.map((r) => (
                 <tr key={r.l.id}>
                   <td className="num text-ink-soft">{r.l.lineNo}</td>
@@ -53,10 +63,10 @@ export default async function PurchaseView({ params, searchParams }: { params: P
                   <td className="num">{Number(r.l.quantityOrdered ?? r.l.quantity)} {r.unit}</td>
                   <td className={`num ${r.l.quantityReceived && Number(r.l.quantityReceived) < Number(r.l.quantityOrdered ?? r.l.quantity) ? "text-accent-2" : ""}`}>{r.l.quantityReceived ? Number(r.l.quantityReceived) : "—"}{Number(r.l.quantityReturned) > 0 && <div className="text-[10.5px] text-ink-soft">−{Number(r.l.quantityReturned)} returned</div>}</td>
                   <td className="num">{fmt(r.l.unitPriceExc, sym)}</td>
-                  <td className="num text-ink-soft">{Number(r.l.lineDiscountValue) ? `${Number(r.l.lineDiscountValue)}${r.l.lineDiscountType === "percentage" ? "%" : ""}` : "—"}</td>
-                  <td className="text-ink-soft">{r.taxCategory ?? "—"}</td>
+                  {hasDisc && <td className="num text-ink-soft">{Number(r.l.lineDiscountValue) ? `${Number(r.l.lineDiscountValue)}${r.l.lineDiscountType === "percentage" ? "%" : ""}` : "—"}</td>}
+                  {hasTax && <td className="text-ink-soft">{r.taxCategory ?? "—"}</td>}
                   <td className="num font-semibold">{fmt(r.l.lineTotal, sym)}</td>
-                  <td className="font-mono text-[12px]">{r.l.lotNumber ?? "—"}</td><td className="tabular-nums">{r.l.expiryDate ? fmtDate(r.l.expiryDate) : "—"}</td>
+                  {hasBatch && <td className="font-mono text-[12px]">{r.l.lotNumber ?? "—"}</td>}{hasExpiry && <td className="tabular-nums">{r.l.expiryDate ? fmtDate(r.l.expiryDate) : "—"}</td>}
                 </tr>))}</tbody>
             </table>
           </div>
@@ -66,7 +76,7 @@ export default async function PurchaseView({ params, searchParams }: { params: P
         </div>
         <div className="flex flex-col gap-3">
           <div className="rounded-md border border-line bg-white shadow-[var(--shadow)]">
-            <div className="flex h-9 items-center justify-between border-b border-line-soft px-3"><span className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Money</span>{p.status !== "cancelled" && <Badge tone={p.paymentStatus === "paid" ? "green" : p.paymentStatus === "partial" ? "amber" : "red"}>{p.paymentStatus}</Badge>}</div>
+            <div className="flex h-9 items-center justify-between border-b border-line-soft px-3"><span className="text-[13.5px] font-semibold text-ink">Money</span>{p.status !== "cancelled" && <Badge tone={payTone}>{PAY_WORD[p.paymentStatus] ?? p.paymentStatus}</Badge>}</div>
             <dl className="grid grid-cols-[1fr_auto] gap-y-1 px-3 py-2 text-[13px]">
               <dt className="text-ink-soft">Subtotal</dt><dd className="text-right tabular-nums">{fmt(p.subtotal, sym)}</dd>
               {Number(p.discountAmount) > 0 && <><dt className="text-ink-soft">Discount</dt><dd className="text-right tabular-nums text-accent">−{fmt(p.discountAmount, sym)}</dd></>}
@@ -74,11 +84,11 @@ export default async function PurchaseView({ params, searchParams }: { params: P
               {p.taxBreakup.map((c) => <Fragment key={c.component + c.rate}><dt className="pl-3 text-[11.5px] text-ink-soft">{c.component} {c.rate}%</dt><dd className="text-right text-[11.5px] tabular-nums text-ink-soft">{fmt(c.amount, sym)}</dd></Fragment>)}
               {Number(p.shippingCharges) > 0 && <><dt className="text-ink-soft">Shipping</dt><dd className="text-right tabular-nums">{fmt(p.shippingCharges, sym)}</dd></>}
               {p.otherCharges.map((c, i) => <Fragment key={i}><dt className="text-ink-soft">{c.label}</dt><dd className="text-right tabular-nums">{fmt(c.amount, sym)}</dd></Fragment>)}
-              <dt className="border-t border-line-soft pt-1 font-semibold">Grand total</dt><dd className="border-t border-line-soft pt-1 text-right font-semibold tabular-nums">{fmt(p.grandTotal, sym)}</dd>
+              <dt className="border-t border-line-soft pt-1 font-semibold">Purchase total</dt><dd className="border-t border-line-soft pt-1 text-right font-semibold tabular-nums">{fmt(p.grandTotal, sym)}</dd>
               {returned > 0 && <><dt className="text-ink-soft">Returned (debit notes)</dt><dd className="text-right tabular-nums text-accent">−{fmt(returned, sym)}</dd></>}
               <dt className="text-ink-soft">Paid</dt><dd className="text-right tabular-nums">{fmt(p.paidTotal, sym)}</dd>
             </dl>
-            <div className="flex items-end justify-between border-t border-line bg-zebra px-3 py-2"><span className="text-[12.5px] font-semibold text-ink-soft">{p.status === "cancelled" ? "Cancelled · nothing to pay" : due > 0 ? "Balance due" : "Settled"}</span><span className={`text-[22px] font-semibold leading-none tabular-nums ${p.status !== "cancelled" && due > 0 ? "text-accent-2" : "text-ink-soft"}`}>{fmt(p.status === "cancelled" ? 0 : Math.max(due, 0), sym)}</span></div>
+            <div className="flex items-end justify-between border-t border-line bg-zebra px-3 py-2"><span className="text-[12.5px] font-semibold text-ink-soft">{p.status === "cancelled" ? "Cancelled · nothing to pay" : due > 0.005 ? "Still to pay the supplier" : "Fully paid · nothing due"}</span><span className={`text-[22px] font-semibold leading-none tabular-nums ${p.status !== "cancelled" && due > 0.005 ? "text-accent-2" : "text-ink-soft"}`}>{fmt(p.status === "cancelled" ? 0 : Math.max(due, 0), sym)}</span></div>
             {p.status !== "cancelled" && can(session, "purchase.add_payment") && <div className="p-3"><PurchasePaymentForm id={p.id} docNo={p.docNo} supplier={p.supplier?.displayName} supplierId={p.contactId} due={due} methods={o.methods} accounts={o.accounts} sym={sym} /></div>}
           </div>
           {p.payments.length > 0 && <Card><h2>Payments</h2><ul className="divide-y divide-line-soft text-[12.5px]">{p.payments.map((x) => <li key={x.p.id} className="flex items-center gap-2 py-1.5"><span className="tabular-nums text-ink-soft">{fmtDate(x.p.paidAt)}</span><span className="flex-1">{x.method}{x.account ? ` · ${x.account}` : ""}{x.p.referenceNo ? ` · ${x.p.referenceNo}` : ""}</span><span className="font-semibold tabular-nums">{fmt(x.amount, sym)}</span>{can(session, "purchase.delete_payment") && <DeletePaymentButton paymentId={x.p.id} />}</li>)}</ul></Card>}
