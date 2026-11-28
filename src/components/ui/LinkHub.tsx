@@ -10,8 +10,8 @@ export type HubGroup = { title: string; icon?: string; items: Array<{ href: stri
  * A page of links in group cards with a find box over all of them (Settings, Reports). Keys: F3 find, Enter in the box
  * opens the first match, ↑/↓ move between the links, Enter opens one.
  */
-export function LinkHub({ groups, placeholder }: { groups: HubGroup[]; placeholder: string }) {
-  const [q, setQ] = useState("");
+export function LinkHub({ groups, placeholder, initial = "" }: { groups: HubGroup[]; placeholder: string; /** text already in the find box (a link like /reports?find=Repairs) */ initial?: string }) {
+  const [q, setQ] = useState(initial);
   const router = useRouter();
   const box = useRef<HTMLDivElement>(null);
   const f = q.trim().toLowerCase();

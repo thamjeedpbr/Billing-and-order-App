@@ -53,7 +53,7 @@ export default async function RentalsPage({ searchParams }: { searchParams: SP }
           {can(session, "rental.calendar") && <LinkButton href="/rentals/calendar"><Icon name="calendar" className="h-4 w-4" />Calendar</LinkButton>}
           {can(session, "rental.calendar") && <LinkButton href="/rentals/availability">Availability</LinkButton>}
           <LinkButton href="/rentals/reminders">Reminders</LinkButton>
-          {(can(session, "rental.report.own") || can(session, "rental.report.all")) && <LinkButton href="/rentals/reports">Reports</LinkButton>}
+          {(can(session, "rental.report.own") || can(session, "rental.report.all")) && <LinkButton href="/reports/rentals">Reports</LinkButton>}
           {can(session, "rental.rates.manage") && <LinkButton href="/rentals/items">Items & rates</LinkButton>}
           {can(session, "rental.settings") && <LinkButton href="/settings/rental" variant="ghost">Settings</LinkButton>}
           {can(session, "rental.create") && <LinkButton href="/rentals/new" variant="primary" hotkey="F2" data-hotkey="new"><Icon name="plus" className="h-4 w-4" />New rental</LinkButton>}

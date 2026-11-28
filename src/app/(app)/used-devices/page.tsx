@@ -43,7 +43,7 @@ export default async function UsedDevicesPage({ searchParams }: { searchParams: 
         title="Used devices"
         subtitle="Second-hand phones, laptops and more that you bought: refurbish, list and sell them by IMEI or serial"
         actions={<>
-          {can(session, "used_devices.report") && <LinkButton href="/used-devices/reports">Reports</LinkButton>}
+          {can(session, "used_devices.report") && <LinkButton href="/reports/used-devices">Reports</LinkButton>}
           {can(session, "used_devices.kyc_register") && <LinkButton href="/used-devices/register">Buy register</LinkButton>}
           {can(session, "used_devices.settings") && <LinkButton href="/settings/used-devices">Settings</LinkButton>}
           {can(session, "used_devices.buy") && <LinkButton href="/used-devices/buy" variant="primary" hotkey="F2" data-hotkey="new"><Icon name="plus" className="h-4 w-4" />Buy a device</LinkButton>}

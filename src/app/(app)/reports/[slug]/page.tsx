@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { requireSession, can, ForbiddenError, type Session } from "@/lib/auth/session";
 import { getReport } from "@/lib/reports/registry";
-import { canSee, readFilters, runReport } from "@/lib/reports/run";
+import { canSee, isDated, readFilters, runReport } from "@/lib/reports/run";
 import { reportLocations } from "@/lib/reports/sql";
 import { RANGE_LABELS } from "@/lib/reports/range";
 import type { ReportDef, ReportFilters } from "@/lib/reports/types";
@@ -26,15 +26,17 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   const report = getReport(slug);
   if (!report || report.href || !report.run) notFound();
   const session = await requireSession();
-  if (!canSee(session, report)) throw new ForbiddenError(report.perm);
+  if (!canSee(session, report)) throw new ForbiddenError(report.perm.split("|")[0]!);
   const sp = await searchParams;
   const [paramDefs, locations] = await Promise.all([report.params?.(session) ?? Promise.resolve([]), report.noLocation ? Promise.resolve([]) : reportLocations(session)]);
   const f = readFilters(session, report, sp, paramDefs);
 
-  const current: Record<string, string | number | null> = { range: f.range === "custom" ? null : f.range, from: f.range === "custom" ? f.from : null, to: f.range === "custom" ? f.to : null, locationId: f.locationId, sort: f.sort || null, view: f.view || null, q: f.q || null, ...f.params };
+  const dated = isDated(report, f.view);
+  // an undated tab keeps no range in its links, so the next dated tab opens on the report's own default
+  const current: Record<string, string | number | null> = { range: f.range === "custom" || !dated ? null : f.range, from: f.range === "custom" ? f.from : null, to: f.range === "custom" ? f.to : null, locationId: f.locationId, sort: f.sort || null, view: f.view || null, q: f.q || null, ...f.params };
   const href = linker(`/reports/${slug}`, current, { range: report.defaultRange ?? "month", view: report.views?.[0]?.value ?? "" });
   const qs = href({}).split("?")[1] ?? "";
-  const subtitle = report.subtitle ? report.subtitle(f) : report.dated === false ? "As of now" : f.range === "custom" ? `${f.from ? fmtDate(f.from) : "…"} – ${f.to ? fmtDate(f.to) : "…"}` : f.range === "all" ? "All time" : f.from === f.to ? fmtDate(f.from) : `${RANGE_LABELS[f.range]} · ${fmtDate(f.from)} – ${fmtDate(f.to)}`;
+  const subtitle = report.subtitle ? report.subtitle(f) : !dated ? "As of now" : f.range === "custom" ? `${f.from ? fmtDate(f.from) : "…"} – ${f.to ? fmtDate(f.to) : "…"}` : f.range === "all" ? "All time" : f.from === f.to ? fmtDate(f.from) : `${RANGE_LABELS[f.range]} · ${fmtDate(f.from)} – ${fmtDate(f.to)}`;
 
   return (
     <div>

@@ -54,7 +54,7 @@ export default async function RepairsPage({ searchParams }: { searchParams: SP }
       <PageHeader title="Repair jobs" subtitle="Devices in for repair — open one to add parts, mark it ready and deliver"
         actions={<>
           {can(session, "repair.board") && <LinkButton href="/repairs/board">Board</LinkButton>}
-          {(can(session, "repair.report.all") || can(session, "repair.report.own")) && <LinkButton href="/repairs/reports">Reports</LinkButton>}
+          {(can(session, "repair.report.all") || can(session, "repair.report.own")) && <LinkButton href="/reports?find=Repairs">Reports</LinkButton>}
           {can(session, "repair.settings") && <LinkButton href="/settings/repair">Settings</LinkButton>}
           {can(session, "repair.create") && <LinkButton href="/repairs/new" variant="primary" hotkey="F2" data-hotkey="new"><Icon name="plus" className="h-4 w-4" />New job</LinkButton>}
         </>} />

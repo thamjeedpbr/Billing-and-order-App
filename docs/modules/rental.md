@@ -340,7 +340,7 @@ create table serial_holds (                          -- maintenance; also used b
 - The order discount is a fixed header discount on the rental bill (lines keep the real rates). An interim bill applies a percentage discount to itself; a fixed discount stays on the last bill.
 - Maintenance holds are `serial_holds` (no exclusion constraint; checked under the serial row lock). `rentalDailyTx` (services/rental-extras.ts) flips holds that start / end — wire it to the `rental.daily` job.
 - Public quote `/r/[token]` (token `<businessId>-<22 chars>`): items, period, money, terms; "Accept" only records the name and time (staff still Confirm).
-- Screens: `/rentals/addons`, `/rentals/holds`, `/rentals/reminders` (WhatsApp click-to-chat), `/rentals/reports`; widget `components/dashboard/widgets/RentalWidget.tsx`.
+- Screens: `/rentals/addons`, `/rentals/holds`, `/rentals/reminders` (WhatsApp click-to-chat), `/reports/rentals` (was `/rentals/reports`, redirects); widget `components/dashboard/widgets/RentalWidget.tsx`.
 - WhatsApp Cloud API auto-messages (Settings › Messaging, `services/whatsapp.ts`, off by default): a new quote, due back within 24 h and overdue (past end + grace, at most 7 days back) — the last two from the hourly `rental_daily` job, once per end time (an extension that runs late is told again). Result on the rental timeline (`rental_events.event = whatsapp`).
 - Built since: delivery / pickup times on the editor, add-ons on the New rental screen, on-screen signatures (hand over), Cloud API auto-messages (above).
 - Not yet: rental lines in the main Reports index, depreciation.

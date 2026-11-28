@@ -43,13 +43,13 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/repairs/new", label: "New repair job", perm: "repair.create", icon: "adjust" },
     { href: "/repairs/board", label: "Technician board", perm: "repair.board", icon: "adjust" },
     { href: "/repairs/parts", label: "Parts to order", perm: "repair.view_all|repair.view_own|repair.view_assigned_only", icon: "box" },
-    { href: "/repairs/reports", label: "Repair reports", perm: "repair.report.own|repair.report.all", icon: "book" },
+    { href: "/reports?find=Repairs", label: "Repair reports", perm: "repair.report.own|repair.report.all", icon: "book" },
   ]},
   { title: "Used devices", items: [
     { href: "/used-devices", label: "Used devices", perm: "used_devices.view", icon: "box" },
     { href: "/used-devices/buy", label: "Buy a device", perm: "used_devices.buy", icon: "cash" },
     { href: "/used-devices/register", label: "Buy register (KYC)", perm: "used_devices.kyc_register", icon: "book" },
-    { href: "/used-devices/reports", label: "Used device reports", perm: "used_devices.report", icon: "chart" },
+    { href: "/reports/used-devices", label: "Used device reports", perm: "used_devices.report", icon: "chart" },
   ]},
   { title: "Rental", items: [
     { href: "/rentals", label: "Rentals", perm: "rental.view_all|rental.view_own", icon: "orders" },
@@ -60,7 +60,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/rentals/addons", label: "Rental add-ons", perm: "rental.addons.manage", icon: "tag" },
     { href: "/rentals/holds", label: "Maintenance holds", perm: "rental.holds.manage", icon: "adjust" },
     { href: "/rentals/reminders", label: "Rental reminders", perm: "rental.view_all|rental.view_own", icon: "calendar" },
-    { href: "/rentals/reports", label: "Rental reports", perm: "rental.report.own|rental.report.all", icon: "chart" },
+    { href: "/reports/rentals", label: "Rental reports", perm: "rental.report.own|rental.report.all", icon: "chart" },
   ]},
   // docs/30 — customer feedback and video evidence
   { title: "Feedback", items: [
@@ -81,7 +81,7 @@ export const NAV_GROUPS: NavGroup[] = [
   { title: "Lanes", items: [
     { href: "/lanes", label: "Lanes", perm: "lanes.view", icon: "pin" },
     { href: "/lanes/trips", label: "Trips", perm: "lanes.view", icon: "truck" },
-    { href: "/reports/lanes", label: "Lane report", perm: "lanes.reports.own", icon: "chart" },
+    { href: "/reports/lanes", label: "Lane report", perm: "lanes.reports.own|lanes.reports.all", icon: "chart" },
   ]},
   { title: "Commissions", items: [
     { href: "/commissions", label: "Staff commissions", perm: "commissions.view_own|commissions.view_all", icon: "cash" },

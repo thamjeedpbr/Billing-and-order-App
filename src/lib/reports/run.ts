@@ -13,19 +13,24 @@ export function canSee(session: Session, r: ReportDef) {
   if (r.module && !session.business?.enabledModules?.[r.module]) return false;
   if (r.taxSystems && !r.taxSystems.includes(taxSystemOf(session.business))) return false;
   if (r.countries && !r.countries.includes(taxWords(session.business).country)) return false;
-  return can(session, r.perm);
+  return r.perm.split("|").some((k) => can(session, k));
+}
+
+/** Does the report (and the chosen tab) take a date range? */
+export function isDated(r: ReportDef, view: string) {
+  return r.dated !== false && !r.views?.find((v) => v.value === view)?.undated;
 }
 
 /** URL → filters. Unknown params are dropped; a location outside the user's scope is ignored. */
 export function readFilters(session: Session, r: ReportDef, sp: SPRec, params: ParamDef[]): ReportFilters {
   const b = session.business!;
   const tz = b.timeZone ?? "Asia/Kolkata";
-  const range = r.dated === false ? { from: "", to: "", range: "all" as const } : resolveRange(sp, tz, b.fyStartMonth ?? 4, r.defaultRange ?? "month");
   const loc = num(sp, "locationId");
   const allLoc = can(session, "location.access_all") || can(session, "report.view_all_locations");
   const p: Record<string, string> = {};
   const views = r.views ?? [];
   const view = views.find((v) => v.value === str(sp, "view"))?.value ?? views[0]?.value ?? "";
+  const range = !isDated(r, view) ? { from: "", to: "", range: "all" as const } : resolveRange(sp, tz, b.fyStartMonth ?? 4, r.defaultRange ?? "month");
   const q = views.find((v) => v.value === view)?.search ? str(sp, "q").trim().slice(0, 100) : "";
   for (const d of params) {
     if (d.views && !d.views.includes(view)) continue;
@@ -36,7 +41,7 @@ export function readFilters(session: Session, r: ReportDef, sp: SPRec, params: P
 }
 
 export async function runReport(session: Session, r: ReportDef, f: ReportFilters): Promise<ReportResult> {
-  if (!canSee(session, r)) throw new ForbiddenError(r.perm);
+  if (!canSee(session, r)) throw new ForbiddenError(r.perm.split("|")[0]!);
   if (!r.run) throw new Error(`Report ${r.slug} has no runner`);
   // cost / profit / stock value / commission columns go only to users allowed to see them (the website, prints,
   // exports and MCP all come through here)

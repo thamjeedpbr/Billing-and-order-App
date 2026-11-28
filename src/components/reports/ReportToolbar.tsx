@@ -20,18 +20,19 @@ export function ReportToolbar({ report, f, locations, params, href, canExport, p
   const view = views.find((v) => v.value === f.view);
   if (view && view !== views[0]) hidden.view = view.value;
   const shown = params.filter((p) => !p.views || p.views.includes(f.view));
+  const dated = report.dated !== false && !view?.undated;
   return (
     <Toolbar>
-      {report.dated !== false && (
+      {dated && (
         <div className="max-w-full overflow-x-auto whitespace-nowrap"><Segmented value={f.range} href={(v) => (v === "custom" ? href({ range: null, from: f.from, to: f.to }) : href({ range: v, from: null, to: null }))} options={[
-          ...PRESETS.map((k) => ({ value: k, label: RANGE_LABELS[k] })),
+          ...(report.ranges ?? PRESETS).map((k) => ({ value: k, label: RANGE_LABELS[k] })),
           // phones: the two date boxes stay hidden until "Pick dates"
           ...(f.range === "custom" ? [] : [{ value: "custom", label: "Pick dates", className: "sm:hidden" }]),
         ]} /></div>
       )}
       <form className="flex flex-wrap items-center gap-1.5">
         {Object.entries(hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
-        {report.dated !== false && (<>
+        {dated && (<>
           <Input type="date" name="from" defaultValue={f.from} className={`!w-36 ${f.range === "custom" ? "max-sm:!w-[calc(50%-1.25rem)]" : "max-sm:!hidden"}`} aria-label="From" />
           <span className={`text-[12px] text-ink-soft ${f.range === "custom" ? "" : "max-sm:hidden"}`}>to</span>
           <Input type="date" name="to" defaultValue={f.to} className={`!w-36 ${f.range === "custom" ? "max-sm:!w-[calc(50%-1.25rem)]" : "max-sm:!hidden"}`} aria-label="To" />
