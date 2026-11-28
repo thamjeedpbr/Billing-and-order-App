@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { taxWords } from "@/lib/tax-system";
 import { notFound } from "next/navigation";
-import { requirePermission, requireSession, can } from "@/lib/auth/session";
+import { requirePermission, requireSession, can, canPayDues } from "@/lib/auth/session";
 import { getContact } from "@/lib/services/contacts";
 import { contactLedger, openDocsFor } from "@/lib/services/ledger";
 import { contactDocuments, contactInsights, contactPayments, supplierStock, overdueDays } from "@/lib/services/contact-insights";
@@ -93,7 +93,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
           {can(session, side === "supplier" ? "contact.supplier.update" : "contact.customer.update") && <LinkButton href={`/contacts/${c.id}/edit`} variant="primary" hotkey="F2" data-hotkey="new">Edit</LinkButton>}
           {side === "customer" && can(session, "pos.access") && !c.isDefault && <LinkButton href={`/pos?customer=${c.id}`} variant="money">New sale</LinkButton>}
           {side === "supplier" && can(session, "purchase.create") && <LinkButton href={`/purchases/new?supplier=${c.id}`}>New purchase</LinkButton>}
-          {can(session, "payment.pay_contact_due") && !c.isDefault && <SettleForm contactId={c.id} name={c.displayName} kind={side} due={closing} methods={o.methods} accounts={o.accounts} sym={sym} />}
+          {canPayDues(session, side === "supplier" ? "out" : "in") && !c.isDefault && <SettleForm contactId={c.id} name={c.displayName} kind={side} due={closing} methods={o.methods} accounts={o.accounts} sym={sym} />}
           {can(session, "payment.refund") && !c.isDefault && <MoneyBackActions contactId={c.id} name={c.displayName} side={side} held={Number(ins.heldForThem)} methods={o.methods} accounts={o.accounts} sym={sym} />}
           {side === "customer" && can(session, "contact.send_reminder") && !c.isDefault && <ReminderButton name={c.displayName} mobile={c.mobile} alternate={c.alternateNumber} due={closing} sym={sym} businessName={session.business!.name} oldest={oldest ? { docNo: oldest.docNo, date: oldest.docDate } : null} statementUrl={statementUrl} optOut={c.whatsappOptOut} />}
           {can(session, side === "supplier" ? "contact.supplier.update" : "contact.customer.deactivate") && !c.isDefault && <ActiveToggle id={c.id} name={c.displayName} isActive={c.isActive} />}

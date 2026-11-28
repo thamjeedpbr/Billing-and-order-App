@@ -1,4 +1,4 @@
-import { requirePermission, can } from "@/lib/auth/session";
+import { requirePermission, can, canPayDues } from "@/lib/auth/session";
 import { posCatalog, parkedSales, searchCustomersAction } from "@/lib/services/sales";
 import { currentRegister } from "@/lib/services/register";
 import { pendingOrders, listKitchenStations } from "@/lib/services/sales-orders";
@@ -54,7 +54,7 @@ export default async function PosPage({ searchParams }: { searchParams: SP }) {
     can={{ discount: can(session, "pos.discount"), editPrice: can(session, "pos.edit_price"), credit: can(session, "sale.credit_sale"), park: can(session, "pos.draft") || can(session, "pos.suspend"), changePriceGroup: can(session, "pos.change_price_group"), openRegister: can(session, "cash_register.open"), closeRegister: can(session, "cash_register.close"),
       // More › Receive money / Pay money (counter-money.ts): the same checks the voucher posting makes
       receiveMoney: can(session, "payment.create") && can(session, "payment.pay_contact_due"),
-      payMoney: can(session, "payment.create") && (can(session, "payment.pay_contact_due") || can(session, "expense.create")),
+      payMoney: can(session, "payment.create") && (canPayDues(session, "out") || can(session, "expense.create")),
       // More › Add expense: a paid expense against a head (counter-money.ts); "+ New" head needs expense.categories.manage
       addExpense: can(session, "payment.create") && can(session, "expense.create"),
       addExpenseHead: can(session, "expense.categories.manage"),

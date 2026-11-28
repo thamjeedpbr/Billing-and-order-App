@@ -4,7 +4,7 @@ import { z } from "zod";
 import Decimal from "decimal.js";
 import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
-import type { Session } from "@/lib/auth/session";
+import { canPayDues, type Session } from "@/lib/auth/session";
 import { refreshPaid } from "./documents";
 import { paymentMethodsFor } from "./sale-post";
 import type { Tx } from "./stock";
@@ -70,6 +70,7 @@ export async function settleContactTx(tx: Tx, session: Session, input: SettleInp
   const bid = session.business!.id;
   const c = await tx.query.contacts.findFirst({ where: and(eq(s.contacts.id, input.contactId), eq(s.contacts.businessId, bid)) });
   if (!c) throw new AppError("Contact not found");
+  if (input.direction === "out" && !canPayDues(session, "out")) throw new AppError("You need permission: payment.pay_supplier");
   if (c.kind !== "both" && (c.kind === "supplier") !== (input.direction === "out")) throw new AppError(input.direction === "in" ? "This contact is a supplier — pay them instead" : "This contact is a customer — receive from them instead");
   const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: input.paymentMethodId, accountId: input.accountId, amount: input.amount, referenceNo: null, tendered: null }]);
   if (m?.kind === "credit") throw new AppError("'Credit' is not money — pick how it was paid", "paymentMethodId");

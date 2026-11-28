@@ -29,7 +29,7 @@ export const PERMISSIONS: PermissionDef[] = [
   ...def("sales_order", ["view_all", "view_own", "create", "confirm", "update", ["cancel", { dangerous: true }], "edit_promised_time", "change_station", "reserve_override", "produce", "create_invoice"]),
   ...def("pos", ["access", "express_checkout", "card", "multi_pay", "credit", "draft", "suspend", "recall", "discount", "edit_price", "change_price_group", "change_customer", "void_line", "reprint", "recent_sales", "open_drawer", "customer_display"]),
   ...def("cash_register", ["open", "close", "view_own", "view_all", "edit_closing", "report"]),
-  ...def("payment", ["view_all", "view_own", "create", "update", ["delete", { dangerous: true }], "pay_contact_due", "apply_advance", "refund", "refund_override", "refund_other_method", "view_card_details", "attachments"]),
+  ...def("payment", ["view_all", "view_own", "create", "update", ["delete", { dangerous: true }], "pay_contact_due", ["pay_supplier", { label: "payment pay suppliers what we owe them (with pay contact due)" }], "apply_advance", "refund", "refund_override", "refund_other_method", "view_card_details", "attachments"]),
   ...def("account", ["view", "create", "update", "close", "deposit", "withdraw", "transfer", "edit_transaction", ["delete_transaction", { dangerous: true }], "link_payment", "methods.manage", "types.manage", "reports", "chart.manage", "journal.view", "journal.create", ["journal.cancel", { dangerous: true }], ["lock_books", { dangerous: true }]]),
   ...def("stock", ["view", "view_all_locations", "adjust.view", "adjust.create", "adjust.update", "adjust.finalise", "adjust.approve", ["adjust.cancel", { dangerous: true }], ["adjust.delete", { dangerous: true }], "adjust.edit_cost", "adjust.reasons.manage", "count.create", "count.post", "transfer.view", "transfer.create", "transfer.update", "transfer.send", "transfer.receive", ["transfer.cancel", { dangerous: true }], ["transfer.delete", { dangerous: true }], "transfer.view_in_transit", "opening.create", "opening.edit", "opening.import", "opening.view_value", "history", "batches.view", "expiry.manage", "recompute"]),
   ...def("expense", ["view_all", "view_own", "create", "create_own", "update", ["delete", { dangerous: true }], ["cancel", { dangerous: true }], "approve", "pay", "categories.manage", "recurring.manage", "import", "report"]),
@@ -80,6 +80,15 @@ export const PERMISSION_KEYS = new Set(PERMISSIONS.map((p) => p.key));
  */
 export const PERMISSION_SPLITS: Record<string, string[]> = {
   "ecommerce.manage": ["ecommerce.settings", "ecommerce.catalog", "ecommerce.banners", "ecommerce.checkout", "ecommerce.block_number"],
+};
+
+/**
+ * New keys that narrow an existing one. The first registry seed that adds the key gives it to every role and user
+ * override holding `from` (except roles named in `exceptRoles`), so nobody loses access; after that it is the admin's to tick.
+ * `payment.pay_supplier` (2026-11-28): paying suppliers was part of pay_contact_due; counter staff now take customer money only.
+ */
+export const PERMISSION_GRANTS_ON_ADD: Record<string, { from: string; exceptRoles: string[] }> = {
+  "payment.pay_supplier": { from: "payment.pay_contact_due", exceptRoles: ["Cashier"] },
 };
 
 /** Module gate: a permission is effective only when its module is enabled for the business. Core modules are always on. */
