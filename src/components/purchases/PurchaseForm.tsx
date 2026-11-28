@@ -14,6 +14,8 @@ import { toast } from "@/components/ui/toast";
 import { CustomerPicker } from "@/components/sales/CustomerPicker";
 import type { PickedVariation } from "@/components/documents/ProductPicker";
 import { LineGrid } from "@/components/documents/LineGrid";
+import { BillPicker, uploadBills } from "./SupplierBills";
+import type { ShrunkBill } from "./shrinkBill";
 import { fmt, totalsMath, type EditLine } from "@/components/documents/money";
 
 type Opt = { id: number; name: string };
@@ -34,7 +36,9 @@ const MORE_COLS_KEY = "purchase.moreColumns";
  * and how it is paid, then one button. A new purchase can bring the stock in and record the payment on the same save
  * (services/purchases.ts createPurchase); an edited one is still "ordered", so it only changes the order itself.
  */
-export function PurchaseForm({ initial, suppliers, locations, taxCats, methods = [], accounts = [], defaultLocationId, sym, billRule, canReceive = false, canPay = false, canAddProduct = false }: {
+export function PurchaseForm({ initial, suppliers, locations, taxCats, methods = [], accounts = [], defaultLocationId, sym, billRule, canReceive = false, canPay = false, canAddProduct = false, canAttachBill = false }: {
+  /** purchase.attach_bill: photos / PDF of the supplier's bill, uploaded once the purchase is saved */
+  canAttachBill?: boolean;
   /** product.create: a scanned barcode no item has can be added as a product right here */
   canAddProduct?: boolean;
   initial: PurchaseInitial | null; suppliers: Supplier[]; locations: Opt[]; taxCats: Array<Opt & { rate: number }>; methods?: Method[]; accounts?: Opt[]; defaultLocationId: number | null; sym: string; billRule?: SupplierBillRule;
@@ -47,12 +51,27 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
   const isNew = !id;
   const [state, formAction, pending] = useActionState(purchaseFormAction.bind(null, id), null);
   const router = useRouter();
+  const [bills, setBills] = useState<ShrunkBill[]>([]);
+  const [uploading, setUploading] = useState(false);
   useEffect(() => {
     if (!state?.ok) return;
-    const no = state.data.docNo ?? "";
-    if (state.data.needsDetails) { toast(`Purchase ${no} saved. Type the batch or expiry to bring the stock in.`, "info"); router.push(`/purchases/${state.data.id}/receive`); return; }
-    toast(id ? "Purchase updated" : state.data.received ? `Purchase ${no} saved, stock is in` : `Purchase ${no} saved`);
-    router.push(`/purchases/${state.data.id}${!id && state.data.received ? "?received=1" : ""}`);
+    const no = state.data.docNo ?? "", pid = state.data.id;
+    let live = true;
+    (async () => {
+      // the bill goes up after the purchase is saved; a failed upload keeps the purchase (add it again on its page)
+      if (bills.length) {
+        setUploading(true);
+        const up = await uploadBills(pid, bills);
+        if (!live) return;
+        setUploading(false);
+        if (up.failed) toast(`Purchase ${no} saved, but ${up.failed} bill file${up.failed > 1 ? "s" : ""} did not upload: ${up.error}. Add ${up.failed > 1 ? "them" : "it"} on the purchase page.`, "error");
+        else setBills([]);
+      }
+      if (state.data.needsDetails) { toast(`Purchase ${no} saved. Type the batch or expiry to bring the stock in.`, "info"); router.push(`/purchases/${pid}/receive`); return; }
+      toast(id ? "Purchase updated" : state.data.received ? `Purchase ${no} saved, stock is in` : `Purchase ${no} saved`);
+      router.push(`/purchases/${pid}${!id && state.data.received ? "?received=1" : ""}`);
+    })();
+    return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per save result
   }, [state]);
   const err = state && !state.ok ? state.error : null;
@@ -140,8 +159,8 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
   const num = "!h-[34px] !px-2 text-right tabular-nums";
   const locationName = locations.find((l) => l.id === (initial?.locationId ?? defaultLocationId))?.name ?? locations[0]?.name ?? null;
   const moreBad = !!(fe.locationId || fe.docDate);
-  const canSave = !pending && lines.length > 0 && supplierId !== "";
-  const saveLabel = !isNew ? "Save changes"
+  const canSave = !pending && !uploading && lines.length > 0 && supplierId !== "";
+  const saveLabel = uploading ? "Uploading the bill…" : !isNew ? "Save changes"
     : pending ? "Saving"
     : payNow > 0 && left > 0.005 ? `Save purchase, pay ${fmt(payNow, sym)} now`
     : payNow > 0 ? `Save purchase and pay ${fmt(payNow, sym)}`
@@ -167,6 +186,7 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
             <Field label="Supplier's bill number" required={billRule?.required} hint={billRule?.required ? undefined : "If they gave you one"} error={fe.referenceNo ?? (billWarn ? [billWarn] : undefined)}>
               <Input name="referenceNo" defaultValue={initial?.referenceNo ?? ""} required={billRule?.required} onBlur={() => checkBill()} onChange={() => billWarn && setBillWarn(null)} />
             </Field>
+            {canAttachBill && <BillPicker value={bills} onChange={setBills} />}
           </SideSection>
 
           <SideSection title="Purchase summary">

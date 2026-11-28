@@ -14,6 +14,8 @@ import { CameraScan } from "@/components/shared/CameraScan";
 import { useScannerInput } from "@/components/shared/useScannerInput";
 import { QuickProductModal } from "@/components/products/QuickProductModal";
 import type { PickedVariation } from "@/components/documents/ProductPicker";
+import { BillPicker, uploadBills } from "@/components/purchases/SupplierBills";
+import type { ShrunkBill } from "@/components/purchases/shrinkBill";
 
 const ICON: Record<string, string> = { cash: "💵", upi: "📱", card: "💳", bank: "🏦", bank_transfer: "🏦", cheque: "📝" };
 type Line = { variationId: number; name: string; unit: string | null; qty: string; price: string };
@@ -24,7 +26,9 @@ const clean = (v: string) => v.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1")
  * Simple POS › More › Buy stock: pick the supplier, add what came (quantity × price paid), pick how it was paid — or
  * Credit — and save. Posts a purchase received into stock at once (counter-purchase.ts), paid out of the drawer.
  */
-export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay = true, canAddSupplier = false, canAddProduct = false, onClose }: {
+export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay = true, canAddSupplier = false, canAddProduct = false, canAttachBill = false, onClose }: {
+  /** purchase.attach_bill: photos / PDF of the supplier's bill go up with the purchase */
+  canAttachBill?: boolean;
   /** product.create: a scanned barcode no item has → "Add new product" (QuickProductModal) */
   canAddProduct?: boolean;
   sym: string;
@@ -50,6 +54,7 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
   // the item being added / edited: index into lines, or -1 for a new one
   const [entry, setEntry] = useState<{ index: number; line: Line } | null>(null);
   const [billNo, setBillNo] = useState("");
+  const [bills, setBills] = useState<ShrunkBill[]>([]);
   const [done, setDone] = useState<{ docNo: string; total: string; items: number; paid: string | null; name: string } | null>(null);
   const [pending, start] = useTransition();
   const [balOf, setBalOf] = useState<{ id: number; v: string } | null>(null);
@@ -182,11 +187,15 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
         paymentMethodId: credit ? null : method!.id, accountId: credit ? null : accountFor(method!),
       });
       if (!r.ok) return toast(r.error.message, "error");
+      if (bills.length) {
+        const up = await uploadBills(r.data.id, bills);
+        if (up.failed) toast(t("Purchase saved, but the bill did not upload: {why}. Add it on the purchase page.", { why: up.error ?? "" }), "error");
+      }
       setDone({ docNo: r.data.docNo, total: r.data.total, items: r.data.items, paid: credit ? null : t(method!.name), name: supplier.name });
       router.refresh();
     });
   };
-  const again = () => { setDone(null); setSupplier(null); setLines([]); setBillNo(""); setView("supplier"); };
+  const again = () => { setDone(null); setSupplier(null); setLines([]); setBillNo(""); setBills([]); setView("supplier"); };
 
   if (done) {
     return (
@@ -326,6 +335,7 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
         </div>
         <button type="button" onClick={() => setView("items")} className="mb-3 flex h-14 w-full items-center justify-center rounded-2xl bg-brand-soft text-[17px] font-semibold text-brand-2 active:scale-[.98]">+ {t("Add item")}</button>
         <input value={billNo} onChange={(e) => setBillNo(e.target.value.slice(0, 60))} placeholder={t("Supplier's bill no. (optional)")} className="mb-3 h-12 w-full rounded-2xl border border-line px-4 text-[16px] outline-none focus:border-accent" />
+        {canAttachBill && <BillPicker value={bills} onChange={setBills} large />}
         <div className="mb-2 flex items-center justify-between rounded-2xl bg-zebra px-5 py-3">
           <span className="text-[16px] font-semibold">{t("Total")}</span>
           <span className="text-[34px] font-black tabular-nums leading-none">{fmt(total.toFixed(2), sym)}</span>
