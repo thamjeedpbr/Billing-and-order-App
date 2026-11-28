@@ -34,7 +34,9 @@ const MORE_COLS_KEY = "purchase.moreColumns";
  * and how it is paid, then one button. A new purchase can bring the stock in and record the payment on the same save
  * (services/purchases.ts createPurchase); an edited one is still "ordered", so it only changes the order itself.
  */
-export function PurchaseForm({ initial, suppliers, locations, taxCats, methods = [], accounts = [], defaultLocationId, sym, billRule, canReceive = false, canPay = false }: {
+export function PurchaseForm({ initial, suppliers, locations, taxCats, methods = [], accounts = [], defaultLocationId, sym, billRule, canReceive = false, canPay = false, canAddProduct = false }: {
+  /** product.create: a scanned barcode no item has can be added as a product right here */
+  canAddProduct?: boolean;
   initial: PurchaseInitial | null; suppliers: Supplier[]; locations: Opt[]; taxCats: Array<Opt & { rate: number }>; methods?: Method[]; accounts?: Opt[]; defaultLocationId: number | null; sym: string; billRule?: SupplierBillRule;
   /** purchase.receive: may answer "Yes, it is here" so the stock comes in on save */
   canReceive?: boolean;
@@ -274,7 +276,7 @@ export function PurchaseForm({ initial, suppliers, locations, taxCats, methods =
         <div data-step="2" className="contents">
         <LineGrid kind="purchase" lines={lines} setLines={setLines} sym={sym} taxCats={taxCats}
           cols={{ unitPrice: true, taxMode: moreCols, discount: moreCols, tax: taxCats.length > 0, sellInc: moreCols }}
-          contactId={supplierId ? Number(supplierId) : null} makeLine={makeLine} makeCustom={makeCustom} autoFocus={!!id} />
+          contactId={supplierId ? Number(supplierId) : null} makeLine={makeLine} makeCustom={makeCustom} autoFocus={!!id} canAddProduct={canAddProduct} />
         </div>
       </EditorLayout>
     </form>

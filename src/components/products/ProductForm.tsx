@@ -9,6 +9,8 @@ import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { useMinimisable } from "@/components/ui/useMinimisable";
 import { Icon } from "@/components/shell/icons";
 import { LabelBarcodeField } from "./LabelBarcodeField";
+import { BarcodeScanCard } from "./BarcodeScanCard";
+import { matchCategory, type BarcodeInfo, type GtinKind } from "@/lib/barcode/lookup";
 import { useTaxWords } from "@/components/phone/CountryContext";
 
 type Opts = Awaited<ReturnType<typeof import("@/lib/services/products").productFormOptions>>;
@@ -38,9 +40,9 @@ const SELL: Array<{ key: Sell; icon: string; label: string; sub: string }> = [
  * too). On restore the controlled state is applied first, and one render later, once the sections that state mounts
  * exist again, each uncontrolled control is refilled by its `name`.
  */
-type Saved = { type: string; weight: boolean; name: string; unitId: string; processing: boolean; manageStock: boolean; stockFrom: string; attrName: string; vars: Var[]; more: boolean; fields: Record<string, string | boolean> };
+type Saved = { type: string; weight: boolean; name: string; unitId: string; processing: boolean; manageStock: boolean; stockFrom: string; attrName: string; vars: Var[]; more: boolean; newBrand: string | null; pictureUrl: string | null; fields: Record<string, string | boolean> };
 /** Names the controlled state already carries; everything else is snapshotted / refilled by name. */
-const CONTROLLED = /^(variations\[|type$|soldByWeight$|name$|unitId$|stockFromVariationId$|manageStock$|requiresProcessing$)/;
+const CONTROLLED = /^(variations\[|type$|soldByWeight$|name$|unitId$|stockFromVariationId$|manageStock$|requiresProcessing$|brandName$|imageUrl$)/;
 type Ctl = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 const isCtl = (el: unknown): el is Ctl => el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement;
 function snapshot(form: HTMLFormElement | null) {
@@ -70,15 +72,16 @@ function guessUnit(units: Opts["units"], sell: Sell) {
 /** Fields that live on the three main cards; an error anywhere else opens More options so it can be seen. */
 const MAIN_FIELDS = new Set(["name", "unitId", "categoryId", "subCategoryId", "brandId", "taxCategoryId", "alertQuantity", "variations", "variations.0.sellPriceInc", "variations.0.purchasePriceExc"]);
 
-export function ProductForm(props: { id: number | null; initial: Initial; opts: Opts }) {
+export function ProductForm(props: { id: number | null; initial: Initial; opts: Opts; barcode?: string | null }) {
   // "Save and add another" remounts the editor under a new key, so useActionState, the controlled state and every
   // uncontrolled input start clean without a page reload.
   const [epoch, setEpoch] = useState(0);
   const addAnother = useCallback(() => setEpoch((e) => e + 1), []);
-  return <Editor key={epoch} {...props} onAddAnother={addAnother} />;
+  // the ?barcode= code is for the first product only, not for "Save and add another"
+  return <Editor key={epoch} {...props} barcode={epoch ? null : props.barcode} onAddAnother={addAnother} />;
 }
 
-function Editor({ id, initial, opts, onAddAnother }: { id: number | null; initial: Initial; opts: Opts; onAddAnother: () => void }) {
+function Editor({ id, initial, opts, barcode, onAddAnother }: { id: number | null; initial: Initial; opts: Opts; barcode?: string | null; onAddAnother: () => void }) {
   const [state, formAction, pending] = useActionState(productFormAction.bind(null, id), null);
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
@@ -131,18 +134,41 @@ function Editor({ id, initial, opts, onAddAnother }: { id: number | null; initia
     }
   };
 
+  // Barcode lookup: a brand the shop doesn't have yet (added on save) and the product's picture link.
+  const [newBrand, setNewBrand] = useState<string | null>(null);
+  const [pictureUrl, setPictureUrl] = useState<string | null>(null);
   // Minimise to the dock / restore from it (see `Saved`).
   const [fill, setFill] = useState<Record<string, string | boolean> | null>(null);
   const min = useMinimisable<Saved>({
     title: id ? "Edit product" : "Add product", icon: "box", subtitle: () => name || undefined,
-    getState: () => ({ type, weight, name, unitId, processing, manageStock, stockFrom, attrName, vars, more, fields: snapshot(formRef.current) }),
+    getState: () => ({ type, weight, name, unitId, processing, manageStock, stockFrom, attrName, vars, more, newBrand, pictureUrl, fields: snapshot(formRef.current) }),
     applyState: (s) => {
       setType(s.type); setWeight(s.weight); setName(s.name); setUnitId(s.unitId); unitAuto.current = false;
-      setProcessing(s.processing); setManageStock(s.manageStock); setStockFrom(s.stockFrom); setAttrName(s.attrName); setVars(s.vars); setMore(s.more);
+      setProcessing(s.processing); setManageStock(s.manageStock); setStockFrom(s.stockFrom); setAttrName(s.attrName); setVars(s.vars); setMore(s.more); setNewBrand(s.newBrand ?? null); setPictureUrl(s.pictureUrl ?? null);
       setFill(s.fields);
     },
   });
   useEffect(() => { if (fill && formRef.current) { refill(formRef.current, fill); setFill(null); } }, [fill]);
+
+  // Barcode lookup (BarcodeScanCard): fills what is still blank; a brand the shop doesn't have yet is added on save.
+  const field = (n: string) => { const el = formRef.current?.elements.namedItem(n); return isCtl(el) ? el : null; };
+  const fillBlank = (n: string, val: string | null | undefined) => { const el = field(n); if (el && val && !el.value) el.value = val; };
+  const setKind = (kind: GtinKind) => { const el = field("barcodeType"); if (el && (!el.value || el.value === "C128")) el.value = kind; };
+  const applyLookup = (info: BarcodeInfo) => {
+    if (!name.trim()) setName(info.name);
+    if (info.brand && !field("brandId")?.value) {
+      const have = opts.brands.find((x) => x.name.trim().toLowerCase() === info.brand!.toLowerCase());
+      if (have) fillBlank("brandId", String(have.id)); else if (opts.canAddBrand) setNewBrand(info.brand);
+    }
+    if (!field("categoryId")?.value) {
+      const m = matchCategory(opts.categories, info.categories);
+      fillBlank("categoryId", m.categoryId ? String(m.categoryId) : null); fillBlank("subCategoryId", m.subCategoryId ? String(m.subCategoryId) : null);
+    }
+    fillBlank("description", info.description);
+    if (info.imageUrl && !initial?.imageUrl) setPictureUrl(info.imageUrl);
+  };
+  // the new brand's option is rendered first, then picked
+  useEffect(() => { const el = field("brandId"); if (newBrand && el && !el.value) el.value = "new"; }, [newBrand]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const unit = opts.units.find((u) => String(u.id) === unitId);
   const unitName = unit?.shortName ?? "unit";
@@ -156,6 +182,8 @@ function Editor({ id, initial, opts, onAddAnother }: { id: number | null; initia
       {/* The sale choice writes the same two fields the form always had. */}
       <input type="hidden" name="type" value={type} />
       <input type="hidden" name="soldByWeight" value={weight ? "on" : "off"} />
+      {newBrand && <input type="hidden" name="brandName" value={newBrand} />}
+      {pictureUrl && <input type="hidden" name="imageUrl" value={pictureUrl} />}
       <EditorLayout backHref={backHref} title={id ? "Edit product" : "Add a product"} subtitle="Only the name and selling price are required. Everything else can be changed later."
         hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]} onMinimise={min.minimise} restored={min.restored}
         side={<>
@@ -185,13 +213,15 @@ function Editor({ id, initial, opts, onAddAnother }: { id: number | null; initia
         {err && <div className="mb-2"><Alert>{err.message}</Alert></div>}
         <div className="flex flex-col gap-2">
 
+          {single && <BarcodeScanCard value={core.barcode} onChange={(b) => setVar(0, { barcode: b })} productId={id} autoCode={id ? null : barcode} onFound={applyLookup} onKind={setKind} />}
+
           <Card>
             <Step n={1}>What is it?</Step>
             <div className="grid grid-cols-4 gap-3">
               <div className="col-span-2"><Field label="Product name" required error={fe("name")}><Input name="name" value={name} onChange={(e) => setName(e.target.value)} autoFocus placeholder="Country chicken, whole" /></Field></div>
               <Field label="Category" hint="Groups items on the counter screen"><Select name="categoryId" defaultValue={v("categoryId")}><option value="">No category</option>{topCats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
               <Field label="Sub-category"><Select name="subCategoryId" defaultValue={v("subCategoryId")}><option value="">None</option>{subCats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
-              <Field label="Brand"><Select name="brandId" defaultValue={v("brandId")}><option value="">No brand</option>{opts.brands.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
+              <Field label="Brand" hint={newBrand ? "New — added when you save" : undefined}><Select name="brandId" defaultValue={v("brandId")}><option value="">No brand</option>{newBrand && <option value="new">{newBrand} (new)</option>}{opts.brands.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
               <Field label="Unit" required error={fe("unitId")}><Select buttons name="unitId" value={unitId} onChange={(e) => { unitAuto.current = false; setUnitId(e.target.value); }} required><option value="">Choose a unit</option>{opts.units.map((u) => <option key={u.id} value={u.id} data-short={u.shortName}>{u.name} ({u.shortName})</option>)}</Select></Field>
             </div>
           </Card>
