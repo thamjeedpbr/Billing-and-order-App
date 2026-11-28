@@ -16,29 +16,30 @@ export function ExpenseTable({ initial, loadMore, sym, empty, payment, canEdit }
   const [payRow, setPayRow] = useState<Row | null>(null); const router = useRouter();
   const due = (r: Row) => Number(r.d.grandTotal) - Number(r.d.paidTotal);
   const cols: Col<Row>[] = [
-    { key: "no", label: "Expense", render: (r) => <DocCell no={r.d.docNo ?? `#${r.d.id}`} href={`/expenses/${r.d.id}`} date={r.d.docDate} withTime={false} extra={[r.d.referenceNo ? `Ref ${r.d.referenceNo}` : null, r.by].filter(Boolean).join(" · ") || null} /> },
-    { key: "cat", label: "Category", render: (r) => (<div className="min-w-0 max-w-72">
-      <div className="font-medium">{r.category ?? <span className="text-ink-soft">—</span>}</div>
-      {r.d.notes && <div className="truncate text-[11.5px] text-ink-soft" title={r.d.notes}>{r.d.notes}</div>}
+    { key: "no", label: "Expense", render: (r) => <DocCell inline no={r.d.docNo ?? `#${r.d.id}`} href={`/expenses/${r.d.id}`} date={r.d.docDate} withTime={false} extra={[r.d.referenceNo ? `Ref ${r.d.referenceNo}` : null, r.by && `by ${r.by}`].filter(Boolean).join(" · ") || null} /> },
+    { key: "cat", label: "Category", render: (r) => (<div className="flex min-w-0 max-w-80 items-center gap-2 whitespace-nowrap" title={r.d.notes ?? undefined}>
+      <span className="font-medium">{r.category ?? <span className="text-ink-soft">—</span>}</span>
+      {r.d.notes && <span className="truncate text-[12.5px] text-ink-soft">{r.d.notes}</span>}
     </div>) },
     { key: "who", label: "Paid to", render: (r) => {
       const phone = r.contactMobile && r.contactMobile !== "0000000000" ? r.contactMobile : null;
-      return (<div className="min-w-0">
-        <div className="flex items-center gap-1.5"><span className={r.contact ? "font-medium" : "text-ink-soft"}>{r.contact ?? "—"}</span>{r.contactKind === "customer" && <Badge tone="green">customer</Badge>}</div>
-        {(phone || r.forUser) && <div className="text-[11.5px] text-ink-soft">{phone && <a href={`tel:${phone}`} className="tabular-nums hover:text-brand">{phone}</a>}{phone && r.forUser && " · "}{r.forUser && <>for {r.forUser}</>}</div>}
+      return (<div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
+        <span className={r.contact ? "font-medium" : "text-ink-soft"}>{r.contact ?? "—"}</span>{r.contactKind === "customer" && <Badge tone="green">customer</Badge>}
+        {(phone || r.forUser) && <span className="ml-1 text-[12.5px] text-ink-soft">{phone && <a href={`tel:${phone}`} className="tabular-nums hover:text-brand">{phone}</a>}{phone && r.forUser && " · "}{r.forUser && <>for {r.forUser}</>}</span>}
       </div>);
     } },
     { key: "loc", label: "Location", render: (r) => <span className="text-ink-soft">{r.location}</span> },
-    { key: "amt", label: "Amount", align: "right", render: (r) => <span className="font-semibold tabular-nums">{fmt(r.d.grandTotal, sym)}</span> },
+    { key: "amt", label: "Amount", align: "right", render: (r) => <span className={r.d.status === "cancelled" ? "tabular-nums text-ink-soft line-through" : "font-semibold tabular-nums"}>{fmt(r.d.grandTotal, sym)}</span> },
     { key: "pay", label: "Payment", align: "right", render: (r) => <PaymentCell total={r.d.grandTotal} paid={r.d.paidTotal} sym={sym} kind="purchase" status={r.d.status === "cancelled" ? "cancelled" : undefined} /> },
     { key: "act", label: "Actions", className: "act w-24 !py-0.5 text-right", render: (r) => <RowActions items={[
       { kind: "link", icon: "eye", title: "View", href: `/expenses/${r.d.id}` },
-      ...(canEdit && r.d.status !== "cancelled" ? [{ kind: "link", icon: "pencil", title: "Edit", href: `/expenses/${r.d.id}/edit` } as const] : []),
-      ...(r.d.status !== "cancelled" && due(r) > 0.005 && payment ? [{ kind: "button", icon: "cash", title: "Pay", tone: "green", onClick: () => setPayRow(r) } as const] : []),
+      ...(canEdit && r.d.status !== "cancelled" ? [{ kind: "link", icon: "pencil", title: "Edit", href: `/expenses/${r.d.id}/edit`, rowKey: "e" } as const] : []),
+      ...(r.d.status !== "cancelled" && due(r) > 0.005 && payment ? [{ kind: "button", icon: "cash", title: "Pay", tone: "green", onClick: () => setPayRow(r), rowKey: "p" } as const] : []),
     ]} /> },
   ];
   return (<>
-    <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.d.id} rowHref={(r) => `/expenses/${r.d.id}`} empty={empty} />
+    <InfiniteTable columns={cols} initial={initial} loadMore={loadMore} rowKey={(r) => r.d.id} rowHref={(r) => `/expenses/${r.d.id}`} empty={empty}
+      keys={{ hints: [...(payment ? [["P", "pay"] as [string, string]] : []), ...(canEdit ? [["E", "edit"] as [string, string]] : [])] }} />
     {payRow && payment && (
       <ExpensePaySheet id={payRow.d.id} docNo={payRow.d.docNo} due={due(payRow)} methods={payment.methods} accounts={payment.accounts} sym={sym}
         onClose={() => setPayRow(null)} onDone={() => { setPayRow(null); router.refresh(); }} />

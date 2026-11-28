@@ -35,38 +35,33 @@ export function ContactTable({ initial, loadMore, sort, sortLink, empty, kind, c
     { key: "name", label: kind === "customer" ? "Customer" : "Supplier", sort: "name", render: (r) => {
       const phone = r.mobile && r.mobile !== "0000000000" ? r.mobile : null;
       const sub = r.entityType === "business" && r.businessName && r.businessName !== r.displayName ? r.businessName : null;
-      return (<div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Link prefetch={false} href={`/contacts/${r.id}?as=${side}`} className="font-medium text-brand hover:underline">{r.displayName}</Link>
-          {r.isDefault && <Badge tone="blue">walk-in</Badge>}
-          {r.kind === "both" && <Badge tone="amber">customer & supplier</Badge>}
-          {!r.isActive && <Badge tone="red">inactive</Badge>}
-        </div>
-        <div className="text-[11.5px] text-ink-soft">
-          {phone && <a href={`tel:${phone}`} className="tabular-nums hover:text-brand"><PhoneText value={phone} /></a>}
-          {[phone ? null : "no mobile", sub, r.code].filter(Boolean).map((x, i) => <span key={i}>{phone || i > 0 ? " · " : ""}{x}</span>)}
-        </div>
+      // one line: name, tags, mobile; the business name and code on hover
+      return (<div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap" title={[sub, r.code].filter(Boolean).join(" · ") || undefined}>
+        <Link prefetch={false} href={`/contacts/${r.id}?as=${side}`} className="truncate font-semibold text-ink hover:text-brand">{r.displayName}</Link>
+        {r.isDefault && <Badge tone="blue">walk-in</Badge>}
+        {r.kind === "both" && <Badge tone="amber">customer & supplier</Badge>}
+        {!r.isActive && <Badge tone="red">inactive</Badge>}
+        {phone ? <a href={`tel:${phone}`} className="ml-1 text-[12.5px] tabular-nums text-ink-soft hover:text-brand"><PhoneText value={phone} /></a> : <span className="ml-1 text-[12.5px] text-ink-soft">no mobile</span>}
       </div>);
     } },
-    { key: "info", label: kind === "customer" ? `Group / ${tw.number}` : tw.number, render: (r) => (<>
-      {kind === "customer" && <div className="text-[12.5px]">{r.group ?? <span className="text-ink-soft">—</span>}</div>}
-      {r.taxNumber ? <div className="font-mono text-[11.5px] text-ink-soft">{r.taxNumber}</div> : kind === "supplier" ? <span className="text-ink-soft">—</span> : null}
-    </>) },
+    { key: "info", label: kind === "customer" ? `Group / ${tw.number}` : tw.number, render: (r) => (<span className="flex items-center gap-2 whitespace-nowrap">
+      {kind === "customer" && <span className="text-[13px]">{r.group ?? <span className="text-ink-soft">—</span>}</span>}
+      {r.taxNumber ? <span className="font-mono text-[12px] text-ink-soft">{r.taxNumber}</span> : kind === "supplier" ? <span className="text-ink-soft">—</span> : null}
+    </span>) },
     // positive = they owe us (customer) / we owe them (supplier); negative = advance / credit held
     { key: "due", label: "Balance", sort: "due", align: "right", render: (r) => <BalanceCell balance={r.balance} overdue={r.overdue} side={side} sym={sym} limit={kind === "customer" ? r.creditLimit : null} /> },
-    { key: "activity", label: "Last activity", sort: "activity", render: (r) => (<>
-      <div className="whitespace-nowrap text-[12.5px] tabular-nums">{r.lastActivity ? fmtDateShort(r.lastActivity, tz) : <span className="text-ink-soft">no bills yet</span>}</div>
-      {r.createdAt && <div className="whitespace-nowrap text-[11px] tabular-nums text-ink-soft">added {fmtDateShort(r.createdAt, tz)}</div>}
-    </>) },
+    { key: "activity", label: "Last activity", sort: "activity", render: (r) => (
+      <span className="whitespace-nowrap text-[13px] tabular-nums" title={r.createdAt ? `Added ${fmtDateShort(r.createdAt, tz)}` : undefined}>{r.lastActivity ? fmtDateShort(r.lastActivity, tz) : <span className="text-ink-soft">no bills yet</span>}</span>
+    ) },
     { key: "act", label: "Actions", className: "act w-56 !py-0.5 text-right", render: (r) => <RowActions items={[
       { kind: "link", icon: "eye", title: "View", href: `/contacts/${r.id}?as=${side}` },
-      ...(kind === "customer" ? [{ kind: "link", icon: "pos", title: "New sale", href: `/pos?customer=${r.id}`, tone: "green" } as const] : can.purchase ? [{ kind: "link", icon: "truck", title: "New purchase", href: `/purchases/new?supplier=${r.id}`, tone: "green" } as const] : []),
+      ...(kind === "customer" ? [{ kind: "link", icon: "pos", title: "New sale", href: `/pos?customer=${r.id}`, tone: "green", rowKey: "n" } as const] : can.purchase ? [{ kind: "link", icon: "truck", title: "New purchase", href: `/purchases/new?supplier=${r.id}`, tone: "green", rowKey: "n" } as const] : []),
       ...(can.pay && !r.isDefault ? [payment
-        ? { kind: "button", icon: "cash", title: kind === "customer" ? "Collect payment" : "Pay supplier", tone: "green", onClick: () => setPayRow(r) } as const
-        : { kind: "link", icon: "cash", title: kind === "customer" ? "Receive payment" : "Pay supplier", href: `/contacts/${r.id}?as=${side}&pay=1` } as const] : []),
-      ...(can.ledger ? [{ kind: "link", icon: "doc", title: "Statement", href: `/contacts/${r.id}?as=${side}&tab=statement` } as const] : []),
-      ...(can.share && !r.isDefault ? [{ kind: "button", icon: "share", title: "Share statement", onClick: () => setShareWith(r) } as const] : []),
-      ...(can.update ? [{ kind: "link", icon: "pencil", title: "Edit", href: `/contacts/${r.id}/edit` } as const] : []),
+        ? { kind: "button", icon: "cash", title: kind === "customer" ? "Collect payment" : "Pay supplier", tone: "green", onClick: () => setPayRow(r), rowKey: "p" } as const
+        : { kind: "link", icon: "cash", title: kind === "customer" ? "Receive payment" : "Pay supplier", href: `/contacts/${r.id}?as=${side}&pay=1`, rowKey: "p" } as const] : []),
+      ...(can.ledger ? [{ kind: "link", icon: "doc", title: "Statement", href: `/contacts/${r.id}?as=${side}&tab=statement`, rowKey: "s" } as const] : []),
+      ...(can.share && !r.isDefault ? [{ kind: "button", icon: "share", title: "Share statement", onClick: () => setShareWith(r), rowKey: "w" } as const] : []),
+      ...(can.update ? [{ kind: "link", icon: "pencil", title: "Edit", href: `/contacts/${r.id}/edit`, rowKey: "e" } as const] : []),
       ...(can.deactivate && !r.isDefault ? [r.isActive
         ? { kind: "action", icon: "ban", title: "Deactivate", tone: "red", confirm: { title: "Deactivate contact", message: `Deactivate "${r.displayName}"? They will not appear in pickers; history is kept.`, label: "Deactivate" }, run: async () => { await setContactActive(r.id, false); return { ok: true }; }, done: "Contact deactivated" } as const
         : { kind: "action", icon: "check", title: "Activate", tone: "green", run: async () => { await setContactActive(r.id, true); return { ok: true }; }, done: "Contact activated" } as const] : []),
@@ -96,7 +91,10 @@ export function ContactTable({ initial, loadMore, sort, sortLink, empty, kind, c
     );
   };
   return (<>
-    <InfiniteTable columns={cols} mobileCard={card} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/contacts/${r.id}?as=${side}`} sort={sort} sortLink={sortLink} empty={empty} />
+    <InfiniteTable columns={cols} mobileCard={card} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} rowHref={(r) => `/contacts/${r.id}?as=${side}`} sort={sort} sortLink={sortLink} empty={empty}
+      keys={{ hints: ([
+        can.pay && ["P", kind === "customer" ? "collect" : "pay"], ["N", kind === "customer" ? "new sale" : "new purchase"], can.ledger && ["S", "statement"], can.share && ["W", "share"], can.update && ["E", "edit"],
+      ].filter(Boolean) as Array<[string, string]>).filter(([k]) => k !== "N" || kind === "customer" || can.purchase) }} />
     {/* Modals sit outside the table on purpose: a click inside a row opens the contact (AppShell row handler). */}
     {payRow && payment && (
       <ContactPaySheet contactId={payRow.id} name={payRow.displayName} kind={side} due={Number(payRow.balance)} methods={payment.methods} accounts={payment.accounts} sym={sym}

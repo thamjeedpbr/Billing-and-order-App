@@ -14,7 +14,7 @@ function collect(allowed: string[]): { page: Row[]; app: Row[] } {
   const page = new Map<string, string>();
   const visible = (el: Element) => (el as HTMLElement).offsetParent !== null || (el as HTMLElement).style.display === "contents" || getComputedStyle(el).display === "contents";
   for (const el of document.querySelectorAll<HTMLElement>("[data-keyhelp]")) {
-    if (!visible(el)) continue;
+    if (!visible(el) || (el.dataset.key && !el.querySelector("a[href],button"))) continue;
     const [k, what] = (el.dataset.keyhelp ?? "").split("|");
     if (k && what && !page.has(k)) page.set(k, what);
   }

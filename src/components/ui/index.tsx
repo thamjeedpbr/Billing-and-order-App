@@ -227,7 +227,7 @@ export function Stat({ label, value, hint, href, tone = "neutral", slim }: { lab
   const t = { neutral: "text-ink", green: "text-ink", amber: "text-accent", red: "text-stop", blue: "text-accent" }[tone];
   if (slim) {
     // lists: one line (label · figure · note), so the grid starts higher (docs/mockups/ui-polish.html)
-    const sb = <><span className="truncate text-[13px] text-ink-soft max-sm:text-[12px]">{label}</span><span className={cx("ml-auto text-[17px] font-semibold tabular-nums tracking-tight max-sm:ml-0 max-sm:text-[16px]", t)}>{value}</span>{hint && <span className="text-[12.5px] text-ink-soft max-xl:hidden">{hint}</span>}</>;
+    const sb = <><span className="truncate text-[13px] text-ink-soft max-sm:text-[12px]">{label}</span><span className={cx("ml-auto text-[17px] font-semibold tabular-nums tracking-tight max-sm:ml-0 max-sm:text-[16px]", t)}>{value}</span>{hint && <span className="min-w-0 truncate text-[12.5px] text-ink-soft max-xl:hidden" title={hint}>{hint}</span>}</>;
     const sc = "flex min-w-0 items-baseline gap-2 rounded-[10px] border border-line bg-white px-3 py-1.5 max-sm:flex-col max-sm:gap-0";
     return href ? <Link href={href} className={cx(sc, "hover:border-accent")}>{sb}</Link> : <div className={sc}>{sb}</div>;
   }
