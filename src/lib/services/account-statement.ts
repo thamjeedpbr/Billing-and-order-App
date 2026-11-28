@@ -5,6 +5,7 @@ import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
 import { assertServerSession, type Session } from "@/lib/auth/session";
+import { myAccountsWhere } from "@/lib/auth/locations";
 
 export type AccountStatementRow = {
   id: number;
@@ -54,9 +55,9 @@ export async function paymentAccountStatement(
     .from(s.paymentAccounts)
     .leftJoin(s.accountTypes, eq(s.accountTypes.id, s.paymentAccounts.accountTypeId))
     .leftJoin(s.locations, eq(s.locations.id, s.paymentAccounts.locationId))
-    .where(and(eq(s.paymentAccounts.id, accountId), eq(s.paymentAccounts.businessId, bid), isNull(s.paymentAccounts.deletedAt)));
+    .where(and(eq(s.paymentAccounts.id, accountId), eq(s.paymentAccounts.businessId, bid), isNull(s.paymentAccounts.deletedAt), myAccountsWhere(session)));
 
-  if (!acc) throw new AppError("Payment account not found");
+  if (!acc) throw new AppError("Payment account not found"); // also another branch's account
 
   // Allocations a bill took later from the wallet (documents.meta.walletPaid) are not what the payment was for when
   // it was made — they are listed as "later used on …"; the label follows what the money did on the day.

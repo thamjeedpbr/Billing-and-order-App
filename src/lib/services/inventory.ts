@@ -16,6 +16,7 @@ import { normaliseSerial, parseSerialList, serialsField } from "@/lib/serials";
 import { atLocalDate } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
+import { assertMyLocation, inMyLocations } from "@/lib/auth/locations";
 
 /** modules/inventory.md — stock view, history, adjustments (reasons, batches), transfers (send/receive), opening stock. */
 /** A date-only input becomes "that date at the current time" so same-day documents order correctly. */
@@ -47,6 +48,8 @@ async function addLine(tx: Tx, documentId: number, lineNo: number, variationId: 
 }
 
 // ---------- stock view ----------
+/** Stock at cost (a purchase-price figure): the same rule the Stock screen uses to show the value. */
+const stockValueVisible = (session: Session) => can(session, "product.view_purchase_price") || can(session, "stock.opening.view_value");
 export async function stockReport(session: Session, q: { search?: string; locationId?: number | null; filter?: "all" | "low" | "out" | "instock"; page?: number; pageSize?: number; categoryId?: number }) {
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
@@ -72,6 +75,8 @@ export async function stockReport(session: Session, q: { search?: string; locati
   const rows = await base.orderBy(s.products.name, s.variations.id, s.locations.id).limit(pageSize).offset((page - 1) * pageSize);
   const tot = await db.select({ n: sql<number>`count(*)`, qty: sql<string>`coalesce(sum(${s.stockLevels.qtyOnHand}), 0)`, value: sql<string>`coalesce(sum((select sum(qty_remaining * unit_cost) from stock_layers sl where sl.variation_id = ${s.variations.id} and sl.location_id = ${s.stockLevels.locationId} and qty_remaining > 0)), 0)`, sale: sql<string>`coalesce(sum(${s.stockLevels.qtyOnHand} * ${s.variations.sellPriceInc}), 0)` })
     .from(s.stockLevels).innerJoin(s.variations, eq(s.variations.id, s.stockLevels.variationId)).innerJoin(s.products, eq(s.products.id, s.stockLevels.productId)).where(where);
+  // stock at cost is the purchase price: it leaves the server only for users who may see it
+  if (!stockValueVisible(session)) return { rows: rows.map((r) => ({ ...r, costValue: "0" })), total: Number(tot[0]?.n ?? 0), page, pageSize, totals: { qty: tot[0]!.qty, value: "0", sale: tot[0]!.sale } };
   return { rows, total: Number(tot[0]?.n ?? 0), page, pageSize, totals: { qty: tot[0]!.qty, value: tot[0]!.value, sale: tot[0]!.sale } };
 }
 
@@ -180,6 +185,7 @@ export const cancelAdjustment = action({
     return db.transaction(async (tx) => {
       const d = (await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "stock_adjustment"))).for("update"))[0];
       if (!d || d.status === "cancelled") throw new AppError("Not found or already cancelled");
+      assertMyLocation(session, d.locationId, "Not found or already cancelled");
       await assertOpenPeriod(tx, bid, d.docDate);
       await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
       await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date() }).where(eq(s.documents.id, id));
@@ -274,6 +280,7 @@ export const sendTransfer = action({
     return db.transaction(async (tx) => {
       const d = (await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "stock_transfer"))).for("update"))[0];
       if (!d || d.status !== "draft") throw new AppError("Only draft transfers can be sent");
+      assertMyLocation(session, d.locationId, "Only draft transfers can be sent"); // stock leaves the source: a user of that shop sends it
       const lines = await tx.select().from(s.documentLines).where(eq(s.documentLines.documentId, id));
       const at = new Date(); let total = new Decimal(0);
       for (const l of lines) {
@@ -339,6 +346,7 @@ export const cancelTransfer = action({
     return db.transaction(async (tx) => {
       const d = (await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "stock_transfer"))).for("update"))[0];
       if (!d || d.status === "cancelled") throw new AppError("Not found");
+      assertMyLocation(session, d.locationId); // cancelling puts the stock back at the source: a user of that shop
       if (d.status === "received" || d.status === "partially_received") throw new AppError("Received transfers cannot be cancelled — create a reverse transfer");
       if (d.status === "in_transit") await reverseDocumentStock(tx, id, { businessId: bid, createdBy: session.user.id });
       await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date() }).where(eq(s.documents.id, id));
@@ -367,25 +375,32 @@ export async function listStockDocs(session: Session, type: "stock_adjustment" |
     .leftJoin(s.stockAdjustmentReasons, sql`${s.stockAdjustmentReasons.id} = (${s.documents.meta}->>'reasonId')::bigint`)
     .where(where).orderBy(desc(s.documents.id)).limit(pageSize).offset((page - 1) * pageSize);
   const cnt = await db.select({ n: sql<number>`count(*)` }).from(s.documents).where(where);
-  return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
+  const hide = !stockValueVisible(session); // value at cost only for users who may see cost
+  return { rows: hide ? rows.map((r) => ({ ...r, d: { ...r.d, grandTotal: "0", subtotal: "0" } })) : rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
 }
 export async function getStockDoc(session: Session, id: number) {
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const d = await db.query.documents.findFirst({ where: and(eq(s.documents.id, id), eq(s.documents.businessId, bid), inArray(s.documents.type, ["stock_adjustment", "stock_transfer", "opening_stock"])) });
-  if (!d) return null;
+  // a transfer is seen at both ends; an adjustment / opening stock at its own shop
+  if (!d || !(inMyLocations(session, d.locationId) || (d.type === "stock_transfer" && d.meta.toLocationId != null && inMyLocations(session, Number(d.meta.toLocationId))))) return null;
   const lines = await db.select({ l: s.documentLines, name: s.products.name, variation: s.variations.name, sku: s.variations.sku, unit: s.units.shortName })
     .from(s.documentLines).innerJoin(s.products, eq(s.products.id, s.documentLines.productId)).innerJoin(s.variations, eq(s.variations.id, s.documentLines.variationId)).leftJoin(s.units, eq(s.units.id, s.products.unitId)).where(eq(s.documentLines.documentId, id)).orderBy(s.documentLines.lineNo);
   const location = d.locationId ? await db.query.locations.findFirst({ where: eq(s.locations.id, d.locationId) }) : null;
   const toLocation = d.meta.toLocationId ? await db.query.locations.findFirst({ where: eq(s.locations.id, Number(d.meta.toLocationId)) }) : null;
   const reason = d.meta.reasonId ? await db.query.stockAdjustmentReasons.findFirst({ where: eq(s.stockAdjustmentReasons.id, Number(d.meta.reasonId)) }) : null;
   const by = await db.query.users.findFirst({ where: eq(s.users.id, d.createdBy) });
-  return { ...d, lines, location, toLocation, reason, createdByName: by ? `${by.firstName} ${by.lastName ?? ""}`.trim() : "" };
+  const showValue = stockValueVisible(session);
+  const shown = showValue ? lines : lines.map((r) => ({ ...r, l: { ...r.l, unitPriceExc: "0", unitPriceInc: "0", lineTotal: "0" } }));
+  return { ...d, ...(showValue ? {} : { grandTotal: "0", subtotal: "0" }), showValue, lines: shown, location, toLocation, reason, createdByName: by ? `${by.firstName} ${by.lastName ?? ""}`.trim() : "" };
 }
 export async function inventoryOptions(session: Session) {
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const locs = await db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt))).orderBy(s.locations.id);
   const reasons = await db.select().from(s.stockAdjustmentReasons).where(and(eq(s.stockAdjustmentReasons.businessId, bid), eq(s.stockAdjustmentReasons.isActive, true))).orderBy(s.stockAdjustmentReasons.sortOrder);
-  return { allLocations: locs, locations: can(session, "location.access_all") ? locs : locs.filter((l) => session.locationIds.includes(l.id)), reasons, defaultLocationId: session.user.defaultLocationId ?? locs[0]?.id ?? null, sym: session.business!.currencySymbol };
+  const mine = can(session, "location.access_all") ? locs : locs.filter((l) => session.locationIds.includes(l.id));
+  // preselect a shop the user can actually save into
+  const def = mine.find((l) => l.id === session.user.defaultLocationId)?.id ?? mine[0]?.id ?? null;
+  return { allLocations: locs, locations: mine, reasons, defaultLocationId: def, sym: session.business!.currencySymbol };
 }

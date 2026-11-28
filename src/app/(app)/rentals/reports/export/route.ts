@@ -7,7 +7,7 @@ import { STATUS_LABEL } from "@/components/rentals/util";
 /** CSV of the rental report for a date range (same ?from=&to= as the page): summary, status counts, cash flow, items, overdue, deposits. */
 export async function GET(req: Request) {
   const session = await getSession();
-  if (!session?.business || (!can(session, "rental.report.own") && !can(session, "rental.report.all"))) return new NextResponse("Forbidden", { status: 403 });
+  if (!session?.business || !can(session, "report.export") || (!can(session, "rental.report.own") && !can(session, "rental.report.all"))) return new NextResponse("Forbidden", { status: 403 });
   const sp = new URL(req.url).searchParams;
   const tz = session.business.timeZone;
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());

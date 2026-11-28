@@ -11,10 +11,13 @@ import { LedgerEditor, type EditableLedger } from "@/components/accounts/LedgerE
 import { PostSalariesButton } from "@/components/money/PostSalaries";
 import { BooksLock } from "@/components/accounts/BooksLock";
 import { ensureDefaultLedgers, trialBalance } from "@/lib/services/accounts-reports";
+import { seesAllBranches } from "@/lib/auth/locations";
+import { AllBranchesOnly } from "@/components/accounts/AllBranchesOnly";
 
 /** Chart of accounts = trial balance by group: every ledger's opening, period Dr / Cr and closing (modules/accounting.md). */
 export default async function ChartOfAccounts({ searchParams }: { searchParams: Promise<SPRec> }) {
   const session = await requirePermission("account.view");
+  if (!seesAllBranches(session)) return <AllBranchesOnly title="Chart of accounts" />;
   const sp = await searchParams;
   const b = session.business!;
   const fy = resolveRange({}, b.timeZone ?? "Asia/Kolkata", b.fyStartMonth ?? 4, "fy");
@@ -32,7 +35,7 @@ export default async function ChartOfAccounts({ searchParams }: { searchParams: 
   const balanced = Math.abs(Number(tb.difference)) < 0.01;
   return (
     <div>
-      <PageHeader title="Accounts" subtitle="Double-entry books, built from your sales, purchases, expenses, payments and journals" tabs={<AccountsTabs current="chart" />} actions={<>{can(session, "account.lock_books") && <BooksLock until={b.booksLockedUntil ?? null} />}{can(session, "account.journal.create") && <PostSalariesButton sym={sym} />}{manage && <LedgerEditor />}</>} />
+      <PageHeader title="Accounts" subtitle="Double-entry books, built from your sales, purchases, expenses, payments and journals" tabs={<AccountsTabs current="chart" show={{ chart: can(session, "account.view"), pl: can(session, "report.profit_loss"), bs: can(session, "report.balance_sheet") }} />} actions={<>{can(session, "account.lock_books") && <BooksLock until={b.booksLockedUntil ?? null} />}{can(session, "account.journal.create") && <PostSalariesButton sym={sym} />}{manage && <LedgerEditor />}</>} />
       <DateFilter from={from} to={to} extra={<span className={`ml-auto text-[12.5px] font-medium ${balanced ? "text-accent" : "text-red-700"}`}>{balanced ? "✓ Debits = credits" : `Out by ${fmt(tb.difference, sym)}`}</span>} />
       <div className="overflow-x-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
         <table className="dt">

@@ -5,6 +5,7 @@ import * as s from "@/lib/db/schema";
 import { can, assertServerSession, type Session } from "@/lib/auth/session";
 import { registerTotals } from "./register";
 import type { Tx } from "./stock";
+import { inMyLocations } from "@/lib/auth/locations";
 
 /**
  * The day report of one cash register session (open → close): what was sold, how it was paid, money received and paid
@@ -36,9 +37,9 @@ type PayRow = {
 export async function registerReport(session: Session, registerId: number): Promise<RegisterReport | null> {
   assertServerSession(session);
   const db = await getDb();
-  const [own] = await db.select({ userId: s.cashRegisters.userId }).from(s.cashRegisters).where(and(eq(s.cashRegisters.id, registerId), eq(s.cashRegisters.businessId, session.business!.id)));
+  const [own] = await db.select({ userId: s.cashRegisters.userId, locationId: s.cashRegisters.locationId }).from(s.cashRegisters).where(and(eq(s.cashRegisters.id, registerId), eq(s.cashRegisters.businessId, session.business!.id)));
   if (!own) return null;
-  const ok = own.userId === session.user.id ? can(session, "cash_register.view_own") || can(session, "cash_register.close") || can(session, "cash_register.view_all") : can(session, "cash_register.view_all");
+  const ok = own.userId === session.user.id ? can(session, "cash_register.view_own") || can(session, "cash_register.close") || can(session, "cash_register.view_all") : can(session, "cash_register.view_all") && inMyLocations(session, own.locationId);
   return ok ? registerReportData(db, session.business!.id, registerId) : null;
 }
 

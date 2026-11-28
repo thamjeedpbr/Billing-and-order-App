@@ -22,6 +22,7 @@ import { businessCountry } from "@/lib/countries";
 import { normalizePhone } from "@/lib/phone";
 import { displayTimeZone } from "@/lib/format";
 import { logEvent } from "@/lib/db/log";
+import { assertAccountsMine } from "@/lib/auth/locations";
 
 /**
  * Used devices (modules/used-devices.md, docs/25 M2): buy a second-hand phone from a walk-in seller, refurbish it,
@@ -449,6 +450,7 @@ export async function returnToSellerTx(tx: Tx, session: Session, input: z.infer<
   await tx.execute(sql`update documents set meta = meta || ${JSON.stringify({ ...(writeOff.gt(0.004) ? { writtenOff: writeOff.toFixed(2) } : {}), ...(fee.gt(0.004) ? { restockingFee: fee.toFixed(2) } : {}), usedReturn: { serialId: d.serial_id, condition: input.condition, to: "seller" } })}::jsonb where id = ${ret.id}`);
   if (refund.gt(0)) {
     const reg = await openRegisterFor(tx, session.user.id);
+    await assertAccountsMine(tx, session, [input.accountId]);
     const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: doc.locationId, contactId: doc.contactId, direction: "in", paymentMethodId: input.paymentMethodId!, accountId: input.accountId ?? method?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: s4(refund), paidAt: new Date(), isRefund: true, note: `Refund for ${ret.docNo ?? "return"} (used device ${d.serial_number})`, createdBy: session.user.id }).returning({ id: s.payments.id });
     await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: ret.id, amount: s4(refund) });
   }
@@ -751,7 +753,7 @@ export async function getDevice(db: Tx, session: Session, serialId: number): Pro
     conditionScore: (r.condition_score as number | null) ?? null, grade: r.grade as string | null, remarks: r.remarks as string | null,
     askingPrice: (r.asking_price as string | null) ?? null, minPrice: (r.min_price as string | null) ?? null,
     location: (r.location_name as string | null) ?? null, locationId, receivedAt: (r.received_at as string | null) ?? null, days: Number(r.days ?? 0),
-    purchaseId: Number(r.purchase_id), docNo: (r.doc_no as string | null) ?? null, boughtAt: String(r.doc_date), purchaseStatus: String(r.purchase_status), paidTotal: String(r.paid_total), grandTotal: String(r.grand_total), buyPublicId: String(r.buy_public_id),
+    purchaseId: Number(r.purchase_id), docNo: (r.doc_no as string | null) ?? null, boughtAt: String(r.doc_date), purchaseStatus: String(r.purchase_status), paidTotal: money ? String(r.paid_total) : "0", grandTotal: money ? String(r.grand_total) : "0", buyPublicId: String(r.buy_public_id),
     money,
     seller: can(session, "used_devices.view_seller") ? { contactId: Number(r.seller_contact_id), name: String(r.seller_name ?? ""), mobile: String(r.seller_mobile ?? ""), altMobile: (r.seller_alt as string | null) ?? null, idVerifiedAt: (r.id_verified_at as string | null) ?? null, idVerifiedBy: (r.id_verified_by_name as string | null) ?? null, idProofType: (r.id_proof_type as string | null) ?? null, idProofNumber: (r.id_proof_number as string | null) ?? null, address: (snap.sellerAddress as string | null) ?? null, declarationAccepted: !!r.declaration_accepted } : null,
     sellerReturn: r.ret_id ? { docId: Number(r.ret_id), docNo: (r.ret_no as string | null) ?? null, total: String(r.ret_total), refunded: String(r.ret_refunded ?? "0"), writtenOff: (r.ret_written_off as string | null) ?? null } : null,

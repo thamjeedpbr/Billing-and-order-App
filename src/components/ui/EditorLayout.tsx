@@ -26,7 +26,7 @@ export function EditorLayout({ backHref, title, subtitle, hints, side, footer, c
         <span className="flex-1" />
         {actions && <div className="flex items-center gap-2">{actions}</div>}
         {onMinimise && (
-          <button type="button" onClick={() => onMinimise(root.current)} title="Keep this open in the dock and go somewhere else" aria-label="Minimise" className="flex h-[34px] items-center gap-1.5 rounded-lg border border-line bg-white px-2.5 text-[13.5px] font-medium text-ink-soft hover:border-accent hover:text-ink">
+          <button type="button" onClick={() => onMinimise(root.current)} data-hotkey="minimise" title="Keep this open in the dock and go somewhere else (Alt+M)" aria-label="Minimise" className="flex h-[34px] items-center gap-1.5 rounded-lg border border-line bg-white px-2.5 text-[13.5px] font-medium text-ink-soft hover:border-accent hover:text-ink">
             <Icon name="minimise" className="h-4 w-4" /><span className="max-sm:hidden">Minimise</span>
           </button>
         )}

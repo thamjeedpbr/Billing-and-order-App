@@ -14,7 +14,7 @@ export default async function ProductionsPage({ searchParams }: { searchParams: 
   const link = linker("/manufacturing/productions", { q, status }, { status: "all" });
   return (
     <div>
-      <PageHeader title="Productions" subtitle="Batches made from raw materials" actions={<><LinkButton href="/manufacturing/recipes">Recipes</LinkButton>{can(session, "manufacturing.production.create") && <LinkButton href="/manufacturing/productions/new" variant="primary" hotkey="F2" data-hotkey="new">New production</LinkButton>}</>} />
+      <PageHeader title="Productions" subtitle="Batches made from raw materials" actions={<>{can(session, "manufacturing.recipe.view") && <LinkButton href="/manufacturing/recipes">Recipes</LinkButton>}{can(session, "manufacturing.production.create") && <LinkButton href="/manufacturing/productions/new" variant="primary" hotkey="F2" data-hotkey="new">New production</LinkButton>}</>} />
       <Toolbar>
         <form className="flex gap-1.5"><SearchBox defaultValue={q} placeholder="Search production no.…" className="w-72" hidden={{ status: status !== "all" ? status : undefined }} /><Button type="submit" variant="secondary">Find</Button></form>
         <span className="ml-auto" />
@@ -26,5 +26,5 @@ export default async function ProductionsPage({ searchParams }: { searchParams: 
 }
 async function Grid({ session, params }: { session: Session; params: { status: string; search: string } }) {
   const list = await listProductions(session, { ...params, page: 1 });
-  return <ProductionTable initial={list} loadMore={productionsPage.bind(null, params)} sym={session.business!.currencySymbol} empty={<EmptyState title="No productions yet" hint="Start a batch from a recipe, or pick inputs and outputs directly." />} />;
+  return <ProductionTable initial={list} loadMore={productionsPage.bind(null, params)} sym={session.business!.currencySymbol} showCost={can(session, "manufacturing.recipe.view_cost")} empty={<EmptyState title="No productions yet" hint="Start a batch from a recipe, or pick inputs and outputs directly." />} />;
 }

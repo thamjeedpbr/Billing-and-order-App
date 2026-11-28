@@ -19,6 +19,7 @@ import { cancelJournalTx } from "./journal-post";
 import { atLocalDate, localDay } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
+import { assertAccountsMine } from "@/lib/auth/locations";
 
 /** Own-only / branch-restricted staff see and act on their own expenses only (same rule as the list). */
 const canSeeExpense = (session: Session, d: { createdBy: number; locationId: number | null }) =>
@@ -114,6 +115,7 @@ async function payExpenseTx(tx: Tx, session: Session, id: number, line: PayLine 
   const reg = await openRegisterFor(tx, session.user.id);
   const due = new Decimal(d.grandTotal).minus(d.paidTotal); if (new Decimal(line.amount).gt(due.plus(0.005))) throw new AppError(`Amount exceeds due (${due.toFixed(2)})`, "amount");
   await assertOpenPeriod(tx, bid, atLocalDate(line.paidAt, session.business!.timeZone));
+  await assertAccountsMine(tx, session, [line.accountId]);
   const [p] = await tx.insert(s.payments).values({ businessId: bid, locationId: d.locationId, contactId: d.contactId, direction: "out", paymentMethodId: line.paymentMethodId, accountId: line.accountId ?? method?.defaultAccountId ?? null, cashRegisterId: reg?.id ?? null, amount: String(line.amount), paidAt: atLocalDate(line.paidAt, session.business!.timeZone), referenceNo: line.referenceNo, createdBy: session.user.id }).returning({ id: s.payments.id });
   await tx.insert(s.paymentAllocations).values({ paymentId: p!.id, documentId: d.id, amount: String(line.amount) });
   await refreshPaid(tx, d.id);

@@ -19,6 +19,7 @@ import { computeLine, computeTotals, taxContextFor } from "./documents";
 import { agentModeOf } from "@/lib/commission-rules";
 import { autoFeedbackTx } from "./feedback";
 import { logEvent } from "@/lib/db/log";
+import { inMyLocations } from "@/lib/auth/locations";
 
 /**
  * Rental (modules/rental.md, docs/25 M3) — transaction functions. Each takes the caller's transaction and the session;
@@ -213,6 +214,7 @@ export async function lockRental(tx: Tx, session: Session, id: number): Promise<
   const [r] = await tx.select().from(s.rentalOrders).where(and(eq(s.rentalOrders.id, id), eq(s.rentalOrders.businessId, session.business!.id))).for("update");
   if (!r) throw new AppError("Rental not found");
   if (!can(session, "rental.view_all") && r.createdBy !== session.user.id) throw new AppError("Rental not found");
+  if (!inMyLocations(session, r.locationId)) throw new AppError("Rental not found"); // another branch's rental
   return r;
 }
 

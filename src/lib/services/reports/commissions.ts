@@ -42,7 +42,7 @@ async function run(session: Session, f: ReportFilters): Promise<ReportResult> {
 export const COMMISSION_REPORTS: ReportDef[] = [
   { slug: "staff-commission", title: "Staff commission report", group: "expenses", description: "Commission earned, reversed, paid out and pending per staff member, or every entry with its bill.",
     perm: "commissions.report", module: "commissions", defaultRange: "month", noLocation: true,
-    links: [{ label: "Staff commissions", href: "/commissions" }],
+    links: [{ label: "Staff commissions", href: "/commissions", perm: "commissions.view_own" }],
     views: [{ value: "person", label: "Staff-wise", hint: "One row per person" }, { value: "entries", label: "Entries", hint: "Every earned / reversed line" }],
     params: async (session) => {
       return [{ key: "user", label: "Staff", options: (await commissionStaff(session)).map((u) => ({ value: String(u.id), label: u.name })), any: "Everyone" }];

@@ -5,6 +5,7 @@ import { str, num, type SPRec } from "@/lib/list-params";
 import { resolveRange } from "./range";
 import type { ReportDef, ReportFilters, ReportResult, ParamDef } from "./types";
 import { sortRows } from "./format";
+import { redactReport } from "@/lib/mcp/redact";
 export { sortRows };
 
 /** May this user open the report at all (permission + module)? */
@@ -37,6 +38,8 @@ export function readFilters(session: Session, r: ReportDef, sp: SPRec, params: P
 export async function runReport(session: Session, r: ReportDef, f: ReportFilters): Promise<ReportResult> {
   if (!canSee(session, r)) throw new ForbiddenError(r.perm);
   if (!r.run) throw new Error(`Report ${r.slug} has no runner`);
-  const res = await r.run(session, f);
+  // cost / profit / stock value / commission columns go only to users allowed to see them (the website, prints,
+  // exports and MCP all come through here)
+  const res = redactReport(session, r, await r.run(session, f));
   return { ...res, rows: sortRows(res.columns, res.rows, f.sort) };
 }

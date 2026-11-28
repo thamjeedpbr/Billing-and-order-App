@@ -14,14 +14,16 @@ import { dock, newDockId } from "@/lib/dock";
  * to the editor's page with `?restore=<id>`; on mount the hook finds the item, calls `applyState` and clears the param.
  * `href` defaults to the current path; pass it when the editor's own URL carries a query (e.g. `?order=1`).
  */
-export function useMinimisable<S>({ title, subtitle, icon, href, getState, applyState }: {
+export function useMinimisable<S>({ title, subtitle, icon, href, getState, applyState, off = false }: {
   title: string; subtitle?: () => string | undefined; icon: string; href?: string;
+  /** the editor is not on its own page (a quick window minimises itself): ignore ?restore= */
+  off?: boolean;
   getState: () => S; applyState: (s: S) => void;
 }) {
   const router = useRouter();
   const path = usePathname();
   const sp = useSearchParams();
-  const restoreId = sp.get("restore");
+  const restoreId = off ? null : sp.get("restore");
   const [id] = useState<string>(() => restoreId ?? newDockId());
   // `restored` is true when this mount came back from the dock (plays the "from dock" animation).
   const [restored] = useState(() => !!restoreId && dock.list().some((i) => i.id === restoreId));

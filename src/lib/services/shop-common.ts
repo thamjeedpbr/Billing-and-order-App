@@ -10,6 +10,7 @@ import type { Tx } from "./stock";
 import { openRegisterFor } from "./register";
 import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
+import { assertAccountsMine } from "@/lib/auth/locations";
 
 /**
  * Pieces shared by the shop-type modules (docs/25): Repair, Used devices, Rental. Not a "use server" file — nothing
@@ -60,6 +61,7 @@ export type MoneyIn = { paymentMethodId: number; accountId: number | null; amoun
 export async function takeMoney(tx: Tx, session: Session, o: MoneyIn & { contactId: number; locationId: number; purpose: "payment" | "deposit"; refType: "repair_job" | "rental"; refId: number; note?: string | null }) {
   const bid = session.business!.id;
   if (!(o.amount > 0)) throw new AppError("Amount must be more than 0", "amount");
+  await assertAccountsMine(tx, session, [o.accountId]);
   const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: o.paymentMethodId, accountId: o.accountId, amount: o.amount, referenceNo: null, tendered: null }]);
   if (m?.kind === "credit") throw new AppError("'Credit' is not money — pick how it was paid", "paymentMethodId");
   const at = new Date();
@@ -105,6 +107,7 @@ export async function refundDeposits(tx: Tx, session: Session, refType: "rental"
   const bid = session.business!.id;
   let left = new Decimal(o.amount);
   if (left.lte(0)) return new Decimal(0);
+  await assertAccountsMine(tx, session, [o.accountId]);
   const [m] = await paymentMethodsFor(tx, bid, [{ paymentMethodId: o.paymentMethodId, accountId: o.accountId, amount: left.toNumber(), referenceNo: null, tendered: null }]);
   if (m?.kind === "credit") throw new AppError("'Credit' is not money — pick how the deposit was given back", "paymentMethodId");
   const reg = await openRegisterFor(tx, session.user.id);

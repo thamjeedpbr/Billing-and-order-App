@@ -305,7 +305,7 @@ export async function placeOrder(ctx: StoreCtx, req: Request) {
     if (bad >= 0) throw new StoreApiError(409, "CART_CHANGED", `${q.lines[bad]!.title || "An item"}: ${q.lines[bad]!.problem}. Check the cart (POST /cart/quote) and try again.`, `items.${bad}`);
     if (q.short) throw new StoreApiError(422, "MIN_ORDER", `The minimum order for delivery is ${money(ctx.settings.delivery.minOrder, ctx.business.currencyPrecision)}. Add a little more.`, "items");
 
-    const actor = { user: { id: await onlineActor(tx, ctx.businessId) }, business: b } as unknown as Session;
+    const actor = { user: { id: await onlineActor(tx, ctx.businessId) }, business: b, permissions: new Set(["location.access_all"]), denied: new Set<string>(), locationIds: [] } as unknown as Session;
     const online = {
       guest: !me, phone, ...(guest ? { name: guest.name, email: guest.email } : {}), channel: ctx.key.channel, keyId: ctx.key.id, test, ip: ipHash, payment,
       ...(payment === "online" ? { paymentStatus: "pending" } : {}),

@@ -96,9 +96,12 @@ async function saveVariations(db: Tx, session: Session, productId: number, produ
   for (const code of codes) await assertBarcodeFree(db, bid, code, existingIds, "variations");
   const keep: number[] = [];
   let coreId: number | null = null;
+  // without product.view_purchase_price the form has no cost field: a saved variation keeps its stored cost
+  const seeCost = can(session, "product.view_purchase_price");
+  const oldCost = seeCost || !existingIds.length ? new Map<number, string>() : new Map((await db.select({ id: s.variations.id, c: s.variations.purchasePriceExc }).from(s.variations).where(inArray(s.variations.id, existingIds))).map((r) => [r.id, String(r.c ?? "0")]));
   for (const [idx, v] of input.variations.entries()) {
     const variant = single && idx > 0;
-    const prices = derivePrices(v, rate);
+    const prices = derivePrices(seeCost ? v : { ...v, purchasePriceExc: (v.id && oldCost.get(v.id)) ?? (seeCost ? v.purchasePriceExc : 0) } as typeof v, rate);
     const sku = v.sku || (single && idx === 0 ? productSku : `${productSku}-${idx + (single ? 0 : 1)}`);
     const name = single ? (variant ? v.name.trim() : "DEFAULT") : v.name || Object.values(v.attributeValues).join(" / ") || `V${idx + 1}`;
     const values = {
@@ -270,5 +273,6 @@ export async function productFormOptions(session: Session) {
     db.select({ id: s.variations.id, productId: s.products.id, name: s.products.name, variation: s.variations.name, unit: s.units.shortName }).from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId)).leftJoin(s.units, eq(s.units.id, s.products.unitId))
       .where(and(eq(s.variations.businessId, bid), isNull(s.variations.deletedAt), isNull(s.products.deletedAt), eq(s.products.manageStock, true), isNull(s.products.stockFromVariationId))).orderBy(s.products.name).limit(500),
   ]);
-  return { units, brands, categories, taxCats, priceGroups, attrs, stations, stockSources: stockSources.map((v) => ({ id: v.id, productId: v.productId, label: `${v.name}${v.variation !== "DEFAULT" ? ` - ${v.variation}` : ""}${v.unit ? ` (${v.unit})` : ""}` })) };
+  // showCost: the purchase cost fields (the server keeps the stored cost for users who can't see it)
+  return { showCost: can(session, "product.view_purchase_price"), kitchen: !!session.business!.enabledModules?.kitchen, units, brands, categories, taxCats, priceGroups, attrs, stations, stockSources: stockSources.map((v) => ({ id: v.id, productId: v.productId, label: `${v.name}${v.variation !== "DEFAULT" ? ` - ${v.variation}` : ""}${v.unit ? ` (${v.unit})` : ""}` })) };
 }

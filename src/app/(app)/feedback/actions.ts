@@ -3,12 +3,13 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getDb } from "@/lib/db/client";
 import { action, AppError } from "@/lib/actions";
-import { addFollowUpTx, followUpSchema, requestFeedbackTx } from "@/lib/services/feedback";
+import { addFollowUpTx, followUpSchema, requestFeedbackTx, subjectOf } from "@/lib/services/feedback";
 import { FEEDBACK_SOURCES } from "@/lib/db/schema/feedback";
 import { feedbackSettings, SEND_DELAYS } from "@/lib/services/feedback-config";
 import { logEvent } from "@/lib/db/log";
 import * as s from "@/lib/db/schema";
 import { eq, sql } from "drizzle-orm";
+import { inMyLocations } from "@/lib/auth/locations";
 
 /** Feedback (docs/30 §3): thin `action()` wrappers — Zod → `feedback.*` permission → service in one transaction. */
 const PATHS: Record<string, (id: number) => string> = { repair: (id) => `/repairs/${id}`, rental: (id) => `/rentals/${id}`, used_device: (id) => `/used-devices/${id}`, sale: (id) => `/sales/${id}` };
@@ -20,6 +21,9 @@ export const askFeedback = action({
   run: async ({ source, sourceId, channel }, session) => {
     const db = await getDb();
     const r = await db.transaction(async (tx) => {
+      // only for a record of my own shops (ids come from the client)
+      const sub = await subjectOf(tx, session.business!.id, source, sourceId);
+      if (!sub || !inMyLocations(session, sub.locationId)) throw new AppError("That record was not found");
       const out = await requestFeedbackTx(tx, session.business!, source, sourceId, session.user.id, channel);
       if (out.created) await logEvent(tx, { businessId: session.business!.id, userId: session.user.id, entity: "feedback", entityId: out.id, action: "ask" });
       return out;

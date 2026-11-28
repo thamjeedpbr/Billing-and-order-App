@@ -85,7 +85,8 @@ export type ReportDef = {
   /** Alternate layouts of the same figures (e.g. invoice-wise vs item-wise), shown as tabs; the first is the default. */
   views?: ReportView[];
   /** A related screen or the drill-down list. */
-  links?: Array<{ label: string; href: string }>;
+  /** header buttons; `perm` hides one from users who can't open it (can() checks the module too) */
+  links?: Array<{ label: string; href: string; perm?: string }>;
   /** External page instead of the generic runner (the lane report keeps its own tabs). */
   href?: string;
   run?: (session: Session, f: ReportFilters) => Promise<ReportResult>;

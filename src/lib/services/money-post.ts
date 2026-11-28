@@ -14,6 +14,7 @@ import { createExpenseTx, docDateOf } from "./expense-post";
 import type { Tx } from "./stock";
 import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
+import { assertAccountsMine } from "@/lib/auth/locations";
 
 /**
  * Money window (modules/payments.md §Money window) — one receipt (RV) or payment (PV) voucher holds many rows; each row
@@ -84,6 +85,7 @@ async function expenseCategoryByName(tx: Tx, businessId: number, names: string[]
 export async function transferFundsTx(tx: Tx, session: Session, p: { fromAccountId: number; toAccountId: number; amount: number; paymentMethodId: number; at: Date; locationId: number | null; referenceNo: string | null; note: string | null }) {
   const bid = session.business!.id;
   if (p.fromAccountId === p.toAccountId) throw new AppError("Pick two different accounts");
+  await assertAccountsMine(tx, session, [p.fromAccountId, p.toAccountId]);
   const accs = await tx.select({ id: s.paymentAccounts.id, name: s.paymentAccounts.name }).from(s.paymentAccounts)
     .where(and(eq(s.paymentAccounts.businessId, bid), inArray(s.paymentAccounts.id, [p.fromAccountId, p.toAccountId]), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false)));
   const from = accs.find((a) => a.id === p.fromAccountId), to = accs.find((a) => a.id === p.toAccountId);
@@ -101,6 +103,7 @@ export async function transferFundsTx(tx: Tx, session: Session, p: { fromAccount
 async function postRow(tx: Tx, session: Session, v: { id: number; direction: "in" | "out"; at: Date; locationId: number }, r: VoucherRow) {
   const bid = session.business!.id;
   const paidAt = v.at.toISOString();
+  await assertAccountsMine(tx, session, [r.accountId]);
   if (r.partyKind === "contact") {
     const [c] = await tx.select({ kind: s.contacts.kind }).from(s.contacts).where(and(eq(s.contacts.id, r.partyId), eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt)));
     if (!c) throw new AppError("Contact not found");

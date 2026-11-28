@@ -4,9 +4,10 @@ import { Button, Segmented } from "@/components/ui";
 import { fmt } from "@/components/documents/money";
 
 /** Tabs across the accounts screens + a GET date filter (dates live in the URL). */
-export function AccountsTabs({ current }: { current: "chart" | "pl" | "bs" }) {
+export function AccountsTabs({ current, show }: { current: "chart" | "pl" | "bs"; /** the tabs this user may open (account.view / report.profit_loss / report.balance_sheet) */ show: { chart: boolean; pl: boolean; bs: boolean } }) {
   const href: Record<string, string> = { chart: "/accounts", pl: "/accounts/profit-loss", bs: "/accounts/balance-sheet" };
-  return <Segmented value={current} href={(v) => href[v]!} options={[{ value: "chart", label: "Chart of accounts / Trial balance" }, { value: "pl", label: "Profit & Loss" }, { value: "bs", label: "Balance Sheet" }]} />;
+  const options = ([{ value: "chart", label: "Chart of accounts / Trial balance" }, { value: "pl", label: "Profit & Loss" }, { value: "bs", label: "Balance Sheet" }] as const).filter((o) => o.value === current || show[o.value]);
+  return options.length > 1 ? <Segmented value={current} href={(v) => href[v]!} options={[...options]} /> : null;
 }
 
 export function DateFilter({ from, to, asOf, extra }: { from?: string | null; to?: string | null; asOf?: string | null; extra?: ReactNode }) {

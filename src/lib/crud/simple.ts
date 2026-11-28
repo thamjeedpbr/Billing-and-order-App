@@ -42,6 +42,10 @@ export type SimpleCrudConfig = {
   orderBy?: { column: PgColumn; dir?: "asc" | "desc" };
   /** checked before a new record is created (plan limits, docs/19); throw `limitReached(message)` to refuse */
   beforeCreate?: (session: Session) => Promise<void>;
+  /** checked before a record is deleted (still in use somewhere); throw `limitReached(message)` to refuse */
+  beforeDelete?: (id: number, session: Session) => Promise<void>;
+  /** rows this user may see and change at all (e.g. accounts of their own shops); undefined = every row of the business */
+  scope?: (session: Session) => SQL | undefined;
   /** hook to transform validated input before insert/update (e.g. derive display names) */
   beforeSave?: (input: Record<string, unknown>, session: Session) => Record<string, unknown>;
   rowActions?: (row: Record<string, unknown>, session: Session) => ReactNode;
@@ -56,6 +60,7 @@ export async function listSimple(cfg: SimpleCrudConfig, session: Session, q: { s
   const db = await getDb();
   const page = Math.max(1, q.page ?? 1); const pageSize = cfg.pageSize ?? 25;
   const conds: SQL[] = [eq(cfg.table.businessId, session.business!.id)];
+  const sc = cfg.scope?.(session); if (sc) conds.push(sc);
   if (cfg.table.deletedAt) conds.push(isNull(cfg.table.deletedAt));
   if (q.search && cfg.searchColumns.length) conds.push(or(...cfg.searchColumns.map((c) => ilike(c, `%${q.search}%`)))!);
   const where = and(...conds);
@@ -69,7 +74,7 @@ export async function listSimple(cfg: SimpleCrudConfig, session: Session, q: { s
 
 export async function getSimple(cfg: SimpleCrudConfig, session: Session, id: number) {
   const db = await getDb();
-  const [row] = await db.select().from(cfg.table).where(and(eq(cfg.table.id, id), eq(cfg.table.businessId, session.business!.id))).limit(1);
+  const [row] = await db.select().from(cfg.table).where(and(eq(cfg.table.id, id), eq(cfg.table.businessId, session.business!.id), cfg.scope?.(session))).limit(1);
   return (row as Record<string, unknown> | undefined) ?? null;
 }
 
@@ -138,7 +143,9 @@ export async function updateSimple(cfg: SimpleCrudConfig, id: number, raw: unkno
     if (parsed.data.parentId != null && Number(parsed.data.parentId) === id) throw new RefError("parentId", "parent");
     const db = await getDb();
     const values = { ...(cfg.beforeSave ? cfg.beforeSave(parsed.data, session) : parsed.data), updatedAt: new Date() };
-    await db.update(cfg.table).set(values as never).where(and(eq(cfg.table.id, id), eq(cfg.table.businessId, session.business!.id)));
+    const where = and(eq(cfg.table.id, id), eq(cfg.table.businessId, session.business!.id), cfg.scope?.(session));
+    if (cfg.scope && !(await db.select({ id: cfg.table.id }).from(cfg.table).where(where).limit(1))[0]) throw new GuardError("Not found");
+    await db.update(cfg.table).set(values as never).where(where);
     await logEvent(db, { businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "updated", changes: redact(values) });
     return { id };
   });
@@ -148,12 +155,13 @@ export async function deleteSimple(cfg: SimpleCrudConfig, id: number): Promise<A
   return wrap(async () => {
     const session = await requirePermission(cfg.permissions.delete);
     const db = await getDb();
-    const where = and(eq(cfg.table.id, id), eq(cfg.table.businessId, session.business!.id));
+    const where = and(eq(cfg.table.id, id), eq(cfg.table.businessId, session.business!.id), cfg.scope?.(session));
     // System / default rows (walk-in group, default method, main location…) stay — the button is hidden, this is the real guard.
     const [row] = await db.select().from(cfg.table).where(where).limit(1);
     const r = row as Record<string, unknown> | undefined;
     if (!r) throw new GuardError("Not found");
     if (r.isSystem === true || r.isDefault === true) throw new GuardError(`This ${cfg.singular.toLowerCase()} is built in and can't be deleted`);
+    if (cfg.beforeDelete) await cfg.beforeDelete(id, session);
     if (cfg.table.deletedAt) await db.update(cfg.table).set({ deletedAt: new Date() } as never).where(where);
     else await db.delete(cfg.table).where(where);
     await logEvent(db, { businessId: session.business!.id, userId: session.user.id, entity: cfg.key, entityId: id, action: "deleted" });

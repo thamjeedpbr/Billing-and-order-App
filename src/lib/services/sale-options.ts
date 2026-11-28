@@ -1,10 +1,11 @@
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
-import type { Session } from "@/lib/auth/session";
+import { can, type Session } from "@/lib/auth/session";
 import { saleUiSettings } from "@/lib/sale-settings";
 import { customerBalanceSql } from "./customer-balance";
 import { agentOptions } from "./commissions";
+import { myAccountsWhere } from "@/lib/auth/locations";
 
 export type CustomerOption = {
   id: number;
@@ -76,7 +77,7 @@ export async function saleFormOptions(session: Session) {
       })
       .from(s.paymentAccounts)
       .leftJoin(s.accountTypes, eq(s.accountTypes.id, s.paymentAccounts.accountTypeId))
-      .where(and(eq(s.paymentAccounts.businessId, bid), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false)))
+      .where(and(eq(s.paymentAccounts.businessId, bid), myAccountsWhere(session), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false)))
       .orderBy(s.paymentAccounts.name),
 
     db
@@ -109,5 +110,10 @@ export async function saleFormOptions(session: Session) {
     walkInId: walkIn[0]?.id ?? null,
     sym: session.business!.currencySymbol,
     agents: await agentOptions(session),
+    perms: {
+      price: can(session, "pos.edit_price") || can(session, "sale.edit_price"),
+      discount: can(session, "pos.discount") || can(session, "sale.edit_discount"),
+      date: can(session, "sale.edit_date"),
+    },
   };
 }

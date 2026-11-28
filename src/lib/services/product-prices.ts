@@ -6,7 +6,7 @@ import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
-import { requirePermission } from "@/lib/auth/session";
+import { can, requirePermission } from "@/lib/auth/session";
 import type { Tx } from "./stock";
 import { syncVariantPrices } from "./variants";
 import { rulesForCategory, pickRule } from "./tax";
@@ -84,6 +84,7 @@ export async function productPriceSheet(productId: number): Promise<PriceSheet |
     groups,
     variations: vars.map((v) => ({
       ...v,
+      purchasePriceExc: can(session, "product.view_purchase_price") ? v.purchasePriceExc : "",
       prices: Object.fromEntries(prices.filter((x) => x.variationId === v.id).map((x) => [String(x.priceGroupId),
         // a "percentage off default" price shows as the price it works out to; saving here stores it as that fixed price
         x.priceType === "percentage" ? new Decimal(v.sellPriceInc).mul(new Decimal(100).minus(x.value)).div(100).toFixed(2) : x.value])),

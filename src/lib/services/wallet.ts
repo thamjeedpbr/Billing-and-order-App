@@ -13,6 +13,7 @@ import { WALLET_TOP_UP as TOP_UP, WALLET_WITHDRAW as WITHDRAW, walletBalance, wa
 import { atLocalDate } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
+import { assertAccountsMine } from "@/lib/auth/locations";
 
 /**
  * Contact wallet — add funds, withdraw, history. The wallet is not a stored balance: it is the contact's advance
@@ -43,6 +44,7 @@ async function postMove(session: Session, input: z.infer<typeof moveSchema>, kin
       const have = await walletBalance(tx, c.id, input.side);
       if (total.gt(have.plus(0.005))) throw new AppError(`Only ${have.toFixed(2)} is in the wallet`, "amount");
     }
+    await assertAccountsMine(tx, session, input.lines.map((l) => l.accountId));
     const methods = await paymentMethodsFor(tx, bid, input.lines.map((l) => ({ ...l, referenceNo: null, tendered: null })));
     if (methods.some((m) => m.kind === "credit")) throw new AppError("'Credit' is not money — pick cash, bank, UPI…", "paymentMethodId");
     const reg = await openRegisterFor(tx, session.user.id);

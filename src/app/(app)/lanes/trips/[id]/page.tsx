@@ -27,6 +27,7 @@ export default async function TripPage({ params }: { params: Promise<{ id: strin
       canSell={can(session, "sale.create")}
       canCollect={can(session, "payment.pay_contact_due")}
       canSetLocation={can(session, "lanes.set_stop_location")}
+      canEnd={can(session, "lanes.trip.end")}
     />
   );
 }

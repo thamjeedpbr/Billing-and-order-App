@@ -18,7 +18,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: SP 
   const link = linker("/expenses", { q, status, cat, contact, user, from, to }, { status: "all" });
   return (
     <div>
-      <PageHeader title="Expenses" actions={<><LinkButton href="/settings/expense-categories">Categories</LinkButton>{can(session, "expense.create") && <LinkButton href="/expenses/new" variant="primary" hotkey="F2" data-hotkey="new">New expense</LinkButton>}</>} />
+      <PageHeader title="Expenses" actions={<>{can(session, "expense.categories.manage") && <LinkButton href="/settings/expense-categories">Categories</LinkButton>}{can(session, "expense.create") && <LinkButton href="/expenses/new" variant="primary" hotkey="F2" data-hotkey="new">New expense</LinkButton>}</>} />
       <Suspense key={"k" + JSON.stringify(params)} fallback={<><StatsSkeleton /><div className="mb-2 h-[38px] rounded-md bg-line-soft/60" /><TableSkeleton cols={7} /></>}>
         <Body session={session} params={params} q={q} status={status} cat={cat} contact={contact} user={user} from={from} to={to} link={link} />
       </Suspense>

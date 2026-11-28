@@ -17,6 +17,7 @@ import { atLocalDate } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
 import { createExpenseTx } from "./expense-post";
 import { logEvent } from "@/lib/db/log";
+import { assertMyLocation, inMyLocations, myLocationsWhere } from "@/lib/auth/locations";
 
 const D = (v: string | number | Decimal | null | undefined) => new Decimal(v ?? 0);
 const s4 = (v: Decimal) => v.toDecimalPlaces(4).toString();
@@ -427,12 +428,16 @@ export async function getRecipe(id: number, session: Session) {
       .orderBy(s.recipeIngredients.sortOrder),
   ]);
 
+  if (!can(session, "manufacturing.recipe.view_cost")) {
+    for (const o of outputs) o.purchasePriceExc = "";
+    for (const i of ingredients) i.purchasePriceExc = "";
+  }
   return { ...recipe, outputs, groups, ingredients };
 }
 
 export async function getRecipeForProduction(recipeId: number, locationId: number, session: Session) {
   const r = await getRecipe(recipeId, session);
-  if (!r) return null;
+  if (!r || !inMyLocations(session, locationId)) return null; // stock of another shop isn't shown
 
   const db = await getDb(); const bid = session.business!.id;
   const varIds = r.ingredients.map((i) => i.variationId);
@@ -517,6 +522,7 @@ export const saveProduction = action({
     if (!can(session, "location.access_all") && !session.locationIds.includes(input.locationId)) {
       throw new AppError("No access to this location", "locationId");
     }
+    if (input.status === "final" && !can(session, "manufacturing.production.finalise")) throw new AppError("You can save this as a draft — finalising a batch needs permission (manufacturing.production.finalise)");
 
     const recipe = input.recipeId ? await getRecipe(input.recipeId, session) : null;
     if (input.recipeId && !recipe) throw new AppError("Selected recipe not found");
@@ -571,6 +577,7 @@ export const saveProduction = action({
         if (!existing || existing.status !== "draft") {
           throw new AppError("Only draft productions can be modified");
         }
+        assertMyLocation(session, existing.locationId, "Only draft productions can be modified"); // another shop's draft stays there
         await tx.delete(s.documentLines).where(eq(s.documentLines.documentId, docId));
         docNo = input.status === "final"
           ? await nextNumber(tx as never, { businessId: bid, locationId: input.locationId, docType: "production", fyStartMonth: session.business!.fyStartMonth ?? 4 })
@@ -804,6 +811,7 @@ export const cancelProduction = action({
     return db.transaction(async (tx) => {
       const [doc] = await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "production"))).for("update");
       if (!doc) throw new AppError("Production order not found");
+      assertMyLocation(session, doc.locationId, "Production order not found");
       if (doc.status === "cancelled") throw new AppError("Already cancelled");
 
       if (doc.status === "final") {
@@ -863,6 +871,7 @@ export async function listProductions(session: Session, filters: { page?: number
   const page = Math.max(1, filters.page ?? 1), pageSize = filters.pageSize ?? 30;
 
   const conds = [eq(s.documents.businessId, bid), eq(s.documents.type, "production")];
+  const mine = myLocationsWhere(session, s.documents.locationId); if (mine) conds.push(mine);
   if (filters.status && filters.status !== "all") {
     conds.push(eq(s.documents.status, filters.status));
   }
@@ -937,6 +946,8 @@ export async function listProductions(session: Session, filters: { page?: number
       byProductsCount: Math.max(0, lines.length - 1),
     };
   });
+  // batch cost is the recipe's cost — hidden without manufacturing.recipe.view_cost
+  if (!can(session, "manufacturing.recipe.view_cost")) for (const r of rows) { r.grandTotal = "0"; if (r.primaryOutput) r.primaryOutput.unitCost = "0"; }
   return { rows, total, page, pageSize };
 }
 
@@ -948,7 +959,7 @@ export async function getProduction(id: number, session: Session) {
   const [row] = await db.select({ d: s.documents, locationName: s.locations.name, createdByName: s.users.firstName })
     .from(s.documents).leftJoin(s.locations, eq(s.locations.id, s.documents.locationId)).leftJoin(s.users, eq(s.users.id, s.documents.createdBy))
     .where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "production")));
-  if (!row) return null;
+  if (!row || !inMyLocations(session, row.d.locationId)) return null;
   const doc = { ...row.d, locationName: row.locationName, createdByName: row.createdByName };
 
   const lines = await db.select({
@@ -999,11 +1010,13 @@ export async function manufacturingOptions(session: Session) {
   const locs = await db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt))).orderBy(s.locations.id);
   const recipes = await db.select({ id: s.recipes.id, name: s.recipes.name, batchCost: s.recipes.batchCost, productionCostType: s.recipes.productionCostType, productionCost: s.recipes.productionCost })
     .from(s.recipes).where(and(eq(s.recipes.businessId, bid), eq(s.recipes.isActive, true), isNull(s.recipes.deletedAt))).orderBy(s.recipes.name);
+  const mine = can(session, "location.access_all") ? locs : locs.filter((l) => session.locationIds.includes(l.id));
   return {
-    locations: can(session, "location.access_all") ? locs : locs.filter((l) => session.locationIds.includes(l.id)),
-    defaultLocationId: session.user.defaultLocationId ?? locs[0]?.id ?? null,
+    locations: mine,
+    defaultLocationId: mine.find((l) => l.id === session.user.defaultLocationId)?.id ?? mine[0]?.id ?? null,
     recipes,
     sym: session.business!.currencySymbol,
+    canFinalise: can(session, "manufacturing.production.finalise"),
     allowNegative: (() => { const st = (session.business!.settings as Record<string, unknown>) ?? {}; const m = (st.manufacturing as Record<string, unknown> | undefined)?.allow_negative; return typeof m === "boolean" ? m : ((st.pos as Record<string, unknown> | undefined)?.allow_overselling !== false); })(),
   };
 }
@@ -1019,7 +1032,7 @@ export async function recipeForProductionAction(recipeId: number, locationId: nu
 export async function stockOnHandAction(variationIds: number[], locationId: number) {
   const { requirePermission } = await import("@/lib/auth/session");
   const session = await requirePermission("manufacturing.production.create");
-  if (!variationIds.length) return {} as Record<number, number>;
+  if (!variationIds.length || !inMyLocations(session, locationId)) return {} as Record<number, number>;
   const db = await getDb(); const bid = session.business!.id;
   // A cut-to-order input holds no level of its own: read its raw product's and report it in the input's own units,
   // the same way the POS shows stock for a cut product (sales.ts).
