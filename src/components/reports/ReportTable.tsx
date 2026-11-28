@@ -61,12 +61,12 @@ export function KpiRow({ kpis, sym }: { kpis: ReportResult["kpis"]; sym: string 
   if (!kpis?.length) return null;
   const tone = { neutral: "text-ink", green: "text-accent", amber: "text-accent-2", red: "text-red-700", blue: "text-brand-2" };
   return (
-    <div className={`mb-3 grid gap-3 ${STAT_STRIP}`} style={{ gridTemplateColumns: `repeat(auto-fit, minmax(150px, 1fr))` }}>
+    <div className={`mb-3 grid gap-2 ${STAT_STRIP}`} style={{ gridTemplateColumns: `repeat(auto-fit, minmax(150px, 1fr))` }}>
       {kpis.map((k) => (
-        <div key={k.label} className="rounded-md border border-line bg-white px-4 py-3 shadow-[var(--shadow)] max-sm:px-3 max-sm:py-2">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">{k.label}</div>
-          <div className={`mt-1 text-[20px] font-bold leading-none tabular-nums ${tone[k.tone ?? "neutral"]}`}>{cell({ key: "", label: "", kind: k.kind === "text" ? "text" : k.kind ?? "money" }, k.value, sym)}</div>
-          {k.hint && <div className="mt-1 text-[11.5px] text-ink-soft">{k.hint}</div>}
+        <div key={k.label} className="rounded-[10px] border border-line bg-white px-3 py-2">
+          <div className="truncate text-[12px] font-medium text-ink-soft" title={k.label}>{k.label}</div>
+          <div className={`mt-1 text-[18px] font-semibold leading-none tabular-nums ${tone[k.tone ?? "neutral"]}`}>{cell({ key: "", label: "", kind: k.kind === "text" ? "text" : k.kind ?? "money" }, k.value, sym)}</div>
+          {k.hint && <div className="mt-1 truncate text-[11.5px] text-ink-soft" title={k.hint}>{k.hint}</div>}
         </div>
       ))}
     </div>

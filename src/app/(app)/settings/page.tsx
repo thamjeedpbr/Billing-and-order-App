@@ -2,7 +2,7 @@ import { requireSession, can } from "@/lib/auth/session";
 import { PageHeader } from "@/components/ui";
 import { isDesktop } from "@/lib/runtime";
 import { taxWords } from "@/lib/tax-system";
-import { SettingsList, type SettingsGroup } from "./SettingsList";
+import { LinkHub, type HubGroup } from "@/components/ui/LinkHub";
 
 type Item = { href: string; label: string; perm: string; desc: string; desktop?: true; /** website only */ cloud?: true; /** only for a business in this country (ISO code, tax-system.ts) */ country?: string };
 /**
@@ -73,14 +73,14 @@ const GROUPS: Array<{ title: string; icon: string; items: Item[] }> = [
 export default async function SettingsHome() {
   const s = await requireSession();
   const country = taxWords(s.business).country;
-  const groups: SettingsGroup[] = GROUPS.map((g) => ({
+  const groups: HubGroup[] = GROUPS.map((g) => ({
     title: g.title, icon: g.icon,
     items: g.items.filter((i) => can(s, i.perm) && (!i.desktop || isDesktop()) && (!i.cloud || !isDesktop()) && (!i.country || i.country === country)).map(({ href, label, desc }) => ({ href, label, desc })),
   })).filter((g) => g.items.length);
   return (
     <div>
       <PageHeader title="Settings" subtitle={s.business?.name} />
-      <SettingsList groups={groups} />
+      <LinkHub groups={groups} placeholder="Find a setting — printers, GST, users…" />
     </div>
   );
 }

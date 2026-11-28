@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Button, Input, LinkButton, Segmented, Select, Toolbar } from "@/components/ui";
+import { Button, Input, Keyed, LinkButton, Segmented, Select, Toolbar } from "@/components/ui";
 import { RANGE_LABELS } from "@/lib/reports/range";
 import type { ParamDef, RangeKey, ReportDef, ReportFilters, ReportView } from "@/lib/reports/types";
 
@@ -58,8 +58,8 @@ export function ReportToolbar({ report, f, locations, params, href, canExport, p
         {(f.range === "custom" || f.locationId || f.q || Object.keys(f.params).length > 0) && <LinkButton href={`/reports/${report.slug}${hidden.view ? `?view=${hidden.view}` : ""}`} variant="ghost">Reset</LinkButton>}
       </form>
       <span className="ml-auto" />
-      {canExport && <LinkButton href={exportHref} variant="secondary" prefetch={false}>Export CSV</LinkButton>}
-      <Link href={printHref} target="_blank" className="inline-flex h-[30px] items-center rounded-md border border-line bg-white px-3 text-[13px] font-semibold hover:bg-zebra">Print</Link>
+      {canExport && <Keyed k="X" label="export CSV"><LinkButton href={exportHref} variant="secondary" prefetch={false} title="Export CSV (X)">Export CSV</LinkButton></Keyed>}
+      <Keyed k="P" label="print"><Link href={printHref} target="_blank" title="Print (P)" className="inline-flex h-[30px] items-center rounded-md border border-line bg-white px-3 text-[13px] font-semibold hover:bg-zebra">Print</Link></Keyed>
     </Toolbar>
   );
 }
