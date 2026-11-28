@@ -6,9 +6,9 @@ import { canSee, isDated, readFilters, runReport } from "@/lib/reports/run";
 import { reportLocations } from "@/lib/reports/sql";
 import { RANGE_LABELS } from "@/lib/reports/range";
 import type { ReportDef, ReportFilters } from "@/lib/reports/types";
-import { Keyed, KeyLine, LinkButton, PageHeader, StatsSkeleton, TableSkeleton } from "@/components/ui";
+import { Keyed, LinkButton, PageHeader, StatsSkeleton, TableSkeleton } from "@/components/ui";
 import { ReportToolbar, ReportViewTabs } from "@/components/reports/ReportToolbar";
-import { KpiRow, ReportTable } from "@/components/reports/ReportTable";
+import { ReportSheet } from "@/components/reports/ReportTable";
 import { fmtDate } from "@/lib/format";
 import { linker, type SPRec } from "@/lib/list-params";
 
@@ -36,16 +36,24 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   const current: Record<string, string | number | null> = { range: f.range === "custom" || !dated ? null : f.range, from: f.range === "custom" ? f.from : null, to: f.range === "custom" ? f.to : null, locationId: f.locationId, sort: f.sort || null, view: f.view || null, q: f.q || null, ...f.params };
   const href = linker(`/reports/${slug}`, current, { range: report.defaultRange ?? "month", view: report.views?.[0]?.value ?? "" });
   const qs = href({}).split("?")[1] ?? "";
-  const subtitle = report.subtitle ? report.subtitle(f) : !dated ? "As of now" : f.range === "custom" ? `${f.from ? fmtDate(f.from) : "…"} – ${f.to ? fmtDate(f.to) : "…"}` : f.range === "all" ? "All time" : f.from === f.to ? fmtDate(f.from) : `${RANGE_LABELS[f.range]} · ${fmtDate(f.from)} – ${fmtDate(f.to)}`;
+  const period = report.subtitle ? report.subtitle(f) : !dated ? "As of now" : f.range === "custom" ? `${f.from ? fmtDate(f.from) : "…"} – ${f.to ? fmtDate(f.to) : "…"}` : f.range === "all" ? "All time" : f.from === f.to ? `${RANGE_LABELS[f.range]}, ${fmtDate(f.from)}` : `${RANGE_LABELS[f.range]}, ${fmtDate(f.from)} – ${fmtDate(f.to)}`;
+  const canExport = can(session, "report.export");
+  const q = qs ? `?${qs}` : "";
 
+  // docs/mockups/report-view.html: header (back, title + period, actions with their keys) → tabs → filters → one sheet
   return (
     <div>
-      <PageHeader title={report.title} subtitle={subtitle} actions={<>{report.download && can(session, "report.export") && <Keyed k="D" label={report.download.label.toLowerCase()}><LinkButton href={`/reports/${slug}/download${qs ? `?${qs}` : ""}`} prefetch={false}>{report.download.label}</LinkButton></Keyed>}{report.links?.filter((l) => linkOk(session, l)).map((l) => <LinkButton key={l.href} href={l.href}>{l.label}</LinkButton>)}<Keyed k="A" label="all reports"><LinkButton href="/reports">All reports</LinkButton></Keyed></>} />
-      <KeyLine keys={[["P", "print"], can(session, "report.export") && ["X", "export CSV"], !!report.download && can(session, "report.export") && ["D", report.download.label.toLowerCase()], ["A", "all reports"]]} />
+      <PageHeader title={report.title} desc={report.description}
+        badge={<span className={`whitespace-nowrap rounded-md px-2 py-0.5 text-[13.5px] font-medium ${dated ? "bg-brand-soft text-brand" : "bg-[#e9edf3] text-ink-soft"}`}>{period}</span>}
+        actions={<>
+          <Keyed k="P" label="print"><LinkButton href={`/print/reports/${slug}${q}`} target="_blank" prefetch={false} hotkey="P">Print</LinkButton></Keyed>
+          {canExport && <Keyed k="X" label="export CSV"><LinkButton href={`/reports/${slug}/export${q}`} prefetch={false} hotkey="X">Export CSV</LinkButton></Keyed>}
+          {report.download && canExport && <Keyed k="D" label={report.download.label.toLowerCase()}><LinkButton href={`/reports/${slug}/download${q}`} prefetch={false} hotkey="D">{report.download.label}</LinkButton></Keyed>}
+          {report.links?.filter((l) => linkOk(session, l)).map((l) => <LinkButton key={l.href} href={l.href}>{l.label}</LinkButton>)}
+        </>} />
       {report.views && <ReportViewTabs views={report.views} value={f.view} href={href} />}
-      <ReportToolbar report={report} f={f} locations={locations} params={paramDefs} href={href} canExport={can(session, "report.export")} printHref={`/print/reports/${slug}${qs ? `?${qs}` : ""}`} exportHref={`/reports/${slug}/export${qs ? `?${qs}` : ""}`} />
-      <p className="mb-2 text-[11.5px] text-ink-soft max-sm:hidden">{report.description}</p>
-      <Suspense key={qs} fallback={<><StatsSkeleton /><TableSkeleton cols={8} /></>}>
+      <ReportToolbar report={report} f={f} locations={locations} params={paramDefs} href={href} />
+      <Suspense key={qs} fallback={<><StatsSkeleton n={4} /><TableSkeleton cols={8} /></>}>
         <Body session={session} report={report} f={f} sortHref={(s) => href({ sort: s })} />
       </Suspense>
     </div>
@@ -55,15 +63,5 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
 async function Body({ session, report, f, sortHref }: { session: Session; report: ReportDef; f: ReportFilters; sortHref: (s: string) => string }) {
   const result = await runReport(session, report, f);
   const sym = session.business!.currencySymbol;
-  return (<>
-    <KpiRow kpis={result.kpis} sym={sym} />
-    {(result.note || result.truncated) && <p className="mb-2 rounded-md border border-line-soft bg-zebra px-3 py-1.5 text-[11.5px] text-ink-soft">{result.note}{result.truncated ? " Showing the first rows only — narrow the window or filters to see the rest." : ""}</p>}
-    <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
-      <ReportTable result={result} sym={sym} sort={f.sort} sortHref={sortHref} />
-    </div>
-    <p className="mt-1 flex justify-between text-[11px] text-ink-soft">
-      <span className="sm:hidden">{result.columns.length > 3 ? "Swipe the table sideways — the first column stays put" : ""}</span>
-      <span className="ml-auto">{result.rows.length} row{result.rows.length === 1 ? "" : "s"}</span>
-    </p>
-  </>);
+  return <ReportSheet result={result} sym={sym} sort={f.sort} sortHref={sortHref} />;
 }

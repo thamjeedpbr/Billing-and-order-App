@@ -8,17 +8,17 @@ const FROM_SETTINGS = ["/products/units", "/products/brands", "/products/categor
 
 /**
  * "‹ Settings" / "‹ Reports" in the page header: every page under Settings goes back to the Settings list, every
- * report (`/reports/<slug>`) back to the Reports list. A link, not history back — a report's filters are in the URL,
+ * report (`/reports/<slug>`) back to the Reports list (Esc too). A link, not history back — a report's filters are in the URL,
  * so the browser's Back would step through each filter change first.
  */
 export function SectionBack() {
   const path = usePathname();
   const under = (p: string) => path === p || path.startsWith(`${p}/`);
-  const to = path.startsWith("/settings/") || FROM_SETTINGS.some(under) ? { href: "/settings", label: "Settings" }
-    : /^\/reports\/[^/]+$/.test(path) ? { href: "/reports", label: "Reports" } : null;
+  const to = path.startsWith("/settings/") || FROM_SETTINGS.some(under) ? { href: "/settings", label: "Settings", esc: false }
+    : /^\/reports\/[^/]+$/.test(path) ? { href: "/reports", label: "Reports", esc: true } : null;
   if (!to) return null;
   return (
-    <Link href={to.href} className="-ml-1 flex shrink-0 items-center gap-0.5 self-center rounded-md py-1 pr-1.5 text-[13px] font-medium text-ink-soft hover:bg-sel hover:text-ink" title={`Back to ${to.label}`}>
+    <Link href={to.href} data-hotkey={to.esc ? "cancel" : undefined} className="-ml-1 flex shrink-0 items-center gap-0.5 self-center rounded-md py-1 pr-1.5 text-[13px] font-medium text-ink-soft hover:bg-sel hover:text-ink" title={`Back to ${to.label}${to.esc ? " (Esc)" : ""}`}>
       <Icon name="back" className="h-[18px] w-[18px]" />{to.label}
     </Link>
   );
