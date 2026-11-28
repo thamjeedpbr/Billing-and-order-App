@@ -229,6 +229,10 @@ export function can(session: Session, key: string, ctx?: { locationId?: number }
   return session.permissions.has(key);
 }
 
+/** Settle a contact's dues: customers (Receive) need payment.pay_contact_due; paying a supplier also needs payment.pay_supplier. */
+export const canPayDues = (session: Session, direction: "in" | "out") =>
+  can(session, "payment.pay_contact_due") && (direction === "in" || can(session, "payment.pay_supplier"));
+
 /** "First Last" of the signed-in user, for logs and kitchen events. */
 export const actorName = (session: Session) => `${session.user.firstName} ${session.user.lastName ?? ""}`.trim();
 

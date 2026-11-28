@@ -135,3 +135,5 @@ ZATCA (KSA e-invoicing), WooCommerce sync, Repair module, HRM/Essentials (attend
 
 The screens hide what the server refuses: menu items use the page's own keys (`perm: "a|b"` = any of them), buttons and tabs are computed on the server and passed as booleans, and costs the user may not see are blanked in the service, not only in the component.
 
+
+**Paying suppliers (2026-11-28):** `payment.pay_contact_due` settles customers' dues; paying a supplier also needs `payment.pay_supplier` (`canPayDues`). Cashier has the first only. A key that narrows an existing one goes in `PERMISSION_GRANTS_ON_ADD`: the first seed that adds it copies it to the holders of the old key (minus the roles named), so nobody loses access on deploy.

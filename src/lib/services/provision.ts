@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
-import { PERMISSIONS, DEFAULT_ROLES, PERMISSION_SPLITS } from "@/lib/auth/permissions";
+import { PERMISSIONS, DEFAULT_ROLES, PERMISSION_SPLITS, PERMISSION_GRANTS_ON_ADD } from "@/lib/auth/permissions";
 import { DEFAULT_ROLE_HOME } from "@/lib/auth/landing-screens";
 import { seedBusinessDefaults } from "./seed-defaults";
 import { seriesFor } from "./numbering";
@@ -15,10 +15,19 @@ import { SHOP_TYPES, shopTypeModules, type ShopType } from "@/lib/modules/shop-t
 const PREFIX: Record<string, string> = { sale: "INV", sales_order: "SO", purchase: "PUR", sale_return: "CN", purchase_return: "DN", stock_adjustment: "ADJ", stock_transfer: "TR", production: "PR", expense: "EXP", receipt_voucher: "RV", payment_voucher: "PV", journal: "JV" };
 
 export async function seedPermissionRegistry(db: Db) {
+  // which narrowing keys this seed adds for the first time (an empty registry is a new database: its roles come from DEFAULT_ROLES)
+  const known = new Set((await db.execute<{ key: string }>(sql`select key from permissions`)).map((r) => r.key));
+  const adding = known.size ? Object.keys(PERMISSION_GRANTS_ON_ADD).filter((k) => !known.has(k)) : [];
   for (const [i, p] of PERMISSIONS.entries()) {
     const [module, ...rest] = p.key.split(".");
     await db.insert(s.permissions).values({ key: p.key, module: module!, action: rest.join("."), label: p.label, groupLabel: p.group, isDangerous: !!p.dangerous, sortOrder: i })
       .onConflictDoUpdate({ target: s.permissions.key, set: { label: p.label, groupLabel: p.group, isDangerous: !!p.dangerous, sortOrder: i } });
+  }
+  for (const k of adding) {
+    const { from, exceptRoles } = PERMISSION_GRANTS_ON_ADD[k]!;
+    const except = exceptRoles.length ? sql`and r.name not in (${sql.join(exceptRoles.map((n) => sql`${n}`), sql`, `)})` : sql``;
+    await db.execute(sql`insert into role_permissions (role_id, permission_key) select rp.role_id, ${k} from role_permissions rp join roles r on r.id = rp.role_id where rp.permission_key = ${from} ${except} on conflict do nothing`);
+    await db.execute(sql`insert into user_permission_overrides (user_id, permission_key, effect) select user_id, ${k}, effect from user_permission_overrides where permission_key = ${from} on conflict do nothing`);
   }
   // a retired key: whoever had it gets its replacements, then it goes (the delete cascades to its grants). Idempotent.
   for (const [old, keys] of Object.entries(PERMISSION_SPLITS)) {

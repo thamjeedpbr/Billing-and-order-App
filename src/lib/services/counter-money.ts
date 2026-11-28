@@ -6,7 +6,7 @@ import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
-import { can, requireSession } from "@/lib/auth/session";
+import { can, canPayDues, requireSession } from "@/lib/auth/session";
 import { localDate } from "@/lib/reports/range";
 import { postMoneyVoucherTx } from "./money-post";
 import { contactLedger } from "./ledger";
@@ -34,7 +34,7 @@ export async function counterParties(q: string, direction: "in" | "out"): Promis
   if (!can(session, "payment.create")) return [];
   const db = await getDb(); const bid = session.business!.id;
   const term = `%${q.trim()}%`; const has = q.trim().length > 0;
-  const contactsOk = can(session, "payment.pay_contact_due");
+  const contactsOk = canPayDues(session, direction);
   const expenseOk = direction === "out" && can(session, "expense.create");
   const kinds = direction === "in" ? ["customer", "both"] : ["supplier", "both"];
   const refundOk = direction === "out" && can(session, "payment.refund");
@@ -73,7 +73,7 @@ export async function counterParties(q: string, direction: "in" | "out"): Promis
  */
 export async function counterBalance(contactId: number, direction: "in" | "out", refund = false): Promise<{ balance: string; openBills: number } | null> {
   const session = await requireSession();
-  if (!can(session, refund ? "payment.refund" : "payment.pay_contact_due")) return null;
+  if (refund ? !can(session, "payment.refund") : !canPayDues(session, direction)) return null;
   const db = await getDb(); const bid = session.business!.id;
   const [c] = await db.select({ id: s.contacts.id }).from(s.contacts).where(and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt)));
   if (!c) return null;
@@ -242,7 +242,7 @@ export type DuesParty = { id: number; name: string; mobile: string | null; /** w
  */
 export async function duesParties(q: string, direction: "in" | "out"): Promise<DuesParty[]> {
   const session = await requireSession();
-  if (!can(session, "payment.create") || !can(session, "payment.pay_contact_due")) return [];
+  if (!can(session, "payment.create") || !canPayDues(session, direction)) return [];
   const db = await getDb(); const bid = session.business!.id;
   const term = `%${q.trim()}%`; const has = q.trim().length > 0;
   const b = balanceSql(direction === "in" ? "customer" : "supplier");
@@ -264,7 +264,7 @@ export type OpenBill = { id: number; docNo: string | null; date: Date; due: stri
 /** A contact's unpaid bills (Receive) or unpaid purchases (Pay), oldest first: the order a payment clears them in. */
 export async function openBillsOf(contactId: number, direction: "in" | "out"): Promise<{ bills: OpenBill[]; more: number }> {
   const session = await requireSession();
-  if (!can(session, "payment.create") || !can(session, "payment.pay_contact_due")) return { bills: [], more: 0 };
+  if (!can(session, "payment.create") || !canPayDues(session, direction)) return { bills: [], more: 0 };
   const db = await getDb(); const bid = session.business!.id;
   const LIMIT = 6;
   const rows = await db.select({ id: s.documents.id, docNo: s.documents.docNo, date: s.documents.docDate, due: sql<string>`(${s.documents.grandTotal} - ${s.documents.paidTotal})::numeric(18,2)::text` })
@@ -337,7 +337,7 @@ export async function payFinder(q: string, scope: PayScope = "all"): Promise<Pay
   const waiting = scope === "all" && !has;
   const n = has ? 20 : scope === "all" ? 5 : 12;
 
-  const suppliers = want("supplier") && can(session, "payment.pay_contact_due")
+  const suppliers = want("supplier") && canPayDues(session, "out")
     ? duesParties(q, "out").then((r) => (waiting ? r.filter((p) => Number(p.balance) > 0.005) : r).slice(0, n)) : Promise.resolve([]);
 
   const staff = want("staff") && !waiting && can(session, "expense.create")
@@ -433,7 +433,7 @@ export async function moneyToday(direction: "in" | "out", locationId: number): P
   ]) : [[], [{ total: "0", n: 0 }]];
 
   let outstanding: Decimal | null = null;
-  if (can(session, "payment.pay_contact_due")) {
+  if (canPayDues(session, direction)) {
     const b = balanceSql(direction === "in" ? "customer" : "supplier");
     // the join makes drizzle qualify every column, which balanceSql's sub-queries need (see duesParties)
     const [r] = await db.select({ v: sql<string>`coalesce(sum(greatest(${b.balance}, 0)), 0)::text` }).from(s.contacts)

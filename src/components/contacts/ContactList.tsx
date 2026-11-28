@@ -3,7 +3,7 @@ import { listContacts, type ContactListQuery } from "@/lib/services/contacts";
 import { contactKpis } from "@/lib/services/contact-insights";
 import { contactsPage } from "@/lib/services/list-actions";
 import { paymentOptions } from "@/lib/services/purchase-options";
-import { requirePermission, can, type Session } from "@/lib/auth/session";
+import { requirePermission, can, canPayDues, type Session } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { and, eq, isNull } from "drizzle-orm";
@@ -65,10 +65,10 @@ async function Kpis({ session, kind, link }: { session: Session; kind: "customer
 }
 
 async function Grid({ session, params, kind, sort, sortLink, q, title, canCreate }: { session: Session; params: ContactListQuery; kind: "customer" | "supplier"; sort: string; sortLink: string; q: string; title: string; canCreate: boolean }) {
-  const canCollect = can(session, "payment.pay_contact_due");
+  const canCollect = canPayDues(session, kind === "supplier" ? "out" : "in");
   const [list, payment] = await Promise.all([listContacts(session, { ...params, page: 1, pageSize: PAGE_SIZE }), canCollect ? paymentOptions(session) : undefined]);
   const sym = session.business!.currencySymbol ?? "₹";
   return <ContactTable initial={list} loadMore={contactsPage.bind(null, params)} sort={sort} sortLink={sortLink} kind={kind} sym={sym}
-    can={{ update: can(session, kind === "supplier" ? "contact.supplier.update" : "contact.customer.update"), deactivate: can(session, kind === "supplier" ? "contact.supplier.update" : "contact.customer.deactivate"), purchase: can(session, "purchase.create"), pay: can(session, "payment.pay_contact_due"), ledger: can(session, "contact.view_ledger"), share: can(session, "contact.share_statement") }} payment={payment} businessName={session.business!.name}
+    can={{ update: can(session, kind === "supplier" ? "contact.supplier.update" : "contact.customer.update"), deactivate: can(session, kind === "supplier" ? "contact.supplier.update" : "contact.customer.deactivate"), purchase: can(session, "purchase.create"), pay: canCollect, ledger: can(session, "contact.view_ledger"), share: can(session, "contact.share_statement") }} payment={payment} businessName={session.business!.name}
     empty={<EmptyState title={q ? "No matches" : `No ${title.toLowerCase()} yet`} action={canCreate && !q ? <LinkButton href={`/contacts/new?kind=${kind}`} variant="primary">Add the first {kind}</LinkButton> : undefined} />} />;
 }
