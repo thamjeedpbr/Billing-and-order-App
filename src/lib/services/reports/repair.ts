@@ -7,8 +7,7 @@ import { window, locScope, n2 } from "@/lib/reports/sql";
 import { repairSettings, statusLabels, REPAIR_OPEN, REPAIR_STATUS_LABEL } from "@/lib/services/repair-settings";
 
 /**
- * Repair reports (modules/repair.md §Reports). Shown on `/repairs/reports` (the module's own page, so the shared
- * reports index stays untouched); each is a normal `ReportDef`, so the lead can add them to the registry later.
+ * Repair reports (modules/repair.md §Reports), listed in the Reports hub under Repairs and run on `/reports/<slug>`.
  *
  * Scope: `repair.report.all` sees every job at the user's locations; `repair.report.own` only jobs where the user is the
  * technician. Internal (refurbish) jobs are left out — they bill nothing. Money is before tax (`quantity × unit_price_exc`
@@ -422,20 +421,20 @@ async function openAgeing(session: Session, f: ReportFilters): Promise<ReportRes
 }
 
 export const REPAIR_REPORTS: ReportDef[] = [
-  { slug: "repair-jobs-summary", title: "Jobs summary", group: "sales", module: "repair", perm: "repair.report.own", defaultRange: "this_month", description: "Jobs received by status now, delivered, turnaround, overdue and came-back counts.", run: jobsSummary },
-  { slug: "repair-profit", title: "Repair profit", group: "sales", module: "repair", perm: "repair.report.own", defaultRange: "this_month", description: "Per delivered job: labour, parts billed, part cost, profit and margin.", run: repairProfit },
-  { slug: "repair-parts-used", title: "Parts used", group: "sales", module: "repair", perm: "repair.report.own", defaultRange: "this_month", description: "Parts that went into delivered jobs: quantity, billed and cost.", run: partsUsed },
-  { slug: "repair-open-value", title: "Open jobs value", group: "sales", module: "repair", perm: "repair.report.own", dated: false, description: "Every job still in the shop: age, parts at cost, bill so far and advance held.", run: openJobsValue },
-  { slug: "repair-advances", title: "Advances held", group: "sales", module: "repair", perm: "repair.report.own", dated: false, description: "Repair advances still in customers' wallets, with job and age.", run: advancesHeld },
-  { slug: "repair-technicians", title: "Technician performance", group: "sales", module: "repair", perm: "repair.report.own", defaultRange: "this_month", description: "Per technician: delivered, turnaround, labour, part profit, came back and open jobs.", run: technicianPerformance },
-  { slug: "repair-reentry", title: "Re-entry rate", group: "sales", module: "repair", perm: "repair.report.own", defaultRange: "quarter", description: "Delivered jobs that came back, by technician or by problem.",
+  { slug: "repair-jobs-summary", title: "Jobs summary", group: "repair", module: "repair", perm: "repair.report.own|repair.report.all", defaultRange: "this_month", description: "Jobs received by status now, delivered, turnaround, overdue and came-back counts.", run: jobsSummary },
+  { slug: "repair-profit", title: "Repair profit", group: "repair", module: "repair", perm: "repair.report.own|repair.report.all", defaultRange: "this_month", description: "Per delivered job: labour, parts billed, part cost, profit and margin.", run: repairProfit },
+  { slug: "repair-parts-used", title: "Parts used", group: "repair", module: "repair", perm: "repair.report.own|repair.report.all", defaultRange: "this_month", description: "Parts that went into delivered jobs: quantity, billed and cost.", run: partsUsed },
+  { slug: "repair-open-value", title: "Open jobs value", group: "repair", module: "repair", perm: "repair.report.own|repair.report.all", dated: false, description: "Every job still in the shop: age, parts at cost, bill so far and advance held.", run: openJobsValue },
+  { slug: "repair-advances", title: "Advances held", group: "repair", module: "repair", perm: "repair.report.own|repair.report.all", dated: false, description: "Repair advances still in customers' wallets, with job and age.", run: advancesHeld },
+  { slug: "repair-technicians", title: "Technician performance", group: "repair", module: "repair", perm: "repair.report.own|repair.report.all", defaultRange: "this_month", description: "Per technician: delivered, turnaround, labour, part profit, came back and open jobs.", run: technicianPerformance },
+  { slug: "repair-reentry", title: "Re-entry rate", group: "repair", module: "repair", perm: "repair.report.own|repair.report.all", defaultRange: "quarter", description: "Delivered jobs that came back, by technician or by problem.",
     views: [{ value: "technician", label: "By technician", hint: "Per technician of the first job" }, { value: "problem", label: "By problem", hint: "Per problem chip" }], run: reentryRate },
-  { slug: "repair-warranty-claims", title: "Warranty claims", group: "sales", module: "repair", perm: "repair.report.own", defaultRange: "this_month", description: "Warranty jobs in the period: labour given free and what the parts cost the shop, per job, technician or part.",
+  { slug: "repair-warranty-claims", title: "Warranty claims", group: "repair", module: "repair", perm: "repair.report.own|repair.report.all", defaultRange: "this_month", description: "Warranty jobs in the period: labour given free and what the parts cost the shop, per job, technician or part.",
     views: [{ value: "jobs", label: "By job", hint: "One row per warranty job" }, { value: "technician", label: "By technician", hint: "Technician of the first job" }, { value: "part", label: "By part", hint: "Parts used on warranty jobs" }], run: warrantyClaims },
-  { slug: "repair-warranty-expiring", title: "Warranty expiring", group: "sales", module: "repair", perm: "repair.report.own", dated: false, description: "Delivered jobs whose repair or part warranty ends in the next 7, 30 or 90 days.",
+  { slug: "repair-warranty-expiring", title: "Warranty expiring", group: "repair", module: "repair", perm: "repair.report.own|repair.report.all", dated: false, description: "Delivered jobs whose repair or part warranty ends in the next 7, 30 or 90 days.",
     views: [{ value: "7", label: "Next 7 days", hint: "Ending this week" }, { value: "30", label: "Next 30 days", hint: "Ending this month" }, { value: "90", label: "Next 90 days", hint: "Ending this quarter" }], run: warrantyExpiring },
-  { slug: "repair-daily-trend", title: "Daily trend", group: "sales", module: "repair", perm: "repair.report.own", defaultRange: "this_month", description: "Per day: devices received, delivered and cancelled / returned.", run: dailyTrend },
-  { slug: "repair-ageing", title: "Open jobs ageing", group: "sales", module: "repair", perm: "repair.report.own", dated: false, description: "Jobs still in the shop by age: 0-7, 8-14, 15-30 and more than 30 days.",
+  { slug: "repair-daily-trend", title: "Daily trend", group: "repair", module: "repair", perm: "repair.report.own|repair.report.all", defaultRange: "this_month", description: "Per day: devices received, delivered and cancelled / returned.", run: dailyTrend },
+  { slug: "repair-ageing", title: "Open jobs ageing", group: "repair", module: "repair", perm: "repair.report.own|repair.report.all", dated: false, description: "Jobs still in the shop by age: 0-7, 8-14, 15-30 and more than 30 days.",
     views: [{ value: "buckets", label: "By age", hint: "Counts per age band" }, { value: "jobs", label: "Job list", hint: "Every open job, oldest first" }], run: openAgeing },
 ];
 export const getRepairReport = (slug: string) => REPAIR_REPORTS.find((r) => r.slug === slug) ?? null;

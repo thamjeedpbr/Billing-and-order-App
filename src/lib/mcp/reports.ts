@@ -4,7 +4,6 @@ import { getDb } from "@/lib/db/client";
 import { REPORTS } from "@/lib/reports/registry";
 import { readFilters, sortRows } from "@/lib/reports/run";
 import type { ParamDef, ReportDef, ReportResult } from "@/lib/reports/types";
-import { REPAIR_REPORTS } from "@/lib/services/reports/repair";
 import { rentalReport } from "@/lib/services/rental-reports";
 import { boughtSold, byBrand, marginSchemeSales, profitPerDevice, usedStock } from "@/lib/services/used-devices-reports";
 import { localDate } from "@/lib/reports/range";
@@ -32,17 +31,16 @@ export type McpReport = {
   custom?: (session: Session, f: { from: string; to: string }) => Promise<unknown>;
 };
 
-const EXCLUDED = new Set(["activity-log"]);
+// rentals / used devices keep their older keys below (assistants already use them), so their screen reports are left out here
+const EXCLUDED = new Set(["activity-log", "rentals", "used-devices"]);
 
 const fromDef = (r: ReportDef, extraPerms: string[] = []): McpReport => ({
-  key: r.slug, title: r.title, description: r.description, module: r.module, permission: [r.perm, ...extraPerms], dated: r.dated !== false,
+  key: r.slug, title: r.title, description: r.description, module: r.module, permission: [...r.perm.split("|"), ...extraPerms], dated: r.dated !== false,
   views: r.views?.map((v) => ({ value: v.value, label: v.label })), def: r,
 });
 
 export const MCP_REPORTS: McpReport[] = [
   ...REPORTS.filter((r) => r.run && !r.href && !EXCLUDED.has(r.slug)).map((r) => fromDef(r)),
-  // repair reports take either key (the report narrows `.own` to the user's jobs itself)
-  ...REPAIR_REPORTS.filter((r) => r.run).map((r) => ({ ...fromDef(r), module: "repair", permission: ["repair.report.all", "repair.report.own"] })),
   { key: "rentals", title: "Rental report", description: "Utilisation per item, rental revenue, deposits held, overdue, late fees and damage.", module: "rental", permission: ["rental.report.all", "rental.report.own"], dated: true,
     custom: (s, f) => rentalReport(s, f) },
   { key: "used-phones-stock", title: "Used devices in stock", description: "Used devices in stock now and how long each has waited.", module: "used_devices", permission: ["used_devices.report"], dated: false,

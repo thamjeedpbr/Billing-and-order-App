@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireSession, ForbiddenError } from "@/lib/auth/session";
 import { getReport } from "@/lib/reports/registry";
-import { canSee, readFilters, runReport } from "@/lib/reports/run";
+import { canSee, isDated, readFilters, runReport } from "@/lib/reports/run";
 import { KpiRow, ReportTable } from "@/components/reports/ReportTable";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import type { SPRec } from "@/lib/list-params";
@@ -13,13 +13,13 @@ export default async function PrintReport({ params, searchParams }: { params: Pr
   const report = getReport(slug);
   if (!report || !report.run) notFound();
   const session = await requireSession();
-  if (!canSee(session, report)) throw new ForbiddenError(report.perm);
+  if (!canSee(session, report)) throw new ForbiddenError(report.perm.split("|")[0]!);
   const sp = await searchParams;
   const paramDefs = await (report.params?.(session) ?? Promise.resolve([]));
   const f = readFilters(session, report, sp, paramDefs);
   const res = await runReport(session, report, f);
   const b = session.business!;
-  const window = report.subtitle ? report.subtitle(f) : report.dated === false ? `As of ${fmtDateTime(new Date())}` : `${f.from ? fmtDate(f.from) : "Start"} – ${f.to ? fmtDate(f.to) : "Today"}`;
+  const window = report.subtitle ? report.subtitle(f) : !isDated(report, f.view) ? `As of ${fmtDateTime(new Date())}` : `${f.from ? fmtDate(f.from) : "Start"} – ${f.to ? fmtDate(f.to) : "Today"}`;
   const viewLabel = report.views && report.views.length > 1 ? report.views.find((v) => v.value === f.view)?.label : undefined;
   const chosen = [viewLabel, f.q ? `Search: “${f.q}”` : "", paramDefs.filter((p) => f.params[p.key]).map((p) => `${p.label}: ${p.options.find((o) => o.value === f.params[p.key])?.label ?? f.params[p.key]}`).join(" · ")].filter(Boolean).join(" · ");
   return (

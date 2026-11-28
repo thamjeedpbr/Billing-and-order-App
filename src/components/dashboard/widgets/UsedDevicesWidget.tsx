@@ -25,13 +25,13 @@ export async function UsedDevicesWidget({ session }: { session: Session }) {
     <Card>
       <div className="gbox-title flex items-center justify-between gap-2">
         <span>Used devices</span>
-        <Link href={reports ? "/used-devices/reports" : "/used-devices"} className="text-[13px] font-semibold normal-case tracking-normal text-accent hover:underline">{reports ? "Reports" : "Open"}</Link>
+        <Link href={reports ? "/reports/used-devices" : "/used-devices"} className="text-[13px] font-semibold normal-case tracking-normal text-accent hover:underline">{reports ? "Reports" : "Open"}</Link>
       </div>
       <div className="grid grid-cols-2 gap-2">
         <Tile label="In stock" value={String(d.inStock)} hint={`${d.listed} listed${d.inRepair ? ` · ${d.inRepair} in repair` : ""}`} href="/used-devices" />
-        <Tile label="Stock value" value={d.value != null ? money(d.value, sym) : "—"} hint={d.oldest ? `Oldest ${d.oldest} days` : undefined} href={reports ? "/used-devices/reports" : undefined} />
-        <Tile label="Sold this month" value={String(d.soldThisMonth)} hint={money(d.salesThisMonth, sym)} href={reports ? "/used-devices/reports?view=profit" : "/used-devices?tab=sold"} />
-        <Tile label="Profit this month" value={d.profitThisMonth != null ? money(d.profitThisMonth, sym) : "—"} hint="Before tax, after cost" href={reports ? "/used-devices/reports?view=profit" : undefined} />
+        <Tile label="Stock value" value={d.value != null ? money(d.value, sym) : "—"} hint={d.oldest ? `Oldest ${d.oldest} days` : undefined} href={reports ? "/reports/used-devices?view=stock" : undefined} />
+        <Tile label="Sold this month" value={String(d.soldThisMonth)} hint={money(d.salesThisMonth, sym)} href={reports ? "/reports/used-devices?view=profit" : "/used-devices?tab=sold"} />
+        <Tile label="Profit this month" value={d.profitThisMonth != null ? money(d.profitThisMonth, sym) : "—"} hint="Before tax, after cost" href={reports ? "/reports/used-devices?view=profit" : undefined} />
       </div>
     </Card>
   );

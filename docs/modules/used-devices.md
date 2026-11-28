@@ -131,7 +131,7 @@ Serial status carries the state: `in_stock`, `in_repair`, `sold`, `returned`, `s
 Selling uses the normal `sale.*` and `pos.*` keys. Default roles: Manager gets all except cancel_buy. Cashier gets view, buy, edit and upload_photos (no view_buy_price, no view_seller).
 
 ## Reports (group "Used devices")
-Built (round 2): one page `/used-devices/reports` with period presets (this month · last month · this year · all · custom), a search (IMEI, model, UD / bill no., seller, buyer) and a status filter on **All phones**; CSV (`/used-devices/reports/export`, needs `report.export`) and Print (`/used-devices/print/report`) of the view on screen through the reports engine's `toCsv` / `ReportTable` (`used-devices-report-table.ts`).
+Built (round 2; since 2026-11-28 on the shared report screen `/reports/used-devices`, the old address redirects): one page `/used-devices/reports` with period presets (this month · last month · this year · all · custom), a search (IMEI, model, UD / bill no., seller, buyer) and a status filter on **All phones**; CSV (`/used-devices/reports/export`, needs `report.export`) and Print (`/used-devices/print/report`) of the view on screen through the reports engine's `toCsv` / `ReportTable` (`used-devices-report-table.ts`).
 
 | Report | Rows / figures |
 |---|---|

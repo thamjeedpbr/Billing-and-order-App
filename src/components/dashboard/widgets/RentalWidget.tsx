@@ -27,7 +27,7 @@ export async function RentalWidget({ session }: { session: Session }) {
         {tile("Out now", `${d.outRentals}${d.outUnits ? ` · ${d.outUnits} items` : ""}`, "/rentals?tab=out")}
         {tile("Going out / due today", `${d.goingToday} / ${d.dueToday}`, "/rentals?tab=today")}
         {tile("Overdue", d.overdue, "/rentals?tab=overdue", d.overdue ? "text-red-700" : "")}
-        {tile("Deposits held", money(d.depositsHeld, sym), "/rentals/reports")}
+        {tile("Deposits held", money(d.depositsHeld, sym), "/reports/rentals?view=deposits")}
       </div>
       <RentalDayToggle days={d.days} />
       {d.overdueList.length > 0 && (

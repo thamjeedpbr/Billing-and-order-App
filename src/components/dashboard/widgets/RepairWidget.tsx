@@ -29,7 +29,7 @@ export async function RepairWidget({ session }: { session: Session }) {
     <Card>
       <div className="gbox-title flex items-center justify-between gap-2">
         <span>Repair</span>
-        <Link href={reports ? "/repairs/reports" : "/repairs"} className="text-[13px] font-semibold normal-case tracking-normal text-accent hover:underline">{reports ? "Reports" : "Open"}</Link>
+        <Link href={reports ? "/reports?find=Repairs" : "/repairs"} className="text-[13px] font-semibold normal-case tracking-normal text-accent hover:underline">{reports ? "Reports" : "Open"}</Link>
       </div>
       <div className="grid grid-cols-3 gap-2">
         <Tile label="Jobs in shop" value={String(d.inShop)} hint={`Today ${d.receivedToday} in · ${d.deliveredToday} out`} href="/repairs" />

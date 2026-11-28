@@ -41,7 +41,7 @@ export type FilterOption = { value: string; label: string };
 export type ParamDef = { key: string; label: string; options: FilterOption[]; default?: string; /** Blank option label when optional. */ any?: string; /** Only shown (and applied) in these views. */ views?: string[] };
 
 /** One tab of a multi-view report; `run` receives it as `filters.view`. */
-export type ReportView = { value: string; label: string; hint: string; /** Placeholder of a free-text search box (arrives as `filters.q`); omit for no box. */ search?: string };
+export type ReportView = { value: string; label: string; hint: string; /** Placeholder of a free-text search box (arrives as `filters.q`); omit for no box. */ search?: string; /** This tab shows things as they are now: no date range on it. */ undated?: boolean };
 
 export type RangeKey = "today" | "yesterday" | "week" | "month" | "this_month" | "quarter" | "fy" | "all";
 
@@ -60,14 +60,14 @@ export type ReportFilters = {
   q: string;
 };
 
-export type ReportGroup = "sales" | "purchases" | "stock" | "contacts" | "payments" | "tax" | "profit" | "expenses" | "manufacturing" | "kitchen" | "lanes" | "shop" | "activity";
+export type ReportGroup = "sales" | "purchases" | "stock" | "contacts" | "payments" | "tax" | "profit" | "expenses" | "manufacturing" | "kitchen" | "lanes" | "repair" | "used" | "rental" | "activity";
 
 export type ReportDef = {
   slug: string;
   title: string;
   group: ReportGroup;
   description: string;
-  /** Registered permission key (`src/lib/auth/permissions.ts`). */
+  /** Registered permission key (`src/lib/auth/permissions.ts`); `a|b` = either opens it (the report narrows "own" itself). */
   perm: string;
   /** Optional module that must be enabled in `businesses.enabled_modules`. */
   module?: string;
@@ -78,6 +78,8 @@ export type ReportDef = {
   /** false = no date range (a snapshot such as current stock). */
   dated?: boolean;
   defaultRange?: RangeKey;
+  /** Date buttons on the toolbar, instead of the usual today · yesterday · 7 days · 30 days · this month · FY. */
+  ranges?: RangeKey[];
   /** Hide the location select (figures are not per location). */
   noLocation?: boolean;
   /** Extra selects; resolved per request so options can come from the DB. */
@@ -98,5 +100,5 @@ export type ReportDef = {
 
 export const GROUP_LABELS: Record<ReportGroup, string> = {
   sales: "Sales", purchases: "Purchases", stock: "Stock", contacts: "Contacts", payments: "Payments & accounts",
-  tax: "Tax", profit: "Profit", expenses: "Expenses", manufacturing: "Manufacturing", kitchen: "Kitchen & orders", lanes: "Lanes", shop: "Repair, used devices & rental", activity: "Activity",
+  tax: "Tax", profit: "Profit", expenses: "Expenses", manufacturing: "Manufacturing", kitchen: "Kitchen & orders", lanes: "Lanes", repair: "Repairs", used: "Used devices", rental: "Rentals", activity: "Activity",
 };
