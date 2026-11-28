@@ -117,7 +117,7 @@ function QuickWindowView({ win }: { win: QuickWin }) {
       onMouseDown={(e) => { if (e.target === e.currentTarget) { if (win.dirty) minimise(); else quickWindows.close(win.id); } }}>
       {confirmDialog}
       <div ref={box} role="dialog" aria-modal="true" aria-label={title} onKeyDown={onKeyDown}
-        className={`mx-auto max-w-full rounded-xl border border-line bg-app shadow-[0_20px_60px_rgba(16,24,40,.35)] max-sm:min-h-full max-sm:rounded-none max-sm:border-0 ${win.kind === "receive" ? "w-[1040px]" : "w-[1180px]"}`}>
+        className={`mx-auto max-w-full rounded-xl border border-line bg-app shadow-[0_20px_60px_rgba(16,24,40,.35)] max-sm:min-h-full max-sm:rounded-none max-sm:border-0 ${win.kind === "pay" ? "w-[1180px]" : "w-[1040px]"}`}>
         <header className="sticky top-0 z-10 flex h-12 items-center gap-2.5 rounded-t-xl border-b border-line bg-white px-3 max-sm:rounded-none">
           <span className="flex h-[30px] w-[30px] items-center justify-center rounded-lg bg-brand-soft text-brand"><Icon name={QUICK_ICON[win.kind]} className="h-[17px] w-[17px]" /></span>
           <h2 className="truncate text-[17px] font-semibold tracking-tight">{title}</h2>

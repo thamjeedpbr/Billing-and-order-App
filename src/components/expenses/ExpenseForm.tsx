@@ -11,8 +11,12 @@ import { useMinimisable } from "@/components/ui/useMinimisable";
 import { readFields, writeFields } from "@/components/ui/formFields";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
+import { useTimeZone } from "@/components/phone/CountryContext";
+import { localDay } from "@/lib/dates";
 
 type Opt = { id: number; name: string };
+/** A section heading: the four questions read as one list. */
+const H = "mb-2 text-[15px] font-semibold text-ink";
 type Method = Opt & { kind?: string | null; defaultAccountId?: number | null };
 /** Saved values when editing; the pickers get their labels resolved on the server. */
 export type ExpenseInitial = { id: number; docNo: string | null; expenseCategoryId: number | null; locationId: number | null; docDate: string; amount: string; taxAmount: string; paidTotal: string;
@@ -39,6 +43,7 @@ export function ExpenseForm(props: Props) {
 
 function ExpenseFormInner({ initial, categories, locations, methods, accounts, defaultLocationId, sym, canPay, canAddKind = false, onSavedNew, win }: Props & { onSavedNew: () => void }) {
   const editing = !!initial;
+  const tz = useTimeZone();
   const [state, formAction, pending] = useActionState(editing ? expenseUpdateFormAction.bind(null, initial.id) : expenseFormAction, null);
   const router = useRouter();
   const back = editing ? `/expenses/${initial.id}` : "/expenses";
@@ -85,6 +90,7 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
   const [accountId, setAccountId] = useState(() => (payMethods[0]?.defaultAccountId ? String(payMethods[0].defaultAccountId) : ""));
   const pickMethod = (m: Method) => { setMethodId(String(m.id)); setAccountId(m.defaultAccountId ? String(m.defaultAccountId) : ""); };
   const topMethods = payMethods.slice(0, 3), restMethods = payMethods.slice(3);
+  const methodName = payMethods.find((m) => String(m.id) === methodId)?.name ?? null;
   // the two pickers are controlled so the dock can bring their labels back
   const [contact, setContact] = useState<LookupOption | null>(initial?.contact ?? null);
   const [forUser, setForUser] = useState<LookupOption | null>(initial?.forUser ?? null);
@@ -124,17 +130,18 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
           <SideSection title="Expense summary">
             <div className="flex items-center justify-between text-[14px]"><span className="text-ink-soft">For</span><span className="truncate pl-3 font-semibold">{kindName ?? "Not picked yet"}</span></div>
             {Number(tax || 0) > 0 && <div className="flex items-center justify-between text-[14px]"><span className="text-ink-soft">Tax on it</span><span className="font-semibold tabular-nums">{fmt(Number(tax), sym)}</span></div>}
-            <div className="mt-1 rounded-[10px] bg-brand px-4 py-3 text-white">
-              <div className="text-[13px] text-white/80">{editing ? "Expense total" : payNow ? "Paid now" : "Not paid yet"}</div>
-              <div className="text-[30px] font-bold leading-tight tabular-nums">{fmt(total, sym)}</div>
-              {editing && <div className="mt-1 text-[13px] text-white/80">{paid > 0 ? `${fmt(paid, sym)} already paid. The total can't go below that.` : "Not paid yet. Pay it from the expense page."}</div>}
-              {!editing && !payNow && <div className="mt-1 text-[13px] text-white/80">Pay it later from the expense page.</div>}
+            {!editing && payNow && methodName && <div className="flex items-center justify-between text-[14px]"><span className="text-ink-soft">Paid by</span><span className="font-semibold">{methodName}</span></div>}
+            <div className="mt-1 rounded-[10px] border border-accent/25 bg-brand-soft px-4 py-3">
+              <div className="text-[13px] text-ink-soft">{editing ? "Expense total" : payNow ? "Paid now" : "Not paid yet"}</div>
+              <div className="text-[28px] font-semibold leading-tight tracking-tight tabular-nums text-brand">{fmt(total, sym)}</div>
+              {editing && <div className="mt-1 text-[13px] text-ink-soft">{paid > 0 ? `${fmt(paid, sym)} already paid. The total can't go below that.` : "Not paid yet. Pay it from the expense page."}</div>}
+              {!editing && !payNow && <div className="mt-1 text-[13px] text-ink-soft">Pay it later from the expense page.</div>}
             </div>
           </SideSection>
           <SideMore summary={[locations.find((l) => l.id === (initial?.locationId ?? defaultLocationId))?.name, "date, tax, bill number, note"].filter(Boolean).join(", ")} forceOpen={moreBad}
             defaultOpen={editing && !!(initial.referenceNo || initial.notes || initial.forUser || Number(initial.taxAmount))}>
             <div className="grid grid-cols-2 gap-2">
-              <Field label="Date" required error={fe.docDate}><Input type="date" name="docDate" defaultValue={initial?.docDate ?? new Date().toISOString().slice(0, 10)} required /></Field>
+              <Field label="Date" required error={fe.docDate}><Input type="date" name="docDate" defaultValue={initial?.docDate ?? localDay(new Date(), tz)} required /></Field>
               <Field label="Location" required error={fe.locationId}><Select name="locationId" defaultValue={initial?.locationId ?? defaultLocationId ?? ""} required>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -164,14 +171,14 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
           {!categoryId && total > 0 && <p className="text-center text-[12.5px] text-ink-soft">Pick what it was for to save.</p>}
         </div>}>
         {err && <div className="mb-3 max-w-[720px]"><Alert>{err.message}</Alert></div>}
-        <Card className="flex max-w-[720px] flex-col gap-4">
-          <div>
-            <span className="mb-2 block text-[15.5px] font-semibold">What was it for?</span>
+        <Card className={`flex flex-col gap-5 ${win ? "" : "max-w-[760px]"}`}>
+          <section>
+            <h3 className={H}>What was it for?</h3>
             {fe.expenseCategoryId && <p className="mb-1.5 text-[13px] text-stop">{fe.expenseCategoryId.join(", ")}</p>}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" role="group" aria-label="Kind of expense">
-              {kinds.map((c) => <Choice key={c.id} tall on={categoryId === String(c.id)} onClick={() => setCategoryId(String(c.id))}>{c.name}</Choice>)}
+              {kinds.map((c) => <Choice key={c.id} on={categoryId === String(c.id)} onClick={() => setCategoryId(String(c.id))} className="!h-auto min-h-10 !whitespace-normal py-1 text-center leading-tight">{c.name}</Choice>)}
               {canAddKind && newKind === null && (
-                <button type="button" onClick={() => setNewKind("")} className="min-h-[52px] rounded-lg border border-dashed border-accent px-2 text-[14px] font-semibold text-accent hover:bg-brand-soft">New kind</button>
+                <button type="button" onClick={() => setNewKind("")} className="min-h-10 rounded-lg border border-dashed border-accent px-2 text-[14px] font-medium text-accent hover:bg-brand-soft max-sm:min-h-11">+ New kind</button>
               )}
             </div>
             {kinds.length === 0 && !canAddKind && <p className="mt-1 text-[13.5px] text-ink-soft">No kinds of expense are set up yet. Ask the owner to add them under Settings, Expense categories.</p>}
@@ -183,43 +190,55 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
                 <Button type="button" variant="ghost" onClick={() => setNewKind(null)}>Cancel</Button>
               </div>
             )}
-          </div>
+          </section>
 
-          <Field label="How much?" required error={fe.amount}>
-            <div className="relative max-w-[320px]">
-              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[20px] font-medium text-ink-soft">{sym}</span>
-              <Input name="amount" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder="0.00" className="!h-[50px] !pl-9 !text-[24px] font-semibold tabular-nums" />
-            </div>
-          </Field>
-
-          {!editing && (
+          {/* the money: how much on the left, paid or not on the right, the same height */}
+          <section className="grid gap-4 border-t border-line-soft pt-4 sm:grid-cols-2">
             <div>
-              <span className="mb-1 block text-[13.5px] font-medium text-ink-soft">Is it paid?</span>
-              <div className="grid max-w-[420px] grid-cols-2 gap-2">
-                <Choice on={payNow} disabled={!canPay} onClick={() => setPayNow(true)} title={canPay ? undefined : "You are not allowed to pay expenses"}>Paid now</Choice>
-                <Choice on={!payNow} onClick={() => setPayNow(false)}>Not paid yet</Choice>
+              <h3 className={H}>How much?<span className="text-stop"> *</span></h3>
+              <div className="relative">
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[20px] font-medium text-ink-soft">{sym}</span>
+                <Input name="amount" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder="0.00" aria-label="How much" aria-invalid={!!fe.amount}
+                  className="!h-[50px] !pl-9 !text-[24px] font-semibold tabular-nums" />
               </div>
-              {payNow && payMethods.length > 0 && (
-                <div className="mt-2 grid max-w-[420px] grid-cols-3 gap-2" role="group" aria-label="How it was paid">
-                  {topMethods.map((m) => <Choice key={m.id} on={methodId === String(m.id)} onClick={() => pickMethod(m)}><span className="truncate">{m.name}</span></Choice>)}
-                  {restMethods.length > 0 && (
-                    <Select value={topMethods.some((m) => String(m.id) === methodId) ? "" : methodId} onChange={(e) => { const m = restMethods.find((x) => String(x.id) === e.target.value); if (m) pickMethod(m); }} aria-label="Another way it was paid"
-                      className={`col-span-3 ${restMethods.some((m) => String(m.id) === methodId) ? "!border-accent !bg-brand-soft font-medium !text-accent-2" : ""}`}>
-                      <option value="">Another way</option>
-                      {restMethods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                    </Select>
-                  )}
-                </div>
-              )}
-              {fe.paymentMethodId && <p className="mt-1 text-[13px] text-stop">{fe.paymentMethodId.join(", ")}</p>}
+              {fe.amount && <p className="mt-1 text-[12.5px] text-stop">{fe.amount.join(", ")}</p>}
             </div>
+            {!editing && (
+              <div>
+                <h3 className={H}>Is it paid?</h3>
+                <div className="grid grid-cols-2 gap-2" role="group" aria-label="Is it paid">
+                  <Choice on={payNow} disabled={!canPay} onClick={() => setPayNow(true)} title={canPay ? undefined : "You are not allowed to pay expenses"} className="!h-[50px] !text-[15px]">Paid now</Choice>
+                  <Choice on={!payNow} onClick={() => setPayNow(false)} className="!h-[50px] !text-[15px]">Not paid yet</Choice>
+                </div>
+              </div>
+            )}
+          </section>
+
+          {!editing && payNow && payMethods.length > 0 && (
+            <section>
+              <h3 className={H}>How was it paid?</h3>
+              <div className={`grid gap-2 ${restMethods.length ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`} role="group" aria-label="How it was paid">
+                {topMethods.map((m) => <Choice key={m.id} on={methodId === String(m.id)} onClick={() => pickMethod(m)} className="!h-10"><span className="truncate">{m.name}</span></Choice>)}
+                {restMethods.length > 0 && (
+                  <Select value={topMethods.some((m) => String(m.id) === methodId) ? "" : methodId} onChange={(e) => { const m = restMethods.find((x) => String(x.id) === e.target.value); if (m) pickMethod(m); }} aria-label="Another way it was paid"
+                    className={`!h-10 ${restMethods.some((m) => String(m.id) === methodId) ? "!border-accent !bg-brand-soft font-medium !text-accent-2" : ""}`}>
+                    <option value="">Another way…</option>
+                    {restMethods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                  </Select>
+                )}
+              </div>
+              {fe.paymentMethodId && <p className="mt-1 text-[13px] text-stop">{fe.paymentMethodId.join(", ")}</p>}
+            </section>
           )}
 
-          <Field label={!editing && !payNow ? "Who is it owed to?" : "Who was it paid to?"} hint="Leave empty if nobody in particular." error={fe.contactId}>
-            <div className="max-w-[420px]">
+          <section className="grid gap-x-4 border-t border-line-soft pt-4 sm:grid-cols-2">
+            <div>
+              <h3 className={H}>{!editing && !payNow ? "Who is it owed to?" : "Who was it paid to?"}</h3>
               <AsyncSelect source="contacts" params={{ kind: "any" }} name="contactId" value={contact} onChange={setContact} placeholder="Nobody in particular" searchPlaceholder="Name or mobile number" aria-label="Who it was paid to" />
+              {fe.contactId && <p className="mt-1 text-[12.5px] text-stop">{fe.contactId.join(", ")}</p>}
             </div>
-          </Field>
+            <p className="self-end pb-2.5 text-[12.5px] text-ink-soft max-sm:pt-1">Optional. A supplier or person, so it shows on their account.</p>
+          </section>
         </Card>
       </Shell>
     </form>
