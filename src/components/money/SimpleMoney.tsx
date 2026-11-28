@@ -269,7 +269,7 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
       {children}
     </div>
   );
-  const ask = "mb-2 block text-[15.5px] font-semibold";
+  const ask = "mb-2 block text-[15px] font-semibold text-ink";
   const row = "flex w-full items-center gap-2.5 border-b border-line-soft px-2.5 py-2 text-left last:border-b-0 hover:bg-zebra";
   const avatar = (text: string, square = false) => <span className={`flex h-8 w-8 shrink-0 items-center justify-center bg-brand-soft text-[12px] font-semibold text-brand ${square ? "rounded-md" : "rounded-full"}`}>{text}</span>;
   const nameCell = (name: string, sub: string | null) => <span className="min-w-0 flex-1 leading-tight"><span className="block truncate text-[14.5px] font-medium">{name}</span>{sub && <span className="block truncate text-[12.5px] text-ink-soft">{sub}</span>}</span>;
@@ -362,12 +362,14 @@ export function SimpleMoney({ direction, sym, locationId, locationName, methods,
       <div>
         <span className={ask}>{receive ? "How did they pay?" : "Paid from"}</span>
         {visible.length === 0 ? <p className="text-[13.5px] text-stop">No way of paying is set up. Add one under Settings, Payment methods.</p> : (
+          // up to four ways as buttons; with more, three and "Another way…" in the fourth place, so it stays one row (as on Add expense)
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="How it was paid">
-            {visible.slice(0, 4).map((m) => <Choice key={m.id} on={method?.id === m.id} onClick={() => { setMethodId(m.id); setAccountId(""); }}><span className="truncate">{m.name}</span></Choice>)}
+            {visible.slice(0, visible.length > 4 ? 3 : 4).map((m) => <Choice key={m.id} on={method?.id === m.id} onClick={() => { setMethodId(m.id); setAccountId(""); }} className="!h-10"><span className="truncate">{m.name}</span></Choice>)}
             {visible.length > 4 && (
-              <Select value={visible.slice(0, 4).some((m) => m.id === method?.id) ? "" : String(method?.id ?? "")} onChange={(e) => { if (e.target.value) { setMethodId(Number(e.target.value)); setAccountId(""); } }} aria-label="Another way" className="col-span-2 sm:col-span-4">
-                <option value="">Another way</option>
-                {visible.slice(4).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              <Select value={visible.slice(0, 3).some((m) => m.id === method?.id) ? "" : String(method?.id ?? "")} onChange={(e) => { if (e.target.value) { setMethodId(Number(e.target.value)); setAccountId(""); } }} aria-label="Another way it was paid"
+                className={`!h-10 ${visible.slice(3).some((m) => m.id === method?.id) ? "!border-accent !bg-brand-soft font-medium !text-accent-2" : ""}`}>
+                <option value="">Another way…</option>
+                {visible.slice(3).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </Select>
             )}
           </div>
@@ -693,7 +695,7 @@ function AmountField({ sym, value, onChange, label, autoFocus, onEnter }: { sym:
   }, [value]);
   return (
     <label className="block">
-      <span className="mb-2 block text-[15.5px] font-semibold">{label}</span>
+      <span className="mb-2 block text-[15px] font-semibold text-ink">{label}</span>
       <span className="relative block">
         <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[20px] font-medium text-ink-soft">{sym}</span>
         <Input ref={ref} value={value} onChange={(e) => { typed.current = e.target.value.replace(/[^0-9.]/g, ""); onChange(e.target.value); }} onFocus={(e) => e.currentTarget.select()} onKeyDown={(e) => { if (e.key === "Enter" && onEnter) { e.preventDefault(); onEnter(); } }} inputMode="decimal" placeholder="0.00" autoFocus={autoFocus} className="!h-[50px] !pl-9 !text-[24px] font-semibold tabular-nums" />
