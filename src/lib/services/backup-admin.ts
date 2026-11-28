@@ -6,9 +6,9 @@ import { action, AppError, superAction } from "@/lib/actions";
 import { requirePermission, requireSuperAdmin } from "@/lib/auth/session";
 import { getControlDb, getDb, schema as s } from "@/lib/db/client";
 import { logEvent, logPlatform } from "@/lib/db/log";
-import { signedUrl } from "@/lib/files/storage";
-import { resolveStorage } from "@/lib/files/config";
-import { backupPolicy, backupRunsOf, backupSummary, KEEP_CHOICES, queueBackupNow, setBackupSettings } from "./backups";
+import { resolveStorage, storageLocked } from "@/lib/files/config";
+import { backupDestinations } from "@/lib/files/backup-store";
+import { backupLinkOf, backupPolicy, backupRunsOf, backupSummary, KEEP_CHOICES, KEEP_MONTHLY_CHOICES, queueBackupNow, RUN_AT_RE, setBackupSettings } from "./backups";
 
 /** docs/12 §6c — Super admin › Storage › Daily backups, and Settings › Backups. */
 const keep = z.number().int().refine((n) => (KEEP_CHOICES as readonly number[]).includes(n), "Pick one of the choices");
@@ -19,7 +19,11 @@ export async function platformBackupView() {
 }
 
 export const savePlatformBackup = superAction({
-  schema: z.object({ enabled: z.boolean(), keepDays: keep }),
+  schema: z.object({
+    enabled: z.boolean(), keepDays: keep,
+    runAt: z.string().regex(RUN_AT_RE, "A time like 02:00"),
+    keepMonthly: z.number().int().refine((n) => (KEEP_MONTHLY_CHOICES as readonly number[]).includes(n), "Pick one of the choices"),
+  }),
   run: async (i, session) => {
     await setBackupSettings(0, i, session.user.id);
     await logPlatform(await getControlDb(), { businessId: 0, userId: session.user.id, entity: "backup_settings", entityId: 0, action: "updated", changes: i });
@@ -30,14 +34,16 @@ export const savePlatformBackup = superAction({
 
 const bizOf = (session: { business: { id: number } | null }) => { if (!session.business) throw new AppError("Open a business first"); return session.business.id; };
 
-export type BackupRunView = { id: number; at: string; status: string; bytes: number | null; error: string | null; manual: boolean };
+export type BackupRunView = { id: number; at: string; status: string; bytes: number | null; error: string | null; manual: boolean; target: string };
 export async function businessBackupView() {
   const session = await requirePermission("settings.backup");
   const bid = bizOf(session);
-  const [policy, runs, store] = await Promise.all([backupPolicy(bid), backupRunsOf(bid), resolveStorage(bid)]);
+  const [policy, runs, store, locked, dests] = await Promise.all([backupPolicy(bid), backupRunsOf(bid), resolveStorage(bid), storageLocked(bid), backupDestinations(bid)]);
   return {
-    policy, store: store.source,
-    runs: runs.map((r): BackupRunView => ({ id: r.id, at: r.startedAt.toISOString(), status: r.status, bytes: r.bytes, error: r.error, manual: r.manual })),
+    policy, store: store.source, locked,
+    // where they go, in words (no keys): "The business's file store", "Backblaze B2 · bucket/folder"
+    destinations: dests.map((d) => ({ slot: d.slot, label: d.label, encrypted: !!d.passphrase })),
+    runs: runs.map((r): BackupRunView => ({ id: r.id, at: r.startedAt.toISOString(), status: r.status, bytes: r.bytes, error: r.error, manual: r.manual, target: r.target })),
   };
 }
 
@@ -46,6 +52,7 @@ export const saveBusinessBackup = action({
   permission: "settings.backup",
   run: async (i, session) => {
     const bid = bizOf(session);
+    if (await storageLocked(bid)) throw new AppError("Backups are managed by your provider — ask them to make a change");
     await setBackupSettings(bid, { keepDays: i.keepDays }, session.user.id);
     await logEvent(await getDb(), { businessId: bid, userId: session.user.id, entity: "backup_settings", entityId: bid, action: "updated", changes: i });
     revalidatePath("/settings/backups");
@@ -75,7 +82,9 @@ export const backupDownload = action({
     const bid = bizOf(session);
     const [r] = await (await getControlDb()).select().from(s.backupRuns).where(and(eq(s.backupRuns.id, id), eq(s.backupRuns.businessId, bid)));
     if (!r || r.status !== "ok" || !r.key) throw new AppError("That backup isn't there any more");
+    // an encrypted copy is opened by the server (it logs the download itself)
+    if (r.encrypted) return { url: `/api/backups/${id}` };
     await logEvent(await getDb(), { businessId: bid, userId: session.user.id, entity: "backup_runs", entityId: id, action: "downloaded", changes: {} });
-    return { url: await signedUrl("exports", r.key, 600) };
+    try { return { url: await backupLinkOf(r) }; } catch (e) { throw new AppError(e instanceof Error ? e.message : String(e)); }
   },
 });

@@ -37,7 +37,9 @@ const CONTROL_ONLY = new Set(["permissions", "plans", "subscriptions", "subscrip
   // the platform's own integration settings (docs/27 §7e): control database only
   "platform_settings",
   // the log database addresses (docs/29): control database only
-  "log_databases", "database_sizes"]);
+  "log_databases", "database_sizes",
+  // where backups go (docs/31 §A2): sealed keys and passphrases stay here, never in an export or a backup file
+  "backup_targets"]);
 
 export type TablePlan = { table: string; columns: string[]; where: string };
 

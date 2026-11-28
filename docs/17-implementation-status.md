@@ -241,3 +241,44 @@ No migration.
 - **Branch access (server):** `lib/auth/locations.ts` (`inMyLocations`, `assertMyLocation`, `myLocationsWhere` / `myLocationsSql`, `assertAccountsMine`, `seesAllBranches`). A user assigned to some shops can't cancel, bill, edit or open another shop's bills, transfers, adjustments, productions, rentals, videos or feedback by id; money goes only into a shared account or one of their own shops' accounts (every payment insert); account pickers, registers, journals, vouchers, cash book / cash flow, product stock per shop, KDS station picker and rental calendars list only their shops. The double-entry screens (Accounts, Ledger, P&L, Balance Sheet) open only with `location.access_all` or `report.view_all_locations`. A shop can't be deleted while it is the only one, holds stock, has open documents or assigned users. Non-admins can't change their own shops. System postings (online payments, store orders) act for every shop.
 - **Screens follow the permissions:** nav uses the same keys as the pages (`a|b` = any of them, no more `module.*` for repair / rental / commissions); costs hidden server-side without the key (production batch cost and recipe costs `manufacturing.recipe.view_cost`, price sheet and product form cost `product.view_purchase_price`, stock value and stock-document values, used-device buy totals `used_devices.view_buy_price`, commissions columns in reports `commissions.view_all`); report links and contact tabs only to what the user may open; buttons gated (print / share, drafts, bill rate / discount / date, POS send / hand over / cancel / receipt, register close, P&L / Balance Sheet tabs, expense categories, CRUD `?new` / `?edit`, recipe save, production finalise, adjustment cost, trip end, stock history, suppliers / recipes / productions links, rental CSV `report.export`); Modules and Devices settings use `settings.modules` / `settings.devices` (Managers get them by default); kitchen fields, kitchen filter and feedback kind tabs follow the modules.
 - **Server checks added:** bill date needs `sale.edit_date` (else dated now; an edited invoice keeps its date), production finalise needs `manufacturing.production.finalise`, contact edit needs the key for its kind. No migration, no new keys. tests/branch-access.test.ts. Not yet tried in a browser.
+
+## Storage & backup per business from Super admin, 2026-11-28 — docs/31 Part A (S1)
+
+**Super admin › Businesses › (business) › Storage & backup**, a new tab:
+
+- **File store:** the platform default or its own store. It uses `StorageForm`'s new "admin" mode: test, then save, then copy across.
+- **Managed by you** (`storage_configs.locked_by_admin`): the business's Settings › Storage becomes a read-only summary, and its storage and keep-time actions are refused.
+- **Backup destinations** (`backup_targets`):
+  - the file store, or a separate S3-compatible store, with a folder;
+  - an optional second copy;
+  - optional encryption (AES-256-GCM, passphrase sealed; one is made and shown once if left blank).
+- **Schedule:**
+  - on/off;
+  - time of day in the business's time zone (the job is now hourly);
+  - keep days, plus monthly copies;
+  - Back up now;
+  - **Check** a copy (fetch, open, checksum, read every table, compare rows with when it was made).
+- **Backups list:** destination, monthly / by hand, encrypted, checked, "in the store before".
+
+**Other screens:**
+
+- **Super admin › Storage** now lists every business: files, where backups go, last day's result for each copy, keep time, and who manages it. It also has the default time and monthly copies.
+- **Settings › Backups** shows where copies go. Encrypted ones download through `/api/backups/<id>`.
+
+**Code:**
+
+- Migration `0058_backup_targets`.
+- `lib/files/backup-format.ts`, `lib/files/backup-store.ts`.
+- `services/backups.ts` rewritten (one export saved to each destination, a run per destination, `backup_check` job).
+- `services/storage-backup-admin.ts`, `components/admin/StorageBackupTab.tsx`.
+- Routes `api/admin/backups/[id]` and `api/backups/[id]`.
+
+No new permission keys: Super admin only, and the business keeps `settings.storage` / `settings.backup`.
+
+**Tests:** `tests/backup-format.test.ts`, `tests/storage.test.ts` (time zones, monthly), `tests/backups.test.ts` (DB with an in-memory S3).
+
+**Not done:**
+
+- a platform-wide default backup destination;
+- encrypted files in the desktop Restore;
+- a real restore into a throw-away database (the Worker can't create one).

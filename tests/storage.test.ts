@@ -98,12 +98,34 @@ describe("file storage (docs/12 §6b)", () => {
   });
 });
 
-describe("nightly backups (docs/12 §6c)", async () => {
-  const { nextBackupAt, KEEP_CHOICES, DEFAULT_KEEP_DAYS } = await import("@/lib/services/backups");
-  it("runs at 02:00 India time, once per UTC day", () => {
-    const r = nextBackupAt(new Date("2026-11-25T09:00:00Z"));
-    expect(r.key).toBe("2026-11-25");
-    expect(r.at.toISOString()).toBe("2026-11-25T20:30:00.000Z");
+describe("daily backups at the business's own time (docs/12 §6c, docs/31 §A2)", async () => {
+  const { zonedInstant, lastScheduled, monthlyIds, KEEP_CHOICES, DEFAULT_KEEP_DAYS, KEEP_MONTHLY_CHOICES, RUN_AT_RE } = await import("@/lib/services/backups");
+  it("a local time becomes the right instant in any time zone", () => {
+    expect(zonedInstant("2026-11-26", "02:00", "Asia/Kolkata").toISOString()).toBe("2026-11-25T20:30:00.000Z");
+    expect(zonedInstant("2026-11-26", "02:00", "Asia/Dubai").toISOString()).toBe("2026-11-25T22:00:00.000Z");
+    expect(zonedInstant("2026-07-01", "23:30", "Europe/London").toISOString()).toBe("2026-07-01T22:30:00.000Z"); // summer time
+    expect(zonedInstant("2026-12-01", "23:30", "Europe/London").toISOString()).toBe("2026-12-01T23:30:00.000Z");
   });
-  it("the default keep time is one of the choices", () => { expect(KEEP_CHOICES).toContain(DEFAULT_KEEP_DAYS); });
+  it("the time that last came: today's once it has passed, else yesterday's", () => {
+    expect(lastScheduled(new Date("2026-11-25T21:00:00Z"), "02:00", "Asia/Kolkata").toISOString()).toBe("2026-11-25T20:30:00.000Z");
+    expect(lastScheduled(new Date("2026-11-25T20:00:00Z"), "02:00", "Asia/Kolkata").toISOString()).toBe("2026-11-24T20:30:00.000Z");
+    expect(lastScheduled(new Date("2026-01-01T00:10:00Z"), "05:00", "Asia/Kolkata").toISOString()).toBe("2025-12-31T23:30:00.000Z");
+  });
+  it("the first good copy of each month, per destination, in the business's time zone", () => {
+    const at = (iso: string) => new Date(iso);
+    const ids = monthlyIds([
+      { id: 1, target: "primary", status: "ok", startedAt: at("2026-10-31T20:30:00Z") }, // 1 Nov in India
+      { id: 2, target: "primary", status: "ok", startedAt: at("2026-11-01T20:30:00Z") },
+      { id: 3, target: "primary", status: "failed", startedAt: at("2026-10-01T20:30:00Z") },
+      { id: 4, target: "primary", status: "ok", startedAt: at("2026-10-02T20:30:00Z") },
+      { id: 5, target: "secondary", status: "ok", startedAt: at("2026-11-01T20:31:00Z") },
+    ], "Asia/Kolkata");
+    expect([...ids].sort()).toEqual([1, 4, 5]);
+  });
+  it("defaults are among the choices; times are HH:MM", () => {
+    expect(KEEP_CHOICES).toContain(DEFAULT_KEEP_DAYS);
+    expect(KEEP_MONTHLY_CHOICES).toContain(0);
+    expect(RUN_AT_RE.test("02:00")).toBe(true);
+    for (const bad of ["2:00", "24:00", "02:60", "02:00:00"]) expect(RUN_AT_RE.test(bad), bad).toBe(false);
+  });
 });

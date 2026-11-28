@@ -11,21 +11,27 @@ import type { StorageView } from "@/lib/files/manage";
 import {
   retryBusinessCopy, retryPlatformCopy, saveBusinessStorage, savePlatformStorage, stopBusinessCopy, stopPlatformCopy, testBusinessStorage, testPlatformStorage,
 } from "@/lib/services/storage-admin";
+import { adminRetryCopy, adminSaveStorage, adminStopCopy, adminTestStorage } from "@/lib/services/storage-backup-admin";
 
-type Mode = "platform" | "business";
+/** platform = Super admin › Storage · business = Settings › Storage · admin = Super admin › business › Storage & backup */
+type Mode = "platform" | "business" | "admin";
 type Provider = StorageView["provider"];
 
 /**
  * docs/12 §6b — one form for both screens. Platform: the server's Supabase Storage or an S3-compatible store.
  * Business: the platform's default or a store of its own. Save tests the store first; a change of store copies the files.
  */
-export function StorageForm({ mode, view, defaultLabel }: { mode: Mode; view: StorageView; defaultLabel: string }) {
+export function StorageForm({ mode, view, defaultLabel, businessId }: { mode: Mode; view: StorageView; defaultLabel: string; businessId?: number }) {
   const router = useRouter();
   const tz = useTimeZone();
   const { ask, confirmDialog } = useConfirm();
+  const bid = businessId ?? 0;
+  type Body = Parameters<typeof saveBusinessStorage>[0];
   const p = mode === "platform"
     ? { save: savePlatformStorage, test: testPlatformStorage, retry: retryPlatformCopy, stop: stopPlatformCopy }
-    : { save: saveBusinessStorage, test: testBusinessStorage, retry: retryBusinessCopy, stop: stopBusinessCopy };
+    : mode === "admin"
+      ? { save: (b: Body) => adminSaveStorage({ ...(b as object), businessId: bid }), test: (b: Body) => adminTestStorage({ ...(b as object), businessId: bid }), retry: () => adminRetryCopy({ businessId: bid }), stop: () => adminStopCopy({ businessId: bid }) }
+      : { save: saveBusinessStorage, test: testBusinessStorage, retry: retryBusinessCopy, stop: stopBusinessCopy };
   const [provider, setProvider] = useState<Provider>(view.provider);
   const [preset, setPreset] = useState(view.preset ?? "r2");
   const [f, setF] = useState({ endpoint: view.endpoint ?? "", region: view.region ?? "", bucket: view.bucket ?? "", accessKeyId: view.accessKeyId ?? "", secret: "" });
@@ -62,7 +68,9 @@ export function StorageForm({ mode, view, defaultLabel }: { mode: Mode; view: St
 
   const choices: Array<{ v: Provider; label: string; hint: string }> = mode === "platform"
     ? [{ v: "supabase", label: "Supabase Storage", hint: "The server's own Supabase project (buckets products, attachments, exports, statements)" }, { v: "s3", label: "S3-compatible store", hint: "Cloudflare R2, Amazon S3, Backblaze B2, Wasabi, Spaces, MinIO…" }]
-    : [{ v: "platform", label: "Quikpair's storage", hint: `The default: ${defaultLabel}` }, { v: "s3", label: "Our own store", hint: "Your own Cloudflare R2, Amazon S3, Supabase, Backblaze, Wasabi or Spaces bucket" }];
+    : mode === "admin"
+      ? [{ v: "platform", label: "Platform default", hint: `The default store: ${defaultLabel}` }, { v: "s3", label: "Its own store", hint: "The business's own Cloudflare R2, Amazon S3, Supabase, Backblaze, Wasabi or Spaces bucket" }]
+      : [{ v: "platform", label: "Quikpair's storage", hint: `The default: ${defaultLabel}` }, { v: "s3", label: "Our own store", hint: "Your own Cloudflare R2, Amazon S3, Supabase, Backblaze, Wasabi or Spaces bucket" }];
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); void run("save"); }} className="flex flex-col gap-3" data-hotkey-form>

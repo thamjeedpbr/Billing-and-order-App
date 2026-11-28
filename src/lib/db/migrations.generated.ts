@@ -1149,6 +1149,25 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "alter table \"feedback_follow_ups\" enable row level security;",
    "alter table \"video_evidence\" enable row level security;"
   ]
+ },
+ {
+  "tag": "0058_backup_targets",
+  "when": 1795832565426,
+  "hash": "22c6ecf9ba6c832aa1ae0fd96b8bbccadc7d012bbd6ccd5b3c78c0609d310cf5",
+  "statements": [
+   "CREATE TABLE \"backup_targets\" (\n\t\"business_id\" bigint NOT NULL,\n\t\"slot\" text NOT NULL,\n\t\"mode\" text NOT NULL,\n\t\"preset\" text,\n\t\"endpoint\" text,\n\t\"region\" text,\n\t\"bucket\" text,\n\t\"prefix\" text,\n\t\"access_key_id\" text,\n\t\"secret_sealed\" text,\n\t\"path_style\" boolean DEFAULT true NOT NULL,\n\t\"passphrase_sealed\" text,\n\t\"last_ok_at\" timestamp with time zone,\n\t\"last_error\" text,\n\t\"updated_by\" integer,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\tCONSTRAINT \"backup_targets_business_id_slot_pk\" PRIMARY KEY(\"business_id\",\"slot\")\n);",
+   "ALTER TABLE \"backup_runs\" ADD COLUMN \"target\" text DEFAULT 'primary' NOT NULL;",
+   "ALTER TABLE \"backup_runs\" ADD COLUMN \"target_ref\" text;",
+   "ALTER TABLE \"backup_runs\" ADD COLUMN \"encrypted\" boolean DEFAULT false NOT NULL;",
+   "ALTER TABLE \"backup_runs\" ADD COLUMN \"sha256\" text;",
+   "ALTER TABLE \"backup_runs\" ADD COLUMN \"counts\" jsonb;",
+   "ALTER TABLE \"backup_runs\" ADD COLUMN \"checked_at\" timestamp with time zone;",
+   "ALTER TABLE \"backup_runs\" ADD COLUMN \"check_ok\" boolean;",
+   "ALTER TABLE \"backup_runs\" ADD COLUMN \"check_note\" text;",
+   "ALTER TABLE \"backup_settings\" ADD COLUMN \"run_at\" text;",
+   "ALTER TABLE \"backup_settings\" ADD COLUMN \"keep_monthly\" integer;",
+   "ALTER TABLE \"storage_configs\" ADD COLUMN \"locked_by_admin\" boolean DEFAULT false NOT NULL;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

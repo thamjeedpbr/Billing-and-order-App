@@ -13,8 +13,8 @@ export default async function BackupsPage() {
   const v = await businessBackupView();
   return (
     <div className="flex flex-col gap-3">
-      <PageHeader title="Backups" subtitle="A copy of all this business's data, every night" />
-      <Card className="max-w-[860px] p-4"><BusinessBackups policy={v.policy} store={v.store} runs={v.runs} /></Card>
+      <PageHeader title="Backups" subtitle="A copy of all this business's data, every day" />
+      <Card className="max-w-[860px] p-4"><BusinessBackups policy={v.policy} store={v.store} runs={v.runs} locked={v.locked} destinations={v.destinations} /></Card>
     </div>
   );
 }

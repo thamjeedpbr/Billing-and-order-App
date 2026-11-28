@@ -76,3 +76,8 @@ export function checkEndpoint(raw: string, allowPrivate: boolean): string | null
   if (h.includes(":") && (h === "::1" || h === "::" || /^f[cd]/.test(h) || /^fe[89ab]/.test(h) || h.startsWith("::ffff:"))) return "Use the store's public internet address";
   return null;
 }
+
+/** docs/31 §A2 — Super admin manages this business's storage and backups: the business sees them, read only. */
+export async function storageLocked(bid: number): Promise<boolean> {
+  return !!(await storageRows(bid)).own?.lockedByAdmin;
+}

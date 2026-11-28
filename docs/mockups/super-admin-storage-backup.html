@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Super admin › business › Storage &amp; backup — mock-up</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    --brand: #0B3D91; --brand-2: #124AA6; --brand-soft: #E8F0FD;
+    --accent: #1A5FE0; --stop: #C62828; --stop-soft: #FBEAEA;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #fff; --line: #D5DEEA; --line-soft: #E6ECF5; --well: #F4F7FC; --sel: #DCE8FB; --r: 8px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 14px; line-height: 1.4; font-feature-settings: "tnum"; }
+  h1, h2, h3, p { margin: 0; }
+  .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12.5px; }
+  .caption { max-width: 1280px; margin: 40px auto 12px; font-weight: 600; color: #22304a; font-size: 16px; }
+  .caption small { display: block; font-weight: 400; color: #4b5872; margin-top: 3px; font-size: 14px; }
+  .screen { width: 1280px; margin: 0 auto 56px; background: var(--floor); box-shadow: 0 10px 40px rgba(11,61,145,.18); position: relative; min-height: 560px; }
+
+  /* top band */
+  .top { height: 52px; background: var(--brand); color: #fff; display: flex; align-items: stretch; gap: 2px; padding: 0 20px; font-size: 14px; position: relative; }
+  .top .logo { display: flex; align-items: center; gap: 12px; padding-right: 16px; margin-right: 4px; border-right: 1px solid rgba(255,255,255,.15); }
+  .top .logo b { font-size: 18px; letter-spacing: -.2px; }
+  .top .logo span { white-space: nowrap; border-left: 1px solid rgba(255,255,255,.25); padding-left: 12px; font-weight: 600; font-size: 14px; }
+  .m { position: relative; display: flex; align-items: center; gap: 6px; padding: 0 12px; color: rgba(255,255,255,.82); font-weight: 500; white-space: nowrap; }
+  .m.on { color: #fff; box-shadow: inset 0 -3px 0 #fff; }
+  .m.open { background: rgba(255,255,255,.12); color: #fff; }
+  .m .car { font-size: 10px; opacity: .8; }
+  .badge { display: grid; place-items: center; height: 19px; min-width: 20px; padding: 0 6px; border-radius: 10px; background: rgba(255,255,255,.2); font-size: 12px; font-weight: 600; }
+  .badge.red { background: var(--stop); }
+  .top .right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .search { height: 36px; width: 250px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.1); border-radius: 8px; display: flex; align-items: center; padding: 0 10px; color: rgba(255,255,255,.7); font-size: 13.5px; }
+  .search .kbd { margin-left: auto; }
+  .kbd { font-family: "IBM Plex Mono", monospace; font-size: 11px; padding: 1px 5px; border-radius: 4px; border: 1px solid rgba(255,255,255,.35); }
+  .newb { height: 36px; display: flex; align-items: center; padding: 0 14px; background: #fff; color: var(--brand); border-radius: 8px; font-weight: 600; font-size: 13.5px; }
+  .av { width: 32px; height: 32px; border-radius: 50%; background: #fff; color: var(--brand); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+
+  .drop { position: absolute; top: 52px; left: 0; z-index: 10; width: 270px; background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 0 0 10px 10px; box-shadow: 0 16px 40px rgba(11,61,145,.22); padding: 4px; }
+  .drop a { display: flex; flex-direction: column; padding: 8px 12px; border-radius: 6px; text-decoration: none; color: var(--ink); }
+  .drop a b { font-weight: 600; font-size: 13.5px; display: flex; align-items: center; gap: 6px; }
+  .drop a small { color: var(--ink-3); font-size: 12px; }
+  .drop a.hi { background: var(--sel); }
+  .drop hr { border: 0; border-top: 1px solid var(--line-soft); margin: 4px 0; }
+
+  main { padding: 18px 20px 24px; display: flex; flex-direction: column; gap: 12px; }
+  .crumb { font-size: 12.5px; color: var(--ink-3); }
+  .ph { display: flex; align-items: flex-end; gap: 12px; }
+  .ph h1 { font-size: 22px; font-weight: 600; }
+  .ph p { color: var(--ink-2); font-size: 13.5px; margin-top: 2px; }
+  .ph .acts { margin-left: auto; display: flex; gap: 8px; }
+  .btn { height: 34px; padding: 0 13px; border-radius: var(--r); border: 1px solid var(--line); background: #fff; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; white-space: nowrap; color: var(--ink); }
+  .btn.pri { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.red { color: var(--stop); }
+  .btn.sm { height: 30px; font-size: 13px; padding: 0 10px; }
+  .pill { display: inline-flex; align-items: center; height: 21px; padding: 0 8px; border-radius: 11px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .pill.blue { background: var(--brand-soft); color: var(--brand-2); }
+  .pill.solid { background: var(--accent); color: #fff; }
+  .pill.red { background: var(--stop-soft); color: var(--stop); }
+  .pill.grey { background: #E3E8F0; color: var(--ink-2); }
+  .toolbar { display: flex; gap: 8px; align-items: center; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs span { height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; font-size: 13px; font-weight: 500; }
+  .tabs span.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+  .tabs span i { font-style: normal; font-size: 11.5px; font-weight: 600; opacity: .75; }
+  .fsearch { height: 32px; width: 260px; border: 1px solid var(--line); border-radius: 8px; background: #fff; display: flex; align-items: center; padding: 0 10px; color: var(--ink-3); font-size: 13px; margin-left: auto; }
+  .box { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .box > h2 { font-size: 14.5px; font-weight: 600; padding: 10px 14px; border-bottom: 1px solid var(--line-soft); display: flex; align-items: center; gap: 8px; }
+  .box > h2 .r { margin-left: auto; display: flex; gap: 6px; }
+  .pad { padding: 12px 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 12.5px; padding: 7px 10px; border-bottom: 1px solid var(--line); background: var(--well); white-space: nowrap; }
+  th.grp { text-align: center; border-left: 1px solid var(--line); color: var(--brand-2); background: var(--brand-soft); }
+  td { padding: 7px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+  td.bl, th.bl { border-left: 1px solid var(--line-soft); }
+  td.num, th.num { text-align: right; }
+  tr:last-child td { border-bottom: 0; }
+  td .sub { display: block; color: var(--ink-3); font-size: 12px; }
+  .warn { color: var(--stop); font-weight: 600; }
+  .dim { color: var(--ink-3); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 10px; font-size: 13.5px; }
+  .kv dt { color: var(--ink-2); }
+  .kv dd { margin: 0; }
+  .acts-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+  .note { font-size: 12.5px; color: var(--ink-3); margin-top: 8px; }
+  .alert { display: flex; gap: 10px; align-items: center; background: var(--stop-soft); color: var(--stop); border-radius: 8px; padding: 8px 12px; font-size: 13px; font-weight: 500; margin-top: 10px; }
+  .alert .btn { margin-left: auto; }
+  .ltabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
+  .ltabs span { padding: 8px 14px; font-size: 13.5px; font-weight: 500; color: var(--ink-2); }
+  .ltabs span.on { color: var(--brand); box-shadow: inset 0 -3px 0 var(--brand); font-weight: 600; }
+
+  .bar { height: 8px; border-radius: 4px; background: var(--line-soft); overflow: hidden; margin-top: 4px; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+  .bar i.red { background: var(--stop); }
+  .size { min-width: 120px; }
+  .size small { color: var(--ink-3); font-size: 12px; }
+  .ck { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--line); display: inline-grid; place-items: center; font-size: 11px; color: #fff; }
+  .ck.on { background: var(--accent); border-color: var(--accent); }
+  /* modal */
+  .veil { position: absolute; inset: 0; background: rgba(18,28,46,.35); display: grid; place-items: center; z-index: 20; }
+  .modal { width: 560px; background: #fff; border-radius: 12px; box-shadow: 0 24px 60px rgba(11,61,145,.3); overflow: hidden; }
+  .modal h3 { font-size: 16px; font-weight: 600; padding: 14px 16px; border-bottom: 1px solid var(--line-soft); }
+  .modal .body { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .modal label { font-size: 12.5px; color: var(--ink-2); font-weight: 500; display: block; margin-bottom: 4px; }
+  .input { height: 38px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; display: flex; align-items: center; font-size: 13px; color: var(--ink-2); }
+  .check { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; }
+  .check .bx { width: 16px; height: 16px; border-radius: 4px; background: var(--accent); flex: none; margin-top: 2px; color: #fff; font-size: 11px; display: grid; place-items: center; }
+  .steps { border: 1px solid var(--line-soft); border-radius: 8px; font-size: 13px; }
+  .steps div { display: flex; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--line-soft); }
+  .steps div:first-child { border-top: 0; }
+  .steps .ok { color: var(--accent); font-weight: 700; width: 16px; }
+  .modal .foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line-soft); background: var(--well); }
+  /* this mock-up */
+  .newb { white-space: nowrap; }
+  .grid3 { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; align-items: start; }
+  .col { display: flex; flex-direction: column; gap: 12px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+  .seg span { padding: 6px 12px; font-size: 13px; font-weight: 500; color: var(--ink-2); border-left: 1px solid var(--line); }
+  .seg span:first-child { border-left: 0; }
+  .seg span.on { background: var(--brand); color: #fff; }
+  .target { border: 1px solid var(--line-soft); border-radius: 8px; padding: 10px 12px; display: grid; grid-template-columns: 34px 1fr auto; gap: 4px 10px; align-items: center; }
+  .target + .target { margin-top: 8px; }
+  .target .ic { width: 34px; height: 34px; border-radius: 8px; background: var(--brand-soft); color: var(--brand); display: grid; place-items: center; font-weight: 700; font-size: 12px; grid-row: span 2; }
+  .target .ic.grey { background: #E3E8F0; color: var(--ink-2); }
+  .target b { font-size: 13.5px; }
+  .target .sub { color: var(--ink-3); font-size: 12px; grid-column: 2 / 3; }
+  .target .r { grid-row: span 2; display: flex; gap: 6px; align-items: center; }
+  .toggle { width: 34px; height: 20px; border-radius: 10px; background: var(--accent); position: relative; flex: none; }
+  .toggle::after { content: ""; position: absolute; right: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
+  .toggle.off { background: var(--line); }
+  .toggle.off::after { right: auto; left: 2px; }
+  .row { display: flex; align-items: center; gap: 10px; font-size: 13.5px; }
+  .row + .row { margin-top: 10px; }
+  .row .lbl { width: 150px; color: var(--ink-2); flex: none; }
+  .sel { height: 32px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; background: #fff; }
+  .sel::after { content: "▾"; font-size: 10px; color: var(--ink-3); }
+  .lock { display: flex; gap: 10px; align-items: center; background: var(--well); border-radius: 8px; padding: 8px 10px; margin-top: 10px; font-size: 13px; }
+  .lock .sub { color: var(--ink-3); font-size: 12px; display: block; }
+  .ok { color: var(--accent); font-weight: 700; }
+  .fail { color: var(--stop); font-weight: 700; }
+  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+  .fields .full { grid-column: 1 / -1; }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; }
+  .presets span { height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; display: inline-flex; align-items: center; font-size: 12.5px; font-weight: 500; }
+  .presets span.on { border-color: var(--accent); background: var(--sel); color: var(--brand); font-weight: 600; }
+  .hint { background: var(--brand-soft); color: var(--brand-2); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; }
+  .appshell .top { background: #fff; color: var(--ink); border-bottom: 1px solid var(--line); }
+  .appshell .top .logo span { border-left-color: var(--line); }
+  .appshell .m { color: var(--ink-2); }
+  .managed { display: flex; gap: 12px; align-items: flex-start; border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 14px; }
+  .managed .ic { width: 40px; height: 40px; border-radius: 10px; background: var(--brand-soft); color: var(--brand); display: grid; place-items: center; font-weight: 700; }
+</style>
+</head>
+<body>
+
+<!-- ───────────── Screen 1 ───────────── -->
+<div class="caption">1 · Business › Storage &amp; backup (a new tab next to Data)
+  <small>Three boxes: where the business's files go, where its backups go (with an optional second copy), and when backups run. On the right is the list of backups made, with the place and size. Super admin can stop the business from changing its own store.</small></div>
+<div class="screen">
+  <div class="top">
+    <div class="logo"><b>quikpair</b><span>Super admin</span></div>
+    <div class="m">Dashboard</div>
+    <div class="m on">Customers <span class="badge">42</span><span class="badge red">3</span><span class="car">▾</span></div>
+    <div class="m">Devices &amp; connections <span class="car">▾</span></div>
+    <div class="m">Databases <span class="car">▾</span></div>
+    <div class="m">System log</div>
+    <div class="m">Guide</div>
+    <div class="right"><div class="search">Find a business or owner… <span class="kbd">F3</span></div><div class="newb">+ New business</div><div class="av">TL</div></div>
+  </div>
+  <main>
+    <div class="crumb">Businesses › Rahman Supermarket</div>
+    <div class="ph"><div><h1>Rahman Supermarket <span class="pill blue">Own database</span> <span class="pill blue">Own store</span></h1><p>#12 · Owner rahman@… · Supermarket Pro, paid until 31 Mar 2027</p></div></div>
+    <div class="ltabs"><span>Overview</span><span>Plan &amp; payments</span><span>Users</span><span>Data</span><span class="on">Storage &amp; backup</span><span>PCs</span><span>Activity</span></div>
+
+    <div class="grid3">
+      <div class="col">
+        <!-- File storage -->
+        <div class="box">
+          <h2>File storage <span class="pill solid">Connected</span><span class="r"><span class="btn sm">Test</span><span class="btn sm">Change</span></span></h2>
+          <div class="pad">
+            <div class="row"><span class="lbl">Files go to</span><span class="seg"><span>Platform default</span><span class="on">Its own store</span></span></div>
+            <div class="target" style="margin-top:12px">
+              <span class="ic">R2</span><b>Cloudflare R2 · <span class="mono">rahman-files</span></b><span class="r"><span class="pill blue">1.8 GB · 12,406 files</span></span>
+              <span class="sub mono">https://4f2…a91.r2.cloudflarestorage.com · auto · key AKIA…7Q2 · checked 10 min ago</span>
+            </div>
+            <p class="note">Product pictures, attachments, WhatsApp photos and voice notes, exports and statements. On a change, the files already stored are copied to the new store; the old one is read from until the copy is done.</p>
+            <div class="lock"><span class="toggle"></span><div><b>Managed by you</b><span class="sub">The business sees its store in Settings › Storage but can't change it ("Managed by your provider").</span></div></div>
+          </div>
+        </div>
+
+        <!-- Backup destination -->
+        <div class="box">
+          <h2>Backup destination<span class="r"><span class="btn sm">+ Second copy</span></span></h2>
+          <div class="pad">
+            <div class="row"><span class="lbl">Backups go to</span><span class="seg"><span>Same as file storage</span><span class="on">A separate store</span></span></div>
+            <div class="target" style="margin-top:12px">
+              <span class="ic">1</span><b>Supabase Storage (S3) · <span class="mono">backups/rahman</span></b><span class="r"><span class="pill solid">Last OK 02:04</span><span class="btn sm">Edit</span></span>
+              <span class="sub mono">https://xyzref.supabase.co/storage/v1/s3 · ap-south-1 · 🔒 encrypted</span>
+            </div>
+            <div class="target">
+              <span class="ic">2</span><b>Backblaze B2 · <span class="mono">rahman-offsite</span> <span class="pill grey">Second copy</span></b><span class="r"><span class="pill red">Failed 02:05</span><span class="btn sm">Edit</span></span>
+              <span class="sub mono">https://s3.us-west-004.backblazeb2.com · 🔒 encrypted</span>
+            </div>
+            <div class="alert">Second copy failed: "SignatureDoesNotMatch — the secret key is wrong". The first copy is fine. <span class="btn sm">Fix key</span></div>
+            <p class="note">Encrypted copies need the passphrase to restore. It was shown once when it was set; we keep a sealed copy so Super admin can restore.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="col">
+        <!-- Schedule -->
+        <div class="box">
+          <h2>Schedule<span class="r"><span class="btn sm pri">Back up now</span></span></h2>
+          <div class="pad">
+            <div class="row"><span class="lbl">Daily backup</span><span class="toggle"></span><span>On</span></div>
+            <div class="row"><span class="lbl">Time</span><span class="sel">02:00</span><span class="dim">Asia/Kolkata (the business's time)</span></div>
+            <div class="row"><span class="lbl">Keep daily copies</span><span class="sel">30 days</span><span class="dim">platform default 30</span></div>
+            <div class="row"><span class="lbl">Keep monthly copies</span><span class="sel">12 months</span><span class="dim">the 1st of each month</span></div>
+            <div class="row"><span class="lbl">Last test restore</span><span><span class="ok">✓</span> 21 Nov · 48 tables, counts matched</span><span class="btn sm" style="margin-left:auto">Test restore</span></div>
+          </div>
+        </div>
+
+        <!-- Runs -->
+        <div class="box">
+          <h2>Backups <span class="pill grey">34 kept</span><span class="r"><span class="tabs"><span class="on">All</span><span>Failed <i>1</i></span></span></span></h2>
+          <table>
+            <thead><tr><th>When</th><th>Where</th><th class="num">Size</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+              <tr><td>Today 02:04</td><td>1 · Supabase</td><td class="num">38.2 MB</td><td><span class="pill solid">OK</span></td><td class="num"><a class="dim">Download</a></td></tr>
+              <tr><td>Today 02:05</td><td>2 · B2</td><td class="num">—</td><td><span class="pill red">Failed</span></td><td class="num"><a class="dim">Retry</a></td></tr>
+              <tr><td>Yesterday 02:03</td><td>1 · Supabase</td><td class="num">38.0 MB</td><td><span class="pill solid">OK</span></td><td class="num"><a class="dim">Download</a></td></tr>
+              <tr><td>Yesterday 02:04</td><td>2 · B2</td><td class="num">38.0 MB</td><td><span class="pill solid">OK</span></td><td class="num"><a class="dim">Download</a></td></tr>
+              <tr><td>26 Nov 15:12 <span class="sub">by you, by hand</span></td><td>1 · Supabase</td><td class="num">37.9 MB</td><td><span class="pill solid">OK</span></td><td class="num"><a class="dim">Download</a></td></tr>
+              <tr><td>1 Nov 02:02 <span class="sub">monthly copy</span></td><td>1 · Supabase</td><td class="num">35.4 MB</td><td><span class="pill blue">Monthly</span></td><td class="num"><a class="dim">Download</a></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- ───────────── Screen 2 ───────────── -->
+<div class="caption">2 · Set a backup destination (Edit / + Second copy)
+  <small>The same presets as file storage. Save tests the store first (write a small file, read it back, delete it); nothing is saved until all three pass. The passphrase is optional.</small></div>
+<div class="screen" style="min-height:720px">
+  <main style="filter:blur(1.5px);opacity:.55">
+    <div class="crumb">Businesses › Rahman Supermarket</div>
+    <div class="ph"><div><h1>Rahman Supermarket</h1><p>#12</p></div></div>
+    <div class="ltabs"><span>Overview</span><span>Plan &amp; payments</span><span>Users</span><span>Data</span><span class="on">Storage &amp; backup</span><span>PCs</span><span>Activity</span></div>
+  </main>
+  <div class="veil">
+    <div class="modal" style="width:640px">
+      <h3>Second copy of backups — Rahman Supermarket</h3>
+      <div class="body">
+        <div><label>Kind of store</label>
+          <div class="presets"><span>Cloudflare R2</span><span>Amazon S3</span><span>Supabase Storage (S3)</span><span class="on">Backblaze B2</span><span>Wasabi</span><span>DigitalOcean Spaces</span><span>Other S3-compatible</span></div></div>
+        <div class="hint">App Keys › Add a New Application Key for this bucket. The endpoint is on the bucket's page.</div>
+        <div class="fields">
+          <div class="full"><label>Endpoint</label><div class="input mono">https://s3.us-west-004.backblazeb2.com</div></div>
+          <div><label>Region</label><div class="input mono">us-west-004</div></div>
+          <div><label>Bucket</label><div class="input mono">rahman-offsite</div></div>
+          <div><label>Folder in the bucket (optional)</label><div class="input mono">quikpair/</div></div>
+          <div><label>Access key ID</label><div class="input mono">004a91…0001</div></div>
+          <div class="full"><label>Secret key</label><div class="input">•••••••••••••••••••••• <span class="dim" style="margin-left:auto">kept sealed, never shown again</span></div></div>
+        </div>
+        <div class="check"><span class="bx">✓</span><div><b>Encrypt backups with a passphrase</b><div class="dim" style="font-size:12.5px">AES-256 on the file before it leaves the server. Without the passphrase the copy can't be opened, even by the store's owner.</div></div></div>
+        <div class="fields"><div class="full"><label>Passphrase</label><div class="input">rahman-nov-•••••• <span class="btn sm" style="margin-left:auto;height:26px">Make one</span></div></div></div>
+        <div class="steps">
+          <div><span class="ok">✓</span>Reached the store (TLS, 210 ms)</div>
+          <div><span class="ok">✓</span>Wrote and read back a test file</div>
+          <div><span class="ok">✓</span>Deleted the test file</div>
+        </div>
+      </div>
+      <div class="foot"><span class="btn">Cancel</span><span class="btn">Test</span><span class="btn pri">Save</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- ───────────── Screen 3 ───────────── -->
+<div class="caption">3 · Test restore
+  <small>Restores the latest backup into a throw-away copy, compares the row counts and totals with the live database, then deletes the copy. Nothing in the live database changes.</small></div>
+<div class="screen" style="min-height:600px">
+  <main style="filter:blur(1.5px);opacity:.55">
+    <div class="crumb">Businesses › Rahman Supermarket</div>
+    <div class="ph"><div><h1>Rahman Supermarket</h1><p>#12</p></div></div>
+    <div class="ltabs"><span>Overview</span><span>Plan &amp; payments</span><span>Users</span><span>Data</span><span class="on">Storage &amp; backup</span><span>PCs</span><span>Activity</span></div>
+  </main>
+  <div class="veil">
+    <div class="modal">
+      <h3>Test restore — today 02:04 (38.2 MB)</h3>
+      <div class="body">
+        <div class="steps">
+          <div><span class="ok">✓</span>Downloaded from 1 · Supabase and opened with the passphrase</div>
+          <div><span class="ok">✓</span>Restored into a throw-away copy (48 tables, 14 s)</div>
+          <div><span class="ok">✓</span>Row counts match: bills 18,204 · lines 96,511 · products 3,870 · contacts 2,114</div>
+          <div><span class="ok">✓</span>Totals match: trial balance 0.00 · stock value ₹ 12,48,320.50</div>
+          <div><span class="ok">✓</span>Throw-away copy deleted</div>
+        </div>
+        <p class="note" style="margin:0">Counts are compared as of the backup's time; anything made since then is expected to differ and isn't counted as a failure.</p>
+      </div>
+      <div class="foot"><span class="btn pri">Done</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- ───────────── Screen 4 ───────────── -->
+<div class="caption">4 · What the business sees in Settings › Storage when Super admin manages it
+  <small>Read-only: where its files and backups are, with no keys. Settings › Backups still lets the owner download a copy (permission settings.backup).</small></div>
+<div class="screen appshell" style="min-height:420px">
+  <div class="top">
+    <div class="logo"><b style="color:var(--brand)">quikpair</b><span>Rahman Supermarket</span></div>
+    <div class="m">Sales</div><div class="m">Purchases</div><div class="m">Stock</div><div class="m">Money</div><div class="m on" style="color:var(--brand);box-shadow:inset 0 -3px 0 var(--brand)">Settings</div>
+  </div>
+  <main>
+    <div class="crumb">Settings › Storage</div>
+    <div class="ph"><div><h1>Storage</h1><p>Where your files and backups are kept.</p></div></div>
+    <div class="managed" style="max-width:760px">
+      <span class="ic">🔒</span>
+      <div>
+        <b>Managed by your provider</b>
+        <p class="dim" style="margin-top:2px;font-size:13px">Your provider has set up storage and backups for you. Ask them to make a change.</p>
+        <dl class="kv" style="margin-top:12px">
+          <dt>Files</dt><dd>Cloudflare R2 · 1.8 GB</dd>
+          <dt>Backups</dt><dd>Daily at 02:00 to 2 places, encrypted · kept 30 days + 12 monthly</dd>
+          <dt>Last backup</dt><dd>Today 02:04 <span class="ok">✓</span></dd>
+        </dl>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- ───────────── Screen 5 ───────────── -->
+<div class="caption">5 · Super admin › Storage (the platform page) gets a backups column
+  <small>The default store stays as it is. The list of businesses with their own store becomes one table showing every business's files and backups, so a failed copy stands out.</small></div>
+<div class="screen">
+  <div class="top">
+    <div class="logo"><b>quikpair</b><span>Super admin</span></div>
+    <div class="m">Dashboard</div>
+    <div class="m">Customers <span class="car">▾</span></div>
+    <div class="m">Devices &amp; connections <span class="car">▾</span></div>
+    <div class="m on">Databases <span class="car">▾</span></div>
+    <div class="m">System log</div>
+    <div class="m">Guide</div>
+    <div class="right"><div class="search">Find a business or owner… <span class="kbd">F3</span></div><div class="av">TL</div></div>
+  </div>
+  <main>
+    <div class="ph"><div><h1>Storage &amp; backups</h1><p>Default store: Cloudflare R2 · <span class="mono">quikpair-files</span> · daily backups on, kept 30 days</p></div><div class="acts"><span class="btn">Default store</span><span class="btn">Backup defaults</span></div></div>
+    <div class="toolbar"><div class="tabs"><span class="on">All <i>42</i></span><span>Own store <i>6</i></span><span>Separate backups <i>4</i></span><span>Failed last night <i>1</i></span></div><div class="fsearch">Search a business…</div></div>
+    <div class="box">
+      <table>
+        <thead><tr><th>Business</th><th class="bl">Files</th><th class="num">Size</th><th class="bl">Backups go to</th><th>Last night</th><th>Kept</th><th>Managed</th></tr></thead>
+        <tbody>
+          <tr><td><b>Rahman Supermarket</b><span class="sub">#12</span></td><td class="bl">Cloudflare R2 <span class="sub mono">rahman-files</span></td><td class="num">1.8 GB</td><td class="bl">Supabase + B2 <span class="sub">🔒 encrypted</span></td><td><span class="pill solid">OK</span> <span class="pill red">2nd failed</span></td><td>30 d + 12 m</td><td>By you</td></tr>
+          <tr><td><b>ABC Mobiles</b><span class="sub">#17</span></td><td class="bl">Amazon S3 <span class="sub mono">abc-mobiles</span></td><td class="num">640 MB</td><td class="bl dim">Same as files</td><td><span class="pill solid">OK</span></td><td>60 d</td><td class="dim">By the business</td></tr>
+          <tr><td><b>Full Access Demo</b><span class="sub">#5</span></td><td class="bl dim">Platform default</td><td class="num">22 MB</td><td class="bl dim">Same as files</td><td><span class="pill solid">OK</span></td><td>30 d</td><td class="dim">—</td></tr>
+          <tr><td><b>City Bakers</b><span class="sub">#21</span></td><td class="bl dim">Platform default</td><td class="num">310 MB</td><td class="bl">Wasabi <span class="sub mono">citybakers-bk</span></td><td><span class="pill solid">OK</span></td><td>14 d</td><td>By you</td></tr>
+          <tr><td><b>Karim Traders</b><span class="sub">#30</span></td><td class="bl dim">On its PCs</td><td class="num dim">—</td><td class="bl dim">PC backups (desktop)</td><td class="dim">—</td><td class="dim">—</td><td class="dim">—</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Click a row to open the business's Storage &amp; backup tab. Offline-only businesses back up on their PCs (desktop app), so they show here without a cloud backup.</p>
+  </main>
+</div>
+
+</body>
+</html>

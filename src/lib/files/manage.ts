@@ -53,6 +53,15 @@ async function configOf(owner: number, input: StorageInput, row: StorageRow | un
     if (owner !== PLATFORM) throw new AppError("Pick a store", "provider");
     return { kind: "supabase" };
   }
+  const saved = row?.provider === "s3" && row.secretSealed ? { accessKeyId: row.accessKeyId ?? "", secret: (await configOfRow(row) as { secret: string }).secret } : null;
+  return s3ConfigOf(owner, input, saved);
+}
+
+/**
+ * The S3 store the fields describe, checked field by field (AppError on the field). A blank secret keeps `saved`'s
+ * when the access key is the same. Also used for backup destinations (lib/files/backup-store.ts).
+ */
+export function s3ConfigOf(owner: number, input: Omit<StorageInput, "provider">, saved: { accessKeyId: string; secret: string } | null): StoreConfig & { kind: "s3" } {
   const endpoint = (input.endpoint ?? "").trim().replace(/\/+$/, "");
   const bad = checkEndpoint(endpoint, owner === PLATFORM);
   if (bad) throw new AppError(bad, "endpoint");
@@ -64,7 +73,7 @@ async function configOf(owner: number, input: StorageInput, row: StorageRow | un
   const accessKeyId = (input.accessKeyId ?? "").trim();
   if (!accessKeyId || /\s/.test(accessKeyId)) throw new AppError("The access key ID", "accessKeyId");
   let secret = (input.secret ?? "").trim();
-  if (!secret && row?.provider === "s3" && row.accessKeyId === accessKeyId) secret = (await configOfRow(row) as { secret: string }).secret;
+  if (!secret && saved && saved.accessKeyId === accessKeyId) secret = saved.secret;
   if (!secret) throw new AppError("The secret access key", "secret");
   return { kind: "s3", endpoint, region, bucket, accessKeyId, secret, pathStyle: input.pathStyle ?? true };
 }

@@ -5,7 +5,7 @@ import { action, AppError, superAction } from "@/lib/actions";
 import { requirePermission, requireSuperAdmin } from "@/lib/auth/session";
 import { getControlDb, getDb } from "@/lib/db/client";
 import { logEvent, logPlatform } from "@/lib/db/log";
-import { PLATFORM } from "@/lib/files/config";
+import { PLATFORM, storageLocked } from "@/lib/files/config";
 import { businessesWithOwnStorage, checkStore, configForTest, retryCopy, saveStorage, stopCopy, storageView, type StorageView } from "@/lib/files/manage";
 
 /** docs/12 §6b — Super admin › Storage (the platform default) and Settings › Storage (a business's own store). */
@@ -54,9 +54,15 @@ export const stopPlatformCopy = superAction({ schema: z.object({}), run: async (
 // ── a business's own store ───────────────────────────────────────────────────────────────────────────────────────────
 const bizOf = (session: { business: { id: number } | null }) => { if (!session.business) throw new AppError("Open a business first"); return session.business.id; };
 
-export async function businessStorageView(): Promise<StorageView> {
+export async function businessStorageView(): Promise<StorageView & { locked: boolean }> {
   const session = await requirePermission("settings.storage");
-  return storageView(bizOf(session));
+  const bid = bizOf(session);
+  return { ...(await storageView(bid)), locked: await storageLocked(bid) };
+}
+
+/** docs/31 §A2: refused while Super admin manages the business's storage. */
+async function notLocked(bid: number) {
+  if (await storageLocked(bid)) throw new AppError("Storage is managed by your provider — ask them to make a change");
 }
 
 export const saveBusinessStorage = action({
@@ -65,6 +71,7 @@ export const saveBusinessStorage = action({
   run: async (i, session) => {
     desktopRefuse();
     const bid = bizOf(session);
+    await notLocked(bid);
     if (i.provider === "supabase") throw new AppError("Pick your own store, or the default", "provider");
     const r = await saveStorage(bid, i, session.user.id);
     await logEvent(await getDb(), { businessId: bid, userId: session.user.id, entity: "storage_configs", entityId: bid, action: "updated", changes: { provider: i.provider, preset: i.preset ?? null, endpoint: i.endpoint ?? null, bucket: i.bucket ?? null, moved: r.moved } });
@@ -84,9 +91,10 @@ export const testBusinessStorage = action({
   },
 });
 
-export const retryBusinessCopy = action({ schema: z.object({}), permission: "settings.storage", run: async (_i, session) => { await retryCopy(bizOf(session)); revalidatePath("/settings/storage"); return { ok: true }; } });
+export const retryBusinessCopy = action({ schema: z.object({}), permission: "settings.storage", run: async (_i, session) => { await notLocked(bizOf(session)); await retryCopy(bizOf(session)); revalidatePath("/settings/storage"); return { ok: true }; } });
 export const stopBusinessCopy = action({ schema: z.object({}), permission: "settings.storage", run: async (_i, session) => {
   const bid = bizOf(session);
+  await notLocked(bid);
   await stopCopy(bid);
   await logEvent(await getDb(), { businessId: bid, userId: session.user.id, entity: "storage_configs", entityId: bid, action: "copy_stopped", changes: {} });
   revalidatePath("/settings/storage"); return { ok: true };
