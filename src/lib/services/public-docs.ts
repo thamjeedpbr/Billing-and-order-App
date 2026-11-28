@@ -1,4 +1,5 @@
 import "server-only";
+import { setDisplayCurrency } from "@/lib/format";
 import { and, desc, eq, isNull, isNotNull, sql } from "drizzle-orm";
 import { getDb, schema as s } from "@/lib/db/client";
 
@@ -63,6 +64,7 @@ export async function saleByPublicId(publicId: string) {
       .where(eq(s.paymentAllocations.documentId, d.id)).orderBy(s.payments.paidAt),
   ]);
   if (!b) return null;
+  setDisplayCurrency(b); // amounts on the public page in this business's currency (lib/format.ts)
   return { doc: d, business: b, customer: customer && !customer.isDefault ? customer : null, lines, payments: pays };
 }
 
@@ -84,5 +86,6 @@ export async function usedBuyByPublicId(publicId: string) {
        where u.purchase_document_id = ${d.id} and u.business_id = ${d.businessId} limit 1`),
   ]);
   if (!b) return null;
+  setDisplayCurrency(b);
   return { doc: d, business: b, sellerName: seller?.displayName ?? null, phone: phone ?? null };
 }

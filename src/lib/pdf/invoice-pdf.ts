@@ -1,10 +1,12 @@
 import type { InvoicePdfData } from "@/lib/services/sales";
+import { asciiMoney } from "@/lib/format";
 
 /**
  * A4 invoice PDF drawn with jsPDF (loaded on demand — only when someone taps "Share PDF"). Text, not a screenshot, so
- * it is small and sharp. jsPDF's built-in fonts have no ₹ glyph, so amounts read "Rs. 1,234.00".
+ * it is small and sharp. jsPDF's built-in fonts have no ₹ or Arabic glyphs, so amounts read "Rs. 1,234.00" / "SAR 1,234.00".
  */
-const money = (v: string | number) => `Rs. ${Number(v || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+// "Rs. 1,234.00" for rupees, "SAR 1,234.00" for riyals… (lib/format.ts asciiMoney: the business's currency, set by CountryProvider)
+const money = (v: string | number) => asciiMoney(v);
 const qtyFmt = (v: string) => Number(v || 0).toLocaleString("en-IN", { maximumFractionDigits: 3 });
 
 export async function invoicePdf(inv: InvoicePdfData): Promise<Blob> {
