@@ -15,6 +15,9 @@ export const hi: Record<string, string> = {
   "{n} kinds": "{n} तरह",
   "✂ cut": "✂ कटिंग",
   "Nothing found": "कुछ नहीं मिला",
+  "One more {name}": "{name} एक और",
+  "Added {name}": "{name} जोड़ा गया",
+  "Scan each item's barcode to add it — no need to tap anything": "हर सामान का बारकोड स्कैन करें — कुछ भी छूने की ज़रूरत नहीं",
   "+ New product with barcode {code}": "+ बारकोड {code} वाला नया सामान",
   "Add {name}, {price} per {unit}": "{name} जोड़ें, {price} प्रति {unit}",
   // cart
