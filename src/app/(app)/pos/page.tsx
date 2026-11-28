@@ -62,6 +62,8 @@ export default async function PosPage({ searchParams }: { searchParams: SP }) {
       purchase: can(session, "purchase.create") && can(session, "purchase.receive"),
       purchasePay: can(session, "purchase.add_payment"),
       addSupplier: can(session, "contact.supplier.create"),
+      // Buy stock › a scanned barcode no item has → New product from it (QuickProductModal)
+      addProduct: can(session, "product.create"),
       // More › Make stock (counter-production.ts)
       makeStock,
       confirmWeight: can(session, "kitchen.confirm_from_counter"),

@@ -10,6 +10,9 @@ import { useT } from "@/lib/i18n";
 import { getAccountsForMethod, type PaymentAccountOption, type PaymentMethodOption } from "@/components/payments/CollectPaymentModal";
 import { Sheet } from "../Sheet";
 import { PhoneInput } from "@/components/phone/PhoneInput";
+import { CameraScan } from "@/components/shared/CameraScan";
+import { QuickProductModal } from "@/components/products/QuickProductModal";
+import type { PickedVariation } from "@/components/documents/ProductPicker";
 
 const ICON: Record<string, string> = { cash: "💵", upi: "📱", card: "💳", bank: "🏦", bank_transfer: "🏦", cheque: "📝" };
 type Line = { variationId: number; name: string; unit: string | null; qty: string; price: string };
@@ -20,7 +23,9 @@ const clean = (v: string) => v.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1")
  * Simple POS › More › Buy stock: pick the supplier, add what came (quantity × price paid), pick how it was paid — or
  * Credit — and save. Posts a purchase received into stock at once (counter-purchase.ts), paid out of the drawer.
  */
-export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay = true, canAddSupplier = false, onClose }: {
+export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay = true, canAddSupplier = false, canAddProduct = false, onClose }: {
+  /** product.create: a scanned barcode no item has → "Add new product" (QuickProductModal) */
+  canAddProduct?: boolean;
   sym: string;
   locationId: number;
   methods: PaymentMethodOption[];
@@ -113,6 +118,27 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
     if (entry.line.price.trim() === "") return toast(t("Enter the price"), "error");
     setLines((ls) => (entry.index >= 0 ? ls.map((l, i) => (i === entry.index ? entry.line : l)) : [...ls, entry.line]));
     setEntry(null); setIq(""); setView("bill");
+  };
+  // A scan (scanner's Enter or the camera): the one item with that code opens at once; a barcode no item has offers a
+  // new product from it (looked up in the free product lists) when the user may add products.
+  const [newCode, setNewCode] = useState<string | null>(null);
+  const looksLikeBarcode = (v: string) => /^\d{8,14}$/.test(v.trim());
+  const resolveScan = async (raw: string) => {
+    const code = raw.trim();
+    if (!code) return;
+    setIq(code);
+    const found = await counterPurchaseItems(code, supplierId).catch(() => [] as CounterItem[]);
+    if (found.length === 1) return openItem(found[0]!);
+    if (!found.length && canAddProduct && looksLikeBarcode(code)) return setNewCode(code);
+    if (!found.length) toast(t("Nothing found"), "error");
+  };
+  const fromNewProduct = (v: PickedVariation) => {
+    setNewCode(null);
+    // the price box is what was paid per unit, with tax (as counterPurchaseItems shows it)
+    const paid = new Decimal(v.purchasePriceExc ?? 0).mul(new Decimal(1).plus(new Decimal(v.taxRate ?? 0).div(100))).toDecimalPlaces(2);
+    setItems(null);
+    setEntry({ index: -1, line: { variationId: v.variationId, name: v.name + (v.variation && v.variation !== "DEFAULT" ? ` - ${v.variation}` : ""), unit: v.unit ?? null, qty: "", price: paid.gt(0) ? paid.toString() : "" } });
+    setView("entry");
   };
   const removeLine = (i: number) => setLines((ls) => ls.filter((_, j) => j !== i));
 
@@ -211,7 +237,13 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
     body = (
       <>
         <div className="mb-1 text-[14px] font-semibold text-ink-soft">{t("What did you buy?")}</div>
-        <input autoFocus value={iq} onChange={(e) => setIq(e.target.value)} placeholder={t("Search or scan")} className="mb-3 h-14 w-full rounded-2xl border border-line px-4 text-[18px] outline-none focus:border-accent" />
+        <div className="mb-3 flex items-center gap-2">
+          <input autoFocus value={iq} onChange={(e) => setIq(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void resolveScan(iq); } }} placeholder={t("Search or scan")} className="h-14 min-w-0 flex-1 rounded-2xl border border-line px-4 text-[18px] outline-none focus:border-accent" />
+          <CameraScan label="" title={t("Scan a barcode with the camera")} onScan={(code) => void resolveScan(code)} className="!h-14 !w-14 shrink-0 !rounded-2xl" />
+        </div>
+        {canAddProduct && items?.length === 0 && looksLikeBarcode(iq) && (
+          <button type="button" onClick={() => setNewCode(iq.trim())} className="mb-3 h-14 w-full rounded-2xl bg-brand-soft text-[16px] font-semibold text-accent ring-1 ring-[#c9d9f8] active:scale-[.98]">{t("+ New product with barcode {code}", { code: iq.trim() })}</button>
+        )}
         <div className="grid max-h-[55vh] grid-cols-2 gap-2 overflow-auto sm:grid-cols-3">
           {items === null && <div className="col-span-full py-6 text-center text-[16px] text-ink-soft">{t("Loading…")}</div>}
           {items?.length === 0 && <div className="col-span-full py-6 text-center text-[16px] text-ink-soft">{t("Nothing found")}</div>}
@@ -296,6 +328,7 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
   return (
     <Sheet title={title} onClose={onClose} width="w-[560px]" zIndex="z-[160]">
       {body}
+      {newCode && <QuickProductModal code={newCode} onClose={() => setNewCode(null)} onCreated={fromNewProduct} />}
       <button type="button" onClick={onClose} className="mt-2 h-12 w-full rounded-xl text-[16px] font-semibold text-ink-soft active:bg-zebra">{t("← Back")}</button>
     </Sheet>
   );

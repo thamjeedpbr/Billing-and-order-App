@@ -73,7 +73,7 @@ export function QuickProductModal({ code, onClose, onCreated }: { code: string; 
   // Opened from inside the purchase form: portalled so its inputs are not in that form (Enter would send the purchase),
   // and its submit stops here (React events still bubble through a portal to the purchase form's onSubmit).
   return createPortal(
-    <Modal title="New product from a barcode" onClose={onClose} width="w-[620px]">
+    <Modal title="New product from a barcode" onClose={onClose} width="w-[620px]" top>
       {fatal ? <Alert>{fatal}</Alert> : !opts ? <p className="py-6 text-center text-[14px] text-ink-soft">Looking up {code}…</p> : (
         <form onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); void save(); }} className="flex flex-col gap-3">
           <LookupNote code={code} look={look} />
