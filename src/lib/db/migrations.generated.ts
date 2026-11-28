@@ -1191,6 +1191,15 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE UNIQUE INDEX \"wa_messages_provider_uq\" ON \"wa_messages\" USING btree (\"business_id\",\"provider_id\") WHERE \"wa_messages\".\"provider_id\" is not null;",
    "CREATE INDEX \"wa_messages_conv_idx\" ON \"wa_messages\" USING btree (\"conversation_id\",\"sent_at\");"
   ]
+ },
+ {
+  "tag": "0060_saudi_riyal_sign",
+  "when": 1795838937762,
+  "hash": "1d48e6e8ac3ef5c40e7c4e119c55a5f2b676ecafa4780ed606f03d61148c796f",
+  "statements": [
+   "-- Saudi riyal: the ﷼ sign (U+FDFC) instead of the letters ر.س, in the country master (src/lib/countries-data.ts —\n-- keep the two in step) and for Saudi businesses still on the old default.\nUPDATE \"countries\" SET \"currency_symbol\" = '﷼' WHERE \"id\" = 51 AND \"currency_code\" = 'SAR';",
+   "UPDATE \"businesses\" SET \"currency_symbol\" = '﷼' WHERE \"currency_code\" = 'SAR' AND \"currency_symbol\" = 'ر.س';"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

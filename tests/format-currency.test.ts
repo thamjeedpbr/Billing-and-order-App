@@ -15,6 +15,10 @@ describe("currency symbol", () => {
     expect(placeSymbol("100.00", "ر.س", "after")).toBe("100.00 ⁨ر.س⁩");
   });
 
+  it("the Saudi ﷼ sign is kept apart and spaced too", () => {
+    expect(placeSymbol("100.00", "\ufdfc", "before")).toBe("\u2068\ufdfc\u2069\u00a0100.00");
+  });
+
   it("puts a space after a symbol of letters, none after a sign", () => {
     expect(placeSymbol("5.00", "SAR", "before")).toBe("SAR 5.00");
     expect(placeSymbol("5.00", "$", "before")).toBe("$5.00");

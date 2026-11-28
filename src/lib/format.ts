@@ -66,15 +66,15 @@ export const qty = (v: string | number | null | undefined) => nf(0, 3).format(Nu
 const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
 /**
  * The symbol as it can sit next to a number: a right-to-left one (ر.س) is wrapped in bidi isolation marks so
- * "ر.س 100.00" never turns into "100.00ر.س"; a symbol of letters (SAR, Rs, ر.س) gets a non-breaking space.
+ * "ر.س 100.00" never turns into "100.00ر.س"; a symbol of letters (SAR, Rs, ر.س) or an Arabic sign (﷼) gets a non-breaking space.
  */
 export function placeSymbol(amount: string, sym: string, placement: "before" | "after" = displayCurrency().placement) {
   if (!sym) return amount;
   const s = RTL.test(sym) ? `\u2068${sym}\u2069` : sym;
-  const gap = [...sym].length > 1 ? "\u00a0" : "";
+  const gap = [...sym].length > 1 || RTL.test(sym) ? "\u00a0" : "";
   return placement === "after" ? `${amount}${gap || "\u00a0"}${s}` : `${s}${gap}${amount}`;
 }
-/** An amount with the business's symbol, on the side Settings › Business says: ₹1,234.50 · ر.س 1,234.50 · 1.234,50 € */
+/** An amount with the business's symbol, on the side Settings › Business says: ₹1,234.50 · ﷼ 1,234.50 · 1,234.50 € */
 export const money = (v: string | number | null | undefined, sym?: string) => placeSymbol(num2(v), sym ?? displayCurrency().symbol);
 /**
  * For text that can only carry plain ASCII (jsPDF's built-in fonts, thermal printers): "Rs. 1,23,456.00" for rupees,
