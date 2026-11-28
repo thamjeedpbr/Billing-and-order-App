@@ -18,7 +18,7 @@ const k = () => Math.random().toString(36).slice(2);
 const label = (name: string, variation: string) => name + (variation && variation !== "DEFAULT" ? ` - ${variation}` : "");
 
 /** Recipe / BOM editor (docs/modules/manufacturing.md § Screens). `initial` = edit; `duplicate` = "Save as copy". */
-export function RecipeForm({ initial, duplicate, sym, canSeeCost }: { initial?: Recipe | null; duplicate?: boolean; sym: string; canSeeCost: boolean }) {
+export function RecipeForm({ initial, duplicate, sym, canSeeCost, canSave = true }: { initial?: Recipe | null; duplicate?: boolean; sym: string; canSeeCost: boolean; /** recipe.update (edit) / recipe.create (new): without it the recipe is shown, not saved */ canSave?: boolean }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [err, setErr] = useState<{ message: string; fieldErrors?: Record<string, string[]> } | null>(null);
@@ -68,7 +68,7 @@ export function RecipeForm({ initial, duplicate, sym, canSeeCost }: { initial?: 
   const num = "h-[28px] !px-1.5 text-right tabular-nums";
   const shareBad = alloc === "manual_percent" && outs.length > 0 && Math.abs(calc.shareSum - 100) > 0.05;
   return (
-    <form data-hotkey-form className="contents" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+    <form data-hotkey-form className="contents" onSubmit={(e) => { e.preventDefault(); if (canSave) submit(); }}>
       <EditorLayout backHref="/manufacturing/recipes" title={editingId ? `Edit recipe — ${initial!.name}` : duplicate ? "Duplicate recipe" : "New recipe (BOM)"} subtitle="What goes into one batch, and what comes out" hints={[["F3", "Find product"], ["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
         side={<>
           <SideSection title="Recipe">
@@ -93,7 +93,7 @@ export function RecipeForm({ initial, duplicate, sym, canSeeCost }: { initial?: 
           </SideSection>}
           <SideSection title="Instructions"><Textarea rows={5} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Steps for the floor (printed on the batch sheet)" /></SideSection>
         </>}
-        footer={<div className="grid grid-cols-5 gap-2"><LinkButton href="/manufacturing/recipes" variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton><Button type="submit" disabled={pending || !outs.length || !ings.length || shareBad} hotkey="Ctrl+S" className="col-span-3">{pending ? "Saving…" : editingId ? "Save changes" : "Save recipe"}</Button></div>}>
+        footer={<div className="grid grid-cols-5 gap-2"><LinkButton href="/manufacturing/recipes" variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton>{canSave && <Button type="submit" disabled={pending || !outs.length || !ings.length || shareBad} hotkey="Ctrl+S" className="col-span-3">{pending ? "Saving…" : editingId ? "Save changes" : "Save recipe"}</Button>}</div>}>
         {err && <div className="mb-3"><Alert>{err.message}</Alert></div>}
 
         <h2 className="mb-1 text-[12px] font-semibold uppercase tracking-wider text-ink-soft">Outputs — what one batch produces</h2>

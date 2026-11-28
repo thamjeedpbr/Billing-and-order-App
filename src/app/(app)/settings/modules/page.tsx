@@ -5,7 +5,7 @@ import { ModulesForm } from "./ModulesForm";
 
 /** Settings › Modules: which optional modules this business uses (Kitchen, Lanes, Lane reports, Repair…) and its kind of shop. */
 export default async function ModulesSettings() {
-  const s = await requirePermission("settings.business");
+  const s = await requirePermission("settings.modules");
   // the business's own switches (the session's are already cut down by the plan) and the plan's ceiling
   const [own] = await (await getDb()).$client<{ m: Record<string, boolean> | null; t: string }[]>`select enabled_modules as m, shop_type as t from businesses where id = ${s.business!.id}`;
   return (

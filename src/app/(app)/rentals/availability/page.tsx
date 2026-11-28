@@ -26,7 +26,8 @@ export default async function RentalAvailabilityPage({ searchParams }: { searchP
   const sp = await searchParams;
   const tz = session.business!.timeZone;
   const o = await rentalOptions(session);
-  const loc = Number(str(sp, "loc")) || o.fleets[0]?.id;
+  // only a fleet of my own shops (the list is already scoped; the URL is not)
+  const loc = o.fleets.find((f) => f.id === Number(str(sp, "loc")))?.id ?? o.fleets[0]?.id;
   const now = new Date(); now.setSeconds(0, 0);
   const fromIn = RX.test(str(sp, "from")) ? str(sp, "from") : localInput(now, tz);
   const toIn = RX.test(str(sp, "to")) ? str(sp, "to") : localInput(new Date(now.getTime() + 86400000), tz);

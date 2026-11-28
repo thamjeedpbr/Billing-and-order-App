@@ -111,7 +111,7 @@ export function ProductionForm({ opts, initial, preset }: { opts: Opts; initial?
   const num = "h-[28px] !px-1.5 text-right tabular-nums";
   const ready = outs.length > 0 && ings.length > 0 && !!locationId && !shareBad;
   return (
-    <form data-hotkey-form className="contents" onSubmit={(e) => { e.preventDefault(); submit("final"); }}
+    <form data-hotkey-form className="contents" onSubmit={(e) => { e.preventDefault(); submit(opts.canFinalise ? "final" : "draft"); }}
       // Enter in a quantity box moves to the next box, as in the bill grid. It never finalises: only the button and Ctrl+S do.
       onKeyDown={(e) => {
         const t = e.target as HTMLElement;
@@ -166,7 +166,7 @@ export function ProductionForm({ opts, initial, preset }: { opts: Opts; initial?
           </SideSection>
           <SideSection title="Notes"><Textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></SideSection>
         </>}
-        footer={<div className="grid grid-cols-6 gap-2"><LinkButton href="/manufacturing/productions" variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton><Button type="button" variant="secondary" disabled={pending || !ready} onClick={() => submit("draft")} className="col-span-2">Save draft</Button><Button type="submit" variant="money" disabled={pending || !ready || (!opts.allowNegative && shortages.length > 0)} title={!opts.allowNegative && shortages.length > 0 ? "Inputs are short — receive them first, save as draft, or allow negative inputs in Settings → Business → Manufacturing" : undefined} hotkey="Ctrl+S" className="col-span-2">{pending ? "Saving…" : "Finalise"}</Button></div>}>
+        footer={<div className="grid grid-cols-6 gap-2"><LinkButton href="/manufacturing/productions" variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton><Button type="button" variant="secondary" disabled={pending || !ready} onClick={() => submit("draft")} className="col-span-2">Save draft</Button>{opts.canFinalise && <Button type="submit" variant="money" disabled={pending || !ready || (!opts.allowNegative && shortages.length > 0)} title={!opts.allowNegative && shortages.length > 0 ? "Inputs are short — receive them first, save as draft, or allow negative inputs in Settings → Business → Manufacturing" : undefined} hotkey="Ctrl+S" className="col-span-2">{pending ? "Saving…" : "Finalise"}</Button>}</div>}>
         {err && <div className="mb-3"><Alert>{err.message}</Alert></div>}
 
         <h2 className="mb-1 text-[12px] font-semibold uppercase tracking-wider text-ink-soft">Outputs — finished goods going into stock</h2>

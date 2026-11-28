@@ -27,7 +27,8 @@ const NEARBY_M = 500;
  * "nearby" is a hint rather than a filter — a rep standing outside a shop should see it first without losing the
  * order the round is meant to be walked in.
  */
-export function TripScreen({ trip, stops: initialStops, figures, lane, repName, methods, accounts, sym, isMine, canSell, canCollect, canSetLocation }: {
+export function TripScreen({ trip, stops: initialStops, figures, lane, repName, methods, accounts, sym, isMine, canSell, canCollect, canSetLocation, canEnd = true }: {
+  canEnd?: boolean;
   trip: { id: number; laneId: number; tripDate: string; status: string; startedAt: string | null; endedAt: string | null; notes: string | null };
   stops: TripStopRow[];
   figures: Figures;
@@ -102,7 +103,7 @@ export function TripScreen({ trip, stops: initialStops, figures, lane, repName, 
           <Link href={`/reports/lanes?laneIds=${trip.laneId}`} className="inline-flex h-[30px] items-center rounded-md border border-line bg-white px-3 text-[13px] font-semibold hover:bg-zebra">Lane report</Link>
           <Button type="button" variant="secondary" onClick={() => setNearby(true)}>Who else is near me</Button>
           <span className="flex-1" />
-          {isMine && live && <Button type="button" variant="money" onClick={() => setEnding(true)}>End round &amp; hand over</Button>}
+          {isMine && live && canEnd && <Button type="button" variant="money" onClick={() => setEnding(true)}>End round &amp; hand over</Button>}
         </div>
       </div>
 

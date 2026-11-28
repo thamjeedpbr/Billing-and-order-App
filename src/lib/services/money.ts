@@ -13,6 +13,7 @@ import { heldForContact } from "./settle-post";
 import { paymentAccountStatement } from "./account-statement";
 import { describeLedgers, ledgerStatement } from "./gl";
 import { SYS, groupOf } from "@/lib/accounts/chart";
+import { myLocationsSql, myAccountsWhere } from "@/lib/auth/locations";
 
 /** Money window (modules/payments.md §Money window): Receive / Pay vouchers, the party picker, the side panel and statements. */
 
@@ -54,7 +55,7 @@ export async function searchMoneyParties(q: string, direction: "in" | "out"): Pr
     staffOk ? db.select({ id: s.users.id, first: s.users.firstName, last: s.users.lastName, username: s.users.username }).from(s.users)
       .where(and(eq(s.users.businessId, bid), isNull(s.users.deletedAt), eq(s.users.isActive, true), has ? or(ilike(s.users.firstName, term), ilike(s.users.lastName, term), ilike(s.users.username, term)) : undefined)).orderBy(s.users.firstName).limit(20) : [],
     can(session, "account.transfer") ? db.select({ id: s.paymentAccounts.id, name: s.paymentAccounts.name, bank: s.paymentAccounts.bankName }).from(s.paymentAccounts)
-      .where(and(eq(s.paymentAccounts.businessId, bid), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false), has ? ilike(s.paymentAccounts.name, term) : undefined)).orderBy(s.paymentAccounts.name).limit(20) : [],
+      .where(and(eq(s.paymentAccounts.businessId, bid), myAccountsWhere(session), isNull(s.paymentAccounts.deletedAt), eq(s.paymentAccounts.isClosed, false), has ? ilike(s.paymentAccounts.name, term) : undefined)).orderBy(s.paymentAccounts.name).limit(20) : [],
     db.select({ id: s.ledgers.id, name: s.ledgers.name, group: s.ledgers.groupKey }).from(s.ledgers)
       .where(and(eq(s.ledgers.businessId, bid), isNull(s.ledgers.deletedAt), has ? ilike(s.ledgers.name, term) : undefined)).orderBy(s.ledgers.name).limit(20),
   ]);
@@ -115,7 +116,7 @@ export async function partySnapshot(kind: PartyKind, id: number, side: "customer
     };
   }
   if (kind === "ledger") {
-    if (!can(session, "account.view") && !can(session, "payment.create")) return null;
+    if (!can(session, "account.view")) return null; // a ledger's balance and entries are the books (payment.create alone only posts)
     const [l] = await db.select({ name: s.ledgers.name, group: s.ledgers.groupKey }).from(s.ledgers).where(and(eq(s.ledgers.id, id), eq(s.ledgers.businessId, bid)));
     if (!l) return null;
     const st = await ledgerStatement(session, `ledger:${id}`, {});
@@ -131,7 +132,7 @@ export async function partySnapshot(kind: PartyKind, id: number, side: "customer
       recent: st.rows.slice(-6).reverse().map((r) => ({ date: r.at, label: [r.kind, r.contactName].filter(Boolean).join(" · "), amount: r.inflow || `-${r.outflow}` })) };
   }
   if (kind === "staff") {
-    if (!can(session, "expense.view_all") && !can(session, "account.view") && !can(session, "payment.create")) return null;
+    if (!can(session, "expense.view_all") && !can(session, "account.view")) return null; // someone's salary / advance balance
     const [u] = await db.select({ f: s.users.firstName, l: s.users.lastName, username: s.users.username }).from(s.users).where(and(eq(s.users.id, id), eq(s.users.businessId, bid)));
     if (!u) return null;
     const st = await ledgerStatement(session, `staff:${id}`, {});
@@ -213,7 +214,7 @@ export async function voucherEntries(direction: "in" | "out", date: string): Pro
                          from payment_allocations pa join documents d on d.id = pa.document_id and d.type = 'expense'
                          left join expense_categories ec on ec.id = d.expense_category_id left join users u on u.id = d.expense_for_user_id
                         where pa.payment_id = p.id limit 1) ed on true
-    where v.business_id = ${bid} and v.direction = ${direction} and (v.voucher_date at time zone ${tz})::date = ${date}::date and ${own}
+    where v.business_id = ${bid} and v.direction = ${direction} and (v.voucher_date at time zone ${tz})::date = ${date}::date and ${own} and ${myLocationsSql(session, "v.location_id")}
       and (p.deleted_at is null or v.cancelled_at is not null)
     order by v.id desc, p.id`);
   return rows.map((r) => ({ voucherId: Number(r.voucher_id), docNo: r.doc_no, cancelled: r.cancelled, paymentId: Number(r.payment_id), at: new Date(r.paid_at).toISOString(), party: r.party ?? "—", what: r.what, method: r.method, account: r.account, amount: new Decimal(r.amount).toFixed(2), ref: r.ref, note: r.note }));
@@ -247,7 +248,7 @@ export async function searchStatementParties(q: string): Promise<Array<{ label: 
     can(session, "expense.view_all") ? db.select({ id: s.users.id, first: s.users.firstName, last: s.users.lastName }).from(s.users)
       .where(and(eq(s.users.businessId, bid), isNull(s.users.deletedAt), has ? or(ilike(s.users.firstName, term), ilike(s.users.lastName, term), ilike(s.users.username, term)) : undefined)).orderBy(s.users.firstName).limit(lim) : [],
     can(session, "account.view") ? db.select({ id: s.paymentAccounts.id, name: s.paymentAccounts.name, bank: s.paymentAccounts.bankName }).from(s.paymentAccounts)
-      .where(and(eq(s.paymentAccounts.businessId, bid), isNull(s.paymentAccounts.deletedAt), has ? ilike(s.paymentAccounts.name, term) : undefined)).orderBy(s.paymentAccounts.name).limit(lim) : [],
+      .where(and(eq(s.paymentAccounts.businessId, bid), myAccountsWhere(session), isNull(s.paymentAccounts.deletedAt), has ? ilike(s.paymentAccounts.name, term) : undefined)).orderBy(s.paymentAccounts.name).limit(lim) : [],
     can(session, "account.view") ? db.select({ id: s.ledgers.id, name: s.ledgers.name, group: s.ledgers.groupKey }).from(s.ledgers)
       .where(and(eq(s.ledgers.businessId, bid), isNull(s.ledgers.deletedAt), has ? ilike(s.ledgers.name, term) : undefined)).orderBy(s.ledgers.name).limit(lim) : [],
   ]);
@@ -369,7 +370,7 @@ export async function partyOptionForKey(key: string, direction: "in" | "out"): P
     return u ? { kind, id, name: [u.f, u.l].filter(Boolean).join(" "), sub: `Staff · ${u.username}`, modes: modesFor("staff", direction) } : null;
   }
   if (kind === "account") {
-    const [a] = await db.select({ name: s.paymentAccounts.name, bank: s.paymentAccounts.bankName }).from(s.paymentAccounts).where(and(eq(s.paymentAccounts.id, id), eq(s.paymentAccounts.businessId, bid), isNull(s.paymentAccounts.deletedAt)));
+    const [a] = await db.select({ name: s.paymentAccounts.name, bank: s.paymentAccounts.bankName }).from(s.paymentAccounts).where(and(eq(s.paymentAccounts.id, id), eq(s.paymentAccounts.businessId, bid), myAccountsWhere(session), isNull(s.paymentAccounts.deletedAt)));
     return a ? { kind, id, name: a.name, sub: a.bank, modes: modesFor("account", direction) } : null;
   }
   const [l] = await db.select({ name: s.ledgers.name, group: s.ledgers.groupKey }).from(s.ledgers).where(and(eq(s.ledgers.id, id), eq(s.ledgers.businessId, bid), isNull(s.ledgers.deletedAt)));

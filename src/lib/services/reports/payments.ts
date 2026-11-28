@@ -3,7 +3,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import type { ReportDef, ReportFilters, ReportResult, Row } from "@/lib/reports/types";
-import { window, locScope, pick, optionRows, userName, n2 } from "@/lib/reports/sql";
+import { window, locScope, pick, optionRows, userName, n2, accountScope } from "@/lib/reports/sql";
 
 /**
  * Payments & accounts reports (modules/reports.md §Payments, modules/payments.md). Everything reads the `payments`
@@ -128,7 +128,7 @@ async function accountBook(session: Session, f: ReportFilters): Promise<ReportRe
       left join account_types at on at.id = pa.account_type_id
       left join lateral (select sum(${NET_IN}) as net from payments p where p.account_id = pa.id and p.deleted_at is null and ${beforeWindow(f)}) pre on true
       left join lateral (select sum(${IN_AMT}) as inflow, sum(${OUT_AMT}) as outflow from payments p where p.account_id = pa.id and p.deleted_at is null and ${window(f, "p.paid_at")}) w on true
-      where pa.business_id = ${bid} and pa.deleted_at is null
+      where pa.business_id = ${bid} and pa.deleted_at is null and ${accountScope(session, "pa.location_id")}
       order by pa.is_closed, pa.name`);
     for (const r of rows) if (r.is_closed) r.type = `${r.type ?? ""} (closed)`.trim();
     const opening = sumOf(rows, "opening"), inflow = sumOf(rows, "inflow"), outflow = sumOf(rows, "outflow");
@@ -149,7 +149,7 @@ async function accountBook(session: Session, f: ReportFilters): Promise<ReportRe
     select pa.name, at.name as type,
       pa.opening_balance + coalesce((select sum(${NET_IN}) from payments p where p.account_id = pa.id and p.deleted_at is null and ${beforeWindow(f)}), 0) as opening
     from payment_accounts pa left join account_types at on at.id = pa.account_type_id
-    where pa.id = ${account} and pa.business_id = ${bid} and pa.deleted_at is null`);
+    where pa.id = ${account} and pa.business_id = ${bid} and pa.deleted_at is null and ${accountScope(session, "pa.location_id")}`);
   if (!acc) return { columns: [{ key: "particulars", label: "Particulars" }], rows: [], note: "Account not found." };
   const opening = Number(acc.opening);
   const rows = await db.execute<Row>(sql`
@@ -185,10 +185,12 @@ async function cashFlow(session: Session, f: ReportFilters): Promise<ReportResul
   const db = await getDb(); const bid = bidOf(session);
   const period = pick(f.params.period, ["day", "week", "month"] as const, "day");
   const account = Number(f.params.account) || null;
-  const accWhere = account ? sql`and p.account_id = ${account}` : sql``;
+  // only the accounts this user's reports cover (shared ones and their shops'), one of them when picked
+  const mine = sql`p.account_id in (select pa.id from payment_accounts pa where pa.business_id = ${bid} and ${accountScope(session, "pa.location_id")})`;
+  const accWhere = account ? sql`and p.account_id = ${account} and ${mine}` : sql`and ${mine}`;
   const rows = await db.execute<Row>(sql`
     with opening as (
-      select (select coalesce(sum(pa.opening_balance), 0) from payment_accounts pa where pa.business_id = ${bid} and pa.deleted_at is null ${account ? sql`and pa.id = ${account}` : sql``})
+      select (select coalesce(sum(pa.opening_balance), 0) from payment_accounts pa where pa.business_id = ${bid} and pa.deleted_at is null and ${accountScope(session, "pa.location_id")} ${account ? sql`and pa.id = ${account}` : sql``})
            + (select coalesce(sum(${NET_IN}), 0) from payments p where p.business_id = ${bid} and p.deleted_at is null and ${beforeWindow(f)} ${accWhere}) as bal),
     per as (
       select date_trunc(${period}, p.paid_at at time zone ${f.tz})::date as period,
@@ -365,19 +367,19 @@ export const PAYMENT_REPORTS: ReportDef[] = [
     ], run: paymentsList },
   { slug: "day-book", title: "Day book", group: "payments", description: "Every receipt and payment in time order with the net flow — the day's cash movement at a glance.", perm: "report.day_book", defaultRange: "today", run: dayBook },
   { slug: "account-book", title: "Cash & bank book", group: "payments", description: "Per account: opening, money in, money out and closing; pick an account for its statement with a running balance.", perm: "report.cash_book", defaultRange: "month", noLocation: true,
-    links: [{ label: "Payment accounts", href: "/payments/accounts" }],
+    links: [{ label: "Payment accounts", href: "/payments/accounts", perm: "account.view" }],
     params: async (s) => [await accountParam(s)], run: accountBook },
   { slug: "cash-flow", title: "Cash flow", group: "payments", description: "Money in, money out, net and the running balance per day, week or month, across every account or one.", perm: "report.cash_flow", defaultRange: "month", noLocation: true,
-    links: [{ label: "Payment accounts", href: "/payments/accounts" }],
+    links: [{ label: "Payment accounts", href: "/payments/accounts", perm: "account.view" }],
     params: async (s) => [
       { key: "period", label: "Per", options: [{ value: "day", label: "Day" }, { value: "week", label: "Week" }, { value: "month", label: "Month" }], default: "day" },
       await accountParam(s),
     ], run: cashFlow },
   { slug: "collection-by-method", title: "Collection by method", group: "payments", description: "Per payment method: money received, refunds and change, paid out and the net.", perm: "report.payments", defaultRange: "month", run: collectionByMethod },
   { slug: "held-balances", title: "Held balances", group: "payments", description: "Customer advances we hold and supplier credits held for us — contacts whose balance is in their favour.", perm: "report.payments", dated: false, noLocation: true,
-    links: [{ label: "Customers", href: "/contacts/customers" }, { label: "Suppliers", href: "/contacts/suppliers" }],
+    links: [{ label: "Customers", href: "/contacts/customers", perm: "contact.customer.view_all" }, { label: "Suppliers", href: "/contacts/suppliers", perm: "contact.supplier.view_all" }],
     run: heldBalances },
   { slug: "unlinked-payments", title: "Unlinked payments", group: "payments", description: "Payments not set off against any bill: advances, deposits, withdrawals and transfers.", perm: "report.payments", defaultRange: "month", run: unlinkedPayments },
   { slug: "registers", title: "Cash registers", group: "payments", description: "Per register session: cashier, opening float, cash and other collections, refunds, expected vs counted and the variance.", perm: "report.register", defaultRange: "week",
-    links: [{ label: "Register", href: "/register" }], run: registers },
+    links: [{ label: "Register", href: "/register", perm: "cash_register.view_own" }], run: registers },
 ];

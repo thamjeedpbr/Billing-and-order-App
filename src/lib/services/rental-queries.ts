@@ -8,6 +8,7 @@ import { coverLabel } from "./rental-pricing";
 import { bulkFree, freeUnits, heldFor, overlapping } from "./rental-availability";
 import { TIER_HOURS, addonsOf, buildBill, linesOf, moneyOf, previewTotals, rentalSettings, totalsOf } from "./rental";
 import type { Tx } from "./stock";
+import { inMyLocations, myLocationsSql } from "@/lib/auth/locations";
 
 /** Read side of Rental (modules/rental.md): list with tabs, one rental, rentable items, calendar, settings. */
 
@@ -36,7 +37,7 @@ function scope(session: Session, q?: string): SQL {
   const term = q?.trim() ? `%${q.trim()}%` : null;
   const search = term ? sql`and (r.rent_no ilike ${term} or c.display_name ilike ${term} or c.mobile ilike ${term}
     or exists (select 1 from rental_lines rl join product_serials ps on ps.id = rl.serial_id where rl.rental_id = r.id and (ps.serial_number ilike ${term} or ps.serial_2 ilike ${term})))` : sql``;
-  return sql`r.business_id = ${bid} ${own} ${search}`;
+  return sql`r.business_id = ${bid} ${own} and ${myLocationsSql(session, "r.location_id")} ${search}`;
 }
 
 /**
@@ -104,7 +105,7 @@ export async function getRental(session: Session, id: number) {
   assertServerSession(session);
   const db = await getDb(); const bid = session.business!.id;
   const [r] = await db.select().from(s.rentalOrders).where(and(eq(s.rentalOrders.id, id), eq(s.rentalOrders.businessId, bid)));
-  if (!r || (!can(session, "rental.view_all") && r.createdBy !== session.user.id)) return null;
+  if (!r || (!can(session, "rental.view_all") && r.createdBy !== session.user.id) || !inMyLocations(session, r.locationId)) return null;
   const [contact] = await db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile, altMobile: s.contacts.alternateNumber, email: s.contacts.email }).from(s.contacts).where(eq(s.contacts.id, r.contactId));
   const [location] = await db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(eq(s.locations.id, r.locationId));
   const lines = await db.execute<{ id: number; product_id: number; name: string; sku: string | null; qty: string; serial_id: number | null; serial: string | null; start_at: string; end_at: string; breakdown: s.RentalBreakdown; rent: string; insurance: boolean; insurance_amount: string; price_override: string | null; override_reason: string | null; deposit: string; late_fee: string; damage: string; tracking: string | null; deposit_default: string | null; pricing_mode: string; insurance_terms: string | null; has_insurance: boolean; tax_name: string | null; tax_rate: string | null; tax_inclusive: boolean }>(sql`

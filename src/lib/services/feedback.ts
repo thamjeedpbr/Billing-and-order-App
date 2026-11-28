@@ -12,6 +12,7 @@ import { newPublicToken } from "./shop-common";
 import { askedQuestions, DELAY_MS, feedbackSettings, needsFollowUp, type FeedbackSettings } from "./feedback-config";
 import { waEventOn, waRecipient, whatsappSettings } from "./whatsapp-settings";
 import { businessCountry } from "@/lib/countries";
+import { myLocationsSql } from "@/lib/auth/locations";
 
 /**
  * Feedback (docs/30 §3, optional module `feedback`). A request is one `feedback` row per record (repair job, rental,
@@ -197,7 +198,7 @@ export function cleanFeedbackFilter(raw: Record<string, unknown>): FeedbackFilte
 }
 
 /** Rows a user may see: everyone's with `feedback.view_all_staff`, else only ratings of their own work. */
-const scope = (session: Session) => (can(session, "feedback.view_all_staff") ? sql`` : sql`and f.staff_user_id = ${session.user.id}`);
+const scope = (session: Session) => sql`${can(session, "feedback.view_all_staff") ? sql`` : sql`and f.staff_user_id = ${session.user.id}`} and ${myLocationsSql(session, "f.location_id")}`; // own shops only
 const range = (session: Session, f: Pick<FeedbackFilter, "from" | "to">, col = "f.submitted_at") => {
   const tz = session.business!.timeZone || "Asia/Kolkata";
   return sql`${f.from ? sql`and (${sql.raw(col)} at time zone ${tz})::date >= ${f.from}::date` : sql``} ${f.to ? sql`and (${sql.raw(col)} at time zone ${tz})::date <= ${f.to}::date` : sql``}`;
@@ -317,7 +318,7 @@ export const followUpSchema = z.object({
 /** Staff log a call / message / note on a rating; optionally close the follow-up, set the next call, or hand it on. */
 export async function addFollowUpTx(tx: Tx, session: Session, input: z.infer<typeof followUpSchema>) {
   const bid = session.business!.id;
-  const [f] = await tx.execute<{ id: number; follow_up: string }>(sql`select id::int as id, follow_up from feedback where id = ${input.id} and business_id = ${bid} ${can(session, "feedback.view_all_staff") ? sql`` : sql`and (staff_user_id = ${session.user.id} or follow_up_user_id = ${session.user.id})`} for update`);
+  const [f] = await tx.execute<{ id: number; follow_up: string }>(sql`select id::int as id, follow_up from feedback f where id = ${input.id} and business_id = ${bid} and ${myLocationsSql(session, "f.location_id")} ${can(session, "feedback.view_all_staff") ? sql`` : sql`and (staff_user_id = ${session.user.id} or follow_up_user_id = ${session.user.id})`} for update`);
   if (!f) throw new AppError("Feedback not found");
   if (input.kind === "note" && !input.note && !input.close && !input.nextAt && !input.assignTo) throw new AppError("Write what happened", "note");
   await tx.insert(s.feedbackFollowUps).values({ businessId: bid, feedbackId: f.id, kind: input.kind, note: input.note, nextAt: input.nextAt, userId: session.user.id });

@@ -64,7 +64,7 @@ export default async function FeedbackPage({ searchParams }: { searchParams: SP 
           <Button type="submit" variant="secondary">Find</Button>
         </form>
         {(f.q || f.stars || f.from || f.to || f.staff) && <LinkButton href={link({ q: "", stars: "", from: "", to: "", staff: "", page: "" })} variant="ghost">Clear</LinkButton>}
-        <LinkTabs label="Kind" value={f.tab} href={(v) => link({ tab: v, page: "" })} tabs={FEEDBACK_TABS.map((t) => ({ value: t, label: `${TAB_LABEL[t]} (${summary.tabs[t]})` }))} />
+        <LinkTabs label="Kind" value={f.tab} href={(v) => link({ tab: v, page: "" })} tabs={FEEDBACK_TABS.filter((t) => { const m = session.business!.enabledModules ?? {}; return t === "repair" ? !!m.repair : t === "rental" ? !!m.rental : t === "used_device" ? !!m.used_devices : t === "follow_up" ? can(session, "feedback.follow_up") : true; }).map((t) => ({ value: t, label: `${TAB_LABEL[t]} (${summary.tabs[t]})` }))} />
       </Toolbar>
       {str(sp, "view") === "staff" && can(session, "feedback.report")
         ? <Suspense fallback={<TableSkeleton cols={5} />}><StaffTable session={session} f={f} link={link} /></Suspense>

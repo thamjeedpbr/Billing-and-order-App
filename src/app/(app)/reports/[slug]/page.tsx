@@ -12,6 +12,14 @@ import { KpiRow, ReportTable } from "@/components/reports/ReportTable";
 import { fmtDate } from "@/lib/format";
 import { linker, type SPRec } from "@/lib/list-params";
 
+/** A header link shows only when the user can open it: its own key, or the linked report's own check. */
+function linkOk(session: Session, l: { href: string; perm?: string }) {
+  if (l.perm && !can(session, l.perm)) return false;
+  const slug = l.href.match(/^\/reports\/([a-z0-9-]+)/)?.[1];
+  const r = slug ? getReport(slug) : null;
+  return !slug || (!!r && canSee(session, r));
+}
+
 /** Generic runner: any registered report renders here from its `run()` result. */
 export default async function ReportPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<SPRec> }) {
   const { slug } = await params;
@@ -30,7 +38,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
 
   return (
     <div>
-      <PageHeader title={report.title} subtitle={subtitle} actions={<>{report.download && can(session, "report.export") && <LinkButton href={`/reports/${slug}/download${qs ? `?${qs}` : ""}`} prefetch={false}>{report.download.label}</LinkButton>}{report.links?.map((l) => <LinkButton key={l.href} href={l.href}>{l.label}</LinkButton>)}<LinkButton href="/reports">All reports</LinkButton></>} />
+      <PageHeader title={report.title} subtitle={subtitle} actions={<>{report.download && can(session, "report.export") && <LinkButton href={`/reports/${slug}/download${qs ? `?${qs}` : ""}`} prefetch={false}>{report.download.label}</LinkButton>}{report.links?.filter((l) => linkOk(session, l)).map((l) => <LinkButton key={l.href} href={l.href}>{l.label}</LinkButton>)}<LinkButton href="/reports">All reports</LinkButton></>} />
       {report.views && <ReportViewTabs views={report.views} value={f.view} href={href} />}
       <ReportToolbar report={report} f={f} locations={locations} params={paramDefs} href={href} canExport={can(session, "report.export")} printHref={`/print/reports/${slug}${qs ? `?${qs}` : ""}`} exportHref={`/reports/${slug}/export${qs ? `?${qs}` : ""}`} />
       <p className="mb-2 text-[11.5px] text-ink-soft max-sm:hidden">{report.description}</p>

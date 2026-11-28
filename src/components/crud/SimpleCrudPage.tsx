@@ -19,8 +19,9 @@ export async function SimpleCrudPage({ cfgKey, path, searchParams, tabs }: { cfg
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q : "";
   const page = Number(sp.page ?? 1) || 1;
-  const editId = typeof sp.edit === "string" ? Number(sp.edit) : null;
-  const isNew = sp.new === "1";
+  // the form opens only for what the user may do: ?new needs create, ?edit needs update
+  const editId = typeof sp.edit === "string" && can(session, cfg.permissions.update) ? Number(sp.edit) : null;
+  const isNew = sp.new === "1" && can(session, cfg.permissions.create);
   const list = await listSimple(cfg, session, { search: q, page });
   const initial = editId ? await getSimple(cfg, session, editId) : null;
   const showForm = isNew || (editId && initial);

@@ -194,7 +194,7 @@ export const TAX_REPORTS: ReportDef[] = [
   { slug: "tax", title: "Tax report", group: "tax", description: "Output tax on sales against input tax on purchases and expenses, per tax category, with the net payable.", perm: "report.tax", defaultRange: "this_month",
     run: taxReport },
   { slug: "gst-sales", title: "GST sales", group: "tax", taxSystems: ["gst"], description: "Taxable value and CGST / SGST / IGST / CESS per invoice and rate, or summarised by HSN, rate or customer (GSTR-1 working).", perm: "report.gst_sales", defaultRange: "this_month",
-    links: [{ label: "Sales list", href: "/sales" }], params: gstParams("sales"), run: (s, f) => gstReport(s, f, "sales") },
+    links: [{ label: "Sales list", href: "/sales", perm: "sale.view_own" }], params: gstParams("sales"), run: (s, f) => gstReport(s, f, "sales") },
   { slug: "gst-purchases", title: "GST purchases", group: "tax", taxSystems: ["gst"], description: "Taxable value and CGST / SGST / IGST / CESS per received purchase and rate, or summarised by HSN, rate or supplier (input credit working).", perm: "report.gst_purchase", defaultRange: "this_month",
-    links: [{ label: "Purchases list", href: "/purchases" }], params: gstParams("purchases"), run: (s, f) => gstReport(s, f, "purchases") },
+    links: [{ label: "Purchases list", href: "/purchases", perm: "purchase.view_all" }], params: gstParams("purchases"), run: (s, f) => gstReport(s, f, "purchases") },
 ];

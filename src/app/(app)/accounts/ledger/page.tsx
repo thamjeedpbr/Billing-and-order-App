@@ -9,12 +9,15 @@ import { fmtDate } from "@/lib/format";
 import { DateFilter, DrCr, PayReceive } from "@/components/accounts/AccountsChrome";
 import { describeLedgers, ledgerStatement } from "@/lib/services/gl";
 import { groupOf } from "@/lib/accounts/chart";
+import { seesAllBranches } from "@/lib/auth/locations";
+import { AllBranchesOnly } from "@/components/accounts/AllBranchesOnly";
 
 const DOC_HREF: Record<string, string> = { sale: "/sales/", sale_return: "/sales/", purchase: "/purchases/", purchase_return: "/purchases/", expense: "/expenses/" };
 
 /** Any ledger's statement: opening, entries with running balance (Dr / Cr), closing. */
 export default async function LedgerPage({ searchParams }: { searchParams: Promise<SPRec> }) {
   const session = await requirePermission("account.view");
+  if (!seesAllBranches(session)) return <AllBranchesOnly title="Ledger" />;
   const sp = await searchParams;
   const key = str(sp, "key"); if (!key) notFound();
   const b = session.business!;

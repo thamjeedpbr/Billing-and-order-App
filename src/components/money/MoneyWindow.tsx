@@ -5,6 +5,7 @@ import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { Alert, Badge, Button, Field, Input, Select } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/useConfirm";
+import { useMinimisable } from "@/components/ui/useMinimisable";
 import { fmt } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
 import { useTimeZone } from "@/components/phone/CountryContext";
@@ -191,6 +192,18 @@ export function MoneyWindow({ initialTab, initialParty = null, methods, accounts
     toast(`${docNo} cancelled`); setSnaps({}); refreshEntries(); router.refresh();
   };
 
+  // Minimise: the rows typed so far wait in the dock and come back on this tab as they were
+  const min = useMinimisable<{ tab: Dir; date: string; locationId: string; note: string; rows: Row[] }>({
+    title: tab === "in" ? "Money in (many)" : "Money out (many)", icon: "book", href: `/money?tab=${tab === "in" ? "receive" : "pay"}`,
+    subtitle: () => `${live.length} ${live.length === 1 ? "row" : "rows"}, ${fmt(total.toFixed(2), sym)}`,
+    getState: () => ({ tab, date, locationId, note, rows }),
+    applyState: (st) => {
+      const rs = withTail(st.rows.map((r) => ({ ...r, key: nextKey() })));
+      setTab(st.tab); setDate(st.date); setLocationId(st.locationId); setNote(st.note); setRows(rs); setRowErr({}); setFormErr(null); setFocusRow(0);
+      for (const r of rs) if (r.party) loadSnap(st.tab, r);
+    },
+  });
+
   const cellCls = "h-[30px] w-full rounded-none border-0 bg-transparent px-2 text-[13px] focus:bg-white focus:outline focus:outline-2 focus:outline-brand/50";
   const isIn = tab === "in";
 
@@ -200,7 +213,8 @@ export function MoneyWindow({ initialTab, initialParty = null, methods, accounts
     {confirmDialog}
     <form onSubmit={save} data-hotkey-form className="contents">
       <EditorLayout backHref="/dashboard" title="Money" subtitle={isIn ? "Receive — collections, advances, refunds from suppliers, money into an account" : "Pay — suppliers, expenses, salary, refunds, transfers between accounts"}
-        hints={[["Enter", "Next cell"], ["Ctrl+Del", "Remove row"], ["Ctrl+S", "Save"]]}
+        hints={[["Enter", "Next cell"], ["Ctrl+Del", "Remove row"], ["Ctrl+S", "Save"], ["Alt+M", "Minimise"]]}
+        onMinimise={min.minimise} restored={min.restored}
         actions={canStatement ? <StatementButton variant="secondary" sym={sym} /> : undefined}
         side={<>
           <SideSection title={focused?.party ? `Row ${focusRow + 1}` : "Selected party"}>

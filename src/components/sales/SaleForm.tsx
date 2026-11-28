@@ -82,7 +82,10 @@ export function SaleForm({
   ui,
   startAsOrder = false,
   agents = [],
+  perms = { price: true, discount: true, date: true },
 }: {
+  /** what this user may change: line rates, discounts, the bill date (the server checks the same keys) */
+  perms?: { price: boolean; discount: boolean; date: boolean };
   initial: SaleInitial | null;
   customers: CustomerOption[];
   locations: Opt[];
@@ -459,12 +462,12 @@ export function SaleForm({
               <div className="flex items-center justify-between gap-2 text-[14px]">
                 <span className="text-ink-soft">Discount{t.discount.gt(0) && <span className="ml-1.5 tabular-nums text-accent">-{fmt(t.discount, sym)}</span>}</span>
                 <span className="flex items-center gap-1">
-                  <Select name="discountType" value={discountType} onChange={(e) => setDiscountType(e.target.value)} className="!h-[34px] !w-[64px] !px-1.5 text-[13px]" aria-label="Discount type">
+                  <Select name="discountType" value={discountType} onChange={(e) => setDiscountType(e.target.value)} disabled={!perms.discount} className="!h-[34px] !w-[64px] !px-1.5 text-[13px]" aria-label="Discount type">
                     <option value="">None</option>
                     <option value="percentage">%</option>
                     <option value="fixed">{sym}</option>
                   </Select>
-                  <Input name="discountValue" value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} className={`${num} !w-[88px]`} inputMode="decimal" aria-label="Discount" />
+                  <Input name="discountValue" value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} readOnly={!perms.discount} title={perms.discount ? undefined : "You can't give a discount"} className={`${num} !w-[88px]`} inputMode="decimal" aria-label="Discount" />
                 </span>
               </div>
               {/* delivery and other charges: kept in the form while folded so the server always receives them */}
@@ -648,7 +651,7 @@ export function SaleForm({
                     </Select>
                   </Field>
                   <Field label="Bill date" required>
-                    <Input type="date" name="docDate" value={docDate} onChange={(e) => setDocDate(e.target.value)} required />
+                    <Input type="date" name="docDate" value={docDate} onChange={(e) => setDocDate(e.target.value)} readOnly={!perms.date} title={perms.date ? undefined : "You can't change the bill date"} required />
                   </Field>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -771,7 +774,7 @@ export function SaleForm({
 
         <LineGrid
           kind="sale" lines={lines} setLines={setLines} sym={sym} taxCats={taxCats}
-          cols={{ unitPrice: col.unit_price, taxMode: col.tax_mode, discount: col.discount, tax: col.tax }}
+          cols={{ unitPrice: col.unit_price, taxMode: col.tax_mode, discount: col.discount && perms.discount, tax: col.tax }} lockPrice={!perms.price}
           contactId={contactId && !isWalkIn ? Number(contactId) : null}
           priceGroups={priceGroups} makeLine={makeLine} makeCustom={makeCustom} autoFocus={!id}
           locationId={locationId ? Number(locationId) : null} priceGroupId={priceGroup ? Number(priceGroup) : null}

@@ -35,11 +35,11 @@ export const NAV_GROUPS: NavGroup[] = [
   ]},
   // docs/25 shop-type modules
   { title: "Repair", items: [
-    { href: "/repairs", label: "Repair jobs", perm: "repair.*", icon: "adjust" },
+    { href: "/repairs", label: "Repair jobs", perm: "repair.view_all|repair.view_own|repair.view_assigned_only", icon: "adjust" },
     { href: "/repairs/new", label: "New repair job", perm: "repair.create", icon: "adjust" },
     { href: "/repairs/board", label: "Technician board", perm: "repair.board", icon: "adjust" },
-    { href: "/repairs/parts", label: "Parts to order", perm: "repair.*", icon: "box" },
-    { href: "/repairs/reports", label: "Repair reports", perm: "repair.report.*", icon: "book" },
+    { href: "/repairs/parts", label: "Parts to order", perm: "repair.view_all|repair.view_own|repair.view_assigned_only", icon: "box" },
+    { href: "/repairs/reports", label: "Repair reports", perm: "repair.report.own|repair.report.all", icon: "book" },
   ]},
   { title: "Used devices", items: [
     { href: "/used-devices", label: "Used devices", perm: "used_devices.view", icon: "box" },
@@ -48,20 +48,20 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/used-devices/reports", label: "Used device reports", perm: "used_devices.report", icon: "chart" },
   ]},
   { title: "Rental", items: [
-    { href: "/rentals", label: "Rentals", perm: "rental.*", icon: "orders" },
+    { href: "/rentals", label: "Rentals", perm: "rental.view_all|rental.view_own", icon: "orders" },
     { href: "/rentals/new", label: "New rental", perm: "rental.create", icon: "orders" },
     { href: "/rentals/calendar", label: "Rental calendar", perm: "rental.calendar", icon: "calendar" },
     { href: "/rentals/availability", label: "Rental availability", perm: "rental.calendar", icon: "calendar" },
     { href: "/rentals/items", label: "Rental items & rates", perm: "rental.rates.manage", icon: "tag" },
     { href: "/rentals/addons", label: "Rental add-ons", perm: "rental.addons.manage", icon: "tag" },
     { href: "/rentals/holds", label: "Maintenance holds", perm: "rental.holds.manage", icon: "adjust" },
-    { href: "/rentals/reminders", label: "Rental reminders", perm: "rental.*", icon: "calendar" },
-    { href: "/rentals/reports", label: "Rental reports", perm: "rental.report.own", icon: "chart" },
+    { href: "/rentals/reminders", label: "Rental reminders", perm: "rental.view_all|rental.view_own", icon: "calendar" },
+    { href: "/rentals/reports", label: "Rental reports", perm: "rental.report.own|rental.report.all", icon: "chart" },
   ]},
   // docs/30 — customer feedback and video evidence
   { title: "Feedback", items: [
     { href: "/feedback", label: "Feedback", perm: "feedback.view", icon: "chart" },
-    { href: "/feedback?tab=follow_up", label: "Feedback to call back", perm: "feedback.follow_up", icon: "users" },
+    { href: "/feedback?tab=follow_up", label: "Feedback to call back", perm: "feedback.view", also: "feedback.follow_up", icon: "users" },
     { href: "/videos", label: "Video evidence", perm: "video_evidence.view", icon: "box" },
   ]},
   // docs/27 — Online store (module ecommerce): what a shop front built on the Store API shows (mock-up docs/mockups/online-store.html)
@@ -71,7 +71,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/store/categories", label: "Online categories", perm: "ecommerce.view", icon: "tag" },
     { href: "/store/banners", label: "Banners", perm: "ecommerce.view", icon: "layers" },
     { href: "/store/settings", label: "Store settings", perm: "ecommerce.view", icon: "cog" },
-    { href: "/store/payments", label: "Online payments", perm: "ecommerce.view", icon: "card" },
+    { href: "/store/payments", label: "Online payments", perm: "ecommerce.payments", icon: "card" },
     { href: "/store/keys", label: "Store API keys", perm: "ecommerce.keys", icon: "shield" },
   ]},
   { title: "Lanes", items: [
@@ -80,7 +80,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/reports/lanes", label: "Lane report", perm: "lanes.reports.own", icon: "chart" },
   ]},
   { title: "Commissions", items: [
-    { href: "/commissions", label: "Staff commissions", perm: "commissions.*", icon: "cash" },
+    { href: "/commissions", label: "Staff commissions", perm: "commissions.view_own|commissions.view_all", icon: "cash" },
     { href: "/commissions/rules", label: "Commission rules", perm: "commissions.rules.manage", icon: "cog" },
   ]},
   { title: "Manufacturing", items: [
@@ -102,7 +102,7 @@ export const NAV_GROUPS: NavGroup[] = [
   { title: "Settings", items: [
     { href: "/settings", label: "All settings", perm: "settings.business", icon: "cog" },
     { href: "/settings/business", label: "Business profile", perm: "settings.business", icon: "building" },
-    { href: "/settings/modules", label: "Modules", perm: "settings.business", icon: "apps" },
+    { href: "/settings/modules", label: "Modules", perm: "settings.modules", icon: "apps" },
     { href: "/settings/locations", label: "Locations", perm: "settings.locations", icon: "pin" },
     { href: "/settings/taxes", label: "Taxes", perm: "settings.taxes", icon: "percent" },
     { href: "/settings/users", label: "Users", perm: "user.view", icon: "user" },

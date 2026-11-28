@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { sql } from "drizzle-orm";
 import { can, getSession } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
+import { myLocationsSql } from "@/lib/auth/locations";
 
 /** /kds — pick a station (kitchen users). Devices without a login use /kds/[id] with the station PIN. */
 export default async function KdsIndex() {
@@ -14,7 +15,7 @@ export default async function KdsIndex() {
     select ks.id, ks.name, ks.code, ks.color, l.name as location,
            (select count(*) from kitchen_tickets kt where kt.station_id = ks.id and kt.status in ('sent','preparing','ready')) as open
     from kitchen_stations ks join locations l on l.id = ks.location_id
-    where ks.business_id = ${s.business!.id} and ks.is_active and ks.has_display and ks.deleted_at is null
+    where ks.business_id = ${s.business!.id} and ks.is_active and ks.has_display and ks.deleted_at is null and ${myLocationsSql(s, "ks.location_id")}
     order by (ks.location_id = ${s.user.defaultLocationId ?? -1}) desc, ks.sort_order, ks.id`);
   return (
     <main className="mx-auto max-w-3xl p-8">

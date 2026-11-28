@@ -88,6 +88,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
   const showEinv = sale.status === "final" && can(session, "sale.einvoice") && ((einvoiceOn(session.business) && einvB2b) || ewbOn(session.business));
   // UAE: a B2B bill (the buyer has a TRN) is an e-invoice — PINT AE XML for the business's service provider (ASP)
   const pintAe = taxWords(session.business!).uae && sale.status === "final" && !sale.customer?.isDefault && validTrn(sale.customer?.taxNumber);
+  const canPrint = can(session, "sale.print"), canShare = can(session, "sale.share");
   const share = sale.status === "final" ? { publicId: sale.publicId, docNo: sale.docNo, customer: sale.customer?.displayName ?? null, mobile: sale.customer?.mobile ?? null, altMobile: sale.customer?.alternateNumber ?? null, total: sale.grandTotal, due } : null;
   // every action except print / share: the desktop toolbar, and the ⋯ sheet on phones
   const otherActions = (<>
@@ -96,8 +97,8 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
     {owner && <OtherPcBill id={sale.id} owner={owner} canAsk={can(session, "sale.update")} canTakeOver={can(session, "sale.take_over")} />}
     {sale.status === "draft" && (
       <>
-        <LinkButton href={`/sales/${sale.id}/edit`}>📄 Edit in detail</LinkButton>
-        <LinkButton href={`/pos?draftId=${sale.id}`} variant="primary">🖥️ Edit in POS</LinkButton>
+        {can(session, "sale.create") && <LinkButton href={`/sales/${sale.id}/edit`}>📄 Edit in detail</LinkButton>}
+        {can(session, "pos.access") && <LinkButton href={`/pos?draftId=${sale.id}`} variant="primary">🖥️ Edit in POS</LinkButton>}
       </>
     )}
     {sale.status === "final" && can(session, "sale.merge") && !sale.customer?.isDefault && <MergeInvoicesButton id={sale.id} sym={sym} />}
@@ -115,7 +116,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
           </Link>
           <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-white/85">{sale.docNo ?? `Draft #${sale.id}`}</span>
           <ActionsSheet title={sale.docNo ?? `Draft #${sale.id}`}>
-            {share && <PrintButton id={sale.id} format={defaultPrintFormat(sale)} />}
+            {share && canPrint && <PrintButton id={sale.id} format={defaultPrintFormat(sale)} />}
             {otherActions}
           </ActionsSheet>
         </div>
@@ -129,9 +130,9 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
       <RecordHeader backHref="/sales" title={sale.docNo ?? `Draft #${sale.id}`} meta={<>{sale.customer?.displayName} · {sale.location?.name} · {fmtDateTime(sale.docDate)}</>}
         pills={<>{status}<Badge tone={sale.subType === "pos" ? "blue" : "neutral"}>{sale.subType === "pos" ? "🖥️ Counter sale" : "📄 Detailed bill"}</Badge>{sale.status === "final" && (sale.subType === "pos" || sale.subType === "invoice") && <FeedbackSlot session={session} source="sale" sourceId={sale.id} mobile={sale.customer?.mobile} customer={sale.customer?.displayName} walkIn={!sale.customer || sale.customer.isDefault} />}</>}
         actions={<>
-          {share && <PrintButton id={sale.id} format={defaultPrintFormat(sale)} />}
-          {share && <NetworkPrintButton id={sale.id} printers={printers.map((p) => ({ id: Number(p.id), name: p.name }))} />}
-          {share && <ShareInvoiceButton inv={share} sym={sym} businessName={session.business!.name} />}
+          {share && canPrint && <PrintButton id={sale.id} format={defaultPrintFormat(sale)} />}
+          {share && canPrint && <NetworkPrintButton id={sale.id} printers={printers.map((p) => ({ id: Number(p.id), name: p.name }))} />}
+          {share && canShare && <ShareInvoiceButton inv={share} sym={sym} businessName={session.business!.name} />}
           {otherActions}
         </>} />
       </div>
@@ -244,8 +245,8 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
       {/* Phones: the bill's main moves under the thumb — print, share, receive what is due */}
       {share && (
         <div className="sticky bottom-0 z-10 -mx-3 -mb-3 mt-auto flex gap-2 border-t border-line bg-white p-3 sm:hidden">
-          <PrintIconButton id={sale.id} format={defaultPrintFormat(sale)} />
-          <ShareInvoiceButton inv={share} sym={sym} businessName={session.business!.name} className={`!h-12 ${due > 0.005 && can(session, "sale.add_payment") ? "shrink-0" : "flex-1"}`} />
+          {canPrint && <PrintIconButton id={sale.id} format={defaultPrintFormat(sale)} />}
+          {canShare && <ShareInvoiceButton inv={share} sym={sym} businessName={session.business!.name} className={`!h-12 ${due > 0.005 && can(session, "sale.add_payment") ? "shrink-0" : "flex-1"}`} />}
           {can(session, "sale.add_payment") && (
             <SalePayForm id={sale.id} docNo={sale.docNo} due={due} methods={o.methods} accounts={o.accounts} sym={sym} hotkey={false} className="!h-12 flex-1 !text-[15px]" label={`Receive ${fmt(due, sym)}`}
               customer={sale.customer ? { id: sale.customer.id, name: sale.customer.displayName, mobile: sale.customer.mobile, isDefault: sale.customer.isDefault } : null} />

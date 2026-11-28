@@ -91,7 +91,7 @@ export async function saveBusinessForm(_prev: ActionResult<{ ok: boolean }> | nu
  */
 export const saveModules = action({
   schema: z.object({ enabledModules: z.record(z.string(), z.boolean()), shopType: z.enum(SHOP_TYPE_KEYS).optional() }),
-  permission: "settings.business",
+  permission: "settings.modules",
   run: async ({ enabledModules: asked, shopType }, session) => {
     const db = await getDb();
     const allowed = session.sub?.features.modules;

@@ -38,6 +38,6 @@ async function Body({ session, params, q, filter, loc, link }: { session: Sessio
       <span className="ml-auto" />
       <Segmented value={filter} href={(v) => link({ filter: v })} options={[{ value: "all", label: "All" }, { value: "instock", label: "In stock", tone: "green" }, { value: "low", label: "Low", tone: "amber" }, { value: "out", label: "Out", tone: "red" }]} />
     </Toolbar>
-    <StockTable initial={r} loadMore={stockPage.bind(null, params)} sym={sym} showValue={showValue} canAdjust={can(session, "stock.adjust.create")} empty={<EmptyState title="No stock records" hint="Stock appears after a purchase receipt, opening stock or adjustment-in." />} />
+    <StockTable initial={r} loadMore={stockPage.bind(null, params)} sym={sym} showValue={showValue} canAdjust={can(session, "stock.adjust.create")} canHistory={can(session, "stock.history")} empty={<EmptyState title="No stock records" hint="Stock appears after a purchase receipt, opening stock or adjustment-in." />} />
   </>);
 }

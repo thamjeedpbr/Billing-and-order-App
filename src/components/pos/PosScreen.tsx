@@ -94,7 +94,9 @@ export function PosScreen({
   locationId: number;
   locationName: string;
   sym: string;
-  can: { discount: boolean; editPrice: boolean; credit: boolean; park: boolean; changePriceGroup: boolean; openRegister?: boolean; closeRegister?: boolean; receiveMoney?: boolean; payMoney?: boolean; addExpense?: boolean; addExpenseHead?: boolean; addCustomer?: boolean; purchase?: boolean; purchasePay?: boolean; addSupplier?: boolean; makeStock?: boolean; /** kitchen.confirm_from_counter */ confirmWeight?: boolean };
+  can: { discount: boolean; editPrice: boolean; credit: boolean; park: boolean; changePriceGroup: boolean; openRegister?: boolean; closeRegister?: boolean; receiveMoney?: boolean; payMoney?: boolean; addExpense?: boolean; addExpenseHead?: boolean; addCustomer?: boolean; purchase?: boolean; purchasePay?: boolean; addSupplier?: boolean; makeStock?: boolean; /** kitchen.confirm_from_counter */ confirmWeight?: boolean;
+    /** sales_order.create — Send / Book order */ sendOrder?: boolean; /** sales_order.confirm — Hand over */ deliver?: boolean;
+    /** cancel an unbilled order (sales_order.cancel / kitchen.cancel_sent) and a billed one (sale.cancel) */ cancelOrder?: boolean; cancelSale?: boolean; /** sale.print / pos.reprint */ print?: boolean };
   defaultPriceGroupId: number | null;
   roundToWhole: boolean;
   /** Settings → Sale screen: the bill discount type a new POS bill starts with. */
@@ -196,7 +198,7 @@ export function PosScreen({
   /** The receipt prints by itself after a bill, unless this device has that switched off or cannot do it (Android app). */
   const canAutoPrint = useCanAutoPrint();
   const printsReceipt = canAutoPrint && prefs.print;
-  const autoPrint = (id: number) => { if (printsReceipt && !practice) printReceipt(id, tr("The receipt window did not open. Tap Print on the next screen.")); };
+  const autoPrint = (id: number) => { if (printsReceipt && !practice && can.print !== false) printReceipt(id, tr("The receipt window did not open. Tap Print on the next screen.")); };
 
   const submitCart = async (
     status: "draft" | "final",
@@ -374,6 +376,7 @@ export function PosScreen({
   const inFlight = useRef(false);
   const handleSubmit = async (...args: Parameters<typeof submitCart>): Promise<boolean> => {
     if (inFlight.current) return false;
+    if (args[3] === "advance_order" && can.sendOrder === false) { toast(tr("You cannot send orders"), "error"); return false; }
     inFlight.current = true;
     try {
       return (await submitCart(...args)) === true; // a posted cart is cleared, which gives the next one a new key (useCart)
@@ -636,6 +639,7 @@ export function PosScreen({
   };
 
   const handleDeliverOrder = async (o: Pending[number]) => {
+    if (can.deliver === false) return toast(tr("You cannot hand over orders"), "error");
     const label = o.tokenNo ? `Token #${o.tokenNo}` : `Order #${o.id}`;
     const kitchenDone = isKitchenDone(o.kitchenStatus);
     const question = kitchenDone
@@ -662,6 +666,7 @@ export function PosScreen({
 
   /** Receipt popup → "Mark delivered" for an order that was just billed. */
   const handleDeliverFromDone = (orderId: number, force: boolean) => guard(async () => {
+    if (can.deliver === false) return fail(tr("You cannot hand over orders"));
     const r = await deliverOrder({ orderId, forceKitchen: force });
     if (!r.ok) return fail(r.error.message);
     toast(`${done?.tokenNo ? `Token #${done.tokenNo}` : "Order"} delivered`);
@@ -776,6 +781,7 @@ export function PosScreen({
   const handleCancelOrder = async (o: Pending[number], reason?: string) => {
     const label = o.tokenNo ? `Token #${o.tokenNo}` : `Order #${o.id}`;
     const billed = isBilled(o.type, o.status);
+    if ((billed ? can.cancelSale : can.cancelOrder) === false) return toast(tr("You cannot cancel this"), "error");
     if (!reason && !(await ask({
       title: billed ? "Cancel the bill" : "Cancel the order",
       message: billed
@@ -813,7 +819,8 @@ export function PosScreen({
   useEffect(() => {
     const onKey = async (e: KeyboardEvent) => {
       // A guard is itself a <dialog>, so the cart hotkeys stay off while one is open.
-      if (document.querySelector("dialog[open]")) return;
+      // …and while a quick window (Receive / Make payment, Add expense) is open over the counter: its keys are its own
+      if (document.querySelector("dialog[open]") || document.querySelector("[data-hotkey-scope]")) return;
       // One sheet at a time: while any sheet is up (or a bill is posting) the cart hotkeys are off.
       const sheetOpen = payOpen || custOpen || settleOrder != null || settleParked != null || drawerOpen || done != null || creditFlow != null || variantSheet != null;
       if ((sheetOpen || busy) && ["F9", "F4", "F6", "Escape"].includes(e.key)) { if (e.key !== "Escape") e.preventDefault(); return; }

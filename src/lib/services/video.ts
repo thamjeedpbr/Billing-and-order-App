@@ -12,6 +12,7 @@ import { logEvent } from "@/lib/db/log";
 import type { Tx } from "./stock";
 import { accessToken, deleteYoutube, startResumable, videoOnChannel, type GoogleClient } from "./youtube";
 import { STAGES, stageLabel, videoSettings, type VideoSettings } from "./video-config";
+import { inMyLocations, myLocationsSql } from "@/lib/auth/locations";
 
 /**
  * Video evidence (docs/30 §4, optional module `video_evidence`). The browser records (MediaRecorder, the info bar drawn
@@ -22,11 +23,15 @@ import { STAGES, stageLabel, videoSettings, type VideoSettings } from "./video-c
 type Biz = NonNullable<Session["business"]>;
 
 /** The record must exist in this business (repair job / used device serial / rental). */
-async function assertRecord(tx: Tx, bid: number, entity: VideoEntity, entityId: number) {
+async function assertRecord(tx: Tx, session: Session, entity: VideoEntity, entityId: number) {
   const t = entity === "repair_job" ? s.repairJobs : entity === "used_device" ? s.productSerials : s.rentalOrders;
-  const [hit] = await tx.select({ id: t.id }).from(t).where(and(eq(t.id, entityId), eq(t.businessId, bid))).limit(1);
-  if (!hit) throw new AppError("That record was not found");
+  const [hit] = await tx.select({ id: t.id, locationId: t.locationId }).from(t).where(and(eq(t.id, entityId), eq(t.businessId, session.business!.id))).limit(1);
+  if (!hit || !inMyLocations(session, hit.locationId)) throw new AppError("That record was not found"); // also another branch's record
 }
+
+/** The shop a video's record belongs to (raw SQL over `video_evidence v`), for branch scoping. */
+const RECORD_LOCATION = `(case v.entity when 'repair_job' then (select location_id from repair_jobs where id = v.entity_id)
+  when 'used_device' then (select location_id from product_serials where id = v.entity_id) else (select location_id from rental_orders where id = v.entity_id) end)`;
 
 /** Seeing a record's videos also needs the record's own module permission. */
 function assertRecordAccess(session: Session, entity: VideoEntity) {
@@ -81,7 +86,7 @@ export async function startUpload(tx: Tx, session: Session, input: z.infer<typeo
   const v = videoSettings(biz.settings as Record<string, unknown>);
   if (!v.entities[input.entity]) throw new AppError("Video evidence is off for this kind of record (Settings › Video evidence)");
   assertRecordAccess(session, input.entity);
-  await assertRecord(tx, biz.id, input.entity, input.entityId);
+  await assertRecord(tx, session, input.entity, input.entityId);
   if (!STAGES[input.entity].some((x) => x.key === input.stage) && input.stage !== "other") throw new AppError("Pick the stage", "stage");
   const creds = await youtubeCreds(biz, v);
   const provider = creds ? "youtube" : "storage";
@@ -106,6 +111,7 @@ async function mine(tx: Tx, session: Session, id: number) {
   const [r] = await tx.select().from(s.videoEvidence).where(and(eq(s.videoEvidence.id, id), eq(s.videoEvidence.businessId, session.business!.id), ne(s.videoEvidence.status, "deleted")));
   if (!r) throw new AppError("Video not found");
   assertRecordAccess(session, r.entity);
+  await assertRecord(tx, session, r.entity, r.entityId).catch(() => { throw new AppError("Video not found"); });
   return r;
 }
 
@@ -147,7 +153,7 @@ export type VideoView = { id: number; stage: string; stageLabel: string; title: 
 export async function listVideos(db: Tx, session: Session, entity: VideoEntity, entityId: number): Promise<VideoView[]> {
   assertRecordAccess(session, entity);
   const rows = await db.execute<Record<string, unknown>>(sql`select v.*, nullif(trim(concat_ws(' ', u.first_name, u.last_name)), '') as by_name from video_evidence v left join users u on u.id = v.recorded_by
-    where v.business_id = ${session.business!.id} and v.entity = ${entity} and v.entity_id = ${entityId} and v.status <> 'deleted' order by v.recorded_at, v.id`);
+    where v.business_id = ${session.business!.id} and v.entity = ${entity} and v.entity_id = ${entityId} and v.status <> 'deleted' and ${myLocationsSql(session, RECORD_LOCATION)} order by v.recorded_at, v.id`);
   return Promise.all(rows.map((r) => view(r)));
 }
 
@@ -195,7 +201,7 @@ export async function deleteVideo(tx: Tx, session: Session, id: number) {
 /** Recent videos for the Video evidence list. */
 export async function recentVideos(db: Tx, session: Session, page = 1) {
   const rows = await db.execute<Record<string, unknown>>(sql`select v.*, nullif(trim(concat_ws(' ', u.first_name, u.last_name)), '') as by_name from video_evidence v left join users u on u.id = v.recorded_by
-    where v.business_id = ${session.business!.id} and v.status <> 'deleted' order by v.recorded_at desc, v.id desc limit 50 offset ${(page - 1) * 50}`);
+    where v.business_id = ${session.business!.id} and v.status <> 'deleted' and ${myLocationsSql(session, RECORD_LOCATION)} order by v.recorded_at desc, v.id desc limit 50 offset ${(page - 1) * 50}`);
   const out = await Promise.all(rows.map(async (r) => ({ ...(await view(r)), entity: r.entity as VideoEntity, entityId: Number(r.entity_id) })));
   return out.filter((v) => { try { assertRecordAccess(session, v.entity); return true; } catch { return false; } });
 }

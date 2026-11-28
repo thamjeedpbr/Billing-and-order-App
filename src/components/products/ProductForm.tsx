@@ -226,7 +226,7 @@ function Editor({ id, initial, opts, onAddAnother }: { id: number | null; initia
                 <Suffix text={`per ${unitName}`}><Input type="number" step="any" min="0" inputMode="decimal" required name="variations[0].sellPriceInc" value={core.sellPriceInc} onChange={(e) => setVar(0, { sellPriceInc: e.target.value })} placeholder="0.00" className="pr-20" /></Suffix>
               </Field>}
               <Field label={tw.system === "none" ? "Tax" : tw.tax} error={fe("taxCategoryId")}><Select name="taxCategoryId" defaultValue={v("taxCategoryId")}><option value="">None</option>{opts.taxCats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
-              {single && <Field label="Purchase cost" hint="What you pay, before tax" error={fe("variations.0.purchasePriceExc")}>
+              {single && opts.showCost && <Field label="Purchase cost" hint="What you pay, before tax" error={fe("variations.0.purchasePriceExc")}>
                 <Suffix text={`per ${unitName}`}><Input type="number" step="any" min="0" inputMode="decimal" name="variations[0].purchasePriceExc" value={core.purchasePriceExc} onChange={(e) => setVar(0, { purchasePriceExc: e.target.value })} placeholder="0.00" className="pr-20" /></Suffix>
               </Field>}
               {tracked && <Field label="Warn me below" hint="Shows on Home when stock is low" error={fe("alertQuantity")}>
@@ -240,7 +240,7 @@ function Editor({ id, initial, opts, onAddAnother }: { id: number | null; initia
           <div className="rounded-[10px] border border-dashed border-line">
             <button type="button" onClick={() => setMore(!open)} aria-expanded={open} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-white/60">
               <Icon name="chevron" className={`h-4 w-4 shrink-0 text-ink-soft transition ${open ? "" : "-rotate-90"}`} />
-              <span><b className="block text-[15px] font-semibold text-ink">More options</b><span className="block text-[13px] text-ink-soft">Barcode, SKU, {tw.india ? "HSN" : "HS"} code, price groups, reorder levels, batches, where stock comes from, cutting station</span></span>
+              <span><b className="block text-[15px] font-semibold text-ink">More options</b><span className="block text-[13px] text-ink-soft">Barcode, SKU, {tw.india ? "HSN" : "HS"} code, price groups, reorder levels, batches, where stock comes from{opts.kitchen !== false ? ", cutting station" : ""}</span></span>
             </button>
             <div className={open ? "flex flex-col gap-4 border-t border-dashed border-line bg-white px-4 py-3" : "hidden"}>
               <Group title="Codes and tax">
@@ -290,7 +290,8 @@ function Editor({ id, initial, opts, onAddAnother }: { id: number | null; initia
                 </>}
               </Group>
 
-              <Group title="Kitchen and cutting">
+              {/* Kitchen module off: kept in the form (hidden) so saving doesn't clear the stored kitchen settings */}
+              <div hidden={opts.kitchen === false}><Group title="Kitchen and cutting">
                 <Checkbox name="requiresProcessing" label="Goes through a cutting or kitchen station" checked={processing} onChange={(e) => setProcessing(e.target.checked)} />
                 {processing && <>
                   <div className="grid grid-cols-4 gap-3">
@@ -304,7 +305,7 @@ function Editor({ id, initial, opts, onAddAnother }: { id: number | null; initia
                     <Checkbox name="qtyEditableInKitchen" label="Station enters the actual quantity (weigh and bill)" defaultChecked={initial ? b("qtyEditableInKitchen") : true} />
                   </div>
                 </>}
-              </Group>
+              </Group></div>
 
               <Group title="Other">
                 <div className="flex flex-wrap gap-x-6">
@@ -365,7 +366,7 @@ function VariationGrid({ vars, setVars, setVar, attrName, setAttrName, opts, err
           <thead><tr>
             <th className="w-8 py-1 pr-1" title="Featured on the counter screen">★</th>
             <th className="py-1 pr-2">{attrName}</th>
-            <th className="py-1 pr-2">SKU</th><th className="py-1 pr-2">Barcode</th><th className="py-1 pr-2 text-right">Purchase cost</th><th className="py-1 pr-2 text-right">Selling price</th>
+            <th className="py-1 pr-2">SKU</th><th className="py-1 pr-2">Barcode</th>{opts.showCost && <th className="py-1 pr-2 text-right">Purchase cost</th>}<th className="py-1 pr-2 text-right">Selling price</th>
             {opts.priceGroups.map((g) => <th key={g.id} className="py-1 pr-2 text-right">{g.name}</th>)}<th />
           </tr></thead>
           <tbody>
@@ -375,7 +376,7 @@ function VariationGrid({ vars, setVars, setVar, attrName, setAttrName, opts, err
                 <td className="py-1 pr-2"><Input name={`variations[${i}].attributeValues[${attrName}]`} value={x.attributeValues[attrName] ?? ""} onChange={(e) => setVar(i, { attributeValues: { [attrName]: e.target.value }, name: e.target.value })} placeholder="Curry cut" /><input type="hidden" name={`variations[${i}].name`} value={x.name} /></td>
                 <td className="py-1 pr-2"><input type="hidden" name={`variations[${i}].id`} value={x.id ?? ""} /><input type="hidden" name={`variations[${i}].ownPrice`} value="true" /><input type="hidden" name={`variations[${i}].ownStock`} value="true" /><Input name={`variations[${i}].sku`} value={x.sku} onChange={(e) => setVar(i, { sku: e.target.value })} placeholder="auto" /></td>
                 <td className="py-1 pr-2"><LabelBarcodeField name={`variations[${i}].barcode`} value={x.barcode} onChange={(b) => setVar(i, { barcode: b })} /></td>
-                <td className="py-1 pr-2"><Input type="number" step="any" min="0" inputMode="decimal" className="text-right" name={`variations[${i}].purchasePriceExc`} value={x.purchasePriceExc} onChange={(e) => setVar(i, { purchasePriceExc: e.target.value })} /></td>
+                {opts.showCost && <td className="py-1 pr-2"><Input type="number" step="any" min="0" inputMode="decimal" className="text-right" name={`variations[${i}].purchasePriceExc`} value={x.purchasePriceExc} onChange={(e) => setVar(i, { purchasePriceExc: e.target.value })} /></td>}
                 <td className="py-1 pr-2"><Input type="number" step="any" min="0" inputMode="decimal" className="text-right" name={`variations[${i}].sellPriceInc`} value={x.sellPriceInc} onChange={(e) => setVar(i, { sellPriceInc: e.target.value })} /></td>
                 {opts.priceGroups.map((g) => <td key={g.id} className="py-1 pr-2"><Input type="number" step="any" min="0" inputMode="decimal" className="text-right" name={`variations[${i}].groupPrices[${g.id}]`} value={x.groupPrices[String(g.id)] ?? ""} onChange={(e) => setVar(i, { groupPrices: { ...x.groupPrices, [String(g.id)]: e.target.value } })} placeholder="default" /></td>)}
                 <td className="py-1"><button type="button" className="px-2 text-red-700" onClick={() => setVars((vs) => vs.filter((_, j) => j !== i))} disabled={vars.length === 1} title="Remove">✕</button></td>
@@ -433,7 +434,7 @@ function VariantsGroup({ vars, setVars, setVar, opts, productName, stockShared }
                 </div>
                 {x.ownPrice && (
                   <div className="flex flex-wrap gap-2">
-                    <Field label="Purchase cost"><Input type="number" step="any" min="0" inputMode="decimal" className="!w-28 text-right" name={`variations[${i}].purchasePriceExc`} value={x.purchasePriceExc} onChange={(e) => setVar(i, { purchasePriceExc: e.target.value })} /></Field>
+                    {opts.showCost && <Field label="Purchase cost"><Input type="number" step="any" min="0" inputMode="decimal" className="!w-28 text-right" name={`variations[${i}].purchasePriceExc`} value={x.purchasePriceExc} onChange={(e) => setVar(i, { purchasePriceExc: e.target.value })} /></Field>}
                     <Field label="Selling price"><Input type="number" step="any" min="0" inputMode="decimal" className="!w-28 text-right" name={`variations[${i}].sellPriceInc`} value={x.sellPriceInc} onChange={(e) => setVar(i, { sellPriceInc: e.target.value })} /></Field>
                     {opts.priceGroups.map((g) => <Field key={g.id} label={g.name}><Input type="number" step="any" min="0" inputMode="decimal" className="!w-28 text-right" name={`variations[${i}].groupPrices[${g.id}]`} value={x.groupPrices[String(g.id)] ?? ""} onChange={(e) => setVar(i, { groupPrices: { ...x.groupPrices, [String(g.id)]: e.target.value } })} placeholder="default" /></Field>)}
                   </div>

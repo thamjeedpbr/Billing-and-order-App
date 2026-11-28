@@ -147,7 +147,7 @@ const STATUS_PARAM = { key: "status", label: "Payment", options: [{ value: "paid
 
 export const EXPENSE_REPORTS: ReportDef[] = [
   { slug: "expenses", title: "Expense report", group: "expenses", description: "Every booked expense, or a summary per staff member, per supplier / customer paid, or per category.", perm: "report.expenses", defaultRange: "month",
-    links: [{ label: "Expenses list", href: "/expenses" }],
+    links: [{ label: "Expenses list", href: "/expenses", perm: "expense.view_own" }],
     views: [
       { value: "list", label: "Expense-wise", hint: "One row per expense" },
       { value: "user", label: "Staff-wise", hint: "Summary per staff member" },

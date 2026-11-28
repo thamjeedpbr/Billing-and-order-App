@@ -13,7 +13,7 @@ type Item = { href: string; label: string; perm: string; desc: string; desktop?:
 const GROUPS: Array<{ title: string; icon: string; items: Item[] }> = [
   { title: "Business", icon: "building", items: [
     { href: "/settings/business", label: "Business profile", perm: "settings.business", desc: "Name, country, currency, tax number, financial year, costing" },
-    { href: "/settings/modules", label: "Modules", perm: "settings.business", desc: "Switch Kitchen, Lanes, Repair, Rental and the other modules on or off" },
+    { href: "/settings/modules", label: "Modules", perm: "settings.modules", desc: "Switch Kitchen, Lanes, Repair, Rental and the other modules on or off" },
     { href: "/settings/locations", label: "Locations", perm: "settings.locations", desc: "Shops, godowns, counters" },
     { href: "/settings/subscription", label: "Subscription", perm: "dashboard.view", desc: "Your plan, paid until, payments" },
   ]},
@@ -62,7 +62,7 @@ const GROUPS: Array<{ title: string; icon: string; items: Item[] }> = [
   ]},
   { title: "PCs & data", icon: "download", items: [
     { href: "/settings/desktop", label: "Desktop app", perm: "settings.business", desc: "Download for Windows / Mac — works offline" },
-    { href: "/settings/devices", label: "Devices", perm: "settings.business", desc: "Activated desktop PCs — remove a lost or replaced one" },
+    { href: "/settings/devices", label: "Devices", perm: "settings.devices", desc: "Activated desktop PCs — remove a lost or replaced one" },
     { href: "/settings/shop-wifi", label: "Shop Wi-Fi", perm: "settings.business", desc: "Open this PC on tablets, other PCs and the TV — address and QR code", desktop: true },
     { href: "/settings/backups", label: "Backups", perm: "settings.backup", desc: "A copy of all your data every night — how long to keep them, download", cloud: true },
     { href: "/settings/storage", label: "Storage", perm: "settings.storage", desc: "Keep pictures and attachments in your own S3, R2 or Supabase bucket", cloud: true },

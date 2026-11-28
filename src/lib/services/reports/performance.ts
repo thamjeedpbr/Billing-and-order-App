@@ -395,7 +395,7 @@ export const PERFORMANCE_REPORTS: Record<"sales" | "purchases" | "expenses" | "c
       run: salesPerformance },
     { slug: "top-performers", title: "Top performers", group: "sales", description: "Staff ranked by sales: bills, net sales, profit, money collected and commission earned.", perm: "report.sales", defaultRange: "this_month",
       params: async () => [{ key: "rank", label: "Rank by", options: [{ value: "net", label: "Net sales" }, { value: "profit", label: "Gross profit" }, { value: "bills", label: "Bills" }, { value: "collected", label: "Money collected" }], default: "net" }],
-      links: [{ label: "Commissions", href: "/commissions" }], run: topPerformers },
+      links: [{ label: "Commissions", href: "/commissions", perm: "commissions.view_all" }], run: topPerformers },
   ],
   purchases: [
     { slug: "purchase-performance", title: "Purchase performance", group: "purchases", description: "Net purchases, bills, suppliers and what is still due against the previous period of the same length.", perm: "report.purchases", defaultRange: "this_month",

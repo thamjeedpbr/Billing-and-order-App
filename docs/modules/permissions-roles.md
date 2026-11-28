@@ -123,3 +123,15 @@ Shop-type modules (doc 25) add their catalogues under their own prefixes so the 
 
 ## Explicitly not included
 ZATCA (KSA e-invoicing), WooCommerce sync, Repair module, HRM/Essentials (attendance, leave, payroll), Projects, CRM, Asset management, Restaurant floor/bookings (kitchen flow kept), Rent, Used devices. Their permissions are not seeded.
+
+## Branch access (built 2026-11-28)
+
+`src/lib/auth/locations.ts` is the one place for "is this record in one of my shops". Without `location.access_all` a user works only in the shops in `user_locations`:
+- **By id:** every service that loads a document, rental, production, transfer, adjustment, register, video or feedback by id checks its `location_id` (`assertMyLocation` / `inMyLocations`); a record of another shop answers "Not found". Business-wide rows (no location) stay open.
+- **Lists and pickers:** `myLocationsWhere(session, col)` / `myLocationsSql(session, "x.location_id")` add `(location is null or in my shops)`.
+- **Money:** `assertAccountsMine` runs before every payment insert — a payment account with a `location_id` belongs to that shop; shared accounts (no location) are open to all. Account pickers use `myAccountsWhere`.
+- **Whole-business books:** Accounts, Ledger, P&L and Balance Sheet need `location.access_all` or `report.view_all_locations` (`seesAllBranches`), since the double-entry ledger is not split by shop.
+- Changing one's own shops needs an admin; without `access_all` a user can add or remove only shops they hold. A shop can't be deleted while it is the only one, holds stock, has open documents or assigned users.
+
+The screens hide what the server refuses: menu items use the page's own keys (`perm: "a|b"` = any of them), buttons and tabs are computed on the server and passed as booleans, and costs the user may not see are blanked in the service, not only in the component.
+

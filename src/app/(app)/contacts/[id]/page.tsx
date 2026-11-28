@@ -45,33 +45,40 @@ export default async function ContactDetail({ params, searchParams }: { params: 
   const pickedFrom = str(sp, "from"), to = str(sp, "to");
   const lastMonth = !all && !pickedFrom && !to;
   const from = pickedFrom || (lastMonth ? monthAgo : "");
-  const tab = (str(sp, "tab") || "statement") as Tab;
+  const askedTab = (str(sp, "tab") || "statement") as Tab;
   const db = await getDb();
   const canLedger = can(session, "contact.view_ledger");
   const [ledger, o, open, ins, wallet] = await Promise.all([
-    canLedger ? contactLedger(db, c.id, side, { from, to, items: view === "items" && tab === "statement" }) : null,
+    canLedger ? contactLedger(db, c.id, side, { from, to, items: view === "items" && askedTab === "statement" }) : null,
     purchaseFormOptions(session),
     openDocsFor(session, c.id, side === "customer" ? "sale" : "purchase"),
     contactInsights(session, c.id, side),
     !c.isDefault ? walletBalance(db, c.id, side).then(Number) : Promise.resolve(0),
   ]);
   const sym = o.sym; const closing = ledger ? Number(ledger.closing) : 0;
-  const link = linker(`/contacts/${c.id}`, { as: side, from: pickedFrom, to, p: all ? "all" : "", view, tab }, { view: "summary", as: c.kind === "supplier" ? "supplier" : "customer", tab: "statement" });
+  const link = linker(`/contacts/${c.id}`, { as: side, from: pickedFrom, to, p: all ? "all" : "", view, tab: askedTab }, { view: "summary", as: c.kind === "supplier" ? "supplier" : "customer", tab: "statement" });
   const money = (v: string | number | null) => v == null ? "—" : fmt(v, sym);
   const oldest = open[0] ?? null;
   const now = new Date().getTime(); // server component: rendered once per request
   const overdue = oldest ? (now - new Date(oldest.docDate).getTime()) / 86400000 > overdueDays(c.payTermNumber, c.payTermUnit) : false;
   const creditUsed = c.creditLimit && Number(c.creditLimit) > 0 ? Math.min(100, Math.max(0, (closing / Number(c.creditLimit)) * 100)) : null;
   const statementUrl = c.publicToken ? `${process.env.APP_URL ?? ""}/s/${c.publicToken}` : null;
+  // each tab lists everyone's documents / money of this contact: shown only with the matching "view all" key
+  const seeDocs = can(session, side === "customer" ? "sale.view_all" : "purchase.view_all");
+  const seeReturns = can(session, side === "customer" ? "sale.return.view" : "purchase.return.view");
+  const seePayments = can(session, "payment.view_all");
+  const seeWallet = can(session, "contact.wallet_view") || canLedger;
+  const seeStock = can(session, "product.view_purchase_price") && can(session, "stock.view");
   const tabs: Array<{ value: Tab; label: string }> = [
     { value: "statement", label: "Statement" },
-    ...(side === "customer" ? [{ value: "sales" as Tab, label: `Sales (${ins.docs})` }] : [{ value: "purchases" as Tab, label: `Purchases (${ins.docs})` }]),
-    { value: "payments", label: "Payments" },
-    ...(!c.isDefault ? [{ value: "wallet" as Tab, label: `Wallet${wallet > 0.005 ? ` (${fmt(wallet, sym)})` : ""}` }] : []),
-    { value: "returns", label: "Returns" },
-    ...(side === "supplier" ? [{ value: "stock" as Tab, label: "Stock" }] : []),
+    ...(!seeDocs ? [] : side === "customer" ? [{ value: "sales" as Tab, label: `Sales (${ins.docs})` }] : [{ value: "purchases" as Tab, label: `Purchases (${ins.docs})` }]),
+    ...(seePayments ? [{ value: "payments" as Tab, label: "Payments" }] : []),
+    ...(!c.isDefault && seeWallet ? [{ value: "wallet" as Tab, label: `Wallet${wallet > 0.005 ? ` (${fmt(wallet, sym)})` : ""}` }] : []),
+    ...(seeReturns ? [{ value: "returns" as Tab, label: "Returns" }] : []),
+    ...(side === "supplier" && seeStock ? [{ value: "stock" as Tab, label: "Stock" }] : []),
     { value: "notes", label: "Notes" },
   ];
+  const tab: Tab = tabs.some((x) => x.value === askedTab) ? askedTab : "statement"; // a tab typed into the URL follows the same rule
 
   return (
     <div>
@@ -93,7 +100,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
         </>} />
 
       <div className={`mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4 ${STAT_STRIP}`}>
-        <Stat label={side === "customer" ? "Balance due from customer" : "Balance we owe"} value={fmt(closing, sym)} tone={closing > 0.005 ? (overdue ? "red" : "amber") : "green"} hint={closing < -0.005 ? `${fmt(-closing, sym)} ${side === "customer" ? "advance on account" : "they owe us"}` : ins.openDocs ? `${ins.openDocs} open ${side === "customer" ? "invoice" : "bill"}${ins.openDocs === 1 ? "" : "s"}${oldest ? ` · oldest ${fmtDate(oldest.docDate)}` : ""}` : "all settled"} />
+        {!canLedger ? <Stat label={side === "customer" ? "Balance due from customer" : "Balance we owe"} value="—" hint="needs contact.view_ledger" /> : <Stat label={side === "customer" ? "Balance due from customer" : "Balance we owe"} value={fmt(closing, sym)} tone={closing > 0.005 ? (overdue ? "red" : "amber") : "green"} hint={closing < -0.005 ? `${fmt(-closing, sym)} ${side === "customer" ? "advance on account" : "they owe us"}` : ins.openDocs ? `${ins.openDocs} open ${side === "customer" ? "invoice" : "bill"}${ins.openDocs === 1 ? "" : "s"}${oldest ? ` · oldest ${fmtDate(oldest.docDate)}` : ""}` : "all settled"} />}
         <Stat label={side === "customer" ? "Lifetime sales" : "Lifetime purchases"} value={fmt(ins.lifetime, sym)} hint={`${ins.docs} ${side === "customer" ? "invoice" : "bill"}${ins.docs === 1 ? "" : "s"}${Number(ins.returns) > 0 ? ` · ${fmt(ins.returns, sym)} returned` : ""}`} />
         <Stat label={side === "customer" ? "Last invoice" : "Last purchase"} value={ins.last ? fmt(ins.last.total ?? 0, sym) : "—"} hint={ins.last ? `${ins.last.docNo ?? ""} · ${fmtDate(ins.last.at)}` : "none yet"} />
         {c.creditLimit && Number(c.creditLimit) > 0 ? (
