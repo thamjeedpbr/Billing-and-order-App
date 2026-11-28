@@ -4,6 +4,7 @@ import postgres from "postgres";
 import * as schema from "./schema";
 import { localSocket, oneSession } from "./local-socket";
 import { withLogFrames } from "./log-frame";
+import { limitSql, queryTimeoutMs } from "./query-limit";
 
 const isWorkers = typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers";
 
@@ -33,7 +34,23 @@ const poolOpts = {
 const tenantPoolOpts = { ...poolOpts, max: isWorkers ? 1 : 2, idle_timeout: isWorkers ? 5 : 30 } as const;
 
 // every client's transactions hold their system-log lines until they commit (log-frame.ts, docs/29 §3)
-const make = (url: string, opts: postgres.Options<Record<string, never>> = poolOpts) => withLogFrames(drizzle(postgres(url, opts), { schema, casing: "snake_case" }));
+// every statement has a time limit (query-limit.ts): a stalled one fails, and its pool is closed so the next
+// getDb() opens a fresh one instead of queueing behind connections that will never answer
+const make = (url: string, opts: postgres.Options<Record<string, never>> = poolOpts, onStall: () => void = () => {}) => {
+  const raw = postgres(url, opts);
+  let closed = false;
+  const client = limitSql(raw, {
+    ms: queryTimeoutMs(),
+    onStall: () => {
+      if (closed) return;
+      closed = true;
+      console.warn(`[db] a query didn't answer within ${queryTimeoutMs()} ms; opening new connections`);
+      onStall();
+      void raw.end({ timeout: 5 }).catch(() => {});
+    },
+  });
+  return withLogFrames(drizzle(client, { schema, casing: "snake_case" }));
+};
 export type Db = ReturnType<typeof make>;
 
 let _shared: Db | undefined;
@@ -54,7 +71,8 @@ function requestStore(): RequestDbs {
 /** Per-request on Workers; a failed connect isn't kept, so the next call in the request tries again. */
 function perRequest(): Promise<Db> {
   const r = requestStore();
-  return (r.control ??= connectionString().then((url) => make(url)).catch((e) => { r.control = undefined; throw e; }));
+  const p: Promise<Db> = (r.control ??= connectionString().then((url) => make(url, poolOpts, () => { if (r.control === p) r.control = undefined; })).catch((e) => { r.control = undefined; throw e; }));
+  return p;
 }
 
 /**
@@ -67,7 +85,9 @@ export async function getControlDb(): Promise<Db> {
     const url = process.env.DATABASE_URL ?? (await connectionString());
     // desktop on setup D (docs/24 §2): the business's own database over the internet — TLS, unless it says otherwise
     // a tablet (docs/24 §3): PGlite behind a Unix socket — one session, so one connection, kept open
-    _shared = isDirectDesktop() && !/[?&]sslmode=/.test(url) && !/@(localhost|127\.0\.0\.1)[:/]/.test(url) ? make(url, { ...poolOpts, ssl: "require" }) : make(url, { ...poolOpts, ...localSocket(), ...oneSession() });
+    const forget = () => { if (_shared === db) _shared = undefined; };
+    const db: Db = isDirectDesktop() && !/[?&]sslmode=/.test(url) && !/@(localhost|127\.0\.0\.1)[:/]/.test(url) ? make(url, { ...poolOpts, ssl: "require" }, forget) : make(url, { ...poolOpts, ...localSocket(), ...oneSession() }, forget);
+    _shared = db;
   }
   return _shared;
 }
@@ -83,7 +103,8 @@ export function dbAt(url: string): Db {
   if (!db) {
     // TLS to a business's database unless it is on this machine or the address says (?sslmode=…)
     const local = /\/\/[^/@]*@?(localhost|127\.0\.0\.1)[:/]/.test(url);
-    db = make(url, { ...tenantPoolOpts, ...(local || /[?&]sslmode=/.test(url) ? {} : { ssl: "require" as const }) });
+    const made: Db = make(url, { ...tenantPoolOpts, ...(local || /[?&]sslmode=/.test(url) ? {} : { ssl: "require" as const }) }, () => { if (m.get(url) === made) m.delete(url); });
+    db = made;
     m.set(url, db);
   }
   return db;
