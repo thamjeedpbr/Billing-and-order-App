@@ -289,3 +289,18 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - a platform-wide default backup destination;
 - encrypted files in the desktop Restore;
 - a real restore into a throw-away database (the Worker can't create one).
+
+## WhatsApp module W1, 2026-11-28 — docs/31 §B9
+
+- **Module:** `whatsapp`, switched on by Super admin only (`adminOnly`).
+- **Permissions:** nine `whatsapp.*` keys.
+- **Migration `0059_whatsapp`:** `wa_channels` (control DB), `wa_conversations` and `wa_messages` (the business's DB). All three are left out of PC sync.
+- **Drivers:** Quikpair and Meta direct behind one `WaDriver`.
+- **Webhook:** `/api/whatsapp/hook/<id>`, signed. Repeats are ignored and a message status never goes backwards.
+- **Media:** a `whatsapp_media` job copies files into the business's store.
+- **Inbox:** server actions for listing, reading (with blue ticks), replying inside the 24-hour window, assigning and marking done.
+- **Super admin:** connect, test and disconnect.
+- **Tests:** `tests/whatsapp-drivers.test.ts`, `tests/whatsapp-inbox.test.ts`.
+- **Screens** (mock-up `docs/mockups/whatsapp-inbox.html`): the inbox `/whatsapp` (chats, the open chat, reply, photo / PDF send, assign, done, customer panel with balance and last bills, Add as customer); a "WhatsApp" menu tab with the unread count; Super admin › business › WhatsApp tab and Super admin › WhatsApp list; the greyed row in Settings › Modules.
+- **Deploy:** migrations 0058 and 0059, then `pnpm db:seed` for the `whatsapp.*` keys.
+- **Not built yet:** templates, automatic bill / receipt messages (W2), orders from a chat (W3), bot and flows (W4).

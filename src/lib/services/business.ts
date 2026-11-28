@@ -6,7 +6,7 @@ import { SALE_COLUMNS } from "@/lib/sale-settings";
 import { getControlDb, getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
-import { OPTIONAL_MODULES, normaliseEnabled } from "@/lib/modules/registry";
+import { ADMIN_ONLY_MODULES, OPTIONAL_MODULES, normaliseEnabled } from "@/lib/modules/registry";
 import { SHOP_TYPE_KEYS } from "@/lib/modules/shop-types";
 import type { ActionResult } from "@/lib/validation/common";
 import { offlineHostsSchema } from "@/lib/offline-hosts";
@@ -97,9 +97,11 @@ export const saveModules = action({
     const allowed = session.sub?.features.modules;
     const [stored] = await db.select({ m: s.businesses.enabledModules, t: s.businesses.shopType }).from(s.businesses).where(eq(s.businesses.id, session.business!.id));
     const raw = (stored?.m ?? {}) as Record<string, boolean>;
-    const notInPlan = allowed ? Object.entries(asked).filter(([k, on]) => on && !allowed.includes(k) && !raw[k]).map(([k]) => k) : [];
+    // docs/31 §B1: a module only Super admin switches keeps its stored value, whatever the form sends
+    const fixed = (k: string) => ADMIN_ONLY_MODULES.has(k) || Boolean(allowed && !allowed.includes(k));
+    const notInPlan = allowed ? Object.entries(asked).filter(([k, on]) => on && !ADMIN_ONLY_MODULES.has(k) && !allowed.includes(k) && !raw[k]).map(([k]) => k) : [];
     if (notInPlan.length) throw new AppError(`Your plan doesn't include: ${notInPlan.join(", ")}. Ask us to upgrade the plan.`);
-    const enabledModules = normaliseEnabled(Object.fromEntries(OPTIONAL_MODULES.map((k) => [k, allowed && !allowed.includes(k) ? Boolean(raw[k]) : Boolean(asked[k])])));
+    const enabledModules = normaliseEnabled(Object.fromEntries(OPTIONAL_MODULES.map((k) => [k, fixed(k) ? Boolean(raw[k]) : Boolean(asked[k])])));
     await db.update(s.businesses).set({ enabledModules, updatedAt: new Date() }).where(eq(s.businesses.id, session.business!.id));
     // a new kind of shop: switch its modules on (never off) and add its starter categories
     if (shopType && shopType !== stored?.t) await (await import("./provision")).applyShopType(db, session.business!.id, shopType, { keep: enabledModules });

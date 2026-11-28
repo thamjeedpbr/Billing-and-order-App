@@ -17,6 +17,7 @@ const MENU: Entry[] = [
   { label: "Devices & connections", items: [
     { href: "/admin/pcs", label: "PCs & keys", hint: "Desktop PCs and activation keys" },
     { href: "/admin/ai", label: "AI assistants", hint: "Assistants connected to businesses" },
+    { href: "/admin/whatsapp", label: "WhatsApp", hint: "Numbers connected for businesses" },
     { href: "/admin/integrations", label: "Integrations", hint: "Payment, messaging and other services" },
   ] },
   { label: "Databases", items: [

@@ -1,6 +1,6 @@
 # 31 — Per-business storage and backup from Super admin, and the WhatsApp module
 
-Status (2026-11-28): **Part A (S1) built.** Part B (WhatsApp) is a plan. Mock-ups come before code (docs/mockups).
+Status (2026-11-28): **Part A (S1) built.** Part B: **W1 built** (§B9: server side and screens, from the approved mock-up `docs/mockups/whatsapp-inbox.html`). Mock-ups come before code.
 
 Decided 2026-11-28:
 
@@ -335,6 +335,40 @@ Rules:
 - A draft needs a person with `whatsapp.orders` (or `sales_order.confirm`) to confirm it. The assistant cannot confirm or bill.
 - Every tool call shows in Settings › AI assistants › activity, and in the chat: "read by <user>'s assistant".
 - **Later, if wanted:** an in-app reader (a platform AI key, a "Make order" button, transcription of voice notes) can be added on top of the same draft step.
+
+### B9. W1 server side as built (2026-11-28)
+
+- **Module:** `whatsapp` in `lib/modules/registry.ts` with `adminOnly: true`. Settings › Modules keeps its stored value whatever the form sends (`saveModules`); Super admin switches it (`adminSetWhatsappModule`), and connecting a number switches it on. If the plan leaves it out, it is added to the business's module overrides.
+- **Permissions:** the nine `whatsapp.*` keys of §B4 are in `auth/permissions.ts`. They are off while the module is off.
+- **Tables** (migration `0059_whatsapp`):
+  - `wa_channels` (control, CONTROL_ONLY in tenant-move);
+  - `wa_conversations`, `wa_messages` (the business's database).
+  - All three are left out of PC sync (`LOCAL_TABLES` and `drizzle/custom/0004_sync.sql`): the desktop reads chats online.
+  - Templates, automations, bot and order drafts come with W2–W4.
+- **Drivers:** `lib/whatsapp/drivers/quikpair.ts` and `meta.ts` behind `WaDriver` (`lib/whatsapp/types.ts`).
+  - Quikpair registers its webhook itself and its `whsec_` secret is sealed. A reconnect replaces an endpoint left at the same URL.
+  - Meta: Super admin pastes the callback URL and verify token into the Meta app. The app secret checks `X-Hub-Signature-256`. `smb_message_echoes` are read as "from the phone".
+- **Webhook:** `/api/whatsapp/hook/<public id>` (skipped by the auth proxy). GET is Meta's check; POST checks the signature, then `ingestEvents` runs inside `withBusiness()`.
+  - Repeats are ignored: each message is unique on its provider id and wamid.
+  - A status never goes backwards: a late "delivered" doesn't undo "read".
+  - A customer is matched by `+<wa_id>` on mobile or second number.
+- **Media:** the `whatsapp_media` job copies each file into the business's store at `<bid>/whatsapp/<chat>/<message>.<ext>` (attachments bucket, 25 MB at most). Files are served by `/api/whatsapp/media/<id>`, with the inbox permission.
+- **Inbox** (`services/whatsapp-inbox.ts`, actions in `whatsapp-actions.ts`):
+  - list with filters and search;
+  - open a chat (marks it read and sends blue ticks);
+  - reply inside the 24-hour window; templates need `whatsapp.send_template`;
+  - assign (others need `whatsapp.assign`), done, unread count.
+  - `inbox.view` sees chats assigned to the user or to nobody; `view_all` sees every chat.
+  - Live ping: `notifyWhatsapp()`, a `"whatsapp"` topic per business.
+- **Super admin:** `services/whatsapp-admin.ts`: view (no secrets), Test, Connect, Disconnect (removes the Quikpair webhook and drops the keys; the chats stay), and `whatsappOverview()` for Super admin › WhatsApp.
+- **Tests:** `tests/whatsapp-drivers.test.ts` and `tests/whatsapp-inbox.test.ts`. The second runs from connecting to disconnecting against a fake Quikpair and a fake S3.
+- **Screens** (mock-up `docs/mockups/whatsapp-inbox.html`, approved 2026-11-28):
+  - **Inbox** `/whatsapp` (`components/whatsapp/Inbox.tsx`): chats with filter chips and their counts, search by name or number, the 24-hour window left on each chat; the open chat with photos, voice, video and documents from the store, ticks, "From the phone", the sender's name and day dividers; reply box (Enter sends, Shift+Enter new line), **📎 Photo / PDF** (JPEG/PNG up to 5 MB, PDF up to 16 MB, kept in the store at `<bid>/whatsapp/<chat>/out-…` and sent by a one-day signed link); after 24 hours a "Send a template" note (the button comes with W2); Take / Assign ▾ / Done. Side panel: the customer or supplier with balance (`balanceSql`, as on the statement) and last 5 bills, **Add as customer** (name + the chat's number → `createContact`, then the chat is linked), greyed "Order from this chat" (W3). The URL keeps `?f=`, `?q=`, `?c=`; the live topic refreshes the list and the open chat.
+  - **Menu:** a "WhatsApp" entry (one-item group → a top tab) with the unread count (`components/whatsapp/UnreadBadge.tsx`, one provider in the app layout, the same live topic; the inbox nudges it when a chat is read).
+  - **Super admin:** the business's **WhatsApp** tab (`components/admin/WhatsappTab.tsx`: module switch, number, webhook, Test / Change keys / Disconnect, Meta paste step, this month) and **Super admin › WhatsApp** (every number, filters All / Quikpair / Meta / Problems).
+  - **Settings › Modules:** the WhatsApp row is greyed with "Switched on by your provider" / "Ask your provider".
+- **Services added with the screens:** `chatSide`, `linkChatContact`, `sendFileToChat`, `inboxCounts`; `readChat` also returns the senders' first names.
+- **Not checked in the browser yet:** the live database needs migrations 0058 and 0059 and `pnpm db:seed` (the `whatsapp.*` keys) first.
 
 ### B8. Super admin screens
 

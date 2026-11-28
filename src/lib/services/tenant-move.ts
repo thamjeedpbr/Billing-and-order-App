@@ -39,7 +39,9 @@ const CONTROL_ONLY = new Set(["permissions", "plans", "subscriptions", "subscrip
   // the log database addresses (docs/29): control database only
   "log_databases", "database_sizes",
   // where backups go (docs/31 §A2): sealed keys and passphrases stay here, never in an export or a backup file
-  "backup_targets"]);
+  "backup_targets",
+  // docs/31 — the WhatsApp number connected by Super admin: the webhook finds the business through it (chats move with the business)
+  "wa_channels"]);
 
 export type TablePlan = { table: string; columns: string[]; where: string };
 

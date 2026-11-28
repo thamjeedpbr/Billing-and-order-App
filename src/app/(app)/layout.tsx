@@ -15,6 +15,9 @@ import { CountryProvider } from "@/components/phone/CountryContext";
 import { taxWords } from "@/lib/tax-system";
 import { fmtTime } from "@/lib/format";
 import { businessCountry } from "@/lib/countries";
+import { WhatsappUnreadProvider } from "@/components/whatsapp/UnreadBadge";
+import { unreadChats } from "@/lib/services/whatsapp-inbox";
+import { liveTopic } from "@/lib/live";
 
 /** The banner over every screen while the plan needs attention (docs/19 §6). */
 function planNotice(sub: SubInfo | undefined): { tone: "info" | "warn" | "error"; text: string } | null {
@@ -72,7 +75,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // the website: the shop PC a desktop counter falls back to offline (docs/18 §7d); the global id only when there is one
   const hosts = isDesktop() ? null : offlineHosts(s.business.settings);
   const [bu] = hosts?.enabled ? await db.$client<{ uid: string }[]>`select uid::text as uid from businesses where id = ${s.business.id}` : [];
+  // the unread count beside "WhatsApp" (docs/31 §B4): only for those who see the inbox
+  const wa = can(s, "whatsapp.inbox.view") && !isDesktop()
+    ? await Promise.all([unreadChats(s).catch(() => 0), liveTopic(0, "whatsapp")]) : null;
   return (
+    <WhatsappUnreadProvider topic={wa?.[1] ?? null} initial={wa?.[0] ?? 0}>
     <CountryProvider country={businessCountry(s.business)} timeZone={s.business?.timeZone} tax={taxWords(s.business)}>
     <AppShell nav={nav} quickNew={quickNew} business={s.business?.name ?? "Billing App"} location={loc?.name ?? "No location"} user={`${s.user.firstName} ${s.user.lastName ?? ""}`.trim()} roles={roleRows.map((r) => r.name).join(", ") || "—"} signOut={signOut} notice={planNotice(s.sub)} home={home}
       ai={can(s, "ai.connect") && !s.impersonatedBy && !isDesktop()}>
@@ -88,5 +95,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       {children}
     </AppShell>
     </CountryProvider>
+    </WhatsappUnreadProvider>
   );
 }

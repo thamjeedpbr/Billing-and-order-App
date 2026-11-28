@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WhatsApp module (W1) — mock-up</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    --brand: #0B3D91; --brand-2: #124AA6; --brand-soft: #E8F0FD;
+    --accent: #1A5FE0; --stop: #C62828; --stop-soft: #FBEAEA;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #fff; --line: #D5DEEA; --line-soft: #E6ECF5; --well: #F4F7FC; --sel: #DCE8FB; --r: 8px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 14px; line-height: 1.4; font-feature-settings: "tnum"; }
+  h1, h2, h3, p { margin: 0; }
+  .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12.5px; }
+  .caption { max-width: 1280px; margin: 40px auto 12px; font-weight: 600; color: #22304a; font-size: 16px; }
+  .caption small { display: block; font-weight: 400; color: #4b5872; margin-top: 3px; font-size: 14px; }
+  .screen { width: 1280px; margin: 0 auto 56px; background: var(--floor); box-shadow: 0 10px 40px rgba(11,61,145,.18); position: relative; min-height: 560px; }
+
+  /* top band */
+  .top { height: 52px; background: var(--brand); color: #fff; display: flex; align-items: stretch; gap: 2px; padding: 0 20px; font-size: 14px; position: relative; }
+  .top .logo { display: flex; align-items: center; gap: 12px; padding-right: 16px; margin-right: 4px; border-right: 1px solid rgba(255,255,255,.15); }
+  .top .logo b { font-size: 18px; letter-spacing: -.2px; }
+  .top .logo span { white-space: nowrap; border-left: 1px solid rgba(255,255,255,.25); padding-left: 12px; font-weight: 600; font-size: 14px; }
+  .m { position: relative; display: flex; align-items: center; gap: 6px; padding: 0 12px; color: rgba(255,255,255,.82); font-weight: 500; white-space: nowrap; }
+  .m.on { color: #fff; box-shadow: inset 0 -3px 0 #fff; }
+  .m.open { background: rgba(255,255,255,.12); color: #fff; }
+  .m .car { font-size: 10px; opacity: .8; }
+  .badge { display: grid; place-items: center; height: 19px; min-width: 20px; padding: 0 6px; border-radius: 10px; background: rgba(255,255,255,.2); font-size: 12px; font-weight: 600; }
+  .badge.red { background: var(--stop); }
+  .top .right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .search { height: 36px; width: 250px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.1); border-radius: 8px; display: flex; align-items: center; padding: 0 10px; color: rgba(255,255,255,.7); font-size: 13.5px; }
+  .search .kbd { margin-left: auto; }
+  .kbd { font-family: "IBM Plex Mono", monospace; font-size: 11px; padding: 1px 5px; border-radius: 4px; border: 1px solid rgba(255,255,255,.35); }
+  .newb { height: 36px; display: flex; align-items: center; padding: 0 14px; background: #fff; color: var(--brand); border-radius: 8px; font-weight: 600; font-size: 13.5px; }
+  .av { width: 32px; height: 32px; border-radius: 50%; background: #fff; color: var(--brand); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+
+  .drop { position: absolute; top: 52px; left: 0; z-index: 10; width: 270px; background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 0 0 10px 10px; box-shadow: 0 16px 40px rgba(11,61,145,.22); padding: 4px; }
+  .drop a { display: flex; flex-direction: column; padding: 8px 12px; border-radius: 6px; text-decoration: none; color: var(--ink); }
+  .drop a b { font-weight: 600; font-size: 13.5px; display: flex; align-items: center; gap: 6px; }
+  .drop a small { color: var(--ink-3); font-size: 12px; }
+  .drop a.hi { background: var(--sel); }
+  .drop hr { border: 0; border-top: 1px solid var(--line-soft); margin: 4px 0; }
+
+  main { padding: 18px 20px 24px; display: flex; flex-direction: column; gap: 12px; }
+  .crumb { font-size: 12.5px; color: var(--ink-3); }
+  .ph { display: flex; align-items: flex-end; gap: 12px; }
+  .ph h1 { font-size: 22px; font-weight: 600; }
+  .ph p { color: var(--ink-2); font-size: 13.5px; margin-top: 2px; }
+  .ph .acts { margin-left: auto; display: flex; gap: 8px; }
+  .btn { height: 34px; padding: 0 13px; border-radius: var(--r); border: 1px solid var(--line); background: #fff; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; white-space: nowrap; color: var(--ink); }
+  .btn.pri { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.red { color: var(--stop); }
+  .btn.sm { height: 30px; font-size: 13px; padding: 0 10px; }
+  .pill { display: inline-flex; align-items: center; height: 21px; padding: 0 8px; border-radius: 11px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .pill.blue { background: var(--brand-soft); color: var(--brand-2); }
+  .pill.solid { background: var(--accent); color: #fff; }
+  .pill.red { background: var(--stop-soft); color: var(--stop); }
+  .pill.grey { background: #E3E8F0; color: var(--ink-2); }
+  .toolbar { display: flex; gap: 8px; align-items: center; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs span { height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; font-size: 13px; font-weight: 500; }
+  .tabs span.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+  .tabs span i { font-style: normal; font-size: 11.5px; font-weight: 600; opacity: .75; }
+  .fsearch { height: 32px; width: 260px; border: 1px solid var(--line); border-radius: 8px; background: #fff; display: flex; align-items: center; padding: 0 10px; color: var(--ink-3); font-size: 13px; margin-left: auto; }
+  .box { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .box > h2 { font-size: 14.5px; font-weight: 600; padding: 10px 14px; border-bottom: 1px solid var(--line-soft); display: flex; align-items: center; gap: 8px; }
+  .box > h2 .r { margin-left: auto; display: flex; gap: 6px; }
+  .pad { padding: 12px 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 12.5px; padding: 7px 10px; border-bottom: 1px solid var(--line); background: var(--well); white-space: nowrap; }
+  th.grp { text-align: center; border-left: 1px solid var(--line); color: var(--brand-2); background: var(--brand-soft); }
+  td { padding: 7px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+  td.bl, th.bl { border-left: 1px solid var(--line-soft); }
+  td.num, th.num { text-align: right; }
+  tr:last-child td { border-bottom: 0; }
+  td .sub { display: block; color: var(--ink-3); font-size: 12px; }
+  .warn { color: var(--stop); font-weight: 600; }
+  .dim { color: var(--ink-3); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 10px; font-size: 13.5px; }
+  .kv dt { color: var(--ink-2); }
+  .kv dd { margin: 0; }
+  .acts-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+  .note { font-size: 12.5px; color: var(--ink-3); margin-top: 8px; }
+  .alert { display: flex; gap: 10px; align-items: center; background: var(--stop-soft); color: var(--stop); border-radius: 8px; padding: 8px 12px; font-size: 13px; font-weight: 500; margin-top: 10px; }
+  .alert .btn { margin-left: auto; }
+  .ltabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
+  .ltabs span { padding: 8px 14px; font-size: 13.5px; font-weight: 500; color: var(--ink-2); }
+  .ltabs span.on { color: var(--brand); box-shadow: inset 0 -3px 0 var(--brand); font-weight: 600; }
+
+  .bar { height: 8px; border-radius: 4px; background: var(--line-soft); overflow: hidden; margin-top: 4px; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+  .bar i.red { background: var(--stop); }
+  .size { min-width: 120px; }
+  .size small { color: var(--ink-3); font-size: 12px; }
+  .ck { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--line); display: inline-grid; place-items: center; font-size: 11px; color: #fff; }
+  .ck.on { background: var(--accent); border-color: var(--accent); }
+  /* modal */
+  .veil { position: absolute; inset: 0; background: rgba(18,28,46,.35); display: grid; place-items: center; z-index: 20; }
+  .modal { width: 560px; background: #fff; border-radius: 12px; box-shadow: 0 24px 60px rgba(11,61,145,.3); overflow: hidden; }
+  .modal h3 { font-size: 16px; font-weight: 600; padding: 14px 16px; border-bottom: 1px solid var(--line-soft); }
+  .modal .body { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .modal label { font-size: 12.5px; color: var(--ink-2); font-weight: 500; display: block; margin-bottom: 4px; }
+  .input { height: 38px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; display: flex; align-items: center; font-size: 13px; color: var(--ink-2); }
+  .check { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; }
+  .check .bx { width: 16px; height: 16px; border-radius: 4px; background: var(--accent); flex: none; margin-top: 2px; color: #fff; font-size: 11px; display: grid; place-items: center; }
+  .steps { border: 1px solid var(--line-soft); border-radius: 8px; font-size: 13px; }
+  .steps div { display: flex; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--line-soft); }
+  .steps div:first-child { border-top: 0; }
+  .steps .ok { color: var(--accent); font-weight: 700; width: 16px; }
+  .modal .foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line-soft); background: var(--well); }
+  /* this mock-up */
+  .newb { white-space: nowrap; }
+  .grid3 { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; align-items: start; }
+  .col { display: flex; flex-direction: column; gap: 12px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+  .seg span { padding: 6px 12px; font-size: 13px; font-weight: 500; color: var(--ink-2); border-left: 1px solid var(--line); }
+  .seg span:first-child { border-left: 0; }
+  .seg span.on { background: var(--brand); color: #fff; }
+  .target { border: 1px solid var(--line-soft); border-radius: 8px; padding: 10px 12px; display: grid; grid-template-columns: 34px 1fr auto; gap: 4px 10px; align-items: center; }
+  .target + .target { margin-top: 8px; }
+  .target .ic { width: 34px; height: 34px; border-radius: 8px; background: var(--brand-soft); color: var(--brand); display: grid; place-items: center; font-weight: 700; font-size: 12px; grid-row: span 2; }
+  .target .ic.grey { background: #E3E8F0; color: var(--ink-2); }
+  .target b { font-size: 13.5px; }
+  .target .sub { color: var(--ink-3); font-size: 12px; grid-column: 2 / 3; }
+  .target .r { grid-row: span 2; display: flex; gap: 6px; align-items: center; }
+  .toggle { width: 34px; height: 20px; border-radius: 10px; background: var(--accent); position: relative; flex: none; }
+  .toggle::after { content: ""; position: absolute; right: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
+  .toggle.off { background: var(--line); }
+  .toggle.off::after { right: auto; left: 2px; }
+  .row { display: flex; align-items: center; gap: 10px; font-size: 13.5px; }
+  .row + .row { margin-top: 10px; }
+  .row .lbl { width: 150px; color: var(--ink-2); flex: none; }
+  .sel { height: 32px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; background: #fff; }
+  .sel::after { content: "▾"; font-size: 10px; color: var(--ink-3); }
+  .lock { display: flex; gap: 10px; align-items: center; background: var(--well); border-radius: 8px; padding: 8px 10px; margin-top: 10px; font-size: 13px; }
+  .lock .sub { color: var(--ink-3); font-size: 12px; display: block; }
+  .ok { color: var(--accent); font-weight: 700; }
+  .fail { color: var(--stop); font-weight: 700; }
+  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+  .fields .full { grid-column: 1 / -1; }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; }
+  .presets span { height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; display: inline-flex; align-items: center; font-size: 12.5px; font-weight: 500; }
+  .presets span.on { border-color: var(--accent); background: var(--sel); color: var(--brand); font-weight: 600; }
+  .hint { background: var(--brand-soft); color: var(--brand-2); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; }
+  .appshell .top { background: #fff; color: var(--ink); border-bottom: 1px solid var(--line); }
+  .appshell .top .logo span { border-left-color: var(--line); }
+  .appshell .m { color: var(--ink-2); }
+  .managed { display: flex; gap: 12px; align-items: flex-start; border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 14px; }
+  .managed .ic { width: 40px; height: 40px; border-radius: 10px; background: var(--brand-soft); color: var(--brand); display: grid; place-items: center; font-weight: 700; }
+  /* WhatsApp mock-up */
+  .appblue .top .logo span { border-left-color: rgba(255,255,255,.25); }
+  .inbox { display: grid; grid-template-columns: 330px 1fr 300px; height: 708px; border-top: 1px solid var(--line); }
+  .clist { background: #fff; border-right: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; }
+  .chead { padding: 10px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chips span { height: 26px; padding: 0 9px; border-radius: 13px; border: 1px solid var(--line); font-size: 12.5px; display: inline-flex; align-items: center; gap: 4px; font-weight: 500; }
+  .chips span.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+  .chips i { font-style: normal; font-weight: 600; opacity: .75; font-size: 11.5px; }
+  .chat { display: flex; gap: 10px; padding: 9px 10px; border-bottom: 1px solid var(--line-soft); }
+  .chat.on { background: var(--sel); }
+  .ava { width: 36px; height: 36px; border-radius: 50%; background: var(--brand-soft); color: var(--brand); display: grid; place-items: center; font-weight: 700; flex: none; }
+  .cm { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .cm .l1, .cm .l2, .cm .l3 { display: flex; align-items: center; gap: 6px; }
+  .cm .t { margin-left: auto; font-size: 12px; color: var(--ink-3); }
+  .cm .pv { font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cm .un { margin-left: auto; background: var(--accent); color: #fff; border-radius: 10px; min-width: 20px; height: 20px; font-size: 12px; font-weight: 700; display: grid; place-items: center; }
+  .cm .who { margin-left: auto; font-size: 12px; color: var(--ink-3); }
+  .win { font-size: 11.5px; color: var(--brand-2); font-weight: 600; margin-left: auto; white-space: nowrap; }
+  .win.off { color: var(--stop); }
+  .thead .win { margin-left: 0; }
+  .thread { display: flex; flex-direction: column; background: var(--well); min-width: 0; }
+  .thead { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #fff; border-bottom: 1px solid var(--line); }
+  .thead .sub { display: block; font-size: 12px; color: var(--ink-3); }
+  .thead .r { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .msgs { flex: 1; padding: 14px 18px; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+  .day { align-self: center; font-size: 12px; color: var(--ink-3); background: #fff; border: 1px solid var(--line-soft); border-radius: 10px; padding: 2px 10px; }
+  .b { max-width: 62%; padding: 7px 10px 18px; border-radius: 10px; font-size: 13.5px; position: relative; background: #fff; border: 1px solid var(--line-soft); }
+  .b.in { align-self: flex-start; border-top-left-radius: 3px; }
+  .b.out { align-self: flex-end; background: var(--sel); border-color: #C8DAF7; border-top-right-radius: 3px; }
+  .b.out.ph { background: #fff; border-style: dashed; border-color: #B9CCEB; }
+  .b .tm { position: absolute; right: 8px; bottom: 3px; font-size: 11px; color: var(--ink-3); }
+  .b .tick { color: var(--accent); font-weight: 700; }
+  .b .by { position: absolute; left: 10px; bottom: 3px; font-size: 11px; color: var(--ink-3); }
+  .b.pic .photo { width: 230px; height: 150px; border-radius: 6px; background: repeating-linear-gradient(135deg, #e9eef6 0 10px, #f4f7fc 10px 20px); display: grid; place-items: center; color: var(--ink-3); font-size: 12px; margin-bottom: 6px; }
+  .b.voice { display: flex; align-items: center; gap: 8px; min-width: 240px; }
+  .play { width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 12px; }
+  .wave { flex: 1; height: 18px; background: repeating-linear-gradient(90deg, var(--brand-2) 0 2px, transparent 2px 5px); opacity: .35; border-radius: 3px; }
+  .dur { font-size: 12px; color: var(--ink-2); }
+  .b.doc { display: flex; gap: 10px; align-items: center; min-width: 230px; }
+  .dico { width: 34px; height: 40px; border-radius: 5px; background: var(--stop-soft); color: var(--stop); font-size: 10.5px; font-weight: 700; display: grid; place-items: center; }
+  .b.doc .sub { display: block; font-size: 12px; color: var(--ink-3); }
+  .compose { background: #fff; border-top: 1px solid var(--line); padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .compose .tools { display: flex; gap: 6px; }
+  .dimb { opacity: .45; }
+  .tbox { min-height: 44px; border: 1px solid var(--line); border-radius: 8px; padding: 5px 5px 5px 10px; display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--ink-3); }
+  .closed { display: flex; align-items: center; gap: 10px; background: var(--stop-soft); border-radius: 8px; padding: 10px 12px; font-size: 13.5px; }
+  .closed .sub { display: block; font-size: 12.5px; color: var(--ink-2); }
+  .side { background: var(--floor); border-left: 1px solid var(--line); padding: 10px; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+  .dimbox { opacity: .7; border-style: dashed; }
+</style>
+</head>
+<body>
+<!-- ───────────── Screen 1: the inbox ───────────── -->
+<div class="caption">1 · WhatsApp (a new top menu item, with the unread count)
+  <small>Chats on the left with filters, the chat in the middle, the customer on the right. Photos open large, voice messages play in place, ticks show delivered / read. "From the phone" marks what staff sent from the WhatsApp Business app. The reply box sends text, a photo or a PDF; "Send bill" and "Make order" come in W2 / W3 (shown greyed here so the place is kept).</small></div>
+<div class="screen appblue" style="min-height:760px">
+  <div class="top">
+    <div class="m" style="padding-left:0">☰</div>
+    <div class="logo"><b>quikpair</b><span>Rahman Supermarket</span></div>
+    <div class="m">Home</div><div class="m">Sales <span class="car">▾</span></div><div class="m">Purchases <span class="car">▾</span></div><div class="m">Inventory <span class="car">▾</span></div><div class="m">Contacts</div>
+    <div class="m on">WhatsApp <span class="badge red">3</span></div>
+    <div class="right"><div class="search" style="width:170px">Search… <span class="kbd">F3</span></div><div class="newb">Actions</div><div class="av">ME</div></div>
+  </div>
+  <div class="inbox">
+    <!-- chat list -->
+    <div class="clist">
+      <div class="chead">
+        <div class="fsearch" style="width:100%;margin:0">Name or number…</div>
+        <div class="chips"><span class="on">All <i>14</i></span><span>Unread <i>3</i></span><span>Needs reply <i>4</i></span><span>Mine</span><span>Unassigned <i>6</i></span><span>Done</span></div>
+      </div>
+      <div class="chat on"><span class="ava">A</span><div class="cm"><div class="l1"><b>Asha K</b><span class="t">10:42</span></div><div class="l2"><span class="pv">📷 Photo: the list</span><span class="un">2</span></div><div class="l3"><span class="pill blue">Customer · ₹1,240 due</span><span class="win">22 h left</span></div></div></div>
+      <div class="chat"><span class="ava">R</span><div class="cm"><div class="l1"><b>Rahul</b><span class="t">10:31</span></div><div class="l2"><span class="pv">🎤 Voice message</span><span class="un">1</span></div><div class="l3"><span class="pill grey">Not a customer yet</span><span class="win">23 h left</span></div></div></div>
+      <div class="chat"><span class="ava">F</span><div class="cm"><div class="l1"><b>Fathima Stores</b><span class="t">09:58</span></div><div class="l2"><span class="pv">Same as last week, plus 2 tins oil</span></div><div class="l3"><span class="pill blue">Customer</span><span class="who">Meena</span></div></div></div>
+      <div class="chat"><span class="ava">+</span><div class="cm"><div class="l1"><b>+971 50 123 4567</b><span class="t">Yesterday</span></div><div class="l2"><span class="pv dim">You: Ready by 5 ✓✓</span></div><div class="l3"><span class="win off">Closed · template only</span></div></div></div>
+      <div class="chat"><span class="ava">J</span><div class="cm"><div class="l1"><b>Joseph</b><span class="t">Yesterday</span></div><div class="l2"><span class="pv dim">📄 Document: PO-118.pdf</span></div><div class="l3"><span class="pill blue">Supplier</span><span class="who">Ravi</span></div></div></div>
+      <div class="chat"><span class="ava">S</span><div class="cm"><div class="l1"><b>Sneha</b><span class="t">Mon</span></div><div class="l2"><span class="pv dim">👍</span></div><div class="l3"><span class="pill blue">Customer</span></div></div></div>
+    </div>
+
+    <!-- thread -->
+    <div class="thread">
+      <div class="thead">
+        <span class="ava">A</span>
+        <div><b>Asha K</b><span class="sub">+91 94460 88633 · Asha (customer)</span></div>
+        <div class="r"><span class="win">Free replies for 22 h</span><span class="btn sm">Assign ▾</span><span class="btn sm">Done</span></div>
+      </div>
+      <div class="msgs">
+        <div class="day">Today</div>
+        <div class="b in">2 kg onion, 1 Aashirvaad atta 5 kg, 6 eggs, 1 Milma milk<span class="tm">10:38</span></div>
+        <div class="b in pic"><div class="photo">📷 photo of a handwritten list</div>the list<span class="tm">10:40</span></div>
+        <div class="b in voice"><span class="play">▶</span><span class="wave"></span><span class="dur">0:14</span><span class="tm">10:41</span></div>
+        <div class="b out">Got it. Onion is ₹38/kg today. Anything else?<span class="tm">10:42 <span class="tick">✓✓</span></span><span class="by">Meena</span></div>
+        <div class="b out ph">Sent with the boy, 15 mins<span class="tm">10:44 ✓</span><span class="by">From the phone</span></div>
+        <div class="b in doc"><span class="dico">PDF</span><div><b>Payment-UPI.pdf</b><span class="sub">1 page · 84 KB</span></div><span class="tm">10:46</span></div>
+      </div>
+      <div class="compose">
+        <div class="tools"><span class="btn sm">📎 Photo / PDF</span><span class="btn sm">Quick replies ▾</span><span class="btn sm dimb">Send bill</span><span class="btn sm dimb">Send statement</span></div>
+        <div class="tbox">Type a reply… <span class="dim">(Enter sends · Shift+Enter new line)</span><span class="btn pri" style="margin-left:auto">Send</span></div>
+      </div>
+    </div>
+
+    <!-- side panel -->
+    <div class="side">
+      <div class="box">
+        <h2>Asha <span class="pill blue">Customer</span><span class="r"><span class="btn sm">Open</span></span></h2>
+        <div class="pad">
+          <dl class="kv" style="grid-template-columns:96px 1fr">
+            <dt>Mobile</dt><dd>+91 94460 88633</dd>
+            <dt>Balance</dt><dd class="warn">₹1,240 due</dd>
+            <dt>Group</dt><dd>Retail</dd>
+          </dl>
+        </div>
+      </div>
+      <div class="box">
+        <h2>Last bills</h2>
+        <table><tbody>
+          <tr><td>INV-26-0912<span class="sub">22 Nov</span></td><td class="num">₹846</td><td><span class="pill red">Due</span></td></tr>
+          <tr><td>INV-26-0877<span class="sub">15 Nov</span></td><td class="num">₹394</td><td><span class="pill red">Part</span></td></tr>
+          <tr><td>INV-26-0801<span class="sub">8 Nov</span></td><td class="num">₹1,120</td><td><span class="pill blue">Paid</span></td></tr>
+        </tbody></table>
+      </div>
+      <div class="box dimbox">
+        <h2>Order from this chat <span class="pill grey">W3</span></h2>
+        <div class="pad dim" style="font-size:13px">Your connected AI assistant reads the chat (text, the photo of the list) and makes a draft order here for you to check and confirm.</div>
+      </div>
+      <div class="box">
+        <h2>Chat</h2>
+        <div class="pad">
+          <dl class="kv" style="grid-template-columns:96px 1fr">
+            <dt>Assigned</dt><dd>Meena</dd>
+            <dt>Number</dt><dd>+91 94460 00000 <span class="dim">via Quikpair</span></dd>
+          </dl>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ───────────── Screen 2: closed window, new customer ───────────── -->
+<div class="caption">2 · After 24 hours, and a number that isn't a customer yet
+  <small>WhatsApp allows free replies only for 24 hours after the customer's last message. After that the reply box becomes "Send a template" (a paid message, for staff allowed to send them). A chat from an unknown number offers "Add as customer" with the number filled in.</small></div>
+<div class="screen appblue" style="min-height:430px">
+  <div class="top">
+    <div class="m" style="padding-left:0">☰</div>
+    <div class="logo"><b>quikpair</b><span>Rahman Supermarket</span></div>
+    <div class="m">Home</div><div class="m">Sales <span class="car">▾</span></div><div class="m on">WhatsApp <span class="badge red">3</span></div>
+    <div class="right"><div class="newb">Actions</div><div class="av">ME</div></div>
+  </div>
+  <div class="inbox" style="grid-template-columns:1fr 330px;height:378px">
+    <div class="thread">
+      <div class="thead">
+        <span class="ava">+</span>
+        <div><b>+971 50 123 4567</b><span class="sub">Not a customer yet</span></div>
+        <div class="r"><span class="win off">Closed 3 h ago</span><span class="btn sm">Assign ▾</span><span class="btn sm">Done</span></div>
+      </div>
+      <div class="msgs" style="min-height:170px">
+        <div class="day">Yesterday</div>
+        <div class="b in">Do you deliver to Kakkanad?<span class="tm">09:12</span></div>
+        <div class="b out">Yes, free above ₹500<span class="tm">09:20 <span class="tick">✓✓</span></span><span class="by">Ravi</span></div>
+      </div>
+      <div class="compose">
+        <div class="closed">
+          <div><b>More than 24 hours since they last wrote</b><span class="sub">Only an approved template can be sent now. Meta charges for it.</span></div>
+          <span class="btn pri" style="margin-left:auto">Send a template…</span>
+        </div>
+      </div>
+    </div>
+    <div class="side">
+      <div class="box">
+        <h2>Not a customer yet</h2>
+        <div class="pad">
+          <p class="dim" style="font-size:13px">No customer or supplier has this number.</p>
+          <div class="acts-row" style="border:0;padding-top:0"><span class="btn pri">Add as customer</span><span class="btn">Link to a customer…</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ───────────── Screen 3: Super admin › business › WhatsApp (Quikpair) ───────────── -->
+<div class="caption">3 · Super admin › Businesses › (business) › WhatsApp
+  <small>Only Super admin switches the module on and connects the number. Quikpair is the default: paste the business's Quikpair API key, Test, then Connect. We register our webhook in Quikpair ourselves; nothing to copy. The business only sees "Connected: +91 … via Quikpair".</small></div>
+<div class="screen" style="min-height:640px">
+  <div class="top">
+    <div class="logo"><b>quikpair</b><span>Super admin</span></div>
+    <div class="m">Dashboard</div><div class="m on">Customers <span class="car">▾</span></div><div class="m">Devices &amp; connections <span class="car">▾</span></div><div class="m">Databases <span class="car">▾</span></div><div class="m">System log</div>
+    <div class="right"><div class="search">Find a business or owner… <span class="kbd">F3</span></div><div class="av">TL</div></div>
+  </div>
+  <main>
+    <div class="crumb">Businesses › Rahman Supermarket</div>
+    <div class="ph"><div><h1>Rahman Supermarket <span class="pill blue">Own database</span></h1><p>#12 · Supermarket Pro, paid until 31 Mar 2027</p></div></div>
+    <div class="ltabs"><span>Overview</span><span>Plan &amp; payments</span><span>Users</span><span>Data</span><span>Storage &amp; backup</span><span class="on">WhatsApp</span><span>PCs</span><span>Activity</span></div>
+    <div class="grid3">
+      <div class="col">
+        <div class="box">
+          <h2>WhatsApp module <span class="r"><span class="toggle"></span></span></h2>
+          <div class="pad dim" style="font-size:13px">On: the business sees WhatsApp in its menu, and its roles can be given the WhatsApp permissions. The business can't switch it on or off itself.</div>
+        </div>
+        <div class="box">
+          <h2>Number <span class="pill solid">Connected</span><span class="r"><span class="btn sm">Test</span><span class="btn sm">Change keys</span><span class="btn sm red">Disconnect</span></span></h2>
+          <div class="pad">
+            <dl class="kv">
+              <dt>Provider</dt><dd>Quikpair WhatsApp API</dd>
+              <dt>Number</dt><dd><b>+91 94460 00000</b> · Rahman Supermarket <span class="pill blue">Quality: green</span></dd>
+              <dt>API key</dt><dd class="mono">qp_wa_3f9a…••••</dd>
+              <dt>Webhook</dt><dd>Registered in Quikpair <span class="ok">✓</span> · last event 2 min ago</dd>
+              <dt>Connected</dt><dd>28 Nov 2026 by Thamjeed</dd>
+            </dl>
+          </div>
+        </div>
+      </div>
+      <div class="col">
+        <div class="box">
+          <h2>This month</h2>
+          <table><tbody>
+            <tr><td>Chats</td><td class="num">214</td></tr>
+            <tr><td>Messages in</td><td class="num">1,082</td></tr>
+            <tr><td>Messages out</td><td class="num">963</td></tr>
+            <tr><td>Not delivered</td><td class="num warn">7</td></tr>
+          </tbody></table>
+        </div>
+        <div class="hint">Templates, automatic bill / receipt messages and the bot are set here in W2–W4.</div>
+      </div>
+    </div>
+  </main>
+  <div class="veil" style="top:250px">
+    <div class="modal">
+      <h3>Connect a WhatsApp number</h3>
+      <div class="body">
+        <div><label>Provider</label><div class="presets"><span class="on">Quikpair</span><span>Meta (direct)</span><span class="dim" style="border-style:dashed">MSG91 · later</span><span class="dim" style="border-style:dashed">Infobip · later</span></div></div>
+        <div><label>Quikpair API key</label><div class="input mono">qp_wa_3f9a1c_9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a</div>
+          <p class="note">Quikpair › WhatsApp › API &amp; Webhooks › New API key. Tick messages, media, templates and <b>webhooks:manage</b>.</p></div>
+        <div class="steps"><div><span class="ok">✓</span>Key accepted</div><div><span class="ok">✓</span>Number +91 94460 00000 · Rahman Supermarket · quality green</div></div>
+      </div>
+      <div class="foot"><span class="btn">Cancel</span><span class="btn">Test</span><span class="btn pri">Connect</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- ───────────── Screen 4: Meta direct ───────────── -->
+<div class="caption">4 · The same, with Meta direct
+  <small>For a business with its own Meta app. Four values from the Meta app; after Connect, the webhook URL and verify token are shown to paste into the Meta app (WhatsApp › Configuration), with Copy buttons. "Waiting for the first event" until Meta calls in.</small></div>
+<div class="screen" style="min-height:560px">
+  <div class="top">
+    <div class="logo"><b>quikpair</b><span>Super admin</span></div>
+    <div class="m">Dashboard</div><div class="m on">Customers <span class="car">▾</span></div>
+  </div>
+  <div class="veil" style="top:52px;background:rgba(18,28,46,.2)">
+    <div class="modal" style="width:620px">
+      <h3>Connect a WhatsApp number</h3>
+      <div class="body">
+        <div><label>Provider</label><div class="presets"><span>Quikpair</span><span class="on">Meta (direct)</span><span class="dim" style="border-style:dashed">MSG91 · later</span><span class="dim" style="border-style:dashed">Infobip · later</span></div></div>
+        <div class="fields">
+          <div><label>Phone number ID</label><div class="input mono">1098765432</div></div>
+          <div><label>WhatsApp account ID</label><div class="input mono">2223334445</div></div>
+          <div class="full"><label>Permanent access token</label><div class="input mono">EAAG••••••••••••••••</div></div>
+          <div class="full"><label>App secret</label><div class="input mono">••••••••••••</div><p class="note">Checks that webhook calls really come from Meta.</p></div>
+        </div>
+        <div class="box" style="border-color:var(--accent)">
+          <h2>Paste into the Meta app <span class="pill grey">Waiting for the first event</span></h2>
+          <div class="pad">
+            <dl class="kv" style="grid-template-columns:110px 1fr auto">
+              <dt>Callback URL</dt><dd class="mono">https://app.quikpair.com/api/whatsapp/hook/k2v9…</dd><dd><span class="btn sm">Copy</span></dd>
+              <dt>Verify token</dt><dd class="mono">p7x2m…q4</dd><dd><span class="btn sm">Copy</span></dd>
+            </dl>
+            <p class="note">Subscribe to <b>messages</b> (and <b>smb_message_echoes</b> for a number also used in the WhatsApp Business app).</p>
+          </div>
+        </div>
+      </div>
+      <div class="foot"><span class="btn">Close</span><span class="btn">Test</span><span class="btn pri">Connect</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- ───────────── Screen 5: Super admin › WhatsApp ───────────── -->
+<div class="caption">5 · Super admin › WhatsApp (new, under Devices &amp; connections)
+  <small>Every connected number in one list, so a broken connection stands out. Rows open the business's WhatsApp tab.</small></div>
+<div class="screen" style="min-height:400px">
+  <div class="top">
+    <div class="logo"><b>quikpair</b><span>Super admin</span></div>
+    <div class="m">Dashboard</div><div class="m">Customers <span class="car">▾</span></div><div class="m on">Devices &amp; connections <span class="car">▾</span></div><div class="m">Databases <span class="car">▾</span></div>
+  </div>
+  <main>
+    <div class="ph"><div><h1>WhatsApp</h1><p>Numbers connected for businesses. A business's number is connected on its WhatsApp tab.</p></div></div>
+    <div class="toolbar"><div class="tabs"><span class="on">All <i>9</i></span><span>Quikpair <i>7</i></span><span>Meta <i>2</i></span><span>Problems <i>1</i></span></div><div class="fsearch">Business or number…</div></div>
+    <div class="box">
+      <table>
+        <thead><tr><th>Business</th><th>Number</th><th>Provider</th><th>Status</th><th>Last event</th><th class="num">Chats this month</th></tr></thead>
+        <tbody>
+          <tr><td><b style="color:var(--brand)">Rahman Supermarket</b><span class="sub">#12</span></td><td>+91 94460 00000</td><td>Quikpair</td><td><span class="pill solid">Connected</span></td><td>2 min ago</td><td class="num">214</td></tr>
+          <tr><td><b style="color:var(--brand)">Fresh Chicken Kakkanad</b><span class="sub">#5</span></td><td>+91 98470 11111</td><td>Quikpair</td><td><span class="pill solid">Connected</span></td><td>11 min ago</td><td class="num">96</td></tr>
+          <tr><td><b style="color:var(--brand)">Gulf Mart</b><span class="sub">#21</span></td><td>+971 50 765 4321</td><td>Meta</td><td><span class="pill red">Error</span><span class="sub warn">Token expired (code 190)</span></td><td>3 days ago</td><td class="num">40</td></tr>
+          <tr><td><b style="color:var(--brand)">Noor Pharmacy</b><span class="sub">#17</span></td><td>+91 90611 22222</td><td>Meta</td><td><span class="pill grey">Waiting</span><span class="sub">No event yet — paste the URL in the Meta app</span></td><td class="dim">—</td><td class="num">0</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+</div>
+
+<!-- ───────────── Screen 6: the business's Settings › Modules ───────────── -->
+<div class="caption">6 · The business's Settings › Modules
+  <small>WhatsApp is listed like the others but can't be switched here: "Switched on by your provider" (or "Ask your provider").</small></div>
+<div class="screen appblue" style="min-height:300px">
+  <div class="top">
+    <div class="m" style="padding-left:0">☰</div>
+    <div class="logo"><b>quikpair</b><span>Rahman Supermarket</span></div>
+    <div class="m">Home</div><div class="m on">Settings</div>
+  </div>
+  <main>
+    <div class="crumb">Settings › Modules</div>
+    <div class="box" style="max-width:760px">
+      <table><tbody>
+        <tr><td><b>Online store</b><span class="sub">Sell online through your own website or app, using the Store API</span></td><td style="width:60px"><span class="toggle off"></span></td></tr>
+        <tr><td><b>AI assistants</b><span class="sub">Connect Claude, ChatGPT and other AI apps to work as a signed-in user</span></td><td><span class="toggle"></span></td></tr>
+        <tr><td><b>WhatsApp</b><span class="sub">Chats, automatic bill and receipt messages, bot, orders from chat</span><span class="sub">🔒 Switched on by your provider · +91 94460 00000 via Quikpair</span></td><td><span class="toggle" style="opacity:.45"></span></td></tr>
+      </tbody></table>
+    </div>
+  </main>
+</div>
+</body>
+</html>
