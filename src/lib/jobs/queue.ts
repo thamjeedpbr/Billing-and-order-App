@@ -22,6 +22,8 @@ export const JOB_REGISTRY: Record<string, { class: JobClass; handler: (job: type
   // docs/30 §4: video uploads that never finished are marked failed (daily)
   video_housekeep: { class: "light", handler: async () => ({ done: true, result: await (await import("@/lib/services/video")).videoHousekeep(await getDb()) }) },
   whatsapp_send: { class: "light", handler: async (job) => (await import("@/lib/services/whatsapp")).whatsappSendJob(job) },
+  // docs/31 §B3 — a file in a WhatsApp chat, copied from the provider into the business's store once
+  whatsapp_media: { class: "light", handler: async (job) => (await import("@/lib/services/whatsapp-inbox")).waMediaJob(job) },
   // docs/12 §6a — platform email (welcome, plan reminders); a failure retries with back-off
   mail_send: { class: "light", handler: async (job) => (await import("@/lib/mail/send")).mailSendJob(job) },
   // docs/12 §6b — after a change of file store: copy the owner's files from the store before, a slice per run
@@ -29,6 +31,7 @@ export const JOB_REGISTRY: Record<string, { class: JobClass; handler: (job: type
   // docs/12 §6c — every business's data to its store each night (and "Back up now"); old copies deleted
   backup_daily: { class: "light", handler: async (job) => (await import("@/lib/services/backups")).backupDailyJob(job) },
   backup_now: { class: "light", handler: async (job) => (await import("@/lib/services/backups")).backupNowJob(job) },
+  backup_check: { class: "light", handler: async (job) => (await import("@/lib/services/backups")).backupCheckJob(job) },
   subscription_reminders: { class: "light", handler: async () => ({ done: true, result: await (await import("@/lib/services/mail-notices")).subscriptionReminders() }) },
   // docs/27 §7d: ask Razorpay to refund an online payment (the refund row is already in the books), retried with back-off
   razorpay_refund: { class: "light", handler: async (job) => (await import("@/lib/services/online-pay")).razorpayRefundJob(job) },

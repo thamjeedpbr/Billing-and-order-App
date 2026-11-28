@@ -10,6 +10,8 @@ export const LOCAL_TABLES = [
   "auth_audit", "stock_levels", "countries", "ai_connections", "ai_tool_calls", "ai_write_claims", "oauth_clients", "oauth_codes", "store_api_keys", "store_api_errors",
   "ecom_customer_sessions", "ecom_otp_requests", "ecom_payment_accounts", "ecom_online_payments", "platform_settings",
   "log_databases", "log_outbox", "security_attempts", "database_sizes", "zatca_units", "zatca_documents",
+  // docs/31: WhatsApp is online only — chats stay on the website's database, the desktop reads them while online
+  "wa_channels", "wa_conversations", "wa_messages",
 ] as const;
 
 /** The website's databases. A PC's node is its licence series ("S1"…); "L" before it has one (development). */

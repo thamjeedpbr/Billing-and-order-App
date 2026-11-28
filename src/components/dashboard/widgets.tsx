@@ -43,17 +43,17 @@ export async function KpiTiles({ session, f, access }: { session: Session; f: Re
   const today = change(k.today, k.yesterday), month = change(k.month, k.prevMonth);
   const tiles: ReactNode[] = [];
   if (t.sales) {
-    tiles.push(<Stat key="today" label="Sales today" value={money(k.today, sym)} tone="green" href={reportHref("daily-sales", f, "range=today")}
+    tiles.push(<Stat slim key="today" label="Sales today" value={money(k.today, sym)} tone="green" href={reportHref("daily-sales", f, "range=today")}
       hint={`${k.todayCount ?? 0} bills${today ? ` · ${today} vs yesterday` : ` · yesterday ${money(k.yesterday, sym)}`}`} />);
-    tiles.push(<Stat key="month" label="Sales this month" value={money(k.month, sym)} tone="green" href={reportHref("daily-sales", f, "range=this_month")}
+    tiles.push(<Stat slim key="month" label="Sales this month" value={money(k.month, sym)} tone="green" href={reportHref("daily-sales", f, "range=this_month")}
       hint={month ? `${month} vs same days last month` : `Last month to date ${money(k.prevMonth, sym)}`} />);
   }
-  if (t.profit) tiles.push(<Stat key="profit" label="Gross profit (month)" value={money(k.profit, sym)} tone={Number(k.profit) >= 0 ? "green" : "red"} href={reportHref("profit-by-day", f, "range=this_month")} hint="Net sales − cost of goods" />);
-  if (t.purchases) tiles.push(<Stat key="purchases" label="Purchases (month)" value={money(k.purchases, sym)} tone="blue" href={reportHref("purchases", f, "range=this_month")} hint="Received bills" />);
-  if (t.expenses) tiles.push(<Stat key="expenses" label="Expenses (month)" value={money(k.expenses, sym)} tone="amber" href={reportHref("expenses", f, "range=this_month")} />);
-  if (t.receivable) tiles.push(<Stat key="recv" label="To collect" value={money(k.receivable, sym)} tone={Number(k.receivable) > 0.005 ? "red" : "neutral"} href={reportHref("receivables-ageing", f)} hint="Open customer invoices" />);
-  if (t.payable) tiles.push(<Stat key="pay" label="To pay" value={money(k.payable, sym)} tone={Number(k.payable) > 0.005 ? "amber" : "neutral"} href={reportHref("payables-ageing", f)} hint="Open supplier bills" />);
-  if (t.stockValue) tiles.push(<Stat key="stock" label="Stock value" value={money(k.stockValue, sym)} tone="blue" href={reportHref("stock-value", f)} hint="At FIFO cost" />);
+  if (t.profit) tiles.push(<Stat slim key="profit" label="Gross profit (month)" value={money(k.profit, sym)} tone={Number(k.profit) >= 0 ? "green" : "red"} href={reportHref("profit-by-day", f, "range=this_month")} hint="Net sales − cost of goods" />);
+  if (t.purchases) tiles.push(<Stat slim key="purchases" label="Purchases (month)" value={money(k.purchases, sym)} tone="blue" href={reportHref("purchases", f, "range=this_month")} hint="Received bills" />);
+  if (t.expenses) tiles.push(<Stat slim key="expenses" label="Expenses (month)" value={money(k.expenses, sym)} tone="amber" href={reportHref("expenses", f, "range=this_month")} />);
+  if (t.receivable) tiles.push(<Stat slim key="recv" label="To collect" value={money(k.receivable, sym)} tone={Number(k.receivable) > 0.005 ? "red" : "neutral"} href={reportHref("receivables-ageing", f)} hint="Open customer invoices" />);
+  if (t.payable) tiles.push(<Stat slim key="pay" label="To pay" value={money(k.payable, sym)} tone={Number(k.payable) > 0.005 ? "amber" : "neutral"} href={reportHref("payables-ageing", f)} hint="Open supplier bills" />);
+  if (t.stockValue) tiles.push(<Stat slim key="stock" label="Stock value" value={money(k.stockValue, sym)} tone="blue" href={reportHref("stock-value", f)} hint="At FIFO cost" />);
   if (!tiles.length) return null;
   return <div className="mb-3 grid grid-cols-2 gap-2 lg:grid-cols-4">{tiles}</div>;
 }
@@ -172,6 +172,7 @@ export async function StockWidget({ session, f }: { session: Session; f: ReportF
 // ---------------------------------------------------------------- recent activity
 const KIND = { sale: { label: "Sale", tone: "green" }, purchase: { label: "Purchase", tone: "blue" }, expense: { label: "Expense", tone: "amber" } } as const;
 const PAY_TONE: Record<string, "green" | "amber" | "red"> = { paid: "green", partial: "amber", due: "red" };
+const PAY_WORD: Record<string, string> = { paid: "Paid", partial: "Part paid", due: "Not paid" };
 export async function RecentWidget({ session, f }: { session: Session; f: ReportFilters }) {
   const rows = await recentDocs(session, f), sym = symOf(session);
   return (
@@ -184,7 +185,7 @@ export async function RecentWidget({ session, f }: { session: Session; f: Report
               <Link href={r.href} className="shrink-0 whitespace-nowrap font-mono text-[12px] text-brand-2 hover:underline">{r.docNo}</Link>
               <span className="hidden min-w-0 truncate text-ink-soft sm:inline">{r.contact ?? ""}</span>
               <span className="ml-auto hidden shrink-0 text-[11px] text-ink-soft sm:inline">{fmtDateTime(r.at)}</span>
-              {r.status === "cancelled" ? <Badge tone="red">Cancelled</Badge> : r.paymentStatus && PAY_TONE[r.paymentStatus] ? <Badge tone={PAY_TONE[r.paymentStatus]}>{r.paymentStatus}</Badge> : null}
+              {r.status === "cancelled" ? <Badge tone="red">Cancelled</Badge> : r.paymentStatus && PAY_TONE[r.paymentStatus] ? <Badge tone={PAY_TONE[r.paymentStatus]}>{PAY_WORD[r.paymentStatus]}</Badge> : null}
               <span className="ml-auto shrink-0 text-right font-semibold tabular-nums sm:ml-0 sm:w-24">{money(r.total, sym)}</span>
             </li>
           ))}

@@ -32,7 +32,7 @@ export async function ContactList({ kind, searchParams }: { kind: "customer" | "
         {can(session, "contact.export") && <ExportContactsButton query={params} filename={`${kind}s`} />}
         {canCreate && <LinkButton href={`/contacts/new?kind=${kind}`} variant="primary" hotkey="F2" data-hotkey="new">New {kind}</LinkButton>}
       </>} />
-      <Suspense fallback={<StatsSkeleton n={4} />}><Kpis session={session} kind={kind} link={link} /></Suspense>
+      <Suspense fallback={<StatsSkeleton n={4} slim />}><Kpis session={session} kind={kind} link={link} /></Suspense>
       <Toolbar>
         <form className="flex flex-wrap gap-1.5">
           <SearchBox defaultValue={q} placeholder="Search name, mobile, code, tax no.…" className="w-72" hidden={{ status: status !== "active" ? status : undefined, due: due !== "any" ? due : undefined, group: groupId ? String(groupId) : undefined }} />
@@ -55,11 +55,11 @@ async function Kpis({ session, kind, link }: { session: Session; kind: "customer
   const k = await contactKpis(session, kind);
   const sym = session.business!.currencySymbol ?? "₹";
   return (
-    <div className={`mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4 ${STAT_STRIP}`}>
-      <Stat label={kind === "customer" ? "Total due from customers" : "Total we owe suppliers"} value={fmt(k.due, sym)} hint={`${k.withDue} ${kind}${k.withDue === 1 ? "" : "s"} with a balance`} tone={Number(k.due) > 0 ? "amber" : "green"} href={link({ due: "due" })} />
-      <Stat label="Overdue" value={k.overdue} hint="past pay terms (30 days when none)" tone={k.overdue ? "red" : "neutral"} href={link({ due: "overdue" })} />
-      <Stat label={kind === "customer" ? "Advances / credit held" : "They owe us"} value={fmt(k.credit, sym)} tone={Number(k.credit) > 0 ? "blue" : "neutral"} href={link({ due: "credit" })} />
-      <Stat label={`Active ${kind}s`} value={k.count} />
+    <div className={`mb-2 grid grid-cols-2 gap-2 lg:grid-cols-4 ${STAT_STRIP}`}>
+      <Stat slim label={kind === "customer" ? "Total due from customers" : "Total we owe suppliers"} value={fmt(k.due, sym)} hint={`${k.withDue} ${kind}${k.withDue === 1 ? "" : "s"} with a balance`} tone={Number(k.due) > 0 ? "amber" : "green"} href={link({ due: "due" })} />
+      <Stat slim label="Overdue" value={k.overdue} hint="past pay terms (30 days when none)" tone={k.overdue ? "red" : "neutral"} href={link({ due: "overdue" })} />
+      <Stat slim label={kind === "customer" ? "Advances / credit held" : "They owe us"} value={fmt(k.credit, sym)} tone={Number(k.credit) > 0 ? "blue" : "neutral"} href={link({ due: "credit" })} />
+      <Stat slim label={`Active ${kind}s`} value={k.count} />
     </div>
   );
 }

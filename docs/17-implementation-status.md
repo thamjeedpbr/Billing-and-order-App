@@ -248,3 +248,59 @@ No migration.
 - **Screens follow the permissions:** nav uses the same keys as the pages (`a|b` = any of them, no more `module.*` for repair / rental / commissions); costs hidden server-side without the key (production batch cost and recipe costs `manufacturing.recipe.view_cost`, price sheet and product form cost `product.view_purchase_price`, stock value and stock-document values, used-device buy totals `used_devices.view_buy_price`, commissions columns in reports `commissions.view_all`); report links and contact tabs only to what the user may open; buttons gated (print / share, drafts, bill rate / discount / date, POS send / hand over / cancel / receipt, register close, P&L / Balance Sheet tabs, expense categories, CRUD `?new` / `?edit`, recipe save, production finalise, adjustment cost, trip end, stock history, suppliers / recipes / productions links, rental CSV `report.export`); Modules and Devices settings use `settings.modules` / `settings.devices` (Managers get them by default); kitchen fields, kitchen filter and feedback kind tabs follow the modules.
 - **Server checks added:** bill date needs `sale.edit_date` (else dated now; an edited invoice keeps its date), production finalise needs `manufacturing.production.finalise`, contact edit needs the key for its kind. No migration, no new keys. tests/branch-access.test.ts. Checked on the live site with a Cashier limited to one shop, 2026-11-28.
 - **Paying suppliers is its own key, 2026-11-28:** `payment.pay_supplier` (with `payment.pay_contact_due`, `canPayDues` in lib/auth/session.ts). Counter staff (Cashier) take customer money only: Make payment, the counter's Pay money, the supplier list / page Pay buttons and `settleContactTx` (every way of paying a contact's dues) refuse suppliers without it. The first `db:permissions` after deploy gives it to every role and user override holding `payment.pay_contact_due` except roles named Cashier (`PERMISSION_GRANTS_ON_ADD`, provision.ts); later seeds leave it to the admin. Also: a supplier wallet top-up (and its edit) needs it (`assertMayMove`, wallet-post.ts), and Many payments at once offers a contact only the modes the user may post (`contactModes`, money-post.ts). tests/supplier-pay.test.ts.
+
+## Storage & backup per business from Super admin, 2026-11-28 — docs/31 Part A (S1)
+
+**Super admin › Businesses › (business) › Storage & backup**, a new tab:
+
+- **File store:** the platform default or its own store. It uses `StorageForm`'s new "admin" mode: test, then save, then copy across.
+- **Managed by you** (`storage_configs.locked_by_admin`): the business's Settings › Storage becomes a read-only summary, and its storage and keep-time actions are refused.
+- **Backup destinations** (`backup_targets`):
+  - the file store, or a separate S3-compatible store, with a folder;
+  - an optional second copy;
+  - optional encryption (AES-256-GCM, passphrase sealed; one is made and shown once if left blank).
+- **Schedule:**
+  - on/off;
+  - time of day in the business's time zone (the job is now hourly);
+  - keep days, plus monthly copies;
+  - Back up now;
+  - **Check** a copy (fetch, open, checksum, read every table, compare rows with when it was made).
+- **Backups list:** destination, monthly / by hand, encrypted, checked, "in the store before".
+
+**Other screens:**
+
+- **Super admin › Storage** now lists every business: files, where backups go, last day's result for each copy, keep time, and who manages it. It also has the default time and monthly copies.
+- **Settings › Backups** shows where copies go. Encrypted ones download through `/api/backups/<id>`.
+
+**Code:**
+
+- Migration `0058_backup_targets`.
+- `lib/files/backup-format.ts`, `lib/files/backup-store.ts`.
+- `services/backups.ts` rewritten (one export saved to each destination, a run per destination, `backup_check` job).
+- `services/storage-backup-admin.ts`, `components/admin/StorageBackupTab.tsx`.
+- Routes `api/admin/backups/[id]` and `api/backups/[id]`.
+
+No new permission keys: Super admin only, and the business keeps `settings.storage` / `settings.backup`.
+
+**Tests:** `tests/backup-format.test.ts`, `tests/storage.test.ts` (time zones, monthly), `tests/backups.test.ts` (DB with an in-memory S3).
+
+**Not done:**
+
+- a platform-wide default backup destination;
+- encrypted files in the desktop Restore;
+- a real restore into a throw-away database (the Worker can't create one).
+
+## WhatsApp module W1, 2026-11-28 — docs/31 §B9
+
+- **Module:** `whatsapp`, switched on by Super admin only (`adminOnly`).
+- **Permissions:** nine `whatsapp.*` keys.
+- **Migration `0059_whatsapp`:** `wa_channels` (control DB), `wa_conversations` and `wa_messages` (the business's DB). All three are left out of PC sync.
+- **Drivers:** Quikpair and Meta direct behind one `WaDriver`.
+- **Webhook:** `/api/whatsapp/hook/<id>`, signed. Repeats are ignored and a message status never goes backwards.
+- **Media:** a `whatsapp_media` job copies files into the business's store.
+- **Inbox:** server actions for listing, reading (with blue ticks), replying inside the 24-hour window, assigning and marking done.
+- **Super admin:** connect, test and disconnect.
+- **Tests:** `tests/whatsapp-drivers.test.ts`, `tests/whatsapp-inbox.test.ts`.
+- **Screens** (mock-up `docs/mockups/whatsapp-inbox.html`): the inbox `/whatsapp` (chats, the open chat, reply, photo / PDF send, assign, done, customer panel with balance and last bills, Add as customer); a "WhatsApp" menu tab with the unread count; Super admin › business › WhatsApp tab and Super admin › WhatsApp list; the greyed row in Settings › Modules.
+- **Deploy:** migrations 0058 and 0059, then `pnpm db:seed` for the `whatsapp.*` keys.
+- **Not built yet:** templates, automatic bill / receipt messages (W2), orders from a chat (W3), bot and flows (W4).

@@ -14,6 +14,7 @@ import { QuickWindows } from "./QuickWindows";
 import { KeySheet } from "./KeySheet";
 import { BluetoothPrinting } from "@/components/print/BluetoothPrinting";
 import { AiButton, AiPanel } from "./AiAssistant";
+import { UnreadBadge } from "@/components/whatsapp/UnreadBadge";
 
 type Quick = (typeof QUICK_NEW)[number];
 type Props = { nav: NavGroup[]; quickNew: Quick[]; business: string; location: string; user: string; roles: string; signOut: () => Promise<void>; children: React.ReactNode;
@@ -203,7 +204,7 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
           const only = g.items.length === 1 && !g.items[0]?.soon ? g.items[0] : undefined;
           if (only) return (
             <Link key={g.title} href={only.href} onClick={() => setOpen(null)} onMouseEnter={() => open && setOpen(null)} className={tab(active)}>
-              {g.title}
+              {g.title}{only.badge && <UnreadBadge onBlue />}
             </Link>
           );
           const isOpen = open === g.title;
@@ -217,7 +218,7 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
                   {g.items.map((i) => i.soon
                     ? <span key={i.href}><span className="flex items-center gap-2"><Icon name={i.icon} className="h-4 w-4" />{i.label}</span><em className="not-italic text-[10px]">soon</em></span>
                     : <Link key={i.href} href={i.href} className={isActive(path, i.href) ? "!bg-brand-soft font-semibold !text-accent-2" : ""}>
-                        <span className="flex items-center gap-2.5"><Icon name={i.icon} className={`h-[18px] w-[18px] ${isActive(path, i.href) ? "text-accent" : "text-ink-soft"}`} />{i.label}</span>{i.hotkey && <span className="kbd text-ink-soft">{i.hotkey}</span>}
+                        <span className="flex items-center gap-2.5"><Icon name={i.icon} className={`h-[18px] w-[18px] ${isActive(path, i.href) ? "text-accent" : "text-ink-soft"}`} />{i.label}{i.badge && <UnreadBadge />}</span>{i.hotkey && <span className="kbd text-ink-soft">{i.hotkey}</span>}
                       </Link>)}
                 </div>
               )}
@@ -239,7 +240,7 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
                       <div className="px-2.5 pb-0.5 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-ink-soft">{g.title}</div>
                       {g.items.filter((i) => !i.soon).map((i) => (
                         <Link key={i.href + i.label} href={i.href} className={isActive(path, i.href) ? "!bg-brand-soft font-semibold !text-accent-2" : ""}>
-                          <span className="flex items-center gap-2.5"><Icon name={i.icon} className={`h-[18px] w-[18px] ${isActive(path, i.href) ? "text-accent" : "text-ink-soft"}`} />{i.label}</span>{i.hotkey && <span className="kbd text-ink-soft">{i.hotkey}</span>}
+                          <span className="flex items-center gap-2.5"><Icon name={i.icon} className={`h-[18px] w-[18px] ${isActive(path, i.href) ? "text-accent" : "text-ink-soft"}`} />{i.label}{i.badge && <UnreadBadge />}</span>{i.hotkey && <span className="kbd text-ink-soft">{i.hotkey}</span>}
                         </Link>
                       ))}
                     </div>
@@ -330,7 +331,7 @@ function Sidebar({ nav, path, autoFocus, onNavigate, who }: { nav: NavGroup[]; p
                   ? <div key={i.href} className="flex h-8 items-center gap-2.5 rounded-md px-2 text-[#a1a7b0] max-sm:h-11" title="Coming soon"><Icon name={i.icon} className="h-[17px] w-[17px]" />{i.label}</div>
                   : <Link key={i.href} href={i.href} onClick={() => setQ("")}
                       className={`flex h-8 items-center gap-2.5 rounded-md px-2 font-medium max-sm:h-11 ${current ? "bg-brand-soft text-accent-2" : hit ? "bg-sel text-accent-2 ring-1 ring-accent/30" : "text-ink hover:bg-zebra"}`}>
-                      <Icon name={i.icon} className={`h-[17px] w-[17px] ${current || hit ? "text-accent" : "text-ink-soft"}`} /><Highlight text={i.label} term={term} />
+                      <Icon name={i.icon} className={`h-[17px] w-[17px] ${current || hit ? "text-accent" : "text-ink-soft"}`} /><Highlight text={i.label} term={term} />{i.badge && <UnreadBadge />}
                     </Link>;
               })}
             </div>
@@ -397,8 +398,8 @@ function Hotkeys() {
         // screens without a form (Make payment): their Save button
         if (!f) { const b = scope().querySelector<HTMLButtonElement>('[data-hotkey="save"]'); if (b) { e.preventDefault(); if (!b.disabled) b.click(); } return; }
         if (f) { e.preventDefault(); /* Save greyed out = nothing to save yet: Ctrl+S does what a click would */ if (f.querySelector("[type=submit]") && !f.querySelector("[type=submit]:not(:disabled)")) return; (f as HTMLFormElement).requestSubmit(); } }
-      // a record page's own letter keys (P print, S share, R return…): a button marked data-key="p", only when nothing else has the keyboard
-      else if (/^[a-z]$/i.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !inField && !(e.target as HTMLElement).isContentEditable && scope() === document
+      // a page's own letter keys (P print, S share, R return…; 1–6 the Home start keys): a button marked data-key="p", only when nothing else has the keyboard
+      else if (/^[a-z0-9]$/i.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !inField && !(e.target as HTMLElement).isContentEditable && scope() === document
         && !document.querySelector("[aria-modal='true'], [role='menu']")) {
         for (const w of document.querySelectorAll<HTMLElement>(`[data-key="${e.key.toLowerCase()}"]`)) {
           const b = w.matches("a,button") ? w : w.querySelector<HTMLElement>("a[href],button:not(:disabled)");

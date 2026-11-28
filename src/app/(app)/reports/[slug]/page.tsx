@@ -6,7 +6,7 @@ import { canSee, readFilters, runReport } from "@/lib/reports/run";
 import { reportLocations } from "@/lib/reports/sql";
 import { RANGE_LABELS } from "@/lib/reports/range";
 import type { ReportDef, ReportFilters } from "@/lib/reports/types";
-import { LinkButton, PageHeader, StatsSkeleton, TableSkeleton } from "@/components/ui";
+import { Keyed, KeyLine, LinkButton, PageHeader, StatsSkeleton, TableSkeleton } from "@/components/ui";
 import { ReportToolbar, ReportViewTabs } from "@/components/reports/ReportToolbar";
 import { KpiRow, ReportTable } from "@/components/reports/ReportTable";
 import { fmtDate } from "@/lib/format";
@@ -38,7 +38,8 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
 
   return (
     <div>
-      <PageHeader title={report.title} subtitle={subtitle} actions={<>{report.download && can(session, "report.export") && <LinkButton href={`/reports/${slug}/download${qs ? `?${qs}` : ""}`} prefetch={false}>{report.download.label}</LinkButton>}{report.links?.filter((l) => linkOk(session, l)).map((l) => <LinkButton key={l.href} href={l.href}>{l.label}</LinkButton>)}<LinkButton href="/reports">All reports</LinkButton></>} />
+      <PageHeader title={report.title} subtitle={subtitle} actions={<>{report.download && can(session, "report.export") && <Keyed k="D" label={report.download.label.toLowerCase()}><LinkButton href={`/reports/${slug}/download${qs ? `?${qs}` : ""}`} prefetch={false}>{report.download.label}</LinkButton></Keyed>}{report.links?.filter((l) => linkOk(session, l)).map((l) => <LinkButton key={l.href} href={l.href}>{l.label}</LinkButton>)}<Keyed k="A" label="all reports"><LinkButton href="/reports">All reports</LinkButton></Keyed></>} />
+      <KeyLine keys={[["P", "print"], can(session, "report.export") && ["X", "export CSV"], !!report.download && can(session, "report.export") && ["D", report.download.label.toLowerCase()], ["A", "all reports"]]} />
       {report.views && <ReportViewTabs views={report.views} value={f.view} href={href} />}
       <ReportToolbar report={report} f={f} locations={locations} params={paramDefs} href={href} canExport={can(session, "report.export")} printHref={`/print/reports/${slug}${qs ? `?${qs}` : ""}`} exportHref={`/reports/${slug}/export${qs ? `?${qs}` : ""}`} />
       <p className="mb-2 text-[11.5px] text-ink-soft max-sm:hidden">{report.description}</p>

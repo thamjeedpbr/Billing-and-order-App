@@ -78,7 +78,7 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
         }
       />
 
-      <Suspense fallback={<StatsSkeleton n={4} />}>
+      <Suspense fallback={<StatsSkeleton n={4} slim />}>
         <Kpis session={session} link={link} status={status} online={online} />
       </Suspense>
 
@@ -168,13 +168,13 @@ async function Kpis({ session, link, status, online }: { session: Session; link:
   ].map((t) => ({ ...t, href: link({ status: t.value }) }));
   return (<>
     <BoardTabs status={status} tabs={tabs} />
-    <div className={`mb-3 grid grid-cols-2 gap-3 max-sm:!hidden ${online ? "lg:grid-cols-5" : "lg:grid-cols-4"} ${STAT_STRIP}`}>
-      {online && <Stat label="Online — to confirm" value={k.onlineToConfirm} tone="blue" href={link({ status: "draft", from: "online" })}
+    <div className={`mb-2 grid grid-cols-2 gap-2 max-sm:!hidden ${online ? "lg:grid-cols-5" : "lg:grid-cols-4"} ${STAT_STRIP}`}>
+      {online && <Stat slim label="Online, to confirm" value={k.onlineToConfirm} tone="blue" href={link({ status: "draft", from: "online" })}
         hint={k.onlineToConfirm ? [k.onlineOldest ? `Oldest ${waited(k.onlineOldest)}` : "", k.onlinePaid ? `${k.onlinePaid} paid online` : ""].filter(Boolean).join(" · ") : "None waiting"} />}
-      <Stat label="Open orders" value={k.open} hint="In preparation" href={link({ status: "open" })} tone="blue" />
-      <Stat label="Ready to invoice" value={k.ready} hint="Kitchen finished" href={link({ status: "ready" })} tone="green" />
-      <Stat label="To deliver" value={k.toDeliver} hint="Billed & ready — hand over" href={link({ status: "to_deliver" })} tone="amber" />
-      <Stat label="Invoiced today" value={k.invoicedToday} hint={`Open value ${fmt(k.totalOpenAmt, sym)}`} href={link({ status: "invoiced" })} />
+      <Stat slim label="Open orders" value={k.open} hint="In preparation" href={link({ status: "open" })} tone="blue" />
+      <Stat slim label="Ready to bill" value={k.ready} hint="Kitchen finished" href={link({ status: "ready" })} tone="green" />
+      <Stat slim label="To hand over" value={k.toDeliver} hint="billed and ready" href={link({ status: "to_deliver" })} tone="amber" />
+      <Stat slim label="Billed today" value={k.invoicedToday} hint={`Open value ${fmt(k.totalOpenAmt, sym)}`} href={link({ status: "invoiced" })} />
     </div>
   </>);
 }

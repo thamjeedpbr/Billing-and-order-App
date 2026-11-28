@@ -7,7 +7,7 @@ import { sign } from "@/lib/auth/signing";
  * authorised actions. The topic carries an HMAC so it can't be guessed from the location id.
  */
 /** A screen family: kitchen / counter order screens, or the repair board and list (their own topic per location). */
-export type LiveKind = "orders" | "repairs";
+export type LiveKind = "orders" | "repairs" | "whatsapp";
 async function topicFor(locationId: number, kind: LiveKind = "orders"): Promise<string> {
   // businesses with their own database number locations from 1 too: their topics carry the business (docs/20)
   const scope = await (await import("@/lib/db/tenant")).tenantScopeKey();
@@ -43,6 +43,16 @@ async function send(locationId: number, kind: LiveKind = "orders") {
       body: JSON.stringify({ messages: [{ topic: await topicFor(locationId, kind), event: "changed", payload: {} }] }),
     });
   } catch { /* screens re-sync on reconnect / focus */ }
+}
+
+/** docs/31 §B4: the WhatsApp inbox is one per business (topic "location" 0) — a chat or message changed. */
+export async function notifyWhatsapp(): Promise<void> {
+  const p = send(0, "whatsapp");
+  if (isWorkers) {
+    const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+    const { ctx } = await getCloudflareContext({ async: true });
+    ctx.waitUntil(p);
+  } else await p;
 }
 
 /** Tell every screen of this location that orders changed. Call after the transaction commits; never blocks the response. */

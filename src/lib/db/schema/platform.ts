@@ -1,4 +1,4 @@
-import { pgTable, text, boolean, integer, bigint, jsonb, timestamp, numeric, index, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { pgTable, text, boolean, integer, bigint, jsonb, timestamp, numeric, index, uniqueIndex, uuid, primaryKey } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { id, fk, money, timestamps } from "./_shared";
 import { businesses } from "./tenant";
@@ -227,6 +227,8 @@ export const storageConfigs = pgTable("storage_configs", {
   copyError: text("copy_error"),
   lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
   lastError: text("last_error"),
+  // docs/31 §A2: set up by Super admin › business › Storage & backup — the business sees it, read only
+  lockedByAdmin: boolean("locked_by_admin").notNull().default(false),
   updatedBy: integer("updated_by"),
   ...timestamps,
 });
@@ -237,6 +239,10 @@ export const backupSettings = pgTable("backup_settings", {
   businessId: fk("business_id").primaryKey(),       // no FK: 0 is the platform
   enabled: boolean("enabled").notNull().default(true), // the platform's row: daily backups on for everyone
   keepDays: integer("keep_days"),                   // null = the platform's default
+  // docs/31 §A2 — set by Super admin only. Local time of day in the business's time zone ('02:00'); null = the default
+  runAt: text("run_at"),
+  // the first good copy of each month is kept this many months past keep_days; null = the platform's default (0 = none)
+  keepMonthly: integer("keep_monthly"),
   updatedBy: integer("updated_by"),
   ...timestamps,
 });
@@ -247,10 +253,41 @@ export const backupRuns = pgTable("backup_runs", {
   businessId: fk("business_id").notNull(),
   key: text("key"),
   bytes: bigint("bytes", { mode: "number" }),
-  status: text("status").notNull(),                 // ok | failed | deleted
+  status: text("status").notNull(),                 // running | ok | failed | deleted
   error: text("error"),
   manual: boolean("manual").notNull().default(false),
+  // docs/31 §A2 — which destination (backup_targets.slot) and which store it was (lib/files/backup-store.ts targetRef):
+  // a run made in a store that has since been replaced is never deleted from, or read from, the new one
+  target: text("target").notNull().default("primary"),
+  targetRef: text("target_ref"),
+  encrypted: boolean("encrypted").notNull().default(false),
+  sha256: text("sha256"),                            // of the .gz before encryption
+  counts: jsonb("counts").$type<Record<string, number>>(), // rows per table when it was made
+  checkedAt: timestamp("checked_at", { withTimezone: true }),
+  checkOk: boolean("check_ok"),
+  checkNote: text("check_note"),
   createdBy: integer("created_by"),
   startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
   finishedAt: timestamp("finished_at", { withTimezone: true }),
 }, (t) => [index("backup_runs_business_idx").on(t.businessId, t.startedAt)]);
+
+// docs/31 §A2 — where a business's backups go, set by Super admin. No row for 'primary' = the business's file store
+// (today's behaviour); a 'secondary' row = a second copy of every backup. Control database only.
+export const backupTargets = pgTable("backup_targets", {
+  businessId: fk("business_id").notNull(),          // no FK, like storage_configs
+  slot: text("slot").notNull(),                     // primary | secondary
+  mode: text("mode").notNull(),                     // files = the business's file store · s3 = a store of its own
+  preset: text("preset"),
+  endpoint: text("endpoint"),
+  region: text("region"),
+  bucket: text("bucket"),
+  prefix: text("prefix"),                           // folder inside the bucket, '' or 'quikpair/'
+  accessKeyId: text("access_key_id"),
+  secretSealed: text("secret_sealed"),
+  pathStyle: boolean("path_style").notNull().default(true),
+  passphraseSealed: text("passphrase_sealed"),      // null = not encrypted (lib/files/backup-crypt.ts)
+  lastOkAt: timestamp("last_ok_at", { withTimezone: true }),
+  lastError: text("last_error"),
+  updatedBy: integer("updated_by"),
+  ...timestamps,
+}, (t) => [primaryKey({ columns: [t.businessId, t.slot] })]);

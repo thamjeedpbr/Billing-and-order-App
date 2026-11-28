@@ -36,29 +36,30 @@ export function SalesOrdersTable({ initial, loadMore, sym, canDeliver, canInvoic
   const statusTone = (r: Row) => isSale(r) ? (r.status === "cancelled" ? "red" : "neutral") : r.status === "ready" ? "green" : r.status === "confirmed" ? "blue" : r.status === "invoiced" ? "neutral" : r.status === "cancelled" ? "red" : "amber";
   const cols: Col<Row>[] = [
     { key: "token", label: "Token", className: "w-20", mobile: "title", render: (r) => <span className="inline-block font-mono text-[15px] font-bold text-brand">#{r.tokenNo ?? r.id}</span> },
-    { key: "order", label: "Order", render: (r) => <DocCell no={r.docNo ?? `#${r.id}`} href={hrefOf(r)} date={r.createdAt ?? r.docDate} channel={r.online ? undefined : isSale(r) ? "pos" : "order"} tag={r.online ? <OnlineTag /> : null}
-      extra={r.orderType || r.online ? <span className="capitalize">{[r.orderType?.replace("_", " "), r.online ? (r.online.guest ? "guest" : "signed in") : null].filter(Boolean).join(" · ")}</span> : null} /> },
+    { key: "order", label: "Order", render: (r) => <DocCell inline no={r.docNo ?? `#${r.id}`} href={hrefOf(r)} date={r.createdAt ?? r.docDate} channel={r.online ? undefined : isSale(r) ? "pos" : "order"} tag={r.online ? <OnlineTag /> : null}
+      extra={[r.orderType?.replace("_", " "), r.online ? (r.online.guest ? "guest" : "signed in") : null].filter(Boolean).join(" · ") || null} /> },
     { key: "when", label: "Deliver on", render: (r) => <DeliverOn at={r.promisedAt} done={r.deliveryStatus === "delivered" || r.status === "cancelled"} /> },
-    { key: "customer", label: "Customer", mobile: "sub", render: (r) => <PartyCell name={r.customer} mobile={r.customerMobile} /> },
-    { key: "items", label: "Items", mobile: "sub", render: (r) => <div className="line-clamp-2 max-w-xs text-[12.5px] text-ink-soft" title={r.itemsSummary ?? ""}>{r.itemsSummary ? tidyQty(r.itemsSummary) : `${r.lineCount} item(s)`}</div> },
-    // one status column: the order's own state, then kitchen and hand-over underneath
-    { key: "status", label: "Status", mobile: "badge", render: (r) => (<>
-      <Badge tone={statusTone(r)}>{orderStatus(r)}</Badge>
-      <div className="mt-0.5 whitespace-nowrap text-[11px] text-ink-soft">
-        {[r.kitchenStatus && r.kitchenStatus !== orderStatus(r) ? `kitchen: ${r.kitchenStatus}` : null,
-          r.deliveryStatus === "delivered" ? "delivered" : r.canDeliver ? "to deliver" : r.status === "cancelled" ? null : isSale(r) || r.status === "invoiced" ? "cutting" : "unbilled"].filter(Boolean).join(" · ")}
-      </div>
-    </>) },
-    { key: "total", label: "Total", align: "right", mobile: "value", render: (r) => <span className="font-semibold tabular-nums">{fmt(r.grandTotal, sym)}</span> },
+    { key: "customer", label: "Customer", mobile: "sub", render: (r) => <PartyCell inline name={r.customer} mobile={r.customerMobile} /> },
+    { key: "items", label: "Items", mobile: "sub", render: (r) => <div className="max-w-56 truncate text-[13px] text-ink-soft" title={r.itemsSummary ?? ""}>{r.itemsSummary ? tidyQty(r.itemsSummary) : `${r.lineCount} item(s)`}</div> },
+    // one status column: the order's own state; kitchen and hand-over on hover, "to deliver" said when it is the next step
+    { key: "status", label: "Status", mobile: "badge", render: (r) => {
+      const more = [r.kitchenStatus && r.kitchenStatus !== orderStatus(r) ? `kitchen: ${r.kitchenStatus}` : null,
+        r.deliveryStatus === "delivered" ? "delivered" : r.canDeliver ? "to deliver" : r.status === "cancelled" ? null : isSale(r) || r.status === "invoiced" ? "cutting" : "unbilled"].filter(Boolean).join(" · ");
+      return (<span className="flex items-center gap-1.5 whitespace-nowrap" title={more || undefined}>
+        <Badge tone={statusTone(r)}>{orderStatus(r)}</Badge>
+        {r.canDeliver && r.deliveryStatus !== "delivered" && <span className="text-[12.5px] font-medium text-accent">to deliver</span>}
+      </span>);
+    } },
+    { key: "total", label: "Total", align: "right", mobile: "value", render: (r) => <span className={r.status === "cancelled" ? "tabular-nums text-ink-soft line-through" : "font-semibold tabular-nums"}>{fmt(r.grandTotal, sym)}</span> },
     { key: "pay", label: "Payment", align: "right", render: (r) => <OrderPayment r={r} sym={sym} /> },
-    { key: "act", label: "Action", className: "w-56 text-right", mobile: "actions", render: (r) => (
+    { key: "act", label: "Action", className: "w-px whitespace-nowrap text-right", mobile: "actions", render: (r) => (
       <div className="flex items-center justify-end gap-1">
-        {r.canDeliver && canDeliver && <DeliverButton id={r.id} token={r.tokenNo ?? String(r.id)} />}
+        {r.canDeliver && canDeliver && <span data-row-key="d" className="contents"><DeliverButton id={r.id} token={r.tokenNo ?? String(r.id)} /></span>}
         {canInvoice && !isSale(r) && (r.status === "confirmed" || r.status === "ready") && (
-          <button type="button" disabled={busyId === r.id} onClick={() => void convert(r)} title="Bill this order (convert to a sale)"
-            className="h-7 whitespace-nowrap rounded-md bg-accent px-2 text-xs font-semibold text-white hover:brightness-110 disabled:opacity-60">{busyId === r.id ? "Converting…" : "Convert to sale"}</button>
+          <button type="button" data-row-key="b" disabled={busyId === r.id} onClick={() => void convert(r)} title="Bill this order (convert to a sale) (B)"
+            className="h-7 whitespace-nowrap rounded-md bg-accent px-2 text-xs font-semibold text-white hover:brightness-110 disabled:opacity-60">{busyId === r.id ? "Billing…" : "Bill it"}</button>
         )}
-        <LinkButton href={hrefOf(r)} variant="secondary" className="!h-7 !px-2 !text-xs">View</LinkButton>
+        {/* no View button: a click or Enter on the row opens the order */}
       </div>) },
   ];
   // Phones: the token card from the mock-up — token, who, when, items, and the one next step as a big button.
@@ -93,7 +94,8 @@ export function SalesOrdersTable({ initial, loadMore, sym, canDeliver, canInvoic
     );
   };
   return (<>
-    <InfiniteTable columns={cols} mobileCard={card} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} empty={empty}
+    <InfiniteTable columns={cols} mobileCard={card} initial={initial} loadMore={loadMore} rowKey={(r) => r.id} empty={empty} rowHref={hrefOf}
+      keys={{ hints: [...(canDeliver ? [["D", "hand over"] as [string, string]] : []), ...(canInvoice ? [["B", "bill it"] as [string, string]] : [])] }}
       rowClassName={(r) => [r.status === "ready" || (isSale(r) && r.kitchenStatus === "ready") ? "[&>td]:!bg-brand-soft/60" : "", r.online ? "[&>td:first-child]:shadow-[inset_3px_0_0_var(--color-accent)]" : ""].filter(Boolean).join(" ") || undefined} />
     {billChoice.dialog}
   </>);
@@ -108,9 +110,9 @@ function DeliverOn({ at, done }: { at: string | Date | null; done: boolean }) {
   const label = dayDiff === 0 ? "Today" : dayDiff === 1 ? "Tomorrow" : dayDiff === -1 ? "Yesterday" : d.toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short", timeZone: displayTimeZone() });
   const late = !done && d.getTime() < now.getTime();
   return (
-    <div className={`whitespace-nowrap text-[12.5px] ${late ? "font-semibold text-red-700" : dayDiff > 0 ? "font-medium text-accent-2" : ""}`}>
-      {label}<div className={`text-[11px] ${late ? "text-red-600" : "text-ink-soft"}`}>{time}{late ? " · late" : ""}</div>
-    </div>
+    <span className={`whitespace-nowrap text-[13px] ${late ? "font-semibold text-red-700" : dayDiff > 0 ? "font-medium text-accent-2" : ""}`}>
+      {label} <span className={`text-[12.5px] ${late ? "text-red-600" : "text-ink-soft"}`}>{time}{late ? " · late" : ""}</span>
+    </span>
   );
 }
 

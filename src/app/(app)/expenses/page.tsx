@@ -19,7 +19,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: SP 
   return (
     <div>
       <PageHeader title="Expenses" actions={<>{can(session, "expense.categories.manage") && <LinkButton href="/settings/expense-categories">Categories</LinkButton>}{can(session, "expense.create") && <LinkButton href="/expenses/new" variant="primary" hotkey="F2" data-hotkey="new">New expense</LinkButton>}</>} />
-      <Suspense key={"k" + JSON.stringify(params)} fallback={<><StatsSkeleton /><div className="mb-2 h-[38px] rounded-md bg-line-soft/60" /><TableSkeleton cols={7} /></>}>
+      <Suspense key={"k" + JSON.stringify(params)} fallback={<><StatsSkeleton slim /><div className="mb-2 h-[38px] rounded-md bg-line-soft/60" /><TableSkeleton cols={7} /></>}>
         <Body session={session} params={params} q={q} status={status} cat={cat} contact={contact} user={user} from={from} to={to} link={link} />
       </Suspense>
     </div>
@@ -28,7 +28,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: SP 
 async function Body({ session, params, q, status, cat, contact, user, from, to, link }: { session: Session; params: Parameters<typeof listExpenses>[1]; q: string; status: string; cat: number | null; contact: number | null; user: number | null; from: string; to: string; link: (p: Record<string, string | number | null | undefined>) => string }) {
   const [o, list, contactOpt, userOpt] = await Promise.all([expenseOptions(session), listExpenses(session, { ...params, page: 1 }), lookupOne("contacts", contact), lookupOne("users", user)]);
   return (<>
-    <div className="mb-3 grid grid-cols-3 gap-3"><Stat label="This month" value={fmt(list.kpi.month, o.sym)} tone="red" /><Stat label="Filtered total" value={fmt(list.kpi.total, o.sym)} /><Stat label="Unpaid" value={fmt(list.kpi.due, o.sym)} tone="amber" href={link({ status: "due" })} /></div>
+    <div className="mb-2 grid grid-cols-3 gap-2"><Stat slim label="This month" value={fmt(list.kpi.month, o.sym)} /><Stat slim label="Shown here" value={fmt(list.kpi.total, o.sym)} hint="with these filters" /><Stat slim label="Not paid yet" value={fmt(list.kpi.due, o.sym)} tone="amber" href={link({ status: "due" })} /></div>
     <Toolbar>
       <form className="flex flex-wrap gap-1.5"><SearchBox defaultValue={q} placeholder="Search no., reference, notes, paid to…" className="w-64" hidden={{ status: status !== "all" ? status : undefined }} /><Select name="cat" defaultValue={cat ?? ""} className="!w-44"><option value="">All categories</option>{o.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select><ExpenseFilterPickers contact={contactOpt} user={userOpt} /><Input type="date" name="from" defaultValue={from} className="!w-36" /><Input type="date" name="to" defaultValue={to} className="!w-36" /><Button type="submit" variant="secondary">Find</Button>{(q || cat || contact || user || from || to) && <LinkButton href="/expenses" variant="ghost">Clear</LinkButton>}</form>
       <span className="ml-auto" />

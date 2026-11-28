@@ -3,7 +3,7 @@ import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BalanceCell, PaymentCell, docHref } from "../src/components/documents/ListCells";
 
-/** The list "Payment" column: paid → amount + Paid; nothing paid → due + Due; part paid → both + Partial. */
+/** The list "Payment" column: paid → amount + Paid; nothing paid → due + Due; part paid → "₹x paid · ₹y due" + Partial, on one line. */
 const text = (p: ComponentProps<typeof PaymentCell>) => renderToStaticMarkup(createElement(PaymentCell, p)).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
 describe("PaymentCell", () => {
@@ -17,7 +17,7 @@ describe("PaymentCell", () => {
   });
   it("part paid shows paid, due and Partial", () => {
     const t = text({ total: "1800", paid: "1500", sym: "₹" });
-    expect(t).toMatch(/Paid ₹1,500\.00/); expect(t).toMatch(/Due ₹300\.00/); expect(t).toContain("Partial");
+    expect(t).toMatch(/₹1,500\.00 paid/); expect(t).toMatch(/₹300\.00 due/); expect(t).toContain("Partial");
   });
   it("cancelled / merged shows only the badge", () => {
     expect(text({ total: "300", paid: "0", sym: "₹", status: "cancelled", cancelledLabel: "Merged → INV-1" })).toBe("Merged → INV-1");

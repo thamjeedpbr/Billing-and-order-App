@@ -13,6 +13,8 @@ export type ModuleDef = {
   desc: string;
   /** other optional modules that must be on for this one to work */
   requires?: readonly string[];
+  /** Only Super admin switches it on (Business › WhatsApp): the business sees it greyed in Settings › Modules. */
+  adminOnly?: boolean;
 };
 
 export const MODULE_REGISTRY = [
@@ -35,6 +37,8 @@ export const MODULE_REGISTRY = [
   { key: "ai", label: "AI assistants", desc: "Connect Claude, ChatGPT and other AI apps to work as a signed-in user" },
   // docs/27 — Online store: categories, products, offers and banners for a shop front (website / app) built on the Store API
   { key: "ecommerce", label: "Online store", desc: "Sell online through your own website or app, using the Store API" },
+  // docs/31 Part B — WhatsApp: a number connected by Super admin, the inbox, automatic messages, bot, orders from chat
+  { key: "whatsapp", label: "WhatsApp", desc: "Chats, automatic bill and receipt messages, bot, orders from chat", adminOnly: true },
 ] as const satisfies readonly ModuleDef[];
 
 export type ModuleKey = (typeof MODULE_REGISTRY)[number]["key"];
@@ -67,6 +71,9 @@ export function allowedModules(planModules: readonly string[] | null | undefined
   const base = planModules ?? OPTIONAL_MODULES;
   return [...new Set([...base, ...add])].filter((m) => !remove.has(m));
 }
+
+/** Modules only Super admin switches (docs/31 §B1). */
+export const ADMIN_ONLY_MODULES: ReadonlySet<string> = new Set((MODULE_REGISTRY as readonly ModuleDef[]).filter((m) => m.adminOnly).map((m) => m.key));
 
 export function isModuleKey(k: string): k is ModuleKey {
   return (OPTIONAL_MODULES as readonly string[]).includes(k);

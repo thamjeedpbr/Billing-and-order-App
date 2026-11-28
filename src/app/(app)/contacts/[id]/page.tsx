@@ -7,7 +7,7 @@ import { contactLedger, openDocsFor } from "@/lib/services/ledger";
 import { contactDocuments, contactInsights, contactPayments, supplierStock, overdueDays } from "@/lib/services/contact-insights";
 import { purchaseFormOptions } from "@/lib/services/purchase-options";
 import { getDb } from "@/lib/db/client";
-import { Badge, Button, Card, Input, LinkButton, RecordHeader, Segmented, Stat, STAT_STRIP } from "@/components/ui";
+import { Badge, Button, Card, Input, Keyed, KeyLine, LinkButton, RecordHeader, Segmented, Stat, STAT_STRIP } from "@/components/ui";
 import { LedgerTable, MoneyBackActions, SettleForm, ShareStatement } from "@/components/contacts/LedgerPanel";
 import { WalletCard } from "@/components/contacts/WalletCard";
 import { WalletPanel } from "@/components/contacts/WalletPanel";
@@ -80,6 +80,9 @@ export default async function ContactDetail({ params, searchParams }: { params: 
   ];
   const tab: Tab = tabs.some((x) => x.value === askedTab) ? askedTab : "statement"; // a tab typed into the URL follows the same rule
 
+  const canEdit = can(session, side === "supplier" ? "contact.supplier.update" : "contact.customer.update");
+  const canNewSale = side === "customer" && can(session, "pos.access") && !c.isDefault, canNewPurchase = side === "supplier" && can(session, "purchase.create");
+  const canSettle = canPayDues(session, side === "supplier" ? "out" : "in") && !c.isDefault, canRemind = side === "customer" && can(session, "contact.send_reminder") && !c.isDefault && closing > 0.005; // the button only shows while something is due
   return (
     <div>
       <AutoOpen when={str(sp, "pay") === "1"} selector="[data-settle-open]" />
@@ -90,14 +93,15 @@ export default async function ContactDetail({ params, searchParams }: { params: 
           {closing < -0.005 && <Badge tone="green">{fmt(-closing, sym)} {side === "customer" ? "credit" : "they owe us"}</Badge>}
           {c.whatsappOptOut && <Badge tone="neutral">no WhatsApp</Badge>}</>}
         actions={<>
-          {can(session, side === "supplier" ? "contact.supplier.update" : "contact.customer.update") && <LinkButton href={`/contacts/${c.id}/edit`} variant="primary" hotkey="F2" data-hotkey="new">Edit</LinkButton>}
-          {side === "customer" && can(session, "pos.access") && !c.isDefault && <LinkButton href={`/pos?customer=${c.id}`} variant="money">New sale</LinkButton>}
-          {side === "supplier" && can(session, "purchase.create") && <LinkButton href={`/purchases/new?supplier=${c.id}`}>New purchase</LinkButton>}
-          {canPayDues(session, side === "supplier" ? "out" : "in") && !c.isDefault && <SettleForm contactId={c.id} name={c.displayName} kind={side} due={closing} methods={o.methods} accounts={o.accounts} sym={sym} />}
+          {canEdit && <Keyed k="E" label="edit"><LinkButton href={`/contacts/${c.id}/edit`} variant="primary" hotkey="F2" data-hotkey="new">Edit</LinkButton></Keyed>}
+          {canNewSale && <Keyed k="N" label="new sale"><LinkButton href={`/pos?customer=${c.id}`} variant="money">New sale</LinkButton></Keyed>}
+          {canNewPurchase && <Keyed k="N" label="new purchase"><LinkButton href={`/purchases/new?supplier=${c.id}`}>New purchase</LinkButton></Keyed>}
+          {canSettle && <Keyed k="P" label={side === "customer" ? "receive payment" : "pay supplier"}><SettleForm contactId={c.id} name={c.displayName} kind={side} due={closing} methods={o.methods} accounts={o.accounts} sym={sym} /></Keyed>}
           {can(session, "payment.refund") && !c.isDefault && <MoneyBackActions contactId={c.id} name={c.displayName} side={side} held={Number(ins.heldForThem)} methods={o.methods} accounts={o.accounts} sym={sym} />}
-          {side === "customer" && can(session, "contact.send_reminder") && !c.isDefault && <ReminderButton name={c.displayName} mobile={c.mobile} alternate={c.alternateNumber} due={closing} sym={sym} businessName={session.business!.name} oldest={oldest ? { docNo: oldest.docNo, date: oldest.docDate } : null} statementUrl={statementUrl} optOut={c.whatsappOptOut} />}
+          {canRemind && <Keyed k="R" label="send a reminder"><ReminderButton name={c.displayName} mobile={c.mobile} alternate={c.alternateNumber} due={closing} sym={sym} businessName={session.business!.name} oldest={oldest ? { docNo: oldest.docNo, date: oldest.docDate } : null} statementUrl={statementUrl} optOut={c.whatsappOptOut} /></Keyed>}
           {can(session, side === "supplier" ? "contact.supplier.update" : "contact.customer.deactivate") && !c.isDefault && <ActiveToggle id={c.id} name={c.displayName} isActive={c.isActive} />}
         </>} />
+      <KeyLine keys={[canSettle && ["P", side === "customer" ? "receive payment" : "pay"], (canNewSale || canNewPurchase) && ["N", side === "customer" ? "new sale" : "new purchase"], canRemind && ["R", "reminder"], canEdit && ["E", "edit"], ["Esc", "back to the list"]]} />
 
       <div className={`mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4 ${STAT_STRIP}`}>
         {!canLedger ? <Stat label={side === "customer" ? "Balance due from customer" : "Balance we owe"} value="—" hint="needs contact.view_ledger" /> : <Stat label={side === "customer" ? "Balance due from customer" : "Balance we owe"} value={fmt(closing, sym)} tone={closing > 0.005 ? (overdue ? "red" : "amber") : "green"} hint={closing < -0.005 ? `${fmt(-closing, sym)} ${side === "customer" ? "advance on account" : "they owe us"}` : ins.openDocs ? `${ins.openDocs} open ${side === "customer" ? "invoice" : "bill"}${ins.openDocs === 1 ? "" : "s"}${oldest ? ` · oldest ${fmtDate(oldest.docDate)}` : ""}` : "all settled"} />}
@@ -105,7 +109,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
         <Stat label={side === "customer" ? "Last invoice" : "Last purchase"} value={ins.last ? fmt(ins.last.total ?? 0, sym) : "—"} hint={ins.last ? `${ins.last.docNo ?? ""} · ${fmtDate(ins.last.at)}` : "none yet"} />
         {c.creditLimit && Number(c.creditLimit) > 0 ? (
           <div className="block rounded-md border border-line bg-white px-4 py-3 shadow-[var(--shadow)]">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Credit used</div>
+            <div className="text-[13.5px] text-ink-soft">Credit used</div>
             <div className={`mt-1 text-[22px] font-bold leading-none tabular-nums ${creditUsed! >= 100 ? "text-red-700" : creditUsed! >= 80 ? "text-accent-2" : "text-ink"}`}>{Math.round(creditUsed!)}%</div>
             <div className="mt-2 h-1.5 w-full overflow-hidden rounded bg-zebra"><div className={`h-full ${creditUsed! >= 100 ? "bg-red-600" : creditUsed! >= 80 ? "bg-[#5B8DEF]" : "bg-brand"}`} style={{ width: `${creditUsed}%` }} /></div>
             <div className="mt-1 text-[11px] text-ink-soft">{fmt(Math.max(closing, 0), sym)} of {fmt(c.creditLimit, sym)}{closing < Number(c.creditLimit) ? ` · ${fmt(Number(c.creditLimit) - Math.max(closing, 0), sym)} left` : " · limit reached"}</div>

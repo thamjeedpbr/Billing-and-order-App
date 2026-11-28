@@ -18,13 +18,17 @@ import { LogDatabaseSection } from "@/components/admin/LogDatabaseSection";
 import { MainDatabaseSection } from "@/components/admin/MainDatabaseSection";
 import { BusinessHeaderActions } from "@/components/admin/BusinessHeaderActions";
 import { Box, Empty, Facts, LinkTabs, Pill, StatusPill, Sub } from "@/components/admin/ui";
+import { StorageBackupTab } from "@/components/admin/StorageBackupTab";
+import { WhatsappTab } from "@/components/admin/WhatsappTab";
+import { adminWhatsappView } from "@/lib/services/whatsapp-admin";
+import { adminStorageBackupView, platformStoreLabel } from "@/lib/services/storage-backup-admin";
 import { SCHEMA_VERSION } from "@/lib/db/migrate";
 import { inr, priceLabel } from "@/lib/platform/admin-format";
 import { fmtDateShort, fmtDateTime } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
-const TABS = ["overview", "plan", "users", "data", "pcs", "activity"] as const;
+const TABS = ["overview", "plan", "users", "data", "storage", "whatsapp", "pcs", "activity"] as const;
 type Tab = (typeof TABS)[number];
 const METHOD: Record<string, string> = { upi: "UPI", bank: "Bank transfer", cash: "Cash", card: "Card", other: "Other" };
 
@@ -84,7 +88,7 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
         <div className="mt-2.5">
           <LinkTabs active={tab} href={(k) => link(k as Tab)} tabs={[
             { key: "overview", label: "Overview" }, { key: "plan", label: "Plan & payments" }, { key: "users", label: "Users", count: offline ? null : usersCount },
-            { key: "data", label: "Data" }, { key: "pcs", label: "PCs & keys", count: activePcs }, { key: "activity", label: "Activity" },
+            { key: "data", label: "Data" }, { key: "storage", label: "Storage & backup" }, { key: "whatsapp", label: "WhatsApp" }, { key: "pcs", label: "PCs & keys", count: activePcs }, { key: "activity", label: "Activity" },
           ]} />
         </div>
       </div>
@@ -206,6 +210,12 @@ export default async function BusinessAdminPage({ params, searchParams }: { para
           )}
         </div>
       )}
+
+      {tab === "storage" && (offline
+        ? <Box title="Storage & backup" pad><p className="text-[13px] text-ink-soft">This business keeps its data and files on its own PCs; the desktop app backs them up there. Storage and backups here are for businesses with cloud data.</p></Box>
+        : <StorageBackupTab v={await adminStorageBackupView(b.id)} defaultLabel={await platformStoreLabel()} />)}
+
+      {tab === "whatsapp" && <WhatsappTab v={await adminWhatsappView(b.id)} timeZone={b.timeZone ?? "Asia/Kolkata"} />}
 
       {tab === "pcs" && (
         <div className="flex flex-col gap-3.5">

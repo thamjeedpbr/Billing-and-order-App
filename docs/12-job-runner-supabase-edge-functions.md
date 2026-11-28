@@ -200,13 +200,24 @@ Files (buckets `products`, `attachments`, `exports`, `statements`) go through `l
 - **Changing store**: the store before is kept sealed in `previous_sealed`; reads fall back to it (one existence check per link, only while a copy is pending) and the `storage_copy` job copies the owner's files across (the platform's copy skips businesses with their own store), a slice per run. When done, `previous_sealed` is cleared; nothing is deleted from the old store. On failure the screen offers Try again / Stop copying.
 - Desktop: unchanged — files stay in the install's data folder.
 
-## 6c. Nightly backups
+## 6c. Daily backups
 
-- **What**: each business's complete data, the same restorable `.backup.gz` as Super admin › Export data (docs/20 §6; restores with the desktop app's Restore or `boot.cjs restore`), saved with `uploadFile("exports", "<bid>/backups/business-<bid>-<yyyymmdd-hhmm>.backup.gz")` — so it lands in the business's own store when it has one (§6b), else the platform default.
-- **When**: the control cron tick queues `backup_daily` once per UTC day with `run_after` 20:30 UTC (02:00 IST). The job goes business by business (id order, ~2 minutes per run, then continues with `progress`); a business backed up in the last 20 hours is skipped; offline (desktop-only) businesses are skipped — their PCs back themselves up.
-- **Keeping**: `backup_settings` (control; 0 = platform: on/off + default keep days, Super admin › Storage › Daily backups; a business's row: its own keep days, Settings › Backups, permission `settings.backup`, not on Manager). After each backup, copies older than the keep time are deleted — never the newest good one. `backup_runs` records every run (ok / failed / deleted / running).
-- **By hand**: Settings › Backups › Back up now queues `backup_now` (once per 30 minutes); Download hands out a 10-minute signed link (logged).
-- Limits: the file is built in memory; Supabase's free plan refuses files over 50 MB (use R2/S3 or Supabase Pro for big businesses). The control database's own platform tables (plans, subscriptions, logins) are not in these files — that's Supabase's own backups.
+- **What**: each business's complete data, the same restorable `.backup.gz` as Super admin › Export data (docs/20 §6; restores with the desktop app's Restore or `boot.cjs restore`), named `<bid>/backups/business-<bid>-<yyyymmdd-hhmm>.backup.gz`.
+- **Where** (docs/31 §A2): Super admin sets each business's destinations on its Storage & backup tab (`backup_targets`, control):
+  - `primary`, by default the business's file store (§6b);
+  - an optional `secondary` second copy.
+  - An S3 destination keeps files in a folder of its bucket (`prefix`, default `quikpair-backups`).
+  - A destination may encrypt the file with a passphrase (`lib/files/backup-format.ts`: AES-256-GCM, PBKDF2 100 000 rounds). The passphrase is kept sealed, so Download and Check still work.
+  - Each run records the destination's `target_ref`. A copy made in a store that has since been replaced is never read or deleted from the new one.
+- **When**: the control cron tick queues `backup_daily` every hour. The job backs up the businesses whose own time of day has come (`backup_settings.run_at`, in the business's time zone; default 02:00) and that have no good primary copy since. It goes business by business (~2 minutes per run, then continues with `progress`). A failure is tried again at the next hours, three times a day at most. Offline (desktop-only) businesses are skipped: their PCs back themselves up.
+- **Made once, saved to each place**: the export is read back before it is kept (`readBackup`: every table present and closed, rows counted), and the counts and SHA-256 are stored on each run. One `backup_runs` row per destination, so a failing second copy doesn't hide a good first one; the destination shows its last error.
+- **Keeping**: `backup_settings` (control):
+  - 0 = platform: on/off, default time, keep days, keep monthly (Super admin › Storage).
+  - A business's row: its own time, keep days and monthly copies, and on/off (Super admin; keep days also in Settings › Backups, permission `settings.backup`, unless Super admin manages it).
+  - After each backup, copies older than the keep time are deleted, except the first good copy of each month while keep-monthly lasts, and the newest good copy of each destination.
+- **Check** (`backup_check`, Super admin): the copy is fetched from its store, opened, its checksum compared and every table read; the rows must match what it held when it was made. The live data isn't touched.
+- **By hand**: Back up now queues `backup_now` (Settings: once per 30 minutes). Download hands out a 10-minute signed link. An encrypted copy is opened by the server at `/api/backups/<id>` (business) or `/api/admin/backups/<id>` (Super admin). Downloads are logged.
+- Limits: the file is built in memory, and encryption holds a second copy of it; Supabase's free plan refuses files over 50 MB (use R2/S3 or Supabase Pro for big businesses). The control database's own platform tables (plans, subscriptions, logins) are not in these files — that's Supabase's own backups.
 
 ## 6. Job kinds (initial registry)
 

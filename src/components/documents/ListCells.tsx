@@ -88,15 +88,16 @@ export function PaymentCell({ total, paid, sym, kind = "sale", status, cancelled
   if (status === "cancelled") return <div className="flex justify-end"><Badge tone="red">{cancelledLabel ?? "Cancelled"}</Badge></div>;
   if (status === "draft") return <div className="flex justify-end"><Badge>Draft</Badge></div>;
   const t = Number(total), p = Number(paid), due = Math.max(t - p, 0), w = WORDS[kind];
-  const line = (label: string, v: number, cls: string) => <div className={`whitespace-nowrap tabular-nums ${cls}`}><span className="mr-1 text-[10.5px] font-normal uppercase tracking-wide text-ink-soft">{label}</span>{fmt(v, sym)}</div>;
+  // one line: "₹500.00 paid · ₹200.00 due"
+  const line = (label: string, v: number, cls: string) => <span className={`whitespace-nowrap tabular-nums ${cls}`}>{fmt(v, sym)}<span className="ml-1 text-[12px] font-normal text-ink-soft">{label.toLowerCase()}</span></span>;
   let body: ReactNode, badge: ReactNode;
   if (t <= 0.005) { body = <span className="text-ink-soft">—</span>; badge = null; }
   else if (due <= 0.005) { body = <div className="whitespace-nowrap font-semibold tabular-nums text-accent">{fmt(p, sym)}</div>; badge = <Badge tone="green">{w.settled}</Badge>; }
   else if (p <= 0.005) { body = <div className="whitespace-nowrap font-semibold tabular-nums text-accent-2">{fmt(due, sym)}</div>; badge = <Badge tone="red">{w.due}</Badge>; }
-  else { body = <>{line(w.paid, p, "text-accent")}{line(kind === "return" ? "Open" : w.due, due, "font-semibold text-accent-2")}</>; badge = <Badge tone="amber">{w.partial}</Badge>; }
+  else { body = <span className="flex items-center gap-1.5">{line(w.paid, p, "text-accent")}<span className="text-ink-soft">·</span>{line(kind === "return" ? "Open" : w.due, due, "font-semibold text-accent-2")}</span>; badge = <Badge tone="amber">{w.partial}</Badge>; }
   return (
     <div className="flex items-center justify-end gap-2.5">
-      <div className="text-right text-[12.5px] leading-tight">{body}</div>
+      <div className="text-right text-[13px] leading-tight">{body}</div>
       <div className="w-[76px] shrink-0 text-left">{badge}</div>
     </div>
   );

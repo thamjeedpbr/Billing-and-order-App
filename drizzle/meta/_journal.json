@@ -407,6 +407,20 @@
       "when": 1795760882067,
       "tag": "0057_devices_feedback_video",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1795832565426,
+      "tag": "0058_backup_targets",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1795834107222,
+      "tag": "0059_whatsapp",
+      "breakpoints": true
     }
   ]
 }
