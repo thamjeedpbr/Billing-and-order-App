@@ -8,6 +8,8 @@ import { DEFAULT_ROLES, PERMISSIONS } from "../src/lib/auth/permissions";
 import { canPayDues, type Session } from "../src/lib/auth/session";
 import { settleContactTx, settleSchema } from "../src/lib/services/settle-post";
 import { seedPermissionRegistry } from "../src/lib/services/provision";
+import { contactModes } from "../src/lib/services/money-post";
+import { assertMayMove } from "../src/lib/services/wallet-post";
 
 /**
  * Paying suppliers is its own key (payment.pay_supplier): counter staff take customer money only. The first registry
@@ -25,6 +27,20 @@ describe("supplier payments need their own key", () => {
     expect(canPayDues(cashier, "out")).toBe(false);
     expect(canPayDues(sess(["payment.pay_supplier"]), "out")).toBe(false);
     expect(canPayDues(sess(["payment.pay_contact_due", "payment.pay_supplier"]), "out")).toBe(true);
+  });
+  it("Many payments at once offers only what the user may post", () => {
+    const cashier = sess(["payment.pay_contact_due", "payment.refund"]);
+    expect(contactModes(cashier, "out", "supplier")).toEqual([]);
+    expect(contactModes(cashier, "out", "both")).toEqual(["refund"]); // their customer advance back, not supplier dues
+    expect(contactModes(cashier, "in", "customer")).toEqual(["dues", "advance", "opening"]);
+    expect(contactModes(sess(["payment.pay_contact_due", "payment.pay_supplier"]), "out", "supplier")).toEqual(["dues", "advance", "opening"]);
+  });
+  it("a supplier wallet top-up (or its edit) needs pay_supplier", () => {
+    const cashier = sess(["payment.pay_contact_due", "payment.refund"]);
+    expect(() => assertMayMove(cashier, "supplier", "top_up")).toThrow(/pay_supplier/);
+    expect(() => assertMayMove(cashier, "customer", "top_up")).not.toThrow();
+    expect(() => assertMayMove(cashier, "supplier", "withdraw")).not.toThrow(); // money back from the supplier
+    expect(() => assertMayMove(sess(["payment.pay_contact_due", "payment.pay_supplier"]), "supplier", "top_up")).not.toThrow();
   });
   it("default roles: Cashier no, Accountant and Manager yes", () => {
     expect(DEFAULT_ROLES.Cashier!("payment.pay_supplier")).toBe(false);

@@ -7,7 +7,7 @@ import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
 import { can, requireSession } from "@/lib/auth/session";
-import { cancelMoneyVoucherTx, modesFor, postMoneyVoucherTx, voucherSchema, type PartyKind, type RowMode } from "./money-post";
+import { cancelMoneyVoucherTx, contactModes, modesFor, postMoneyVoucherTx, voucherSchema, type PartyKind, type RowMode } from "./money-post";
 import { contactLedger, type LedgerRow } from "./ledger";
 import { heldForContact } from "./settle-post";
 import { paymentAccountStatement } from "./account-statement";
@@ -61,7 +61,7 @@ export async function searchMoneyParties(q: string, direction: "in" | "out"): Pr
   ]);
   const KIND: Record<string, string> = { customer: "Customer", supplier: "Supplier", both: "Customer & supplier" };
   const groups: PartyGroup[] = [
-    { label: "Customers & suppliers", options: contacts.map((c) => ({ kind: "contact" as const, id: c.id, name: c.name, sub: [KIND[c.kind], c.mobile].filter(Boolean).join(" · "), contactKind: c.kind, modes: modesFor("contact", direction, c.kind) })).filter((o) => o.modes.length) },
+    { label: "Customers & suppliers", options: contacts.map((c) => ({ kind: "contact" as const, id: c.id, name: c.name, sub: [KIND[c.kind], c.mobile].filter(Boolean).join(" · "), contactKind: c.kind, modes: contactModes(session, direction, c.kind) })).filter((o) => o.modes.length) },
     { label: "Expense heads", options: cats.map((c) => ({ kind: "expense" as const, id: c.id, name: c.name, sub: "Expense", modes: modesFor("expense", direction) })) },
     { label: "Staff (salary, advances)", options: staff.map((u) => ({ kind: "staff" as const, id: u.id, name: [u.first, u.last].filter(Boolean).join(" "), sub: `Staff · ${u.username}`, modes: modesFor("staff", direction) })) },
     { label: "Other ledgers (capital, loans, income…)", options: ledgers.map((l) => ({ kind: "ledger" as const, id: l.id, name: l.name, sub: groupOf(l.group)?.name ?? null, modes: modesFor("ledger", direction) })) },
@@ -357,7 +357,7 @@ export async function partyOptionForKey(key: string, direction: "in" | "out"): P
   if (kind === "contact") {
     const [c] = await db.select({ name: s.contacts.displayName, kind: s.contacts.kind, mobile: s.contacts.mobile }).from(s.contacts).where(and(eq(s.contacts.id, id), eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt)));
     if (!c) return null;
-    const modes = modesFor("contact", direction, c.kind);
+    const modes = contactModes(session, direction, c.kind);
     return modes.length ? { kind, id, name: c.name, sub: c.mobile, contactKind: c.kind, modes } : null;
   }
   if (kind === "expense") {

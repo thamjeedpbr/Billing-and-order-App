@@ -1,7 +1,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
-import { assertServerSession, can, type Session } from "@/lib/auth/session";
+import { assertServerSession, can, canPayDues, type Session } from "@/lib/auth/session";
 import { localDate } from "@/lib/reports/range";
 import { paymentOptions } from "./purchase-options";
 
@@ -16,7 +16,7 @@ export async function moneySetupFor(session: Session, direction: "in" | "out", c
   const [{ methods, accounts }, loc, contact] = await Promise.all([
     paymentOptions(session),
     db.select({ name: s.locations.name }).from(s.locations).where(and(eq(s.locations.id, locationId), eq(s.locations.businessId, bid))).limit(1),
-    contactId && can(session, "payment.pay_contact_due")
+    contactId && canPayDues(session, direction)
       ? db.select({ id: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile }).from(s.contacts).where(and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, bid), isNull(s.contacts.deletedAt), eq(s.contacts.isDefault, false))).limit(1)
       : Promise.resolve([]),
   ]);
@@ -25,7 +25,7 @@ export async function moneySetupFor(session: Session, direction: "in" | "out", c
     direction, sym: session.business!.currencySymbol, locationId, locationName: loc[0]?.name ?? null, methods, accounts, initialContact: contact[0] ?? null,
     today: localDate(session.business!.timeZone ?? "Asia/Kolkata"),
     can: {
-      contacts: can(session, "payment.pay_contact_due"), addCustomer: can(session, "contact.customer.create"), expense: can(session, "expense.create"), transfer: can(session, "account.transfer"),
+      contacts: canPayDues(session, direction), addCustomer: can(session, "contact.customer.create"), expense: can(session, "expense.create"), transfer: can(session, "account.transfer"),
       ...(direction === "out" ? { refund: can(session, "payment.refund"), payExpense: can(session, "expense.pay"), addHead: can(session, "expense.categories.manage") } : {}),
     },
   };
