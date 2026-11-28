@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { taxWords } from "@/lib/tax-system";
 import { notFound } from "next/navigation";
-import { requirePermission, requireSession, can } from "@/lib/auth/session";
+import { requirePermission, requireSession, can, canPayDues } from "@/lib/auth/session";
 import { getContact } from "@/lib/services/contacts";
 import { contactLedger, openDocsFor } from "@/lib/services/ledger";
 import { contactDocuments, contactInsights, contactPayments, supplierStock, overdueDays } from "@/lib/services/contact-insights";
@@ -82,7 +82,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
 
   const canEdit = can(session, side === "supplier" ? "contact.supplier.update" : "contact.customer.update");
   const canNewSale = side === "customer" && can(session, "pos.access") && !c.isDefault, canNewPurchase = side === "supplier" && can(session, "purchase.create");
-  const canSettle = can(session, "payment.pay_contact_due") && !c.isDefault, canRemind = side === "customer" && can(session, "contact.send_reminder") && !c.isDefault && closing > 0.005; // the button only shows while something is due
+  const canSettle = canPayDues(session, side === "supplier" ? "out" : "in") && !c.isDefault, canRemind = side === "customer" && can(session, "contact.send_reminder") && !c.isDefault && closing > 0.005; // the button only shows while something is due
   return (
     <div>
       <AutoOpen when={str(sp, "pay") === "1"} selector="[data-settle-open]" />

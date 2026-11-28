@@ -13,6 +13,13 @@ Reference: `SellingPriceGroupController`, `selling_price_groups`, `variation_gro
 - **/contacts/groups** — customer group: discount % and/or default price group.
 - **/products/discounts** — scheduled discounts: name, location, brand/category/products, price group restriction, type & amount, priority, start/end, applies to customer groups, active. Mass deactivate.
 
+## Price update (built 2026-11-28)
+**Inventory › Price update** (`/inventory/prices`, permission `product.edit_prices`; linked from Products and Stock). Every priced item in one grid: a product's main item or each of its variations, plus variants that carry their own price (variants that follow their main item are not listed — they take its prices on save). Columns: Product (variation, category · brand) · SKU · Purchase price exc tax (only with `product.view_purchase_price`) · Selling price inc tax · one column per active price group. A "percentage off default" group price shows as the price it works out to; changing it stores a fixed price.
+- Search (name, SKU, barcode, variation name), filters (category, brand, active / inactive / all) and sort on any column live in the URL; the first page is server-rendered, then infinite scroll.
+- Every price is a text field. Changed fields turn yellow (red when not a number); edits are kept while you search, filter or sort, until saved or discarded. A floating **Save changes (n products)** button (Ctrl+S) saves them all in one transaction ("Saving…" with a spinner) and disappears when done. Selling ex-tax and margin are worked out as on the product form (nominal intra-state rate of the product's tax).
+- **Update prices with Excel:** 1) download the listed items (current filters; every active item by default) as .xlsx or CSV — Name, Variation, SKU, Category, Brand, Purchase price (exc tax), Selling price (inc tax), "<group> (price group)" per group; 2) edit and upload (.xlsx or CSV); 3) a check shows, row by row, what will change (from → to) and the problems (SKU missing / unknown / twice, a variant that follows its main item, a value that is not a price); 4) apply — the good rows in one transaction, problem rows skipped (downloadable). Rows match on **SKU**; Name / Variation / Category / Brand are ignored on upload. A blank purchase or selling price is left as it is; a blank price-group cell means no special price (the default applies) — as the export writes it. Old .xls files are refused (save as .xlsx or CSV).
+- Every save writes one `prices_updated` log line per product (`source`: `price_update_grid` / `price_update_file`).
+
 ## Rules
 - A percentage group price > 100 or fixed price < 0 rejected.
 - Price shown in POS includes tax; hover shows exc. tax and margin % vs FIFO cost (permission `product.view_purchase_price`).

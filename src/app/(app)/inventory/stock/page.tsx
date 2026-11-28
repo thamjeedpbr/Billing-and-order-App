@@ -18,6 +18,7 @@ export default async function StockPage({ searchParams }: { searchParams: SP }) 
   return (
     <div>
       <PageHeader title="Stock" actions={<>
+        {can(session, "product.edit_prices") && <LinkButton href="/inventory/prices">Price update</LinkButton>}
         {can(session, "stock.batches.view") && <LinkButton href="/inventory/batches">Batches & expiry</LinkButton>}
         {can(session, "stock.opening.create") && <LinkButton href="/inventory/opening-stock">Opening stock</LinkButton>}
         {can(session, "stock.transfer.create") && <LinkButton href="/inventory/transfers/new">Transfer</LinkButton>}

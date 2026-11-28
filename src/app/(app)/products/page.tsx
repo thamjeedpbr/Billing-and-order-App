@@ -17,6 +17,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: SP 
   return (
     <div>
       <PageHeader title="Products" tabs={<ProductTabs current="/products" />} actions={<>
+        {can(session, "product.edit_prices") && <LinkButton href="/inventory/prices" variant="secondary">Price update</LinkButton>}
         {can(session, "product.print_labels") && <LinkButton href="/products/labels" variant="secondary">Labels</LinkButton>}
         {can(session, "product.import") && can(session, "product.create") && <LinkButton href="/products/import" variant="secondary">Import</LinkButton>}
         {can(session, "product.create") && <LinkButton href="/products/new" variant="primary" hotkey="F2" data-hotkey="new">New product</LinkButton>}</>} />
