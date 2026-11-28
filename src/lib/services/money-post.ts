@@ -5,7 +5,7 @@ import Decimal from "decimal.js";
 import { ulid } from "ulid";
 import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
-import { can, type Session } from "@/lib/auth/session";
+import { can, canPayDues, type Session } from "@/lib/auth/session";
 import { nextUniqueNumber } from "./numbering";
 import { refreshPaid } from "./documents";
 import { paymentMethodsFor } from "./sale-post";
@@ -69,6 +69,12 @@ export function modesFor(kind: PartyKind, direction: "in" | "out", contactKind?:
   const settles = direction === "in" ? contactKind !== "supplier" : contactKind !== "customer";
   const refunds = direction === "in" ? contactKind !== "customer" : contactKind !== "supplier";
   return [...(settles ? (["dues", "advance", "opening"] as RowMode[]) : []), ...(refunds ? (["refund"] as RowMode[]) : [])];
+}
+
+/** A contact's modes on this tab, less what this user may not post: settling needs canPayDues (suppliers: pay_supplier too), money back needs payment.refund. */
+export function contactModes(session: Session, direction: "in" | "out", contactKind: string | null): RowMode[] {
+  const settle = canPayDues(session, direction), refund = can(session, "payment.refund");
+  return modesFor("contact", direction, contactKind).filter((m) => (m === "refund" ? refund : settle));
 }
 
 const need = (session: Session, key: string) => { if (!can(session, key)) throw new AppError(`You need permission: ${key}`); };

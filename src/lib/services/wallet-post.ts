@@ -4,7 +4,7 @@ import { z } from "zod";
 import Decimal from "decimal.js";
 import * as s from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
-import type { Session } from "@/lib/auth/session";
+import { canPayDues, type Session } from "@/lib/auth/session";
 import { paymentMethodsFor } from "./sale-post";
 import type { Tx } from "./stock";
 import { WALLET_TOP_UP, WALLET_WITHDRAW, walletBalance, walletEntries, type WalletSide } from "./customer-balance";
@@ -13,6 +13,11 @@ import { atLocalDate } from "@/lib/dates";
 import { logEvent } from "@/lib/db/log";
 
 /** Wallet postings kept out of the "use server" action file (wallet.ts) so they are not reachable from the browser. */
+
+/** Money into a supplier's wallet is paying them ahead: it needs payment.pay_supplier too (canPayDues). */
+export function assertMayMove(session: Session, side: WalletSide, kind: "top_up" | "withdraw") {
+  if (kind === "top_up" && side === "supplier" && !canPayDues(session, "out")) throw new AppError("You need permission: payment.pay_supplier");
+}
 
 export const walletEditSchema = z.object({
   contactId: z.coerce.number().int(), side: z.enum(["customer", "supplier"]), paymentId: z.coerce.number().int(),
