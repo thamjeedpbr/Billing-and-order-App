@@ -126,5 +126,22 @@ create index payments_trip_idx  on payments (trip_id);
 
 **Sales carry the round**: a stop's "Sale" opens `/sales/new?contactId=…&laneId=…&tripId=…`; `laneStampFor` re-validates both against the session, `SaleForm` posts them as hidden fields, and `saveSaleTx` re-checks that the trip is this rep's and still running before stamping the document and its payments.
 
-### Not built in v1
-Van stock (spec §5 — load onto a van location at trip start, unload at end), the dashboard Lanes widget (`lanes.dashboard_widget` is registered but nothing reads it), photos on a stop visit (no file storage yet), collection targets per stop, bulk-add customers by area/pin code/group, CSV export of the report, and dragging a pin on the map to move a stop (pins are set from the stop's menu or from the rep's own position). The lane's `price_group_id` and `schedule` are stored and editable but nothing consumes them yet.
+## What is built (2026-11-28) — v2: Quikpair parity, phone first
+
+The rest of Quikpair's lane features, and the lane screens rebuilt for a phone (the round is worked from one).
+
+- **Stops are cards** (`components/lanes/StopParts.tsx`, shared by `LaneStops` and `TripScreen`): the same row on a phone and a desk, with a credit-coloured left edge (Quikpair `creditUtilization`: over the limit red, ≥80 % strong blue, otherwise soft blue) and "N % of limit"; thumb-sized icon buttons for Collect / Sale / ⋯ on a phone, labelled from `sm` up. The ↑/↓ buttons reorder on touch (HTML5 drag does not fire there); the grip is desktop only.
+- **⋯ More sheet** (Quikpair's More sheet, a bottom sheet on a phone): look at the shop on a map (`mapsViewUrl`), drive there (`mapsNavigateUrl`), call, a WhatsApp reminder of the due (through `WhatsAppSendModal`, honouring opt-out), statement, their sales — plus Mark visited / Skip / Note / Pin on a trip.
+- **Map pin picker** (`components/lanes/LocationPicker.tsx`): tap or drag the pin on a Leaflet map, "Use where I am", search a place (Nominatim, one request per search — never autocomplete), or paste a Google/OSM link or a lat,lng pair (`parseLatLng`; `maps.app.goo.gl` short links are refused with a hint, they need a redirect to resolve). Used from a stop, the lane editor's Map column (saved straight onto the customer) and the **customer form** (`LocationField`).
+- **The pin survives a customer save** (bug fixed): `saveAddresses` (moved to `services/contact-addresses.ts`, out of the `"use server"` file) re-wrote the address rows without their coordinates, so editing a customer wiped the rep's pin. Now absent = keep, null = clear, half a pair = error; a pin with no street address gets a bare billing row. `tests/contact-pin.test.ts`.
+- **Nearest stop**: "◎ Show nearby" ranks distance from the rep's position, scrolls to and flashes the nearest stop once, and a banner offers Collect / Sale there. `?focus=<contactId>` deep-links to a stop.
+- **Route launcher** adds "Head to one shop": nearest to me, the next stop, or pick one — a single-destination Google Maps link, which also moves "reached up to".
+- **Bill from a stop comes back to the round** with "✓ Bill … saved — Open to print or share", and the bill marks that trip stop visited (`sale-post.ts`; a skipped or visited stop keeps its status; the bill's GPS fills the visit's only if empty). Sale forms on a lane capture the rep's position (`geo_latitude/longitude`) when location is already allowed.
+- **Trip map uses the shop's pin**, not the GPS spot where the stop was ticked off (bug fixed in `getTrip`). Staff-entered pins (`source='staff'`) win over others everywhere.
+- **Dashboard "My rounds" widget** (`lanes.dashboard_widget`, `components/dashboard/widgets/LaneWidget.tsx`): the default lane's collected today and owed, the nearest shop on it (500 m), and the active lanes.
+- **Phone layout**: lanes list as cards, the lane page's range strip scrolls (today / yesterday / 7 / 30 days), 2-column stats, a sticky End-round bar above the bottom tabs, `RecordHeader` keeps its title on narrow screens, and the map's overlays sit under sheets (`isolate`).
+
+Verified 2026-11-28 on a local database at 375 px and desktop width: pin pasted from a Google link and saved, customer edited with the pin kept, a bill from a stop returning to the round and ticking the stop, the route sheet, the widget, the editor's pin sheet.
+
+### Not built yet
+Van stock (spec §5 — load onto a van location at trip start, unload at end), photos on a stop visit, collection targets per stop, bulk-add customers by area/pin code/group, CSV export of the report, a "near me" button in the sale form's customer picker and a "Nearby" filter on the customers list (both in Quikpair). The lane's `price_group_id` and `schedule` are stored and editable but nothing consumes them yet.

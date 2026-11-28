@@ -245,6 +245,7 @@ export type TripStopRow = {
   status: string; skipReason: string | null; note: string | null; arrivedAt: string | null;
   address: string | null; latitude: string | null; longitude: string | null;
   due: string; soldHere: string; collectedHere: string;
+  creditLimit: string | null; whatsappOptOut: boolean;
 };
 
 /** A trip with its stops: each carries the customer's live due plus what this run itself sold and took there. */
@@ -262,9 +263,10 @@ export async function getTrip(session: Session, tripId: number) {
     status: s.tripStops.status, skipReason: s.tripStops.skipReason, note: s.tripStops.note,
     arrivedAt: sql<string | null>`${s.tripStops.arrivedAt}::text`,
     name: s.contacts.displayName, mobile: s.contacts.mobile,
+    creditLimit: s.contacts.creditLimit, whatsappOptOut: s.contacts.whatsappOptOut,
     address: sql<string | null>`(select nullif(concat_ws(', ', ca.line_1, ca.city), '') from contact_addresses ca where ca.contact_id = ${s.contacts.id} order by ca.is_default_billing desc, ca.id limit 1)`,
-    latitude: sql<string | null>`coalesce(${s.tripStops.latitude}::text, (select ca.latitude::text from contact_addresses ca where ca.contact_id = ${s.contacts.id} and ca.latitude is not null order by ca.is_default_billing desc, ca.id limit 1))`,
-    longitude: sql<string | null>`coalesce(${s.tripStops.longitude}::text, (select ca.longitude::text from contact_addresses ca where ca.contact_id = ${s.contacts.id} and ca.longitude is not null order by ca.is_default_billing desc, ca.id limit 1))`,
+    latitude: sql<string | null>`(select ca.latitude::text from contact_addresses ca where ca.contact_id = ${s.contacts.id} and ca.latitude is not null order by (ca.source = 'staff') desc, ca.is_default_billing desc, ca.id limit 1)`,
+    longitude: sql<string | null>`(select ca.longitude::text from contact_addresses ca where ca.contact_id = ${s.contacts.id} and ca.latitude is not null order by (ca.source = 'staff') desc, ca.is_default_billing desc, ca.id limit 1)`,
     due: sql<string>`(${b.balance})::text`,
     soldHere: sql<string>`coalesce((select sum(d.grand_total) from documents d where d.trip_id = ${tripId} and d.contact_id = ${s.contacts.id} and d.type = 'sale' and d.status = 'final'), 0)::text`,
     collectedHere: sql<string>`coalesce((select sum(p.amount) from payments p where p.trip_id = ${tripId} and p.contact_id = ${s.contacts.id} and p.deleted_at is null and p.direction = 'in' and not p.is_refund), 0)::text`,

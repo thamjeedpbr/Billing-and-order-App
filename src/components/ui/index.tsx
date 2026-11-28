@@ -221,11 +221,12 @@ export function RecordHeader({ backHref, title, code, meta, pills, actions }: { 
     <div className="mb-3 rounded-[10px] border border-line bg-white">
       <div className="flex h-12 items-center gap-3 border-b border-line-soft px-3">
         <Link href={backHref} data-hotkey="cancel" className="-ml-1 rounded-md p-1 text-ink-soft hover:bg-sel hover:text-ink" title="Back (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-4 w-4"><path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" /></svg></Link>
-        <h1 className="truncate text-[18px] font-semibold tracking-tight text-ink">{title}</h1>
+        {/* a long title keeps at least a third of a phone's width; the pills scroll sideways rather than squeeze it to nothing */}
+        <h1 className="min-w-[34%] truncate text-[18px] font-semibold tracking-tight text-ink">{title}</h1>
         {code && <span className="text-[13px] text-ink-soft max-sm:hidden">{code}</span>}
         {meta && <span className="text-[13px] text-ink-soft max-sm:hidden">{meta}</span>}
         <span className="flex-1" />
-        <span className="flex gap-1">{pills}</span>
+        <span className="flex min-w-0 gap-1 overflow-x-auto [&>*]:shrink-0">{pills}</span>
       </div>
       {/* phones: the action buttons scroll sideways in one row instead of wrapping into a tall block */}
       {actions && <div className="flex items-center gap-1.5 rounded-b-[10px] bg-zebra px-2 py-2 max-sm:overflow-x-auto max-sm:[&>*]:shrink-0">{actions}</div>}

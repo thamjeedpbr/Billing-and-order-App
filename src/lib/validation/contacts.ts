@@ -4,9 +4,19 @@ const optStr = z.preprocess((v) => (v === "" || v == null ? null : String(v).tri
 const optInt = z.preprocess((v) => (v === "" || v == null ? null : Number(v)), z.number().int().nullable());
 const optNum = z.preprocess((v) => (v === "" || v == null ? null : Number(v)), z.number().nullable());
 
+/**
+ * A map pin half: absent (undefined) = the caller does not edit the pin, so the saved one is kept; "" = cleared.
+ * Only the contact form sends it — imports and the AI connector leave it out and must not wipe a rep's pin.
+ */
+const pinHalf = (max: number) => z.preprocess(
+  (v) => (v === undefined ? undefined : v === "" || v == null ? null : Number(v)),
+  z.number().min(-max).max(max).nullable().optional(),
+);
+
 export const addressSchema = z.object({
   label: z.string().trim().default("Billing"),
   line1: optStr, line2: optStr, landmark: optStr, city: optStr, state: optStr, stateCode: optStr, country: optStr, zipCode: optStr,
+  latitude: pinHalf(90), longitude: pinHalf(180),
 });
 
 export const contactSchema = z.object({

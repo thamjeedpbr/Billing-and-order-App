@@ -100,7 +100,7 @@ export async function listLanes(session: Session, opts: { search?: string; statu
 export type LaneStopRow = {
   contactId: number; name: string; mobile: string | null; sequence: number; note: string | null;
   address: string | null; latitude: string | null; longitude: string | null;
-  due: string; creditLimit: string | null; lastVisitedAt: string | null;
+  due: string; creditLimit: string | null; lastVisitedAt: string | null; whatsappOptOut: boolean;
 };
 
 /** A lane with its ordered stops, each carrying the customer's live due and where they sit on the map. */
@@ -112,10 +112,10 @@ export async function getLane(session: Session, laneId: number) {
   const stops = await db.select({
     contactId: s.contacts.id, name: s.contacts.displayName, mobile: s.contacts.mobile,
     sequence: s.laneStops.sequence, note: s.laneStops.note,
-    creditLimit: s.contacts.creditLimit,
+    creditLimit: s.contacts.creditLimit, whatsappOptOut: s.contacts.whatsappOptOut,
     address: sql<string | null>`(select nullif(concat_ws(', ', ca.line_1, ca.city), '') from contact_addresses ca where ca.contact_id = ${s.contacts.id} order by ca.is_default_billing desc, ca.id limit 1)`,
-    latitude: sql<string | null>`(select ca.latitude::text from contact_addresses ca where ca.contact_id = ${s.contacts.id} and ca.latitude is not null order by ca.is_default_billing desc, ca.id limit 1)`,
-    longitude: sql<string | null>`(select ca.longitude::text from contact_addresses ca where ca.contact_id = ${s.contacts.id} and ca.longitude is not null order by ca.is_default_billing desc, ca.id limit 1)`,
+    latitude: sql<string | null>`(select ca.latitude::text from contact_addresses ca where ca.contact_id = ${s.contacts.id} and ca.latitude is not null order by (ca.source = 'staff') desc, ca.is_default_billing desc, ca.id limit 1)`,
+    longitude: sql<string | null>`(select ca.longitude::text from contact_addresses ca where ca.contact_id = ${s.contacts.id} and ca.latitude is not null order by (ca.source = 'staff') desc, ca.is_default_billing desc, ca.id limit 1)`,
     due: sql<string>`(${b.balance})::text`,
     lastVisitedAt: sql<string | null>`(select max(ts.arrived_at)::text from trip_stops ts join trips t on t.id = ts.trip_id
                                        where ts.contact_id = ${s.contacts.id} and ts.status = 'visited' and t.business_id = ${session.business!.id})`,
@@ -156,7 +156,7 @@ export async function laneFormOptions(session: Session) {
     db.select({ id: s.locations.id, name: s.locations.name }).from(s.locations).where(and(eq(s.locations.businessId, bid), isNull(s.locations.deletedAt))),
     db.select({ id: s.priceGroups.id, name: s.priceGroups.name }).from(s.priceGroups).where(and(eq(s.priceGroups.businessId, bid), isNull(s.priceGroups.deletedAt))),
   ]);
-  return { staff, locations, priceGroups, canAssignReps: can(session, "lanes.assign_reps") };
+  return { staff, locations, priceGroups, canAssignReps: can(session, "lanes.assign_reps"), canSetLocation: can(session, "lanes.set_stop_location") };
 }
 
 /** How money can be taken at a stop. Deliberately small: a rep needs Cash / UPI, not the whole payments settings screen. */
@@ -363,7 +363,9 @@ export const setStopLocation = action({
     const [c] = await db.select({ id: s.contacts.id }).from(s.contacts).where(and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, session.business!.id)));
     if (!c) throw new AppError("Customer not found");
     const [addr] = await db.select({ id: s.contactAddresses.id }).from(s.contactAddresses)
-      .where(eq(s.contactAddresses.contactId, contactId)).orderBy(sql`is_default_billing desc`, asc(s.contactAddresses.id));
+      .where(eq(s.contactAddresses.contactId, contactId))
+      // The staff's own billing row first — the one the customer form edits — so both screens move the same pin.
+      .orderBy(sql`(source = 'staff') desc`, sql`is_default_billing desc`, asc(s.contactAddresses.id));
     const lat = latitude == null ? null : String(latitude);
     const lng = longitude == null ? null : String(longitude);
     if (addr) await db.update(s.contactAddresses).set({ latitude: lat, longitude: lng }).where(eq(s.contactAddresses.id, addr.id));

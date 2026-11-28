@@ -6,7 +6,9 @@ import { EditorLayout, SideSection } from "@/components/ui/EditorLayout";
 import { Modal } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
-import { findLaneCustomers, saveLane } from "@/lib/services/lanes";
+import { findLaneCustomers, saveLane, setStopLocation } from "@/lib/services/lanes";
+import { LocationSheet } from "@/components/lanes/LocationPicker";
+import { firstPinned } from "@/lib/geo";
 import { GripIcon, useDragOrder } from "@/lib/use-drag-order";
 import { optimiseOrder } from "@/lib/osrm";
 import { LaneMap } from "@/components/lanes/LaneMap";
@@ -21,7 +23,7 @@ const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
  * Building a round: the details on the left, stops in the order the van drives them, reps and schedule on the right.
  * The stop order is the lane — everything else is description — so the list is the main body of the editor.
  */
-export function LaneForm({ initial, staff, locations, priceGroups, canAssignReps, sym }: {
+export function LaneForm({ initial, staff, locations, priceGroups, canAssignReps, canSetLocation = false, sym }: {
   initial: {
     id: number | null; name: string; code: string; description: string; status: string; color: string;
     locationId: number | null; priceGroupId: number | null; scheduleDays: number[]; everyNDays: number | null;
@@ -31,6 +33,7 @@ export function LaneForm({ initial, staff, locations, priceGroups, canAssignReps
   locations: Opt[];
   priceGroups: Opt[];
   canAssignReps: boolean;
+  canSetLocation?: boolean;
   sym: string;
 }) {
   const router = useRouter();
@@ -38,6 +41,7 @@ export function LaneForm({ initial, staff, locations, priceGroups, canAssignReps
   const [stops, setStops] = useState<StopDraft[]>(initial.stops);
   const [reps, setReps] = useState<number[]>(initial.repUserIds);
   const [picker, setPicker] = useState(false);
+  const [pinFor, setPinFor] = useState<StopDraft | null>(null);
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
 
@@ -185,7 +189,7 @@ export function LaneForm({ initial, staff, locations, priceGroups, canAssignReps
               <p className="px-3 py-8 text-center text-[13px] text-ink-soft">No stops yet. Add the shops this round visits.</p>
             ) : (
               <table className="dt">
-                <thead><tr><th className="w-6" /><th className="w-8">#</th><th>Shop</th><th className="num">Owes</th><th>Map</th><th className="act">Order</th></tr></thead>
+                <thead><tr><th className="w-6" /><th className="w-8">#</th><th>Shop</th><th className="num max-sm:hidden">Owes</th><th>Map</th><th className="act">Order</th></tr></thead>
                 <tbody>
                   {stops.map((s, i) => (
                     <tr
@@ -196,8 +200,12 @@ export function LaneForm({ initial, staff, locations, priceGroups, canAssignReps
                       <td className="text-ink-soft"><span {...drag.handleProps(i)} className="inline-flex cursor-grab active:cursor-grabbing"><GripIcon /></span></td>
                       <td className="num text-ink-soft">{i + 1}</td>
                       <td><span className="font-medium">{s.name}</span>{s.mobile && <span className="ml-1.5 text-[11.5px] text-ink-soft"><PhoneText value={s.mobile} /></span>}</td>
-                      <td className={`num ${Number(s.due) > 0.005 ? "font-semibold text-red-700" : "text-ink-soft"}`}>{Number(s.due) > 0.005 ? fmt(s.due, sym) : "—"}</td>
-                      <td className="text-[12px]">{s.latitude && s.longitude ? <span className="text-accent">pinned</span> : <span className="text-accent-2">no pin</span>}</td>
+                      <td className={`num max-sm:hidden ${Number(s.due) > 0.005 ? "font-semibold text-red-700" : "text-ink-soft"}`}>{Number(s.due) > 0.005 ? fmt(s.due, sym) : "—"}</td>
+                      <td className="text-[12px]">
+                        {canSetLocation
+                          ? <button type="button" onClick={() => setPinFor(s)} className={`rounded px-1.5 py-0.5 font-semibold hover:bg-sel ${s.latitude && s.longitude ? "text-accent" : "text-accent-2 underline"}`} title="Set the map pin">{s.latitude && s.longitude ? "📍 pinned" : "set pin"}</button>
+                          : s.latitude && s.longitude ? <span className="text-accent">pinned</span> : <span className="text-accent-2">no pin</span>}
+                      </td>
                       <td className="act">
                         <span className="inline-flex gap-1">
                           <Mini title="Move up" onClick={() => drag.moveBy(i, -1)} disabled={i === 0}>↑</Mini>
@@ -220,6 +228,21 @@ export function LaneForm({ initial, staff, locations, priceGroups, canAssignReps
         </div>
       </EditorLayout>
 
+      {pinFor && (
+        <LocationSheet
+          title={`Map pin for ${pinFor.name}`}
+          initial={pinFor.latitude && pinFor.longitude ? { lat: Number(pinFor.latitude), lng: Number(pinFor.longitude) } : null}
+          near={firstPinned(stops)}
+          note="Saved on the customer straight away — it does not wait for this lane to be saved."
+          onClose={() => setPinFor(null)}
+          onSave={async (v) => {
+            const r = await setStopLocation({ contactId: pinFor.contactId, latitude: v?.lat ?? null, longitude: v?.lng ?? null });
+            if (!r.ok) return r.error.message;
+            setStops((all) => all.map((x) => x.contactId === pinFor.contactId ? { ...x, latitude: r.data.latitude, longitude: r.data.longitude } : x));
+            toast(v ? "Pin saved" : "Pin cleared"); setPinFor(null); return null;
+          }}
+        />
+      )}
       {picker && <StopPicker chosen={stops} onClose={() => setPicker(false)} onAdd={(rows) => {
         // Keep the order already worked out, and append what is new at the end.
         const have = new Set(stops.map((s) => s.contactId));
