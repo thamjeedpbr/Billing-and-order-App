@@ -29,6 +29,10 @@ export const productSchema = z.object({
   unitId: z.coerce.number().int().positive("Unit is required"),
   orderUnit: optStr,
   brandId: optInt, categoryId: optInt, subCategoryId: optInt,
+  /** a brand to add when brandId is blank (barcode lookup found a brand the shop doesn't have yet); needs product.brands.manage */
+  brandName: z.preprocess((v) => (v === "" || v == null ? null : String(v).trim().slice(0, 80)), z.string().nullable()).default(null),
+  /** picture from the barcode lookup (https only); blank keeps the product's picture as it is */
+  imageUrl: z.preprocess((v) => (v === "" || v == null ? null : String(v).trim()), z.string().max(1000).regex(/^https:\/\/\S+$/, "Not a picture link").nullable()).default(null),
   taxCategoryId: optInt,
   taxMode: z.enum(["inclusive", "exclusive"]).default("inclusive"),
   hsnCode: optStr,

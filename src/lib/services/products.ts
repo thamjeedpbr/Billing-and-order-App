@@ -78,6 +78,19 @@ async function assertRefs(db: Tx, bid: number, i: ProductInput, selfId: number |
   await check(s.kitchenStations, [i.processingStationId], "station", "processingStationId");
   await check(s.priceGroups, i.variations.flatMap((v) => Object.entries(v.groupPrices).filter(([, p]) => p != null).map(([g]) => Number(g))), "price group", "variations");
 }
+/**
+ * A brand typed in by the barcode lookup (`brandName`, brandId blank): use the shop's brand of that name, or add it.
+ * Adding needs product.brands.manage — without it the product is saved with no brand rather than failing.
+ */
+async function resolveBrand(db: Tx, session: Session, i: ProductInput): Promise<ProductInput> {
+  if (i.brandId || !i.brandName) return i;
+  const bid = session.business!.id;
+  const [have] = await db.select({ id: s.brands.id }).from(s.brands).where(and(eq(s.brands.businessId, bid), isNull(s.brands.deletedAt), sql`lower(${s.brands.name}) = lower(${i.brandName})`)).limit(1);
+  if (have) return { ...i, brandId: have.id };
+  if (!can(session, "product.brands.manage")) return i;
+  const [made] = await db.insert(s.brands).values({ businessId: bid, name: i.brandName }).returning({ id: s.brands.id });
+  return { ...i, brandId: made!.id };
+}
 class RefError extends Error { constructor(message: string, public field: string) { super(message); } }
 
 /**
@@ -133,13 +146,14 @@ export async function createProduct(raw: unknown): Promise<ActionResult<{ id: nu
   const parsed = productSchema.safeParse(raw); if (!parsed.success) return fail(parsed.error);
   try {
     const session = await requirePermission("product.create");
-    const db = await getDb(); const bid = session.business!.id; const input = parsed.data;
+    const db = await getDb(); const bid = session.business!.id; let input = parsed.data;
     const sku = input.sku || (await nextSku(bid, session.business!.skuPrefix));
     const rate = await nominalRate(bid, input.taxCategoryId);
     // One transaction: a SKU clash on the 2nd variation must not leave a half-made product behind.
     const id = await db.transaction(async (tx) => {
+      input = await resolveBrand(tx, session, input);
       await assertRefs(tx, bid, input);
-      const [p] = await tx.insert(s.products).values({ ...toRow(input), sku, businessId: bid, createdBy: session.user.id }).returning({ id: s.products.id });
+      const [p] = await tx.insert(s.products).values({ ...toRow(input), ...(input.imageUrl ? { imageUrl: input.imageUrl } : {}), sku, businessId: bid, createdBy: session.user.id }).returning({ id: s.products.id });
       await saveVariations(tx, session, p!.id, sku, input, rate, []);
       await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "product", entityId: p!.id, action: "created" });
       return p!.id;
@@ -153,15 +167,16 @@ export async function updateProduct(id: number, raw: unknown): Promise<ActionRes
   const parsed = productSchema.safeParse(raw); if (!parsed.success) return fail(parsed.error);
   try {
     const session = await requirePermission("product.update");
-    const db = await getDb(); const bid = session.business!.id; const input = parsed.data;
+    const db = await getDb(); const bid = session.business!.id; let input = parsed.data;
     const [existing] = await db.select().from(s.products).where(and(eq(s.products.id, id), eq(s.products.businessId, bid))).limit(1);
     if (!existing) return { ok: false, error: { code: "NOT_FOUND", message: "Product not found" } };
     const sku = input.sku || existing.sku;
     const rate = await nominalRate(bid, input.taxCategoryId);
     await db.transaction(async (tx) => {
+      input = await resolveBrand(tx, session, input);
       await assertRefs(tx, bid, input, id);
       if (existing.manageStock && !toRow(input).manageStock) await assertNoStock(tx, id, input.stockFromVariationId ? "stockFromVariationId" : "manageStock");
-      await tx.update(s.products).set({ ...toRow(input), sku, updatedAt: new Date() }).where(eq(s.products.id, id));
+      await tx.update(s.products).set({ ...toRow(input), ...(input.imageUrl ? { imageUrl: input.imageUrl } : {}), sku, updatedAt: new Date() }).where(eq(s.products.id, id));
       const ex = await tx.select({ id: s.variations.id }).from(s.variations).where(and(eq(s.variations.productId, id), isNull(s.variations.deletedAt)));
       await saveVariations(tx, session, id, sku, input, rate, ex.map((r) => r.id));
       await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "product", entityId: id, action: "updated" });
@@ -207,6 +222,7 @@ export async function productFormAction(id: number | null, _prev: ActionResult<{
     else if (av) (vars[i]!.attributeValues as Record<string, unknown>)[av[1]!] = v;
     else vars[i]![key] = v;
   }
+  if (o.brandId === "new") o.brandId = ""; // the lookup's new brand: added on save from brandName
   o.variations = Object.keys(vars).sort((a, b) => Number(a) - Number(b)).map((k) => vars[Number(k)]);
   return id ? updateProduct(id, o) : createProduct(o);
 }
@@ -274,5 +290,5 @@ export async function productFormOptions(session: Session) {
       .where(and(eq(s.variations.businessId, bid), isNull(s.variations.deletedAt), isNull(s.products.deletedAt), eq(s.products.manageStock, true), isNull(s.products.stockFromVariationId))).orderBy(s.products.name).limit(500),
   ]);
   // showCost: the purchase cost fields (the server keeps the stored cost for users who can't see it)
-  return { showCost: can(session, "product.view_purchase_price"), kitchen: !!session.business!.enabledModules?.kitchen, units, brands, categories, taxCats, priceGroups, attrs, stations, stockSources: stockSources.map((v) => ({ id: v.id, productId: v.productId, label: `${v.name}${v.variation !== "DEFAULT" ? ` - ${v.variation}` : ""}${v.unit ? ` (${v.unit})` : ""}` })) };
+  return { showCost: can(session, "product.view_purchase_price"), canAddBrand: can(session, "product.brands.manage"), kitchen: !!session.business!.enabledModules?.kitchen, units, brands, categories, taxCats, priceGroups, attrs, stations, stockSources: stockSources.map((v) => ({ id: v.id, productId: v.productId, label: `${v.name}${v.variation !== "DEFAULT" ? ` - ${v.variation}` : ""}${v.unit ? ` (${v.unit})` : ""}` })) };
 }
