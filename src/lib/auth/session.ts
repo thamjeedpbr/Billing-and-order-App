@@ -10,7 +10,7 @@ import { CORE_MODULES, PERMISSION_KEYS } from "./permissions";
 import { moduleOfPermission, type ModuleOverrides } from "@/lib/modules/registry";
 import { sign, verify } from "./signing";
 import { isDesktop } from "@/lib/runtime";
-import { setDisplayTimeZone } from "@/lib/format";
+import { setDisplayTimeZone, setDisplayCurrency } from "@/lib/format";
 import { keepWhenReadOnly, planModules, subscriptionState, type SubInfo } from "@/lib/platform/subscription";
 import { resolveStart, type HomeScreen, type PosUiMode } from "./landing-screens";
 import { logPlatform } from "@/lib/db/log";
@@ -211,6 +211,8 @@ export const getSession = cache(async (): Promise<Session | null> => {
   issued.add(session);
   // every date this request prints uses the business's time zone (lib/format.ts)
   setDisplayTimeZone(business?.timeZone);
+  // …and every amount its currency symbol, side and digit grouping
+  setDisplayCurrency(business);
   return session;
 });
 

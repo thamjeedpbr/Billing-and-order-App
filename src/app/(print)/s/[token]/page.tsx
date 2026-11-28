@@ -1,4 +1,5 @@
 import { Fragment } from "react";
+import { setDisplayCurrency } from "@/lib/format";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { getDb, schema as s } from "@/lib/db/client";
@@ -34,6 +35,7 @@ async function PublicStatementPage({ params, searchParams }: { params: Promise<{
     publicShop(c.businessId, { contactId: c.id }),
     publicUpi(c.businessId),
   ]);
+  setDisplayCurrency(b);
   const kind = (typeof sp.as === "string" && sp.as === "supplier") || c.kind === "supplier" ? "supplier" : "customer";
   const customer = kind === "customer";
   const tz = b?.timeZone ?? "Asia/Kolkata";

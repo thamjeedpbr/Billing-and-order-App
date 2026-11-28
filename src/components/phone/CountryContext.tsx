@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useContext, type ReactNode } from "react";
 import type { CountryRow } from "@/lib/countries";
-import { DEFAULT_TIME_ZONE, setDisplayTimeZone } from "@/lib/format";
+import { DEFAULT_TIME_ZONE, setDisplayCurrency, setDisplayTimeZone } from "@/lib/format";
 import type { TaxWords } from "@/lib/tax-system";
 
 /**
@@ -19,10 +19,13 @@ const TaxCtx = createContext<TaxWords>(GST_WORDS);
 
 /** `timeZone` is the business's own (businesses.time_zone: its country's by default, editable in Settings › Business). */
 /** `tax`: the business's tax system words (lib/tax-system.ts taxWords) — GSTIN or TRN, and whether India-only fields show. */
-export function CountryProvider({ country, timeZone, tax, children }: { country: CountryRow; timeZone?: string | null; tax?: TaxWords; children: ReactNode }) {
+/** `currency`: the business's code, symbol and side (Settings › Business) — what money() / fmt() print in the browser. */
+type Currency = { currencyCode?: string | null; currencySymbol?: string | null; currencyPlacement?: string | null };
+export function CountryProvider({ country, timeZone, tax, currency, children }: { country: CountryRow; timeZone?: string | null; tax?: TaxWords; currency?: Currency | null; children: ReactNode }) {
   const tz = timeZone || country.timeZone || DEFAULT_TIME_ZONE;
   // the browser's default for fmtDate & co. (set during render, so it is in place before any child prints a date)
   if (typeof window !== "undefined") setDisplayTimeZone(tz);
+  if (typeof window !== "undefined") setDisplayCurrency(currency ?? { currencyCode: country.currencyCode, currencySymbol: country.currencySymbol, currencyPlacement: country.currencyPosition });
   return <Ctx.Provider value={country}><TzCtx.Provider value={tz}><TaxCtx.Provider value={tax ?? GST_WORDS}>{children}</TaxCtx.Provider></TzCtx.Provider></Ctx.Provider>;
 }
 

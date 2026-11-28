@@ -29,6 +29,8 @@ function vatLabel(countryId: number) {
   return p ? `${p.tax === "VAT" ? "VAT" : `VAT-type (${p.tax})`} — ${c!.name} ${p.standard}%` : "VAT (generic — add your rates)";
 }
 
+/** Symbols a business can pick for its currency (the field still takes any text). */
+const SYMBOLS: Record<string, string[]> = { SAR: ["﷼", "SAR", "\u20c1"], AED: ["د.إ", "AED"], INR: ["₹", "Rs."] };
 export function BusinessForm({ b }: { b: Record<string, unknown> }) {
   const [state, formAction, pending] = useActionState(saveBusinessForm, null);
   // the tax systems on offer follow the country picked: GST only for India, VAT for every other country
@@ -66,7 +68,10 @@ export function BusinessForm({ b }: { b: Record<string, unknown> }) {
         </div>
         <div className="grid grid-cols-3 gap-3">
           <Field label="Currency code"><Input name="currencyCode" defaultValue={v("currencyCode")} maxLength={3} /></Field>
-          <Field label="Symbol"><Input name="currencySymbol" defaultValue={v("currencySymbol")} /></Field>
+          <Field label="Symbol" hint={v("currencyCode") === "SAR" ? "﷼, SAR or the new riyal sign \u20c1 (shows only on phones and PCs updated since late 2025)" : undefined}>
+            <Input name="currencySymbol" defaultValue={v("currencySymbol")} list="currency-symbols" />
+            <datalist id="currency-symbols">{(SYMBOLS[v("currencyCode")] ?? []).map((x) => <option key={x} value={x} />)}</datalist>
+          </Field>
           <Field label="Symbol position"><Select name="currencyPlacement" defaultValue={v("currencyPlacement")}><option value="before">Before (₹100)</option><option value="after">After (100 ₹)</option></Select></Field>
         </div>
         <div className="grid grid-cols-3 gap-3">
