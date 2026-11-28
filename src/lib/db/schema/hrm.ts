@@ -67,6 +67,8 @@ export const staffProfiles = pgTable("staff_profiles", {
   bankIban: text("bank_iban"),
   bankIfsc: text("bank_ifsc"),
   notes: text("notes"),
+  /** H3: days of the week they are off, 0 = Sunday … 6 = Saturday; null / empty = none */
+  weekOffDays: integer("week_off_days").array(),
   /** contract / probation end alerts already sent: { contract: {...}, probation: {...} } */
   notified: jsonb("notified").$type<{ contract?: NotifiedStages; probation?: NotifiedStages }>().notNull().default({}),
   ...timestamps,
@@ -327,6 +329,10 @@ export const payrollLines = pgTable("payroll_lines", {
   advanceRecovery: numeric("advance_recovery", money).notNull().default("0"),
   net: numeric("net", money).notNull(),
   breakdown: jsonb("breakdown").$type<PayPart[]>().notNull().default([]),
+  /** H3: days / unpaid days / overtime were typed on the run (not taken from attendance) */
+  typed: boolean("typed").notNull().default(false),
+  /** H3: what attendance said for the period, when the figures came from it */
+  attendance: jsonb("attendance").$type<AttendanceSummary | null>(),
   /** the salary expense, posted on approve */
   expenseDocumentId: fk("expense_document_id").references(() => documents.id),
   notes: text("notes"),
@@ -336,4 +342,118 @@ export const payrollLines = pgTable("payroll_lines", {
 }, (t) => [
   index("payroll_lines_run_idx").on(t.runId),
   uniqueIndex("payroll_lines_once_uq").on(t.businessId, t.userId, t.periodFrom).where(sql`cancelled_at is null`),
+]);
+
+
+// ───────────────────────────── H3: attendance and leave (docs/32 §8) ─────────────────────────────
+
+/** What attendance said for a period: used by payroll and shown on the run. */
+export type AttendanceSummary = {
+  workDays: number; worked: number; absent: number; half: number; paidLeave: number; unpaidLeave: number;
+  offWorked: number; hours: number | null; overtime: number;
+};
+
+/** A day off for everyone (or one location). Daily wages aren't paid on it unless they worked. */
+export const hrHolidays = pgTable("hr_holidays", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  day: date("day").notNull(),
+  name: text("name").notNull(),
+  /** null = every location */
+  locationId: fk("location_id").references(() => locations.id),
+  ...timestamps,
+  ...softDelete,
+}, (t) => [
+  index("hr_holidays_day_idx").on(t.businessId, t.day),
+]);
+
+export const hrLeaveTypes = pgTable("hr_leave_types", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  name: text("name").notNull(),
+  paid: boolean("paid").notNull().default(true),
+  /** days a year; null = no limit (unpaid leave) */
+  daysPerYear: numeric("days_per_year", { precision: 6, scale: 1 }),
+  /** most unused days carried into the next year; 0 = none */
+  carryMax: numeric("carry_max", { precision: 6, scale: 1 }).notNull().default("0"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  ...timestamps,
+  ...softDelete,
+}, (t) => [
+  uniqueIndex("hr_leave_types_name_uq").on(t.businessId, sql`lower(${t.name})`).where(sql`deleted_at is null`),
+]);
+
+/** One person's leave for one type and calendar year, when it differs from the type's own: given and carried over. */
+export const staffLeaveBalances = pgTable("staff_leave_balances", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  userId: fk("user_id").notNull().references(() => users.id),
+  leaveTypeId: fk("leave_type_id").notNull().references(() => hrLeaveTypes.id),
+  year: integer("year").notNull(),
+  /** null = the type's days a year */
+  entitled: numeric("entitled", { precision: 6, scale: 1 }),
+  /** null = worked out from last year (up to the type's carry-over) */
+  carried: numeric("carried", { precision: 6, scale: 1 }),
+  notes: text("notes"),
+  ...timestamps,
+}, (t) => [
+  uniqueIndex("staff_leave_balances_uq").on(t.businessId, t.userId, t.leaveTypeId, t.year),
+]);
+
+export const LEAVE_STATUSES = ["pending", "approved", "rejected", "cancelled"] as const;
+export type LeaveStatus = (typeof LEAVE_STATUSES)[number];
+
+export const hrLeaveRequests = pgTable("hr_leave_requests", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  userId: fk("user_id").notNull().references(() => users.id),
+  leaveTypeId: fk("leave_type_id").notNull().references(() => hrLeaveTypes.id),
+  fromDay: date("from_day").notNull(),
+  toDay: date("to_day").notNull(),
+  halfDay: boolean("half_day").notNull().default(false),
+  /** working days it takes (week-offs and holidays skipped) */
+  days: numeric("days", { precision: 6, scale: 1 }).notNull(),
+  reason: text("reason"),
+  status: text("status").$type<LeaveStatus>().notNull().default("pending"),
+  decidedBy: fk("decided_by").references(() => users.id),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+  decisionNote: text("decision_note"),
+  createdBy: fk("created_by").references(() => users.id),
+  ...timestamps,
+}, (t) => [
+  index("hr_leave_requests_user_idx").on(t.businessId, t.userId, t.fromDay),
+  index("hr_leave_requests_status_idx").on(t.businessId, t.status),
+  check("hr_leave_requests_status_chk", sql`status in ('pending','approved','rejected','cancelled')`),
+  check("hr_leave_requests_dates_chk", sql`to_day >= from_day`),
+]);
+
+/**
+ * A day that wasn't an ordinary working day for someone — absent, half day, on leave — or one with hours, overtime or
+ * clock times. A day without a row counts as worked (or off, on their week-off / a holiday).
+ */
+export const ATTENDANCE_STATUSES = ["present", "absent", "half", "leave"] as const;
+export type AttendanceStatus = (typeof ATTENDANCE_STATUSES)[number];
+
+export const hrAttendance = pgTable("hr_attendance", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  userId: fk("user_id").notNull().references(() => users.id),
+  day: date("day").notNull(),
+  status: text("status").$type<AttendanceStatus>().notNull().default("present"),
+  /** leave / half: the leave taken (half day + leave = half worked, half on leave) */
+  leaveTypeId: fk("leave_type_id").references(() => hrLeaveTypes.id),
+  leaveRequestId: fk("leave_request_id").references(() => hrLeaveRequests.id),
+  hours: numeric("hours", { precision: 6, scale: 2 }),
+  overtimeHours: numeric("overtime_hours", { precision: 6, scale: 2 }).notNull().default("0"),
+  inAt: timestamp("in_at", { withTimezone: true }),
+  outAt: timestamp("out_at", { withTimezone: true }),
+  note: text("note"),
+  /** grid | clock | leave */
+  source: text("source").notNull().default("grid"),
+  updatedBy: fk("updated_by").references(() => users.id),
+  ...timestamps,
+}, (t) => [
+  uniqueIndex("hr_attendance_day_uq").on(t.businessId, t.userId, t.day),
+  index("hr_attendance_month_idx").on(t.businessId, t.day),
+  check("hr_attendance_status_chk", sql`status in ('present','absent','half','leave')`),
 ]);

@@ -52,15 +52,35 @@ export function defaultBenefitTypes(countryCode: string): Array<{ name: string; 
   ];
 }
 
+/** H3 first use: leave types by country. daysPerYear null = no limit (unpaid). carryMax = days that move to next year. */
+export function defaultLeaveTypes(countryCode: string): Array<{ name: string; paid: boolean; daysPerYear: number | null; carryMax: number }> {
+  if (GULF.has(countryCode)) return [
+    { name: "Annual leave", paid: true, daysPerYear: countryCode === "AE" ? 30 : 21, carryMax: 10 }, { name: "Sick leave", paid: true, daysPerYear: 10, carryMax: 0 },
+    { name: "Emergency leave", paid: true, daysPerYear: 3, carryMax: 0 }, { name: "Unpaid leave", paid: false, daysPerYear: null, carryMax: 0 }];
+  if (countryCode === "IN") return [
+    { name: "Casual leave", paid: true, daysPerYear: 12, carryMax: 0 }, { name: "Sick leave", paid: true, daysPerYear: 12, carryMax: 0 },
+    { name: "Earned leave", paid: true, daysPerYear: 15, carryMax: 30 }, { name: "Unpaid leave", paid: false, daysPerYear: null, carryMax: 0 }];
+  return [{ name: "Annual leave", paid: true, daysPerYear: 14, carryMax: 0 }, { name: "Sick leave", paid: true, daysPerYear: 10, carryMax: 0 }, { name: "Unpaid leave", paid: false, daysPerYear: null, carryMax: 0 }];
+}
+
 const DEFAULT_DESIGNATIONS = ["Manager", "Cashier", "Salesman", "Helper", "Driver", "Cleaner"];
 
 /** First visit: paper types by country and a few designations. Once per business (an advisory lock keeps two tabs from doubling it). */
 export async function ensureHrDefaults(session: Session) {
   const db = await getDb(); const bid = session.business!.id;
-  const [[any], [anyBenefit]] = await Promise.all([
+  const [[any], [anyBenefit], [anyLeave]] = await Promise.all([
     db.select({ id: s.hrDocumentTypes.id }).from(s.hrDocumentTypes).where(eq(s.hrDocumentTypes.businessId, bid)).limit(1),
     db.select({ id: s.hrBenefitTypes.id }).from(s.hrBenefitTypes).where(eq(s.hrBenefitTypes.businessId, bid)).limit(1),
+    db.select({ id: s.hrLeaveTypes.id }).from(s.hrLeaveTypes).where(eq(s.hrLeaveTypes.businessId, bid)).limit(1),
   ]);
+  // H3: leave types, same way (deleted ones count, so removing them all doesn't bring them back)
+  if (!anyLeave) await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('hr_leave_types'), ${bid}::int)`);
+    const [again] = await tx.select({ id: s.hrLeaveTypes.id }).from(s.hrLeaveTypes).where(eq(s.hrLeaveTypes.businessId, bid)).limit(1);
+    if (again) return;
+    await tx.insert(s.hrLeaveTypes).values(defaultLeaveTypes(businessCountry(session.business).code).map((x, i) => ({ businessId: bid, name: x.name, paid: x.paid,
+      daysPerYear: x.daysPerYear == null ? null : String(x.daysPerYear), carryMax: String(x.carryMax), sortOrder: i })));
+  });
   // H2: benefit types arrive on their own, so a business that set up H1 already still gets them
   if (!anyBenefit) await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('hr_benefit_types'), ${bid}::int)`);

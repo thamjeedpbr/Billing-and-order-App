@@ -95,6 +95,7 @@ export const updatePayrollLine = action({
   schema: z.object({
     lineId: id, units: optMoney, unpaidDays: z.coerce.number().min(0, "0 or more").max(366).default(0),
     overtimeHours: z.coerce.number().min(0, "0 or more").max(2000).default(0), advance: optMoney, notes: txt,
+    useAttendance: z.preprocess((v) => v === true || v === "true", z.boolean()).default(false),
   }),
   permission: "hrm.payroll.create",
   run: async ({ lineId, ...input }, session) => { const r = await (await getDb()).transaction((t) => updateLineTx(t, session, lineId, input)); pages(null, r.runId); return r; },

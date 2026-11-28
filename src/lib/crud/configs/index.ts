@@ -374,3 +374,44 @@ export const hrBenefitTypes = simple({
   ],
   searchColumns: [s.hrBenefitTypes.name], orderBy: { column: s.hrBenefitTypes.sortOrder },
 });
+
+// H3: leave types (paid or not, days a year, carry-over) and holidays (no pay for daily wages unless they worked)
+const optDays = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().min(0).max(366).nullable());
+export const hrLeaveTypes = simple({
+  key: "hr-leave-types", title: "Leave types", singular: "leave type", table: s.hrLeaveTypes,
+  permissions: { view: "hrm.view", create: "hrm.settings", update: "hrm.settings", delete: "hrm.settings" },
+  fields: [
+    { name: "name", label: "Name", type: "text", required: true, placeholder: "Annual leave" },
+    { name: "paid", label: "Paid — the day is paid as if they worked", type: "checkbox" },
+    { name: "daysPerYear", label: "Days a year", type: "number", hint: "Blank = no limit (unpaid leave)" },
+    { name: "carryMax", label: "Carry over at most", type: "number", hint: "Unused days that move to next year; 0 = none" },
+    { name: "sortOrder", label: "Sort order", type: "number" },
+  ],
+  schema: z.object({
+    name: z.string().trim().min(1).max(60), paid: z.preprocess((v) => v === true || v === "on" || v === "true", z.boolean()),
+    daysPerYear: optDays, carryMax: z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0).max(366)), sortOrder,
+  }),
+  beforeSave: (input) => ({ ...input, daysPerYear: input.daysPerYear == null ? null : String(input.daysPerYear), carryMax: String(input.carryMax) }),
+  columns: [
+    { key: "name", label: "Leave" },
+    { key: "paid", label: "Paid", render: (r) => (r.paid ? "Paid" : "Unpaid") },
+    { key: "daysPerYear", label: "Days a year", align: "right", render: (r) => (r.daysPerYear == null ? "no limit" : String(Number(r.daysPerYear))) },
+    { key: "carryMax", label: "Carry over", align: "right", render: (r) => (Number(r.carryMax) ? `up to ${Number(r.carryMax)}` : "—") },
+  ],
+  searchColumns: [s.hrLeaveTypes.name], orderBy: { column: s.hrLeaveTypes.sortOrder },
+});
+export const hrHolidays = simple({
+  key: "hr-holidays", title: "Holidays", singular: "holiday", table: s.hrHolidays,
+  permissions: { view: "hrm.view", create: "hrm.settings", update: "hrm.settings", delete: "hrm.settings" },
+  fields: [
+    { name: "day", label: "Date", type: "date", required: true },
+    { name: "name", label: "Name", type: "text", required: true, placeholder: "National Day" },
+    { name: "locationId", label: "Location", type: "select", options: opts(s.locations), hint: "Blank = every location" },
+  ],
+  schema: z.object({ day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date"), name: z.string().trim().min(1).max(80), locationId: nullableInt }),
+  columns: [
+    { key: "day", label: "Date" },
+    { key: "name", label: "Holiday" },
+  ],
+  searchColumns: [s.hrHolidays.name], orderBy: { column: s.hrHolidays.day, dir: "desc" },
+});

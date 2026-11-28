@@ -449,6 +449,13 @@
       "when": 1795867343903,
       "tag": "0063_staff_pay",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1795877433578,
+      "tag": "0064_attendance_leave",
+      "breakpoints": true
     }
   ]
 }

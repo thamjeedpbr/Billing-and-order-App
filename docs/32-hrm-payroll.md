@@ -1,6 +1,6 @@
 # 32 — Staff & Payroll (HRM module) — plan
 
-**Status:** H0 + H1 + H2 built 2026-11-28 (docs/17); H3–H4 are plan. Reference: aipos `Modules/Essentials` (HRM + payroll), see §12.
+**Status:** H0 + H1 + H2 + H3 built 2026-11-28 (docs/17); H4 is plan. Reference: aipos `Modules/Essentials` (HRM + payroll), see §12.
 
 An optional module, **Staff & payroll** (key `hrm`), for the people who work in the shop: their records, photo and papers,
 what they are paid and how often, their benefits, the dates that must not be missed (iqama, insurance, visa, contract),
@@ -301,16 +301,44 @@ Picking a salary head in Add expense, or the Salary due button on the Expenses l
 
 Paying is a one-person payroll run, approved and paid in one transaction. It shows on the payslips and in Payroll, and no run, Salary due or Post salaries pays those days again. Mock-up: docs/mockups/hrm-salary-due.html.
 
-## 8. Attendance and leave (phase H3)
+## 8. Attendance and leave (phase H3) — built
 
-- `hr_attendance (business_id, user_id, day, status, hours, overtime_hours, in_at, out_at, note)` — status `present |
-  absent | half | leave | holiday | week_off`. Month grid per location, tap to cycle a cell, "all present" button for
-  the day, week-off days per person (e.g. Friday).
-- `hr_leave_types` (annual, sick, unpaid, emergency; paid?, days per year, carry forward) · `staff_leave_balances` ·
-  `hr_leave_requests` (from / to, type, status, approver). Approved leave fills the attendance grid.
-- Holidays list per business (and per location).
-- Optional **clock in / out** for staff who sign in (POS top bar), with the device's location id — never forced.
-- Payroll uses it: daily wages = present days, unpaid leave deducted, overtime hours paid.
+Mock-up: `docs/mockups/hrm-attendance-leave.html`. Code: `lib/attendance-calc.ts` (pure rules, tested),
+`services/attendance.ts`, `attendance-actions.ts`, `components/hrm/AttendanceGrid.tsx`, `Leave.tsx`, `ClockButton.tsx`.
+
+**Decided (with the owner, 2026-11-28):**
+1. A day nobody marked counts as **worked** — only what was different is marked. `hr_attendance` keeps a row only for
+   absent / half / leave days, or a day with hours, overtime, clock times or a note.
+2. **Week-off days per person** (`staff_profiles.week_off_days`, 0 = Sunday), default none, and **holidays**
+   (`hr_holidays`, business-wide or one location). A daily wage isn't paid on them unless they worked (a "W" cell);
+   a monthly salary doesn't change. Leave skips them.
+3. **Clock in / out** in the top bar for staff who sign in (`hrm.attendance.clock`, Cashier and Cutter by default) —
+   never required. It sets today's in / out and hours.
+4. **Leave year = January–December.** Unused days carry over up to the type's carry-over — only from a year the person
+   had already joined (joining date set) and the type existed. A person's given / carried days can be changed
+   (`staff_leave_balances`).
+
+**Statuses:** `present | absent | half | leave`. A half day with a leave type = half worked, half on that leave; without
+one the other half is unpaid. Leave without a type counts as unpaid.
+
+**Leave:** book (person, type, from / to, half day, reason, Approve now ticked) → counts working days only, refused when
+it goes past the balance (waiting requests count) or overlaps other leave; one calendar year per booking. Approve fills
+the grid (`leave` / `half` rows with the request id); cancel takes them out (a day with clock times stays as worked).
+The grid won't change a booked-leave day — cancel the leave instead. Days in a payroll run that is approved can't be
+changed (marks, leave approve / cancel).
+
+**Payroll reads it** (runs, Salary due): over the days each person was employed and had pay —
+daily units = worked + paid leave + days off worked; hourly = hours typed, else hours a day × what was worked;
+monthly / weekly / yearly unpaid days = absent + unpaid leave + ½ × plain half days; overtime = the day's overtime.
+The row shows a **from attendance** chip and stores the summary (`payroll_lines.attendance`). A figure typed on the run
+wins (`payroll_lines.typed`); **↺ attendance** puts attendance's back. Work out again re-reads attendance for rows
+not typed.
+
+**Seeded leave types by country:** Gulf — Annual 21 (UAE 30, carry 10), Sick 10, Emergency 3, Unpaid; India — Casual 12,
+Sick 12, Earned 15 (carry 30), Unpaid; others — Annual 14, Sick 10, Unpaid.
+
+**Not in H3:** shifts and late marks, leave asked for by staff themselves, entitlement pro rata for a mid-year joiner,
+clock-in location capture.
 
 ## 9. End of service and leaving (phase H4)
 

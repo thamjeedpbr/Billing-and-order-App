@@ -1298,6 +1298,44 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE UNIQUE INDEX \"staff_pay_from_uq\" ON \"staff_pay\" USING btree (\"business_id\",\"user_id\",\"effective_from\");",
    "CREATE INDEX \"staff_pay_items_user_idx\" ON \"staff_pay_items\" USING btree (\"business_id\",\"user_id\");"
   ]
+ },
+ {
+  "tag": "0064_attendance_leave",
+  "when": 1795877433578,
+  "hash": "4ed7a857f00108601afef41b1108a4b4b6bbf71f83a6c596db23566523fe46e7",
+  "statements": [
+   "CREATE TABLE \"hr_attendance\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"hr_attendance_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"user_id\" bigint NOT NULL,\n\t\"day\" date NOT NULL,\n\t\"status\" text DEFAULT 'present' NOT NULL,\n\t\"leave_type_id\" bigint,\n\t\"leave_request_id\" bigint,\n\t\"hours\" numeric(6, 2),\n\t\"overtime_hours\" numeric(6, 2) DEFAULT '0' NOT NULL,\n\t\"in_at\" timestamp with time zone,\n\t\"out_at\" timestamp with time zone,\n\t\"note\" text,\n\t\"source\" text DEFAULT 'grid' NOT NULL,\n\t\"updated_by\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\tCONSTRAINT \"hr_attendance_status_chk\" CHECK (status in ('present','absent','half','leave'))\n);",
+   "CREATE TABLE \"hr_holidays\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"hr_holidays_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"day\" date NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"location_id\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\t\"deleted_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"hr_leave_requests\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"hr_leave_requests_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"user_id\" bigint NOT NULL,\n\t\"leave_type_id\" bigint NOT NULL,\n\t\"from_day\" date NOT NULL,\n\t\"to_day\" date NOT NULL,\n\t\"half_day\" boolean DEFAULT false NOT NULL,\n\t\"days\" numeric(6, 1) NOT NULL,\n\t\"reason\" text,\n\t\"status\" text DEFAULT 'pending' NOT NULL,\n\t\"decided_by\" bigint,\n\t\"decided_at\" timestamp with time zone,\n\t\"decision_note\" text,\n\t\"created_by\" bigint,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\tCONSTRAINT \"hr_leave_requests_status_chk\" CHECK (status in ('pending','approved','rejected','cancelled')),\n\tCONSTRAINT \"hr_leave_requests_dates_chk\" CHECK (to_day >= from_day)\n);",
+   "CREATE TABLE \"hr_leave_types\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"hr_leave_types_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"paid\" boolean DEFAULT true NOT NULL,\n\t\"days_per_year\" numeric(6, 1),\n\t\"carry_max\" numeric(6, 1) DEFAULT '0' NOT NULL,\n\t\"sort_order\" integer DEFAULT 0 NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\t\"deleted_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"staff_leave_balances\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"staff_leave_balances_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"user_id\" bigint NOT NULL,\n\t\"leave_type_id\" bigint NOT NULL,\n\t\"year\" integer NOT NULL,\n\t\"entitled\" numeric(6, 1),\n\t\"carried\" numeric(6, 1),\n\t\"notes\" text,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "ALTER TABLE \"payroll_lines\" ADD COLUMN \"typed\" boolean DEFAULT false NOT NULL;",
+   "ALTER TABLE \"payroll_lines\" ADD COLUMN \"attendance\" jsonb;",
+   "ALTER TABLE \"staff_profiles\" ADD COLUMN \"week_off_days\" integer[];",
+   "ALTER TABLE \"hr_attendance\" ADD CONSTRAINT \"hr_attendance_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"hr_attendance\" ADD CONSTRAINT \"hr_attendance_user_id_users_id_fk\" FOREIGN KEY (\"user_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"hr_attendance\" ADD CONSTRAINT \"hr_attendance_leave_type_id_hr_leave_types_id_fk\" FOREIGN KEY (\"leave_type_id\") REFERENCES \"public\".\"hr_leave_types\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"hr_attendance\" ADD CONSTRAINT \"hr_attendance_leave_request_id_hr_leave_requests_id_fk\" FOREIGN KEY (\"leave_request_id\") REFERENCES \"public\".\"hr_leave_requests\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"hr_attendance\" ADD CONSTRAINT \"hr_attendance_updated_by_users_id_fk\" FOREIGN KEY (\"updated_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"hr_holidays\" ADD CONSTRAINT \"hr_holidays_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"hr_holidays\" ADD CONSTRAINT \"hr_holidays_location_id_locations_id_fk\" FOREIGN KEY (\"location_id\") REFERENCES \"public\".\"locations\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"hr_leave_requests\" ADD CONSTRAINT \"hr_leave_requests_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"hr_leave_requests\" ADD CONSTRAINT \"hr_leave_requests_user_id_users_id_fk\" FOREIGN KEY (\"user_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"hr_leave_requests\" ADD CONSTRAINT \"hr_leave_requests_leave_type_id_hr_leave_types_id_fk\" FOREIGN KEY (\"leave_type_id\") REFERENCES \"public\".\"hr_leave_types\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"hr_leave_requests\" ADD CONSTRAINT \"hr_leave_requests_decided_by_users_id_fk\" FOREIGN KEY (\"decided_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"hr_leave_requests\" ADD CONSTRAINT \"hr_leave_requests_created_by_users_id_fk\" FOREIGN KEY (\"created_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"hr_leave_types\" ADD CONSTRAINT \"hr_leave_types_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"staff_leave_balances\" ADD CONSTRAINT \"staff_leave_balances_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"staff_leave_balances\" ADD CONSTRAINT \"staff_leave_balances_user_id_users_id_fk\" FOREIGN KEY (\"user_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"staff_leave_balances\" ADD CONSTRAINT \"staff_leave_balances_leave_type_id_hr_leave_types_id_fk\" FOREIGN KEY (\"leave_type_id\") REFERENCES \"public\".\"hr_leave_types\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE UNIQUE INDEX \"hr_attendance_day_uq\" ON \"hr_attendance\" USING btree (\"business_id\",\"user_id\",\"day\");",
+   "CREATE INDEX \"hr_attendance_month_idx\" ON \"hr_attendance\" USING btree (\"business_id\",\"day\");",
+   "CREATE INDEX \"hr_holidays_day_idx\" ON \"hr_holidays\" USING btree (\"business_id\",\"day\");",
+   "CREATE INDEX \"hr_leave_requests_user_idx\" ON \"hr_leave_requests\" USING btree (\"business_id\",\"user_id\",\"from_day\");",
+   "CREATE INDEX \"hr_leave_requests_status_idx\" ON \"hr_leave_requests\" USING btree (\"business_id\",\"status\");",
+   "CREATE UNIQUE INDEX \"hr_leave_types_name_uq\" ON \"hr_leave_types\" USING btree (\"business_id\",lower(\"name\")) WHERE deleted_at is null;",
+   "CREATE UNIQUE INDEX \"staff_leave_balances_uq\" ON \"staff_leave_balances\" USING btree (\"business_id\",\"user_id\",\"leave_type_id\",\"year\");"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

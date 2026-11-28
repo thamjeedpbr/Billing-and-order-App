@@ -58,7 +58,9 @@ export const PERMISSIONS: PermissionDef[] = [
     ["payroll.create", { label: "Make and edit draft payroll runs" }],
     ["payroll.approve", { label: "Approve a payroll run (posts the salaries as expenses) and cancel runs" }],
     ["payroll.pay", { label: "Pay salaries from a payroll run (also needs expense.pay)" }],
-    ["settings", { label: "HR lists: designations, departments, paper and benefit types" }],
+    ["attendance.manage", { label: "Mark attendance, book and approve leave, set week-offs" }],
+    ["attendance.clock", { label: "Clock themselves in and out from the top bar" }],
+    ["settings", { label: "HR lists: designations, departments, paper, benefit and leave types, holidays" }],
     ["reminders.notify", { label: "Gets the daily message about papers and dates coming up" }]]),
   // docs/26 — AI connector (MCP). Prefix = the optional module key, so enabled_modules.ai gates them.
   ...def("ai", [["connect", { label: "Connect an AI assistant to my account" }], ["manage", { label: "See and disconnect everyone's AI assistants" }]]),
@@ -138,10 +140,10 @@ const BASE_ROLES: Record<string, (k: string) => boolean> = {
      "used_devices.view", "used_devices.buy", "used_devices.edit",
      "feedback.ask", "video_evidence.view", "video_evidence.record", "repair.pickup_drop",
      "rental.view_own", "rental.create", "rental.confirm", "rental.handover", "rental.take_back", "rental.extend", "rental.deposit_collect", "rental.bill", "rental.calendar",
-     "commissions.view_own"].includes(k),
+     "commissions.view_own", "hrm.attendance.clock"].includes(k),
   // modules/repair.md: sees only the jobs assigned to them
   Technician: (k) => ["repair.view_assigned_only", "repair.change_status", "repair.add_parts", "repair.remove_parts", "repair.view_lock", "repair.print", "repair.board", "repair.report.own", "repair.qc", "repair.time_log", "feedback.view", "video_evidence.view", "video_evidence.record", "commissions.view_own", "product.view", "dashboard.view"].includes(k),
-  Cutter: (k) => ["kitchen.kds.access", "kitchen.kds.void", "kitchen.edit_quantity", "kitchen.use_scale", "kitchen.manual_weight", "kitchen.call_token", "kitchen.orders.view"].includes(k),
+  Cutter: (k) => ["hrm.attendance.clock", "kitchen.kds.access", "kitchen.kds.void", "kitchen.edit_quantity", "kitchen.use_scale", "kitchen.manual_weight", "kitchen.call_token", "kitchen.orders.view"].includes(k),
   "Store keeper": (k) => k.startsWith("purchase.") || k.startsWith("stock.") || k.startsWith("product.") || k.startsWith("contact.supplier.") || ["report.stock", "report.purchases", "dashboard.view"].includes(k),
   Accountant: (k) => k.startsWith("payment.") || k.startsWith("account.") || k.startsWith("expense.") || k.startsWith("report.") || ["hrm.view", "hrm.pay_details", "hrm.payroll.create", "hrm.payroll.approve", "hrm.payroll.pay", "contact.view_ledger", "contact.share_statement", "contact.export_statement", "dashboard.view"].includes(k),
   Viewer: (k) => /\.view(_all|_own)?$/.test(k) || k.startsWith("report."),

@@ -6,6 +6,8 @@ import { Badge, Card, LinkButton, RecordHeader } from "@/components/ui";
 import { PapersPanel } from "@/components/hrm/PapersPanel";
 import { PayPanel } from "@/components/hrm/PayPanel";
 import { staffPay, payOptions } from "@/lib/services/payroll";
+import { staffLeave, leaveOptions } from "@/lib/services/attendance";
+import { StaffLeaveCard } from "@/components/hrm/Leave";
 import { AlertList, AddReminderButton } from "@/components/hrm/Reminders";
 import { Attachments } from "@/components/shared/Attachments";
 import { countryByCode } from "@/lib/countries";
@@ -23,7 +25,12 @@ export default async function StaffMemberPage({ params }: { params: Promise<{ id
   const manage = can(session, "hrm.manage");
   const seePay = can(session, "hrm.pay_details");
   const fee = (manage || seePay) && can(session, "expense.create") && can(session, "expense.pay") ? await expenseOptions(session) : null;
-  const [pay, payOpts] = seePay ? await Promise.all([staffPay(session, st.user.id), payOptions(session)]) : [null, null];
+  const markLeave = can(session, "hrm.attendance.manage");
+  const [[pay, payOpts], leave, leaveOpts] = await Promise.all([
+    seePay ? Promise.all([staffPay(session, st.user.id), payOptions(session)]) : Promise.resolve([null, null] as const),
+    staffLeave(session, st.user.id),
+    markLeave ? leaveOptions(session) : Promise.resolve(null),
+  ]);
   const { user: u, profile: p } = st;
   const name = `${u.firstName} ${u.lastName ?? ""}`.trim();
   const row = (label: string, value: React.ReactNode) => value ? <div className="flex gap-3 py-1 text-[13px]"><dt className="w-36 shrink-0 text-ink-soft">{label}</dt><dd className="min-w-0">{value}</dd></div> : null;
@@ -78,6 +85,7 @@ export default async function StaffMemberPage({ params }: { params: Promise<{ id
           </Card>
         </div>
         <div className="flex min-w-0 flex-col gap-3">
+          <StaffLeaveCard userId={u.id} name={name} data={leave} opts={leaveOpts} canEdit={markLeave} today={today(session)} />
           <Card>
             {st.photo ? <a href={st.photo.url} target="_blank" rel="noreferrer"><img src={st.photo.url} alt={name} className="mb-2 h-40 w-40 rounded-lg object-cover" /></a> : null}
             <dl>

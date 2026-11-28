@@ -362,4 +362,15 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - **Permissions:** `hrm.payroll.create` / `.approve` / `.pay` (Accountant yes, Manager no); `hrm.pay_details` sees and edits pay.
 - **Migration `0063_staff_pay`** (7 tables), then `pnpm db:seed` for the new keys.
 - **Tests:** `tests/payroll-calc.test.ts`, `tests/payroll.test.ts`. Checked in a browser on a local copy: set pay and an allowance, November run with unpaid days and overtime, approve, pay all in cash, payslip, benefit types; Salary due for a daily-wage worker (8 of 9 days, paid in cash, then shown as paid up and as a run in Payroll).
-- **Not built yet:** a payroll register report, splitting salary by allowance head, attendance feeding the run (H3).
+- **Not built yet:** a payroll register report, splitting salary by allowance head.
+
+## Staff & HR module H3 (attendance & leave), 2026-11-28 — docs/32 §8
+- **Attendance `/staff/attendance`:** a month grid per location. Unmarked days count as worked; click a cell to cycle absent → half → clear (worked → half → clear on a day off), right-click for in / out, hours, overtime, leave and a note. Click a day number to mark that day for everyone; *Everyone worked today*; *Week-offs* for everyone shown. Week-offs and holidays are grey; approved leave shows L (paid) / U (unpaid). Totals per row: worked, absent, leave, overtime.
+- **Leave `/staff/leave`:** requests (waiting first) with Approve / Reject / Cancel; Book leave (F2) counts working days and shows the balance before and after; Balances tab per year (given, carried, taken, left, Edit). Staff page Leave card with balances, coming-up leave, week-off *Change* and Book leave.
+- **HR settings:** Leave types (paid, days a year, carry-over; seeded by country) and Holidays tabs.
+- **Clock in / out** in the top bar (`hrm.attendance.clock`).
+- **Payroll** runs and Salary due take days, unpaid days and overtime from attendance ("from attendance" chip); typed figures win, ↺ attendance puts them back.
+- **Permissions:** `hrm.attendance.manage` (Manager yes), `hrm.attendance.clock` (Cashier, Cutter).
+- **Deploy:** migration `0064_attendance_leave`, then `pnpm db:seed` for the new keys.
+- **Tests:** `tests/attendance.test.ts` (rules, leave booking and balances, carry-over, grid filled by leave, payroll reading attendance, clock). Checked in a browser on a local copy: grid marks and the day box (times saved on the business clock), a paid day refused, Book leave for 6 days filling the December grid, balances on the staff page, clock in / out.
+

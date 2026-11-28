@@ -10,7 +10,7 @@ import { useConfirm } from "@/components/ui/useConfirm";
 import { periodFor } from "@/lib/payroll-calc";
 import { num2 } from "@/lib/format";
 import { BASIS_LABELS, CYCLE_LABELS } from "@/lib/hrm-labels";
-import type { PayBasis, PayCycle, PayPart, PayrollStatus } from "@/lib/db/schema";
+import type { AttendanceSummary, PayBasis, PayCycle, PayPart, PayrollStatus } from "@/lib/db/schema";
 
 type Err = { message: string; fieldErrors?: Record<string, string[]> } | null;
 
@@ -69,9 +69,17 @@ function NewRunModal({ today, locations, onClose }: { today: string; locations: 
   );
 }
 
+/** "24 worked · 1 absent · 2 leave (1 unpaid) · 3 h overtime" */
+const attWords = (a: AttendanceSummary) => [
+  `${a.worked + a.offWorked} worked${a.offWorked ? ` (${a.offWorked} on days off)` : ""}`, a.absent && `${a.absent} absent`, a.half && `${a.half} half`,
+  a.paidLeave + a.unpaidLeave && `${a.paidLeave + a.unpaidLeave} leave${a.unpaidLeave ? ` (${a.unpaidLeave} unpaid)` : ""}`, a.overtime && `${a.overtime} h overtime`,
+].filter(Boolean).join(" · ");
+
 export type RunLine = {
   id: number; userId: number; name: string; code: string | null; mobile: string | null; basis: PayBasis; rate: string; units: string; unpaidDays: string; overtimeHours: string;
   gross: string; deductions: string; advanceRecovery: string; net: string; breakdown: PayPart[]; docNo: string | null; paid: boolean; due: string | null; notes: string | null;
+  /** H3: typed on the run (wins over attendance), and what attendance said */
+  typed: boolean; attendance: AttendanceSummary | null;
 };
 export type PayMethods = { methods: Array<{ id: number; name: string; kind: string; defaultAccountId: number | null }>; accounts: Array<{ id: number; name: string }> };
 
@@ -99,6 +107,10 @@ export function RunGrid({ runId, status, lines, totals, sym, canEdit, canApprove
       if (r.ok) router.refresh(); else toast(r.error.message, "error");
     });
   };
+  const backToAtt = (l: RunLine) => start(async () => {
+    const r = await updatePayrollLine({ lineId: l.id, units: null, unpaidDays: 0, overtimeHours: 0, advance: l.advanceRecovery, notes: l.notes, useAttendance: true } as never);
+    if (r.ok) { toast(`${l.name}: days and overtime from attendance again`); router.refresh(); } else toast(r.error.message, "error");
+  });
   const cell = (l: RunLine, k: "units" | "unpaidDays" | "overtimeHours" | "advanceRecovery", show = true) => !show ? <span className="text-ink-soft">—</span> : edit
     ? <input key={`${l.id}-${k}-${l[k]}`} type="number" step="any" min={0} defaultValue={clean(l[k])} onBlur={(e) => save(l, k, e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
         className="h-7 w-[72px] rounded-md border border-line bg-white px-2 text-right text-[13px] tabular-nums focus:border-accent focus:outline-none focus:ring-2 focus:ring-sel" aria-label={`${k} for ${l.name}`} />
@@ -146,7 +158,10 @@ export function RunGrid({ runId, status, lines, totals, sym, canEdit, canApprove
           <Fragment key={l.id}>
             <tr>
               <td><button className="text-left font-medium text-ink hover:text-brand" onClick={() => setOpen(open === l.id ? null : l.id)}>{open === l.id ? "▾" : "▸"} {l.name}</button>{l.code && <div className="pl-3 text-[11.5px] text-ink-soft">{l.code}</div>}</td>
-              <td className="whitespace-nowrap tabular-nums">{num2(l.rate)} {BASIS_LABELS[l.basis]}</td>
+              <td className="whitespace-nowrap tabular-nums">{num2(l.rate)} {BASIS_LABELS[l.basis]}
+                {draft && l.attendance && (l.typed
+                  ? edit && <button type="button" className="ml-1.5 rounded px-1 text-[11px] font-semibold text-accent hover:bg-sel" title="Put back the days and overtime from Attendance" onClick={() => backToAtt(l)}>↺ attendance</button>
+                  : <span className="ml-1.5 rounded-full bg-brand-soft px-1.5 py-px text-[10.5px] font-semibold text-brand-2" title={attWords(l.attendance)}>from attendance</span>)}</td>
               {draft && <>
                 <td className="text-right">{typed(l.basis) ? cell(l, "units") : <span className="text-ink-soft">{clean(l.units)} days</span>}</td>
                 <td className="text-right">{cell(l, "unpaidDays", !typed(l.basis))}</td>
@@ -173,6 +188,7 @@ export function RunGrid({ runId, status, lines, totals, sym, canEdit, canApprove
             {open === l.id && (
               <tr className="bg-sel/50"><td colSpan={draft ? 10 : 9} className="px-6 py-2 text-[12.5px] text-ink-soft">
                 {l.breakdown.filter((p) => p.type !== "advance").map((p, i) => <span key={i} className="mr-3 whitespace-nowrap">{p.name}{p.note ? ` (${p.note})` : ""} <b className="tabular-nums text-ink">{p.type === "deduction" || p.type === "unpaid_leave" || p.type === "advance" ? "− " : ""}{num2(Math.abs(Number(p.amount)))}</b></span>)}
+                {l.attendance && <span className="mr-3 whitespace-nowrap">Attendance: {attWords(l.attendance)}{l.typed ? " (typed figures used)" : ""}</span>}
                 {Number(l.advanceRecovery) > 0 && <span className="mr-3 whitespace-nowrap">Advance set off <b className="tabular-nums text-ink">− {num2(l.advanceRecovery)}</b></span>}
                 <Link href={`/staff/${l.userId}`} className="font-semibold text-accent hover:underline">Pay &amp; benefits →</Link>
               </td></tr>

@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import Decimal from "decimal.js";
 import * as s from "@/lib/db/schema";
-import type { PayBasis, PayCycle, DayRule, PayrollStatus, PayPart, BenefitKind } from "@/lib/db/schema";
+import type { PayBasis, PayCycle, DayRule, PayrollStatus, PayPart, BenefitKind, AttendanceSummary } from "@/lib/db/schema";
 import { getDb } from "@/lib/db/client";
 import { AppError } from "@/lib/errors";
 import { assertServerSession, can, type Session } from "@/lib/auth/session";
@@ -17,6 +17,8 @@ import { refreshPaid } from "./documents";
 import { paymentMethodsFor } from "./sale-post";
 import { openRegisterFor } from "./register";
 import { addMonths, today } from "./hrm";
+import { calendars, attendancePay } from "./attendance";
+import { payFigures } from "@/lib/attendance-calc";
 import type { Tx } from "./stock";
 
 /**
@@ -239,6 +241,30 @@ function rowOn<T extends { effectiveFrom: string }>(rows: T[], day: string) {
   return best;
 }
 
+// ───────────────────────────── attendance (H3) ─────────────────────────────
+
+/**
+ * What attendance gives each person's row for a period: days or hours worked (daily / hourly pay), unpaid days (the
+ * others) and overtime — over the days they were employed and had pay. No entry for someone attendance says nothing
+ * about (nothing marked, no week-off or holiday in it), so their row keeps payroll's own defaults.
+ */
+async function fromAttendance(tx: Db, bid: number, period: { periodFrom: string; periodTo: string }, userIds: number[], inputs: Awaited<ReturnType<typeof payInputs>>) {
+  const out = new Map<number, { figures: ReturnType<typeof payFigures>; summary: AttendanceSummary }>();
+  if (!userIds.length) return out;
+  const cals = await calendars(tx, bid, userIds, period.periodFrom, period.periodTo);
+  for (const uid of userIds) {
+    const inp = inputs.get(uid); if (!inp?.pay.length) continue;
+    const row = rowOn(inp.pay, period.periodTo); if (!row) continue;
+    const from = [period.periodFrom, inp.joinedOn, inp.pay.map((r) => r.effectiveFrom).sort()[0]].filter(Boolean).sort().at(-1)!;
+    const to = [period.periodTo, inp.leftOn].filter(Boolean).sort()[0]!;
+    const a = attendancePay(cals.get(uid), from, to, Number(row.hoursPerDay) || 8);
+    if (a) out.set(uid, { figures: payFigures(row.basis, a), summary: a.summary });
+  }
+  return out;
+}
+const attEdits = (a: { figures: ReturnType<typeof payFigures> } | undefined, advance: string | null): Edits =>
+  a ? { units: a.figures.units, unpaidDays: a.figures.unpaidDays, overtimeHours: a.figures.overtimeHours, advance } : { units: null, unpaidDays: "0", overtimeHours: "0", advance };
+
 // ───────────────────────────── payroll runs ─────────────────────────────
 
 export type RunInput = { cycle: PayCycle; periodFrom: string; periodTo: string; payDate: string; locationId: number | null; notes: string | null };
@@ -303,12 +329,13 @@ async function addCandidates(tx: Tx, bid: number, run: { id: number; cycle: PayC
   const have = new Set((await tx.select({ userId: s.payrollLines.userId }).from(s.payrollLines).where(and(eq(s.payrollLines.runId, run.id), isNull(s.payrollLines.cancelledAt)))).map((l) => l.userId));
   const ids = (await candidates(tx, bid, run)).filter((id) => !have.has(id));
   const inputs = await payInputs(tx, bid, ids);
+  const att = await fromAttendance(tx, bid, run, ids, inputs);
   let n = 0;
   for (const userId of ids) {
-    const e: Edits = { units: null, unpaidDays: "0", overtimeHours: "0", advance: null };
+    const e = attEdits(att.get(userId), null);
     const c = await computeLine(tx, bid, run, userId, e, inputs);
     if (!c) continue;
-    await tx.insert(s.payrollLines).values({ businessId: bid, runId: run.id, userId, periodFrom: run.periodFrom, ...lineValues(c, e) });
+    await tx.insert(s.payrollLines).values({ businessId: bid, runId: run.id, userId, periodFrom: run.periodFrom, ...lineValues(c, e), attendance: att.get(userId)?.summary ?? null });
     n++;
   }
   return n;
@@ -333,16 +360,26 @@ export async function createRunTx(tx: Tx, session: Session, input: RunInput) {
 }
 
 /** Step 3: change a row's days / hours, unpaid leave, overtime or advance set off; the server works the money out again. */
-export async function updateLineTx(tx: Tx, session: Session, lineId: number, input: { units: number | null; unpaidDays: number; overtimeHours: number; advance: number | null; notes: string | null }) {
+export async function updateLineTx(tx: Tx, session: Session, lineId: number, input: { units: number | null; unpaidDays: number; overtimeHours: number; advance: number | null; notes: string | null; useAttendance?: boolean }) {
   const bid = session.business!.id;
   const [l] = await tx.select().from(s.payrollLines).where(and(eq(s.payrollLines.id, lineId), eq(s.payrollLines.businessId, bid), isNull(s.payrollLines.cancelledAt)));
   if (!l) throw new AppError("That row was not found");
   const run = await lockRun(tx, bid, l.runId);
   mustBeDraft(run);
-  const e: Edits = { units: input.units == null ? null : String(input.units), unpaidDays: String(input.unpaidDays || 0), overtimeHours: String(input.overtimeHours || 0), advance: input.advance == null ? null : String(input.advance) };
+  const advance = input.advance == null ? null : String(input.advance);
+  let e: Edits = { units: input.units == null ? null : String(input.units), unpaidDays: String(input.unpaidDays || 0), overtimeHours: String(input.overtimeHours || 0), advance };
+  // a figure typed here wins over attendance from now on; "Use attendance" puts attendance's back
+  const same = (a: string | null, b: string | null) => new Decimal(a ?? 0).eq(b ?? 0);
+  let typed = l.typed || !same(e.units == null ? l.units : e.units, l.units) || !same(e.unpaidDays, l.unpaidDays) || !same(e.overtimeHours, l.overtimeHours);
+  let summary = l.attendance ?? null;
+  if (input.useAttendance) {
+    const inputs = await payInputs(tx, bid, [l.userId]);
+    const a = (await fromAttendance(tx, bid, run, [l.userId], inputs)).get(l.userId);
+    e = attEdits(a, advance); typed = false; summary = a?.summary ?? null;
+  }
   const c = await computeLine(tx, bid, run, l.userId, e);
   if (!c) throw new AppError("They have no pay for this period any more — take them off the run");
-  await tx.update(s.payrollLines).set({ ...lineValues(c, e), notes: input.notes, updatedAt: new Date() }).where(eq(s.payrollLines.id, lineId));
+  await tx.update(s.payrollLines).set({ ...lineValues(c, e), typed, attendance: summary, notes: input.notes, updatedAt: new Date() }).where(eq(s.payrollLines.id, lineId));
   return { runId: run.id, net: c.net };
 }
 
@@ -362,13 +399,15 @@ export async function refreshRunTx(tx: Tx, session: Session, runId: number) {
   mustBeDraft(run);
   const lines = await tx.select().from(s.payrollLines).where(eq(s.payrollLines.runId, runId));
   const inputs = await payInputs(tx, bid, lines.map((l) => l.userId));
+  const att = await fromAttendance(tx, bid, run, lines.filter((l) => !l.typed).map((l) => l.userId), inputs);
   let removed = 0;
   for (const l of lines) {
-    const typed = l.basis === "daily" || l.basis === "hourly";
-    const e: Edits = { units: typed ? l.units : null, unpaidDays: l.unpaidDays, overtimeHours: l.overtimeHours, advance: l.advanceRecovery };
+    const perUnit = l.basis === "daily" || l.basis === "hourly";
+    // typed rows keep their figures; the rest take attendance's again (marks may have changed since)
+    const e: Edits = l.typed ? { units: perUnit ? l.units : null, unpaidDays: l.unpaidDays, overtimeHours: l.overtimeHours, advance: l.advanceRecovery } : attEdits(att.get(l.userId), l.advanceRecovery);
     const c = await computeLine(tx, bid, run, l.userId, e, inputs);
     if (!c) { await tx.delete(s.payrollLines).where(eq(s.payrollLines.id, l.id)); removed++; continue; }
-    await tx.update(s.payrollLines).set({ ...lineValues(c, e), updatedAt: new Date() }).where(eq(s.payrollLines.id, l.id));
+    await tx.update(s.payrollLines).set({ ...lineValues(c, e), ...(l.typed ? {} : { attendance: att.get(l.userId)?.summary ?? null }), updatedAt: new Date() }).where(eq(s.payrollLines.id, l.id));
   }
   const added = await addCandidates(tx, bid, run);
   return { added, removed };
@@ -595,7 +634,7 @@ export type SalaryDueRow = {
   userId: number; name: string; designation: string | null; basis: PayBasis; rate: string; payCycle: PayCycle;
   lastPaidOn: string | null; paidUpTo: string | null; draftRunNo: string | null;
   /** null when they are paid up */
-  due: { from: string; to: string; early: boolean; units: string; gross: string; deductions: string; advance: string; net: string; parts: PayPart[] } | null;
+  due: { from: string; to: string; early: boolean; units: string; gross: string; deductions: string; advance: string; net: string; parts: PayPart[]; attendance: AttendanceSummary | null } | null;
 };
 
 /**
@@ -651,9 +690,11 @@ export async function salaryDue(session: Session, asOf?: string): Promise<Salary
     if (p.left_on && p.left_on < to) to = p.left_on;
     if (from <= to && from <= day) {
       try {
+        const a = (await fromAttendance(db, bid, { periodFrom: from, periodTo: to }, [uid], inputs)).get(uid);
         const r = calcPay({ periodFrom: from, periodTo: to, joinedOn: p.joined_on, leftOn: p.left_on, pay: inp.pay, allowances: inp.allowances, items: inp.items,
+          units: a?.figures.units, unpaidDays: a?.figures.unpaidDays, overtimeHours: a?.figures.overtimeHours,
           advanceOpen: (await db.transaction((tx) => staffAdvanceOpen(tx, bid, uid))).toFixed(2) });
-        if (r) base.due = { from, to, early: to > day, units: r.units, gross: r.gross, deductions: r.deductions, advance: r.advance, net: r.net, parts: r.parts as PayPart[] };
+        if (r) base.due = { from, to, early: to > day, units: r.units, gross: r.gross, deductions: r.deductions, advance: r.advance, net: r.net, parts: r.parts as PayPart[], attendance: a?.summary ?? null };
       } catch { /* bad data on a pay row: listed as not due */ }
     }
     out.push(base);
@@ -687,14 +728,18 @@ export async function paySalaryDueTx(tx: Tx, session: Session, input: PaySalaryI
   const inputs = await payInputs(tx, bid, [input.userId]);
   const row = rowOn(inputs.get(input.userId)!.pay, input.periodTo);
   if (!row) throw new AppError(`${u.name} has no pay set for these days`);
-  const typed = row.basis === "daily" || row.basis === "hourly";
-  const e: Edits = { units: typed && input.units != null ? String(input.units) : null, unpaidDays: "0", overtimeHours: "0", advance: input.advance == null ? null : String(input.advance) };
+  const perUnit = row.basis === "daily" || row.basis === "hourly";
+  const a = (await fromAttendance(tx, bid, input, [input.userId], inputs)).get(input.userId);
+  const e = attEdits(a, input.advance == null ? null : String(input.advance));
+  // days / hours typed in the Pay box win over attendance's
+  const typed = perUnit && input.units != null && !new Decimal(input.units).eq(e.units ?? -1);
+  if (typed) e.units = String(input.units);
   const c = await computeLine(tx, bid, { periodFrom: input.periodFrom, periodTo: input.periodTo }, input.userId, e, inputs);
   if (!c) throw new AppError(`${u.name} has no pay for these days`);
   const runNo = await nextNumber(tx as never, { businessId: bid, locationId: input.locationId, docType: "payroll", timeZone: session.business!.timeZone, fyStartMonth: session.business!.fyStartMonth ?? 4 });
   const [run] = await tx.insert(s.payrollRuns).values({ businessId: bid, runNo, cycle: row.payCycle, periodFrom: input.periodFrom, periodTo: input.periodTo, payDate: input.paidOn,
     locationId: input.locationId, notes: `Salary due — ${u.name}`, createdBy: session.user.id }).returning({ id: s.payrollRuns.id });
-  const [line] = await tx.insert(s.payrollLines).values({ businessId: bid, runId: run!.id, userId: input.userId, periodFrom: input.periodFrom, ...lineValues(c, e) }).returning({ id: s.payrollLines.id });
+  const [line] = await tx.insert(s.payrollLines).values({ businessId: bid, runId: run!.id, userId: input.userId, periodFrom: input.periodFrom, ...lineValues(c, e), typed, attendance: a?.summary ?? null }).returning({ id: s.payrollLines.id });
   await approveRunTx(tx, session, run!.id);
   const [st] = await tx.select({ status: s.payrollRuns.status }).from(s.payrollRuns).where(eq(s.payrollRuns.id, run!.id));
   let paid = "0.00";
