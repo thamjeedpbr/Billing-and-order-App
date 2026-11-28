@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { requirePermission, can, type Session } from "@/lib/auth/session";
-import { listSaleLines, listSales, salesKpis } from "@/lib/services/sales";
+import { listSaleLines, listSales, salePaymentCounts, salesKpis } from "@/lib/services/sales";
 import { salesPage, saleLinesPage } from "@/lib/services/list-actions";
 import { Button, EmptyState, Input, LinkButton, LinkTabs, PageHeader, SearchBox, Segmented, Stat, STAT_STRIP, StatsSkeleton, TableSkeleton, Toolbar } from "@/components/ui";
 import { Icon } from "@/components/shell/icons";
@@ -52,7 +52,7 @@ export default async function SalesPage({ searchParams }: { searchParams: SP }) 
           </>
         }
       />
-      <Suspense fallback={<StatsSkeleton n={4} />}><Kpis session={session} link={link} /></Suspense>
+      <Suspense fallback={<StatsSkeleton n={4} slim />}><Kpis session={session} link={link} /></Suspense>
       <Toolbar>
         <form className="flex flex-wrap items-center gap-2">
           <SearchBox defaultValue={q} placeholder={view === "items" ? "Bill number, customer name or product" : "Bill number, customer name or phone"} className="w-80"
@@ -81,7 +81,10 @@ export default async function SalesPage({ searchParams }: { searchParams: SP }) 
             <Segmented value={status} href={(v) => link({ status: v, more: "1" })} options={[{ value: "all", label: "All bills" }, { value: "draft", label: "Drafts" }, { value: "cancelled", label: "Cancelled", tone: "red" }]} />
           </div>
         )}
-        <LinkTabs label="Payment status" value={payment} href={(v) => link({ payment: v })} tabs={[{ value: "all", label: "All" }, { value: "paid", label: "Paid" }, { value: "due", label: "Not paid" }, { value: "partial", label: "Part paid" }]} />
+        {/* the tabs draw at once; their bill counts follow (order-wise view only: item-wise rows are lines, not bills) */}
+        <Suspense key={JSON.stringify(params)} fallback={<LinkTabs label="Payment status" value={payment} href={(v) => link({ payment: v })} tabs={PAY_TABS} />}>
+          {view === "items" ? <LinkTabs label="Payment status" value={payment} href={(v) => link({ payment: v })} tabs={PAY_TABS} /> : <PayTabs session={session} params={params} payment={payment} link={link} />}
+        </Suspense>
       </Toolbar>
       <Suspense key={JSON.stringify({ ...params, view })} fallback={<TableSkeleton cols={view === "items" ? 8 : 6} />}>
         {view === "items" ? <ItemGrid session={session} params={params} sort={sort} sortLink={link({ sort: "__SORT__" })} q={q} /> : <Grid session={session} params={params} sort={sort} sortLink={link({ sort: "__SORT__" })} q={q} />}
@@ -99,14 +102,19 @@ async function ItemGrid({ session, params, sort, sortLink, q }: { session: Sessi
   return <DocLinesTable kind="sale" initial={list} loadMore={saleLinesPage.bind(null, params)} sort={sort} sortLink={sortLink} sym={session.business!.currencySymbol}
     empty={<EmptyState title={q ? "No matches" : "No bills yet"} hint="Every item of every bill shows here." />} />;
 }
+const PAY_TABS = [{ value: "all", label: "All" }, { value: "paid", label: "Paid" }, { value: "due", label: "Not paid" }, { value: "partial", label: "Part paid" }];
+async function PayTabs({ session, params, payment, link }: { session: Session; params: Parameters<typeof listSales>[1]; payment: string; link: (p: Record<string, string>) => string }) {
+  const n = await salePaymentCounts(session, params);
+  return <LinkTabs label="Payment status" value={payment} href={(v) => link({ payment: v })} tabs={PAY_TABS.map((t) => ({ ...t, count: n[t.value] }))} />;
+}
 async function Kpis({ session, link }: { session: Session; link: (p: Record<string, string>) => string }) {
   const k = await salesKpis(session); const sym = session.business!.currencySymbol;
   return (
     <div className={`mb-2 grid grid-cols-2 gap-2 lg:grid-cols-4 ${STAT_STRIP}`}>
-      <Stat label="Today" value={fmt(k.today, sym)} hint={`${k.todayCount} bill${k.todayCount === 1 ? "" : "s"}`} />
-      <Stat label="This month" value={fmt(k.month, sym)} />
-      <Stat label="Still to collect" value={fmt(k.due, sym)} hint="unpaid on bills" href={link({ payment: "due" })} tone="amber" />
-      <Stat label="Kept for later" value={k.drafts} hint={k.drafts === 1 ? "draft bill" : "draft bills"} href={link({ status: "draft" })} tone="blue" />
+      <Stat slim label="Today" value={fmt(k.today, sym)} hint={`${k.todayCount} bill${k.todayCount === 1 ? "" : "s"}`} />
+      <Stat slim label="This month" value={fmt(k.month, sym)} />
+      <Stat slim label="Still to collect" value={fmt(k.due, sym)} hint="unpaid on bills" href={link({ payment: "due" })} tone="amber" />
+      <Stat slim label="Kept for later" value={k.drafts} hint={k.drafts === 1 ? "draft bill" : "draft bills"} href={link({ status: "draft" })} tone="blue" />
     </div>
   );
 }

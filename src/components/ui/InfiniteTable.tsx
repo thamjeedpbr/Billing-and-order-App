@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 /**
@@ -36,18 +37,29 @@ export function mobileSlots<T>(columns: Col<T>[], opensPage: boolean): Map<strin
 }
 export type Page<T> = { rows: T[]; total: number; page: number; pageSize: number };
 
-export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, sort, sortLink, empty, selected, rowClassName, mobileCard }: {
+/**
+ * Keyboard row cursor (docs/mockups/ui-polish.html §1): ↑/↓ move the blue row, Enter opens it, Space ticks its box,
+ * and a letter clicks the row's button marked `data-row-key="<letter>"` (P print, W WhatsApp…). `hints` are those
+ * letters, shown in the footer and in the "?" key list. Off while typing in a field or while a dialog is open.
+ */
+export type RowKeys = { hints?: Array<[key: string, label: string]> };
+const TYPING = /^(INPUT|TEXTAREA|SELECT)$/;
+
+export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, sort, sortLink, empty, selected, rowClassName, mobileCard, keys }: {
   columns: Col<T>[]; initial: Page<T>; loadMore: (page: number) => Promise<{ rows: T[]; total: number }>; rowKey: (r: T) => string | number; rowHref?: (r: T) => string;
   sort?: string; sortLink?: string; empty?: ReactNode; selected?: (r: T) => boolean; rowClassName?: (r: T) => string | undefined;
   /** Phones: draw each row as this card instead of the card built from the columns' slots. */
   mobileCard?: (r: T, i: number) => ReactNode;
+  /** Turn on the keyboard row cursor (see RowKeys). */
+  keys?: RowKeys;
 }) {
   const [rows, setRows] = useState(initial.rows); const [page, setPage] = useState(initial.page); const [total, setTotal] = useState(initial.total);
   const [loading, setLoading] = useState(false); const [error, setError] = useState<string | null>(null);
   const sentinel = useRef<HTMLDivElement>(null); const busy = useRef(false);
   // A new server render (filters/sort changed) resets the list — "adjust state during render" pattern.
   const [prev, setPrev] = useState(initial);
-  if (prev !== initial) { setPrev(initial); setRows(initial.rows); setPage(initial.page); setTotal(initial.total); setError(null); }
+  const [cur, setCur] = useState(-1);
+  if (prev !== initial) { setPrev(initial); setRows(initial.rows); setPage(initial.page); setTotal(initial.total); setError(null); setCur(-1); }
   const hasMore = rows.length < total;
   const more = useCallback(async () => {
     if (busy.current || !hasMore) return; busy.current = true; setLoading(true);
@@ -65,6 +77,42 @@ export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, 
     const io = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) void more(); }, { rootMargin: "300px 0px" });
     io.observe(el); return () => io.disconnect();
   }, [more, hasMore]);
+
+  // ---- keyboard row cursor ----
+  const router = useRouter();
+  const tbody = useRef<HTMLTableSectionElement>(null);
+  const live = useRef({ cur, rows, hasMore, more, rowHref });
+  useEffect(() => { live.current = { cur, rows, hasMore, more, rowHref }; });
+  useEffect(() => {
+    if (!keys) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement;
+      if (TYPING.test(t.tagName) || t.isContentEditable) return;
+      // a dialog, a quick window, an open menu or sheet has the keys
+      if (document.querySelector("dialog[open], [data-hotkey-scope], [aria-modal='true'], [role='menu']")) return;
+      const body = tbody.current; if (!body || body.offsetParent === null) return; // phones: the cards, not the table
+      const { cur: c, rows: rs, hasMore: more_, more: loadNext, rowHref: href } = live.current;
+      const onControl = !!t.closest("a,button,[role=button],summary");
+      const tr = (i: number) => body.querySelectorAll<HTMLTableRowElement>("tr[data-row]")[i];
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        if (!rs.length) return;
+        e.preventDefault();
+        const next = e.key === "ArrowDown" ? Math.min(rs.length - 1, c + 1) : Math.max(0, c - 1);
+        setCur(next);
+        if (e.key === "ArrowDown" && next >= rs.length - 3 && more_) void loadNext();
+        return;
+      }
+      if (c < 0 || onControl) return;
+      const row = tr(c); if (!row) return;
+      if (e.key === "Enter") { const h = href?.(rs[c]!); if (h) { e.preventDefault(); router.push(h); } }
+      else if (e.key === " ") { const box = row.querySelector<HTMLInputElement>("input[type=checkbox]:not(:disabled)"); if (box) { e.preventDefault(); box.click(); } }
+      else if (e.key.length === 1) { const b = row.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(e.key.toLowerCase())}"]`); if (b) { e.preventDefault(); b.click(); } }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [keys, router]);
+  useEffect(() => { if (cur >= 0) tbody.current?.querySelectorAll<HTMLElement>("tr[data-row]")[cur]?.scrollIntoView({ block: "nearest" }); }, [cur]);
 
   const slots = mobileSlots(columns, !!rowHref);
   const inSlot = (slot: MobileSlot) => columns.filter((c) => slots.get(c.key) === slot);
@@ -100,13 +148,22 @@ export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, 
           const active = c.sort && sort && (sort === c.sort || sort === `-${c.sort}`); const desc = sort === `-${c.sort}`;
           return <th key={c.key} className={[c.align === "right" ? "num" : "", c.className ?? ""].join(" ")}>{c.sort && sortLink ? <Link prefetch={false} href={sortLink.replace("__SORT__", encodeURIComponent(active && !desc ? `-${c.sort}` : c.sort))} className={active ? "!text-brand-2" : ""}>{c.label}<span className={active ? "" : "opacity-30"}>{active && desc ? "▼" : "▲"}</span></Link> : c.label}</th>;
         })}</tr></thead>
-        <tbody>
+        <tbody ref={tbody}>
           {rows.length === 0 && <tr><td colSpan={columns.length} className="!p-0">{empty ?? <div className="py-10 text-center text-ink-soft">Nothing here yet.</div>}</td></tr>}
-          {rows.map((r, i) => <tr key={rowKey(r)} data-href={rowHref?.(r)} data-selected={selected?.(r) ? "true" : undefined} className={rowClassName?.(r)}>{columns.map((c) => <td key={c.key} className={[c.align === "right" ? "num" : "", c.className ?? ""].join(" ")}>{c.render(r, i)}</td>)}</tr>)}
+          {rows.map((r, i) => <tr key={rowKey(r)} data-row="" data-href={rowHref?.(r)} data-selected={selected?.(r) ? "true" : undefined} data-cur={keys && cur === i ? "true" : undefined} className={rowClassName?.(r)}>{columns.map((c) => <td key={c.key} className={[c.align === "right" ? "num" : "", c.className ?? ""].join(" ")}>{c.render(r, i)}</td>)}</tr>)}
         </tbody>
       </table>
       <div ref={sentinel} className="flex items-center justify-between border-t border-line-soft bg-zebra px-3 py-1.5 text-[12px] text-ink-soft">
-        <span>Showing {rows.length} of {total}</span>
+        <span className="flex items-center gap-3">
+          {keys && rows.length > 0 && (
+            <span className="flex items-center gap-3 max-lg:hidden" aria-label="Keys for this list">
+              {([["↑ ↓", "move"], ...(rowHref ? [["Enter", "open"]] : []), ...(keys.hints ?? []), ["?", "all keys"]] as Array<[string, string]>).map(([k, l]) => (
+                <span key={k} data-keyhelp={k === "?" ? undefined : `${k}|${l}`}><span className="kbd">{k}</span> {l}</span>
+              ))}
+            </span>
+          )}
+          <span>Showing {rows.length} of {total}</span>
+        </span>
         {loading ? <span className="flex items-center gap-2"><span className="h-3 w-3 animate-spin rounded-full border-2 border-line border-t-brand" />Loading more…</span>
           : error ? <button onClick={() => void more()} className="text-red-700 hover:underline">{error} — retry</button>
           : hasMore ? <button onClick={() => void more()} className="text-brand hover:underline">Load more</button> : rows.length > 0 ? <span>End of list</span> : null}

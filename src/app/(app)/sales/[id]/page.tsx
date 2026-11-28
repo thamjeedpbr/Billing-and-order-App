@@ -7,7 +7,7 @@ import * as s from "@/lib/db/schema";
 import { requirePermission, can } from "@/lib/auth/session";
 import { getSale } from "@/lib/services/sales";
 import { purchaseFormOptions } from "@/lib/services/purchase-options";
-import { Badge, Card, LinkButton, RecordHeader } from "@/components/ui";
+import { Badge, Card, Keyed, KeyLine, LinkButton, RecordHeader } from "@/components/ui";
 import { SalePayForm, CancelSaleButton, PrintButton, PrintIconButton, NetworkPrintButton } from "@/components/sales/SaleActions";
 import { ActionsSheet } from "@/components/ui/ActionsSheet";
 import { defaultPrintFormat } from "@/lib/print-sale";
@@ -90,15 +90,17 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
   const pintAe = taxWords(session.business!).uae && sale.status === "final" && !sale.customer?.isDefault && validTrn(sale.customer?.taxNumber);
   const canPrint = can(session, "sale.print"), canShare = can(session, "sale.share");
   const share = sale.status === "final" ? { publicId: sale.publicId, docNo: sale.docNo, customer: sale.customer?.displayName ?? null, mobile: sale.customer?.mobile ?? null, altMobile: sale.customer?.alternateNumber ?? null, total: sale.grandTotal, due } : null;
+  const canReturn = sale.status === "final" && can(session, "sale.return.create");
+  const canEdit = sale.status === "final" && !owner && !signed && can(session, "sale.update") && finalEditable(sale, session.business!.transactionEditDays ?? 30);
   // every action except print / share: the desktop toolbar, and the ⋯ sheet on phones
   const otherActions = (<>
-    {sale.status === "final" && can(session, "sale.return.create") && <LinkButton href={`/sales/${sale.id}/return`}>Return items</LinkButton>}
-    {sale.status === "final" && !owner && !signed && can(session, "sale.update") && finalEditable(sale, session.business!.transactionEditDays ?? 30) && <LinkButton href={`/sales/${sale.id}/edit`}>Edit invoice</LinkButton>}
+    {canReturn && <Keyed k="R" label="return items"><LinkButton href={`/sales/${sale.id}/return`}>Return items</LinkButton></Keyed>}
+    {canEdit && <Keyed k="E" label="edit"><LinkButton href={`/sales/${sale.id}/edit`}>Edit invoice</LinkButton></Keyed>}
     {owner && <OtherPcBill id={sale.id} owner={owner} canAsk={can(session, "sale.update")} canTakeOver={can(session, "sale.take_over")} />}
     {sale.status === "draft" && (
       <>
-        {can(session, "sale.create") && <LinkButton href={`/sales/${sale.id}/edit`}>📄 Edit in detail</LinkButton>}
-        {can(session, "pos.access") && <LinkButton href={`/pos?draftId=${sale.id}`} variant="primary">🖥️ Edit in POS</LinkButton>}
+        {can(session, "sale.create") && <Keyed k="E" label="edit in detail"><LinkButton href={`/sales/${sale.id}/edit`}>Edit in detail</LinkButton></Keyed>}
+        {can(session, "pos.access") && <LinkButton href={`/pos?draftId=${sale.id}`} variant="primary">Edit at the counter</LinkButton>}
       </>
     )}
     {sale.status === "final" && can(session, "sale.merge") && !sale.customer?.isDefault && <MergeInvoicesButton id={sale.id} sym={sym} />}
@@ -106,6 +108,8 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
   </>);
   const status = sale.status === "cancelled" ? <Badge tone="red">{merge?.mergedInto ? "cancelled — merged" : "cancelled"}</Badge> : sale.status === "draft" ? <Badge>draft</Badge> : <Badge tone={payTone}>{sale.paymentStatus}</Badge>;
   const phone = sale.customer?.mobile && sale.customer.mobile !== "0000000000" ? sale.customer.mobile : null;
+  // columns no line uses stay off the grid
+  const hasDisc = sale.lines.some((r) => Number(r.l.lineDiscountValue)), hasTax = sale.lines.some((r) => Number(r.l.taxRate)), hasBatch = sale.lines.some((r) => r.l.lotNumber);
   return (
     <div className="max-sm:flex max-sm:min-h-full max-sm:flex-col">
       {/* Phones (docs/mockups/phone.html, screen 7): number, big amount, customer, status — actions under ⋯ */}
@@ -127,14 +131,15 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
         </div>
       </div>
       <div className="max-sm:hidden">
-      <RecordHeader backHref="/sales" title={sale.docNo ?? `Draft #${sale.id}`} meta={<>{sale.customer?.displayName} · {sale.location?.name} · {fmtDateTime(sale.docDate)}</>}
-        pills={<>{status}<Badge tone={sale.subType === "pos" ? "blue" : "neutral"}>{sale.subType === "pos" ? "🖥️ Counter sale" : "📄 Detailed bill"}</Badge>{sale.status === "final" && (sale.subType === "pos" || sale.subType === "invoice") && <FeedbackSlot session={session} source="sale" sourceId={sale.id} mobile={sale.customer?.mobile} customer={sale.customer?.displayName} walkIn={!sale.customer || sale.customer.isDefault} />}</>}
+      <RecordHeader backHref="/sales" title={sale.docNo ?? `Draft #${sale.id}`} meta={<>{sale.customer && !sale.customer.isDefault ? <Link href={`/contacts/${sale.contactId}`} className="text-brand hover:underline">{sale.customer.displayName}</Link> : sale.customer?.displayName ?? "Walk-in customer"} · {sale.location?.name} · {fmtDateTime(sale.docDate)}</>}
+        pills={<>{status}<Badge tone={sale.subType === "pos" ? "blue" : "neutral"}>{sale.subType === "pos" ? "Counter sale" : "Bill"}</Badge>{sale.status === "final" && (sale.subType === "pos" || sale.subType === "invoice") && <FeedbackSlot session={session} source="sale" sourceId={sale.id} mobile={sale.customer?.mobile} customer={sale.customer?.displayName} walkIn={!sale.customer || sale.customer.isDefault} />}</>}
         actions={<>
-          {share && canPrint && <PrintButton id={sale.id} format={defaultPrintFormat(sale)} />}
+          {share && canPrint && <Keyed k="P" label="print"><PrintButton id={sale.id} format={defaultPrintFormat(sale)} /></Keyed>}
           {share && canPrint && <NetworkPrintButton id={sale.id} printers={printers.map((p) => ({ id: Number(p.id), name: p.name }))} />}
-          {share && canShare && <ShareInvoiceButton inv={share} sym={sym} businessName={session.business!.name} />}
+          {share && canShare && <Keyed k="S" label="share on WhatsApp"><ShareInvoiceButton inv={share} sym={sym} businessName={session.business!.name} /></Keyed>}
           {otherActions}
         </>} />
+        <KeyLine keys={[share && canPrint && ["P", "print"], share && canShare && ["S", "share"], sale.status === "final" && can(session, "sale.add_payment") && due > 0.005 && ["F8", "receive payment"], canReturn && ["R", "return items"], (canEdit || (sale.status === "draft" && can(session, "sale.create"))) && ["E", "edit"], ["Esc", "back to the list"]]} />
       </div>
       {merge?.mergedInto && (
         <div className="mb-3 rounded-md border border-[#c9d9f8] bg-brand-soft px-3 py-2 text-[13px] text-accent-2">
@@ -157,13 +162,13 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
           </ul>
           <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)] max-sm:hidden">
             <table className="dt">
-              <thead><tr><th className="w-8 num">#</th><th>Item</th><th className="num">Qty</th><th className="num">Price</th><th className="num">Disc.</th><th>Tax</th><th className="num">Line total</th><th>Batch</th></tr></thead>
+              <thead><tr><th className="w-8 num">#</th><th>Item</th><th className="num">Qty</th><th className="num">Price</th>{hasDisc && <th className="num">Discount</th>}{hasTax && <th>Tax</th>}<th className="num">Line total</th>{hasBatch && <th>Batch</th>}</tr></thead>
               <tbody>{sale.lines.map((r) => (
                 <tr key={r.l.id}><td className="num text-ink-soft">{r.l.lineNo}</td>
                   <td><Link href={`/products/${r.l.productId}`} className="font-medium text-brand hover:underline">{r.productName}</Link>{r.variationName !== "DEFAULT" && <span className="text-ink-soft"> - {r.variationName}</span>}<div className="font-mono text-[11px] text-ink-soft">{r.sku}{r.hsn ? ` · HSN ${r.hsn}` : ""}</div>{r.l.note && <div className="mt-0.5 whitespace-pre-wrap text-[12px] text-ink-soft">{r.l.note}</div>}</td>
                   <td className="num">{Number(r.l.quantity)} {r.unit}{Number(r.l.quantityReturned) > 0 && <div className="text-[10.5px] text-ink-soft">−{Number(r.l.quantityReturned)} returned</div>}</td>
-                  <td className="num">{fmt(r.l.unitPriceBeforeDiscount, sym)}</td><td className="num text-ink-soft">{Number(r.l.lineDiscountValue) ? `${Number(r.l.lineDiscountValue)}${r.l.lineDiscountType === "percentage" ? "%" : ""}` : "—"}</td>
-                  <td className="text-ink-soft">{Number(r.l.taxRate) ? `${Number(r.l.taxRate)}%` : "—"}</td><td className="num font-semibold">{fmt(r.l.lineTotal, sym)}</td><td className="font-mono text-[12px]">{r.l.lotNumber ?? "—"}</td></tr>))}</tbody>
+                  <td className="num">{fmt(r.l.unitPriceBeforeDiscount, sym)}</td>{hasDisc && <td className="num text-ink-soft">{Number(r.l.lineDiscountValue) ? `${Number(r.l.lineDiscountValue)}${r.l.lineDiscountType === "percentage" ? "%" : ""}` : "—"}</td>}
+                  {hasTax && <td className="text-ink-soft">{Number(r.l.taxRate) ? `${Number(r.l.taxRate)}%` : "—"}</td>}<td className="num font-semibold">{fmt(r.l.lineTotal, sym)}</td>{hasBatch && <td className="font-mono text-[12px]">{r.l.lotNumber ?? "—"}</td>}</tr>))}</tbody>
             </table>
           </div>
           {sale.returns.length > 0 && <Card><h2>Returns</h2><ul className="text-[12.5px]">{sale.returns.map((r) => <li key={r.id} className="flex gap-3 py-1"><span className="font-mono font-semibold">{r.docNo}</span><span className="tabular-nums text-ink-soft">{fmtDate(r.docDate)}</span><span className="flex-1">{returnSummary(r)}</span><span className="font-semibold tabular-nums">{fmt(r.grandTotal, sym)}</span>{can(session, "sale.return.delete") && !zatca.some((z) => z.id === r.id) && einvoiceMetaOf(r.meta)?.status !== "generated" && !aspLocked(r.meta) && <CancelReturnButton id={r.id} docNo={r.docNo} kind="sale_return" />}</li>)}</ul></Card>}
@@ -172,19 +177,19 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
         </div>
         <div className="flex flex-col gap-3">
           <div className="rounded-md border border-line bg-white shadow-[var(--shadow)]">
-            <div className="flex h-9 items-center justify-between border-b border-line-soft px-3"><span className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">Money</span>{sale.status === "final" && <Badge tone={payTone}>{sale.paymentStatus}</Badge>}</div>
+            <div className="flex h-9 items-center justify-between border-b border-line-soft px-3"><span className="text-[13.5px] font-semibold text-ink">Money</span>{sale.status === "final" && <Badge tone={payTone}>{sale.paymentStatus}</Badge>}</div>
             <dl className="grid grid-cols-[1fr_auto] gap-y-1 px-3 py-2 text-[13px]">
               <dt className="text-ink-soft">Subtotal</dt><dd className="text-right tabular-nums">{fmt(sale.subtotal, sym)}</dd>
               {Number(sale.discountAmount) > 0 && <><dt className="text-ink-soft">Discount</dt><dd className="text-right tabular-nums text-accent">−{fmt(sale.discountAmount, sym)}</dd></>}
               <dt className="text-ink-soft">Tax (included)</dt><dd className="text-right tabular-nums">{fmt(sale.taxAmount, sym)}</dd>
               {sale.taxBreakup.map((c) => <Fragment key={c.component + c.rate}><dt className="pl-3 text-[11.5px] text-ink-soft">{c.component} {c.rate}%</dt><dd className="text-right text-[11.5px] tabular-nums text-ink-soft">{fmt(c.amount, sym)}</dd></Fragment>)}
               {Math.abs(Number(sale.roundOff)) >= 0.005 && <><dt className="text-ink-soft">Round off</dt><dd className="text-right tabular-nums">{fmt(sale.roundOff, sym)}</dd></>}
-              <dt className="border-t border-line-soft pt-1 font-semibold">Grand total</dt><dd className="border-t border-line-soft pt-1 text-right font-semibold tabular-nums">{fmt(sale.grandTotal, sym)}</dd>
+              <dt className="border-t border-line-soft pt-1 font-semibold">Bill total</dt><dd className="border-t border-line-soft pt-1 text-right font-semibold tabular-nums">{fmt(sale.grandTotal, sym)}</dd>
               {credited > 0.005 && <><dt className="text-ink-soft">Return credited</dt><dd className="text-right tabular-nums text-accent">−{fmt(credited, sym)}</dd></>}
               {returned - credited > 0.005 && <><dt className="pl-3 text-[11.5px] text-ink-soft">Returned, refunded or kept as credit</dt><dd className="text-right text-[11.5px] tabular-nums text-ink-soft">{fmt(returned - credited, sym)}</dd></>}
               <dt className="text-ink-soft">Paid</dt><dd className="text-right tabular-nums">{fmt(moneyPaid, sym)}</dd>
             </dl>
-            <div className="flex items-end justify-between border-t border-line bg-zebra px-3 py-2"><span className="text-[12.5px] font-semibold text-ink-soft">{sale.status === "cancelled" ? "Cancelled · nothing to pay" : due > 0.005 ? "Balance due" : "Settled"}</span><span className={`text-[22px] font-semibold leading-none tabular-nums ${sale.status !== "cancelled" && due > 0.005 ? "text-accent-2" : "text-ink-soft"}`}>{fmt(sale.status === "cancelled" ? 0 : Math.max(due, 0), sym)}</span></div>
+            <div className="flex items-end justify-between border-t border-line bg-zebra px-3 py-2"><span className="text-[12.5px] font-semibold text-ink-soft">{sale.status === "cancelled" ? "Cancelled · nothing to pay" : sale.status === "draft" ? "Not billed yet" : due > 0.005 ? "Still to pay" : "Fully paid · nothing due"}</span><span className={`text-[22px] font-semibold leading-none tabular-nums ${sale.status !== "cancelled" && due > 0.005 ? "text-accent-2" : "text-ink-soft"}`}>{fmt(sale.status === "cancelled" ? 0 : Math.max(due, 0), sym)}</span></div>
             {sale.status === "final" && can(session, "sale.add_payment") && (
               <div className="p-3 max-sm:hidden">
                 <SalePayForm
@@ -239,7 +244,7 @@ export default async function SaleView({ params }: { params: Promise<{ id: strin
               );
             })}
           </ul><p className="mt-1 text-[11.5px] text-ink-soft">{aspOn(session.business) ? "Sent to your Accredited Service Provider, who delivers it over Peppol and reports it to the FTA." : "Set up your ASP in Settings › UAE VAT & e-invoicing to send these automatically; until then hand the XML over."}</p></Card>}
-          <Card><h2>Details</h2><dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]"><dt className="text-ink-soft">Channel / Type</dt><dd className="flex items-center gap-1.5 font-medium"><span>{sale.subType === "pos" ? "🖥️ Counter sale" : "📄 Detailed bill"}</span>{sale.source && sale.source !== sale.subType && <span className="text-[11px] text-ink-soft font-normal">(created via {sale.source === "pos" ? "the counter" : "the detailed bill screen"})</span>}</dd><dt className="text-ink-soft">Customer</dt><dd><Link href={`/contacts/${sale.contactId}`} className="text-brand hover:underline">{sale.customer?.displayName}</Link>{sale.customer?.mobile && sale.customer.mobile !== "0000000000" && ` · ${showPhone(sale.customer.mobile, businessCountry(session.business))}`}</dd><dt className="text-ink-soft">Billed by</dt><dd>{sale.createdByName}</dd><dt className="text-ink-soft">Created</dt><dd>{fmtDateTime(sale.createdAt)}</dd></dl></Card>
+          <Card><h2>Details</h2><dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]"><dt className="text-ink-soft">Channel / Type</dt><dd className="flex items-center gap-1.5 font-medium"><span>{sale.subType === "pos" ? "Counter sale" : "Bill"}</span>{sale.source && sale.source !== sale.subType && <span className="text-[11px] text-ink-soft font-normal">(created via {sale.source === "pos" ? "the counter" : "the detailed bill screen"})</span>}</dd><dt className="text-ink-soft">Customer</dt><dd><Link href={`/contacts/${sale.contactId}`} className="text-brand hover:underline">{sale.customer?.displayName}</Link>{sale.customer?.mobile && sale.customer.mobile !== "0000000000" && ` · ${showPhone(sale.customer.mobile, businessCountry(session.business))}`}</dd><dt className="text-ink-soft">Billed by</dt><dd>{sale.createdByName}</dd><dt className="text-ink-soft">Created</dt><dd>{fmtDateTime(sale.createdAt)}</dd></dl></Card>
         </div>
       </div>
       {/* Phones: the bill's main moves under the thumb — print, share, receive what is due */}

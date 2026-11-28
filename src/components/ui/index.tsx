@@ -175,17 +175,32 @@ export function Segmented({ options, value, href }: { options: Array<{ value: st
 }
 
 /** A row of underlined tabs driven by the URL (All / Paid / Not paid / Part paid under a list's toolbar). */
-export function LinkTabs({ tabs, value, href, label }: { tabs: Array<{ value: string; label: string }>; value: string; href: (v: string) => string; label: string }) {
+export function LinkTabs({ tabs, value, href, label }: { tabs: Array<{ value: string; label: string; count?: number }>; value: string; href: (v: string) => string; label: string }) {
   return (
     <nav aria-label={label} className="flex w-full gap-1 overflow-x-auto border-b border-line text-[14px]">
       {tabs.map((t) => (
         <Link key={t.value} href={href(t.value)} aria-current={value === t.value ? "page" : undefined}
           className={cx("-mb-px shrink-0 border-b-2 px-2.5 py-1.5", value === t.value ? "border-[var(--brand)] font-semibold text-ink" : "border-transparent font-medium text-ink-soft hover:text-ink")}>
           {t.label}
+          {t.count != null && <span className={cx("ml-1.5 rounded-full px-1.5 text-[12px] tabular-nums", value === t.value ? "bg-brand-soft text-brand" : "bg-zebra text-ink-soft")}>{t.count.toLocaleString("en-IN")}</span>}
         </Link>
       ))}
     </nav>
   );
+}
+
+/**
+ * A record page's letter key for the button inside (P print, S share…): the global hotkeys click it when nothing has
+ * the keyboard, and the "?" sheet lists it. Wraps without a box of its own.
+ */
+export function Keyed({ k, label, children }: { k: string; label: string; children: ReactNode }) {
+  return <span data-key={k.toLowerCase()} data-keyhelp={`${k.toUpperCase()}|${label}`} className="contents">{children}</span>;
+}
+/** The line of a record page's keys under its header (desktop): what Keyed marks, said once instead of on every button. */
+export function KeyLine({ keys }: { keys: Array<[string, string] | false | null | undefined> }) {
+  const k = keys.filter(Boolean) as Array<[string, string]>;
+  if (!k.length) return null;
+  return <div className="-mt-1.5 mb-2 flex flex-wrap gap-x-3 gap-y-1 px-1 text-[12px] text-ink-soft max-lg:hidden">{k.map(([a, b]) => <span key={a}><span className="kbd">{a}</span> {b}</span>)}<span><span className="kbd">?</span> all keys</span></div>;
 }
 
 /** Desktop document/record header: back · title · meta · status pills · action toolbar (Quikpair DocumentTitleBar pattern). */
@@ -207,9 +222,15 @@ export function RecordHeader({ backHref, title, code, meta, pills, actions }: { 
 }
 
 /** KPI tile for dashboards. */
-export function Stat({ label, value, hint, href, tone = "neutral" }: { label: string; value: ReactNode; hint?: string; href?: string; tone?: "neutral" | "green" | "amber" | "red" | "blue" }) {
+export function Stat({ label, value, hint, href, tone = "neutral", slim }: { label: string; value: ReactNode; hint?: string; href?: string; tone?: "neutral" | "green" | "amber" | "red" | "blue"; slim?: boolean }) {
   // Blue and white: a figure that needs attention is blue (owed) or red (low); everything else is ink.
   const t = { neutral: "text-ink", green: "text-ink", amber: "text-accent", red: "text-stop", blue: "text-accent" }[tone];
+  if (slim) {
+    // lists: one line (label · figure · note), so the grid starts higher (docs/mockups/ui-polish.html)
+    const sb = <><span className="truncate text-[13px] text-ink-soft max-sm:text-[12px]">{label}</span><span className={cx("ml-auto text-[17px] font-semibold tabular-nums tracking-tight max-sm:ml-0 max-sm:text-[16px]", t)}>{value}</span>{hint && <span className="text-[12.5px] text-ink-soft max-xl:hidden">{hint}</span>}</>;
+    const sc = "flex min-w-0 items-baseline gap-2 rounded-[10px] border border-line bg-white px-3 py-1.5 max-sm:flex-col max-sm:gap-0";
+    return href ? <Link href={href} className={cx(sc, "hover:border-accent")}>{sb}</Link> : <div className={sc}>{sb}</div>;
+  }
   // phones: a compact tile, so a row of them fits in the strip (see STAT_STRIP)
   const body = <><div className="text-[13.5px] text-ink-soft max-sm:text-[12px]">{label}</div><div className={cx("mt-0.5 text-[26px] font-semibold leading-tight tracking-tight tabular-nums max-sm:text-[18px]", t)}>{value}</div>{hint && <div className="mt-0.5 text-[13px] text-ink-soft max-sm:text-[11.5px]">{hint}</div>}</>;
   const cls = "block rounded-[10px] border border-line bg-white px-3.5 py-2.5 max-sm:px-3 max-sm:py-2";
@@ -234,6 +255,6 @@ export function TableSkeleton({ rows = 8, cols = 6 }: { rows?: number; cols?: nu
     </div>
   );
 }
-export function StatsSkeleton({ n = 3 }: { n?: number }) {
-  return <div className={cx("mb-3 grid gap-3 animate-pulse", n === 4 ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-3", STAT_STRIP)}>{Array.from({ length: n }).map((_, i) => <div key={i} className="h-[82px] rounded-[10px] border border-line bg-white max-sm:h-[62px]" />)}</div>;
+export function StatsSkeleton({ n = 3, slim }: { n?: number; slim?: boolean }) {
+  return <div className={cx("grid animate-pulse", slim ? "mb-2 gap-2" : "mb-3 gap-3", n === 4 ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-3", STAT_STRIP)}>{Array.from({ length: n }).map((_, i) => <div key={i} className={cx("rounded-[10px] border border-line bg-white", slim ? "h-[38px] max-sm:h-[52px]" : "h-[82px] max-sm:h-[62px]")} />)}</div>;
 }
