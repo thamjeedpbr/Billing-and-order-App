@@ -1,12 +1,14 @@
-import { pgTable, text, boolean, integer, date, jsonb, timestamp, index, uniqueIndex, check, primaryKey } from "drizzle-orm/pg-core";
+import { pgTable, text, boolean, integer, numeric, date, jsonb, timestamp, index, uniqueIndex, check, primaryKey } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { id, fk, timestamps, softDelete } from "./_shared";
+import { id, fk, timestamps, softDelete, money } from "./_shared";
 import { businesses, locations } from "./tenant";
 import { users } from "./auth";
 import { documents } from "./documents";
+import { expenseCategories } from "./master";
 
 // docs/32 — Staff & payroll (HRM), phase H1: the HR profile of a person in `users` (with or without a sign-in), their
-// ID papers with expiry dates, and reminders. Pay, benefits and payroll (H2) come later.
+// ID papers with expiry dates, and reminders. H2: what they are paid (staff_pay, staff_pay_items), their benefits, and
+// payroll runs that post each person's salary as an expense through their staff ledger (docs/32 §5, §7).
 
 export const EMPLOYMENT_TYPES = ["permanent", "temporary", "contract", "probation", "part_time"] as const;
 export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
@@ -145,4 +147,193 @@ export const staffReminders = pgTable("staff_reminders", {
   index("staff_reminders_due_idx").on(t.businessId, t.dueOn).where(sql`done_at is null and deleted_at is null`),
   check("staff_reminders_remind_chk", sql`remind_days between 0 and 365`),
   check("staff_reminders_repeat_chk", sql`repeat_months is null or repeat_months between 1 and 120`),
+]);
+
+// ───────────────────────────── H2: pay (docs/32 §7.1) ─────────────────────────────
+
+export const PAY_BASES = ["hourly", "daily", "weekly", "monthly", "yearly"] as const;
+export type PayBasis = (typeof PAY_BASES)[number];
+export const PAY_CYCLES = ["weekly", "fortnightly", "monthly", "yearly"] as const;
+export type PayCycle = (typeof PAY_CYCLES)[number];
+/** How a month's salary is shared out per day: real days in that month, or always 30. */
+export const DAY_RULES = ["calendar", "fixed_30"] as const;
+export type DayRule = (typeof DAY_RULES)[number];
+
+/** What a person is paid: one row per change; the row in force on a day is the one with the latest effective_from <= that day. */
+export const staffPay = pgTable("staff_pay", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  userId: fk("user_id").notNull().references(() => users.id),
+  effectiveFrom: date("effective_from").notNull(),
+  /** the rate is per hour / day / week / month / year */
+  basis: text("basis").$type<PayBasis>().notNull(),
+  rate: numeric("rate", money).notNull(),
+  /** how often a payroll run pays them */
+  payCycle: text("pay_cycle").$type<PayCycle>().notNull().default("monthly"),
+  hoursPerDay: numeric("hours_per_day", { precision: 6, scale: 2 }).notNull().default("8"),
+  dayRule: text("day_rule").$type<DayRule>().notNull().default("calendar"),
+  /** per hour; null = hour rate × 1.5 */
+  overtimeRate: numeric("overtime_rate", money),
+  /** most of an advance set off per run; null = all of it */
+  advanceRecovery: numeric("advance_recovery", money),
+  /** what the salary posts to; null = "Salaries & wages" */
+  salaryCategoryId: fk("salary_category_id").references(() => expenseCategories.id),
+  notes: text("notes"),
+  createdBy: fk("created_by").references(() => users.id),
+  ...timestamps,
+}, (t) => [
+  uniqueIndex("staff_pay_from_uq").on(t.businessId, t.userId, t.effectiveFrom),
+  check("staff_pay_basis_chk", sql`basis in ('hourly','daily','weekly','monthly','yearly')`),
+  check("staff_pay_cycle_chk", sql`pay_cycle in ('weekly','fortnightly','monthly','yearly')`),
+  check("staff_pay_rule_chk", sql`day_rule in ('calendar','fixed_30')`),
+  check("staff_pay_rate_chk", sql`rate >= 0`),
+]);
+
+/** Fixed extra earnings or deductions outside benefits — mess charge, a bonus for three months. Amount per pay run. */
+export const staffPayItems = pgTable("staff_pay_items", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  userId: fk("user_id").notNull().references(() => users.id),
+  kind: text("kind").$type<"earning" | "deduction">().notNull(),
+  name: text("name").notNull(),
+  amount: numeric("amount", money).notNull(),
+  startsOn: date("starts_on"),
+  endsOn: date("ends_on"),
+  active: boolean("active").notNull().default(true),
+  createdBy: fk("created_by").references(() => users.id),
+  ...timestamps,
+  ...softDelete,
+}, (t) => [
+  index("staff_pay_items_user_idx").on(t.businessId, t.userId),
+  check("staff_pay_items_kind_chk", sql`kind in ('earning','deduction')`),
+  check("staff_pay_items_amount_chk", sql`amount > 0`),
+]);
+
+// ───────────────────────────── H2: benefits (docs/32 §5) ─────────────────────────────
+
+/** allowance: paid with salary · entitlement: one every N months (air ticket) · cover: a policy with an expiry (insurance) */
+export const BENEFIT_KINDS = ["allowance", "entitlement", "cover"] as const;
+export type BenefitKind = (typeof BENEFIT_KINDS)[number];
+
+export const hrBenefitTypes = pgTable("hr_benefit_types", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  name: text("name").notNull(),
+  kind: text("kind").$type<BenefitKind>().notNull(),
+  /** allowance: a fixed amount a month, or a percent of basic */
+  calc: text("calc").$type<"fixed" | "percent_of_basic">().notNull().default("fixed"),
+  /** entitlement: one every N months */
+  everyMonths: integer("every_months"),
+  remindDays: integer("remind_days").notNull().default(30),
+  /** what giving it (a ticket, a premium) posts to; null = "Staff benefits" */
+  expenseCategoryId: fk("expense_category_id").references(() => expenseCategories.id),
+  sortOrder: integer("sort_order").notNull().default(0),
+  ...timestamps,
+  ...softDelete,
+}, (t) => [
+  uniqueIndex("hr_benefit_types_name_uq").on(t.businessId, sql`lower(${t.name})`).where(sql`deleted_at is null`),
+  check("hr_benefit_types_kind_chk", sql`kind in ('allowance','entitlement','cover')`),
+  check("hr_benefit_types_calc_chk", sql`calc in ('fixed','percent_of_basic')`),
+  check("hr_benefit_types_every_chk", sql`every_months is null or every_months between 1 and 120`),
+]);
+
+/** A benefit one person gets, with their own amount and dates. */
+export const staffBenefits = pgTable("staff_benefits", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  userId: fk("user_id").notNull().references(() => users.id),
+  benefitTypeId: fk("benefit_type_id").notNull().references(() => hrBenefitTypes.id),
+  /** allowance: a month (fixed) or a percent of basic · entitlement: up to this value (ticket up to 1,500) · cover: the premium */
+  amount: numeric("amount", money),
+  provider: text("provider"),
+  policyNo: text("policy_no"),
+  coverAmount: numeric("cover_amount", money),
+  /** cover: policy dates (ends_on → reminder) · allowance: optional dates */
+  startsOn: date("starts_on"),
+  endsOn: date("ends_on"),
+  /** entitlement: when the next one is due */
+  nextDueOn: date("next_due_on"),
+  active: boolean("active").notNull().default(true),
+  notes: text("notes"),
+  notified: jsonb("notified").$type<NotifiedStages>().notNull().default({}),
+  createdBy: fk("created_by").references(() => users.id),
+  ...timestamps,
+  ...softDelete,
+}, (t) => [
+  index("staff_benefits_user_idx").on(t.businessId, t.userId),
+]);
+
+/** A ticket given, a premium paid: the cost posts as an expense for the person (cancelling the expense voids the use). */
+export const staffBenefitUses = pgTable("staff_benefit_uses", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  staffBenefitId: fk("staff_benefit_id").notNull().references(() => staffBenefits.id),
+  usedOn: date("used_on").notNull(),
+  amount: numeric("amount", money),
+  expenseDocumentId: fk("expense_document_id").references(() => documents.id),
+  notes: text("notes"),
+  createdBy: fk("created_by").references(() => users.id),
+  ...timestamps,
+}, (t) => [
+  index("staff_benefit_uses_benefit_idx").on(t.staffBenefitId),
+]);
+
+// ───────────────────────────── H2: payroll runs (docs/32 §7.2) ─────────────────────────────
+
+export const PAYROLL_STATUSES = ["draft", "approved", "paid", "cancelled"] as const;
+export type PayrollStatus = (typeof PAYROLL_STATUSES)[number];
+
+/** One line of a payslip: basic, an allowance, overtime, an extra, a deduction, unpaid leave, advance set off. */
+export type PayPart = { type: "basic" | "allowance" | "overtime" | "earning" | "deduction" | "unpaid_leave" | "advance"; name: string; amount: string; note?: string };
+
+export const payrollRuns = pgTable("payroll_runs", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  /** where the salary expenses post; null = each person's own location */
+  locationId: fk("location_id").references(() => locations.id),
+  runNo: text("run_no").notNull(),
+  cycle: text("cycle").$type<PayCycle>().notNull(),
+  periodFrom: date("period_from").notNull(),
+  periodTo: date("period_to").notNull(),
+  payDate: date("pay_date").notNull(),
+  status: text("status").$type<PayrollStatus>().notNull().default("draft"),
+  notes: text("notes"),
+  createdBy: fk("created_by").references(() => users.id),
+  approvedBy: fk("approved_by").references(() => users.id),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+  cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+  ...timestamps,
+}, (t) => [
+  uniqueIndex("payroll_runs_no_uq").on(t.businessId, t.runNo),
+  index("payroll_runs_period_idx").on(t.businessId, t.periodFrom),
+  check("payroll_runs_status_chk", sql`status in ('draft','approved','paid','cancelled')`),
+  check("payroll_runs_period_chk", sql`period_to >= period_from`),
+]);
+
+export const payrollLines = pgTable("payroll_lines", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  runId: fk("run_id").notNull().references(() => payrollRuns.id),
+  userId: fk("user_id").notNull().references(() => users.id),
+  periodFrom: date("period_from").notNull(),
+  basis: text("basis").$type<PayBasis>().notNull(),
+  rate: numeric("rate", money).notNull(),
+  /** days / hours worked for daily and hourly pay; days employed in the period for the others */
+  units: numeric("units", money).notNull(),
+  unpaidDays: numeric("unpaid_days", money).notNull().default("0"),
+  overtimeHours: numeric("overtime_hours", money).notNull().default("0"),
+  gross: numeric("gross", money).notNull(),
+  deductions: numeric("deductions", money).notNull().default("0"),
+  advanceRecovery: numeric("advance_recovery", money).notNull().default("0"),
+  net: numeric("net", money).notNull(),
+  breakdown: jsonb("breakdown").$type<PayPart[]>().notNull().default([]),
+  /** the salary expense, posted on approve */
+  expenseDocumentId: fk("expense_document_id").references(() => documents.id),
+  notes: text("notes"),
+  /** set when the run is cancelled, so the person can be paid for this period again */
+  cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+  ...timestamps,
+}, (t) => [
+  index("payroll_lines_run_idx").on(t.runId),
+  uniqueIndex("payroll_lines_once_uq").on(t.businessId, t.userId, t.periodFrom).where(sql`cancelled_at is null`),
 ]);

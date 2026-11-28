@@ -54,8 +54,11 @@ export const PERMISSIONS: PermissionDef[] = [
   // without a sign-in) stays `user.create`; these cover their HR side.
   ...def("hrm", [["view", { label: "See staff profiles, papers and reminders (without pay or bank details)" }],
     ["manage", { label: "Add and edit staff profiles, papers, photos and reminders" }],
-    ["pay_details", { label: "See and edit bank details (and pay, later)" }],
-    ["settings", { label: "HR lists: designations, departments, paper types" }],
+    ["pay_details", { label: "See and edit pay, benefits, bank details and payslips" }],
+    ["payroll.create", { label: "Make and edit draft payroll runs" }],
+    ["payroll.approve", { label: "Approve a payroll run (posts the salaries as expenses) and cancel runs" }],
+    ["payroll.pay", { label: "Pay salaries from a payroll run (also needs expense.pay)" }],
+    ["settings", { label: "HR lists: designations, departments, paper and benefit types" }],
     ["reminders.notify", { label: "Gets the daily message about papers and dates coming up" }]]),
   // docs/26 — AI connector (MCP). Prefix = the optional module key, so enabled_modules.ai gates them.
   ...def("ai", [["connect", { label: "Connect an AI assistant to my account" }], ["manage", { label: "See and disconnect everyone's AI assistants" }]]),
@@ -122,7 +125,7 @@ export { OPTIONAL_MODULES } from "@/lib/modules/registry";
  */
 const BASE_ROLES: Record<string, (k: string) => boolean> = {
   Admin: () => true,
-  Manager: (k) => !k.startsWith("user.") && !k.startsWith("role.") && k !== "settings.business" && k !== "settings.storage" && k !== "settings.backup" && k !== "lanes.view_assigned_only" && k !== "repair.view_assigned_only" && !["ecommerce.keys", "ecommerce.payments", "ecommerce.refund", "ai.manage", "hrm.pay_details"].includes(k) && !/\.(delete|cancel)$/.test(k),
+  Manager: (k) => !k.startsWith("user.") && !k.startsWith("role.") && k !== "settings.business" && k !== "settings.storage" && k !== "settings.backup" && k !== "lanes.view_assigned_only" && k !== "repair.view_assigned_only" && !["ecommerce.keys", "ecommerce.payments", "ecommerce.refund", "ai.manage", "hrm.pay_details", "hrm.payroll.create", "hrm.payroll.approve", "hrm.payroll.pay"].includes(k) && !/\.(delete|cancel)$/.test(k),
   Cashier: (k) =>
     k.startsWith("pos.") || k.startsWith("sales_order.") || k.startsWith("cash_register.") ||
     // A counter hand who also runs a round: their own lanes, their own trips, their own figures.
@@ -140,7 +143,7 @@ const BASE_ROLES: Record<string, (k: string) => boolean> = {
   Technician: (k) => ["repair.view_assigned_only", "repair.change_status", "repair.add_parts", "repair.remove_parts", "repair.view_lock", "repair.print", "repair.board", "repair.report.own", "repair.qc", "repair.time_log", "feedback.view", "video_evidence.view", "video_evidence.record", "commissions.view_own", "product.view", "dashboard.view"].includes(k),
   Cutter: (k) => ["kitchen.kds.access", "kitchen.kds.void", "kitchen.edit_quantity", "kitchen.use_scale", "kitchen.manual_weight", "kitchen.call_token", "kitchen.orders.view"].includes(k),
   "Store keeper": (k) => k.startsWith("purchase.") || k.startsWith("stock.") || k.startsWith("product.") || k.startsWith("contact.supplier.") || ["report.stock", "report.purchases", "dashboard.view"].includes(k),
-  Accountant: (k) => k.startsWith("payment.") || k.startsWith("account.") || k.startsWith("expense.") || k.startsWith("report.") || ["hrm.view", "hrm.pay_details", "contact.view_ledger", "contact.share_statement", "contact.export_statement", "dashboard.view"].includes(k),
+  Accountant: (k) => k.startsWith("payment.") || k.startsWith("account.") || k.startsWith("expense.") || k.startsWith("report.") || ["hrm.view", "hrm.pay_details", "hrm.payroll.create", "hrm.payroll.approve", "hrm.payroll.pay", "contact.view_ledger", "contact.share_statement", "contact.export_statement", "dashboard.view"].includes(k),
   Viewer: (k) => /\.view(_all|_own)?$/.test(k) || k.startsWith("report."),
 };
 export const DEFAULT_ROLES: Record<string, (k: string) => boolean> = Object.fromEntries(

@@ -4,6 +4,8 @@ import { getStaff, hrOptions, ensureHrDefaults, today } from "@/lib/services/hrm
 import { expenseOptions } from "@/lib/services/expenses";
 import { Badge, Card, LinkButton, RecordHeader } from "@/components/ui";
 import { PapersPanel } from "@/components/hrm/PapersPanel";
+import { PayPanel } from "@/components/hrm/PayPanel";
+import { staffPay, payOptions } from "@/lib/services/payroll";
 import { AlertList, AddReminderButton } from "@/components/hrm/Reminders";
 import { Attachments } from "@/components/shared/Attachments";
 import { countryByCode } from "@/lib/countries";
@@ -19,7 +21,9 @@ export default async function StaffMemberPage({ params }: { params: Promise<{ id
   const o = await hrOptions(session);
   const tz = session.business!.timeZone;
   const manage = can(session, "hrm.manage");
-  const fee = manage && can(session, "expense.create") && can(session, "expense.pay") ? await expenseOptions(session) : null;
+  const seePay = can(session, "hrm.pay_details");
+  const fee = (manage || seePay) && can(session, "expense.create") && can(session, "expense.pay") ? await expenseOptions(session) : null;
+  const [pay, payOpts] = seePay ? await Promise.all([staffPay(session, st.user.id), payOptions(session)]) : [null, null];
   const { user: u, profile: p } = st;
   const name = `${u.firstName} ${u.lastName ?? ""}`.trim();
   const row = (label: string, value: React.ReactNode) => value ? <div className="flex gap-3 py-1 text-[13px]"><dt className="w-36 shrink-0 text-ink-soft">{label}</dt><dd className="min-w-0">{value}</dd></div> : null;
@@ -55,6 +59,13 @@ export default async function StaffMemberPage({ params }: { params: Promise<{ id
               <p className="text-[13px] text-ink-soft">No HR profile yet — add their designation, joining date, type (permanent / temporary…) and emergency contact.</p>
               {manage && <LinkButton href={`/staff/${u.id}/edit`} variant="primary">Add HR profile</LinkButton>}
             </Card>
+          )}
+          {pay && payOpts && (
+            <PayPanel userId={u.id} name={name} mobile={u.mobile} today={today(session)} sym={session.business!.currencySymbol} canEdit={seePay}
+              history={pay.history.map((h) => ({ ...h, rate: String(h.rate) }))} items={pay.items} benefits={pay.benefits} advance={pay.advance}
+              payslips={pay.payslips.map((x) => ({ ...x, gross: String(x.gross), net: String(x.net) }))}
+              categories={payOpts.categories} benefitTypes={payOpts.benefitTypes.map((b) => ({ id: b.id, name: b.name, kind: b.kind, calc: b.calc, everyMonths: b.everyMonths, remindDays: b.remindDays }))}
+              fee={fee && { categories: fee.categories, methods: fee.methods, accounts: fee.accounts, locations: fee.locations, defaultLocationId: p?.locationId ?? fee.defaultLocationId, sym: fee.sym }} />
           )}
           <PapersPanel userId={u.id} papers={st.documents.map((x) => ({ ...x, issuedOn: x.issuedOn, expiresOn: x.expiresOn }))} types={o.documentTypes} today={today(session)} canManage={manage}
             fee={fee && { categories: fee.categories, methods: fee.methods, accounts: fee.accounts, locations: fee.locations, defaultLocationId: p?.locationId ?? fee.defaultLocationId, sym: fee.sym }} />

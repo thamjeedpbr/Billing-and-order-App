@@ -338,3 +338,28 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - **Migration `0062_staff_hr`**, then `pnpm db:seed` for the `hrm.*` keys.
 - **Tests:** `tests/hrm.test.ts`. Checked in a browser on a local copy: add a person without sign-in, profile, passport expiring, a reminder repeating, dashboard tile.
 - **Not built yet:** an alert count on the menu, a WhatsApp digest (needs templates), and pay, attendance and leaving (H2–H4).
+
+## Staff & HR module H2 (pay), 2026-11-28 — docs/32 §5, §7
+- **Pay structure:** a pay row per change, effective from a date. Pay is by the hour, day, week, month or year; paid every week, two weeks, month or year. Each row also has hours a day, the day rule (real days or 1/30), an overtime rate (blank = 1.5 × hour rate), a cap on advance set-off a pay, and the expense head.
+- **Benefits:** types in HR settings › Benefit types, seeded by country.
+  - Allowances are fixed a month or a percent of basic, paid with salary.
+  - Entitlements come every N months (air ticket home in the Gulf). *Give now* posts the cost as an expense for the person and moves the next due date on.
+  - Covers have an expiry (insurance). *Renew* posts the premium and takes the new dates.
+  - Entitlements and covers alert on Papers & reminders, the dashboard tile and the daily digest.
+- **Extras and deductions:** fixed amounts each pay, optionally dated (mess charge, a bonus for three months).
+- **Payroll runs `/staff/payroll`** (`PR-26-001…`):
+  - A run covers a cycle and period, for everyone on that cycle. Joiners, leavers and mid-period pay changes are paid pro rata (`lib/payroll-calc.ts`).
+  - Draft: type days or hours, unpaid days, overtime and the advance set off.
+  - Approve: one unpaid salary expense per person (Dr salary head, Cr `staff:<id>`), with the advance set off.
+  - Pay all, or pay per person: one staff-ledger payment each.
+  - Cancel: the expenses are cancelled; money paid stays as an advance.
+  - The same month can't be paid twice, here or through Accounts › Post salaries; a payroll salary can only be cancelled with its run.
+- **Salary due in Expenses:** pick a salary head in Add expense (or the Salary due button on the Expenses list).
+  - Each person with pay set shows their pay, last paid date and the day it covered, and what's due. A daily or hourly wage is due from the next day up to today, with days you can change; a monthly salary shows the next whole month.
+  - **Pay** is a one-person payroll run, approved and paid at once: a salary expense for the person, any advance set off, a payment on their staff ledger and a payslip.
+  - No later run, Salary due or Post salaries pays the same days twice (runs now exclude people whose days overlap, not just the same start date).
+- **Payslip** `/print/payslip/[lineId]`, and a WhatsApp button that sends the figures to the person's mobile.
+- **Permissions:** `hrm.payroll.create` / `.approve` / `.pay` (Accountant yes, Manager no); `hrm.pay_details` sees and edits pay.
+- **Migration `0063_staff_pay`** (7 tables), then `pnpm db:seed` for the new keys.
+- **Tests:** `tests/payroll-calc.test.ts`, `tests/payroll.test.ts`. Checked in a browser on a local copy: set pay and an allowance, November run with unpaid days and overtime, approve, pay all in cash, payslip, benefit types; Salary due for a daily-wage worker (8 of 9 days, paid in cash, then shown as paid up and as a run in Payroll).
+- **Not built yet:** a payroll register report, splitting salary by allowance head, attendance feeding the run (H3).

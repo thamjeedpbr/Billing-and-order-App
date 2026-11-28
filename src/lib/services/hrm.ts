@@ -42,12 +42,32 @@ export function defaultDocumentTypes(countryCode: string): Array<[string, boolea
   if (countryCode === "IN") return [["Aadhaar", false, 30, true], ["PAN", false, 30, false], ["Passport", true, 90, false], ["Driving licence", true, 30, false], ["Police verification", true, 30, false], ["Health / food handler certificate", true, 30, false]];
   return [["National ID", true, 30, true], ["Passport", true, 90, false], ["Work permit", true, 30, false], ["Driving licence", true, 30, false], ["Health certificate", true, 30, false]];
 }
+/** First use: the common benefit types, by country (an air ticket home and medical insurance are the Gulf norm). */
+export function defaultBenefitTypes(countryCode: string): Array<{ name: string; kind: "allowance" | "entitlement" | "cover"; everyMonths?: number }> {
+  return [
+    { name: "Housing allowance", kind: "allowance" }, { name: "Transport allowance", kind: "allowance" }, { name: "Food allowance", kind: "allowance" },
+    GULF.has(countryCode) ? { name: "Air ticket home", kind: "entitlement", everyMonths: 24 } : { name: "Annual bonus", kind: "entitlement", everyMonths: 12 },
+    { name: "Uniform", kind: "entitlement", everyMonths: 6 },
+    { name: "Medical insurance", kind: "cover" },
+  ];
+}
+
 const DEFAULT_DESIGNATIONS = ["Manager", "Cashier", "Salesman", "Helper", "Driver", "Cleaner"];
 
 /** First visit: paper types by country and a few designations. Once per business (an advisory lock keeps two tabs from doubling it). */
 export async function ensureHrDefaults(session: Session) {
   const db = await getDb(); const bid = session.business!.id;
-  const [any] = await db.select({ id: s.hrDocumentTypes.id }).from(s.hrDocumentTypes).where(eq(s.hrDocumentTypes.businessId, bid)).limit(1);
+  const [[any], [anyBenefit]] = await Promise.all([
+    db.select({ id: s.hrDocumentTypes.id }).from(s.hrDocumentTypes).where(eq(s.hrDocumentTypes.businessId, bid)).limit(1),
+    db.select({ id: s.hrBenefitTypes.id }).from(s.hrBenefitTypes).where(eq(s.hrBenefitTypes.businessId, bid)).limit(1),
+  ]);
+  // H2: benefit types arrive on their own, so a business that set up H1 already still gets them
+  if (!anyBenefit) await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('hr_benefit_types'), ${bid}::int)`);
+    const [again] = await tx.select({ id: s.hrBenefitTypes.id }).from(s.hrBenefitTypes).where(eq(s.hrBenefitTypes.businessId, bid)).limit(1);
+    if (again) return;
+    await tx.insert(s.hrBenefitTypes).values(defaultBenefitTypes(businessCountry(session.business).code).map((x, i) => ({ businessId: bid, name: x.name, kind: x.kind, everyMonths: x.everyMonths ?? null, sortOrder: i })));
+  });
   if (any) return;
   await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('hr_defaults'), ${bid}::int)`);
@@ -62,7 +82,7 @@ export async function ensureHrDefaults(session: Session) {
 
 // ───────────────────────────── alerts: everything coming up ─────────────────────────────
 
-export type AlertKind = "document" | "missing" | "contract" | "probation" | "reminder";
+export type AlertKind = "document" | "missing" | "contract" | "probation" | "reminder" | "entitlement" | "cover";
 export type AlertSeverity = "expired" | "missing" | "due" | "upcoming";
 export type HrAlert = {
   kind: AlertKind; refId: number; userId: number | null; name: string | null; title: string; detail: string | null;
@@ -100,6 +120,15 @@ export async function hrAlerts(db: Db, businessId: number, todayIso: string, o: 
     union all
     select 'probation', st.id, st.id, st.name, 'Probation ends', null, st.probation_ends_on::text, (st.probation_ends_on - ${todayIso}::date), ${END_DATE_LEAD_DAYS}::int, st.notified -> 'probation'
       from st where st.probation_ends_on is not null and st.probation_ends_on - ${todayIso}::date <= greatest(${END_DATE_LEAD_DAYS}::int, ${h}::int)
+    union all
+    select case when t.kind = 'cover' then 'cover' else 'entitlement' end, b.id, st.id, st.name, t.name,
+           case when t.kind = 'cover' then nullif(concat_ws(' · ', b.provider, b.policy_no), '') else null end,
+           (case when t.kind = 'cover' then b.ends_on else b.next_due_on end)::text,
+           (case when t.kind = 'cover' then b.ends_on else b.next_due_on end) - ${todayIso}::date, t.remind_days, b.notified
+      from staff_benefits b join hr_benefit_types t on t.id = b.benefit_type_id join st on st.id = b.user_id
+     where b.business_id = ${businessId} and b.deleted_at is null and b.active and t.kind in ('cover', 'entitlement')
+       and (case when t.kind = 'cover' then b.ends_on else b.next_due_on end) is not null
+       and (case when t.kind = 'cover' then b.ends_on else b.next_due_on end) - ${todayIso}::date <= greatest(t.remind_days, ${h}::int)
     union all
     select 'reminder', r.id, r.user_id, st.name, r.title, r.notes, r.due_on::text, (r.due_on - ${todayIso}::date), r.remind_days, r.notified
       from staff_reminders r left join st on st.id = r.user_id
@@ -469,6 +498,7 @@ export async function hrDigestTx(tx: Tx, b: { id: number; timeZone: string | nul
     const mark = sql`jsonb_set(coalesce(notified, '{}'::jsonb), ${`{${stageOf(a)}}`}::text[], to_jsonb(${now}::text))`;
     if (a.kind === "document") await tx.execute(sql`update staff_documents set notified = ${mark} where id = ${a.refId} and business_id = ${b.id}`);
     else if (a.kind === "reminder") await tx.execute(sql`update staff_reminders set notified = ${mark} where id = ${a.refId} and business_id = ${b.id}`);
+    else if (a.kind === "entitlement" || a.kind === "cover") await tx.execute(sql`update staff_benefits set notified = ${mark} where id = ${a.refId} and business_id = ${b.id}`);
     else await tx.execute(sql`update staff_profiles set notified = jsonb_set(coalesce(notified, '{}'::jsonb), ${`{${a.kind}}`}::text[],
       coalesce(notified -> ${a.kind}, '{}'::jsonb) || jsonb_build_object(${stageOf(a)}::text, ${now}::text)) where user_id = ${a.refId} and business_id = ${b.id}`);
   }
@@ -478,7 +508,7 @@ export async function hrDigestTx(tx: Tx, b: { id: number; timeZone: string | nul
 const esc = (v: string) => v.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 export function digestMail(businessName: string, alerts: HrAlert[], appUrl: string) {
-  const line = (a: HrAlert) => `${a.name ? `${a.name} — ` : ""}${a.title}${a.detail && a.kind === "document" ? ` (${a.detail})` : ""}: ${dueWords(a)}`;
+  const line = (a: HrAlert) => `${a.name ? `${a.name} — ` : ""}${a.title}${a.detail && (a.kind === "document" || a.kind === "cover") ? ` (${a.detail})` : ""}: ${dueWords(a)}`;
   const text = [`Staff papers and dates for ${businessName}:`, "", ...alerts.map((a) => `• ${line(a)}`), "", `Open: ${appUrl}/staff/reminders`].join("\n");
   const html = `<p>Staff papers and dates for <b>${esc(businessName)}</b>:</p><ul>${alerts.map((a) => `<li${a.severity === "expired" ? ' style="color:#b91c1c"' : ""}>${esc(line(a))}</li>`).join("")}</ul><p><a href="${esc(appUrl)}/staff/reminders">Open papers &amp; reminders</a></p>`;
   const expired = alerts.filter((a) => a.severity === "expired").length;

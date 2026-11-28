@@ -340,3 +340,37 @@ export const hrDocumentTypes = simple({
   ],
   searchColumns: [s.hrDocumentTypes.name], orderBy: { column: s.hrDocumentTypes.sortOrder },
 });
+
+const BENEFIT_KIND_SHORT: Record<string, string> = { allowance: "Allowance", entitlement: "Every few months", cover: "Cover / insurance" };
+export const hrBenefitTypes = simple({
+  key: "hr-benefit-types", title: "Benefit types", singular: "benefit type", table: s.hrBenefitTypes,
+  permissions: { view: "hrm.view", create: "hrm.settings", update: "hrm.settings", delete: "hrm.settings" },
+  fields: [
+    { name: "name", label: "Name", type: "text", required: true, placeholder: "Air ticket home" },
+    { name: "kind", label: "Kind", type: "select", required: true, options: [
+      { value: "allowance", label: "Allowance — paid with the salary" },
+      { value: "entitlement", label: "Every few months — a ticket, uniform, bonus" },
+      { value: "cover", label: "Cover with an expiry — insurance" },
+    ] },
+    { name: "calc", label: "Allowance is", type: "select", options: [{ value: "fixed", label: "A fixed amount a month" }, { value: "percent_of_basic", label: "A percent of basic pay" }], hint: "Allowances only" },
+    { name: "everyMonths", label: "Once every … months", type: "number", hint: "Every few months only, e.g. 24 for a ticket every two years" },
+    { name: "remindDays", label: "Remind days before", type: "number", hint: "When it is due or the cover ends" },
+    { name: "expenseCategoryId", label: "Expense category", type: "select", options: opts(s.expenseCategories), hint: "Blank = Staff benefits (Staff insurance for cover)" },
+    { name: "sortOrder", label: "Sort order", type: "number" },
+  ],
+  schema: z.object({
+    name: z.string().trim().min(1).max(60), kind: z.enum(["allowance", "entitlement", "cover"]),
+    calc: z.preprocess((v) => (v === "" || v == null ? "fixed" : v), z.enum(["fixed", "percent_of_basic"])),
+    everyMonths: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().min(1).max(120).nullable()),
+    remindDays: z.preprocess((v) => (v === "" || v == null ? 30 : v), z.coerce.number().int().min(0).max(365)),
+    expenseCategoryId: nullableInt, sortOrder,
+  }),
+  beforeSave: (input) => ({ ...input, calc: input.kind === "allowance" ? input.calc : "fixed", everyMonths: input.kind === "entitlement" ? input.everyMonths ?? 12 : null }),
+  columns: [
+    { key: "name", label: "Benefit" },
+    { key: "kind", label: "Kind", render: (r) => BENEFIT_KIND_SHORT[String(r.kind)] ?? String(r.kind) },
+    { key: "everyMonths", label: "How often", render: (r) => (r.kind === "entitlement" ? `every ${r.everyMonths} months` : r.kind === "allowance" ? (r.calc === "percent_of_basic" ? "% of basic, each pay" : "each pay") : "until it ends") },
+    { key: "remindDays", label: "Remind", align: "right", render: (r) => (r.kind === "allowance" ? "—" : `${r.remindDays} days before`) },
+  ],
+  searchColumns: [s.hrBenefitTypes.name], orderBy: { column: s.hrBenefitTypes.sortOrder },
+});

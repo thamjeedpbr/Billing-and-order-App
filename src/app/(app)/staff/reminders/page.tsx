@@ -17,7 +17,7 @@ export default async function StaffRemindersPage({ searchParams }: { searchParam
   const link = linker("/staff/reminders", { view, kind }, { view: "now", kind: "all" });
   const db = await getDb(); const bid = session.business!.id;
   const all = await hrAlerts(db, bid, today(session), { horizon: view === "now" ? 0 : Number(view) });
-  const shown = all.filter((a) => (view === "now" ? a.severity !== "upcoming" : true) && (kind === "all" || (kind === "papers" ? a.kind === "document" || a.kind === "missing" : kind === "dates" ? a.kind === "contract" || a.kind === "probation" : a.kind === "reminder")));
+  const shown = all.filter((a) => (view === "now" ? a.severity !== "upcoming" : true) && (kind === "all" || (kind === "papers" ? a.kind === "document" || a.kind === "missing" : kind === "dates" ? a.kind === "contract" || a.kind === "probation" : kind === "benefits" ? a.kind === "entitlement" || a.kind === "cover" : a.kind === "reminder")));
   const now = all.filter((a) => a.severity !== "upcoming");
   const [reminders, staff] = await Promise.all([
     db.select({ id: s.staffReminders.id, userId: s.staffReminders.userId, title: s.staffReminders.title, dueOn: s.staffReminders.dueOn, remindDays: s.staffReminders.remindDays, repeatMonths: s.staffReminders.repeatMonths, notes: s.staffReminders.notes })
@@ -28,7 +28,7 @@ export default async function StaffRemindersPage({ searchParams }: { searchParam
   const manage = can(session, "hrm.manage");
   return (
     <div>
-      <PageHeader title="Papers & reminders" desc="ID, passport, visa, insurance and other papers before they run out; contracts and probation ending; your own reminders"
+      <PageHeader title="Papers & reminders" desc="ID, passport, visa and other papers, insurance and tickets before they run out; contracts and probation ending; your own reminders"
         actions={<><LinkButton href="/staff">Staff</LinkButton>{manage && <AddReminderButton staff={staff} />}</>} />
       <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Stat label="Expired / overdue" value={now.filter((a) => a.severity === "expired").length} tone={now.some((a) => a.severity === "expired") ? "red" : "neutral"} />
@@ -37,7 +37,7 @@ export default async function StaffRemindersPage({ searchParams }: { searchParam
         <Stat label="Papers missing" value={now.filter((a) => a.severity === "missing").length} tone={now.some((a) => a.severity === "missing") ? "amber" : "neutral"} />
       </div>
       <Toolbar>
-        <Segmented value={kind} href={(v) => link({ kind: v })} options={[{ value: "all", label: "Everything" }, { value: "papers", label: "Papers" }, { value: "dates", label: "Contracts & probation" }, { value: "reminders", label: "Reminders" }]} />
+        <Segmented value={kind} href={(v) => link({ kind: v })} options={[{ value: "all", label: "Everything" }, { value: "papers", label: "Papers" }, { value: "dates", label: "Contracts & probation" }, { value: "benefits", label: "Tickets & insurance" }, { value: "reminders", label: "Reminders" }]} />
         <span className="ml-auto" />
         <Segmented value={view} href={(v) => link({ view: v })} options={[{ value: "now", label: "Needs attention", tone: "amber" }, { value: "90", label: "Next 90 days" }, { value: "365", label: "Next year" }]} />
       </Toolbar>

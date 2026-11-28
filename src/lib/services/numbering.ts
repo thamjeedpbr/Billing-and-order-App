@@ -23,6 +23,7 @@ const DEFAULT_SEQUENCES: Record<string, { prefix: string; pattern: string; seqPa
   barcode: { prefix: "", pattern: "{seq}", seqPadding: 10, resetPeriod: "never" },
   // docs/32 — employee code of a staff member in HR (EMP-0001), never resets
   staff: { prefix: "EMP-", pattern: "{prefix}{seq}", seqPadding: 4, resetPeriod: "never" },
+  payroll: { prefix: "PR-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 3, resetPeriod: "fy" },
 };
 
 /**

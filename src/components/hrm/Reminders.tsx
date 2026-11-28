@@ -14,7 +14,7 @@ import { dueWords, SEVERITY_TONE, type AlertLike } from "@/lib/hrm-labels";
 export type AlertRow = AlertLike & { refId: number; userId: number | null; name: string | null; title: string; detail: string | null; dueOn: string | null };
 export type ReminderRow = { id: number; userId: number | null; title: string; dueOn: string; remindDays: number; repeatMonths: number | null; notes: string | null };
 
-const KIND_LABEL: Record<AlertRow["kind"], string> = { document: "Paper", missing: "Paper", contract: "Contract", probation: "Probation", reminder: "Reminder" };
+const KIND_LABEL: Record<AlertRow["kind"], string> = { document: "Paper", missing: "Paper", contract: "Contract", probation: "Probation", reminder: "Reminder", entitlement: "Benefit", cover: "Insurance" };
 
 /** docs/32 §6 — the one list of staff dates: what it is, who, when, and the action that fits. */
 export function AlertList({ alerts, reminders, canManage, showName = true, empty }: { alerts: AlertRow[]; reminders: ReminderRow[]; canManage: boolean; showName?: boolean; empty?: string }) {
@@ -27,11 +27,13 @@ export function AlertList({ alerts, reminders, canManage, showName = true, empty
     const r = await doneStaffReminder({ id: a.refId, userId: a.userId });
     if (r.ok) { toast(r.data.nextDueOn ? `Done — next one ${fmtDate(r.data.nextDueOn, tz)}` : "Done"); router.refresh(); } else toast(r.error.message, "error");
   });
-  const remove = (a: AlertRow) => start(async () => {
+  const remove = async (a: AlertRow) => {
     if (!(await ask({ title: "Remove this reminder?", message: a.title, confirmLabel: "Remove reminder", danger: true }))) return;
-    const r = await removeStaffReminder({ id: a.refId });
-    if (r.ok) { toast("Reminder removed"); router.refresh(); } else toast(r.error.message, "error");
-  });
+    start(async () => {
+      const r = await removeStaffReminder({ id: a.refId });
+      if (r.ok) { toast("Reminder removed"); router.refresh(); } else toast(r.error.message, "error");
+    });
+  };
   if (!alerts.length) return <p className="py-3 text-[13px] text-ink-soft">{empty ?? "Nothing coming up."}</p>;
   return (
     <>
@@ -41,7 +43,7 @@ export function AlertList({ alerts, reminders, canManage, showName = true, empty
             <Badge tone={SEVERITY_TONE[a.severity]}>{dueWords(a)}</Badge>
             <span className="min-w-0 flex-1">
               <span className="font-medium">{a.title}</span>
-              {a.kind === "document" && a.detail && <span className="ml-1 font-mono text-[12px] text-ink-soft">{a.detail}</span>}
+              {(a.kind === "document" || a.kind === "cover") && a.detail && <span className="ml-1 font-mono text-[12px] text-ink-soft">{a.detail}</span>}
               {showName && a.name && <> · {a.userId ? <Link href={`/staff/${a.userId}`} className="text-brand hover:underline">{a.name}</Link> : a.name}</>}
               <span className="ml-1 text-[11.5px] text-ink-soft">{KIND_LABEL[a.kind]}{a.dueOn ? ` · ${fmtDate(a.dueOn, tz)}` : ""}</span>
             </span>
@@ -51,7 +53,7 @@ export function AlertList({ alerts, reminders, canManage, showName = true, empty
                 <button className="rounded px-2 py-1 text-[12px] font-semibold text-brand hover:bg-sel" onClick={() => { const r = reminders.find((x) => x.id === a.refId); if (r) setEdit(r); }}>Edit</button>
                 <button className="rounded px-2 py-1 text-[12px] font-semibold text-accent-2 hover:bg-sel" onClick={() => remove(a)}>Remove</button>
               </>}
-              {a.kind !== "reminder" && a.userId && showName && <Link href={`/staff/${a.userId}`} className="rounded px-2 py-1 text-[12px] font-semibold text-brand hover:bg-sel">{a.kind === "document" ? "Renew" : a.kind === "missing" ? "Add" : "Open"}</Link>}
+              {a.kind !== "reminder" && a.userId && showName && <Link href={`/staff/${a.userId}`} className="rounded px-2 py-1 text-[12px] font-semibold text-brand hover:bg-sel">{a.kind === "document" || a.kind === "cover" ? "Renew" : a.kind === "missing" ? "Add" : a.kind === "entitlement" ? "Give" : "Open"}</Link>}
             </span>
           </li>
         ))}

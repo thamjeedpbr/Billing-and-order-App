@@ -13,6 +13,7 @@ import { toast } from "@/components/ui/toast";
 import { fmt } from "@/components/documents/money";
 import { useTimeZone } from "@/components/phone/CountryContext";
 import { localDay } from "@/lib/dates";
+import { SalaryDue } from "@/components/hrm/SalaryDue";
 
 type Opt = { id: number; name: string };
 /** A section heading: the four questions read as one list. */
@@ -27,6 +28,8 @@ const PLAIN_FIELDS = ["locationId", "docDate", "referenceNo", "notes", "paymentR
 export type ExpenseDockState = { amount: string; tax: string; payNow: boolean; categoryId: string; methodId: string; accountId: string; contact: LookupOption | null; forUser: LookupOption | null; fields: Record<string, string> };
 
 type Props = { initial?: ExpenseInitial | null; categories: Opt[]; locations: Opt[]; methods: Method[]; accounts: Opt[]; defaultLocationId: number | null; sym: string; canPay: boolean; /** expense.categories.manage: the "New kind" button */ canAddKind?: boolean;
+  /** Staff & HR on and allowed to pay salaries: picking a salary head shows Salary due (docs/32 H2). */
+  salaryDue?: boolean;
   /** Drawn inside a quick window (shell/QuickWindows.tsx): no page frame; saving closes the window; it is told when something unsaved is on screen. */
   win?: { onDone: () => void; onCancel: () => void; onState: (s: { dirty: boolean; subtitle?: string }) => void } };
 
@@ -41,7 +44,7 @@ export function ExpenseForm(props: Props) {
   return <ExpenseFormInner key={gen} {...props} onSavedNew={() => setGen((g) => g + 1)} />;
 }
 
-function ExpenseFormInner({ initial, categories, locations, methods, accounts, defaultLocationId, sym, canPay, canAddKind = false, onSavedNew, win }: Props & { onSavedNew: () => void }) {
+function ExpenseFormInner({ initial, categories, locations, methods, accounts, defaultLocationId, sym, canPay, canAddKind = false, salaryDue = false, onSavedNew, win }: Props & { onSavedNew: () => void }) {
   const editing = !!initial;
   const tz = useTimeZone();
   const [state, formAction, pending] = useActionState(editing ? expenseUpdateFormAction.bind(null, initial.id) : expenseFormAction, null);
@@ -191,6 +194,14 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
               </div>
             )}
           </section>
+
+          {salaryDue && !editing && kindName && /salar|wage/i.test(kindName) && (
+            <section className="border-t border-line-soft pt-4">
+              <h3 className={H}>Salary due</h3>
+              <SalaryDue opts={{ methods, accounts, locations, defaultLocationId, sym }} onPaid={() => { if (win) win.onDone(); }} />
+              <p className="mt-2 text-[12.5px] text-ink-soft">Or type an amount below for a one-off — a bonus, a tip, travel.</p>
+            </section>
+          )}
 
           {/* the money: how much on the left, paid or not on the right, the same height */}
           <section className="grid gap-4 border-t border-line-soft pt-4 sm:grid-cols-2">

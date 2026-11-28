@@ -1,6 +1,6 @@
 # 32 — Staff & Payroll (HRM module) — plan
 
-**Status:** H0 + H1 built 2026-11-28 (docs/17); H2–H4 are plan. Reference: aipos `Modules/Essentials` (HRM + payroll), see §12.
+**Status:** H0 + H1 + H2 built 2026-11-28 (docs/17); H3–H4 are plan. Reference: aipos `Modules/Essentials` (HRM + payroll), see §12.
 
 An optional module, **Staff & payroll** (key `hrm`), for the people who work in the shop: their records, photo and papers,
 what they are paid and how often, their benefits, the dates that must not be missed (iqama, insurance, visa, contract),
@@ -293,6 +293,14 @@ Today's **Post salaries** button on `/accounts` stays for shops without HR. With
 
 ---
 
+### 7.5 Salary due (from Expenses)
+
+Picking a salary head in Add expense, or the Salary due button on the Expenses list, lists everyone with pay set. Each row shows the last paid date, the day it covered, and what is due:
+- daily / hourly / weekly pay: from the day after up to today;
+- monthly / yearly pay: the next whole month ("Pay early" if it isn't over).
+
+Paying is a one-person payroll run, approved and paid in one transaction. It shows on the payslips and in Payroll, and no run, Salary due or Post salaries pays those days again. Mock-up: docs/mockups/hrm-salary-due.html.
+
 ## 8. Attendance and leave (phase H3)
 
 - `hr_attendance (business_id, user_id, day, status, hours, overtime_hours, in_at, out_at, note)` — status `present |
@@ -385,7 +393,7 @@ Each phase updates docs/17-implementation-status.md in its commit, and adds its 
 
 ## 13a. Open questions for the owner
 
-1. Salary in the expense reports: one line per person (*Salaries & wages*), or split by allowance type?
+1. ~~Salary in the expense reports~~ — decided 2026-11-28: one expense per person under *Salaries & wages* (or the head on their pay row); allowances stay inside it.
 2. Daily-wage staff: attendance from the grid only, or should a cashier mark it on the POS?
 3. Which country rules first for end of service — Saudi, UAE, India?
-4. Should staff get their own payslip / iqama-expiry message on WhatsApp, or only the owner?
+4. Staff payslips on WhatsApp — decided 2026-11-28: a WhatsApp button opens a chat to their mobile with the payslip figures (no link: payslip pages need a sign-in). Iqama-expiry messages to staff are still open.

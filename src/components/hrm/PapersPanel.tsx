@@ -42,11 +42,13 @@ export function PapersPanel({ userId, papers, types, today, canManage, fee }: { 
     const words = dueWords({ kind: "document", daysLeft: d });
     return d < 0 ? <Badge tone="red">{words}</Badge> : d <= lead ? <Badge tone="amber">{words}</Badge> : <span className="text-[12px] text-green-700">✓ valid · {words}</span>;
   };
-  const remove = (p: Paper) => start(async () => {
+  const remove = async (p: Paper) => {
     if (!(await ask({ title: `Remove this ${p.type}?`, message: "Use this for a paper entered by mistake. If it replaced an older one, that one becomes current again. A fee stays in Expenses.", confirmLabel: "Remove paper", danger: true }))) return;
-    const r = await removeStaffDocument({ id: p.id });
-    if (r.ok) { toast("Paper removed"); router.refresh(); } else toast(r.error.message, "error");
-  });
+    start(async () => {
+      const r = await removeStaffDocument({ id: p.id });
+      if (r.ok) { toast("Paper removed"); router.refresh(); } else toast(r.error.message, "error");
+    });
+  };
 
   return (
     <Card className="flex flex-col gap-2">

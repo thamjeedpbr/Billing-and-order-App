@@ -442,6 +442,13 @@
       "when": 1795863927328,
       "tag": "0062_staff_hr",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1795867343903,
+      "tag": "0063_staff_pay",
+      "breakpoints": true
     }
   ]
 }
