@@ -4,20 +4,14 @@ import Link from "next/link";
 import { Alert, Badge, Button, Card, Checkbox, Field, LinkButton, PageHeader, Select, Textarea } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { parseCsv, toCsv } from "@/lib/csv";
-import { IMPORT_COLUMNS, IMPORT_COLUMN_LABEL, SAMPLE_ROWS, type ImportColumn, type ProductImportRow } from "@/lib/product-import-shape";
+import { IMPORT_ALIASES as ALIASES, IMPORT_COLUMNS, IMPORT_COLUMN_LABEL, SAMPLE_ROWS, type ImportColumn, type ProductImportRow } from "@/lib/product-import-shape";
 import { importProductsAction, previewProductImportAction } from "@/app/(app)/products/import/actions";
 import { saveBlob } from "@/lib/download";
+import { ProductImportGuide } from "./ProductImportGuide";
 
 type Preview = { rows: Array<{ row: number; name: string; sku: string; action: "create" | "update" | "error"; errors: string[]; warnings: string[] }>; create: number; update: number; errors: number };
 type Done = Preview & { imported: Array<{ row: number; id: number; name: string; action: "create" | "update" }>; openingDoc: { id: number; docNo: string } | null };
 
-const ALIASES: Record<ImportColumn, string[]> = {
-  name: ["name", "product", "item", "product name"], sku: ["sku", "code", "item code"], barcode: ["barcode", "ean", "upc"], unit: ["unit", "uom"],
-  category: ["category"], brand: ["brand", "make"], tax: ["tax", "gst", "tax rate", "tax category"], hsn: ["hsn", "sac"],
-  purchase_price: ["purchase price", "purchase_price", "cost", "cost price", "cost_price"], selling_price: ["selling price", "selling_price", "price", "mrp", "sale price", "sell price"],
-  alert_qty: ["alert qty", "alert_qty", "minimum stock", "minimum_stock_level", "reorder"], manage_stock: ["manage_stock", "track stock", "stock tracked", "manage stock"],
-  opening_qty: ["opening qty", "opening_qty", "opening stock", "current_stock", "stock", "qty"], description: ["description", "details", "note"],
-};
 
 function download(name: string, rows: unknown[][]) {
   saveBlob(new Blob([toCsv(rows)], { type: "text/csv" }), name);
@@ -91,11 +85,12 @@ export function ProductImportWizard({ locations, defaultLocationId }: { location
           <Textarea rows={7} value={text} onChange={(e) => { setText(e.target.value); setMap({}); reset(); }} placeholder={"Paste rows with a header line, e.g.\nname,sku,unit,selling_price\nBasmati Rice 5kg,RICE-5KG,pcs,450"} className="font-mono text-[12px]" />
           <div className="flex flex-col gap-2 text-[12.5px] text-ink-soft">
             <label className="block"><span className="mb-1 block font-semibold text-ink">Upload a CSV</span><input type="file" accept=".csv,.txt,.tsv" onChange={(e) => onFile(e.target.files?.[0] ?? null)} className="text-[12px]" /></label>
-            <p>Required: <b>Name</b> and <b>Unit</b> (as on Products › Units). Tax = a tax name from Settings › Taxes. Prices: purchase before tax, selling with tax.</p>
+            <p>Required: <b>Name</b> and <b>Unit</b> (as on Products › Units). Tax = a tax name from Settings › Taxes. Prices: purchase before tax, selling with tax. Every column is explained in the guide below.</p>
             <Button type="button" variant="ghost" onClick={() => download("product-import-sample.csv", SAMPLE_ROWS)}>Download sample CSV</Button>
           </div>
         </div>
       </Card>
+      <ProductImportGuide open={header.length === 0} />
       {header.length > 0 && <Card className="mb-3">
         <h2>2. Match columns</h2>
         <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">

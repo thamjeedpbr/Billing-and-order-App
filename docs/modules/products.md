@@ -15,7 +15,7 @@ Reference: `ProductController`, `products`, `variations`, `product_variations`, 
 - **/products/price-groups** — see pricing.md.
 - **/products/discounts** — see pricing.md.
 - **/products/labels** — choose products/variations → qty per label → template (sheet/roll) → fields to print (name, price, SKU barcode, packing date) → PDF.
-- **/products/import** — wizard (same as contacts). Template CSV downloadable. Supports variable products via rows sharing a parent SKU. Opening stock import separately.
+- **/products/import** — CSV wizard: upload / paste → match columns → check every row → import the good rows. One row = one single product (variants and combos are added from /products/new). Sample CSV and a column guide on the page. Full field guide: §Import below.
 - **Quick add** — from POS/purchase line: name, unit, price, tax → creates single product with default variation.
 
 ## Variants
@@ -129,3 +129,57 @@ create table product_serial_events (      -- append-only history
 - **Other scripts on a label printer**: built-in printer fonts are English only, so a line in Malayalam, Hindi, Arabic (or with ₹) is drawn by the BROWSER on a canvas at the printer's dpi (`lib/print/glyph-render.ts`), packed to 1 bit and sent with the request (`glyphs`: key = dpi + text box in dots + bold + align + words, so it lands on the line it was drawn for). The server still builds the commands (same code for the queue, .prn and USB) and embeds each picture as TSPL `BITMAP x,y,widthBytes,h,0,<bytes>` (inverted: TSPL prints 0 bits) or ZPL `^FO…^GFA,n,n,wb,<hex>^FS` (`lib/print/bitmap.ts`). Barcodes / QR stay native commands. With no picture (e.g. Test label) the currency sign becomes its code ("INR 120.00") or the line is left out and the screen says so — never "?". Commands with binary data are stored in `print_jobs.payload` as `\u0001b64,<base64>` (text columns can't hold NUL); `labelPayloadBytes` decodes either form.
 - **USB on this computer** (`printers.connection = 'usb_local'`, label profiles only — a plain text value, no schema change): Chrome / Edge on a desktop write the same TSPL / ZPL bytes straight to the printer — WebUSB (bulk OUT endpoint) or Web Serial (a COM port, baud 9600–115200) — `lib/print/local-device.ts`. The first Print asks the browser to pick the device; it is remembered per printer in this browser (Change / Forget on the label run and Settings › Printers; Test label / Calibrate work the same way). Other browsers (or plain http) are told so and keep Download .prn. Windows: the printer's vendor driver usually holds the USB port — WinUSB (Zadig) or a COM-port driver is needed; Mac: remove it from Printers & Scanners.
 - **Other labels** (`lib/label-kinds.ts`, `services/label-uses.ts`): the used-phone price tag (`/used-devices/print/tag/[serialId]`, `?qty=`) and the repair job sticker (`/repairs/[id]/sticker`, `?one=1`) build their own lines (`LabelContent`) and are placed by the same engine (`layoutContent`) on a shop template — sheet or roll — and can go to a label printer (`printUseLabelsAction`, rebuilt on the server from the phone / job). Tag: model, storage / RAM / colour, grade (+ name, battery), asking price, IMEI Code 128 with digits, UD no. (under 35 mm tall: shop and warranty lines dropped, grade beside storage). Sticker: job no. (large), customer + last 4 digits of the mobile, device, problem, "In 13 Nov - Due 15 Nov", QR of the job no. on the left (`qrSide`, lines left-aligned). Settings › Labels › Other labels picks the template per label (`businesses.settings.labelUses`): Automatic = the default template if it is a roll, else the first roll, else the default; "Built-in layout" = the fixed layout from before (also used while the shop has no templates). `?t=<id>` / `?t=builtin` on the page switches for one print.
+
+## Import
+`/products/import` (permissions `product.import` + `product.create`). Service `lib/services/product-import.ts` (`checkImportRows`), columns and the on-page guide in `lib/product-import-shape.ts` (`IMPORT_COLUMN_DOCS`) and `components/products/ProductImportGuide.tsx` — keep the three and this section in step.
+
+### Steps
+1. **File** — upload a CSV (or paste). First line = headers. Comma, semicolon or tab separated; a UTF-8 BOM and quoted cells are fine. *Download sample CSV* gives the headers and two example rows.
+2. **Match columns** — each header is matched to a field by name or alias (table below); change any match or set it to *skip*. Name and Unit must be matched (Unit not needed when *Update existing by SKU* is on).
+3. **Check** — read-only. Every row is marked **new**, **update** or **problem** with the reasons. Problem rows can be downloaded as a CSV with a *Problem* column.
+4. **Import** — the good rows are saved in one transaction (all re-checked at that moment); problem rows are skipped and reported. The result links the new products and the opening-stock document.
+
+### Columns
+**Required** = every *new* product needs it. On update rows nothing is required except the SKU; a blank cell always keeps the current value.
+
+| Column (header) | Also matched | Required | What it is for | How to fill it | Blank on a new product |
+|---|---|---|---|---|---|
+| `name` | product, item, product name | **Yes** | Name shown when billing, on bills and labels | Text, ≤ 200 characters | Row rejected |
+| `sku` | code, item code | No | Own item code; search, labels, and the key for *update by SKU* | Unique in the file and the shop (case-insensitive) | Auto: SKU prefix + sequence, e.g. `P00042` |
+| `barcode` | ean, upc | No | Pack barcode for scanning on POS / sales / purchases | Unique in the file and the shop. Format the column as Text in Excel to keep leading zeros | No barcode |
+| `unit` | uom | **Yes** | How the item is counted (pcs, kg…) | Name or short name of an existing unit (Products › Units). Never created | Row rejected |
+| `category` | — | No | Grouping for POS, filters, reports | Existing category name; new names need *Create missing categories and brands* | No category |
+| `brand` | make | No | Maker, for filters and reports | Existing brand name; new names need *Create missing…* | No brand |
+| `tax` | gst, tax rate, tax category | No | Tax charged on sale / purchase | Exact tax name from Settings › Taxes; `none` / `no` / `0` = no tax (on update: removes the tax). Never created | No tax |
+| `hsn` | sac | No | HSN / SAC on tax invoices | Text / digits | None |
+| `purchase_price` | purchase price, cost, cost price | No | Cost of one unit **before tax**; profit, stock value, opening-stock cost | Number ≥ 0; commas and a leading currency sign are stripped | 0 |
+| `selling_price` | selling price, price, mrp, sale price, sell price | No | Price of one unit **with tax** | Number ≥ 0 | 0 |
+| `alert_qty` | alert qty, minimum stock, reorder | No | Low-stock alert level | Number ≥ 0 | No alert |
+| `manage_stock` | track stock, stock tracked, manage stock | No | Keep a stock count (say no for services) | yes / no, y / n, true / false, 1 / 0 | yes |
+| `opening_qty` | opening stock, current_stock, stock, qty | No | Stock already in hand | Number ≥ 0; new stock-tracked products only; pick the location on the page | No stock |
+| `description` | details, note | No | Longer notes | Text | None |
+
+Prices: the purchase price inc tax, the selling price exc tax and the profit % are derived with the tax's nominal rate (intra-state, unregistered rule on today's date), same as the product form.
+
+### Options
+- **Update existing products by SKU** — a row whose SKU already exists updates that product (main item) instead of being a problem; only non-blank cells change. Needs `product.update`. `opening_qty` on these rows is ignored with a warning. Setting `manage_stock` to no fails the whole import if the product still holds stock.
+- **Create missing categories and brands** — unknown names are created once each and shown as warnings in the check.
+- **Opening stock at** (shown when `opening_qty` is matched) — the location; all quantities go in as **one** opening-stock document through `stock.receiveStock` at the purchase price. Needs `stock.opening.create` and access to that location.
+
+### Limits
+≤ 2,000 rows per import; ≤ 500 characters per cell. A duplicate SKU / barcode inside the file is a problem on the later row. Units and taxes are never created by the import. Each import writes one `product_import` log event (created / updated / skipped counts).
+
+### Messages
+| Message | Fix |
+|---|---|
+| Name is missing · Unit is missing | Fill the cell or match the column |
+| Unit "…" not found — add it under Products › Units first | Use an existing unit name / short name |
+| Category / Brand "…" not found | Fix the spelling, add it, or tick *Create missing…* |
+| Tax "…" not found — use a tax name from Settings › Taxes | Exact tax name, or `none` |
+| SKU … is already used by another product | New SKU, blank SKU, or tick *Update existing by SKU* |
+| SKU / Barcode … is also on row N | Keep the code on one row only |
+| Barcode … is already used by another product | Use another barcode |
+| … is not a number · … can't be negative | Plain numbers ≥ 0 |
+| Track stock must be yes or no | yes / no |
+| Pick the location for opening stock | Choose *Opening stock at* |
+| Opening qty on a product that does not track stock | Clear the qty or set track stock to yes |
