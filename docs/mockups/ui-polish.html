@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>UI polish + keyboard everywhere — mock-up</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  @import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap");
+  :root { --bg:#EEF3FA; --line:#D5DEEA; --line-soft:#E6ECF5; --ink:#121C2E; --soft:#5B6882; --brand:#0B3D91; --brand-2:#124AA6; --tint:#E8F0FD; --accent:#1A5FE0; --stop:#C62828; --stop-soft:#FBEAEA; --zebra:#F4F7FC; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #dfe6f1; color: var(--ink); font: 14px/1.4 "IBM Plex Sans", system-ui, sans-serif; font-feature-settings: "tnum"; }
+  .page { max-width: 1320px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1.doc { font-size: 24px; margin: 0 0 4px; }
+  p.lead { color: var(--soft); margin: 0 0 22px; max-width: 900px; }
+  h2.sec { font-size: 18px; margin: 34px 0 10px; display: flex; gap: 10px; align-items: baseline; }
+  h2.sec small { color: var(--soft); font-weight: 400; font-size: 14px; }
+  .pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .notes { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; font-size: 13.5px; }
+  .notes h3 { margin: 0 0 8px; font-size: 14px; }
+  .notes ol { margin: 0; padding-left: 0; list-style: none; counter-reset: n; }
+  .notes ol { columns: 2; column-gap: 32px; }
+  .notes li { break-inside: avoid; counter-increment: n; position: relative; padding: 0 0 9px 28px; }
+  .notes li::before { content: counter(n); position: absolute; left: 0; top: 1px; width: 19px; height: 19px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 11.5px; font-weight: 600; display: grid; place-items: center; }
+  .notes .was { color: var(--soft); }
+  .pin { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 11px; font-weight: 600; vertical-align: middle; margin-left: 4px; box-shadow: 0 0 0 2px #fff; }
+
+  /* ---- the app frame ---- */
+  .app { background: var(--bg); border: 1px solid #c4cfe0; border-radius: 10px; overflow: hidden; box-shadow: 0 12px 34px rgba(11,61,145,.16); }
+  .band { height: 44px; background: var(--brand); color: #fff; display: flex; align-items: center; gap: 4px; padding: 0 10px; font-size: 13.5px; }
+  .band .logo { width: 28px; height: 28px; border-radius: 7px; background: #fff; color: var(--brand); display: grid; place-items: center; font-weight: 700; margin-right: 6px; }
+  .band .biz { font-weight: 600; line-height: 1.1; margin-right: 12px; } .band .biz small { display: block; font-weight: 400; opacity: .75; font-size: 11.5px; }
+  .band a { color: #fff; opacity: .9; padding: 0 9px; text-decoration: none; } .band a.on { opacity: 1; box-shadow: inset 0 -2px 0 #fff; padding-bottom: 12px; padding-top: 12px; }
+  .band .sp { flex: 1; }
+  .band .pill { border: 1px solid rgba(255,255,255,.35); border-radius: 8px; padding: 4px 10px; }
+  .work { padding: 12px 14px 14px; }
+  .kbd { display: inline-block; min-width: 18px; padding: 0 5px; height: 18px; line-height: 17px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: #fff; color: var(--soft); font-size: 11px; font-weight: 500; text-align: center; }
+  .btn { height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; font: inherit; font-size: 13.5px; font-weight: 500; color: var(--ink); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .btn.pri { background: var(--brand); border-color: var(--brand); color: #fff; } .btn.pri .kbd { background: transparent; color: #cfe0ff; border-color: rgba(255,255,255,.35); }
+  .btn.money { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--accent); }
+  .btn.red { color: var(--stop); }
+  .head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .head h1 { font-size: 19px; margin: 0; letter-spacing: -.01em; }
+  .head .sub { color: var(--soft); font-size: 13px; }
+  .head .sp { flex: 1; }
+  .panel { background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+
+  /* list */
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
+  .kpi { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 7px 12px; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .kpi span { color: var(--soft); font-size: 12.5px; } .kpi b { font-size: 17px; font-weight: 600; } .kpi b.blue { color: var(--accent); }
+  .kpi em { font-style: normal; color: var(--soft); font-size: 12px; }
+  .tools { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .search { flex: 0 0 320px; height: 34px; border: 1px solid var(--line); border-radius: 8px; background: #fff; display: flex; align-items: center; gap: 6px; padding: 0 10px; color: #8a97ad; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+  .seg span { padding: 0 11px; height: 32px; line-height: 32px; font-size: 13px; border-right: 1px solid var(--line-soft); } .seg span:last-child { border-right: 0; } .seg span.on { background: var(--brand); color: #fff; }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 0; }
+  .tabs span { padding: 6px 12px; font-size: 13.5px; color: var(--soft); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tabs span.on { color: var(--brand-2); border-color: var(--accent); font-weight: 600; }
+  .tabs i { font-style: normal; background: var(--zebra); border-radius: 9px; padding: 0 6px; font-size: 11.5px; margin-left: 4px; color: var(--soft); }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-weight: 500; font-size: 12.5px; color: var(--soft); padding: 7px 10px; border-bottom: 1px solid var(--line); background: #fff; position: sticky; top: 0; }
+  td { white-space: nowrap; padding: 6px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+  td.r, th.r { text-align: right; }
+  tr.cur td { background: var(--tint); } tr.cur td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+  .bn { font-weight: 600; } .dt { color: var(--soft); font-size: 12.5px; margin-left: 8px; }
+  .who small { color: var(--soft); margin-left: 6px; font-size: 12.5px; }
+  .st { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 10px; background: var(--tint); color: var(--brand-2); }
+  .st.red { background: var(--stop-soft); color: var(--stop); }
+  .via { color: var(--soft); font-size: 12.5px; margin-left: 6px; }
+  .acts { display: flex; gap: 6px; justify-content: flex-end; opacity: 0; } tr.cur .acts { opacity: 1; }
+  .acts .btn { height: 28px; font-size: 12.5px; padding: 0 9px; }
+  .more { width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 7px; display: grid; place-items: center; color: var(--soft); background: #fff; }
+  .foot { display: flex; gap: 14px; align-items: center; padding: 7px 12px; color: var(--soft); font-size: 12.5px; border-top: 1px solid var(--line); background: var(--zebra); border-radius: 0 0 10px 10px; }
+  .foot b { color: var(--ink); font-weight: 600; }
+
+  /* form */
+  .editor { display: grid; grid-template-columns: minmax(0, 1fr) 330px; min-height: 470px; background: #fff; border-top: 1px solid var(--line); }
+  .ebar { height: 46px; display: flex; align-items: center; gap: 12px; padding: 0 12px; background: #fff; }
+  .ebar h1 { font-size: 17px; margin: 0; }
+  .steps { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--soft); margin-left: 12px; }
+  .steps i { font-style: normal; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line); display: inline-grid; place-items: center; font-size: 11px; margin-right: 4px; }
+  .steps .on { color: var(--ink); font-weight: 600; } .steps .on i { border: 1.5px solid var(--accent); color: var(--accent); }
+  .grid-area { padding: 12px; background: var(--bg); }
+  .empty { margin-top: 10px; border: 1.5px dashed var(--line); border-radius: 10px; padding: 26px 20px; text-align: center; color: var(--soft); background: #fff; }
+  .empty b { display: block; color: var(--ink); font-size: 15px; margin-bottom: 4px; }
+  .side { border-left: 1px solid var(--line); display: flex; flex-direction: column; }
+  .sec2 { padding: 12px; border-bottom: 1px solid var(--line-soft); }
+  .sec2 h4 { margin: 0 0 8px; font-size: 14px; display: flex; justify-content: space-between; }
+  .picker { position: relative; }
+  .input { height: 36px; border: 1px solid var(--accent); box-shadow: 0 0 0 3px rgba(26,95,224,.15); border-radius: 8px; display: flex; align-items: center; padding: 0 10px; gap: 6px; background: #fff; color: #8a97ad; }
+  .drop { position: absolute; left: 0; right: 0; top: 40px; background: #fff; border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 12px 28px rgba(16,24,40,.18); z-index: 3; overflow: hidden; }
+  .drop div { padding: 7px 10px; display: flex; gap: 8px; align-items: center; border-bottom: 1px solid var(--line-soft); }
+  .drop div.on { background: var(--tint); box-shadow: inset 3px 0 0 var(--accent); }
+  .drop .av { width: 26px; height: 26px; border-radius: 50%; background: var(--tint); color: var(--brand); display: grid; place-items: center; font-size: 11px; font-weight: 600; }
+  .drop small { display: block; color: var(--soft); font-size: 12px; }
+  .drop .hint { background: var(--zebra); color: var(--soft); font-size: 12px; justify-content: space-between; border: 0; }
+  .total { background: var(--brand); color: #fff; border-radius: 10px; padding: 10px 14px; } .total span { font-size: 12.5px; opacity: .8; } .total b { display: block; font-size: 26px; }
+  .choice { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+  .choice span { height: 34px; border: 1px solid var(--line); border-radius: 8px; display: grid; place-items: center; font-size: 13px; position: relative; }
+  .choice span.on { border-color: var(--accent); background: var(--tint); color: var(--brand-2); font-weight: 600; }
+  .choice span u { position: absolute; right: 5px; top: 2px; text-decoration: none; font-size: 10.5px; color: var(--soft); }
+  .savebar { margin-top: auto; padding: 12px; border-top: 1px solid var(--line); }
+  .savebar .btn { width: 100%; justify-content: center; height: 46px; font-size: 15px; }
+
+  /* detail */
+  .rec { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 10px; }
+  .recbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .recbar h1 { font-size: 19px; margin: 0; }
+  .crumb { color: var(--soft); font-size: 13px; }
+  .crumb a { color: var(--accent); text-decoration: none; font-weight: 500; }
+  .actbar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .moneyrow { display: flex; justify-content: space-between; padding: 3px 0; font-size: 13.5px; } .moneyrow span { color: var(--soft); }
+  .balance { margin-top: 8px; border-radius: 9px; background: var(--tint); padding: 9px 12px; display: flex; justify-content: space-between; align-items: center; }
+  .balance b { font-size: 18px; color: var(--brand-2); }
+
+  /* shortcut sheet */
+  .sheet { width: 560px; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 20px 50px rgba(16,24,40,.25); overflow: hidden; }
+  .sheet header { height: 42px; padding: 0 14px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line-soft); font-weight: 600; }
+  .sheet .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; padding: 12px 16px 14px; }
+  .sheet h5 { margin: 8px 0 4px; font-size: 12.5px; color: var(--soft); font-weight: 600; }
+  .sheet .k { display: flex; justify-content: space-between; padding: 3px 0; font-size: 13.5px; }
+  .overlay { justify-self: start; width: 680px; background: rgba(11,61,145,.25); padding: 36px; display: grid; place-items: center; border-radius: 10px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1 class="doc">UI polish and keyboard everywhere: mock-up</h1>
+  <p class="lead">This doesn't change the look: same blue and white, same top bar, same screens. It tightens what's there and makes every list, form and record usable from the keyboard alone. Blue numbered dots point to the matching note under each picture. If you approve, I'll roll it out module by module (Sales → Purchases → Inventory → Money → Contacts → the rest), checking the keys on each screen.</p>
+
+  <!-- ============ LIST ============ -->
+  <h2 class="sec">1. Lists <small>Sales bills; every list uses the same grid, so they all get this</small></h2>
+  <div class="pair">
+    <div class="app">
+      <div class="band"><span class="logo">T</span><span class="biz">Test Company<small>Test Shop</small></span><a>Home</a><a class="on">Sales</a><a>Kitchen</a><a>Purchases</a><a>Inventory</a><a>Repair</a><a>More</a><span class="sp"></span><span class="pill">AI</span><span class="pill">Actions <span class="kbd" style="background:transparent;color:#cfe0ff;border-color:rgba(255,255,255,.35)">Alt+N</span></span></div>
+      <div class="work">
+        <div class="head"><h1>Sales bills</h1><span class="sub">Every bill you've made</span><span class="sp"></span>
+          <div class="seg"><span class="on">Order wise</span><span>Item wise</span></div>
+          <button class="btn">Drafts</button><button class="btn">Returns</button>
+          <button class="btn pri">+ New bill <span class="kbd">F2</span></button><button class="btn money">Sell at counter <span class="kbd" style="background:transparent;color:#dbe7ff;border-color:rgba(255,255,255,.4)">F4</span></button></div>
+        <div class="kpis">
+          <div class="kpi"><span>Today <span class="pin">1</span></span><b>₹0.00</b><em>0 bills</em></div>
+          <div class="kpi"><span>This month</span><b>₹6,770.00</b><em>12 bills</em></div>
+          <div class="kpi"><span>Still to collect</span><b class="blue">₹0.00</b><em>unpaid</em></div>
+          <div class="kpi"><span>Kept for later</span><b>0</b><em>drafts</em></div>
+        </div>
+        <div class="tools"><div class="search">⌕ Bill number, customer name or phone <span class="sp" style="flex:1"></span><span class="kbd">F3</span></div>
+          <div class="seg"><span>Yesterday</span><span class="on">Today</span><span>This week</span><span>This month</span><span>Pick dates</span></div><span style="flex:1"></span><button class="btn">More filters</button></div>
+        <div class="panel">
+          <div class="tabs" style="padding:0 6px"><span class="on">All<i>12</i></span><span>Paid<i>9</i></span><span>Not paid<i>0</i></span><span>Part paid<i>1</i></span><span>Cancelled<i>2</i></span><span class="pin" style="margin:6px 0 0 4px">2</span></div>
+          <table>
+            <thead><tr><th style="width:28px"></th><th>Bill</th><th>Customer</th><th>Items</th><th>Payment</th><th class="r">Amount</th><th class="r" style="width:220px"></th></tr></thead>
+            <tbody>
+              <tr><td><input type="checkbox"></td><td><span class="bn">INV-26-0011</span><span class="dt">27 Nov, 10:50 am</span></td><td class="who">QA Customer One<small>+91 99999 00001</small></td><td>1 item</td><td><span class="st">Paid</span><span class="via">Cash</span></td><td class="r"><b>₹240.00</b></td><td><div class="acts"><span class="btn">Print <span class="kbd">P</span></span><span class="btn">WhatsApp <span class="kbd">W</span></span><span class="more">⋯</span></div></td></tr>
+              <tr class="cur"><td><input type="checkbox"></td><td><span class="bn">INV-26-0010</span><span class="dt">26 Nov, 3:36 pm</span></td><td class="who">Walk-in customer</td><td>1 item</td><td><span class="st">Paid</span><span class="via">Cash</span></td><td class="r"><b>₹240.00</b></td><td><div class="acts"><span class="btn">Print <span class="kbd">P</span></span><span class="btn">WhatsApp <span class="kbd">W</span></span><span class="more">⋯</span></div></td></tr>
+              <tr><td><input type="checkbox"></td><td><span class="bn">INV-26-0009</span><span class="dt">26 Nov, 3:33 pm</span></td><td class="who">Walk-in customer</td><td>1 item</td><td><span class="st">Paid</span><span class="via">Cash</span></td><td class="r"><b>₹240.00</b></td><td><div class="acts"><span class="btn">Print</span><span class="btn">WhatsApp</span><span class="more">⋯</span></div></td></tr>
+              <tr><td><input type="checkbox"></td><td><span class="bn">INV-26-0008</span><span class="dt">26 Nov, 8:56 am</span></td><td class="who">Walk-in customer</td><td>1 item</td><td><span class="st red">Cancelled</span></td><td class="r" style="color:var(--soft);text-decoration:line-through">₹312.00</td><td></td></tr>
+              <tr><td><input type="checkbox"></td><td><span class="bn">INV-26-0007</span><span class="dt">26 Nov, 8:50 am</span></td><td class="who">Walk-in customer</td><td>1 item</td><td><span class="st red">Cancelled</span></td><td class="r" style="color:var(--soft);text-decoration:line-through">₹24,000.00</td><td></td></tr>
+              <tr><td><input type="checkbox"></td><td><span class="bn">INV-26-0006</span><span class="dt">26 Nov, 8:45 am</span></td><td class="who">QA Customer One<small>+91 99999 00001</small></td><td>2 items</td><td><span class="st">Paid</span><span class="via">Cash, UPI</span></td><td class="r"><b>₹3,300.00</b></td><td><div class="acts"><span class="btn">Print</span><span class="btn">WhatsApp</span><span class="more">⋯</span></div></td></tr>
+              <tr><td><input type="checkbox"></td><td><span class="bn">INV-26-0005</span><span class="dt">26 Nov, 8:34 am</span></td><td class="who">QA Customer One<small>+91 99999 00001</small></td><td>1 item</td><td><span class="st">Paid</span><span class="via">Cash, UPI</span></td><td class="r"><b>₹1,200.00</b></td><td><div class="acts"><span class="btn">Print</span><span class="btn">WhatsApp</span><span class="more">⋯</span></div></td></tr>
+              <tr><td><input type="checkbox"></td><td><span class="bn">INV-26-0004</span><span class="dt">26 Nov, 6:08 am</span></td><td class="who">Walk-in customer</td><td>1 item</td><td><span class="st">Paid</span><span class="via">Cash</span></td><td class="r"><b>₹50.00</b></td><td><div class="acts"><span class="btn">Print</span><span class="btn">WhatsApp</span><span class="more">⋯</span></div></td></tr>
+            </tbody>
+          </table>
+          <div class="foot"><span class="pin" style="margin:0">3</span><span><span class="kbd">↑</span> <span class="kbd">↓</span> move</span><span><span class="kbd">Enter</span> open</span><span><span class="kbd">P</span> print</span><span><span class="kbd">W</span> WhatsApp</span><span><span class="kbd">Space</span> tick</span><span><span class="kbd">?</span> all keys</span><span style="flex:1"></span><span>12 bills · <b>₹6,770.00</b></span></div>
+        </div>
+      </div>
+    </div>
+    <div class="notes"><h3>What changes</h3><ol>
+      <li><b>Slimmer figures strip.</b> The four totals sit on one line each, so the list starts higher. <span class="was">Was: tall cards, about 3 more rows hidden.</span></li>
+      <li><b>Counts on the tabs</b>, plus a Cancelled tab, so you can see how many before clicking.</li>
+      <li><b>Keyboard row cursor.</b> ↑/↓ moves the blue row, Enter opens it, P prints, W sends on WhatsApp, Space ticks it. The strip at the bottom says so, with the count and total of what's shown. <span class="was">Was: mouse only.</span></li>
+      <li><b>One-line rows.</b> Bill number and date on one line, phone next to the name. "by Test Owner, Test Shop" moves into the bill. About 40% more bills on screen.</li>
+      <li><b>Print / WhatsApp only on the row you're on</b> (on a desktop; tablets keep them on every row). The list reads cleaner and the buttons are still one click away.</li>
+      <li>Cancelled amounts are struck through, so they don't read as money taken.</li>
+    </ol></div>
+  </div>
+
+  <!-- ============ FORM ============ -->
+  <h2 class="sec">2. Forms <small>Buy stock; New bill, Stock adjustment, Transfer and Production get the same</small></h2>
+  <div class="pair">
+    <div class="app">
+      <div class="band"><span class="logo">T</span><span class="biz">Test Company<small>Test Shop</small></span><a>Home</a><a>Sales</a><a class="on">Purchases</a><a>Inventory</a><span class="sp"></span><span class="pill">Actions</span></div>
+      <div class="ebar">‹ <h1>Buy stock</h1>
+        <div class="steps"><span class="on"><i>1</i>Supplier</span>—<span><i>2</i>Items</span>—<span><i>3</i>Payment</span></div>
+        <span style="flex:1"></span>
+        <button class="btn">— Minimise <span class="kbd">Alt+M</span></button><span style="color:var(--soft);font-size:12px"><span class="kbd">F3</span> find item &nbsp;<span class="kbd">Ctrl+S</span> save &nbsp;<span class="kbd">Esc</span> cancel &nbsp;<span class="kbd">?</span> all keys</span></div>
+      <div class="editor">
+        <div class="grid-area">
+          <div class="panel"><table><thead><tr><th style="width:30px">#</th><th>Item</th><th class="r">Qty</th><th class="r">Cost each</th><th class="r">Tax</th><th class="r">Total</th></tr></thead>
+            <tbody><tr><td>1</td><td style="color:#8a97ad">Type an item name or scan a barcode</td><td></td><td></td><td></td><td></td></tr></tbody></table></div>
+          <div class="empty"><span class="pin" style="float:left;margin:-14px 0 0 -8px">2</span><b>Pick the supplier first, then add items</b>The cursor goes to the first row once the supplier is picked.<br><span class="kbd">Enter</span> next cell · <span class="kbd">↑</span><span class="kbd">↓</span> rows · <span class="kbd">Ctrl+Del</span> remove line · <span class="kbd">Ctrl+D</span> copy line</div>
+        </div>
+        <div class="side">
+          <div class="sec2"><h4>Supplier <span class="kbd">Alt+1</span></h4>
+            <div class="picker"><div class="input">⌕ Name or mobile number</div>
+              <div class="drop"><div class="on"><span class="av">QS</span><span>QA Seller One<small>+91 99999 00077</small></span></div><div><span class="av">QS</span><span>QA Supplier One<small>+91 99999 00002 · you owe ₹9,000</small></span></div><div class="hint"><span>2 suppliers</span><span><span class="kbd">↑</span><span class="kbd">↓</span> <span class="kbd">Enter</span> pick · <span class="kbd">Esc</span> close</span></div></div>
+              <span class="pin" style="position:absolute;right:-6px;top:-8px">1</span>
+            </div>
+            <div style="height:128px"></div>
+          </div>
+          <div class="sec2"><div class="total"><span>Total to pay</span><b>₹0.00</b></div></div>
+          <div class="sec2"><h4>Has the stock arrived? <span class="kbd">Alt+2</span></h4><div class="choice" style="grid-template-columns:1fr 1fr"><span class="on">Yes, it is here<u>Y</u></span><span>Not yet, it is coming<u>N</u></span></div></div>
+          <div class="sec2"><h4>How are you paying? <span class="kbd">Alt+3</span></h4><div class="choice"><span>Paid now</span><span class="on">Pay later</span><span>Part now</span></div><span class="pin" style="margin-top:6px">3</span></div>
+          <div class="savebar"><button class="btn money" style="opacity:.55">Save purchase <span class="kbd" style="background:transparent;color:#dbe7ff;border-color:rgba(255,255,255,.4)">Ctrl+S</span></button></div>
+        </div>
+      </div>
+    </div>
+    <div class="notes"><h3>What changes</h3><ol>
+      <li><b>Supplier list fixed.</b> It's a solid panel with a shadow over the fields below. <span class="was">Was: the labels behind it showed through ("Supplier's bill number" overlapping the names).</span></li>
+      <li><b>No empty white page.</b> Until there are items, the grid area shows what to do next and the grid keys.</li>
+      <li><b>Every side section has a key.</b> Alt+1 Supplier, Alt+2 Stock arrived, Alt+3 Payment jump the cursor there; the arrow keys move between the choice buttons. With Tab order fixed, a purchase can be done without the mouse.</li>
+      <li>Hints in the top bar include Minimise (Alt+M) and <span class="kbd">?</span>, which opens the full key list.</li>
+    </ol></div>
+  </div>
+
+  <!-- ============ DETAIL ============ -->
+  <h2 class="sec">3. Records <small>A bill; purchases, expenses, contacts and repairs get the same</small></h2>
+  <div class="pair">
+    <div class="app">
+      <div class="band"><span class="logo">T</span><span class="biz">Test Company<small>Test Shop</small></span><a>Home</a><a class="on">Sales</a><a>Purchases</a><span class="sp"></span><span class="pill">Actions</span></div>
+      <div class="work">
+        <div class="recbar">‹ <h1>INV-26-0006</h1><span class="st">Paid</span><span class="crumb">for <a>QA Customer One</a> · Test Shop · 26 Nov 2026, 8:45 am · Detailed bill</span><span class="pin">1</span></div>
+        <div class="actbar"><button class="btn">Print bill <span class="kbd">P</span></button><button class="btn">Receipt <span class="kbd">R</span></button><button class="btn">Share <span class="kbd">S</span></button><button class="btn">Return items</button><button class="btn">Edit bill <span class="kbd">E</span></button><button class="btn">Merge bills</button><span style="flex:1"></span><button class="btn red">Cancel bill</button><span class="pin" style="align-self:center">2</span></div>
+        <div class="rec">
+          <div>
+            <div class="panel"><table><thead><tr><th style="width:30px">#</th><th>Item</th><th class="r">Qty</th><th class="r">Price</th><th class="r">Discount</th><th class="r">Line total</th></tr></thead><tbody>
+              <tr><td>1</td><td><a style="color:var(--accent);font-weight:500">QA Party Speaker × 2 — 3 days</a> <span class="dt">SVC-RENTAL-1-V</span></td><td class="r">1 box</td><td class="r">₹3,000.00</td><td class="r" style="color:var(--soft)">—</td><td class="r"><b>₹3,000.00</b></td></tr>
+              <tr><td>2</td><td><a style="color:var(--accent);font-weight:500">Damage / loss — QA Party Speaker × 2</a> <span class="dt">SVC-RENTAL-1-V</span></td><td class="r">1 box</td><td class="r">₹300.00</td><td class="r" style="color:var(--soft)">—</td><td class="r"><b>₹300.00</b></td></tr>
+            </tbody></table></div>
+            <div class="panel" style="margin-top:10px;padding:10px 12px"><b style="font-size:14px">Notes</b><div style="margin-top:4px">Rental RENT-26-0001</div></div>
+          </div>
+          <div>
+            <div class="panel" style="padding:10px 12px"><b style="font-size:14px">Money</b> <span class="pin">3</span>
+              <div class="moneyrow" style="margin-top:6px"><span>Items</span>₹3,300.00</div>
+              <div class="moneyrow"><span>Tax (included)</span>₹0.00</div>
+              <div class="moneyrow" style="font-weight:600;border-top:1px solid var(--line-soft);margin-top:4px;padding-top:6px"><span style="color:var(--ink)">Bill total</span>₹3,300.00</div>
+              <div class="moneyrow"><span>Paid</span>₹3,300.00</div>
+              <div class="balance"><span>Fully paid</span><b>₹0.00 due</b></div>
+            </div>
+            <div class="panel" style="padding:10px 12px;margin-top:10px"><b style="font-size:14px">Payments</b>
+              <div class="moneyrow" style="margin-top:6px"><span>26 Nov, 8:43 am · UPI</span>₹2,300.00</div>
+              <div class="moneyrow"><span>26 Nov, 8:43 am · Cash drawer</span>₹1,000.00</div></div>
+            <div class="panel" style="padding:10px 12px;margin-top:10px"><b style="font-size:14px">Details</b>
+              <div class="moneyrow" style="margin-top:6px"><span>Billed by</span>Test Owner</div>
+              <div class="moneyrow"><span>Created</span>26 Nov 2026, 8:42 am</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="notes"><h3>What changes</h3><ol>
+      <li><b>One clear title line:</b> bill number, a filled status pill, then who, where and when in plain words. The customer is a link. <span class="was">Was: a small "paid" tag and an emoji-style "📄Detailed bill" at the far right.</span></li>
+      <li><b>Keys on the actions:</b> P print, R receipt, S share, E edit (only when the cursor isn't in a field). "Cancel bill" stands apart on the right, in red, and still asks first.</li>
+      <li><b>Money in plain words:</b> "Money", not "MONEY" (no uppercase labels); "Bill total", and "Fully paid · ₹0.00 due" instead of "Settled ₹0.00". A bill with money owed shows "₹X due" in red.</li>
+      <li>Same column names as the bill form ("Discount", not "Disc."); empty Tax and Batch columns are hidden.</li>
+    </ol></div>
+  </div>
+
+  <!-- ============ KEYS ============ -->
+  <h2 class="sec">4. "?" on any page <small>The keys for the page you're on, plus the ones that work everywhere</small></h2>
+  <div class="pair">
+    <div class="overlay">
+      <div class="sheet">
+        <header>Keyboard keys: Sales bills <span class="kbd">Esc</span></header>
+        <div class="cols">
+          <div>
+            <h5>This page</h5>
+            <div class="k">Move up / down the list <span><span class="kbd">↑</span> <span class="kbd">↓</span></span></div>
+            <div class="k">Open the bill <span class="kbd">Enter</span></div>
+            <div class="k">Print it <span class="kbd">P</span></div>
+            <div class="k">Send on WhatsApp <span class="kbd">W</span></div>
+            <div class="k">Tick it <span class="kbd">Space</span></div>
+            <div class="k">Search <span class="kbd">F3</span></div>
+            <div class="k">New bill <span class="kbd">F2</span></div>
+          </div>
+          <div>
+            <h5>Anywhere</h5>
+            <div class="k">All actions <span class="kbd">Alt+N</span></div>
+            <div class="k">Receive payment <span class="kbd">Alt+R</span></div>
+            <div class="k">Make payment <span class="kbd">Alt+P</span></div>
+            <div class="k">Add expense <span class="kbd">Alt+X</span></div>
+            <div class="k">Sell at counter <span class="kbd">F4</span></div>
+            <div class="k">Menu on the left <span class="kbd">Ctrl+B</span></div>
+            <div class="k">Minimise / Save / Back <span><span class="kbd">Alt+M</span> <span class="kbd">Ctrl+S</span> <span class="kbd">Esc</span></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="notes"><h3>What changes</h3><ol>
+      <li><b>Press ? on any page</b> to see every key that works there. Nobody has to remember anything or ask for training; each page lists its own keys.</li>
+      <li>The page's keys come from the same marks the buttons already carry, so the list can't drift from what actually works.</li>
+      <li>On phones and Android tablets nothing changes for touch: no extra buttons, same big tap targets. The keys work with a keyboard plugged into a tablet.</li>
+    </ol></div>
+  </div>
+</div>
+</body>
+</html>

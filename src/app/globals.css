@@ -70,6 +70,18 @@ main :is(.overflow-auto, .overflow-x-auto, .overflow-y-auto, .overflow-scroll, .
 .dt tbody tr[data-selected="true"] td { background: var(--sel); }
 .dt tbody tr[data-selected="true"] td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
 .dt tbody tr[data-href] { cursor: pointer; }
+/* Keyboard row cursor (InfiniteTable keys): the row ↑/↓ is on. */
+.dt tbody tr[data-cur="true"] td { background: var(--sel); }
+.dt tbody tr[data-cur="true"] td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.dt tbody tr { scroll-margin-top: calc(var(--pin-h, 0px) + 44px); scroll-margin-bottom: 40px; }
+/* Row keys (P print, W WhatsApp) are shown on the row the cursor is on. */
+.dt .row-kbd { display: none; }
+.dt tbody tr[data-cur="true"] .row-kbd { display: inline-block; }
+/* With a mouse, a row's action buttons show on the row you're on (hover or cursor) — tablets and phones keep them all. */
+@media (hover: hover) and (pointer: fine) {
+  .dt .row-acts { opacity: 0; transition: opacity .08s; }
+  .dt tbody tr:hover .row-acts, .dt tbody tr[data-cur="true"] .row-acts, .dt .row-acts:focus-within, .dt .row-acts:has([aria-expanded="true"]) { opacity: 1; }
+}
 .dt .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dt .amt { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
 /* Item-wise document lists: a firmer rule where the next bill starts. */

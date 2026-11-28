@@ -18,9 +18,11 @@ import { Icon } from "./icons";
  *
  * Keys: Alt+R Receive payment · Alt+P Make payment · Alt+X Add expense, from any page.
  */
-export function QuickWindows() {
+export function QuickWindows({ allowed }: { allowed: string[] }) {
   const wins = useQuickWindows();
   const path = usePathname();
+  const allowRef = useRef(allowed);
+  useEffect(() => { allowRef.current = allowed; }, [allowed]);
 
   // in-app links to the three pages open the window
   useEffect(() => {
@@ -34,8 +36,8 @@ export function QuickWindows() {
     const onKey = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || document.querySelector("dialog[open]")) return;
       const kind: QuickKind | null = e.code === "KeyR" ? "receive" : e.code === "KeyP" ? "pay" : e.code === "KeyX" ? "expense" : null;
-      // only where the user could open it: the link is in the Actions panel / menu for them
-      if (!kind || !document.querySelector(`a[href^="${Object.keys(QUICK_PATH).find((p) => QUICK_PATH[p] === kind)}"]`) && !quickWindows.list().some((w) => w.kind === kind)) return;
+      // only what the user may open: it is in their Actions list
+      if (!kind || !allowRef.current.includes(Object.keys(QUICK_PATH).find((p) => QUICK_PATH[p] === kind)!) && !quickWindows.list().some((w) => w.kind === kind)) return;
       e.preventDefault(); quickWindows.open(kind);
     };
     // capture: before Next's <Link> handles the click

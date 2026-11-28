@@ -11,6 +11,7 @@ import { NavigationProgress } from "./NavigationProgress";
 import { NewPanel } from "./NewPanel";
 import { Dock } from "./Dock";
 import { QuickWindows } from "./QuickWindows";
+import { KeySheet } from "./KeySheet";
 import { BluetoothPrinting } from "@/components/print/BluetoothPrinting";
 import { AiButton, AiPanel } from "./AiAssistant";
 
@@ -28,6 +29,8 @@ const isDesktop = () => window.matchMedia("(min-width: 1024px)").matches;
 
 /** App frame: blue top band (☰ · business · menus · Actions · user) → [sidebar | work area] → dock of minimised screens. */
 export function AppShell({ nav, quickNew, business, location, user, roles, signOut, children, notice, home, ai }: Props) {
+  // what the Alt+R / Alt+P / Alt+X / F4 keys may open for this user (the Actions list is already filtered by permission)
+  const quickHrefs = quickNew.map((q) => q.href);
   const path = usePathname();
   // Hidden by default; on desktop the ☰ choice is remembered (per browser). On tablets/phones it is an overlay.
   const [sidebar, setSidebar] = useState(false);
@@ -75,10 +78,11 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
         {ai && <AiPanel off={bare} />}
       </div>
       {!bare && <BottomTabs nav={nav} path={path} home={home?.href ?? "/dashboard"} menuOpen={sidebar} onMenu={toggleSidebar} />}
-      <QuickWindows />
+      <QuickWindows allowed={quickHrefs} />
       <Dock />
       <BluetoothPrinting />
       <Hotkeys />
+      <KeySheet allowed={quickHrefs} />
       <ToastHost />
       <Suspense fallback={null}><NavigationProgress /></Suspense>
     </div>
@@ -393,6 +397,14 @@ function Hotkeys() {
         // screens without a form (Make payment): their Save button
         if (!f) { const b = scope().querySelector<HTMLButtonElement>('[data-hotkey="save"]'); if (b) { e.preventDefault(); if (!b.disabled) b.click(); } return; }
         if (f) { e.preventDefault(); /* Save greyed out = nothing to save yet: Ctrl+S does what a click would */ if (f.querySelector("[type=submit]") && !f.querySelector("[type=submit]:not(:disabled)")) return; (f as HTMLFormElement).requestSubmit(); } }
+      // a record page's own letter keys (P print, S share, R return…): a button marked data-key="p", only when nothing else has the keyboard
+      else if (/^[a-z]$/i.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !inField && !(e.target as HTMLElement).isContentEditable && scope() === document
+        && !document.querySelector("[aria-modal='true'], [role='menu']")) {
+        for (const w of document.querySelectorAll<HTMLElement>(`[data-key="${e.key.toLowerCase()}"]`)) {
+          const b = w.matches("a,button") ? w : w.querySelector<HTMLElement>("a[href],button:not(:disabled)");
+          if (b && b.offsetParent !== null) { e.preventDefault(); b.click(); break; }
+        }
+      }
       else if (e.key === "Escape") { if (inField && (e.target as HTMLElement).closest("form")) (e.target as HTMLElement).blur(); else if (click("cancel")) e.preventDefault(); /* else Chrome's Esc "close request" shuts a confirm the click just opened */ else if (!window.location.pathname.startsWith("/pos") && scope() === document) router.back(); } // the POS owns Esc (clear cart / close sheet): leaving would lose the cart
     };
     const onRow = (e: MouseEvent) => {
