@@ -107,7 +107,10 @@ export function InfiniteTable<T>({ columns, initial, loadMore, rowKey, rowHref, 
       const row = tr(c); if (!row) return;
       if (e.key === "Enter") { const h = href?.(rs[c]!); if (h) { e.preventDefault(); router.push(h); } }
       else if (e.key === " ") { const box = row.querySelector<HTMLInputElement>("input[type=checkbox]:not(:disabled)"); if (box) { e.preventDefault(); box.click(); } }
-      else if (e.key.length === 1) { const b = row.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(e.key.toLowerCase())}"]`); if (b) { e.preventDefault(); b.click(); } }
+      else if (e.key.length === 1) { const w = row.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(e.key.toLowerCase())}"]`);
+        // the mark may sit on a wrapper around a component's own button (DeliverButton)
+        const b = w && (w.matches("a,button") ? w : w.querySelector<HTMLElement>("a[href],button:not(:disabled)"));
+        if (b) { e.preventDefault(); b.click(); } }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

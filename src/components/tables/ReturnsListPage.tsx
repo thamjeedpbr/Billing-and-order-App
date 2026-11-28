@@ -35,9 +35,9 @@ async function Grid({ session, kind, params, q }: { session: Session; kind: Retu
   const list = await listReturns(session, kind, { ...params, page: 1, pageSize: PAGE_SIZE });
   const sym = session.business!.currencySymbol; const sale = kind === "sale_return";
   return (<>
-    <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <Stat label={sale ? "Returned (these filters)" : "Sent back (these filters)"} value={fmt(list.kpi.value, sym)} hint={`${list.total} note${list.total === 1 ? "" : "s"}`} />
-      <Stat label="Credit still open" value={fmt(list.kpi.open, sym)} hint={sale ? "not yet refunded or set against a bill" : "not yet refunded by the supplier or set against a bill"} tone={Number(list.kpi.open) > 0.005 ? "amber" : "green"} />
+    <div className="mb-2 grid grid-cols-2 gap-2">
+      <Stat slim label={sale ? "Returned" : "Sent back"} value={fmt(list.kpi.value, sym)} hint={`${list.total} note${list.total === 1 ? "" : "s"} with these filters`} />
+      <Stat slim label="Credit still open" value={fmt(list.kpi.open, sym)} hint={sale ? "not yet refunded or set against a bill" : "not yet refunded by the supplier or set against a bill"} tone={Number(list.kpi.open) > 0.005 ? "amber" : "green"} />
     </div>
     <ReturnTable initial={list} loadMore={returnsPage.bind(null, kind, params)} sym={sym} kind={kind}
       empty={<EmptyState title={q ? "No matches" : sale ? "No sales returns yet" : "No purchase returns yet"} hint={sale ? "Take items back with Return items on an invoice." : "Send goods back with Return to supplier on a purchase."} />} />
