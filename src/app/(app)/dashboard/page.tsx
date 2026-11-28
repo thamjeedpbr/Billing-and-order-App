@@ -2,6 +2,8 @@ import { Fragment, Suspense } from "react";
 import { RepairWidget } from "@/components/dashboard/widgets/RepairWidget";
 import { UsedDevicesWidget } from "@/components/dashboard/widgets/UsedDevicesWidget";
 import { RentalWidget } from "@/components/dashboard/widgets/RentalWidget";
+import { ZatcaExpiryNotice } from "@/components/dashboard/ZatcaExpiryNotice";
+import { taxWords } from "@/lib/tax-system";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireSession, can, type Session } from "@/lib/auth/session";
@@ -102,6 +104,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </Toolbar>
       )}
 
+      {taxWords(s.business).zatca && can(s, "settings.business") && <Suspense fallback={null}><ZatcaExpiryNotice session={s} /></Suspense>}
       {anyTile && <Suspense key={`k${key}`} fallback={<StatsSkeleton n={4} />}><KpiTiles session={s} f={f} access={a} /></Suspense>}
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_380px]">

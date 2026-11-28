@@ -17,6 +17,7 @@ import { serialNote } from "@/lib/serials";
 import QRCode from "qrcode";
 import { taxWords } from "@/lib/tax-system";
 import { zatcaTlv } from "@/lib/zatca";
+import { sellerAddressFor, zatcaSettings } from "@/lib/services/zatca";
 import { einvoiceMetaOf } from "@/lib/services/einvoice";
 
 /**
@@ -91,10 +92,16 @@ export default async function Receipt({ params, searchParams }: { params: Promis
   const zatcaQr = taxQrText ? await QRCode.toString(taxQrText, { type: "svg", margin: 1, errorCorrectionLevel: taxQrText.length > 600 ? "L" : "M" }) : null;
   if (format === "a4" || (format !== "receipt" && !isPosBill)) {
     const db = await getDb();
-    const [shop, addr] = await Promise.all([
+    const [found, addr, own] = await Promise.all([
       publicShop(b.id, { locationId: sale.locationId }),
       sale.contactId ? db.select().from(s.contactAddresses).where(eq(s.contactAddresses.contactId, sale.contactId)).orderBy(desc(s.contactAddresses.isDefaultBilling), s.contactAddresses.id).limit(1) : Promise.resolve([]),
+      tw.zatca && sale.locationId ? db.select({ zatcaAddress: s.locations.zatcaAddress }).from(s.locations).where(eq(s.locations.id, sale.locationId)) : Promise.resolve([]),
     ]);
+    // Saudi Arabia: the seller address printed is the one the signed invoice carries — the bill's shop's national
+    // address, else the business's (services/zatca.ts sellerAddressFor)
+    const na = tw.zatca ? sellerAddressFor(zatcaSettings(b.settings), own[0]?.zatcaAddress) : null;
+    const national = na ? [na.building && na.street ? `${na.building} ${na.street}` : na.street, na.district, na.city, na.postalZone, na.additional && `Additional no. ${na.additional}`].filter(Boolean).join(", ") : "";
+    const shop = found && national ? { ...found, address: national } : found;
     const a = addr[0];
     const billingAddress = a ? [a.line1, a.line2, a.landmark, [a.city, a.state].filter(Boolean).join(", "), a.zipCode].filter(Boolean).join(", ") || null : null;
     return <A4Invoice sale={sale} business={b} shop={shop} billingAddress={billingAddress} used={used} repairNote={repairNote} zatcaQr={zatcaQr} irn={irn} />;

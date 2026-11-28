@@ -1,6 +1,6 @@
 import { pgTable, text, integer, jsonb, uuid, timestamp, bigint, uniqueIndex, index } from "drizzle-orm/pg-core";
 import { id, fk, timestamps } from "./_shared";
-import { businesses } from "./tenant";
+import { businesses, locations } from "./tenant";
 import { documents } from "./documents";
 
 /**
@@ -13,6 +13,8 @@ import { documents } from "./documents";
 export const zatcaUnits = pgTable("zatca_units", {
   id: id(),
   businessId: fk("business_id").notNull().references(() => businesses.id),
+  /** The shop this unit signs for; null = the whole business (every shop without a unit of its own). */
+  locationId: fk("location_id").references(() => locations.id),
   env: text("env").notNull().default("sandbox"),              // sandbox | simulation | production
   commonName: text("common_name").notNull(),
   serialNumber: text("serial_number").notNull(),              // 1-<solution>|2-<model>|3-<serial>
@@ -32,7 +34,7 @@ export const zatcaUnits = pgTable("zatca_units", {
   lastHash: text("last_hash"),                                // the last signed invoice's hash (next PIH)
   lastError: text("last_error"),
   ...timestamps,
-}, (t) => [index("zatca_units_business_idx").on(t.businessId, t.status)]);
+}, (t) => [index("zatca_units_business_idx").on(t.businessId, t.status), index("zatca_units_location_idx").on(t.locationId, t.status)]);
 
 /** One signed invoice / credit note and what ZATCA said about it. */
 export const zatcaDocuments = pgTable("zatca_documents", {

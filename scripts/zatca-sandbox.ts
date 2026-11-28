@@ -3,7 +3,8 @@
  * signing and Fatoora API code end to end against https://gw-fatoora.zatca.gov.sa/e-invoicing/developer-portal with
  * the sandbox OTP — onboarding, the six compliance samples, bills shaped like real ones (several lines, bill discount,
  * exempt / zero-rated with VATEX, Arabic names, a credit note, an export), production CSID, then one reported and one
- * cleared bill. Test data only. Exit code 1 if ZATCA rejects anything.
+ * cleared bill. Then a second branch (Jeddah) is set up as its own unit — own key, address and chain from ICV 1, as
+ * each shop is in the app (services/zatca.ts, per shop) — and reports one bill. Test data only. Exit code 1 if ZATCA rejects anything.
  *   pnpm zatca:sandbox [out-dir]     (the signed XML and ZATCA's answers are written to out-dir, default a temp dir)
  */
 import { mkdtempSync, writeFileSync } from "node:fs";
@@ -84,6 +85,37 @@ async function main() {
     const r = kind === "standard" ? await clearInvoice("sandbox", prod, s.xml, s.hash, s.inv.uuid) : await reportInvoice("sandbox", prod, s.xml, s.hash, s.inv.uuid);
     show(`${s.inv.id} (${kind === "standard" ? "clearance" : "reporting"})`, r);
   }
+  await secondBranch(riyadh);
+}
+
+/** A second shop as its own EGS unit: its own key and CSR with its own address, the B2C samples, then one reported bill whose chain starts at ICV 1. */
+async function secondBranch(at: string) {
+  const jeddah = { ...seller, address: { street: "Tahlia St", building: "5678", district: "Al Andalus", city: "Jeddah", postalZone: "23326" } };
+  const key2 = newPrivateKey();
+  const csr2 = buildCsr(key2, { commonName: "TST-886431145-399999999900003-J", serialNumber: "1-TST|2-TST|3-jeddah-branch", orgUnit: "Jeddah Branch", org: seller.name, vatNumber: VAT, invoiceTypes: "0100", address: "Tahlia St 5678, Al Andalus, Jeddah 23326", industry: "Retail" }, "sandbox");
+  const comp2 = await complianceCsid("sandbox", csr2.forApi, SANDBOX_OTP);
+  if ("error" in comp2) { console.log(`✗ Jeddah compliance CSID: ${comp2.error}`); failed++; return; }
+  const cert2 = readCertificate(comp2.token);
+  console.log("✓ Jeddah branch: compliance CSID");
+  const base2 = { issueDate: at.slice(0, 10), issueTime: at.slice(11, 19), currency: "SAR", seller: jeddah, paymentCode: "10" };
+  let pih2 = FIRST_PIH, icv2 = 0;
+  const sign2 = (inv: Omit<ZatcaInvoice, "icv" | "pih">, certificate: string) => {
+    const full = { ...inv, icv: ++icv2, pih: pih2 } as ZatcaInvoice;
+    const s = signInvoice(full, key2, certificate, new Date());
+    writeFileSync(join(OUT, `JEDDAH-${full.id}.xml`), s.xml);
+    pih2 = s.hash;
+    return { inv: full, ...s };
+  };
+  for (const inv of complianceSamples(base2, "0100")) {
+    const s = sign2(inv, cert2.base64);
+    show(`Jeddah ${inv.id}`, await complianceCheck("sandbox", comp2, s.xml, s.hash, inv.uuid));
+  }
+  const prod2 = await productionCsid("sandbox", comp2);
+  if ("error" in prod2) { console.log(`✗ Jeddah production CSID: ${prod2.error}`); failed++; return; }
+  console.log("✓ Jeddah branch: production CSID");
+  icv2 = 0; pih2 = FIRST_PIH; // the live chain starts afresh, as a new unit's does in the app
+  const s = sign2({ ...complianceSamples(base2, "0100")[0]!, id: "SMP-JEDDAH-LIVE-1", uuid: crypto.randomUUID() }, readCertificate(prod2.token).base64);
+  show(`${s.inv.id} (reporting, ICV ${s.inv.icv})`, await reportInvoice("sandbox", prod2, s.xml, s.hash, s.inv.uuid));
 }
 
 main().catch((e) => { console.log("✗ crashed:", e); failed++; }).finally(() => {

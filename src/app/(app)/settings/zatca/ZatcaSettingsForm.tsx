@@ -4,51 +4,86 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, Checkbox, Field, Input, Select } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
-import type { ZatcaSettings } from "@/lib/services/zatca";
-import { saveZatcaSettingsAction, zatcaOnboardAction, zatcaRetryAction, zatcaSignMissingAction } from "./actions";
+import { fmtDate } from "@/lib/format";
+import { useTimeZone } from "@/components/phone/CountryContext";
+import type { ZatcaSettings, ZatcaShopAddress } from "@/lib/services/zatca";
+import { saveShopZatcaAddressAction, saveZatcaSettingsAction, zatcaOnboardAction, zatcaRetryAction, zatcaSignMissingAction } from "./actions";
 
+type Unit = { id: number; locationId: number | null; shop: string | null; env: string; status: string; commonName: string; serialNumber: string; orgUnit: string; icv: number; certExpiresAt: string | null; lastError: string | null };
+type Shop = { id: number; name: string; code: string | null; address: ZatcaShopAddress };
 type Overview = {
-  unit: { env: string; status: string; commonName: string; serialNumber: string; orgUnit: string; icv: number; certExpiresAt: string | null; lastError: string | null; updatedAt: string | null } | null;
+  units: Unit[];
+  shops: Shop[];
   counts: Record<string, number>;
-  recent: Array<{ document_id: number; doc_no: string | null; kind: string; doc_type: string; icv: number; status: string; errors: string[] | null; warnings: string[] | null; submitted_at: string | null }>;
+  recent: Array<{ document_id: number; doc_no: string | null; shop: string | null; unit: string | null; kind: string; doc_type: string; icv: number; status: string; errors: string[] | null; warnings: string[] | null; submitted_at: string | null }>;
   missing: number;
 };
 
 const TONE: Record<string, "green" | "amber" | "red" | "neutral"> = { reported: "green", cleared: "green", warning: "amber", pending: "neutral", rejected: "red", error: "red" };
 const ENV_LABEL: Record<string, string> = { sandbox: "Developer sandbox (test)", simulation: "Simulation (Fatoora test portal)", production: "Production (live)" };
+const DAY = 86_400_000;
+const daysLeft = (iso: string | null) => (iso ? Math.floor((new Date(iso).getTime() - Date.now()) / DAY) : null);
+const EMPTY: ZatcaShopAddress = { street: "", building: "", district: "", city: "", postalZone: "", additional: "" };
+const oneLine = (a: ZatcaShopAddress) => [a.building && a.street ? `${a.building} ${a.street}` : a.street, a.district, a.city, a.postalZone].filter(Boolean).join(", ");
+
+/** Defaults for a new unit: named after the shop, serial ending in its code. */
+const egsFor = (shop: Shop | null) => {
+  const tag = shop ? (shop.code || String(shop.id)).replace(/[|\s]+/g, "-") : "0001";
+  return { commonName: shop ? `POS-${tag}` : "POS-1", serialNumber: `1-Quikpair|2-POS|3-${tag}`, orgUnit: shop ? shop.name : "Main branch" };
+};
 
 /**
- * Settings › ZATCA: the seller's address as ZATCA wants it, Phase 2 on/off, onboarding the EGS unit with the portal's
- * OTP, and what happened to the latest bills (reported / cleared / rejected, retry).
+ * Settings › ZATCA: the business's seller details, Phase 2 on/off, one EGS unit per shop (or one for the whole business),
+ * each shop's national address, and what happened to the latest bills (reported / cleared / rejected, retry).
  */
-export function ZatcaSettingsForm({ settings, problems, vatNumber, overview }: { settings: ZatcaSettings; problems: string[]; vatNumber: string; overview: Overview }) {
+export function ZatcaSettingsForm({ settings, problemsFor, vatNumber, overview }: { settings: ZatcaSettings; problemsFor: Record<string, string[]>; vatNumber: string; overview: Overview }) {
   const router = useRouter();
   const [f, setF] = useState(settings);
   const [errors, setErrors] = useState<Record<string, string[]>>({});
-  const [egs, setEgs] = useState({ env: "simulation" as "sandbox" | "simulation" | "production", otp: "", commonName: "POS-1", serialNumber: "1-Quikpair|2-POS|3-0001", orgUnit: "Main branch", invoiceTypes: "1100" as "1100" | "1000" | "0100" });
+  const [where, setWhere] = useState("");
+  const shopOf = (id: string) => overview.shops.find((x) => String(x.id) === id) ?? null;
+  const [egs, setEgs] = useState({ env: "simulation" as "sandbox" | "simulation" | "production", otp: "", invoiceTypes: "1100" as "1100" | "1000" | "0100", ...egsFor(null) });
+  const [editing, setEditing] = useState<{ id: number; a: ZatcaShopAddress } | null>(null);
   const [pending, start] = useTransition();
   const set = (k: keyof ZatcaSettings) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
-  const u = overview.unit;
+  const unitHere = overview.units.find((u) => (where ? String(u.locationId) === where : u.locationId == null));
+  const problems = problemsFor[where] ?? [];
+  const expiring = overview.units.filter((u) => u.status === "active" && (daysLeft(u.certExpiresAt) ?? 99) <= 30);
+  const tz = useTimeZone();
+  const day = (iso: string | null) => fmtDate(iso, tz);
 
+  const pick = (id: string) => { setWhere(id); setEgs({ ...egs, otp: "", ...egsFor(shopOf(id)) }); };
   const save = () => start(async () => {
     const r = await saveZatcaSettingsAction(f);
     if (!r.ok) { setErrors(r.error.fieldErrors ?? {}); toast(r.error.message, "error"); return; }
     setErrors({}); toast("ZATCA settings saved"); router.refresh();
   });
   const onboard = () => start(async () => {
-    const r = await zatcaOnboardAction(egs);
+    const r = await zatcaOnboardAction({ ...egs, locationId: where ? Number(where) : null });
     if (!r.ok) { setErrors(r.error.fieldErrors ?? {}); toast(r.error.message, "error"); return; }
-    setErrors({}); setEgs({ ...egs, otp: "" }); toast("Onboarded — new bills are signed and sent to ZATCA"); router.refresh();
+    setErrors({}); setEgs({ ...egs, otp: "" }); toast(`Set up ${where ? `for ${shopOf(where)?.name}` : "for the whole business"} — new bills there are signed and sent to ZATCA`); router.refresh();
+  });
+  const saveShop = () => editing && start(async () => {
+    const r = await saveShopZatcaAddressAction({ locationId: editing.id, ...editing.a });
+    if (!r.ok) { setErrors(r.error.fieldErrors ?? {}); toast(r.error.message, "error"); return; }
+    setErrors({}); setEditing(null); toast("Shop address saved"); router.refresh();
   });
   const retry = () => start(async () => { const r = await zatcaRetryAction({}); if (r.ok) toast(`${r.data.queued} bill(s) queued again`); router.refresh(); });
   const signMissing = () => start(async () => { const r = await zatcaSignMissingAction({}); if (r.ok) toast(`Signed ${r.data.signed} of ${r.data.of}`); else toast(r.error.message, "error"); router.refresh(); });
+  const ed = (k: keyof ZatcaShopAddress) => (e: { target: { value: string } }) => editing && setEditing({ ...editing, a: { ...editing.a, [k]: e.target.value } });
 
   return (
     <div className="grid items-start gap-3 lg:grid-cols-2">
+      {expiring.length > 0 && (
+        <div className="lg:col-span-2"><Alert>
+          {expiring.map((u) => { const d = daysLeft(u.certExpiresAt)!; return <div key={u.id}>The certificate of <b>{u.shop ?? "the whole business"}</b> ({u.commonName}) {d < 0 ? "has run out" : `runs out in ${d} day${d === 1 ? "" : "s"}`} ({day(u.certExpiresAt)}). Set it up again below with a new OTP.</div>; })}
+        </Alert></div>
+      )}
+
       <Card className="flex flex-col gap-3">
         <h2 className="font-bold">Seller details on the invoice</h2>
-        <div className="text-[12px] text-ink-soft">VAT number: <b>{vatNumber || "—"}</b> (Settings › Business). The address must be the national address: 4-digit building number, 5-digit postal code.</div>
-        {problems.length > 0 && <Alert tone="info">Still needed: {problems.join(", ")}.</Alert>}
+        <div className="text-[12px] text-ink-soft">VAT number: <b>{vatNumber || "—"}</b> (Settings › Business). The address must be the national address: 4-digit building number, 5-digit postal code. Shops without an address of their own (below) use this one.</div>
+        {(problemsFor[""] ?? []).length > 0 && <Alert tone="info">Still needed: {problemsFor[""]!.join(", ")}.</Alert>}
         <Field label="Commercial registration (CRN)" error={errors.crn}><Input value={f.crn} onChange={set("crn")} inputMode="numeric" maxLength={10} /></Field>
         <div className="grid grid-cols-3 gap-3">
           <div className="col-span-2"><Field label="Street" error={errors.street}><Input value={f.street} onChange={set("street")} /></Field></div>
@@ -63,30 +98,84 @@ export function ZatcaSettingsForm({ settings, problems, vatNumber, overview }: {
           <Field label="Additional number (optional)"><Input value={f.additional} onChange={set("additional")} /></Field>
           <Field label="Industry"><Input value={f.industry} onChange={set("industry")} /></Field>
         </div>
-        <Checkbox label="Phase 2 — sign every bill and send it to ZATCA (needs the device onboarded below)" checked={f.phase2} onChange={(e) => setF({ ...f, phase2: e.target.checked })} />
+        <Checkbox label="Phase 2 — sign every bill and send it to ZATCA (needs a unit set up below)" checked={f.phase2} onChange={(e) => setF({ ...f, phase2: e.target.checked })} />
         <div><Button onClick={save} disabled={pending}>Save</Button></div>
       </Card>
 
       <Card className="flex flex-col gap-3">
-        <h2 className="font-bold">This device (EGS unit)</h2>
-        {u ? (
-          <div className="text-[12.5px]">
-            <div className="flex items-center gap-2"><Badge tone={u.status === "active" ? "green" : "red"}>{u.status}</Badge> {ENV_LABEL[u.env] ?? u.env}</div>
-            <div className="mt-1">{u.commonName} · {u.serialNumber} · {u.orgUnit}</div>
-            <div>Bills signed: {u.icv}{u.certExpiresAt ? ` · certificate valid until ${u.certExpiresAt.slice(0, 10)}` : ""}</div>
-            {u.lastError && <Alert>{u.lastError}</Alert>}
-          </div>
-        ) : <div className="text-[12.5px] text-ink-soft">Not onboarded yet. In the Fatoora portal (fatoora.zatca.gov.sa) choose <i>Onboard new solution unit / device</i> to get a 6-digit OTP, then fill this in. Test with <b>Simulation</b> first.</div>}
+        <h2 className="font-bold">Set up a unit (EGS) with ZATCA</h2>
+        <div className="text-[12px] text-ink-soft">Each shop can have its own unit, with its own certificate, invoice counter and address. A shop without one signs on the unit for the whole business. In the Fatoora portal (fatoora.zatca.gov.sa) choose <i>Onboard new solution unit / device</i> to get a 6-digit OTP for each one. Test with <b>Simulation</b> first.</div>
+        <Field label="For"><Select value={where} onChange={(e) => pick(e.target.value)}>
+          <option value="">The whole business (shops without their own)</option>
+          {overview.shops.map((l) => <option key={l.id} value={l.id}>{l.name}{overview.units.some((u) => u.locationId === l.id) ? " · has its own unit" : ""}</option>)}
+        </Select></Field>
+        {problems.length > 0 && <Alert tone="info">Still needed{where ? ` for ${shopOf(where)?.name}` : ""}: {problems.join(", ")}.</Alert>}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Environment"><Select value={egs.env} onChange={(e) => setEgs({ ...egs, env: e.target.value as typeof egs.env })}>{Object.entries(ENV_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
           <Field label="OTP" error={errors.otp} hint={egs.env === "sandbox" ? "Sandbox: 123345" : "From the Fatoora portal, valid 1 hour"}><Input value={egs.otp} onChange={(e) => setEgs({ ...egs, otp: e.target.value })} inputMode="numeric" maxLength={6} /></Field>
           <Field label="Device name" error={errors.commonName}><Input value={egs.commonName} onChange={(e) => setEgs({ ...egs, commonName: e.target.value })} /></Field>
-          <Field label="Branch" error={errors.orgUnit}><Input value={egs.orgUnit} onChange={(e) => setEgs({ ...egs, orgUnit: e.target.value })} /></Field>
+          <Field label="Branch name" error={errors.orgUnit}><Input value={egs.orgUnit} onChange={(e) => setEgs({ ...egs, orgUnit: e.target.value })} /></Field>
           <Field label="Serial" error={errors.serialNumber} hint="1-solution|2-model|3-serial"><Input value={egs.serialNumber} onChange={(e) => setEgs({ ...egs, serialNumber: e.target.value })} /></Field>
           <Field label="Issues"><Select value={egs.invoiceTypes} onChange={(e) => setEgs({ ...egs, invoiceTypes: e.target.value as typeof egs.invoiceTypes })}><option value="1100">B2B and B2C (standard + simplified)</option><option value="0100">B2C only (simplified)</option><option value="1000">B2B only (standard)</option></Select></Field>
         </div>
-        <div><Button onClick={onboard} disabled={pending || problems.length > 0}>{u ? "Onboard again" : "Onboard with ZATCA"}</Button></div>
-        <div className="text-[11.5px] text-ink-soft">Onboarding makes a key on this server, asks ZATCA for a compliance certificate, sends ZATCA its test invoices, then gets the production certificate. Onboarding again starts a new device with a new chain.</div>
+        <div><Button onClick={onboard} disabled={pending || problems.length > 0}>{unitHere ? "Set up again" : "Set up with ZATCA"}</Button></div>
+        <div className="text-[11.5px] text-ink-soft">This makes a key on this server, asks ZATCA for a compliance certificate, sends ZATCA its test invoices, then gets the production certificate. Setting up again starts a new unit with a new chain for this shop only; other shops keep signing.</div>
+      </Card>
+
+      <Card className="flex flex-col gap-2 lg:col-span-2">
+        <h2 className="font-bold">Units</h2>
+        <table className="w-full text-[12.5px]">
+          <thead><tr className="text-left text-ink-soft"><th>Signs for</th><th>Device</th><th>Environment</th><th>Status</th><th>Bills signed</th><th>Certificate until</th><th>Last problem</th></tr></thead>
+          <tbody>
+            {overview.units.map((u) => { const d = daysLeft(u.certExpiresAt); return (
+              <tr key={u.id} className="border-t border-line-soft align-top">
+                <td className="font-medium">{u.shop ?? "Whole business"}</td>
+                <td>{u.commonName} <span className="text-ink-soft">· {u.serialNumber}</span></td>
+                <td>{ENV_LABEL[u.env] ?? u.env}</td>
+                <td><Badge tone={u.status === "active" ? "green" : "red"}>{u.status}</Badge></td>
+                <td>{u.icv}</td>
+                <td>{day(u.certExpiresAt)}{d != null && d <= 30 && <> <Badge tone="red">{d < 0 ? "ran out" : `${d} days left`}</Badge></>}</td>
+                <td className="max-w-[360px] text-[11.5px]">{u.lastError || "—"}</td>
+              </tr>
+            ); })}
+            {!overview.units.length && <tr><td colSpan={7} className="py-3 text-ink-soft">No unit yet. Set one up above, for the whole business or for each shop.</td></tr>}
+          </tbody>
+        </table>
+      </Card>
+
+      <Card className="flex flex-col gap-2 lg:col-span-2">
+        <h2 className="font-bold">Shop addresses</h2>
+        <div className="text-[12px] text-ink-soft">The national address printed on each shop&apos;s invoices and sent to ZATCA. Leave a shop empty to use the business address. Change it before setting up that shop&apos;s unit: the address goes on its certificate request.</div>
+        <table className="w-full text-[12.5px]">
+          <thead><tr className="text-left text-ink-soft"><th>Shop</th><th>National address</th><th /></tr></thead>
+          <tbody>
+            {overview.shops.map((l) => { const own = oneLine(l.address); return (
+              <tr key={l.id} className="border-t border-line-soft align-top">
+                <td className="font-medium">{l.name}</td>
+                <td>{own || <span className="text-ink-soft">Business address</span>}</td>
+                <td className="text-right"><Button variant="secondary" onClick={() => { setErrors({}); setEditing({ id: l.id, a: { ...EMPTY, ...l.address } }); }} disabled={pending}>Edit</Button></td>
+              </tr>
+            ); })}
+          </tbody>
+        </table>
+        {editing && (
+          <div className="mt-1 flex flex-col gap-3 rounded-lg border border-line-soft p-3">
+            <div className="font-medium">{overview.shops.find((l) => l.id === editing.id)?.name}</div>
+            <div className="grid grid-cols-3 gap-3">
+              <div className="col-span-2"><Field label="Street" error={errors.street}><Input value={editing.a.street} onChange={ed("street")} /></Field></div>
+              <Field label="Building no." error={errors.building}><Input value={editing.a.building} onChange={ed("building")} inputMode="numeric" maxLength={4} /></Field>
+              <Field label="District" error={errors.district}><Input value={editing.a.district} onChange={ed("district")} /></Field>
+              <Field label="City" error={errors.city}><Input value={editing.a.city} onChange={ed("city")} /></Field>
+              <Field label="Postal code" error={errors.postalZone}><Input value={editing.a.postalZone} onChange={ed("postalZone")} inputMode="numeric" maxLength={5} /></Field>
+              <Field label="Additional number (optional)"><Input value={editing.a.additional} onChange={ed("additional")} /></Field>
+            </div>
+            <div className="flex gap-2">
+              <Button onClick={saveShop} disabled={pending}>Save</Button>
+              <Button variant="secondary" onClick={() => setEditing({ ...editing, a: { ...EMPTY } })} disabled={pending}>Clear (use the business address)</Button>
+              <Button variant="secondary" onClick={() => setEditing(null)} disabled={pending}>Cancel</Button>
+            </div>
+          </div>
+        )}
       </Card>
 
       <Card className="flex flex-col gap-2 lg:col-span-2">
@@ -97,18 +186,19 @@ export function ZatcaSettingsForm({ settings, problems, vatNumber, overview }: {
           <Button variant="secondary" onClick={retry} disabled={pending}>Retry pending / rejected</Button>
         </div>
         <table className="w-full text-[12.5px]">
-          <thead><tr className="text-left text-ink-soft"><th>Bill</th><th>Kind</th><th>ICV</th><th>Status</th><th>ZATCA says</th></tr></thead>
+          <thead><tr className="text-left text-ink-soft"><th>Bill</th><th>Shop</th><th>Kind</th><th>Unit · ICV</th><th>Status</th><th>ZATCA says</th></tr></thead>
           <tbody>
             {overview.recent.map((r) => (
               <tr key={r.document_id} className="border-t border-line-soft align-top">
                 <td><Link className="text-brand" href={`/sales/${r.document_id}`}>{r.doc_no ?? r.document_id}</Link></td>
+                <td>{r.shop ?? "—"}</td>
                 <td>{r.kind === "standard" ? "B2B (cleared)" : "B2C (reported)"} · {r.doc_type}</td>
-                <td>{r.icv}</td>
+                <td>{r.unit ?? "—"} · {r.icv}</td>
                 <td><Badge tone={TONE[r.status] ?? "neutral"}>{r.status}</Badge></td>
                 <td className="max-w-[520px] text-[11.5px]">{[...(r.errors ?? []), ...(r.warnings ?? [])].join(" · ") || "—"}</td>
               </tr>
             ))}
-            {!overview.recent.length && <tr><td colSpan={5} className="py-3 text-ink-soft">No signed bills yet.</td></tr>}
+            {!overview.recent.length && <tr><td colSpan={6} className="py-3 text-ink-soft">No signed bills yet.</td></tr>}
           </tbody>
         </table>
       </Card>

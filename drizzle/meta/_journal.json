@@ -428,6 +428,13 @@
       "when": 1795838937762,
       "tag": "0060_saudi_riyal_sign",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1795847664211,
+      "tag": "0061_zatca_per_branch",
+      "breakpoints": true
     }
   ]
 }
