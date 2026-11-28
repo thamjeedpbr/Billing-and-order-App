@@ -22,7 +22,9 @@ export type ExpenseInitial = { id: number; docNo: string | null; expenseCategory
 const PLAIN_FIELDS = ["locationId", "docDate", "referenceNo", "notes", "paymentRef"] as const;
 export type ExpenseDockState = { amount: string; tax: string; payNow: boolean; categoryId: string; methodId: string; accountId: string; contact: LookupOption | null; forUser: LookupOption | null; fields: Record<string, string> };
 
-type Props = { initial?: ExpenseInitial | null; categories: Opt[]; locations: Opt[]; methods: Method[]; accounts: Opt[]; defaultLocationId: number | null; sym: string; canPay: boolean; /** expense.categories.manage: the "New kind" button */ canAddKind?: boolean };
+type Props = { initial?: ExpenseInitial | null; categories: Opt[]; locations: Opt[]; methods: Method[]; accounts: Opt[]; defaultLocationId: number | null; sym: string; canPay: boolean; /** expense.categories.manage: the "New kind" button */ canAddKind?: boolean;
+  /** Drawn inside a quick window (shell/QuickWindows.tsx): no page frame; saving closes the window; it is told when something unsaved is on screen. */
+  win?: { onDone: () => void; onCancel: () => void; onState: (s: { dirty: boolean; subtitle?: string }) => void } };
 
 /**
  * Add / edit an expense (docs/mockups/simple-everyday.html, mock-up 4): what it was for (a button per kind), how much,
@@ -35,7 +37,7 @@ export function ExpenseForm(props: Props) {
   return <ExpenseFormInner key={gen} {...props} onSavedNew={() => setGen((g) => g + 1)} />;
 }
 
-function ExpenseFormInner({ initial, categories, locations, methods, accounts, defaultLocationId, sym, canPay, canAddKind = false, onSavedNew }: Props & { onSavedNew: () => void }) {
+function ExpenseFormInner({ initial, categories, locations, methods, accounts, defaultLocationId, sym, canPay, canAddKind = false, onSavedNew, win }: Props & { onSavedNew: () => void }) {
   const editing = !!initial;
   const [state, formAction, pending] = useActionState(editing ? expenseUpdateFormAction.bind(null, initial.id) : expenseFormAction, null);
   const router = useRouter();
@@ -44,7 +46,8 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
   useEffect(() => {
     if (!state?.ok) return;
     toast(`Expense ${state.data.docNo} ${editing ? "updated" : "saved"}`);
-    if (!editing && saveAndNew) { onSavedNew(); return; }
+    if (!editing && saveAndNew) { onSavedNew(); router.refresh(); return; }
+    if (win) { router.refresh(); win.onDone(); return; }
     router.push(back);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per save result
   }, [state]);
@@ -93,7 +96,7 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
   useEffect(() => { if (pendingFields.current) { writeFields(form.current, pendingFields.current); pendingFields.current = null; } });
   const kindName = kinds.find((c) => String(c.id) === categoryId)?.name ?? null;
   const min = useMinimisable<ExpenseDockState>({
-    title: "Expense", icon: "expense",
+    title: "Expense", icon: "expense", off: !!win,
     subtitle: () => `${kindName ?? "Nothing picked yet"}, ${fmt(total, sym)}`,
     getState: () => ({ amount, tax, payNow, categoryId, methodId, accountId, contact, forUser, fields: readFields(form.current, PLAIN_FIELDS) }),
     applyState: (s) => {
@@ -102,6 +105,11 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
     },
   });
   const canSave = !pending && total > 0 && !!categoryId;
+  const dirty = !!(amount || tax || categoryId || contact || forUser);
+  const winState = win?.onState;
+  const winLine = `${kindName ?? "Nothing picked yet"}, ${fmt(total, sym)}`;
+  useEffect(() => { winState?.({ dirty, subtitle: winLine }); }, [winState, dirty, winLine]);
+  const Shell = win ? WindowShell : EditorLayout;
   const moreBad = !!(fe.locationId || fe.docDate || fe.taxAmount || fe.expenseForUserId);
 
   return (
@@ -110,7 +118,7 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
       {!editing && payNow && <input type="hidden" name="payNow" value="on" />}
       {!editing && payNow && <input type="hidden" name="paymentMethodId" value={methodId} />}
       {!editing && payNow && <input type="hidden" name="accountId" value={accountId} />}
-      <EditorLayout backHref={back} title={editing ? `Edit expense${initial.docNo ? ` ${initial.docNo}` : ""}` : "Add expense"} subtitle={editing ? undefined : "Rent, salaries, transport, electricity, tea"} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
+      <Shell backHref={back} title={editing ? `Edit expense${initial.docNo ? ` ${initial.docNo}` : ""}` : "Add expense"} subtitle={editing ? undefined : "Rent, salaries, transport, electricity, tea"} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
         onMinimise={min.minimise} restored={min.restored}
         side={<>
           <SideSection title="Expense summary">
@@ -151,7 +159,7 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
           </Button>
           <div className={`grid gap-2 ${editing ? "grid-cols-1" : "grid-cols-2"}`}>
             {!editing && <Button type="submit" variant="secondary" disabled={!canSave} onClick={() => setSaveAndNew(true)}>{pending && saveAndNew ? "Saving" : "Save and add another"}</Button>}
-            <LinkButton href={back} variant="ghost" hotkey="Esc" data-hotkey="cancel">Cancel</LinkButton>
+            {win ? <Button type="button" variant="ghost" hotkey="Esc" onClick={win.onCancel}>Cancel</Button> : <LinkButton href={back} variant="ghost" hotkey="Esc" data-hotkey="cancel">Cancel</LinkButton>}
           </div>
           {!categoryId && total > 0 && <p className="text-center text-[12.5px] text-ink-soft">Pick what it was for to save.</p>}
         </div>}>
@@ -213,7 +221,20 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
             </div>
           </Field>
         </Card>
-      </EditorLayout>
+      </Shell>
     </form>
+  );
+}
+
+/** The same form in a quick window: the form on the left, the summary, More options and Save on the right (one column on phones). */
+function WindowShell({ side, footer, children }: Parameters<typeof EditorLayout>[0]) {
+  return (
+    <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
+      <div className="min-w-0">{children}</div>
+      <aside className="overflow-hidden rounded-lg border border-line bg-white lg:sticky lg:top-16">
+        {side}
+        <footer className="border-t border-line p-3">{footer}</footer>
+      </aside>
+    </div>
   );
 }

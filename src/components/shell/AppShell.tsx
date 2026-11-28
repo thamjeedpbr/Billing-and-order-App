@@ -1,4 +1,5 @@
 "use client";
+import { openQuickHref } from "@/lib/quick-windows";
 import { Suspense, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -9,6 +10,7 @@ import { ToastHost } from "@/components/ui/toast";
 import { NavigationProgress } from "./NavigationProgress";
 import { NewPanel } from "./NewPanel";
 import { Dock } from "./Dock";
+import { QuickWindows } from "./QuickWindows";
 import { BluetoothPrinting } from "@/components/print/BluetoothPrinting";
 import { AiButton, AiPanel } from "./AiAssistant";
 
@@ -73,6 +75,7 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
         {ai && <AiPanel off={bare} />}
       </div>
       {!bare && <BottomTabs nav={nav} path={path} home={home?.href ?? "/dashboard"} menuOpen={sidebar} onMenu={toggleSidebar} />}
+      <QuickWindows />
       <Dock />
       <BluetoothPrinting />
       <Hotkeys />
@@ -281,7 +284,7 @@ function Sidebar({ nav, path, autoFocus, onNavigate, who }: { nav: NavGroup[]; p
     ? nav.map((g) => ({ ...g, items: g.items.filter((i) => !i.soon && (i.label.toLowerCase().includes(term) || g.title.toLowerCase().includes(term))) })).filter((g) => g.items.length)
     : nav;
   const hits = term ? shown.flatMap((g) => g.items) : [];
-  const go = (href: string) => { setQ(""); onNavigate(); router.push(href); };
+  const go = (href: string) => { setQ(""); onNavigate(); if (!openQuickHref(href)) router.push(href); };
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, hits.length - 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
@@ -369,19 +372,28 @@ function Highlight({ text, term }: { text: string; term: string }) {
   return <>{text.slice(0, at)}<mark className="rounded-sm bg-brand-soft text-inherit">{text.slice(at, at + term.length)}</mark>{text.slice(at + term.length)}</>;
 }
 
-/** Global keys. Pages opt in with data-hotkey="new|search|cancel"; tables with data-href rows become clickable. */
+/**
+ * Global keys. Pages opt in with data-hotkey="new|search|cancel|save|minimise"; tables with data-href rows become clickable.
+ * While a quick window is open (data-hotkey-scope) the keys act inside it, not on the page under it.
+ */
 function Hotkeys() {
   const router = useRouter();
   useEffect(() => {
-    const click = (sel: string) => { const el = document.querySelector<HTMLElement>(`[data-hotkey="${sel}"]`); if (el) { el.click(); return true; } return false; };
+    const scope = (): Element | Document => [...document.querySelectorAll("[data-hotkey-scope]")].at(-1) ?? document;
+    const click = (sel: string) => { const el = scope().querySelector<HTMLElement>(`[data-hotkey="${sel}"]`); if (el) { el.click(); return true; } return false; };
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector("dialog[open]")) return;
       const inField = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement).tagName);
       if (e.key === "F2") { if (click("new")) e.preventDefault(); }
       else if (e.key === "F4" && !window.location.pathname.startsWith("/pos")) { if (document.querySelector('a[href="/pos"]')) { e.preventDefault(); router.push("/pos"); } }
-      else if (e.key === "F3" || (e.key === "/" && !inField)) { const s = document.querySelector<HTMLInputElement>('[data-hotkey="search"]'); if (s) { e.preventDefault(); s.focus(); s.select(); } }
-      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { const f = (e.target as HTMLElement).closest("form") ?? document.querySelector("form[data-hotkey-form]"); if (f) { e.preventDefault(); /* Save greyed out = nothing to save yet: Ctrl+S does what a click would */ if (f.querySelector("[type=submit]") && !f.querySelector("[type=submit]:not(:disabled)")) return; (f as HTMLFormElement).requestSubmit(); } }
-      else if (e.key === "Escape") { if (inField && (e.target as HTMLElement).closest("form")) (e.target as HTMLElement).blur(); else if (!click("cancel") && !window.location.pathname.startsWith("/pos")) router.back(); } // the POS owns Esc (clear cart / close sheet): leaving would lose the cart
+      else if (e.key === "F3" || (e.key === "/" && !inField)) { const s = scope().querySelector<HTMLInputElement>('[data-hotkey="search"]'); if (s) { e.preventDefault(); s.focus(); s.select(); } }
+      else if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyM") { if (click("minimise")) e.preventDefault(); } // not Ctrl+M: the desktop app's Window menu minimises the whole program with it on Windows
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        const f = (e.target as HTMLElement).closest("form") ?? scope().querySelector("form[data-hotkey-form]");
+        // screens without a form (Make payment): their Save button
+        if (!f) { const b = scope().querySelector<HTMLButtonElement>('[data-hotkey="save"]'); if (b) { e.preventDefault(); if (!b.disabled) b.click(); } return; }
+        if (f) { e.preventDefault(); /* Save greyed out = nothing to save yet: Ctrl+S does what a click would */ if (f.querySelector("[type=submit]") && !f.querySelector("[type=submit]:not(:disabled)")) return; (f as HTMLFormElement).requestSubmit(); } }
+      else if (e.key === "Escape") { if (inField && (e.target as HTMLElement).closest("form")) (e.target as HTMLElement).blur(); else if (click("cancel")) e.preventDefault(); /* else Chrome's Esc "close request" shuts a confirm the click just opened */ else if (!window.location.pathname.startsWith("/pos") && scope() === document) router.back(); } // the POS owns Esc (clear cart / close sheet): leaving would lose the cart
     };
     const onRow = (e: MouseEvent) => {
       const t = e.target as HTMLElement; if (t.closest("a,button,input,select,label,dialog")) return;
