@@ -3,7 +3,7 @@
  * handed to one customer on their own server/domain must not be resold as a SaaS, so the limit is SIGNED with our
  * licence private key (`pnpm deployment:licence`) and checked against our public key, built into the code below — an
  * edited or missing `DEPLOYMENT_LICENCE` can't raise it. Without a valid licence an installation holds ONE company.
- * erp.quikpair.com carries a licence with no limit.
+ * erp.quikpair.com carries a licence with no limit; `pnpm dev` on localhost has none either (companyLimit below).
  */
 export type DeploymentLicence = {
   v: 1;
@@ -13,7 +13,7 @@ export type DeploymentLicence = {
   domain: string | null;       // the site's domain (also its subdomains); null = any
   issuedAt: string;
 };
-export type CompanyLimit = { max: number | null; issuedTo: string | null; source: "licence" | "default" };
+export type CompanyLimit = { max: number | null; issuedTo: string | null; source: "licence" | "default" | "dev" };
 
 /** Our licence public key — the same key as desktop/app.json (tests/deployment-licence.test.ts checks they match). */
 export const PLATFORM_PUBLIC_KEY = "ko7jpjBHAz1nxdAC5M4w2/Tcqru1L6qVtvoG0ChnaeA=";
@@ -51,8 +51,19 @@ export function hostMatches(domain: string | null, host: string | null | undefin
   return h === d || h.endsWith(`.${d}`);
 }
 
-/** The company limit of this installation, for a request to `host`. */
-export async function companyLimit(host: string | null | undefined, token = process.env.DEPLOYMENT_LICENCE): Promise<CompanyLimit> {
+/** This computer (localhost, 127.0.0.1, ::1), port dropped. */
+export function isLocalHost(host: string | null | undefined): boolean {
+  const h = (host ?? "").toLowerCase().replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
+  return h === "localhost" || h === "127.0.0.1" || h === "::1" || h.endsWith(".localhost");
+}
+
+/**
+ * The company limit of this installation, for a request to `host`. `pnpm dev` on this computer has no limit (our own
+ * development, against whatever database .env.local names). A production build on localhost still needs its licence,
+ * so a copy installed for a customer can't lift its limit by being opened as localhost.
+ */
+export async function companyLimit(host: string | null | undefined, token = process.env.DEPLOYMENT_LICENCE, dev = process.env.NODE_ENV === "development"): Promise<CompanyLimit> {
+  if (dev && isLocalHost(host)) return { max: null, issuedTo: "local development", source: "dev" };
   const p = await verifyDeploymentLicence(token);
   if (!p || !hostMatches(p.domain, host)) return { max: DEFAULT_MAX_BUSINESSES, issuedTo: null, source: "default" };
   return { max: p.maxBusinesses, issuedTo: p.issuedTo, source: "licence" };

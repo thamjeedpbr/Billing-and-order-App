@@ -41,3 +41,15 @@ describe("deployment licence", () => {
     expect(await verifyDeploymentLicence(token, b64(await crypto.subtle.exportKey("raw", publicKey)))).toMatchObject({ issuedTo: "Quikpair", maxBusinesses: null, domain: null });
   });
 });
+
+// `pnpm dev` on this computer: no company limit; a production build on localhost still needs its licence
+describe("local development", () => {
+  it("has no company limit on localhost in development", async () => {
+    for (const h of ["localhost:3000", "127.0.0.1:3001", "[::1]:3000", "erp.localhost"])
+      expect(await companyLimit(h, undefined, true)).toEqual({ max: null, issuedTo: "local development", source: "dev" });
+  });
+  it("keeps the limit for any other host in development, and for localhost in production", async () => {
+    expect(await companyLimit("erp.example.com", undefined, true)).toMatchObject({ max: DEFAULT_MAX_BUSINESSES, source: "default" });
+    expect(await companyLimit("localhost:3000", undefined, false)).toMatchObject({ max: DEFAULT_MAX_BUSINESSES, source: "default" });
+  });
+});

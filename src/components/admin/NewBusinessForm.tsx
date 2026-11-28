@@ -8,7 +8,8 @@ import { createBusinessAdmin } from "@/lib/services/platform";
 import { DatabaseHelpPanel, TestConnectionButton } from "./DatabaseHelpPanel";
 import { SHOP_TYPES, SHOP_TYPE_KEYS, shopTypeModules, type ShopType } from "@/lib/modules/shop-types";
 import { MODULE_LABELS, isModuleKey } from "@/lib/modules/registry";
-import { activeCountries, countryById, DEFAULT_COUNTRY } from "@/lib/countries";
+import { countryById, DEFAULT_COUNTRY } from "@/lib/countries";
+import { CountryCodeList } from "@/components/phone/CountryCodeList";
 
 type Setup = "cloud" | "offline" | "shared";
 const SETUPS: Array<[Setup, string, string]> = [
@@ -40,6 +41,8 @@ export function NewBusinessForm({ plans: allPlans, note }: { plans: Array<{ id: 
   // docs/03 §2a: the country fills currency + time zone; plans made for another country are not offered
   const [countryId, setCountryId] = useState(DEFAULT_COUNTRY.id);
   const country = countryById(countryId) ?? DEFAULT_COUNTRY;
+  // the Country button while its list is open (the list sits under it)
+  const [countryAt, setCountryAt] = useState<HTMLButtonElement | null>(null);
   const plans = allPlans.filter((p) => p.countryId == null || p.countryId === countryId);
   const [kind, setKind] = useState<ShopType>("general");
   const [planId, setPlanId] = useState<string>(String(plans[0]?.id ?? ""));
@@ -114,10 +117,16 @@ export function NewBusinessForm({ plans: allPlans, note }: { plans: Array<{ id: 
               <Field label="Business name" required error={err.businessName}><Input name="businessName" required autoFocus /></Field>
               <Field label="First shop" required error={err.shopName}><Input name="shopName" required placeholder="e.g. Main counter" /></Field>
               <Field label="Country" required error={err.countryId} hint={`${country.currencyCode} ${country.currencySymbol} · ${country.timeZone} · mobiles +${country.dialCode}`}>
-                <Select name="countryId" value={countryId} onChange={(e) => { const id = Number(e.target.value); setCountryId(id); setPlanId(String(allPlans.find((p) => p.countryId == null || p.countryId === id)?.id ?? "")); }}>
-                  {/* name first, flag last: typing "sa" in the closed list jumps to Saudi Arabia (a leading flag matched no letter) */}
-                  {activeCountries().map((c) => <option key={c.id} value={c.id}>{`${c.name} (+${c.dialCode})${c.flag ? ` ${c.flag}` : ""}`}</option>)}
-                </Select>
+                {/* our own searchable list (the phone field's), not the browser's dropdown: picking in Chrome's list
+                    didn't change the country for some owners */}
+                <button type="button" data-country-id={countryId} aria-haspopup="dialog" aria-expanded={!!countryAt}
+                  onClick={(e) => { const b = e.currentTarget; setCountryAt((a) => (a ? null : b)); }}
+                  className="flex h-[38px] w-full items-center gap-2 rounded-lg border border-line bg-white px-3 text-left text-[14px] text-ink hover:border-[#b9c6d8] focus:border-accent focus:outline-none focus:ring-[3px] focus:ring-accent/15">
+                  <span>{country.flag}</span><span className="flex-1 truncate">{country.name}</span><span className="tabular-nums text-ink-soft">+{country.dialCode}</span><span aria-hidden className="text-ink-soft">▾</span>
+                </button>
+                {countryAt && <CountryCodeList selected={country} home={DEFAULT_COUNTRY} anchor={countryAt}
+                  onPick={(c) => { setCountryId(c.id); setPlanId(String(allPlans.find((p) => p.countryId == null || p.countryId === c.id)?.id ?? "")); countryAt.focus(); setCountryAt(null); }}
+                  onClose={() => setCountryAt(null)} />}
               </Field>
               {country.code === "IN" && <>
                 <Field label="State"><Input name="state" defaultValue="Kerala" /></Field>
