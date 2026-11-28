@@ -147,7 +147,7 @@ export default async function ContactDetail({ params, searchParams }: { params: 
           {tab === "returns" && <DocsTable session={session} contactId={c.id} type={side === "customer" ? "sale_return" : "purchase_return"} sym={sym} />}
           {tab === "payments" && <PaymentsTable session={session} contactId={c.id} sym={sym} side={side} />}
           {tab === "wallet" && !c.isDefault && <WalletPanel side={side} contactId={c.id} name={c.displayName} balance={wallet} entries={await walletHistory(session, c.id, side)}
-            methods={o.methods} accounts={o.accounts} sym={sym} canTopUp={can(session, "payment.pay_contact_due")} canWithdraw={can(session, "payment.refund")} />}
+            methods={o.methods} accounts={o.accounts} sym={sym} canTopUp={canPayDues(session, side === "supplier" ? "out" : "in")} canWithdraw={can(session, "payment.refund")} />}
           {tab === "stock" && <StockTable session={session} contactId={c.id} sym={sym} />}
           {tab === "notes" && <Card><h2>Notes</h2>{c.notes ? <p className="whitespace-pre-wrap text-[13px]">{c.notes}</p> : <p className="text-[12.5px] text-ink-soft">No notes. Add them from Edit.</p>}<p className="mt-3 text-[11.5px] text-ink-soft">Document attachments (ID proof, agreements) need file storage, which is not set up yet.</p></Card>}
         </div>

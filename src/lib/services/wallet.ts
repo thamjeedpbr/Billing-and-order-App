@@ -8,7 +8,7 @@ import { action, AppError } from "@/lib/actions";
 import { assertServerSession, type Session } from "@/lib/auth/session";
 import { paymentMethodsFor } from "./sale-post";
 import { openRegisterFor } from "./register";
-import { editWalletEntryTx, walletContact, walletEditSchema, type WalletEditInput } from "./wallet-post";
+import { assertMayMove, editWalletEntryTx, walletContact, walletEditSchema, type WalletEditInput } from "./wallet-post";
 import { WALLET_TOP_UP as TOP_UP, WALLET_WITHDRAW as WITHDRAW, walletBalance, walletEntries, type WalletEntry, type WalletSide } from "./customer-balance";
 import { atLocalDate } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
@@ -36,6 +36,7 @@ const moveSchema = z.object({
 });
 
 async function postMove(session: Session, input: z.infer<typeof moveSchema>, kind: "top_up" | "withdraw") {
+  assertMayMove(session, input.side, kind);
   const db = await getDb(); const bid = session.business!.id;
   const r = await db.transaction(async (tx) => {
     const c = await walletContact(tx, session, input.contactId, input.side);
@@ -72,6 +73,7 @@ export const walletTopUp = action({ schema: moveSchema, permission: "payment.pay
 export const walletWithdraw = action({ schema: moveSchema, permission: "payment.refund", run: (input, session) => postMove(session, input, "withdraw") });
 
 async function editMove(session: Session, input: WalletEditInput, kind: "top_up" | "withdraw") {
+  assertMayMove(session, input.side, kind);
   const db = await getDb();
   const r = await db.transaction((tx) => editWalletEntryTx(tx, session, input, kind));
   revalidatePath(`/contacts/${input.contactId}`);
