@@ -11,6 +11,7 @@ import { getAccountsForMethod, type PaymentAccountOption, type PaymentMethodOpti
 import { Sheet } from "../Sheet";
 import { PhoneInput } from "@/components/phone/PhoneInput";
 import { CameraScan } from "@/components/shared/CameraScan";
+import { useScannerInput } from "@/components/shared/useScannerInput";
 import { QuickProductModal } from "@/components/products/QuickProductModal";
 import type { PickedVariation } from "@/components/documents/ProductPicker";
 
@@ -132,6 +133,33 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
     if (!found.length && canAddProduct && looksLikeBarcode(code)) return setNewCode(code);
     if (!found.length) toast(t("Nothing found"), "error");
   };
+  /**
+   * A scanner or camera scan on the bill or the item list adds the item at once, nothing tapped: one more of it if it is
+   * already on the bill, else 1 at the last price paid. Only an item with no price yet opens the quantity / price screen.
+   */
+  const addScanned = async (raw: string) => {
+    const code = raw.trim();
+    if (!code) return;
+    const found = await counterPurchaseItems(code, supplierId).catch(() => [] as CounterItem[]);
+    if (found.length > 1) { setIq(code); setItems(found); setView("items"); return; } // the code matched several: pick one
+    const it = found[0];
+    if (!it) {
+      if (canAddProduct && looksLikeBarcode(code)) return setNewCode(code);
+      return toast(t("Nothing found"), "error");
+    }
+    if (it.blocked) return toast(t(it.blocked), "error");
+    // scans can overlap (each waits for the server): count on the latest lines, not the ones this scan started with
+    const onBill = lines.some((l) => l.variationId === it.variationId);
+    if (!onBill && !(Number(it.price) > 0)) return openItem(it);
+    setLines((ls) => {
+      const at = ls.findIndex((l) => l.variationId === it.variationId);
+      if (at < 0) return [...ls, { variationId: it.variationId, name: it.name, unit: it.unit, qty: "1", price: Number(it.price) > 0 ? new Decimal(it.price).toString() : "" }];
+      return ls.map((l, i) => (i === at ? { ...l, qty: num(l.qty).plus(1).toString() } : l));
+    });
+    toast(onBill ? t("One more {name}", { name: it.name }) : t("Added {name}", { name: it.name }));
+    setIq(""); setView("bill");
+  };
+  useScannerInput((code) => void addScanned(code), { enabled: (view === "bill" || view === "items") && !newCode && !pending });
   const fromNewProduct = (v: PickedVariation) => {
     setNewCode(null);
     // the price box is what was paid per unit, with tax (as counterPurchaseItems shows it)
@@ -239,7 +267,7 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
         <div className="mb-1 text-[14px] font-semibold text-ink-soft">{t("What did you buy?")}</div>
         <div className="mb-3 flex items-center gap-2">
           <input autoFocus value={iq} onChange={(e) => setIq(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void resolveScan(iq); } }} placeholder={t("Search or scan")} className="h-14 min-w-0 flex-1 rounded-2xl border border-line px-4 text-[18px] outline-none focus:border-accent" />
-          <CameraScan label="" title={t("Scan a barcode with the camera")} onScan={(code) => void resolveScan(code)} className="!h-14 !w-14 shrink-0 !rounded-2xl" />
+          <CameraScan label="" title={t("Scan a barcode with the camera")} onScan={(code) => void addScanned(code)} className="!h-14 !w-14 shrink-0 !rounded-2xl" />
         </div>
         {canAddProduct && items?.length === 0 && looksLikeBarcode(iq) && (
           <button type="button" onClick={() => setNewCode(iq.trim())} className="mb-3 h-14 w-full rounded-2xl bg-brand-soft text-[16px] font-semibold text-accent ring-1 ring-[#c9d9f8] active:scale-[.98]">{t("+ New product with barcode {code}", { code: iq.trim() })}</button>
@@ -280,6 +308,10 @@ export function SimplePurchaseSheet({ sym, locationId, methods, accounts, canPay
     body = (
       <>
         {supplierChip}
+        <div className="mb-2 flex items-center gap-2 rounded-2xl bg-brand-soft/60 px-3 py-2 text-[14px] text-ink-soft">
+          <span className="min-w-0 flex-1">{t("Scan each item's barcode to add it — no need to tap anything")}</span>
+          <CameraScan label="" title={t("Scan a barcode with the camera")} onScan={(code) => void addScanned(code)} className="!h-10 !w-10 shrink-0 !rounded-xl" />
+        </div>
         <div className="mb-2 grid max-h-[34vh] gap-2 overflow-auto">
           {lines.map((l, i) => (
             <div key={l.variationId} className="flex items-center gap-2 rounded-2xl bg-white px-3 py-2 ring-1 ring-line">

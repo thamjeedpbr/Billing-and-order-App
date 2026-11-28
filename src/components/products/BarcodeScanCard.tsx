@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Card, Input } from "@/components/ui";
 import { CameraScan } from "@/components/shared/CameraScan";
+import { useScannerInput } from "@/components/shared/useScannerInput";
 import { lookupBarcodeAction, type BarcodeLookup } from "@/lib/services/barcode-lookup";
 import type { BarcodeInfo, GtinKind } from "@/lib/barcode/lookup";
 
@@ -14,7 +15,9 @@ import type { BarcodeInfo, GtinKind } from "@/lib/barcode/lookup";
  * The box is the same value as the Barcode field under More options (both edit variations[0].barcode); this one has no
  * `name`, so the form posts the code once.
  */
-export function BarcodeScanCard({ value, onChange, productId, autoCode, onFound, onKind }: {
+export function BarcodeScanCard({ value, onChange, productId, autoCode, focusFirst = false, onFound, onKind }: {
+  /** a new product: the form opens here, ready for a scanner (clicking on the form moves on to the name) */
+  focusFirst?: boolean;
   value: string; onChange: (v: string) => void; productId: number | null;
   /** /products/new?barcode=… — look this code up as soon as the form opens */
   autoCode?: string | null;
@@ -40,6 +43,9 @@ export function BarcodeScanCard({ value, onChange, productId, autoCode, onFound,
     else if (r.data.status === "not_found") onKind(r.data.kind);
   };
 
+  // a scanner anywhere on the form (no box needs to be clicked) fills this barcode and looks it up
+  useScannerInput((code) => { onChange(code); void lookup(code); });
+
   useEffect(() => {
     if (autoCode) { onChange(autoCode); void lookup(autoCode); }
     // once, when the form opens
@@ -54,7 +60,7 @@ export function BarcodeScanCard({ value, onChange, productId, autoCode, onFound,
           <span className="block text-[13px] text-ink-soft">Scan the code on the pack — we fill in the name, brand and more when it&apos;s a known product.</span>
         </div>
         <div className="ml-auto flex items-center gap-1">
-          <Input value={value} onChange={(e) => { onChange(e.target.value); setRes(null); }} placeholder="Scan or type the barcode" inputMode="numeric" aria-label="Product's own barcode"
+          <Input value={value} onChange={(e) => { onChange(e.target.value); setRes(null); }} placeholder="Scan or type the barcode" inputMode="numeric" aria-label="Product's own barcode" autoFocus={focusFirst} data-scan-box
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void lookup(value); } }} className="!w-56 font-mono" />
           <CameraScan label="" onScan={(v) => { onChange(v); void lookup(v); }} />
           <button type="button" onClick={() => void lookup(value)} disabled={busy || !value.trim()}

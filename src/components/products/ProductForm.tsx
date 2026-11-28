@@ -170,6 +170,22 @@ function Editor({ id, initial, opts, barcode, onAddAnother }: { id: number | nul
   // the new brand's option is rendered first, then picked
   useEffect(() => { const el = field("brandId"); if (newBrand && el && !el.value) el.value = "new"; }, [newBrand]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A new product opens on the barcode box, ready for a hardware scanner. The first click on the form (anywhere that is
+  // not itself a field or button) moves on to the product name, selected, so typing starts there.
+  const scanFirst = !id && type === "single";
+  useEffect(() => {
+    if (!scanFirst) return;
+    const onDown = (e: PointerEvent) => {
+      if (!(document.activeElement as HTMLElement | null)?.hasAttribute("data-scan-box")) return;
+      if ((e.target as HTMLElement | null)?.closest("input, select, textarea, button, a, label, [role=button], [role=dialog]")) return;
+      if (!formRef.current?.contains(e.target as Node)) return;
+      const el = document.getElementById("product-name") as HTMLInputElement | null;
+      if (el) { e.preventDefault(); el.focus(); el.select(); }
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    return () => window.removeEventListener("pointerdown", onDown, true);
+  }, [scanFirst]);
+
   const unit = opts.units.find((u) => String(u.id) === unitId);
   const unitName = unit?.shortName ?? "unit";
   const core = vars[0] ?? blankVar();
@@ -213,12 +229,12 @@ function Editor({ id, initial, opts, barcode, onAddAnother }: { id: number | nul
         {err && <div className="mb-2"><Alert>{err.message}</Alert></div>}
         <div className="flex flex-col gap-2">
 
-          {single && <BarcodeScanCard value={core.barcode} onChange={(b) => setVar(0, { barcode: b })} productId={id} autoCode={id ? null : barcode} onFound={applyLookup} onKind={setKind} />}
+          {single && <BarcodeScanCard value={core.barcode} onChange={(b) => setVar(0, { barcode: b })} productId={id} autoCode={id ? null : barcode} focusFirst={scanFirst} onFound={applyLookup} onKind={setKind} />}
 
           <Card>
             <Step n={1}>What is it?</Step>
             <div className="grid grid-cols-4 gap-3">
-              <div className="col-span-2"><Field label="Product name" required error={fe("name")}><Input name="name" value={name} onChange={(e) => setName(e.target.value)} autoFocus placeholder="Country chicken, whole" /></Field></div>
+              <div className="col-span-2"><Field label="Product name" required error={fe("name")}><Input id="product-name" name="name" value={name} onChange={(e) => setName(e.target.value)} autoFocus={!scanFirst} placeholder="Country chicken, whole" /></Field></div>
               <Field label="Category" hint="Groups items on the counter screen"><Select name="categoryId" defaultValue={v("categoryId")}><option value="">No category</option>{topCats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
               <Field label="Sub-category"><Select name="subCategoryId" defaultValue={v("subCategoryId")}><option value="">None</option>{subCats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
               <Field label="Brand" hint={newBrand ? "New — added when you save" : undefined}><Select name="brandId" defaultValue={v("brandId")}><option value="">No brand</option>{newBrand && <option value="new">{newBrand} (new)</option>}{opts.brands.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
