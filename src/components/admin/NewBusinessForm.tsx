@@ -8,7 +8,7 @@ import { createBusinessAdmin } from "@/lib/services/platform";
 import { DatabaseHelpPanel, TestConnectionButton } from "./DatabaseHelpPanel";
 import { SHOP_TYPES, SHOP_TYPE_KEYS, shopTypeModules, type ShopType } from "@/lib/modules/shop-types";
 import { MODULE_LABELS, isModuleKey } from "@/lib/modules/registry";
-import { activeCountries, countryById, countryLabel, DEFAULT_COUNTRY } from "@/lib/countries";
+import { activeCountries, countryById, DEFAULT_COUNTRY } from "@/lib/countries";
 
 type Setup = "cloud" | "offline" | "shared";
 const SETUPS: Array<[Setup, string, string]> = [
@@ -94,8 +94,10 @@ export function NewBusinessForm({ plans: allPlans, note }: { plans: Array<{ id: 
     setPassword(`${p.slice(0, 4)}-${p.slice(4, 8)}-${p.slice(8)}`);
   };
 
+  // onSubmit, not action={save}: React resets a form after an action runs, so a refused create (a missing field, a
+  // weak password) wiped what was typed and put Country back to India
   return (
-    <form ref={form} action={save} onInput={recheck} className="flex flex-col">
+    <form ref={form} onSubmit={(e) => { e.preventDefault(); void save(new FormData(e.currentTarget)); }} onInput={recheck} className="flex flex-col">
       <div className="flex gap-5">
         <nav className="sticky top-[72px] hidden h-fit w-[230px] shrink-0 flex-col gap-0.5 lg:flex">
           {STEPS.map(([k, label], i) => (
@@ -113,7 +115,8 @@ export function NewBusinessForm({ plans: allPlans, note }: { plans: Array<{ id: 
               <Field label="First shop" required error={err.shopName}><Input name="shopName" required placeholder="e.g. Main counter" /></Field>
               <Field label="Country" required error={err.countryId} hint={`${country.currencyCode} ${country.currencySymbol} · ${country.timeZone} · mobiles +${country.dialCode}`}>
                 <Select name="countryId" value={countryId} onChange={(e) => { const id = Number(e.target.value); setCountryId(id); setPlanId(String(allPlans.find((p) => p.countryId == null || p.countryId === id)?.id ?? "")); }}>
-                  {activeCountries().map((c) => <option key={c.id} value={c.id}>{countryLabel(c)}</option>)}
+                  {/* name first, flag last: typing "sa" in the closed list jumps to Saudi Arabia (a leading flag matched no letter) */}
+                  {activeCountries().map((c) => <option key={c.id} value={c.id}>{`${c.name} (+${c.dialCode})${c.flag ? ` ${c.flag}` : ""}`}</option>)}
                 </Select>
               </Field>
               {country.code === "IN" && <>
