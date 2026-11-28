@@ -15,6 +15,7 @@ export const ml: Record<string, string> = {
   "{n} kinds": "{n} തരം",
   "✂ cut": "✂ കട്ട്",
   "Nothing found": "ഒന്നും കിട്ടിയില്ല",
+  "+ New product with barcode {code}": "+ ബാർകോഡ് {code} ഉള്ള പുതിയ സാധനം",
   "Add {name}, {price} per {unit}": "{name} ചേർക്കുക, {unit}-ന് {price}",
   // cart
   "Walk-in customer": "നേരിട്ട് വന്ന ആൾ",

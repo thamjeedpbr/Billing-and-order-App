@@ -96,7 +96,7 @@ export function SimplePos({
   /** Receive money (customer dues) / Pay money (supplier, expense) / Add expense from More — needs payment.create plus payment.pay_contact_due / expense.create.
    *  `addExpenseHead`: the "+ New" tile on Add expense (expense.categories.manage).
    *  `purchase`: Buy stock (purchase.create + purchase.receive); `purchasePay`: pay it now (purchase.add_payment); `addSupplier`: contact.supplier.create. */
-  canMoney?: { receive: boolean; pay: boolean; expense?: boolean; addCustomer?: boolean; addExpenseHead?: boolean; purchase?: boolean; purchasePay?: boolean; addSupplier?: boolean; makeStock?: boolean };
+  canMoney?: { receive: boolean; pay: boolean; expense?: boolean; addCustomer?: boolean; addExpenseHead?: boolean; purchase?: boolean; purchasePay?: boolean; addSupplier?: boolean; addProduct?: boolean; makeStock?: boolean };
   /** Language, text size, sounds for this device (More tab). */
   prefs: DevicePrefs;
   catalog: Catalog;
@@ -484,7 +484,7 @@ export function SimplePos({
         {tabBtn("more", `☰ ${t("MORE")}`)}
       </nav>
       {moneySheet === "expense" && <SimpleExpenseSheet sym={sym} locationId={locationId} methods={catalog.methods} accounts={catalog.accounts} canAddHead={canMoney.addExpenseHead === true} canAddCustomer={canMoney.addCustomer === true} onClose={() => setMoneySheet(null)} />}
-      {moneySheet === "purchase" && <SimplePurchaseSheet sym={sym} locationId={locationId} methods={catalog.methods} accounts={catalog.accounts} canPay={canMoney.purchasePay === true} canAddSupplier={canMoney.addSupplier === true} onClose={() => setMoneySheet(null)} />}
+      {moneySheet === "purchase" && <SimplePurchaseSheet sym={sym} locationId={locationId} methods={catalog.methods} accounts={catalog.accounts} canPay={canMoney.purchasePay === true} canAddSupplier={canMoney.addSupplier === true} canAddProduct={canMoney.addProduct === true} onClose={() => setMoneySheet(null)} />}
       {moneySheet === "make" && <SimpleMakeSheet locationId={locationId} practice={practice} onClose={() => setMoneySheet(null)} />}
       {(moneySheet === "in" || moneySheet === "out") && <SimpleMoneySheet direction={moneySheet} sym={sym} locationId={locationId} methods={catalog.methods} accounts={catalog.accounts} canAddCustomer={canMoney.addCustomer === true} onClose={() => setMoneySheet(null)} />}
       {closedReport != null && <SimpleRegisterReport registerId={closedReport} sym={sym} onClose={() => setClosedReport(null)} />}

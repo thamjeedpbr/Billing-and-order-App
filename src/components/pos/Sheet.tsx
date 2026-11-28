@@ -21,7 +21,8 @@ export function Sheet({
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       // Escape closes an open country-code list first (components/phone/CountryCodeList)
-      if (e.key === "Escape" && !document.querySelector("[data-country-list]")) {
+      // ...and a modal opened over the sheet (Modal `top`) closes itself first
+      if (e.key === "Escape" && !document.querySelector("[data-country-list], [data-modal-top]")) {
         e.stopPropagation();
         onClose();
       }
