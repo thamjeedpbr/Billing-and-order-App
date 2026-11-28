@@ -8,7 +8,7 @@ import { uploadAttachmentAction, deleteAttachmentAction } from "@/lib/attachment
 import type { AttachmentEntity, AttachmentKind } from "@/lib/db/schema";
 import type { AttachmentView } from "@/lib/services/attachments";
 
-const KIND_LABEL: Record<AttachmentKind, string> = { photo: "Photo", before: "Before", after: "After", id_proof: "ID proof", document: "Document", signature: "Signature", return_photo: "Buyer return" };
+const KIND_LABEL: Record<AttachmentKind, string> = { photo: "Photo", before: "Before", after: "After", id_proof: "ID proof", document: "Document", signature: "Signature", return_photo: "Buyer return", bill: "Bill" };
 
 /** Phone photos are 3–12 MB: shrink to 1600 px JPEG in the browser before upload (keeps storage and the 5 MB cap happy). */
 async function shrink(file: File): Promise<File> {

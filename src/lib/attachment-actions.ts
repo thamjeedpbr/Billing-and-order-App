@@ -14,6 +14,7 @@ const MAY_EDIT: Record<AttachmentEntity, string[]> = {
   rental: ["rental.create", "rental.update", "rental.handover", "rental.take_back"],
   contact: ["contact.customer.create", "contact.customer.update"],
   rental_booking: ["rental.update", "rental.handover", "rental.take_back"],
+  purchase: ["purchase.attach_bill"],
 };
 const MAY_VIEW: Record<AttachmentEntity, string[]> = {
   repair_job: ["repair.view_all", "repair.view_own", "repair.view_assigned_only", ...MAY_EDIT.repair_job],
@@ -21,6 +22,7 @@ const MAY_VIEW: Record<AttachmentEntity, string[]> = {
   rental: ["rental.view_all", "rental.view_own", ...MAY_EDIT.rental],
   contact: ["contact.customer.view_all", "contact.customer.view_own", ...MAY_EDIT.contact],
   rental_booking: ["rental.view_all", "rental.view_own", ...MAY_EDIT.rental_booking],
+  purchase: ["purchase.view_attachments", ...MAY_EDIT.purchase],
 };
 function gate(session: Session, entity: AttachmentEntity, map: Record<AttachmentEntity, string[]>) {
   const keys = map[entity];
@@ -31,7 +33,7 @@ function refresh(entity: AttachmentEntity, id: number) {
   if (entity === "rental_booking") revalidatePath("/rentals/[id]", "page"); else revalidatePath(pageOf(entity, id));
 }
 const pageOf = (entity: AttachmentEntity, id: number) =>
-  entity === "repair_job" ? `/repairs/${id}` : entity === "used_device" ? `/used-devices/${id}` : entity === "rental" ? `/rentals/${id}` : `/contacts/${id}`;
+  entity === "repair_job" ? `/repairs/${id}` : entity === "used_device" ? `/used-devices/${id}` : entity === "rental" ? `/rentals/${id}` : entity === "purchase" ? `/purchases/${id}` : `/contacts/${id}`;
 
 const ref = { entity: z.enum(ATTACHMENT_ENTITIES), entityId: z.coerce.number().int().positive() };
 
@@ -51,7 +53,7 @@ export const deleteAttachmentAction = sessionAction({
   run: async (input, session) => {
     gate(session, input.entity, MAY_EDIT);
     const db = await getDb();
-    await db.transaction((tx) => removeAttachment(tx, session, input.id));
+    await db.transaction((tx) => removeAttachment(tx, session, input.id, input));
     refresh(input.entity, input.entityId);
     return { id: input.id };
   },

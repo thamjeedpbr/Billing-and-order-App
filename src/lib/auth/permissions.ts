@@ -24,7 +24,7 @@ export const PERMISSIONS: PermissionDef[] = [
   // serials / IMEIs (docs/25 M0 polish): fix a mistyped number (audit-logged)
   ...def("serial", [["edit", { label: "Rename a mistyped serial / IMEI" }]]),
   ...def("pricing", ["price_groups.manage", "price_groups.edit_prices", "price_groups.bulk_update", "price_groups.import_export", "access_default_price", "discounts.manage"]),
-  ...def("purchase", ["view_all", "view_own", "create", "update", ["delete", { dangerous: true }], ["cancel", { dangerous: true }], "update_status", "receive", "receive_partial", ["revert_receipt", { dangerous: true }], "add_payment", "edit_payment", ["delete_payment", { dangerous: true }], "view_attachments", "import_lines", "return.view", "return.create", "return.update", ["return.delete", { dangerous: true }]]),
+  ...def("purchase", ["view_all", "view_own", "create", "update", ["delete", { dangerous: true }], ["cancel", { dangerous: true }], "update_status", "receive", "receive_partial", ["revert_receipt", { dangerous: true }], "add_payment", "edit_payment", ["delete_payment", { dangerous: true }], "view_attachments", ["attach_bill", { label: "Attach and remove the supplier's bill (photos, PDF)" }], "import_lines", "return.view", "return.create", "return.update", ["return.delete", { dangerous: true }]]),
   ...def("sale", ["view_all", "view_own", "create", "update", ["delete", { dangerous: true }], ["cancel", { dangerous: true }], "merge", "duplicate", "edit_invoice_number", "edit_date", "edit_price", "edit_discount", "choose_batch", "sell_below_cost", "credit_sale", "credit_limit_override", "finalise_without_kitchen_confirmation", "add_payment", "edit_payment", ["delete_payment", { dangerous: true }], ["take_over", { dangerous: true, label: "sale take over a bill from another PC" }], "print", "download_pdf", "share", "view_profit_on_sale", "draft.view_all", "draft.view_own", "draft.create", "draft.update", "draft.delete", "quotation.view_all", "quotation.view_own", "quotation.create", "quotation.update", "quotation.delete", "quotation.convert", "return.view", "return.create", "return.update", ["return.delete", { dangerous: true }], "return.refund_cash", "import", "export", ["einvoice", { label: "sale e-invoice and e-way bill (India)" }]]),
   ...def("sales_order", ["view_all", "view_own", "create", "confirm", "update", ["cancel", { dangerous: true }], "edit_promised_time", "change_station", "reserve_override", "produce", "create_invoice"]),
   ...def("pos", ["access", "express_checkout", "card", "multi_pay", "credit", "draft", "suspend", "recall", "discount", "edit_price", "change_price_group", "change_customer", "void_line", "reprint", "recent_sales", "open_drawer", "customer_display"]),
@@ -99,6 +99,8 @@ export const PERMISSION_SPLITS: Record<string, string[]> = {
  */
 export const PERMISSION_GRANTS_ON_ADD: Record<string, { from: string; exceptRoles: string[] }> = {
   "payment.pay_supplier": { from: "payment.pay_contact_due", exceptRoles: ["Cashier"] },
+  // 2026-11-28: whoever could already make purchases can attach the supplier's bill to them
+  "purchase.attach_bill": { from: "purchase.create", exceptRoles: [] },
 };
 
 /** Module gate: a permission is effective only when its module is enabled for the business. Core modules are always on. */

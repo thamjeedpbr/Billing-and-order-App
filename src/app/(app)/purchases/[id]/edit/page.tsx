@@ -16,5 +16,5 @@ export default async function EditPurchase({ params }: { params: Promise<{ id: s
     discountType: p.discountType, discountValue: p.discountValue, shippingCharges: p.shippingCharges, otherCharges: p.otherCharges,
     lines: p.lines.map((r) => ({ key: String(r.l.id), variationId: r.l.variationId, name: r.l.description || r.productName + (r.variationName !== "DEFAULT" ? ` - ${r.variationName}` : ""), isCustom: r.sku?.startsWith("CUSTOM-") ?? false, sku: r.sku, unit: r.unit ?? "", quantity: String(Number(r.l.quantity)), unitPrice: String(Number(r.l.unitPriceBeforeDiscount)), priceMode: "exclusive" as const, discountType: (r.l.lineDiscountType ?? "") as "" | "fixed" | "percentage", discountValue: String(Number(r.l.lineDiscountValue)), taxCategoryId: r.l.taxCategoryId ? String(r.l.taxCategoryId) : "", taxRate: Number(r.l.taxRate), sellPriceInc: r.l.sellPriceInc ? String(Number(r.l.sellPriceInc)) : "", note: r.l.note ?? "", trackBatches: r.trackBatches, trackExpiry: r.trackExpiry })),
   };
-  return <PurchaseForm initial={initial} {...o} canAddProduct={can(session, "product.create")} />;
+  return <PurchaseForm initial={initial} {...o} canAddProduct={can(session, "product.create")} canAttachBill={can(session, "purchase.attach_bill")} />;
 }

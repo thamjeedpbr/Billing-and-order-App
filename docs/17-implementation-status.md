@@ -316,3 +316,10 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - **Screens** (mock-up `docs/mockups/whatsapp-inbox.html`): the inbox `/whatsapp` (chats, the open chat, reply, photo / PDF send, assign, done, customer panel with balance and last bills, Add as customer); a "WhatsApp" menu tab with the unread count; Super admin › business › WhatsApp tab and Super admin › WhatsApp list; the greyed row in Settings › Modules.
 - **Deploy:** migrations 0058 and 0059, then `pnpm db:seed` for the `whatsapp.*` keys.
 - **Not built yet:** templates, automatic bill / receipt messages (W2), orders from a chat (W3), bot and flows (W4).
+
+## Supplier's bill on purchases, 2026-11-28 — modules/purchases.md › Supplier's bill (files)
+- Attach the supplier's bill (one PDF, several photos or PDFs) on Buy stock, the purchase page and Simple POS › Buy stock; view, download and remove on the purchase page.
+- Shrunk in the browser first (`components/purchases/shrinkBill.ts`): photos to 2000 px WebP 0.8; PDFs re-encode their large JPEG images and are rewritten with object streams (`pdf-lib`); originals kept when that saves under 5 %; 5 MB per file after shrinking, 12 per purchase.
+- Saved in the business's selected store at `<bid>/purchases/<supplier>/<date>/<no>-<random>.<ext>` (`lib/purchase-bills.ts`), shared `attachments` table (entity `purchase`, kind `bill`). No migration. Signed download links (`Store.sign` takes a file name).
+- New permission `purchase.attach_bill` (run `pnpm db:seed`; roles with `purchase.create` get it). Removing an attachment now checks it belongs to the record the caller may edit.
+- Tests: `tests/purchase-bills.test.ts` (folder / key rules, shrink decisions, download names, the PDF rewrite in `lib/pdf-shrink.ts` on a real PDF with a stand-in for the browser's JPEG encoder). Not yet tried in a browser or against an S3 / R2 store.

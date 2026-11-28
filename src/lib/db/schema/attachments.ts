@@ -8,10 +8,12 @@ import { users } from "./auth";
  * ID proof, a rental customer's ID proof. Files sit in the private `attachments` bucket (lib/files/storage.ts) under
  * `<business_id>/<entity>/<entity_id>/<name>`; the browser only ever gets short-lived signed links.
  */
-/** `rental_booking`: photos of one rented unit at hand over / take back (keyed by its booking, so a swap keeps each unit's own). */
-export const ATTACHMENT_ENTITIES = ["repair_job", "used_device", "rental", "contact", "rental_booking"] as const;
+/** `rental_booking`: photos of one rented unit at hand over / take back (keyed by its booking, so a swap keeps each unit's own).
+ *  `purchase`: the supplier's bill (kind `bill`) on a purchase document, stored under `<bid>/purchases/<supplier>/<date>/…`
+ *  (lib/purchase-bills.ts). */
+export const ATTACHMENT_ENTITIES = ["repair_job", "used_device", "rental", "contact", "rental_booking", "purchase"] as const;
 export type AttachmentEntity = (typeof ATTACHMENT_ENTITIES)[number];
-export const ATTACHMENT_KINDS = ["photo", "before", "after", "id_proof", "document", "signature", "return_photo"] as const;
+export const ATTACHMENT_KINDS = ["photo", "before", "after", "id_proof", "document", "signature", "return_photo", "bill"] as const;
 export type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];
 
 export const attachments = pgTable("attachments", {

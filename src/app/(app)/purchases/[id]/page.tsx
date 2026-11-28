@@ -10,6 +10,9 @@ import { PurchaseStatusActions } from "@/components/purchases/StatusActions";
 import { fmt } from "@/components/documents/money";
 import { fmtDateTime, fmtDate } from "@/lib/format";
 import { CancelReturnButton } from "@/components/returns/CancelReturnButton";
+import { getDb } from "@/lib/db/client";
+import { listPurchaseBills } from "@/lib/services/attachments";
+import { SupplierBills } from "@/components/purchases/SupplierBills";
 
 const STATUS_TONE: Record<string, "neutral" | "green" | "amber" | "red" | "blue"> = { ordered: "blue", partially_received: "amber", received: "green", cancelled: "red" };
 /** The stock and payment states in the shop's words, as on the Purchases list. */
@@ -22,6 +25,9 @@ export default async function PurchaseView({ params, searchParams }: { params: P
   const session = await requirePermission("purchase.view_all");
   const [p, o, returns] = await Promise.all([getPurchase(session, Number(id)), purchaseFormOptions(session), purchaseReturns(session, Number(id))]);
   if (!p) notFound();
+  // the supplier's bill (photos / PDF): seen with purchase.view_attachments, added and removed with purchase.attach_bill
+  const canAttach = can(session, "purchase.attach_bill"), canSeeBills = canAttach || can(session, "purchase.view_attachments");
+  const bills = canSeeBills ? await listPurchaseBills(await getDb(), session.business!.id, p.id) : [];
   const returned = returns.reduce((a, r) => a + Number(r.d.grandTotal), 0);
   const sym = o.sym; const due = Number(p.grandTotal) - Number(p.paidTotal) - returned;
   const open = p.status === "ordered" || p.status === "partially_received";
@@ -91,6 +97,7 @@ export default async function PurchaseView({ params, searchParams }: { params: P
             <div className="flex items-end justify-between border-t border-line bg-zebra px-3 py-2"><span className="text-[12.5px] font-semibold text-ink-soft">{p.status === "cancelled" ? "Cancelled · nothing to pay" : due > 0.005 ? "Still to pay the supplier" : "Fully paid · nothing due"}</span><span className={`text-[22px] font-semibold leading-none tabular-nums ${p.status !== "cancelled" && due > 0.005 ? "text-accent-2" : "text-ink-soft"}`}>{fmt(p.status === "cancelled" ? 0 : Math.max(due, 0), sym)}</span></div>
             {p.status !== "cancelled" && can(session, "purchase.add_payment") && <div className="p-3"><PurchasePaymentForm id={p.id} docNo={p.docNo} supplier={p.supplier?.displayName} supplierId={p.contactId} due={due} methods={o.methods} accounts={o.accounts} sym={sym} /></div>}
           </div>
+          {canSeeBills && <SupplierBills purchaseId={p.id} initial={bills} canEdit={canAttach && p.status !== "cancelled"} />}
           {p.payments.length > 0 && <Card><h2>Payments</h2><ul className="divide-y divide-line-soft text-[12.5px]">{p.payments.map((x) => <li key={x.p.id} className="flex items-center gap-2 py-1.5"><span className="tabular-nums text-ink-soft">{fmtDate(x.p.paidAt)}</span><span className="flex-1">{x.method}{x.account ? ` · ${x.account}` : ""}{x.p.referenceNo ? ` · ${x.p.referenceNo}` : ""}</span><span className="font-semibold tabular-nums">{fmt(x.amount, sym)}</span>{can(session, "purchase.delete_payment") && <DeletePaymentButton paymentId={x.p.id} />}</li>)}</ul></Card>}
           <Card><h2>Details</h2><dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12.5px]"><dt className="text-ink-soft">Supplier</dt><dd><Link href={`/contacts/${p.contactId}`} className="text-brand hover:underline">{p.supplier?.displayName}</Link></dd><dt className="text-ink-soft">Expected</dt><dd>{p.expectedAt ? fmtDate(p.expectedAt) : "—"}</dd><dt className="text-ink-soft">Created by</dt><dd>{p.createdByName}</dd><dt className="text-ink-soft">Created</dt><dd>{fmtDateTime(p.createdAt)}</dd></dl></Card>
         </div>
