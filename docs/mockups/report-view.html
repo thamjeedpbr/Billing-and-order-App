@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock-up: report view page (standard layout)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --brand: #0B3D91; --brand-2: #124AA6; --brand-soft: #E8F0FD; --accent: #1A5FE0;
+    --ink: #121C2E; --ink-soft: #5B6882; --line: #D5DEEA; --line-soft: #E6ECF5; --zebra: #F4F7FC;
+    --app: #F1F4F9; --stop: #C62828;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); background: #dfe5ee; }
+  .doc { max-width: 1240px; margin: 0 auto; padding: 24px 20px 60px; }
+  .doc > h1 { font-size: 20px; margin: 0 0 4px; }
+  .doc > p.lead { margin: 0 0 18px; color: var(--ink-soft); max-width: 72ch; }
+  .caption { margin: 28px 0 8px; font-weight: 600; }
+  .caption span { font-weight: 400; color: var(--ink-soft); }
+
+  /* the app frame */
+  .frame { background: var(--app); border: 1px solid #c9d2df; border-radius: 10px; overflow: hidden; }
+  .band { height: 44px; background: var(--brand); color: #fff; display: flex; align-items: center; gap: 10px; padding: 0 14px; font-size: 13px; }
+  .band .logo { width: 24px; height: 24px; border-radius: 6px; background: #fff; color: var(--brand); display: grid; place-items: center; font-weight: 600; }
+  .band .sp { flex: 1; }
+  .band .pill { border: 1px solid rgba(255,255,255,.3); border-radius: 6px; padding: 3px 9px; }
+  .page { padding: 14px 16px 16px; }
+
+  /* 1 · header */
+  .back { display: inline-flex; align-items: center; gap: 2px; color: var(--ink-soft); font-size: 13px; font-weight: 500; text-decoration: none; border-radius: 6px; padding: 2px 6px 2px 2px; margin-left: -2px; }
+  .back:hover { background: var(--brand-soft); color: var(--ink); }
+  .head { display: flex; align-items: flex-start; gap: 12px; margin-top: 2px; }
+  .head .t { flex: 1; min-width: 0; }
+  .head h2 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.01em; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .head h2 .period { font-size: 14px; font-weight: 500; color: var(--brand); background: var(--brand-soft); border-radius: 6px; padding: 1px 8px; }
+  .head h2 .period.now { color: var(--ink-soft); background: #e9edf3; }
+  .head .desc { margin: 3px 0 0; color: var(--ink-soft); font-size: 13px; max-width: 80ch; }
+  .actions { display: flex; gap: 6px; flex-shrink: 0; }
+  .btn { height: 32px; display: inline-flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--line); background: #fff; border-radius: 7px; font: 600 13px/1 inherit; color: var(--ink); cursor: pointer; text-decoration: none; }
+  .btn:hover { border-color: var(--accent); }
+  .btn:focus-visible, .tab:focus-visible, .seg a:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .kbd { font: 500 11px/1 inherit; color: var(--ink-soft); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 2px 5px; background: var(--zebra); min-width: 18px; text-align: center; }
+  .btn.more { padding: 0 8px; }
+
+  /* 2 · tabs */
+  .tabs { display: flex; gap: 2px; margin: 12px 0 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
+  .tab { display: inline-flex; align-items: center; gap: 7px; padding: 8px 11px 9px; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--ink-soft); font-weight: 500; text-decoration: none; white-space: nowrap; font-size: 13.5px; }
+  .tab:hover { color: var(--ink); }
+  .tab.on { color: var(--brand); border-bottom-color: var(--brand); font-weight: 600; }
+  .tab .kbd { font-size: 10px; padding: 1px 4px; min-width: 15px; }
+  .tab.on .kbd { color: var(--brand); border-color: #b9cdf3; background: #fff; }
+  .tab .n { font-size: 11.5px; color: var(--ink-soft); background: #e9edf3; border-radius: 9px; padding: 0 6px; }
+  .tab.on .n { background: var(--brand-soft); color: var(--brand); }
+
+  /* 3 · filters */
+  .filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 0; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; background: #fff; overflow: hidden; }
+  .seg a { padding: 0 10px; height: 32px; display: inline-flex; align-items: center; color: var(--ink); text-decoration: none; font-size: 13px; border-right: 1px solid var(--line-soft); white-space: nowrap; }
+  .seg a:last-child { border-right: 0; }
+  .seg a.on { background: var(--brand); color: #fff; font-weight: 600; }
+  .seg a.dates { color: var(--accent); font-weight: 500; }
+  .field { height: 32px; border: 1px solid var(--line); border-radius: 7px; background: #fff; padding: 0 10px; font: 13px inherit; color: var(--ink); }
+  select.field { padding-right: 26px; appearance: none; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%235B6882' fill='none' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 9px center; }
+  .search { position: relative; }
+  .search .field { padding-left: 28px; width: 260px; }
+  .search svg { position: absolute; left: 9px; top: 9px; }
+  .search .kbd { position: absolute; right: 6px; top: 7px; }
+  .reset { color: var(--accent); font-size: 13px; text-decoration: none; }
+
+  /* 4 · the sheet: totals band + note + table + row count, one panel */
+  .sheet { background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); border-bottom: 1px solid var(--line); }
+  .total { padding: 10px 14px 11px; border-right: 1px solid var(--line-soft); }
+  .total:last-child { border-right: 0; }
+  .total .l { font-size: 12.5px; color: var(--ink-soft); }
+  .total .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; letter-spacing: -.01em; }
+  .total .v.blue { color: var(--accent); }
+  .total .v.red { color: var(--stop); }
+  .total .h { font-size: 12px; color: var(--ink-soft); margin-top: 1px; }
+  .note { display: flex; gap: 8px; align-items: flex-start; padding: 8px 14px; font-size: 12.5px; color: var(--ink-soft); background: var(--zebra); border-bottom: 1px solid var(--line-soft); }
+  .note svg { flex-shrink: 0; margin-top: 2px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font-weight: 600; font-size: 12.5px; color: var(--ink-soft); padding: 8px 14px; border-bottom: 1px solid var(--line); background: #fff; position: sticky; top: 0; white-space: nowrap; }
+  th.sorted { color: var(--ink); }
+  th .arr { color: var(--accent); }
+  td { padding: 7px 14px; border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
+  .sheet { overflow-x: auto; }
+  tbody tr:nth-child(even) td { background: #fafbfe; }
+  tbody tr:hover td { background: var(--brand-soft); }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  td a { color: var(--accent); text-decoration: none; font-weight: 500; }
+  td.neg { color: var(--stop); }
+  td.group { font-weight: 600; color: var(--ink); background: #fff !important; padding-top: 12px; border-bottom-color: var(--line); }
+  tfoot td { font-weight: 600; background: var(--zebra); border-top: 1px solid var(--line); border-bottom: 0; }
+  .foot { display: flex; justify-content: space-between; padding: 7px 14px; font-size: 12px; color: var(--ink-soft); border-top: 1px solid var(--line-soft); }
+  .empty { padding: 36px 14px; text-align: center; color: var(--ink-soft); }
+  .empty b { display: block; color: var(--ink); font-weight: 600; margin-bottom: 2px; }
+
+  /* phone */
+  .phone { width: 390px; }
+  .phone .head { flex-direction: column; gap: 8px; }
+  .phone .actions { width: 100%; overflow-x: auto; }
+  .phone .actions .kbd, .phone .tab .kbd { display: none; }
+  .phone .filters { flex-wrap: nowrap; overflow-x: auto; }
+  .phone .totals { grid-template-columns: 1fr 1fr; }
+  .phone .total:nth-child(2) { border-right: 0; }
+  .phone .total:nth-child(-n+2) { border-bottom: 1px solid var(--line-soft); }
+  .phone td:first-child, .phone th:first-child { position: sticky; left: 0; background: #fff; }
+
+  .rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px 26px; margin: 10px 0 0; padding: 0; list-style: none; color: var(--ink); }
+  .rules li { padding-left: 14px; border-left: 2px solid var(--brand); font-size: 13.5px; }
+  .rules li b { display: block; }
+  .row { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="doc">
+  <h1>Report view page: one standard layout for every report</h1>
+  <p class="lead">Mock-up for approval. Every report (Sales, Stock, GST, Repairs, Rentals, Lanes…) gets the same four parts in the same order, with each shortcut shown on the button it presses.</p>
+
+  <ul class="rules">
+    <li><b>Header</b>‹ Reports, the title with the period beside it, a one-line description. Actions always on the right: Print, Export CSV, then More for related screens.</li>
+    <li><b>Tabs</b>Plain underline tabs instead of the big icon tiles. A count when the tab lists rows. Keys 1–9 switch tab.</li>
+    <li><b>Filters</b>One line: period, then dates, location and the report's own selects, then search. A select applies as soon as it changes; no Run button. Reset only when something is set.</li>
+    <li><b>One sheet</b>Totals, the note and the table in one white panel, so the figures read as one report. Totals row pinned at the bottom, row count under it.</li>
+  </ul>
+
+  <p class="caption">Rental report, Summary tab <span>(a report with dates, desktop)</span></p>
+  <div class="frame">
+    <div class="band"><span class="logo">D</span><span>Demo Chicken Stall</span><span class="sp"></span><span class="pill">Actions</span></div>
+    <div class="page">
+      <a class="back" href="#"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 18l-6-6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>Reports</a>
+      <div class="head">
+        <div class="t">
+          <h2>Rental report <span class="period">This month, 1–28 Nov 2026</span></h2>
+          <p class="desc">Rental income, late fees and damage, how busy each item and unit is, overdue items and deposits held.</p>
+        </div>
+        <div class="actions">
+          <a class="btn" href="#">Print <span class="kbd">P</span></a>
+          <a class="btn" href="#">Export CSV <span class="kbd">X</span></a>
+          <a class="btn more" href="#">Rentals</a>
+        </div>
+      </div>
+
+      <nav class="tabs" aria-label="Report view">
+        <a class="tab on" href="#"><span class="kbd">1</span>Summary</a>
+        <a class="tab" href="#"><span class="kbd">2</span>By item <span class="n">12</span></a>
+        <a class="tab" href="#"><span class="kbd">3</span>By unit <span class="n">40</span></a>
+        <a class="tab" href="#"><span class="kbd">4</span>By status</a>
+        <a class="tab" href="#"><span class="kbd">5</span>Overdue <span class="n">3</span></a>
+        <a class="tab" href="#"><span class="kbd">6</span>Deposits held <span class="n">7</span></a>
+      </nav>
+
+      <div class="filters">
+        <div class="seg"><a href="#">Today</a><a href="#">7 days</a><a class="on" href="#">This month</a><a href="#">30 days</a><a href="#">90 days</a><a href="#">This FY</a><a class="dates" href="#">Pick dates…</a></div>
+      </div>
+
+      <div class="sheet">
+        <div class="totals">
+          <div class="total"><div class="l">Rental income billed</div><div class="v blue">₹1,24,600.00</div><div class="h">38 bills, ₹1,02,350.00 paid</div></div>
+          <div class="total"><div class="l">Late fees and damage</div><div class="v">₹8,450.00</div><div class="h">Late ₹5,200.00, damage ₹3,250.00</div></div>
+          <div class="total"><div class="l">Deposits held now</div><div class="v">₹42,000.00</div><div class="h">7 rentals</div></div>
+          <div class="total"><div class="l">Overdue now</div><div class="v red">3</div><div class="h">Late fees so far ₹1,800.00</div></div>
+        </div>
+        <div class="note"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01" stroke-linecap="round"/></svg>Income is counted on the bill date. Rent, late fees and damage come from rentals whose last bill falls in the dates chosen.</div>
+        <table>
+          <thead><tr><th>Item</th><th class="num">Count</th><th class="num">Amount</th></tr></thead>
+          <tbody>
+            <tr><td class="group" colspan="3">Income</td></tr>
+            <tr><td>Rental income billed</td><td class="num">38</td><td class="num">₹1,24,600.00</td></tr>
+            <tr><td>Paid on those bills</td><td class="num"></td><td class="num">₹1,02,350.00</td></tr>
+            <tr><td>Rent</td><td class="num">31</td><td class="num">₹1,05,900.00</td></tr>
+            <tr><td>Insurance</td><td class="num"></td><td class="num">₹6,400.00</td></tr>
+            <tr><td>Late fees</td><td class="num"></td><td class="num">₹5,200.00</td></tr>
+            <tr><td class="group" colspan="3">Cash flow</td></tr>
+            <tr><td>Money in (advances and bill payments)</td><td class="num"></td><td class="num">₹1,18,700.00</td></tr>
+            <tr><td>Deposits taken</td><td class="num"></td><td class="num">₹56,000.00</td></tr>
+            <tr><td>Refunded</td><td class="num"></td><td class="num neg">−₹4,500.00</td></tr>
+            <tr><td>Deposits refunded</td><td class="num"></td><td class="num neg">−₹14,000.00</td></tr>
+          </tbody>
+          <tfoot><tr><td>Net cash</td><td class="num"></td><td class="num">₹1,56,200.00</td></tr></tfoot>
+        </table>
+        <div class="foot"><span>Press ? for every key on this page</span><span>11 rows</span></div>
+      </div>
+    </div>
+  </div>
+
+  <p class="caption">Used device reports, Dues tab <span>(a tab with no dates, a search and a related screen under More)</span></p>
+  <div class="frame">
+    <div class="band"><span class="logo">D</span><span>Demo Chicken Stall</span><span class="sp"></span><span class="pill">Actions</span></div>
+    <div class="page">
+      <a class="back" href="#"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 18l-6-6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>Reports</a>
+      <div class="head">
+        <div class="t">
+          <h2>Used device reports <span class="period now">As of now</span></h2>
+          <p class="desc">Every device bought and sold, seller and buyer dues, used stock and its age, profit per device, brands and margin-scheme sales.</p>
+        </div>
+        <div class="actions">
+          <a class="btn" href="#">Print <span class="kbd">P</span></a>
+          <a class="btn" href="#">Export CSV <span class="kbd">X</span></a>
+          <a class="btn more" href="#">More <svg width="10" height="6"><path d="M1 1l4 4 4-4" stroke="#5B6882" fill="none" stroke-width="1.5"/></svg></a>
+        </div>
+      </div>
+
+      <nav class="tabs" aria-label="Report view">
+        <a class="tab" href="#"><span class="kbd">1</span>All devices</a>
+        <a class="tab on" href="#"><span class="kbd">2</span>Dues <span class="n">5</span></a>
+        <a class="tab" href="#"><span class="kbd">3</span>Used stock</a>
+        <a class="tab" href="#"><span class="kbd">4</span>Profit per device</a>
+        <a class="tab" href="#"><span class="kbd">5</span>Bought / sold</a>
+        <a class="tab" href="#"><span class="kbd">6</span>By brand / model</a>
+        <a class="tab" href="#"><span class="kbd">7</span>Margin scheme</a>
+      </nav>
+
+      <div class="filters">
+        <span class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#5B6882" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5" stroke-linecap="round"/></svg><input class="field" placeholder="Name, mobile, number, IMEI"><span class="kbd">F3</span></span>
+        <select class="field"><option>All shops</option></select>
+      </div>
+
+      <div class="sheet">
+        <div class="totals">
+          <div class="total"><div class="l">Due to sellers (2)</div><div class="v">₹18,500.00</div></div>
+          <div class="total"><div class="l">Due from buyers (3)</div><div class="v red">₹9,200.00</div></div>
+        </div>
+        <table>
+          <thead><tr><th>Who</th><th>Date</th><th>Number</th><th>Name</th><th>Phone</th><th class="num">Total</th><th class="num">Paid</th><th class="num sorted">Due <span class="arr">↓</span></th><th class="num">Days</th></tr></thead>
+          <tbody>
+            <tr><td>We owe the seller</td><td>14 Nov 2026</td><td><a href="#">UD-26-0041</a></td><td>Rahul K</td><td>iPhone 13 128 GB</td><td class="num">₹32,000.00</td><td class="num">₹20,000.00</td><td class="num">₹12,000.00</td><td class="num">14</td></tr>
+            <tr><td>Buyer owes us</td><td>20 Nov 2026</td><td><a href="#">INV-26-0388</a></td><td>Anu Traders</td><td>Galaxy S22</td><td class="num">₹24,500.00</td><td class="num">₹18,000.00</td><td class="num">₹6,500.00</td><td class="num">8</td></tr>
+            <tr><td>We owe the seller</td><td>22 Nov 2026</td><td><a href="#">UD-26-0044</a></td><td>Faisal M</td><td>Pixel 7</td><td class="num">₹14,500.00</td><td class="num">₹8,000.00</td><td class="num">₹6,500.00</td><td class="num">6</td></tr>
+            <tr><td>Buyer owes us</td><td>25 Nov 2026</td><td><a href="#">INV-26-0402</a></td><td>Walk-in customer</td><td>Redmi Note 12</td><td class="num">₹11,000.00</td><td class="num">₹9,000.00</td><td class="num">₹2,000.00</td><td class="num">3</td></tr>
+            <tr><td>Buyer owes us</td><td>27 Nov 2026</td><td><a href="#">INV-26-0411</a></td><td>Sreeja P</td><td>iPhone 12</td><td class="num">₹27,700.00</td><td class="num">₹27,000.00</td><td class="num">₹700.00</td><td class="num">1</td></tr>
+          </tbody>
+        </table>
+        <div class="foot"><span>Press ? for every key on this page</span><span>5 rows</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div>
+      <p class="caption">On a phone <span>(keys hidden; tabs, filters and buttons scroll sideways)</span></p>
+      <div class="frame phone">
+        <div class="band"><span class="logo">D</span><span>Demo Chicken Stall</span></div>
+        <div class="page">
+          <a class="back" href="#"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 18l-6-6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>Reports</a>
+          <div class="head">
+            <div class="t"><h2>Rental report <span class="period">This month</span></h2></div>
+            <div class="actions"><a class="btn" href="#">Print</a><a class="btn" href="#">Export CSV</a><a class="btn more" href="#">Rentals</a></div>
+          </div>
+          <nav class="tabs"><a class="tab on" href="#">Summary</a><a class="tab" href="#">By item <span class="n">12</span></a><a class="tab" href="#">By unit</a><a class="tab" href="#">By status</a></nav>
+          <div class="filters"><div class="seg"><a href="#">Today</a><a href="#">7 days</a><a class="on" href="#">This month</a><a href="#">30 days</a><a class="dates" href="#">Pick dates…</a></div></div>
+          <div class="sheet">
+            <div class="totals">
+              <div class="total"><div class="l">Income billed</div><div class="v blue">₹1,24,600</div></div>
+              <div class="total"><div class="l">Late + damage</div><div class="v">₹8,450</div></div>
+              <div class="total"><div class="l">Deposits held</div><div class="v">₹42,000</div></div>
+              <div class="total"><div class="l">Overdue now</div><div class="v red">3</div></div>
+            </div>
+            <table>
+              <thead><tr><th>Item</th><th class="num">Amount</th></tr></thead>
+              <tbody><tr><td>Rental income billed</td><td class="num">₹1,24,600.00</td></tr><tr><td>Rent</td><td class="num">₹1,05,900.00</td></tr><tr><td>Late fees</td><td class="num">₹5,200.00</td></tr></tbody>
+            </table>
+            <div class="foot"><span></span><span>11 rows</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div style="flex:1;min-width:300px">
+      <p class="caption">What changes against today</p>
+      <ul class="rules" style="grid-template-columns:1fr">
+        <li><b>Shortcuts on their buttons</b>The separate key line ("P print · X export CSV · A all reports · ? all keys") goes. Each key shows on the thing it presses: Print P, Export X, Download D, tabs 1–9, search F3, Esc for ‹ Reports. ? stays in the footer for the full list.</li>
+        <li><b>One place for actions</b>Print and Export move up beside the title (today Export sits in the filter bar and Print drops onto a line by itself). "All reports" goes; ‹ Reports does that.</li>
+        <li><b>Lighter tabs</b>The big icon tiles (where every tab showed the same bill icon) become underline tabs with counts.</li>
+        <li><b>The period is part of the title</b>"This month, 1–28 Nov 2026" or "As of now" next to the name, so a printout or screenshot says which dates it covers.</li>
+        <li><b>Totals and table together</b>The KPI cards become a totals band at the top of the table's sheet. Section rows (Income, Cash flow) group long summaries.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+</body>
+</html>

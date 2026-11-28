@@ -19,6 +19,8 @@ export type Column = {
   num?: boolean;
   /** Skip in the totals row even though numeric (e.g. a unit price). */
   noTotal?: boolean;
+  /** On screen and in print, rows are grouped under a heading row per value of this column (while unsorted); CSV keeps it a column. */
+  group?: boolean;
 };
 export type Cell = string | number | null | undefined;
 export type Row = Record<string, Cell>;

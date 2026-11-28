@@ -74,7 +74,7 @@ async function run(session: Session, f: ReportFilters): Promise<ReportResult> {
       const line = (section: string, item: string, amount: string | null, count?: number): Row => ({ section, item, amount, count: count ?? null });
       return {
         kpis,
-        columns: [c("section", "Section"), c("item", "Item"), c("count", "Count", "int", { noTotal: true }), c("amount", "Amount", "money", { noTotal: true })],
+        columns: [c("section", "Section", "text", { group: true }), c("item", "Item"), c("count", "Count", "int", { noTotal: true }), c("amount", "Amount", "money", { noTotal: true })],
         rows: [
           line("Income", "Rental income billed", s.billed, s.bills), line("Income", "Paid on those bills", s.paid),
           line("Income", "Rent", s.rent, s.rentals), line("Income", "Insurance", s.insurance), line("Income", "Late fees", s.lateFees),

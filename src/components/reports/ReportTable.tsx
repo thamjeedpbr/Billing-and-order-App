@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Fragment } from "react";
 import { Badge, SortTh, STAT_STRIP } from "@/components/ui";
 import { fmtDate, fmtDateTime, money, qty } from "@/lib/format";
 import type { Column, ReportResult, Cell } from "@/lib/reports/types";
@@ -28,15 +29,19 @@ export function ReportTable({ result, sym, sort, sortHref, print }: { result: Re
   const { rows } = result;
   const totals = result.totals === null ? null : result.totals ?? sumRows(result.columns, rows);
   // Screen: detail columns ride under the column they describe (lib/reports/fold.ts). Print keeps every column.
-  const columns = print ? result.columns.map((c) => ({ ...c, sub: [] as Column[] })) : foldColumns(result.columns);
+  // a `group` column becomes heading rows (Income, Cash flow…) while the rows keep their own order
+  const groupBy = !sort ? result.columns.find((c) => c.group) : undefined;
+  const visible = groupBy ? result.columns.filter((c) => c !== groupBy) : result.columns;
+  const columns = print ? visible.map((c) => ({ ...c, sub: [] as Column[] })) : foldColumns(visible);
   const hasTotals = !!totals && Object.keys(totals).length > 0 && rows.length > 0;
   return (
     <table className={print ? "dt" : "dt report-grid"}>
       <thead><tr>{columns.map((c) => print || !sortHref ? <th key={c.key} className={isNum(c) ? "num" : undefined}>{c.label}</th> : <SortTh key={c.key} col={c.key} label={c.label} sort={sort ?? ""} href={sortHref} className={isNum(c) ? "num" : undefined} />)}</tr></thead>
       <tbody>
         {rows.length === 0 && <tr><td colSpan={columns.length} className="py-8 text-center text-ink-soft">Nothing in this window.</td></tr>}
-        {rows.map((r, i) => (
-          <tr key={i}>
+        {rows.map((r, i) => (<Fragment key={i}>
+          {groupBy && (i === 0 || rows[i - 1]![groupBy.key] !== r[groupBy.key]) && <tr><td colSpan={columns.length} className={`font-semibold text-ink ${i ? "pt-3" : ""}`}>{r[groupBy.key] ?? "—"}</td></tr>}
+          <tr>
             {columns.map((c) => {
               const text = cell(c, r[c.key], sym);
               const href = c.href ? r[c.href] : null;
@@ -46,7 +51,7 @@ export function ReportTable({ result, sym, sort, sortHref, print }: { result: Re
               return <td key={c.key} className={isNum(c) ? "num whitespace-nowrap tabular-nums" : c.kind === "mono" ? "whitespace-nowrap font-mono text-[11.5px]" : c.kind === "date" || c.kind === "datetime" ? "whitespace-nowrap tabular-nums" : undefined}>{main}{sub && <div className="whitespace-nowrap font-sans text-[11px] font-normal tabular-nums text-ink-soft">{sub}</div>}</td>;
             })}
           </tr>
-        ))}
+        </Fragment>))}
       </tbody>
       {hasTotals && (
         <tfoot className={print ? undefined : "sticky bottom-0"}>
@@ -57,6 +62,46 @@ export function ReportTable({ result, sym, sort, sortHref, print }: { result: Re
   );
 }
 
+const TONE = { neutral: "text-ink", green: "text-accent", amber: "text-ink", red: "text-stop", blue: "text-accent" };
+
+/**
+ * The report sheet (docs/mockups/report-view.html): totals band, the note, the table and the row count in one white
+ * panel, so a report's figures read as one thing. The totals band replaces the separate KPI cards on screen.
+ */
+export function ReportSheet({ result, sym, sort, sortHref }: { result: ReportResult; sym: string; sort?: string; sortHref?: (s: string) => string }) {
+  const kpis = result.kpis ?? [];
+  const note = [result.note, result.truncated ? "Showing the first rows only — narrow the window or filters to see the rest." : ""].filter(Boolean).join(" ");
+  return (
+    <div className="overflow-hidden rounded-[10px] border border-line bg-white">
+      {kpis.length > 0 && (
+        <div className="grid border-b border-line max-sm:!grid-cols-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))" }}>
+          {kpis.map((k) => (
+            <div key={k.label} className="min-w-0 border-r border-line-soft px-3.5 pb-2.5 pt-2 last:border-r-0 max-sm:border-b">
+              <div className="truncate text-[12.5px] text-ink-soft" title={k.label}>{k.label}</div>
+              <div className={`mt-0.5 truncate text-[20px] font-semibold tabular-nums tracking-tight max-sm:text-[17px] ${TONE[k.tone ?? "neutral"]}`}>{cell({ key: "", label: "", kind: k.kind === "text" ? "text" : k.kind ?? "money" }, k.value, sym)}</div>
+              {k.hint && <div className="truncate text-[12px] text-ink-soft" title={k.hint}>{k.hint}</div>}
+            </div>
+          ))}
+        </div>
+      )}
+      {note && (
+        <p className="flex items-start gap-2 border-b border-line-soft bg-zebra px-3.5 py-2 text-[12.5px] text-ink-soft">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="mt-0.5 h-3.5 w-3.5 shrink-0"><circle cx="12" cy="12" r="9" /><path strokeLinecap="round" d="M12 11v5M12 8h.01" /></svg>{note}
+        </p>
+      )}
+      <div className="overflow-auto">
+        <ReportTable result={result} sym={sym} sort={sort} sortHref={sortHref} />
+      </div>
+      <div className="flex justify-between gap-3 border-t border-line-soft px-3.5 py-1.5 text-[12px] text-ink-soft">
+        <span className="max-lg:hidden">Press <span className="kbd">?</span> for every key on this page</span>
+        <span className="sm:hidden">{result.columns.length > 3 ? "Swipe the table sideways — the first column stays put" : ""}</span>
+        <span className="ml-auto">{result.rows.length} row{result.rows.length === 1 ? "" : "s"}</span>
+      </div>
+    </div>
+  );
+}
+
+/** KPI cards above a table: the print views and pages outside the report screen. */
 export function KpiRow({ kpis, sym }: { kpis: ReportResult["kpis"]; sym: string }) {
   if (!kpis?.length) return null;
   const tone = { neutral: "text-ink", green: "text-accent", amber: "text-accent-2", red: "text-red-700", blue: "text-brand-2" };

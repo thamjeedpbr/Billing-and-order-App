@@ -115,12 +115,24 @@ export function Badge({ children, tone = "neutral" }: { children: ReactNode; ton
 
 /** Page header: title on the left, actions on the right. Pinned to the top of the page while the grid scrolls. */
 /** `tabs` sit between the title and the actions (their own full-width row on narrow screens). */
-export function PageHeader({ title, subtitle, actions, tabs }: { title: string; subtitle?: string; actions?: ReactNode; tabs?: ReactNode }) {
+/**
+ * List / report page header. `badge` sits beside the title (a report's period); `desc` is one line under it. With
+ * `desc` the back link gets its own line above the title (the report layout, docs/mockups/report-view.html).
+ */
+export function PageHeader({ title, subtitle, actions, tabs, badge, desc }: { title: string; subtitle?: string; actions?: ReactNode; tabs?: ReactNode; badge?: ReactNode; desc?: ReactNode }) {
   return (
     // Container query: inline only when the header itself is wide enough (a side form narrows it, not the window).
     <Pinned slot="ph" className="@container sticky -top-3 z-20 -mx-3 -mt-3 mb-2 bg-app px-3 pt-3 pb-2 sm:-top-4 sm:-mx-4 sm:-mt-4 sm:px-4 sm:pt-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 items-baseline gap-2"><SectionBack /><h1 className="shrink-0 text-[22px] font-semibold tracking-tight text-ink">{title}</h1>{subtitle && <span className="min-w-0 truncate text-[13px] text-ink-soft">{subtitle}</span>}</div>
+      {desc !== undefined && <div className="-mt-1 mb-0.5 flex"><SectionBack /></div>}
+      <div className={cx("flex flex-wrap justify-between gap-2", desc !== undefined ? "items-start" : "items-center")}>
+        {desc !== undefined ? (
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1"><h1 className="text-[22px] font-semibold tracking-tight text-ink">{title}</h1>{badge}</div>
+            {desc && <p className="mt-0.5 max-w-[80ch] text-[13px] text-ink-soft max-sm:hidden">{desc}</p>}
+          </div>
+        ) : (
+          <div className="flex min-w-0 items-baseline gap-2"><SectionBack /><h1 className="shrink-0 text-[22px] font-semibold tracking-tight text-ink">{title}</h1>{badge}{subtitle && <span className="min-w-0 truncate text-[13px] text-ink-soft">{subtitle}</span>}</div>
+        )}
         {tabs && <div className="order-last w-full min-w-0 overflow-x-auto @min-[62rem]:order-none @min-[62rem]:flex @min-[62rem]:w-auto @min-[62rem]:flex-1 @min-[62rem]:justify-center">{tabs}</div>}
         {/* phones: the buttons get their own row and scroll sideways instead of pushing the page wider */}
         <div className="flex gap-2 max-sm:-mx-3 max-sm:w-[calc(100%+1.5rem)] max-sm:overflow-x-auto max-sm:px-3 max-sm:pb-0.5 max-sm:[&>*]:shrink-0">{actions}</div>
