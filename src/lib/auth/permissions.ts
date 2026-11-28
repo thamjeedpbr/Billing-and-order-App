@@ -119,7 +119,7 @@ const BASE_ROLES: Record<string, (k: string) => boolean> = {
   Cashier: (k) =>
     k.startsWith("pos.") || k.startsWith("sales_order.") || k.startsWith("cash_register.") ||
     // A counter hand who also runs a round: their own lanes, their own trips, their own figures.
-    ["lanes.view", "lanes.view_assigned_only", "lanes.set_stop_location", "lanes.reports.own", "lanes.trip.start", "lanes.trip.end", "lanes.trip.view_own"].includes(k) ||
+    ["lanes.view", "lanes.view_assigned_only", "lanes.set_stop_location", "lanes.reports.own", "lanes.dashboard_widget", "lanes.trip.start", "lanes.trip.end", "lanes.trip.view_own"].includes(k) ||
     ["sale.create", "sale.view_own", "sale.print", "sale.share", "sale.draft.create", "sale.draft.view_own", "sale.add_payment",
      "kitchen.send", "kitchen.cancel_sent", "kitchen.cancel_after_prep", "kitchen.confirm_from_counter", "kitchen.choose_station", "kitchen.edit_promised_time",
      "payment.create", "payment.view_own", "payment.refund", "payment.pay_contact_due", "contact.customer.view_all", "contact.customer.create", "product.view", "dashboard.view",

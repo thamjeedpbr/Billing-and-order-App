@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Button, Select } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
-import { hasCoords, legSize, openMapsLeg, type Point } from "@/lib/geo";
+import { formatDistance, hasCoords, legSize, mapsNavigateUrl, myPosition, nearestOf, openMapsLeg, type Point } from "@/lib/geo";
 
 export type RouteStop = Point & { contactId: number; name: string };
 
@@ -36,6 +36,23 @@ function RouteSheet({ laneId, located, onClose }: { laneId: number; located: Rou
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [size] = useState(() => legSize());
+  const [pick, setPick] = useState("");
+
+  // One shop, turn by turn from where the phone is. Google takes the live position itself, so nothing is read here
+  // unless we need it to choose the nearest.
+  const goTo = (s: RouteStop) => window.open(mapsNavigateUrl(s), "_blank", "noopener");
+  const goNearest = async () => {
+    setBusy(true); setNote("");
+    const me = await myPosition();
+    setBusy(false);
+    // Nearest among the stops not yet reached; with none left, nearest overall.
+    const pool = located.slice(reached + 1).length ? located.slice(reached + 1) : located;
+    const n = nearestOf(me, pool);
+    if (!n) { setNote("Could not read your location — pick a stop below instead."); return; }
+    setNote(`Heading to ${n.stop.name}, ${formatDistance(n.d)} away.`);
+    remember(located.indexOf(n.stop) - 1);
+    goTo(n.stop);
+  };
 
   const remember = (n: number) => { setReached(n); try { localStorage.setItem(key, String(n)); } catch { /* private mode */ } };
 
@@ -67,6 +84,21 @@ function RouteSheet({ laneId, located, onClose }: { laneId: number; located: Rou
           </Select>
         </label>
 
+        <div className="flex flex-col gap-1.5 rounded-md border border-line bg-zebra p-2">
+          <div className="text-[12px] font-semibold uppercase tracking-wider text-ink-soft">Head to one shop</div>
+          <div className="grid grid-cols-2 gap-1.5">
+            <Button type="button" variant="secondary" disabled={busy} onClick={() => void goNearest()}>◎ Nearest to me</Button>
+            <Button type="button" variant="secondary" disabled={busy} onClick={() => goTo(remaining[0] ?? located[0]!)}>Next: {(remaining[0] ?? located[0]!).name}</Button>
+          </div>
+          <div className="flex gap-1.5">
+            <Select value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Pick a stop">
+              <option value="">Pick a stop…</option>
+              {located.map((s, i) => <option key={s.contactId} value={i}>{i + 1}. {s.name}</option>)}
+            </Select>
+            <Button type="button" disabled={pick === ""} onClick={() => goTo(located[Number(pick)]!)}>Go</Button>
+          </div>
+        </div>
+
         {remaining.length === 0 ? (
           <div className="rounded-md border border-[#c9d9f8] bg-brand-soft px-3 py-2 text-accent">
             Every stop on this round is done. Set &ldquo;Reached up to&rdquo; back to start it again.
@@ -74,7 +106,7 @@ function RouteSheet({ laneId, located, onClose }: { laneId: number; located: Rou
         ) : (
           <div className="flex flex-col gap-1.5">
             <div className="text-[12px] font-semibold uppercase tracking-wider text-ink-soft">
-              {remaining.length} stop{remaining.length === 1 ? "" : "s"} left
+              Whole round in legs · {remaining.length} stop{remaining.length === 1 ? "" : "s"} left
             </div>
             {legs.map((leg, i) => {
               const lastIndex = reached + (i * size) + leg.length;

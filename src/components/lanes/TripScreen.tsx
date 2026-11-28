@@ -10,7 +10,9 @@ import { collectAtStop, endTrip, markStop } from "@/lib/services/trips";
 import { nearbyCustomers, setStopLocation } from "@/lib/services/lanes";
 import { RouteLauncher } from "@/components/lanes/RouteLauncher";
 import { LaneMap } from "@/components/lanes/LaneMap";
-import { distanceTo, formatDistance, hasCoords, myPosition, positionIfAllowed } from "@/lib/geo";
+import { LocationSheet as PinPicker } from "@/components/lanes/LocationPicker";
+import { distanceTo, firstPinned, formatDistance, hasCoords, myPosition, positionIfAllowed } from "@/lib/geo";
+import { BillSavedStrip, NearestBanner, StopAction, StopCard, StopMoreSheet, useStopFocus } from "@/components/lanes/StopParts";
 import type { TripStopRow } from "@/lib/services/trips";
 import { PhoneText } from "@/components/phone/PhoneText";
 
@@ -27,8 +29,10 @@ const NEARBY_M = 500;
  * "nearby" is a hint rather than a filter — a rep standing outside a shop should see it first without losing the
  * order the round is meant to be walked in.
  */
-export function TripScreen({ trip, stops: initialStops, figures, lane, repName, methods, accounts, sym, isMine, canSell, canCollect, canSetLocation, canEnd = true }: {
+export function TripScreen({ trip, stops: initialStops, figures, lane, repName, methods, accounts, sym, isMine, canSell, canCollect, canSetLocation, canEnd = true, businessName, focusId = null }: {
   canEnd?: boolean;
+  businessName: string;
+  focusId?: number | null;
   trip: { id: number; laneId: number; tripDate: string; status: string; startedAt: string | null; endedAt: string | null; notes: string | null };
   stops: TripStopRow[];
   figures: Figures;
@@ -46,7 +50,7 @@ export function TripScreen({ trip, stops: initialStops, figures, lane, repName, 
   const stops = initialStops;
   const [me, setMe] = useState<{ lat: number; lng: number } | null>(null);
   const [locating, setLocating] = useState(false);
-  const [sheet, setSheet] = useState<{ kind: "collect" | "skip" | "note" | "location"; stop: TripStopRow } | null>(null);
+  const [sheet, setSheet] = useState<{ kind: "collect" | "skip" | "note" | "location" | "more"; stop: TripStopRow } | null>(null);
   const [ending, setEnding] = useState(false);
   const [nearby, setNearby] = useState(false);
   const [activeStop, setActiveStop] = useState<number | null>(null);
@@ -75,6 +79,15 @@ export function TripScreen({ trip, stops: initialStops, figures, lane, repName, 
   }, [me, stops]);
 
   const live = trip.status === "in_progress";
+  const flash = useStopFocus(stops, me, focusId);
+  const [, startVisit] = useTransition();
+  const visit = (stop: TripStopRow) => startVisit(async () => {
+    const pos = await myPosition();
+    const r = await markStop({ tripStopId: stop.id, status: "visited", skipReason: null, note: null, latitude: pos?.lat ?? null, longitude: pos?.lng ?? null });
+    setSheet(null);
+    if (r.ok) router.refresh(); else toast(r.error.message, "error");
+  });
+  const saleHref = (contactId: number) => `/sales/new?contactId=${contactId}&laneId=${trip.laneId}&tripId=${trip.id}`;
 
   return (
     <div className="flex flex-col gap-3">
@@ -99,11 +112,11 @@ export function TripScreen({ trip, stops: initialStops, figures, lane, repName, 
 
         <div className="flex flex-wrap items-center gap-1.5 rounded-b-md bg-zebra px-2 py-1.5">
           <RouteLauncher laneId={trip.laneId} stops={stops.map((s) => ({ contactId: s.contactId, name: s.name, latitude: s.latitude, longitude: s.longitude }))} label="Open route in Maps" />
-          <Button type="button" variant="secondary" onClick={locate} disabled={locating}>{locating ? "Finding you…" : me ? "Update my location" : "Show what's nearby"}</Button>
-          <Link href={`/reports/lanes?laneIds=${trip.laneId}`} className="inline-flex h-[30px] items-center rounded-md border border-line bg-white px-3 text-[13px] font-semibold hover:bg-zebra">Lane report</Link>
-          <Button type="button" variant="secondary" onClick={() => setNearby(true)}>Who else is near me</Button>
+          <Button type="button" variant="secondary" onClick={locate} disabled={locating}>{locating ? "Finding you…" : me ? "◎ Update my spot" : "◎ Show nearby"}</Button>
+          <Button type="button" variant="secondary" onClick={() => setNearby(true)}>Near me, not on round</Button>
+          <Link href={`/reports/lanes?laneIds=${trip.laneId}`} className="inline-flex h-[30px] items-center rounded-md border border-line bg-white px-3 text-[13px] font-semibold hover:bg-zebra max-sm:hidden">Lane report</Link>
           <span className="flex-1" />
-          {isMine && live && canEnd && <Button type="button" variant="money" onClick={() => setEnding(true)}>End round &amp; hand over</Button>}
+          {isMine && live && canEnd && <Button type="button" variant="money" onClick={() => setEnding(true)} className="max-sm:hidden">End round &amp; hand over</Button>}
         </div>
       </div>
 
@@ -114,74 +127,76 @@ export function TripScreen({ trip, stops: initialStops, figures, lane, repName, 
         activeId={activeStop}
         onPickStop={(contactId) => {
           setActiveStop(contactId);
-          document.getElementById(`trip-stop-${contactId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+          document.getElementById(`stop-${contactId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
         }}
       />
 
+      <BillSavedStrip />
       {nearest && (
-        <div className="flex items-center gap-3 rounded-md border border-[#c9d9f8] bg-brand-soft px-3 py-2 text-[13px]">
-          <span className="font-semibold text-accent">Nearest</span>
-          <span className="min-w-0 flex-1 truncate">{nearest.stop.name} · {formatDistance(nearest.d)} away</span>
-          {canCollect && live && isMine && <Button type="button" variant="money" onClick={() => setSheet({ kind: "collect", stop: nearest.stop })}>Collect</Button>}
+        <NearestBanner name={nearest.stop.name} distanceM={nearest.d} onShow={() => { setActiveStop(nearest.stop.contactId); document.getElementById(`stop-${nearest.stop.contactId}`)?.scrollIntoView({ behavior: "smooth", block: "center" }); }}
+          actions={live && isMine && <>
+            {canSell && <StopAction label="Sale" icon="🧾" tone="brand" href={saleHref(nearest.stop.contactId)} />}
+            {canCollect && <StopAction label="Collect" icon="₹" tone="money" onClick={() => setSheet({ kind: "collect", stop: nearest.stop })} />}
+          </>}
+        />
+      )}
+
+      <ul className="flex flex-col gap-1.5 sm:pb-24">
+        {stops.map((s, i) => (
+          <li key={s.id} onMouseEnter={() => setActiveStop(s.contactId)}>
+            <StopCard
+              stop={s} index={i} sym={sym}
+              status={s.status as "pending" | "visited" | "skipped"}
+              distanceM={distanceTo(me, s)}
+              active={activeStop === s.contactId}
+              flash={flash === s.contactId}
+              dim={s.status !== "pending"}
+              meta={<>
+                {Number(s.collectedHere) > 0.005 && <span className="text-accent">· took {fmt(s.collectedHere, sym)} here</span>}
+                {Number(s.soldHere) > 0.005 && <span className="text-ink-soft">· sold {fmt(s.soldHere, sym)}</span>}
+                {s.status === "skipped" && s.skipReason && <span className="text-ink-soft">· skipped: {s.skipReason}</span>}
+                {s.note && <span className="text-ink-soft">· {s.note}</span>}
+              </>}
+              actions={<>
+                {live && isMine && canCollect && <StopAction label="Collect" icon="₹" tone="money" onClick={() => setSheet({ kind: "collect", stop: s })} />}
+                {live && isMine && canSell && <StopAction label="Sale" icon="🧾" tone="brand" href={saleHref(s.contactId)} />}
+                <StopAction label="More" icon="⋯" onClick={() => setSheet({ kind: "more", stop: s })} />
+              </>}
+            />
+          </li>
+        ))}
+      </ul>
+
+      {/* On a phone the hand-over sits in reach of the thumb instead of in the header. */}
+      {isMine && live && canEnd && (
+        <div className="sticky bottom-0 z-[5] -mx-3 -mb-3 border-t border-line bg-white/95 px-3 py-2 backdrop-blur sm:hidden">
+          <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1 text-[12px] leading-tight">
+              <div className="font-semibold tabular-nums text-accent">{fmt(figures.collected, sym)} collected</div>
+              <div className="text-ink-soft">{done} of {stops.length} stops done</div>
+            </div>
+            <Button type="button" variant="money" onClick={() => setEnding(true)} className="!h-11 !px-4">End round</Button>
+          </div>
         </div>
       )}
 
-      <ul className="flex flex-col gap-1.5">
-        {stops.map((s, i) => {
-          const d = distanceTo(me, s);
-          const near = d != null && d <= NEARBY_M;
-          const due = Number(s.due);
-          return (
-            <li
-              key={s.id}
-              id={`trip-stop-${s.contactId}`}
-              onMouseEnter={() => setActiveStop(s.contactId)}
-              className={`rounded-md border bg-white px-3 py-2 shadow-[var(--shadow)] ${activeStop === s.contactId ? "border-brand-2 ring-1 ring-brand/30" : near ? "border-[#c9d9f8] ring-1 ring-[#c9d9f8]" : "border-line"} ${s.status !== "pending" ? "opacity-70" : ""}`}
-            >
-              <div className="flex flex-wrap items-start gap-2">
-                <span className={`mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${s.status === "visited" ? "bg-brand-soft text-accent" : s.status === "skipped" ? "bg-[#f1f3f6] text-ink-soft" : "bg-brand-soft text-brand-2"}`}>
-                  {s.status === "visited" ? "✓" : s.status === "skipped" ? "–" : i + 1}
-                </span>
-
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Link href={`/contacts/${s.contactId}`} className="truncate font-medium text-brand hover:underline">{s.name}</Link>
-                    {near && <Badge tone="green">{formatDistance(d)}</Badge>}
-                    {!hasCoords(s) && <span className="text-[11px] text-accent-2">no map pin</span>}
-                  </div>
-                  <p className="truncate text-[11.5px] text-ink-soft">
-                    {s.mobile ? <a href={`tel:${s.mobile}`} className="text-brand"><PhoneText value={s.mobile} /></a> : null}
-                    {s.address ? `${s.mobile ? " · " : ""}${s.address}` : ""}
-                  </p>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px]">
-                    {due > 0.005
-                      ? <span className="font-semibold text-red-700">Due {fmt(s.due, sym)}</span>
-                      : due < -0.005 ? <span className="font-semibold text-accent">In credit {fmt(-due, sym)}</span>
-                        : <span className="text-accent">No due</span>}
-                    {Number(s.collectedHere) > 0.005 && <span className="text-accent">· took {fmt(s.collectedHere, sym)} here</span>}
-                    {Number(s.soldHere) > 0.005 && <span className="text-ink-soft">· sold {fmt(s.soldHere, sym)}</span>}
-                    {s.status === "skipped" && s.skipReason && <span className="text-ink-soft">· skipped: {s.skipReason}</span>}
-                    {s.note && <span className="text-ink-soft">· {s.note}</span>}
-                  </div>
-                </div>
-
-                {live && isMine && (
-                  <div className="flex shrink-0 flex-wrap items-center gap-1">
-                    {canCollect && <Button type="button" variant="money" onClick={() => setSheet({ kind: "collect", stop: s })}>Collect</Button>}
-                    {canSell && <Link href={`/sales/new?contactId=${s.contactId}&laneId=${trip.laneId}&tripId=${trip.id}`} className="inline-flex h-[30px] items-center rounded-md border border-brand-2 bg-brand px-3 text-[13px] font-semibold text-white hover:bg-brand-2">Sale</Link>}
-                    <StopMenu stop={s} tripId={trip.id} canSetLocation={canSetLocation} onPick={(kind) => setSheet({ kind, stop: s })} />
-                  </div>
-                )}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-
+      {sheet?.kind === "more" && (
+        <StopMoreSheet
+          stop={sheet.stop} sym={sym} businessName={businessName} onClose={() => setSheet(null)}
+          extra={live && isMine ? [
+            { label: "Mark visited (bought nothing)", onClick: () => visit(sheet.stop), hidden: sheet.stop.status === "visited" },
+            { label: "Skip this stop…", onClick: () => setSheet({ kind: "skip", stop: sheet.stop }), hidden: sheet.stop.status === "skipped" },
+            { label: "Add a note…", onClick: () => setSheet({ kind: "note", stop: sheet.stop }) },
+            { label: hasCoords(sheet.stop) ? "Move the map pin…" : "Set the map pin…", onClick: () => setSheet({ kind: "location", stop: sheet.stop }), hidden: !canSetLocation },
+          ] : [
+            { label: hasCoords(sheet.stop) ? "Move the map pin…" : "Set the map pin…", onClick: () => setSheet({ kind: "location", stop: sheet.stop }), hidden: !canSetLocation },
+          ]}
+        />
+      )}
       {sheet?.kind === "collect" && <CollectSheet stop={sheet.stop} methods={methods} accounts={accounts} sym={sym} onClose={() => setSheet(null)} onDone={() => { setSheet(null); router.refresh(); }} />}
       {sheet?.kind === "skip" && <SkipSheet stop={sheet.stop} onClose={() => setSheet(null)} onDone={() => { setSheet(null); router.refresh(); }} />}
       {sheet?.kind === "note" && <NoteSheet stop={sheet.stop} onClose={() => setSheet(null)} onDone={() => { setSheet(null); router.refresh(); }} />}
-      {sheet?.kind === "location" && <LocationSheet stop={sheet.stop} onClose={() => setSheet(null)} onDone={() => { setSheet(null); router.refresh(); }} />}
+      {sheet?.kind === "location" && <LocationSheet stop={sheet.stop} near={firstPinned(stops)} onClose={() => setSheet(null)} onDone={() => { setSheet(null); router.refresh(); }} />}
       {nearby && <NearbySheet laneId={trip.laneId} tripId={trip.id} sym={sym} canSell={canSell} onClose={() => setNearby(false)} />}
       {ending && <EndSheet tripId={trip.id} figures={figures} pending={pending.length} sym={sym} onClose={() => setEnding(false)} />}
     </div>
@@ -197,45 +212,6 @@ function Cell({ label, value, hint, tone = "neutral" }: { label: string; value: 
       {hint && <div className="mt-1 truncate text-[11px] text-ink-soft">{hint}</div>}
     </div>
   );
-}
-
-function StopMenu({ stop, tripId, canSetLocation, onPick }: { stop: TripStopRow; tripId: number; canSetLocation: boolean; onPick: (k: "skip" | "note" | "location") => void }) {
-  const [open, setOpen] = useState(false);
-  const [, start] = useTransition();
-  const router = useRouter();
-  const visit = () => start(async () => {
-    const pos = await myPosition();
-    const r = await markStop({ tripStopId: stop.id, status: "visited", skipReason: null, note: null, latitude: pos?.lat ?? null, longitude: pos?.lng ?? null });
-    setOpen(false);
-    if (r.ok) router.refresh(); else toast(r.error.message, "error");
-  });
-  return (<>
-    <Button type="button" variant="secondary" onClick={() => setOpen(true)} title="More">⋯</Button>
-    {open && (
-      <Modal title={stop.name} onClose={() => setOpen(false)} width="w-[380px]">
-        <div className="flex flex-col gap-1.5 text-[13px]">
-          {stop.status !== "visited" && <MenuItem onClick={visit}>Mark visited (bought nothing)</MenuItem>}
-          {stop.status !== "skipped" && <MenuItem onClick={() => { setOpen(false); onPick("skip"); }}>Skip this stop…</MenuItem>}
-          <MenuItem onClick={() => { setOpen(false); onPick("note"); }}>Add a note…</MenuItem>
-          {canSetLocation && <MenuItem onClick={() => { setOpen(false); onPick("location"); }}>{hasCoords(stop) ? "Update the map pin…" : "Set the map pin…"}</MenuItem>}
-          <MenuLink href={`/contacts/${stop.contactId}`}>Open the customer</MenuLink>
-          <MenuLink href={`/sales?contactId=${stop.contactId}`}>Their sales</MenuLink>
-          {hasCoords(stop) && <MenuLink href={`https://www.google.com/maps/dir/?api=1&destination=${stop.latitude},${stop.longitude}`} external>Navigate here</MenuLink>}
-          <MenuLink href={`/sales/new?contactId=${stop.contactId}&tripId=${tripId}`}>New sale for this shop</MenuLink>
-        </div>
-      </Modal>
-    )}
-  </>);
-}
-
-const ITEM = "rounded-md px-3 py-2 text-left hover:bg-sel";
-function MenuItem({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
-  return <button type="button" onClick={onClick} className={ITEM}>{children}</button>;
-}
-function MenuLink({ href, external, children }: { href: string; external?: boolean; children: React.ReactNode }) {
-  return external
-    ? <a href={href} target="_blank" rel="noopener noreferrer" className={ITEM}>{children}</a>
-    : <Link href={href} className={ITEM}>{children}</Link>;
 }
 
 /**
@@ -369,36 +345,20 @@ function NoteSheet({ stop, onClose, onDone }: { stop: TripStopRow; onClose: () =
 }
 
 /** The pin is saved on the customer's address, so every other screen gets it too — a lane does not own locations. */
-function LocationSheet({ stop, onClose, onDone }: { stop: TripStopRow; onClose: () => void; onDone: () => void }) {
-  const [lat, setLat] = useState(stop.latitude ?? "");
-  const [lng, setLng] = useState(stop.longitude ?? "");
-  const [pending, start] = useTransition();
-  const useHere = async () => {
-    const p = await myPosition();
-    if (!p) return toast("Could not read your location.", "error");
-    setLat(p.lat.toFixed(7)); setLng(p.lng.toFixed(7));
-  };
+function LocationSheet({ stop, near, onClose, onDone }: { stop: TripStopRow; near: { lat: number; lng: number } | null; onClose: () => void; onDone: () => void }) {
   return (
-    <Modal title={`Map pin for ${stop.name}`} onClose={onClose} width="w-[420px]">
-      <form className="flex flex-col gap-2" onSubmit={(e) => {
-        e.preventDefault();
-        start(async () => {
-          const r = await setStopLocation({ contactId: stop.contactId, latitude: lat === "" ? null : Number(lat), longitude: lng === "" ? null : Number(lng) });
-          if (r.ok) { toast("Location saved on the customer"); onDone(); } else toast(r.error.message, "error");
-        });
-      }}>
-        <p className="text-[12.5px] text-ink-soft">Stand at the shop door and tap &ldquo;Use where I am&rdquo; — that is the pin the route will navigate to.</p>
-        <Button type="button" variant="secondary" onClick={useHere}>Use where I am</Button>
-        <div className="grid grid-cols-2 gap-2">
-          <Field label="Latitude"><Input value={lat} onChange={(e) => setLat(e.target.value)} inputMode="decimal" /></Field>
-          <Field label="Longitude"><Input value={lng} onChange={(e) => setLng(e.target.value)} inputMode="decimal" /></Field>
-        </div>
-        <div className="flex justify-end gap-1.5">
-          <Button type="button" variant="secondary" onClick={() => { setLat(""); setLng(""); }}>Clear</Button>
-          <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save pin"}</Button>
-        </div>
-      </form>
-    </Modal>
+    <PinPicker
+      title={`Map pin for ${stop.name}`}
+      initial={hasCoords(stop) ? { lat: Number(stop.latitude), lng: Number(stop.longitude) } : null}
+      near={near}
+      note={<>Stand at the shop door and tap &ldquo;Use where I am&rdquo; — that is the pin the route will navigate to. Or tap the map, or paste a Google Maps link.</>}
+      onClose={onClose}
+      onSave={async (v) => {
+        const r = await setStopLocation({ contactId: stop.contactId, latitude: v?.lat ?? null, longitude: v?.lng ?? null });
+        if (!r.ok) return r.error.message;
+        toast(v ? "Location saved on the customer" : "Pin cleared"); onDone(); return null;
+      }}
+    />
   );
 }
 

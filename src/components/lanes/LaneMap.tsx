@@ -181,8 +181,9 @@ export function LaneMap({ stops, height = 320, activeId, onPickStop }: {
   const badge = "absolute top-2 left-2 z-[400] rounded-md border px-2 py-1 text-[11.5px] font-semibold shadow-sm pointer-events-none";
   const ctrl = "absolute z-[400] flex h-8 w-8 items-center justify-center rounded-md border border-line bg-white/95 text-ink-soft shadow-sm hover:text-brand-2";
 
+  // `isolate`: the badges and buttons (z-400, above Leaflet's panes) must stay inside the map, not float over sheets.
   return (
-    <div className={full ? "fixed inset-0 z-[1500] bg-white p-2" : "relative w-full"} style={full ? undefined : { height }}>
+    <div className={full ? "fixed inset-0 z-[1500] isolate bg-white p-2" : "relative isolate w-full"} style={full ? undefined : { height }}>
       <div ref={el} className="relative z-0 h-full w-full overflow-hidden rounded-md border border-line bg-zebra" />
 
       {(routing || summary) && (

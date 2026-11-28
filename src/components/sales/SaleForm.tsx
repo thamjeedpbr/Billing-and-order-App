@@ -1,4 +1,5 @@
 "use client";
+import { positionIfAllowed } from "@/lib/geo";
 import { keepFields } from "@/lib/keep-form";
 import { useActionState, useCallback, useEffect, useMemo, useState } from "react";
 import { itemName } from "@/lib/format";
@@ -179,6 +180,8 @@ export function SaleForm({
   const isWalkIn = selectedCustomer?.isDefault ?? false;
   // Wallet (customer advances): used first by default; the payment options below settle what is left.
   const [wallet, setWallet] = useState<{ contactId: number; avail: number } | null>(null);
+  const [saleGeo, setSaleGeo] = useState<{ lat: number; lng: number } | null>(null);
+  useEffect(() => { if (lane && !id) positionIfAllowed().then((p) => p && setSaleGeo(p)); }, [lane, id]);
   const [useWallet, setUseWallet] = useState(true);
   const walletCustomerId = !editFinal && !asOrder && selectedCustomer && !isWalkIn ? Number(selectedCustomer.id) : null;
   useEffect(() => {
@@ -243,6 +246,12 @@ export function SaleForm({
       for (const w of "warnings" in state.data && Array.isArray(state.data.warnings) ? state.data.warnings : []) toast(w, "info");
       // "Save and print": the A4 invoice opens in its own window, then the invoice page shows as usual
       if (printAfter && submitStatus === "final") openSalePrint(state.data.id, "a4");
+      // Billed from a round: back to the round, on this shop, with the bill a tap away (Quikpair returns to the lane).
+      if (lane && !id) {
+        const back = lane.tripId ? `/lanes/trips/${lane.tripId}` : `/lanes/${lane.laneId}`;
+        router.push(`${back}?focus=${contactId}&bill=${state.data.id}${state.data.docNo ? `&billNo=${encodeURIComponent(state.data.docNo)}` : ""}`);
+        return;
+      }
       router.push(`/sales/${state.data.id}`);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -382,6 +391,8 @@ export function SaleForm({
       {lane && <>
         <input type="hidden" name="laneId" value={lane.laneId} />
         {lane.tripId && <input type="hidden" name="tripId" value={lane.tripId} />}
+        {/* Where the bill was made (Quikpair sale_latitude/longitude): best effort, never a prompt on the bill. */}
+        {saleGeo && <><input type="hidden" name="geoLatitude" value={saleGeo.lat.toFixed(7)} /><input type="hidden" name="geoLongitude" value={saleGeo.lng.toFixed(7)} /></>}
       </>}
       <input type="hidden" name="payAmount" value={editFinal ? String(collectNow) : submitStatus === "final" ? String(actualPayAmount) : "0"} />
       {editFinal && <input type="hidden" name="editFinal" value="1" />}

@@ -41,7 +41,7 @@ export default async function LanesPage({ searchParams }: { searchParams: Promis
         </>}
       />
 
-      <div className="mb-3 grid gap-3 sm:grid-cols-4">
+      <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         <Stat label="Lanes" value={rows.length} hint={`${rows.filter((r) => r.status === "active").length} active`} />
         <Stat label="Stops" value={totalStops} hint={unmapped > 0 ? `${unmapped} without a map pin` : "all on the map"} tone={unmapped > 0 ? "amber" : "neutral"} />
         <Stat label="Owed on the rounds" value={fmt(totalDue, sym)} hint="every stop, all time" tone={totalDue > 0 ? "red" : "green"} />
@@ -49,8 +49,8 @@ export default async function LanesPage({ searchParams }: { searchParams: Promis
       </div>
 
       <Toolbar>
-        <form className="flex gap-1.5">
-          <SearchBox defaultValue={q} placeholder="Search lane name or code…" className="w-72" hidden={{ status }} />
+        <form className="flex gap-1.5 max-sm:w-full">
+          <SearchBox defaultValue={q} placeholder="Search lane name or code…" className="w-72 max-sm:w-full" hidden={{ status }} />
           <Button type="submit" variant="secondary">Find</Button>
         </form>
         <Segmented value={status} href={(v) => href({ status: v })} options={[{ value: "", label: "All" }, { value: "active", label: "Active", tone: "green" }, { value: "inactive", label: "Inactive" }]} />
@@ -63,7 +63,36 @@ export default async function LanesPage({ searchParams }: { searchParams: Promis
           action={perms.create && <LinkButton href="/lanes/new" variant="primary">Create the first lane</LinkButton>}
         />
       ) : (
-        <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)]">
+        <>
+        {/* Phones: one card per round — the rep's list, with the two things they do from it. */}
+        <ul className="flex flex-col gap-1.5 sm:hidden">
+          {rows.map((r) => (
+            <li key={r.id} className="rounded-md border border-line bg-white shadow-[var(--shadow)]">
+              <Link href={r.openTripId ? `/lanes/trips/${r.openTripId}` : `/lanes/${r.id}`} className="block px-3 py-2.5 active:bg-sel">
+                <div className="flex items-start gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="truncate font-semibold text-brand">{r.name}</span>
+                      {r.code && <span className="font-mono text-[11.5px] text-ink-soft">{r.code}</span>}
+                      {r.isDefault && <span className="text-[11px] font-semibold text-brand-2">★ mine</span>}
+                    </div>
+                    <div className="text-[12px] text-ink-soft">
+                      {r.stops} stop{r.stops === 1 ? "" : "s"}{r.mapped < r.stops ? ` · ${r.stops - r.mapped} without a pin` : ""}{r.reps.length ? ` · ${r.reps.join(", ")}` : ""}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className={`text-[14px] font-bold tabular-nums ${Number(r.routeDue) > 0.005 ? "text-red-700" : "text-accent"}`}>{Number(r.routeDue) > 0.005 ? fmt(r.routeDue, sym) : "Settled"}</div>
+                    {r.openTripId ? <Badge tone="green">trip running</Badge> : r.status !== "active" && <Badge tone="neutral">{r.status}</Badge>}
+                  </div>
+                </div>
+              </Link>
+              <div className="flex items-center gap-1 border-t border-line-soft px-2 py-1.5">
+                <LaneRowActions id={r.id} name={r.name} openTripId={r.openTripId} can={perms} />
+              </div>
+            </li>
+          ))}
+        </ul>
+        <div className="overflow-auto rounded-md border border-line bg-white shadow-[var(--shadow)] max-sm:hidden">
           <table className="dt">
             <thead><tr><th>Lane</th><th>Reps</th><th className="num">Stops</th><th className="num">Mapped</th><th className="num">Due</th><th>Status</th><th className="act"><ActionsHeader /></th></tr></thead>
             <tbody>
@@ -94,6 +123,7 @@ export default async function LanesPage({ searchParams }: { searchParams: Promis
             </tbody>
           </table>
         </div>
+        </>
       )}
     </div>
   );

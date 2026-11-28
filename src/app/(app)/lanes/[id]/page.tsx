@@ -9,17 +9,18 @@ import { LaneStops } from "@/components/lanes/LaneStops";
 import { SetDefaultLane } from "@/components/lanes/SetDefaultLane";
 import { fmt } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
-import { str, linker, type SPRec } from "@/lib/list-params";
+import { str, num, linker, type SPRec } from "@/lib/list-params";
 
 /**
  * One round. Two kinds of number sit here on purpose: **Owed** is all-time and does not move with the window (it is
  * what the rep is going out to collect), while **Sold** and **Collected** only mean something against a window — and
  * a route is worked a day at a time, so the window opens on today rather than on every round ever driven.
  */
-const RANGES: Record<string, { label: string; days: number }> = {
+const RANGES: Record<string, { label: string; days: number; end?: number }> = {
   today: { label: "Today", days: 0 },
-  week: { label: "Last 7 days", days: 6 },
-  month: { label: "Last 30 days", days: 29 },
+  yesterday: { label: "Yesterday", days: 1, end: 1 },
+  week: { label: "7 days", days: 6 },
+  month: { label: "30 days", days: 29 },
 };
 
 export default async function LanePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<SPRec> }) {
@@ -34,8 +35,9 @@ export default async function LanePage({ params, searchParams }: { params: Promi
 
   const rangeKey = RANGES[str(sp, "range")] ? str(sp, "range") : "today";
   const now = new Date();
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(now);
-  const from = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(now.getTime() - RANGES[rangeKey]!.days * 86400000));
+  const ymd = (daysBack: number) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(now.getTime() - daysBack * 86400000));
+  const today = ymd(RANGES[rangeKey]!.end ?? 0);
+  const from = ymd(RANGES[rangeKey]!.days);
 
   const canReport = can(session, "lanes.reports.all") || can(session, "lanes.reports.own");
   // A rep restricted to their own patch is shown their own figures; a supervisor sees the whole round's.
@@ -73,13 +75,13 @@ export default async function LanePage({ params, searchParams }: { params: Promi
 
       {report && (
         <>
-          <div className="mb-2 flex flex-wrap items-center gap-2">
+          <div className="mb-2 flex flex-wrap items-center gap-2 max-sm:-mx-1 max-sm:overflow-x-auto max-sm:px-1">
             <Segmented value={rangeKey} href={(v) => href({ range: v })} options={Object.entries(RANGES).map(([k, r]) => ({ value: k, label: r.label }))} />
             <span className="text-[11.5px] text-ink-soft">
-              {ownOnly ? "Your own work on this round" : "Every rep on this round"} · {rangeKey === "today" ? fmtDate(today) : `${fmtDate(from)} – ${fmtDate(today)}`}
+              {ownOnly ? "Your own work on this round" : "Every rep on this round"} · {from === today ? fmtDate(today) : `${fmtDate(from)} – ${fmtDate(today)}`}
             </span>
           </div>
-          <div className="mb-3 grid gap-3 sm:grid-cols-4">
+          <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
             <Stat label={ownOnly ? "I collected" : "Collected"} value={fmt(report.summary.collected, sym)} hint={`${report.summary.paymentsCount} payment${report.summary.paymentsCount === 1 ? "" : "s"}`} tone="green" />
             <Stat label={ownOnly ? "I sold" : "Sold"} value={fmt(report.summary.salesTotal, sym)} hint={`${report.summary.salesCount} invoice${report.summary.salesCount === 1 ? "" : "s"}`} />
             <Stat label="Owed on the round" value={fmt(owed, sym)} hint="all stops, all time" tone={owed > 0.005 ? "red" : "green"} />
@@ -120,6 +122,9 @@ export default async function LanePage({ params, searchParams }: { params: Promi
         canEdit={can(session, "lanes.edit")}
         canSetLocation={can(session, "lanes.set_stop_location")}
         canSell={can(session, "sale.create")}
+        businessName={session.business!.name}
+        focusId={num(sp, "focus") || null}
+        tripId={openTrip?.id ?? null}
       />
     </div>
   );

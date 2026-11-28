@@ -2,6 +2,7 @@ import { Fragment, Suspense } from "react";
 import { RepairWidget } from "@/components/dashboard/widgets/RepairWidget";
 import { UsedDevicesWidget } from "@/components/dashboard/widgets/UsedDevicesWidget";
 import { RentalWidget } from "@/components/dashboard/widgets/RentalWidget";
+import { LaneWidget } from "@/components/dashboard/widgets/LaneWidget";
 import { ZatcaExpiryNotice } from "@/components/dashboard/ZatcaExpiryNotice";
 import { taxWords } from "@/lib/tax-system";
 import Link from "next/link";
@@ -115,6 +116,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </div>
         <div className="grid min-w-0 grid-cols-1 content-start gap-3">
           {/* shop-type modules (docs/25 M4): each tile shows only when its module is on and the user may see it */}
+          {s.business?.enabledModules?.lanes && can(s, "lanes.dashboard_widget") && can(s, "lanes.view") && <Suspense fallback={<WidgetSkeleton h={140} />}><LaneWidget session={s} /></Suspense>}
           {s.business?.enabledModules?.repair && ["repair.view_all", "repair.view_own", "repair.view_assigned_only"].some((k) => can(s, k)) && <Suspense fallback={<WidgetSkeleton h={140} />}><RepairWidget session={s} /></Suspense>}
           {s.business?.enabledModules?.used_devices && can(s, "used_devices.view") && <Suspense fallback={<WidgetSkeleton h={140} />}><UsedDevicesWidget session={s} /></Suspense>}
           {s.business?.enabledModules?.rental && ["rental.view_all", "rental.view_own"].some((k) => can(s, k)) && <Suspense fallback={<WidgetSkeleton h={140} />}><RentalWidget session={s} /></Suspense>}

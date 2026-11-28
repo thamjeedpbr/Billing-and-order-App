@@ -529,6 +529,15 @@ export async function saveSaleTx(tx: Tx, session: Session, input: SaleInput, opt
     warnings.push(...(await postStock(tx, session, docId, lineIds, lines, input, at)));
     const pr = await postPayments(tx, session, docId, { locationId: input.locationId, contactId: header.contactId, laneId: header.laneId, tripId: header.tripId }, input.payments, methodRows, totals.grandTotal, at, registerId, prepaid.toNumber());
     change = pr.change; dueOut = pr.due;
+    // Billed on a running round: that shop has been called on, the same as taking money there (trips.collectAtStop).
+    // A stop already skipped or visited keeps what it says; the GPS of the bill becomes the visit's if it had none.
+    if (header.tripId != null && header.contactId != null) {
+      await tx.update(s.tripStops).set({
+        status: "visited", arrivedAt: sql`coalesce(${s.tripStops.arrivedAt}, ${at.toISOString()}::timestamptz)`, leftAt: at,
+        latitude: sql`coalesce(${s.tripStops.latitude}, ${input.geoLatitude == null ? null : String(input.geoLatitude)}::numeric)`,
+        longitude: sql`coalesce(${s.tripStops.longitude}, ${input.geoLongitude == null ? null : String(input.geoLongitude)}::numeric)`,
+      }).where(and(eq(s.tripStops.tripId, header.tripId), eq(s.tripStops.contactId, header.contactId), eq(s.tripStops.status, "pending")));
+    }
     if (wallet.gt(0)) {
       const used = await spendWallet(tx, header.contactId, docId, wallet, "customer", input.walletPrefer);
       await refreshPaid(tx, docId);
