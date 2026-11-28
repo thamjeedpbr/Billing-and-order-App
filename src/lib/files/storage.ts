@@ -20,14 +20,15 @@ export async function uploadFile(bucket: Bucket, key: string, body: Blob | Array
   return key;
 }
 
-export async function signedUrl(bucket: Bucket, key: string, expiresInSeconds = 3600) {
+/** `download`: the link saves the file under that name (the desktop app's local link always opens it). */
+export async function signedUrl(bucket: Bucket, key: string, expiresInSeconds = 3600, download?: string) {
   if (desktop()) return (await local()).localUrl(bucket, key, expiresInSeconds);
   const r = await resolveStorage(ownerOfKey(key));
   // mid-move: a file not yet copied is still in the store before (one existence check, only while a copy is pending)
   if (r.fallbacks.length && !(await r.store.has(bucket, key).catch(() => true))) {
-    for (const f of r.fallbacks) if (await f.has(bucket, key).catch(() => false)) { const u = await f.sign(bucket, key, expiresInSeconds); if (u) return u; }
+    for (const f of r.fallbacks) if (await f.has(bucket, key).catch(() => false)) { const u = await f.sign(bucket, key, expiresInSeconds, download); if (u) return u; }
   }
-  const url = await r.store.sign(bucket, key, expiresInSeconds);
+  const url = await r.store.sign(bucket, key, expiresInSeconds, download);
   if (!url) throw new Error("sign failed: file not found");
   return url;
 }

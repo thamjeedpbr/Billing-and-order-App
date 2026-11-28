@@ -17,6 +17,7 @@ const MAY_EDIT: Record<AttachmentEntity, string[]> = {
   // docs/32: a staff member's photo and the scans of their papers
   staff: ["hrm.manage"],
   staff_document: ["hrm.manage"],
+  purchase: ["purchase.attach_bill"],
 };
 const MAY_VIEW: Record<AttachmentEntity, string[]> = {
   repair_job: ["repair.view_all", "repair.view_own", "repair.view_assigned_only", ...MAY_EDIT.repair_job],
@@ -26,6 +27,7 @@ const MAY_VIEW: Record<AttachmentEntity, string[]> = {
   rental_booking: ["rental.view_all", "rental.view_own", ...MAY_EDIT.rental_booking],
   staff: ["hrm.view", ...MAY_EDIT.staff],
   staff_document: ["hrm.view", ...MAY_EDIT.staff_document],
+  purchase: ["purchase.view_attachments", ...MAY_EDIT.purchase],
 };
 function gate(session: Session, entity: AttachmentEntity, map: Record<AttachmentEntity, string[]>) {
   const keys = map[entity];
@@ -38,7 +40,7 @@ function refresh(entity: AttachmentEntity, id: number) {
   else revalidatePath(pageOf(entity, id));
 }
 const pageOf = (entity: AttachmentEntity, id: number) =>
-  entity === "repair_job" ? `/repairs/${id}` : entity === "used_device" ? `/used-devices/${id}` : entity === "rental" ? `/rentals/${id}` : entity === "staff" ? `/staff/${id}` : `/contacts/${id}`;
+  entity === "repair_job" ? `/repairs/${id}` : entity === "used_device" ? `/used-devices/${id}` : entity === "rental" ? `/rentals/${id}` : entity === "staff" ? `/staff/${id}` : entity === "purchase" ? `/purchases/${id}` : `/contacts/${id}`;
 
 const ref = { entity: z.enum(ATTACHMENT_ENTITIES), entityId: z.coerce.number().int().positive() };
 
@@ -58,7 +60,7 @@ export const deleteAttachmentAction = sessionAction({
   run: async (input, session) => {
     gate(session, input.entity, MAY_EDIT);
     const db = await getDb();
-    await db.transaction((tx) => removeAttachment(tx, session, input.id));
+    await db.transaction((tx) => removeAttachment(tx, session, input.id, input));
     refresh(input.entity, input.entityId);
     return { id: input.id };
   },

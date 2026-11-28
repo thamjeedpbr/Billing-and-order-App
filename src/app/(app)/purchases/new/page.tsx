@@ -5,5 +5,5 @@ import { PurchaseForm } from "@/components/purchases/PurchaseForm";
 export default async function NewPurchase() {
   const session = await requirePermission("purchase.create");
   const o = await purchaseFormOptions(session);
-  return <PurchaseForm initial={null} {...o} canReceive={can(session, "purchase.receive")} canPay={can(session, "purchase.add_payment")} canAddProduct={can(session, "product.create")} />;
+  return <PurchaseForm initial={null} {...o} canReceive={can(session, "purchase.receive")} canPay={can(session, "purchase.add_payment")} canAddProduct={can(session, "product.create")} canAttachBill={can(session, "purchase.attach_bill")} />;
 }
