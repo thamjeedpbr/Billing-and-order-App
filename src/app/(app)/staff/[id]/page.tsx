@@ -42,7 +42,7 @@ export default async function StaffMemberPage({ params }: { params: Promise<{ id
   const row = (label: string, value: React.ReactNode) => value ? <div className="flex gap-3 py-1 text-[13px]"><dt className="w-36 shrink-0 text-ink-soft">{label}</dt><dd className="min-w-0">{value}</dd></div> : null;
   const d = (v: string | null | undefined) => (v ? fmtDate(v, tz) : null);
   const reminderRows = st.reminders.map((r) => ({ id: r.id, userId: r.userId, title: r.title, dueOn: r.dueOn, remindDays: r.remindDays, repeatMonths: r.repeatMonths, notes: r.notes }));
-  const bank = p && [p.bankName, p.bankAccountName, p.bankAccountNo && `A/c ${p.bankAccountNo}`, p.bankIban && `IBAN ${p.bankIban}`, p.bankIfsc && `IFSC ${p.bankIfsc}`].filter(Boolean).join(" · ");
+  const bank = p && [p.bankName, p.bankAccountName, p.bankAccountNo && `A/c ${p.bankAccountNo}`, p.bankIban && `IBAN ${p.bankIban}`, p.bankIfsc && `IFSC ${p.bankIfsc}`, p.bankRouting && `routing ${p.bankRouting}`].filter(Boolean).join(" · ");
 
   return (
     <div>

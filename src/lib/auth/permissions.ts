@@ -61,7 +61,8 @@ export const PERMISSIONS: PermissionDef[] = [
     ["attendance.manage", { label: "Mark attendance, book and approve leave, set week-offs" }],
     ["attendance.clock", { label: "Clock themselves in and out from the top bar" }],
     ["settings", { label: "HR lists: designations, departments, paper, benefit and leave types, holidays" }],
-    ["reminders.notify", { label: "Gets the daily message about papers and dates coming up" }]]),
+    ["reminders.notify", { label: "Gets the daily message about papers and dates coming up" }],
+    ["self", { label: "My HR: see their own payslips, papers, attendance and leave, and ask for leave" }]]),
   // docs/26 — AI connector (MCP). Prefix = the optional module key, so enabled_modules.ai gates them.
   ...def("ai", [["connect", { label: "Connect an AI assistant to my account" }], ["manage", { label: "See and disconnect everyone's AI assistants" }]]),
   // docs/27 — Online store + Store API. Prefix = the optional module key, so enabled_modules.ecommerce gates them.
@@ -107,12 +108,14 @@ export const PERMISSION_SPLITS: Record<string, string[]> = {
 /**
  * New keys that narrow an existing one. The first registry seed that adds the key gives it to every role and user
  * override holding `from` (except roles named in `exceptRoles`), so nobody loses access; after that it is the admin's to tick.
- * `payment.pay_supplier` (2026-11-28): paying suppliers was part of pay_contact_due; counter staff now take customer money only.
+ * `from: "*"` gives it to every role. `payment.pay_supplier` (2026-11-28): paying suppliers was part of pay_contact_due; counter staff now take customer money only.
  */
 export const PERMISSION_GRANTS_ON_ADD: Record<string, { from: string; exceptRoles: string[] }> = {
   "payment.pay_supplier": { from: "payment.pay_contact_due", exceptRoles: ["Cashier"] },
   // 2026-11-28: whoever could already make purchases can attach the supplier's bill to them
   "purchase.attach_bill": { from: "purchase.create", exceptRoles: [] },
+  // 2026-11-29 (docs/32 H4): My HR shows only the person's own data — every existing role gets it ("*" = every role)
+  "hrm.self": { from: "*", exceptRoles: [] },
 };
 
 /** Module gate: a permission is effective only when its module is enabled for the business. Core modules are always on. */
@@ -122,6 +125,7 @@ export { OPTIONAL_MODULES } from "@/lib/modules/registry";
 
 /**
  * Default roles (modules/permissions-roles.md). Admin gets everything (handled in code).
+ * docs/32 H4: every role gets My HR (`hrm.self`) — it only ever shows the person's own data.
  * docs/26: every role may connect an AI assistant to its own login (`ai.connect`) — the assistant can only do what the
  * person can, and they see and disconnect only their own. Seeing and disconnecting everyone's (`ai.manage`) stays Admin.
  */
@@ -149,5 +153,5 @@ const BASE_ROLES: Record<string, (k: string) => boolean> = {
   Viewer: (k) => /\.view(_all|_own)?$/.test(k) || k.startsWith("report."),
 };
 export const DEFAULT_ROLES: Record<string, (k: string) => boolean> = Object.fromEntries(
-  Object.entries(BASE_ROLES).map(([name, pick]) => [name, (k: string) => k === "ai.connect" || pick(k)]),
+  Object.entries(BASE_ROLES).map(([name, pick]) => [name, (k: string) => k === "ai.connect" || k === "hrm.self" || pick(k)]),
 );

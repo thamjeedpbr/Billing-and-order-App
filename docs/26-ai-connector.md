@@ -60,6 +60,7 @@ Read & write connections get the write entries in `lib/mcp/writes.ts`, each as i
 | Repairs | `repairs.create`, `.update`, `.set_status`, `.assign`, `.add_part`, `.take_advance`, `.approve_estimate`, `.deliver` |
 | Rentals | `rentals.create`, `.confirm`, `.hand_over`, `.extend`, `.take_back`, `.settle` (+ read-only `rentals.quote`, `.extend_preview`, `.take_back_preview`) |
 | Used phones | `used_devices.buy`, `.update`, `.pay_seller` |
+| Staff & HR | `leave.book`, `leave.decide` (`hrm.attendance.manage`), `leave.ask`, `leave.take_back` (`hrm.self`, their own only), `reminders.add` (`hrm.manage`). Reads: `staff.list`, `staff.alerts`, `leave.requests`, `leave.balances`, `attendance.summary`, `payroll.runs`, `my_hr.read`. Never payroll approve / pay, settlements or pay changes. |
 
 **Guards on every action tool (`runAction` in tools.ts):**
 - **Read & write only** — the gate refuses writes on a read-only connection.

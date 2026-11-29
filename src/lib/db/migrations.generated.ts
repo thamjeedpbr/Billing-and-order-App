@@ -1357,6 +1357,14 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE UNIQUE INDEX \"staff_settlements_no_uq\" ON \"staff_settlements\" USING btree (\"business_id\",\"settlement_no\");",
    "CREATE UNIQUE INDEX \"staff_settlements_open_uq\" ON \"staff_settlements\" USING btree (\"business_id\",\"user_id\") WHERE status <> 'cancelled';"
   ]
+ },
+ {
+  "tag": "0066_hr_bank_routing",
+  "when": 1795915043471,
+  "hash": "0d153c92ad56535f4af85802e3efc65a8925db90dded7648ff8831a1aa8eaf5a",
+  "statements": [
+   "ALTER TABLE \"staff_profiles\" ADD COLUMN \"bank_routing\" text;"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

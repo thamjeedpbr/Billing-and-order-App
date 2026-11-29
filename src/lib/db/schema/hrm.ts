@@ -66,6 +66,8 @@ export const staffProfiles = pgTable("staff_profiles", {
   bankAccountNo: text("bank_account_no"),
   bankIban: text("bank_iban"),
   bankIfsc: text("bank_ifsc"),
+  /** H4: their bank's routing / agent code (UAE WPS SIF needs it per person) */
+  bankRouting: text("bank_routing"),
   notes: text("notes"),
   /** H3: days of the week they are off, 0 = Sunday … 6 = Saturday; null / empty = none */
   weekOffDays: integer("week_off_days").array(),
@@ -534,3 +536,21 @@ export const staffSettlements = pgTable("staff_settlements", {
   check("staff_settlements_status_chk", sql`status in ('draft','approved','paid','cancelled')`),
   check("staff_settlements_reason_chk", sql`reason in ('resigned','terminated','contract_end')`),
 ]);
+
+/** H4: bank / WPS salary file settings, in `businesses.settings.hrBank`. */
+export const BANK_FILE_FORMATS = ["ae_sif", "sa_csv", "in_neft", "csv"] as const;
+export type BankFileFormat = (typeof BANK_FILE_FORMATS)[number];
+export type HrBankSettings = {
+  format?: BankFileFormat;
+  /** UAE: MOL establishment number (13 digits) · Saudi: the company's bank or MOL number */
+  employerId?: string;
+  /** UAE: the employer's bank routing code (9 digits) */
+  routingCode?: string;
+  /** Saudi: the company's account / IBAN the salaries are paid from */
+  debitAccount?: string;
+  /** which paper type holds the labour card / MOL personal number */
+  labourPaperTypeId?: number | null;
+  /** which paper type holds the Iqama / national ID */
+  idPaperTypeId?: number | null;
+};
+

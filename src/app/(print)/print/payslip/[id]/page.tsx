@@ -8,9 +8,12 @@ import { AutoPrint } from "../../reports/[slug]/print";
 /** docs/32 §7.4 — one payslip (A5-ish on A4): earnings, deductions, advance set off, net, what was paid. Auto-prints. */
 export default async function PayslipPrint({ params }: { params: Promise<{ id: string }> }) {
   const session = await requireSession();
-  if (!can(session, "hrm.pay_details") && !can(session, "hrm.payroll.create")) throw new ForbiddenError("hrm.pay_details");
+  const others = can(session, "hrm.pay_details") || can(session, "hrm.payroll.create");
+  if (!others && !can(session, "hrm.self")) throw new ForbiddenError("hrm.pay_details");
   const p = await getPayslip(session, Number((await params).id));
   if (!p) notFound();
+  // My HR (hrm.self): their own payslip only
+  if (!others && p.line.userId !== session.user.id) throw new ForbiddenError("hrm.pay_details");
   const b = session.business!; const tz = b.timeZone; const sym = b.currencySymbol;
   const { line, run, person } = p;
   const month = run.cycle === "monthly" && run.periodFrom.endsWith("-01") ? new Date(`${run.periodFrom}T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }) : null;

@@ -62,7 +62,7 @@ export type ReportFilters = {
   q: string;
 };
 
-export type ReportGroup = "sales" | "purchases" | "stock" | "contacts" | "payments" | "tax" | "profit" | "expenses" | "manufacturing" | "kitchen" | "lanes" | "repair" | "used" | "rental" | "activity";
+export type ReportGroup = "sales" | "purchases" | "stock" | "contacts" | "payments" | "tax" | "profit" | "expenses" | "manufacturing" | "kitchen" | "lanes" | "repair" | "used" | "rental" | "staff" | "activity";
 
 export type ReportDef = {
   slug: string;
@@ -102,5 +102,5 @@ export type ReportDef = {
 
 export const GROUP_LABELS: Record<ReportGroup, string> = {
   sales: "Sales", purchases: "Purchases", stock: "Stock", contacts: "Contacts", payments: "Payments & accounts",
-  tax: "Tax", profit: "Profit", expenses: "Expenses", manufacturing: "Manufacturing", kitchen: "Kitchen & orders", lanes: "Lanes", repair: "Repairs", used: "Used devices", rental: "Rentals", activity: "Activity",
+  tax: "Tax", profit: "Profit", expenses: "Expenses", manufacturing: "Manufacturing", kitchen: "Kitchen & orders", lanes: "Lanes", repair: "Repairs", used: "Used devices", rental: "Rentals", staff: "Staff & HR", activity: "Activity",
 };

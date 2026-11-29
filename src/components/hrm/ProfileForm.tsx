@@ -100,10 +100,11 @@ export function ProfileForm({ userId, name, profile, designation, department, de
                 <Field label="Bank"><Input name="bankName" defaultValue={v("bankName")} /></Field>
                 <Field label="Account name"><Input name="bankAccountName" defaultValue={v("bankAccountName")} /></Field>
               </div>
-              <div className="grid grid-cols-3 gap-3 max-sm:grid-cols-1">
+              <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
                 <Field label="Account number"><Input name="bankAccountNo" defaultValue={v("bankAccountNo")} className="font-mono" /></Field>
                 <Field label="IBAN"><Input name="bankIban" defaultValue={v("bankIban")} className="font-mono" /></Field>
-                <Field label="IFSC"><Input name="bankIfsc" defaultValue={v("bankIfsc")} className="font-mono" /></Field>
+                <Field label="IFSC" hint="India"><Input name="bankIfsc" defaultValue={v("bankIfsc")} className="font-mono" /></Field>
+                <Field label="Bank routing code" hint="UAE WPS: their bank's 9-digit agent code"><Input name="bankRouting" defaultValue={v("bankRouting")} className="font-mono" /></Field>
               </div>
             </Card>
           )}

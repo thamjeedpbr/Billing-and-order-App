@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { requirePermission, can } from "@/lib/auth/session";
 import { getRun } from "@/lib/services/payroll";
 import { expenseOptions } from "@/lib/services/expenses";
+import { bankSettings, paperTypes } from "@/lib/services/bank-file";
 import { Badge, RecordHeader } from "@/components/ui";
 import { RunGrid } from "@/components/hrm/PayrollRun";
 import { fmtDate, fmtDateTime } from "@/lib/format";
@@ -16,6 +17,7 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
   const tz = session.business!.timeZone;
   const canPay = can(session, "hrm.payroll.pay") && can(session, "expense.pay");
   const opts = canPay && run.status === "approved" ? await expenseOptions(session) : null;
+  const bank = can(session, "hrm.payroll.pay") && (run.status === "approved" || run.status === "paid") ? { settings: bankSettings(session), paperTypes: await paperTypes(session) } : null;
   const period = run.cycle === "monthly" && run.periodFrom.endsWith("-01")
     ? new Date(`${run.periodFrom}T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })
     : `${fmtDate(run.periodFrom, tz)} – ${fmtDate(run.periodTo, tz)}`;
@@ -32,7 +34,7 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
         lines={r.lines.map((l) => ({ id: l.id, userId: l.userId, name: l.name, code: l.code, mobile: l.mobile, basis: l.basis, rate: l.rate, units: l.units, unpaidDays: l.unpaidDays, overtimeHours: l.overtimeHours, typed: l.typed, attendance: l.attendance,
           gross: l.gross, deductions: l.deductions, advanceRecovery: l.advanceRecovery, net: l.net, breakdown: l.breakdown, docNo: l.docNo, paid: l.paid, due: l.due, notes: l.notes }))}
         totals={r.totals} canEdit={can(session, "hrm.payroll.create")} canApprove={can(session, "hrm.payroll.approve")} canPay={canPay}
-        pay={opts && { methods: opts.methods, accounts: opts.accounts }} />
+        pay={opts && { methods: opts.methods, accounts: opts.accounts }} bank={bank} />
     </div>
   );
 }

@@ -387,3 +387,12 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - **Tests:** `tests/eos-calc.test.ts` (every country rule, caps, resignation shares, service words, leave earned day by day) and `tests/settlement.test.ts` (start, refuse a second, add, type over and put back, approve: run + expenses + advance + status + sign-in off, pay, cancel, report).
   - Checked in a browser on a local copy: India rule page; Leaving… for a staff member, an air ticket, a typed amount, Approve, Pay, print, list and report.
 
+## Staff & HR module H4, rest (My HR, bank files, HR reports, AI), 2026-11-29 — docs/32 §9a
+- **My HR** `/my-hr` (avatar menu and Staff & HR menu): their own payslips with Print, this month's attendance, leave left and requests, papers (masked), advance. **Ask for leave** (waits for a manager) and **Take back** while waiting. Reads keyed on the signed-in user only; the payslip print checks ownership for `hrm.self`.
+- **Bank file** on approved / paid payroll runs: UAE WPS SIF, Saudi bank CSV, India bulk NEFT CSV, plain CSV. Settings saved once in `settings.hrBank`; people missing details listed and left out. New HR profile field *Bank routing code*. The SIF layout must be checked with the bank on first use.
+- **HR reports:** new *Staff & HR* group — payroll register, salary cost, staff advances, benefit cost, end of service owed (`hrm.pay_details`); attendance summary, leave balances, papers & expiry, staff list (`hrm.view`).
+- **AI tools:** `staff.list`, `staff.alerts`, `leave.requests`, `leave.balances`, `attendance.summary`, `payroll.runs`, `my_hr.read`; writes `leave.book`, `leave.decide`, `leave.ask`, `leave.take_back`, `reminders.add`. No payroll, settlement or pay writes.
+- **Permissions:** new key `hrm.self`, on for every default role.
+- **Deploy:** migration `0066_hr_bank_routing` (`staff_profiles.bank_routing`), then `pnpm db:seed` for `hrm.self`; the first seed that adds it gives it to every existing role (`PERMISSION_GRANTS_ON_ADD`, `from: "*"`).
+- **Tests:** `tests/bank-files.test.ts` (each format, missing details, SIF header checks), `tests/my-hr.test.ts` (every role has `hrm.self`, the HR AI tool list, ask / refuse after leaving / take back only their own waiting request).
+- **Not built:** the monthly end-of-service provision journal (left out by decision).

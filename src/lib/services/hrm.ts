@@ -229,7 +229,7 @@ export async function listStaff(session: Session, q: StaffListQuery) {
 
 // ───────────────────────────── one person ─────────────────────────────
 
-const BANK_KEYS = ["bankName", "bankAccountName", "bankAccountNo", "bankIban", "bankIfsc"] as const;
+const BANK_KEYS = ["bankName", "bankAccountName", "bankAccountNo", "bankIban", "bankIfsc", "bankRouting"] as const;
 
 export async function getStaff(session: Session, userId: number) {
   assertServerSession(session);
@@ -305,7 +305,7 @@ export type ProfileInput = {
   employmentType: EmploymentType; joinedOn: string | null; probationEndsOn: string | null; contractEndsOn: string | null;
   status: StaffStatus; leftOn: string | null; leavingReason: string | null; dateOfBirth: string | null; gender: string | null; nationality: string | null;
   address: string | null; emergencyName: string | null; emergencyPhone: string | null; notes: string | null;
-  bankName?: string | null; bankAccountName?: string | null; bankAccountNo?: string | null; bankIban?: string | null; bankIfsc?: string | null;
+  bankName?: string | null; bankAccountName?: string | null; bankAccountNo?: string | null; bankIban?: string | null; bankIfsc?: string | null; bankRouting?: string | null;
 };
 
 /**

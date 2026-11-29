@@ -1,6 +1,6 @@
 # 32 — Staff & Payroll (HRM module) — plan
 
-**Status:** H0 + H1 + H2 + H3 built 2026-11-28; H4 end of service and final settlement built 2026-11-29 (docs/17). The rest of H4 (self-service, bank / WPS files, HR reports, AI actions) is plan. Reference: aipos `Modules/Essentials` (HRM + payroll), see §12.
+**Status:** H0 + H1 + H2 + H3 built 2026-11-28; H4 built 2026-11-29: end of service and final settlement (§9), then My HR, bank / WPS files, HR reports and AI tools (§9a) (docs/17). The monthly end-of-service provision journal is left out. Reference: aipos `Modules/Essentials` (HRM + payroll), see §12.
 
 An optional module, **Staff & payroll** (key `hrm`), for the people who work in the shop: their records, photo and papers,
 what they are paid and how often, their benefits, the dates that must not be missed (iqama, insurance, visa, contract),
@@ -394,7 +394,41 @@ and a line for the person's signature. Only one open settlement is allowed per p
 pay set. For each it shows service, wage, leave days left and their value, and the amount if ended by us and if they
 resign, as on any chosen day, with totals. It is worked out on the page and not posted.
 
-**Not in this round:** a monthly provision journal, self-service, WPS / bank files, HR reports.
+**Not built:** a monthly provision journal (decided 2026-11-29 — left out). Self-service, bank files and reports are §9a.
+
+## 9a. My HR, bank files, HR reports and AI (phase H4, rest) — built
+
+**My HR** (`/my-hr`, avatar menu › *My HR — payslips & leave*, and the Staff & HR menu). Needs `hrm.self`, which every
+role has by default. Everything on it is read for `session.user.id` only — never an id from the page.
+- Payslips (last 12 approved or paid) with what is still owed, and Print (the payslip print checks the line is theirs).
+- This month's attendance, leave left, their leave requests, their papers (numbers masked to the last four), salary
+  advance and its recovery, bank shown as `IBAN …1234`.
+- **Ask for leave** (F2): always for themselves, always waiting for a manager; the same balance and overlap rules as
+  the manager's Book leave. **Take back** while it waits. They can't edit attendance or clock times.
+
+**Bank files** (payroll run › *Bank file*, approved or paid runs, `hrm.payroll.pay`). Pure builder in `lib/bank-files.ts`.
+
+| Format | What |
+|---|---|
+| UAE WPS (SIF) | EDR line per person (labour card no., routing code, IBAN, period, days, fixed / variable, leave days) + SCR line (employer MOL no., bank routing code, date / time, month, count, total, AED). File `employer + YYMMDDHHMMSS.SIF`. |
+| Saudi bank payroll (CSV) | Name, code, Iqama / ID, IBAN, bank, basic, housing, other earnings, deductions, net |
+| India bulk NEFT (CSV) | Beneficiary, account, IFSC, amount, narration |
+| Plain CSV | Everything, for any other bank |
+
+- Employer ID, routing code, debit account and which paper type holds the labour card / Iqama number are saved once
+  (`businesses.settings.hrBank`). The person's own routing code is a new HR profile field (`staff_profiles.bank_routing`).
+- People missing a detail the format needs are listed with the reason and left out — never guessed.
+- The SIF layout was written from general knowledge of the format: **check the first file with the bank.**
+
+**HR reports** — group *Staff & HR* on the reports hub (`lib/services/reports/staff.ts`): payroll register, salary
+cost (by location / department / designation, month columns), staff advances, benefit cost, end of service owed
+(these five need `hrm.pay_details`); attendance summary, leave balances, papers & expiry, staff list (`hrm.view`; the
+staff list shows pay only with `hrm.pay_details`).
+
+**AI tools** (docs/26): reads `staff.list`, `staff.alerts`, `leave.requests`, `leave.balances`, `attendance.summary`,
+`payroll.runs`, `my_hr.read`, and every HR report through `run_report`; writes `leave.book`, `leave.decide`
+(`hrm.attendance.manage`), `leave.ask`, `leave.take_back` (`hrm.self`), `reminders.add` (`hrm.manage`). Approving or
+paying payroll, final settlements and pay changes are never offered to an assistant.
 
 ## 10. Permissions (`hrm.*`, module `hrm`)
 
@@ -409,7 +443,7 @@ resign, as on any chosen day, with totals. It is worked out on the page and not 
 | `hrm.attendance.manage` | Mark attendance, approve leave (H3) |
 | `hrm.settings` | Designations, departments, document / benefit / leave types, country rules |
 | `hrm.reminders.notify` | Receives the daily digest |
-| `hrm.self` | (H4) A staff member who signs in sees their own payslips, papers and leave |
+| `hrm.self` | My HR: their own payslips, papers, attendance and leave, and ask for leave. On for every role by default (§9a) |
 
 Adding a person without sign-in stays under the existing `user.create` (core). Roles and permissions are only asked
 for when **Can sign in** is on.
@@ -459,7 +493,7 @@ reduces pay. So §4–§6 and §9 are new here; the rest takes the good ideas an
 | **H1** people & papers | Module `hrm`, permissions, staff profile + photo, designations / departments, documents with expiry + renew + fee, custom reminders, Reminders page, dashboard tile, staff-page strip, daily digest job | 0062 |
 | **H2** pay | Pay structure (5 bases, effective-dated), benefits (allowance / entitlement / cover) with uses → expenses, payroll run → salary expenses via staff ledger, advance recovery, Pay all, payslip print + WhatsApp, payroll register report | 1 |
 | **H3** attendance & leave | Attendance grid, leave types / balances / requests, holidays, optional POS clock-in, payroll reads it | 1 |
-| **H4** leaving & extras | End of service by country, final settlement, staff self-service, bank / WPS files, HR reports set, AI connector actions | 1 |
+| **H4** leaving & extras — built | End of service by country, final settlement (0065); My HR, bank / WPS files, HR reports set, AI connector tools (0066) | 2 |
 
 Each phase updates docs/17-implementation-status.md in its commit, and adds its keys to `auth/permissions.ts` +
 `pnpm db:seed`.

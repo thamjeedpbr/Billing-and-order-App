@@ -10,6 +10,8 @@ import { useConfirm } from "@/components/ui/useConfirm";
 import { periodFor } from "@/lib/payroll-calc";
 import { num2 } from "@/lib/format";
 import { BASIS_LABELS, CYCLE_LABELS } from "@/lib/hrm-labels";
+import { BankFileButton } from "./BankFile";
+import type { HrBankSettings, BankFileFormat } from "@/lib/db/schema";
 import type { AttendanceSummary, PayBasis, PayCycle, PayPart, PayrollStatus } from "@/lib/db/schema";
 
 type Err = { message: string; fieldErrors?: Record<string, string[]> } | null;
@@ -87,9 +89,11 @@ const typed = (b: PayBasis) => b === "daily" || b === "hourly";
 const clean = (v: string) => String(Number(v));
 
 /** docs/32 §7.3 — a run's grid. Draft: days / hours, unpaid days, overtime and advance typed per row; approved: pay per row or all. */
-export function RunGrid({ runId, status, lines, totals, sym, canEdit, canApprove, canPay, pay, payDate, runNo, period }: {
+export function RunGrid({ runId, status, lines, totals, sym, canEdit, canApprove, canPay, pay, payDate, runNo, period, bank }: {
   runId: number; status: PayrollStatus; lines: RunLine[]; totals: { gross: string; deductions: string; advance: string; net: string; owed: string }; sym: string;
   canEdit: boolean; canApprove: boolean; canPay: boolean; pay: PayMethods | null; payDate: string; runNo: string; period: string;
+  /** H4: the Bank file box (approved / paid runs, hrm.payroll.pay) */
+  bank?: { settings: HrBankSettings & { format: BankFileFormat }; paperTypes: Array<{ id: number; name: string }> } | null;
 }) {
   const router = useRouter();
   const { ask, confirmDialog } = useConfirm();
@@ -210,6 +214,7 @@ export function RunGrid({ runId, status, lines, totals, sym, canEdit, canApprove
             {(draft ? canEdit : canApprove) && <Button variant="secondary" onClick={cancel} disabled={pending}>Cancel run</Button>}
             {edit && <Button variant="secondary" onClick={refresh} disabled={pending}>Work out again</Button>}
             {draft && canApprove && <Button onClick={approve} disabled={pending || !lines.length}>Approve — post the salaries</Button>}
+            {(status === "approved" || status === "paid") && bank && <BankFileButton runId={runId} runNo={runNo} sym={sym} settings={bank.settings} paperTypes={bank.paperTypes} />}
             {status === "approved" && canPay && pay && toPay.length > 0 && <Button onClick={() => setPayFor("all")} disabled={pending}>Pay all</Button>}
           </span>
         </div>

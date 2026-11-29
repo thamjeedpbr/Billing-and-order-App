@@ -33,7 +33,7 @@ const profileSchema = z.object({
   joinedOn: day, probationEndsOn: day, contractEndsOn: day,
   status: z.enum(STAFF_STATUSES).default("active"), leftOn: day, leavingReason: txt,
   dateOfBirth: day, gender: txt, nationality: txt, address: txt, emergencyName: txt, emergencyPhone: txt, notes: txt,
-  bankName: txt, bankAccountName: txt, bankAccountNo: txt, bankIban: txt, bankIfsc: txt,
+  bankName: txt, bankAccountName: txt, bankAccountNo: txt, bankIban: txt, bankIfsc: txt, bankRouting: txt,
 });
 export const saveStaffProfile = action({
   schema: profileSchema, permission: "hrm.manage",

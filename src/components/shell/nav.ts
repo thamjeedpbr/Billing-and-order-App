@@ -90,12 +90,14 @@ export const NAV_GROUPS: NavGroup[] = [
   // docs/32 — Staff & HR (module hrm)
   { title: "Staff & HR", items: [
     { href: "/staff", label: "Staff", perm: "hrm.view", icon: "users" },
+    { href: "/my-hr", label: "My HR", perm: "hrm.self", icon: "users" },
     { href: "/staff/reminders", label: "Papers & reminders", perm: "hrm.view", icon: "clock" },
     { href: "/staff/attendance", label: "Attendance", perm: "hrm.view", icon: "calendar" },
     { href: "/staff/leave", label: "Leave", perm: "hrm.view", icon: "calendar" },
     { href: "/staff/payroll", label: "Payroll", perm: "hrm.payroll.create", icon: "wallet" },
     { href: "/staff/settlements", label: "Final settlements", perm: "hrm.payroll.create", icon: "wallet" },
     { href: "/staff/end-of-service", label: "End of service owed", perm: "hrm.pay_details", icon: "chart" },
+    { href: "/reports?find=Staff", label: "HR reports", perm: "hrm.view", icon: "chart" },
     { href: "/staff/settings", label: "HR settings", perm: "hrm.settings", icon: "cog" },
   ]},
   { title: "Manufacturing", items: [
@@ -153,4 +155,5 @@ export const QUICK_NEW: Array<{ href: string; label: string; perm: string; also?
   { href: "/lanes/new", label: "Lane", perm: "lanes.create", icon: "pin", group: "People and more", desc: "A van-sales or collection round" },
   { href: "/contacts/import", label: "Import contacts", perm: "contact.import", icon: "upload", group: "People and more", desc: "From an Excel or CSV file" },
   { href: "/reports", label: "Reports", perm: "report.*", icon: "chart", group: "People and more", desc: "Sales, stock, money, GST" },
+  { href: "/my-hr", label: "My HR", perm: "hrm.self", icon: "users", group: "People and more", desc: "My payslips, leave and papers" },
 ];
