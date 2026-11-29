@@ -24,6 +24,8 @@ const DEFAULT_SEQUENCES: Record<string, { prefix: string; pattern: string; seqPa
   // docs/32 — employee code of a staff member in HR (EMP-0001), never resets
   staff: { prefix: "EMP-", pattern: "{prefix}{seq}", seqPadding: 4, resetPeriod: "never" },
   payroll: { prefix: "PR-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 3, resetPeriod: "fy" },
+  // docs/32 H4 — final settlement when someone leaves
+  settlement: { prefix: "FS-", pattern: "{prefix}{fyy}-{seq}", seqPadding: 3, resetPeriod: "fy" },
 };
 
 /**

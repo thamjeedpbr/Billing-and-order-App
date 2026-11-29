@@ -94,6 +94,8 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/staff/attendance", label: "Attendance", perm: "hrm.view", icon: "calendar" },
     { href: "/staff/leave", label: "Leave", perm: "hrm.view", icon: "calendar" },
     { href: "/staff/payroll", label: "Payroll", perm: "hrm.payroll.create", icon: "wallet" },
+    { href: "/staff/settlements", label: "Final settlements", perm: "hrm.payroll.create", icon: "wallet" },
+    { href: "/staff/end-of-service", label: "End of service owed", perm: "hrm.pay_details", icon: "chart" },
     { href: "/staff/settings", label: "HR settings", perm: "hrm.settings", icon: "cog" },
   ]},
   { title: "Manufacturing", items: [

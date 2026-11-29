@@ -1,6 +1,6 @@
 # 32 — Staff & Payroll (HRM module) — plan
 
-**Status:** H0 + H1 + H2 + H3 built 2026-11-28 (docs/17); H4 is plan. Reference: aipos `Modules/Essentials` (HRM + payroll), see §12.
+**Status:** H0 + H1 + H2 + H3 built 2026-11-28; H4 end of service and final settlement built 2026-11-29 (docs/17). The rest of H4 (self-service, bank / WPS files, HR reports, AI actions) is plan. Reference: aipos `Modules/Essentials` (HRM + payroll), see §12.
 
 An optional module, **Staff & payroll** (key `hrm`), for the people who work in the shop: their records, photo and papers,
 what they are paid and how often, their benefits, the dates that must not be missed (iqama, insurance, visa, contract),
@@ -340,16 +340,61 @@ Sick 12, Earned 15 (carry 30), Unpaid; others — Annual 14, Sick 10, Unpaid.
 **Not in H3:** shifts and late marks, leave asked for by staff themselves, entitlement pro rata for a mid-year joiner,
 clock-in location capture.
 
-## 9. End of service and leaving (phase H4)
+## 9. End of service and leaving (phase H4) — built
 
-- Rules by business country (Settings › HR, editable): Saudi — half a month's basic per year for the first five years,
-  a full month after, reduced on resignation; UAE — 21 days' basic per year for the first five, 30 after, capped at two
-  years' pay; India — Payment of Gratuity Act, 15 ÷ 26 × last basic × years, after five years. Base = basic + benefits
-  marked `in_gratuity`.
-- Accrual report (what is owed if everyone left today) and an optional monthly provision journal.
-- **Final settlement** when status becomes resigned / terminated: pending salary + leave encashment + gratuity + any
-  final ticket − advances and dues → one settlement sheet → posts as expenses for the person and is paid through the
-  staff ledger, like payroll.
+**Legal caveat.** The starting figures below come from general knowledge of each country's labour law, not from a
+lawyer. Labour law changes (for example India's new labour codes may change the ₹20 lakh cap and the five-year rule;
+for the UAE we assume resigning no longer reduces the amount). Every figure is editable, and the screens say to check
+the rule with an adviser.
+
+**Rule** (`hr_eos_rules`, one per business; HR settings › End of service). Rules are Saudi, UAE, India, Custom and
+None. The business's country picks the default; any other country starts with None. The settings page shows a worked
+example (wage 3,000, six months to fifteen years) so typed figures can be checked.
+
+| Rule | Days of wage a year | Resigning | Nothing under | Day = month ÷ | Cap |
+|---|---|---|---|---|---|
+| Saudi | 15 for years 0–5, 30 after | nothing under 2 y, ⅓ for 2–5, ⅔ for 5–10, all from 10 | — | 30 | — |
+| UAE | 21 for years 0–5, 30 after | full amount | 1 year | 365 ÷ 12 | 24 months' wage |
+| India | 15 | full amount | 5 years | 26 | ₹20,00,000 |
+| Custom | 15 | full amount | 1 year | 30 | — |
+
+- Service = days from joining to the last day (both counted) ÷ 365. Part years count pro rata, except India, which
+  counts completed years (more than six months counts as a year).
+- **Wage** = basic as a month plus allowances ticked *Counts for end of service* (`hr_benefit_types.in_eos`). Housing is
+  ticked by default in Saudi; UAE and India use basic only. Converting to a month: yearly ÷ 12, weekly ÷ 7 × 30,
+  daily × 30, hourly × hours a day × 30.
+- **Leave not taken** is paid out for types ticked *Paid out on leaving* (`hr_leave_types.encash`). Annual and Earned
+  leave are ticked by default. The value is the monthly wage ÷ 30 for each day. This year's days are earned day by day:
+  days a year × days served this year ÷ days in the year, plus days carried over, less days taken. Other leave lapses.
+
+**Final settlement** (`staff_settlements`, number series `FS-`). **Leaving…** on the staff page asks for the last day,
+the reason (Resigned / Ended by us / Contract ended) and a note, then opens a draft sheet. The sheet has these lines:
+1. Salary from the day after they were last paid to the last day. It is worked out as a payroll line, with attendance
+   where it applies. If they are already paid to or past the last day, the line shows 0 with a note.
+2. Leave not taken.
+3. End of service, with its working.
+4. Amounts added and deductions (an air ticket, notice pay, a uniform not returned).
+5. Less any advance on their staff account that is not yet set off.
+
+While the sheet is a draft, Edit types over the leave, end of service or advance amount (↺ puts the worked-out amount
+back), and changing the last day or reason works everything out again. A sheet with a total below 0 cannot be approved.
+
+**Approve** works the sheet out again, then posts it in one transaction:
+- the salary as a one-person payroll run;
+- leave, end of service and amounts added as expenses for the person, under *Leave encashment*, *End of service
+  benefits* (*Gratuity* in India) and *Staff benefits*; deductions come off the largest of these first;
+- the advance set off against those documents.
+
+Approving also sets the person's status, last day and reason, and turns off their sign-in. **Pay** makes one payment on
+the staff ledger for each document. **Cancel** cancels the run and the expenses; money already paid stays on the staff
+account, and the person's status stays as it is. A draft can be deleted. **Print** gives an A4 sheet with the working
+and a line for the person's signature. Only one open settlement is allowed per person.
+
+**End of service owed** (`/staff/end-of-service`, `hrm.pay_details`) lists everyone still working (or on leave) who has
+pay set. For each it shows service, wage, leave days left and their value, and the amount if ended by us and if they
+resign, as on any chosen day, with totals. It is worked out on the page and not posted.
+
+**Not in this round:** a monthly provision journal, self-service, WPS / bank files, HR reports.
 
 ## 10. Permissions (`hrm.*`, module `hrm`)
 
@@ -423,5 +468,5 @@ Each phase updates docs/17-implementation-status.md in its commit, and adds its 
 
 1. ~~Salary in the expense reports~~ — decided 2026-11-28: one expense per person under *Salaries & wages* (or the head on their pay row); allowances stay inside it.
 2. Daily-wage staff: attendance from the grid only, or should a cashier mark it on the POS?
-3. Which country rules first for end of service — Saudi, UAE, India?
+3. ~~Which country rules first for end of service~~ — decided 2026-11-29: Saudi, UAE and India, plus Custom and None (§9).
 4. Staff payslips on WhatsApp — decided 2026-11-28: a WhatsApp button opens a chat to their mobile with the payslip figures (no link: payslip pages need a sign-in). Iqama-expiry messages to staff are still open.

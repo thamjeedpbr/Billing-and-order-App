@@ -374,3 +374,16 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - **Deploy:** migration `0064_attendance_leave`, then `pnpm db:seed` for the new keys.
 - **Tests:** `tests/attendance.test.ts` (rules, leave booking and balances, carry-over, grid filled by leave, payroll reading attendance, clock). Checked in a browser on a local copy: grid marks and the day box (times saved on the business clock), a paid day refused, Book leave for 6 days filling the December grid, balances on the staff page, clock in / out.
 
+## Staff & HR module H4 (end of service and final settlement), 2026-11-29 — docs/32 §9
+- **Rule:** HR settings › End of service. The country starts the rule (Saudi, UAE, India, Custom, None). Bands, resignation shares, minimum years, the day divisor, completed years and caps are all editable, with a worked example. Ticks choose which allowances count toward the wage and which leave is paid out on leaving (also on the Benefit types and Leave types forms).
+- **Final settlement:** **Leaving…** on the staff page opens a draft `FS-` sheet. Lines are salary to the last day (as a payroll line, from attendance), leave not taken (earned day by day this year), end of service with its working, amounts added and deductions, less any open advance. Edit types over an amount and ↺ puts it back.
+  - **Approve:** posts a one-person payroll run plus expenses, sets off the advance, sets the person's status and last day, and turns off their sign-in.
+  - **Pay** pays on the staff ledger. **Cancel** reverses the postings; the status stays.
+  - **Print** gives an A4 sheet for signature.
+  - List at `/staff/settlements`.
+- **End of service owed** `/staff/end-of-service`: if everyone left on a given day, for each person: service, wage, leave days and value, amount if ended by us and if they resign, with totals.
+- **Permissions:** uses the existing keys — `hrm.payroll.create` / `.approve` / `.pay`, `hrm.settings`, `hrm.pay_details`. No new keys.
+- **Deploy:** migration `0065_end_of_service` (`hr_eos_rules`, `staff_settlements`, `in_eos`, `encash`). The rule and ticks for each business are filled in the first time an HR page opens.
+- **Tests:** `tests/eos-calc.test.ts` (every country rule, caps, resignation shares, service words, leave earned day by day) and `tests/settlement.test.ts` (start, refuse a second, add, type over and put back, approve: run + expenses + advance + status + sign-in off, pay, cancel, report).
+  - Checked in a browser on a local copy: India rule page; Leaving… for a staff member, an air ticket, a typed amount, Approve, Pay, print, list and report.
+

@@ -8,6 +8,8 @@ import { PayPanel } from "@/components/hrm/PayPanel";
 import { staffPay, payOptions } from "@/lib/services/payroll";
 import { staffLeave, leaveOptions } from "@/lib/services/attendance";
 import { StaffLeaveCard } from "@/components/hrm/Leave";
+import { LeavingButton } from "@/components/hrm/Settlement";
+import { ensureEosDefaults, listSettlements } from "@/lib/services/settlement";
 import { AlertList, AddReminderButton } from "@/components/hrm/Reminders";
 import { Attachments } from "@/components/shared/Attachments";
 import { countryByCode } from "@/lib/countries";
@@ -26,11 +28,15 @@ export default async function StaffMemberPage({ params }: { params: Promise<{ id
   const seePay = can(session, "hrm.pay_details");
   const fee = (manage || seePay) && can(session, "expense.create") && can(session, "expense.pay") ? await expenseOptions(session) : null;
   const markLeave = can(session, "hrm.attendance.manage");
-  const [[pay, payOpts], leave, leaveOpts] = await Promise.all([
+  const settle = can(session, "hrm.payroll.create");
+  if (settle) await ensureEosDefaults(session);
+  const [[pay, payOpts], leave, leaveOpts, settlements] = await Promise.all([
     seePay ? Promise.all([staffPay(session, st.user.id), payOptions(session)]) : Promise.resolve([null, null] as const),
     staffLeave(session, st.user.id),
     markLeave ? leaveOptions(session) : Promise.resolve(null),
+    settle ? listSettlements(session, { userId: st.user.id }) : Promise.resolve([]),
   ]);
+  const openSettlement = settlements.find((x) => x.status !== "cancelled");
   const { user: u, profile: p } = st;
   const name = `${u.firstName} ${u.lastName ?? ""}`.trim();
   const row = (label: string, value: React.ReactNode) => value ? <div className="flex gap-3 py-1 text-[13px]"><dt className="w-36 shrink-0 text-ink-soft">{label}</dt><dd className="min-w-0">{value}</dd></div> : null;
@@ -51,6 +57,8 @@ export default async function StaffMemberPage({ params }: { params: Promise<{ id
           {manage && <LinkButton href={`/staff/${u.id}/edit`} variant="primary">{p ? "Edit HR profile" : "Add HR profile"}</LinkButton>}
           {can(session, "user.update") && <LinkButton href={`/settings/users/${u.id}?back=/staff/${u.id}`}>{u.allowLogin ? "Sign-in & roles" : "Name, mobile & sign-in"}</LinkButton>}
           {can(session, "account.view") && <LinkButton href={`/accounts/ledger?key=${encodeURIComponent(`staff:${u.id}`)}`}>Salary &amp; advances</LinkButton>}
+          {openSettlement ? <LinkButton href={`/staff/settlements/${openSettlement.id}`}>Final settlement {openSettlement.no}</LinkButton>
+            : settle && seePay && (!p || p.status === "active" || p.status === "on_leave") && <LeavingButton userId={u.id} name={name} today={today(session)} />}
         </>} />
 
       {st.alerts.length > 0 && (

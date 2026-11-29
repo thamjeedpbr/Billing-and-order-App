@@ -1336,6 +1336,27 @@ export const MIGRATIONS: EmbeddedMigration[] = [
    "CREATE UNIQUE INDEX \"hr_leave_types_name_uq\" ON \"hr_leave_types\" USING btree (\"business_id\",lower(\"name\")) WHERE deleted_at is null;",
    "CREATE UNIQUE INDEX \"staff_leave_balances_uq\" ON \"staff_leave_balances\" USING btree (\"business_id\",\"user_id\",\"leave_type_id\",\"year\");"
   ]
+ },
+ {
+  "tag": "0065_end_of_service",
+  "when": 1795880578367,
+  "hash": "afcdc5c4fd869c72f554fc523d756b62436c10c6b33a31e2d218ce3654afb8b6",
+  "statements": [
+   "CREATE TABLE \"hr_eos_rules\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"hr_eos_rules_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"rule\" text NOT NULL,\n\t\"tiers\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"resign\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"min_years\" numeric(6, 2) DEFAULT '0' NOT NULL,\n\t\"day_divisor\" numeric(8, 4) DEFAULT '30' NOT NULL,\n\t\"completed_years\" boolean DEFAULT false NOT NULL,\n\t\"cap_months\" numeric(6, 2),\n\t\"cap_amount\" numeric(18, 4),\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone\n);",
+   "CREATE TABLE \"staff_settlements\" (\n\t\"id\" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name \"staff_settlements_id_seq\" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),\n\t\"business_id\" bigint NOT NULL,\n\t\"settlement_no\" text NOT NULL,\n\t\"user_id\" bigint NOT NULL,\n\t\"joined_on\" date,\n\t\"last_day\" date NOT NULL,\n\t\"reason\" text NOT NULL,\n\t\"status\" text DEFAULT 'draft' NOT NULL,\n\t\"wage\" numeric(18, 4) DEFAULT '0' NOT NULL,\n\t\"salary_from\" date,\n\t\"lines\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"total\" numeric(18, 4) DEFAULT '0' NOT NULL,\n\t\"payroll_run_id\" bigint,\n\t\"location_id\" bigint,\n\t\"notes\" text,\n\t\"approved_by\" bigint,\n\t\"approved_at\" timestamp with time zone,\n\t\"created_by\" bigint,\n\t\"cancelled_at\" timestamp with time zone,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone,\n\tCONSTRAINT \"staff_settlements_status_chk\" CHECK (status in ('draft','approved','paid','cancelled')),\n\tCONSTRAINT \"staff_settlements_reason_chk\" CHECK (reason in ('resigned','terminated','contract_end'))\n);",
+   "ALTER TABLE \"hr_benefit_types\" ADD COLUMN \"in_eos\" boolean DEFAULT false NOT NULL;",
+   "ALTER TABLE \"hr_leave_types\" ADD COLUMN \"encash\" boolean DEFAULT false NOT NULL;",
+   "ALTER TABLE \"hr_eos_rules\" ADD CONSTRAINT \"hr_eos_rules_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"staff_settlements\" ADD CONSTRAINT \"staff_settlements_business_id_businesses_id_fk\" FOREIGN KEY (\"business_id\") REFERENCES \"public\".\"businesses\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"staff_settlements\" ADD CONSTRAINT \"staff_settlements_user_id_users_id_fk\" FOREIGN KEY (\"user_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"staff_settlements\" ADD CONSTRAINT \"staff_settlements_payroll_run_id_payroll_runs_id_fk\" FOREIGN KEY (\"payroll_run_id\") REFERENCES \"public\".\"payroll_runs\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"staff_settlements\" ADD CONSTRAINT \"staff_settlements_location_id_locations_id_fk\" FOREIGN KEY (\"location_id\") REFERENCES \"public\".\"locations\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"staff_settlements\" ADD CONSTRAINT \"staff_settlements_approved_by_users_id_fk\" FOREIGN KEY (\"approved_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "ALTER TABLE \"staff_settlements\" ADD CONSTRAINT \"staff_settlements_created_by_users_id_fk\" FOREIGN KEY (\"created_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+   "CREATE UNIQUE INDEX \"hr_eos_rules_business_uq\" ON \"hr_eos_rules\" USING btree (\"business_id\");",
+   "CREATE UNIQUE INDEX \"staff_settlements_no_uq\" ON \"staff_settlements\" USING btree (\"business_id\",\"settlement_no\");",
+   "CREATE UNIQUE INDEX \"staff_settlements_open_uq\" ON \"staff_settlements\" USING btree (\"business_id\",\"user_id\") WHERE status <> 'cancelled';"
+  ]
  }
 ];
 export const CUSTOM_SQL: Array<{ name: string; sql: string }> = [

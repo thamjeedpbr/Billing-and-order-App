@@ -33,3 +33,9 @@ export const CYCLE_LABELS: Record<PayCycle, string> = { weekly: "Every week", fo
 export const RUN_STATUS_LABELS: Record<PayrollStatus, string> = { draft: "Draft", approved: "Approved — to pay", paid: "Paid", cancelled: "Cancelled" };
 export const RUN_STATUS_TONE: Record<PayrollStatus, "neutral" | "amber" | "blue" | "red"> = { draft: "neutral", approved: "amber", paid: "blue", cancelled: "red" };
 export const BENEFIT_KIND_LABELS: Record<BenefitKind, string> = { allowance: "Allowance (paid with salary)", entitlement: "Every few months (ticket, uniform)", cover: "Cover with an expiry (insurance)" };
+
+// H4 — final settlement words
+import type { LeavingReason, SettlementStatus } from "@/lib/db/schema/hrm";
+export const REASON_LABELS: Record<LeavingReason, string> = { resigned: "Resigned", terminated: "Ended by us", contract_end: "Contract ended" };
+export const SETTLEMENT_STATUS_LABELS: Record<SettlementStatus, string> = { draft: "Draft", approved: "Approved — to pay", paid: "Paid", cancelled: "Cancelled" };
+export const SETTLEMENT_STATUS_TONE: Record<SettlementStatus, "neutral" | "amber" | "blue" | "red"> = { draft: "neutral", approved: "amber", paid: "blue", cancelled: "red" };

@@ -356,21 +356,23 @@ export const hrBenefitTypes = simple({
     { name: "everyMonths", label: "Once every … months", type: "number", hint: "Every few months only, e.g. 24 for a ticket every two years" },
     { name: "remindDays", label: "Remind days before", type: "number", hint: "When it is due or the cover ends" },
     { name: "expenseCategoryId", label: "Expense category", type: "select", options: opts(s.expenseCategories), hint: "Blank = Staff benefits (Staff insurance for cover)" },
+    { name: "inEos", label: "Counts for end of service — part of the wage the gratuity is worked on", type: "checkbox", hint: "Allowances only" },
     { name: "sortOrder", label: "Sort order", type: "number" },
   ],
   schema: z.object({
-    name: z.string().trim().min(1).max(60), kind: z.enum(["allowance", "entitlement", "cover"]),
+    name: z.string().trim().min(1).max(60), kind: z.enum(["allowance", "entitlement", "cover"]), inEos: z.preprocess((v) => v === true || v === "on" || v === "true", z.boolean()),
     calc: z.preprocess((v) => (v === "" || v == null ? "fixed" : v), z.enum(["fixed", "percent_of_basic"])),
     everyMonths: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().min(1).max(120).nullable()),
     remindDays: z.preprocess((v) => (v === "" || v == null ? 30 : v), z.coerce.number().int().min(0).max(365)),
     expenseCategoryId: nullableInt, sortOrder,
   }),
-  beforeSave: (input) => ({ ...input, calc: input.kind === "allowance" ? input.calc : "fixed", everyMonths: input.kind === "entitlement" ? input.everyMonths ?? 12 : null }),
+  beforeSave: (input) => ({ ...input, calc: input.kind === "allowance" ? input.calc : "fixed", everyMonths: input.kind === "entitlement" ? input.everyMonths ?? 12 : null, inEos: input.kind === "allowance" && input.inEos }),
   columns: [
     { key: "name", label: "Benefit" },
     { key: "kind", label: "Kind", render: (r) => BENEFIT_KIND_SHORT[String(r.kind)] ?? String(r.kind) },
     { key: "everyMonths", label: "How often", render: (r) => (r.kind === "entitlement" ? `every ${r.everyMonths} months` : r.kind === "allowance" ? (r.calc === "percent_of_basic" ? "% of basic, each pay" : "each pay") : "until it ends") },
     { key: "remindDays", label: "Remind", align: "right", render: (r) => (r.kind === "allowance" ? "—" : `${r.remindDays} days before`) },
+    { key: "inEos", label: "End of service", render: (r) => (r.inEos ? "counts" : "—") },
   ],
   searchColumns: [s.hrBenefitTypes.name], orderBy: { column: s.hrBenefitTypes.sortOrder },
 });
@@ -385,11 +387,12 @@ export const hrLeaveTypes = simple({
     { name: "paid", label: "Paid — the day is paid as if they worked", type: "checkbox" },
     { name: "daysPerYear", label: "Days a year", type: "number", hint: "Blank = no limit (unpaid leave)" },
     { name: "carryMax", label: "Carry over at most", type: "number", hint: "Unused days that move to next year; 0 = none" },
+    { name: "encash", label: "Paid out on leaving — days not taken are paid in the final settlement", type: "checkbox" },
     { name: "sortOrder", label: "Sort order", type: "number" },
   ],
   schema: z.object({
     name: z.string().trim().min(1).max(60), paid: z.preprocess((v) => v === true || v === "on" || v === "true", z.boolean()),
-    daysPerYear: optDays, carryMax: z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0).max(366)), sortOrder,
+    daysPerYear: optDays, carryMax: z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0).max(366)), encash: z.preprocess((v) => v === true || v === "on" || v === "true", z.boolean()), sortOrder,
   }),
   beforeSave: (input) => ({ ...input, daysPerYear: input.daysPerYear == null ? null : String(input.daysPerYear), carryMax: String(input.carryMax) }),
   columns: [
@@ -397,6 +400,7 @@ export const hrLeaveTypes = simple({
     { key: "paid", label: "Paid", render: (r) => (r.paid ? "Paid" : "Unpaid") },
     { key: "daysPerYear", label: "Days a year", align: "right", render: (r) => (r.daysPerYear == null ? "no limit" : String(Number(r.daysPerYear))) },
     { key: "carryMax", label: "Carry over", align: "right", render: (r) => (Number(r.carryMax) ? `up to ${Number(r.carryMax)}` : "—") },
+    { key: "encash", label: "On leaving", render: (r) => (r.encash ? "paid out" : "lapses") },
   ],
   searchColumns: [s.hrLeaveTypes.name], orderBy: { column: s.hrLeaveTypes.sortOrder },
 });

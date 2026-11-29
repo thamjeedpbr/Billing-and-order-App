@@ -712,6 +712,22 @@ export type PaySalaryInput = {
  * set off) and paid in the same transaction — so it is on their payslips and Payroll, and no run pays those days again.
  */
 export async function paySalaryDueTx(tx: Tx, session: Session, input: PaySalaryInput) {
+  const posted = await postSalaryRunTx(tx, session, { userId: input.userId, periodFrom: input.periodFrom, periodTo: input.periodTo, units: input.units, advance: input.advance,
+    payDate: input.paidOn, locationId: input.locationId, notes: null });
+  const run = { id: posted.runId }, line = { id: posted.lineId }, runNo = posted.runNo;
+  const [st] = await tx.select({ status: s.payrollRuns.status }).from(s.payrollRuns).where(eq(s.payrollRuns.id, run.id));
+  let paid = "0.00";
+  if (st?.status === "approved") paid = (await payRunTx(tx, session, { runId: run.id, lineIds: null, paymentMethodId: input.paymentMethodId, accountId: input.accountId, paidOn: input.paidOn, referenceNo: input.referenceNo })).total;
+  const [l] = await tx.select({ docNo: s.documents.docNo, docId: s.documents.id }).from(s.payrollLines).leftJoin(s.documents, eq(s.documents.id, s.payrollLines.expenseDocumentId)).where(eq(s.payrollLines.id, line.id));
+  return { runId: run.id, runNo, lineId: line.id, docNo: l?.docNo ?? null, documentId: l?.docId ?? null, paid };
+}
+
+/**
+ * One person's salary for a stretch as a one-person payroll run, approved (salary expense, advance set off as given) —
+ * Salary due pays it at once; a final settlement (H4) posts it and pays it with the rest. Refuses days already paid.
+ */
+export async function postSalaryRunTx(tx: Tx, session: Session, input: { userId: number; periodFrom: string; periodTo: string; units: number | null; advance: number | null; payDate: string; locationId: number | null; notes: string | null }) {
+
   const bid = session.business!.id;
   const u = await assertPerson(tx, bid, input.userId);
   if (input.periodTo < input.periodFrom) throw new AppError("The period ends before it starts", "periodTo");
@@ -737,13 +753,55 @@ export async function paySalaryDueTx(tx: Tx, session: Session, input: PaySalaryI
   const c = await computeLine(tx, bid, { periodFrom: input.periodFrom, periodTo: input.periodTo }, input.userId, e, inputs);
   if (!c) throw new AppError(`${u.name} has no pay for these days`);
   const runNo = await nextNumber(tx as never, { businessId: bid, locationId: input.locationId, docType: "payroll", timeZone: session.business!.timeZone, fyStartMonth: session.business!.fyStartMonth ?? 4 });
-  const [run] = await tx.insert(s.payrollRuns).values({ businessId: bid, runNo, cycle: row.payCycle, periodFrom: input.periodFrom, periodTo: input.periodTo, payDate: input.paidOn,
-    locationId: input.locationId, notes: `Salary due — ${u.name}`, createdBy: session.user.id }).returning({ id: s.payrollRuns.id });
+  const [run] = await tx.insert(s.payrollRuns).values({ businessId: bid, runNo, cycle: row.payCycle, periodFrom: input.periodFrom, periodTo: input.periodTo, payDate: input.payDate,
+    locationId: input.locationId, notes: input.notes ?? `Salary due — ${u.name}`, createdBy: session.user.id }).returning({ id: s.payrollRuns.id });
   const [line] = await tx.insert(s.payrollLines).values({ businessId: bid, runId: run!.id, userId: input.userId, periodFrom: input.periodFrom, ...lineValues(c, e), typed, attendance: a?.summary ?? null }).returning({ id: s.payrollLines.id });
   await approveRunTx(tx, session, run!.id);
-  const [st] = await tx.select({ status: s.payrollRuns.status }).from(s.payrollRuns).where(eq(s.payrollRuns.id, run!.id));
-  let paid = "0.00";
-  if (st?.status === "approved") paid = (await payRunTx(tx, session, { runId: run!.id, lineIds: null, paymentMethodId: input.paymentMethodId, accountId: input.accountId, paidOn: input.paidOn, referenceNo: input.referenceNo })).total;
-  const [l] = await tx.select({ docNo: s.documents.docNo, docId: s.documents.id }).from(s.payrollLines).leftJoin(s.documents, eq(s.documents.id, s.payrollLines.expenseDocumentId)).where(eq(s.payrollLines.id, line!.id));
-  return { runId: run!.id, runNo, lineId: line!.id, docNo: l?.docNo ?? null, documentId: l?.docId ?? null, paid };
+  return { runId: run!.id, runNo, lineId: line!.id };
+}
+
+// ───────────────────────────── for the final settlement (H4) ─────────────────────────────
+
+/** The last day someone's salary is paid up to: the latest run they are in (not cancelled) or Post salaries month. */
+export async function paidUpToFor(db: Db, bid: number, userId: number): Promise<string | null> {
+  const [r] = await db.execute<{ upto: string | null; month: string | null }>(sql`select
+      (select max(r.period_to)::text from payroll_lines l join payroll_runs r on r.id = l.run_id where l.business_id = ${bid} and l.user_id = ${userId} and l.cancelled_at is null) as upto,
+      (select max(d.meta->>'salaryMonth') from documents d where d.business_id = ${bid} and d.type = 'expense' and d.status = 'final' and d.expense_for_user_id = ${userId} and d.meta ? 'salaryMonth' and not d.meta ? 'payrollRunId') as month`);
+  return [r?.upto, r?.month ? monthEnd(`${r.month}-01`) : null].filter(Boolean).sort().at(-1) ?? null;
+}
+
+/** Salary for a stretch, as a run row would work it out (attendance included, no advance set off). */
+export async function salaryPreview(db: Db, bid: number, userId: number, from: string, to: string) {
+  const inputs = await payInputs(db, bid, [userId]);
+  const a = (await fromAttendance(db, bid, { periodFrom: from, periodTo: to }, [userId], inputs)).get(userId);
+  const inp = inputs.get(userId)!;
+  try {
+    const c = calcPay({ periodFrom: from, periodTo: to, joinedOn: inp.joinedOn, leftOn: null, pay: inp.pay, allowances: inp.allowances, items: inp.items,
+      units: a?.figures.units, unpaidDays: a?.figures.unpaidDays, overtimeHours: a?.figures.overtimeHours, advance: "0", advanceOpen: "0" });
+    return c ? { ...c, amount: new Decimal(c.gross).minus(c.deductions).toFixed(2), attendance: a?.summary ?? null } : null;
+  } catch { return null; }
+}
+
+/**
+ * The month's wage end of service and leave pay are worked on, on a day: basic as a month (daily × 30, hourly ×
+ * hours a day × 30, weekly ÷ 7 × 30, yearly ÷ 12) plus allowances on benefit types ticked "counts for end of service".
+ */
+export async function eosWage(db: Db, bid: number, userId: number, day: string) {
+  const inputs = await payInputs(db, bid, [userId]);
+  const row = rowOn(inputs.get(userId)?.pay ?? [], day);
+  if (!row) return null;
+  const r = new Decimal(row.rate);
+  const basic = (row.basis === "monthly" ? r : row.basis === "yearly" ? r.div(12) : row.basis === "weekly" ? r.div(7).times(30) : row.basis === "daily" ? r.times(30) : r.times(row.hoursPerDay).times(30)).toDecimalPlaces(2);
+  const allows = await db.select({ name: s.hrBenefitTypes.name, calc: s.hrBenefitTypes.calc, amount: s.staffBenefits.amount, startsOn: s.staffBenefits.startsOn, endsOn: s.staffBenefits.endsOn })
+    .from(s.staffBenefits).innerJoin(s.hrBenefitTypes, eq(s.hrBenefitTypes.id, s.staffBenefits.benefitTypeId))
+    .where(and(eq(s.staffBenefits.businessId, bid), eq(s.staffBenefits.userId, userId), isNull(s.staffBenefits.deletedAt), eq(s.staffBenefits.active, true),
+      eq(s.hrBenefitTypes.kind, "allowance"), eq(s.hrBenefitTypes.inEos, true)));
+  const parts = [{ name: "Basic", amount: basic.toFixed(2) }];
+  let wage = basic;
+  for (const a of allows) {
+    if (a.amount == null || (a.startsOn && iso(a.startsOn)! > day) || (a.endsOn && iso(a.endsOn)! < day)) continue;
+    const v = (a.calc === "percent_of_basic" ? basic.times(a.amount).div(100) : new Decimal(a.amount)).toDecimalPlaces(2);
+    parts.push({ name: a.name, amount: v.toFixed(2) }); wage = wage.plus(v);
+  }
+  return { wage: wage.toFixed(2), basis: row.basis, parts };
 }

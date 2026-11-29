@@ -229,6 +229,8 @@ export const hrBenefitTypes = pgTable("hr_benefit_types", {
   remindDays: integer("remind_days").notNull().default(30),
   /** what giving it (a ticket, a premium) posts to; null = "Staff benefits" */
   expenseCategoryId: fk("expense_category_id").references(() => expenseCategories.id),
+  /** H4: an allowance that counts in the wage end of service is worked on (housing in Saudi) */
+  inEos: boolean("in_eos").notNull().default(false),
   sortOrder: integer("sort_order").notNull().default(0),
   ...timestamps,
   ...softDelete,
@@ -376,6 +378,8 @@ export const hrLeaveTypes = pgTable("hr_leave_types", {
   daysPerYear: numeric("days_per_year", { precision: 6, scale: 1 }),
   /** most unused days carried into the next year; 0 = none */
   carryMax: numeric("carry_max", { precision: 6, scale: 1 }).notNull().default("0"),
+  /** H4: unused days are paid out in the final settlement */
+  encash: boolean("encash").notNull().default(false),
   sortOrder: integer("sort_order").notNull().default(0),
   ...timestamps,
   ...softDelete,
@@ -456,4 +460,77 @@ export const hrAttendance = pgTable("hr_attendance", {
   uniqueIndex("hr_attendance_day_uq").on(t.businessId, t.userId, t.day),
   index("hr_attendance_month_idx").on(t.businessId, t.day),
   check("hr_attendance_status_chk", sql`status in ('present','absent','half','leave')`),
+]);
+
+
+// ───────────────────────────── H4: end of service (docs/32 §9) ─────────────────────────────
+
+/** A band of service: from year … to year (null = no end), and days of wage a year / share kept on resigning. */
+export type EosTier = { from: number; to: number | null; days: number };
+export type EosShare = { from: number; to: number | null; share: number };
+export const EOS_RULES = ["SA", "AE", "IN", "custom", "none"] as const;
+export type EosRuleKind = (typeof EOS_RULES)[number];
+
+/** The business's end-of-service rule (one row; absent = the country's default). */
+export const hrEosRules = pgTable("hr_eos_rules", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  rule: text("rule").$type<EosRuleKind>().notNull(),
+  tiers: jsonb("tiers").$type<EosTier[]>().notNull().default([]),
+  /** on resigning, the share of the full amount by years of service; empty = all of it */
+  resign: jsonb("resign").$type<EosShare[]>().notNull().default([]),
+  /** no end of service before this many years */
+  minYears: numeric("min_years", { precision: 6, scale: 2 }).notNull().default("0"),
+  /** a day's wage = month ÷ this (30 Saudi, 26 India, 365/12 UAE) */
+  dayDivisor: numeric("day_divisor", { precision: 8, scale: 4 }).notNull().default("30"),
+  /** India: only completed years count, and more than six months counts as a year */
+  completedYears: boolean("completed_years").notNull().default(false),
+  /** at most this many months' wage (UAE 24); null = no cap */
+  capMonths: numeric("cap_months", { precision: 6, scale: 2 }),
+  /** at most this amount (India ₹20,00,000); null = no cap */
+  capAmount: numeric("cap_amount", money),
+  /** the wage includes basic pay; allowances ticked "in_eos" add to it */
+  ...timestamps,
+}, (t) => [uniqueIndex("hr_eos_rules_business_uq").on(t.businessId)]);
+
+export const SETTLEMENT_STATUSES = ["draft", "approved", "paid", "cancelled"] as const;
+export type SettlementStatus = (typeof SETTLEMENT_STATUSES)[number];
+export const LEAVING_REASONS = ["resigned", "terminated", "contract_end"] as const;
+export type LeavingReason = (typeof LEAVING_REASONS)[number];
+/** One line of a final settlement. typed = the amount was typed over (worked-out lines only). */
+export type SettlementLine = {
+  key: "salary" | "leave" | "eos" | "add" | "deduct" | "advance"; name: string; note: string | null; amount: string;
+  typed?: boolean; calc?: string | null; documentId?: number | null;
+};
+
+/** A final settlement: everything owed and owing when someone leaves, posted like payroll (docs/mockups/hrm-end-of-service.html). */
+export const staffSettlements = pgTable("staff_settlements", {
+  id: id(),
+  businessId: fk("business_id").notNull().references(() => businesses.id),
+  settlementNo: text("settlement_no").notNull(),
+  userId: fk("user_id").notNull().references(() => users.id),
+  joinedOn: date("joined_on"),
+  lastDay: date("last_day").notNull(),
+  reason: text("reason").$type<LeavingReason>().notNull(),
+  status: text("status").$type<SettlementStatus>().notNull().default("draft"),
+  /** the month's wage end of service and leave are worked on */
+  wage: numeric("wage", money).notNull().default("0"),
+  /** salary from … to (the day after they were last paid up to the last day); null = nothing due */
+  salaryFrom: date("salary_from"),
+  lines: jsonb("lines").$type<SettlementLine[]>().notNull().default([]),
+  total: numeric("total", money).notNull().default("0"),
+  /** the one-person payroll run for the salary part */
+  payrollRunId: fk("payroll_run_id").references(() => payrollRuns.id),
+  locationId: fk("location_id").references(() => locations.id),
+  notes: text("notes"),
+  approvedBy: fk("approved_by").references(() => users.id),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+  createdBy: fk("created_by").references(() => users.id),
+  cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+  ...timestamps,
+}, (t) => [
+  uniqueIndex("staff_settlements_no_uq").on(t.businessId, t.settlementNo),
+  uniqueIndex("staff_settlements_open_uq").on(t.businessId, t.userId).where(sql`status <> 'cancelled'`),
+  check("staff_settlements_status_chk", sql`status in ('draft','approved','paid','cancelled')`),
+  check("staff_settlements_reason_chk", sql`reason in ('resigned','terminated','contract_end')`),
 ]);
