@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import Decimal from "decimal.js";
 import { ulid } from "ulid";
 import * as s from "@/lib/db/schema";
@@ -68,4 +68,17 @@ export async function createExpenseTx(tx: Tx, session: Session, input: ExpenseIn
   }
   await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "expense", entityId: d!.id, action: "created", changes: { docNo, total: total.toString(), paid: input.payNow } });
   return { id: d!.id, docNo, paymentId };
+}
+
+/** A month marked paid on an expense must not be paid already — by a payroll run or another salary expense. */
+export async function assertMonthUnpaid(tx: Tx, bid: number, userId: number, month: string) {
+  const end = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).toISOString().slice(0, 10);
+  const [hit] = await tx.execute<{ what: string }>(sql`
+    select 'payroll run ' || r.run_no as what from payroll_lines l join payroll_runs r on r.id = l.run_id
+     where l.business_id = ${bid} and l.user_id = ${userId} and l.cancelled_at is null and r.period_from <= ${end}::date and r.period_to >= ${`${month}-01`}::date
+    union all
+    select 'expense ' || d.doc_no from documents d where d.business_id = ${bid} and d.type = 'expense' and d.status = 'final'
+       and d.expense_for_user_id = ${userId} and d.meta->>'salaryMonth' = ${month}
+    limit 1`);
+  if (hit) throw new AppError(`Salary for that month is already paid (${hit.what})`, "amount");
 }

@@ -34,7 +34,7 @@ export default async function MyHrPage() {
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-3">
           <Card className="!p-0">
-            <h2 className="border-b border-line-soft px-3 py-2">Payslips</h2>
+            <h2 className="!m-0">Payslips</h2>
             {m.payslips.length === 0 ? <p className="px-3 py-3 text-[13px] text-ink-soft">No payslips yet.</p> : (
               <div className="overflow-x-auto"><table className="dt">
                 <thead><tr><th>Period</th><th className="text-right">Gross</th><th className="text-right">Deductions</th><th className="text-right">Advance</th><th className="text-right">Net</th><th>Paid</th><th /></tr></thead>
@@ -50,12 +50,12 @@ export default async function MyHrPage() {
             )}
           </Card>
           <Card>
-            <h2 className="mb-1">{monthName} attendance</h2>
+            <h2>{monthName} attendance</h2>
             {a ? <p className="text-[13.5px]">{a.worked + a.offWorked} worked{a.absent ? ` · ${a.absent} absent` : ""}{a.half ? ` · ${a.half} half` : ""}{a.paidLeave + a.unpaidLeave ? ` · ${a.paidLeave + a.unpaidLeave} leave` : ""}{a.overtime ? ` · ${a.overtime} h overtime` : ""} <span className="text-ink-soft">· to today</span></p>
               : <p className="text-[13px] text-ink-soft">Nothing marked yet.</p>}
           </Card>
           <Card className="!p-0">
-            <h2 className="border-b border-line-soft px-3 py-2">My leave requests</h2>
+            <h2 className="!m-0">My leave requests</h2>
             {m.leave.requests.length === 0 ? <p className="px-3 py-3 text-[13px] text-ink-soft">None yet — use Ask for leave.</p> : (
               <table className="dt"><thead><tr><th>Leave</th><th>Days</th><th className="text-right" /><th>Status</th><th /></tr></thead>
                 <tbody>{m.leave.requests.map((r) => (
@@ -72,13 +72,13 @@ export default async function MyHrPage() {
         </div>
         <div className="flex min-w-0 flex-col gap-3">
           <Card className="!p-0">
-            <h2 className="border-b border-line-soft px-3 py-2">Leave left in {m.leave.year}</h2>
+            <h2 className="!m-0">Leave left in {m.leave.year}</h2>
             <table className="dt"><tbody>{m.leave.balances.map((b) => (
               <tr key={b.leaveTypeId}><td>{b.name}</td><td className="text-right tabular-nums">{b.limited ? <><b>{b.left}</b> of {b.entitled + b.carried}{b.pending ? <div className="text-[11.5px] text-ink-soft">{b.pending} waiting</div> : null}</> : <span className="text-ink-soft">no limit</span>}</td></tr>
             ))}</tbody></table>
           </Card>
           <Card className="!p-0">
-            <h2 className="border-b border-line-soft px-3 py-2">My papers</h2>
+            <h2 className="!m-0">My papers</h2>
             {m.papers.length === 0 ? <p className="px-3 py-3 text-[13px] text-ink-soft">None on file.</p> : (
               <table className="dt"><tbody>{m.papers.map((p) => (
                 <tr key={p.id}><td>{p.type}{p.number && <div className="font-mono text-[11.5px] text-ink-soft">{p.number}</div>}</td>
@@ -88,7 +88,7 @@ export default async function MyHrPage() {
             )}
           </Card>
           <Card>
-            <h2 className="mb-1">Salary &amp; advance</h2>
+            <h2>Salary &amp; advance</h2>
             <dl className="text-[13px]">
               <div className="flex justify-between py-0.5"><dt className="text-ink-soft">Advance owed</dt><dd className="tabular-nums">{Number(m.advance) > 0 ? `${num2(m.advance)}${Number(m.recovery) ? ` · ${num2(m.recovery)} a month` : ""}` : "none"}</dd></div>
               {m.bank && <div className="flex justify-between py-0.5"><dt className="text-ink-soft">Paid to</dt><dd>{m.bank}</dd></div>}

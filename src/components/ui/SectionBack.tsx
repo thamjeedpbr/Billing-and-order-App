@@ -7,7 +7,7 @@ import { Icon } from "@/components/shell/icons";
 const FROM_SETTINGS = ["/products/units", "/products/brands", "/products/categories", "/products/attributes", "/products/warranties", "/contacts/groups", "/payments/account-types"];
 
 /**
- * "‹ Settings" / "‹ Reports" in the page header: every page under Settings goes back to the Settings list, every
+ * "‹ Settings" / "‹ Reports" / "‹ Staff" in the page header: every page under Settings goes back to the Settings list, every
  * report (`/reports/<slug>`) back to the Reports list (Esc too). A link, not history back — a report's filters are in the URL,
  * so the browser's Back would step through each filter change first.
  */
@@ -15,7 +15,9 @@ export function SectionBack() {
   const path = usePathname();
   const under = (p: string) => path === p || path.startsWith(`${p}/`);
   const to = path.startsWith("/settings/") || FROM_SETTINGS.some(under) ? { href: "/settings", label: "Settings", esc: false }
-    : /^\/reports\/[^/]+$/.test(path) ? { href: "/reports", label: "Reports", esc: true } : null;
+    : /^\/reports\/[^/]+$/.test(path) ? { href: "/reports", label: "Reports", esc: true }
+    // HR settings (paper / benefit / leave types, holidays, end of service) are reached from the Staff page
+    : under("/staff/settings") ? { href: "/staff", label: "Staff", esc: false } : null;
   if (!to) return null;
   return (
     <Link href={to.href} data-hotkey={to.esc ? "cancel" : undefined} className="-ml-1 flex shrink-0 items-center gap-0.5 self-center rounded-md py-1 pr-1.5 text-[13px] font-medium text-ink-soft hover:bg-sel hover:text-ink" title={`Back to ${to.label}${to.esc ? " (Esc)" : ""}`}>
