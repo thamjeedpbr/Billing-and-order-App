@@ -41,7 +41,7 @@ const SOURCES: Record<LookupSource, Def> = {
     perms: ["user.view", "expense.create", "expense.update", "expense.view_all", "report.sales", "report.expenses"],
     query: (session, q, _p, limit, offset) => sql`
       select u.id, u.first_name || coalesce(' ' || u.last_name, '') as label, nullif(concat_ws(' · ', u.username, u.mobile), '') as hint, null as tag
-      from users u where u.business_id = ${session.business!.id} and u.deleted_at is null and u.is_active
+      from users u where u.business_id = ${session.business!.id} and u.deleted_at is null and u.is_active and not u.is_super_admin
         ${q ? sql`and (u.first_name || coalesce(' ' || u.last_name, '') ilike ${like(q)} or u.username ilike ${like(q)} or u.mobile ilike ${like(q)})` : sql``}
       order by 2, u.id limit ${limit} offset ${offset}`,
     byId: (session, id) => sql`select u.id, u.first_name || coalesce(' ' || u.last_name, '') as label, u.username as hint, null as tag from users u where u.business_id = ${session.business!.id} and u.id = ${id}`,

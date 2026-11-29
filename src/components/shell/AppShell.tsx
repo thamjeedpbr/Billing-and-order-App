@@ -156,6 +156,8 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
   const navRef = useRef<HTMLElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState(nav.length);
+  // until the first fit the tabs stay invisible: the server's page has every tab, and they ran under AI / Actions
+  const [fitted, setFitted] = useState(false);
   useLayoutEffect(() => {
     const el = navRef.current, m = measureRef.current;
     if (!el || !m) return;
@@ -165,15 +167,20 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
       const avail = el.clientWidth;
       if (!avail) return; // hidden below xl: the sidebar has the links
       let sum = w.reduce((a, b) => a + b, 0);
+      setFitted(true);
       if (sum <= avail) { setFit(w.length); return; }
       let k = w.length;
       while (k > 0 && sum + more > avail) { k--; sum -= w[k]!; }
       setFit(k);
     };
     calc();
+    // the nav narrows when a button joins the right side (Clock in loads after the page); the hidden copy widens when
+    // the web font arrives — either way fit again
     const ro = new ResizeObserver(calc);
-    ro.observe(el);
-    return () => ro.disconnect();
+    ro.observe(el); ro.observe(m);
+    let live = true;
+    void document.fonts?.ready.then(() => { if (live) calc(); });
+    return () => { live = false; ro.disconnect(); };
   }, [nav]);
   const shown = nav.slice(0, fit), extra = nav.slice(fit);
   const tab = (active: boolean, isOpen = false) =>
@@ -203,7 +210,7 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
         {nav.map((g) => <span key={g.title} className={tab(false)}>{g.title}{!(g.items.length === 1 && !g.items[0]?.soon) && <Icon name="chevron" className="h-3.5 w-3.5" />}</span>)}
         <span className={tab(false)}>More<Icon name="chevron" className="h-3.5 w-3.5" /></span>
       </div>
-      <nav ref={navRef} className="hidden min-w-0 flex-1 items-stretch gap-0.5 xl:flex">
+      <nav ref={navRef} className={`hidden min-w-0 flex-1 items-stretch gap-0.5 xl:flex ${fitted ? "" : "invisible"}`}>
         {shown.map((g) => {
           const active = g.items.some((i) => isActive(path, i.href));
           // A group with a single (built) item needs no dropdown — the title links straight to it.

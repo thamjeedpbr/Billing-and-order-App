@@ -13,7 +13,7 @@ import { paymentMethodsFor } from "./sale-post";
 import { openRegisterFor } from "./register";
 import { paymentOptions } from "./purchase-options";
 import type { Tx } from "./stock";
-import { assertOwned, createExpenseTx, docDateOf } from "./expense-post";
+import { assertMonthUnpaid, assertOwned, createExpenseTx, docDateOf } from "./expense-post";
 import { creditJournalOf } from "./expense-credit";
 import { cancelExpenseTx } from "./expense-cancel";
 import { atLocalDate, localDay } from "@/lib/dates";
@@ -36,6 +36,8 @@ const schema = z.object({
   contactId: optInt, expenseForUserId: optInt,
   referenceNo: z.string().trim().nullable().default(null), notes: z.string().trim().nullable().default(null),
   payNow: z.boolean().default(true), paymentMethodId: optInt, accountId: optInt, paymentRef: z.string().trim().nullable().default(null),
+  /** A salary head paid to a staff member for one whole month (expense-salary.ts): marks that month as paid, as Post salaries does. */
+  salaryMonth: z.preprocess((v) => (v === "" || v == null ? null : v), z.string().regex(/^\d{4}-\d{2}$/).nullable()).default(null),
 });
 
 export const createExpense = action({
@@ -44,12 +46,17 @@ export const createExpense = action({
     const db = await getDb();
     if (input.payNow && !input.paymentMethodId) throw new AppError("Pick how it was paid", "paymentMethodId");
     if (input.payNow && !can(session, "expense.pay")) throw new AppError("You need permission: expense.pay");
-    return db.transaction(async (tx) => { const r = await createExpenseTx(tx, session, input); return { id: r.id, docNo: r.docNo }; });
+    const { salaryMonth, ...rest } = input;
+    return db.transaction(async (tx) => {
+      if (salaryMonth && rest.expenseForUserId) await assertMonthUnpaid(tx, session.business!.id, rest.expenseForUserId, salaryMonth);
+      const r = await createExpenseTx(tx, session, { ...rest, ...(salaryMonth && rest.expenseForUserId ? { meta: { salaryMonth } } : {}) });
+      return { id: r.id, docNo: r.docNo };
+    });
   },
 });
 export async function expenseFormAction(_prev: ActionResult<{ id: number; docNo: string }> | null, fd: FormData): Promise<ActionResult<{ id: number; docNo: string }>> {
   const res = await createExpense({ expenseCategoryId: fd.get("expenseCategoryId"), locationId: fd.get("locationId"), docDate: fd.get("docDate"), amount: fd.get("amount"), taxAmount: fd.get("taxAmount"), contactId: fd.get("contactId") || null, expenseForUserId: fd.get("expenseForUserId") || null,
-    referenceNo: fd.get("referenceNo") || null, notes: fd.get("notes") || null, payNow: fd.get("payNow") === "on", paymentMethodId: fd.get("paymentMethodId") || null, accountId: fd.get("accountId") || null, paymentRef: fd.get("paymentRef") || null });
+    referenceNo: fd.get("referenceNo") || null, notes: fd.get("notes") || null, payNow: fd.get("payNow") === "on", paymentMethodId: fd.get("paymentMethodId") || null, accountId: fd.get("accountId") || null, paymentRef: fd.get("paymentRef") || null, salaryMonth: fd.get("salaryMonth") || null });
   if (res.ok) revalidatePath("/expenses");
   return res;
 }
@@ -60,7 +67,7 @@ export async function expenseFormAction(_prev: ActionResult<{ id: number; docNo:
  * payments follow the new "paid to" so the contact's ledger stays right.
  */
 export const updateExpense = action({
-  schema: schema.omit({ payNow: true, paymentMethodId: true, accountId: true, paymentRef: true }).extend({ id: z.coerce.number().int() }),
+  schema: schema.omit({ payNow: true, paymentMethodId: true, accountId: true, paymentRef: true, salaryMonth: true }).extend({ id: z.coerce.number().int() }),
   permission: "expense.update",
   run: async ({ id, ...input }, session) => {
     const db = await getDb(); const bid = session.business!.id;

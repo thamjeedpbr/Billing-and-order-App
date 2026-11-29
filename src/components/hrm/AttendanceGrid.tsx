@@ -74,6 +74,9 @@ export function AttendanceGrid({ grid, canEdit }: { grid: Grid; canEdit: boolean
   }
 
   const totalsHead = ["Worked", "Absent", "Leave", "OT h"];
+  // the totals stay on screen while the days scroll under them (at laptop width the last ones were cut off)
+  const RIGHT = ["right-[156px]", "right-[104px]", "right-[52px]", "right-0"];
+  const tot = (i: number) => `sticky ${RIGHT[i]} z-[1] w-[52px] min-w-[52px] border-l px-2 text-right tabular-nums ${i === 0 ? "border-line shadow-[-6px_0_6px_-6px_rgba(16,24,40,.18)]" : "border-line-soft"}`;
   return (
     <div>
       <div className="overflow-x-auto rounded-[10px] border border-line bg-white">
@@ -89,7 +92,7 @@ export function AttendanceGrid({ grid, canEdit }: { grid: Grid; canEdit: boolean
                 </th>
               );
             })}
-            {totalsHead.map((h) => <th key={h} className="border-b border-l border-line bg-brand-soft px-2 text-right text-[11.5px] font-semibold text-brand-2">{h}</th>)}
+            {totalsHead.map((h, i) => <th key={h} className={`${tot(i)} whitespace-nowrap border-b border-b-line bg-brand-soft text-[11.5px] font-semibold text-brand-2`}>{h}</th>)}
           </tr></thead>
           <tbody>{people.map((p) => (
             <tr key={p.userId} className="border-b border-line-soft last:border-0">
@@ -105,10 +108,10 @@ export function AttendanceGrid({ grid, canEdit }: { grid: Grid; canEdit: boolean
                     onClick={() => click(p, d)} onContextMenu={(e) => { if (!canEdit) return; e.preventDefault(); setDay({ p, d: d.day }); }}>{l.text}</td>
                 );
               })}
-              <td className="border-l border-line-soft px-2 text-right tabular-nums">{p.totals.worked + p.totals.offWorked}</td>
-              <td className={`border-l border-line-soft px-2 text-right tabular-nums ${p.totals.absent ? "font-semibold text-stop" : "text-ink-soft"}`}>{p.totals.absent + p.totals.half / 2 || "—"}</td>
-              <td className="border-l border-line-soft px-2 text-right tabular-nums">{p.totals.paidLeave + p.totals.unpaidLeave || "—"}</td>
-              <td className="border-l border-line-soft px-2 text-right tabular-nums">{p.totals.overtime || "—"}</td>
+              <td className={`${tot(0)} bg-white`}>{p.totals.worked + p.totals.offWorked}</td>
+              <td className={`${tot(1)} bg-white ${p.totals.absent ? "font-semibold text-stop" : "text-ink-soft"}`}>{p.totals.absent + p.totals.half / 2 || "—"}</td>
+              <td className={`${tot(2)} bg-white`}>{p.totals.paidLeave + p.totals.unpaidLeave || "—"}</td>
+              <td className={`${tot(3)} bg-white`}>{p.totals.overtime || "—"}</td>
             </tr>
           ))}</tbody>
         </table>

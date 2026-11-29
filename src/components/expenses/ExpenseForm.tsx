@@ -14,6 +14,7 @@ import { fmt } from "@/components/documents/money";
 import { useTimeZone } from "@/components/phone/CountryContext";
 import { localDay } from "@/lib/dates";
 import { SalaryDue } from "@/components/hrm/SalaryDue";
+import { salaryHintFor, type SalaryHint } from "@/lib/services/expense-salary";
 
 type Opt = { id: number; name: string };
 /** A section heading: the four questions read as one list. */
@@ -104,6 +105,23 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
   const pendingFields = useRef<Record<string, string> | null>(null);
   useEffect(() => { if (pendingFields.current) { writeFields(form.current, pendingFields.current); pendingFields.current = null; } });
   const kindName = kinds.find((c) => String(c.id) === categoryId)?.name ?? null;
+  // a salary / wage head is always paid to a staff member: the picker lists staff only and fills in their salary
+  const isSalary = !!kindName && /salar|wage/i.test(kindName);
+  const [hint, setHint] = useState<(SalaryHint & { userId: number }) | null>(null);
+  const prefilled = useRef<string | null>(null);
+  const pickStaff = (o: LookupOption | null) => {
+    setForUser(o); setHint(null);
+    if (!o || editing) return;
+    const uid = Number(o.id);
+    salaryHintFor(uid).then((h) => {
+      setHint({ ...h, userId: uid });
+      // fill the amount when it is empty or still what we filled in before
+      if (h.amount && (!amount || amount === prefilled.current)) { const v = String(Number(h.amount)); setAmount(v); prefilled.current = v; }
+    }, () => {});
+  };
+  const hintForPicked = hint && forUser && hint.userId === Number(forUser.id) ? hint : null;
+  // the month is marked paid only when the amount is the salary worked out for it
+  const salaryMonth = isSalary && hintForPicked?.month && hintForPicked.amount && Number(amount) === Number(hintForPicked.amount) ? hintForPicked.month : null;
   const min = useMinimisable<ExpenseDockState>({
     title: "Expense", icon: "expense", off: !!win,
     subtitle: () => `${kindName ?? "Nothing picked yet"}, ${fmt(total, sym)}`,
@@ -119,7 +137,7 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
   const winLine = `${kindName ?? "Nothing picked yet"}, ${fmt(total, sym)}`;
   useEffect(() => { winState?.({ dirty, subtitle: winLine }); }, [winState, dirty, winLine]);
   const Shell = win ? WindowShell : EditorLayout;
-  const moreBad = !!(fe.locationId || fe.docDate || fe.taxAmount || fe.expenseForUserId);
+  const moreBad = !!(fe.locationId || fe.docDate || fe.taxAmount || (!isSalary && fe.expenseForUserId));
 
   return (
     <form ref={form} action={formAction} data-hotkey-form className="contents">
@@ -127,6 +145,7 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
       {!editing && payNow && <input type="hidden" name="payNow" value="on" />}
       {!editing && payNow && <input type="hidden" name="paymentMethodId" value={methodId} />}
       {!editing && payNow && <input type="hidden" name="accountId" value={accountId} />}
+      {!editing && salaryMonth && <input type="hidden" name="salaryMonth" value={salaryMonth} />}
       <Shell backHref={back} title={editing ? `Edit expense${initial.docNo ? ` ${initial.docNo}` : ""}` : "Add expense"} subtitle={editing ? undefined : "Rent, salaries, transport, electricity, tea"} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
         onMinimise={min.minimise} restored={min.restored}
         side={<>
@@ -151,9 +170,11 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
               <Field label="Tax on it, if any" error={fe.taxAmount}><Input name="taxAmount" value={tax} onChange={(e) => setTax(e.target.value)} inputMode="decimal" className="text-right tabular-nums" /></Field>
               <Field label="Bill number"><Input name="referenceNo" defaultValue={initial?.referenceNo ?? ""} /></Field>
             </div>
-            <Field label="Was it for a staff member?" hint="Salary, advance or travel" error={fe.expenseForUserId}>
-              <AsyncSelect source="users" name="expenseForUserId" value={forUser} onChange={setForUser} placeholder="Nobody" searchPlaceholder="Staff name" aria-label="Staff member it was for" />
-            </Field>
+            {!isSalary && (
+              <Field label="Was it for a staff member?" hint="Salary, advance or travel" error={fe.expenseForUserId}>
+                <AsyncSelect source="users" name="expenseForUserId" value={forUser} onChange={setForUser} placeholder="Nobody" searchPlaceholder="Staff name" aria-label="Staff member it was for" />
+              </Field>
+            )}
             {!editing && payNow && accounts.length > 0 && (
               <div className="grid grid-cols-2 gap-2">
                 <Field label="Paid from"><Select value={accountId} onChange={(e) => setAccountId(e.target.value)} aria-label="Account it was paid from"><option value="">Usual account</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
@@ -179,7 +200,11 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
             <h3 className={H}>What was it for?</h3>
             {fe.expenseCategoryId && <p className="mb-1.5 text-[13px] text-stop">{fe.expenseCategoryId.join(", ")}</p>}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" role="group" aria-label="Kind of expense">
-              {kinds.map((c) => <Choice key={c.id} on={categoryId === String(c.id)} onClick={() => setCategoryId(String(c.id))} className="!h-auto min-h-10 !whitespace-normal py-1 text-center leading-tight">{c.name}</Choice>)}
+              {kinds.map((c) => <Choice key={c.id} on={categoryId === String(c.id)} onClick={() => {
+                setCategoryId(String(c.id));
+                // a staff member picked before the salary head: work out their salary now
+                if (/salar|wage/i.test(c.name) && !isSalary && forUser && !editing) pickStaff(forUser);
+              }} className="!h-auto min-h-10 !whitespace-normal py-1 text-center leading-tight">{c.name}</Choice>)}
               {canAddKind && newKind === null && (
                 <button type="button" onClick={() => setNewKind("")} className="min-h-10 rounded-lg border border-dashed border-accent px-2 text-[14px] font-medium text-accent hover:bg-brand-soft max-sm:min-h-11">+ New kind</button>
               )}
@@ -242,6 +267,19 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
             </section>
           )}
 
+          {isSalary ? (
+            <section className="grid gap-x-4 border-t border-line-soft pt-4 sm:grid-cols-2">
+              <div>
+                <h3 className={H}>{!editing && !payNow ? "Which staff member is it owed to?" : "Which staff member was it paid to?"}</h3>
+                <AsyncSelect source="users" name="expenseForUserId" value={forUser} onChange={pickStaff} placeholder="Pick the staff member" searchPlaceholder="Staff name or mobile" aria-label="Staff member it was paid to" />
+                {fe.expenseForUserId && <p className="mt-1 text-[12.5px] text-stop">{fe.expenseForUserId.join(", ")}</p>}
+              </div>
+              <p className="self-end pb-2.5 text-[12.5px] text-ink-soft max-sm:pt-1">
+                {hintForPicked ? <>{hintForPicked.label}{hintForPicked.amount ? <> — <b className="text-ink tabular-nums">{fmt(Number(hintForPicked.amount), sym)}</b></> : null}{salaryMonth ? ". Saving marks the month as paid." : ""}</>
+                  : "Staff only. Their salary is filled in when you pick them."}
+              </p>
+            </section>
+          ) : (
           <section className="grid gap-x-4 border-t border-line-soft pt-4 sm:grid-cols-2">
             <div>
               <h3 className={H}>{!editing && !payNow ? "Who is it owed to?" : "Who was it paid to?"}</h3>
@@ -250,6 +288,7 @@ function ExpenseFormInner({ initial, categories, locations, methods, accounts, d
             </div>
             <p className="self-end pb-2.5 text-[12.5px] text-ink-soft max-sm:pt-1">Optional. A supplier or person, so it shows on their account.</p>
           </section>
+          )}
         </Card>
       </Shell>
     </form>
