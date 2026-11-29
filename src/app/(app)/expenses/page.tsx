@@ -9,6 +9,7 @@ import { fmt } from "@/components/documents/money";
 import { linker, str, num } from "@/lib/list-params";
 import { lookupOne } from "@/lib/services/lookups";
 import { ExpenseFilterPickers } from "@/components/expenses/ExpenseFilters";
+import { SalaryDueButton } from "@/components/hrm/SalaryDue";
 
 export default async function ExpensesPage({ searchParams }: { searchParams: SP }) {
   const session = await requirePermission("expense.view_own");
@@ -18,7 +19,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: SP 
   const link = linker("/expenses", { q, status, cat, contact, user, from, to }, { status: "all" });
   return (
     <div>
-      <PageHeader title="Expenses" actions={<>{can(session, "expense.categories.manage") && <LinkButton href="/settings/expense-categories">Categories</LinkButton>}{can(session, "expense.create") && <LinkButton href="/expenses/new" variant="primary" hotkey="F2" data-hotkey="new">New expense</LinkButton>}</>} />
+      <PageHeader title="Expenses" actions={<>{can(session, "expense.categories.manage") && <LinkButton href="/settings/expense-categories">Categories</LinkButton>}{can(session, "hrm.payroll.pay") && can(session, "expense.pay") && <SalaryDueSlot session={session} />}{can(session, "expense.create") && <LinkButton href="/expenses/new" variant="primary" hotkey="F2" data-hotkey="new">New expense</LinkButton>}</>} />
       <Suspense key={"k" + JSON.stringify(params)} fallback={<><StatsSkeleton slim /><div className="mb-2 h-[38px] rounded-md bg-line-soft/60" /><TableSkeleton cols={7} /></>}>
         <Body session={session} params={params} q={q} status={status} cat={cat} contact={contact} user={user} from={from} to={to} link={link} />
       </Suspense>
@@ -36,4 +37,9 @@ async function Body({ session, params, q, status, cat, contact, user, from, to, 
     </Toolbar>
     <ExpenseTable initial={list} loadMore={expensesPage.bind(null, params)} sym={o.sym} payment={can(session, "expense.pay") ? { methods: o.methods, accounts: o.accounts } : undefined} canEdit={can(session, "expense.update")} empty={<EmptyState title="No expenses" action={can(session, "expense.create") ? <LinkButton href="/expenses/new" variant="primary">Record an expense</LinkButton> : undefined} />} />
   </>);
+}
+
+async function SalaryDueSlot({ session }: { session: Session }) {
+  const o = await expenseOptions(session);
+  return <SalaryDueButton opts={{ methods: o.methods, accounts: o.accounts, locations: o.locations, defaultLocationId: o.defaultLocationId, sym: o.sym }} />;
 }

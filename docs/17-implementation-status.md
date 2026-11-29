@@ -323,3 +323,76 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - Saved in the business's selected store at `<bid>/purchases/<supplier>/<date>/<no>-<random>.<ext>` (`lib/purchase-bills.ts`), shared `attachments` table (entity `purchase`, kind `bill`). No migration. Signed download links (`Store.sign` takes a file name).
 - New permission `purchase.attach_bill` (run `pnpm db:seed`; roles with `purchase.create` get it). Removing an attachment now checks it belongs to the record the caller may edit.
 - Tests: `tests/purchase-bills.test.ts` (folder / key rules, shrink decisions, download names, the PDF rewrite in `lib/pdf-shrink.ts` on a real PDF with a stand-in for the browser's JPEG encoder). Not yet tried in a browser or against an S3 / R2 store.
+
+## Staff & HR module H0 + H1, 2026-11-28 — docs/32
+- **H0, sign-in optional:** `users.auth_user_id` is nullable; Settings › Users is now **Staff**, with a "Can sign in to the app" box. Without it a person needs no email, password or role, gets a made-up username, and doesn't count as a plan seat. Turning it off keeps the Auth account but blocks sign-in. The list filters Everyone / Sign in / No sign-in.
+- **H1, people & papers:** optional module `hrm` with five `hrm.*` keys (bank details need `hrm.pay_details`).
+  - Staff list `/staff`, staff page, HR profile (code `EMP-0001…`, designation, department, type permanent / temporary / contract / probation / part-time, dates, status, emergency contact, bank).
+  - Photo and files on the business's storage.
+  - Papers with number, expiry, scans and renewal; a renewal fee can be paid as an expense for that person.
+  - Paper types are seeded by country: Iqama / Emirates ID / Civil ID in the Gulf, Aadhaar / PAN in India.
+  - Custom reminders, once or repeating.
+  - Papers & reminders page, an alert strip on the staff page, and the dashboard tile.
+  - HR settings for paper types, designations and departments.
+  - A daily `hrm_daily` job emails people with `hrm.reminders.notify` at 30 days, 7 days and on the day.
+- **Migration `0062_staff_hr`**, then `pnpm db:seed` for the `hrm.*` keys.
+- **Tests:** `tests/hrm.test.ts`. Checked in a browser on a local copy: add a person without sign-in, profile, passport expiring, a reminder repeating, dashboard tile.
+- **Not built yet:** an alert count on the menu, a WhatsApp digest (needs templates), and pay, attendance and leaving (H2–H4).
+
+## Staff & HR module H2 (pay), 2026-11-28 — docs/32 §5, §7
+- **Pay structure:** a pay row per change, effective from a date. Pay is by the hour, day, week, month or year; paid every week, two weeks, month or year. Each row also has hours a day, the day rule (real days or 1/30), an overtime rate (blank = 1.5 × hour rate), a cap on advance set-off a pay, and the expense head.
+- **Benefits:** types in HR settings › Benefit types, seeded by country.
+  - Allowances are fixed a month or a percent of basic, paid with salary.
+  - Entitlements come every N months (air ticket home in the Gulf). *Give now* posts the cost as an expense for the person and moves the next due date on.
+  - Covers have an expiry (insurance). *Renew* posts the premium and takes the new dates.
+  - Entitlements and covers alert on Papers & reminders, the dashboard tile and the daily digest.
+- **Extras and deductions:** fixed amounts each pay, optionally dated (mess charge, a bonus for three months).
+- **Payroll runs `/staff/payroll`** (`PR-26-001…`):
+  - A run covers a cycle and period, for everyone on that cycle. Joiners, leavers and mid-period pay changes are paid pro rata (`lib/payroll-calc.ts`).
+  - Draft: type days or hours, unpaid days, overtime and the advance set off.
+  - Approve: one unpaid salary expense per person (Dr salary head, Cr `staff:<id>`), with the advance set off.
+  - Pay all, or pay per person: one staff-ledger payment each.
+  - Cancel: the expenses are cancelled; money paid stays as an advance.
+  - The same month can't be paid twice, here or through Accounts › Post salaries; a payroll salary can only be cancelled with its run.
+- **Salary due in Expenses:** pick a salary head in Add expense (or the Salary due button on the Expenses list).
+  - Each person with pay set shows their pay, last paid date and the day it covered, and what's due. A daily or hourly wage is due from the next day up to today, with days you can change; a monthly salary shows the next whole month.
+  - **Pay** is a one-person payroll run, approved and paid at once: a salary expense for the person, any advance set off, a payment on their staff ledger and a payslip.
+  - No later run, Salary due or Post salaries pays the same days twice (runs now exclude people whose days overlap, not just the same start date).
+- **Payslip** `/print/payslip/[lineId]`, and a WhatsApp button that sends the figures to the person's mobile.
+- **Permissions:** `hrm.payroll.create` / `.approve` / `.pay` (Accountant yes, Manager no); `hrm.pay_details` sees and edits pay.
+- **Migration `0063_staff_pay`** (7 tables), then `pnpm db:seed` for the new keys.
+- **Tests:** `tests/payroll-calc.test.ts`, `tests/payroll.test.ts`. Checked in a browser on a local copy: set pay and an allowance, November run with unpaid days and overtime, approve, pay all in cash, payslip, benefit types; Salary due for a daily-wage worker (8 of 9 days, paid in cash, then shown as paid up and as a run in Payroll).
+- **Not built yet:** a payroll register report, splitting salary by allowance head.
+
+## Staff & HR module H3 (attendance & leave), 2026-11-28 — docs/32 §8
+- **Attendance `/staff/attendance`:** a month grid per location. Unmarked days count as worked; click a cell to cycle absent → half → clear (worked → half → clear on a day off), right-click for in / out, hours, overtime, leave and a note. Click a day number to mark that day for everyone; *Everyone worked today*; *Week-offs* for everyone shown. Week-offs and holidays are grey; approved leave shows L (paid) / U (unpaid). Totals per row: worked, absent, leave, overtime.
+- **Leave `/staff/leave`:** requests (waiting first) with Approve / Reject / Cancel; Book leave (F2) counts working days and shows the balance before and after; Balances tab per year (given, carried, taken, left, Edit). Staff page Leave card with balances, coming-up leave, week-off *Change* and Book leave.
+- **HR settings:** Leave types (paid, days a year, carry-over; seeded by country) and Holidays tabs.
+- **Clock in / out** in the top bar (`hrm.attendance.clock`).
+- **Payroll** runs and Salary due take days, unpaid days and overtime from attendance ("from attendance" chip); typed figures win, ↺ attendance puts them back.
+- **Permissions:** `hrm.attendance.manage` (Manager yes), `hrm.attendance.clock` (Cashier, Cutter).
+- **Deploy:** migration `0064_attendance_leave`, then `pnpm db:seed` for the new keys.
+- **Tests:** `tests/attendance.test.ts` (rules, leave booking and balances, carry-over, grid filled by leave, payroll reading attendance, clock). Checked in a browser on a local copy: grid marks and the day box (times saved on the business clock), a paid day refused, Book leave for 6 days filling the December grid, balances on the staff page, clock in / out.
+
+## Staff & HR module H4 (end of service and final settlement), 2026-11-29 — docs/32 §9
+- **Rule:** HR settings › End of service. The country starts the rule (Saudi, UAE, India, Custom, None). Bands, resignation shares, minimum years, the day divisor, completed years and caps are all editable, with a worked example. Ticks choose which allowances count toward the wage and which leave is paid out on leaving (also on the Benefit types and Leave types forms).
+- **Final settlement:** **Leaving…** on the staff page opens a draft `FS-` sheet. Lines are salary to the last day (as a payroll line, from attendance), leave not taken (earned day by day this year), end of service with its working, amounts added and deductions, less any open advance. Edit types over an amount and ↺ puts it back.
+  - **Approve:** posts a one-person payroll run plus expenses, sets off the advance, sets the person's status and last day, and turns off their sign-in.
+  - **Pay** pays on the staff ledger. **Cancel** reverses the postings; the status stays.
+  - **Print** gives an A4 sheet for signature.
+  - List at `/staff/settlements`.
+- **End of service owed** `/staff/end-of-service`: if everyone left on a given day, for each person: service, wage, leave days and value, amount if ended by us and if they resign, with totals.
+- **Permissions:** uses the existing keys — `hrm.payroll.create` / `.approve` / `.pay`, `hrm.settings`, `hrm.pay_details`. No new keys.
+- **Deploy:** migration `0065_end_of_service` (`hr_eos_rules`, `staff_settlements`, `in_eos`, `encash`). The rule and ticks for each business are filled in the first time an HR page opens.
+- **Tests:** `tests/eos-calc.test.ts` (every country rule, caps, resignation shares, service words, leave earned day by day) and `tests/settlement.test.ts` (start, refuse a second, add, type over and put back, approve: run + expenses + advance + status + sign-in off, pay, cancel, report).
+  - Checked in a browser on a local copy: India rule page; Leaving… for a staff member, an air ticket, a typed amount, Approve, Pay, print, list and report.
+
+## Staff & HR module H4, rest (My HR, bank files, HR reports, AI), 2026-11-29 — docs/32 §9a
+- **My HR** `/my-hr` (avatar menu and Staff & HR menu): their own payslips with Print, this month's attendance, leave left and requests, papers (masked), advance. **Ask for leave** (waits for a manager) and **Take back** while waiting. Reads keyed on the signed-in user only; the payslip print checks ownership for `hrm.self`.
+- **Bank file** on approved / paid payroll runs: UAE WPS SIF, Saudi bank CSV, India bulk NEFT CSV, plain CSV. Settings saved once in `settings.hrBank`; people missing details listed and left out. New HR profile field *Bank routing code*. The SIF layout must be checked with the bank on first use.
+- **HR reports:** new *Staff & HR* group — payroll register, salary cost, staff advances, benefit cost, end of service owed (`hrm.pay_details`); attendance summary, leave balances, papers & expiry, staff list (`hrm.view`).
+- **AI tools:** `staff.list`, `staff.alerts`, `leave.requests`, `leave.balances`, `attendance.summary`, `payroll.runs`, `my_hr.read`; writes `leave.book`, `leave.decide`, `leave.ask`, `leave.take_back`, `reminders.add`. No payroll, settlement or pay writes.
+- **Permissions:** new key `hrm.self`, on for every default role.
+- **Deploy:** migration `0066_hr_bank_routing` (`staff_profiles.bank_routing`), then `pnpm db:seed` for `hrm.self`; the first seed that adds it gives it to every existing role (`PERMISSION_GRANTS_ON_ADD`, `from: "*"`).
+- **Tests:** `tests/bank-files.test.ts` (each format, missing details, SIF header checks), `tests/my-hr.test.ts` (every role has `hrm.self`, the HR AI tool list, ask / refuse after leaving / take back only their own waiting request).
+- **Not built:** the monthly end-of-service provision journal (left out by decision).

@@ -22,3 +22,4 @@ export * from "./zatca";
 export * from "./feedback";
 export * from "./video";
 export * from "./whatsapp";
+export * from "./hrm";

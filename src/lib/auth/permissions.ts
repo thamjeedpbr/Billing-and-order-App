@@ -50,6 +50,19 @@ export const PERMISSIONS: PermissionDef[] = [
     ["share", { label: "Show a video to the customer (tracking page)" }], ["delete", { dangerous: true, label: "Delete a video" }], "settings"]),
   // modules/commissions.md — prefix = the optional module key, so enabled_modules.commissions gates them
   ...def("commissions", ["view_own", "view_all", "rules.manage", "payout", "report", "recalculate"]),
+  // docs/32 — Staff & HR. Prefix = the optional module key, so enabled_modules.hrm gates them. Adding a person (with or
+  // without a sign-in) stays `user.create`; these cover their HR side.
+  ...def("hrm", [["view", { label: "See staff profiles, papers and reminders (without pay or bank details)" }],
+    ["manage", { label: "Add and edit staff profiles, papers, photos and reminders" }],
+    ["pay_details", { label: "See and edit pay, benefits, bank details and payslips" }],
+    ["payroll.create", { label: "Make and edit draft payroll runs" }],
+    ["payroll.approve", { label: "Approve a payroll run (posts the salaries as expenses) and cancel runs" }],
+    ["payroll.pay", { label: "Pay salaries from a payroll run (also needs expense.pay)" }],
+    ["attendance.manage", { label: "Mark attendance, book and approve leave, set week-offs" }],
+    ["attendance.clock", { label: "Clock themselves in and out from the top bar" }],
+    ["settings", { label: "HR lists: designations, departments, paper, benefit and leave types, holidays" }],
+    ["reminders.notify", { label: "Gets the daily message about papers and dates coming up" }],
+    ["self", { label: "My HR: see their own payslips, papers, attendance and leave, and ask for leave" }]]),
   // docs/26 — AI connector (MCP). Prefix = the optional module key, so enabled_modules.ai gates them.
   ...def("ai", [["connect", { label: "Connect an AI assistant to my account" }], ["manage", { label: "See and disconnect everyone's AI assistants" }]]),
   // docs/27 — Online store + Store API. Prefix = the optional module key, so enabled_modules.ecommerce gates them.
@@ -95,12 +108,14 @@ export const PERMISSION_SPLITS: Record<string, string[]> = {
 /**
  * New keys that narrow an existing one. The first registry seed that adds the key gives it to every role and user
  * override holding `from` (except roles named in `exceptRoles`), so nobody loses access; after that it is the admin's to tick.
- * `payment.pay_supplier` (2026-11-28): paying suppliers was part of pay_contact_due; counter staff now take customer money only.
+ * `from: "*"` gives it to every role. `payment.pay_supplier` (2026-11-28): paying suppliers was part of pay_contact_due; counter staff now take customer money only.
  */
 export const PERMISSION_GRANTS_ON_ADD: Record<string, { from: string; exceptRoles: string[] }> = {
   "payment.pay_supplier": { from: "payment.pay_contact_due", exceptRoles: ["Cashier"] },
   // 2026-11-28: whoever could already make purchases can attach the supplier's bill to them
   "purchase.attach_bill": { from: "purchase.create", exceptRoles: [] },
+  // 2026-11-29 (docs/32 H4): My HR shows only the person's own data — every existing role gets it ("*" = every role)
+  "hrm.self": { from: "*", exceptRoles: [] },
 };
 
 /** Module gate: a permission is effective only when its module is enabled for the business. Core modules are always on. */
@@ -110,12 +125,13 @@ export { OPTIONAL_MODULES } from "@/lib/modules/registry";
 
 /**
  * Default roles (modules/permissions-roles.md). Admin gets everything (handled in code).
+ * docs/32 H4: every role gets My HR (`hrm.self`) — it only ever shows the person's own data.
  * docs/26: every role may connect an AI assistant to its own login (`ai.connect`) — the assistant can only do what the
  * person can, and they see and disconnect only their own. Seeing and disconnecting everyone's (`ai.manage`) stays Admin.
  */
 const BASE_ROLES: Record<string, (k: string) => boolean> = {
   Admin: () => true,
-  Manager: (k) => !k.startsWith("user.") && !k.startsWith("role.") && k !== "settings.business" && k !== "settings.storage" && k !== "settings.backup" && k !== "lanes.view_assigned_only" && k !== "repair.view_assigned_only" && !["ecommerce.keys", "ecommerce.payments", "ecommerce.refund", "ai.manage"].includes(k) && !/\.(delete|cancel)$/.test(k),
+  Manager: (k) => !k.startsWith("user.") && !k.startsWith("role.") && k !== "settings.business" && k !== "settings.storage" && k !== "settings.backup" && k !== "lanes.view_assigned_only" && k !== "repair.view_assigned_only" && !["ecommerce.keys", "ecommerce.payments", "ecommerce.refund", "ai.manage", "hrm.pay_details", "hrm.payroll.create", "hrm.payroll.approve", "hrm.payroll.pay"].includes(k) && !/\.(delete|cancel)$/.test(k),
   Cashier: (k) =>
     k.startsWith("pos.") || k.startsWith("sales_order.") || k.startsWith("cash_register.") ||
     // A counter hand who also runs a round: their own lanes, their own trips, their own figures.
@@ -128,14 +144,14 @@ const BASE_ROLES: Record<string, (k: string) => boolean> = {
      "used_devices.view", "used_devices.buy", "used_devices.edit",
      "feedback.ask", "video_evidence.view", "video_evidence.record", "repair.pickup_drop",
      "rental.view_own", "rental.create", "rental.confirm", "rental.handover", "rental.take_back", "rental.extend", "rental.deposit_collect", "rental.bill", "rental.calendar",
-     "commissions.view_own"].includes(k),
+     "commissions.view_own", "hrm.attendance.clock"].includes(k),
   // modules/repair.md: sees only the jobs assigned to them
   Technician: (k) => ["repair.view_assigned_only", "repair.change_status", "repair.add_parts", "repair.remove_parts", "repair.view_lock", "repair.print", "repair.board", "repair.report.own", "repair.qc", "repair.time_log", "feedback.view", "video_evidence.view", "video_evidence.record", "commissions.view_own", "product.view", "dashboard.view"].includes(k),
-  Cutter: (k) => ["kitchen.kds.access", "kitchen.kds.void", "kitchen.edit_quantity", "kitchen.use_scale", "kitchen.manual_weight", "kitchen.call_token", "kitchen.orders.view"].includes(k),
+  Cutter: (k) => ["hrm.attendance.clock", "kitchen.kds.access", "kitchen.kds.void", "kitchen.edit_quantity", "kitchen.use_scale", "kitchen.manual_weight", "kitchen.call_token", "kitchen.orders.view"].includes(k),
   "Store keeper": (k) => k.startsWith("purchase.") || k.startsWith("stock.") || k.startsWith("product.") || k.startsWith("contact.supplier.") || ["report.stock", "report.purchases", "dashboard.view"].includes(k),
-  Accountant: (k) => k.startsWith("payment.") || k.startsWith("account.") || k.startsWith("expense.") || k.startsWith("report.") || ["contact.view_ledger", "contact.share_statement", "contact.export_statement", "dashboard.view"].includes(k),
+  Accountant: (k) => k.startsWith("payment.") || k.startsWith("account.") || k.startsWith("expense.") || k.startsWith("report.") || ["hrm.view", "hrm.pay_details", "hrm.payroll.create", "hrm.payroll.approve", "hrm.payroll.pay", "contact.view_ledger", "contact.share_statement", "contact.export_statement", "dashboard.view"].includes(k),
   Viewer: (k) => /\.view(_all|_own)?$/.test(k) || k.startsWith("report."),
 };
 export const DEFAULT_ROLES: Record<string, (k: string) => boolean> = Object.fromEntries(
-  Object.entries(BASE_ROLES).map(([name, pick]) => [name, (k: string) => k === "ai.connect" || pick(k)]),
+  Object.entries(BASE_ROLES).map(([name, pick]) => [name, (k: string) => k === "ai.connect" || k === "hrm.self" || pick(k)]),
 );

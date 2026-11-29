@@ -21,9 +21,10 @@ const DID: Record<string, string> = {
   "repairs.add_part": "Added a part or labour to a repair job", "repairs.take_advance": "Took an advance on a repair job", "repairs.approve_estimate": "Recorded an approved estimate", "repairs.deliver": "Delivered and billed a repair job",
   "rentals.create": "Booked a rental", "rentals.confirm": "Confirmed a rental", "rentals.hand_over": "Handed over a rental", "rentals.extend": "Extended a rental", "rentals.take_back": "Took a rental back", "rentals.settle": "Settled a rental",
   "used_devices.buy": "Bought a used device", "used_devices.update": "Changed a used device's details", "used_devices.pay_seller": "Paid a used device's seller",
+  "leave.book": "Booked leave", "leave.decide": "Decided a leave request", "leave.ask": "Asked for leave", "leave.take_back": "Took back a leave request", "reminders.add": "Added an HR reminder",
 };
 /** "sales.list" → "sales"; "used_devices.list" → "used phones". */
-const AREA: Record<string, string> = { sales_orders: "orders", used_devices: "used devices", stock: "stock", contacts: "customers and suppliers", registers: "cash registers", options: "pick lists" };
+const AREA: Record<string, string> = { sales_orders: "orders", used_devices: "used devices", stock: "stock", contacts: "customers and suppliers", registers: "cash registers", staff: "staff", my_hr: "my HR", payroll: "payroll runs", options: "pick lists" };
 const area = (name: string) => { const a = name.split(".")[0]!; return AREA[a] ?? a.replace(/_/g, " "); };
 const TYPE: Record<string, string> = { customer: "customer", supplier: "supplier", product: "product", sale: "bill", purchase: "purchase", expense: "expense", sales_order: "order", repair: "repair job", rental: "rental", used_device: "used device" };
 

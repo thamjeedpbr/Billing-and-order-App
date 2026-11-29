@@ -12,6 +12,12 @@ import { RENTAL_TABS } from "@/lib/services/rental-queries";
 import { TABS as DEVICE_TABS } from "@/lib/services/used-devices";
 import { rentalsPage } from "@/app/(app)/rentals/actions";
 import { usedDevicesPage } from "@/app/(app)/used-devices/actions";
+import { hrAlerts, listStaff, today as hrToday } from "@/lib/services/hrm";
+import { balancesFor, listLeave } from "@/lib/services/attendance";
+import { listRuns } from "@/lib/services/payroll";
+import { myHr } from "@/lib/services/my-hr";
+import { REPORTS } from "@/lib/reports/registry";
+import { readFilters, runReport } from "@/lib/reports/run";
 import { redactFor } from "./redact";
 import { OPTIONS_ENTRY } from "./options";
 import { PREVIEWS, WRITES } from "./writes";
@@ -205,6 +211,53 @@ export const CATALOG: CatalogEntry[] = [
     input: z.object({ tab: z.enum(DEVICE_TABS).default("in_stock"), search, page }),
     // buy price and the seller only with used_devices.view_buy_price / view_seller, as on the screen
     run: async (s, q) => redactFor(s, "used_device", paged(await usedDevicesPage({ tab: q.tab, q: q.search ?? "" }, q.page), q.page)),
+  }),
+  // docs/32 H4 — Staff & HR. Reads only, plus leave and reminders in writes.ts. Approving or paying payroll, final
+  // settlements and pay changes are never offered to an assistant.
+  entry({
+    name: "staff.list", kind: "read", module: "hrm", permission: ["hrm.view"],
+    description: "Staff (people in HR): code, designation, department, location, type, status, joining date and how many papers are expired, due or missing. No pay or bank details.",
+    input: z.object({ search, status: z.enum(["active", "left", "all"]).default("active"), papers: z.enum(["all", "attention"]).default("all").describe("attention = only people with papers expired, due or missing"), page }),
+    run: async (s, q) => { const r = await listStaff(s, { search: q.search, status: q.status, papers: q.papers, page: q.page, pageSize: PAGE_SIZE }); return paged(r, q.page); },
+  }),
+  entry({
+    name: "staff.alerts", kind: "read", module: "hrm", permission: ["hrm.view"],
+    description: "What needs action in HR: papers expired or expiring (Iqama, visa, passport, licence…), required papers missing, probation / contract ends and reminders, soonest first.",
+    input: z.object({ user_id: id.optional(), horizon: z.coerce.number().int().min(1).max(365).optional().describe("Days ahead to look; default each paper's own reminder lead") }),
+    run: async (s, q) => ({ rows: await hrAlerts(await getDb(), s.business!.id, hrToday(s), { userId: q.user_id, horizon: q.horizon }) }),
+  }),
+  entry({
+    name: "leave.requests", kind: "read", module: "hrm", permission: ["hrm.view"],
+    description: "Leave requests, waiting ones first: who, leave type, from / to, days, status and who decided.",
+    input: z.object({ status: z.enum(["pending", "approved", "rejected", "cancelled"]).optional(), user_id: id.optional(), year: z.coerce.number().int().min(2000).max(2100).optional() }),
+    run: async (s, q) => ({ rows: await listLeave(s, { status: q.status ?? null, userId: q.user_id ?? null, year: q.year ?? null, limit: 100 }) }),
+  }),
+  entry({
+    name: "leave.balances", kind: "read", module: "hrm", permission: ["hrm.view"],
+    description: "Leave left for everyone still working, every leave type, for a year: given, carried over, taken, waiting, left.",
+    input: z.object({ year: z.coerce.number().int().min(2000).max(2100).optional().describe("Default this year") }),
+    run: async (s, q) => balancesFor(s, q.year ?? Number(hrToday(s).slice(0, 4))),
+  }),
+  entry({
+    name: "attendance.summary", kind: "read", module: "hrm", permission: ["hrm.view"],
+    description: "Per person for a date range: days worked, on days off, absent, half days, paid and unpaid leave, overtime hours. Default this month.",
+    input: z.object({ from: DAY.optional(), to: DAY.optional() }),
+    run: async (s, q) => {
+      const def = REPORTS.find((r) => r.slug === "attendance-summary")!;
+      return runReport(s, def, readFilters(s, def, { ...(q.from ? { from: q.from } : {}), ...(q.to ? { to: q.to } : {}) }, []));
+    },
+  }),
+  entry({
+    name: "payroll.runs", kind: "read", module: "hrm", permission: ["hrm.payroll.create", "hrm.pay_details"],
+    description: "Payroll runs, newest first: period, status (draft / approved / paid), people, gross, net and salary still owed. For each person's lines use run_report payroll-register.",
+    input: z.object({ status: z.enum(["draft", "approved", "paid", "cancelled"]).optional(), page }),
+    run: async (s, q) => listRuns(s, { status: q.status ?? null, page: q.page }),
+  }),
+  entry({
+    name: "my_hr.read", kind: "read", module: "hrm", permission: ["hrm.self"],
+    description: "The signed-in person's own HR: payslips (last 12), papers and expiry, leave left and requests, this month's attendance, salary advance. Only their own — never anyone else's.",
+    input: z.object({}),
+    run: async (s) => myHr(s),
   }),
   OPTIONS_ENTRY,
   ...PREVIEWS,

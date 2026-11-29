@@ -56,7 +56,7 @@ const GROUPS: Array<{ title: string; icon: string; items: Item[] }> = [
     { href: "/store/settings", label: "Online store", perm: "ecommerce.view", desc: "Shop front settings, API keys for your website or app" },
   ]},
   { title: "People & access", icon: "users", items: [
-    { href: "/settings/users", label: "Users", perm: "user.view", desc: "Staff logins, roles, locations" },
+    { href: "/settings/users", label: "Staff", perm: "user.view", desc: "Staff with or without a sign-in; roles and locations for those who sign in" },
     { href: "/settings/roles", label: "Roles & permissions", perm: "role.view", desc: "What each role may see and do" },
     { href: "/settings/ai", label: "AI assistants", perm: "ai.connect", desc: "Connect Claude, ChatGPT and other AI apps to work as you" },
   ]},

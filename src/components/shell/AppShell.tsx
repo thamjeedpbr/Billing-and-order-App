@@ -1,4 +1,5 @@
 "use client";
+import { ClockButton } from "@/components/hrm/ClockButton";
 import { openQuickHref } from "@/lib/quick-windows";
 import { Suspense, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -23,13 +24,17 @@ type Props = { nav: NavGroup[]; quickNew: Quick[]; business: string; location: s
   /** The logo's link, and the user's own full-screen place (POS / kitchen) to go back to — Settings › Users › Start screen. */
   home?: { href: string; back: { href: string; label: string } | null };
   /** The AI button (docs/26 › AI button): this user may connect AI apps (ai.connect) and the module is on. */
-  ai?: boolean };
+  ai?: boolean;
+  /** docs/32 H3: the Clock in / out button (hrm.attendance.clock, module on) */
+  clock?: boolean;
+  /** docs/32 H4: My HR in the avatar menu (hrm.self, module on) */
+  myHr?: boolean };
 
 const isActive = (path: string, href: string) => path === href || (href !== "/settings" && path.startsWith(href + "/"));
 const isDesktop = () => window.matchMedia("(min-width: 1024px)").matches;
 
 /** App frame: blue top band (☰ · business · menus · Actions · user) → [sidebar | work area] → dock of minimised screens. */
-export function AppShell({ nav, quickNew, business, location, user, roles, signOut, children, notice, home, ai }: Props) {
+export function AppShell({ nav, quickNew, business, location, user, roles, signOut, children, notice, home, ai, clock, myHr }: Props) {
   // what the Alt+R / Alt+P / Alt+X / F4 keys may open for this user (the Actions list is already filtered by permission)
   const quickHrefs = quickNew.map((q) => q.href);
   const path = usePathname();
@@ -61,7 +66,7 @@ export function AppShell({ nav, quickNew, business, location, user, roles, signO
   const bare = path.startsWith("/pos");
   return (
     <div className="flex h-screen flex-col overflow-hidden">
-      {!bare && <Header nav={nav} quickNew={quickNew} path={path} business={business} location={location} user={user} roles={roles} signOut={signOut} home={home} ai={ai}
+      {!bare && <Header nav={nav} quickNew={quickNew} path={path} business={business} location={location} user={user} roles={roles} signOut={signOut} home={home} ai={ai} clock={clock} myHr={myHr}
         sidebarOpen={sidebar} onToggleSidebar={toggleSidebar} />}
       <div className="relative flex min-h-0 flex-1">
         {sidebar && !bare && (
@@ -103,7 +108,7 @@ function useDismiss(open: boolean, onClose: () => void) {
   return ref;
 }
 
-function UserMenu({ user, roles, location, signOut }: { user: string; roles: string; location: string; signOut: () => Promise<void> }) {
+function UserMenu({ user, roles, location, signOut, myHr }: { user: string; roles: string; location: string; signOut: () => Promise<void>; myHr?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useDismiss(open, () => setOpen(false));
   const initials = user.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
@@ -124,6 +129,7 @@ function UserMenu({ user, roles, location, signOut }: { user: string; roles: str
           </div>
           <div className="!flex !justify-start !gap-2 px-2.5 pb-2 text-[12.5px] text-ink-soft"><Icon name="pin" className="h-3.5 w-3.5" />{location}</div>
           <hr className="my-1 border-line-soft" />
+          {myHr && <Link href="/my-hr" className="!text-ink"><span className="flex items-center gap-2"><Icon name="users" className="h-4 w-4 text-ink-soft" />My HR — payslips &amp; leave</span></Link>}
           <Link href="/settings" className="!text-ink"><span className="flex items-center gap-2"><Icon name="cog" className="h-4 w-4 text-ink-soft" />Settings</span></Link>
           <ConnectionSwitch variant="menu" />
           <form action={signOut}><button className="flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-stop hover:bg-stop-soft"><Icon name="logout" />Sign out</button></form>
@@ -133,9 +139,9 @@ function UserMenu({ user, roles, location, signOut }: { user: string; roles: str
   );
 }
 
-type HeaderProps = { nav: NavGroup[]; quickNew: Quick[]; path: string; business: string; location: string; user: string; roles: string; signOut: () => Promise<void>; sidebarOpen: boolean; onToggleSidebar: () => void; home?: Props["home"]; ai?: boolean };
+type HeaderProps = { nav: NavGroup[]; quickNew: Quick[]; path: string; business: string; location: string; user: string; roles: string; signOut: () => Promise<void>; sidebarOpen: boolean; onToggleSidebar: () => void; home?: Props["home"]; ai?: boolean; clock?: boolean; myHr?: boolean };
 
-function Header({ nav, quickNew, path, business, location, user, roles, signOut, sidebarOpen, onToggleSidebar, home, ai }: HeaderProps) {
+function Header({ nav, quickNew, path, business, location, user, roles, signOut, sidebarOpen, onToggleSidebar, home, ai, clock, myHr }: HeaderProps) {
   const [open, setOpen] = useState<string | null>(null);
   const ref = useDismiss(open !== null, () => setOpen(null));
   const [newOpen, setNewOpen] = useState(false);
@@ -253,6 +259,7 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
       </nav>
       <div className="ml-auto flex shrink-0 items-stretch gap-1.5 pl-1">
         {ai && <AiButton />}
+        {clock && <ClockButton />}
         {quickNew.length > 0 && (
           <button onClick={() => { setOpen(null); setNewOpen(true); }} aria-haspopup="dialog" aria-expanded={newOpen} title="All actions (Alt+N)"
             className={`my-[7px] flex items-center gap-1.5 rounded-lg border px-2.5 text-[14.5px] font-semibold transition-colors ${newOpen ? "border-white bg-white text-brand" : "border-white/20 bg-white/10 text-white hover:bg-white/20"}`}>
@@ -260,7 +267,7 @@ function Header({ nav, quickNew, path, business, location, user, roles, signOut,
           </button>
         )}
         {newOpen && <NewPanel items={quickNew} onClose={() => setNewOpen(false)} />}
-        <UserMenu user={user} roles={roles} location={location} signOut={signOut} />
+        <UserMenu user={user} roles={roles} location={location} signOut={signOut} myHr={myHr} />
       </div>
     </header>
   );

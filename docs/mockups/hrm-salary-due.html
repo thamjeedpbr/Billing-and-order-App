@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Expenses › Salary due — mock-up (docs/32 H2b)</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    --brand: #0B3D91; --brand-2: #124AA6; --brand-soft: #E8F0FD;
+    --accent: #1A5FE0; --stop: #C62828; --stop-soft: #FBEAEA;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #fff; --line: #D5DEEA; --line-soft: #E6ECF5; --well: #F4F7FC; --sel: #DCE8FB; --r: 8px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 14px; line-height: 1.4; font-feature-settings: "tnum"; }
+  h1, h2, h3, p { margin: 0; }
+  .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12.5px; }
+  .caption { max-width: 1280px; margin: 40px auto 12px; font-weight: 600; color: #22304a; font-size: 16px; }
+  .caption small { display: block; font-weight: 400; color: #4b5872; margin-top: 3px; font-size: 14px; }
+  .screen { width: 1280px; margin: 0 auto 56px; background: var(--floor); box-shadow: 0 10px 40px rgba(11,61,145,.18); position: relative; min-height: 560px; }
+
+  /* top band */
+  .top { height: 52px; background: var(--brand); color: #fff; display: flex; align-items: stretch; gap: 2px; padding: 0 20px; font-size: 14px; position: relative; }
+  .top .logo { display: flex; align-items: center; gap: 12px; padding-right: 16px; margin-right: 4px; border-right: 1px solid rgba(255,255,255,.15); }
+  .top .logo b { font-size: 18px; letter-spacing: -.2px; }
+  .top .logo span { white-space: nowrap; border-left: 1px solid rgba(255,255,255,.25); padding-left: 12px; font-weight: 600; font-size: 14px; }
+  .m { position: relative; display: flex; align-items: center; gap: 6px; padding: 0 12px; color: rgba(255,255,255,.82); font-weight: 500; white-space: nowrap; }
+  .m.on { color: #fff; box-shadow: inset 0 -3px 0 #fff; }
+  .m.open { background: rgba(255,255,255,.12); color: #fff; }
+  .m .car { font-size: 10px; opacity: .8; }
+  .badge { display: grid; place-items: center; height: 19px; min-width: 20px; padding: 0 6px; border-radius: 10px; background: rgba(255,255,255,.2); font-size: 12px; font-weight: 600; }
+  .badge.red { background: var(--stop); }
+  .top .right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .search { height: 36px; width: 250px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.1); border-radius: 8px; display: flex; align-items: center; padding: 0 10px; color: rgba(255,255,255,.7); font-size: 13.5px; }
+  .search .kbd { margin-left: auto; }
+  .kbd { font-family: "IBM Plex Mono", monospace; font-size: 11px; padding: 1px 5px; border-radius: 4px; border: 1px solid rgba(255,255,255,.35); }
+  .newb { height: 36px; display: flex; align-items: center; padding: 0 14px; background: #fff; color: var(--brand); border-radius: 8px; font-weight: 600; font-size: 13.5px; }
+  .av { width: 32px; height: 32px; border-radius: 50%; background: #fff; color: var(--brand); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+
+  .drop { position: absolute; top: 52px; left: 0; z-index: 10; width: 270px; background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 0 0 10px 10px; box-shadow: 0 16px 40px rgba(11,61,145,.22); padding: 4px; }
+  .drop a { display: flex; flex-direction: column; padding: 8px 12px; border-radius: 6px; text-decoration: none; color: var(--ink); }
+  .drop a b { font-weight: 600; font-size: 13.5px; display: flex; align-items: center; gap: 6px; }
+  .drop a small { color: var(--ink-3); font-size: 12px; }
+  .drop a.hi { background: var(--sel); }
+  .drop hr { border: 0; border-top: 1px solid var(--line-soft); margin: 4px 0; }
+
+  main { padding: 18px 20px 24px; display: flex; flex-direction: column; gap: 12px; }
+  .crumb { font-size: 12.5px; color: var(--ink-3); }
+  .ph { display: flex; align-items: flex-end; gap: 12px; }
+  .ph h1 { font-size: 22px; font-weight: 600; }
+  .ph p { color: var(--ink-2); font-size: 13.5px; margin-top: 2px; }
+  .ph .acts { margin-left: auto; display: flex; gap: 8px; }
+  .btn { height: 34px; padding: 0 13px; border-radius: var(--r); border: 1px solid var(--line); background: #fff; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; white-space: nowrap; color: var(--ink); }
+  .btn.pri { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.red { color: var(--stop); }
+  .btn.sm { height: 30px; font-size: 13px; padding: 0 10px; }
+  .pill { display: inline-flex; align-items: center; height: 21px; padding: 0 8px; border-radius: 11px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .pill.blue { background: var(--brand-soft); color: var(--brand-2); }
+  .pill.solid { background: var(--accent); color: #fff; }
+  .pill.red { background: var(--stop-soft); color: var(--stop); }
+  .pill.grey { background: #E3E8F0; color: var(--ink-2); }
+  .toolbar { display: flex; gap: 8px; align-items: center; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs span { height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; font-size: 13px; font-weight: 500; }
+  .tabs span.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+  .tabs span i { font-style: normal; font-size: 11.5px; font-weight: 600; opacity: .75; }
+  .fsearch { height: 32px; width: 260px; border: 1px solid var(--line); border-radius: 8px; background: #fff; display: flex; align-items: center; padding: 0 10px; color: var(--ink-3); font-size: 13px; margin-left: auto; }
+  .box { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .box > h2 { font-size: 14.5px; font-weight: 600; padding: 10px 14px; border-bottom: 1px solid var(--line-soft); display: flex; align-items: center; gap: 8px; }
+  .box > h2 .r { margin-left: auto; display: flex; gap: 6px; }
+  .pad { padding: 12px 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 12.5px; padding: 7px 10px; border-bottom: 1px solid var(--line); background: var(--well); white-space: nowrap; }
+  th.grp { text-align: center; border-left: 1px solid var(--line); color: var(--brand-2); background: var(--brand-soft); }
+  td { padding: 7px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+  td.bl, th.bl { border-left: 1px solid var(--line-soft); }
+  td.num, th.num { text-align: right; }
+  tr:last-child td { border-bottom: 0; }
+  td .sub { display: block; color: var(--ink-3); font-size: 12px; }
+  .warn { color: var(--stop); font-weight: 600; }
+  .dim { color: var(--ink-3); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 10px; font-size: 13.5px; }
+  .kv dt { color: var(--ink-2); }
+  .kv dd { margin: 0; }
+  .acts-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+  .note { font-size: 12.5px; color: var(--ink-3); margin-top: 8px; }
+  .alert { display: flex; gap: 10px; align-items: center; background: var(--stop-soft); color: var(--stop); border-radius: 8px; padding: 8px 12px; font-size: 13px; font-weight: 500; margin-top: 10px; }
+  .alert .btn { margin-left: auto; }
+  .ltabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
+  .ltabs span { padding: 8px 14px; font-size: 13.5px; font-weight: 500; color: var(--ink-2); }
+  .ltabs span.on { color: var(--brand); box-shadow: inset 0 -3px 0 var(--brand); font-weight: 600; }
+
+  .bar { height: 8px; border-radius: 4px; background: var(--line-soft); overflow: hidden; margin-top: 4px; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+  .bar i.red { background: var(--stop); }
+  .size { min-width: 120px; }
+  .size small { color: var(--ink-3); font-size: 12px; }
+  .ck { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--line); display: inline-grid; place-items: center; font-size: 11px; color: #fff; }
+  .ck.on { background: var(--accent); border-color: var(--accent); }
+  /* modal */
+  .veil { position: absolute; inset: 0; background: rgba(18,28,46,.35); display: grid; place-items: center; z-index: 20; }
+  .modal { width: 560px; background: #fff; border-radius: 12px; box-shadow: 0 24px 60px rgba(11,61,145,.3); overflow: hidden; }
+  .modal h3 { font-size: 16px; font-weight: 600; padding: 14px 16px; border-bottom: 1px solid var(--line-soft); }
+  .modal .body { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .modal label { font-size: 12.5px; color: var(--ink-2); font-weight: 500; display: block; margin-bottom: 4px; }
+  .input { height: 38px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; display: flex; align-items: center; font-size: 13px; color: var(--ink-2); }
+  .check { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; }
+  .check .bx { width: 16px; height: 16px; border-radius: 4px; background: var(--accent); flex: none; margin-top: 2px; color: #fff; font-size: 11px; display: grid; place-items: center; }
+  .steps { border: 1px solid var(--line-soft); border-radius: 8px; font-size: 13px; }
+  .steps div { display: flex; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--line-soft); }
+  .steps div:first-child { border-top: 0; }
+  .steps .ok { color: var(--accent); font-weight: 700; width: 16px; }
+  .modal .foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line-soft); background: var(--well); }
+  .lnk { color: var(--accent); font-weight: 600; font-size: 12.5px; padding: 4px 6px; border-radius: 6px; }
+  .cell { display: inline-flex; height: 28px; min-width: 56px; justify-content: flex-end; align-items: center; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; font-size: 13px; }
+  .two { display: grid; grid-template-columns: minmax(0,1fr) 300px; gap: 12px; align-items: start; }
+  .kind { display: flex; gap: 6px; flex-wrap: wrap; }
+  .kind span { border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; font-size: 13px; font-weight: 500; background: #fff; }
+  .kind span.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+  .sum { border: 1px solid rgba(37,99,235,.25); background: var(--brand-soft, #EEF4FF); border-radius: 10px; padding: 12px 16px; }
+  .sum .v { font-size: 26px; font-weight: 600; color: var(--brand); }
+  .q { max-width: 1280px; margin: 0 auto 60px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; font-size: 14px; }
+  .q li { margin: 6px 0; }
+</style></head><body>
+
+<p class="caption">1 · Expenses › Add expense — pick <b>Salaries &amp; wages</b> and the Salary due list opens
+  <small>Everyone with pay set on their staff page. For each: their pay, when they were last paid and up to which day, what is due from then to today (a daily wage counts the days), and Pay. Typing in the days changes the amount. Pay posts the salary as an expense for that person and pays it at once — it is also a payroll entry, so it shows on their payslips and Payroll, and that period can't be paid twice.</small></p>
+<div class="screen">
+  <div class="top"><div class="logo"><b>Quikpair</b><span>Al Noor Trading</span></div>
+    <div class="m">Home</div><div class="m">Sales <span class="car">▾</span></div><div class="m">Purchases <span class="car">▾</span></div>
+    <div class="m on">Expenses</div><div class="m">Staff &amp; HR <span class="car">▾</span></div><div class="m">Accounts <span class="car">▾</span></div>
+    <div class="right"><div class="newb">Actions</div><div class="av">OW</div></div></div>
+  <main>
+    <div class="ph"><div><div class="crumb">← Expenses</div><h1>Add expense</h1><p>Rent, salaries, transport, electricity, tea</p></div></div>
+    <div class="two">
+      <div class="col" style="display:flex;flex-direction:column;gap:12px">
+        <div class="box"><h2>What was it for?</h2><div class="pad kind"><span>Rent</span><span class="on">Salaries &amp; wages</span><span>Electricity</span><span>Transport &amp; fuel</span><span>Tea &amp; snacks</span><span>+ New kind</span></div></div>
+        <div class="box"><h2>Salary due <span class="r"><span class="dim" style="font-size:12.5px;font-weight:500">up to today, 28 Nov 2026</span></span></h2>
+          <table><thead><tr><th>Staff member</th><th>Pay</th><th>Last paid</th><th>Due for</th><th class="num">Days</th><th class="num">Advance</th><th class="num">To pay</th><th></th></tr></thead><tbody>
+            <tr><td><b>Ali Hassan</b><span class="sub">Helper</span></td><td>100 a day</td><td>27 Nov 2026<span class="sub">up to 26 Nov</span></td><td>27 – 28 Nov</td><td class="num"><span class="cell">2</span></td><td class="num">—</td><td class="num"><b>200.00</b></td><td class="num"><span class="btn pri sm">Pay</span></td></tr>
+            <tr><td><b>Suresh P</b><span class="sub">Driver</span></td><td>120 a day</td><td>15 Nov 2026<span class="sub">up to 15 Nov</span></td><td>16 – 28 Nov</td><td class="num"><span class="cell">13</span></td><td class="num"><span class="cell">200</span></td><td class="num"><b>1,360.00</b></td><td class="num"><span class="btn pri sm">Pay</span></td></tr>
+            <tr><td><b>Ahmed Khan</b><span class="sub">Salesman</span></td><td>3,000 a month</td><td>1 Nov 2026<span class="sub">up to 31 Oct</span></td><td>November<span class="sub">ends 30 Nov</span></td><td class="num dim">30</td><td class="num">300.00</td><td class="num"><b>3,500.00</b></td><td class="num"><span class="btn sm">Pay early</span></td></tr>
+            <tr><td><b>Ravi Kumar</b><span class="sub">Cutter</span></td><td>3,100 a month</td><td>28 Nov 2026<span class="sub">up to 30 Nov</span></td><td colspan="3" class="dim">Paid up — next is December</td><td class="num"><span class="pill solid">paid</span></td><td></td></tr>
+            <tr><td><b>Rahul S</b><span class="sub">Kitchen · joined 20 Nov</span></td><td>90 a day</td><td class="dim">never</td><td>20 – 28 Nov</td><td class="num"><span class="cell">9</span></td><td class="num">—</td><td class="num"><b>810.00</b></td><td class="num"><span class="btn pri sm">Pay</span></td></tr>
+          </tbody></table>
+          <div class="pad dim" style="border-top:1px solid var(--line-soft);font-size:12.5px">Allowances, overtime and deductions are worked out the same as a payroll run. Someone without pay set isn't listed — <span class="lnk">set it on their staff page</span>. Pay something else (a one-off, a bonus) with the normal form below.</div>
+        </div>
+        <div class="box"><h2>Or type an amount</h2><div class="pad dim">(the normal expense form, unchanged)</div></div>
+      </div>
+      <div class="box"><h2>Pay Suresh P</h2><div class="pad" style="display:flex;flex-direction:column;gap:10px">
+        <div class="sum"><div class="dim" style="font-size:13px">Paid now</div><div class="v">₹1,360.00</div><div class="dim" style="font-size:12.5px">16 – 28 Nov · 13 days × 120 = 1,560 · advance set off − 200</div></div>
+        <div><label>Paid by</label><div class="kind"><span class="on">Cash</span><span>UPI</span><span>Bank</span></div></div>
+        <div><label>Date</label><div class="input">28/11/2026</div></div>
+        <span class="btn pri" style="justify-content:center">Pay ₹1,360.00</span>
+        <div class="dim" style="font-size:12px">Posts expense EXP-… for Suresh under Salaries &amp; wages, pays it from the drawer, and adds a payslip.</div>
+      </div></div>
+    </div>
+  </main>
+</div>
+
+<p class="caption">2 · The Expenses list gets a <b>Salary due</b> button too <small>The same list as a pop-up, without opening Add expense. Its count shows how many people have pay due today.</small></p>
+<div class="screen" style="min-height:0">
+  <main><div class="ph"><div><h1>Expenses</h1><p>What the business spends</p></div><div class="acts"><span class="btn">Salary due <span class="pill blue" style="margin-left:4px">4</span></span><span class="btn pri">Add expense <span class="kbd" style="border-color:rgba(255,255,255,.5)">F2</span></span></div></div></main>
+</div>
+
+<div class="q"><b>How "due" is worked out</b><ol>
+  <li><b>Daily / hourly / weekly pay:</b> from the day after they were last paid up to, until today. Days default to every day; type fewer if they missed some (H3 attendance will fill this in later).</li>
+  <li><b>Monthly / yearly pay:</b> the next month they haven't been paid for. If that month isn't over yet it shows <i>Pay early</i> (whole month), so a payroll run later won't pay it again.</li>
+  <li><b>Last paid</b> is the date of their last salary payment, and "up to" the last day it covered — from a payroll run, an earlier Salary due, or the old Post salaries.</li>
+</ol></div>
+</body></html>

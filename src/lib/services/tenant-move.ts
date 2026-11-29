@@ -114,7 +114,7 @@ export async function moveBusiness(bid: number, url: string, directUrl: string |
     await markTenant(bid, "ready", v, null);
     // every login of the business now opens the new database
     const logins = await control.select({ authUserId: s.users.authUserId }).from(s.users).where(eq(s.users.businessId, bid));
-    for (const l of logins) await addToDirectory(l.authUserId, bid);
+    for (const l of logins) if (l.authUserId) await addToDirectory(l.authUserId, bid); // staff without a sign-in have no login to list
     await logPlatform(control, { businessId: bid, userId: null, entity: "tenant_database", entityId: bid, action: "moved", changes: { host: new URL(url).host, tables: Object.keys(counts).length, rows: Object.values(counts).reduce((a, n) => a + n, 0) } });
     return { tables: Object.keys(counts).length, rows: Object.values(counts).reduce((a, n) => a + n, 0) };
   } catch (e) {

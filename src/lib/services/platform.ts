@@ -111,7 +111,7 @@ export async function getBusinessAdmin(id: number) {
   const fromData = async () => {
     const data = await getDb();
     const [usage] = await data.execute<Usage>(sql`select
-      (select count(*)::int from users u where u.business_id = ${id} and u.deleted_at is null and u.is_active) as users,
+      (select count(*)::int from users u where u.business_id = ${id} and u.deleted_at is null and u.is_active and u.allow_login) as users,
       (select count(*)::int from locations l where l.business_id = ${id} and l.deleted_at is null) as locations,
       (select string_agg(l.name, ', ' order by l.id) from locations l where l.business_id = ${id} and l.deleted_at is null) as "shopNames",
       (select max(d.created_at) from documents d where d.business_id = ${id} and d.type = 'sale' and d.status = 'final') as "lastSale",

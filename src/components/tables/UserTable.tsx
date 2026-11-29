@@ -17,7 +17,7 @@ type Row = Awaited<ReturnType<typeof usersPage>>["rows"][number];
 export function UserTable({ initial, loadMore, sort, sortLink, selfId, canUpdate, canDeactivate, canSignOut = false, empty }: { initial: Page<Row>; loadMore: (page: number) => Promise<{ rows: Row[]; total: number }>; sort: string; sortLink: string; selfId: number; canUpdate: boolean; canDeactivate: boolean; canSignOut?: boolean; empty: React.ReactNode }) {
   const tz = useTimeZone();
   const cols: Col<Row>[] = [
-    { key: "name", label: "User", sort: "name", render: (r) => {
+    { key: "name", label: "Staff member", sort: "name", render: (r) => {
       const initials = `${r.firstName?.[0] ?? ""}${r.lastName?.[0] ?? ""}`.toUpperCase() || "?";
       const phone = r.mobile && r.mobile !== "0000000000" ? r.mobile : null;
       return (
@@ -28,24 +28,24 @@ export function UserTable({ initial, loadMore, sort, sortLink, selfId, canUpdate
               <Link prefetch={false} href={`/settings/users/${r.id}`} className="font-medium text-brand hover:underline">{r.firstName} {r.lastName}</Link>
               {r.id === selfId && <Badge tone="blue">you</Badge>}
               {!r.isActive && <Badge tone="red">inactive</Badge>}
-              {!r.allowLogin && <Badge tone="amber">no login</Badge>}
+              {!r.allowLogin && <Badge tone="neutral">no sign-in</Badge>}
             </div>
             <div className="truncate text-[11.5px] text-ink-soft">
-              <span className="font-mono">@{r.username}</span>
-              {phone && <> · <a href={`tel:${phone}`} className="tabular-nums hover:text-brand">{phone}</a></>}
+              {r.allowLogin && <span className="font-mono">@{r.username} · </span>}
+              {phone && <><a href={`tel:${phone}`} className="tabular-nums hover:text-brand">{phone}</a></>}
               {r.email && <> · {r.email}</>}
             </div>
           </div>
         </div>);
     } },
-    { key: "roles", label: "Role", render: (r) => r.roles
+    { key: "roles", label: "Role", render: (r) => !r.allowLogin ? <span className="text-[12px] text-ink-soft">—</span> : r.roles
       ? <div className="flex flex-wrap gap-1">{r.roles.split(", ").map((x) => <Badge key={x} tone={x === "Admin" ? "blue" : "neutral"}>{x}</Badge>)}</div>
       : <Badge tone="red">no role</Badge> },
     { key: "loc", label: "Location", render: (r) => { const n = Number(r.locations); return (<>
       <div className="text-[12.5px]">{r.defaultLocation ?? <span className="text-ink-soft">—</span>}</div>
       <div className="text-[11.5px] text-ink-soft">{n === 0 ? "no location access" : n === 1 ? "1 location" : `${n} locations`}</div>
     </>); } },
-    { key: "login", label: "Last sign-in", render: (r) => r.lastLoginAt
+    { key: "login", label: "Last sign-in", render: (r) => !r.allowLogin ? <span className="text-[12.5px] text-ink-soft">—</span> : r.lastLoginAt
       ? <span className="whitespace-nowrap text-[12.5px] tabular-nums">{fmtDateTime(r.lastLoginAt, tz)}</span>
       : <span className="text-[12.5px] text-ink-soft">never</span> },
     { key: "act", label: "Actions", className: "w-52 !py-0.5 text-right whitespace-nowrap", render: (r) => <>{canUpdate && <Link prefetch={false} href={`/settings/users/${r.id}`} className="rounded px-2 py-1 text-[12px] font-semibold text-brand hover:bg-sel">Edit</Link>}{canSignOut && r.id !== selfId && r.isActive && r.allowLogin && <UserSignOutButton id={r.id} name={`${r.firstName} ${r.lastName ?? ""}`.trim()} />}{canDeactivate && <UserActiveToggle id={r.id} active={r.isActive} disabled={r.id === selfId} />}</> },

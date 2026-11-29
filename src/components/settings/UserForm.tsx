@@ -14,24 +14,31 @@ import { PhoneInput } from "@/components/phone/PhoneInput";
 type Opt = { id: number; name: string };
 export type UserInitial = Record<string, unknown> & { roleIds: number[]; locationIds: number[]; overrides: Array<{ key: string; effect: string }> };
 
-export function UserForm({ id, initial, roles, locations, stations = [], rolePerms, defs, modules, isSelf, pinField = false }: {
+export function UserForm({ id, initial, roles, locations, stations = [], rolePerms, defs, modules, isSelf, pinField = false, backHref = "/settings/users", afterCreate }: {
   id: number | null; initial: UserInitial | null; roles: Array<Opt & { isSystem: boolean; isDefaultForNewUsers: boolean; homeScreen: string; posUiMode: string | null }>; locations: Opt[];
   /** Kitchen stations, for a kitchen display user's own screen. */
   stations?: Array<Opt & { locationId: number }>;
   rolePerms: Record<number, string[]>; defs: PermissionDef[]; modules: string[]; isSelf: boolean;
   /** Desktop app: the offline sign-in PIN (docs/18 §8). */
   pinField?: boolean;
+  /** where Save / Cancel go back to (the HR staff list when the module is on) */
+  backHref?: string;
+  /** where a new person's page is, `{id}` replaced (HR opens their staff page to fill in the profile) */
+  afterCreate?: string;
 }) {
   const [state, formAction, pending] = useActionState(userFormAction.bind(null, id), null);
   const router = useRouter();
-  useEffect(() => { if (state?.ok) { toast(id ? "User updated" : "User created — they can sign in now"); router.push("/settings/users"); } }, [state, router, id]);
+  // docs/32 §1: a staff member who never signs in needs only a name; roles and the rest only matter with a sign-in
+  const [login, setLogin] = useState(initial ? Boolean(initial.allowLogin) : true);
+  const hadLogin = Boolean(initial?.authUserId);
+  useEffect(() => { if (state?.ok) { toast(id ? "Staff member saved" : login ? "Staff member added — they can sign in now" : "Staff member added"); router.push(!id && afterCreate ? afterCreate.replace("{id}", String(state.data.id)) : backHref); } }, [state, router, id, login, backHref, afterCreate]);
   const err = state && !state.ok ? state.error : null;
   useEffect(() => { if (err && err.code !== "VALIDATION") toast(err.message, "error"); }, [err]);
   const v = (k: string) => (initial?.[k] == null ? "" : String(initial[k]));
   const b = (k: string, d = false) => (initial ? Boolean(initial[k]) : d);
   const [roleIds, setRoleIds] = useState<number[]>(initial?.roleIds ?? roles.filter((r) => r.isDefaultForNewUsers).map((r) => r.id));
   const [showOverrides, setShowOverrides] = useState((initial?.overrides.length ?? 0) > 0);
-  const [showPw, setShowPw] = useState(!id);
+  const [showPw, setShowPw] = useState(!id || !initial?.authUserId);
   const inherited = useMemo(() => { const s = new Set<string>(); roleIds.forEach((r) => (roles.find((x) => x.id === r)?.isSystem ? defs.forEach((d) => s.add(d.key)) : rolePerms[r]?.forEach((k) => s.add(k)))); return s; }, [roleIds, roles, rolePerms, defs]);
   // "" = as their role says (Settings › Roles); what that comes to with the roles ticked now
   const [home, setHome] = useState<HomeScreen | "">((initial?.homeScreen as HomeScreen | null | undefined) ?? "");
@@ -42,16 +49,19 @@ export function UserForm({ id, initial, roles, locations, stations = [], rolePer
 
   return (
     <form onSubmit={keepFields(formAction)} data-hotkey-form className="contents">
-      <EditorLayout backHref="/settings/users" title={id ? "Edit user" : "New user"} subtitle={id ? `${v("firstName")} ${v("lastName")}`.trim() : "Staff login, roles and locations"} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
+      <EditorLayout backHref={backHref} title={id ? "Edit staff member" : "New staff member"} subtitle={id ? `${v("firstName")} ${v("lastName")}`.trim() : "Name and mobile; a sign-in with roles only if they use the app"} hints={[["Ctrl+S", "Save"], ["Esc", "Cancel"]]}
         side={<>
+          <div className={login ? "contents" : "hidden"}>
           <SideSection title="Roles">
             {roles.map((r) => <Checkbox key={r.id} name="roleIds" value={r.id} label={r.name + (r.isSystem ? " (all permissions)" : "")} checked={roleIds.includes(r.id)} onChange={(e) => setRoleIds((x) => (e.target.checked ? [...x, r.id] : x.filter((i) => i !== r.id)))} />)}
             {!roles.length && <p className="text-[12px] text-ink-soft">No roles yet.</p>}
           </SideSection>
-          <SideSection title="Locations">
+          </div>
+          <SideSection title={login ? "Locations" : "Works at"}>
             {locations.map((l) => <Checkbox key={l.id} name="locationIds" value={l.id} label={l.name} defaultChecked={initial ? initial.locationIds.includes(l.id) : locations.length === 1} />)}
             <Field label="Default location"><Select name="defaultLocationId" defaultValue={v("defaultLocationId") || (locations.length === 1 ? String(locations[0]!.id) : "")}><option value="">—</option>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
           </SideSection>
+          <div className={login ? "contents" : "hidden"}>
           <SideSection title="Start screen">
             <Field label="After sign-in, open" hint={HOME_SCREEN_LABELS[shown].hint}>
               <Select name="homeScreen" value={home} onChange={(e) => setHome(e.target.value as HomeScreen | "")}>
@@ -78,16 +88,18 @@ export function UserForm({ id, initial, roles, locations, stations = [], rolePer
           </SideSection>
           <SideSection title="Limits">
             <div className="grid grid-cols-2 gap-2"><Field label="Max discount %"><Input type="number" step="any" name="maxSalesDiscountPercent" defaultValue={v("maxSalesDiscountPercent")} /></Field><Field label="Max refund"><Input type="number" step="any" name="maxRefundAmount" defaultValue={v("maxRefundAmount")} /></Field></div>
+          </SideSection>
+          </div>
+          <SideSection title="Commission">
             <Checkbox name="isCommissionAgent" label="Commission agent" defaultChecked={b("isCommissionAgent")} />
           </SideSection>
           <SideSection title="Status">
             <Checkbox name="isActive" label="Active" defaultChecked={b("isActive", true)} disabled={isSelf} />
-            <Checkbox name="allowLogin" label="Allow login" defaultChecked={b("allowLogin", true)} disabled={isSelf} />
             {isSelf && <p className="text-[11.5px] text-ink-soft">You cannot lock yourself out.</p>}
-            {isSelf && <><input type="hidden" name="isActive" value="on" /><input type="hidden" name="allowLogin" value="on" /></>}
+            {isSelf && <input type="hidden" name="isActive" value="on" />}
           </SideSection>
         </>}
-        footer={<div className="grid grid-cols-5 gap-2"><LinkButton href="/settings/users" variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton><Button type="submit" disabled={pending} hotkey="Ctrl+S" className="col-span-3">{pending ? "Saving…" : id ? "Save changes" : "Create user"}</Button></div>}>
+        footer={<div className="grid grid-cols-5 gap-2"><LinkButton href={backHref} variant="secondary" hotkey="Esc" data-hotkey="cancel" className="col-span-2">Cancel</LinkButton><Button type="submit" disabled={pending} hotkey="Ctrl+S" className="col-span-3">{pending ? "Saving…" : id ? "Save changes" : "Add staff member"}</Button></div>}>
         {err && <div className="mb-3"><Alert>{err.message}</Alert></div>}
         <div className="flex flex-col gap-3">
           <Card className="flex flex-col gap-3">
@@ -102,19 +114,26 @@ export function UserForm({ id, initial, roles, locations, stations = [], rolePer
             </div>
           </Card>
           <Card className="flex flex-col gap-3">
-            <h2>Login</h2>
+            <div className="flex items-center justify-between gap-3">
+              <h2>Sign-in</h2>
+              <Checkbox name="allowLogin" label="Can sign in to the app" checked={login} onChange={(e) => setLogin(e.target.checked)} disabled={isSelf} />
+              {isSelf && <input type="hidden" name="allowLogin" value="on" />}
+            </div>
+            {!login && <p className="text-[12px] text-ink-soft">{hadLogin ? "Their sign-in is switched off: they can't open the app. Their account, roles and history are kept — tick the box to let them back in." : "No sign-in: they don't use the app. They can still be paid, given advances, named on expenses and commissions, and kept in HR. Tick the box later to give them a sign-in."}</p>}
+            <div className={login ? "flex flex-col gap-3" : "hidden"}>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Username" required hint="Shown on bills and reports" error={err?.fieldErrors?.username}><Input name="username" defaultValue={v("username")} autoCapitalize="none" /></Field>
               <Field label="Email (sign-in)" required error={err?.fieldErrors?.email}><Input name="email" type="email" defaultValue={v("email")} autoComplete="off" /></Field>
             </div>
             {showPw ? (
-              <Field label={id ? "New password" : "Password"} required={!id} hint="Min 8 characters. Share it with the staff member; they can change it later." error={err?.fieldErrors?.password}><Input name="password" type="text" autoComplete="new-password" className="!w-72 font-mono" /></Field>
+              <Field label={id && hadLogin ? "New password" : "Password"} required={!hadLogin} hint="Min 8 characters. Share it with the staff member; they can change it later." error={err?.fieldErrors?.password}><Input name="password" type="text" autoComplete="new-password" className="!w-72 font-mono" /></Field>
             ) : (
               <div><Button type="button" variant="secondary" onClick={() => setShowPw(true)}>Reset password…</Button></div>
             )}
-            {pinField && <Field label={id ? "New PIN" : "PIN"} hint="4 to 8 digits — signs in with the username when the internet is down. Leave blank to keep it." error={err?.fieldErrors?.pin}><Input name="pin" type="password" inputMode="numeric" autoComplete="new-password" className="!w-40 font-mono" /></Field>}
+            {pinField && <Field label={id && hadLogin ? "New PIN" : "PIN"} hint="4 to 8 digits — signs in with the username when the internet is down. Leave blank to keep it." error={err?.fieldErrors?.pin}><Input name="pin" type="password" inputMode="numeric" autoComplete="new-password" className="!w-40 font-mono" /></Field>}
+            </div>
           </Card>
-          <Card className="flex flex-col gap-2">
+          <Card className={login ? "flex flex-col gap-2" : "hidden"}>
             <h2>Permission overrides</h2>
             <p className="text-[12px] text-ink-soft">Roles decide what this user can do. Overrides add (allow) or remove (deny) single permissions on top — use sparingly.</p>
             {showOverrides ? <PermissionMatrix defs={defs} mode="override" initial={overrideInit} inherited={inherited} modules={new Set(modules)} /> : <div><Button type="button" variant="secondary" onClick={() => setShowOverrides(true)}>Add overrides…</Button></div>}

@@ -2,6 +2,7 @@ import { Fragment, Suspense } from "react";
 import { RepairWidget } from "@/components/dashboard/widgets/RepairWidget";
 import { UsedDevicesWidget } from "@/components/dashboard/widgets/UsedDevicesWidget";
 import { RentalWidget } from "@/components/dashboard/widgets/RentalWidget";
+import { HrWidget } from "@/components/dashboard/widgets/HrWidget";
 import { LaneWidget } from "@/components/dashboard/widgets/LaneWidget";
 import { ZatcaExpiryNotice } from "@/components/dashboard/ZatcaExpiryNotice";
 import { taxWords } from "@/lib/tax-system";
@@ -120,6 +121,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           {s.business?.enabledModules?.repair && ["repair.view_all", "repair.view_own", "repair.view_assigned_only"].some((k) => can(s, k)) && <Suspense fallback={<WidgetSkeleton h={140} />}><RepairWidget session={s} /></Suspense>}
           {s.business?.enabledModules?.used_devices && can(s, "used_devices.view") && <Suspense fallback={<WidgetSkeleton h={140} />}><UsedDevicesWidget session={s} /></Suspense>}
           {s.business?.enabledModules?.rental && ["rental.view_all", "rental.view_own"].some((k) => can(s, k)) && <Suspense fallback={<WidgetSkeleton h={140} />}><RentalWidget session={s} /></Suspense>}
+          {/* docs/32 §6: staff papers expiring, contracts ending, reminders due (hidden when there is nothing to do) */}
+          {s.business?.enabledModules?.hrm && can(s, "hrm.view") && <Suspense fallback={null}><HrWidget session={s} /></Suspense>}
           {a.credit && <Suspense key={`c${key}`} fallback={<WidgetSkeleton />}><CreditWidget session={s} f={f} /></Suspense>}
           {a.top && <Suspense key={`t${key}`} fallback={<WidgetSkeleton />}><TopWidget session={s} f={f} /></Suspense>}
           {a.stock && <Suspense key={`s${key}`} fallback={<WidgetSkeleton />}><StockWidget session={s} f={f} /></Suspense>}

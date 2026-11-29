@@ -23,6 +23,9 @@ import { getDevice } from "@/lib/services/used-devices";
 import * as R from "@/app/(app)/repairs/actions";
 import * as RT from "@/app/(app)/rentals/actions";
 import * as U from "@/app/(app)/used-devices/actions";
+import * as AT from "@/lib/services/attendance-actions";
+import { saveStaffReminder } from "@/lib/services/hrm-actions";
+import { askLeave, cancelMyLeave } from "@/lib/services/my-hr-actions";
 import type { CatalogEntry } from "./catalog";
 
 /**
@@ -329,6 +332,13 @@ export const WRITES: CatalogEntry[] = [
     load: deviceInput, save: (sid, full) => U.updateDetails({ ...full, serialId: sid } as never), ref: (sid) => `used_device:${sid}`,
   }),
   write({ name: "used_devices.pay_seller", module: "used_devices", fn: U.paySeller as Fn, ref: id("serialId", "used_device"), description: "Pay the seller (more of) the price of a bought phone." }),
+
+  // staff & HR (docs/32 H4) — leave and reminders only; payroll, settlements and pay are never written by an assistant
+  write({ name: "leave.book", module: "hrm", fn: AT.bookLeave as Fn, description: "Book leave for a staff member (userId, leaveTypeId, fromDay, toDay, halfDay, reason). approve: true books it approved; false leaves it waiting. Days off and holidays are skipped." }),
+  write({ name: "leave.decide", module: "hrm", fn: AT.decideLeave as Fn, description: "Approve or reject a waiting leave request (id from leave.requests, decision, optional note)." }),
+  write({ name: "leave.ask", module: "hrm", fn: askLeave as Fn, description: "Ask for leave for yourself (the signed-in person): leaveTypeId, fromDay, toDay, halfDay, reason. It waits for a manager." }),
+  write({ name: "leave.take_back", module: "hrm", fn: cancelMyLeave as Fn, description: "Take back your own leave request while it is still waiting (id)." }),
+  write({ name: "reminders.add", module: "hrm", fn: saveStaffReminder as Fn, hide: ["id"], description: "Add an HR reminder (userId optional — for one person, or the business), title, dueOn, remindDays before, repeatMonths, notes." }),
 ];
 
 /** Read-only dry runs that belong with the writes: they price a change before it is made. */

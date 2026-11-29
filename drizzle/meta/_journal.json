@@ -435,6 +435,41 @@
       "when": 1795847664211,
       "tag": "0061_zatca_per_branch",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1795863927328,
+      "tag": "0062_staff_hr",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1795867343903,
+      "tag": "0063_staff_pay",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1795877433578,
+      "tag": "0064_attendance_leave",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1795880578367,
+      "tag": "0065_end_of_service",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1795915043471,
+      "tag": "0066_hr_bank_routing",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,208 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Staff & HR › End of service — mock-up (docs/32 H4)</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    --brand: #0B3D91; --brand-2: #124AA6; --brand-soft: #E8F0FD;
+    --accent: #1A5FE0; --stop: #C62828; --stop-soft: #FBEAEA;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #fff; --line: #D5DEEA; --line-soft: #E6ECF5; --well: #F4F7FC; --sel: #DCE8FB; --r: 8px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 14px; line-height: 1.4; font-feature-settings: "tnum"; }
+  h1, h2, h3, p { margin: 0; }
+  .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12.5px; }
+  .caption { max-width: 1280px; margin: 40px auto 12px; font-weight: 600; color: #22304a; font-size: 16px; }
+  .caption small { display: block; font-weight: 400; color: #4b5872; margin-top: 3px; font-size: 14px; }
+  .screen { width: 1280px; margin: 0 auto 56px; background: var(--floor); box-shadow: 0 10px 40px rgba(11,61,145,.18); position: relative; min-height: 560px; }
+
+  /* top band */
+  .top { height: 52px; background: var(--brand); color: #fff; display: flex; align-items: stretch; gap: 2px; padding: 0 20px; font-size: 14px; position: relative; }
+  .top .logo { display: flex; align-items: center; gap: 12px; padding-right: 16px; margin-right: 4px; border-right: 1px solid rgba(255,255,255,.15); }
+  .top .logo b { font-size: 18px; letter-spacing: -.2px; }
+  .top .logo span { white-space: nowrap; border-left: 1px solid rgba(255,255,255,.25); padding-left: 12px; font-weight: 600; font-size: 14px; }
+  .m { position: relative; display: flex; align-items: center; gap: 6px; padding: 0 12px; color: rgba(255,255,255,.82); font-weight: 500; white-space: nowrap; }
+  .m.on { color: #fff; box-shadow: inset 0 -3px 0 #fff; }
+  .m.open { background: rgba(255,255,255,.12); color: #fff; }
+  .m .car { font-size: 10px; opacity: .8; }
+  .badge { display: grid; place-items: center; height: 19px; min-width: 20px; padding: 0 6px; border-radius: 10px; background: rgba(255,255,255,.2); font-size: 12px; font-weight: 600; }
+  .badge.red { background: var(--stop); }
+  .top .right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .search { height: 36px; width: 250px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.1); border-radius: 8px; display: flex; align-items: center; padding: 0 10px; color: rgba(255,255,255,.7); font-size: 13.5px; }
+  .search .kbd { margin-left: auto; }
+  .kbd { font-family: "IBM Plex Mono", monospace; font-size: 11px; padding: 1px 5px; border-radius: 4px; border: 1px solid rgba(255,255,255,.35); }
+  .newb { height: 36px; display: flex; align-items: center; padding: 0 14px; background: #fff; color: var(--brand); border-radius: 8px; font-weight: 600; font-size: 13.5px; }
+  .av { width: 32px; height: 32px; border-radius: 50%; background: #fff; color: var(--brand); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+
+  .drop { position: absolute; top: 52px; left: 0; z-index: 10; width: 270px; background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 0 0 10px 10px; box-shadow: 0 16px 40px rgba(11,61,145,.22); padding: 4px; }
+  .drop a { display: flex; flex-direction: column; padding: 8px 12px; border-radius: 6px; text-decoration: none; color: var(--ink); }
+  .drop a b { font-weight: 600; font-size: 13.5px; display: flex; align-items: center; gap: 6px; }
+  .drop a small { color: var(--ink-3); font-size: 12px; }
+  .drop a.hi { background: var(--sel); }
+  .drop hr { border: 0; border-top: 1px solid var(--line-soft); margin: 4px 0; }
+
+  main { padding: 18px 20px 24px; display: flex; flex-direction: column; gap: 12px; }
+  .crumb { font-size: 12.5px; color: var(--ink-3); }
+  .ph { display: flex; align-items: flex-end; gap: 12px; }
+  .ph h1 { font-size: 22px; font-weight: 600; }
+  .ph p { color: var(--ink-2); font-size: 13.5px; margin-top: 2px; }
+  .ph .acts { margin-left: auto; display: flex; gap: 8px; }
+  .btn { height: 34px; padding: 0 13px; border-radius: var(--r); border: 1px solid var(--line); background: #fff; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; white-space: nowrap; color: var(--ink); }
+  .btn.pri { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.red { color: var(--stop); }
+  .btn.sm { height: 30px; font-size: 13px; padding: 0 10px; }
+  .pill { display: inline-flex; align-items: center; height: 21px; padding: 0 8px; border-radius: 11px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .pill.blue { background: var(--brand-soft); color: var(--brand-2); }
+  .pill.solid { background: var(--accent); color: #fff; }
+  .pill.red { background: var(--stop-soft); color: var(--stop); }
+  .pill.grey { background: #E3E8F0; color: var(--ink-2); }
+  .toolbar { display: flex; gap: 8px; align-items: center; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs span { height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; font-size: 13px; font-weight: 500; }
+  .tabs span.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+  .tabs span i { font-style: normal; font-size: 11.5px; font-weight: 600; opacity: .75; }
+  .fsearch { height: 32px; width: 260px; border: 1px solid var(--line); border-radius: 8px; background: #fff; display: flex; align-items: center; padding: 0 10px; color: var(--ink-3); font-size: 13px; margin-left: auto; }
+  .box { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .box > h2 { font-size: 14.5px; font-weight: 600; padding: 10px 14px; border-bottom: 1px solid var(--line-soft); display: flex; align-items: center; gap: 8px; }
+  .box > h2 .r { margin-left: auto; display: flex; gap: 6px; }
+  .pad { padding: 12px 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 12.5px; padding: 7px 10px; border-bottom: 1px solid var(--line); background: var(--well); white-space: nowrap; }
+  th.grp { text-align: center; border-left: 1px solid var(--line); color: var(--brand-2); background: var(--brand-soft); }
+  td { padding: 7px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+  td.bl, th.bl { border-left: 1px solid var(--line-soft); }
+  td.num, th.num { text-align: right; }
+  tr:last-child td { border-bottom: 0; }
+  td .sub { display: block; color: var(--ink-3); font-size: 12px; }
+  .warn { color: var(--stop); font-weight: 600; }
+  .dim { color: var(--ink-3); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 10px; font-size: 13.5px; }
+  .kv dt { color: var(--ink-2); }
+  .kv dd { margin: 0; }
+  .acts-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+  .note { font-size: 12.5px; color: var(--ink-3); margin-top: 8px; }
+  .alert { display: flex; gap: 10px; align-items: center; background: var(--stop-soft); color: var(--stop); border-radius: 8px; padding: 8px 12px; font-size: 13px; font-weight: 500; margin-top: 10px; }
+  .alert .btn { margin-left: auto; }
+  .ltabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
+  .ltabs span { padding: 8px 14px; font-size: 13.5px; font-weight: 500; color: var(--ink-2); }
+  .ltabs span.on { color: var(--brand); box-shadow: inset 0 -3px 0 var(--brand); font-weight: 600; }
+
+  .bar { height: 8px; border-radius: 4px; background: var(--line-soft); overflow: hidden; margin-top: 4px; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+  .bar i.red { background: var(--stop); }
+  .size { min-width: 120px; }
+  .size small { color: var(--ink-3); font-size: 12px; }
+  .ck { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--line); display: inline-grid; place-items: center; font-size: 11px; color: #fff; }
+  .ck.on { background: var(--accent); border-color: var(--accent); }
+  /* modal */
+  .veil { position: absolute; inset: 0; background: rgba(18,28,46,.35); display: grid; place-items: center; z-index: 20; }
+  .modal { width: 560px; background: #fff; border-radius: 12px; box-shadow: 0 24px 60px rgba(11,61,145,.3); overflow: hidden; }
+  .modal h3 { font-size: 16px; font-weight: 600; padding: 14px 16px; border-bottom: 1px solid var(--line-soft); }
+  .modal .body { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .modal label { font-size: 12.5px; color: var(--ink-2); font-weight: 500; display: block; margin-bottom: 4px; }
+  .input { height: 38px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; display: flex; align-items: center; font-size: 13px; color: var(--ink-2); }
+  .check { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; }
+  .check .bx { width: 16px; height: 16px; border-radius: 4px; background: var(--accent); flex: none; margin-top: 2px; color: #fff; font-size: 11px; display: grid; place-items: center; }
+  .steps { border: 1px solid var(--line-soft); border-radius: 8px; font-size: 13px; }
+  .steps div { display: flex; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--line-soft); }
+  .steps div:first-child { border-top: 0; }
+  .steps .ok { color: var(--accent); font-weight: 700; width: 16px; }
+  .modal .foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line-soft); background: var(--well); }
+
+  .lnk { color: var(--accent); font-weight: 600; font-size: 12.5px; padding: 4px 6px; border-radius: 6px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+  .seg span { padding: 6px 12px; font-size: 13px; font-weight: 500; color: var(--ink-2); border-left: 1px solid var(--line); }
+  .seg span:first-child { border-left: 0; } .seg span.on { background: var(--brand); color: #fff; }
+  table.g { font-size: 12px; } table.g th.c, table.g td.c { width: 24px; min-width: 24px; padding: 0; text-align: center; height: 30px; border-left: 1px solid var(--line-soft); }
+  table.g th.c span { display: block; font-size: 10px; color: var(--ink-2); font-weight: 400; }
+  table.g th.wk, table.g td.w { background: #F3F5F9; color: #8A94A6; }
+  table.g th.today { background: var(--brand); color: #fff; } table.g th.today span { color: #fff; }
+  td.c.p { color: #9AA6BA; } td.c.a { background: #FDECEC; color: #B42318; font-weight: 700; } td.c.h { background: #FFF6E0; color: #7A5200; font-weight: 700; }
+  td.c.l { background: #E8F0FF; color: #1D4ED8; font-weight: 700; } td.c.u { background: #FDECEC; color: #B42318; font-weight: 600; } td.c.e { color: #C9D0DC; }
+  td.nm { min-width: 150px; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-2); padding: 8px 14px; border-top: 1px solid var(--line-soft); }
+  .legend i { display: inline-block; width: 18px; height: 18px; border-radius: 4px; vertical-align: -4px; margin-right: 4px; text-align: center; font-style: normal; font-weight: 700; font-size: 11px; line-height: 18px; }
+  .q { max-width: 1280px; margin: 0 auto 60px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; font-size: 14px; } .q li { margin: 7px 0; }
+  .two { display: grid; grid-template-columns: minmax(0,1fr) 380px; gap: 12px; align-items: start; }
+  .bar { height: 6px; border-radius: 3px; background: var(--line-soft); overflow: hidden; } .bar b { display: block; height: 100%; background: var(--accent); }
+  .tot td { font-weight: 700; background: var(--well); }
+  .minus { color: var(--ink-2); }
+  .big { font-size: 26px; font-weight: 700; color: var(--brand); }
+  .stepbar { display: flex; gap: 6px; font-size: 12.5px; color: var(--ink-3); } .stepbar b { color: var(--brand); }
+</style></head><body>
+
+<p class="caption">1 · Staff page › Leaving — the final settlement sheet
+  <small>Opened from <b>Leaving…</b> on the staff page (or when their status is set to resigned / terminated). Everything owed and owing on one sheet, worked out by the server: salary up to the last day, unused leave paid out, end-of-service money by the country's rule, anything added (a final ticket), less advances. Saved as a draft, then <b>Approve</b> posts the expenses for the person; <b>Pay</b> pays the rest through their staff account — the same as payroll.</small></p>
+<div class="screen"><div class="top"><div class="logo"><b>Quikpair</b><span>Al Noor Trading</span></div><div class="m">Home</div><div class="m on">Staff &amp; HR <span class="car">▾</span></div><div class="m">Accounts <span class="car">▾</span></div><div class="right"><span class="btn sm">⏱ Clock in</span><div class="newb">Actions</div><div class="av">OW</div></div></div>
+  <main>
+    <div class="crumb">Staff › Suresh P › Final settlement</div>
+    <div class="ph"><div><h1>Final settlement — Suresh P <span class="mono dim">FS-26-001</span></h1><p>Salesman · Riyadh branch · <span class="pill grey">draft</span></p></div><div class="acts"><span class="btn">Print</span><span class="btn red">Delete draft</span><span class="btn pri">Approve — post</span></div></div>
+    <div class="two">
+      <div class="box"><h2>What they get</h2><table>
+        <thead><tr><th>Item</th><th>How it's worked out</th><th class="num">Amount (SAR)</th><th></th></tr></thead><tbody>
+        <tr><td><b>Salary to the last day</b></td><td class="dim">1 – 15 Dec 2026 · 15 of 31 days of 3,750 <span class="pill blue">from attendance</span></td><td class="num">1,814.52</td><td></td></tr>
+        <tr><td><b>Leave not taken</b></td><td class="dim">Annual leave 12 days left × 125.00 a day (3,750 ÷ 30)</td><td class="num">1,500.00</td><td><span class="lnk">Edit</span></td></tr>
+        <tr><td><b>End of service</b></td><td class="dim">7 y 3 m 15 d · first 5 y × ½ month + 2.29 y × 1 month = 4.79 months × 3,750 = 17,953.77<br>Resigned after 5–10 years → ⅔</td><td class="num">11,969.18</td><td><span class="lnk">Edit</span></td></tr>
+        <tr><td><b>Air ticket home</b></td><td class="dim">Added · due on leaving</td><td class="num">1,400.00</td><td><span class="lnk">Remove</span></td></tr>
+        <tr><td colspan="4"><span class="lnk">+ Add an amount</span> <span class="lnk">+ Add a deduction</span></td></tr>
+        <tr><td><b>Advance not set off</b></td><td class="dim">Their staff account owes 500.00</td><td class="num minus">− 500.00</td><td><span class="lnk">Edit</span></td></tr>
+        <tr class="tot"><td>To pay</td><td></td><td class="num">16,183.70</td><td></td></tr>
+      </tbody></table>
+      <p class="note pad">Base wage 3,750 = basic 3,000 + housing 750 (benefits ticked "counts for end of service"). Amounts marked Edit can be typed over; the sheet says so on print.</p></div>
+      <div class="box"><h2>Leaving</h2><div class="pad"><dl class="kv">
+        <dt>Joined</dt><dd>1 Sep 2019</dd><dt>Last day</dt><dd>15 Dec 2026</dd><dt>Service</dt><dd>7 years 3 months 15 days</dd>
+        <dt>Reason</dt><dd><div class="seg"><span class="on">Resigned</span><span>Ended by us</span><span>Contract ended</span></div></dd>
+        <dt>Rule</dt><dd>Saudi Arabia (Labour Law art. 84–85) <span class="lnk">change</span></dd></dl>
+        <div class="acts-row"><span class="dim" style="font-size:12.5px">On approve: salary (a one-person payroll run), leave and end of service post as expenses for Suresh; the advance is set off; status → resigned, sign-in off.</span></div></div></div>
+    </div>
+  </main>
+</div>
+
+<p class="caption">2 · HR settings › End of service — the rule, by country
+  <small>Starts from the business's country; every figure can be changed. Which benefits count is ticked on the benefit types (housing, transport…).</small></p>
+<div class="screen" style="min-height:0"><div class="top"><div class="logo"><b>Quikpair</b><span>Al Noor Trading</span></div><div class="m">Home</div><div class="m on">Staff &amp; HR <span class="car">▾</span></div><div class="m">Accounts <span class="car">▾</span></div><div class="right"><span class="btn sm">⏱ Clock in</span><div class="newb">Actions</div><div class="av">OW</div></div></div>
+  <main>
+    <div class="ph"><div><h1>HR settings</h1></div></div>
+    <div class="ltabs"><span>Paper types</span><span>Designations</span><span>Departments</span><span>Benefit types</span><span>Leave types</span><span>Holidays</span><span class="on">End of service</span></div>
+    <div class="grid2">
+      <div class="box"><h2>Rule <span class="r"><span class="input" style="width:220px;height:30px">Saudi Arabia ▾</span></span></h2><table>
+        <thead><tr><th>Years of service</th><th class="num">Per year</th><th class="num">If they resign</th></tr></thead><tbody>
+        <tr><td>Under 2</td><td class="num">½ month</td><td class="num">nothing</td></tr>
+        <tr><td>2 – 5</td><td class="num">½ month</td><td class="num">⅓</td></tr>
+        <tr><td>5 – 10</td><td class="num">1 month after year 5</td><td class="num">⅔</td></tr>
+        <tr><td>10 and more</td><td class="num">1 month</td><td class="num">all</td></tr></tbody></table>
+        <p class="note pad">Other choices: <b>UAE</b> 21 days' basic a year for 5 years, 30 after, from 1 year's service, at most 2 years' pay · <b>India</b> 15 ÷ 26 × last basic × years, from 5 years, capped at ₹20,00,000 · <b>Custom</b> days a year you set · <b>None</b>.</p></div>
+      <div class="box"><h2>Wage it is worked on</h2><div class="pad">
+        <div class="check"><span class="bx">✓</span>Basic pay</div>
+        <div class="check" style="margin-top:6px"><span class="bx">✓</span>Housing allowance</div>
+        <div class="check" style="margin-top:6px"><span class="ck"></span>&nbsp;Transport allowance</div>
+        <div class="check" style="margin-top:6px"><span class="ck"></span>&nbsp;Food allowance</div>
+        <p class="note">A month = the monthly wage; a day = ÷ 30. Leave not taken is paid at the same day rate, for leave types ticked "paid out on leaving" (Annual, Earned).</p></div></div>
+    </div>
+  </main>
+</div>
+
+<p class="caption">3 · Staff › End of service owed — if everyone left today
+  <small>A report: each person's service, wage it's worked on, and what they'd get if ended by you and if they resigned. Total at the foot is what the business carries.</small></p>
+<div class="screen" style="min-height:0"><div class="top"><div class="logo"><b>Quikpair</b><span>Al Noor Trading</span></div><div class="m">Home</div><div class="m on">Staff &amp; HR <span class="car">▾</span></div><div class="m">Accounts <span class="car">▾</span></div><div class="right"><span class="btn sm">⏱ Clock in</span><div class="newb">Actions</div><div class="av">OW</div></div></div>
+  <main>
+    <div class="ph"><div><h1>End of service owed</h1><p>As of 28 Nov 2026 · Saudi rule</p></div><div class="acts"><span class="btn">Print</span><span class="btn">Export</span></div></div>
+    <div class="box"><table>
+      <thead><tr><th>Staff member</th><th>Joined</th><th>Service</th><th class="num">Wage</th><th class="num">Leave days left</th><th class="num">If ended by us</th><th class="num">If they resign</th></tr></thead><tbody>
+      <tr><td><b>Suresh P</b><span class="sub">Salesman</span></td><td>1 Sep 2019</td><td>7 y 2 m</td><td class="num">3,750</td><td class="num">12</td><td class="num">17,779.11</td><td class="num">11,852.74</td></tr>
+      <tr><td><b>Ahmed Khan</b><span class="sub">Driver</span></td><td>10 Mar 2023</td><td>3 y 8 m</td><td class="num">2,800</td><td class="num">21</td><td class="num">5,208.70</td><td class="num">1,736.23</td></tr>
+      <tr><td><b>Ali Hassan</b><span class="sub">Helper · daily wage</span></td><td>20 Nov 2026</td><td>8 d</td><td class="num">3,000</td><td class="num">—</td><td class="num">32.88</td><td class="num">—</td></tr>
+      <tr class="tot"><td>3 people</td><td></td><td></td><td></td><td></td><td class="num">23,020.69</td><td class="num">13,588.97</td></tr></tbody></table></div>
+  </main>
+</div>
+
+<div class="q"><b>To decide before building (defaults in bold):</b><ol>
+  <li>First rules: <b>Saudi, UAE, India, Custom, None</b> — the business's country picks the default.</li>
+  <li>Wage for end of service: <b>basic + benefits ticked "counts for end of service"</b> (housing ticked by default in Saudi; basic only in UAE and India).</li>
+  <li>Daily-wage staff: their month = <b>daily rate × 30</b>.</li>
+  <li>Leave not taken on leaving: <b>paid out for Annual / Earned leave</b>, at a day = monthly wage ÷ 30; other leave lapses.</li>
+  <li>Approving the settlement <b>sets their status and last day, and turns their sign-in off</b>; cancelling it puts the money back (status stays — change it on their profile).</li>
+  <li>Not in this round: a monthly provision journal, staff self-service, bank / WPS salary files, the HR reports set.</li>
+</ol></div>
+</body></html>

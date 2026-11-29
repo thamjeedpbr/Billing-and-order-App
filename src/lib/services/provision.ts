@@ -26,6 +26,7 @@ export async function seedPermissionRegistry(db: Db) {
   for (const k of adding) {
     const { from, exceptRoles } = PERMISSION_GRANTS_ON_ADD[k]!;
     const except = exceptRoles.length ? sql`and r.name not in (${sql.join(exceptRoles.map((n) => sql`${n}`), sql`, `)})` : sql``;
+    if (from === "*") { await db.execute(sql`insert into role_permissions (role_id, permission_key) select r.id, ${k} from roles r where true ${except} on conflict do nothing`); continue; }
     await db.execute(sql`insert into role_permissions (role_id, permission_key) select rp.role_id, ${k} from role_permissions rp join roles r on r.id = rp.role_id where rp.permission_key = ${from} ${except} on conflict do nothing`);
     await db.execute(sql`insert into user_permission_overrides (user_id, permission_key, effect) select user_id, ${k}, effect from user_permission_overrides where permission_key = ${from} on conflict do nothing`);
   }

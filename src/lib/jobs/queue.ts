@@ -12,6 +12,8 @@ export const JOB_REGISTRY: Record<string, { class: JobClass; handler: (job: type
   stock_drift_check: { class: "light", handler: async () => ({ done: true, result: await stockDriftCheck() }) },
   rental_daily: { class: "light", handler: async () => ({ done: true, result: await rentalDaily() }) },
   repair_daily: { class: "light", handler: async () => ({ done: true, result: await repairDaily() }) },
+  // docs/32 §6: papers / dates coming up for staff — one email per business to whoever gets HR reminders
+  hrm_daily: { class: "light", handler: async () => ({ done: true, result: await hrmDaily() }) },
   // docs/26: old AI tool-call rows, used sign-in codes, AI apps that never signed in — control database only
   ai_prune: { class: "light", handler: async () => ({ done: true, result: await (await import("@/lib/mcp/prune")).pruneAi() }) },
   // docs/27 §6: old shop-front sign-in codes and signed-out customer sessions — the control database and each own database
@@ -69,6 +71,34 @@ async function repairDaily() {
   for (const b of await db.select({ id: schema.businesses.id, mods: schema.businesses.enabledModules, settings: schema.businesses.settings, currencySymbol: schema.businesses.currencySymbol, timeZone: schema.businesses.timeZone, countryId: schema.businesses.countryId }).from(schema.businesses).where(sql`${schema.businesses.isActive}`)) {
     if (!(b.mods as Record<string, boolean> | null)?.repair) continue;
     try { done[b.id] = await db.transaction(async (tx) => (await import("@/lib/services/whatsapp")).whatsappRepairWarrantyScan(tx, b)); } catch (e) { done[b.id] = { error: e instanceof Error ? e.message : String(e) }; }
+  }
+  return done;
+}
+
+/**
+ * Once a day (enqueued by /api/cron): staff papers expiring, contracts / probation ending, reminders due (docs/32 §6).
+ * Each alert is sent once per stage (30 days, 7 days, expired / today) — the stage is marked on the row in the same
+ * transaction. Only businesses with the HR module on; one failing never stops the rest.
+ */
+async function hrmDaily() {
+  const { hrDigestTx, digestMail } = await import("@/lib/services/hrm");
+  const { appUrl } = await import("@/lib/services/mail-notices");
+  const { withBusiness } = await import("@/lib/db/tenant");
+  const db = await getDb();
+  const done: Record<number, unknown> = {};
+  for (const b of await db.select({ id: schema.businesses.id, name: schema.businesses.name, mods: schema.businesses.enabledModules, timeZone: schema.businesses.timeZone }).from(schema.businesses).where(sql`${schema.businesses.isActive}`)) {
+    if (!(b.mods as Record<string, boolean> | null)?.hrm) continue;
+    try {
+      done[b.id] = await db.transaction(async (tx) => {
+        const d = await hrDigestTx(tx, b);
+        if (!d.alerts.length) return { alerts: 0 };
+        const m = digestMail(b.name, d.alerts, appUrl());
+        const day = new Date().toISOString().slice(0, 10);
+        // platform email is sent from the control database's queue, like the plan reminders (mail-notices.ts)
+        for (const r of d.to) await withBusiness(null, () => enqueue("mail_send", { to: r.email, toName: r.name, ...m }, { businessId: b.id, idempotencyKey: `hrm_digest:${b.id}:${day}:${r.email}` }));
+        return { alerts: d.alerts.length, sent: d.to.length };
+      });
+    } catch (e) { done[b.id] = { error: e instanceof Error ? e.message : String(e) }; }
   }
   return done;
 }

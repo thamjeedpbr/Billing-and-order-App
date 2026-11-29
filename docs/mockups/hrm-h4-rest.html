@@ -1,0 +1,248 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Staff &amp; HR › H4 rest: My HR, bank files, HR reports, AI — mock-up (docs/32 H4)</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    --brand: #0B3D91; --brand-2: #124AA6; --brand-soft: #E8F0FD;
+    --accent: #1A5FE0; --stop: #C62828; --stop-soft: #FBEAEA;
+    --ink: #121C2E; --ink-2: #4B5872; --ink-3: #7A869C;
+    --floor: #EEF3FA; --paper: #fff; --line: #D5DEEA; --line-soft: #E6ECF5; --well: #F4F7FC; --sel: #DCE8FB; --r: 8px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d8e0ec; font-family: "IBM Plex Sans", system-ui, sans-serif; color: var(--ink); font-size: 14px; line-height: 1.4; font-feature-settings: "tnum"; }
+  h1, h2, h3, p { margin: 0; }
+  .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12.5px; }
+  .caption { max-width: 1280px; margin: 40px auto 12px; font-weight: 600; color: #22304a; font-size: 16px; }
+  .caption small { display: block; font-weight: 400; color: #4b5872; margin-top: 3px; font-size: 14px; }
+  .screen { width: 1280px; margin: 0 auto 56px; background: var(--floor); box-shadow: 0 10px 40px rgba(11,61,145,.18); position: relative; min-height: 560px; }
+
+  /* top band */
+  .top { height: 52px; background: var(--brand); color: #fff; display: flex; align-items: stretch; gap: 2px; padding: 0 20px; font-size: 14px; position: relative; }
+  .top .logo { display: flex; align-items: center; gap: 12px; padding-right: 16px; margin-right: 4px; border-right: 1px solid rgba(255,255,255,.15); }
+  .top .logo b { font-size: 18px; letter-spacing: -.2px; }
+  .top .logo span { white-space: nowrap; border-left: 1px solid rgba(255,255,255,.25); padding-left: 12px; font-weight: 600; font-size: 14px; }
+  .m { position: relative; display: flex; align-items: center; gap: 6px; padding: 0 12px; color: rgba(255,255,255,.82); font-weight: 500; white-space: nowrap; }
+  .m.on { color: #fff; box-shadow: inset 0 -3px 0 #fff; }
+  .m.open { background: rgba(255,255,255,.12); color: #fff; }
+  .m .car { font-size: 10px; opacity: .8; }
+  .badge { display: grid; place-items: center; height: 19px; min-width: 20px; padding: 0 6px; border-radius: 10px; background: rgba(255,255,255,.2); font-size: 12px; font-weight: 600; }
+  .badge.red { background: var(--stop); }
+  .top .right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .search { height: 36px; width: 250px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.1); border-radius: 8px; display: flex; align-items: center; padding: 0 10px; color: rgba(255,255,255,.7); font-size: 13.5px; }
+  .search .kbd { margin-left: auto; }
+  .kbd { font-family: "IBM Plex Mono", monospace; font-size: 11px; padding: 1px 5px; border-radius: 4px; border: 1px solid rgba(255,255,255,.35); }
+  .newb { height: 36px; display: flex; align-items: center; padding: 0 14px; background: #fff; color: var(--brand); border-radius: 8px; font-weight: 600; font-size: 13.5px; }
+  .av { width: 32px; height: 32px; border-radius: 50%; background: #fff; color: var(--brand); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+
+  .drop { position: absolute; top: 52px; left: 0; z-index: 10; width: 270px; background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 0 0 10px 10px; box-shadow: 0 16px 40px rgba(11,61,145,.22); padding: 4px; }
+  .drop a { display: flex; flex-direction: column; padding: 8px 12px; border-radius: 6px; text-decoration: none; color: var(--ink); }
+  .drop a b { font-weight: 600; font-size: 13.5px; display: flex; align-items: center; gap: 6px; }
+  .drop a small { color: var(--ink-3); font-size: 12px; }
+  .drop a.hi { background: var(--sel); }
+  .drop hr { border: 0; border-top: 1px solid var(--line-soft); margin: 4px 0; }
+
+  main { padding: 18px 20px 24px; display: flex; flex-direction: column; gap: 12px; }
+  .crumb { font-size: 12.5px; color: var(--ink-3); }
+  .ph { display: flex; align-items: flex-end; gap: 12px; }
+  .ph h1 { font-size: 22px; font-weight: 600; }
+  .ph p { color: var(--ink-2); font-size: 13.5px; margin-top: 2px; }
+  .ph .acts { margin-left: auto; display: flex; gap: 8px; }
+  .btn { height: 34px; padding: 0 13px; border-radius: var(--r); border: 1px solid var(--line); background: #fff; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; white-space: nowrap; color: var(--ink); }
+  .btn.pri { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.red { color: var(--stop); }
+  .btn.sm { height: 30px; font-size: 13px; padding: 0 10px; }
+  .pill { display: inline-flex; align-items: center; height: 21px; padding: 0 8px; border-radius: 11px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .pill.blue { background: var(--brand-soft); color: var(--brand-2); }
+  .pill.solid { background: var(--accent); color: #fff; }
+  .pill.red { background: var(--stop-soft); color: var(--stop); }
+  .pill.grey { background: #E3E8F0; color: var(--ink-2); }
+  .toolbar { display: flex; gap: 8px; align-items: center; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs span { height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; font-size: 13px; font-weight: 500; }
+  .tabs span.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+  .tabs span i { font-style: normal; font-size: 11.5px; font-weight: 600; opacity: .75; }
+  .fsearch { height: 32px; width: 260px; border: 1px solid var(--line); border-radius: 8px; background: #fff; display: flex; align-items: center; padding: 0 10px; color: var(--ink-3); font-size: 13px; margin-left: auto; }
+  .box { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .box > h2 { font-size: 14.5px; font-weight: 600; padding: 10px 14px; border-bottom: 1px solid var(--line-soft); display: flex; align-items: center; gap: 8px; }
+  .box > h2 .r { margin-left: auto; display: flex; gap: 6px; }
+  .pad { padding: 12px 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 12.5px; padding: 7px 10px; border-bottom: 1px solid var(--line); background: var(--well); white-space: nowrap; }
+  th.grp { text-align: center; border-left: 1px solid var(--line); color: var(--brand-2); background: var(--brand-soft); }
+  td { padding: 7px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+  td.bl, th.bl { border-left: 1px solid var(--line-soft); }
+  td.num, th.num { text-align: right; }
+  tr:last-child td { border-bottom: 0; }
+  td .sub { display: block; color: var(--ink-3); font-size: 12px; }
+  .warn { color: var(--stop); font-weight: 600; }
+  .dim { color: var(--ink-3); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 10px; font-size: 13.5px; }
+  .kv dt { color: var(--ink-2); }
+  .kv dd { margin: 0; }
+  .acts-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+  .note { font-size: 12.5px; color: var(--ink-3); margin-top: 8px; }
+  .alert { display: flex; gap: 10px; align-items: center; background: var(--stop-soft); color: var(--stop); border-radius: 8px; padding: 8px 12px; font-size: 13px; font-weight: 500; margin-top: 10px; }
+  .alert .btn { margin-left: auto; }
+  .ltabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
+  .ltabs span { padding: 8px 14px; font-size: 13.5px; font-weight: 500; color: var(--ink-2); }
+  .ltabs span.on { color: var(--brand); box-shadow: inset 0 -3px 0 var(--brand); font-weight: 600; }
+
+  .bar { height: 8px; border-radius: 4px; background: var(--line-soft); overflow: hidden; margin-top: 4px; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+  .bar i.red { background: var(--stop); }
+  .size { min-width: 120px; }
+  .size small { color: var(--ink-3); font-size: 12px; }
+  .ck { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--line); display: inline-grid; place-items: center; font-size: 11px; color: #fff; }
+  .ck.on { background: var(--accent); border-color: var(--accent); }
+  /* modal */
+  .veil { position: absolute; inset: 0; background: rgba(18,28,46,.35); display: grid; place-items: center; z-index: 20; }
+  .modal { width: 560px; background: #fff; border-radius: 12px; box-shadow: 0 24px 60px rgba(11,61,145,.3); overflow: hidden; }
+  .modal h3 { font-size: 16px; font-weight: 600; padding: 14px 16px; border-bottom: 1px solid var(--line-soft); }
+  .modal .body { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .modal label { font-size: 12.5px; color: var(--ink-2); font-weight: 500; display: block; margin-bottom: 4px; }
+  .input { height: 38px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; display: flex; align-items: center; font-size: 13px; color: var(--ink-2); }
+  .check { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; }
+  .check .bx { width: 16px; height: 16px; border-radius: 4px; background: var(--accent); flex: none; margin-top: 2px; color: #fff; font-size: 11px; display: grid; place-items: center; }
+  .steps { border: 1px solid var(--line-soft); border-radius: 8px; font-size: 13px; }
+  .steps div { display: flex; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--line-soft); }
+  .steps div:first-child { border-top: 0; }
+  .steps .ok { color: var(--accent); font-weight: 700; width: 16px; }
+  .modal .foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line-soft); background: var(--well); }
+
+  .lnk { color: var(--accent); font-weight: 600; font-size: 12.5px; padding: 4px 6px; border-radius: 6px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+  .seg span { padding: 6px 12px; font-size: 13px; font-weight: 500; color: var(--ink-2); border-left: 1px solid var(--line); }
+  .seg span:first-child { border-left: 0; } .seg span.on { background: var(--brand); color: #fff; }
+  table.g { font-size: 12px; } table.g th.c, table.g td.c { width: 24px; min-width: 24px; padding: 0; text-align: center; height: 30px; border-left: 1px solid var(--line-soft); }
+  table.g th.c span { display: block; font-size: 10px; color: var(--ink-2); font-weight: 400; }
+  table.g th.wk, table.g td.w { background: #F3F5F9; color: #8A94A6; }
+  table.g th.today { background: var(--brand); color: #fff; } table.g th.today span { color: #fff; }
+  td.c.p { color: #9AA6BA; } td.c.a { background: #FDECEC; color: #B42318; font-weight: 700; } td.c.h { background: #FFF6E0; color: #7A5200; font-weight: 700; }
+  td.c.l { background: #E8F0FF; color: #1D4ED8; font-weight: 700; } td.c.u { background: #FDECEC; color: #B42318; font-weight: 600; } td.c.e { color: #C9D0DC; }
+  td.nm { min-width: 150px; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-2); padding: 8px 14px; border-top: 1px solid var(--line-soft); }
+  .legend i { display: inline-block; width: 18px; height: 18px; border-radius: 4px; vertical-align: -4px; margin-right: 4px; text-align: center; font-style: normal; font-weight: 700; font-size: 11px; line-height: 18px; }
+  .q { max-width: 1280px; margin: 0 auto 60px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; font-size: 14px; } .q li { margin: 7px 0; }
+  .two { display: grid; grid-template-columns: minmax(0,1fr) 380px; gap: 12px; align-items: start; }
+  .bar { height: 6px; border-radius: 3px; background: var(--line-soft); overflow: hidden; } .bar b { display: block; height: 100%; background: var(--accent); }
+  .tot td { font-weight: 700; background: var(--well); }
+  .minus { color: var(--ink-2); }
+  .big { font-size: 26px; font-weight: 700; color: var(--brand); }
+  .stepbar { display: flex; gap: 6px; font-size: 12.5px; color: var(--ink-3); } .stepbar b { color: var(--brand); }
+</style></head><body>
+<div class="q" style="margin-top:30px"><b>H4, the rest — mock-up for approval.</b> Four pieces: <b>1</b> My HR (staff see their own payslips, papers, leave, attendance), <b>2</b> bank / WPS salary files from a payroll run, <b>3</b> a Staff &amp; HR report group, <b>4</b> HR in the AI connector. Decisions to approve are at the bottom.</div>
+
+<!-- 1 MY HR -->
+<div class="caption">1 · My HR — a staff member who signs in (Cashier Fatima) <small>Avatar menu › My HR, and a “My HR” key on Home. Only their own figures, nothing about anyone else. Needs <span class="mono">hrm.self</span>.</small></div>
+<div class="screen"><div class="top"><div class="logo"><b>Quikpair</b><span>Al Noor Trading</span></div><div class="m">Home</div><div class="m">Sell</div><div class="m on">My HR</div><div class="right"><span class="btn sm">⏱ Clocked in 08:58</span><div class="av">FA</div></div></div>
+  <main>
+    <div class="ph"><div><h1>My HR — Fatima A</h1><p>Cashier · Riyadh branch · joined 1 Mar 2024 · <span class="pill blue">2 years 8 months</span></p></div><div class="acts"><span class="btn pri">Ask for leave <span class="kbd" style="border-color:rgba(255,255,255,.5)">F2</span></span></div></div>
+    <div class="alert">Your Iqama expires in 21 days (19 Dec 2026). HR has been reminded.</div>
+    <div class="two">
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <div class="box"><h2>Payslips <span class="r"><span class="dim" style="font-size:12.5px;font-weight:400">last 12</span></span></h2><table>
+          <thead><tr><th>Month</th><th class="num">Gross</th><th class="num">Deductions</th><th class="num">Advance</th><th class="num">Net</th><th>Paid</th><th></th></tr></thead><tbody>
+          <tr><td>October 2026</td><td class="num">4,250.00</td><td class="num">—</td><td class="num">300.00</td><td class="num"><b>3,950.00</b></td><td><span class="pill blue">paid 1 Nov</span></td><td><span class="lnk">Payslip</span></td></tr>
+          <tr><td>September 2026</td><td class="num">4,250.00</td><td class="num">137.10</td><td class="num">300.00</td><td class="num"><b>3,812.90</b></td><td><span class="pill blue">paid 1 Oct</span></td><td><span class="lnk">Payslip</span></td></tr>
+          <tr><td>August 2026</td><td class="num">4,250.00</td><td class="num">—</td><td class="num">—</td><td class="num"><b>4,250.00</b></td><td><span class="pill blue">paid 1 Sep</span></td><td><span class="lnk">Payslip</span></td></tr>
+        </tbody></table></div>
+        <div class="box"><h2>November attendance</h2><div class="pad" style="font-size:13.5px">22 worked · 1 absent · 2 leave · 3 h overtime <span class="dim">· the grid itself stays with the manager</span></div></div>
+        <div class="box"><h2>My leave requests</h2><table><thead><tr><th>Leave</th><th>Days</th><th></th><th>Status</th><th></th></tr></thead><tbody>
+          <tr><td>Annual leave</td><td>14 – 19 Dec</td><td class="num">5 days</td><td><span class="pill grey">waiting</span></td><td><span class="lnk">Cancel</span></td></tr>
+          <tr><td>Sick leave</td><td>3 Nov</td><td class="num">1 day</td><td><span class="pill blue">approved</span></td><td></td></tr>
+        </tbody></table></div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <div class="box"><h2>Leave left this year</h2><table><tbody>
+          <tr><td>Annual leave</td><td class="num"><b>16</b> of 21 <span class="sub">5 waiting</span></td></tr>
+          <tr><td>Sick leave</td><td class="num"><b>9</b> of 10</td></tr>
+          <tr><td>Unpaid leave</td><td class="num dim">no limit</td></tr></tbody></table></div>
+        <div class="box"><h2>My papers</h2><table><tbody>
+          <tr><td>Iqama <span class="sub mono">2xxxxxxx41</span></td><td class="num"><span class="pill red">21 days</span></td></tr>
+          <tr><td>Passport</td><td class="num"><span class="pill blue">valid · 2029</span></td></tr>
+          <tr><td>Health card</td><td class="num"><span class="pill blue">valid · Aug 2027</span></td></tr></tbody></table></div>
+        <div class="box"><h2>Salary &amp; advance</h2><dl class="kv pad"><dt>Advance owed</dt><dd>600.00 · 300 a month</dd><dt>Bank</dt><dd>Al Rajhi · IBAN …4417</dd></dl></div>
+      </div>
+    </div>
+    <p class="note">Ask for leave sends a request (waiting) to whoever has “Mark attendance & approve leave”; they get it on the Leave page and in the daily digest. Staff can't change their pay, papers or attendance here.</p>
+  </main>
+</div>
+
+<!-- 2 BANK FILE -->
+<div class="caption">2 · Bank / WPS file from an approved payroll run <small>A “Bank file” button beside Pay all. Pick the format; anyone missing bank details or an ID is listed first and left out of the file.</small></div>
+<div class="screen"><div class="top"><div class="logo"><b>Quikpair</b><span>Al Noor Trading</span></div><div class="m">Home</div><div class="m on">Staff &amp; HR <span class="car">▾</span></div><div class="right"><div class="newb">Actions</div><div class="av">OW</div></div></div>
+  <main>
+    <div class="ph"><div><h1>November 2026 <span class="mono dim">PR-26-011</span></h1><p>Every month · all locations · pay date 1 Dec 2026 · <span class="pill solid">approved — to pay</span></p></div><div class="acts"><span class="btn">Cancel run</span><span class="btn">Bank file</span><span class="btn pri">Pay all</span></div></div>
+    <div class="box" style="height:220px;opacity:.5"><h2>Run grid (as today)</h2></div>
+    <div class="veil"><div class="modal" style="width:620px">
+      <h3>Bank file — PR-26-011 November 2026</h3>
+      <div class="body">
+        <div><label>Format</label><div class="seg"><span class="on">UAE WPS (SIF)</span><span>Saudi bank payroll (CSV)</span><span>India bulk NEFT (CSV)</span><span>Plain CSV</span></div></div>
+        <div class="grid2">
+          <div><label>Employer ID (MOL establishment no.) — saved once</label><div class="input mono">0000012345678</div></div>
+          <div><label>Your bank's routing code — saved once</label><div class="input mono">803320101</div></div>
+        </div>
+        <div class="steps">
+          <div><span class="ok">✓</span>11 people · AED 48,350.00 net · salary month 11/2026</div>
+          <div><span class="ok" style="color:var(--stop)">!</span>Ravi K — no labour card number (paper “Labour card”). <span class="lnk">Open</span></div>
+          <div><span class="ok" style="color:var(--stop)">!</span>Ali H — no IBAN / bank routing code. <span class="lnk">Open</span></div>
+        </div>
+        <p class="note" style="margin:0">EDR line per person (labour card no., their bank's routing code, IBAN, pay start / end, days, fixed and variable pay, leave days) and the SCR total line. The file is not sent anywhere — upload it to your bank. Mark the run paid with Pay all after the bank pays.</p>
+      </div>
+      <div class="foot"><span class="btn">Cancel</span><span class="btn pri">Download 0000012345678261201093000.SIF (9 people)</span></div>
+    </div></div>
+  </main>
+</div>
+
+<!-- 3 REPORTS -->
+<div class="caption">3 · Reports › Staff &amp; HR — a new group in the report engine <small>Same toolbar, CSV / print as every report. Pay figures need “See pay”.</small></div>
+<div class="screen"><div class="top"><div class="logo"><b>Quikpair</b><span>Al Noor Trading</span></div><div class="m">Home</div><div class="m on">Reports</div><div class="right"><div class="newb">Actions</div><div class="av">OW</div></div></div>
+  <main>
+    <div class="grid2" style="grid-template-columns:300px 1fr">
+      <div class="box"><h2>Staff &amp; HR</h2><table><tbody>
+        <tr><td><b>Payroll register</b><span class="sub">per person per month: basic, allowances, overtime, deductions, advance, net, paid</span></td></tr>
+        <tr><td>Salary cost by location / department<span class="sub">posted salaries, monthly columns</span></td></tr>
+        <tr><td>Advances outstanding<span class="sub">who owes what, given and set off</span></td></tr>
+        <tr><td>Benefits &amp; tickets cost<span class="sub">uses of benefit types (tickets, insurance, uniform)</span></td></tr>
+        <tr><td>Attendance summary<span class="sub">worked, absent, leave, overtime per person</span></td></tr>
+        <tr><td>Leave balances<span class="sub">given, carried, taken, left by type</span></td></tr>
+        <tr><td>Papers &amp; expiry<span class="sub">every paper with its status; missing required ones</span></td></tr>
+        <tr><td>Staff list<span class="sub">code, designation, department, joined, type, status, pay basis</span></td></tr>
+        <tr><td>End of service owed<span class="sub">opens the page built in H4</span></td></tr>
+      </tbody></table></div>
+      <div class="box"><h2>Payroll register <span class="r"><span class="seg"><span>This month</span><span class="on">Last month</span><span>This FY</span></span><span class="btn sm">CSV</span><span class="btn sm">Print</span></span></h2><table>
+        <thead><tr><th>Staff member</th><th>Month</th><th class="num">Basic</th><th class="num">Allowances</th><th class="num">Overtime</th><th class="num">Deductions</th><th class="num">Advance</th><th class="num">Net</th><th class="num">Paid</th></tr></thead><tbody>
+        <tr><td>Fatima A</td><td>Oct 2026</td><td class="num">3,500.00</td><td class="num">750.00</td><td class="num">—</td><td class="num">—</td><td class="num">300.00</td><td class="num">3,950.00</td><td class="num">3,950.00</td></tr>
+        <tr><td>Ravi K</td><td>Oct 2026</td><td class="num">3,100.00</td><td class="num">—</td><td class="num">186.00</td><td class="num">100.00</td><td class="num">—</td><td class="num">3,186.00</td><td class="num">3,186.00</td></tr>
+        <tr><td>Suresh P</td><td>Oct 2026</td><td class="num">3,000.00</td><td class="num">750.00</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">3,750.00</td><td class="num warn">0.00</td></tr>
+        <tr class="tot"><td>3 people</td><td></td><td class="num">9,600.00</td><td class="num">1,500.00</td><td class="num">186.00</td><td class="num">100.00</td><td class="num">300.00</td><td class="num">10,886.00</td><td class="num">7,136.00</td></tr>
+      </tbody></table></div>
+    </div>
+  </main>
+</div>
+
+<!-- 4 AI -->
+<div class="caption">4 · HR in the AI connector (Claude, ChatGPT …) <small>No screen — tools in the catalog, each behind the same permission as its screen, writes only on Read &amp; write connections and confirmed first.</small></div>
+<div class="q"><table><thead><tr><th>Tool</th><th>Kind</th><th>Permission</th><th>Example ask</th></tr></thead><tbody>
+  <tr><td class="mono">staff.list</td><td>read</td><td>hrm.view</td><td>“Who in Riyadh is on probation?”</td></tr>
+  <tr><td class="mono">staff.alerts</td><td>read</td><td>hrm.view</td><td>“Whose Iqama expires this month?”</td></tr>
+  <tr><td class="mono">leave.requests · leave.balances</td><td>read</td><td>hrm.view</td><td>“Who is off next week?”</td></tr>
+  <tr><td class="mono">attendance.summary</td><td>read</td><td>hrm.view</td><td>“Who was absent most in November?”</td></tr>
+  <tr><td class="mono">payroll.runs · payroll register report</td><td>read</td><td>hrm.payroll.create / hrm.pay_details</td><td>“What did salaries cost last month by branch?”</td></tr>
+  <tr><td class="mono">leave.book · leave.decide</td><td>write</td><td>hrm.attendance.manage</td><td>“Book Ravi 2 days casual leave from Monday” · “Approve Fatima's leave”</td></tr>
+  <tr><td class="mono">reminders.add</td><td>write</td><td>hrm.manage</td><td>“Remind me about Ali's medical test on 5 Jan”</td></tr>
+  <tr><td class="mono">my_hr</td><td>read</td><td>hrm.self</td><td>A staff member's own AI: “How much leave do I have left?”</td></tr>
+</tbody></table>
+<p class="note">Not through the AI: approving or paying payroll, final settlements, changing pay. Money stays on the screens.</p></div>
+
+<div class="q"><b>Decisions to approve</b><ol>
+  <li><b>Who gets My HR:</b> <span class="mono">hrm.self</span> on by default for every role (Cashier, Cutter, Manager …). It only ever shows the person's own data.</li>
+  <li><b>Asking for leave:</b> staff ask; it waits for a manager. They can cancel while it waits. No editing attendance or clock times themselves.</li>
+  <li><b>Payslips:</b> staff open and print their own payslips (no pay details of anyone else). Their own bank details shown masked.</li>
+  <li><b>Bank files:</b> four formats — UAE WPS SIF, Saudi bank payroll CSV (ID / Iqama, IBAN, basic, housing, other, deductions, net), India bulk NEFT CSV (name, account, IFSC, amount, narration), and a plain CSV. Employer ID and routing code saved in HR settings. IDs come from the person's papers: settings pick which paper type holds the labour card / Iqama number. One new field on the HR profile: <b>bank routing code</b> (UAE). People missing details are listed and left out, never guessed. <i>The SIF layout is from my own knowledge — check the first file with your bank.</i></li>
+  <li><b>Reports:</b> the nine above in a new “Staff &amp; HR” group; pay columns need “See pay” (hrm.pay_details).</li>
+  <li><b>AI:</b> the tools above; HR writes limited to leave and reminders.</li>
+  <li><b>Monthly end-of-service provision journal:</b> <u>leave out</u> for now (end of service is posted as an expense when someone leaves). Say if your accountant wants the monthly accrual — it would be a monthly job posting Dr End-of-service expense / Cr End-of-service provision for the change in “End of service owed”.</li>
+</ol></div>
+</body></html>

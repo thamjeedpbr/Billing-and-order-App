@@ -15,7 +15,7 @@ import { paymentOptions } from "./purchase-options";
 import type { Tx } from "./stock";
 import { assertOwned, createExpenseTx, docDateOf } from "./expense-post";
 import { creditJournalOf } from "./expense-credit";
-import { cancelJournalTx } from "./journal-post";
+import { cancelExpenseTx } from "./expense-cancel";
 import { atLocalDate, localDay } from "@/lib/dates";
 import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
@@ -150,21 +150,10 @@ export const cancelExpense = action({
     return db.transaction(async (tx) => {
       const d = (await tx.select().from(s.documents).where(and(eq(s.documents.id, id), eq(s.documents.businessId, bid), eq(s.documents.type, "expense"))).for("update"))[0];
       if (!d || d.status === "cancelled" || !canSeeExpense(session, d)) throw new AppError("Not found");
-      await assertOpenPeriod(tx, bid, d.docDate);
-      // remove its payments (cash comes back to the account)
-      const allocs = await tx.select({ paymentId: s.paymentAllocations.paymentId }).from(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, id));
-      await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.documentId, id));
-      // a payment on a staff ledger (salary paid / advance set off — money-post.ts) is the staff member's money, not this
-      // expense's: it stays and becomes their balance again; any other payment made for this expense is removed
-      if (allocs.length) await tx.update(s.payments).set({ deletedAt: new Date() }).where(and(inArray(s.payments.id, allocs.map((a) => a.paymentId)), isNull(s.payments.ledgerKey)));
-      // on credit to a contact: take it off their account too
-      const creditJournalId = creditJournalOf(d.meta);
-      if (creditJournalId != null) {
-        const [j] = await tx.select({ cancelledAt: s.journals.cancelledAt }).from(s.journals).where(and(eq(s.journals.id, creditJournalId), eq(s.journals.businessId, bid)));
-        if (j && !j.cancelledAt) await cancelJournalTx(tx, session, creditJournalId, { byExpense: true });
-      }
-      await tx.update(s.documents).set({ status: "cancelled", cancelledAt: new Date(), paidTotal: "0", paymentStatus: "due" }).where(eq(s.documents.id, id));
-      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "expense", entityId: id, action: "cancelled" });
+      // docs/32: a salary from a payroll run goes with its run (Staff › Payroll › Cancel run), so the run stays right
+      const run = (d.meta as { payrollRunNo?: string } | null)?.payrollRunNo;
+      if (run) throw new AppError(`This salary is part of payroll run ${run} — cancel the run instead`);
+      await cancelExpenseTx(tx, session, d);
       revalidatePath("/expenses"); revalidatePath(`/expenses/${id}`);
       return { ok: true };
     });

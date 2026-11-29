@@ -307,3 +307,115 @@ export const printers = simple({
 
 // keep FieldDef type referenced for consumers
 export type { FieldDef };
+
+// ---- docs/32 — Staff & HR lists (Staff › HR settings). Deleting hides an entry; people keep the one they had. ----
+const sortOrder = z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().int());
+const hrList = (key: string, title: string, singular: string, table: typeof s.hrDesignations | typeof s.hrDepartments, placeholder: string) => simple({
+  key, title, singular, table,
+  permissions: { view: "hrm.view", create: "hrm.settings", update: "hrm.settings", delete: "hrm.settings" },
+  fields: [{ name: "name", label: "Name", type: "text", required: true, placeholder }, { name: "sortOrder", label: "Sort order", type: "number" }],
+  schema: z.object({ name: z.string().trim().min(1).max(60), sortOrder }),
+  columns: [{ key: "name", label: singular[0]!.toUpperCase() + singular.slice(1) }, { key: "sortOrder", label: "Order", align: "right" }],
+  searchColumns: [table.name], orderBy: { column: table.sortOrder },
+});
+export const hrDesignations = hrList("hr-designations", "Designations", "designation", s.hrDesignations, "Cashier");
+export const hrDepartments = hrList("hr-departments", "Departments", "department", s.hrDepartments, "Kitchen");
+
+export const hrDocumentTypes = simple({
+  key: "hr-document-types", title: "Paper types", singular: "paper type", table: s.hrDocumentTypes,
+  permissions: { view: "hrm.view", create: "hrm.settings", update: "hrm.settings", delete: "hrm.settings" },
+  fields: [
+    { name: "name", label: "Name", type: "text", required: true, placeholder: "Iqama" },
+    { name: "hasExpiry", label: "Has an expiry date", type: "checkbox" },
+    { name: "remindDays", label: "Remind days before expiry", type: "number", hint: "The alert shows this many days before it expires (0–365)" },
+    { name: "isRequired", label: "Every staff member must have one (shows as Missing)", type: "checkbox" },
+    { name: "sortOrder", label: "Sort order", type: "number" },
+  ],
+  schema: z.object({ name: z.string().trim().min(1).max(60), hasExpiry: z.boolean(), remindDays: z.preprocess((v) => (v === "" || v == null ? 30 : v), z.coerce.number().int().min(0).max(365)), isRequired: z.boolean(), sortOrder }),
+  columns: [
+    { key: "name", label: "Paper" },
+    { key: "hasExpiry", label: "Expiry", badge: { yes: "has expiry", no: "no expiry", noTone: "neutral" } },
+    { key: "remindDays", label: "Remind", align: "right", render: (r) => (r.hasExpiry ? `${r.remindDays} days before` : "—") },
+    { key: "isRequired", label: "Required", badge: { yes: "required", yesTone: "amber" } },
+  ],
+  searchColumns: [s.hrDocumentTypes.name], orderBy: { column: s.hrDocumentTypes.sortOrder },
+});
+
+const BENEFIT_KIND_SHORT: Record<string, string> = { allowance: "Allowance", entitlement: "Every few months", cover: "Cover / insurance" };
+export const hrBenefitTypes = simple({
+  key: "hr-benefit-types", title: "Benefit types", singular: "benefit type", table: s.hrBenefitTypes,
+  permissions: { view: "hrm.view", create: "hrm.settings", update: "hrm.settings", delete: "hrm.settings" },
+  fields: [
+    { name: "name", label: "Name", type: "text", required: true, placeholder: "Air ticket home" },
+    { name: "kind", label: "Kind", type: "select", required: true, options: [
+      { value: "allowance", label: "Allowance — paid with the salary" },
+      { value: "entitlement", label: "Every few months — a ticket, uniform, bonus" },
+      { value: "cover", label: "Cover with an expiry — insurance" },
+    ] },
+    { name: "calc", label: "Allowance is", type: "select", options: [{ value: "fixed", label: "A fixed amount a month" }, { value: "percent_of_basic", label: "A percent of basic pay" }], hint: "Allowances only" },
+    { name: "everyMonths", label: "Once every … months", type: "number", hint: "Every few months only, e.g. 24 for a ticket every two years" },
+    { name: "remindDays", label: "Remind days before", type: "number", hint: "When it is due or the cover ends" },
+    { name: "expenseCategoryId", label: "Expense category", type: "select", options: opts(s.expenseCategories), hint: "Blank = Staff benefits (Staff insurance for cover)" },
+    { name: "inEos", label: "Counts for end of service — part of the wage the gratuity is worked on", type: "checkbox", hint: "Allowances only" },
+    { name: "sortOrder", label: "Sort order", type: "number" },
+  ],
+  schema: z.object({
+    name: z.string().trim().min(1).max(60), kind: z.enum(["allowance", "entitlement", "cover"]), inEos: z.preprocess((v) => v === true || v === "on" || v === "true", z.boolean()),
+    calc: z.preprocess((v) => (v === "" || v == null ? "fixed" : v), z.enum(["fixed", "percent_of_basic"])),
+    everyMonths: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().min(1).max(120).nullable()),
+    remindDays: z.preprocess((v) => (v === "" || v == null ? 30 : v), z.coerce.number().int().min(0).max(365)),
+    expenseCategoryId: nullableInt, sortOrder,
+  }),
+  beforeSave: (input) => ({ ...input, calc: input.kind === "allowance" ? input.calc : "fixed", everyMonths: input.kind === "entitlement" ? input.everyMonths ?? 12 : null, inEos: input.kind === "allowance" && input.inEos }),
+  columns: [
+    { key: "name", label: "Benefit" },
+    { key: "kind", label: "Kind", render: (r) => BENEFIT_KIND_SHORT[String(r.kind)] ?? String(r.kind) },
+    { key: "everyMonths", label: "How often", render: (r) => (r.kind === "entitlement" ? `every ${r.everyMonths} months` : r.kind === "allowance" ? (r.calc === "percent_of_basic" ? "% of basic, each pay" : "each pay") : "until it ends") },
+    { key: "remindDays", label: "Remind", align: "right", render: (r) => (r.kind === "allowance" ? "—" : `${r.remindDays} days before`) },
+    { key: "inEos", label: "End of service", render: (r) => (r.inEos ? "counts" : "—") },
+  ],
+  searchColumns: [s.hrBenefitTypes.name], orderBy: { column: s.hrBenefitTypes.sortOrder },
+});
+
+// H3: leave types (paid or not, days a year, carry-over) and holidays (no pay for daily wages unless they worked)
+const optDays = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().min(0).max(366).nullable());
+export const hrLeaveTypes = simple({
+  key: "hr-leave-types", title: "Leave types", singular: "leave type", table: s.hrLeaveTypes,
+  permissions: { view: "hrm.view", create: "hrm.settings", update: "hrm.settings", delete: "hrm.settings" },
+  fields: [
+    { name: "name", label: "Name", type: "text", required: true, placeholder: "Annual leave" },
+    { name: "paid", label: "Paid — the day is paid as if they worked", type: "checkbox" },
+    { name: "daysPerYear", label: "Days a year", type: "number", hint: "Blank = no limit (unpaid leave)" },
+    { name: "carryMax", label: "Carry over at most", type: "number", hint: "Unused days that move to next year; 0 = none" },
+    { name: "encash", label: "Paid out on leaving — days not taken are paid in the final settlement", type: "checkbox" },
+    { name: "sortOrder", label: "Sort order", type: "number" },
+  ],
+  schema: z.object({
+    name: z.string().trim().min(1).max(60), paid: z.preprocess((v) => v === true || v === "on" || v === "true", z.boolean()),
+    daysPerYear: optDays, carryMax: z.preprocess((v) => (v === "" || v == null ? 0 : v), z.coerce.number().min(0).max(366)), encash: z.preprocess((v) => v === true || v === "on" || v === "true", z.boolean()), sortOrder,
+  }),
+  beforeSave: (input) => ({ ...input, daysPerYear: input.daysPerYear == null ? null : String(input.daysPerYear), carryMax: String(input.carryMax) }),
+  columns: [
+    { key: "name", label: "Leave" },
+    { key: "paid", label: "Paid", render: (r) => (r.paid ? "Paid" : "Unpaid") },
+    { key: "daysPerYear", label: "Days a year", align: "right", render: (r) => (r.daysPerYear == null ? "no limit" : String(Number(r.daysPerYear))) },
+    { key: "carryMax", label: "Carry over", align: "right", render: (r) => (Number(r.carryMax) ? `up to ${Number(r.carryMax)}` : "—") },
+    { key: "encash", label: "On leaving", render: (r) => (r.encash ? "paid out" : "lapses") },
+  ],
+  searchColumns: [s.hrLeaveTypes.name], orderBy: { column: s.hrLeaveTypes.sortOrder },
+});
+export const hrHolidays = simple({
+  key: "hr-holidays", title: "Holidays", singular: "holiday", table: s.hrHolidays,
+  permissions: { view: "hrm.view", create: "hrm.settings", update: "hrm.settings", delete: "hrm.settings" },
+  fields: [
+    { name: "day", label: "Date", type: "date", required: true },
+    { name: "name", label: "Name", type: "text", required: true, placeholder: "National Day" },
+    { name: "locationId", label: "Location", type: "select", options: opts(s.locations), hint: "Blank = every location" },
+  ],
+  schema: z.object({ day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date"), name: z.string().trim().min(1).max(80), locationId: nullableInt }),
+  columns: [
+    { key: "day", label: "Date" },
+    { key: "name", label: "Holiday" },
+  ],
+  searchColumns: [s.hrHolidays.name], orderBy: { column: s.hrHolidays.day, dir: "desc" },
+});

@@ -264,7 +264,7 @@ export async function allocateStaffPayment(tx: Tx, businessId: number, userId: n
  * An advance a staff member already took (staff-ledger money paid out and not yet set against an expense, less what they
  * returned) is set against a new salary / staff expense of theirs.
  */
-export async function applyStaffAdvance(tx: Tx, businessId: number, userId: number, documentId: number) {
+export async function applyStaffAdvance(tx: Tx, businessId: number, userId: number, documentId: number, cap?: Decimal.Value | null) {
   const key = `staff:${userId}`;
   const pays = await tx.execute<{ id: number; free: string }>(sql`
     select p.id, p.amount - coalesce((select sum(a.amount) from payment_allocations a where a.payment_id = p.id), 0) as free
@@ -274,6 +274,7 @@ export async function applyStaffAdvance(tx: Tx, businessId: number, userId: numb
   let avail = pays.reduce((a, p) => a.plus(Decimal.max(new Decimal(p.free), 0)), new Decimal(0)).minus(ret?.v ?? 0);
   const [doc] = await tx.select({ due: sql<string>`${s.documents.grandTotal} - ${s.documents.paidTotal}` }).from(s.documents).where(eq(s.documents.id, documentId));
   let due = new Decimal(doc?.due ?? 0);
+  if (cap != null) due = Decimal.min(due, new Decimal(cap)); // a payroll run sets off at most what its row says (docs/32 §7.2)
   for (const p of pays) {
     if (avail.lte(0.005) || due.lte(0.005)) break;
     const take = Decimal.min(new Decimal(p.free), avail, due);
@@ -282,6 +283,16 @@ export async function applyStaffAdvance(tx: Tx, businessId: number, userId: numb
     avail = avail.minus(take); due = due.minus(take);
   }
   await refreshPaid(tx, documentId);
+}
+
+/** What a staff member still owes from advances: money paid out on their ledger not yet set against an expense, less what they returned. */
+export async function staffAdvanceOpen(tx: Tx, businessId: number, userId: number) {
+  const key = `staff:${userId}`;
+  const [r] = await tx.execute<{ v: string }>(sql`
+    select coalesce((select sum(greatest(p.amount - coalesce((select sum(a.amount) from payment_allocations a where a.payment_id = p.id), 0), 0))
+                       from payments p where p.business_id = ${businessId} and p.ledger_key = ${key} and p.direction = 'out' and p.deleted_at is null), 0)
+         - coalesce((select sum(amount) from payments where business_id = ${businessId} and ledger_key = ${key} and direction = 'in' and deleted_at is null), 0) as v`);
+  return Decimal.max(new Decimal(r?.v ?? 0), 0);
 }
 
 export const salaryPostSchema = z.object({
@@ -306,6 +317,11 @@ export async function postSalariesTx(tx: Tx, session: Session, input: z.infer<ty
      where d.business_id = ${bid} and d.type = 'expense' and d.status = 'final' and d.meta->>'salaryMonth' = ${input.month}
        and d.expense_for_user_id in (${sql.join(input.rows.map((r) => sql`${r.userId}`), sql`, `)})`);
   if (done.length) throw new AppError(`Salary for ${input.label} is already posted for ${done.map((d) => d.name).join(", ")}`);
+  const inRun = await tx.execute<{ name: string; run_no: string }>(sql`select trim(u.first_name || ' ' || coalesce(u.last_name, '')) as name, r.run_no
+      from payroll_lines l join payroll_runs r on r.id = l.run_id join users u on u.id = l.user_id
+     where l.business_id = ${bid} and l.cancelled_at is null and r.period_from <= (${`${input.month}-01`}::date + interval '1 month' - interval '1 day')::date and r.period_to >= ${`${input.month}-01`}::date
+       and l.user_id in (${sql.join(input.rows.map((r) => sql`${r.userId}`), sql`, `)})`);
+  if (inRun.length) throw new AppError(`Some of ${input.label} is already in payroll for ${[...new Set(inRun.map((d) => `${d.name} (${d.run_no})`))].join(", ")}`);
   const out: Array<{ docNo: string; userId: number }> = [];
   let total = new Decimal(0);
   for (const r of input.rows) {

@@ -38,6 +38,8 @@ export const MODULE_REGISTRY = [
   // docs/27 — Online store: categories, products, offers and banners for a shop front (website / app) built on the Store API
   { key: "ecommerce", label: "Online store", desc: "Sell online through your own website or app, using the Store API" },
   // docs/31 Part B — WhatsApp: a number connected by Super admin, the inbox, automatic messages, bot, orders from chat
+  // docs/32 — Staff & payroll: HR profile, papers with expiry (iqama, passport, visa…), reminders; pay and payroll later (H2)
+  { key: "hrm", label: "Staff & HR", desc: "Staff profiles, photos and papers with expiry dates, reminders and alerts" },
   { key: "whatsapp", label: "WhatsApp", desc: "Chats, automatic bill and receipt messages, bot, orders from chat", adminOnly: true },
 ] as const satisfies readonly ModuleDef[];
 

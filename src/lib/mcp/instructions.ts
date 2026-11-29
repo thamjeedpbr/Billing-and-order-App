@@ -41,4 +41,5 @@ Common jobs (Read & write). Always: find the people and products first (search �
 - Repairs: repairs_create books a job in; repairs_add_part, repairs_set_status, repairs_assign as it goes; repairs_deliver hands it back and bills it. Never ask for or type a phone's lock code.
 - Rentals: rentals_quote → rentals_create → rentals_confirm → rentals_hand_over → (rentals_extend_preview → rentals_extend) → rentals_take_back_preview → rentals_take_back → rentals_settle.
 - Used devices: used_devices_buy, then used_devices_pay_seller for money paid later.
+- Staff & HR: staff_list / staff_alerts / leave_requests / leave_balances / attendance_summary / payroll_runs to read; leave_book and leave_decide for a manager, leave_ask and leave_take_back for the person themselves (my_hr_read shows their own). Payroll approval and payment, final settlements and pay changes are done on the screens only — say so if asked.
 - Not possible here, on purpose: cancelling or deleting bills, payments and records, merging, users and roles, settings, printing, WhatsApp messages, the POS counter. Tell the user to do those in the app.`;
