@@ -27,16 +27,23 @@ it reaches the books.
   wallet amount, the rental advance, the payment-sheet wallet (`customerWallet`) and wallet withdraw use the free
   amount. Editing a wallet entry is refused if it would leave the wallet below the locked amount.
 - Screens: **Investments › Investors** (list: wallet, locked, free, default %, status) and the investor page (profile,
-  Lock / Unlock, lock history, the wallet panel to add funds / withdraw). The contact page shows "Locked … · Free …"
+  Lock / Unlock, lock history, the wallet panel to add funds / withdraw). **Add funds on the investor page locks the
+  money as it comes in** (one transaction: the wallet top-up payment + a `lock` entry; needs `investments.lock`,
+  otherwise the funds are added unlocked). Add funds on the contact page leaves it free. The contact page shows "Locked … · Free …"
   under the wallet for an investor.
 - Permissions: see §Permissions.
 
 ## Statements (agreed)
 
-- **Contact statement / wallet** shows only the investor's own money movements: funds added, "Paid for your purchase,
-  Bill …" (their own shopping from free money), investment profit (one line per settled deal), withdrawals. Money put
-  into a deal and capital coming back are **not** shown there: the balance shown is the investor's total with us
-  (free + locked + in deals), so investing does not change it. A loss, if investors share losses, shows as a line.
+- **Contact statement** (changed 2026-11-30, the owner's call): money kept for investments can't pay the customer's
+  own bills, so it leaves the statement. A lock is a line **Moved to investments (locked)** (Billed side); an unlock
+  **Back from investments (unlocked)** (Received side). A deal paid from free money moves that part out (· deal no), and
+  capital coming back to free money moves it in again; money a deal takes from what was locked, or returns to locked,
+  makes no line. So the closing balance — and the contact page's Balance due, the credit badge, reminders and Receive
+  payment — is what the customer owes or may spend: a top-up locked on the investor page nets to 0, and a credit bill
+  after it shows as owed. Profit paid into the wallet shows as its payment. (`ledger.ts contactLedger`, from each
+  `investor_entries` row's change in locked + in deals.) The wallet panel still shows the whole wallet with
+  "… kept for investments · … free".
 - **Investment statement** (Phase 4) shows everything else: deposits into deals, capital returned, each deal's
   purchase, product, quantity, cost, share %, sales from that stock, profit and the investor's / owner's cut.
 
@@ -64,6 +71,14 @@ it reaches the books.
 - Screens: the purchase shows "Paid by investors" (deal no, each investor's amount, stake %, profit %) and tags the
   payment; the investor page shows In deals, a Deals table and the History with Invested / Came back; the investor list
   and the contact's Investor card show In deals.
+- **Buy stock** (new purchase) offers **Investor** as a fourth way of paying (same two permissions, module on):
+  pick investors, amounts and profit %, and the rest either left owing or paid now from the business's money.
+- **No account to pick for the investors' part**: their money came into an account when it was received, so it is paid
+  from there — per investor, the method + account holding most of their money now (money in, less refunds, less what
+  open deals already paid out of it); with several investors, the one holding most of what they put in
+  (`heldInByContact`). The screen says "Paid from … — where their money came in". Only when none is known (money that
+  never came in through an account) is it picked by hand. The purchase and the deal are saved in one transaction (`createPurchase` → `payWithInvestorsTx`,
+  paid on the purchase date).
 - Not offered on the counter's quick Buy stock (open question 6).
 
 ## Phase 3 — profit when the stock sells, and settlement (built)

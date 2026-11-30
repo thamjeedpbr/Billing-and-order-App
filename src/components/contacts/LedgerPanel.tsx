@@ -14,7 +14,7 @@ import { useTimeZone } from "@/components/phone/CountryContext";
 import { WhatsAppSendModal } from "@/components/phone/WhatsAppSend";
 
 const HREF: Record<string, string> = { sale: "/sales/", sale_return: "/sales/", purchase: "/purchases/", purchase_return: "/purchases/" };
-const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund", journal: "Journal" };
+const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund", investment: "Investment", journal: "Journal" };
 
 /** Statement grid, newest first. Item wise adds Qty · Rate · Amount columns and a row per item under each bill. */
 /** `openingLabel`: the bottom line's words — "Balance before these entries" when older entries are not loaded yet. */

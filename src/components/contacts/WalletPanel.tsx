@@ -18,11 +18,13 @@ type Side = "customer" | "supplier";
  * Top-ups and withdrawals are real payments into / out of a payment account (they show on its statement with the note);
  * "Used on …" lines only set earlier money against a bill — no account moves.
  */
-export function WalletPanel({ side, contactId, name, balance, locked = 0, entries, methods, accounts, sym, canTopUp, canWithdraw }: {
+export function WalletPanel({ side, contactId, name, balance, locked = 0, entries, methods, accounts, sym, canTopUp, canWithdraw, lockFor }: {
   side: Side; contactId: number; name: string; balance: number; entries: WalletEntry[]; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[];
   sym: string; canTopUp: boolean; canWithdraw: boolean;
   /** modules/investments.md — the part kept for investments (locked or in deals): it stays in the wallet but can't be withdrawn */
   locked?: number;
+  /** the investor's page: Add funds locks the money for investments as it comes in */
+  lockFor?: number;
 }) {
   const free = Math.max(balance - locked, 0);
   const tz = useTimeZone();
@@ -90,7 +92,7 @@ export function WalletPanel({ side, contactId, name, balance, locked = 0, entrie
         {sup ? "Paying ahead / taking back" : "Adding / withdrawing"} records a real payment on the payment account you pick (it shows on that account&apos;s statement). &ldquo;Used&rdquo; only sets earlier money against a {sup ? "purchase" : "bill"}.
         {editable && " Only the latest entry can be edited — later entries build on its balance."}
       </p>
-      {move && <MoveModal kind={move} side={side} contactId={contactId} name={name} max={move === "withdraw" ? free : balance} locked={locked} methods={methods} accounts={accounts} sym={sym} onClose={() => setMove(null)} />}
+      {move && <MoveModal kind={move} side={side} contactId={contactId} name={name} max={move === "withdraw" ? free : balance} locked={locked} lockFor={move === "top_up" ? lockFor : undefined} methods={methods} accounts={accounts} sym={sym} onClose={() => setMove(null)} />}
       {edit && <MoveModal kind={edit.kind === "top_up" || edit.kind === "advance" ? "top_up" : "withdraw"} entry={edit} side={side} contactId={contactId} name={name} max={edit.kind === "top_up" || edit.kind === "advance" ? balance : free} methods={methods} accounts={accounts} sym={sym} onClose={() => setEdit(null)} />}
     </Card>
   );
@@ -100,7 +102,7 @@ export function WalletPanel({ side, contactId, name, balance, locked = 0, entrie
  * Add funds / withdraw on the shared payment sheet: only methods that have an account, split across methods, date, note.
  * With `entry` it corrects that (latest) entry instead: one payment, opened with what was recorded.
  */
-function MoveModal({ kind, entry, side, contactId, name, max, locked = 0, methods, accounts, sym, onClose }: { kind: "top_up" | "withdraw"; entry?: WalletEntry; side: Side; contactId: number; name: string; max: number; locked?: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string; onClose: () => void }) {
+function MoveModal({ kind, entry, side, contactId, name, max, locked = 0, lockFor, methods, accounts, sym, onClose }: { kind: "top_up" | "withdraw"; entry?: WalletEntry; side: Side; contactId: number; name: string; max: number; locked?: number; lockFor?: number; methods: PaymentMethodOption[]; accounts: PaymentAccountOption[]; sym: string; onClose: () => void }) {
   const router = useRouter(); const [pending, start] = useTransition();
   const sup = side === "supplier"; const topUp = kind === "top_up";
   const out = topUp ? sup : !sup; // money leaves our account
@@ -116,7 +118,7 @@ function MoveModal({ kind, entry, side, contactId, name, max, locked = 0, method
       title={title}
       subtitle={entry
         ? `Corrects the entry of ${fmt(was, sym)} — the wallet balance and the account's statement follow.${topUp ? "" : ` Up to ${fmt(max + was, sym)} can be withdrawn.`}`
-        : `${flow} the account you pick; it shows on that account's statement as "${label}".${topUp ? "" : (locked > 0.005 ? ` Up to ${fmt(max, sym)} can be withdrawn — ${fmt(locked, sym)} is kept for investments.` : ` Up to ${fmt(max, sym)} is in the wallet.`)}`}
+        : `${flow} the account you pick; it shows on that account's statement as "${label}".${topUp && lockFor != null ? " It is locked for investments as it comes in, so it can't pay their own bills." : ""}${topUp ? "" : (locked > 0.005 ? ` Up to ${fmt(max, sym)} can be withdrawn — ${fmt(locked, sym)} is kept for investments.` : ` Up to ${fmt(max, sym)} is in the wallet.`)}`}
       total={open ? "0.00" : max.toFixed(2)} openAmount={open ? (topUp ? (sup ? "Paying ahead" : "Adding to wallet") : (sup ? "Taking back" : "Withdrawing")) : undefined}
       sym={sym} methods={methods} accounts={accounts}
       mode={out ? "pay" : "collect"} dated withNote canCredit={false} allowPartial allowAdvance={open} busy={pending}
@@ -131,9 +133,9 @@ function MoveModal({ kind, entry, side, contactId, name, max, locked = 0, method
           if (!r.ok) { toast(r.error.message, "error"); return; }
           toast(`Entry changed to ${fmt(r.data.amount, sym)} — wallet now ${fmt(r.data.balance, sym)}`);
         } else {
-          const r = topUp ? await walletTopUp({ contactId, side, paidAt, note, lines }) : await walletWithdraw({ contactId, side, paidAt, note, lines });
+          const r = topUp ? await walletTopUp({ contactId, side, paidAt, note, lines, lockFor: lockFor ?? null }) : await walletWithdraw({ contactId, side, paidAt, note, lines });
           if (!r.ok) { toast(r.error.message, "error"); return; }
-          toast(`${topUp ? "Added" : "Withdrawn"} ${fmt(r.data.total, sym)} — wallet now ${fmt(r.data.balance, sym)}`);
+          toast(`${topUp ? "Added" : "Withdrawn"} ${fmt(r.data.total, sym)}${"locked" in r.data && r.data.locked ? " and locked for investments" : ""} — wallet now ${fmt(r.data.balance, sym)}`);
         }
         router.refresh(); onClose();
       })}

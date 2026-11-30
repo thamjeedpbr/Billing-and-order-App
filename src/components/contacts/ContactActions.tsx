@@ -50,7 +50,7 @@ export function ActiveToggle({ id, name, isActive }: { id: number; name: string;
 /** `loadRows`: the screen shows only some entries (statement modal pages) — the CSV fetches the whole period first. */
 export function StatementExport({ contactId, from, to, items, rows, opening, closing, name, kind, loadRows }: { contactId: number; from: string | null; to: string | null; items: boolean; rows: LedgerRow[]; opening: string; closing: string; name: string; kind: "customer" | "supplier"; loadRows?: () => Promise<LedgerRow[]> }) {
   const tz = useTimeZone();
-  const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund", journal: "Journal" };
+  const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund", investment: "Investment", journal: "Journal" };
   const [making, setMaking] = useState(false);
   const file = `statement-${name.replace(/\W+/g, "-")}-${from ?? "start"}-to-${to ?? new Date().toISOString().slice(0, 10)}`;
   const pdf = async () => {

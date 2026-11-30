@@ -1,11 +1,13 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
-import { assertServerSession, type Session } from "@/lib/auth/session";
+import { assertServerSession, can, type Session } from "@/lib/auth/session";
+import { moveLockTx } from "./investors";
 import { paymentMethodsFor } from "./sale-post";
 import { openRegisterFor } from "./register";
 import { assertMayMove, editWalletEntryTx, walletContact, walletEditSchema, type WalletEditInput } from "./wallet-post";
@@ -33,10 +35,14 @@ const moveSchema = z.object({
     paymentMethodId: z.coerce.number().int(), accountId: z.coerce.number().int().nullable().default(null),
     amount: z.coerce.number().positive("Amount must be more than 0"), referenceNo: z.string().trim().max(80).nullable().default(null),
   })).min(1, "Enter an amount"),
+  /** modules/investments.md: Add funds on the investor's page — the money is locked for investments as it comes in */
+  lockFor: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()).default(null),
 });
 
 async function postMove(session: Session, input: z.infer<typeof moveSchema>, kind: "top_up" | "withdraw") {
   assertMayMove(session, input.side, kind);
+  if (input.lockFor != null && (kind !== "top_up" || input.side !== "customer")) throw new AppError("Only money added to an investor's wallet can be locked");
+  if (input.lockFor != null && !can(session, "investments.lock")) throw new AppError("You are not allowed to lock investors' money — add the funds from the contact's wallet instead.");
   const db = await getDb(); const bid = session.business!.id;
   const r = await db.transaction(async (tx) => {
     const c = await walletContact(tx, session, input.contactId, input.side);
@@ -64,9 +70,15 @@ async function postMove(session: Session, input: z.infer<typeof moveSchema>, kin
       }).returning({ id: s.payments.id });
       await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "payment", entityId: p!.id, action: kind === "top_up" ? "wallet_top_up" : "wallet_withdrawal", changes: { contact: c.id, side: input.side, amount: l.amount } });
     }
-    return { total: total.toFixed(2), balance: (await walletBalance(tx, c.id, input.side)).toFixed(2) };
+    if (input.lockFor != null) {
+      const [inv] = await tx.select({ contactId: s.investors.contactId, status: s.investors.status }).from(s.investors).where(and(eq(s.investors.id, input.lockFor), eq(s.investors.businessId, bid)));
+      if (!inv || inv.contactId !== c.id) throw new AppError("Investor not found");
+      await moveLockTx(tx, session, { id: input.lockFor, amount: total.toNumber(), note: input.note }, "lock");
+    }
+    return { total: total.toFixed(2), balance: (await walletBalance(tx, c.id, input.side)).toFixed(2), locked: input.lockFor != null };
   });
   revalidatePath(`/contacts/${input.contactId}`);
+  if (input.lockFor != null) { revalidatePath(`/investments/investors/${input.lockFor}`); revalidatePath("/investments", "layout"); }
   return r;
 }
 

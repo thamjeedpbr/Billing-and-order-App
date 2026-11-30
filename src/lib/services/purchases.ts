@@ -10,7 +10,7 @@ import { can, getSession, type Session, assertServerSession } from "@/lib/auth/s
 import type { ActionResult } from "@/lib/validation/common";
 import { insertLines, parseLinesForm, refreshPaid } from "./documents";
 import { reverseDocumentStock } from "./stock";
-import { liveDealOf } from "./investment-deals";
+import { dealSchema, liveDealOf, payWithInvestorsTx } from "./investment-deals";
 import { spendWallet, walletBalance, walletPaymentIds } from "./customer-balance";
 import { assertOpenPeriod } from "./period-lock";
 import { createPurchaseReturnTx, purchaseReturnSchema } from "./return-post";
@@ -40,6 +40,8 @@ export async function checkSupplierBillAction(p: { contactId: number; referenceN
  *   batch number or an expiry date cannot be received without them: the purchase is then left as ordered and
  *   `needsDetails` sends the user to the receive screen to type them.
  * - `payAmount` (Paid now / Part now): one payment to the supplier; the rest stays on their account.
+ * - `invest` (Investors, modules/investments.md Phase 2): investors' money pays all or part of it — the same deal as
+ *   Pay with investors on a saved purchase, with the rest left owing or paid from the business's money.
  * Either none of it is saved or all of it.
  */
 const payOnSave = {
@@ -47,16 +49,31 @@ const payOnSave = {
   paymentMethodId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()).default(null),
   payAccountId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable()).default(null),
   payReferenceNo: z.string().trim().nullable().default(null),
+  /** JSON from the form: Pay with investors on this save (the deal's fields less the purchase and the date) */
+  invest: z.preprocess((v) => { if (v === "" || v == null) return null; if (typeof v !== "string") return v; try { return JSON.parse(v); } catch { return v; } },
+    dealSchema.omit({ purchaseId: true, paidAt: true }).nullable()).default(null),
 };
 
 export const createPurchase = action({
   schema: headerSchema.extend(payOnSave), permission: "purchase.create",
-  run: async ({ payAmount, paymentMethodId, payAccountId, payReferenceNo, ...input }, session): Promise<SavedPurchase> => {
+  run: async ({ payAmount, paymentMethodId, payAccountId, payReferenceNo, invest, ...input }, session): Promise<SavedPurchase> => {
     if (input.receiveNow && !can(session, "purchase.receive")) throw new AppError("You are not allowed to bring stock in. Choose \"Not yet, it is coming\" and ask someone who can receive it.");
     if (payAmount > 0 && !can(session, "purchase.add_payment")) throw new AppError("You are not allowed to pay suppliers. Choose Pay later.");
     if (payAmount > 0 && !paymentMethodId) throw new AppError("Pick how it was paid", "paymentMethodId");
+    if (invest) {
+      // the module, the investments right and paying suppliers (the deal pays the supplier) — the same rule as on a saved purchase
+      if (!can(session, "investments.invest") || !can(session, "purchase.add_payment")) throw new AppError("You are not allowed to pay with investors' money. Choose another way of paying.");
+      if (payAmount > 0) throw new AppError("Pay either with investors' money or now — the rest of an investors' payment is set in the same step.");
+    }
     const db = await getDb();
-    return db.transaction((tx) => createPurchaseTx(tx, session, input, { amount: payAmount, paymentMethodId, accountId: payAccountId, referenceNo: payReferenceNo }));
+    const saved = await db.transaction(async (tx) => {
+      const p = await createPurchaseTx(tx, session, input, { amount: payAmount, paymentMethodId, accountId: payAccountId, referenceNo: payReferenceNo });
+      if (!invest) return p;
+      const deal = await payWithInvestorsTx(tx, session, { ...invest, purchaseId: p.id, paidAt: input.docDate });
+      return { ...p, dealNo: deal.dealNo };
+    });
+    if (invest) { revalidatePath("/investments", "layout"); revalidatePath("/contacts", "layout"); }
+    return saved;
   },
 });
 
@@ -90,7 +107,7 @@ export async function purchaseFormAction(id: number | null, _prev: ActionResult<
     receiveNow: fd.get("receiveNow") === "on",
   };
   const res: ActionResult<SavedPurchase> = id ? await updatePurchase({ ...input, id })
-    : await createPurchase({ ...input, payAmount: fd.get("payAmount"), paymentMethodId: fd.get("paymentMethodId") || null, payAccountId: fd.get("payAccountId") || null, payReferenceNo: fd.get("payReferenceNo") || null });
+    : await createPurchase({ ...input, payAmount: fd.get("payAmount"), paymentMethodId: fd.get("paymentMethodId") || null, payAccountId: fd.get("payAccountId") || null, payReferenceNo: fd.get("payReferenceNo") || null, invest: fd.get("invest") || null });
   if (res.ok) { revalidatePath("/purchases"); revalidatePath(`/purchases/${res.data.id}`); if (res.data.received) { revalidatePath("/inventory", "layout"); revalidatePath("/contacts", "layout"); } }
   return res;
 }

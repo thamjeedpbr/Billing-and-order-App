@@ -183,7 +183,7 @@ export async function payPurchaseTx(tx: Tx, session: Session, id: number, line: 
   return p!.id;
 }
 
-export type SavedPurchase = { id: number; docNo: string | null; /** stock came in on this save */ received?: boolean; /** batch / expiry still to be typed on the receive screen */ needsDetails?: boolean };
+export type SavedPurchase = { id: number; docNo: string | null; /** stock came in on this save */ received?: boolean; /** batch / expiry still to be typed on the receive screen */ needsDetails?: boolean; /** investors paid on this save */ dealNo?: string };
 
 /**
  * Buy stock from the Purchases window (purchases.ts createPurchase): the purchase, and in the same transaction

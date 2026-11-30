@@ -107,7 +107,7 @@ export async function partySnapshot(kind: PartyKind, id: number, side: "customer
         .where(and(eq(s.documents.contactId, id), eq(s.documents.type, sd === "customer" ? "sale" : "purchase"), sd === "customer" ? eq(s.documents.status, "final") : sql`${s.documents.status} in ('received', 'partially_received')`, sql`${s.documents.grandTotal} - ${s.documents.paidTotal} > 0.005`))
         .orderBy(s.documents.docDate).limit(8),
     ]);
-    const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund", journal: "Journal" };
+    const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund", investment: "Investment", journal: "Journal" };
     return {
       title: c.displayName, sub: [c.mobile, c.kind === "both" ? `as ${sd}` : null].filter(Boolean).join(" · "), side: sd,
       balance: l.closing, balanceLabel: sd === "customer" ? "Receivable" : "Payable", advance: held.toFixed(2),
@@ -298,7 +298,7 @@ export async function partyStatement(raw: { kind: StatementKind; id: number; key
     if (!c) throw new AppError("Contact not found");
     // paged in SQL from the latest entry back (the grid shows newest first)
     const l = await contactLedger(db, c.id, p.kind, { ...range, page: p.all ? undefined : { page: p.page, size } });
-    const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund", journal: "Journal" };
+    const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund", investment: "Investment", journal: "Journal" };
     const HREF: Record<string, string> = { sale: "/sales/", sale_return: "/sales/", purchase: "/purchases/", purchase_return: "/purchases/" };
     const rows = l.rows.map((r) => ({ at: r.at, ref: r.ref, href: r.paymentId == null && r.docId && HREF[r.kind] ? `${HREF[r.kind]}${r.docId}` : null, particulars: [LABEL[r.kind] ?? r.kind, r.account ?? r.method, r.note].filter(Boolean).join(" · "), debit: r.debit, credit: r.credit, balance: r.balance }));
     return { kind: p.kind, id: c.id, title: c.displayName, sub: c.mobile, from: p.from, to: p.to,

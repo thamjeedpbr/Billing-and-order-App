@@ -32,9 +32,10 @@ const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.
 export const dealSchema = z.object({
   purchaseId: z.coerce.number().int(),
   paidAt: z.string().min(1),
-  /** how the investors' part is paid to the supplier, and the account that holds the investors' money */
-  paymentMethodId: z.coerce.number({ message: "Pick how it is paid" }).int(),
-  accountId: optInt,
+  /** how the investors' part is paid to the supplier, and the account that holds the investors' money — left out, it is
+   *  where their money came in (heldInFor): the method and account most of their wallet top-ups were received into */
+  paymentMethodId: optInt.default(null),
+  accountId: optInt.default(null),
   referenceNo: z.string().trim().max(80).nullable().default(null),
   stakes: z.array(z.object({
     investorId: z.coerce.number().int(),
@@ -82,8 +83,18 @@ export async function payWithInvestorsTx(tx: Tx, session: Session, input: DealIn
     plan.push({ inv: r.inv, name: r.name, amount, sharePct: x.sharePct, fromLocked: Decimal.min(amount, new Decimal(r.inv.lockedAmount)) });
   }
 
-  // the supplier is paid: the investors' part from their account, the rest from the business's own
-  const paymentId = await payPurchaseTx(tx, session, doc.id, { amount: total.toNumber(), paymentMethodId: input.paymentMethodId, accountId: input.accountId, referenceNo: input.referenceNo, paidAt: input.paidAt, note: input.note ?? "Investors' money" });
+  // the supplier is paid: the investors' part from the account their money came into (unless one is named), the rest
+  // from the business's own. Several investors: the account that holds most of what they put in.
+  let from = input.paymentMethodId ? { methodId: input.paymentMethodId, accountId: input.accountId } : null;
+  if (!from) {
+    const held = await heldInByContact(tx, bid, plan.map((p) => p.inv.contactId));
+    const weight = new Map<string, { methodId: number; accountId: number | null; amount: Decimal }>();
+    for (const p of plan) { const h = held.get(p.inv.contactId); if (!h) continue; const k = `${h.methodId}:${h.accountId}`; const w = weight.get(k); weight.set(k, { methodId: h.methodId, accountId: h.accountId, amount: (w?.amount ?? new Decimal(0)).plus(p.amount) }); }
+    const best = [...weight.values()].sort((a, b) => b.amount.comparedTo(a.amount))[0];
+    if (!best) throw new AppError("Pick the account that holds the investors' money", "paymentMethodId");
+    from = { methodId: best.methodId, accountId: best.accountId };
+  }
+  const paymentId = await payPurchaseTx(tx, session, doc.id, { amount: total.toNumber(), paymentMethodId: from.methodId, accountId: from.accountId, referenceNo: input.referenceNo, paidAt: input.paidAt, note: input.note ?? "Investors' money" });
   if (rest.gt(0)) await payPurchaseTx(tx, session, doc.id, { amount: rest.toNumber(), paymentMethodId: input.rest!.paymentMethodId!, accountId: input.rest!.accountId, referenceNo: input.referenceNo, paidAt: input.paidAt, note: null });
 
   const dealNo = await nextNumber(tx as never, { businessId: bid, docType: "investment", timeZone: session.business!.timeZone, fyStartMonth: session.business!.fyStartMonth ?? 4 });
@@ -142,20 +153,55 @@ export async function liveDealOf(db: Tx, purchaseId: number) {
 
 // ---------- reading ----------
 
-export type InvestCandidate = { id: number; name: string; mobile: string; defaultSharePct: string; locked: string; free: string; available: string };
+/** Where an investor's money came in: the method + account most of their money was received into (no refunds). */
+export type HeldIn = { methodId: number; accountId: number | null; label: string };
+export type InvestCandidate = { id: number; name: string; mobile: string; defaultSharePct: string; locked: string; free: string; available: string; heldIn: HeldIn | null };
+
+/**
+ * For each contact, the method + account that holds most of their money now: what came in there (wallet top-ups and
+ * other money in), less what was handed back from it and what open deals already paid out of it for them.
+ */
+async function heldInByContact(db: Tx, bid: number, contactIds: number[]): Promise<Map<number, HeldIn & { amount: Decimal }>> {
+  const out = new Map<number, HeldIn & { amount: Decimal }>();
+  if (!contactIds.length) return out;
+  const ids = sql`(${sql.join(contactIds.map((c) => sql`${c}`), sql`, `)})`;
+  const rows = await db.execute<{ contact_id: number; method_id: number; account_id: number | null; label: string; amount: string }>(sql`
+    with m as (
+      select p.contact_id, p.payment_method_id, p.account_id, case when p.direction = 'in' and not p.is_refund then p.amount else -p.amount end as amount
+        from payments p
+       where p.business_id = ${bid} and p.contact_id in ${ids} and p.deleted_at is null and p.purpose <> 'deposit'
+         and ((p.direction = 'in' and not p.is_refund) or (p.direction = 'out' and p.is_refund))
+      union all
+      select i.contact_id, dp.payment_method_id, dp.account_id, -st.amount
+        from investment_stakes st join investment_deals d on d.id = st.deal_id and d.status = 'open'
+        join payments dp on dp.id = d.payment_id join investors i on i.id = st.investor_id
+       where d.business_id = ${bid} and i.contact_id in ${ids}
+    )
+    select m.contact_id, m.payment_method_id as method_id, m.account_id, coalesce(acc.name, pm.name) as label, sum(m.amount) as amount
+      from m join payment_methods pm on pm.id = m.payment_method_id left join payment_accounts acc on acc.id = m.account_id
+     where pm.kind <> 'credit'
+     group by 1, 2, 3, 4 having sum(m.amount) > 0.005 order by 1, 5 desc`);
+  for (const r of rows) {
+    const c = Number(r.contact_id);
+    if (!out.has(c)) out.set(c, { methodId: Number(r.method_id), accountId: r.account_id == null ? null : Number(r.account_id), label: r.label, amount: new Decimal(r.amount) });
+  }
+  return out;
+}
 
 /** Active investors with money to put in: locked first, then free (wallet − in deals). */
 export async function investCandidates(db: Tx, session: Session): Promise<InvestCandidate[]> {
   const rows = await db.select({ inv: s.investors, name: s.contacts.displayName, mobile: s.contacts.mobile }).from(s.investors)
     .innerJoin(s.contacts, eq(s.contacts.id, s.investors.contactId))
     .where(and(eq(s.investors.businessId, session.business!.id), eq(s.investors.status, "active"))).orderBy(s.contacts.displayName);
+  const held = await heldInByContact(db, session.business!.id, rows.map((r) => r.inv.contactId));
   const out: InvestCandidate[] = [];
   for (const r of rows) {
     const wallet = await walletBalance(db, r.inv.contactId, "customer");
     const avail = availableOf(wallet, r.inv);
     if (avail.lte(0.005)) continue;
     const locked = Decimal.min(new Decimal(r.inv.lockedAmount), avail);
-    out.push({ id: r.inv.id, name: r.name, mobile: r.mobile, defaultSharePct: new Decimal(r.inv.defaultSharePct).toString(), locked: locked.toFixed(2), free: avail.minus(locked).toFixed(2), available: avail.toFixed(2) });
+    const h = held.get(r.inv.contactId);
+    out.push({ id: r.inv.id, name: r.name, mobile: r.mobile, defaultSharePct: new Decimal(r.inv.defaultSharePct).toString(), locked: locked.toFixed(2), free: avail.minus(locked).toFixed(2), available: avail.toFixed(2), heldIn: h ? { methodId: h.methodId, accountId: h.accountId, label: h.label } : null });
   }
   return out;
 }
