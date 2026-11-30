@@ -119,6 +119,22 @@ run("AI connector over /mcp", () => {
     expect((await tool("fetch", { id: "12" })).value).toMatch(/type, colon, number/);
   });
 
+  it("pages a customer's ledger from the latest entries back, with the period's totals", async () => {
+    const [c] = await db.select().from(s.contacts).where((await import("drizzle-orm")).eq(s.contacts.displayName, "Fatima Rahman"));
+    const [u] = await db.select().from(s.users).limit(1);
+    await db.insert(s.documents).values(Array.from({ length: 45 }, (_, i) => ({ publicId: `mcpl${i}`, businessId: bizId, type: "sale", status: "final", docDate: new Date(Date.UTC(2031, 0, 1 + i, 8)), createdBy: u!.id, contactId: c!.id, docNo: `ML-${i}`, grandTotal: String(10 + i) })) as typeof s.documents.$inferInsert[]);
+    const p1 = (await tool("contacts_ledger", { contact_id: c!.id })).value as unknown as Record<string, unknown> & { rows: Array<{ ref: string; balance: string }> };
+    const per = p1.per_page as number;
+    expect([p1.total, p1.rows.length, p1.next_page, p1.closing, p1.debit]).toEqual([45, per, 2, "1440.00", "1440.00"]);
+    expect(p1.rows.at(-1)).toMatchObject({ ref: "ML-44", balance: "1440.00" }); // page 1 ends on the latest entry
+    expect(p1.contact).toEqual({ id: c!.id, name: "Fatima Rahman", side: "customer" }); // not the whole contact row (no public token)
+    const last = Math.ceil(45 / per);
+    const pl = (await tool("contacts_ledger", { contact_id: c!.id, page: last })).value as unknown as Record<string, unknown> & { rows: Array<{ ref: string }> };
+    expect(pl.rows[0]!.ref).toBe("ML-0");
+    expect(pl.next_page).toBeUndefined();
+    await db.delete(s.documents).where((await import("drizzle-orm")).eq(s.documents.contactId, c!.id)); // the later tests count sales from none
+  });
+
   it("runs a report with a named period and says the dates", async () => {
     const r = await tool("run_report", { report: "sales", period: "last_month" });
     expect(r.isError).toBe(false);

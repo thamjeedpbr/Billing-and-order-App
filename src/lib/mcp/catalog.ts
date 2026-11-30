@@ -100,14 +100,17 @@ export const CATALOG: CatalogEntry[] = [
   }),
   entry({
     name: "contacts.ledger", kind: "read", permission: ["contact.view_ledger"],
-    description: "One customer's or supplier's account: every bill, payment and return with the running balance. A contact that is both a customer and a supplier has two accounts: `side` picks one (default customer).",
-    input: z.object({ contact_id: id, side: z.enum(["customer", "supplier"]).optional().describe("Only for a contact that is both"), from: DAY.optional(), to: DAY.optional() }),
+    description: `One customer's or supplier's account: bills, payments and returns with the running balance, ${PAGE_SIZE} entries a page. Page 1 is the latest entries and higher pages go back in time; within a page rows run oldest first. opening, closing, debit and credit are the whole period's. A contact that is both a customer and a supplier has two accounts: \`side\` picks one (default customer).`,
+    input: z.object({ contact_id: id, side: z.enum(["customer", "supplier"]).optional().describe("Only for a contact that is both"), from: DAY.optional(), to: DAY.optional(), page }),
     run: async (s, q) => {
       const c = await getContact(s, q.contact_id); // business-scoped: another business's id is simply not found
       if (!c) return { error: "No such customer or supplier. Find it with search first." };
       const kind = c.kind === "supplier" ? "supplier" : c.kind === "customer" ? "customer" : q.side ?? "customer";
       if (!can(s, `contact.${kind}.view_all`)) return { error: `Your role lacks contact.${kind}.view_all; an admin can grant it in Settings › Roles.` };
-      return contactLedger(await getDb(), c.id, kind, { from: q.from, to: q.to });
+      const l = await contactLedger(await getDb(), c.id, kind, { from: q.from, to: q.to, page: { page: q.page, size: PAGE_SIZE } });
+      const more = q.page * PAGE_SIZE < l.total;
+      return { contact: { id: c.id, name: c.displayName, side: kind }, from: q.from ?? null, to: q.to ?? null, opening: l.opening, closing: l.closing, debit: l.debit, credit: l.credit,
+        page: q.page, per_page: PAGE_SIZE, total: l.total, rows: l.rows, ...(more ? { next_page: q.page + 1 } : {}) };
     },
   }),
   entry({
