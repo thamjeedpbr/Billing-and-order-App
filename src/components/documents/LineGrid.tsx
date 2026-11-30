@@ -31,9 +31,10 @@ import { SaleBatchPick } from "@/components/inventory/SaleBatchPick";
 export type LineGridCols = { unitPrice: boolean; taxMode: boolean; discount: boolean; tax: boolean; sellInc?: boolean };
 type Col = "item" | "qty" | "rate" | "mode" | "dtype" | "dval" | "tax" | "sell";
 
-export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId, priceGroups = [], makeLine, makeCustom, autoFocus, error, locationId = null, priceGroupId = null, lockPrice = false, canAddProduct = false, chooseBatch = false }: {
+export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId, priceGroups = [], makeLine, makeCustom, autoFocus, error, locationId = null, priceGroupId = null, lockPrice = false, canAddProduct = false, chooseBatch = false, batchDocId = null }: {
   /** purchase + product.create: a scanned barcode no item has offers "Add new product" (QuickProductModal) */
   /** sale: show "Select batch" when the item has more than one batch (sale.choose_batch) */ chooseBatch?: boolean; canAddProduct?: boolean;
+  /** sale: the billed invoice being edited — what it holds counts as available in Select batch */ batchDocId?: number | null;
   /** the rate shows but can't be typed over (no edit-price permission) */
   lockPrice?: boolean;
   kind: "sale" | "purchase";
@@ -64,7 +65,8 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
   const grid = useGridNav(table, {
     cols: order.length, rows: lines.length + 1,
     onDeleteRow: (i) => { if (i < lines.length) setLines((ls) => ls.filter((_, j) => j !== i)); },
-    onDuplicateRow: (i) => { if (i < lines.length) setLines((ls) => [...ls.slice(0, i + 1), { ...ls[i]!, key: `${ls[i]!.key}-copy-${Date.now()}` }, ...ls.slice(i + 1)]); },
+    // a copy starts without a split: the same batches twice would take them twice
+    onDuplicateRow: (i) => { if (i < lines.length) setLines((ls) => [...ls.slice(0, i + 1), { ...ls[i]!, key: `${ls[i]!.key}-copy-${Date.now()}`, batches: [] }, ...ls.slice(i + 1)]); },
   });
 
   const set = (k: string, patch: Partial<EditLine>) => setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...patch } : l)));
@@ -172,6 +174,7 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
                     {kind === "purchase" && <input type="hidden" name={`lines[${i}].sellPriceInc`} value={l.sellPriceInc} />}
                     {kind === "sale" && l.serialised && <input type="hidden" name={`lines[${i}].serials`} value={(l.serials ?? []).join("\n")} />}
                     {kind === "sale" && !l.serialised && l.layerId && <input type="hidden" name={`lines[${i}].layerId`} value={l.layerId} />}
+                    {kind === "sale" && !l.serialised && !!l.batches?.length && <input type="hidden" name={`lines[${i}].batches`} value={JSON.stringify(l.batches)} />}
                   </td>
                   <td>
                     <div className="relative">
@@ -191,7 +194,8 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
                     </div>
                     <LineNote value={l.note} onChange={(v) => set(l.key, { note: v })} meta={custom ? "No stock" : [l.sku, l.unit].filter(Boolean).join(" · ")} />
                     {kind === "sale" && chooseBatch && !custom && !l.serialised && locationId && (
-                      <SaleBatchPick variationId={l.variationId} locationId={locationId} value={l.layerId ?? ""} qty={l.quantity} sym={sym} onChange={(v) => set(l.key, { layerId: v })} />
+                      <SaleBatchPick variationId={l.variationId} locationId={locationId} value={l.layerId ?? ""} qty={l.quantity} sym={sym} onChange={(v) => set(l.key, { layerId: v })}
+                        docId={batchDocId} split={l.batches} onSplit={(picks, total) => set(l.key, { batches: picks, quantity: total })} />
                     )}
                     {kind === "sale" && l.serialised && (
                       <button type="button" onClick={() => setPickFor(l.key)} disabled={!locationId}
@@ -202,7 +206,7 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
                   </td>
                   <td>
                     <div className="flex items-center">
-                      <input {...gridCell(i, c("qty"))} value={l.quantity} onChange={(e) => set(l.key, { quantity: e.target.value })} onFocus={(e) => e.currentTarget.select()} inputMode="decimal" className={num} aria-label={`Line ${i + 1} quantity`} />
+                      <input {...gridCell(i, c("qty"))} value={l.quantity} onChange={(e) => set(l.key, { quantity: e.target.value, ...(l.batches?.length ? { batches: [] } : {}) })} onFocus={(e) => e.currentTarget.select()} inputMode="decimal" className={num} aria-label={`Line ${i + 1} quantity`} />
                       {l.unit && <span className="shrink-0 pr-2 text-[11px] uppercase text-ink-soft">{l.unit}</span>}
                     </div>
                   </td>

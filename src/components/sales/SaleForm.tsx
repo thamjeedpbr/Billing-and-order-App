@@ -790,7 +790,7 @@ export function SaleForm({
           contactId={contactId && !isWalkIn ? Number(contactId) : null}
           priceGroups={priceGroups} makeLine={makeLine} makeCustom={makeCustom} autoFocus={!id}
           locationId={locationId ? Number(locationId) : null} priceGroupId={priceGroup ? Number(priceGroup) : null}
-          chooseBatch={!!perms.batch}
+          chooseBatch={!!perms.batch} batchDocId={editFinal ? id : null}
         />
         </div>
       </EditorLayout>

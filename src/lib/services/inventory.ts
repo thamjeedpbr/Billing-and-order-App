@@ -118,21 +118,40 @@ export async function batchReport(session: Session, q: { search?: string; locati
   return { rows, total: Number(cnt[0]?.n ?? 0), page, pageSize };
 }
 
-export async function layersFor(variationId: number, locationId: number) {
+export async function layersFor(variationId: number, locationId: number, opts: { sale?: boolean; docId?: number | null } = {}) {
   // stock screens (stock.view) and Select batch on a bill (sale.choose_batch)
   const { requireSession } = await import("@/lib/auth/session"); const session = await requireSession();
   if (!can(session, "stock.view") && !can(session, "sale.choose_batch")) throw new AppError("You can't see the batches"); assertLoc(session, locationId);
-  const db = await getDb();
+  const db = await getDb(); const bid = session.business!.id;
   // a variant on its main item's stock picks from the main item's batches
-  const [v] = await db.execute<{ id: number }>(sql`select coalesce(case when not own_stock then base_variation_id end, id) as id from variations where id = ${variationId} and business_id = ${session.business!.id}`);
-  const layers = await availableLayers(db, Number(v?.id ?? variationId), locationId);
+  const [v] = await db.execute<{ id: number }>(sql`select coalesce(case when not own_stock then base_variation_id end, id) as id from variations where id = ${variationId} and business_id = ${bid}`);
+  const vid = Number(v?.id ?? variationId);
+  let layers = [...await availableLayers(db, vid, locationId)];
+  if (opts.sale) {
+    // a bill can only sell resalable, in-date batches; editing a billed invoice counts what that bill holds as
+    // available (saving puts it back first), batches it emptied included
+    const held = opts.docId ? await db.execute<{ id: number; lot_number: string | null; expiry_date: string | null; mfg_date: string | null; qty_remaining: string; unit_cost: string; received_at: string; held: string }>(sql`
+      select l.id, l.lot_number, l.expiry_date, l.mfg_date, l.qty_remaining, l.unit_cost, l.received_at, sum(a.quantity - a.qty_returned) as held
+      from stock_layer_allocations a join document_lines dl on dl.id = a.document_line_id join documents d on d.id = dl.document_id join stock_layers l on l.id = a.layer_id
+      where dl.document_id = ${opts.docId} and d.business_id = ${bid} and l.variation_id = ${vid} and l.location_id = ${locationId}
+      group by l.id having sum(a.quantity - a.qty_returned) > 0`) : [];
+    for (const h of held) {
+      const at = layers.findIndex((l) => Number(l.id) === Number(h.id));
+      const qty = new Decimal(h.qty_remaining).plus(h.held).toString();
+      if (at >= 0) layers[at] = { ...layers[at]!, qty_remaining: qty }; else layers.push({ ...h, qty_remaining: qty });
+    }
+    const ids = layers.map((l) => Number(l.id));
+    const off = ids.length ? new Set((await db.execute<{ id: number }>(sql`select id from stock_layers where id in ${ids} and (not_resalable or (expiry_date is not null and expiry_date < current_date))`)).map((r) => Number(r.id))) : new Set<number>();
+    layers = layers.filter((l) => !off.has(Number(l.id)));
+    layers.sort((a, b) => (a.expiry_date == null ? 1 : 0) - (b.expiry_date == null ? 1 : 0) || String(a.expiry_date ?? "").localeCompare(String(b.expiry_date ?? "")) || new Date(a.received_at).getTime() - new Date(b.received_at).getTime() || Number(a.id) - Number(b.id));
+  }
   // where each batch came from (purchase no., supplier, date) and whether investors' money bought it (an open deal)
   const ids = layers.map((l) => Number(l.id));
   const src = ids.length ? await db.execute<{ id: number; doc_no: string | null; doc_type: string | null; supplier: string | null; deal_no: string | null }>(sql`
     select sl.id, d.doc_no, d.type doc_type, coalesce(c.business_name, c.display_name) supplier, dl.deal_no
     from stock_layers sl left join documents d on d.id = sl.source_document_id left join contacts c on c.id = d.contact_id
     left join investment_deals dl on dl.purchase_id = d.id and dl.status = 'open' and dl.business_id = sl.business_id
-    where sl.id in ${ids} and sl.business_id = ${session.business!.id}`) : [];
+    where sl.id in ${ids} and sl.business_id = ${bid}`) : [];
   const by = new Map(src.map((r) => [Number(r.id), r]));
   const showCost = can(session, "product.view_purchase_price");
   return layers.map((l) => { const x = by.get(Number(l.id)); return { id: Number(l.id), lotNumber: l.lot_number, expiryDate: l.expiry_date, receivedAt: new Date(l.received_at).toISOString(), qty: l.qty_remaining, unitCost: showCost ? l.unit_cost : null,
