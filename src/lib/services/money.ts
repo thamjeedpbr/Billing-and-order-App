@@ -101,7 +101,7 @@ export async function partySnapshot(kind: PartyKind, id: number, side: "customer
     if (!c) return null;
     const sd = side ?? (c.kind === "supplier" ? "supplier" : "customer");
     const [l, held, open] = await Promise.all([
-      contactLedger(db, id, sd),
+      contactLedger(db, id, sd, { page: { last: 6 } }), // balance + the latest entries, not the whole history
       heldForContact(db, bid, id, sd),
       db.select({ id: s.documents.id, docNo: s.documents.docNo, date: s.documents.docDate, due: sql<string>`${s.documents.grandTotal} - ${s.documents.paidTotal}` }).from(s.documents)
         .where(and(eq(s.documents.contactId, id), eq(s.documents.type, sd === "customer" ? "sale" : "purchase"), sd === "customer" ? eq(s.documents.status, "final") : sql`${s.documents.status} in ('received', 'partially_received')`, sql`${s.documents.grandTotal} - ${s.documents.paidTotal} > 0.005`))
@@ -126,7 +126,7 @@ export async function partySnapshot(kind: PartyKind, id: number, side: "customer
   }
   if (kind === "account") {
     if (!can(session, "account.view")) return null;
-    const st = await paymentAccountStatement(session, id).catch(() => null);
+    const st = await paymentAccountStatement(session, id, { page: { last: 6 } }).catch(() => null); // balance + the latest entries
     if (!st) return null;
     return { title: st.account.name, sub: st.account.bankName, balance: st.closing, balanceLabel: "Balance", advance: null, openBills: [],
       recent: st.rows.slice(-6).reverse().map((r) => ({ date: r.at, label: [r.kind, r.contactName].filter(Boolean).join(" · "), amount: r.inflow || `-${r.outflow}` })) };
@@ -279,39 +279,32 @@ const PERM: Record<StatementKind, string> = { customer: "contact.view_ledger", s
 /** One statement shape for every kind: opening → dated rows with a running balance → closing. */
 const STATEMENT_PAGE = 100; // not exported ("use server"); the result carries pageSize
 /**
- * One page of entries (`page`, STATEMENT_PAGE each) or, for an export, `all` of them. Ledger and staff statements
- * page in SQL (gl.ts); the others page what their statement engine returns, so the browser gets 100 rows at a time.
+ * One page of entries (`page`, STATEMENT_PAGE each) or, for an export, `all` of them. Every kind pages in SQL
+ * (ledger.ts, gl.ts, account-statement.ts, the expense query below); totals are always the whole period's.
  */
 export async function partyStatement(raw: { kind: StatementKind; id: number; key?: string; from?: string | null; to?: string | null; page?: number; all?: boolean }): Promise<PartyStatement> {
   const p = z.object({ kind: z.enum(["customer", "supplier", "expense", "staff", "account", "ledger"]), id: z.coerce.number().int(), key: z.string().max(80).optional(), from: DATE, to: DATE,
     page: z.coerce.number().int().min(1).max(100000).default(1), all: z.boolean().default(false) }).parse(raw);
   const size = STATEMENT_PAGE;
   const paging = { page: p.all ? 1 : p.page, pageSize: size };
-  /** this page of an in-memory statement: from the oldest entry, or (newest first) from the latest back */
-  const cut = <T,>(rows: T[], newest = false): T[] => {
-    if (p.all) return rows;
-    if (!newest) return rows.slice((p.page - 1) * size, p.page * size);
-    const end = Math.max(rows.length - (p.page - 1) * size, 0);
-    return rows.slice(Math.max(end - size, 0), end);
-  };
   const glPage = p.all ? undefined : { page: p.page, size };
   const session = await requireSession();
   if (!can(session, PERM[p.kind])) throw new AppError(`You need permission: ${PERM[p.kind]}`);
   const db = await getDb(); const bid = session.business!.id;
   const range = { from: p.from ?? undefined, to: p.to ?? undefined };
-  const sum = (rows: StatementRow[], k: "debit" | "credit") => rows.reduce((a, r) => a.plus(r[k] || 0), new Decimal(0)).toFixed(2);
 
   if (p.kind === "customer" || p.kind === "supplier") {
     const c = await db.query.contacts.findFirst({ where: and(eq(s.contacts.id, p.id), eq(s.contacts.businessId, bid)) });
     if (!c) throw new AppError("Contact not found");
-    const l = await contactLedger(db, c.id, p.kind, range);
+    // paged in SQL from the latest entry back (the grid shows newest first)
+    const l = await contactLedger(db, c.id, p.kind, { ...range, page: p.all ? undefined : { page: p.page, size } });
     const LABEL: Record<string, string> = { sale: "Invoice", sale_return: "Credit note", purchase: "Bill", purchase_return: "Debit note", payment: "Payment", refund: "Refund", journal: "Journal" };
     const HREF: Record<string, string> = { sale: "/sales/", sale_return: "/sales/", purchase: "/purchases/", purchase_return: "/purchases/" };
     const rows = l.rows.map((r) => ({ at: r.at, ref: r.ref, href: r.paymentId == null && r.docId && HREF[r.kind] ? `${HREF[r.kind]}${r.docId}` : null, particulars: [LABEL[r.kind] ?? r.kind, r.account ?? r.method, r.note].filter(Boolean).join(" · "), debit: r.debit, credit: r.credit, balance: r.balance }));
     return { kind: p.kind, id: c.id, title: c.displayName, sub: c.mobile, from: p.from, to: p.to,
       debitLabel: p.kind === "customer" ? "Billed" : "Bill", creditLabel: p.kind === "customer" ? "Received" : "Paid", balanceLabel: p.kind === "customer" ? "Receivable" : "Payable",
-      opening: l.opening, closing: l.closing, totalDebit: sum(rows, "debit"), totalCredit: sum(rows, "credit"), rows: cut(rows, true), total: rows.length, ...paging, newestFirst: true,
-      ledger: { rows: cut(l.rows, true), opening: l.opening, closing: l.closing, side: p.kind } };
+      opening: l.opening, closing: l.closing, totalDebit: l.debit, totalCredit: l.credit, rows, total: l.total, ...paging, newestFirst: true,
+      ledger: { rows: l.rows, opening: l.opening, closing: l.closing, side: p.kind } };
   }
 
   if (p.kind === "ledger") {
@@ -324,10 +317,10 @@ export async function partyStatement(raw: { kind: StatementKind; id: number; key
       rows: st.lines.map((l) => ({ at: l.at, ref: l.ref, href: null, particulars: l.note ?? "", debit: l.debit, credit: l.credit, balance: l.balance })), total: st.total, ...paging, newestFirst: false };
   }
   if (p.kind === "account") {
-    const st = await paymentAccountStatement(session, p.id, range);
+    const st = await paymentAccountStatement(session, p.id, { ...range, page: p.all ? undefined : { page: p.page, size } });
     const rows = st.rows.map((r) => ({ at: r.at, ref: r.docNos ?? r.ref, href: null, particulars: [r.kind, r.contactName, r.method, r.detail, r.note].filter(Boolean).join(" · "), debit: r.inflow, credit: r.outflow, balance: r.balance }));
     return { kind: "account", id: p.id, title: st.account.name, sub: [st.account.bankName, st.account.accountNumber].filter(Boolean).join(" · ") || null, from: p.from, to: p.to,
-      debitLabel: "In", creditLabel: "Out", balanceLabel: "Balance", opening: st.opening, closing: st.closing, totalDebit: st.totalIn, totalCredit: st.totalOut, rows: cut(rows), total: rows.length, ...paging, newestFirst: false };
+      debitLabel: "In", creditLabel: "Out", balanceLabel: "Balance", opening: st.opening, closing: st.closing, totalDebit: st.totalIn, totalCredit: st.totalOut, rows, total: st.total, ...paging, newestFirst: false };
   }
 
   if (p.kind === "staff") {
@@ -346,22 +339,26 @@ export async function partyStatement(raw: { kind: StatementKind; id: number; key
   const tz = session.business!.timeZone ?? "Asia/Kolkata";
   const localDay = sql`(${s.documents.docDate} at time zone ${tz})::date`;
   const base = and(eq(s.documents.businessId, bid), eq(s.documents.type, "expense"), eq(s.documents.status, "final"), p.kind === "expense" ? eq(s.documents.expenseCategoryId, p.id) : eq(s.documents.expenseForUserId, p.id));
-  const [[op], list] = await Promise.all([
+  const inWindow = and(base, p.from ? sql`${localDay} >= ${p.from}::date` : undefined, p.to ? sql`${localDay} <= ${p.to}::date` : undefined);
+  // the period's figures in SQL; only one page of expenses (oldest first) is read, each with its running total
+  const order = sql`${s.documents.docDate}, ${s.documents.id}`;
+  const [[op], [tot], list] = await Promise.all([
     p.from ? db.select({ v: sql<string>`coalesce(sum(${s.documents.grandTotal}), 0)` }).from(s.documents).where(and(base, sql`${localDay} < ${p.from}::date`)) : Promise.resolve([{ v: "0" }]),
-    db.select({ id: s.documents.id, at: s.documents.docDate, docNo: s.documents.docNo, total: s.documents.grandTotal, paid: s.documents.paidTotal, notes: s.documents.notes, cat: s.expenseCategories.name, contact: s.contacts.displayName, fu: s.users.firstName })
+    db.select({ n: sql<number>`count(*)::int`, sum: sql<string>`coalesce(sum(${s.documents.grandTotal}), 0)`, debit: sql<string>`coalesce(sum(round(${s.documents.grandTotal}, 2)), 0)` }).from(s.documents).where(inWindow),
+    db.select({ id: s.documents.id, at: s.documents.docDate, docNo: s.documents.docNo, total: s.documents.grandTotal, paid: s.documents.paidTotal, notes: s.documents.notes, cat: s.expenseCategories.name, contact: s.contacts.displayName, fu: s.users.firstName,
+        run: sql<string>`sum(${s.documents.grandTotal}) over (order by ${order} rows between unbounded preceding and current row)` })
       .from(s.documents).leftJoin(s.expenseCategories, eq(s.expenseCategories.id, s.documents.expenseCategoryId)).leftJoin(s.contacts, eq(s.contacts.id, s.documents.contactId)).leftJoin(s.users, eq(s.users.id, s.documents.expenseForUserId))
-      .where(and(base, p.from ? sql`${localDay} >= ${p.from}::date` : undefined, p.to ? sql`${localDay} <= ${p.to}::date` : undefined)).orderBy(s.documents.docDate, s.documents.id),
+      .where(inWindow).orderBy(s.documents.docDate, s.documents.id).limit(p.all ? 1_000_000 : size).offset(p.all ? 0 : (p.page - 1) * size),
   ]);
-  let bal = new Decimal(op?.v ?? 0); const opening = bal.toFixed(2);
+  const start = new Decimal(op?.v ?? 0); const opening = start.toFixed(2);
   const rows: StatementRow[] = list.map((r) => {
-    bal = bal.plus(r.total);
     const unpaid = new Decimal(r.total).minus(r.paid);
     return { at: new Date(r.at).toISOString(), ref: r.docNo, href: `/expenses/${r.id}`,
       particulars: [r.fu ? `for ${r.fu}` : null, r.contact, r.notes, unpaid.gt(0.005) ? `unpaid ${unpaid.toFixed(2)}` : null].filter(Boolean).join(" · ") || "Expense",
-      debit: new Decimal(r.total).toFixed(2), credit: "", balance: bal.toFixed(2) };
+      debit: new Decimal(r.total).toFixed(2), credit: "", balance: start.plus(r.run).toFixed(2) };
   });
   return { kind: p.kind, id: p.id, title: who, sub: null, from: p.from, to: p.to,
-    debitLabel: "Amount", creditLabel: "", balanceLabel: "Running total", opening, closing: bal.toFixed(2), totalDebit: sum(rows, "debit"), totalCredit: "0.00", rows: cut(rows), total: rows.length, ...paging, newestFirst: false };
+    debitLabel: "Amount", creditLabel: "", balanceLabel: "Running total", opening, closing: start.plus(tot?.sum ?? 0).toFixed(2), totalDebit: new Decimal(tot?.debit ?? 0).toFixed(2), totalCredit: "0.00", rows, total: tot?.n ?? 0, ...paging, newestFirst: false };
 }
 
 /**

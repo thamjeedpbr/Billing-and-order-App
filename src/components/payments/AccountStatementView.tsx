@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { InfiniteTable, type Col, type Page } from "@/components/ui/InfiniteTable";
 import { Badge, Button, Input, LinkButton } from "@/components/ui";
 import { fmt } from "@/components/documents/money";
 import { fmtDate } from "@/lib/format";
 import { useTimeZone } from "@/components/phone/CountryContext";
 import type { AccountStatementRow } from "@/lib/services/account-statement";
-import { printPage } from "@/lib/desktop";
 
 const DOC_HREF: Record<string, string> = {
   sale: "/sales/",
@@ -16,8 +16,13 @@ const DOC_HREF: Record<string, string> = {
   expense: "/expenses/",
 };
 
+/**
+ * An account's statement, newest first, PAGE_SIZE entries at a time as you scroll (list-actions accountStatementPage);
+ * each balance is as of that entry. Opening, closing and the in / out totals above the grid are the whole period's.
+ */
 export function AccountStatementView({
-  rows,
+  initial,
+  loadMore,
   opening,
   closing,
   totalIn,
@@ -26,8 +31,10 @@ export function AccountStatementView({
   from,
   to,
   accountPath,
+  printPath,
 }: {
-  rows: AccountStatementRow[];
+  initial: Page<AccountStatementRow>;
+  loadMore: (page: number) => Promise<{ rows: AccountStatementRow[]; total: number }>;
   opening: string;
   closing: string;
   totalIn: string;
@@ -36,8 +43,34 @@ export function AccountStatementView({
   from?: string;
   to?: string;
   accountPath: string;
+  /** the print view of the whole statement (/print/account/[id]) */
+  printPath: string;
 }) {
   const tz = useTimeZone();
+  const columns: Col<AccountStatementRow>[] = [
+    { key: "txn", label: "Transaction", render: (r) => {
+      const docLink = r.docId && r.docType && DOC_HREF[r.docType] ? `${DOC_HREF[r.docType]}${r.docId}` : null;
+      const tone = r.tone === "advance" ? "blue" : r.tone === "in" ? "green" : "red";
+      const no = r.docNos || r.ref || `#${r.id}`;
+      return (<>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {docLink ? <Link href={docLink} className="font-mono font-semibold text-brand hover:underline">{no}</Link> : <span className="font-mono font-semibold">{no}</span>}
+          <Badge tone={tone}>{r.kind}</Badge>
+        </div>
+        <div className="whitespace-nowrap text-[11.5px] tabular-nums text-ink-soft">{fmtDate(r.at, tz)}{r.method && <> · {r.method}</>}</div>
+      </>);
+    } },
+    { key: "party", label: "Party", className: "text-[12.5px]", render: (r) => (<>
+      {r.contactId ? <Link href={`/contacts/${r.contactId}`} className="font-medium text-ink hover:text-brand hover:underline">{r.contactName}</Link> : <span className="text-ink-soft">{r.contactName || "—"}</span>}
+      {r.detail && <div className="max-w-[320px] text-[11.5px] font-medium text-blue-700">{r.detail}</div>}
+      {r.note && <div className="max-w-[280px] truncate text-[11.5px] text-ink-soft" title={r.note}>{r.note}</div>}
+    </>) },
+    { key: "amount", label: "Amount", align: "right", render: (r) => {
+      const inflow = Number(r.inflow) > 0;
+      return <span className={`whitespace-nowrap font-semibold tabular-nums ${inflow ? "text-accent" : "text-rose-700"}`}>{inflow ? `+${fmt(r.inflow, sym)}` : Number(r.outflow) > 0 ? `−${fmt(r.outflow, sym)}` : "—"}</span>;
+    } },
+    { key: "balance", label: "Balance", align: "right", render: (r) => <span className={`font-bold tabular-nums ${Number(r.balance) >= 0 ? "text-ink" : "text-rose-700"}`}>{fmt(r.balance, sym)}</span> },
+  ];
   return (
     <div className="flex flex-col gap-4">
       {/* Date Filter Bar */}
@@ -69,92 +102,28 @@ export function AccountStatementView({
               </LinkButton>
             )}
           </form>
-          <Button
-            type="button"
-            variant="ghost"
-            className="!h-8 text-[12px]"
-            onClick={() => printPage()}
-          >
+          {/* the whole period on an A4 page (the grid here holds only the pages scrolled so far) */}
+          <LinkButton href={`${printPath}${from || to ? `?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) })}` : ""}`} target="_blank" rel="noreferrer" variant="ghost" className="!h-8 text-[12px]">
             🖨️ Print
-          </Button>
+          </LinkButton>
         </div>
       </div>
 
-      {/* Transaction Table */}
-      <div className="overflow-auto rounded-md border border-line bg-white shadow-xs">
-        <table className="dt">
-          <thead>
-            <tr>
-              <th>Transaction</th>
-              <th>Party</th>
-              <th className="num w-36">Amount</th>
-              <th className="num w-36">Balance</th>
-            </tr>
-          </thead>
-          <tbody>
-            {/* Newest first: closing balance on top, then the latest entry … down to the opening balance. */}
-            {/* Closing Balance Row */}
-            <tr className="border-b-2 border-line bg-canvas font-semibold">
-              <td colSpan={2} className="py-3 text-ink">
-                Closing balance
-                <div className="text-[11.5px] font-normal tabular-nums text-ink-soft">
-                  <span className="text-accent">+{fmt(totalIn, sym)} in</span> · <span className="text-rose-700">−{fmt(totalOut, sym)} out</span>
-                </div>
-              </td>
-              <td className="num py-3" />
-              <td className={`num py-3 text-[14px] font-extrabold tabular-nums ${Number(closing) >= 0 ? "text-ink" : "text-rose-700"}`}>
-                {fmt(closing, sym)}
-              </td>
-            </tr>
-
-            {[...rows].reverse().map((r) => {
-              const docLink = r.docId && r.docType && DOC_HREF[r.docType] ? `${DOC_HREF[r.docType]}${r.docId}` : null;
-              const contactLink = r.contactId ? `/contacts/${r.contactId}` : null;
-              const isPositive = Number(r.balance) >= 0;
-              const inflow = Number(r.inflow) > 0;
-              const tone = r.tone === "advance" ? "blue" : r.tone === "in" ? "green" : "red";
-              const no = r.docNos || r.ref || `#${r.id}`;
-              return (
-                <tr key={r.id}>
-                  <td>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {docLink ? <Link href={docLink} className="font-mono font-semibold text-brand hover:underline">{no}</Link> : <span className="font-mono font-semibold">{no}</span>}
-                      <Badge tone={tone}>{r.kind}</Badge>
-                    </div>
-                    <div className="whitespace-nowrap text-[11.5px] tabular-nums text-ink-soft">{fmtDate(r.at, tz)}{r.method && <> · {r.method}</>}</div>
-                  </td>
-                  <td className="text-[12.5px]">
-                    {contactLink ? <Link href={contactLink} className="font-medium text-ink hover:text-brand hover:underline">{r.contactName}</Link> : <span className="text-ink-soft">{r.contactName || "—"}</span>}
-                    {r.detail && <div className="max-w-[320px] text-[11.5px] font-medium text-blue-700">{r.detail}</div>}
-                    {r.note && <div className="max-w-[280px] truncate text-[11.5px] text-ink-soft" title={r.note}>{r.note}</div>}
-                  </td>
-                  <td className={`num whitespace-nowrap font-semibold tabular-nums ${inflow ? "text-accent" : "text-rose-700"}`}>
-                    {inflow ? `+${fmt(r.inflow, sym)}` : Number(r.outflow) > 0 ? `−${fmt(r.outflow, sym)}` : "—"}
-                  </td>
-                  <td className={`num font-bold tabular-nums ${isPositive ? "text-ink" : "text-rose-700"}`}>
-                    {fmt(r.balance, sym)}
-                  </td>
-                </tr>
-              );
-            })}
-
-            {rows.length === 0 && (
-              <tr>
-                <td colSpan={4} className="py-8 text-center text-ink-soft">
-                  No payment transactions recorded for this account in this period.
-                </td>
-              </tr>
-            )}
-            <tr className="bg-canvas/50">
-              <td colSpan={3} className="font-semibold text-ink-soft italic">
-                Opening balance (as of {from ? fmtDate(from, tz) : "start"})
-              </td>
-              <td className="num font-bold tabular-nums">{fmt(opening, sym)}</td>
-            </tr>
-
-          </tbody>
-        </table>
+      {/* Opening → closing for the period; the grid under it starts at the latest entry */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-canvas px-3 py-2 text-[13px]">
+        <span className="text-ink-soft">
+          Opening (as of {from ? fmtDate(from, tz) : "start"}) <b className="tabular-nums text-ink">{fmt(opening, sym)}</b>
+          <span className="mx-2">·</span><span className="tabular-nums text-accent">+{fmt(totalIn, sym)} in</span>
+          <span className="mx-1">·</span><span className="tabular-nums text-rose-700">−{fmt(totalOut, sym)} out</span>
+        </span>
+        <span className="font-semibold text-ink">
+          Closing balance <span className={`text-[14px] font-extrabold tabular-nums ${Number(closing) >= 0 ? "text-ink" : "text-rose-700"}`}>{fmt(closing, sym)}</span>
+        </span>
       </div>
+
+      <InfiniteTable<AccountStatementRow>
+        columns={columns} initial={initial} loadMore={loadMore} rowKey={(r) => r.id}
+        empty={<div className="py-8 text-center text-ink-soft">No payment transactions recorded for this account in this period.</div>} />
     </div>
   );
 }

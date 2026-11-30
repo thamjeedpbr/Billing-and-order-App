@@ -4,7 +4,8 @@ import { paymentAccountStatement } from "@/lib/services/account-statement";
 import { Badge, LinkButton, RecordHeader, Stat } from "@/components/ui";
 import { fmt } from "@/components/documents/money";
 import type { SP } from "@/components/crud/SimpleCrudPage";
-import { str } from "@/lib/list-params";
+import { PAGE_SIZE, str } from "@/lib/list-params";
+import { accountStatementPage } from "@/lib/services/list-actions";
 import { AccountStatementView } from "@/components/payments/AccountStatementView";
 
 export default async function AccountDetailPage({
@@ -23,12 +24,13 @@ export default async function AccountDetailPage({
 
   let statement;
   try {
-    statement = await paymentAccountStatement(session, Number(id), { from, to });
+    // page 1 only (the latest entries); the grid loads older ones as you scroll. Totals are the whole period's.
+    statement = await paymentAccountStatement(session, Number(id), { from, to, page: { page: 1, size: PAGE_SIZE, newest: true } });
   } catch {
     notFound();
   }
 
-  const { account, opening, closing, totalIn, totalOut, rows } = statement;
+  const { account, opening, closing, totalIn, totalOut, rows, total } = statement;
   const sym = session.business!.currencySymbol;
   const isPositive = Number(closing) >= 0;
 
@@ -93,7 +95,8 @@ export default async function AccountDetailPage({
 
       {/* Statement view */}
       <AccountStatementView
-        rows={rows}
+        initial={{ rows: [...rows].reverse(), total, page: 1, pageSize: PAGE_SIZE }}
+        loadMore={accountStatementPage.bind(null, account.id, { from, to })}
         opening={opening}
         closing={closing}
         totalIn={totalIn}
@@ -102,6 +105,7 @@ export default async function AccountDetailPage({
         from={from}
         to={to}
         accountPath={`/payments/accounts/${account.id}`}
+        printPath={`/print/account/${account.id}`}
       />
     </div>
   );
