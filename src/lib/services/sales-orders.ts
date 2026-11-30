@@ -483,6 +483,9 @@ export const deliverOrder = action({
 /** Item count + "Name (qty), …" for an order in one pass over its lines. */
 const ITEMS = sql<{ n: number; s: string | null }>`(select json_build_object('n', count(*), 's', string_agg(concat(coalesce(nullif(dl.description, ''), p.name || case when v.name <> 'DEFAULT' then ' - ' || v.name else '' end), ' (', dl.quantity, ')'), ', ' order by dl.line_no)) from document_lines dl join products p on p.id = dl.product_id join variations v on v.id = dl.variation_id where dl.document_id = ${s.documents.id})`;
 
+/** Open orders the POS panel loads at once; past it the panel says how many it left out (`openTotal`). */
+const POS_ORDERS_CAP = 100;
+
 export async function pendingOrders(session: Session, locationId: number) {
   assertServerSession(session);
   const db = await getDb();
@@ -506,6 +509,8 @@ export async function pendingOrders(session: Session, locationId: number) {
     createdAt: s.documents.createdAt,
     items: ITEMS,
     online: sql<boolean>`${ONLINE}`, // placed on the shop front (docs/27)
+    // every open order at the location, not only the ones loaded (a window count runs before the limit)
+    openTotal: sql<number>`(count(*) over ())::int`,
     // An open item at a station that has no screen (printer only): the counter must type the weight from the slip.
     noScreen: sql<boolean>`exists (select 1 from kitchen_tickets kt join kitchen_stations ks on ks.id = kt.station_id
       where kt.document_id = ${s.documents.id} and kt.status in ('sent', 'preparing') and not ks.has_display)`,
@@ -526,7 +531,7 @@ export async function pendingOrders(session: Session, locationId: number) {
     asc(s.documents.promisedAt),
     desc(s.documents.id)
   )
-  .limit(50);
+  .limit(POS_ORDERS_CAP);
   return rows.map(({ items, ...r }) => ({ ...r, lines: Number(items?.n ?? 0), itemsSummary: items?.s ?? null }));
 }
 

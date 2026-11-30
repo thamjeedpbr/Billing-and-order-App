@@ -76,6 +76,9 @@ run("reports past the row cap", () => {
             payments: i % 3 === 2 ? [] : [{ paymentMethodId: Number(cash!.id), accountId: null, amount: 100 + i }],
           }));
         }
+        // a lane round over three of the customers (lane report: collections list the latest few, totals are the window's)
+        const [lane] = await tx.execute<{ id: number }>(sql`insert into lanes (business_id, name) values (${bid}, ${`${tag} lane`}) returning id`);
+        for (const c of customers.slice(0, 3)) await tx.execute(sql`insert into lane_stops (lane_id, contact_id) values (${lane!.id}, ${c})`);
         // three expenses
         if (cat) for (let i = 0; i < 3; i++) {
           await tx.execute(sql`insert into documents (public_id, business_id, location_id, type, status, doc_date, created_by, doc_no, expense_category_id, subtotal, grand_total)
@@ -91,7 +94,7 @@ run("reports past the row cap", () => {
           const views = def.views?.length ? def.views.map((v) => v.value) : [""];
           const groupBys = params.find((p) => p.key === "groupBy")?.options.map((o) => o.value) ?? [""];
           for (const view of views) for (const groupBy of groupBys) {
-            const sp = { range: "all", ...(view ? { view } : {}), ...(groupBy ? { groupBy } : {}) };
+            const sp = { range: def.ranges && !def.ranges.includes("all") ? "month" : "all", ...(view ? { view } : {}), ...(groupBy ? { groupBy } : {}) };
             const f = readFilters(session, def, sp, params);
             const label = `${def.slug}${view ? `/${view}` : ""}${groupBy ? `/${groupBy}` : ""}`;
             let full: ReportResult, cut: ReportResult;

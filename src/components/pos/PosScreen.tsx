@@ -1207,7 +1207,7 @@ export function PosScreen({
             title="Orders waiting at the station or to be handed over"
           >
             <Icon name="tv" className="h-4 w-4" />
-            Orders <b className="tabular-nums">{ordersList.length}</b>
+            Orders <b className="tabular-nums">{Math.max(ordersList[0]?.openTotal ?? 0, ordersList.length)}</b>
           </button>
           {!uiLocked && (
             <button type="button" onClick={() => { setDeviceUiMode("simple"); router.refresh(); }} className={`${chip} hidden text-white/80 lg:inline-flex`} title="Big tiles, one button per step — for touch / new staff (docs/22)">

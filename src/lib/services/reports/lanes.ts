@@ -26,7 +26,8 @@ async function run(session: Session, f: ReportFilters): Promise<ReportResult> {
   const laneIds = wanted ? allowed.filter((id) => id === wanted) : allowed;
   const rep = Number(f.params.userId) || 0;
   const userIds = ownOnly(session) ? [session.user.id] : rep ? [rep] : [];
-  const r = await laneReport(session, { laneIds, from: f.from, to: f.to, userIds });
+  // the CSV export asks for more of the latest collections than the screen's 300
+  const r = await laneReport(session, { laneIds, from: f.from, to: f.to, userIds, ...(f.rowCap ? { collectionRows: f.rowCap } : {}) });
   const sym = session.business!.currencySymbol;
   const s = r.summary;
   const kpis: Kpi[] = [
@@ -42,7 +43,8 @@ async function run(session: Session, f: ReportFilters): Promise<ReportResult> {
   switch (f.view) {
     case "collections":
       return {
-        kpis, note: note(none, own, r.collections.length >= 300 ? "Showing the most recent 300 collections — narrow the window to see the rest." : undefined),
+        // the list is the latest few hundred; the totals row and the count are every payment in the window (the summary)
+        kpis, note: note(none, own), truncated: s.paymentsCount > r.collections.length, count: s.paymentsCount, totals: { amount: s.collected },
         columns: [c("paidAt", "When", "date"), c("shop", "Shop", "text", { href: "_href" }), c("lanes", "Lanes"), c("by", "Taken by"), c("method", "Method"), c("into", "Into"), c("ref", "Reference", "mono"), c("amount", "Amount", "money")],
         rows: r.collections.map((x): Row => ({ paidAt: x.paidAt, shop: x.contactName, _href: `/contacts/${x.contactId}`, lanes: x.laneNames, by: x.collectedBy, method: x.method, into: x.accountName, ref: x.reference, amount: x.amount })),
       };
