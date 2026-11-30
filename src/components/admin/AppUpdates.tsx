@@ -60,7 +60,9 @@ export function AppUpdates({ initial }: { initial: UpdatesView }) {
   const [ref, setRef] = useState<string>("");
   const [log, setLog] = useState<{ id: string; lines: string[] } | null>(null);
   const { ask, confirmDialog } = useConfirm();
-  useEffect(() => setV(initial), [initial]);
+  // fresh figures from the server replace ours (adjusted while rendering, not from an effect)
+  const [seenInitial, setSeenInitial] = useState(initial);
+  if (seenInitial !== initial) { setSeenInitial(initial); setV(initial); }
 
   const live = v.running.sha;
   const active = v.waiting || v.status?.state === "running";

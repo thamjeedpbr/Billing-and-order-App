@@ -26,15 +26,18 @@ export function AskLeaveButton({ types, today }: { types: LeaveType[]; today: st
 function AskLeaveModal({ types, today, onClose }: { types: LeaveType[]; today: string; onClose: () => void }) {
   const router = useRouter();
   const [f, setF] = useState({ leaveTypeId: types[0] ? String(types[0].id) : "", fromDay: today, toDay: today, halfDay: false });
-  const [prev, setPrev] = useState<Awaited<ReturnType<typeof previewMyLeave>>>(null);
+  const [preview, setPrev] = useState<Awaited<ReturnType<typeof previewMyLeave>>>(null);
   const [pending, start] = useTransition();
   const [err, setErr] = useState<{ message: string; fieldErrors?: Record<string, string[]> } | null>(null);
   const fe = (k: string) => err?.fieldErrors?.[k];
   const set = (k: keyof typeof f, v: string | boolean) => setF((x) => ({ ...x, [k]: v, ...(k === "fromDay" && typeof v === "string" && x.toDay < v ? { toDay: v } : {}) }));
   const type = types.find((t) => String(t.id) === f.leaveTypeId);
   const one = f.fromDay === f.toDay;
+  const ready = !(!f.leaveTypeId || !f.fromDay || !f.toDay);
+  // nothing to preview until the form is filled in (derived, not reset from the effect)
+  const prev = ready ? preview : null;
   useEffect(() => {
-    if (!f.leaveTypeId || !f.fromDay || !f.toDay) { setPrev(null); return; }
+    if (!ready) return;
     let live = true;
     previewMyLeave({ leaveTypeId: Number(f.leaveTypeId), fromDay: f.fromDay, toDay: f.toDay, halfDay: f.halfDay && one }).then((p) => { if (live) setPrev(p); }, () => {});
     return () => { live = false; };

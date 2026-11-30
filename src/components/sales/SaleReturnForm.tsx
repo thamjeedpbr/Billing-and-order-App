@@ -23,7 +23,7 @@ export function SaleReturnForm({ saleId, docNo, customer, lines: init, methods, 
   const err = state && !state.ok ? state.error : null;
   useEffect(() => { if (err && err.code !== "VALIDATION") toast(err.message, "error"); }, [err]);
   const [lines, setLines] = useState(init.map((l) => ({ ...l, qty: "", resalable: true, note: "", serials: [] as string[] })));
-  const [refund, setRefund] = useState(false);
+  const [refundPick, setRefund] = useState(false);
   // "Credit" is not money — it can't be handed back. The account follows the method (cash → cash drawer) unless changed.
   const moneyMethods = methods.filter((m) => m.kind !== "credit");
   const [methodId, setMethodId] = useState<string>(String(moneyMethods[0]?.id ?? ""));
@@ -48,9 +48,10 @@ export function SaleReturnForm({ saleId, docNo, customer, lines: init, methods, 
   const over = lines.filter((l) => Number(l.qty) > Number(l.sold) - Number(l.returned) + 1e-9);
   // nothing was paid → there is no money to hand back; the credit note reduces what they owe instead
   const refundable = canRefund && (paid == null || paid > 0.005);
+  // ticked and still possible (derived, so it switches off by itself when nothing can be refunded)
+  const refund = refundable && refundPick;
   const refundCap = paid == null ? null : paid;
   const refundTooBig = refund && refundCap != null && total > refundCap + 0.005;
-  useEffect(() => { if (!refundable && refund) setRefund(false); }, [refundable, refund]);
   return (<>
     <form onSubmit={confirmPost} data-hotkey-form className="contents">
       <EditorLayout backHref={`/sales/${saleId}`} title={`Return — ${docNo}`} subtitle={customer} hints={[["Ctrl+S", "Post"], ["Esc", "Cancel"]]}
@@ -59,7 +60,7 @@ export function SaleReturnForm({ saleId, docNo, customer, lines: init, methods, 
           <SideSection title="Refund">
             <Checkbox name="refundNow" label="Refund money now" checked={refund} onChange={(e) => setRefund(e.target.checked)} disabled={!refundable} />
             {canRefund && !refundable && <p className="text-[12px] text-ink-soft">Nothing was paid on this bill, so there is no money to refund.</p>}
-            {refundTooBig && <p className="text-[12px] font-medium text-stop">Only {fmt(refundCap ?? 0, sym)} was paid on this bill — the refund can't be more than that.</p>}
+            {refundTooBig && <p className="text-[12px] font-medium text-stop">Only {fmt(refundCap ?? 0, sym)} was paid on this bill — the refund can&apos;t be more than that.</p>}
             {refund ? <><Field label="Refund via" required><Select name="paymentMethodId" required value={methodId} onChange={(e) => pickMethod(e.target.value)}>{moneyMethods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field><Field label="From account" hint="Where the money leaves from"><Select name="accountId" value={accountId} onChange={(e) => setAccountId(e.target.value)}><option value="">—</option>{accounts.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field></> : <p className="text-[12px] text-ink-soft">Otherwise the credit note reduces what the customer owes (or stays as credit on account).</p>}
           </SideSection>
         </>}

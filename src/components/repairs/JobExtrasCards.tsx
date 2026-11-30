@@ -117,6 +117,12 @@ const toLocal = (iso: string | null | undefined) => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
+/** One leg of a pickup & drop: where, when, done. */
+function Leg({ label, l, tz }: { label: string; l: RepairPickup["pickup"]; tz: string }) {
+  if (!l) return null;
+  return <div><span className="text-ink-soft">{label}: </span>{l.address ?? "—"}{l.at ? <span className="text-ink-soft"> · {fmtDateTime(l.at, tz)}</span> : null}{l.done ? <Badge tone="blue">Done</Badge> : null}</div>;
+}
+
 export function PickupCard({ jobId, canEdit, pickup, staff, sym }: { jobId: number; canEdit: boolean; pickup: RepairPickup; staff: Array<{ id: number; name: string }>; sym: string }) {
   const tz = useTimeZone();
   const { pending, run } = useRun();
@@ -134,9 +140,6 @@ export function PickupCard({ jobId, canEdit, pickup, staff, sym }: { jobId: numb
     jobId, pickup: { address: f.pAddr || null, at: iso(f.pAt), done: f.pDone }, drop: { address: f.dAddr || null, at: iso(f.dAt), done: f.dDone },
     riderId: f.rider ? Number(f.rider) : null, charge: f.charge === "" ? null : Number(f.charge), note: f.note || null,
   }), "Pickup & drop saved");
-  const Leg = ({ label, l }: { label: string; l: RepairPickup["pickup"] }) => l ? (
-    <div><span className="text-ink-soft">{label}: </span>{l.address ?? "—"}{l.at ? <span className="text-ink-soft"> · {fmtDateTime(l.at, tz)}</span> : null}{l.done ? <Badge tone="blue">Done</Badge> : null}</div>
-  ) : null;
   return (
     <Card className="flex flex-col gap-2 text-[13.5px]">
       <div className="flex items-center gap-2">
@@ -144,8 +147,8 @@ export function PickupCard({ jobId, canEdit, pickup, staff, sym }: { jobId: numb
         {canEdit && !editing && <Button type="button" variant="ghost" onClick={() => setEditing(true)}>{has ? "Edit" : "+ Add pickup / drop"}</Button>}
       </div>
       {!editing && has && <>
-        <Leg label="Pickup" l={pickup.pickup} />
-        <Leg label="Drop" l={pickup.drop} />
+        <Leg label="Pickup" l={pickup.pickup} tz={tz} />
+        <Leg label="Drop" l={pickup.drop} tz={tz} />
         {(rider || pickup.charge) && <div className="text-ink-soft">{rider ? `Rider: ${rider}` : ""}{rider && pickup.charge ? " · " : ""}{pickup.charge ? `Charge ${sym}${pickup.charge} (add it to the bill as labour)` : ""}</div>}
         {pickup.note && <div className="text-ink-soft">{pickup.note}</div>}
       </>}

@@ -84,7 +84,7 @@ export function BusinessBackups({ policy, store, runs, locked = false, destinati
     const r = await backupDownload({ id });
     setBusy(null);
     if (!r.ok) { toast(r.error.message, "error"); return; }
-    window.location.href = r.data.url;
+    window.location.assign(r.data.url);
   };
   return (
     <div className="flex flex-col gap-3">
