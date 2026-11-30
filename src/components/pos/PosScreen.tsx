@@ -164,6 +164,7 @@ export function PosScreen({
     }).catch(() => toast("Could not add the phone — scan its IMEI", "error"));
   }, [initialSerial, locationId, catalog.items, addSerial]);
   const { parkedList, ordersList, refreshParked, refreshOrders, refreshAll, setOrdersOverride } = useOrdersLive({ locationId, parked, pendingOrders, liveTopic, sym });
+  const searchOrders = useCallback((q: string) => getPendingOrdersAction(locationId, q), [locationId]);
 
   /** Collect-balance sheet: `deliver` = opened from "Complete order" (hand over once paid), `force` = kitchen not finished. */
   const [settle, setSettle] = useState<{ order: Pending[number]; deliver: boolean; force: boolean } | null>(null);
@@ -1065,7 +1066,7 @@ export function PosScreen({
       <KitchenPrintAlert channel={liveTopic} locationId={locationId} />
       {uiMode === "simple" ? (
         <SimplePos
-          uiLocked={uiLocked}
+              uiLocked={uiLocked}
           screens={screens}
           sym={sym}
           locationName={locationName}
@@ -1452,6 +1453,7 @@ export function PosScreen({
           onCreditOrder={(o) => void handleCreditOrder(o)}
           onCancelOrder={(o) => void handleCancelOrder(o)}
           onDeliverOrder={(o) => void handleDeliverOrder(o)}
+          onSearchOrders={searchOrders}
         />
       )}
       {custOpen && (

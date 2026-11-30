@@ -14,6 +14,7 @@ export const ml: Record<string, string> = {
   "Out": "തീർന്നു",
   "{n} kinds": "{n} തരം",
   "✂ cut": "✂ കട്ട്",
+  "Searching all items…": "എല്ലാ സാധനങ്ങളിലും തിരയുന്നു…",
   "Nothing found": "ഒന്നും കിട്ടിയില്ല",
   "Looking through all items…": "എല്ലാ സാധനങ്ങളിലും തിരയുന്നു…",
   "Not every item is listed here — search or scan to find the rest.": "എല്ലാ സാധനങ്ങളും ഇവിടെ കാണിക്കുന്നില്ല — ബാക്കി കണ്ടെത്താൻ തിരയുക അല്ലെങ്കിൽ സ്കാൻ ചെയ്യുക.",

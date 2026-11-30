@@ -17,6 +17,7 @@ import { paymentAccountStatement } from "../src/lib/services/account-statement";
 import { localDay } from "../src/lib/dates";
 import { listExpenses } from "../src/lib/services/expenses";
 import { contactStatementPage, contactStatementRows } from "../src/lib/services/list-actions";
+import { searchCustomersAction } from "../src/lib/services/sales";
 import { pendingOrders } from "../src/lib/services/sales-orders";
 
 /**
@@ -195,6 +196,26 @@ run("large data: accounts reports, ledger paging, party search", () => {
         const open = await pendingOrders(session, loc!.id);
         expect(open.length).toBe(100);
         expect(open.every((o) => o.openTotal === before + 105)).toBe(true);
+
+        // POS customer search: a mobile stored with spaces is found by its digits, with or without the country code;
+        // `%` and `_` are literal, not wildcards
+        const d7 = String(stamp).slice(-7);
+        const [spaced] = await tx.insert(schema.contacts).values({ businessId: bid, kind: "customer", displayName: `${tag} 100% club`, mobile: `+1 555 ${d7.slice(0, 3)} ${d7.slice(3)}` }).returning({ id: schema.contacts.id });
+        const custIds = async (q: string) => (await searchCustomersAction(q)).map((c) => c.id);
+        expect(await custIds(`555${d7}`)).toContain(spaced!.id);
+        expect(await custIds(`1555${d7}`)).toContain(spaced!.id);
+        expect(await custIds(`${d7.slice(0, 3)} ${d7.slice(3)}`)).toContain(spaced!.id);
+        expect(await custIds(`${tag} 100%`)).toContain(spaced!.id);
+        expect(await custIds(`${tag} 1_0`)).not.toContain(spaced!.id);
+
+        // POS orders search on the server: finds an order the panel did not load, by bill no., customer mobile or item
+        const [far] = await tx.insert(schema.documents).values({ publicId: `pof${stamp}`, businessId: bid, locationId: loc!.id, type: "sales_order", status: "confirmed", docDate: new Date(), createdBy: admin.id, docNo: `PF${stamp}`, grandTotal: "10", contactId: spaced!.id }).returning({ id: schema.documents.id });
+        await tx.insert(schema.documentLines).values({ documentId: far!.id, lineNo: 1, productId: posProducts[0]!.id, variationId: posVars[0]!.id, quantity: "1", unitPriceExc: "10", lineTotal: "10" });
+        const farIds = async (q: string) => (await pendingOrders(session, loc!.id, q)).map((o) => o.id);
+        expect(await farIds(`PF${stamp}`)).toEqual([far!.id]);
+        expect(await farIds(`555 ${d7}`)).toEqual([far!.id]);
+        expect(await farIds(`${tag} pos 0000`)).toContain(far!.id);
+        expect(await farIds(`PO${stamp}-10_`)).toEqual([]);
 
         throw ROLLBACK;
       });
