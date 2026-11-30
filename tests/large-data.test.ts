@@ -21,6 +21,7 @@ import { parkedSales, searchCustomersAction } from "../src/lib/services/sales";
 import { openPartRequests } from "../src/lib/services/repair-extras";
 import { recentVideos } from "../src/lib/services/video";
 import { findLaneCustomers } from "../src/lib/services/lanes";
+import { listChats, readChat } from "../src/lib/services/whatsapp-inbox";
 import { pendingOrders } from "../src/lib/services/sales-orders";
 
 /**
@@ -213,6 +214,8 @@ run("large data: accounts reports, ledger paging, party search", () => {
 
         // POS orders search on the server: finds an order the panel did not load, by bill no., customer mobile or item
         const [far] = await tx.insert(schema.documents).values({ publicId: `pof${stamp}`, businessId: bid, locationId: loc!.id, type: "sales_order", status: "confirmed", docDate: new Date(), createdBy: admin.id, docNo: `PF${stamp}`, grandTotal: "10", contactId: spaced!.id }).returning({ id: schema.documents.id });
+        const posProducts = await tx.insert(schema.products).values({ businessId: bid, name: `${tag} pos 0000`, sku: `${tag}P0`, unitId: unit!.id }).returning({ id: schema.products.id });
+        const posVars = await tx.insert(schema.variations).values({ businessId: bid, productId: posProducts[0]!.id, sku: `${tag}V0`, sellPriceInc: "10" }).returning({ id: schema.variations.id });
         await tx.insert(schema.documentLines).values({ documentId: far!.id, lineNo: 1, productId: posProducts[0]!.id, variationId: posVars[0]!.id, quantity: "1", unitPriceExc: "10", lineTotal: "10" });
         const farIds = async (q: string) => (await pendingOrders(session, loc!.id, q)).map((o) => o.id);
         expect(await farIds(`PF${stamp}`)).toEqual([far!.id]);
@@ -259,6 +262,33 @@ run("large data: accounts reports, ledger paging, party search", () => {
         expect(await laneIds(`${tag} 100%`)).toContain(spaced!.id);
         expect(await laneIds(`${tag} 1_0`)).not.toContain(spaced!.id);
         h.session = session;
+
+        // WhatsApp inbox: paging one chat at a time reaches every chat, including ones that share a last-message time
+        // to the microsecond and ones with no message yet
+        const [ch] = await tx.execute<{ id: number }>(sql`insert into wa_channels (public_id, business_id, provider, credentials_sealed) values (${`wc${stamp}`}, ${bid}, 'meta', 'x') returning id`);
+        const same = "2026-11-30 10:00:00.123456+00";
+        const chats = await tx.execute<{ id: number }>(sql`insert into wa_conversations (business_id, channel_id, wa_id, name, last_message_at) values
+          (${bid}, ${ch!.id}, ${`91${d7}1`}, ${`${tag} chat a`}, ${same}::timestamptz), (${bid}, ${ch!.id}, ${`91${d7}2`}, ${`${tag} chat b`}, ${same}::timestamptz),
+          (${bid}, ${ch!.id}, ${`91${d7}3`}, ${`${tag} chat c`}, ${"2026-11-30 10:00:00.123999+00"}::timestamptz), (${bid}, ${ch!.id}, ${`91${d7}4`}, ${`${tag} chat d`}, null) returning id`);
+        const seenChats: number[] = []; let chatCursor: string | null = null;
+        for (let i = 0; i < 10; i++) {
+          const pg: Awaited<ReturnType<typeof listChats>> = await listChats(session, { q: `${tag} chat`, before: chatCursor, limit: 1 });
+          seenChats.push(...pg.rows.map((r) => r.id)); chatCursor = pg.next; if (!chatCursor) break;
+        }
+        expect(seenChats.sort()).toEqual(chats.map((c) => Number(c.id)).sort());
+        expect((await listChats(session, { q: `${tag} chat_` })).rows).toEqual([]); // `_` is literal
+
+        // chat history: a message that arrived late with an earlier sent time is shown once when paging back
+        const conv = Number(chats[0]!.id);
+        await tx.execute(sql`insert into wa_messages (business_id, conversation_id, direction, source, type, body, sent_at) values
+          (${bid}, ${conv}, 'in', 'customer', 'text', 'm1', now() - interval '3 minutes'), (${bid}, ${conv}, 'in', 'customer', 'text', 'm3', now() - interval '1 minute'),
+          (${bid}, ${conv}, 'in', 'customer', 'text', 'm2', now() - interval '2 minutes')`);
+        const bodies: string[] = []; let older: number | null = null;
+        for (let i = 0; i < 5; i++) {
+          const r: Awaited<ReturnType<typeof readChat>> = await readChat(session, conv, { before: older, limit: 1 });
+          bodies.unshift(...r.messages.map((x) => String(x.body))); if (!r.more) break; older = r.messages[0]!.id;
+        }
+        expect(bodies).toEqual(["m1", "m2", "m3"]);
 
         throw ROLLBACK;
       });

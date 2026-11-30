@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
 import { ulid } from "ulid";
@@ -9,7 +9,7 @@ import { can, type Session } from "@/lib/auth/session";
 import { rulesForCategory, pickRule } from "./tax";
 import { syncVariantPrices } from "./variants";
 import { nextNumber } from "./numbering";
-import { receiveStock, type Tx } from "./stock";
+import { receiveNewStock, type Tx } from "./stock";
 
 /**
  * Product CSV import (modules/products.md §Import). Upload → preview with a check per row → import the valid rows in
@@ -167,6 +167,10 @@ function summarise(checks: RowCheck[]) {
   return { rows: checks.map((c) => ({ row: c.row, name: c.name, sku: c.sku, action: c.action, errors: c.errors, warnings: c.warnings })), create: checks.filter((c) => c.action === "create").length, update: checks.filter((c) => c.action === "update").length, errors: checks.filter((c) => c.action === "error").length };
 }
 
+/** Rows per insert / update statement (params stay well under Postgres's 65,535). */
+const IMPORT_CHUNK = 400;
+function chunks<T>(xs: T[], n: number): T[][] { const out: T[][] = []; for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n)); return out; }
+
 async function nominalRate(tx: Tx, bid: number, taxCategoryId: number | null, cache: Map<number, number>) {
   if (!taxCategoryId) return 0;
   if (cache.has(taxCategoryId)) return cache.get(taxCategoryId)!;
@@ -205,52 +209,82 @@ export async function importProducts(tx: Tx, session: Session, rows: ProductImpo
     if (d.categoryNew) { const k = key(d.categoryNew); if (!made.cat.has(k)) { const [x] = await tx.insert(s.categories).values({ businessId: bid, name: d.categoryNew }).returning({ id: s.categories.id }); made.cat.set(k, x!.id); } d.categoryId = made.cat.get(k)!; }
     if (d.brandNew) { const k = key(d.brandNew); if (!made.brand.has(k)) { const [x] = await tx.insert(s.brands).values({ businessId: bid, name: d.brandNew }).returning({ id: s.brands.id }); made.brand.set(k, x!.id); } d.brandId = made.brand.get(k)!; }
   }
-  const [mx] = await tx.execute<{ n: number }>(sql`select coalesce(max(id), 0)::int as n from products where business_id = ${bid}`);
-  let seq = Number(mx?.n ?? 0);
   const prefix = session.business!.skuPrefix ?? "P";
   const rateCache = new Map<number, number>();
+  for (const c of checks) if (c.data) await nominalRate(tx, bid, c.data.taxCategoryId, rateCache); // a few tax categories, cached
   const opening: Array<{ productId: number; variationId: number; qty: string; cost: string; row: number }> = [];
   const touched: number[] = [];
   const result: Array<{ row: number; id: number; name: string; action: "create" | "update" }> = [];
-  for (const c of checks) {
-    const d = c.data; if (!d) continue;
-    if (c.action === "create") {
-      let sku = d.sku;
-      if (!sku) { do { sku = `${prefix}${String(++seq).padStart(5, "0")}`; } while ((await tx.execute(sql`select 1 from variations where business_id = ${bid} and sku = ${sku} and deleted_at is null`)).length); }
-      const rate = await nominalRate(tx, bid, d.taxCategoryId, rateCache);
-      const [p] = await tx.insert(s.products).values({
-        businessId: bid, name: d.name, type: "single", sku, unitId: d.unitId!, categoryId: d.categoryId, brandId: d.brandId, taxCategoryId: d.taxCategoryId, hsnCode: d.hsn,
-        manageStock: d.manageStock ?? true, alertQuantity: d.alertQty, description: d.description, createdBy: session.user.id,
-      }).returning({ id: s.products.id });
-      const [v] = await tx.insert(s.variations).values({ businessId: bid, productId: p!.id, name: "DEFAULT", sku, barcode: d.barcode, ...prices(d.purchase ?? "0", d.selling ?? "0", rate) }).returning({ id: s.variations.id });
-      if (d.openingQty && new Decimal(d.openingQty).gt(0)) opening.push({ productId: p!.id, variationId: v!.id, qty: d.openingQty, cost: d.purchase ?? "0", row: c.row });
-      result.push({ row: c.row, id: p!.id, name: d.name, action: "create" });
-    } else {
-      const pid = d.updateProductId!, vid = d.updateVariationId!;
-      const set: Partial<typeof s.products.$inferInsert> = { updatedAt: new Date() };
-      if (d.name) set.name = d.name;
-      if (d.unitId) set.unitId = d.unitId;
-      if (d.categoryId) set.categoryId = d.categoryId;
-      if (d.brandId) set.brandId = d.brandId;
-      if (d.taxSet) set.taxCategoryId = d.taxCategoryId;
-      if (d.hsn) set.hsnCode = d.hsn;
-      if (d.alertQty) set.alertQuantity = d.alertQty;
-      if (d.description) set.description = d.description;
-      if (d.manageStock != null) {
-        if (!d.manageStock) {
-          const [held] = await tx.execute<{ q: string }>(sql`select coalesce(sum(qty_on_hand), 0)::text q from stock_levels where product_id = ${pid}`);
-          if (new Decimal(held?.q ?? 0).abs().gt(0)) throw new AppError(`Row ${c.row}: ${c.name} still has stock — it can't stop tracking stock`);
-        }
-        set.manageStock = d.manageStock;
-      }
-      await tx.update(s.products).set(set).where(and(eq(s.products.id, pid), eq(s.products.businessId, bid)));
-      const [cur] = await tx.select({ pe: s.variations.purchasePriceExc, si: s.variations.sellPriceInc, tax: s.products.taxCategoryId }).from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId)).where(eq(s.variations.id, vid));
-      const vset: Partial<typeof s.variations.$inferInsert> = { updatedAt: new Date() };
-      if (d.barcode) vset.barcode = d.barcode;
-      if (d.purchase != null || d.selling != null || d.taxSet) Object.assign(vset, prices(d.purchase ?? cur!.pe, d.selling ?? cur!.si, await nominalRate(tx, bid, cur!.tax, rateCache)));
-      await tx.update(s.variations).set(vset).where(eq(s.variations.id, vid));
-      touched.push(pid);
-      result.push({ row: c.row, id: pid, name: d.name || c.name, action: "update" });
+  // Written a few hundred rows per statement: a 2,000-row file is a handful of round trips, not one per row
+  // (Workers → pooler latency made the row-by-row import run for a minute or more).
+  const creates = checks.filter((c) => c.data && c.action === "create");
+  const updates = checks.filter((c) => c.data && c.action === "update");
+
+  // new products without a SKU get the next free `${prefix}00001`-style codes, picked in a few queries
+  const [mx] = await tx.execute<{ n: number }>(sql`select coalesce(max(id), 0)::int as n from products where business_id = ${bid}`);
+  let seq = Number(mx?.n ?? 0);
+  const needSku = creates.filter((c) => !c.data!.sku);
+  const fresh: string[] = [];
+  const inFile = new Set(creates.map((c) => c.data!.sku).filter(Boolean));
+  while (fresh.length < needSku.length) {
+    const want = Array.from({ length: needSku.length - fresh.length }, () => `${prefix}${String(++seq).padStart(5, "0")}`).filter((w) => !inFile.has(w));
+    if (!want.length) continue;
+    const taken = new Set((await tx.execute<{ sku: string }>(sql`select sku from variations where business_id = ${bid} and deleted_at is null and sku in ${want}`)).map((r) => r.sku));
+    fresh.push(...want.filter((w) => !taken.has(w)));
+  }
+  needSku.forEach((c, i) => { c.data!.sku = fresh[i]!; });
+
+  for (const part of chunks(creates, IMPORT_CHUNK)) {
+    const made = await tx.insert(s.products).values(part.map(({ data: d }) => ({
+      businessId: bid, name: d!.name, type: "single" as const, sku: d!.sku!, unitId: d!.unitId!, categoryId: d!.categoryId, brandId: d!.brandId, taxCategoryId: d!.taxCategoryId, hsnCode: d!.hsn,
+      manageStock: d!.manageStock ?? true, alertQuantity: d!.alertQty, description: d!.description, createdBy: session.user.id,
+    }))).returning({ id: s.products.id, sku: s.products.sku });
+    const pidOf = new Map(made.map((m) => [m.sku, m.id]));
+    const vars = await tx.insert(s.variations).values(part.map(({ data: d }) => ({
+      businessId: bid, productId: pidOf.get(d!.sku!)!, name: "DEFAULT", sku: d!.sku!, barcode: d!.barcode, ...prices(d!.purchase ?? "0", d!.selling ?? "0", rateCache.get(d!.taxCategoryId ?? 0) ?? 0),
+    }))).returning({ id: s.variations.id, sku: s.variations.sku });
+    const vidOf = new Map(vars.map((v) => [v.sku, v.id]));
+    for (const c of part) {
+      const d = c.data!, pid = pidOf.get(d.sku!)!;
+      if (d.openingQty && new Decimal(d.openingQty).gt(0)) opening.push({ productId: pid, variationId: vidOf.get(d.sku!)!, qty: d.openingQty, cost: d.purchase ?? "0", row: c.row });
+      result.push({ row: c.row, id: pid, name: d.name, action: "create" });
+    }
+  }
+
+  if (updates.length) {
+    // what the updated variations hold now (prices kept when a cell is blank), and stock on products that stop tracking it
+    const vids = updates.map((c) => c.data!.updateVariationId!);
+    const cur = new Map((await tx.select({ id: s.variations.id, pe: s.variations.purchasePriceExc, si: s.variations.sellPriceInc, tax: s.products.taxCategoryId })
+      .from(s.variations).innerJoin(s.products, eq(s.products.id, s.variations.productId)).where(and(eq(s.variations.businessId, bid), inArray(s.variations.id, vids)))).map((r) => [r.id, r]));
+    const stopping = updates.filter((c) => c.data!.manageStock === false).map((c) => c.data!.updateProductId!);
+    if (stopping.length) {
+      const held = await tx.execute<{ pid: number }>(sql`select product_id::int as pid from stock_levels where product_id in ${stopping} group by product_id having sum(qty_on_hand) <> 0`);
+      const bad = updates.find((c) => held.some((h) => Number(h.pid) === c.data!.updateProductId));
+      if (bad) throw new AppError(`Row ${bad.row}: ${bad.name} still has stock — it can't stop tracking stock`);
+    }
+    for (const c of updates) if (c.data!.taxCategoryId) await nominalRate(tx, bid, c.data!.taxCategoryId, rateCache);
+    for (const c of updates) { const t = cur.get(c.data!.updateVariationId!)?.tax; if (t) await nominalRate(tx, bid, t, rateCache); }
+    for (const part of chunks(updates, IMPORT_CHUNK)) {
+      // one statement per table: a blank cell keeps the column (coalesce); tax is set when its cell was filled (`tax_set`)
+      const prod = part.map(({ data: d }) => sql`(${d!.updateProductId}::bigint, ${d!.name || null}::text, ${d!.unitId}::bigint, ${d!.categoryId}::bigint, ${d!.brandId}::bigint,
+        ${d!.taxSet}::boolean, ${d!.taxCategoryId}::bigint, ${d!.hsn || null}::text, ${d!.alertQty || null}::numeric, ${d!.description || null}::text, ${d!.manageStock}::boolean)`);
+      await tx.execute(sql`update products p set name = coalesce(x.name, p.name), unit_id = coalesce(x.unit_id, p.unit_id), category_id = coalesce(x.category_id, p.category_id),
+          brand_id = coalesce(x.brand_id, p.brand_id), tax_category_id = case when x.tax_set then x.tax_category_id else p.tax_category_id end, hsn_code = coalesce(x.hsn, p.hsn_code),
+          alert_quantity = coalesce(x.alert_qty, p.alert_quantity), description = coalesce(x.description, p.description), manage_stock = coalesce(x.manage_stock, p.manage_stock), updated_at = now()
+        from (values ${sql.join(prod, sql`, `)}) as x(id, name, unit_id, category_id, brand_id, tax_set, tax_category_id, hsn, alert_qty, description, manage_stock)
+        where p.id = x.id and p.business_id = ${bid}`);
+      const vari = part.map(({ data: d }) => {
+        const was = cur.get(d!.updateVariationId!)!;
+        const pr = d!.purchase != null || d!.selling != null || d!.taxSet
+          ? prices(d!.purchase ?? was.pe, d!.selling ?? was.si, rateCache.get((d!.taxSet ? d!.taxCategoryId : was.tax) ?? 0) ?? 0) : null;
+        return sql`(${d!.updateVariationId}::bigint, ${d!.barcode || null}::text, ${pr?.purchasePriceExc ?? null}::numeric, ${pr?.purchasePriceInc ?? null}::numeric, ${pr?.sellPriceExc ?? null}::numeric,
+          ${pr?.sellPriceInc ?? null}::numeric, ${pr?.profitPercent ?? null}::numeric)`;
+      });
+      await tx.execute(sql`update variations v set barcode = coalesce(x.barcode, v.barcode), purchase_price_exc = coalesce(x.pe, v.purchase_price_exc), purchase_price_inc = coalesce(x.pi, v.purchase_price_inc),
+          sell_price_exc = coalesce(x.se, v.sell_price_exc), sell_price_inc = coalesce(x.si, v.sell_price_inc), profit_percent = coalesce(x.pp, v.profit_percent), updated_at = now()
+        from (values ${sql.join(vari, sql`, `)}) as x(id, barcode, pe, pi, se, si, pp)
+        where v.id = x.id and v.business_id = ${bid}`);
+      for (const c of part) { touched.push(c.data!.updateProductId!); result.push({ row: c.row, id: c.data!.updateProductId!, name: c.data!.name || c.name, action: "update" }); }
     }
   }
   if (touched.length) await syncVariantPrices(tx, [...new Set(touched)]);
@@ -267,10 +301,15 @@ async function postOpening(tx: Tx, session: Session, locationId: number, lines: 
   const docNo = await nextNumber(tx as never, { businessId: bid, locationId, docType: "stock_adjustment", fyStartMonth: session.business!.fyStartMonth ?? 4 });
   const [doc] = await tx.insert(s.documents).values({ publicId: ulid(), businessId: bid, locationId, type: "opening_stock", status: "final", docNo, docDate: at, finalisedAt: at, notes: "Product import", meta: { kind: "opening", source: "product_import" }, createdBy: session.user.id }).returning({ id: s.documents.id });
   let total = new Decimal(0), n = 1;
-  for (const l of lines) {
-    const [line] = await tx.insert(s.documentLines).values({ documentId: doc!.id, lineNo: n++, productId: l.productId, variationId: l.variationId, quantity: l.qty, quantityOrdered: l.qty, unitPriceExc: l.cost, unitPriceInc: l.cost, lineTotal: new Decimal(l.qty).mul(l.cost).toDecimalPlaces(4).toString() }).returning({ id: s.documentLines.id });
-    await receiveStock(tx, { businessId: bid, locationId, variationId: l.variationId, productId: l.productId, type: "opening", qty: l.qty, unitCost: l.cost, documentId: doc!.id, documentLineId: line!.id, movedAt: at, createdBy: session.user.id });
-    total = total.plus(new Decimal(l.qty).mul(l.cost));
+  const numbered = lines.map((l) => ({ ...l, lineNo: n++ }));
+  for (const part of chunks(numbered, IMPORT_CHUNK)) {
+    const made = await tx.insert(s.documentLines).values(part.map((l) => ({ documentId: doc!.id, lineNo: l.lineNo, productId: l.productId, variationId: l.variationId, quantity: l.qty, quantityOrdered: l.qty,
+      unitPriceExc: l.cost, unitPriceInc: l.cost, lineTotal: new Decimal(l.qty).mul(l.cost).toDecimalPlaces(4).toString() }))).returning({ id: s.documentLines.id, lineNo: s.documentLines.lineNo });
+    const lineOf = new Map(made.map((m) => [m.lineNo, m.id]));
+    // brand-new items: received a batch at a time through stock.ts (movement, batch and level each)
+    await receiveNewStock(tx, part.map((l) => ({ businessId: bid, locationId, variationId: l.variationId, productId: l.productId, type: "opening" as const, qty: l.qty, unitCost: l.cost,
+      documentId: doc!.id, documentLineId: lineOf.get(l.lineNo)!, movedAt: at, createdBy: session.user.id })));
+    for (const l of part) total = total.plus(new Decimal(l.qty).mul(l.cost));
   }
   await tx.update(s.documents).set({ subtotal: total.toFixed(4), grandTotal: total.toFixed(4) }).where(eq(s.documents.id, doc!.id));
   return { id: doc!.id, docNo };

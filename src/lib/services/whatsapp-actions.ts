@@ -7,7 +7,7 @@ import { assignChat, chatSide, inboxCounts, INBOX_FILTERS, linkChatContact, list
 const chatId = z.number().int().positive();
 
 export const whatsappChatsPage = action({
-  schema: z.object({ filter: z.enum(INBOX_FILTERS).optional(), q: z.string().max(80).optional(), before: z.string().max(40).nullish() }),
+  schema: z.object({ filter: z.enum(INBOX_FILTERS).optional(), q: z.string().max(80).optional(), before: z.string().max(80).nullish() }),
   permission: "whatsapp.inbox.view",
   run: async (i, session) => ({ ...(await listChats(session, i)), counts: await inboxCounts(session) }),
 });
