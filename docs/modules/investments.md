@@ -62,7 +62,7 @@ it reaches the books.
 - Batches: the purchase's stock layers (`stock_layers.source_document_id`) carry the stakes as amount / purchase total —
   no separate table. Ordered-then-received purchases get their layers on receipt, so this holds for them too.
 - Investor entries `invest` / `capital_return` (with `deal_id`) — the start of the investment statement.
-- Guards: the investors' payment can't be removed on its own (Undo investment instead); editing an ordered purchase
+- Guards: every item on the purchase must track stock (custom / service lines aside) — otherwise its sales never reach a batch and the deal could only settle at 0; the investors' payment can't be removed on its own (Undo investment instead); editing an ordered purchase
   can't take its total below the investors' part; cancelling needs the payments removed first, so the deal is undone
   first.
 - **Undo investment** (on the purchase): only while none of the purchase's stock has gone out (sold or sent back). The

@@ -186,6 +186,7 @@ export function LineGrid({ kind, lines, setLines, cols, taxCats, sym, contactId,
                       <span className="pointer-events-none absolute right-1.5 top-1/2 flex -translate-y-1/2 gap-1">
                         {custom && <Badge tone="blue">custom</Badge>}
                         {l.trackBatches && <Badge tone="blue">batch</Badge>}
+                        {kind === "purchase" && l.noStock && !custom && <span title="This product doesn't track stock: receiving it adds nothing to stock. Turn on Track stock on the product first."><Badge tone="amber">no stock</Badge></span>}
                       </span>
                     </div>
                     <LineNote value={l.note} onChange={(v) => set(l.key, { note: v })} meta={custom ? "No stock" : [l.sku, l.unit].filter(Boolean).join(" · ")} />

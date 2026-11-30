@@ -58,6 +58,12 @@ export async function payWithInvestorsTx(tx: Tx, session: Session, input: DealIn
   const [doc] = await tx.select().from(s.documents).where(and(eq(s.documents.id, input.purchaseId), eq(s.documents.businessId, bid), eq(s.documents.type, "purchase"))).for("update");
   if (!doc || !inMyLocations(session, doc.locationId)) throw new AppError("Purchase not found");
   if (doc.status === "cancelled") throw new AppError("This purchase is cancelled");
+  // the investors are paid back from the sales of this purchase's batches: every item on it must go into stock
+  const items = await tx.execute<{ name: string; tracked: boolean }>(sql`select distinct p.name, p.manage_stock tracked from document_lines dl join products p on p.id = dl.product_id
+    where dl.document_id = ${doc.id} and coalesce(p.sku, '') not like 'CUSTOM-%' and coalesce(p.sku, '') not like 'SVC-%'`);
+  const untracked = items.filter((x) => !x.tracked).map((x) => x.name);
+  if (untracked.length) throw new AppError(`${untracked.join(", ")} ${untracked.length === 1 ? "doesn't" : "don't"} track stock, so its sales can't pay the investors back. Turn on "Track stock for this product" first.`, "stakes");
+  if (!items.length) throw new AppError("Nothing on this purchase goes into stock, so investors can't pay for it", "stakes");
   const [live] = await tx.select({ dealNo: s.investmentDeals.dealNo }).from(s.investmentDeals).where(and(eq(s.investmentDeals.purchaseId, doc.id), sql`${s.investmentDeals.status} <> 'cancelled'`));
   if (live) throw new AppError(`Investors already pay for this purchase (${live.dealNo}). Undo that first to change it.`);
   const ids = input.stakes.map((x) => x.investorId);
