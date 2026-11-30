@@ -554,7 +554,7 @@ reduces pay. So §4–§6 and §9 are new here; the rest takes the good ideas an
 | **H2** pay | Pay structure (5 bases, effective-dated), benefits (allowance / entitlement / cover) with uses → expenses, payroll run → salary expenses via staff ledger, advance recovery, Pay all, payslip print + WhatsApp, payroll register report | 1 |
 | **H3** attendance & leave | Attendance grid, leave types / balances / requests, holidays, optional POS clock-in, payroll reads it | 1 |
 | **H4** leaving & extras — built | End of service by country, final settlement (0065); My HR, bank / WPS files, HR reports set, AI connector tools (0066) | 2 |
-| **Deductions** — built | Deduction rules with country presets, gross / CTC, per-person off, posting to payables and the business share, Government dues, report (§7.6) | 0067, 0068 |
+| **Deductions** — built | Deduction rules with country presets, gross / CTC, per-person off, posting to payables and the business share, Government dues, report (§7.6) | 0068 |
 
 Each phase updates docs/17-implementation-status.md in its commit, and adds its keys to `auth/permissions.ts` +
 `pnpm db:seed`.

@@ -403,7 +403,7 @@ No new permission keys: Super admin only, and the business keeps `settings.stora
 - **Government dues** `/staff/dues`: owed per rule per month, late in red, Pay (a PV out of the payable), Detail per person with CSV. Report *Government deductions*.
 - **Super admin › Payroll rules** `/admin/payroll-rules`: the country starter rules live in `deduction_starter_rules` (platform table), a tab per country, New / Edit / Retire; any country can be given rules without a code change. Businesses load them on first visit or with "Load … rules again".
 - **Permissions:** existing keys — `hrm.settings` (rules), `hrm.pay_details` (dues, turn off for a person), `hrm.payroll.pay` (pay dues). No new keys, no seed needed.
-- **Deploy:** migrations `0067_hr_deduction_rules` (three tables, `payroll_lines.statutory` / `.employer`) and `0068_deduction_starter_rules` (the table plus the six India / Saudi / UAE starter rules).
+- **Deploy:** migration `0068_hr_deduction_rules` (four tables including `deduction_starter_rules`, `payroll_lines.statutory` / `.employer`, and the six India / Saudi / UAE starter rules).
 - **Tests:** `tests/deductions.test.ts` (PF cap, ESI threshold and rounding, slab, GOSI by nationality, opt-out, months, dates, CTC, a short period; DB: approve → journals, business share, dues, pay dues, cancel; the seeded starter rules match and load into a business, and load again puts the figures back).
 - **Not built:** TDS / income tax, filing returns, professional tax slabs for states other than Karnataka.
 - **Not built:** the monthly end-of-service provision journal (left out by decision).

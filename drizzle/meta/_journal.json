@@ -474,15 +474,15 @@
     {
       "idx": 67,
       "version": "7",
-      "when": 1796002390372,
-      "tag": "0067_hr_deduction_rules",
+      "when": 1796001526024,
+      "tag": "0067_expense_favourites",
       "breakpoints": true
     },
     {
       "idx": 68,
       "version": "7",
-      "when": 1796003665421,
-      "tag": "0068_deduction_starter_rules",
+      "when": 1796004597399,
+      "tag": "0068_hr_deduction_rules",
       "breakpoints": true
     }
   ]
