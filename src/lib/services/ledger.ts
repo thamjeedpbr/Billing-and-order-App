@@ -7,7 +7,7 @@ import { ulid } from "ulid";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { action, AppError } from "@/lib/actions";
-import { assertServerSession, type Session } from "@/lib/auth/session";
+import { assertServerSession, can, type Session } from "@/lib/auth/session";
 import { moneyReturnSchema, moneyReturnTx, openingDueFor, openingFirstDefault, payLineSchema, refundContactTx, refundSchema, settleContactTx, settleSchema } from "./settle-post";
 import type { Tx } from "./stock";
 import { publicShop } from "./public-docs";
@@ -15,6 +15,8 @@ import { stampVoucherTx } from "./money-post";
 import { localDay } from "@/lib/dates";
 import { publicToken } from "@/lib/db/tenant";
 import { paymentOnSideSql } from "./contact-side";
+import { spendableWallet } from "./customer-balance";
+import { openBillsDueTx, settleContactSplitTx, splitSchema } from "./wallet-settle";
 
 /**
  * modules/contacts.md §Statement & sharing + modules/payments.md — one ledger per contact:
@@ -225,36 +227,19 @@ export const settleContact = action({
  * Several methods at once (cash + UPI …) from the payment sheet: one payment per method, all in one transaction so a
  * split is recorded whole or not at all. Each is allocated oldest-first, so the second continues where the first stopped.
  */
-const splitSchema = z.object({
-  contactId: z.coerce.number().int(), direction: z.enum(["in", "out"]), paidAt: z.string().min(1),
-  note: z.string().trim().max(200).nullable().default(null),
-  applyTo: z.enum(["opening", "invoices"]).nullable().default(null),
-  lines: z.array(z.object({
-    paymentMethodId: z.coerce.number().int(), accountId: z.coerce.number().int().nullable().default(null),
-    amount: z.coerce.number().positive("Amount must be > 0"), referenceNo: z.string().trim().nullable().default(null),
-  })).min(1, "Enter an amount"),
-});
 export const settleContactSplit = action({
   schema: splitSchema,
   permission: "payment.pay_contact_due",
-  run: async ({ lines, ...input }, session) => {
+  run: async (input, session) => {
     const db = await getDb();
-    const res = await db.transaction(async (tx) => {
-      let unallocated = new Decimal(0), opening = new Decimal(0), total = new Decimal(0); const ids: number[] = [];
-      for (const l of lines) {
-        const r = await settleContactTx(tx, session, { ...input, ...l, referenceNo: l.referenceNo || null, note: input.note, allocations: null });
-        unallocated = unallocated.plus(r.unallocated); opening = opening.plus(r.opening); total = total.plus(l.amount); ids.push(r.id);
-      }
-      // one receipt / payment voucher for the whole split (cash + UPI … = one RV)
-      const voucher = await stampVoucherTx(tx, session, { direction: input.direction, paymentIds: ids, note: input.note });
-      return { contactId: input.contactId, total: total.toFixed(2), opening: opening.toFixed(2), unallocated: unallocated.toFixed(2), voucherNo: voucher?.docNo ?? null };
-    });
+    const res = await db.transaction((tx) => settleContactSplitTx(tx, session, input));
     revalidatePath(`/contacts/${res.contactId}`); revalidatePath("/contacts/customers"); revalidatePath("/contacts/suppliers"); revalidatePath("/sales"); revalidatePath("/purchases");
     return res;
   },
 });
 
-/** For the payment sheet: opening balance still owed and whether the business clears it first by default. */
+/** For the payment sheet: opening balance still owed, whether the business clears it first by default, and how much of
+ *  the wallet can go on open bills now (spendable wallet, capped at what those bills owe; 0 without the bill-pay right). */
 export const settleOptions = action({
   schema: z.object({ contactId: z.coerce.number().int(), direction: z.enum(["in", "out"]) }),
   permission: "payment.pay_contact_due",
@@ -263,7 +248,10 @@ export const settleOptions = action({
     const c = await db.query.contacts.findFirst({ where: and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, session.business!.id)) });
     if (!c) throw new AppError("Contact not found");
     const due = await openingDueFor(db, session.business!.id, c, direction);
-    return { openingDue: due.toFixed(2), openingFirst: openingFirstDefault(session.business!.settings) };
+    const side = direction === "out" ? "supplier" : "customer";
+    const mayUse = !c.isDefault && can(session, side === "supplier" ? "purchase.add_payment" : "sale.add_payment");
+    const wallet = mayUse ? Decimal.min(await spendableWallet(db, c.id, side), await openBillsDueTx(db, session, c.id, side)) : new Decimal(0);
+    return { openingDue: due.toFixed(2), openingFirst: openingFirstDefault(session.business!.settings), wallet: Decimal.max(wallet, 0).toFixed(2) };
   },
 });
 

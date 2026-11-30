@@ -79,6 +79,8 @@ export interface CollectPaymentModalProps {
   /** Offer the contact's wallet — a customer's advances (true / "customer") or what we paid a supplier ahead
    *  ("supplier", with mode="pay"). The amount used arrives as `meta.wallet`. */
   wallet?: boolean | "customer" | "supplier";
+  /** The most the wallet may cover here (a contact payment: only open bills can take wallet money). */
+  walletCap?: string | number;
   /** No fixed amount (a wallet top-up): the banner shows what is typed in the lanes under this label. Pass total "0". */
   openAmount?: string;
   /** Editing a recorded payment: the sheet opens with its method, account, amount, reference, date and note. */
@@ -112,6 +114,7 @@ export function CollectPaymentModal({
   withNote = false,
   extra,
   wallet = false,
+  walletCap,
   openAmount,
   initial,
   single = false,
@@ -209,7 +212,7 @@ export function CollectPaymentModal({
     let live = true;
     (walletSide === "supplier" ? supplierWallet(custId) : customerWallet(custId)).then((v) => {
       if (!live) return;
-      const avail = D(v); setWalletAvail(avail);
+      const avail = walletCap != null ? Decimal.min(D(v), D(walletCap)) : D(v); setWalletAvail(avail);
       if (avail.gt(0.005)) {
         const use = Decimal.min(avail, D(billStr));
         setWalletAmt(use.toFixed(2)); setUseWallet(true);
@@ -218,7 +221,7 @@ export function CollectPaymentModal({
       }
     }).catch(() => {});
     return () => { live = false; };
-  }, [custId, billStr, walletSide]);
+  }, [custId, billStr, walletSide, walletCap]);
   /** Wallet ticked / amount changed: a single lane follows what is left to pay. */
   const setWallet = (on: boolean, amt: string) => {
     setUseWallet(on); setWalletAmt(amt);

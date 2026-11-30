@@ -23,6 +23,7 @@ import { atLocalDate } from "@/lib/dates";
 import { createSaleReturnTx, saleReturnSchema } from "./return-post";
 import { assertOpenPeriod } from "./period-lock";
 import { logEvent } from "@/lib/db/log";
+import { spendWalletOnOpenBillsTx } from "./wallet-settle";
 import { myLocationsWhere, assertAccountsMine, myAccountsWhere } from "@/lib/auth/locations";
 
 const optInt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().nullable());
@@ -132,21 +133,10 @@ export const addSalePayments = action({
 export const payOpenBillsFromWallet = action({
   schema: z.object({ contactId: z.coerce.number().int() }), permission: "sale.add_payment",
   run: async ({ contactId }, session) => {
-    const db = await getDb(); const bid = session.business!.id;
+    const db = await getDb();
     const r = await db.transaction(async (tx) => {
-      const [c] = await tx.select({ isDefault: s.contacts.isDefault }).from(s.contacts).where(and(eq(s.contacts.id, contactId), eq(s.contacts.businessId, bid))).for("update");
-      if (!c || c.isDefault) throw new AppError("Customer not found");
-      const open = await tx.select().from(s.documents).where(and(eq(s.documents.businessId, bid), eq(s.documents.contactId, contactId), eq(s.documents.type, "sale"), eq(s.documents.status, "final"),
-        sql`${s.documents.grandTotal} - ${s.documents.paidTotal} > 0.005`)).orderBy(asc(s.documents.docDate), asc(s.documents.id));
-      let total = new Decimal(0); const bills: string[] = [];
-      for (const d of open.filter((x) => canSeeSale(session, x))) {
-        const used = await spendWallet(tx, contactId, d.id, new Decimal(d.grandTotal).minus(d.paidTotal));
-        if (used.lte(0.004)) break; // wallet empty
-        await refreshPaid(tx, d.id);
-        total = total.plus(used); bills.push(d.docNo ?? `#${d.id}`);
-      }
+      const { total, bills } = await spendWalletOnOpenBillsTx(tx, session, contactId, "customer");
       if (total.lte(0.004)) throw new AppError("Nothing to settle — the wallet is empty or there are no unpaid bills");
-      await logEvent(tx, { businessId: bid, userId: session.user.id, entity: "contact", entityId: contactId, action: "paid_from_wallet", changes: { amount: total.toFixed(2), bills } });
       return { total: total.toFixed(2), bills };
     });
     revalidatePath(`/contacts/${contactId}`); revalidatePath("/sales");

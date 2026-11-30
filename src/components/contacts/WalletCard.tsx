@@ -17,13 +17,16 @@ export function WalletCard({ side = "customer", contactId, wallet, credit, openB
   const sup = side === "supplier"; const bill = sup ? "purchase" : "bill";
   const router = useRouter(); const [pending, start] = useTransition(); const { ask, confirmDialog } = useConfirm();
   const covers = Math.min(wallet, openDue);
-  const pay = () => start(async () => {
+  // Ask before the transition: a dialog opened inside one is held back until the transition ends, so it never shows.
+  const pay = async () => {
     if (!(await ask({ title: `Pay open ${bill}s from wallet`, message: `Set ${fmt(covers, sym)} of the wallet against ${openBills} unpaid ${bill}${openBills === 1 ? "" : "s"}, oldest first?\n\nNo new money is recorded — the advance ${sup ? "already paid to them" : "already received"} is used.`, confirmLabel: "Pay from wallet", danger: false }))) return;
-    const r = sup ? await payOpenPurchasesFromWallet({ contactId }) : await payOpenBillsFromWallet({ contactId });
-    if (!r.ok) return toast(r.error.message, "error");
-    toast(`Paid ${fmt(r.data.total, sym)} from the wallet — ${r.data.bills.join(", ")}`);
-    router.refresh();
-  });
+    start(async () => {
+      const r = sup ? await payOpenPurchasesFromWallet({ contactId }) : await payOpenBillsFromWallet({ contactId });
+      if (!r.ok) return toast(r.error.message, "error");
+      toast(`Paid ${fmt(r.data.total, sym)} from the wallet — ${r.data.bills.join(", ")}`);
+      router.refresh();
+    });
+  };
   return (
     <Card>
       {confirmDialog}
